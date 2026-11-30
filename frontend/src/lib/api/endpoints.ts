@@ -6,6 +6,8 @@ import type { AssertionJSON, RegistrationJSON } from "@/types/passkeys";
 import type { InactivityMinutes, PasswordChange } from "@/types/security";
 import type { StepUpCredential } from "@/types/step-up";
 import type { W8benCertification } from "@/types/taxes";
+import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
+import type { MarkReadRequest, NotificationCategory } from "@/types/notifications";
 import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { WithdrawalRequest } from "@/types/wealth";
 
@@ -344,6 +346,30 @@ export const api = {
    */
   speiTransfer: (token: string, id: string, signal?: AbortSignal) =>
     request<unknown>(`/api/v1/wealth/spei/transfers/${encodeURIComponent(id)}`, { token, signal }),
+
+  /**
+   * The client's notifications, newest first, a page at a time (`cursor`
+   * from the previous page; null for the first), filtered by category.
+   * Untyped on purpose: `parseNotifications` validates each page.
+   */
+  notifications: (token: string, category: NotificationCategory, cursor: string | null, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/notifications", {
+      token,
+      signal,
+      query: { category, limit: NOTIFICATIONS_PAGE, cursor: cursor ?? undefined },
+    }),
+
+  /**
+   * Marks one notification as read (`id`), or every one the client can see
+   * (no `id`). Answers with how many it marked and the counts already
+   * updated; `parseMarkReadResult` validates it.
+   */
+  markNotificationsRead: (token: string, id?: string) =>
+    request<unknown>("/api/v1/wealth/notifications/read", {
+      method: "POST",
+      token,
+      body: id === undefined ? {} : ({ id } satisfies MarkReadRequest),
+    }),
 
   /** The client's SPEI clarifications, newest first, with their history. Validate with `parseSpeiClarifications`. */
   speiClarifications: (token: string, signal?: AbortSignal) =>

@@ -22,6 +22,8 @@
  * it with a fake socket and the real store (hence the relative `.ts` import).
  */
 
+import { parseUnreadFrame } from "./notifications.ts";
+import type { UnreadCounts } from "../types/notifications.ts";
 import type { ApplyResult, RealtimeStatus } from "../store/vault.ts";
 
 export const VAULT_PROTOCOL = "sc.vault.v1";
@@ -80,6 +82,12 @@ export interface VaultSocketOptions {
    * The dashboard reloads what the stream does not carry (ledger, summary).
    */
   onAdvance?: () => void;
+  /**
+   * The counts of a `notifications.changed` frame (migration 0028): the
+   * bell's badge, in every tab. It carries no `seq` and never touches the
+   * vault's state, so it is routed before the vault's own frames.
+   */
+  onNotifications?: (unread: UnreadCounts) => void;
   /** Whether the session can no longer be used (checked before every reconnection). */
   isTokenExpired?: () => boolean;
   createSocket?: (url: string, protocols: string[]) => SocketLike;
@@ -170,6 +178,13 @@ export class VaultSocket {
   }
 
   #onMessage(data: unknown): void {
+    // The notification counts come by this same channel, outside the vault's
+    // versions: nothing about the vault changed, only the bell.
+    const unread = parseUnreadFrame(data);
+    if (unread !== null) {
+      this.#options.onNotifications?.(unread);
+      return;
+    }
     const result = this.#options.receive(data);
     if (result === "gap" || result === "no-baseline") this.#send(RESYNC);
     if (result !== "applied" && result !== "gap") return;

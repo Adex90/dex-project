@@ -6,6 +6,7 @@ import { API_URL } from "@/lib/config";
 import { isSessionUsable } from "@/lib/session";
 import { VaultSocket, vaultSocketUrl } from "@/lib/vault-socket";
 import { useAuthStore } from "@/store/auth";
+import { useNotificationsStore } from "@/store/notifications";
 import { useVaultStore } from "@/store/vault";
 
 /** Advances that land within this window reload the dashboard once. */
@@ -27,6 +28,9 @@ export interface VaultSocketCallbacks {
  * - Drops and deploys reconnect with jittered backoff; coming back online or
  *   to the tab reconnects at once.
  * - Close 4001 (session expired or revoked) ends the session instead.
+ * - The same channel brings the Notification Center's counts
+ *   (`notifications.changed`, migration 0028) straight to its store: the
+ *   bell's badge follows what happens, in every tab.
  * - Opens once per token: switching dashboard tabs keeps the same socket.
  */
 export function useVaultSocket(token: string | null, callbacks: VaultSocketCallbacks) {
@@ -50,6 +54,7 @@ export function useVaultSocket(token: string | null, callbacks: VaultSocketCallb
         clearTimeout(debounce);
         debounce = setTimeout(() => latest.current.onAdvance(), ADVANCE_DEBOUNCE_MS);
       },
+      onNotifications: (unread) => useNotificationsStore.getState().applyUnread(unread),
       onSessionEnded: () => latest.current.onSessionEnded(),
       isTokenExpired: () => !isSessionUsable(useAuthStore.getState()),
     });

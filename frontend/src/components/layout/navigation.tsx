@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
+  Bell,
   FileText,
   Landmark,
   LockKeyhole,
@@ -21,6 +22,7 @@ import { create } from "zustand";
 import { Brand } from "@/components/brand";
 import { cx } from "@/components/ui/primitives";
 import { BENEFICIARIES_PATH } from "@/lib/beneficiaries";
+import { NOTIFICATIONS_PATH } from "@/lib/notifications";
 import { DOCUMENTS_PATH } from "@/lib/documents";
 import { ORDERS_PATH } from "@/lib/order-history";
 import { SECURITY_PATH } from "@/lib/security";
@@ -44,10 +46,11 @@ import { TRANSFERS_PATH } from "@/lib/transfers";
  * Back link returns to that tab). Opened by its address, it is the Vault's.
  * The Orders page (open orders and the history) works the same way.
  *
- * Account pages (Transfers, Documents, Taxes, Beneficiaries, Security) sit in the sidebar's own
+ * Account pages (Transfers, Documents, Taxes, Beneficiaries, Security,
+ * Notifications) sit in the sidebar's own
  * "Account" group. On phones the tab bar keeps its five tabs: the Account tab
  * and each account page carry a strip of links to them (`AccountLinks`), and
- * the header's lock opens Security.
+ * the header's lock opens Security while its bell opens the notifications.
  */
 
 export interface NavItem {
@@ -74,6 +77,7 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
   { href: TAXES_PATH, label: "Taxes", icon: Receipt, settings: true },
   { href: BENEFICIARIES_PATH, label: "Beneficiaries", icon: Users, settings: true },
   { href: SECURITY_PATH, label: "Security", icon: LockKeyhole, settings: true },
+  { href: NOTIFICATIONS_PATH, label: "Notifications", icon: Bell, settings: true },
 ];
 
 /** The account pages, in the sidebar's "Account" group and in `AccountLinks`. */

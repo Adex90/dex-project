@@ -5,9 +5,13 @@ import Link from "next/link";
 import { BellRing, X } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
+import { api } from "@/lib/api/endpoints";
 import { assetPath } from "@/lib/market-data";
+import { priceTargetNotificationId } from "@/lib/notifications";
 import { formatOrderTime } from "@/lib/order-history";
 import { reachedSentence, toAnnounce } from "@/lib/price-alerts";
+import { useAuthStore } from "@/store/auth";
+import { useNotificationsStore } from "@/store/notifications";
 import { usePriceAlertsStore } from "@/store/price-alerts";
 
 /*
@@ -19,6 +23,10 @@ import { usePriceAlertsStore } from "@/store/price-alerts";
  * - It lists the targets reached since the client last dismissed it (this
  *   device remembers when, per client; the first time, the last 24 hours),
  *   newest first, each with its asset's page. Dismiss marks them seen.
+ * - The notice and the Notification Center (roadmap item 30) are the same
+ *   thing seen twice: dismissing it marks each target's notification read
+ *   (`pt-<alert id>`), so the bell's badge drops with it, and opening an
+ *   asset from here marks that one.
  * - Never the singular "alert" (an AML word no client screen may show): the
  *   feature is "Price alerts" and this notice says "Price target reached".
  */
@@ -50,9 +58,21 @@ function writeSeen(clientId: string, at: number): void {
 
 export function PriceTargetNotices({ clientId, className }: { clientId: string; className?: string }) {
   const alerts = usePriceAlertsStore((s) => s.alerts);
+  const token = useAuthStore((s) => s.token);
   // Rendered only in the browser (the dashboard waits for the session), so storage can be read here.
   const [since, setSince] = useState(() => readSeen(clientId) ?? Date.now() - FIRST_LOOK_MS);
   const reached = useMemo(() => toAnnounce(alerts, since), [alerts, since]);
+
+  /**
+   * The same target in the Notification Center: marking it there keeps the
+   * two in step. The notice is per device; the mark is the account's.
+   */
+  const markRead = (alertId: string) => {
+    if (token === null) return;
+    void useNotificationsStore
+      .getState()
+      .markRead(priceTargetNotificationId(alertId), (id) => api.markNotificationsRead(token, id));
+  };
 
   if (reached.length === 0) return null;
 
@@ -61,6 +81,7 @@ export function PriceTargetNotices({ clientId, className }: { clientId: string; 
     const latest = Math.max(...reached.map((a) => Date.parse(a.triggered_at ?? "")));
     writeSeen(clientId, latest);
     setSince(latest);
+    for (const alert of reached) markRead(alert.alert_id);
   };
   const more = reached.length - SHOWN;
 
@@ -93,6 +114,7 @@ export function PriceTargetNotices({ clientId, className }: { clientId: string; 
                 <span className="text-xs text-muted tabular-nums">{formatOrderTime(alert.triggered_at ?? "")}</span>
                 <Link
                   href={assetPath(alert.ticker)}
+                  onClick={() => markRead(alert.alert_id)}
                   className="text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                 >
                   View {alert.ticker}
