@@ -33,6 +33,7 @@ use zeroize::Zeroizing;
 
 use super::{
     jwt::Desafio,
+    recuperacion,
     sesiones::{self, Evento, Origen},
     ResultadoLogin, SQL_REGISTRAR_FALLO,
 };
@@ -257,16 +258,34 @@ struct FilaDesafio {
     en_lista_bloqueadas: bool,
 }
 
+/// Lo que completa el inicio de sesión con el segundo factor activo.
+#[derive(Debug, Clone, Copy)]
+pub enum SegundoPaso<'a> {
+    /// El código de la app autenticadora.
+    Codigo(&'a str),
+    /// Un código de recuperación (0027): para quien no tiene su app a la mano.
+    CodigoRecuperacion(&'a str),
+}
+
 /// Segundo paso del inicio de sesión: el desafío de `POST /auth/login` y el
-/// código TOTP. Abre la sesión en la misma transacción que acepta el código.
+/// código TOTP o un código de recuperación. Abre la sesión en la misma
+/// transacción que acepta el código.
 pub async fn verificar_inicio(
     estado: &AppState,
     token_mfa: &str,
-    codigo: &str,
+    paso: SegundoPaso<'_>,
     origen: &Origen,
 ) -> AppResult<ResultadoLogin> {
     let desafio = estado.jwt.validar_desafio(token_mfa, Desafio::Mfa)?;
-    let codigo = normalizar_codigo(codigo)?;
+    let codigo = match paso {
+        SegundoPaso::Codigo(c) => normalizar_codigo(c)?,
+        SegundoPaso::CodigoRecuperacion(c) => {
+            let codigo = recuperacion::normalizar(c).ok_or_else(|| {
+                AppError::validacion("un código de recuperación tiene 16 letras y números (XXXX-XXXX-XXXX-XXXX)")
+            })?;
+            return verificar_inicio_con_recuperacion(estado, &desafio, &codigo, origen).await;
+        }
+    };
     let cliente_id = desafio.sub;
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
     let fila: FilaDesafio = sqlx::query_as(
@@ -316,6 +335,77 @@ pub async fn verificar_inicio(
     let sesion = sesiones::abrir_en(&mut tx, estado, cliente_id, fila.rol, true, origen, None).await?;
     tx.commit().await?;
     Ok(ResultadoLogin::Sesion(sesion))
+}
+
+/// Como [`verificar_inicio`], con un código de recuperación: solo con el
+/// segundo factor activo (es su respaldo). Un código incorrecto cuenta en el
+/// cupo de intentos (CODIGO_RECUPERACION_RECHAZADO); uno correcto queda usado
+/// con la sesión que abre (la base de datos registra CODIGO_RECUPERACION_USADO).
+async fn verificar_inicio_con_recuperacion(
+    estado: &AppState,
+    desafio: &super::jwt::Claims,
+    codigo: &str,
+    origen: &Origen,
+) -> AppResult<ResultadoLogin> {
+    let cliente_id = desafio.sub;
+    let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
+    let fila: FilaDesafio = sqlx::query_as(
+        "SELECT cr.rol, cr.totp_secret, cr.mfa_enabled, cr.totp_ultimo_paso, \
+                coalesce(cr.bloqueado_hasta > now(), false) AS bloqueada, \
+                coalesce(floor(extract(epoch FROM cr.tokens_validos_desde)) > $2, false) AS revocado, \
+                c.en_lista_bloqueadas \
+         FROM kyc.credenciales cr JOIN kyc.clientes c ON c.id = cr.cliente_id \
+         WHERE cr.cliente_id = $1 FOR UPDATE OF cr",
+    )
+    .bind(cliente_id)
+    .bind(desafio.iat)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::DesafioVencido)?;
+    if fila.revocado || fila.rol != desafio.rol || !fila.mfa_enabled {
+        return Err(AppError::DesafioVencido);
+    }
+    if fila.en_lista_bloqueadas {
+        return Err(AppError::Prohibido);
+    }
+    if fila.bloqueada {
+        return Err(cuenta_bloqueada());
+    }
+    // Solo los clientes tienen códigos: el del personal nunca coincide.
+    let encontrado =
+        if fila.rol == RolUsuario::Cliente { recuperacion::buscar(&mut tx, cliente_id, codigo).await? } else { None };
+    let Some(codigo_id) = encontrado else {
+        return rechazar_codigo_recuperacion(tx, cliente_id, origen).await;
+    };
+    sqlx::query(
+        "UPDATE kyc.credenciales SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = now() \
+         WHERE cliente_id = $1",
+    )
+    .bind(cliente_id)
+    .execute(&mut *tx)
+    .await?;
+    let sesion = sesiones::abrir_en(&mut tx, estado, cliente_id, fila.rol, true, origen, None).await?;
+    let quedan = recuperacion::marcar_usado(&mut tx, codigo_id, cliente_id, sesion.sesion_id, origen).await?;
+    tx.commit().await?;
+    tracing::info!(target: "auth", %cliente_id, quedan, "inicio de sesión con un código de recuperación");
+    Ok(ResultadoLogin::Sesion(sesion))
+}
+
+/// Código de recuperación incorrecto: como [`rechazar_codigo`], con su evento.
+async fn rechazar_codigo_recuperacion<T>(mut tx: Tx, cliente_id: Uuid, origen: &Origen) -> AppResult<T> {
+    let bloquea: Option<bool> = sqlx::query_scalar(SQL_REGISTRAR_FALLO)
+        .bind(cliente_id)
+        .bind(super::MAX_INTENTOS)
+        .bind(super::MINUTOS_BLOQUEO as i32)
+        .fetch_optional(&mut *tx)
+        .await?;
+    registrar_evento(&mut tx, cliente_id, "CODIGO_RECUPERACION_RECHAZADO", origen).await?;
+    if bloquea == Some(true) {
+        registrar_evento(&mut tx, cliente_id, "CUENTA_BLOQUEADA", origen).await?;
+    }
+    tx.commit().await?;
+    tracing::warn!(target: "auth", %cliente_id, bloquea = bloquea == Some(true), "código de recuperación rechazado");
+    Err(AppError::CodigoRecuperacionInvalido)
 }
 
 /// Código incorrecto: cuenta como intento fallido (bloquea al quinto) y queda

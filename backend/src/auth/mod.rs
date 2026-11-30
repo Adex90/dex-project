@@ -3,14 +3,18 @@
 //! seguridad, verificación reforzada antes de las acciones sensibles y
 //! extractor de usuario.
 
+pub mod cbor;
 pub mod correo;
 pub mod jwt;
+pub mod llaves;
 pub mod mfa;
 pub mod password;
+pub mod recuperacion;
 pub mod restablecimiento;
 pub mod seguridad;
 pub mod sesiones;
 pub mod step_up;
+pub mod webauthn;
 
 use axum::{
     extract::{FromRef, FromRequestParts},

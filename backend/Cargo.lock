@@ -2149,6 +2149,7 @@ dependencies = [
  "jsonwebtoken",
  "qrcodegen",
  "rand 0.8.8",
+ "ring",
  "rust_decimal",
  "serde",
  "serde_json",

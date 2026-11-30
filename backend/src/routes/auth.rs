@@ -10,12 +10,18 @@ use uuid::Uuid;
 
 use crate::{
     auth::{
-        self, mfa, restablecimiento,
+        self,
+        llaves::{self, Ceremonia, ListaLlaves, LlaveVista},
+        mfa::{self, SegundoPaso},
+        recuperacion::{self, CodigosNuevos, EstadoCodigos},
+        restablecimiento,
         seguridad::{self, EventoVista, Preferencias},
         sesiones::{self, ListaSesiones, Origen},
-        step_up::{self, EstadoStepUp, VentanaStepUp},
+        step_up::{self, Credencial, EstadoStepUp, VentanaStepUp},
+        webauthn::{OpcionesRegistro, OpcionesUso, RespuestaRegistro as RespuestaRegistroLlave, RespuestaUso},
         IdentidadMfa, ResultadoLogin, Sesion, Usuario,
     },
+    error::AppError,
     error::AppResult,
     kyc::{self, CuentaAbierta, DatosRegistro},
     ledger,
@@ -43,9 +49,13 @@ pub fn rutas(limites: &Limitadores) -> Router<AppState> {
         .route("/auth/password/forgot", post(olvido_password))
         .route("/auth/password/reset", post(restablecer_password))
         .route("/auth/password/change", post(cambiar_password))
-        .route("/auth/step-up", post(verificar_step_up));
-    // Centro de seguridad (sesiones por dispositivo y preferencias, 0019) y el
-    // estado de la verificación reforzada (0022): el límite general.
+        .route("/auth/step-up", post(verificar_step_up))
+        // Inicio de sesión con llave de acceso (0027).
+        .route("/auth/passkeys/login/start", post(iniciar_inicio_llave))
+        .route("/auth/passkeys/login/finish", post(completar_inicio_llave));
+    // Centro de seguridad (sesiones por dispositivo y preferencias, 0019; llaves
+    // de acceso y códigos de recuperación, 0027) y el estado de la
+    // verificación reforzada (0022): el límite general.
     Router::new()
         .merge(limites::aplicar(acceso, &limites.auth))
         .route("/yo", get(yo))
@@ -57,6 +67,13 @@ pub fn rutas(limites: &Limitadores) -> Router<AppState> {
         .route("/auth/security/events", get(eventos))
         .route("/auth/security/preferences", get(preferencias).post(guardar_preferencias))
         .route("/auth/step-up", get(estado_step_up))
+        .route("/auth/step-up/passkey", post(opciones_step_up_llave))
+        .route("/auth/passkeys", get(listar_llaves))
+        .route("/auth/passkeys/register/start", post(iniciar_registro_llave))
+        .route("/auth/passkeys/register/finish", post(completar_registro_llave))
+        .route("/auth/passkeys/{id}/revoke", post(revocar_llave))
+        .route("/auth/recovery-codes", get(estado_codigos))
+        .route("/auth/recovery-codes/generate", post(generar_codigos))
 }
 
 /// Las proyecciones del propio cliente usan [`ClienteVista`]: sin nivel de
@@ -100,16 +117,29 @@ async fn login(
 #[serde(deny_unknown_fields)]
 struct VerificacionMfa {
     token_mfa: String,
-    codigo: String,
+    /// El código de la app autenticadora...
+    codigo: Option<String>,
+    /// ...o un código de recuperación (0027), no los dos.
+    codigo_recuperacion: Option<String>,
 }
 
-/// Segundo paso del inicio de sesión: el desafío de `/auth/login` y el código TOTP.
+/// Segundo paso del inicio de sesión: el desafío de `/auth/login` y el código
+/// TOTP o un código de recuperación.
 async fn verificar_mfa(
     State(e): State<AppState>,
     origen: Origen,
     Json(v): Json<VerificacionMfa>,
 ) -> AppResult<Json<ResultadoLogin>> {
-    Ok(Json(mfa::verificar_inicio(&e, &v.token_mfa, &v.codigo, &origen).await?))
+    let paso = match (v.codigo.as_deref(), v.codigo_recuperacion.as_deref()) {
+        (Some(codigo), None) => SegundoPaso::Codigo(codigo),
+        (None, Some(codigo)) => SegundoPaso::CodigoRecuperacion(codigo),
+        _ => {
+            return Err(AppError::validacion(
+                "envía el código de tu app autenticadora o un código de recuperación (uno de los dos)",
+            ))
+        }
+    };
+    Ok(Json(mfa::verificar_inicio(&e, &v.token_mfa, paso, &origen).await?))
 }
 
 /// Genera el secreto TOTP (URL otpauth y QR). La respuesta no se guarda en cachés.
@@ -199,25 +229,136 @@ async fn cambiar_password(
     Ok(Json(json!({ "estado": "OK", "sesiones_revocadas": n })))
 }
 
+/// Lo que devuelve el navegador al terminar una ceremonia WebAuthn.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresentacionLlave {
+    ceremony_id: Uuid,
+    credential: RespuestaUso,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VerificacionReforzada {
     /// El código de la app autenticadora (con el segundo factor activo).
     codigo: Option<String>,
-    /// La contraseña de la cuenta (sin segundo factor).
+    /// La contraseña de la cuenta (sin llave de acceso ni segundo factor).
     password: Option<String>,
+    /// Un código de recuperación (0027).
+    codigo_recuperacion: Option<String>,
+    /// Una llave de acceso (0027): la respuesta a `POST /auth/step-up/passkey`.
+    passkey: Option<PresentacionLlave>,
 }
 
-/// Verificación reforzada (0022): comprueba de nuevo una credencial y abre en
-/// la sesión una ventana de 5 minutos para las acciones sensibles. Los
-/// intentos cuentan en el bloqueo del inicio de sesión.
+/// Verificación reforzada (0022, 0027): comprueba de nuevo una credencial (la
+/// más fuerte que la persona tenga: llave de acceso, código TOTP o, de
+/// respaldo, un código de recuperación; la contraseña solo sin ellas) y abre
+/// en la sesión una ventana de 5 minutos para las acciones sensibles. Los
+/// intentos con un secreto cuentan en el bloqueo del inicio de sesión.
 async fn verificar_step_up(
     State(e): State<AppState>,
     u: Usuario,
     origen: Origen,
     Json(v): Json<VerificacionReforzada>,
 ) -> AppResult<Json<VentanaStepUp>> {
-    Ok(Json(step_up::verificar(&e, &u, v.codigo.as_deref(), v.password.as_deref(), &origen).await?))
+    let no_vacio = |t: &Option<String>| t.as_deref().map(str::trim).filter(|t| !t.is_empty()).is_some();
+    let enviadas = [no_vacio(&v.codigo), no_vacio(&v.password), no_vacio(&v.codigo_recuperacion), v.passkey.is_some()]
+        .into_iter()
+        .filter(|&b| b)
+        .count();
+    if enviadas > 1 {
+        return Err(AppError::validacion("envía una sola credencial"));
+    }
+    let credencial = if let Some(p) = &v.passkey {
+        Some(Credencial::Passkey { ceremonia: p.ceremony_id, respuesta: &p.credential })
+    } else if no_vacio(&v.codigo) {
+        v.codigo.as_deref().map(Credencial::Totp)
+    } else if no_vacio(&v.codigo_recuperacion) {
+        v.codigo_recuperacion.as_deref().map(Credencial::CodigoRecuperacion)
+    } else {
+        v.password.as_deref().map(Credencial::Contrasena)
+    };
+    Ok(Json(step_up::verificar(&e, &u, credencial, &origen).await?))
+}
+
+/// Opciones para verificar con una llave de acceso en esta sesión (0027).
+async fn opciones_step_up_llave(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Ceremonia<OpcionesUso>>> {
+    Ok(Json(llaves::opciones_step_up(&e, &u).await?))
+}
+
+// -----------------------------------------------------------------------------
+// Llaves de acceso y códigos de recuperación (0027)
+// -----------------------------------------------------------------------------
+
+/// Opciones para iniciar sesión con una llave de acceso (sin correo).
+async fn iniciar_inicio_llave(State(e): State<AppState>) -> AppResult<Json<Ceremonia<OpcionesUso>>> {
+    Ok(Json(llaves::iniciar_inicio(&e).await?))
+}
+
+/// Verifica la llave y abre la sesión de su dueño (`estado`: `OK`).
+async fn completar_inicio_llave(
+    State(e): State<AppState>,
+    origen: Origen,
+    Json(p): Json<PresentacionLlave>,
+) -> AppResult<Json<ResultadoLogin>> {
+    Ok(Json(llaves::completar_inicio(&e, p.ceremony_id, &p.credential, &origen).await?))
+}
+
+/// Las llaves activas de quien pregunta.
+async fn listar_llaves(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ListaLlaves>> {
+    Ok(Json(llaves::listar(&e.pool, &u).await?))
+}
+
+/// Opciones para registrar una llave (pide la verificación reforzada).
+async fn iniciar_registro_llave(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Ceremonia<OpcionesRegistro>>> {
+    Ok(Json(llaves::iniciar_registro(&e, &u).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegistroLlave {
+    ceremony_id: Uuid,
+    /// "iPhone de Ana", "YubiKey": de 1 a 60 caracteres.
+    name: String,
+    credential: RespuestaRegistroLlave,
+}
+
+/// Verifica y guarda la llave nueva.
+async fn completar_registro_llave(
+    State(e): State<AppState>,
+    u: Usuario,
+    origen: Origen,
+    Json(r): Json<RegistroLlave>,
+) -> AppResult<(StatusCode, Json<LlaveVista>)> {
+    let llave = llaves::completar_registro(&e, &u, r.ceremony_id, &r.name, &r.credential, &origen).await?;
+    Ok((StatusCode::CREATED, Json(llave)))
+}
+
+/// Revoca una llave (pide la verificación reforzada).
+async fn revocar_llave(
+    State(e): State<AppState>,
+    u: Usuario,
+    origen: Origen,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    llaves::revocar(&e, &u, id, &origen).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Cuántos códigos de recuperación le quedan a quien pregunta.
+async fn estado_codigos(State(e): State<AppState>, u: Usuario) -> AppResult<Json<EstadoCodigos>> {
+    Ok(Json(recuperacion::estado(&e.pool, &u).await?))
+}
+
+/// Ocho códigos nuevos (reemplazan a los anteriores), una sola vez: la
+/// respuesta no se guarda en cachés.
+async fn generar_codigos(
+    State(e): State<AppState>,
+    u: Usuario,
+    origen: Origen,
+) -> AppResult<(StatusCode, [(header::HeaderName, &'static str); 1], Json<CodigosNuevos>)> {
+    let codigos = recuperacion::generar_para(&e, &u, &origen).await?;
+    Ok((StatusCode::CREATED, [(header::CACHE_CONTROL, "no-store")], Json(codigos)))
 }
 
 /// Con qué se verifica esta sesión y si ya tiene una ventana abierta.

@@ -246,7 +246,7 @@ pub async fn guardar_preferencias(
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct EventoVista {
     pub id: i64,
-    /// `INICIO_SESION`, `CONTRASENA_CAMBIADA`... (catálogo de 0010 y 0019).
+    /// `INICIO_SESION`, `CONTRASENA_CAMBIADA`, `PASSKEY_REGISTRADA`... (catálogo de 0010, 0019 y siguientes).
     pub evento: String,
     pub ocurrido_en: DateTime<Utc>,
     pub ip: Option<String>,

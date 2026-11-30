@@ -155,7 +155,10 @@ async fn sin_ventana_no_sale_dinero_ni_cambian_los_beneficiarios(pool: PgPool) {
 
     assert_eq!(
         b.estado_step_up(&token).await,
-        json!({ "metodo": "CONTRASENA", "valido_hasta": null, "segundos_restantes": 0, "vigencia_segundos": 300 })
+        json!({
+            "metodo": "CONTRASENA", "metodos": ["CONTRASENA"], "valido_hasta": null, "segundos_restantes": 0,
+            "vigencia_segundos": 300,
+        })
     );
     let (s, cuentas) = b.llamar("GET", "/api/v1/wealth/linked-accounts", Some(&token), None).await;
     assert_eq!(s, StatusCode::OK, "{cuentas}");

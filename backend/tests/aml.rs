@@ -2079,6 +2079,9 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
         // Rastreador SPEI y aclaraciones (0025).
         "/api/v1/wealth/spei/transfers",
         "/api/v1/wealth/spei/disputes",
+        // Llaves de acceso y códigos de recuperación (0027).
+        "/api/v1/auth/passkeys",
+        "/api/v1/auth/recovery-codes",
     ] {
         let (s, cuerpo) = api.llamar_crudo("GET", ruta, Some(&tok_ana), None).await;
         assert_eq!(s, StatusCode::OK, "{ruta}");

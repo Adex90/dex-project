@@ -1,10 +1,11 @@
 //! Sesiones por dispositivo (migración 0019).
 //!
-//! Cada inicio de sesión (contraseña, segundo factor, alta de la cuenta o
-//! activación del segundo factor) abre una fila en `kyc.sesiones`, y el token
-//! de acceso lleva su id (`sid`). En cada petición, además de lo que ya revisa
-//! [`super::validar_contra_bd`] (rol, revocación total, bloqueo, segundo
-//! factor), la sesión del token debe seguir vigente:
+//! Cada inicio de sesión (contraseña, segundo factor, código de recuperación,
+//! llave de acceso, alta de la cuenta o activación del segundo factor) abre
+//! una fila en `kyc.sesiones`, y el token de acceso lleva su id (`sid`). En
+//! cada petición, además de lo que ya revisa [`super::validar_contra_bd`]
+//! (rol, revocación total, bloqueo, segundo factor), la sesión del token debe
+//! seguir vigente:
 //!
 //! - **no revocada**: el cliente la cerró (`/auth/logout`), la cerró desde otro
 //!   dispositivo, cerró todas las demás, cambió o restableció la contraseña,
@@ -247,6 +248,34 @@ pub(crate) async fn abrir_en(
     origen: &Origen,
     iat: Option<i64>,
 ) -> AppResult<Sesion> {
+    insertar(tx, estado, Apertura { cliente_id, rol, mfa, origen, iat, evento: "INICIO_SESION" }).await
+}
+
+/// La sesión de un inicio con llave de acceso ([`super::llaves`]): con el
+/// segundo factor verificado y INICIO_SESION_PASSKEY en la bitácora (la base
+/// de datos exige que la llave se haya usado en esta misma transacción).
+pub(crate) async fn abrir_con_llave_en(
+    tx: &mut Tx,
+    estado: &AppState,
+    cliente_id: Uuid,
+    rol: RolUsuario,
+    origen: &Origen,
+) -> AppResult<Sesion> {
+    insertar(tx, estado, Apertura { cliente_id, rol, mfa: true, origen, iat: None, evento: "INICIO_SESION_PASSKEY" })
+        .await
+}
+
+struct Apertura<'a> {
+    cliente_id: Uuid,
+    rol: RolUsuario,
+    mfa: bool,
+    origen: &'a Origen,
+    iat: Option<i64>,
+    evento: &'static str,
+}
+
+async fn insertar(tx: &mut Tx, estado: &AppState, a: Apertura<'_>) -> AppResult<Sesion> {
+    let Apertura { cliente_id, rol, mfa, origen, iat, evento } = a;
     let sid = Uuid::new_v4();
     let (token, expira_en) = match iat {
         Some(iat) => estado.jwt.emitir_desde(cliente_id, rol, mfa, sid, iat)?,
@@ -264,8 +293,8 @@ pub(crate) async fn abrir_en(
     .bind(origen.ip.map(|i| i.to_string()))
     .execute(&mut **tx)
     .await?;
-    registrar(tx, &Evento::de(cliente_id, "INICIO_SESION", origen).sesion(sid)).await?;
-    tracing::info!(target: "auth", %cliente_id, %sid, ?rol, mfa, "sesión abierta");
+    registrar(tx, &Evento::de(cliente_id, evento, origen).sesion(sid)).await?;
+    tracing::info!(target: "auth", %cliente_id, %sid, ?rol, mfa, evento, "sesión abierta");
     Ok(Sesion { token, expira_en, cliente_id, rol, sesion_id: sid })
 }
 

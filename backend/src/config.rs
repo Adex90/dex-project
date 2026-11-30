@@ -28,6 +28,8 @@ pub struct Config {
     /// Cifrado de los secretos TOTP en reposo.
     pub mfa: ConfigMfa,
     pub frontend_origin: String,
+    /// Llaves de acceso (WebAuthn, 0027).
+    pub webauthn: ConfigWebauthn,
     /// Habilita depósitos simulados por el propio cliente (solo con KYC
     /// verificado). Nunca en producción.
     pub modo_demo: bool,
@@ -70,6 +72,112 @@ pub struct ConfigMfa {
     /// usa para volver a cifrar durante una rotación.
     pub clave: Option<Clave>,
     pub clave_anterior: Option<Clave>,
+}
+
+/// Llaves de acceso (WebAuthn, migración 0027): el sitio al que pertenecen y
+/// las páginas desde las que se usan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigWebauthn {
+    /// RP ID: el dominio de las llaves (`WEBAUTHN_RP_ID`; por omisión, el host
+    /// de `FRONTEND_ORIGIN`). Cada llave queda atada a él: cambiarlo deja
+    /// inservibles las ya registradas.
+    pub rp_id: String,
+    /// El nombre del sitio que muestra el sistema al registrar una llave
+    /// (`WEBAUTHN_RP_NOMBRE`).
+    pub rp_nombre: String,
+    /// Orígenes exactos de las páginas que registran y usan las llaves
+    /// (`WEBAUTHN_ORIGENES`, separados por comas; por omisión,
+    /// `FRONTEND_ORIGIN`). Su host es el RP ID o un subdominio suyo.
+    pub origenes: Vec<String>,
+}
+
+impl ConfigWebauthn {
+    /// Valida y completa lo que venga del entorno.
+    pub fn nueva(
+        frontend_origin: &str,
+        rp_id: Option<&str>,
+        origenes: Option<&str>,
+        rp_nombre: Option<&str>,
+    ) -> anyhow::Result<Self> {
+        let origenes: Vec<String> = match origenes {
+            Some(lista) => lista.split(',').map(str::trim).filter(|o| !o.is_empty()).map(String::from).collect(),
+            None => vec![frontend_origin.trim().to_owned()],
+        };
+        if origenes.is_empty() {
+            bail!("WEBAUTHN_ORIGENES no tiene ningún origen");
+        }
+        let mut normalizados = Vec::with_capacity(origenes.len());
+        let mut hosts = Vec::with_capacity(origenes.len());
+        for origen in &origenes {
+            let (normalizado, host, seguro) = origen_web(origen)
+                .with_context(|| format!("WEBAUTHN_ORIGENES (o FRONTEND_ORIGIN): {origen} no es un origen"))?;
+            if !seguro {
+                tracing::warn!(
+                    origen = %normalizado,
+                    "las llaves de acceso piden HTTPS (salvo en localhost): el navegador no las ofrecerá en este origen"
+                );
+            }
+            normalizados.push(normalizado);
+            hosts.push(host);
+        }
+        let rp_id = match rp_id.map(str::trim).filter(|r| !r.is_empty()) {
+            Some(r) => r.to_ascii_lowercase(),
+            None => hosts[0].clone(),
+        };
+        if !es_dominio(&rp_id) {
+            bail!("WEBAUTHN_RP_ID debe ser un dominio (no una IP ni una URL): {rp_id}");
+        }
+        for (origen, host) in normalizados.iter().zip(&hosts) {
+            if *host != rp_id && !host.ends_with(&format!(".{rp_id}")) {
+                bail!("el origen {origen} no es del dominio WEBAUTHN_RP_ID ({rp_id}) ni de un subdominio suyo");
+            }
+        }
+        let rp_nombre = rp_nombre.map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Synthetic Capital");
+        if rp_nombre.chars().count() > 64 || rp_nombre.chars().any(char::is_control) {
+            bail!("WEBAUTHN_RP_NOMBRE: de 1 a 64 caracteres, sin caracteres de control");
+        }
+        Ok(Self { rp_id, rp_nombre: rp_nombre.to_owned(), origenes: normalizados })
+    }
+}
+
+/// `esquema://host[:puerto]` como lo escribe el navegador en `clientDataJSON`
+/// (minúsculas, sin `/` final): el origen normalizado, su host y si es un
+/// contexto seguro (HTTPS, o HTTP en localhost).
+fn origen_web(origen: &str) -> anyhow::Result<(String, String, bool)> {
+    let origen = origen.trim().trim_end_matches('/').to_ascii_lowercase();
+    let (esquema, resto) = origen.split_once("://").context("falta el esquema")?;
+    if esquema != "https" && esquema != "http" {
+        bail!("el esquema debe ser https (o http en localhost)");
+    }
+    if resto.is_empty() || resto.contains(['/', '?', '#', '@', ' ']) {
+        bail!("solo esquema, host y puerto");
+    }
+    let (host, puerto) = match resto.rsplit_once(':') {
+        Some((h, p)) if !h.contains(':') => (h, Some(p)),
+        Some(_) => bail!("una IP v6 no sirve de RP ID"),
+        None => (resto, None),
+    };
+    if let Some(p) = puerto {
+        if p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit()) {
+            bail!("puerto inválido");
+        }
+    }
+    let seguro = esquema == "https" || host == "localhost" || host.ends_with(".localhost");
+    Ok((origen.clone(), host.to_owned(), seguro))
+}
+
+/// Un nombre de dominio (lo que admite un RP ID): etiquetas de letras,
+/// dígitos y guiones, con al menos una letra (una IP no es un dominio).
+fn es_dominio(texto: &str) -> bool {
+    !texto.is_empty()
+        && texto.len() <= 253
+        && texto.bytes().any(|b| b.is_ascii_lowercase())
+        && texto.split('.').all(|etiqueta| {
+            (1..=63).contains(&etiqueta.len())
+                && etiqueta.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && !etiqueta.starts_with('-')
+                && !etiqueta.ends_with('-')
+        })
 }
 
 /// Onboarding y KYC biométrico.
@@ -464,6 +572,7 @@ impl Config {
             }
         }
         let database_url_propietario = var("DATABASE_URL_PROPIETARIO")?;
+        let frontend_origin = var("FRONTEND_ORIGIN")?.unwrap_or_else(|| "http://localhost:3000".into());
         let database_url = match (var("DATABASE_URL")?, uso) {
             (Some(url), _) => url,
             (None, Uso::Migracion) => {
@@ -500,7 +609,13 @@ impl Config {
                 }
                 ConfigMfa { clave, clave_anterior }
             },
-            frontend_origin: var("FRONTEND_ORIGIN")?.unwrap_or_else(|| "http://localhost:3000".into()),
+            frontend_origin: frontend_origin.clone(),
+            webauthn: ConfigWebauthn::nueva(
+                &frontend_origin,
+                var("WEBAUTHN_RP_ID")?.as_deref(),
+                var("WEBAUTHN_ORIGENES")?.as_deref(),
+                var("WEBAUTHN_RP_NOMBRE")?.as_deref(),
+            )?,
             modo_demo,
             migrar_al_inicio: var_o("MIGRAR_AL_INICIO", true)?,
             arranque_al_inicio: var_o("ARRANQUE_AL_INICIO", true)?,
@@ -636,6 +751,11 @@ impl Config {
             jwt_ttl_personal_minutos: 30,
             mfa: ConfigMfa { clave: Some(Clave(*b"clave-de-pruebas-mfa-32-bytes!!!")), clave_anterior: None },
             frontend_origin: "http://localhost:3000".into(),
+            webauthn: ConfigWebauthn {
+                rp_id: "localhost".into(),
+                rp_nombre: "Synthetic Capital".into(),
+                origenes: vec!["http://localhost:3000".into()],
+            },
             modo_demo: true,
             migrar_al_inicio: false,
             arranque_al_inicio: false,
@@ -677,7 +797,47 @@ impl Config {
 mod pruebas {
     use std::{collections::HashMap, path::PathBuf};
 
-    use super::{validar_secreto_jwt, valor, Cuota, LoginAplicacion, MAX_ARCHIVO};
+    use super::{validar_secreto_jwt, valor, ConfigWebauthn, Cuota, LoginAplicacion, MAX_ARCHIVO};
+
+    #[test]
+    fn las_llaves_de_acceso_toman_el_dominio_del_frontend() {
+        let c = ConfigWebauthn::nueva("https://Bank.Example.mx/", None, None, None).unwrap();
+        assert_eq!(c.rp_id, "bank.example.mx");
+        assert_eq!(c.origenes, ["https://bank.example.mx"]);
+        assert_eq!(c.rp_nombre, "Synthetic Capital");
+        let c = ConfigWebauthn::nueva("http://localhost:3000", None, None, None).unwrap();
+        assert_eq!((c.rp_id.as_str(), c.origenes[0].as_str()), ("localhost", "http://localhost:3000"));
+        // Un dominio padre y dos orígenes suyos.
+        let c = ConfigWebauthn::nueva(
+            "https://app.example.mx",
+            Some("example.mx"),
+            Some("https://app.example.mx, https://example.mx:8443"),
+            Some("Banco"),
+        )
+        .unwrap();
+        assert_eq!(c.origenes, ["https://app.example.mx", "https://example.mx:8443"]);
+        assert_eq!(c.rp_nombre, "Banco");
+    }
+
+    #[test]
+    fn rechaza_un_rp_id_que_no_cubre_sus_origenes() {
+        for (frontend, rp_id, origenes) in [
+            ("https://bank.example.mx", Some("otro.mx"), None),
+            ("https://bank.example.mx", Some("ample.mx"), None),
+            ("https://bank.example.mx", None, Some("https://bank.example.mx,https://evil.example")),
+            ("https://127.0.0.1", None, None),
+            ("https://bank.example.mx/app", None, None),
+            ("bank.example.mx", None, None),
+            ("ftp://bank.example.mx", None, None),
+            ("https://bank.example.mx", Some("https://bank.example.mx"), None),
+            ("https://bank.example.mx", None, Some(" , ")),
+        ] {
+            assert!(
+                ConfigWebauthn::nueva(frontend, rp_id, origenes, None).is_err(),
+                "{frontend} {rp_id:?} {origenes:?}"
+            );
+        }
+    }
 
     #[test]
     fn una_cuota_en_cero_se_rechaza() {

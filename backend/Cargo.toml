@@ -57,6 +57,9 @@ aes-gcm = "0.10"
 qrcodegen = "1"
 # Comparaciones en tiempo constante (códigos TOTP, hashes de tokens).
 subtle = "2"
+# Firmas de las llaves de acceso (WebAuthn: ES256, EdDSA, RS256). Ya entraba
+# con jsonwebtoken y rustls; nunca el crate `rsa` (ver .cargo/audit.toml).
+ring = "0.17"
 # Secretos descifrados que se borran de la memoria al soltarlos.
 zeroize = "1"
 

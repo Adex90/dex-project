@@ -40,6 +40,14 @@ pub enum AppError {
     /// Token parcial (desafío MFA o de inscripción) vencido, revocado o ajeno.
     #[error("el inicio de sesión venció; vuelve a iniciar sesión")]
     DesafioVencido,
+    /// Inicio de sesión con una llave de acceso desconocida, revocada o que
+    /// no se pudo verificar (0027). No dice cuál de las tres.
+    #[error("esa llave de acceso no es válida para este sitio o fue revocada")]
+    PasskeyRechazada,
+    /// Código de recuperación incorrecto, ya usado o reemplazado (0027), en el
+    /// segundo paso del inicio de sesión.
+    #[error("el código de recuperación no es válido o ya se usó")]
+    CodigoRecuperacionInvalido,
     /// Acción sensible (sacar dinero de la cuenta, cambiar los beneficiarios)
     /// sin una verificación reforzada reciente en esta sesión (0022): antes,
     /// `POST /auth/step-up`.
@@ -122,6 +130,8 @@ impl AppError {
             Self::MfaRequerido => "MFA_REQUERIDO",
             Self::CodigoMfaInvalido => "CODIGO_MFA_INVALIDO",
             Self::DesafioVencido => "DESAFIO_MFA_VENCIDO",
+            Self::PasskeyRechazada => "PASSKEY_RECHAZADA",
+            Self::CodigoRecuperacionInvalido => "CODIGO_RECUPERACION_INVALIDO",
             Self::StepUpRequerido => "STEP_UP_REQUERIDO",
             Self::CredencialRechazada { codigo, .. } => codigo,
             Self::NoEncontrado(_) => "NO_ENCONTRADO",
@@ -139,9 +149,12 @@ impl AppError {
 
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::NoAutenticado | Self::CredencialesInvalidas(_) | Self::CodigoMfaInvalido | Self::DesafioVencido => {
-                StatusCode::UNAUTHORIZED
-            }
+            Self::NoAutenticado
+            | Self::CredencialesInvalidas(_)
+            | Self::CodigoMfaInvalido
+            | Self::DesafioVencido
+            | Self::PasskeyRechazada
+            | Self::CodigoRecuperacionInvalido => StatusCode::UNAUTHORIZED,
             Self::Prohibido | Self::MfaRequerido | Self::StepUpRequerido => StatusCode::FORBIDDEN,
             Self::NoEncontrado(_) => StatusCode::NOT_FOUND,
             Self::Validacion(_) => StatusCode::BAD_REQUEST,
@@ -225,6 +238,19 @@ fn es_invariante(codigo: &str) -> bool {
             | "AVISO_TRANSICION"
             | "AVISO_CERRADO"
             | "ACLARACION_INCOHERENTE"
+            // Llaves de acceso y códigos de recuperación (0027): el backend
+            // solo es cliente, comprueba la llave y el contador bajo un lock,
+            // gasta cada desafío con su filtro y escribe 8 códigos por generación.
+            | "SOLO_CLIENTES"
+            | "PASSKEY_INCOHERENTE"
+            | "PASSKEY_CONTADOR"
+            | "PASSKEY_REVOCADA"
+            | "DESAFIO_USADO"
+            | "DESAFIO_VENCIDO"
+            | "DESAFIO_VIGENTE"
+            | "LOTE_INCOMPLETO"
+            | "LOTE_CERRADO"
+            | "CODIGO_USADO"
     ) || codigo.ends_with("_INMUTABLE")
 }
 
@@ -304,7 +330,10 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             AppError::negocio("RESTRICCION_VIOLADA", format!("la operación viola la restricción {restriccion}"))
         }),
         // unique_violation
-        "23505" => Some(if restriccion.starts_with("ux_designaciones") {
+        "23505" => Some(if restriccion.starts_with("ux_credenciales_webauthn") {
+            // Un autenticador que ya registró esa misma llave (0027).
+            AppError::conflicto("PASSKEY_YA_REGISTRADA", "esa llave de acceso ya está registrada")
+        } else if restriccion.starts_with("ux_designaciones") {
             // Dos guardados de beneficiarios sobre la misma versión: gana uno.
             AppError::conflicto(
                 "DESIGNACION_DESACTUALIZADA",
