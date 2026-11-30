@@ -446,9 +446,19 @@ what the module waits on. They do not change its scope.
     checklist of the server's rules, and the authenticator code when
     two-step verification is on); the inactivity timeout (5, 15, 30 or 60
     minutes, saved on pick); two-step verification's status, with a way to
-    turn it on that reuses `/auth/mfa-setup` outside the dashboard; passkey
-    readiness for Face ID, Touch ID or Windows Hello, read from the browser
-    (status only); and the security log in words.
+    turn it on that reuses `/auth/mfa-setup` outside the dashboard; and the
+    security log in words.
+  - Passkeys and recovery codes (migration 0027, README "Passkeys and
+    recovery codes"): the Passkeys panel adds a passkey under a name (Face
+    ID, Touch ID, Windows Hello or a security key; the step-up check comes
+    first), lists each with where it was added, its last use and whether its
+    provider syncs it, and removes one after asking. The Recovery codes
+    panel generates eight single-use codes, shows them once with Copy and
+    Download, counts the ones left and asks before replacing a set. The
+    sign-in page has "Sign in with a passkey" (no email or password), and
+    its two-step screen takes a recovery code when the phone is out of
+    reach. Every registration, removal, generation and use is in the
+    security log, written by the database.
   - The contract (migration 0019, README "Security Center: per-device
     sessions"): `POST /api/v1/auth/password/change` counts every try toward
     the sign-in lockout before verifying, requires the new password to
@@ -462,10 +472,18 @@ what the module waits on. They do not change its scope.
     from Security on a phone, the inactivity sign-out on a fake clock) and
     the AML e2e (a frozen client's Security tab and its API reads carry no
     tipping-off words).
-  - Left: registering and signing in with passkeys (WebAuthn: the backend
-    has no credential storage yet), moving two-step verification to a new
-    phone without support, and recovery codes. The card PIN lives with the
-    card preview (module 14).
+  - Tests (0027): `tests/db/0027_llaves_acceso_recuperacion.sql`,
+    `backend/tests/llaves.rs` (a software authenticator), unit tests of the
+    WebAuthn verifier (ES256, EdDSA, an RS256 vector) and the CBOR reader,
+    `lib/webauthn.test.ts`, `lib/recovery-codes.test.ts`, the smoke e2e on
+    Chromium's virtual authenticator (add, codes shown once and downloaded,
+    sign in with the passkey alone, a check that asks for it, remove) and the
+    AML e2e (the new reads carry no tipping-off words).
+  - Left: moving two-step verification to a new phone without support (a
+    recovery code or a passkey now covers a lost phone at the checks, but
+    replacing the TOTP device still goes through support), and the
+    attestation of particular authenticator models for staff. The card PIN
+    lives with the card preview (module 14).
 - [x] **21. Advanced Session Management** (Active devices, remote logout)
   - Every sign-in is now a row in `kyc.sesiones` and its token carries the
     row's id; each request checks the row is not revoked, not expired and
@@ -492,9 +510,12 @@ what the module waits on. They do not change its scope.
     showing the user agent's version.
 - [x] **22. Step-Up Authentication** (Forced biometrics on anomalous withdrawals)
   - "Confirm it's you" (`components/security/step-up-modal.tsx`), right
-    before money leaves the account or the beneficiaries change: the 6-digit
-    code from the authenticator app when two-step verification is on, else
-    the account password. A right answer opens a 5-minute window on that
+    before money leaves the account, the beneficiaries change or a passkey
+    or recovery code is added or removed: the strongest credential the
+    client has (migration 0027). A passkey first (one tap, then the
+    device's biometrics or PIN); else the 6-digit code from the
+    authenticator app; a recovery code as the fallback for either; the
+    account password only without a passkey or two-step verification. A right answer opens a 5-minute window on that
     session only; the action that was waiting goes on by itself, with the
     same idempotency key, so it cannot run twice. Within the window the next
     sensitive action asks nothing.
@@ -514,8 +535,12 @@ what the module waits on. They do not change its scope.
   - The gate (`components/security/step-up-provider.tsx`, in the dashboard
     shell) wraps the withdrawal drawer's Confirm and the beneficiaries' Save:
     the request goes as it is and opens the check only if the server asks.
-  - Endpoints: `GET /api/v1/auth/step-up` (method and open window),
-    `POST /api/v1/auth/step-up` (`{ "codigo" }` or `{ "password" }`).
+  - Endpoints: `GET /api/v1/auth/step-up` (the preferred method, every
+    accepted one and the open window), `POST /api/v1/auth/step-up/passkey`
+    (a passkey ceremony bound to the session), `POST /api/v1/auth/step-up`
+    (`{ "codigo" }`, `{ "codigo_recuperacion" }`, `{ "password" }` or
+    `{ "passkey": { ceremony_id, credential } }`). A refused passkey does not
+    count toward the lockout.
   - Tests: `tests/db/0022_verificacion_reforzada.sql`,
     `backend/tests/step_up.rs` (every guarded route, the lockout, single-use
     codes, expiry, one window per session), `backend/tests/aml.rs` (no
@@ -523,9 +548,9 @@ what the module waits on. They do not change its scope.
     password before a withdrawal, the beneficiaries' first save asking and
     the next not, another device needing its own check, two-step asking for
     the code) and the AML e2e.
-  - Left: platform biometrics (WebAuthn passkeys) as the check, risk-based
-    prompts from the AML engine's signals instead of every time, and an
-    email notice when a check locks the account.
+  - Left: risk-based prompts from the AML engine's signals instead of every
+    time, requiring a passkey or two-step verification before a first
+    withdrawal, and an email notice when a check locks the account.
 
 ## Phase 5: Compliance & Transparency
 

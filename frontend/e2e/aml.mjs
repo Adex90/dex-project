@@ -758,17 +758,25 @@ try {
   await openTab(cp, "Security");
   await cp.getByTestId("session-row").first().waitFor();
   await cp.getByTestId("security-event").first().waitFor();
+  // Passkeys and recovery codes (migration 0027) load with the rest.
+  await cp.getByTestId("passkeys-empty").waitFor();
+  await cp.getByTestId("recovery-generate").waitFor();
   const securityReads = await Promise.all(
-    ["/api/v1/auth/sessions", "/api/v1/auth/security/events", "/api/v1/auth/security/preferences"].map((path) =>
-      pageFetch(cp, "GET", path),
-    ),
+    [
+      "/api/v1/auth/sessions",
+      "/api/v1/auth/security/events",
+      "/api/v1/auth/security/preferences",
+      "/api/v1/auth/passkeys",
+      "/api/v1/auth/recovery-codes",
+      "/api/v1/auth/step-up",
+    ].map((path) => pageFetch(cp, "GET", path)),
   );
   check(
     securityReads.every((r) => r.status === 200) &&
       !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
         JSON.stringify(securityReads.map((r) => r.body)),
       ),
-    "the client's sessions, security log and preferences carry no AML wording",
+    "the client's sessions, security log, preferences, passkeys, recovery codes and step-up methods carry no AML wording",
     securityReads.map((r) => r.body),
   );
   check(

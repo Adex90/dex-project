@@ -109,10 +109,11 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
 | Statements and trade confirmations show only what the ledgers hold | Same code on both: `GET /api/v1/wealth/documentos` derives every document on read, in one `REPEATABLE READ` snapshot as `sc_cliente` under RLS, from `mercado.ordenes` and the IFPE ledger; nothing is stored, so nothing can drift. A confirmation's reference is its order's hash in the market ledger; a statement's is the SHA-256 of its content (SC-EDC-v1). The reserve seal is the first published cut whose anchors cover the document. Funds on hold appear only in the closing breakdown, with the neutral copy | Same | `tests/documentos.rs`, smoke and AML e2e (Appendix C) |
 | A W-8BEN is only what the verified file says, signed by its holder, and every certification is an immutable, chained version in the client's security log; a year's tax rates never change once published | Same code on both: each certification is a new version in `kyc.formularios_w8ben` (migration `0021`). The database copies Part I from the verified KYC file, requires the three Part III statements and a signature equal to the legal name (normalized with ICU), sets the version, signing time, validity (December 31 of the third year after signing) and hash (SC-W8BEN-v1, chained), refuses unverified clients, businesses, US persons and non-residents, and writes `W8BEN_CERTIFICADO` to the append-only security log in the same transaction (`sc_kyc` may write only that and the 0020 event). Rows are immutable; the backend recomputes the chain on every read. `kyc.parametros_fiscales` holds one immutable row per fiscal year. The tax summary and the CSV are derived on read from the ledgers, as `sc_cliente` under RLS | Same | `tests/impuestos.rs`, `tests/db/0021_centro_fiscal.sql`, smoke e2e (Appendix C) |
 | No request field outside the API contract is accepted | Same code on both: `deny_unknown_fields` on every body and query type (400 `VALIDACION`) | Same | `tests/entrada.rs` (source scan and HTTP) |
-| Money leaves an account, and its beneficiaries change, only from a session that confirmed a credential in the last five minutes | Same code on both: `/wealth/withdraw`, `/ifpe/retiros`, `/ifpe/transferencias`, `/spei/transfer` and saving the beneficiaries answer 403 `STEP_UP_REQUERIDO` without a step-up window on the request's own session, before touching anything (migration `0022`). `POST /auth/step-up` checks the authenticator code (two-step on) or the password, counted in the sign-in lockout before verifying; the try that locks the account closes the session; a code works once. The window (`kyc.sesiones.step_up_valido_hasta`) is set only by the database (now + 5 minutes, never past the session's expiry, only on a live session), and each one opened is written to the append-only security log by a trigger, with the request's IP and device. The database refuses a beneficiary designation whose session has no open window | Same | `tests/step_up.rs`, `tests/db/0022_verificacion_reforzada.sql`, smoke and AML e2e (Appendix C) |
+| Money leaves an account, and its beneficiaries change, only from a session that confirmed a credential in the last five minutes | Same code on both: `/wealth/withdraw`, `/ifpe/retiros`, `/ifpe/transferencias`, `/spei/transfer` and saving the beneficiaries answer 403 `STEP_UP_REQUERIDO` without a step-up window on the request's own session, before touching anything (migration `0022`). `POST /auth/step-up` checks the strongest credential the client has (migration `0027`): a passkey, else the authenticator code, a recovery code as their fallback, the password only without either; codes and passwords count in the sign-in lockout before verifying; the try that locks the account closes the session; a code works once. The window (`kyc.sesiones.step_up_valido_hasta`) is set only by the database (now + 5 minutes, never past the session's expiry, only on a live session), and each one opened is written to the append-only security log by a trigger, with the request's IP and device. The database refuses a beneficiary designation whose session has no open window | Same | `tests/step_up.rs`, `tests/db/0022_verificacion_reforzada.sql`, smoke and AML e2e (Appendix C) |
 | A savings plan buys only on its own calendar, through every check of a market order, and its terms never change | Same code on both: each due purchase runs in the trigger engine's pass as a market buy (account lock, KYC, an active vault, an open and offered asset, the cash for the amount, AML on `COMPRA_MERCADO` before any write, the same ledger writer) with the key `plan:<plan>:<period>` (migration `0023`). The database owns the calendar (9:00 a.m. Mexico City, every 7 or 14 days or the same day each month, always a future date next) and records a purchase only while the plan is active and due: made, with the order of that period whose terms are the plan's, or skipped, with the rule's code; an order with a plan key cannot commit without that record. Terms are immutable, cancelled is final, and every change and purchase is an immutable event written by a trigger. A rule that stops a purchase skips it and the plan carries on; nothing is held | Same | `tests/planes.rs`, `tests/db/0023_planes_ahorro.sql`, smoke and AML e2e (Appendix C) |
 | Price alerts, the watchlist and the order history move no money and tip no one off | Same code on both: a client's follows and price alerts are written with the account locked first (migration `0024`): at most 50 of each, a follow never updated, an alert born active on the side the catalog price has not reached, its terms immutable, triggered only when the catalog price meets the target (the database writes that price and the time) or cancelled, both final, never deleted. The trigger engine's pass marks the alerts reached, client by client. None needs KYC or refuses a frozen account (a refusal would tell); their client codes say `AVISO`, and the reads (`/market/watchlist`, `/market/alerts`, `/market/orders/history`) are made under the client's RLS and carry no compliance field | Same | `tests/seguimiento.rs`, `tests/aml.rs`, `tests/db/0024_seguimiento_alertas.sql`, smoke and AML e2e (Appendix C) |
 | SPEI clarifications are the client's own, one active per transfer, never edited or deleted, and nothing about them or about a returned SPEI tips anyone off | Same code on both: the database opens a clarification only for a verified client's own SPEI (an order of theirs, a deposit credited or returned to their account) within 90 days, one active per movement (a partial unique index) and 10 per client, with the case number and tracking key it sets (migration `0025`); the terms never change, the states only advance, closing needs a note it refuses if it names AML; each step is in the client's security log. The client's SPEI reads (`/wealth/spei/transfers`, `/spei/recibidos`, `/spei/transferencias`) never carry a returned deposit's cause or an internal reason; a frozen client opens clarifications like anyone | Same | `tests/aclaraciones.rs`, `tests/aml.rs`, `tests/db/0025_aclaraciones_spei.sql`, `tests/db/0026_avisos_spei.sql`, smoke and AML e2e (Appendix C) |
+| A passkey or recovery code belongs to one client, is registered and removed only from that client's own session after a fresh step-up, and a cloned passkey is refused | Same code on both: the backend verifies every WebAuthn ceremony (challenge spent once, allowed origin, our RP ID, user verification, the signature with `ring`, the signature counter) and the database repeats what it can (migration `0027`): registration, revocation and code generation only by a `CLIENTE` from a live session with an open step-up window; a use must advance the counter unless the authenticator never counts; nothing but a use and one revocation ever changes, nothing is deleted; exactly 8 hashed codes per set, each used once while its set is current. Triggers write each registration, revocation, generation and use to the append-only security log, and `sc_auth` cannot write those events without the change. Clients and auditors never read keys, credential ids or hashes | Same | `tests/llaves.rs`, `tests/db/0027_llaves_acceso_recuperacion.sql`, smoke and AML e2e (Appendix C) |
 | Least-privilege database identities | Service holds only `sc_app` (NOINHERIT, no owner rights); owner credentials only in the migrate task and with DBAs holding the `dba-tunnel` policy | Same, plus the schema owner is **not** a superuser (`deploy/postgres/10-schema-owner.sh`); the `postgres` superuser is break-glass only | `pg_authid` query in Appendix C |
 | Containers non-root, read-only, least capability, resource-limited | uid 65532, read-only rootfs, `drop ALL`, task CPU/memory | uid 65532 / 70 / 101, `read_only`, `cap_drop: ALL`, `no-new-privileges`, CPU/memory/PID limits | `docker inspect` in Appendix C |
 | No secret in code, images, environment or state the operator does not control | Secrets Manager (CMK); RDS manages and rotates the owner password; Terraform state is CMK-encrypted | Docker secrets files (0400, owned by the reading uid); services read them through `NAME_FILE` | No secret value in `docker inspect` or image history (Appendix C) |
@@ -957,6 +958,20 @@ production.
   ```
   The application itself cannot do this: with the second factor on, only the schema
   owner may turn it off or change its secret (migration 0010).
+- **A client lost every passkey and has no recovery codes** (a client with codes, or
+  with two-step verification, recovers alone: a code or the authenticator code
+  confirms the step-up, and the Security page removes the lost passkey). Clients still
+  sign in with their password; without a passkey the step-up asks for it again. After
+  verifying the person's identity out of band (and with a second approver), the DBA
+  revokes their passkeys. Each is recorded as `PASSKEY_REVOCADA` without a session,
+  which the client's log shows as "Passkey removed by support":
+  ```bash
+  sudo scripts/db-client.sh -- -v ON_ERROR_STOP=1 -c \
+    "UPDATE kyc.credenciales_webauthn SET revocada_en = now()
+      WHERE revocada_en IS NULL
+        AND cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'client@example.mx')"
+  ```
+  Only the schema owner can revoke without the client's session (migration 0027).
 - **Forgotten password:** the person uses "Forgot your password?". The link works once,
   expires in 30 minutes and revokes every session; two-step verification stays on.
   Until an email provider is connected (§12), production sends no link; support
@@ -1294,6 +1309,39 @@ following to operations.
     a returned deposit's cause and reason: they could name the blocked
     persons list. An integration that read them from those routes uses the
     operator's routes.
+- **Migration `0027`** (passkeys and recovery codes) adds five tables in
+  `kyc` (`usuarios_webauthn`, `credenciales_webauthn`, `desafios_webauthn`,
+  `lotes_recuperacion`, `codigos_recuperacion`) with their triggers, indexes,
+  RLS and grants, seven events in the security log's catalog (its CHECK is
+  replaced, which reads that table once) and a RESTRICTIVE insert policy for
+  `sc_auth` on the log. No existing table is rewritten and no row changes.
+
+  Order: **migrate, then the backend, then the frontend.**
+  - An old backend on a migrated database keeps working: it never touches
+    the new tables, and the new policy only concerns the new events.
+  - The new backend needs the migration: every step-up check reads the new
+    tables.
+  - The new frontend against an old backend cannot load the Security page
+    (the passkeys and codes answer 404), and "Sign in with a passkey" fails
+    with a message. Deploy the backend first.
+  - **Set the RP ID before the first client adds a passkey.** It defaults to
+    the host of `FRONTEND_ORIGIN` (the public host name). If the app may
+    later move to a subdomain, set `WEBAUTHN_RP_ID` to the registrable
+    parent now: every passkey is bound to the RP ID, and changing it makes
+    all of them useless (clients would sign in with their password and add
+    new ones). `WEBAUTHN_ORIGENES` lists any other exact origin allowed (a
+    second front end of the same domain); the backend refuses to start if
+    an origin is outside the RP ID. Passkeys need HTTPS (browsers allow
+    plain HTTP only on `localhost`).
+  - The passkey sign-in routes are under `/api/v1/auth/`, so the edge's auth
+    rate limit and the backend's own `auth` group apply. Expired ceremonies
+    are deleted a day later by the passkey sign-ins themselves (500 at a
+    time): nothing to schedule. The edge's `Permissions-Policy` restricts
+    WebUSB (`usb=()`), not WebAuthn: security keys keep working.
+  - From this release, a client with a passkey or two-step verification can
+    no longer confirm a withdrawal with the password alone (risk 35). An
+    integration that confirmed with `{ "password" }` gets 422
+    `PASSKEY_REQUERIDA` or `CODIGO_MFA_REQUERIDO` for such clients.
 
 ---
 
@@ -1327,7 +1375,7 @@ to the specific provisions.
 | # | Item | Impact | Mitigation now | Next step (owner) |
 |---|---|---|---|---|
 | 1 | **Password-reset email is simulated** (no email provider integrated): outside `MODO_DEMO` the link is neither sent nor logged | people who forget their password need support | support resets passwords through the DBA; the flow itself (hashed single-use token, 30 minutes, every session revoked, same answer for unknown emails) is implemented and tested | connect an email provider in the residency region to `backend/src/auth/correo.rs` (backend) — **launch blocker** |
-| 2 | Two-step verification is TOTP only: no recovery codes, no WebAuthn/passkeys (the Security page only reports whether a device could use a passkey) | a lost phone needs a DBA reset (identity check, second approver); a TOTP code can be phished in real time | replay protection, account lock after 5 failed codes or passwords, staff sessions of at most 30 minutes, every enrollment, code and reset in the immutable audit table; a client can sign out any device at once from the Security page | recovery codes and WebAuthn registration and sign-in (product, security, backend) |
+| 2 | Staff two-step verification is TOTP only (passkeys and recovery codes are for clients, migration `0027`), and a client's TOTP device is still moved by support | a staff member's lost phone needs a DBA reset (identity check, second approver); a TOTP code can be phished in real time | replay protection, account lock after 5 failed codes or passwords, staff sessions of at most 30 minutes, every enrollment, code and reset in the immutable audit table; clients can add phishing-resistant passkeys and keep recovery codes (a lost phone no longer blocks their checks); a client can sign out any device at once from the Security page | passkeys for staff with attestation of approved authenticator models, and moving a client's TOTP device without support (security, backend) |
 | 3 | The first enrollment trusts whoever holds the password | someone with a new staff member's initial password could bind their own authenticator | promotion and enrollment in the same ticket (§10.3); the audit table records each enrollment's IP | deliver initial credentials out of band; check the `MFA_ACTIVADO` event |
 | 4 | PostgreSQL logs DDL but not the data changes a DBA makes through the tunnel (for example a role change) | the database itself keeps no record of who changed what | CloudTrail and the connection log show who connected and when (§4.1); the ticket holds each statement and its output | pgaudit for the master user (database) |
 | 5 | Single-host topology: no high availability; recovery point = backup interval | an outage, or data loss since the last dump | encrypted daily dumps, off-site copies, tested restore | use AWS for production; WAL archiving (e.g. pgBackRest) if the single host must carry production |
@@ -1360,7 +1408,7 @@ to the specific provisions.
 | 32 | The tax treatment of the synthetic instruments is provisional: equities and funds are estimated at the art. 129 rate, commodities and fixed income go to the annual return; RFCs are not validated against the SAT's registry | an estimate could differ from what tax counsel decides for synthetic, unlisted instruments | the page and the Constancia preview say they are estimates, not a tax determination; the rates are data per year, cited by article | a tax opinion on the classification, and the SAT's RFC validation service at onboarding (legal, tax, backend) |
 | 33 | The Constancia de Retenciones is a preview: there is no CFDI de Retenciones (no PAC, no fiscal stamp), and real interest is not computed (it needs the INPC) | clients cannot file with the preview | the preview says it is not a CFDI; the CSV and the summary carry the nominal figures and their ledger hashes | issue the CFDI de Retenciones through a PAC after each year closes, with real interest from the INPC (backend, tax) |
 | 34 | The W-8BEN is collected electronically but not yet given to a US withholding agent, and its electronic signature has not been reviewed against the IRS requirements for electronic forms | the form may not be accepted by a US custodian as is | each version is immutable, chained and in the security log with its session, IP and device; Part I comes from the verified file | review the electronic signature process with US tax counsel, and transmit the forms when a US custodian exists (legal, backend) |
-| 35 | Without two-step verification, the step-up check before a withdrawal or a change of beneficiaries is the account password | an attacker with a stolen session **and** a phished password passes the check | with two-step verification on, only the authenticator code passes; every try counts in the sign-in lockout and the try that locks closes the session; every check, passed or failed, is in the security log with its IP and device; the Security page and the check itself invite clients to turn two-step on | passkeys (WebAuthn, the platform's biometrics) as the check, and two-step verification required before a first withdrawal (security, frontend, backend) |
+| 35 | **Narrowed by migration `0027`:** the step-up check is the account password only for a client with neither a passkey nor two-step verification | such a client's stolen session **and** phished password pass the check | the check takes the strongest credential enrolled: with a passkey, only the passkey (biometrics or PIN on the device, bound to our domain, so it cannot be phished) or a recovery code; with two-step on, the authenticator code or a recovery code; the password alone is refused; codes and passwords count in the sign-in lockout and the try that locks closes the session; every check, passed or failed, is in the security log with its IP and device; the Security page, the check and the sign-in page invite clients to add a passkey | require a passkey or two-step verification before a first withdrawal (security, frontend, backend) |
 | 36 | Withdrawals and transfers do not record the session that sent them, so the database cannot re-check their step-up window; the backend is the only guard there (beneficiaries are checked by both) | a backend defect that skipped the check would let a session without a fresh check send money | the check runs before anything else in each of the four routes and `tests/step_up.rs` covers every one; the AML and reserve guards in the database still apply | record the session on each outgoing order and require its window in the database, as for beneficiaries (backend, database) |
 | 37 | Savings plans have no market calendar: a purchase falls on its date, weekends and holidays included, and an asset that is not trading then skips it (`MERCADO_CERRADO`) instead of waiting for the next session | with live prices, a client's purchase on a market holiday is skipped, not deferred | prices are simulated and every asset trades in demo mode; a skipped purchase says why on the Vault, and the plan carries on at its next date | a trading calendar per asset and the purchase deferred to the next session (backend) |
 | 38 | A savings plan's purchases, and its skipped ones, send the client no notice (no email or push) | a client may learn only from the Vault that a purchase was skipped (not enough cash, the market closed) | the Vault shows the last purchase and why one was skipped, in neutral words; each purchase has its trade confirmation in the Document Inbox; every purchase, made or skipped, is an immutable event | notices before and after each purchase once item 1 is resolved (Push Notification Center, roadmap 30) |
@@ -1372,6 +1420,9 @@ to the specific provisions.
 | 44 | A clarification's resolution note is free text by the SPEI operator, and the client reads it: the database refuses AML words, but a paraphrase could still tip a client off | an operator could disclose an AML matter in other words | the note is required to close, 10 to 500 characters, refused by the database if it names AML, the UIF, a freeze, an alert, a suspicion or a risk; each note is kept with its case | resolution templates approved by compliance, and a second approval for notes on clients under review (compliance, backend) |
 | 45 | Clarifications have no staff console screen and no deadline tracking: operators work them through the API | an answer could come late (the LTOSF, art. 23, also bounds the time to answer) | the queue lists the active ones, oldest first; the client sees each step and the note; every step is in the immutable security log | a queue in the staff console with each case's due date and reminders (frontend, operations) |
 | 46 | A deposit that never reached the client's account has no record to open a clarification on: the Transfers page lists only SPEI that reached it | the client must contact support about a deposit that never arrived | the sending bank traces it with its tracking key; held notifications are in the operator's review queue (`/spei/en-revision`) | a clarification for a missing deposit, with the sender's tracking key and date (backend, frontend) |
+| 47 | Passkey attestation is `none`: any authenticator a browser offers is accepted (a synced passkey, a hardware key, a software one), and the `aaguid` is informative only | a client may keep a passkey in a weaker store (a password manager without hardware protection) or a synced one whose safety rests on the provider account (Apple, Google) | user verification (biometrics or PIN) is required on every use; a passkey is bound to our RP ID, so a look-alike site cannot use it; the signature counter refuses a cloned key that counts; each passkey shows whether it is synced and where it was added; any can be removed at once | attestation with an allowlist of authenticator models for staff and for high-value clients (security, backend) |
+| 48 | Recovery codes are shown once and kept by the client; a client who loses every passkey and every code (without two-step verification) needs support | such a client cannot confirm withdrawals until a DBA removes their passkeys | the codes are 80-bit random and stored only as hashes; a wrong code counts in the lockout; the panel offers Copy and Download and suggests codes after the first passkey; the DBA runbook (§10.3) needs an identity check and a second approver, and the log shows "Passkey removed by support" | an in-app identity re-verification (the KYC selfie) to remove lost passkeys without the DBA (product, backend) |
+| 49 | Safari asks for a recent tap before creating or using a passkey; the app fetches the ceremony first, and a slow network can let that tap expire | on such a device the first "Add a passkey" or "Use your passkey" may end with "cancelled or timed out" | nothing changes on a failed try; the second tap goes straight to the device (the step-up window is already open); the e2e suite runs on Chromium | prefetch the ceremony when the panel or the check opens (frontend) |
 
 ---
 
@@ -1845,6 +1896,109 @@ Vault's Watchlist and the Orders page):
     tipping-off words, and the three reads carry no AML wording; under
     review the client still unfollows, sets and cancels targets, and
     nothing says why.
+
+**Passkeys and recovery codes** (migration `0027`, `/api/v1/auth/passkeys/*`,
+`/api/v1/auth/recovery-codes*`, the step-up's new methods, the sign-in page and the
+Security page):
+
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (22 suites), the new `tests/db/0027_llaves_acceso_recuperacion.sql` (107
+  checks) included. It covers:
+  - structure, privileges and RLS: RLS on the five tables, RESTRICTIVE for the
+    client on the three it reads; the client and the auditor read names, dates
+    and uses, never public keys, credential ids, hashes or challenges; `sc_auth`
+    changes only a use and the revocation, never the time of a use; no other
+    application role writes;
+  - the log: `sc_auth` cannot write `PASSKEY_REGISTRADA`, `PASSKEY_REVOCADA`,
+    `INICIO_SESION_PASSKEY`, `CODIGOS_RECUPERACION_GENERADOS` or
+    `CODIGO_RECUPERACION_USADO` without the change in the same transaction; the
+    rejections it may write; an event outside the catalog is refused;
+  - the user handle: 32 bytes, one per client, never for staff, never changed or
+    deleted;
+  - registering: from the client's own live session with an open window only (not
+    without a window, from another client's session, from an expired one, or for
+    staff), born unused and unrevoked with the database's time, a credential id
+    unique across the bank, ES256, EdDSA and RS256 only, a name of 1 to 60
+    characters without control characters, coherent backup flags, known
+    transports, at most 10 active (a revocation frees a place);
+  - using: the counter must advance (the same value twice, a lower one or a return
+    to zero refused as a clone, within one transaction too), an authenticator that
+    never counts used again and again, uses counted one at a time, the time set by
+    the database; nothing else changes, for the schema owner too;
+  - revoking: from a session with a window, not a use, final; without a session
+    only the schema owner (support), logged without a session; never deleted or
+    truncated;
+  - challenges: 5 minutes from the database's clock, bound to a client's live
+    session for a registration or a step-up and to no one for a sign-in, 32
+    bytes, unique, used once, not after expiry, deleted only a day after expiry;
+  - recovery codes: exactly 8 per set (7 and 9 refused at commit), from a session
+    with a window, clients only; a new set replaces the last, whose codes stop
+    working; a code used once, in a session of its client; sets and codes never
+    deleted; the events carry the session, IP, device and what is left.
+- **Backend:** rustfmt and clippy `-D warnings` clean. 510 tests passed, 0 failed
+  (478 before):
+  - unit: the CBOR reader (RFC 8949 examples, tags, floats, indefinite lengths,
+    duplicate keys, invalid UTF-8, lengths the input does not carry, depth and
+    value caps); the WebAuthn verifier with a software authenticator (ES256 and
+    Ed25519 registration and use, a replayed response, a cloned key's counter,
+    another key's signature, another origin, challenge or ceremony type,
+    cross-origin, missing user presence or verification, a backup-eligibility
+    change, our RP ID, `none` attestation with a statement, a credential id that
+    does not match, COSE keys refused) and an RS256 assertion signed offline;
+    recovery codes (alphabet, grouping, typing tolerance, hashing); the step-up
+    method order; the WebAuthn configuration (defaults from `FRONTEND_ORIGIN`,
+    origins outside the RP ID refused);
+  - `tests/llaves.rs`, against the API with a software authenticator: register
+    behind the step-up window, the options (random user handle, resident key,
+    user verification, no attestation, exclusions), a replayed ceremony refused,
+    the same authenticator twice refused (409), names and an EdDSA key, a
+    phishing origin refused, the log with the session, IP and device; revoke
+    (window, not someone else's, once); staff refused everywhere; sign-in with
+    the passkey alone (a normal session verified as two-step,
+    `INICIO_SESION_PASSKEY`, the counter stored), a clone refused and logged
+    without counting toward the lockout, an impostor key, another origin and an
+    unknown passkey refused, the lockout and the blocked list respected, a
+    revoked passkey refused; a TOTP client signs in with a passkey too; the
+    step-up prefers the passkey (the password refused, uncounted), a forged
+    signature refused uncounted, the window opened by the passkey; recovery
+    codes shown once (`no-store`, only hashes stored), replaced by a new set,
+    used at sign-in (typed in lower case with spaces) and as the step-up
+    fallback, once, counted when wrong; without a strong factor the codes do not
+    replace the password;
+  - `tests/aml.rs` adds the two new reads to the tipping-off scan; `tests/step_up.rs`
+    reads the accepted methods.
+  - Found on the way: the first full run failed one test, `tests/entrada.rs`, which
+    requires `#[serde(deny_unknown_fields)]` on every request type. The WebAuthn
+    responses accepted fields they do not read (the registration response escaped
+    the scan behind an import alias). They now take exactly the fields of the WebAuthn
+    Level 3 JSON forms and, of the extension outputs, only `credProps`; a unit test
+    pins it, and the run above is the one after the fix.
+- **Frontend:** lint and typecheck clean; 412 unit tests passed (396 before: the
+  WebAuthn bridge's base64url, the strict validation of the options, ceremonies and
+  passkey list, the JSON forms of what the authenticator returns, the browser's
+  errors in words; recovery codes' formatting, validation and saved file; the
+  step-up's methods and bodies; the new log entries, with no tipping-off words);
+  `next build` succeeded.
+- **End to end** (`aml-stack.sh`, fresh database):
+  - `smoke.mjs`: 415 checks passed (401 before), with only its deliberate refusals
+    in the console. New, in the first pass, on Chromium's virtual authenticator: the
+    sign-in page offers "Sign in with a passkey"; Security starts at 0 of 10 and
+    sees the device's authenticator; adding a passkey asks for the password first
+    (no passkey or two-step yet), then the device keeps a discoverable passkey,
+    listed by its name, not used yet, with a suggestion to save codes; eight
+    distinct codes are shown once and saved to a text file, then leave the page;
+    the passkey alone signs in (a session verified as two-step), after which the
+    check offers the passkey with a recovery code as the other way and never the
+    password; a new set replaces the last (an old code refused, a current one
+    confirming once, typed any way); the passkey shows its two uses; removing it
+    brings the password back, and the log tells the passkey's story.
+  - `aml.mjs`: 162 of 162 checks passed (the same 162: its Security check now also
+    reads the passkeys, the recovery codes and the step-up methods), with only the
+    deliberate 4xx calls in the console. A frozen client's new reads carry no AML
+    wording, and its Security page, with the new panels, shows no tipping-off words.
+  - A phone probe at 390 px: the sign-in page, the Security page with a passkey and
+    with the codes shown (each code on one line), and the check as a sheet along the
+    bottom (the passkey first, a recovery code a tap away) fit the width.
 
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI

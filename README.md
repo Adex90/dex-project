@@ -528,7 +528,8 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
 - **Sign-in.** `POST /api/v1/auth/login` answers `estado`:
   - `OK`: a session (clients without two-step verification);
   - `2FA_REQUIRED`: the password was right; `token_mfa` (5 minutes) and the
-    code go to `POST /api/v1/auth/verify-mfa`;
+    code (or, for a client, one of their recovery codes, migration `0027`)
+    go to `POST /api/v1/auth/verify-mfa`;
   - `MFA_ENROLLMENT_REQUIRED`: staff without two-step verification;
     `token_inscripcion` (15 minutes) calls `POST /api/v1/auth/mfa/setup`
     (secret, `otpauth://` URL and its QR code as an SVG) and
@@ -1854,14 +1855,22 @@ transfer to another account with `/ifpe/transferencias`, a payment to a third
 party with `/spei/transfer`) and saving the beneficiaries also need a
 credential confirmed in the last five minutes, **on that session**:
 
-- **The credential.** The current 6-digit code from the authenticator app
-  when two-step verification is on (the password alone is refused:
-  `CODIGO_MFA_REQUERIDO`), else the account password.
-  `POST /api/v1/auth/step-up` takes `{ "codigo" }` or `{ "password" }`;
-  `GET /api/v1/auth/step-up` says which (`TOTP` or `CONTRASENA`) and whether
-  a window is open.
-- **The lockout.** Every try counts in the sign-in lockout, before anything
-  is verified: 5 wrong ones lock the account 15 minutes. A refused try
+- **The credential: the strongest the person has** (migration `0027`). A
+  passkey if they registered one; the current 6-digit authenticator code if
+  two-step verification is on; a recovery code as the fallback for either
+  (a lost or forgotten device); the account password only without a passkey
+  or two-step verification. With a strong factor enrolled the password alone
+  is refused (`PASSKEY_REQUERIDA` or `CODIGO_MFA_REQUERIDO`), uncounted.
+  `POST /api/v1/auth/step-up` takes exactly one of `{ "codigo" }`,
+  `{ "codigo_recuperacion" }`, `{ "password" }` or
+  `{ "passkey": { "ceremony_id", "credential" } }` (the answer to
+  `POST /api/v1/auth/step-up/passkey`); `GET /api/v1/auth/step-up` names the
+  preferred method (`metodo`), all accepted ones (`metodos`: `PASSKEY`,
+  `TOTP`, `CODIGO_RECUPERACION`, `CONTRASENA`) and whether a window is open.
+- **The lockout.** Every try with a secret (a code or the password) counts in
+  the sign-in lockout, before anything is verified: 5 wrong ones lock the
+  account 15 minutes. A refused passkey does not count (it cannot be
+  guessed) and logs `PASSKEY_RECHAZADA`. A refused try
   answers 422 with `intentos_restantes`; the one that locks the account also
   closes the session it came from (423 `SESION_BLOQUEADA`), and a try while
   the account is locked answers 423 `BLOQUEADO` without counting. A code
@@ -1882,14 +1891,95 @@ credential confirmed in the last five minutes, **on that session**:
   cover it.
 
 **The UI** (`frontend/src/components/security/step-up-modal.tsx` and
-`step-up-provider.tsx`): the withdrawal drawer's Confirm and the
-beneficiaries' Save send the request as it is; when the server asks,
-"Confirm it's you" opens above, names what is waiting (the amount and
-account, or who and each share), takes the code or the password, says how
-many tries are left, and once confirmed sends the same request again with
-the same idempotency key. A session already confirmed in the last five
-minutes is not asked. A lockout signs the person out with a notice on the
-sign-in page.
+`step-up-provider.tsx`): the withdrawal drawer's Confirm, the
+beneficiaries' Save and the Security page's passkey and recovery-code
+actions send the request as it is; when the server asks, "Confirm it's you"
+opens above, names what is waiting (the amount and account, or who and each
+share), offers the preferred method (with a passkey: one tap on "Use your
+passkey", then Face ID, Touch ID, Windows Hello or a security key) and the
+other accepted ones a tap away, says how many tries are left, and once
+confirmed sends the same request again with the same idempotency key. A
+session already confirmed in the last five minutes is not asked. A lockout
+signs the person out with a notice on the sign-in page.
+
+## Passkeys and recovery codes (migration `0027`)
+
+Clients can sign in and confirm sensitive actions with a **passkey**
+(WebAuthn: Face ID, Touch ID, Windows Hello, a security key) and keep eight
+single-use **recovery codes** for when their devices are out of reach. Staff
+keep their mandatory TOTP: passkeys and codes are for clients only, and the
+database refuses them for anyone else (`SC_SOLO_CLIENTES`).
+
+- **WebAuthn without new crypto crates.** `backend/src/auth/webauthn.rs`
+  verifies what the browser returns with `ring` (already in the build) and a
+  strict, bounded CBOR reader (`auth/cbor.rs`): ES256, EdDSA and RS256 (the
+  `rsa` crate stays out, see `backend/.cargo/audit.toml`). It checks the
+  client data (ceremony type, the challenge in constant time, an allowed
+  origin, never cross-origin), the authenticator data (the SHA-256 of our RP
+  ID, user presence **and** user verification, coherent backup flags), the
+  COSE key, the signature over `authenticatorData || SHA-256(clientDataJSON)`
+  and the **signature counter**, which must advance unless the authenticator
+  never counts: a counter that does not move is a cloned key, refused and
+  logged. Attestation is `none`: no vendor is trusted, so none is checked.
+- **Ceremonies.** Each start stores a 32-byte challenge in
+  `kyc.desafios_webauthn`, valid 5 minutes and spent when presented, in its
+  own transaction: a response never works twice, even a failed one. A
+  registration or a step-up challenge is bound to its session.
+- **Registering** (`POST /api/v1/auth/passkeys/register/start` and
+  `/finish`, with a step-up window): a discoverable credential under a
+  random 32-byte user handle (`kyc.usuarios_webauthn`, never the client id
+  or email), named by the client (1 to 60 characters), at most 10 active.
+  The browser excludes the passkeys already registered.
+- **Signing in** (`POST /api/v1/auth/passkeys/login/start` and `/finish`,
+  public, in the strict auth rate-limit group): no email or password; the
+  device offers the passkeys it holds for this site. A valid passkey opens a
+  normal session in `kyc.sesiones`, with the second factor verified (a
+  passkey that verified the person is itself two factors), and logs
+  `INICIO_SESION_PASSKEY`. It respects the sign-in lockout and the blocked
+  list and resets the failed-attempt counter; a client turned staff member
+  can no longer use one.
+- **Listing and removing** (`GET /api/v1/auth/passkeys`,
+  `POST /api/v1/auth/passkeys/{id}/revoke`, the latter with a step-up
+  window): name, where and when it was added, last use and count, transports
+  and whether its provider syncs it. A removed passkey stops working at once;
+  its row stays for the log.
+- **Recovery codes** (`GET /api/v1/auth/recovery-codes`,
+  `POST /api/v1/auth/recovery-codes/generate` with a step-up window, answered
+  once with `Cache-Control: no-store`): 8 codes of 16 Crockford base32
+  characters (80 bits), shown as `XXXX-XXXX-XXXX-XXXX`; the database keeps
+  only SHA-256 (domain-separated) of each. A new set replaces the last. A
+  code works once: in the sign-in's second step instead of the TOTP code
+  (`POST /api/v1/auth/verify-mfa` with `codigo_recuperacion`) or as the
+  step-up fallback; a wrong one counts in the lockout.
+- **The database enforces it** (`migrations/0027_llaves_acceso_recuperacion.sql`):
+  registration and revocation only by the client, from a live session with
+  an open step-up window (the schema owner may revoke without one, for
+  support); nothing about a passkey changes but a use (the counter only
+  advances, the use count goes up by one, the database sets the time) and a
+  single revocation; exactly 8 codes per set; codes used once, only while
+  their set is current, in a session of their client; nothing is deleted.
+  Triggers write `PASSKEY_REGISTRADA`, `PASSKEY_REVOCADA`,
+  `CODIGOS_RECUPERACION_GENERADOS` and `CODIGO_RECUPERACION_USADO` to the
+  security log, and a restrictive policy keeps `sc_auth` from writing them
+  (or `INICIO_SESION_PASSKEY`) without the change. Clients and auditors read
+  names, dates and uses, never keys, credential ids or hashes.
+- **Configuration.** `WEBAUTHN_RP_ID` (default: the host of
+  `FRONTEND_ORIGIN`), `WEBAUTHN_ORIGENES` (comma-separated exact origins;
+  default `FRONTEND_ORIGIN`) and `WEBAUTHN_RP_NOMBRE` (default "Synthetic
+  Capital"), validated at startup: every origin's host is the RP ID or a
+  subdomain of it. Changing the RP ID makes every registered passkey
+  useless.
+- **The UI.** Sign-in has "Sign in with a passkey" below the password form,
+  and its two-step screen takes a recovery code. The Security page has a
+  Passkeys panel (add with a name, the list, remove) and a Recovery codes
+  panel (generate, shown once with Copy and Download, how many are left).
+
+Tests: `tests/db/0027_llaves_acceso_recuperacion.sql`,
+`backend/tests/llaves.rs` (a software authenticator built on `ring`), unit
+tests in `auth/webauthn.rs` (an RS256 vector signed offline), `auth/cbor.rs`
+and `auth/recuperacion.rs`, `lib/webauthn.test.ts`,
+`lib/recovery-codes.test.ts`, and the smoke e2e on Chromium's virtual
+authenticator.
 
 ## Layout
 
@@ -2115,14 +2205,21 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | Method | Route | Access |
 |---|---|---|
 | POST | `/api/v1/auth/registro`, `/api/v1/auth/login` | public (sign-up starts with KYC `PENDIENTE`; staff sign-in needs the second step) |
-| POST | `/api/v1/auth/verify-mfa`, `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` | two-step verification (see above) |
+| POST | `/api/v1/auth/verify-mfa`, `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` | two-step verification (see above); `verify-mfa` takes `codigo` or `codigo_recuperacion` |
+| POST | `/api/v1/auth/passkeys/login/start`, `/api/v1/auth/passkeys/login/finish` | public: sign in with a passkey (`{ ceremony_id, options }`, then `{ ceremony_id, credential }` → a session, `estado` `OK`; 401 `PASSKEY_RECHAZADA`) |
 | POST | `/api/v1/auth/password/forgot`, `/api/v1/auth/password/reset` | public: password reset by single-use link |
 | POST | `/api/v1/auth/logout` | any session: ends this session on the server (204) |
 | GET | `/api/v1/auth/sessions` | any session: its person's active sessions (device, sign-in IP, times, `actual`) and the inactivity timeout |
 | POST | `/api/v1/auth/sessions/{id}/revoke`, `/api/v1/auth/sessions/revoke-others` | any session: sign out one session of its person (404 if not theirs or already ended), or every other |
 | POST | `/api/v1/auth/password/change` | any session: current password (+ TOTP code if on); counts toward the sign-in lockout; signs out the other sessions |
-| GET | `/api/v1/auth/step-up` | any session: how it confirms a sensitive action (`TOTP` or `CONTRASENA`) and its open window, if any |
-| POST | `/api/v1/auth/step-up` | any session: `{ "codigo" }` (two-step on) or `{ "password" }`; opens a 5-minute window on this session; counts toward the sign-in lockout (422 with `intentos_restantes`, 423 `SESION_BLOQUEADA` when it locks) |
+| GET | `/api/v1/auth/step-up` | any session: how it confirms a sensitive action (`metodo`, and every accepted one in `metodos`: `PASSKEY`, `TOTP`, `CODIGO_RECUPERACION`, `CONTRASENA`) and its open window, if any |
+| POST | `/api/v1/auth/step-up` | any session: one of `{ "codigo" }`, `{ "codigo_recuperacion" }`, `{ "password" }` or `{ "passkey": { ceremony_id, credential } }`, the strongest the person has; opens a 5-minute window on this session; a code or password counts toward the sign-in lockout (422 with `intentos_restantes`, 423 `SESION_BLOQUEADA` when it locks) |
+| POST | `/api/v1/auth/step-up/passkey` | client: a step-up ceremony with the client's passkeys (422 `SIN_PASSKEYS` without one) |
+| GET | `/api/v1/auth/passkeys` | client: active passkeys (`name`, `created_at`, `last_used_at`, `uses`, `transports`, `synced`, `registered_from`) and `max` (10) |
+| POST | `/api/v1/auth/passkeys/register/start`, `/api/v1/auth/passkeys/register/finish` | client with a step-up window: add a passkey (`{ ceremony_id, name, credential }`, 201; 409 `PASSKEY_YA_REGISTRADA`, 422 `LIMITE_PASSKEYS`) |
+| POST | `/api/v1/auth/passkeys/{id}/revoke` | client with a step-up window: remove a passkey (204; 404 if not theirs or already removed) |
+| GET | `/api/v1/auth/recovery-codes` | client: `total` (8), `remaining` and `generated_at` of the current set |
+| POST | `/api/v1/auth/recovery-codes/generate` | client with a step-up window: 8 new codes, shown once (201, `no-store`); the previous set stops working |
 | GET | `/api/v1/auth/security/events` | any session: its person's security log, newest first (`limite`, 1–100, default 50) |
 | GET, POST | `/api/v1/auth/security/preferences` | any session: inactivity timeout (5, 15, 30, 60) and two-step verification status |
 | GET | `/api/v1/kyc/expediente` | client: onboarding state, attempts, last biometric result, own declarations and the agreements' version in force |

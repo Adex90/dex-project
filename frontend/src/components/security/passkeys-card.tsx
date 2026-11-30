@@ -95,7 +95,7 @@ export function PasskeysCard({
       <CardHeader
         icon={<Fingerprint className="size-[18px]" aria-hidden />}
         eyebrow="Passkeys"
-        title="Sign in with your face or fingerprint"
+        title="Sign in with a touch"
         action={
           list === null ? null : (
             <span

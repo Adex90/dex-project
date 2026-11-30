@@ -37,7 +37,11 @@
  * Orders page (the whole history, 25 at a time, as the API lists it; Open)
  * and the Security page (devices signed in, Revoke and "Sign out all
  * other devices", the inactivity timeout, a password change, the security
- * log; then, for a client of its own on a phone, two-step verification turned
+ * log; passkeys and recovery codes on Chromium's virtual authenticator: a
+ * passkey added behind the password check, eight codes shown once and
+ * downloaded, a sign-in with the passkey alone, a check that asks for the
+ * passkey and takes a code as the fallback, and the passkey removed; then,
+ * for a client of its own on a phone, two-step verification turned
  * on from there and the inactivity sign-out on a fake clock). It ends on asset pages opened by their address (AUG1, an unknown
  * ticker, an address that is not a ticker, a market without live prices) and
  * on Discover: the catalog, its top movers and collections, its search and
@@ -3861,6 +3865,207 @@ try {
     );
     await page.mouse.move(0, 0);
     await shot(page, "security-after-changes");
+
+    // ---------------------------------------------------------------------
+    // Passkeys and recovery codes (roadmap item 19), with Chromium's virtual
+    // authenticator standing in for Touch ID. A fresh sign-in first, so the
+    // security check is due when the passkey is added.
+    // ---------------------------------------------------------------------
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.waitForURL("**/auth/login");
+    const passkeySignIn = page.getByTestId("passkey-sign-in-button");
+    await passkeySignIn.waitFor();
+    check(
+      (await passkeySignIn.innerText()).includes("Sign in with a passkey") &&
+        (await page.locator("button[type=submit]").count()) === 1,
+      'the sign-in page offers "Sign in with a passkey" below the password form (one submit button)',
+    );
+    await page.fill("#email", email);
+    await page.fill("#password", password);
+    await page.click("button[type=submit]");
+    await page.waitForURL("**/dashboard");
+    const webauthn = await context.newCDPSession(page);
+    await webauthn.send("WebAuthn.enable");
+    const { authenticatorId } = await webauthn.send("WebAuthn.addVirtualAuthenticator", {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
+    await openTab(page, "Security");
+    await page.getByTestId("passkeys-empty").waitFor();
+    await page.getByTestId("recovery-generate").waitFor();
+    check(
+      (await page.getByTestId("passkeys-count").textContent()) === "0 of 10" &&
+        (await page.getByTestId("recovery-remaining").textContent()) === "None yet" &&
+        (await page.getByTestId("passkey-readiness").getAttribute("data-readiness")) === "ready",
+      "Security starts with no passkey (0 of 10) and no recovery codes, and sees this device's authenticator",
+    );
+
+    // Adding a passkey confirms it's you first: without a passkey or two-step verification, the password.
+    await page.getByTestId("passkey-name").fill("Work MacBook");
+    expectFailure("/api/v1/auth/passkeys/register/start");
+    await page.getByTestId("passkey-add").click();
+    const addCheck = page.getByTestId("step-up-modal");
+    await addCheck.and(page.locator("[data-method=password]")).waitFor();
+    const addWaiting = await addCheck.getByTestId("step-up-action").innerText();
+    check(
+      addWaiting.includes("Add a passkey") && addWaiting.includes("“Work MacBook”"),
+      "adding a passkey first asks to confirm it's you, with the password (no passkey or two-step yet), naming it",
+    );
+    await addCheck.getByTestId("step-up-password").fill(password);
+    await addCheck.getByTestId("step-up-submit").click();
+    await page.getByTestId("passkeys-status").filter({ hasText: "“Work MacBook” was added." }).waitFor();
+    const passkeyRow = page.getByTestId("passkey-row");
+    const held = (await webauthn.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
+    check(
+      (await passkeyRow.count()) === 1 &&
+        (await passkeyRow.getByTestId("passkey-row-name").innerText()) === "Work MacBook" &&
+        (await passkeyRow.getByTestId("passkey-last-used").innerText()) === "Not used yet" &&
+        (await page.getByTestId("passkeys-count").textContent()) === "1 of 10" &&
+        (await page.getByTestId("passkeys-suggest-codes").isVisible()) &&
+        held.length === 1 &&
+        held[0].isResidentCredential,
+      "the device keeps a discoverable passkey; it is listed as Work MacBook, not used yet (1 of 10), and the panel suggests recovery codes",
+    );
+    check(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      "the Security page with a passkey fits the desktop width",
+    );
+    await page.getByTestId("passkeys-card").scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    await shot(page, "security-passkey-added", { fullPage: false });
+
+    // Recovery codes, in the same window (no second check): shown once, downloadable, then gone.
+    await page.getByTestId("recovery-generate").click();
+    await page.getByTestId("recovery-fresh").waitFor();
+    const firstCodes = await page.getByTestId("recovery-code-value").allInnerTexts();
+    const [codesFile] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("recovery-download").click(),
+    ]);
+    const savedCodes = readFileSync(await codesFile.path(), "utf8");
+    check(
+      firstCodes.length === 8 &&
+        new Set(firstCodes).size === 8 &&
+        firstCodes.every((c) => /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/.test(c)) &&
+        /^synthetic-capital-recovery-codes-\d{4}-\d{2}-\d{2}\.txt$/.test(codesFile.suggestedFilename()) &&
+        firstCodes.every((c) => savedCodes.includes(c)),
+      "eight distinct recovery codes (XXXX-XXXX-XXXX-XXXX), shown once, with a text file to keep",
+    );
+    await page.getByTestId("recovery-codes-card").scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    await shot(page, "security-recovery-codes", { fullPage: false });
+    await page.getByTestId("recovery-done").click();
+    await page.getByTestId("recovery-remaining").filter({ hasText: "8 of 8 left" }).waitFor();
+    check(
+      (await page.getByTestId("recovery-code").count()) === 0,
+      "once saved, the codes leave the page: 8 of 8 left",
+    );
+
+    // Sign in with the passkey: no email, no password.
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.waitForURL("**/auth/login");
+    await page.getByTestId("passkey-sign-in-button").click();
+    await page.waitForURL("**/dashboard");
+    const passkeyToken = await pageToken(page);
+    const asPasskeySession = { authorization: `Bearer ${passkeyToken}` };
+    const passkeySessions = await (await fetch(`${API}/api/v1/auth/sessions`, { headers: asPasskeySession })).json();
+    const passkeyMethods = await (await fetch(`${API}/api/v1/auth/step-up`, { headers: asPasskeySession })).json();
+    const passwordAlone = await fetch(`${API}/api/v1/auth/step-up`, {
+      method: "POST",
+      headers: { ...asPasskeySession, "content-type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    check(
+      passkeySessions.sesiones[0].actual === true &&
+        passkeySessions.sesiones[0].mfa === true &&
+        isDeepStrictEqual(passkeyMethods.metodos, ["PASSKEY", "CODIGO_RECUPERACION"]) &&
+        passwordAlone.status === 422 &&
+        (await passwordAlone.json()).error.codigo === "PASSKEY_REQUERIDA",
+      "the passkey signs in without email or password (a normal session, verified as two-step); the security check is now the passkey, recovery codes the fallback, and the password alone is refused",
+    );
+
+    // New recovery codes need a fresh check, and the check asks for the passkey.
+    await openTab(page, "Security");
+    await page.getByTestId("recovery-generate").click();
+    expectFailure("/api/v1/auth/recovery-codes/generate");
+    await page.getByTestId("recovery-confirm").click();
+    const passkeyCheck = page.getByTestId("step-up-modal");
+    await passkeyCheck.and(page.locator("[data-method=passkey]")).waitFor();
+    await passkeyCheck.getByTestId("step-up-passkey").waitFor();
+    const otherWays = await passkeyCheck.getByTestId("step-up-alternatives").innerText();
+    check(
+      otherWays.includes("Use a recovery code") &&
+        !otherWays.includes("Use your password") &&
+        (await passkeyCheck.getByTestId("step-up-action").innerText()).includes("Generate new recovery codes") &&
+        (await passkeyCheck.evaluate((el) => getComputedStyle(el).borderRadius)) === "0px",
+      "the check offers the passkey first and a recovery code as the other way, never the password",
+    );
+    await page.mouse.move(0, 0);
+    await shot(page, "step-up-passkey-desktop", { fullPage: false });
+    await passkeyCheck.getByTestId("step-up-passkey").click();
+    await page.getByTestId("recovery-fresh").waitFor();
+    const secondCodes = await page.getByTestId("recovery-code-value").allInnerTexts();
+    await page.getByTestId("recovery-done").click();
+    await page.getByTestId("recovery-remaining").filter({ hasText: "8 of 8 left" }).waitFor();
+
+    // A code of the replaced set no longer works; a current one confirms once, typed any way.
+    const viaApi = await apiLogin(email, password);
+    const codeCheck = async (code) => {
+      const response = await fetch(`${API}/api/v1/auth/step-up`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${viaApi}`, "content-type": "application/json" },
+        body: JSON.stringify({ codigo_recuperacion: code }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const replacedCode = await codeCheck(firstCodes[0]);
+    const currentCode = await codeCheck(secondCodes[0].toLowerCase().replaceAll("-", " "));
+    const reusedCode = await codeCheck(secondCodes[0]);
+    check(
+      replacedCode.status === 422 &&
+        replacedCode.body.error.codigo === "CODIGO_RECUPERACION_INVALIDO" &&
+        currentCode.status === 200 &&
+        currentCode.body.metodo === "CODIGO_RECUPERACION" &&
+        reusedCode.status === 422 &&
+        reusedCode.body.error.codigo === "CODIGO_RECUPERACION_INVALIDO" &&
+        secondCodes.every((c) => !firstCodes.includes(c)),
+      "a new set replaces the last: an old code is refused, a current one confirms once (typed in lower case with spaces), never twice",
+    );
+
+    // The passkey shows both uses; removing it (the window is open: no second check) brings the password back.
+    await page.reload();
+    await passkeyRow.first().waitFor();
+    check(
+      /^Last used .+ · 2 uses$/.test(await passkeyRow.getByTestId("passkey-last-used").innerText()) &&
+        (await page.getByTestId("recovery-remaining").textContent()) === "7 of 8 left",
+      "the passkey shows its two uses (the sign-in and the check), and the codes 7 of 8 left",
+    );
+    await passkeyRow.getByTestId("passkey-remove").click();
+    await passkeyRow.getByTestId("passkey-remove-confirm").click();
+    await page.getByTestId("passkeys-empty").waitFor();
+    const afterRemoval = await (await fetch(`${API}/api/v1/auth/step-up`, { headers: asPasskeySession })).json();
+    const passkeyLog = await page.getByTestId("security-event-title").allInnerTexts();
+    check(
+      isDeepStrictEqual(afterRemoval.metodos, ["CONTRASENA"]) &&
+        [
+          "Passkey added",
+          "Recovery codes generated",
+          "Signed in with a passkey",
+          "Recovery code used",
+          "Passkey removed",
+        ].every((title) => passkeyLog.includes(title)) &&
+        passkeyLog[0] === "Passkey removed" &&
+        (await webauthn.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length === 1,
+      "removed: the password is the check again (the device still holds a passkey the bank no longer accepts), and the log tells the passkey's story, newest first",
+    );
+    await webauthn.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+    await webauthn.detach();
 
     // Two-step verification from Security, and the inactivity sign-out, on a
     // phone, for a client of its own. A clock the test can move: the timeout
