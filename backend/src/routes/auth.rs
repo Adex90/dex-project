@@ -18,7 +18,7 @@ use crate::{
         seguridad::{self, EventoVista, Preferencias},
         sesiones::{self, ListaSesiones, Origen},
         step_up::{self, Credencial, EstadoStepUp, VentanaStepUp},
-        webauthn::{OpcionesRegistro, OpcionesUso, RespuestaRegistro as RespuestaRegistroLlave, RespuestaUso},
+        webauthn::{OpcionesRegistro, OpcionesUso, RespuestaCreacion, RespuestaUso},
         IdentidadMfa, ResultadoLogin, Sesion, Usuario,
     },
     error::AppError,
@@ -320,7 +320,7 @@ struct RegistroLlave {
     ceremony_id: Uuid,
     /// "iPhone de Ana", "YubiKey": de 1 a 60 caracteres.
     name: String,
-    credential: RespuestaRegistroLlave,
+    credential: RespuestaCreacion,
 }
 
 /// Verifica y guarda la llave nueva.

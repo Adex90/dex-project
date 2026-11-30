@@ -267,32 +267,47 @@ pub fn opciones_uso(rp: &ConfigWebauthn, desafio: &[u8], permitir: Vec<Descripto
 // -----------------------------------------------------------------------------
 
 /// `RegistrationResponseJSON`: lo que entrega `PublicKeyCredential.toJSON()`
-/// (o frontend/src/lib/webauthn.ts) al registrar. Los campos que no se usan se
-/// ignoran (la especificación agrega campos con el tiempo).
+/// (o frontend/src/lib/webauthn.ts) al registrar. Como todo cuerpo de la API,
+/// rechaza campos desconocidos: se aceptan exactamente los del nivel 3 de la
+/// especificación, y los que no se usan se ignoran.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RespuestaRegistro {
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RespuestaCreacion {
     pub id: String,
     #[serde(default)]
     pub raw_id: Option<String>,
     #[serde(rename = "type")]
     pub tipo: String,
     pub response: RespuestaAtestacion,
+    /// "platform" o "cross-platform": informativo.
+    #[serde(default)]
+    pub authenticator_attachment: Option<String>,
+    #[serde(default)]
+    pub client_extension_results: Option<ResultadosExtensiones>,
 }
 
+/// `AuthenticatorAttestationResponseJSON`.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RespuestaAtestacion {
     #[serde(rename = "clientDataJSON")]
     pub client_data_json: String,
     pub attestation_object: String,
     #[serde(default)]
     pub transports: Vec<String>,
+    /// Lo que ya trae `attestationObject`, repetido por `toJSON()`: se ignora
+    /// (la verificación lee el objeto de atestación).
+    #[serde(default)]
+    pub authenticator_data: Option<String>,
+    #[serde(default)]
+    pub public_key: Option<String>,
+    #[serde(default)]
+    pub public_key_algorithm: Option<i64>,
 }
 
 /// `AuthenticationResponseJSON`.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RespuestaUso {
     pub id: String,
     #[serde(default)]
@@ -300,10 +315,16 @@ pub struct RespuestaUso {
     #[serde(rename = "type")]
     pub tipo: String,
     pub response: RespuestaAsercion,
+    /// "platform" o "cross-platform": informativo.
+    #[serde(default)]
+    pub authenticator_attachment: Option<String>,
+    #[serde(default)]
+    pub client_extension_results: Option<ResultadosExtensiones>,
 }
 
+/// `AuthenticatorAssertionResponseJSON`.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RespuestaAsercion {
     #[serde(rename = "clientDataJSON")]
     pub client_data_json: String,
@@ -311,6 +332,27 @@ pub struct RespuestaAsercion {
     pub signature: String,
     #[serde(default)]
     pub user_handle: Option<String>,
+    /// Nivel 3: una atestación en el uso; no la pedimos y se ignora.
+    #[serde(default)]
+    pub attestation_object: Option<String>,
+}
+
+/// `clientExtensionResults`: no pedimos extensiones. Se tolera `credProps`,
+/// que algunos gestores de contraseñas informan sin que se pida; cualquier otra
+/// cosa es un 400.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResultadosExtensiones {
+    #[serde(default)]
+    pub cred_props: Option<PropiedadesCredencial>,
+}
+
+/// La salida de la extensión `credProps`: si la credencial es descubrible.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PropiedadesCredencial {
+    #[serde(default)]
+    pub rk: Option<bool>,
 }
 
 /// El id de la credencial: `id` y, si viene, `rawId` (el mismo, en base64url).
@@ -574,7 +616,7 @@ pub struct Registro {
 pub fn verificar_registro(
     rp: &ConfigWebauthn,
     desafio: &[u8],
-    r: &RespuestaRegistro,
+    r: &RespuestaCreacion,
 ) -> Result<Registro, ErrorWebauthn> {
     let credencial = id_credencial(&r.id, r.raw_id.as_deref(), &r.tipo)?;
     let datos_cliente = de_b64url(&r.response.client_data_json, "clientDataJSON", MAX_DATOS_CLIENTE)?;
@@ -926,7 +968,7 @@ pub(crate) mod pruebas {
     }
 
     fn registro(a: &Autenticador, desafio: &[u8]) -> Result<Registro, ErrorWebauthn> {
-        let r: RespuestaRegistro =
+        let r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(desafio), "http://localhost:3000")).unwrap();
         verificar_registro(&rp(), desafio, &r)
     }
@@ -999,9 +1041,9 @@ pub(crate) mod pruebas {
     fn rechaza_otro_origen_otro_desafio_y_otra_ceremonia() {
         let a = Autenticador::es256();
         let d = desafio();
-        let r: RespuestaRegistro = serde_json::from_value(a.registrar(&b64url(&d), "https://evil.example")).unwrap();
+        let r: RespuestaCreacion = serde_json::from_value(a.registrar(&b64url(&d), "https://evil.example")).unwrap();
         assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Origen("https://evil.example".into())));
-        let r: RespuestaRegistro =
+        let r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&desafio()), "http://localhost:3000")).unwrap();
         assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Desafio));
 
@@ -1042,7 +1084,7 @@ pub(crate) mod pruebas {
         ajena.rp_id = "evil.example".into();
         ajena.origenes = vec!["http://localhost:3000".into()];
         let d = desafio();
-        let r: RespuestaRegistro = serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
+        let r: RespuestaCreacion = serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         assert_eq!(verificar_registro(&ajena, &d, &r), Err(ErrorWebauthn::RpId));
     }
 
@@ -1050,7 +1092,7 @@ pub(crate) mod pruebas {
     fn una_atestacion_none_viene_vacia_y_el_id_coincide() {
         let a = Autenticador::es256();
         let d = desafio();
-        let mut r: RespuestaRegistro =
+        let mut r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         let con_declaracion = C::M(vec![
             (C::T("fmt"), C::T("none")),
@@ -1061,19 +1103,50 @@ pub(crate) mod pruebas {
         r.response.attestation_object = b64url(&con_declaracion);
         assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Atestacion("\"none\" con declaración")));
 
-        let mut r: RespuestaRegistro =
+        let mut r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         r.id = b64url(&[9u8; 32]);
         r.raw_id = None;
         assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Credencial));
-        let mut r: RespuestaRegistro =
+        let mut r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         r.raw_id = Some(b64url(&[9u8; 32]));
         assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Credencial));
-        let mut r: RespuestaRegistro =
+        let mut r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         r.tipo = "password".into();
         assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Formato("type")));
+    }
+
+    #[test]
+    fn las_respuestas_aceptan_los_campos_del_nivel_3_y_ningun_otro() {
+        let a = Autenticador::es256();
+        let d = desafio();
+        // Lo que agrega `toJSON()` del nivel 3, y `credProps`: se aceptan (y se ignoran).
+        let mut r = a.registrar(&b64url(&d), "http://localhost:3000");
+        r["response"]["publicKey"] = json!("AA");
+        r["response"]["publicKeyAlgorithm"] = json!(-7);
+        r["response"]["authenticatorData"] = json!("AA");
+        r["clientExtensionResults"] = json!({"credProps": {"rk": true}});
+        let leida: RespuestaCreacion = serde_json::from_value(r.clone()).unwrap();
+        assert!(verificar_registro(&rp(), &d, &leida).is_ok());
+        // Un campo inyectado, en cualquier nivel, no.
+        for (ruta, valor) in [
+            ("/cliente_id", json!("00000000-0000-0000-0000-000000000000")),
+            ("/response/rol", json!("OPERADOR")),
+            ("/clientExtensionResults/prf", json!({})),
+            ("/clientExtensionResults/credProps/saldo", json!("1")),
+        ] {
+            let mut inyectada = r.clone();
+            let (padre, campo) = ruta.rsplit_once('/').unwrap();
+            inyectada.pointer_mut(padre).unwrap()[campo] = valor;
+            assert!(serde_json::from_value::<RespuestaCreacion>(inyectada).is_err(), "{ruta}");
+        }
+        let mut u = a.firmar_uso(&b64url(&d), "http://localhost:3000", None);
+        u["response"]["attestationObject"] = json!("oA");
+        assert!(serde_json::from_value::<RespuestaUso>(u.clone()).is_ok());
+        u["response"]["saldo"] = json!("1");
+        assert!(serde_json::from_value::<RespuestaUso>(u).is_err());
     }
 
     #[test]

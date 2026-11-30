@@ -33,7 +33,7 @@ use uuid::Uuid;
 use super::{
     sesiones::{self, Evento, Origen},
     webauthn::{
-        self, Asercion, DescriptorJson, ErrorWebauthn, LlaveGuardada, OpcionesRegistro, OpcionesUso, RespuestaRegistro,
+        self, Asercion, DescriptorJson, ErrorWebauthn, LlaveGuardada, OpcionesRegistro, OpcionesUso, RespuestaCreacion,
         RespuestaUso, UsoVerificado,
     },
     ResultadoLogin, Usuario,
@@ -250,7 +250,7 @@ pub async fn completar_registro(
     u: &Usuario,
     ceremonia: Uuid,
     nombre: &str,
-    respuesta: &RespuestaRegistro,
+    respuesta: &RespuestaCreacion,
     origen: &Origen,
 ) -> AppResult<LlaveVista> {
     u.exigir_cliente()?;
