@@ -697,19 +697,38 @@ what the module waits on. They do not change its scope.
 
 ## Phase 6: Engagement
 
-- [ ] **30. Push Notification Center** (Price alerts, volatility warnings)
-  - Live, in the app only: price alerts (migration 0024, README "Watchlist,
-    price alerts and order history"). An asset's page has a Price alerts card
-    (`components/markets/price-alerts.tsx`): a target above the price waits
-    for a rise, below it for a fall, at most 50 active. The market worker
-    checks them every 5 seconds and records the price that reached each one;
-    the vault's WebSocket brings it, and "Price target reached" shows at the
-    top of any dashboard page until dismissed on that device
-    (`components/markets/price-target-notices.tsx`). No client screen says
-    "alert" in the singular (the AML word the tipping-off scans forbid).
-  - Web Push needs a service worker. iOS delivers it only to an app installed
-    on the home screen. Left: push delivery, volatility warnings and a
-    notification center (the notices' history).
+- [x] **30. Push Notification Center** (Price alerts, volatility warnings)
+  - The Notification Center, in the app (migration 0028, README "The
+    Notification Center"): a bell in the dashboard header with a gold badge
+    for what is unread, its slide-over drawer, and the full page at
+    `/dashboard/notifications`, in the sidebar's Account group and in the
+    strip of account pages (`components/notifications/notification-center.tsx`).
+    `GET /api/v1/wealth/notifications` pages through them, filtered by
+    category (`ALL`, `MARKET`, `TRANSFERS`, `SECURITY`), and
+    `POST /api/v1/wealth/notifications/read` marks one or all; each one links
+    to the asset, the order history, the transfer or the Security page it is
+    about.
+  - Nothing is stored twice: `kyc.v_notificaciones` projects what is already
+    recorded (price targets reached, savings plan purchases made or skipped,
+    SPEI settled, returned or received, each step of a clarification,
+    beneficiaries and W-8BEN, and the security changes including a sign-in
+    from a device the account had not used in 180 days), and only the read
+    marks are new (`kyc.notificaciones_leidas`, per client, with RLS). The
+    view reads nothing from `aml` and no internal state: a client whose funds
+    are on hold reads their notifications like anyone else, and a skipped
+    purchase says only that it was not available (no tipping off). No client
+    screen says "alert" in the singular.
+  - Real time over the vault's WebSocket: the database announces a security
+    change or a read mark (`notifications.changed`, counts only), and anything
+    that moves the vault has the bell read its counts again, so the badge is
+    right in every tab.
+  - Price alerts (migration 0024) feed it: an asset's page keeps its Price
+    alerts card (`components/markets/price-alerts.tsx`) and "Price target
+    reached" still shows at the top of any dashboard page
+    (`components/markets/price-target-notices.tsx`); dismissing it marks that
+    notification read, so the notice and the center never disagree.
+  - Left: Web Push delivery (a service worker; iOS delivers it only to an app
+    installed on the home screen) and volatility warnings.
 - [ ] **31. Market Data Paywalls** (In-app subscriptions for Nasdaq/CME real-time data)
   - Waits on redistribution agreements with the exchanges.
 - [ ] **32. Referral Engine** ("Invite & Earn" gamification and unboxing)

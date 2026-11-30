@@ -1981,6 +1981,71 @@ and `auth/recuperacion.rs`, `lib/webauthn.test.ts`,
 `lib/recovery-codes.test.ts`, and the smoke e2e on Chromium's virtual
 authenticator.
 
+## The Notification Center (migration `0028`)
+
+Everything that happened in a client's account, in one place: a **bell** in
+the dashboard header with a gold badge for what is unread, its slide-over
+**drawer**, and the full page at `/dashboard/notifications` (roadmap item 30).
+
+- **Nothing is stored twice.** `kyc.v_notificaciones` *projects* the facts
+  that are already recorded, with `security_invoker` so the client reads it
+  with their own role and RLS: price targets reached
+  (`mercado.alertas_precio`), savings plan purchases made or skipped
+  (`mercado.eventos_plan`), SPEI settled, returned, rejected or received
+  (`ifpe.spei_outbound`, `ifpe.spei_inbound`), each step of a clarification,
+  and the security and account changes from the immutable log
+  (`kyc.eventos_autenticacion`), including a sign-in from a device the
+  account had not used in 180 days (never the first sign-in of all). The last
+  90 days (`kyc.notificaciones_horizonte()`); the full history stays in
+  Orders, Transfers and the security log.
+- **Only the read marks are new.** `kyc.notificaciones_leidas` holds, per
+  client, the notifications they marked: one, or all the ones they could see
+  when they asked (the later arrivals stay unread). Whatever happened before
+  the migration counts as read (`kyc.notificaciones_inicio()`), so nobody
+  wakes up to their own history. `sc_kyc` writes them and only for the client
+  of the transaction (`sc.cliente_actual`, the RLS variable of `0011`); a mark
+  is never corrected, and it is deleted only once what it marked leaves the
+  90-day window. `sc_cliente` still writes nothing.
+- **No tipping off.** The view reads nothing from `aml`, and not the account's
+  state, the risk level, the cause or motive of a returned SPEI, or a
+  clarification's note. A savings plan purchase that an internal rule stopped
+  says only that it was not available (`UNAVAILABLE`); the five client-facing
+  reasons (not enough cash, market closed, market not open, amount below one
+  unit, verification pending) say what they are. A client whose funds are on
+  hold sees their notifications like anyone else.
+- **The API** (`backend/src/notificaciones.rs`):
+  **`GET /api/v1/wealth/notifications`** pages through them newest first
+  (`?limit=` up to 100, `?cursor=` opaque) filtered by `?category=ALL`,
+  `MARKET`, `TRANSFERS` or `SECURITY`, and every answer carries how many are
+  unread in total and per category, read from the same snapshot
+  (REPEATABLE READ) as the page. **`POST /api/v1/wealth/notifications/read`**
+  marks one (`{"id": "ts-…"}`) or all (`{}`, or an empty body) and answers
+  with how many it marked and the counts already updated, so the badge drops
+  without another request. A notification that is not the client's is a 404.
+- **Real time, on the vault's channel.** A notifiable event in the log and
+  every read mark announce `{tipo: avisos, cliente_id}` on `sc_boveda`
+  (migration `0012`), and the vault's hub turns it into a
+  `notifications.changed` frame with the counts only — no `seq`, so it never
+  touches the vault's own versions. Anything that moves the vault (a target
+  reached, a scheduled purchase, a SPEI step, a clarification) has the bell
+  read its counts again. Marking in one tab clears the badge in the others.
+- **The frontend** (`components/notifications/notification-center.tsx`,
+  `lib/notifications.ts`, `store/notifications.ts`): the bell on the desktop
+  and at 390 px, the drawer as a sheet along the bottom on a phone and a panel
+  on the right from `sm`, the category chips with their unread counts,
+  "Mark all as read", and a day heading per group on the full page. Each row
+  links to what it is about: the asset, the order history, the transfer, or
+  the Security page. Marking one is optimistic and puts the row back if the
+  server refuses. The top-of-page "Price target reached" notice and the center
+  are the same thing seen twice: dismissing the notice marks those
+  notifications read.
+
+Tests: `tests/db/0028_centro_notificaciones.sql`,
+`backend/tests/notificaciones.rs` (the API, the categories, the pages, the
+marks, the isolation between clients and the WebSocket badge), unit tests in
+`notificaciones.rs`, `lib/notifications.test.ts`,
+`store/notifications.test.ts`, and the smoke and AML e2e.
+
 ## Layout
 
 ```

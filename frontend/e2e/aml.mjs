@@ -849,6 +849,38 @@ try {
   const taxHits = await tipOffWords(cp);
   check(taxHits.length === 0, `the Tax Center has no tipping-off words (${taxHits.join(", ") || "none"})`, taxHits);
   await shot(cp, "client-taxes-frozen");
+  // The Notification Center (migration 0028): a client with funds on hold
+  // reads their notifications like anyone else, and neither the page nor what
+  // the API answers says why anything was unavailable.
+  const notificationReads = await Promise.all(
+    [
+      "/api/v1/wealth/notifications",
+      "/api/v1/wealth/notifications?category=MARKET",
+      "/api/v1/wealth/notifications?category=TRANSFERS",
+      "/api/v1/wealth/notifications?category=SECURITY",
+    ].map((path) => pageFetch(cp, "GET", path)),
+  );
+  check(
+    notificationReads.every((r) => r.status === 200) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(notificationReads.map((r) => r.body)),
+      ),
+    "the client's notifications, in every category, carry no AML wording",
+    notificationReads.map((r) => r.body.unread),
+  );
+  await cp.goto(`${BASE}/dashboard/notifications`);
+  await cp.getByTestId("notification-center").waitFor();
+  const notificationHits = await tipOffWords(cp);
+  check(
+    notificationHits.length === 0,
+    `the Notification Center has no tipping-off words (${notificationHits.join(", ") || "none"})`,
+    notificationHits,
+  );
+  check(
+    await cp.getByTestId("notification-bell").isVisible(),
+    "a client with funds on hold still has their notification bell",
+  );
+  await shot(cp, "client-notifications-frozen");
   // The Vault home (balance, reserve seal, deposit card, chart) must not tip off either.
   await openTab(cp, "Vault");
   await cp.getByTestId("vault-total").waitFor();

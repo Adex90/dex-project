@@ -1216,16 +1216,20 @@ try {
       const transfersLink = strip.getByRole("link", { name: "Transfers" });
       await transfersLink.waitFor();
       const stripBox = await strip.boundingBox();
-      const lastBox = await strip.getByRole("link", { name: "Security" }).boundingBox();
+      const securityBox = await strip.getByRole("link", { name: "Security" }).boundingBox();
+      const lastBox = await strip.getByRole("link", { name: "Notifications" }).boundingBox();
       check(
         JSON.stringify(await strip.getByRole("link").allInnerTexts()) ===
-          JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security"]) &&
+          JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security", "Notifications"]) &&
           (await settledStyle(transfersLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
           stripBox !== null &&
           lastBox !== null &&
-          Math.abs(lastBox.width - (stripBox.width - 2)) <= 2 &&
+          securityBox !== null &&
+          Math.abs(lastBox.width - securityBox.width) <= 2 &&
+          Math.abs(lastBox.y - securityBox.y) <= 2 &&
+          Math.abs(securityBox.width + lastBox.width - (stripBox.width - 1)) <= 2 &&
           (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-        "on a phone the account pages' strip has Transfers gold and Security across the last row; the list fits",
+        "on a phone the account pages' strip has Transfers gold and Security beside Notifications on the last row; the list fits",
       );
       await shot(page, "transfers-phone");
       await withdrawalListed.click();
@@ -2546,8 +2550,8 @@ try {
     await openTab(page, "Documents");
     check(
       JSON.stringify(await mainNav(page).locator("ul").nth(1).getByRole("link").allInnerTexts()) ===
-        JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security"]),
-      "the sidebar's Account group lists Transfers, Documents, Taxes, Beneficiaries and Security",
+        JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security", "Notifications"]),
+      "the sidebar's Account group lists Transfers, Documents, Taxes, Beneficiaries, Security and Notifications",
     );
     const docRows = page.getByTestId("document-row");
     await docRows.nth(inbox.documents.length - 1).waitFor();
@@ -2746,7 +2750,7 @@ try {
     await documentsLink.waitFor();
     check(
       JSON.stringify(await accountPages.getByRole("link").allInnerTexts()) ===
-        JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security"]) &&
+        JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security", "Notifications"]) &&
         (await documentsLink.getAttribute("aria-current")) === "page" &&
         (await settledStyle(documentsLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
         (await mainNav(page).getByRole("link").count()) === 5,
@@ -3547,6 +3551,147 @@ try {
     await page.getByTestId("vault-total").waitFor();
     await page.waitForTimeout(500);
     check((await reachedNotice.count()) === 0, "dismissed, the notice stays gone on this device after a reload");
+
+    // -----------------------------------------------------------------------
+    // The Notification Center (roadmap 30): the bell, its drawer and its page
+    // -----------------------------------------------------------------------
+    const bell = page.getByTestId("notification-bell");
+    const bellBadge = page.getByTestId("notification-badge");
+    await bell.waitFor();
+    // Dismissing the notice marked that target read: the bell counts the rest.
+    const unreadAfterDismiss = Number(await bell.getAttribute("data-unread"));
+    const centroAvisos = (await asClient("/api/v1/wealth/notifications")).body;
+    const targetNotification = centroAvisos.notifications.find((n) => n.kind === "PRICE_TARGET_REACHED");
+    check(
+      unreadAfterDismiss === centroAvisos.unread.total &&
+        centroAvisos.unread.total === centroAvisos.unread.market + centroAvisos.unread.transfers + centroAvisos.unread.security &&
+        targetNotification?.read === true &&
+        targetNotification.id === `pt-${reachedOne.alert_id}` &&
+        targetNotification.ticker === "AGT1" &&
+        targetNotification.price === "560.35000000",
+      "the bell counts what is unread, and dismissing the notice marked the reached target read in the center",
+    );
+    check(
+      !TIP_OFF.test(JSON.stringify(centroAvisos)) &&
+        !/\b(aml|pld|uif|nivel_riesgo|es_pep|retenido)\b/i.test(JSON.stringify(centroAvisos)),
+      "no notification carries a word a client may not read",
+    );
+
+    await bell.click();
+    const bellDrawer = page.getByTestId("notification-drawer");
+    await bellDrawer.waitFor();
+    const bellRows = bellDrawer.getByTestId("notification-row");
+    await bellRows.first().waitFor();
+    const avisoKinds = await bellRows.evaluateAll((els) => els.map((el) => el.dataset.kind));
+    const avisoIds = await bellRows.evaluateAll((els) => els.map((el) => el.dataset.notificationId));
+    check(
+      avisoKinds.length > 0 &&
+        avisoKinds.length <= 8 &&
+        JSON.stringify(avisoIds) === JSON.stringify(centroAvisos.notifications.slice(0, avisoIds.length).map((n) => n.id)) &&
+        (await bellDrawer.getByTestId("notification-mark-all").isEnabled()),
+      `the drawer lists the latest few, newest first (${avisoKinds.slice(0, 3).join(", ")})`,
+    );
+    await shot(page, "notification-drawer", { fullPage: false });
+
+    // A filter asks the API for its own category, and its chip counts its unread.
+    await bellDrawer.getByTestId("notification-filter").and(page.locator("[data-category=SECURITY]")).click();
+    await page.waitForTimeout(400);
+    const securityKinds = await bellRows.evaluateAll((els) => els.map((el) => el.dataset.category));
+    check(
+      securityKinds.length > 0 && securityKinds.every((c) => c === "SECURITY"),
+      "the Security filter shows only the account's own changes",
+    );
+    await bellDrawer.getByTestId("notification-filter").and(page.locator("[data-category=ALL]")).click();
+    await page.waitForTimeout(400);
+
+    // One row marked read: the badge drops at once, and it stays read.
+    const unreadRow = bellRows.and(page.locator("[data-read=false]")).first();
+    const unreadId = await unreadRow.getAttribute("data-notification-id");
+    const antesDeMarcar = Number(await bell.getAttribute("data-unread"));
+    await unreadRow.getByTestId("notification-mark-read").click();
+    await page.waitForFunction(
+      (n) => Number(document.querySelector("[data-testid=notification-bell]")?.getAttribute("data-unread")) === n,
+      antesDeMarcar - 1,
+    );
+    const afterOne = (await asClient("/api/v1/wealth/notifications")).body;
+    check(
+      afterOne.unread.total === antesDeMarcar - 1 &&
+        afterOne.notifications.find((n) => n.id === unreadId)?.read === true,
+      "marking one read drops the badge and is remembered by the account",
+    );
+    // Marking it again marks nothing: it was already read.
+    const again = await asClient("/api/v1/wealth/notifications/read", {
+      method: "POST",
+      body: { id: unreadId },
+    });
+    check(again.status === 200 && again.body.marked === 0, "marking a read notification again marks nothing (200)");
+
+    // Mark all as read: the badge goes.
+    await bellDrawer.getByTestId("notification-mark-all").click();
+    await page.waitForFunction(
+      () => document.querySelector("[data-testid=notification-badge]") === null,
+    );
+    const sinPendientes = (await asClient("/api/v1/wealth/notifications")).body;
+    check(
+      sinPendientes.unread.total === 0 &&
+        sinPendientes.notifications.every((n) => n.read) &&
+        (await bell.getAttribute("data-unread")) === "0" &&
+        (await bellBadge.count()) === 0,
+      "Mark all as read empties the badge and every row",
+    );
+
+    // The full page, from the bellDrawer's See all.
+    await bellDrawer.getByTestId("notification-see-all").click();
+    await page.waitForURL("**/dashboard/notifications");
+    const fullList = page.getByTestId("notification-center");
+    await fullList.getByTestId("notification-row").first().waitFor();
+    check(
+      (await fullList.getByTestId("notification-filter").count()) === 4 &&
+        (await page.getByRole("heading", { name: "Today" }).count()) === 1 &&
+        !TIP_OFF.test(await page.locator("main").innerText()),
+      "the notifications page groups by day, filters by category and says nothing it should not",
+    );
+    await shot(page, "notifications-page");
+
+    // A deep link leads where the notification is about.
+    const transferRow = fullList
+      .getByTestId("notification-row")
+      .and(page.locator("[data-category=TRANSFERS]"))
+      .first();
+    await transferRow.getByTestId("notification-link").click();
+    await page.waitForURL("**/dashboard/transfers**");
+    await page.getByTestId("transfer-row").first().waitFor();
+    check(true, "a transfer notification opens its transfer in Transfers");
+
+    // A security event arrives while the page is open: the badge follows the
+    // WebSocket, with no reload (the database announces it, 0028).
+    await page.goto(`${BASE}/dashboard`);
+    await page.getByTestId("vault-total").waitFor();
+    await bell.waitFor();
+    check((await bellBadge.count()) === 0, "nothing unread when the page opens");
+    const otraSesion = await fetch(`${API}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0" },
+      body: JSON.stringify({ email, password }),
+    });
+    check(otraSesion.status === 200, "a sign-in from another browser");
+    await bellBadge.waitFor({ timeout: 15_000 });
+    check(
+      (await bellBadge.innerText()) === "1" && Number(await bell.getAttribute("data-unread")) === 1,
+      "the bellBadge appears by itself: the WebSocket brought the new sign-in",
+    );
+    await bell.click();
+    await bellDrawer.waitFor();
+    const avisoReciente = bellRows.first();
+    check(
+      (await avisoReciente.getAttribute("data-kind")) === "NEW_DEVICE_SIGN_IN" &&
+        (await avisoReciente.innerText()).includes("Firefox on Linux"),
+      "the bellDrawer names the device that signed in",
+    );
+    await bellDrawer.getByTestId("notification-mark-all").click();
+    await page.waitForFunction(() => document.querySelector("[data-testid=notification-badge]") === null);
+    await bellDrawer.getByTestId("notification-drawer-close").click();
+    await bellDrawer.waitFor({ state: "detached" });
     const lateCancel = await asClient(`/api/v1/market/alerts/${reachedOne.alert_id}/cancel`, { method: "POST" });
     check(
       lateCancel.status === 409 && lateCancel.body.error.codigo === "AVISO_DISPARADO",
