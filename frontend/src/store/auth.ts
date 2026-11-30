@@ -6,6 +6,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { api } from "@/lib/api/endpoints";
 import type { ConfiguracionMfa, RegistroInput, RegistroRespuesta, ResultadoLogin, Rol, Sesion } from "@/lib/api/types";
 import { isSessionUsable } from "@/lib/session";
+import { assertionToJSON, parseCeremony, parseRequestOptions, type CredentialLike } from "@/lib/webauthn";
 
 /**
  * A sign-in that still needs its second step: the authenticator code
@@ -39,8 +40,14 @@ interface AuthState {
   pending: PendingSignIn | null;
   /** First step: a session, or the second step still to complete (see `pending`). */
   login: (email: string, password: string) => Promise<Sesion | PendingSignIn>;
-  /** Second step: the code from the authenticator app. */
-  verifyMfa: (code: string) => Promise<Sesion>;
+  /** Second step: the code from the authenticator app, or a recovery code when the app is out of reach. */
+  verifyMfa: (second: { code: string } | { recoveryCode: string }) => Promise<Sesion>;
+  /**
+   * Signs in with a passkey (migration 0027): no email or password, the
+   * device offers the passkeys it holds for this site. Rejects with the
+   * browser's error when the person cancels.
+   */
+  loginWithPasskey: () => Promise<Sesion>;
   /** Generates the secret for the authenticator app (with the enrollment token, or the session). */
   setupMfa: () => Promise<ConfiguracionMfa>;
   /** Confirms the first code: two-step verification is on and the session starts. */
@@ -116,11 +123,32 @@ export const useAuthStore = create<AuthState>()(
           return pending;
         },
 
-        verifyMfa: async (code) => {
+        verifyMfa: async (second) => {
           const pending = get().pending;
           if (pending?.kind !== "verify") throw new Error("Sign in again to enter your code.");
-          const session = sessionOf(await api.verifyMfa(pending.token, code));
+          const session = sessionOf(await api.verifyMfa(pending.token, second));
           start(session, pending.email);
+          return session;
+        },
+
+        loginWithPasskey: async () => {
+          const ceremony = parseCeremony(await api.passkeySignInStart(), parseRequestOptions);
+          if (!ceremony) throw new Error("Passkey sign-in could not start. Please try again.");
+          const credential = await navigator.credentials.get({ publicKey: ceremony.options });
+          if (!credential) throw new Error("No passkey was chosen. Nothing changed.");
+          const result = await api.passkeySignInFinish(
+            ceremony.ceremonyId,
+            assertionToJSON(credential as unknown as CredentialLike),
+          );
+          const session = sessionOf(result);
+          // A passkey sign-in names no email: the profile does.
+          let email = "";
+          try {
+            email = (await api.me(session.token)).email.trim().toLowerCase();
+          } catch {
+            // The dashboard loads the profile anyway; the header fills in then.
+          }
+          start(session, email);
           return session;
         },
 

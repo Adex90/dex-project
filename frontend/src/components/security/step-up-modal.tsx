@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { KeyRound, Loader2, LockKeyhole, ShieldCheck, Smartphone } from "lucide-react";
+import { Fingerprint, KeyRound, ListChecks, Loader2, LockKeyhole, ShieldCheck, Smartphone } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { normalizeTotpInput } from "@/lib/mfa";
+import { formatRecoveryInput } from "@/lib/recovery-codes";
 import {
   DEFAULT_WINDOW_SECONDS,
   LOCK_MINUTES,
+  METHOD_LABELS,
   attemptsLeftLabel,
   credentialReady,
   isVerified,
@@ -18,21 +20,31 @@ import {
   windowLabel,
   type StepUpFeedback,
 } from "@/lib/step-up";
-import type { StepUpCredential, StepUpRequest, StepUpStatus } from "@/types/step-up";
+import {
+  assertionToJSON,
+  parseCeremony,
+  parseRequestOptions,
+  passkeyErrorMessage,
+  type CredentialLike,
+} from "@/lib/webauthn";
+import type { StepUpCredential, StepUpMethod, StepUpRequest, StepUpStatus } from "@/types/step-up";
 
 /*
- * Step-up: "Confirm it's you", right before a withdrawal or a change of
- * beneficiaries (roadmap item 22, migration 0022).
+ * Step-up: "Confirm it's you", right before a withdrawal, a change of
+ * beneficiaries or a change to the passkeys and recovery codes (roadmap items
+ * 22 and 19, migrations 0022 and 0027).
  *
- * - It asks for what the server will check: the 6-digit code from the
- *   authenticator app when two-step verification is on, else the account
- *   password (GET /auth/step-up says which).
+ * - It asks for the strongest credential the client has (GET /auth/step-up
+ *   lists them, preferred first): their passkey (Face ID, Touch ID, Windows
+ *   Hello, a security key), else the 6-digit authenticator code, else the
+ *   account password. A recovery code stands in for the passkey or the app
+ *   when the device is out of reach; the other accepted ways are one tap away.
  * - A right answer opens a 5-minute window on this session and the action
  *   that was waiting goes on by itself. A session already verified (another
  *   tab, a moment ago) skips the question.
- * - Every wrong try counts toward the sign-in lockout and the screen says how
- *   many are left. The one that locks the account also ends this session:
- *   the only way on is signing in again, after the lock.
+ * - Every wrong code or password counts toward the sign-in lockout and the
+ *   screen says how many tries are left. The one that locks the account also
+ *   ends this session. A passkey that fails does not count: it cannot be guessed.
  * - A native <dialog> above whatever opened it (the withdrawal drawer is one
  *   too): focus stays inside, Escape cancels (not while checking), a click
  *   outside does nothing. Sovereign Gold: square, black and charcoal, one gold
@@ -51,12 +63,30 @@ export interface StepUpModalProps {
 }
 
 const UNREADABLE_STATUS = "The security check could not start. Please try again.";
+const PASSKEY_UNAVAILABLE = "Your passkey check could not start. Please try again, or use another way to confirm.";
 
 const PRIMARY =
   "inline-flex h-12 min-w-0 flex-1 items-center justify-center gap-2 bg-synthetic-yellow px-4 text-sm font-bold tracking-[0.16em] text-black uppercase transition-colors hover:bg-synthetic-yellow-hover active:bg-synthetic-yellow-pressed focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40";
 
 const SECONDARY =
   "inline-flex h-12 items-center justify-center border border-border-strong px-5 text-sm font-semibold text-ink-2 transition-colors hover:border-ink-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40";
+
+const ALTERNATIVE =
+  "inline-flex h-10 w-full items-center gap-2.5 border border-border bg-black/40 px-3 text-left text-sm text-ink-2 transition-colors hover:border-synthetic-yellow/60 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40";
+
+const ICONS: Readonly<Record<StepUpMethod, typeof Fingerprint>> = {
+  passkey: Fingerprint,
+  totp: Smartphone,
+  recovery: ListChecks,
+  password: KeyRound,
+};
+
+const PROMPTS: Readonly<Record<StepUpMethod, string>> = {
+  passkey: "Use your passkey: your device asks for your face, fingerprint or PIN.",
+  totp: "Enter the 6-digit code your authenticator app shows now.",
+  recovery: "Enter one of your recovery codes. Each code works once.",
+  password: "Enter your account password.",
+};
 
 export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnded }: StepUpModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -66,6 +96,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
   const inputId = useId();
   const feedbackId = useId();
   const [status, setStatus] = useState<StepUpStatus | null>(null);
+  const [chosen, setChosen] = useState<StepUpMethod | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadRound, setLoadRound] = useState(0);
   const [value, setValue] = useState("");
@@ -87,7 +118,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
     };
   }, []);
 
-  // Which credential the server checks, and whether the session is verified already.
+  // Which credentials the server accepts, and whether the session is verified already.
   useEffect(() => {
     const controller = new AbortController();
     api.stepUpStatus(token, controller.signal).then(
@@ -115,21 +146,48 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
     return () => controller.abort();
   }, [token, loadRound]);
 
+  const method: StepUpMethod | null = chosen ?? status?.method ?? null;
+  const typed = method === "totp" || method === "password" || method === "recovery";
+
   // The field takes the focus when it appears, and again after a refused try.
   useEffect(() => {
-    if (status && !busy && !feedback?.locked) inputRef.current?.focus();
-  }, [status, busy, feedback]);
+    if (status && typed && !busy && !feedback?.locked) inputRef.current?.focus();
+  }, [status, typed, method, busy, feedback]);
 
-  const method = status?.method ?? null;
   const credential: StepUpCredential | null =
-    method === "totp" ? { method, code: value } : method === "password" ? { method, password: value } : null;
+    method === "totp"
+      ? { method, code: value }
+      : method === "password"
+        ? { method, password: value }
+        : method === "recovery"
+          ? { method, code: value }
+          : null;
   const ready = credential !== null && credentialReady(credential) && !busy && !feedback?.locked;
   const windowText = windowLabel(status?.windowSeconds ?? DEFAULT_WINDOW_SECONDS);
+  const alternatives = status?.methods.filter((m) => m !== method) ?? [];
 
   function close() {
     if (busy) return;
     if (feedback?.sessionEnded) onSessionEnded("locked");
     else onCancel();
+  }
+
+  function choose(next: StepUpMethod) {
+    setChosen(next);
+    setValue("");
+    setFeedback(null);
+  }
+
+  /** A refused try: say why, or end here when the session is over. */
+  function refused(error: unknown) {
+    const next = stepUpFeedback(error, describeError);
+    if (next.sessionEnded && !next.locked) {
+      onSessionEnded("expired");
+      return;
+    }
+    setFeedback(next);
+    setValue("");
+    setBusy(false);
   }
 
   async function onSubmit(event: FormEvent) {
@@ -142,16 +200,50 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
       await api.stepUp(token, credential);
       onVerified();
     } catch (error) {
-      const next = stepUpFeedback(error, describeError);
-      if (next.sessionEnded && !next.locked) {
-        onSessionEnded("expired");
-        return;
-      }
-      setFeedback(next);
-      setValue("");
-      setBusy(false);
+      refused(error);
     }
   }
+
+  async function confirmWithPasskey() {
+    if (busy || feedback?.locked) return;
+    setBusy(true);
+    setFeedback(null);
+    let ceremony;
+    try {
+      ceremony = parseCeremony(await api.stepUpPasskeyStart(token), parseRequestOptions);
+    } catch (error) {
+      refused(error);
+      return;
+    }
+    if (!ceremony) {
+      setFeedback({ message: PASSKEY_UNAVAILABLE, remainingAttempts: null, locked: false, sessionEnded: false });
+      setBusy(false);
+      return;
+    }
+    let assertion;
+    try {
+      const signed = await navigator.credentials.get({ publicKey: ceremony.options });
+      if (!signed) throw new DOMException("No passkey was chosen.", "NotAllowedError");
+      assertion = assertionToJSON(signed as unknown as CredentialLike);
+    } catch (error) {
+      setFeedback({
+        message: passkeyErrorMessage(error) ?? PASSKEY_UNAVAILABLE,
+        remainingAttempts: null,
+        locked: false,
+        sessionEnded: false,
+      });
+      setBusy(false);
+      return;
+    }
+    try {
+      await api.stepUp(token, { method: "passkey", ceremonyId: ceremony.ceremonyId, credential: assertion });
+      onVerified();
+    } catch (error) {
+      refused(error);
+    }
+  }
+
+  const Icon = method ? ICONS[method] : KeyRound;
 
   return (
     <dialog
@@ -192,12 +284,8 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
           </div>
 
           <p id={descriptionId} className="text-sm leading-relaxed text-ink-2">
-            {method === "totp"
-              ? "Enter the 6-digit code your authenticator app shows now."
-              : method === "password"
-                ? "Enter your account password."
-                : "Withdrawals and changes to your beneficiaries need a fresh check."}{" "}
-            Once confirmed, sensitive actions stay unlocked on this device for {windowText}.
+            {method ? PROMPTS[method] : "Sensitive actions need a fresh check."} Once confirmed, sensitive actions stay
+            unlocked on this device for {windowText}.
           </p>
 
           {loadError ? (
@@ -218,15 +306,33 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
             <div className="flex h-14 items-center gap-2 text-sm text-muted" aria-busy="true">
               <Loader2 className="size-4 animate-spin text-synthetic-yellow" aria-hidden /> Preparing the check…
             </div>
-          ) : feedback?.locked ? null : (
+          ) : feedback?.locked ? null : method === "passkey" ? (
+            <button
+              type="button"
+              onClick={() => void confirmWithPasskey()}
+              disabled={busy}
+              className="flex w-full items-center gap-4 border border-synthetic-yellow/50 bg-synthetic-yellow/[0.06] px-4 py-4 text-left transition-colors hover:border-synthetic-yellow hover:bg-synthetic-yellow/10 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-wait disabled:opacity-70"
+              data-testid="step-up-passkey"
+            >
+              <span className="flex size-11 shrink-0 items-center justify-center bg-synthetic-yellow text-black">
+                {busy ? (
+                  <Loader2 className="size-5 animate-spin" aria-hidden />
+                ) : (
+                  <Fingerprint className="size-5" aria-hidden />
+                )}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-ink">
+                  {busy ? "Waiting for your passkey…" : "Use your passkey"}
+                </span>
+                <span className="block text-xs text-muted">Face ID, Touch ID, Windows Hello or a security key</span>
+              </span>
+            </button>
+          ) : (
             <div className="space-y-1.5">
               <label htmlFor={inputId} className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
-                {method === "totp" ? (
-                  <Smartphone className="size-3.5 text-synthetic-yellow" aria-hidden />
-                ) : (
-                  <KeyRound className="size-3.5 text-synthetic-yellow" aria-hidden />
-                )}
-                {method === "totp" ? "Authenticator code" : "Password"}
+                <Icon className="size-3.5 text-synthetic-yellow" aria-hidden />
+                {method === "totp" ? "Authenticator code" : method === "recovery" ? "Recovery code" : "Password"}
               </label>
               {method === "totp" ? (
                 <input
@@ -247,6 +353,26 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   aria-describedby={feedback ? feedbackId : undefined}
                   className="h-16 w-full border border-border-strong bg-black px-4 text-center font-mono text-3xl font-semibold tracking-[0.5em] text-ink tabular-nums placeholder:text-muted/40 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                   data-testid="step-up-code"
+                />
+              ) : method === "recovery" ? (
+                <input
+                  ref={inputRef}
+                  id={inputId}
+                  value={value}
+                  onChange={(e) => {
+                    setValue(formatRecoveryInput(e.target.value));
+                    setFeedback(null);
+                  }}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  maxLength={19}
+                  placeholder="XXXX-XXXX-XXXX-XXXX"
+                  disabled={busy}
+                  aria-invalid={feedback ? true : undefined}
+                  aria-describedby={feedback ? feedbackId : undefined}
+                  className="h-14 w-full border border-border-strong bg-black px-3 text-center font-mono text-lg font-semibold tracking-[0.14em] text-ink uppercase placeholder:text-muted/40 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60 sm:text-xl"
+                  data-testid="step-up-recovery"
                 />
               ) : (
                 <input
@@ -294,9 +420,31 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
             </div>
           ) : null}
 
+          {status && !feedback?.locked && alternatives.length > 0 ? (
+            <div className="space-y-2" data-testid="step-up-alternatives">
+              <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">Other ways to confirm</p>
+              {alternatives.map((alternative) => {
+                const AltIcon = ICONS[alternative];
+                return (
+                  <button
+                    key={alternative}
+                    type="button"
+                    onClick={() => choose(alternative)}
+                    disabled={busy}
+                    className={ALTERNATIVE}
+                    data-testid={`step-up-use-${alternative}`}
+                  >
+                    <AltIcon className="size-4 shrink-0 text-synthetic-yellow" aria-hidden />
+                    {METHOD_LABELS[alternative]}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
           {method === "password" && !feedback?.locked ? (
             <p className="text-xs leading-relaxed text-balance text-muted">
-              Turn on two-step verification in Security to confirm with your authenticator app instead.
+              Add a passkey or turn on two-step verification in Security to confirm without your password.
             </p>
           ) : null}
         </div>
@@ -324,20 +472,23 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   type="button"
                   onClick={close}
                   disabled={busy}
-                  className={SECONDARY}
+                  className={cx(SECONDARY, method === "passkey" && "flex-1")}
                   data-testid="step-up-cancel"
                 >
                   Cancel
                 </button>
-                <button type="submit" disabled={!ready} className={PRIMARY} data-testid="step-up-submit">
-                  {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                  {busy ? "Checking" : "Verify & continue"}
-                </button>
+                {method === "passkey" ? null : (
+                  <button type="submit" disabled={!ready} className={PRIMARY} data-testid="step-up-submit">
+                    {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+                    {busy ? "Checking" : "Verify & continue"}
+                  </button>
+                )}
               </>
             )}
           </div>
           <p className="text-[11px] leading-relaxed text-balance text-muted">
-            Five wrong tries lock your account for {LOCK_MINUTES} minutes. Every check is in your security log.
+            Five wrong codes or passwords lock your account for {LOCK_MINUTES} minutes. Every check is in your security
+            log.
           </p>
         </footer>
       </form>

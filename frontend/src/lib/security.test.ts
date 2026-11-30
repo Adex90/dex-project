@@ -191,7 +191,7 @@ test("log entries in words", () => {
   });
   assert.deepEqual(describeEvent(event("STEP_UP_VERIFICADO", { detail: 300 })), {
     title: "Identity confirmed",
-    detail: "Withdrawals and beneficiary changes unlocked for 5 minutes",
+    detail: "Sensitive actions unlocked for 5 minutes",
     tone: "accent",
   });
   assert.equal(describeEvent(event("STEP_UP_VERIFICADO", { detail: 120 })).detail?.endsWith("2 minutes"), true);
@@ -212,6 +212,27 @@ test("log entries in words", () => {
     ),
     ["SPEI clarification in review", "SPEI clarification resolved", "SPEI clarification declined"],
   );
+  // Passkeys and recovery codes (migration 0027): what is left after each change.
+  assert.deepEqual(describeEvent(event("PASSKEY_REGISTRADA", { detail: 2, fromThisSession: true })), {
+    title: "Passkey added",
+    detail: "2 passkeys active",
+    tone: "accent",
+  });
+  assert.equal(
+    describeEvent(event("PASSKEY_REVOCADA", { detail: 0, device: "Chrome on macOS" })).detail,
+    "0 passkeys active",
+  );
+  // No session and no device: support removed it (the client lost every device).
+  assert.equal(describeEvent(event("PASSKEY_REVOCADA", { detail: 1 })).title, "Passkey removed by support");
+  assert.equal(describeEvent(event("PASSKEY_RECHAZADA")).tone, "warning");
+  assert.deepEqual(describeEvent(event("INICIO_SESION_PASSKEY", { device: "Safari on iPhone" })), {
+    title: "Signed in with a passkey",
+    detail: "Safari on iPhone",
+    tone: "neutral",
+  });
+  assert.equal(describeEvent(event("CODIGO_RECUPERACION_USADO", { detail: 1 })).detail, "1 code left");
+  assert.equal(describeEvent(event("CODIGOS_RECUPERACION_GENERADOS", { detail: 8 })).title, "Recovery codes generated");
+  assert.equal(describeEvent(event("CODIGO_RECUPERACION_RECHAZADO")).tone, "warning");
   assert.equal(describeEvent(event("ALGO_NUEVO")).title, "Security event");
 });
 
@@ -243,6 +264,13 @@ test("no log entry uses words that would tip off a client under review", () => {
     "ACLARACION_SPEI_EN_REVISION",
     "ACLARACION_SPEI_RESUELTA",
     "ACLARACION_SPEI_RECHAZADA",
+    "INICIO_SESION_PASSKEY",
+    "PASSKEY_REGISTRADA",
+    "PASSKEY_REVOCADA",
+    "PASSKEY_RECHAZADA",
+    "CODIGOS_RECUPERACION_GENERADOS",
+    "CODIGO_RECUPERACION_USADO",
+    "CODIGO_RECUPERACION_RECHAZADO",
   ];
   for (const kind of kinds) {
     const { title, detail } = describeEvent(event(kind, { detail: 2 }));
@@ -300,8 +328,8 @@ test("idle after the chosen minutes without activity", () => {
   assert.equal(isIdle(start, 5, start + 6 * 60_000), true);
 });
 
-test("passkey readiness in words, status only", () => {
-  assert.match(passkeyStatus("ready").detail, /coming soon/);
+test("passkey readiness in words", () => {
+  assert.match(passkeyStatus("ready").detail, /Face ID, Touch ID, Windows Hello/);
   assert.equal(passkeyStatus("unsupported").label, "Not supported here");
   assert.equal(passkeyStatus("no-authenticator").label, "No built-in authenticator");
 });

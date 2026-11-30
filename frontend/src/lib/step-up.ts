@@ -1,8 +1,11 @@
 /**
- * Step-up authentication (migration 0022, roadmap item 22): withdrawals,
- * transfers and changes to the beneficiaries need, besides a valid session,
- * a credential confirmed in the last few minutes: the authenticator code with
- * two-step verification on, otherwise the account password.
+ * Step-up authentication (migration 0022, roadmap item 22; passkeys and
+ * recovery codes, migration 0027, roadmap item 19): withdrawals, transfers,
+ * changes to the beneficiaries and to the client's passkeys and recovery
+ * codes need, besides a valid session, a credential confirmed in the last few
+ * minutes: the strongest the client has. A passkey first; else the
+ * authenticator code; a recovery code when either is out of reach; the
+ * account password only without a passkey or two-step verification.
  *
  * - The server answers such an action with 403 `STEP_UP_REQUERIDO` before
  *   touching anything. The page then asks for the credential
@@ -18,6 +21,7 @@
 
 import { formatMoney } from "./decimal.ts";
 import { isTotpCode, normalizeTotpInput } from "./mfa.ts";
+import { canonicalRecoveryCode } from "./recovery-codes.ts";
 import { isRecord, isText } from "./vault.ts";
 import type { StepUpCredential, StepUpMethod, StepUpRequest, StepUpStatus, StepUpWindow } from "../types/step-up.ts";
 
@@ -44,6 +48,8 @@ export const ACCOUNT_LOCKED_MESSAGE = `Too many failed attempts. Your account is
 /** The check's own words where the general ones would not fit (there is no "current" password here). */
 const CHECK_MESSAGES: Readonly<Record<string, string>> = {
   CONTRASENA_ACTUAL_INCORRECTA: "That password is not correct.",
+  CODIGO_RECUPERACION_INVALIDO: "That recovery code is not valid or was already used.",
+  PASSKEY_RECHAZADA: "Your passkey could not be verified. Try again, or use another way to confirm.",
 };
 
 /** Thrown to the action when the person closes the check: the action shows `message` and nothing happened. */
@@ -71,9 +77,25 @@ export function isStepUpRequired(error: unknown): boolean {
 }
 
 function methodOf(value: unknown): StepUpMethod | null {
+  if (value === "PASSKEY") return "passkey";
   if (value === "TOTP") return "totp";
+  if (value === "CODIGO_RECUPERACION") return "recovery";
   if (value === "CONTRASENA") return "password";
   return null;
+}
+
+/** The accepted methods: known, without repeats, the preferred one first; null when malformed. */
+function methodsOf(value: unknown, preferred: StepUpMethod): StepUpMethod[] | null {
+  // A server from before migration 0027 names only one.
+  if (value === undefined) return [preferred];
+  if (!Array.isArray(value) || value.length === 0 || value.length > 4) return null;
+  const methods: StepUpMethod[] = [];
+  for (const raw of value) {
+    const method = methodOf(raw);
+    if (method === null || methods.includes(method)) return null;
+    methods.push(method);
+  }
+  return methods[0] === preferred ? methods : null;
 }
 
 function isInstant(value: unknown): value is string {
@@ -87,15 +109,18 @@ function isSeconds(value: unknown, max: number): value is number {
 /** GET /api/v1/auth/step-up; null if malformed. */
 export function parseStepUpStatus(body: unknown): StepUpStatus | null {
   if (!isRecord(body)) return null;
-  const { metodo, valido_hasta, segundos_restantes, vigencia_segundos } = body;
+  const { metodo, metodos, valido_hasta, segundos_restantes, vigencia_segundos } = body;
   const method = methodOf(metodo);
   if (method === null || !isSeconds(vigencia_segundos, MAX_SECONDS) || vigencia_segundos === 0) return null;
+  const methods = methodsOf(metodos, method);
+  if (methods === null) return null;
   if (!isSeconds(segundos_restantes, vigencia_segundos)) return null;
   if (!(valido_hasta === null || isInstant(valido_hasta))) return null;
   // Without a window, nothing is left of it.
   if (valido_hasta === null && segundos_restantes !== 0) return null;
   return {
     method,
+    methods,
     validUntil: valido_hasta,
     remainingSeconds: segundos_restantes,
     windowSeconds: vigencia_segundos,
@@ -116,17 +141,47 @@ export function isVerified(status: StepUpStatus): boolean {
   return status.validUntil !== null && status.remainingSeconds >= MIN_USEFUL_SECONDS;
 }
 
-/** The request body: the code's six digits, or the password exactly as typed. */
-export function stepUpBody(credential: StepUpCredential): { codigo: string } | { password: string } {
-  return credential.method === "totp"
-    ? { codigo: normalizeTotpInput(credential.code) }
-    : { password: credential.password };
+/** The request body: the code's six digits, the recovery code, the password exactly as typed, or the passkey's signature. */
+export function stepUpBody(
+  credential: StepUpCredential,
+):
+  | { codigo: string }
+  | { password: string }
+  | { codigo_recuperacion: string }
+  | { passkey: { ceremony_id: string; credential: unknown } } {
+  switch (credential.method) {
+    case "totp":
+      return { codigo: normalizeTotpInput(credential.code) };
+    case "recovery":
+      return { codigo_recuperacion: canonicalRecoveryCode(credential.code) ?? credential.code.trim() };
+    case "passkey":
+      return { passkey: { ceremony_id: credential.ceremonyId, credential: credential.credential } };
+    case "password":
+      return { password: credential.password };
+  }
 }
 
-/** Complete enough to send: six digits, or a password. */
+/** Complete enough to send: six digits, a whole recovery code, a password, or a signature. */
 export function credentialReady(credential: StepUpCredential): boolean {
-  return credential.method === "totp" ? isTotpCode(normalizeTotpInput(credential.code)) : credential.password !== "";
+  switch (credential.method) {
+    case "totp":
+      return isTotpCode(normalizeTotpInput(credential.code));
+    case "recovery":
+      return canonicalRecoveryCode(credential.code) !== null;
+    case "passkey":
+      return true;
+    case "password":
+      return credential.password !== "";
+  }
 }
+
+/** How each method is offered as an alternative: "Use your authenticator app". */
+export const METHOD_LABELS: Readonly<Record<StepUpMethod, string>> = {
+  passkey: "Use your passkey",
+  totp: "Use your authenticator app",
+  recovery: "Use a recovery code",
+  password: "Use your password",
+};
 
 /** "5 minutes", "1 minute": a window's length in words. */
 export function windowLabel(seconds: number): string {

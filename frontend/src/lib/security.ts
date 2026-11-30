@@ -210,6 +210,29 @@ export function describeEvent(event: SecurityEvent): EventDescription {
   switch (event.kind) {
     case "INICIO_SESION":
       return { title: "Signed in", detail: event.device, tone: "neutral" };
+    // Passkeys and recovery codes (migration 0027): `detail` counts the
+    // passkeys still active, or the recovery codes still unused.
+    case "INICIO_SESION_PASSKEY":
+      return { title: "Signed in with a passkey", detail: event.device, tone: "neutral" };
+    case "PASSKEY_REGISTRADA":
+      return { title: "Passkey added", detail: plural(n, "passkey active", "passkeys active"), tone: "accent" };
+    case "PASSKEY_REVOCADA":
+      // Without a session behind it, support removed it at the client's request.
+      return event.fromThisSession || event.device
+        ? { title: "Passkey removed", detail: plural(n, "passkey active", "passkeys active"), tone: "accent" }
+        : {
+            title: "Passkey removed by support",
+            detail: plural(n, "passkey active", "passkeys active"),
+            tone: "warning",
+          };
+    case "PASSKEY_RECHAZADA":
+      return { title: "Passkey refused", detail: "It could not be verified", tone: "warning" };
+    case "CODIGOS_RECUPERACION_GENERADOS":
+      return { title: "Recovery codes generated", detail: "Earlier codes stopped working", tone: "accent" };
+    case "CODIGO_RECUPERACION_USADO":
+      return { title: "Recovery code used", detail: plural(n, "code left", "codes left"), tone: "accent" };
+    case "CODIGO_RECUPERACION_RECHAZADO":
+      return { title: "Wrong recovery code", detail: null, tone: "warning" };
     case "INICIO_FALLIDO":
       return { title: "Failed sign-in attempt", detail: "Wrong password", tone: "warning" };
     case "CUENTA_BLOQUEADA":
@@ -268,7 +291,7 @@ export function describeEvent(event: SecurityEvent): EventDescription {
     case "STEP_UP_VERIFICADO":
       return {
         title: "Identity confirmed",
-        detail: n > 0 ? `Withdrawals and beneficiary changes unlocked for ${windowLabel(n)}` : null,
+        detail: n > 0 ? `Sensitive actions unlocked for ${windowLabel(n)}` : null,
         tone: "accent",
       };
     case "STEP_UP_FALLIDO":
@@ -376,30 +399,27 @@ export function isIdle(lastActivity: number, minutes: number, now = Date.now()):
 }
 
 // ---------------------------------------------------------------------------
-// Passkeys (quick unlock with Face ID, Touch ID, Windows Hello)
+// Passkeys (Face ID, Touch ID, Windows Hello, a security key)
 // ---------------------------------------------------------------------------
 
 export type PasskeyReadiness = "checking" | "ready" | "no-authenticator" | "unsupported";
 
-/**
- * What the browser says about a platform authenticator, in words. Status
- * only: quick unlock is not offered yet, and nothing is registered.
- */
+/** What the browser says about this device's own authenticator, in words. */
 export function passkeyStatus(readiness: PasskeyReadiness): { label: string; detail: string } {
   switch (readiness) {
     case "checking":
-      return { label: "Checking this device…", detail: "Looking for a built-in authenticator." };
+      return { label: "Checking this device", detail: "Looking for a built-in authenticator." };
     case "ready":
       return {
         label: "This device is ready",
-        detail: "It has a built-in authenticator (Face ID, Touch ID or Windows Hello). Quick unlock is coming soon.",
+        detail: "It can keep a passkey behind Face ID, Touch ID, Windows Hello or its PIN.",
       };
     case "no-authenticator":
       return {
         label: "No built-in authenticator",
-        detail: "This browser supports passkeys, but the device has no fingerprint, face or PIN unlock set up.",
+        detail: "Use a security key, or a phone nearby: your browser offers it when you add a passkey.",
       };
     case "unsupported":
-      return { label: "Not supported here", detail: "This browser does not support passkeys." };
+      return { label: "Not supported here", detail: "This browser does not support passkeys. Try a current browser." };
   }
 }

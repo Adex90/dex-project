@@ -4,13 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
+import { PasskeysCard } from "@/components/security/passkeys-card";
 import { PasswordCard } from "@/components/security/password-card";
 import { PreferencesCard } from "@/components/security/preferences-card";
+import { RecoveryCodesCard } from "@/components/security/recovery-codes-card";
 import { SecurityLog } from "@/components/security/security-log";
 import { SessionsPanel } from "@/components/security/sessions-panel";
+import { useStepUp } from "@/components/security/step-up-provider";
 import { Alert, Button } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import { parseRecoveryCodes, parseRecoveryStatus } from "@/lib/recovery-codes";
 import {
   DEFAULT_INACTIVITY_MINUTES,
   SECURITY_PATH,
@@ -20,8 +24,19 @@ import {
   parseSecurityPreferences,
 } from "@/lib/security";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
+import { StepUpCancelled } from "@/lib/step-up";
+import {
+  parseCeremony,
+  parseCreationOptions,
+  parseNewPasskey,
+  parsePasskeyList,
+  passkeyErrorMessage,
+  registrationToJSON,
+  type CredentialLike,
+} from "@/lib/webauthn";
 import { useAuthStore } from "@/store/auth";
 import { useSecurityStore } from "@/store/security";
+import type { Passkey, PasskeyList, RecoveryCodes, RecoveryStatus } from "@/types/passkeys";
 import type {
   DeviceSession,
   DeviceSessions,
@@ -34,28 +49,37 @@ import type {
 const UNREADABLE = "Your security settings could not be read. Please try again.";
 
 /*
- * Security: the client's devices and credentials (roadmap items 20 and 21).
+ * Security: the client's devices and credentials (roadmap items 19, 20 and 21).
  *
  * - Active devices (components/security/sessions-panel.tsx): every session,
  *   this one marked "Current device"; revoke one, or sign out all the others.
+ * - Passkeys (passkeys-card.tsx): add one with a name, see where each was
+ *   added and when it was last used, remove one. Adding and removing confirm
+ *   it's you first (step-up).
  * - Change password (password-card.tsx): the current password, and the
  *   authenticator code with two-step verification on.
- * - Session security (preferences-card.tsx): the inactivity timeout, two-step
- *   verification and passkey readiness.
+ * - Recovery codes (recovery-codes-card.tsx): generate eight single-use codes,
+ *   shown once, with how many are left. Generating confirms it's you first.
+ * - Session security (preferences-card.tsx): the inactivity timeout and
+ *   two-step verification.
  * - Recent security activity (security-log.tsx): the append-only log.
  *
- * Every action reloads the devices and the log, so what the page shows is
- * what the server holds. A 401 means this session itself ended (signed out
- * from another device, the password changed elsewhere): sign in again.
+ * Every action reloads the devices, the credentials and the log, so what the
+ * page shows is what the server holds. A 401 means this session itself ended
+ * (signed out from another device, the password changed elsewhere): sign in
+ * again.
  *
- * Layout: one column on phones (devices, password, preferences, activity);
- * from xl, devices and activity in two thirds, password and preferences in
- * the third beside them.
+ * Layout: one column on phones (devices, passkeys, password, recovery codes,
+ * preferences, activity); from xl, devices, passkeys and activity in two
+ * thirds, password, recovery codes and preferences in the third beside them.
  */
 export default function SecurityPage() {
   const router = useRouter();
-  const { token } = useDashboard();
+  const { token, client } = useDashboard();
+  const guard = useStepUp();
   const [sessions, setSessions] = useState<DeviceSessions | null>(null);
+  const [passkeys, setPasskeys] = useState<PasskeyList | null>(null);
+  const [recovery, setRecovery] = useState<RecoveryStatus | null>(null);
   const [events, setEvents] = useState<SecurityEvent[] | null>(null);
   const [preferences, setPreferences] = useState<SecurityPreferences | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -78,15 +102,21 @@ export default function SecurityPage() {
 
   const loadSessionsAndLog = useCallback(
     async (signal?: AbortSignal) => {
-      const [rawSessions, rawEvents] = await Promise.all([
+      const [rawSessions, rawEvents, rawPasskeys, rawRecovery] = await Promise.all([
         api.sessions(token, signal),
         api.securityEvents(token, signal),
+        api.passkeys(token, signal),
+        api.recoveryCodes(token, signal),
       ]);
       const parsedSessions = parseDeviceSessions(rawSessions);
       const parsedEvents = parseSecurityEvents(rawEvents);
-      if (!parsedSessions || !parsedEvents) throw new Error(UNREADABLE);
+      const parsedPasskeys = parsePasskeyList(rawPasskeys);
+      const parsedRecovery = parseRecoveryStatus(rawRecovery);
+      if (!parsedSessions || !parsedEvents || !parsedPasskeys || !parsedRecovery) throw new Error(UNREADABLE);
       setSessions(parsedSessions);
       setEvents(parsedEvents);
+      setPasskeys(parsedPasskeys);
+      setRecovery(parsedRecovery);
     },
     [token],
   );
@@ -183,6 +213,91 @@ export default function SecurityPage() {
     [token, afterChange, fail],
   );
 
+  /**
+   * A step-up-guarded request: a 401 ends the session, closing the check
+   * says nothing was done, and any other refusal comes back in English.
+   */
+  const guarded = useCallback(
+    async <T,>(run: () => Promise<T>, check: { action: string; detail?: string; cancelled: string }): Promise<T> => {
+      try {
+        return await guard(run, check);
+      } catch (error) {
+        if (error instanceof StepUpCancelled) throw error;
+        return fail(error);
+      }
+    },
+    [guard, fail],
+  );
+
+  const addPasskey = useCallback(
+    async (name: string): Promise<Passkey> => {
+      const check = {
+        action: "Add a passkey",
+        detail: `“${name}”, for signing in and approving withdrawals`,
+        cancelled: "Not confirmed: no passkey was added.",
+      };
+      const ceremony = parseCeremony(await guarded(() => api.passkeyRegisterStart(token), check), parseCreationOptions);
+      if (!ceremony) throw new Error("Adding a passkey could not start. Please try again.");
+      let created: Credential | null;
+      try {
+        created = await navigator.credentials.create({ publicKey: ceremony.options });
+      } catch (error) {
+        throw new Error(passkeyErrorMessage(error) ?? describeError(error));
+      }
+      if (!created) throw new Error("No passkey was created. Nothing changed.");
+      const body = await guarded(
+        () =>
+          api.passkeyRegisterFinish(
+            token,
+            ceremony.ceremonyId,
+            name,
+            registrationToJSON(created as unknown as CredentialLike),
+          ),
+        check,
+      );
+      await afterChange();
+      const passkey = parseNewPasskey(body);
+      if (!passkey) throw new Error("The passkey was added, but its details could not be read. Reload the page.");
+      return passkey;
+    },
+    [token, guarded, afterChange],
+  );
+
+  const removePasskey = useCallback(
+    async (passkey: Passkey) => {
+      try {
+        await guard(() => api.revokePasskey(token, passkey.id), {
+          action: `Remove the passkey “${passkey.name}”`,
+          detail: "It stops signing in and approving withdrawals at once",
+          cancelled: "Not confirmed: the passkey was kept.",
+        });
+      } catch (error) {
+        if (error instanceof StepUpCancelled) throw error;
+        // Already removed elsewhere (404): the list is out of date, not wrong.
+        if (error instanceof ApiError && error.status === 404) {
+          await afterChange();
+          throw new Error(`“${passkey.name}” had already been removed.`);
+        }
+        fail(error);
+      }
+      await afterChange();
+    },
+    [token, guard, afterChange, fail],
+  );
+
+  const generateCodes = useCallback(async (): Promise<RecoveryCodes> => {
+    const replacing = recovery !== null && recovery.generatedAt !== null;
+    const body = await guarded(() => api.generateRecoveryCodes(token), {
+      action: replacing ? "Generate new recovery codes" : "Generate recovery codes",
+      detail: replacing ? "Your current codes stop working" : "Eight single-use codes, shown once",
+      cancelled: "Not confirmed: your recovery codes did not change.",
+    });
+    const codes = parseRecoveryCodes(body);
+    await afterChange();
+    if (!codes) throw new Error("New codes were generated but could not be read. Generate them again.");
+    return codes;
+  }, [token, guarded, afterChange, recovery]);
+
   const saveTimeout = useCallback(
     async (minutes: InactivityMinutes) => {
       let body: unknown;
@@ -225,7 +340,7 @@ export default function SecurityPage() {
         </Alert>
       ) : null}
 
-      {/* One column on phones in this order; from xl the controls take the third column, beside both. */}
+      {/* One column on phones in this order; from xl the controls take the third column, beside the rest. */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
         <div className="min-w-0 xl:col-span-2">
           <SessionsPanel
@@ -239,8 +354,22 @@ export default function SecurityPage() {
             onRevokeOthers={revokeOthers}
           />
         </div>
-        <div className="min-w-0 space-y-6 xl:col-start-3 xl:row-span-2 xl:row-start-1">
+        <div className="min-w-0 xl:col-span-2">
+          <PasskeysCard
+            list={passkeys}
+            hasRecoveryCodes={recovery !== null && recovery.remaining > 0}
+            onAdd={addPasskey}
+            onRemove={removePasskey}
+          />
+        </div>
+        <div className="min-w-0 space-y-6 xl:col-start-3 xl:row-span-3 xl:row-start-1">
           <PasswordCard twoStepEnabled={preferences?.twoStepEnabled ?? false} onSubmit={changePassword} />
+          <RecoveryCodesCard
+            status={recovery}
+            strongFactor={(passkeys?.passkeys.length ?? 0) > 0 || (preferences?.twoStepEnabled ?? false)}
+            account={client?.email ?? null}
+            onGenerate={generateCodes}
+          />
           <PreferencesCard preferences={preferences} onSaveTimeout={saveTimeout} />
         </div>
         <div className="min-w-0 xl:col-span-2">

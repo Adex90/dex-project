@@ -1,14 +1,24 @@
 /**
- * Step-up authentication (migration 0022): before money leaves the account
- * or the beneficiaries change, the session confirms a credential again.
+ * Step-up authentication (migrations 0022 and 0027): before money leaves the
+ * account, the beneficiaries change or a passkey or recovery code is added,
+ * the session confirms a credential again: the strongest one the client has.
  */
 
-/** How this session confirms: the authenticator code with two-step verification on, else the password. */
-export type StepUpMethod = "totp" | "password";
+import type { AssertionJSON } from "./passkeys.ts";
+
+/**
+ * How this session confirms, strongest first: a passkey, the authenticator
+ * code, a recovery code (the fallback for either), or the password (only
+ * without a passkey or two-step verification).
+ */
+export type StepUpMethod = "passkey" | "totp" | "recovery" | "password";
 
 /** GET /api/v1/auth/step-up. */
 export interface StepUpStatus {
+  /** The preferred one: the first of `methods`. */
   method: StepUpMethod;
+  /** Every method the server accepts now, preferred first. */
+  methods: StepUpMethod[];
   /** End of the verified window, if one is open. */
   validUntil: string | null;
   /** Seconds left in it, by the server's clock (0 without one). */
@@ -25,8 +35,12 @@ export interface StepUpWindow {
   seconds: number;
 }
 
-/** What the person typed. */
-export type StepUpCredential = { method: "totp"; code: string } | { method: "password"; password: string };
+/** What the person typed, or what their passkey signed. */
+export type StepUpCredential =
+  | { method: "totp"; code: string }
+  | { method: "password"; password: string }
+  | { method: "recovery"; code: string }
+  | { method: "passkey"; ceremonyId: string; credential: AssertionJSON };
 
 /** The action waiting behind the check, as the modal names it. */
 export interface StepUpRequest {

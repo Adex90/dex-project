@@ -2,6 +2,7 @@ import { passwordChangeBody } from "@/lib/security";
 import { stepUpBody } from "@/lib/step-up";
 import type { OrderRequest, PlanAction, PriceAlertRequest } from "@/types/market";
 import type { DesignationRequest } from "@/types/beneficiaries";
+import type { AssertionJSON, RegistrationJSON } from "@/types/passkeys";
 import type { InactivityMinutes, PasswordChange } from "@/types/security";
 import type { StepUpCredential } from "@/types/step-up";
 import type { W8benCertification } from "@/types/taxes";
@@ -71,8 +72,58 @@ export const api = {
   login: (email: string, password: string) =>
     request<ResultadoLogin>("/api/v1/auth/login", { method: "POST", body: { email, password } }),
 
-  verifyMfa: (tokenMfa: string, codigo: string) =>
-    request<ResultadoLogin>("/api/v1/auth/verify-mfa", { method: "POST", body: { token_mfa: tokenMfa, codigo } }),
+  /** The sign-in's second step: the authenticator code, or a recovery code (migration 0027). */
+  verifyMfa: (tokenMfa: string, second: { code: string } | { recoveryCode: string }) =>
+    request<ResultadoLogin>("/api/v1/auth/verify-mfa", {
+      method: "POST",
+      body:
+        "code" in second
+          ? { token_mfa: tokenMfa, codigo: second.code }
+          : { token_mfa: tokenMfa, codigo_recuperacion: second.recoveryCode },
+    }),
+
+  // Passkeys and recovery codes (migration 0027). Each ceremony is validated
+  // with `parseCeremony` before its options reach `navigator.credentials`.
+
+  /** Opens a passkey sign-in (no email: the device offers the passkeys it holds for this site). */
+  passkeySignInStart: () => request<unknown>("/api/v1/auth/passkeys/login/start", { method: "POST", body: {} }),
+
+  /** Signs in with the passkey's signature: a session, like `login`. */
+  passkeySignInFinish: (ceremonyId: string, credential: AssertionJSON) =>
+    request<ResultadoLogin>("/api/v1/auth/passkeys/login/finish", {
+      method: "POST",
+      body: { ceremony_id: ceremonyId, credential },
+    }),
+
+  /** The client's active passkeys; validate with `parsePasskeyList`. */
+  passkeys: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/auth/passkeys", { token, signal }),
+
+  /** Opens adding a passkey (needs a fresh step-up: 403 STEP_UP_REQUERIDO otherwise). */
+  passkeyRegisterStart: (token: string) =>
+    request<unknown>("/api/v1/auth/passkeys/register/start", { method: "POST", token }),
+
+  /** Saves the new passkey under `name`; validate with `parseNewPasskey`. */
+  passkeyRegisterFinish: (token: string, ceremonyId: string, name: string, credential: RegistrationJSON) =>
+    request<unknown>("/api/v1/auth/passkeys/register/finish", {
+      method: "POST",
+      token,
+      body: { ceremony_id: ceremonyId, name, credential },
+    }),
+
+  /** Removes a passkey (204; needs a fresh step-up); 404 when it was already gone. */
+  revokePasskey: (token: string, passkeyId: string) =>
+    request<null>(`/api/v1/auth/passkeys/${encodeURIComponent(passkeyId)}/revoke`, { method: "POST", token }),
+
+  /** Opens a step-up with a passkey: only this client's passkeys may answer. */
+  stepUpPasskeyStart: (token: string) => request<unknown>("/api/v1/auth/step-up/passkey", { method: "POST", token }),
+
+  /** How many recovery codes are left; validate with `parseRecoveryStatus`. */
+  recoveryCodes: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/auth/recovery-codes", { token, signal }),
+
+  /** Eight new codes, shown once (needs a fresh step-up); validate with `parseRecoveryCodes`. */
+  generateRecoveryCodes: (token: string) =>
+    request<unknown>("/api/v1/auth/recovery-codes/generate", { method: "POST", token }),
 
   /** `token`: the enrollment token from sign-in, or a session's own token. */
   mfaSetup: (token: string) => request<ConfiguracionMfa>("/api/v1/auth/mfa/setup", { method: "POST", token }),
@@ -111,9 +162,10 @@ export const api = {
   stepUpStatus: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/auth/step-up", { token, signal }),
 
   /**
-   * Confirms the authenticator code (or the password, without two-step
-   * verification) and opens a 5-minute window on this session; validate with
-   * `parseStepUpWindow`. Counts toward the sign-in lockout.
+   * Confirms the passkey, the authenticator code, a recovery code or the
+   * password (the method `stepUpStatus` names) and opens a 5-minute window on
+   * this session; validate with `parseStepUpWindow`. A wrong code or password
+   * counts toward the sign-in lockout.
    */
   stepUp: (token: string, credential: StepUpCredential) =>
     request<unknown>("/api/v1/auth/step-up", { method: "POST", token, body: stepUpBody(credential) }),

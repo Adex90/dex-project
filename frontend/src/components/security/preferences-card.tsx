@@ -1,19 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { Fingerprint, ShieldCheck, SlidersHorizontal, Timer } from "lucide-react";
+import { ShieldCheck, SlidersHorizontal, Timer } from "lucide-react";
 
 import { Badge, Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import {
-  INACTIVITY_OPTIONS,
-  TWO_STEP_SETUP_PATH,
-  inactivityLabel,
-  isInactivityMinutes,
-  passkeyStatus,
-  type PasskeyReadiness,
-} from "@/lib/security";
+import { INACTIVITY_OPTIONS, TWO_STEP_SETUP_PATH, inactivityLabel, isInactivityMinutes } from "@/lib/security";
 import type { InactivityMinutes, SecurityPreferences } from "@/types/security";
 
 /*
@@ -23,9 +16,9 @@ import type { InactivityMinutes, SecurityPreferences } from "@/types/security";
  *   a session unused that long, and this tab signs out after that long
  *   without a click, key or touch.
  * - Two-step verification: on, or a way to turn it on (the enrollment page).
- * - Quick unlock with a passkey (Face ID, Touch ID, Windows Hello): whether
- *   this device could, from the browser's own answer. Status only: nothing
- *   is registered yet.
+ *
+ * Passkeys and recovery codes have their own panels (passkeys-card.tsx,
+ * recovery-codes-card.tsx).
  */
 
 const OPTIONS = INACTIVITY_OPTIONS.map((minutes) => ({ value: String(minutes), label: inactivityLabel(minutes) }));
@@ -42,7 +35,6 @@ export function PreferencesCard({
   const [shown, setShown] = useState<InactivityMinutes | null>(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const passkey = usePasskeyReadiness();
 
   const timeout = shown ?? preferences?.inactivityMinutes ?? null;
 
@@ -63,8 +55,6 @@ export function PreferencesCard({
       setSaving(false);
     }
   };
-
-  const passkeyWords = passkeyStatus(passkey);
 
   return (
     <Card data-testid="preferences-card">
@@ -145,44 +135,7 @@ export function PreferencesCard({
             </div>
           ) : null}
         </section>
-
-        <section className="space-y-2 px-5 py-4" aria-labelledby="passkey-title" data-testid="passkey-status">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <Fingerprint className="size-4 shrink-0 text-synthetic-yellow" aria-hidden />
-              <h3 id="passkey-title" className="text-sm font-semibold text-ink">
-                Quick unlock with a passkey
-              </h3>
-            </div>
-            <Badge tone="neutral">Coming soon</Badge>
-          </div>
-          <p className="text-xs font-medium text-ink-2" data-testid="passkey-readiness" data-readiness={passkey}>
-            {passkeyWords.label}
-          </p>
-          <p className="text-xs leading-relaxed text-muted">{passkeyWords.detail}</p>
-        </section>
       </div>
     </Card>
   );
-}
-
-/** Whether this browser and device could unlock with a passkey (WebAuthn platform authenticator). */
-function usePasskeyReadiness(): PasskeyReadiness {
-  const [readiness, setReadiness] = useState<PasskeyReadiness>("checking");
-  useEffect(() => {
-    let alive = true;
-    const credential = typeof window === "undefined" ? undefined : window.PublicKeyCredential;
-    if (!credential || typeof credential.isUserVerifyingPlatformAuthenticatorAvailable !== "function") {
-      setReadiness("unsupported");
-      return;
-    }
-    credential.isUserVerifyingPlatformAuthenticatorAvailable().then(
-      (available) => alive && setReadiness(available ? "ready" : "no-authenticator"),
-      () => alive && setReadiness("unsupported"),
-    );
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return readiness;
 }

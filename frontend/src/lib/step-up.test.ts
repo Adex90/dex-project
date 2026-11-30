@@ -40,6 +40,7 @@ test("the status: the method and the open window, or none", () => {
     }),
     {
       method: "password",
+      methods: ["password"],
       validUntil: null,
       remainingSeconds: 0,
       windowSeconds: 300,
@@ -54,11 +55,37 @@ test("the status: the method and the open window, or none", () => {
     }),
     {
       method: "totp",
+      methods: ["totp"],
       validUntil: UNTIL,
       remainingSeconds: 287,
       windowSeconds: 300,
     },
   );
+  // Migration 0027: every accepted method, the preferred one first.
+  assert.deepEqual(
+    parseStepUpStatus({
+      metodo: "PASSKEY",
+      metodos: ["PASSKEY", "TOTP", "CODIGO_RECUPERACION"],
+      valido_hasta: null,
+      segundos_restantes: 0,
+      vigencia_segundos: 300,
+    })?.methods,
+    ["passkey", "totp", "recovery"],
+  );
+});
+
+test("the accepted methods must be known, distinct and led by the preferred one", () => {
+  const base = { metodo: "PASSKEY", valido_hasta: null, segundos_restantes: 0, vigencia_segundos: 300 };
+  for (const metodos of [
+    [],
+    ["TOTP", "PASSKEY"],
+    ["PASSKEY", "PASSKEY"],
+    ["PASSKEY", "SMS"],
+    "PASSKEY",
+    ["PASSKEY", "TOTP", "CODIGO_RECUPERACION", "CONTRASENA", "TOTP"],
+  ]) {
+    assert.equal(parseStepUpStatus({ ...base, metodos }), null, JSON.stringify(metodos));
+  }
 });
 
 test("a malformed status is rejected whole", () => {
@@ -104,6 +131,7 @@ test("the window just opened", () => {
 test("an open window with a few seconds left still asks again", () => {
   const status = {
     method: "totp" as const,
+    methods: ["totp" as const],
     validUntil: UNTIL,
     remainingSeconds: 120,
     windowSeconds: 300,
@@ -125,6 +153,27 @@ test("the body: six digits, or the password exactly as typed", () => {
   assert.equal(credentialReady({ method: "totp", code: "123 456" }), true);
   assert.equal(credentialReady({ method: "password", password: "" }), false);
   assert.equal(credentialReady({ method: "password", password: "x" }), true);
+});
+
+test("the body for a recovery code or a passkey", () => {
+  // The canonical 16 characters, whatever the person typed.
+  assert.deepEqual(stepUpBody({ method: "recovery", code: "7k3m-q9xa 2b8c-pd4f" }), {
+    codigo_recuperacion: "7K3MQ9XA2B8CPD4F",
+  });
+  assert.equal(credentialReady({ method: "recovery", code: "7K3M-Q9XA-2B8C" }), false);
+  assert.equal(credentialReady({ method: "recovery", code: "7K3M-Q9XA-2B8C-PD4F" }), true);
+  const credential = {
+    id: "AQID",
+    rawId: "AQID",
+    type: "public-key" as const,
+    authenticatorAttachment: "platform",
+    response: { clientDataJSON: "e30", authenticatorData: "AA", signature: "AA", userHandle: null },
+    clientExtensionResults: {},
+  };
+  assert.deepEqual(stepUpBody({ method: "passkey", ceremonyId: "c-1", credential }), {
+    passkey: { ceremony_id: "c-1", credential },
+  });
+  assert.equal(credentialReady({ method: "passkey", ceremonyId: "c-1", credential }), true);
 });
 
 test("copy for the window and the attempts left", () => {

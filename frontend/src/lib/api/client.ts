@@ -31,8 +31,13 @@ export class ApiError extends Error {
   }
 }
 
-/** 401 answers to a wrong secret (password, authenticator code): retry, keep the sign-in. */
-const RETRYABLE_401 = new Set(["CREDENCIALES_INVALIDAS", "CODIGO_MFA_INVALIDO"]);
+/** 401 answers to a wrong secret (password, authenticator or recovery code, passkey): retry, keep the sign-in. */
+const RETRYABLE_401 = new Set([
+  "CREDENCIALES_INVALIDAS",
+  "CODIGO_MFA_INVALIDO",
+  "CODIGO_RECUPERACION_INVALIDO",
+  "PASSKEY_RECHAZADA",
+]);
 
 export interface RequestOptions {
   method?: "GET" | "POST";
@@ -162,6 +167,16 @@ const MESSAGES: Record<string, string> = {
   CODIGO_MFA_USADO: "That code was already used. Wait for the next one in your authenticator app.",
   SESION_BLOQUEADA:
     "Too many failed attempts. For your security, your account is locked for 15 minutes and this session has ended.",
+  // Passkeys and recovery codes (migration 0027).
+  PASSKEY_RECHAZADA: "That passkey could not be verified. Try again, or sign in with your email and password.",
+  PASSKEY_DESAFIO_VENCIDO: "The passkey request expired. Please try again.",
+  PASSKEY_INVALIDA: "Your device did not return a valid passkey for this site. Please try again.",
+  PASSKEY_YA_REGISTRADA: "That passkey is already on your account.",
+  LIMITE_PASSKEYS: "You have 10 passkeys. Remove one to add another.",
+  SIN_PASSKEYS: "You have no passkeys yet. Add one in Security.",
+  PASSKEY_REQUERIDA: "Confirm with your passkey, your authenticator app or a recovery code.",
+  CODIGO_RECUPERACION_INVALIDO: "That recovery code is not valid or was already used.",
+  SIN_CODIGOS_RECUPERACION: "You have no recovery codes left. Confirm with your passkey or authenticator app.",
   PROHIBIDO: "You are not allowed to perform this operation.",
   EMAIL_REGISTRADO: "That email is already registered.",
   IDENTIDAD_REGISTRADA: "That CURP/RFC is already registered.",
