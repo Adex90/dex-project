@@ -179,11 +179,17 @@ export const useNotificationsStore = create<NotificationsState>()((set, get) => 
   markRead: async (id, mark) => {
     const { notifications, marking } = get();
     const n = notifications.find((x) => x.id === id);
-    if (n === undefined || n.read || marking.includes(id)) return;
-    // Optimistic: the row stops being bold and the badge drops now.
+    // Already read on screen, or on its way: nothing to do. A notification
+    // that is not on screen is still marked (the dashboard's price-target
+    // notice marks its own, whatever page the bell happens to hold): there is
+    // simply nothing to undo optimistically, and the server's counts decide.
+    if (n?.read === true || marking.includes(id)) return;
     set((state) => ({
-      notifications: state.notifications.map((x) => (x.id === id ? { ...x, read: true } : x)),
-      unread: shift(state.unread, n.category, -1),
+      notifications:
+        n === undefined
+          ? state.notifications
+          : state.notifications.map((x) => (x.id === id ? { ...x, read: true } : x)),
+      unread: n === undefined ? state.unread : shift(state.unread, n.category, -1),
       marking: [...state.marking, id],
       notice: null,
     }));
@@ -197,8 +203,11 @@ export const useNotificationsStore = create<NotificationsState>()((set, get) => 
     } catch (error) {
       // It is still unread: put the row and its count back, and say so.
       set((state) => ({
-        notifications: state.notifications.map((x) => (x.id === id ? { ...x, read: false } : x)),
-        unread: shift(state.unread, n.category, 1),
+        notifications:
+          n === undefined
+            ? state.notifications
+            : state.notifications.map((x) => (x.id === id ? { ...x, read: false } : x)),
+        unread: n === undefined ? state.unread : shift(state.unread, n.category, 1),
         marking: state.marking.filter((x) => x !== id),
         notice: { error },
         stale: true,

@@ -149,12 +149,25 @@ test("marking one read drops its badge at once and keeps the server's counts", a
     return {};
   });
   assert.equal(otra, false);
-  // One that is not in the list either.
-  await store().markRead("pt-404", async () => {
-    otra = true;
-    return {};
+});
+
+test("one that is not on screen is still marked, and the server's counts decide", async () => {
+  await store().load(async () => page([market("pt-1")], counts(1, 0, 1)));
+  // The dashboard's price-target notice marks a target the bell's page does not hold.
+  const marcadas: (string | undefined)[] = [];
+  await store().markRead("pt-999", async (id) => {
+    marcadas.push(id);
+    return { marked: 1, unread: counts(0, 0, 1) };
   });
-  assert.equal(otra, false);
+  assert.deepEqual(marcadas, ["pt-999"]);
+  assert.deepEqual(store().unread, counts(0, 0, 1), "the server's counts take over");
+  assert.deepEqual(
+    store().notifications.map((n) => n.id),
+    ["pt-1"],
+    "no row is invented for it",
+  );
+  assert.equal(store().marking.length, 0);
+  assert.equal(store().notice, null);
 });
 
 test("a failed marking puts the row back and leaves a notice", async () => {

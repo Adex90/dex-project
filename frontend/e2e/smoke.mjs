@@ -3558,13 +3558,23 @@ try {
     const bell = page.getByTestId("notification-bell");
     const bellBadge = page.getByTestId("notification-badge");
     await bell.waitFor();
-    // Dismissing the notice marked that target read: the bell counts the rest.
-    const unreadAfterDismiss = Number(await bell.getAttribute("data-unread"));
-    const centroAvisos = (await asClient("/api/v1/wealth/notifications")).body;
+    // Dismissing the notice marks that target read in the center; the mark is
+    // on its way, so wait for the account to have it before counting.
+    let centroAvisos = (await asClient("/api/v1/wealth/notifications")).body;
+    for (let intento = 0; intento < 20; intento += 1) {
+      if (centroAvisos.notifications.find((n) => n.kind === "PRICE_TARGET_REACHED")?.read === true) break;
+      await page.waitForTimeout(500);
+      centroAvisos = (await asClient("/api/v1/wealth/notifications")).body;
+    }
+    // And the bell shows the same count the API answers.
+    await page.waitForFunction(
+      (total) => Number(document.querySelector("[data-testid=notification-bell]")?.getAttribute("data-unread")) === total,
+      centroAvisos.unread.total,
+    );
     const targetNotification = centroAvisos.notifications.find((n) => n.kind === "PRICE_TARGET_REACHED");
     check(
-      unreadAfterDismiss === centroAvisos.unread.total &&
-        centroAvisos.unread.total === centroAvisos.unread.market + centroAvisos.unread.transfers + centroAvisos.unread.security &&
+      centroAvisos.unread.total ===
+        centroAvisos.unread.market + centroAvisos.unread.transfers + centroAvisos.unread.security &&
         targetNotification?.read === true &&
         targetNotification.id === `pt-${reachedOne.alert_id}` &&
         targetNotification.ticker === "AGT1" &&
