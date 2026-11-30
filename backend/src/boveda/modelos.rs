@@ -8,6 +8,8 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::notificaciones::Conteo;
+
 /// La bóveda completa: el cuerpo de `GET /api/v1/vault` y el `vault` de un
 /// mensaje `vault.snapshot`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -170,6 +172,27 @@ impl Mensaje {
         match self {
             Self::Instantanea { seq, .. } | Self::Spei { seq, .. } => *seq,
         }
+    }
+}
+
+/// El centro de notificaciones cambió (migración 0028): llegó una, o se
+/// marcaron leídas en otra pestaña. Va por el mismo WebSocket y **sin `seq`**:
+/// no toca la bóveda ni su orden de versiones, solo trae el contador del
+/// timbre. El navegador vuelve a leer la lista con su rol si la tiene abierta.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AvisoNotificaciones {
+    #[serde(rename = "type")]
+    tipo: &'static str,
+    #[serde(rename = "unread")]
+    pub no_leidas: Conteo,
+}
+
+impl AvisoNotificaciones {
+    /// El `type` del contrato (`frontend/src/types/vault.ts`).
+    pub const TIPO: &'static str = "notifications.changed";
+
+    pub fn nuevo(no_leidas: Conteo) -> Self {
+        Self { tipo: Self::TIPO, no_leidas }
     }
 }
 

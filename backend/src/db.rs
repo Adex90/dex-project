@@ -147,7 +147,21 @@ pub async fn begin_lectura_instantanea_cliente(pool: &PgPool, cliente_id: Uuid) 
 }
 
 async fn begin_cliente(pool: &PgPool, cliente_id: Uuid, modo: Modo) -> Result<Tx, sqlx::Error> {
-    let mut tx = begin_con(pool, Rol::Cliente, modo).await?;
+    begin_por_cliente_con(pool, Rol::Cliente, cliente_id, modo).await
+}
+
+/// Escritura **a nombre de** un cliente: el rol que indica (con sus
+/// privilegios) y el id del cliente en `sc.cliente_actual`, solo para esta
+/// transacción. Las políticas RESTRICTIVE que miran esa variable
+/// (`nucleo.cliente_actual()`) limitan lo que escribe a las filas de ese
+/// cliente: el centro de notificaciones marca leídas las suyas y de nadie más
+/// (migración 0028). Sin la variable no escribiría ninguna.
+pub async fn begin_por_cliente(pool: &PgPool, rol: Rol, cliente_id: Uuid) -> Result<Tx, sqlx::Error> {
+    begin_por_cliente_con(pool, rol, cliente_id, Modo::Escritura).await
+}
+
+async fn begin_por_cliente_con(pool: &PgPool, rol: Rol, cliente_id: Uuid, modo: Modo) -> Result<Tx, sqlx::Error> {
+    let mut tx = begin_con(pool, rol, modo).await?;
     sqlx::query("SELECT set_config('sc.cliente_actual', $1, true)")
         .bind(cliente_id.to_string())
         .execute(&mut *tx)

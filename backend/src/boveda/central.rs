@@ -30,10 +30,10 @@ use uuid::Uuid;
 
 use super::{
     consulta::{self, Lectura},
-    modelos::{Mensaje, PruebaReserva},
+    modelos::{AvisoNotificaciones, Mensaje, PruebaReserva},
     socket::Tiempos,
 };
-use crate::{config::Config, error::AppResult};
+use crate::{config::Config, error::AppResult, notificaciones};
 
 /// Canal de PostgreSQL (migración 0012).
 pub const CANAL: &str = "sc_boveda";
@@ -53,6 +53,9 @@ const ESPERA_SONDEO: Duration = Duration::from_secs(10);
 pub enum Evento {
     /// Cambio en la bóveda del cliente, ya leído: el mismo para todos sus sockets.
     Cambio(Arc<Mensaje>),
+    /// El centro de notificaciones del cliente cambió (migración 0028): llegó
+    /// una, o se marcaron leídas. Lleva el contador, no la lista.
+    Notificaciones(Arc<AvisoNotificaciones>),
     /// Corte de reserva nuevo: cada socket reenvía su foto con esta prueba.
     Reserva(Arc<PruebaReserva>),
     /// Algo pudo perderse: cada socket lee y envía una foto completa.
@@ -63,8 +66,18 @@ pub enum Evento {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "tipo", rename_all = "lowercase")]
 enum Aviso {
-    Saldo { cliente_id: Uuid, seq: i64, xact: String },
-    Reserva { corte_id: Uuid },
+    Saldo {
+        cliente_id: Uuid,
+        seq: i64,
+        xact: String,
+    },
+    Reserva {
+        corte_id: Uuid,
+    },
+    /// Notificaciones del cliente (migración 0028): sin más datos, se leen.
+    Avisos {
+        cliente_id: Uuid,
+    },
 }
 
 /// Por qué no se abre un socket.
@@ -213,6 +226,25 @@ impl CentralBoveda {
                         }
                     };
                     let _ = canal.send(evento);
+                });
+            }
+            Ok(Aviso::Avisos { cliente_id }) => {
+                // Sin sockets de ese cliente aquí, no hay a quién avisar.
+                let Some(canal) = self.canal(cliente_id) else { return };
+                let central = Arc::clone(self);
+                tokio::spawn(async move {
+                    let leido = {
+                        let _turno = central.turno().await;
+                        notificaciones::no_leidas(&central.pool, cliente_id).await
+                    };
+                    match leido {
+                        Ok(conteo) => {
+                            let _ = canal.send(Evento::Notificaciones(Arc::new(AvisoNotificaciones::nuevo(conteo))));
+                        }
+                        // El contador se vuelve a leer con la lista: no se resincroniza la bóveda por esto.
+                        Err(e) => tracing::warn!(%cliente_id, error = %e.detalle(),
+                                                 "no se pudo contar las notificaciones sin leer"),
+                    }
                 });
             }
             Ok(Aviso::Reserva { corte_id }) => {

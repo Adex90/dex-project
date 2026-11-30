@@ -1,6 +1,7 @@
 //! Patrimonio: las cuentas vinculadas del cliente y los retiros a ellas, el
-//! buzón, el Centro Fiscal, y el rastreador SPEI con sus aclaraciones
-//! (`crate::patrimonio`). Solo el cliente; rutas del grupo `api` del límite
+//! buzón, el Centro Fiscal, el rastreador SPEI con sus aclaraciones
+//! (`crate::patrimonio`) y el centro de notificaciones
+//! (`crate::notificaciones`). Solo el cliente; rutas del grupo `api` del límite
 //! por IP (limites.rs), con los nombres en inglés del frontend
 //! (`frontend/src/types/wealth.ts`, `frontend/src/types/transfers.ts`).
 
@@ -19,8 +20,9 @@ use uuid::Uuid;
 use super::status_de;
 use crate::{
     auth::{sesiones::Origen, Usuario},
-    error::AppResult,
+    error::{AppError, AppResult},
     kyc::beneficiarios::Autor,
+    notificaciones::{self, Categoria, Lectura, Notificaciones, SolicitudLectura},
     patrimonio::{
         self,
         aclaraciones::{self, Aclaraciones, Motivo, SolicitudAclaracion, VistaAclaracion},
@@ -30,7 +32,7 @@ use crate::{
         transferencias::{self, Direccion, Transferencia, Transferencias},
         SolicitudRetiro,
     },
-    routes::extraccion::{Json, Path, Query},
+    routes::extraccion::{Cuerpo, Json, Path, Query},
     state::AppState,
 };
 
@@ -46,6 +48,47 @@ pub fn rutas() -> Router<AppState> {
         .route("/wealth/spei/transfers", get(transferencias_spei))
         .route("/wealth/spei/transfers/{id}", get(transferencia_spei))
         .route("/wealth/spei/disputes", get(aclaraciones_spei).post(abrir_aclaracion))
+        .route("/wealth/notifications", get(notificaciones))
+        .route("/wealth/notifications/read", post(marcar_notificaciones))
+}
+
+/// `?category=&limit=&cursor=` del centro de notificaciones.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsultaNotificaciones {
+    #[serde(default)]
+    category: Option<Categoria>,
+    limit: Option<i64>,
+    cursor: Option<String>,
+}
+
+/// Las notificaciones del cliente (`Notifications`), de la más reciente a la
+/// más antigua, con cuántas faltan por leer.
+async fn notificaciones(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(q): Query<ConsultaNotificaciones>,
+) -> AppResult<Json<Notificaciones>> {
+    u.exigir_cliente()?;
+    let categoria = q.category.unwrap_or_default();
+    Ok(Json(notificaciones::listar(&e.pool, u.cliente_id, categoria, q.limit, q.cursor.as_deref()).await?))
+}
+
+/// Marca una notificación como leída, o todas (`MarkReadRequest`). Un cuerpo
+/// vacío son todas, como el interruptor de la lista de seguimiento; campos
+/// desconocidos: 400.
+async fn marcar_notificaciones(
+    State(e): State<AppState>,
+    u: Usuario,
+    Cuerpo(cuerpo): Cuerpo,
+) -> AppResult<Json<Lectura>> {
+    u.exigir_cliente()?;
+    let solicitud: SolicitudLectura = if cuerpo.iter().all(u8::is_ascii_whitespace) {
+        SolicitudLectura::default()
+    } else {
+        serde_json::from_slice(&cuerpo).map_err(|e| AppError::validacion(format!("el cuerpo no es válido: {e}")))?
+    };
+    Ok(Json(notificaciones::marcar(&e.pool, u.cliente_id, &solicitud).await?))
 }
 
 /// `?limit=&cursor=` del rastreador SPEI.

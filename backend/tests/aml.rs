@@ -2082,6 +2082,11 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
         // Llaves de acceso y códigos de recuperación (0027).
         "/api/v1/auth/passkeys",
         "/api/v1/auth/recovery-codes",
+        // Centro de notificaciones (0028), con cada filtro.
+        "/api/v1/wealth/notifications",
+        "/api/v1/wealth/notifications?category=MARKET",
+        "/api/v1/wealth/notifications?category=TRANSFERS",
+        "/api/v1/wealth/notifications?category=SECURITY",
     ] {
         let (s, cuerpo) = api.llamar_crudo("GET", ruta, Some(&tok_ana), None).await;
         assert_eq!(s, StatusCode::OK, "{ruta}");

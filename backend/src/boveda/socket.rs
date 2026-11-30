@@ -13,6 +13,9 @@
 //! 5. La sesión manda: al vencer el JWT, o si la base de datos ya no la
 //!    acepta (se revisa cada minuto), se cierra con 4001 y el navegador
 //!    vuelve a autenticarse.
+//! 6. Por el mismo canal va el contador del centro de notificaciones
+//!    (`notifications.changed`, migración 0028) cuando llega una o se marcan
+//!    leídas: sin `seq`, aparte del estado de la bóveda.
 
 use std::time::Duration;
 
@@ -28,7 +31,7 @@ use tokio::{
 use super::{
     central::{esperar_apagado, Evento, Suscripcion},
     consulta::Lectura,
-    modelos::{Boveda, Mensaje, MensajeCliente},
+    modelos::{AvisoNotificaciones, Boveda, Mensaje, MensajeCliente},
 };
 use crate::{
     auth::{self, jwt::Claims},
@@ -88,6 +91,13 @@ fn cierre(code: u16, razon: &'static str) -> CloseFrame {
 
 async fn enviar(socket: &mut WebSocket, mensaje: &Mensaje) -> Result<(), axum::Error> {
     let texto = serde_json::to_string(mensaje).expect("los mensajes de la bóveda siempre se serializan");
+    socket.send(Message::Text(texto.into())).await
+}
+
+/// El contador del centro de notificaciones (0028). No lleva `seq`: no entra
+/// en el orden de versiones de la bóveda ni cambia la última foto enviada.
+async fn enviar_aviso(socket: &mut WebSocket, aviso: &AvisoNotificaciones) -> Result<(), axum::Error> {
+    let texto = serde_json::to_string(aviso).expect("el aviso de notificaciones siempre se serializa");
     socket.send(Message::Text(texto.into())).await
 }
 
@@ -175,6 +185,9 @@ async fn conversar(
                         enviar(socket, &mensaje).await?;
                         enviado.aplicar(&mensaje);
                     }
+                }
+                Ok(Evento::Notificaciones(aviso)) => {
+                    enviar_aviso(socket, &aviso).await?;
                 }
                 Ok(Evento::Reserva(prueba)) => {
                     enviado.boveda.prueba_reserva = (*prueba).clone();
