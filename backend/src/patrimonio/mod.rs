@@ -23,6 +23,7 @@
 //!   ([`aclaraciones`]).
 
 pub mod aclaraciones;
+pub mod actividad;
 pub mod documentos;
 pub mod impuestos;
 pub mod modelos;

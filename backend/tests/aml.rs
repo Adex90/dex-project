@@ -2036,6 +2036,17 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
     assert!(!["aml", "pld", "congel", "retenido"].iter().any(|p| texto.contains(p)), "{texto}");
     assert!(congelamiento_activo(&pool, carla.cliente.id).await.is_none());
 
+    // Ana responde su perfil de inversionista (0029) como cualquiera: no mueve dinero.
+    let (s, v) = api
+        .post(
+            "/api/v1/kyc/investor-profile",
+            &tok_ana,
+            json!({ "horizon": "MORE_THAN_FIVE_YEARS", "objective": "GROWTH", "liquidity": "LESS_THAN_HALF",
+                    "experience": "INTERMEDIATE", "drawdown": "HOLD" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+
     // Ninguna lectura del cliente delata la situación.
     let prohibidas = [
         "aml",
@@ -2087,6 +2098,13 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
         "/api/v1/wealth/notifications?category=MARKET",
         "/api/v1/wealth/notifications?category=TRANSFERS",
         "/api/v1/wealth/notifications?category=SECURITY",
+        // Perfil de inversionista y actividad financiera (0029), con cada filtro.
+        "/api/v1/kyc/investor-profile",
+        "/api/v1/wealth/activity",
+        "/api/v1/wealth/activity?category=DEPOSITS",
+        "/api/v1/wealth/activity?category=WITHDRAWALS",
+        "/api/v1/wealth/activity?category=TRADES",
+        "/api/v1/wealth/activity?category=YIELD",
     ] {
         let (s, cuerpo) = api.llamar_crudo("GET", ruta, Some(&tok_ana), None).await;
         assert_eq!(s, StatusCode::OK, "{ruta}");

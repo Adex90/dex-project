@@ -1,6 +1,6 @@
 //! Patrimonio: las cuentas vinculadas del cliente y los retiros a ellas, el
-//! buzón, el Centro Fiscal, el rastreador SPEI con sus aclaraciones
-//! (`crate::patrimonio`) y el centro de notificaciones
+//! buzón, el Centro Fiscal, el rastreador SPEI con sus aclaraciones, la
+//! actividad financiera (`crate::patrimonio`) y el centro de notificaciones
 //! (`crate::notificaciones`). Solo el cliente; rutas del grupo `api` del límite
 //! por IP (limites.rs), con los nombres en inglés del frontend
 //! (`frontend/src/types/wealth.ts`, `frontend/src/types/transfers.ts`).
@@ -26,6 +26,7 @@ use crate::{
     patrimonio::{
         self,
         aclaraciones::{self, Aclaraciones, Motivo, SolicitudAclaracion, VistaAclaracion},
+        actividad::{self, Actividad, Filtro},
         documentos::{self, Documento, Documentos},
         impuestos::{self, CentroFiscal, EstadoW8ben, SolicitudW8ben},
         modelos::{CuentasVinculadas, ReciboRetiro},
@@ -48,6 +49,7 @@ pub fn rutas() -> Router<AppState> {
         .route("/wealth/spei/transfers", get(transferencias_spei))
         .route("/wealth/spei/transfers/{id}", get(transferencia_spei))
         .route("/wealth/spei/disputes", get(aclaraciones_spei).post(abrir_aclaracion))
+        .route("/wealth/activity", get(ver_actividad))
         .route("/wealth/notifications", get(notificaciones))
         .route("/wealth/notifications/read", post(marcar_notificaciones))
 }
@@ -60,6 +62,28 @@ struct ConsultaNotificaciones {
     category: Option<Categoria>,
     limit: Option<i64>,
     cursor: Option<String>,
+}
+
+/// `?category=&limit=&cursor=` de la actividad financiera.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsultaActividad {
+    #[serde(default)]
+    category: Option<Filtro>,
+    limit: Option<i64>,
+    cursor: Option<String>,
+}
+
+/// La actividad financiera del cliente (`Activity`): una página, de lo más
+/// reciente a lo más antiguo, con los totales por categoría de la misma foto.
+async fn ver_actividad(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(q): Query<ConsultaActividad>,
+) -> AppResult<Json<Actividad>> {
+    u.exigir_cliente()?;
+    let filtro = q.category.unwrap_or_default();
+    Ok(Json(actividad::listar(&e.pool, u.cliente_id, filtro, q.limit, q.cursor.as_deref()).await?))
 }
 
 /// Las notificaciones del cliente (`Notifications`), de la más reciente a la
