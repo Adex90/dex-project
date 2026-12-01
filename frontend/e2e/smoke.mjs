@@ -3698,7 +3698,7 @@ try {
     await bellBadge.waitFor({ timeout: 15_000 });
     check(
       (await bellBadge.innerText()) === "1" && Number(await bell.getAttribute("data-unread")) === 1,
-      "the bellBadge appears by itself: the WebSocket brought the new sign-in",
+      "the badge appears by itself: the WebSocket brought the new sign-in",
     );
     await bell.click();
     await bellDrawer.waitFor();
@@ -3706,7 +3706,7 @@ try {
     check(
       (await avisoReciente.getAttribute("data-kind")) === "NEW_DEVICE_SIGN_IN" &&
         (await avisoReciente.innerText()).includes("Firefox on Linux"),
-      "the bellDrawer names the device that signed in",
+      "the drawer names the device that signed in",
     );
     await bellDrawer.getByTestId("notification-mark-all").click();
     await page.waitForFunction(() => document.querySelector("[data-testid=notification-badge]") === null);
