@@ -12,7 +12,8 @@
  * - `vaultMoved` is called when the vault's WebSocket reports a change: with
  *   only the first page on screen it reloads it at once; deeper in the list it
  *   only marks it `stale`, so whoever is reading older movements is not
- *   thrown back to the top, and the page offers to refresh.
+ *   thrown back to the top, and the page offers to refresh. A page still on
+ *   its way is never aborted for a move: it is read again once it lands.
  *
  * Client-only; `reset()` on sign-out. The fetcher is injected, so
  * `node --test` runs it.
@@ -68,6 +69,8 @@ const INITIAL: ActivityFields = {
 
 let inflight: AbortController | null = null;
 let epoch = 0;
+/** The vault moved while the first page was on its way: read it again once it lands. */
+let queued = false;
 
 function asError(cause: unknown): Error {
   return cause instanceof Error ? cause : new Error(String(cause));
@@ -81,6 +84,8 @@ export const useActivityStore = create<ActivityState>()((set, get) => ({
     const controller = new AbortController();
     inflight = controller;
     const started = epoch;
+    // This request covers every move so far.
+    queued = false;
     const wanted = filter ?? get().filter;
     const changes = wanted !== get().filter;
     set({
@@ -108,7 +113,13 @@ export const useActivityStore = create<ActivityState>()((set, get) => ({
       if (controller.signal.aborted || started !== epoch) return;
       set({ status: get().status === "ready" ? "ready" : "error", error: asError(cause) });
     } finally {
-      if (inflight === controller) inflight = null;
+      if (inflight === controller) {
+        inflight = null;
+        if (queued && started === epoch && !controller.signal.aborted) {
+          queued = false;
+          void get().load(fetchPage);
+        }
+      }
     }
   },
 
@@ -150,12 +161,18 @@ export const useActivityStore = create<ActivityState>()((set, get) => ({
       set({ stale: true });
       return;
     }
+    // A page on its way is never aborted: it is read again once it lands.
+    if (inflight !== null) {
+      queued = true;
+      return;
+    }
     await get().load(fetchPage);
   },
 
   reset: () => {
     inflight?.abort();
     inflight = null;
+    queued = false;
     epoch += 1;
     set({ ...INITIAL });
   },

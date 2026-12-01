@@ -156,6 +156,33 @@ test("a vault move reloads the first page, or only flags the list when older pag
   assert.equal(store().pages, 1);
 });
 
+test("a vault move while the first page is on its way never aborts it: the page is read again once it lands", async () => {
+  const signals: AbortSignal[] = [];
+  let release: () => void = () => undefined;
+  const fetchPage: ActivityFetcher = (_filter, _cursor, signal) => {
+    signals.push(signal);
+    if (signals.length === 1) {
+      return new Promise((resolve) => {
+        release = () => resolve(page([deposit(3)], null, 1, 0));
+      });
+    }
+    return Promise.resolve(page([deposit(4), deposit(3)], null, 2, 0));
+  };
+  const first = store().load(fetchPage);
+  await store().vaultMoved(fetchPage);
+  await store().vaultMoved(fetchPage);
+  assert.equal(signals.length, 1, "no second request while the first is on its way");
+  release();
+  await first;
+  assert.equal(signals[0]?.aborted, false, "the first page was never aborted");
+  for (let i = 0; i < 20 && store().entries.length < 2; i += 1) await new Promise((r) => setTimeout(r, 0));
+  assert.equal(signals.length, 2, "one more read for both moves, once the first landed");
+  assert.deepEqual(
+    store().entries.map((e) => e.sequence),
+    [4, 3],
+  );
+});
+
 test("reset forgets everything, and a load in flight does not come back", async () => {
   await store().load(async () => page([buy(4)], null, 0, 1));
   store().reset();

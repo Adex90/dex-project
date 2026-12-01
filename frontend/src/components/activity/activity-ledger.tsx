@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
   ArrowDownLeft,
@@ -80,7 +80,9 @@ export function ActivityLedger() {
   const loadingMore = useActivityStore((s) => s.loadingMore);
   const stale = useActivityStore((s) => s.stale);
   const asOf = useActivityStore((s) => s.asOf);
-  const vaultMoved = useVaultStore((s) => s.updatedAt);
+  // The vault's version (the WebSocket's `seq`): it rises only when the account changes.
+  const vaultSeq = useVaultStore((s) => s.lastSeq);
+  const seenSeq = useRef(vaultSeq);
 
   // A session that ended while reading: back to sign in.
   useEffect(() => {
@@ -94,10 +96,15 @@ export function ActivityLedger() {
     void useActivityStore.getState().load(fetchPage);
   }, [fetchPage]);
 
-  // The vault moved (a deposit, a trade, a SPEI step): the ledger has something new.
+  // The vault moved (a deposit, a trade, a SPEI step): a higher version than the
+  // last one seen. The first version the socket delivers is only the baseline,
+  // and a resync repeats the version: neither is a move.
   useEffect(() => {
-    if (vaultMoved !== null) void useActivityStore.getState().vaultMoved(fetchPage);
-  }, [vaultMoved, fetchPage]);
+    if (vaultSeq === null) return;
+    const before = seenSeq.current;
+    seenSeq.current = vaultSeq;
+    if (before !== null && vaultSeq > before) void useActivityStore.getState().vaultMoved(fetchPage);
+  }, [vaultSeq, fetchPage]);
 
   const groups = useMemo(() => groupByDay(entries), [entries]);
   const shown = totals ? totalFor(totals, filter) : null;
