@@ -436,8 +436,43 @@ what the module waits on. They do not change its scope.
     full legal text with a downloadable signed copy, and a way to collect
     the declarations of clients verified before migration 0017, who have
     none on file.
-- [ ] **19. Investor Profiling & Quizzes** (Gatekeeping Margin/Options tiers)
-  - Gates modules 5 and 29.
+- [x] **19. Investor Profiling & Quizzes** (Gatekeeping Margin/Options tiers)
+  - The Investor profile page, `/dashboard/investor-profile`
+    (`components/investor-profile/`), in the sidebar's Account group and in
+    the strip of account pages: the suitability assessment the CNBV asks of
+    whoever provides investment services. Five questions as square tiles
+    (time horizon, primary objective, liquidity needs, market experience and
+    drawdown tolerance); as they are answered, the panel previews the
+    profile they add up to. The result is a square gold badge (Conservative,
+    Moderate or Growth), the score on a 15-cell meter, the caps that
+    applied, and what the profile allows of each asset class with today's
+    assets (suitable, a small share, not suitable).
+  - The contract (migration 0029, README "Investor profile"):
+    `GET`/`POST /api/v1/kyc/investor-profile`. Only the answers travel; the
+    database computes the score and the tier (methodology `SC-PERFIL-v1`:
+    each answer worth its position, 0-5 / 6-10 / 11-15, with caps for money
+    needed within a year, no experience or selling everything after a fall)
+    and a CHECK ties both to the answers; the backend recomputes them and
+    refuses a mismatch. Every save is a new, immutable version of
+    `kyc.perfiles_inversionista`, hash-chained, with the session, IP and
+    device; the same answers again save nothing. Each version writes
+    `PERFIL_INVERSIONISTA_ACTUALIZADO` to the security log and reaches the
+    Notification Center. Verified clients only; a client whose funds are on
+    hold answers like anyone else (no tipping off), and no client screen
+    says "risk".
+  - The version seal: the page recomputes every version's SHA-256 in the
+    browser (WebCrypto) from the fields it shows and checks each link down
+    to the genesis, beside the server's own check, and lists the history
+    with each version's answers.
+  - Tests: `tests/db/0029_perfil_inversionista_actividad.sql` (the 1,024
+    answer combinations among them), `backend/tests/perfil_inversionista.rs`,
+    `lib/investor-profile.test.ts`, smoke e2e (answering, the caps, two
+    versions, the guidance, the log and a seal broken in transit) and the
+    AML e2e.
+  - Left: the gates themselves, once modules 5 and 29 exist (and a step-up
+    check before saving, since the profile will then unlock products); a
+    yearly reminder to review the profile; and the methodology's version
+    (`SC-PERFIL-v2`) when compliance changes the questions.
 - [x] **20. Security Center** (FaceID/TouchID, PIN reset)
   - The Security page, `/dashboard/security` (`components/security/`): in
     the sidebar's Account group, gold when current, and on phones behind the
@@ -554,9 +589,34 @@ what the module waits on. They do not change its scope.
 
 ## Phase 5: Compliance & Transparency
 
-- [ ] **23. Activity Feed** (Immutable ledger of deposits, trades, and dividends)
-  - Foundation: the Account tab's SHA-256-chained ledger feed. Trades and
-    dividends arrive with Phase 1.
+- [x] **23. Activity Feed** (Immutable ledger of deposits, trades, and dividends)
+  - The Activity page, `/dashboard/activity` (`components/activity/`),
+    opened from the Vault's assets and from the Account page's transaction
+    history (it belongs to the tab that opened it, like Orders): every money
+    movement of the vault in one terminal-style ledger, newest first, a
+    heading per day with its net, each line its time, what it was, who or
+    what (the counterparty and their bank, the asset at its price and the
+    order type, the fixed-term contract), the exact signed amount in MXN and
+    its links (the transfer in the tracker, the trade confirmation and the
+    asset, the fixed-term). The totals of the filter (in, out, net, how
+    many) and pills for All, Deposits, Withdrawals, Trades and Yield.
+  - The contract (migration 0029, README "Activity"):
+    `GET /api/v1/wealth/activity`, a page of the `security_invoker` view
+    `ifpe.v_actividad` read with the client's role, cursor-paginated on the
+    ledger's sequence, filterable by category, with the totals by category
+    from the same REPEATABLE READ snapshot. Nothing is copied: the view
+    projects `ifpe.transacciones` with its SPEI, its order (market, limit,
+    stop or savings plan) or its contract; holds, order commitments,
+    free-text concepts and return causes never appear, and the feed adds up
+    to the vault's cash, held funds included. Live: when the vault moves the
+    first page reloads; deeper in the list a bar offers to refresh.
+  - Tests: `tests/db/0029_perfil_inversionista_actividad.sql`,
+    `backend/tests/actividad.rs`, `lib/activity.test.ts`,
+    `store/activity.test.ts`, smoke e2e (the ledger against the API, the
+    totals against the balance, the filters and the deep links) and the AML
+    e2e.
+  - Left: dividends (no asset pays one yet), and a CSV of the ledger (the
+    Tax Center's export covers the fiscal year).
 - [x] **24. Document Inbox** (PDF statements, trade confirmations)
   - The Documents page, `/dashboard/documents` (`components/documents/`),
     in the sidebar's Account group and, on phones, in the strip of account

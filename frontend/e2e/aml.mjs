@@ -37,6 +37,8 @@ import { fileURLToPath } from "node:url";
 // Node >= 22.18 strips TypeScript types: the app's own KYC library builds a
 // valid identity for each run, as in smoke.mjs.
 import { sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
+// And its exact decimals, to check that the activity ledger adds up to the vault.
+import { toUnits } from "../src/lib/decimal.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 
@@ -881,6 +883,82 @@ try {
     "a client with funds on hold still has their notification bell",
   );
   await shot(cp, "client-notifications-frozen");
+  // The investor profile (migration 0029): a client with funds on hold answers
+  // it like anyone else (it moves no money, and refusing would tell), and
+  // neither the page nor the API says anything about the review.
+  await cp.goto(`${BASE}/dashboard/investor-profile`);
+  await cp.getByTestId("profile-question").first().waitFor();
+  for (const [key, label] of [
+    ["horizon", "In more than 5 years"],
+    ["objective", "Growth over the long term"],
+    ["liquidity", "Less than half"],
+    ["experience", "Regularly: funds and stocks"],
+    ["drawdown", "Hold and wait"],
+  ]) {
+    await cp.locator(`[data-testid=profile-question][data-key=${key}]`).getByText(label, { exact: true }).click();
+  }
+  const profileSaved = cp.waitForResponse(
+    (r) => r.url().includes("/api/v1/kyc/investor-profile") && r.request().method() === "POST",
+  );
+  await cp.getByTestId("profile-save").click();
+  check(
+    (await profileSaved).status() === 201,
+    "a client with funds on hold saves their investor profile like anyone else (201)",
+  );
+  await cp.waitForFunction(
+    () => document.querySelector("[data-testid=profile-seal]")?.getAttribute("data-status") === "verified",
+  );
+  const profileRead = await pageFetch(cp, "GET", "/api/v1/kyc/investor-profile");
+  check(
+    profileRead.status === 200 &&
+      profileRead.body.current?.risk_profile === "GROWTH" &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(profileRead.body),
+      ),
+    "the client's investor profile carries no AML wording",
+    profileRead.body?.current,
+  );
+  const profileHits = await tipOffWords(cp);
+  check(
+    profileHits.length === 0,
+    `the Investor profile page has no tipping-off words, not even "risk" (${profileHits.join(", ") || "none"})`,
+    profileHits,
+  );
+  await shot(cp, "client-investor-profile-frozen");
+  // The activity ledger (migration 0029): the deposits that are on hold show as
+  // deposits, the holds themselves never, and it still adds up to the vault.
+  const activityReads = await Promise.all(
+    ["", "?category=DEPOSITS", "?category=WITHDRAWALS", "?category=TRADES", "?category=YIELD"].map((query) =>
+      pageFetch(cp, "GET", `/api/v1/wealth/activity${query}`),
+    ),
+  );
+  check(
+    activityReads.every((r) => r.status === 200) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|retenci|sospech|uif|preventiv/i.test(
+        JSON.stringify(activityReads.map((r) => r.body)),
+      ),
+    "the client's activity, in every category, carries no AML wording and no hold",
+    activityReads[0].body?.totals,
+  );
+  const frozenVault = (await pageFetch(cp, "GET", "/api/v1/tablero")).body.boveda;
+  const frozenTotals = activityReads[0].body.totals.all;
+  check(
+    toUnits(frozenTotals.inflow) - toUnits(frozenTotals.outflow) ===
+      toUnits(frozenVault.saldo_disponible) +
+        toUnits(frozenVault.saldo_bloqueado) +
+        toUnits(frozenVault.saldo_comprometido ?? "0"),
+    "the activity adds up to the vault's cash, the funds on hold included",
+    { totals: frozenTotals, vault: frozenVault },
+  );
+  await cp.goto(`${BASE}/dashboard/activity`);
+  await cp.getByTestId("activity-row").first().waitFor();
+  const activityHits = await tipOffWords(cp);
+  check(
+    activityHits.length === 0,
+    `the Activity ledger has no tipping-off words (${activityHits.join(", ") || "none"})`,
+    activityHits,
+  );
+  await shot(cp, "client-activity-frozen");
   // The Vault home (balance, reserve seal, deposit card, chart) must not tip off either.
   await openTab(cp, "Vault");
   await cp.getByTestId("vault-total").waitFor();

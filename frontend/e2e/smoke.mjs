@@ -81,7 +81,9 @@ import { isDeepStrictEqual } from "node:util";
 // KYC library builds an identity that passes every frontend and backend check.
 import { curpCheckDigit, sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
 // And exact decimals, to read the documents' figures as the screens do.
-import { formatAmount, formatMoney, isZero, toUnits } from "../src/lib/decimal.ts";
+import { addUnits, formatAmount, formatMoney, isZero, toUnits } from "../src/lib/decimal.ts";
+// And the activity ledger's signed amounts, to read its lines and its Net figure.
+import { signedAmount, signedNet } from "../src/lib/activity.ts";
 // And the Tax Center's RFC 4180 parser, to read the accounting export it saves.
 import { CSV_HEADER, parseCsv } from "../src/lib/taxes.ts";
 // And the allocation's exact math, to know what the Vault must show for the figures the API gives.
@@ -1206,7 +1208,7 @@ try {
         "the security log lists the clarification's steps, newest first",
       );
 
-      // On a phone: Transfers gold in the account pages' strip (the fifth across the row), the list fits,
+      // On a phone: Transfers gold in the account pages' strip (seven links, two by two), the list fits,
       // and the inspector is a sheet along the bottom.
       await mainNav(page).getByRole("link", { name: "Transfers", exact: true }).click();
       await page.waitForURL("**/dashboard/transfers");
@@ -1216,20 +1218,31 @@ try {
       const transfersLink = strip.getByRole("link", { name: "Transfers" });
       await transfersLink.waitFor();
       const stripBox = await strip.boundingBox();
+      const profileBox = await strip.getByRole("link", { name: "Investor profile" }).boundingBox();
       const securityBox = await strip.getByRole("link", { name: "Security" }).boundingBox();
       const lastBox = await strip.getByRole("link", { name: "Notifications" }).boundingBox();
       check(
         JSON.stringify(await strip.getByRole("link").allInnerTexts()) ===
-          JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security", "Notifications"]) &&
+          JSON.stringify([
+            "Transfers",
+            "Documents",
+            "Taxes",
+            "Beneficiaries",
+            "Investor profile",
+            "Security",
+            "Notifications",
+          ]) &&
           (await settledStyle(transfersLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
           stripBox !== null &&
           lastBox !== null &&
           securityBox !== null &&
-          Math.abs(lastBox.width - securityBox.width) <= 2 &&
-          Math.abs(lastBox.y - securityBox.y) <= 2 &&
-          Math.abs(securityBox.width + lastBox.width - (stripBox.width - 1)) <= 2 &&
+          profileBox !== null &&
+          Math.abs(profileBox.y - securityBox.y) <= 2 &&
+          Math.abs(profileBox.width + securityBox.width - (stripBox.width - 1)) <= 2 &&
+          lastBox.y > securityBox.y + 2 &&
+          Math.abs(lastBox.width - (stripBox.width - 2)) <= 2 &&
           (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-        "on a phone the account pages' strip has Transfers gold and Security beside Notifications on the last row; the list fits",
+        "on a phone the account pages' strip has Transfers gold, Investor profile beside Security, and Notifications alone across the last row; the list fits",
       );
       await shot(page, "transfers-phone");
       await withdrawalListed.click();
@@ -2550,8 +2563,16 @@ try {
     await openTab(page, "Documents");
     check(
       JSON.stringify(await mainNav(page).locator("ul").nth(1).getByRole("link").allInnerTexts()) ===
-        JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security", "Notifications"]),
-      "the sidebar's Account group lists Transfers, Documents, Taxes, Beneficiaries, Security and Notifications",
+        JSON.stringify([
+          "Transfers",
+          "Documents",
+          "Taxes",
+          "Beneficiaries",
+          "Investor profile",
+          "Security",
+          "Notifications",
+        ]),
+      "the sidebar's Account group lists Transfers, Documents, Taxes, Beneficiaries, Investor profile, Security and Notifications",
     );
     const docRows = page.getByTestId("document-row");
     await docRows.nth(inbox.documents.length - 1).waitFor();
@@ -2750,7 +2771,15 @@ try {
     await documentsLink.waitFor();
     check(
       JSON.stringify(await accountPages.getByRole("link").allInnerTexts()) ===
-        JSON.stringify(["Transfers", "Documents", "Taxes", "Beneficiaries", "Security", "Notifications"]) &&
+        JSON.stringify([
+          "Transfers",
+          "Documents",
+          "Taxes",
+          "Beneficiaries",
+          "Investor profile",
+          "Security",
+          "Notifications",
+        ]) &&
         (await documentsLink.getAttribute("aria-current")) === "page" &&
         (await settledStyle(documentsLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
         (await mainNav(page).getByRole("link").count()) === 5,
@@ -3890,6 +3919,288 @@ try {
     await shot(page, "orders-open");
     await page.getByTestId("orders-back").click();
     await page.waitForURL("**/dashboard");
+
+    // ---------------------------------------------------------------------
+    // Activity (roadmap item 23): every money movement of the vault in one
+    // ledger, from the Vault's last line, against the API's own figures
+    // ---------------------------------------------------------------------
+    await page.getByTestId("vault-activity").click();
+    await page.waitForURL("**/dashboard/activity");
+    const activityRows = page.getByTestId("activity-row");
+    await activityRows.first().waitFor();
+    const ledgerToken = await pageToken(page);
+    const asLedgerClient = async (path) =>
+      (await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${ledgerToken}` } })).json();
+    const activityApi = (query = "") => asLedgerClient(`/api/v1/wealth/activity${query}`);
+    const fullActivity = await activityApi("?limit=200");
+    const firstActivity = fullActivity.entries.slice(0, 50);
+    check(
+      JSON.stringify(await activityRows.evaluateAll((rows) => rows.map((r) => r.getAttribute("data-id")))) ===
+        JSON.stringify(firstActivity.map((e) => e.id)),
+      `the ledger lists the API's ${firstActivity.length} newest movements in the ledger's order, a heading per day`,
+    );
+    const activityKinds = new Set(fullActivity.entries.map((e) => e.kind));
+    check(
+      ["DEPOSIT", "BUY", "SELL", "FIXED_TERM_INVESTMENT"].every((k) => activityKinds.has(k)),
+      `the deposits, the buys, the sale and the fixed-term investment are all there (${[...activityKinds].join(", ")})`,
+    );
+    const shownAmounts = await page.getByTestId("activity-amount").allInnerTexts();
+    check(
+      shownAmounts.length === firstActivity.length &&
+        shownAmounts.every((text, i) => text.replace(/\s+/g, "") === `${signedAmount(firstActivity[i])}MXN`),
+      "every amount is the API's to the cent, signed by the way the money went",
+    );
+    const activityAccount = (await asLedgerClient("/api/v1/tablero")).boveda;
+    const activityNet = addUnits(fullActivity.totals.all.inflow, `-${fullActivity.totals.all.outflow}`);
+    check(
+      toUnits(activityNet) ===
+        toUnits(activityAccount.saldo_disponible) +
+          toUnits(activityAccount.saldo_bloqueado) +
+          toUnits(activityAccount.saldo_comprometido ?? "0") &&
+        (await page.getByTestId("activity-net").innerText()) === signedNet(activityNet),
+      `the ledger adds up to the vault's cash: in minus out is the balance (${signedNet(activityNet)}), as the Net figure says`,
+    );
+    const activityText = await page.getByTestId("activity-ledger").innerText();
+    check(
+      !/\b(hold|holds|retained|frozen|alert|compliance|risk)\b/i.test(activityText),
+      "no hold, no commitment and no wording that could tip anyone off",
+    );
+    await shot(page, "activity");
+
+    // The filters: each its own category, the counts of the same snapshot on the pills.
+    const filterPill = (f) => page.locator(`[data-testid=activity-filter][data-filter=${f}]`);
+    await filterPill("TRADES").click();
+    await page.waitForFunction(() => {
+      const rows = [...document.querySelectorAll("[data-testid=activity-row]")];
+      return rows.length > 0 && rows.every((r) => r.dataset.kind === "BUY" || r.dataset.kind === "SELL");
+    });
+    check(
+      (await activityRows.count()) === Math.min(50, fullActivity.totals.trades.count) &&
+        (await filterPill("TRADES").getAttribute("aria-pressed")) === "true" &&
+        (await filterPill("TRADES").innerText()).replace(/\s+/g, " ").endsWith(` ${fullActivity.totals.trades.count}`),
+      `Trades shows only buys and sells, ${fullActivity.totals.trades.count} of them, as its pill says`,
+    );
+    // A trade leads to its confirmation.
+    const tradeRow = activityRows.first();
+    const tradeId = await tradeRow.getAttribute("data-id");
+    const tradeOrder = (await activityApi("?category=TRADES&limit=200")).entries.find((e) => e.id === tradeId).order_id;
+    await tradeRow.getByTestId("activity-link").filter({ hasText: "Confirmation" }).click();
+    await page.waitForURL(`**/dashboard/documents?id=co_${tradeOrder}`);
+    await page.getByTestId("document-viewer").getByTestId("document-screen").waitFor();
+    check(true, "a trade's Confirmation opens its trade confirmation in the document viewer");
+    await page.goBack();
+    await page.waitForURL("**/dashboard/activity");
+    // A deposit leads to its SPEI in the transfers tracker.
+    await filterPill("DEPOSITS").click();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("[data-testid=activity-row]")].every((r) => r.dataset.kind === "DEPOSIT"),
+    );
+    const depositEntry = (await activityApi("?category=DEPOSITS&limit=200")).entries.find(
+      (e) => e.transfer_id !== undefined,
+    );
+    const depositRow = activityRows.and(page.locator(`[data-id="${depositEntry.id}"]`));
+    check(
+      (await depositRow.innerText()).includes(depositEntry.counterparty),
+      `a deposit names who sent it (${depositEntry.counterparty}), with its bank and the last digits of their account`,
+    );
+    await depositRow.getByTestId("activity-link").filter({ hasText: "View transfer" }).click();
+    await page.waitForURL(`**/dashboard/transfers?transfer=${depositEntry.transfer_id}`);
+    const activityInspector = page.getByTestId("transfer-inspector");
+    await activityInspector.and(page.locator("[data-status=ready]")).waitFor();
+    check(
+      (await activityInspector.getAttribute("data-transfer-id")) === depositEntry.transfer_id,
+      "a deposit's View transfer opens that SPEI in the transfers tracker",
+    );
+    await page.keyboard.press("Escape");
+    await page.goto(`${BASE}/dashboard/activity`);
+    await activityRows.first().waitFor();
+
+    // On a phone: the ledger fits, amounts whole on their line.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    check(
+      (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)) &&
+        (await page
+          .getByTestId("activity-amount")
+          .first()
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1)),
+      "on a phone the ledger fits the width, each amount whole",
+    );
+    await shot(page, "activity-phone", { fullPage: false });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+
+    // From the Account page too: its ledger card's last line, and Back returns there.
+    await openTab(page, "Account");
+    await page.getByTestId("ledger-activity").click();
+    await page.waitForURL("**/dashboard/activity");
+    const activityBack = page.getByTestId("activity-back");
+    check(
+      (await activityBack.innerText()).toLowerCase().includes("back to account"),
+      "opened from the Account page, the ledger belongs to it: Back to account",
+    );
+    await activityBack.click();
+    await page.waitForURL("**/dashboard/account");
+
+    // ---------------------------------------------------------------------
+    // Investor profile (roadmap item 19): five questions, the profile the
+    // database computes, the guidance and the version seal
+    // ---------------------------------------------------------------------
+    await mainNav(page).getByRole("link", { name: "Investor profile", exact: true }).click();
+    await page.waitForURL("**/dashboard/investor-profile");
+    const profileStatus = page.getByTestId("profile-status");
+    const profileSave = page.getByTestId("profile-save");
+    await page.getByTestId("profile-question").first().waitFor();
+    check(
+      (await profileStatus.innerText()) === "0 of 5 answered." && (await profileSave.isDisabled()),
+      "nothing answered yet: 0 of 5, and Save is off",
+    );
+    const answerWith = (key, label) =>
+      page.locator(`[data-testid=profile-question][data-key=${key}]`).getByText(label, { exact: true }).click();
+    await answerWith("horizon", "In more than 5 years");
+    await answerWith("objective", "Growth over the long term");
+    await answerWith("liquidity", "None of it");
+    await answerWith("experience", "A lot: I follow markets closely");
+    check(
+      (await profileStatus.innerText()) === "4 of 5 answered." && (await profileSave.isDisabled()),
+      "four answers are not a profile: Save stays off",
+    );
+    await answerWith("drawdown", "Buy more");
+    const preview = page.getByTestId("profile-preview");
+    await preview.waitFor();
+    check(
+      (await preview.getByTestId("profile-tier").getAttribute("data-tier")) === "GROWTH" &&
+        (await preview.getByTestId("profile-score").innerText()) === "15",
+      "five answers preview the profile they add up to: Growth, 15 of 15",
+    );
+    // The horizon caps it: money needed within a year is Conservative, whatever the score.
+    await answerWith("horizon", "Within a year");
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("[data-testid=profile-preview] [data-testid=profile-tier]")
+          ?.getAttribute("data-tier") === "CONSERVATIVE",
+    );
+    check(
+      (await preview.getByTestId("profile-score").innerText()) === "12" &&
+        (await preview.getByTestId("profile-caps").innerText()).includes("You need most of this money within a year."),
+      "money needed within a year caps the profile at Conservative (12 points), and the page says why",
+    );
+    await profileSave.click();
+    await page.getByText("Saved as version 1").waitFor();
+    const profileSeal = page.getByTestId("profile-seal");
+    await page.waitForFunction(
+      () => document.querySelector("[data-testid=profile-seal]")?.getAttribute("data-status") === "verified",
+    );
+    const savedProfile = await asLedgerClient("/api/v1/kyc/investor-profile");
+    check(
+      savedProfile.current.version === 1 &&
+        savedProfile.current.risk_profile === "CONSERVATIVE" &&
+        savedProfile.current.score === 12 &&
+        savedProfile.chain_verified &&
+        (await page.getByTestId("profile-result").getByTestId("profile-tier").getAttribute("data-tier")) ===
+          "CONSERVATIVE" &&
+        (await profileSeal.innerText()).includes("Version 1 verified in your browser") &&
+        (await profileSeal.innerText()).includes(savedProfile.current.hash),
+      "saved as version 1: the database computed Conservative (12), and this browser verified its seal",
+    );
+    const guidanceRows = page.getByTestId("profile-guidance-row");
+    const guidance = await guidanceRows.evaluateAll((rows) =>
+      rows.map((r) => `${r.dataset.class}:${r.dataset.suitability}`),
+    );
+    check(
+      guidance.includes("FIXED_INCOME:SUITABLE") &&
+        guidance.includes("EQUITIES:NOT_SUITABLE") &&
+        guidance.includes("FIXED_TERM:LIMITED") &&
+        JSON.stringify(guidance) ===
+          JSON.stringify(savedProfile.guidance.map((g) => `${g.asset_class}:${g.suitability}`)),
+      `the guidance for a conservative profile: fixed income suits, equities do not (${guidance.join(", ")})`,
+    );
+    const profileEvents = (await asLedgerClient("/api/v1/auth/security/events")).eventos.filter(
+      (e) => e.evento === "PERFIL_INVERSIONISTA_ACTUALIZADO",
+    );
+    const profileNotices = (
+      await asLedgerClient("/api/v1/wealth/notifications?category=SECURITY")
+    ).notifications.filter((n) => n.kind === "INVESTOR_PROFILE_UPDATED");
+    check(
+      profileEvents.length === 1 &&
+        profileEvents[0].detalle === "1" &&
+        profileEvents[0].sesion_actual &&
+        profileNotices.length === 1 &&
+        profileNotices[0].count === 1,
+      "the version is in the security log (this session) and in the Notification Center",
+    );
+    await shot(page, "investor-profile");
+
+    // New answers: version 2, chained to the first; the history lists both.
+    await answerWith("horizon", "In 3 to 5 years");
+    await answerWith("objective", "A balance of income and growth");
+    await answerWith("liquidity", "Less than half");
+    await answerWith("experience", "Some: savings and fixed income");
+    await answerWith("drawdown", "Sell some");
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("[data-testid=profile-preview] [data-testid=profile-tier]")
+          ?.getAttribute("data-tier") === "MODERATE",
+    );
+    await profileSave.click();
+    await page.getByText("Saved as version 2").waitFor();
+    await page.waitForFunction(
+      () => document.querySelector("[data-testid=profile-seal]")?.getAttribute("data-status") === "verified",
+    );
+    const secondProfile = await asLedgerClient("/api/v1/kyc/investor-profile");
+    check(
+      secondProfile.current.version === 2 &&
+        secondProfile.current.risk_profile === "MODERATE" &&
+        secondProfile.current.score === 8 &&
+        secondProfile.current.previous_hash === savedProfile.current.hash &&
+        (await page.getByTestId("profile-history-row").count()) === 2 &&
+        (await profileSave.isDisabled()) &&
+        (await profileStatus.innerText()) === "These are the answers on record.",
+      "version 2 (Moderate, 8) chains to version 1; the history lists both; the same answers cannot be saved again",
+    );
+
+    // The seal is the browser's own: a field changed in transit and it no longer verifies.
+    await page.route("**/api/v1/kyc/investor-profile", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.history[1].device = "Another device";
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload();
+    await page.waitForFunction(
+      () => document.querySelector("[data-testid=profile-seal]")?.getAttribute("data-status") === "unverified",
+    );
+    check(
+      (await profileSeal.innerText()).includes("This record could not be verified") &&
+        (await profileSeal.innerText()).includes("Version 1 does not match its seal"),
+      "a version altered on its way to the browser fails the seal: version 1 does not match its hash",
+    );
+    await page.unroute("**/api/v1/kyc/investor-profile");
+    await page.reload();
+    await page.waitForFunction(
+      () => document.querySelector("[data-testid=profile-seal]")?.getAttribute("data-status") === "verified",
+    );
+    check(
+      !/\b(risk|alert|frozen|compliance)\b/i.test(await page.locator("main").innerText()),
+      "as received, the seal verifies again; and the page never says risk, alert, frozen or compliance",
+    );
+
+    // On a phone: the questions fit, Investor profile gold in the account pages' strip.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const profileLink = page.getByRole("navigation", { name: "Account pages" }).getByRole("link", {
+      name: "Investor profile",
+    });
+    await profileLink.waitFor();
+    check(
+      (await profileLink.getAttribute("aria-current")) === "page" &&
+        (await settledStyle(profileLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
+        (await page.getByRole("navigation", { name: "Account pages" }).count()) === 1 &&
+        (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
+      "on a phone the profile fits the width, gold in the one account pages' strip",
+    );
+    await shot(page, "investor-profile-phone", { fullPage: false });
+    await page.setViewportSize({ width: 1440, height: 1000 });
 
     // ---------------------------------------------------------------------
     // Security (roadmap items 20 and 21): devices, the password, the log

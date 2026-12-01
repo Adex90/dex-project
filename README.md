@@ -2046,6 +2046,101 @@ marks, the isolation between clients and the WebSocket badge), unit tests in
 `notificaciones.rs`, `lib/notifications.test.ts`,
 `store/notifications.test.ts`, and the smoke and AML e2e.
 
+## Investor profile (migration `0029`)
+
+The suitability assessment the CNBV asks of whoever provides investment
+services (roadmap item 19): `/dashboard/investor-profile`, in the Account
+group.
+
+- **Five questions, four options each**, from the most cautious to the most
+  willing: the time horizon, the primary objective, how much of the money
+  may be needed within 12 months, market experience, and what the client
+  would do if the portfolio fell 20% in a month. The contract names them in
+  English (`horizon`, `objective`, `liquidity`, `experience`, `drawdown`);
+  the database keeps its own codes in Spanish (`kyc.opciones_perfil`).
+- **The methodology `SC-PERFIL-v1`, in the database.** Each answer is worth
+  its position (0 to 3) and the score is the sum (0 to 15): 0-5
+  `CONSERVADOR`, 6-10 `MODERADO`, 11-15 `CRECIMIENTO`. Two caps rule over the
+  score: money needed within a year, or all of it within the year, is
+  Conservative; no market experience, or selling everything after the fall,
+  is at most Moderate. Only the answers are written: a `BEFORE INSERT`
+  trigger computes the score and the tier, and a `CHECK` ties both to the
+  answers, so not even the schema owner stores a profile its answers do not
+  give. The backend (`kyc/perfil_inversionista.rs`) computes the same and
+  refuses a mismatch; the 1,024 combinations are tested against each other
+  (502 Conservative, 421 Moderate, 101 Growth).
+- **Versions, never corrections.** Every save is a new row of
+  `kyc.perfiles_inversionista`, immutable, with the session, IP and device
+  that answered, chained by SHA-256 (`kyc.payload_perfil`); the same answers
+  again save nothing. Only a verified client answers, with their own
+  session. Each version writes `PERFIL_INVERSIONISTA_ACTUALIZADO` to the
+  security log (the third event `sc_kyc` may write, only for a version that
+  exists) and reaches the Notification Center (`INVESTOR_PROFILE_UPDATED`).
+- **The API.** `GET /api/v1/kyc/investor-profile` answers the current
+  version, the history, `chain_verified` (the chain recomputed by the backend
+  from the genesis) and what the profile allows of each asset class with
+  today's assets (`SUITABLE`, `LIMITED`, `NOT_SUITABLE`); every version
+  carries every field of its payload. `POST` takes the five answers: 201
+  with a new version, 200 when they are the answers on record, 422
+  `KYC_NO_VERIFICADO` before the identity is verified.
+- **The page** (`components/investor-profile/`, `lib/investor-profile.ts`):
+  square answer tiles (native radio inputs), a live preview of the tier as
+  the client answers, the tier as a square gold badge, the score on a
+  15-cell meter, the caps that applied, the guidance, and the **version
+  seal**: every hash recomputed in the browser with WebCrypto from the
+  fields on screen and every link checked down to the genesis, beside the
+  server's check. Then the history with each version's answers.
+- **No tipping off.** A client whose funds are on hold answers like anyone
+  else (it moves no money), and no client screen says "risk": the tiers are
+  Conservative, Moderate and Growth, and the questions speak of time, needs
+  and price swings.
+
+Tests: `tests/db/0029_perfil_inversionista_actividad.sql`,
+`backend/tests/perfil_inversionista.rs`, unit tests in
+`perfil_inversionista.rs`, `lib/investor-profile.test.ts`, and the smoke and
+AML e2e.
+
+## Activity (migration `0029`)
+
+Every money movement of the vault in one chronological ledger (roadmap item
+23): `/dashboard/activity`, opened from the Vault's assets and from the
+Account page's transaction history.
+
+- **The ledger itself, projected.** `ifpe.v_actividad` (`security_invoker`)
+  reads `ifpe.transacciones` with the client's role and RLS, and joins each
+  movement to what gives it meaning: the SPEI (the counterparty, their bank
+  and the last four digits of their account, the transfer in the tracker),
+  the order (the asset, the quantity, the price and whether it was a market,
+  limit, stop or savings-plan order), or the fixed-term contract (folio,
+  term, rate, maturity, principal and the interest paid). Categories:
+  deposits (SPEI received, transfers from another client), withdrawals (to
+  an own account, payments to someone else, the refund of one that came
+  back, transfers to another client), trades and yield (fixed-term
+  investments and maturities).
+- **No tipping off, and it adds up.** Holds and their releases and order
+  commitments (cash moving inside the same account) are not activity and do
+  not appear; neither do free-text concepts or a return's cause. In minus
+  out is the vault's cash, funds on hold included: the SQL suite and the
+  smoke test check it against the balance.
+- **The API.** `GET /api/v1/wealth/activity` pages through it newest first in
+  the ledger's order (`?limit=` up to 200, `?cursor=` the ledger sequence of
+  the last movement), filtered by `?category=ALL`, `DEPOSITS`, `WITHDRAWALS`,
+  `TRADES` or `YIELD`, with the totals of all the activity by category (count,
+  inflow, outflow) from the same REPEATABLE READ snapshot as the page.
+- **The page** (`components/activity/`, `lib/activity.ts`,
+  `store/activity.ts`): the totals of the filter (in, out, net, how many),
+  the filter pills with their counts, a heading per day with its net, and
+  per line its time, what it was, who or what, the exact signed amount in MXN
+  and its links: the transfer in the tracker, the trade confirmation
+  (`co_<order>`) and the asset, or the fixed-term. When the vault moves, the
+  first page reloads by itself; deeper in the list a bar offers to refresh
+  instead of jumping back to the top.
+
+Tests: `tests/db/0029_perfil_inversionista_actividad.sql` (every kind of
+movement, a frozen client, isolation), `backend/tests/actividad.rs`, unit
+tests in `actividad.rs`, `lib/activity.test.ts`, `store/activity.test.ts`,
+and the smoke and AML e2e.
+
 ## Layout
 
 ```
@@ -2290,6 +2385,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/kyc/expediente` | client: onboarding state, attempts, last biometric result, own declarations and the agreements' version in force |
 | POST | `/api/v1/kyc/perfil` | client: step 1, personal data, CURP, RFC and address |
 | POST | `/api/v1/kyc/verificar` | client: the wizard's submission, INE images and data + liveness frames + consent + declarations + accepted agreements (up to 12 MB) |
+| GET, POST | `/api/v1/kyc/investor-profile` | client: the investor profile (current version, history, the chain check, guidance by asset class); POST answers the five questions (201 a new version, 200 the same answers; verified clients) |
 | GET, POST | `/api/v1/kyc/beneficiarios` | client: the legal beneficiaries on record, their versions and the chain check; POST saves the whole designation on top of `version_base` (201; 409 if another session saved first; 403 `STEP_UP_REQUERIDO` without a step-up window) |
 | POST | `/api/v1/kyc/webhook` | biometric provider (HMAC signature `X-Kyc-Firma`) |
 | GET | `/api/v1/operaciones/kyc/pendientes` | operator: files awaiting human review |
@@ -2317,6 +2413,9 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/wealth/impuestos/export.csv?year=` | client: the year's accounting export, RFC 4180 CSV |
 | GET | `/api/v1/wealth/spei/transfers?limit=&cursor=`, `/api/v1/wealth/spei/transfers/{id}` | client: its SPEI transfers in and out, with their settlement steps, the counterparty masked and the CEP data (`{id}` may be a ledger movement's) |
 | GET, POST | `/api/v1/wealth/spei/disputes` | client: its SPEI clarifications; opens one (one active per transfer, within 90 days, 10 open at most) |
+| GET | `/api/v1/wealth/activity?category=&limit=&cursor=` | client: every money movement of its vault, newest first, with its SPEI, order or contract, and the totals by category of the same snapshot |
+| GET | `/api/v1/wealth/notifications?category=&limit=&cursor=` | client: its notifications of the last 90 days, newest first, with the unread counts of the same snapshot |
+| POST | `/api/v1/wealth/notifications/read` | client: marks one notification (`{"id": …}`) or all (`{}`) as read; answers with the updated counts |
 | GET | `/api/v1/ifpe/cuenta`, `/api/v1/ifpe/movimientos` | client |
 | POST | `/api/v1/ifpe/transferencias` | client with a step-up window: internal transfer |
 | POST | `/api/v1/ifpe/retiros` | client with a step-up window: withdrawal to own external CLABE (an outgoing SPEI), which must be a linked account |

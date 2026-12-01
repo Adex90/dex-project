@@ -1371,6 +1371,35 @@ following to operations.
   - The counts are read per request and per announcement: with many sockets
     open, the bell's reads land in the vault channel's own read semaphore
     (half the pool), like a vault snapshot.
+- **Migration `0029`** (the investor profile and the activity feed) adds one
+  table in `kyc` (`perfiles_inversionista`: the profile's versions, with its
+  triggers, RLS and grants), the methodology's pure functions
+  (`kyc.opciones_perfil`, `respuestas_perfil_validas`, `puntaje_perfil`,
+  `nivel_perfil`), the payload and the chain check (`kyc.payload_perfil`,
+  `kyc.verificar_perfiles`, owner only), and the read-only view
+  `ifpe.v_actividad` (`security_invoker`). It also replaces four objects of
+  earlier migrations, each with one more event: the catalog `CHECK` of
+  `kyc.eventos_autenticacion` (`PERFIL_INVERSIONISTA_ACTUALIZADO`), the
+  `solo_eventos_kyc` policy (`sc_kyc` writes that event only for a version
+  that exists), `kyc.v_notificaciones` (`CREATE OR REPLACE`, same columns)
+  and the trigger that announces notifiable events. No existing row changes.
+
+  Order: **migrate, then the backend, then the frontend.**
+  - Replacing the catalog `CHECK` locks `kyc.eventos_autenticacion` while
+    PostgreSQL re-checks every row: sign-ins and security changes wait for
+    it (a few seconds per million events). Run it in a quiet window.
+  - An old backend on a migrated database keeps working: no profile exists
+    until the new backend writes one, and it never reads the new view.
+  - The new backend needs the migration: both routes read the new objects.
+  - **Rolling the backend back after clients have answered** is not free:
+    the old backend's notification list refuses a kind it does not know, so
+    a client with a profile saved in the last 90 days would get 500 from
+    `/api/v1/wealth/notifications`. Roll forward instead, or ship the
+    rollback with the new notification kind.
+  - The new frontend against an old backend shows the two new pages with a
+    load error (404). Deploy the backend first.
+  - Nothing to schedule and nothing to backfill: the activity is the ledger,
+    read per request, and a client has no profile until they answer.
 
 ---
 
@@ -1392,6 +1421,7 @@ aid for the compliance team and the auditors, not a certification.
 | Backup and recovery | business continuity | 8.13, 8.14 | A1.2, A1.3 | RDS 35-day point-in-time recovery, Multi-AZ; tested dump and restore (§5.9) | restore drill records |
 | Configuration hardening | information security | 8.9 | CC6.8, CC7.1 | `hardening.sh`; read-only, non-root containers; distroless images | §5.2 output; `docker inspect` |
 | Data residency and privacy | data residency; personal data (LFPDPPP) | 5.34 | P-series, C1.1 | region `mx-central-1`; no cross-region replication | Terraform; AWS Config |
+| Client suitability (investor profile) | investment services: the client's profile before recommending or offering investments | 5.31, 5.33 | CC2.3, PI1.1 | `kyc.perfiles_inversionista`: answers only from the client, score and tier computed by the database (`SC-PERFIL-v1`), immutable hash-chained versions with session, IP and device, each in the security log; the methodology awaits compliance sign-off (risk 51) | `tests/db/0029_perfil_inversionista_actividad.sql`; `backend/tests/perfil_inversionista.rs`; `kyc.verificar_perfiles` |
 
 The AML/CFT controls themselves (risk matrix, monitoring, UIF reports, four-eyes) are
 documented in `README.md`, "AML/CFT monitoring". The compliance team owns the mapping
@@ -1452,6 +1482,9 @@ to the specific provisions.
 | 47 | Passkey attestation is `none`: any authenticator a browser offers is accepted (a synced passkey, a hardware key, a software one), and the `aaguid` is informative only | a client may keep a passkey in a weaker store (a password manager without hardware protection) or a synced one whose safety rests on the provider account (Apple, Google) | user verification (biometrics or PIN) is required on every use; a passkey is bound to our RP ID, so a look-alike site cannot use it; the signature counter refuses a cloned key that counts; each passkey shows whether it is synced and where it was added; any can be removed at once | attestation with an allowlist of authenticator models for staff and for high-value clients (security, backend) |
 | 48 | Recovery codes are shown once and kept by the client; a client who loses every passkey and every code (without two-step verification) needs support | such a client cannot confirm withdrawals until a DBA removes their passkeys | the codes are 80-bit random and stored only as hashes; a wrong code counts in the lockout; the panel offers Copy and Download and suggests codes after the first passkey; the DBA runbook (§10.3) needs an identity check and a second approver, and the log shows "Passkey removed by support" | an in-app identity re-verification (the KYC selfie) to remove lost passkeys without the DBA (product, backend) |
 | 49 | Safari asks for a recent tap before creating or using a passkey; the app fetches the ceremony first, and a slow network can let that tap expire | on such a device the first "Add a passkey" or "Use your passkey" may end with "cancelled or timed out" | nothing changes on a failed try; the second tap goes straight to the device (the step-up window is already open); the e2e suite runs on Chromium | prefetch the ceremony when the panel or the check opens (frontend) |
+| 50 | The investor profile gates nothing yet (margin and options, modules 5 and 29, do not exist), so saving it needs no step-up check | when the gates arrive, someone holding a client's open session could change the profile to unlock products | every version is immutable, chained and in the security log with its session, IP and device; the Notification Center announces each one at once in every open tab; only a verified client answers, with their own session; the score and the tier are computed by the database, never sent | require the step-up check (migration `0022`) before saving as soon as the profile gates a product, and a yearly reminder to review it (backend, frontend) |
+| 51 | The suitability methodology `SC-PERFIL-v1` (five questions, fixed points and caps, three tiers) is the engineering team's: compliance has not approved it, and the guidance by asset class is a fixed table | the profile may not meet the documented methodology the CNBV expects of investment services, or may classify differently than compliance would | the methodology is versioned in every row and in every hash; it is one SQL function and one Rust function tested against each other over all 1,024 answer sets; the page never presents the guidance as advice on a specific security | compliance review and sign-off of the questions, points, caps and guidance; a change ships as `SC-PERFIL-v2` beside the old versions (compliance, backend) |
+| 52 | The activity's totals aggregate the client's whole ledger on every request (the page itself seeks by sequence) | read cost grows with an account's history | pages of at most 200 movements through the ledger's (account, sequence) indexes; the totals come from the same snapshot as the page | per-client running totals kept with the ledger, or cached per snapshot (backend, database) |
 
 ---
 
