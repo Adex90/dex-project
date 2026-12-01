@@ -100,6 +100,23 @@ test("the filter asks the API for its own category and empties the list first", 
   assert.deepEqual(store().unread, counts(1, 0, 1));
 });
 
+test("the bell and the list on arrival share one request", async () => {
+  let peticiones = 0;
+  const fetchPage = async () => {
+    peticiones += 1;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return page([market("pt-1")], counts(1, 0, 0));
+  };
+  // Two callers at once (the header's bell and the page's own effect).
+  await Promise.all([store().load(fetchPage), store().load(fetchPage)]);
+  assert.equal(peticiones, 1, "one request served both");
+  assert.equal(store().notifications.length, 1);
+  assert.equal(store().status, "ready");
+  // Once it has settled, asking again does ask again.
+  await store().load(fetchPage);
+  assert.equal(peticiones, 2);
+});
+
 test("the next page appends, and never twice", async () => {
   await store().load(async () => page([market("pt-1")], counts(2, 0, 0), "cursor-1"));
   assert.equal(store().cursor, "cursor-1");

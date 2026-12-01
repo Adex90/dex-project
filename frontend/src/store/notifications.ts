@@ -86,6 +86,8 @@ const INITIAL: NotificationsFields = {
 };
 
 let inflight: AbortController | null = null;
+/** The first page being read right now, so two callers share one request. */
+let pendiente: { category: NotificationCategory; promise: Promise<void> } | null = null;
 let epoch = 0;
 
 /** One fewer (or one more, with `step` +1) unread in a category, never below zero. */
@@ -97,41 +99,65 @@ function shift(counts: UnreadCounts, category: Notification["category"], step: -
   return next;
 }
 
+/** Reads the first page of `wanted` and settles the store with it. */
+async function leerPrimeraPagina(
+  fetchPage: NotificationsFetcher,
+  wanted: NotificationCategory,
+  set: (partial: Partial<NotificationsFields>) => void,
+  get: () => NotificationsState,
+): Promise<void> {
+  inflight?.abort();
+  const controller = new AbortController();
+  inflight = controller;
+  const started = epoch;
+  const cambia = wanted !== get().category;
+  set({
+    category: wanted,
+    status: get().status === "ready" && !cambia ? "ready" : "loading",
+    error: null,
+    ...(cambia ? { notifications: [], cursor: null } : {}),
+  });
+  try {
+    const body = await fetchPage(wanted, null, controller.signal);
+    if (controller.signal.aborted || started !== epoch) return;
+    const page = parseNotifications(body);
+    if (!page) throw new Error("Your notifications could not be read.");
+    set({
+      notifications: page.notifications,
+      unread: page.unread,
+      cursor: page.next_cursor,
+      status: "ready",
+      error: null,
+      stale: false,
+    });
+  } catch (cause) {
+    if (controller.signal.aborted || started !== epoch) return;
+    const error = cause instanceof Error ? cause : new Error(String(cause));
+    set({ status: get().status === "ready" ? "ready" : "error", error });
+  } finally {
+    if (inflight === controller) inflight = null;
+  }
+}
+
 export const useNotificationsStore = create<NotificationsState>()((set, get) => ({
   ...INITIAL,
 
   load: async (fetchPage, category) => {
-    inflight?.abort();
-    const controller = new AbortController();
-    inflight = controller;
-    const started = epoch;
-    const wanted = category ?? get().category;
-    const cambia = wanted !== get().category;
-    set({
-      category: wanted,
-      status: get().status === "ready" && !cambia ? "ready" : "loading",
-      error: null,
-      ...(cambia ? { notifications: [], cursor: null } : {}),
-    });
+    // The bell and an open list both ask on arrival: one request serves both,
+    // instead of the second aborting the first.
+    const pedida = category ?? get().category;
+    if (pendiente !== null && pendiente.category === pedida) {
+      await pendiente.promise;
+      return;
+    }
+    const corrida = (async () => {
+      await leerPrimeraPagina(fetchPage, pedida, set, get);
+    })();
+    pendiente = { category: pedida, promise: corrida };
     try {
-      const body = await fetchPage(wanted, null, controller.signal);
-      if (controller.signal.aborted || started !== epoch) return;
-      const page = parseNotifications(body);
-      if (!page) throw new Error("Your notifications could not be read.");
-      set({
-        notifications: page.notifications,
-        unread: page.unread,
-        cursor: page.next_cursor,
-        status: "ready",
-        error: null,
-        stale: false,
-      });
-    } catch (cause) {
-      if (controller.signal.aborted || started !== epoch) return;
-      const error = cause instanceof Error ? cause : new Error(String(cause));
-      set({ status: get().status === "ready" ? "ready" : "error", error });
+      await corrida;
     } finally {
-      if (inflight === controller) inflight = null;
+      if (pendiente?.promise === corrida) pendiente = null;
     }
   },
 
