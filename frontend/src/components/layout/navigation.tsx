@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   Bell,
   FileText,
+  Gauge,
   Landmark,
   LockKeyhole,
   Receipt,
@@ -21,7 +22,9 @@ import { create } from "zustand";
 
 import { Brand } from "@/components/brand";
 import { cx } from "@/components/ui/primitives";
+import { ACTIVITY_PATH } from "@/lib/activity";
 import { BENEFICIARIES_PATH } from "@/lib/beneficiaries";
+import { INVESTOR_PROFILE_PATH } from "@/lib/investor-profile";
 import { NOTIFICATIONS_PATH } from "@/lib/notifications";
 import { DOCUMENTS_PATH } from "@/lib/documents";
 import { ORDERS_PATH } from "@/lib/order-history";
@@ -44,10 +47,11 @@ import { TRANSFERS_PATH } from "@/lib/transfers";
  * An asset's page is not a tab of its own: it opens from the Vault's holdings
  * and from Discover, and the tab that opened it stays current there (its
  * Back link returns to that tab). Opened by its address, it is the Vault's.
- * The Orders page (open orders and the history) works the same way.
+ * The Orders page (open orders and the history) and the Activity ledger
+ * (opened from the Vault and from the Account page) work the same way.
  *
- * Account pages (Transfers, Documents, Taxes, Beneficiaries, Security,
- * Notifications) sit in the sidebar's own
+ * Account pages (Transfers, Documents, Taxes, Beneficiaries, Investor
+ * profile, Security, Notifications) sit in the sidebar's own
  * "Account" group. On phones the tab bar keeps its five tabs: the Account tab
  * and each account page carry a strip of links to them (`AccountLinks`), and
  * the header's lock opens Security while its bell opens the notifications.
@@ -76,6 +80,7 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
   { href: DOCUMENTS_PATH, label: "Documents", icon: FileText, settings: true },
   { href: TAXES_PATH, label: "Taxes", icon: Receipt, settings: true },
   { href: BENEFICIARIES_PATH, label: "Beneficiaries", icon: Users, settings: true },
+  { href: INVESTOR_PROFILE_PATH, label: "Investor profile", icon: Gauge, settings: true },
   { href: SECURITY_PATH, label: "Security", icon: LockKeyhole, settings: true },
   { href: NOTIFICATIONS_PATH, label: "Notifications", icon: Bell, settings: true },
 ];
@@ -84,7 +89,7 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
 export const ACCOUNT_PAGES: readonly NavItem[] = DASHBOARD_NAV.filter((item) => item.settings);
 
 /** Pages that open from more than one tab: they belong to the tab that opened them. */
-const DETAIL_PATHS: readonly string[] = ["/dashboard/asset", ORDERS_PATH];
+const DETAIL_PATHS: readonly string[] = ["/dashboard/asset", ORDERS_PATH, ACTIVITY_PATH];
 
 /** Under `path`: the page itself or one of its sub-pages. */
 function isUnder(pathname: string, path: string): boolean {
@@ -263,18 +268,27 @@ function TabLink({ item, active }: { item: NavItem; active: boolean }) {
  * strip of links, on the Account tab and on each account page. The current
  * one is solid gold.
  */
+/** From `sm`, four columns: the last page spans what its row has left, never leaving a hole. */
+const LAST_SPAN: Readonly<Record<number, string>> = {
+  1: "",
+  2: "sm:last:col-span-2",
+  3: "sm:last:col-span-3",
+  4: "sm:last:col-span-4",
+};
+
 export function AccountLinks({ className }: { className?: string }) {
   const pathname = usePathname();
+  const lastSpan = LAST_SPAN[4 - ((ACCOUNT_PAGES.length - 1) % 4)] ?? "";
   return (
     <nav aria-label="Account pages" className={cx("lg:hidden", className)}>
       {/* Hairlines between the cells whatever the columns: the gaps show the border color. */}
-      <ul className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-5">
+      <ul className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4">
         {ACCOUNT_PAGES.map((item) => {
           const active = isActive(item, pathname);
           const Icon = item.icon;
           return (
             // Two columns on phones: an odd last page takes the whole row, never leaving a hole.
-            <li key={item.href} className="min-w-0 bg-surface max-sm:last:odd:col-span-2">
+            <li key={item.href} className={cx("min-w-0 bg-surface max-sm:last:odd:col-span-2", lastSpan)}>
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}

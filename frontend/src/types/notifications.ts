@@ -64,6 +64,7 @@ export const NOTIFICATION_KINDS = [
   "IDLE_TIMEOUT_UPDATED",
   "BENEFICIARIES_UPDATED",
   "W8BEN_CERTIFIED",
+  "INVESTOR_PROFILE_UPDATED",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

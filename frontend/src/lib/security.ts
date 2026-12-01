@@ -277,6 +277,9 @@ export function describeEvent(event: SecurityEvent): EventDescription {
       return { title: "Beneficiaries updated", detail: n > 0 ? `Version ${n} on record` : null, tone: "accent" };
     case "W8BEN_CERTIFICADO":
       return { title: "W-8BEN certified", detail: n > 0 ? `Version ${n} on record` : null, tone: "accent" };
+    // The investor profile (migration 0029): `detail` is the version answered.
+    case "PERFIL_INVERSIONISTA_ACTUALIZADO":
+      return { title: "Investor profile updated", detail: n > 0 ? `Version ${n} on record` : null, tone: "accent" };
     // SPEI clarifications (migration 0025): `detail` is the case number. The client opens
     // one (from their session); our team moves it to review and closes it (no session).
     case "ACLARACION_SPEI_ABIERTA":

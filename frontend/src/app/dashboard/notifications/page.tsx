@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 
-import { AccountLinks } from "@/components/layout/navigation";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { useVaultStore } from "@/store/vault";
 import { useNotificationsStore } from "@/store/notifications";
@@ -32,7 +31,6 @@ export default function NotificationsPage() {
 
   return (
     <div className="space-y-6">
-      <AccountLinks />
       <header className="space-y-1">
         <h2 className="text-lg font-semibold tracking-tight text-ink">Notifications</h2>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-2">

@@ -18,6 +18,7 @@
  */
 
 import { formatAmount } from "./decimal.ts";
+import { INVESTOR_PROFILE_PATH } from "./investor-profile.ts";
 import { isOneOf, isPositive, isRecord, isText } from "./vault.ts";
 import type { DecimalString } from "../types/vault.ts";
 import {
@@ -78,6 +79,7 @@ const KIND_CATEGORY: Readonly<Record<NotificationKind, NotificationGroup>> = {
   IDLE_TIMEOUT_UPDATED: "SECURITY",
   BENEFICIARIES_UPDATED: "SECURITY",
   W8BEN_CERTIFIED: "SECURITY",
+  INVESTOR_PROFILE_UPDATED: "SECURITY",
 };
 
 function isCount(value: unknown): value is number {
@@ -324,6 +326,8 @@ export function notificationTitle(n: Notification): string {
       return "Beneficiaries updated";
     case "W8BEN_CERTIFIED":
       return "W-8BEN certified";
+    case "INVESTOR_PROFILE_UPDATED":
+      return "Investor profile updated";
   }
 }
 
@@ -379,6 +383,7 @@ export function notificationDetail(n: Notification): string {
       return n.count === undefined ? "" : `After ${n.count} minutes without activity`;
     case "BENEFICIARIES_UPDATED":
     case "W8BEN_CERTIFIED":
+    case "INVESTOR_PROFILE_UPDATED":
       return n.count === undefined ? "" : `Version ${n.count}`;
   }
 }
@@ -404,6 +409,7 @@ export function notificationLink(n: Notification): { href: string; label: string
         label: "View transfer",
       };
     case "SECURITY":
+      if (n.kind === "INVESTOR_PROFILE_UPDATED") return { href: INVESTOR_PROFILE_PATH, label: "View profile" };
       return { href: "/dashboard/security", label: "Review security" };
   }
 }

@@ -10,6 +10,7 @@ import {
   Check,
   CheckCheck,
   Fingerprint,
+  Gauge,
   Landmark,
   LockKeyhole,
   Target,
@@ -93,6 +94,7 @@ const ICONS: Readonly<Record<NotificationKind, LucideIcon>> = {
   IDLE_TIMEOUT_UPDATED: LockKeyhole,
   BENEFICIARIES_UPDATED: LockKeyhole,
   W8BEN_CERTIFIED: LockKeyhole,
+  INVESTOR_PROFILE_UPDATED: Gauge,
 };
 
 /** The fetchers the store needs, bound to the session's token. */

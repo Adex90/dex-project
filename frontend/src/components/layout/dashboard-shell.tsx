@@ -21,6 +21,7 @@ import { api } from "@/lib/api/endpoints";
 import type { Cliente } from "@/lib/api/types";
 import { SECURITY_PATH, parseSecurityPreferences } from "@/lib/security";
 import { EXPIRED_LOGIN_PATH, IDLE_LOGIN_PATH, LOCKED_LOGIN_PATH } from "@/lib/session";
+import { useActivityStore } from "@/store/activity";
 import { useAuthStore } from "@/store/auth";
 import { useCardStore } from "@/store/card";
 import { useDashboardStore } from "@/store/dashboard";
@@ -149,6 +150,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       useTransfersStore.getState().reset();
       useCardStore.getState().reset();
       useSecurityStore.getState().reset();
+      useActivityStore.getState().reset();
       resetNavOrigin();
     },
     [],

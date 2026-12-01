@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { ArrowRight, History, Lock } from "lucide-react";
 
+import { ActivityLink } from "@/components/activity/activity-link";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { OpenOrdersList } from "@/components/markets/open-orders-list";
 import { SavingsPlansList } from "@/components/markets/savings-plans-list";
@@ -123,7 +124,19 @@ export default function VaultPage() {
         <SavingsPlansList token={token} className="min-w-0 xl:col-span-3" />
 
         <div className="min-w-0 xl:col-span-3">
-          {loaded ? <AssetList holdings={holdings} footer={<OrderHistoryLink />} /> : <AssetListSkeleton />}
+          {loaded ? (
+            <AssetList
+              holdings={holdings}
+              footer={
+                <>
+                  <OrderHistoryLink />
+                  <ActivityLink testId="vault-activity" />
+                </>
+              }
+            />
+          ) : (
+            <AssetListSkeleton />
+          )}
         </div>
 
         <WatchlistSection className="min-w-0 xl:col-span-3" />

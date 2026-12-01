@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { ActivityLink } from "@/components/activity/activity-link";
 import { HashText, Money, formatDateTime } from "@/components/ui/data";
 import { Badge, Button, Card, CardHeader, Skeleton, cx, type Tone } from "@/components/ui/primitives";
 import type { TipoTxIfpe, TransaccionIfpe } from "@/lib/api/types";
@@ -214,6 +215,7 @@ export function LedgerFeed({
           </Button>
         </div>
       ) : null}
+      <ActivityLink testId="ledger-activity" />
     </Card>
   );
 }

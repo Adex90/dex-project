@@ -6,7 +6,10 @@ import type { AssertionJSON, RegistrationJSON } from "@/types/passkeys";
 import type { InactivityMinutes, PasswordChange } from "@/types/security";
 import type { StepUpCredential } from "@/types/step-up";
 import type { W8benCertification } from "@/types/taxes";
+import { ACTIVITY_PAGE } from "@/lib/activity";
 import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
+import type { ActivityFilter } from "@/types/activity";
+import type { InvestorProfileAnswers } from "@/types/investor-profile";
 import type { MarkReadRequest, NotificationCategory } from "@/types/notifications";
 import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { WithdrawalRequest } from "@/types/wealth";
@@ -369,6 +372,35 @@ export const api = {
       method: "POST",
       token,
       body: id === undefined ? {} : ({ id } satisfies MarkReadRequest),
+    }),
+
+  /**
+   * The client's investor profile: the current version, the history, the
+   * chain as the server re-computed it and the guidance by asset class.
+   * Untyped on purpose: `parseInvestorProfile` validates it.
+   */
+  investorProfile: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/kyc/investor-profile", { token, signal }),
+
+  /**
+   * Answers the questionnaire (verified clients): 201 with a new version, 200
+   * when they are the answers already on record. The database computes the
+   * score and the tier; the answer is the whole profile again.
+   */
+  submitInvestorProfile: (token: string, answers: InvestorProfileAnswers) =>
+    request<unknown>("/api/v1/kyc/investor-profile", { method: "POST", token, body: answers }),
+
+  /**
+   * The client's financial activity, newest first, a page at a time
+   * (`cursor` from the previous page; null for the first), filtered by
+   * category, with the totals of the same snapshot. Untyped on purpose:
+   * `parseActivity` validates each page.
+   */
+  activity: (token: string, filter: ActivityFilter, cursor: string | null, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/activity", {
+      token,
+      signal,
+      query: { category: filter, limit: ACTIVITY_PAGE, cursor: cursor ?? undefined },
     }),
 
   /** The client's SPEI clarifications, newest first, with their history. Validate with `parseSpeiClarifications`. */
