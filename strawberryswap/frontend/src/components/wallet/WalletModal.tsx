@@ -7,7 +7,7 @@ import { proofsAvailable } from "@/zk/availability";
 import { useApp } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
 import { IconBrowser, IconChip, IconClose, IconCopy, IconLink, IconLock, IconShield } from "@/components/ui/icons";
-import { Notice, PHASE_TONE, StatusDot, Tag } from "@/components/ui/primitives";
+import { Addr, Notice, PHASE_TONE, StatusDot, Tag } from "@/components/ui/primitives";
 
 type View = "connect" | "hardware" | "account";
 
@@ -267,7 +267,9 @@ function WalletModal({ view, setView, onClose }: { view: View; setView: (v: View
                   <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => void wallet.switchChain()}>{t("header.switch")}</button>
                 ) : null}
               </div>
-              <p className="addr mt-3 select-all break-all text-sm text-ink">{wallet.account}</p>
+              <p className="mt-3 select-all break-all text-sm text-ink">
+                <Addr value={wallet.account} full />
+              </p>
               <button type="button" className="btn-secondary mt-3 !py-1.5 text-xs" onClick={() => void copy()}>
                 <IconCopy className="h-4 w-4" />
                 {copied ? t("modal.account.copied") : t("modal.account.copy")}

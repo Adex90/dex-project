@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { chain } from "@/lib/config";
-import { shortAddr } from "@/lib/format";
 import { useApp } from "@/components/AppState";
 import { SettingsMenu, useSettings } from "@/components/settings/Settings";
 import { IconEarn, IconPortfolio, IconStocks, IconTrade, IconWallet } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/Mascot";
+import { Addr } from "@/components/ui/primitives";
 import { TestnetBadge } from "@/components/shell/TestnetBanner";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 
@@ -38,7 +38,7 @@ function WalletButton() {
         ) : null}
         <button type="button" onClick={openWallet} title={wallet.account} className="chip text-ink">
           <span className={`dot ${wallet.chainOk ? "bg-mint" : "bg-blush"}`} aria-hidden />
-          <span className="addr">{shortAddr(wallet.account)}</span>
+          <Addr value={wallet.account} />
         </button>
       </span>
     );

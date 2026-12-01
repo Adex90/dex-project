@@ -37,7 +37,7 @@ const config: Config = {
         // Inter with its tabular figures as the default digits (scripts/build-tabular-font.py), self-hosted: every figure
         // lines up, the canvas chart included, and the export never reaches a font CDN (scripts/verify-static.mjs).
         sans: ['"Inter Tabular"', "Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
-        // Only for hex addresses, hashes and other technical identifiers (`.addr`), never for amounts.
+        // Only for hex addresses, hashes and other technical identifiers (the Addr component), never for amounts.
         mono: ['"JetBrains Mono Variable"', "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
       boxShadow: {
@@ -51,13 +51,11 @@ const config: Config = {
         "sheet-up": { from: { transform: "translateY(16px)", opacity: "0" }, to: { transform: "translateY(0)", opacity: "1" } },
         "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
         indeterminate: { from: { transform: "translateX(-100%)" }, to: { transform: "translateX(250%)" } },
-        marquee: { from: { transform: "translateX(0)" }, to: { transform: "translateX(-50%)" } },
       },
       animation: {
         "fade-in": "fade-in 200ms ease-out both",
         "sheet-up": "sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
         indeterminate: "indeterminate 1.4s ease-in-out infinite",
-        marquee: "marquee 80s linear infinite", // ticker: two of its four copies per loop
       },
     },
   },

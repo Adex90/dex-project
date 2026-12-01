@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { bpsToPct, fmt, parseAmount, shortAddr } from "@/lib/format";
+import { bpsToPct, fmt, parseAmount } from "@/lib/format";
 import { useApp } from "@/components/AppState";
 import { IconChevron, IconVault } from "@/components/ui/icons";
-import { Card, Loading, Notice, PreLaunch, Reveal, Row, Skeleton, TokenIcon } from "@/components/ui/primitives";
+import { Addr, Card, Loading, Notice, PreLaunch, Reveal, Row, Skeleton, TokenIcon } from "@/components/ui/primitives";
 
 const WAD = 10n ** 18n;
 
@@ -116,7 +116,7 @@ export function VaultCard() {
             <Reveal>
               <div className="grid gap-x-8 md:grid-cols-2">
                 <div>
-                  <Row label="Manager (trade-only role)"><span className="addr">{shortAddr(s?.manager)}</span></Row>
+                  <Row label="Manager (trade-only role)"><Addr value={s?.manager} /></Row>
                   <Row label="Maximum per trade"><span className="num">{bpsToPct(s?.maxTradeBps)} of NAV</span></Row>
                   <Row label="Maximum loss per trade"><span className="num">{bpsToPct(s?.maxLossBps)}</span></Row>
                 </div>
@@ -139,7 +139,7 @@ export function VaultCard() {
                     <input className="field mt-2" inputMode="decimal" placeholder="0.0" value={dep} onChange={(e) => setDep(e.target.value)} aria-label="Deposit amount" />
                   </label>
                   <div className="num mt-1 text-xs text-haze">≈ {fmt(previewShares)} shares</div>
-                  <button type="button" className="btn-primary mt-3 w-full" disabled={!ready || !depAmt || busy || (s ? depAmt > s.myAssetBalance : true)} onClick={() => depAmt && void v.deposit(depAmt)}>
+                  <button type="button" className="btn-primary mt-3 w-full rounded-xl" disabled={!ready || !depAmt || busy || (s ? depAmt > s.myAssetBalance : true)} onClick={() => depAmt && void v.deposit(depAmt)}>
                     Deposit
                   </button>
                 </div>
@@ -152,7 +152,7 @@ export function VaultCard() {
                     <input className="field mt-2" inputMode="decimal" placeholder="0.0" value={red} onChange={(e) => setRed(e.target.value)} aria-label="Shares to redeem" />
                   </label>
                   <div className="num mt-1 text-xs text-haze">≈ {fmt(previewAssets)} {s?.symbol} (needs idle cash)</div>
-                  <button type="button" className="btn-secondary mt-3 w-full !py-[11px] !text-base" disabled={!ready || !redAmt || busy || (s ? redAmt > s.myShares : true)} onClick={() => redAmt && void v.redeem(redAmt)}>
+                  <button type="button" className="btn-secondary mt-3 w-full rounded-xl !py-[11px] !text-base" disabled={!ready || !redAmt || busy || (s ? redAmt > s.myShares : true)} onClick={() => redAmt && void v.redeem(redAmt)}>
                     Redeem
                   </button>
                 </div>
@@ -170,7 +170,7 @@ export function VaultCard() {
           {v.tx.kind === "pending" ? <Notice tone="warn" className="mt-3">{v.tx.label}… confirm in wallet, then wait for inclusion.</Notice> : null}
           {v.tx.kind === "done" ? (
             <Notice tone="ok" className="mt-3">
-              {v.tx.label} confirmed · <span className="addr">{shortAddr(v.tx.hash)}</span>
+              {v.tx.label} confirmed · <Addr value={v.tx.hash} />
             </Notice>
           ) : null}
           {v.tx.kind === "error" ? <Notice tone="err" className="mt-3">{v.tx.message}</Notice> : null}

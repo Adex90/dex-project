@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { fmt, parseAmount, shortAddr } from "@/lib/format";
+import { fmt, parseAmount } from "@/lib/format";
 import { devKeys, proofsAvailable } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
-import { Card, CardHeader, Loading, Notice, PHASE_TONE, Reveal, Row, Skeleton, StatusDot, TokenIcon, TokenSelect } from "@/components/ui/primitives";
+import { Addr, Card, CardHeader, Loading, Notice, PHASE_TONE, Reveal, Row, Skeleton, StatusDot, TokenIcon, TokenSelect } from "@/components/ui/primitives";
 
 const PHASE_LABEL = { locked: "Locked", unlocking: "Unlocking", syncing: "Syncing", ready: "Ready", error: "Error" } as const;
 
@@ -71,7 +71,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
 
           <div className="mt-3 px-1">
             <Row label="Shielded public key">
-              <span className="addr">{shortAddr(`0x${(w.wallet?.pubKey ?? 0n).toString(16).padStart(64, "0")}`)}</span>
+              <Addr value={`0x${(w.wallet?.pubKey ?? 0n).toString(16).padStart(64, "0")}`} />
             </Row>
             <Row label="Notes in tree / scanned">
               <span className="num">{w.wallet?.treeSize ?? 0}</span>
@@ -109,7 +109,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
               />
               <input className="field text-right" inputMode="decimal" placeholder="0.0" value={depAmount} onChange={(e) => setDepAmount(e.target.value)} aria-label="Deposit amount" />
             </div>
-            <button type="button" className="btn-primary mt-3 w-full" disabled={!canAct || !depAmt} onClick={() => depAmt && void swapper.deposit(depAsset, depAmt)}>
+            <button type="button" className="btn-primary mt-3 w-full rounded-xl" disabled={!canAct || !depAmt} onClick={() => depAmt && void swapper.deposit(depAsset, depAmt)}>
               <IconShield className="h-5 w-5" />
               Deposit
             </button>

@@ -8,7 +8,7 @@ import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IntentRow, NoteRow } from "@/components/trade/OrdersCard";
 import { IconLock, IconPortfolio, IconWallet } from "@/components/ui/icons";
 import { Mascot } from "@/components/ui/Mascot";
-import { Card, CardHeader, Loading, Reveal, Segmented, Skeleton, TabPanel, TokenIcon } from "@/components/ui/primitives";
+import { Addr, Card, CardHeader, Loading, Reveal, Segmented, Skeleton, TabPanel, TokenIcon } from "@/components/ui/primitives";
 import { useFiat } from "@/components/settings/Settings";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 
@@ -148,7 +148,12 @@ export function PortfolioCard() {
 
   return (
     <Card aria-labelledby="pf-title">
-      <CardHeader icon={<IconPortfolio />} title={<span id="pf-title">Your portfolio</span>} subtitle="Private balances are computed here, never sent anywhere" />
+      <CardHeader
+        icon={<IconPortfolio />}
+        title={<span id="pf-title">Your portfolio</span>}
+        subtitle="Private balances are computed here, never sent anywhere"
+        right={<Addr value={wallet.account} className="text-sm text-lavender" />}
+      />
       <Segmented
         idPrefix="pf"
         label="Portfolio view"

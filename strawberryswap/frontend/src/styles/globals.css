@@ -56,9 +56,10 @@ body {
   /* ---- focus: one visible ring everywhere ------------------------------------------------------------------- */
   .focus-ring { @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-strawberry/70 focus-visible:ring-offset-2 focus-visible:ring-offset-plum-950; }
 
-  /* ---- buttons: solid fills; only actions and active tabs glow -------------------------------------------- */
+  /* ---- buttons: solid fills; only actions and active tabs glow. Radii: controls rounded-lg like the header chips;
+     large full-width actions and control groups rounded-xl. ------------------------------------------------------- */
   .btn {
-    @apply focus-ring inline-flex select-none items-center justify-center gap-2 rounded-full font-semibold transition-[background-color,border-color,color,box-shadow] duration-150 ease-out
+    @apply focus-ring inline-flex select-none items-center justify-center gap-2 rounded-lg font-semibold transition-[background-color,border-color,color,box-shadow] duration-150 ease-out
            disabled:cursor-not-allowed;
   }
   /* Primary action: solid strawberry, outer glow at rest and on hover. */
@@ -80,13 +81,13 @@ body {
            disabled:border-line disabled:bg-plum-800 disabled:text-haze;
   }
   .btn-ghost { @apply btn px-3 py-1.5 text-sm text-lavender hover:bg-plum-800 hover:text-ink disabled:text-haze disabled:hover:bg-transparent; }
-  /* Round icon button; with .is-on it becomes an accented control (an open settings panel, a pressed toggle). */
-  .icon-btn { @apply focus-ring grid shrink-0 place-items-center rounded-full text-lavender transition-[background-color,color,box-shadow] duration-150 hover:bg-plum-800 hover:text-ink; }
+  /* Icon button; with .is-on it becomes an accented control (an open settings panel, a pressed toggle). */
+  .icon-btn { @apply focus-ring grid shrink-0 place-items-center rounded-lg text-lavender transition-[background-color,color,box-shadow] duration-150 hover:bg-plum-800 hover:text-ink; }
   .icon-btn.is-on { @apply bg-plum-500 text-ink shadow-accent hover:bg-plum-400 hover:shadow-accent-hover; }
 
   /* ---- tabs, sub-tabs and active filters: the active one is solid strawberry with the glow ----------------- */
-  .tabs { @apply inline-flex items-center gap-1 rounded-full border border-line bg-plum-900 p-1; }
-  .tab { @apply focus-ring inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold transition-[background-color,color,box-shadow] duration-150; }
+  .tabs { @apply inline-flex items-center gap-1 rounded-xl border border-line bg-plum-900 p-1; }
+  .tab { @apply focus-ring inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition-[background-color,color,box-shadow] duration-150; }
   .tab-on { @apply bg-strawberry text-plum-950 shadow-cta hover:bg-strawberry-hover hover:shadow-cta-hover; }
   .tab-off { @apply text-lavender hover:bg-plum-800 hover:text-ink; }
 
@@ -114,10 +115,9 @@ body {
   .tag-neutral { @apply tag bg-lavender/10 text-lavender; }
 
   /* ---- figures ------------------------------------------------------------------------------------------- */
-  /* Amounts, prices, percentages: the UI sans with tabular figures and a plain zero. */
+  /* Amounts, prices, percentages: the UI sans with tabular figures and a plain zero. Hex addresses and hashes use the
+     Addr component (font-mono) instead. */
   .num { @apply font-sans tabular-nums; }
-  /* Hex addresses, hashes and technical identifiers only. */
-  .addr { @apply font-mono text-[0.92em] tracking-tight; }
 
   /* ---- async states -------------------------------------------------------------------------------------- */
   .skeleton { @apply block animate-pulse rounded-lg bg-plum-800; }

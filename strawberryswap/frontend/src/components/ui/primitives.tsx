@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { shortAddr } from "@/lib/format";
 import { IconCheck, IconChevron, IconClock } from "./icons";
 
 /* ------------------------------------------------------------------------------------------------ surfaces */
@@ -96,6 +97,19 @@ export function Row({ label, children }: { label: ReactNode; children: ReactNode
       <span className="shrink-0 whitespace-nowrap text-lavender">{label}</span>
       <span className="num min-w-0 truncate text-right text-ink">{children}</span>
     </div>
+  );
+}
+
+/**
+ * A hex address, hash or other technical identifier: always `font-mono`, shortened (0x7099…79C8) unless `full`, with the
+ * whole value on hover. Amounts and prices never use it: they are tabular sans (`.num`).
+ */
+export function Addr({ value, full = false, className = "" }: { value: string | undefined; full?: boolean; className?: string }) {
+  if (!value) return <span className={className}>—</span>;
+  return (
+    <span className={`font-mono text-[0.92em] tracking-tight ${className}`} title={value}>
+      {full ? value : shortAddr(value)}
+    </span>
   );
 }
 
@@ -356,7 +370,7 @@ export function TokenSelect<V extends string | number>({
         disabled={disabled}
         onClick={() => (open ? close(false) : show())}
         onKeyDown={onButtonKey}
-        className={`focus-ring inline-flex h-10 items-center gap-2 rounded-full border bg-plum-800 py-1 pl-1 pr-3 text-base font-semibold text-ink transition-colors duration-150 hover:border-line-strong hover:bg-plum-700 disabled:cursor-not-allowed disabled:opacity-60 ${
+        className={`focus-ring inline-flex h-10 items-center gap-2 rounded-xl border bg-plum-800 py-1 pl-1.5 pr-3 text-base font-semibold text-ink transition-colors duration-150 hover:border-line-strong hover:bg-plum-700 disabled:cursor-not-allowed disabled:opacity-60 ${
           open ? "border-line-strong" : "border-line"
         }`}
       >

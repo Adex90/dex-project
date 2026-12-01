@@ -199,7 +199,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
             type="button"
             onClick={() => setDir((d) => (d === 0 ? 1 : 0))}
             aria-label="Flip assets"
-            className="focus-ring grid h-10 w-10 place-items-center rounded-2xl border-4 border-plum-850 bg-plum-500 text-ink shadow-accent transition-[background-color,box-shadow] duration-150 hover:bg-plum-400 hover:shadow-accent-hover"
+            className="focus-ring grid h-10 w-10 place-items-center rounded-xl border-4 border-plum-850 bg-plum-500 text-ink shadow-accent transition-[background-color,box-shadow] duration-150 hover:bg-plum-400 hover:shadow-accent-hover"
           >
             <IconFlip />
           </button>
@@ -269,7 +269,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
         <>
           <button
             type="button"
-            className="btn-primary mt-4 w-full py-3.5 text-base"
+            className="btn-primary mt-4 w-full rounded-xl py-3.5 text-base"
             onClick={cta.onClick}
             disabled={cta.disabled || !cta.onClick}
           >

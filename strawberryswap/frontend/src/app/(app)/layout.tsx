@@ -14,7 +14,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <WalletModalProvider>
         <AppHeader />
         <HotTicker />
-        <main className="mx-auto max-w-6xl px-4 pb-10 pt-6 sm:px-6 sm:pt-8">{children}</main>
+        {/* Bottom padding clears the fixed bottom navigation, which shows below lg (BottomNav: lg:hidden). */}
+        <main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6 sm:pt-8 lg:pb-12">{children}</main>
         <SiteFooter withBottomNav />
         <BottomNav />
       </WalletModalProvider>

@@ -205,7 +205,9 @@ A mobile-first rebuild of the UI (presentation only: every hook, ABI, `lib/` and
 | `/portfolio/` | Overview, Liquidity and History tabs over the shielded wallet and the vault position |
 
 * **Shared state.** The `(app)` layout calls the existing hooks once (`components/AppState.tsx`), so an unlocked wallet and an
-  in-flight proof survive switching tabs; the sticky bottom navigation (desktop: header tabs) is client-side.
+  in-flight proof survive switching tabs; the sticky bottom navigation (desktop: header tabs) is client-side, and
+  the page keeps 96px of bottom padding while it shows, so no card ends underneath it. The HOT ticker under the
+  header is a static strip that scrolls sideways (touch, trackpad, shift + wheel, arrow keys); no item is ever cut short.
 * **No invented numbers.** Prices come only from the chain. The vault's green/red figure is its share price against the 1.00
   start. SPY and NVDA show *feed pending* until a zk-DECO price feed exists; the bank shows its contract terms but no
   actions, because this build has no bank address.
@@ -227,9 +229,13 @@ A mobile-first rebuild of the UI (presentation only: every hook, ABI, `lib/` and
     quick actions (flip, MAX, rescan, an open toggle) are solid deep purple;
   * every figure is Inter with tabular digits and a plain zero, the chart's canvas axes included
     (`scripts/build-tabular-font.py` remaps Inter's `tnum` glyphs as its default digits, because canvas text cannot turn
-    on OpenType features); JetBrains Mono is kept for `0x…` addresses and hashes only (`.addr`);
+    on OpenType features); JetBrains Mono is kept for `0x…` addresses and hashes only, all rendered by the `Addr`
+    component (shortened as `0x7099…79C8`, the full value in its tooltip);
   * live states are a 6px dot and plain text, fees and secondary figures plain muted text, list states soft
     rectangular tags, and header chips compact `rounded-lg` rectangles;
+  * controls share the header chips' corners: buttons, tabs and toggles are `rounded-lg`, segmented groups, token
+    pickers and full-width actions `rounded-xl`, and surfaces `rounded-2xl`; `rounded-full` is left to status dots,
+    token icons, step numbers and progress bars;
   * token pickers are a custom dropdown on the card surface, always listing the tokens' symbols (BERRY/USDB until the
     pool's own symbols load).
 * **Static and private.** Inter (with tabular digits) and JetBrains Mono are bundled with the export (OFL-1.1), the mascot
