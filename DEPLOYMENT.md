@@ -2158,6 +2158,101 @@ the header's bell with its drawer and `/dashboard/notifications`):
     notifications page with each row's title whole, and "Mark all as read" emptying
     the badge there too; no page errors.
 
+**The investor profile and the activity feed** (migration `0029`,
+`/api/v1/kyc/investor-profile`, `/api/v1/wealth/activity`,
+`/dashboard/investor-profile` and `/dashboard/activity`):
+
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (24 suites), the new `tests/db/0029_perfil_inversionista_actividad.sql`
+  (94 checks) included, and the suites of the objects `0029` replaces (`0019`,
+  `0020`, `0021`, `0028`) unchanged. It covers:
+  - the methodology over all 1,024 answer sets: every one valid, its score the sum
+    of its positions (0 to 15), the cut-offs, the four caps, a more willing answer
+    never lowering the tier, and the distribution (502 Conservative, 421
+    Moderate, 101 Growth); answers that are incomplete, extra, unknown, of another
+    question, in lower case, a number, a null or not an object are refused;
+  - the versions: only a verified client, with their own session; the database
+    sets the version, the date, the score, the tier and the chain whatever the
+    writer sends (the schema owner included), and with the trigger switched off
+    the `CHECK` still ties score and tier to the answers; the same answers again
+    (in any key order) save nothing; the canonical payload field by field and its
+    SHA-256; nothing is corrected, deleted or truncated, and a change made around
+    the trigger (a device, or other answers with the same score) breaks the chain
+    at that version;
+  - the security log: one `PERFIL_INVERSIONISTA_ACTUALIZADO` per version with its
+    session, IP and device, written by `sc_kyc`, which can write it only for a
+    version that exists, with that version's own device, once; the 31 earlier
+    events still allowed; the client reads their versions and events and writes
+    nothing; the Notification Center lists each version and its trigger announces
+    it;
+  - the activity view: `security_invoker`, read only by `sc_cliente`, reading ten
+    tables and none of `aml`, and no concept, cause, motive, key, external
+    reference or account state; a deposit with its sender, bank and last four
+    digits; market, limit and savings-plan buys and a sale with their asset,
+    quantity, price, order type and order; a withdrawal, a payment and its refund
+    with the same transfer; a transfer between clients naming no one; a
+    fixed-term investment and its maturity with the interest paid; no order
+    commitment, no release and no hold; it adds up to the vault's total balance
+    (held funds included) for a client and for a frozen one; each client sees only
+    their own.
+- **Backend:** rustfmt and clippy `-D warnings` clean. 559 tests passed, 0 failed
+  (530 before):
+  - unit: the English contract and the Spanish database codes both ways, refused
+    fields and options, the cut-offs and the caps, the 1,024 combinations and
+    their distribution, monotonicity, the guidance table, the payload and a chain
+    broken by any change; the activity's cursor, filters, kinds (none invented),
+    totals and a scan for words that could tip anyone off;
+  - `tests/perfil_inversionista.rs`, against the API: a first version with its
+    score, tier, session, device, IP, genesis link and the payload of the
+    database; the guidance by asset class; the security log and the Notification
+    Center; the same answers (200, no event) and new ones (201, chained); the caps;
+    the backend and the database scoring the 1,024 combinations alike; refusals
+    (missing, extra, internal or unknown codes; an unverified client; staff; no
+    session); isolation; a chain altered by the schema owner (`chain_verified`
+    false); a frozen client answering like anyone else;
+  - `tests/actividad.rs`, against the API: every kind of movement with its exact
+    amount and its SPEI, order or contract (and the bank's name); the totals by
+    category adding up to the vault; each client's own; the filters and the pages
+    (the same list, nothing repeated or missed); refusals; staff; a frozen client
+    whose held deposits show as deposits and whose activity still adds up;
+  - `tests/aml.rs` adds the investor profile and the activity, in every category,
+    to the tipping-off scan of a frozen client.
+- **Frontend:** lint and typecheck clean; 465 unit tests passed (440 before: the
+  methodology, the strict validation of a profile and its coherence, the payload
+  in bytes, the seal with WebCrypto and with the fallback, a seal broken by a field
+  or a link; the activity's validation, words, signed amounts, links, totals and
+  day groups in every time zone; the activity store's pages, filters, refresh on a
+  vault move and reset); `next build` succeeded.
+- **End to end** (`aml-stack.sh`, fresh database):
+  - `smoke.mjs`: 451 checks passed (428 before), with only its deliberate refusals
+    in the console. New: the Vault's "All activity" opens the ledger, which lists
+    the API's movements in the ledger's order with the API's amounts to the cent,
+    adds up to the vault's cash as its Net figure says, filters by category (the
+    pills' counts), opens a trade's confirmation and a deposit's transfer, fits a
+    phone, and opened from the Account page says "Back to account"; the investor
+    profile counts the answers, previews Growth (15) and then Conservative (12, the
+    horizon cap, explained), saves version 1 (computed by the database, verified by
+    the browser, in the security log and the Notification Center), shows the
+    guidance, saves version 2 chained to it, refuses the same answers again, fails
+    the seal when a field is altered in transit, and fits a phone with one account
+    strip; the strip and the sidebar list seven account pages.
+  - `aml.mjs`: 171 checks passed, with only the deliberate 4xx calls in the console and
+    no failed request. The frozen client saves an investor profile (201), and neither
+    it nor their activity, in any category, carries AML wording or a hold; the
+    activity adds up to the vault, held funds included; neither page shows a
+    tipping-off word, not even "risk". Its first run caught one aborted request on
+    opening the activity page: the vault store's timestamp changed after the page
+    mounted (the first snapshot, then the socket's) and each change restarted the
+    first page in flight. Fixed before this record: the page reacts only to a rise of
+    the vault's version (`seq`), and the store never aborts a page on its way for a
+    move, it reads it again once it lands (a unit test covers it).
+  - A phone and desktop probe (20 checks): both pages at 390 px, the profile's
+    preview, save and seal, the activity's filters, one account strip on the
+    profile and on the notifications page; no page errors. Its screenshots showed
+    the strip twice on the notifications page at phone width: the page rendered
+    its own copy on top of the dashboard shell's since the Notification Center
+    (`0028`). Removed; the smoke test now checks for exactly one.
+
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI
 operator's `/api/v1/operaciones/spei/aclaraciones`, the Transfers page):
