@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
-// Fonts are bundled from npm into /_next/static/media: the static export never contacts a font CDN.
-import "@fontsource-variable/outfit";
+// Fonts are bundled into /_next/static/media: the static export never contacts a font CDN. The UI face, Inter with
+// tabular figures, is declared in globals.css; JetBrains Mono is for hex addresses and hashes only.
 import "@fontsource-variable/jetbrains-mono";
 import "@/styles/globals.css";
 import { SettingsProvider } from "@/components/settings/Settings";

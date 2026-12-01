@@ -8,7 +8,7 @@ import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IntentRow, NoteRow } from "@/components/trade/OrdersCard";
 import { IconLock, IconPortfolio, IconWallet } from "@/components/ui/icons";
 import { Mascot } from "@/components/ui/Mascot";
-import { Card, CardHeader, Loading, Reveal, Segmented, Skeleton, TabPanel, TokenIcon } from "@/components/ui/primitives";
+import { Addr, Card, CardHeader, Loading, Reveal, Segmented, Skeleton, TabPanel, TokenIcon } from "@/components/ui/primitives";
 import { useFiat } from "@/components/settings/Settings";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 
@@ -80,7 +80,7 @@ function ShieldedBalances() {
         <div key={a} className="card-inset min-w-0">
           <div className="flex items-center gap-2">
             <TokenIcon symbol={sym(a)} size={28} />
-            <span className="font-bold">{sym(a)}</span>
+            <span className="font-semibold">{sym(a)}</span>
           </div>
           <div className="num mt-2 truncate text-2xl font-semibold">{fmt(balances[a])}</div>
           <div className="text-xs text-haze">shielded · spendable</div>
@@ -133,9 +133,9 @@ export function PortfolioCard() {
   if (!wallet.account) {
     return (
       <Card className="flex flex-col items-center gap-4 py-10 text-center">
-        <Mascot className="h-24 w-24" float />
+        <Mascot className="h-20 w-20" />
         <div>
-          <h2 className="text-xl font-bold">Connect a wallet to see your portfolio</h2>
+          <h2 className="text-lg font-semibold">Connect a wallet to see your portfolio</h2>
           <p className="mt-1 text-sm text-lavender">Shielded balances are decrypted on this device only.</p>
         </div>
         <button type="button" className="btn-primary" onClick={openWallet}>
@@ -148,7 +148,12 @@ export function PortfolioCard() {
 
   return (
     <Card aria-labelledby="pf-title">
-      <CardHeader icon={<IconPortfolio />} title={<span id="pf-title">Your portfolio</span>} subtitle="Private balances are computed here, never sent anywhere" />
+      <CardHeader
+        icon={<IconPortfolio />}
+        title={<span id="pf-title">Your portfolio</span>}
+        subtitle="Private balances are computed here, never sent anywhere"
+        right={<Addr value={wallet.account} className="text-sm text-lavender" />}
+      />
       <Segmented
         idPrefix="pf"
         label="Portfolio view"

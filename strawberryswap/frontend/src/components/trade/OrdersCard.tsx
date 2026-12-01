@@ -4,11 +4,13 @@ import { fmt } from "@/lib/format";
 import type { IntentView, OwnedNoteView } from "@/zk/engine";
 import { useApp, useSymbols } from "@/components/AppState";
 import { IconClock, IconLock } from "@/components/ui/icons";
-import { Card, CardHeader, Loading, Skeleton, TokenIcon } from "@/components/ui/primitives";
+import { Card, CardHeader, Loading, Skeleton, Tag, TokenIcon, type TagTone } from "@/components/ui/primitives";
 
 export const when = (unix: bigint): string => new Date(Number(unix) * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
-const STATE_PILL: Record<string, string> = { settled: "pill-mint", refunded: "pill-blush", created: "pill-plum" };
+const STATE_TONE: Record<string, TagTone> = { settled: "mint", refunded: "blush", created: "neutral" };
+
+const rowCls = "flex items-center justify-between gap-3 rounded-xl border border-line bg-plum-900 px-3 py-2.5";
 
 /** One intent row: "<value> <sold> → ≥ <minOut> <bought>" plus its state (the relay's view while still open). */
 export function IntentRow({ i }: { i: IntentView }) {
@@ -17,7 +19,7 @@ export function IntentRow({ i }: { i: IntentView }) {
   const t = swapper.tracked.find((x) => x.commitment === i.commitment);
   const label = i.state === "created" ? (t ? `relay: ${t.state}` : "on-chain · not yet sent to a relay") : i.state;
   return (
-    <li className="flex items-center justify-between gap-3 rounded-2xl bg-plum-950/50 px-3 py-2.5 shadow-inset">
+    <li className={rowCls}>
       <span className="flex min-w-0 items-center gap-2">
         <TokenIcon symbol={sym(i.dir)} size={22} />
         <span className="num min-w-0 truncate text-sm">
@@ -25,8 +27,8 @@ export function IntentRow({ i }: { i: IntentView }) {
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.5">
-        <span className={STATE_PILL[i.state] ?? "pill-plum"}>{label}</span>
-        <span className="flex items-center gap-1 text-[11px] text-haze">
+        <Tag tone={STATE_TONE[i.state] ?? "neutral"}>{label}</Tag>
+        <span className="num flex items-center gap-1 text-[11px] text-haze">
           <IconClock className="h-3 w-3" />
           until {when(i.deadline)}
         </span>
@@ -39,7 +41,7 @@ export function IntentRow({ i }: { i: IntentView }) {
 export function NoteRow({ n, onWithdraw, disabled }: { n: OwnedNoteView; onWithdraw?: () => void; disabled?: boolean }) {
   const sym = useSymbols();
   return (
-    <li className="flex items-center justify-between gap-3 rounded-2xl bg-plum-950/50 px-3 py-2.5 shadow-inset">
+    <li className={rowCls}>
       <span className="flex min-w-0 items-center gap-2">
         <TokenIcon symbol={sym(n.assetId)} size={22} />
         <span className="num min-w-0 truncate text-sm">

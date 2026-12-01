@@ -1,11 +1,13 @@
 import type { Config } from "tailwindcss";
 
-// "Cyber-Strawberry": a solid, matte midnight-plum canvas (no gradients); strawberry red + neon fuchsia only for the
-// primary action, active/selected states, hover and focus, and data (sparklines, chart); neon mint for gains/APY,
-// warning pink for slippage. No plain blacks or greys: every neutral is plum- or lavender-tinted.
-// Contrast on `plum-950` (on a `plum-800` card): ink 18.1 (16.3), lavender 9.0 (8.1), haze 5.3 (4.8), berry 5.4 (4.8),
-// mint 15.2 (13.7), blush 9.7 (8.8): all WCAG AA. White on the bright brand hexes is only 3.8 / 3.55:1, so button fills
-// use the *-deep shades (white 4.96 / 5.73:1) and the bright hexes drive glows, accents and text.
+// Solid and flat, in the manner of a professional trading venue: a midnight-plum page, deep-purple cards, and no
+// gradients or ambient glows anywhere. Every surface is one solid colour edged by a 1px white hairline (`line`, 8 %;
+// `line-strong`, 14 % on hover and focus). Colour is spent on intent only:
+// * strawberry #FF2E63: the primary action and the active tab, solid, with an outer glow (the only glows in the app);
+// * deep purple (plum-500): accented secondary controls (flip, MAX, refresh, an open toggle), solid, with a purple glow;
+// * mint and berry: gains and losses; blush: cautions.
+// Labels on strawberry are plum-950 (5.7:1; white would be 3.6:1, below WCAG AA). Contrast on a plum-850 card: ink 17.0,
+// lavender 8.5, haze 5.0, mint 14.3, berry-soft 6.5, blush 9.2, strawberry 5.3; ink on plum-500 10.4.
 const config: Config = {
   content: ["./src/**/*.{ts,tsx}"],
   theme: {
@@ -13,14 +15,16 @@ const config: Config = {
       colors: {
         plum: {
           950: "#080214", // page
-          900: "#0f0520",
-          850: "#14072a",
-          800: "#1b0a36", // card base
-          700: "#26104a",
+          900: "#0f0520", // inset wells, menus
+          850: "#14072a", // card
+          800: "#1b0a36", // raised controls
+          700: "#26104a", // hover
           600: "#35165f",
-          500: "#4a1f80",
-          400: "#6b33ad",
+          500: "#4a1f80", // accent control fill
+          400: "#6b33ad", // accent control hover, accent glow
         },
+        strawberry: { DEFAULT: "#ff2e63", hover: "#ff4877", soft: "#ff6b8f" },
+        line: { DEFAULT: "rgba(255, 255, 255, 0.08)", strong: "rgba(255, 255, 255, 0.14)" },
         berry: { DEFAULT: "#ff1a53", deep: "#e0003d", soft: "#ff5c85" },
         fuchsia: { DEFAULT: "#ff2a85", deep: "#c8006a", soft: "#ff6fae" },
         mint: { DEFAULT: "#00ff88", deep: "#00c46a" },
@@ -30,39 +34,28 @@ const config: Config = {
         haze: "#8f78b3", // tertiary text, placeholders
       },
       fontFamily: {
-        // Self-hosted from npm (@fontsource-variable/*): the export must not reach a font CDN (scripts/verify-static.mjs).
-        sans: ['"Outfit Variable"', "Outfit", "ui-rounded", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+        // Inter with its tabular figures as the default digits (scripts/build-tabular-font.py), self-hosted: every figure
+        // lines up, the canvas chart included, and the export never reaches a font CDN (scripts/verify-static.mjs).
+        sans: ['"Inter Tabular"', "Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
+        // Only for hex addresses, hashes and other technical identifiers (the Addr component), never for amounts.
         mono: ['"JetBrains Mono Variable"', "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
       boxShadow: {
-        // matte: a 1px top highlight only, no outer shadow, so the canvas around a card stays exactly #080214
-        card: "inset 0 1px 0 rgba(247, 238, 254, 0.05)",
-        "glow-berry": "0 0 0 1px rgba(255, 26, 83, 0.35), 0 10px 32px -6px rgba(255, 26, 83, 0.55)",
-        "glow-fuchsia": "0 0 24px -2px rgba(255, 42, 133, 0.65)",
-        "glow-mint": "0 0 16px -2px rgba(0, 255, 136, 0.55)",
-        inset: "inset 0 1px 0 rgba(247, 238, 254, 0.05), inset 0 0 0 1px rgba(185, 163, 217, 0.08)",
+        // The outer glow of solid actions, at rest and on hover. Nothing else in the app casts a shadow.
+        cta: "0 0 0 1px rgba(255, 46, 99, 0.4), 0 6px 20px -6px rgba(255, 46, 99, 0.65)",
+        "cta-hover": "0 0 0 1px rgba(255, 72, 119, 0.55), 0 8px 28px -6px rgba(255, 72, 119, 0.85)",
+        accent: "0 0 0 1px rgba(107, 51, 173, 0.5), 0 6px 18px -6px rgba(107, 51, 173, 0.75)",
+        "accent-hover": "0 0 0 1px rgba(139, 77, 212, 0.6), 0 8px 24px -6px rgba(139, 77, 212, 0.85)",
       },
       keyframes: {
-        // primary action ready: only the glow breathes (opacity stays 1, so the label keeps its contrast)
-        "cta-glow": {
-          "0%, 100%": { boxShadow: "0 0 0 1px rgba(255, 26, 83, 0.35), 0 10px 32px -6px rgba(255, 26, 83, 0.55)" },
-          "50%": { boxShadow: "0 0 0 1px rgba(255, 42, 133, 0.6), 0 12px 44px -2px rgba(255, 42, 133, 0.85)" },
-        },
-        stripes: { from: { backgroundPosition: "0 0" }, to: { backgroundPosition: "28px 0" } },
-        "sheet-up": { from: { transform: "translateY(24px)", opacity: "0" }, to: { transform: "translateY(0)", opacity: "1" } },
+        "sheet-up": { from: { transform: "translateY(16px)", opacity: "0" }, to: { transform: "translateY(0)", opacity: "1" } },
         "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
-        float: { "0%, 100%": { transform: "translateY(0)" }, "50%": { transform: "translateY(-6px)" } },
         indeterminate: { from: { transform: "translateX(-100%)" }, to: { transform: "translateX(250%)" } },
-        marquee: { from: { transform: "translateX(0)" }, to: { transform: "translateX(-50%)" } },
       },
       animation: {
-        "cta-glow": "cta-glow 2.6s ease-in-out infinite",
-        stripes: "stripes 0.9s linear infinite",
-        "fade-in": "fade-in 320ms ease-out both",
-        "sheet-up": "sheet-up 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
-        float: "float 4.5s ease-in-out infinite",
-        indeterminate: "indeterminate 1.6s ease-in-out infinite",
-        marquee: "marquee 80s linear infinite", // ticker: two of its four copies per loop
+        "fade-in": "fade-in 200ms ease-out both",
+        "sheet-up": "sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
+        indeterminate: "indeterminate 1.4s ease-in-out infinite",
       },
     },
   },

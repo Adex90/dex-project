@@ -8,7 +8,7 @@ import { bpsToPct, fmt, parseAmount } from "@/lib/format";
 import { proofsAvailable, zkeyBytes } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IconClock, IconFlip, IconSettings, IconShield, IconStocks, IconZap } from "@/components/ui/icons";
-import { Card, Notice, Row, Segmented, Skeleton, TabPanel, TokenSelect } from "@/components/ui/primitives";
+import { Card, Notice, Row, Segmented, Skeleton, StatusDot, TabPanel, Tag, TokenSelect } from "@/components/ui/primitives";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 
 const SLIPPAGE_PRESETS = [10, 50, 100] as const; // bps
@@ -24,10 +24,10 @@ const ORDER_TYPES: readonly { value: OrderType; label: string; soon: boolean; su
 function ComingSoon({ icon, title, body, onBack }: { icon: React.ReactNode; title: string; body: string; onBack: () => void }) {
   return (
     <div className="card-inset flex flex-col items-center gap-3 py-8 text-center">
-      <span className="grid h-12 w-12 place-items-center rounded-2xl bg-plum-700 text-lavender shadow-inset">{icon}</span>
-      <div>
-        <h3 className="text-lg font-bold">{title}</h3>
-        <span className="pill-plum mt-1">Not available in this build</span>
+      <span className="icon-tile h-11 w-11">{icon}</span>
+      <div className="flex flex-col items-center gap-1.5">
+        <h3 className="text-base font-semibold">{title}</h3>
+        <Tag>Not available in this build</Tag>
       </div>
       <p className="max-w-sm text-sm text-lavender">{body}</p>
       <button type="button" className="btn-secondary mt-1" onClick={onBack}>
@@ -42,7 +42,7 @@ function ComingSoon({ icon, title, body, onBack }: { icon: React.ReactNode; titl
  * the debounced curve quote, slippage clamped to 0–1000 bps, validity in minutes, `swapper.swap(...)` on submit.
  */
 export function SwapCard({ className = "" }: { className?: string }) {
-  const { wallet, ready, pool, shielded: w, swapper } = useApp();
+  const { wallet, pool, shielded: w, swapper } = useApp();
   const sym = useSymbols();
   const balances = useShieldedBalances();
   const ps = pool.state;
@@ -70,7 +70,6 @@ export function SwapCard({ className = "" }: { className?: string }) {
   }, [swapAmt, dir, requestQuote]);
   const quoting = !!swapAmt && !!ps && answered !== quoteKey;
 
-  const canAct = ready && w.phase === "ready" && w.inSync !== false && !swapper.busy;
   const unavailable = !config.darkPool || !proofsAvailable;
   const unlocked = w.phase === "ready" || w.phase === "syncing";
   const other: 0 | 1 = dir === 0 ? 1 : 0;
@@ -96,7 +95,6 @@ export function SwapCard({ className = "" }: { className?: string }) {
   else if (swapAmt > balances[dir]) cta = { label: `Insufficient shielded ${sym(dir)}`, disabled: true };
   else if (!config.automatorUrl) cta = { label: "No relay configured in this build", disabled: true };
   else cta = { label: "Shield & Swap (ZK)", onClick: () => void swapper.swap({ dir, amount: swapAmt, slippageBps: slipBps, validitySec: validity }) };
-  const live = cta.label === "Shield & Swap (ZK)" && canAct;
 
   return (
     <Card className={className} aria-labelledby="swap-title">
@@ -112,7 +110,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
             label: o.soon ? (
               <span className="flex items-center gap-1.5">
                 {o.label}
-                <span className="rounded-full bg-plum-600/90 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-lavender">Soon</span>
+                <span className="tag bg-plum-950/25 !px-1 !py-0 text-[10px] uppercase tracking-wide">Soon</span>
               </span>
             ) : (
               o.label
@@ -120,11 +118,11 @@ export function SwapCard({ className = "" }: { className?: string }) {
           }))}
         />
         <div className="flex items-center gap-2">
-          <span className="pill-mint hidden sm:inline-flex">{ps ? bpsToPct(ps.feeBps) : "0.00%"} fee</span>
+          <span className="num hidden text-sm text-haze sm:inline">{ps ? bpsToPct(ps.feeBps) : "0.00%"} fee</span>
           {orderType === "swap" ? (
             <button
               type="button"
-              className={`grid h-10 w-10 place-items-center rounded-full transition hover:bg-plum-700 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia ${showSettings ? "bg-plum-700 text-fuchsia" : "text-lavender"}`}
+              className={`icon-btn h-9 w-9 ${showSettings ? "is-on" : ""}`}
               aria-expanded={showSettings}
               aria-controls="swap-settings"
               aria-label="Swap settings"
@@ -143,17 +141,19 @@ export function SwapCard({ className = "" }: { className?: string }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold">Max slippage</span>
             <div className="flex items-center gap-1.5">
-              {SLIPPAGE_PRESETS.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  aria-pressed={slippage === String(p)}
-                  onClick={() => setSlippage(String(p))}
-                  className={`rounded-full px-3 py-1 text-sm font-semibold transition ${slippage === String(p) ? "bg-fuchsia-deep text-white" : "bg-plum-700/80 text-lavender hover:text-ink"}`}
-                >
-                  {p / 100}%
-                </button>
-              ))}
+              <span role="group" aria-label="Slippage presets" className="tabs">
+                {SLIPPAGE_PRESETS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-pressed={slippage === String(p)}
+                    onClick={() => setSlippage(String(p))}
+                    className={`tab num !px-2.5 !py-1 ${slippage === String(p) ? "tab-on" : "tab-off"}`}
+                  >
+                    {p / 100}%
+                  </button>
+                ))}
+              </span>
               <label className="flex items-center gap-1.5">
                 <input className="field-sm !w-20 text-right" inputMode="numeric" value={slippage} onChange={(e) => setSlippage(e.target.value)} aria-label="Slippage in basis points" />
                 <span className="text-xs text-haze">bps</span>
@@ -181,7 +181,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
             <span className="text-haze">
               Shielded <span className="num text-lavender">{unlocked ? fmt(balances[dir]) : "—"}</span>
               {unlocked && balances[dir] > 0n ? (
-                <button type="button" className="ml-2 rounded-full bg-plum-700 px-2 py-0.5 text-xs font-bold text-lavender transition hover:bg-fuchsia/15 hover:text-fuchsia" onClick={() => setAmount(formatUnits(balances[dir], 18))}>
+                <button type="button" className="btn-accent ml-2 !px-2 !py-0.5 text-xs" onClick={() => setAmount(formatUnits(balances[dir], 18))}>
                   MAX
                 </button>
               ) : null}
@@ -199,7 +199,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
             type="button"
             onClick={() => setDir((d) => (d === 0 ? 1 : 0))}
             aria-label="Flip assets"
-            className="grid h-11 w-11 place-items-center rounded-2xl border-4 border-plum-850 bg-plum-700 text-lavender transition duration-300 hover:rotate-180 hover:scale-110 hover:text-fuchsia hover:shadow-glow-fuchsia focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia"
+            className="focus-ring grid h-10 w-10 place-items-center rounded-xl border-4 border-plum-850 bg-plum-500 text-ink shadow-accent transition-[background-color,box-shadow] duration-150 hover:bg-plum-400 hover:shadow-accent-hover"
           >
             <IconFlip />
           </button>
@@ -217,7 +217,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
               {quoting ? (
                 <Skeleton className="h-7 w-32" />
               ) : (
-                <output aria-label="Indicative amount received" className="num block truncate text-right text-2xl text-ink animate-fade-in">
+                <output aria-label="Indicative amount received" className="num block truncate text-right text-2xl font-medium text-ink animate-fade-in">
                   {swapAmt ? fmt(pool.quote) : <span className="text-haze">0.0</span>}
                 </output>
               )}
@@ -269,7 +269,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
         <>
           <button
             type="button"
-            className={`btn-primary mt-4 w-full py-4 text-xl ${live ? "animate-cta-glow" : ""}`}
+            className="btn-primary mt-4 w-full rounded-xl py-3.5 text-base"
             onClick={cta.onClick}
             disabled={cta.disabled || !cta.onClick}
           >
@@ -288,7 +288,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
 
 /**
  * The proving engine as a nested mini-card: artifact download (real byte progress), readiness, and every step of the
- * current action, with a strawberry-red striped bar while a proof is generated on this device.
+ * current action, with a solid strawberry progress bar while a proof is generated on this device.
  */
 function ZkStatus() {
   const { shielded: w, swapper } = useApp();
@@ -310,10 +310,10 @@ function ZkStatus() {
           ZK prover
         </span>
         <span className="text-xs">
-          {status.phase === "idle" ? <span className="pill-plum">not loaded</span> : null}
-          {status.phase === "loading" ? <span className="pill-blush">loading</span> : null}
-          {status.phase === "ready" ? <span className="pill-mint">ready · hash-verified</span> : null}
-          {status.phase === "error" ? <span className="pill-berry">error</span> : null}
+          {status.phase === "idle" ? <StatusDot tone="idle" className="!text-xs">not loaded</StatusDot> : null}
+          {status.phase === "loading" ? <StatusDot tone="warn" className="!text-xs">loading</StatusDot> : null}
+          {status.phase === "ready" ? <StatusDot tone="ok" className="!text-xs">ready · hash-verified</StatusDot> : null}
+          {status.phase === "error" ? <StatusDot tone="err" className="!text-xs">error</StatusDot> : null}
         </span>
       </div>
 
@@ -333,8 +333,8 @@ function ZkStatus() {
               {Math.round(status.loaded / 1e5) / 10} / {Math.round(status.total / 1e5) / 10} MB
             </span>
           </div>
-          <div role="progressbar" aria-label="Downloading proving artifacts" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-2.5 overflow-hidden rounded-full bg-plum-700">
-            {status.total > 1 ? <div className="stripes h-full rounded-full transition-[width] duration-300" style={{ width: `${pct}%` }} /> : <div className="stripes h-full w-1/3 animate-indeterminate rounded-full" />}
+          <div role="progressbar" aria-label="Downloading proving artifacts" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="progress-track">
+            {status.total > 1 ? <div className="progress-fill transition-[width] duration-300" style={{ width: `${pct}%` }} /> : <div className="progress-fill w-1/3 animate-indeterminate" />}
           </div>
         </div>
       ) : null}
@@ -345,14 +345,14 @@ function ZkStatus() {
             <span>Generating proof on this device</span>
             <span className="num">{elapsed} s</span>
           </div>
-          <div role="progressbar" aria-label="Generating proof" aria-valuetext={`${elapsed} seconds elapsed`} className="h-2.5 overflow-hidden rounded-full bg-plum-700">
-            <div className="stripes h-full w-full rounded-full" />
+          <div role="progressbar" aria-label="Generating proof" aria-valuetext={`${elapsed} seconds elapsed`} className="progress-track">
+            <div className="progress-fill w-1/3 animate-indeterminate" />
           </div>
         </div>
       ) : null}
 
       {swapper.steps.length > 0 ? (
-        <div className="mt-3 border-t border-lavender/10 pt-2">
+        <div className="mt-3 border-t border-line pt-2">
           <ol className="space-y-0.5">
             {swapper.steps.map((s) => (
               <li key={s.id} className="flex items-baseline justify-between gap-3 text-sm">

@@ -3,7 +3,7 @@
 import { MarketsSection } from "@/components/markets/MarketStrip";
 import { IconStocks } from "@/components/ui/icons";
 import { useSettings } from "@/components/settings/Settings";
-import { Card, CardHeader, Notice, PageHeader } from "@/components/ui/primitives";
+import { Card, CardHeader, Notice, PageHeader, Tag } from "@/components/ui/primitives";
 
 const STEPS: [string, string][] = [
   ["Mint a pair", "Lock collateral once and receive a long and a short position on a capped index. Every pair is fully funded."],
@@ -18,12 +18,12 @@ export default function StocksPage() {
       <PageHeader title={t("page.stocks.title")} subtitle={t("page.stocks.subtitle")} />
       <MarketsSection title="Market trackers" />
       <Card className="mt-6" aria-labelledby="rwa-title">
-        <CardHeader icon={<IconStocks />} title={<span id="rwa-title">Synthetic RWAs</span>} subtitle="Long/short index pairs with 100% collateral" right={<span className="pill-plum">Not in this build</span>} />
+        <CardHeader icon={<IconStocks />} title={<span id="rwa-title">Synthetic RWAs</span>} subtitle="Long/short index pairs with 100% collateral" right={<Tag>Not in this build</Tag>} />
         <ol className="grid gap-3 md:grid-cols-3">
           {STEPS.map(([title, text], i) => (
             <li key={title} className="card-inset">
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-plum-700 text-sm font-bold text-ink ring-1 ring-lavender/15">{i + 1}</span>
-              <h3 className="mt-3 font-bold">{title}</h3>
+              <span className="num grid h-8 w-8 place-items-center rounded-full border border-line bg-plum-800 text-sm font-semibold text-ink">{i + 1}</span>
+              <h3 className="mt-3 font-semibold">{title}</h3>
               <p className="mt-1 text-sm text-lavender">{text}</p>
             </li>
           ))}

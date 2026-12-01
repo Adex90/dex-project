@@ -118,7 +118,9 @@ async function main() {
   log("wallet unlocked and in sync");
 
   // --- deposit 1000 of token0 (real proof, generated in the worker)
-  await page.locator('select[aria-label="Deposit asset"]').selectOption("0");
+  // The token pickers are custom listboxes: open one, pick asset 0 (the first option).
+  await page.getByRole("button", { name: /^Deposit asset:/ }).click();
+  await page.getByRole("listbox", { name: "Deposit asset" }).getByRole("option").first().click();
   await page.locator('input[aria-label="Deposit amount"]').fill("1000");
   const t0 = Date.now();
   await page.getByRole("button", { name: "Deposit", exact: true }).click();
@@ -127,7 +129,8 @@ async function main() {
   assert.equal(bal(addr.TOKEN0, USER), 9_000n * 10n ** 18n, "1000 token0 left the user's public balance");
 
   // --- private swap: sell 100 token0 at the curve price (the Automator batches it)
-  await page.locator('select[aria-label="Asset to sell"]').selectOption("0");
+  await page.getByRole("button", { name: /^Asset to sell:/ }).click();
+  await page.getByRole("listbox", { name: "Asset to sell" }).getByRole("option").first().click();
   await page.locator('input[aria-label="Amount to sell"]').fill("100");
   const t1 = Date.now();
   await page.getByRole("button", { name: "Shield & Swap (ZK)" }).click(); // the swap card's primary action

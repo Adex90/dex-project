@@ -43,14 +43,14 @@ const SOCIALS = (
 ).filter((s): s is Social & { href: string } => !!s.href);
 
 const linkCls =
-  "group inline-flex items-center gap-1 rounded text-sm text-haze transition hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia";
+  "focus-ring group inline-flex items-center gap-1 rounded text-sm text-haze transition-colors hover:text-ink";
 
 /** External link: new tab, no opener, no referrer (the page address is not leaked to the destination). */
 export function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" className={linkCls}>
       {children}
-      <span aria-hidden className="text-[10px] transition group-hover:text-fuchsia">↗</span>
+      <span aria-hidden className="text-[10px] transition-colors group-hover:text-strawberry">↗</span>
     </a>
   );
 }
@@ -89,7 +89,7 @@ function BerryPriceBadge() {
         : `${price.toFixed(4)} ${stable}`;
   const note = price === undefined ? undefined : fiat === "USD" ? t("fiat.peg", { stable }) : t("fiat.noRate", { fiat });
   return (
-    <div className="flex items-center gap-1 self-start rounded-full border border-fuchsia/40 bg-plum-850 py-1 pl-1.5 pr-1 shadow-glow-fuchsia transition hover:border-fuchsia sm:self-auto">
+    <div className="flex items-center gap-1 self-start rounded-xl border border-line bg-plum-850 py-1 pl-2 pr-1 sm:self-auto">
       <span className="flex items-center gap-2 pr-2" title={note}>
         <TokenIcon symbol="BERRY" size={28} />
         {text ? (
@@ -100,7 +100,7 @@ function BerryPriceBadge() {
         ) : null}
         <span className="text-sm font-semibold text-lavender">BERRY</span>
       </span>
-      <Link href="/trade/" className="btn-primary !px-4 !py-2 text-sm no-underline">
+      <Link href="/trade/" className="btn-primary !px-4 !py-1.5 text-sm no-underline">
         {t("footer.buy")}
         <IconArrowRight className="h-4 w-4" />
       </Link>
@@ -115,7 +115,7 @@ function BerryPriceBadge() {
 export function SiteFooter({ withBottomNav = false }: { withBottomNav?: boolean }) {
   const { t } = useSettings();
   return (
-    <footer className="mt-12 border-t border-lavender/10 bg-plum-950/50">
+    <footer className="mt-12 border-t border-line bg-plum-950">
       <div className={`mx-auto max-w-6xl px-4 pt-10 sm:px-6 ${withBottomNav ? "pb-28 lg:pb-10" : "pb-10"}`}>
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
           <div>
@@ -139,7 +139,7 @@ export function SiteFooter({ withBottomNav = false }: { withBottomNav?: boolean 
             <li><ExternalLink href={FOOTER_LINKS.support}>{t("footer.support")}</ExternalLink></li>
           </Column>
         </div>
-        <div className="mt-10 flex flex-col gap-5 border-t border-lavender/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-10 flex flex-col gap-5 border-t border-line pt-6 sm:flex-row sm:items-center sm:justify-between">
           <nav aria-label={t("footer.social")}>
             <ul className="flex items-center gap-2">
               {SOCIALS.map(({ name, href, Icon }) => (
@@ -150,7 +150,7 @@ export function SiteFooter({ withBottomNav = false }: { withBottomNav?: boolean 
                     rel="noopener noreferrer"
                     aria-label={t("footer.socialOn", { name })}
                     title={name}
-                    className="grid h-10 w-10 place-items-center rounded-full border border-lavender/15 bg-plum-850 text-lavender transition duration-200 hover:-translate-y-0.5 hover:border-fuchsia hover:text-ink hover:shadow-glow-fuchsia focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia"
+                    className="icon-btn h-9 w-9 border border-line bg-plum-850 hover:border-line-strong hover:bg-plum-800"
                   >
                     <Icon />
                   </a>

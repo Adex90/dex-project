@@ -22,10 +22,10 @@ export function TestnetBanner() {
   ].filter((l): l is { href: string; label: string } => l.href !== undefined);
 
   return (
-    <aside aria-label={t("testnet.region")} data-testid="testnet-banner" className="border-b border-blush/40 bg-blush/10 text-blush">
+    <aside aria-label={t("testnet.region")} data-testid="testnet-banner" className="border-b border-blush/25 bg-blush/[0.08] text-blush">
       <div className="mx-auto flex max-w-6xl gap-3 px-4 py-2.5 sm:px-6">
         {/* Phones: the header's badge, right below, says the same; the text gets the width. */}
-        <span aria-hidden className="mt-0.5 hidden shrink-0 select-none self-start rounded-full border border-blush/50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider sm:inline-block">
+        <span aria-hidden className="tag-blush mt-0.5 hidden shrink-0 select-none self-start uppercase tracking-wider sm:inline-flex">
           {t("testnet.badge")}
         </span>
         <div className="min-w-0 text-[13px] leading-snug sm:text-sm">
@@ -36,7 +36,7 @@ export function TestnetBanner() {
           {links.length > 0 ? (
             <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
               {links.map((l) => (
-                <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia">
+                <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="focus-ring rounded font-semibold underline underline-offset-2 hover:text-ink">
                   {l.label} ↗
                 </a>
               ))}
@@ -53,7 +53,7 @@ export function TestnetBadge() {
   const { t } = useSettings();
   if (!config.testnet) return null;
   return (
-    <span title={`${t("testnet.oracle")} ${t("testnet.keys")} ${t("testnet.tokens")}`} className="shrink-0 rounded-full border border-blush/50 bg-blush/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-blush">
+    <span title={`${t("testnet.oracle")} ${t("testnet.keys")} ${t("testnet.tokens")}`} className="tag-blush shrink-0 uppercase tracking-wider">
       {t("testnet.badge")}
     </span>
   );

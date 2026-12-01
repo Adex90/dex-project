@@ -1,7 +1,7 @@
 "use client";
 
 import { useContext, useMemo, type ReactNode } from "react";
-import { AppStateContext } from "@/components/appStateContext";
+import { AppStateContext, PAIR_FALLBACK } from "@/components/appStateContext";
 import { useDarkPool } from "@/hooks/useDarkPool";
 import { usePrivateSwap } from "@/hooks/usePrivateSwap";
 import { useShieldedWallet } from "@/hooks/useShieldedWallet";
@@ -48,10 +48,14 @@ export function useShieldedBalances(): [bigint, bigint] {
   }, [shielded.wallet]);
 }
 
-/** Symbol of asset 0/1 of the pool, with the same fallbacks the old panels used. */
+/** Symbol of asset 0/1 of the pool: the on-chain symbol, else the pair's name (BERRY/USDB) until it loads. */
 export function useSymbols() {
   const { pool } = useApp();
   const ps = pool.state;
-  const sym = (a: bigint | 0 | 1): string => (ps ? (Number(a) === 0 ? ps.symbol0 : ps.symbol1) : Number(a) === 0 ? "T0" : "T1");
+  const sym = (a: bigint | 0 | 1): string => {
+    const zero = Number(a) === 0;
+    if (ps) return zero ? ps.symbol0 : ps.symbol1;
+    return zero ? PAIR_FALLBACK.symbol0 : PAIR_FALLBACK.symbol1;
+  };
   return sym;
 }

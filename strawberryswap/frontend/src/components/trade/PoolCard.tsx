@@ -23,7 +23,7 @@ export function PoolCard({ className = "" }: { className?: string }) {
         icon={<IconZap />}
         title={<span id="pool-title">Dark pool</span>}
         subtitle={pool.configured ? "Live reserves · refreshed every 12 s" : "Zero-fee batch settlement"}
-        right={<span className="pill-mint">{s ? bpsToPct(s.feeBps) : "0.00%"} retail fee</span>}
+        right={<span className="num text-sm text-haze">{s ? bpsToPct(s.feeBps) : "0.00%"} retail fee</span>}
       />
       {!pool.configured ? (
         <>

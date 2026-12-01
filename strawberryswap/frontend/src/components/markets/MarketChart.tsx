@@ -16,13 +16,17 @@ const TIMEFRAMES = [
 ] as const;
 type Tf = (typeof TIMEFRAMES)[number]["value"];
 
-// Midnight-Berry chart theme.
-const BG = "#080214";
+// Flat chart theme: a solid well, neutral hairlines, the app's tabular sans on the axes (canvas text cannot switch on
+// `tnum`, so the font's default digits are the tabular ones: scripts/build-tabular-font.py).
+const BG = "#0f0520"; // plum-900, the well inside the card
 const UP = "#00ff88";
 const DOWN = "#ff1a53";
 const FLAT = "rgba(185, 163, 217, 0.45)"; // a bucket where the pool price did not move
-const GRID = "rgba(255, 42, 133, 0.07)";
-const AXIS = "rgba(185, 163, 217, 0.15)";
+const GRID = "rgba(255, 255, 255, 0.04)";
+const AXIS = "rgba(255, 255, 255, 0.08)";
+const CROSS = "rgba(185, 163, 217, 0.45)";
+const LINE = "#ff2e63";
+const FONT = "'Inter Tabular', Inter, system-ui, sans-serif";
 const fmtPrice = (p: number) => (p >= 1000 ? p.toFixed(2) : p.toFixed(6));
 const VISIBLE_BARS = 60;
 
@@ -37,7 +41,7 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
   const box = useRef<HTMLDivElement>(null);
   const lib = useRef<Lib | undefined>(undefined);
   const chart = useRef<IChartApi | undefined>(undefined);
-  const main = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Area"> | undefined>(undefined);
+  const main = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Line"> | undefined>(undefined);
   const shown = useRef<{ key: string; first: number; count: number } | undefined>(undefined);
   const [ready, setReady] = useState(false);
   const [kind, setKind] = useState<Kind>("candles");
@@ -69,7 +73,9 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
   useEffect(() => {
     if (!isPool) return;
     let disposed = false;
-    void import("lightweight-charts").then((lc) => {
+    // The axes are drawn on a canvas: load the face first so the first frame already uses it (a failed load falls back).
+    const font = typeof document !== "undefined" && document.fonts ? document.fonts.load(`11px ${FONT}`).catch(() => undefined) : Promise.resolve();
+    void Promise.all([import("lightweight-charts"), font]).then(([lc]) => {
       if (disposed || !box.current) return;
       lib.current = lc;
       chart.current = lc.createChart(box.current, {
@@ -77,15 +83,15 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
         layout: {
           background: { type: lc.ColorType.Solid, color: BG },
           textColor: "#b9a3d9",
-          fontFamily: "'Outfit Variable', system-ui, sans-serif",
+          fontFamily: FONT,
           fontSize: 11,
           attributionLogo: true, // the link to tradingview.com the library's licence asks for
         },
         grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
         crosshair: {
           mode: lc.CrosshairMode.Normal,
-          vertLine: { color: "rgba(255, 42, 133, 0.55)", labelBackgroundColor: "#c8006a" },
-          horzLine: { color: "rgba(255, 42, 133, 0.55)", labelBackgroundColor: "#c8006a" },
+          vertLine: { color: CROSS, labelBackgroundColor: "#35165f" },
+          horzLine: { color: CROSS, labelBackgroundColor: "#35165f" },
         },
         rightPriceScale: { borderColor: AXIS },
         timeScale: { borderColor: AXIS, timeVisible: true, secondsVisible: false },
@@ -119,15 +125,13 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
             borderDownColor: DOWN,
             wickUpColor: UP,
             wickDownColor: DOWN,
-            priceLineColor: "#ff2a85",
+            priceLineColor: LINE,
             priceFormat: { type: "price", precision: 6, minMove: 0.000001 },
           })
-        : c.addSeries(lc.AreaSeries, {
-            lineColor: "#ff2a85",
-            topColor: "rgba(255, 42, 133, 0.35)",
-            bottomColor: "rgba(255, 42, 133, 0.02)",
+        : c.addSeries(lc.LineSeries, {
+            color: LINE,
             lineWidth: 2,
-            priceLineColor: "#ff2a85",
+            priceLineColor: LINE,
             priceFormat: { type: "price", precision: 6, minMove: 0.000001 },
           });
   }, [ready, kind]);
@@ -175,12 +179,12 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
     <div className="card mt-4 !p-4 sm:!p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-lg font-bold">{isPool ? pair : pendingName ?? market}</div>
+          <div className="text-base font-semibold">{isPool ? pair : pendingName ?? market}</div>
           {isPool ? (
             <div className="flex flex-wrap items-baseline gap-2">
               <span className="num text-2xl font-semibold">{lastPoint ? fmtPrice(lastPoint.price) : "—"}</span>
               {series.symbol1 ? <span className="text-xs text-haze">{series.symbol1} per {series.symbol0}</span> : null}
-              {change ? <span className={up ? "pill-mint" : "pill-berry"}>{`${up ? "+" : ""}${change.pct.toFixed(2)}% ${change.full ? "24h" : "in range"}`}</span> : null}
+              {change ? <span className={`num text-sm font-medium ${up ? "text-mint" : "text-berry-soft"}`}>{`${up ? "+" : ""}${change.pct.toFixed(2)}% ${change.full ? "24h" : "in range"}`}</span> : null}
             </div>
           ) : null}
         </div>
@@ -212,7 +216,7 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
               </>
             ) : null}
           </div>
-          <div className="relative mt-2 h-80 overflow-hidden rounded-2xl border border-lavender/10" style={{ background: BG }}>
+          <div className="relative mt-2 h-80 overflow-hidden rounded-xl border border-line" style={{ background: BG }}>
             <div
               ref={box}
               className="absolute inset-0"
@@ -242,7 +246,7 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
           </p>
         </>
       ) : (
-        <div className="mt-4 grid h-80 place-items-center rounded-2xl border border-dashed border-lavender/20" style={{ background: BG }}>
+        <div className="mt-4 grid h-80 place-items-center rounded-xl border border-line" style={{ background: BG }}>
           <div className="max-w-sm px-6 text-center">
             <p className="font-semibold text-ink">No feed for {market} yet</p>
             <p className="mt-1 text-sm text-haze">Its chart appears when a production zk-DECO price feed is connected; until then there is nothing real to plot.</p>

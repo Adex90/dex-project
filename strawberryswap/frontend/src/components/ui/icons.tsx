@@ -86,6 +86,9 @@ export const IconLink = (p: P) => (
 export const IconCopy = (p: P) => (
   <svg {...base(p)}><rect x="8.5" y="8.5" width="11" height="11" rx="2.5" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></svg>
 );
+export const IconCheck = (p: P) => (
+  <svg {...base(p)}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+);
 export const IconCandles = (p: P) => (
   <svg {...base(p)}><path d="M7 3v3M7 15v6M17 3v6M17 18v3" /><rect x="5" y="6" width="4" height="9" rx="1" /><rect x="15" y="9" width="4" height="9" rx="1" /></svg>
 );
@@ -98,12 +101,6 @@ export const IconFlame = (p: P) => (
     <path d="M12 2.5c.6 3 4.8 5.6 4.8 10.6a4.8 4.8 0 0 1-9.6 0c0-2.4 1-4 2.4-5.4.3 1.8 1 2.8 2 3.3.1-3.3-.4-5.6.4-8.5z" />
     <path d="M12 19.2a2.2 2.2 0 0 1-2.2-2.2c0-1.3 1-2.1 2.2-3.4 1.2 1.3 2.2 2.1 2.2 3.4a2.2 2.2 0 0 1-2.2 2.2z" fill="#ffd1e3" />
   </svg>
-);
-export const IconPause = (p: P) => (
-  <svg {...base(p)}><path d="M9 6v12M15 6v12" /></svg>
-);
-export const IconPlay = (p: P) => (
-  <svg {...base({ ...p, fill: "currentColor" })}><path d="M8 5.5v13l10.5-6.5z" /></svg>
 );
 export const IconArrowRight = (p: P) => (
   <svg {...base(p)}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
