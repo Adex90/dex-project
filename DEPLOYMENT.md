@@ -2029,6 +2029,102 @@ Security page):
     with the codes shown (each code on one line), and the check as a sheet along the
     bottom (the passkey first, a recovery code a tap away) fit the width.
 
+**The Notification Center** (migration `0028`, `/api/v1/wealth/notifications`,
+the header's bell with its drawer and `/dashboard/notifications`):
+
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (23 suites), the new `tests/db/0028_centro_notificaciones.sql` (83
+  checks) included. It covers:
+  - the view: it reads only the ten tables that already hold the facts and
+    none of `aml`, and not the cause or motive of a returned SPEI, a
+    clarification's note or description, the account's state or who wrote a
+    log entry; it runs with the privileges of whoever reads it
+    (`security_invoker`), and only the client's role may;
+  - what shows up: a price target with the price that reached it, its target
+    and its direction; a scheduled purchase with what it bought, at what
+    price and for how much, and a skipped one with the amount and a
+    client-facing reason, any other rule as `NO_DISPONIBLE`; a settled,
+    returned or rejected send and a received or returned deposit, each with
+    the counterparty's name, bank and last four digits and never a cause;
+    every step of a clarification with its case number and the SPEI it is
+    about; each account change in its client-facing kind with the device, the
+    IP and its detail;
+  - what does not: a target still active, a plan created or paused, an order
+    pending or sent, a failed sign-in, a step-up, a two-step code, a sign-out,
+    and the sessions an operator closed (no session of the client's own);
+  - a sign-in from a device the account had not used in 180 days, never the
+    first sign-in of all, and not a device used again within the window;
+  - the window: 90 days (91 days old is out, 89 in), and everything before the
+    migration counts as read;
+  - the marks: only `sc_kyc` writes them and only for the client of the
+    transaction (without the variable, nothing; another client's, refused by
+    RLS), the database sets the time (the schema owner's too), the same mark
+    twice is refused, an id outside the view's shape is refused, something
+    that has not happened yet is refused; the client writes nothing, no other
+    application role writes, nobody updates (the schema owner included), and
+    a mark is deleted only once what it marked leaves the 90 days (each
+    client only their own);
+  - the announcements: the log's notifiable events (a row trigger listing them,
+    without the failed sign-ins, the step-ups or the rejected codes) and the
+    marks (one per client and statement) call `sc_boveda`, neither function
+    `SECURITY DEFINER` and neither executable by `PUBLIC`;
+  - a client whose funds are on hold: their skipped purchase says only
+    `NO_DISPONIBLE`, their returned deposit carries no cause, and no
+    notification of theirs names AML, the UIF, a freeze, an alert, a
+    suspicion, a risk or a hold.
+- **Backend:** rustfmt and clippy `-D warnings` clean. 530 tests passed, 0 failed
+  (510 before):
+  - unit: the opaque cursor (it round-trips an id that holds a UUID, and
+    refuses what is not one); the categories and their names in the contract;
+    an unknown kind or detail is never invented; an internal rule never
+    leaves the API as itself; the detail in the same words the rest of the API
+    uses (`above`, `weekly`, `withdrawal`...); and no kind, detail or reason
+    carries a word a client may not read;
+  - `tests/notificaciones.rs`, against the API: a new account has none, and
+    its first sign-in is not a new device; a deposit, a price target reached,
+    a plan's purchase and its skip, a settled send and its return, every step
+    of a clarification, the security changes and a new device, each with its
+    own fields and its deep link; the filters (each one its own category, the
+    counts unchanged by the filter) and the pages (one by one with the cursor:
+    the same list, nothing repeated or missed), the limits and the refusals
+    (`limit` outside 1..100, a cursor that is not one, an unknown category, an
+    unknown query field); marking one (the badge drops, it stays read, marking
+    it again marks nothing), marking all (what arrives later stays unread),
+    and `{}`, `{"id": null}` and an empty body all meaning every one; another
+    client's notification is a 404 and marking does not reach it; unknown ids
+    refused; the staff have no notification center and an unverified client
+    does; a client with funds on hold reads theirs like anyone else and
+    nothing says why a purchase was skipped;
+  - the WebSocket: a sign-in from a new device pushes `notifications.changed`
+    with the counts and no `seq`, and marking read in another session pushes
+    the cleared counts to the open socket;
+  - `tests/aml.rs` adds the four notification reads (all and each category) to
+    the tipping-off scan.
+- **Frontend:** lint and typecheck clean; 440 unit tests passed (412 before: the
+  strict validation of a page, its counts and each notification, including the
+  coherence between kind and category and what each kind must carry; the badge
+  (9+), the bell's label, the filters' counts, the day grouping, the words of
+  every kind with no tipping-off term, the deep links, and the counts frame of
+  the WebSocket; the store's loading, paging, optimistic marking and its
+  rollback, the counts the socket pushes and the reset on sign-out);
+  `next build` succeeded.
+- **End to end** (`aml-stack.sh`, fresh database):
+  - `smoke.mjs`: 428 checks passed (415 before), with only its deliberate refusals
+    in the console. New: dismissing the "Price target reached" notice marks that
+    target read in the center, and the bell counts exactly what the API says is
+    unread; the drawer lists what happened with its filters, one row marked read
+    drops the badge (and marking it again marks nothing), "Mark all as read"
+    empties it; "See all" opens the page, which groups by day, and a transfer
+    notification opens its transfer; a sign-in from another browser makes the
+    badge appear by itself, naming the device, with no reload.
+  - `aml.mjs`: 165 checks passed, with only the deliberate 4xx calls in the console.
+    The frozen client's notifications, in every category, carry no AML wording, their
+    Notification Center shows no tipping-off words, and their bell is where it always is.
+  - A phone probe at 390 px (11 checks): the header's bell with its badge inside the
+    screen, the drawer as a sheet along the bottom with its four filters, the
+    notifications page with each row's title whole, and "Mark all as read" emptying
+    the badge there too; no page errors.
+
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI
 operator's `/api/v1/operaciones/spei/aclaraciones`, the Transfers page):
