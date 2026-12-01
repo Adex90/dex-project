@@ -252,6 +252,8 @@ pub enum Tipo {
     BeneficiariosDesignados,
     #[serde(rename = "W8BEN_CERTIFIED")]
     W8benCertificado,
+    #[serde(rename = "INVESTOR_PROFILE_UPDATED")]
+    PerfilActualizado,
 }
 
 impl Tipo {
@@ -285,6 +287,7 @@ impl Tipo {
             "INACTIVIDAD_ACTUALIZADA" => Tipo::InactividadActualizada,
             "BENEFICIARIOS_DESIGNADOS" => Tipo::BeneficiariosDesignados,
             "W8BEN_CERTIFICADO" => Tipo::W8benCertificado,
+            "PERFIL_INVERSIONISTA_ACTUALIZADO" => Tipo::PerfilActualizado,
             otro => {
                 tracing::error!(tipo = otro, "notificación de un tipo que la API no conoce");
                 return Err(AppError::Interno(anyhow::anyhow!("tipo de notificación desconocido: {otro}")));
@@ -737,6 +740,7 @@ mod pruebas {
             Tipo::InactividadActualizada,
             Tipo::BeneficiariosDesignados,
             Tipo::W8benCertificado,
+            Tipo::PerfilActualizado,
         ] {
             textos.push(serde_json::to_string(&tipo).unwrap());
         }
