@@ -1,11 +1,11 @@
 "use client";
 
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { IconChevron, IconClock } from "./icons";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { IconCheck, IconChevron, IconClock } from "./icons";
 
 /* ------------------------------------------------------------------------------------------------ surfaces */
 
-/** Card: rounded-3xl, solid matte surface, lavender hairline (globals.css `.card`). */
+/** Card: a solid plum surface with a 1px hairline (globals.css `.card`). Flat: one colour, no shadow. */
 export function Card({ children, className = "", as: Tag = "section", ...rest }: { children: ReactNode; className?: string; as?: "section" | "div" | "article" | "aside" } & Record<string, unknown>) {
   return (
     <Tag className={`card ${className}`} {...rest}>
@@ -18,7 +18,7 @@ export function CardHeader({ icon, title, subtitle, right }: { icon?: ReactNode;
   return (
     <header className="mb-4 flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
-        {icon ? <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-plum-700/80 text-lavender shadow-inset">{icon}</span> : null}
+        {icon ? <span className="icon-tile h-9 w-9 [&>svg]:h-[18px] [&>svg]:w-[18px]">{icon}</span> : null}
         <div className="min-w-0">
           <h2 className="card-title truncate">{title}</h2>
           {subtitle ? <p className="text-sm text-lavender">{subtitle}</p> : null}
@@ -33,7 +33,7 @@ export function PageHeader({ title, subtitle, right }: { title: string; subtitle
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
         <p className="mt-1 max-w-2xl text-lavender">{subtitle}</p>
       </div>
       {right}
@@ -43,7 +43,7 @@ export function PageHeader({ title, subtitle, right }: { title: string; subtitle
 
 /* ------------------------------------------------------------------------------------------------ async states */
 
-/** Plum/magenta skeleton block with a glowing pulse. Purely decorative: wrap regions in <Loading> for screen readers. */
+/** Solid plum placeholder block. Purely decorative: wrap regions in <Loading> for screen readers. */
 export function Skeleton({ className = "h-5 w-24" }: { className?: string }) {
   return <span aria-hidden className={`skeleton ${className}`} />;
 }
@@ -65,8 +65,8 @@ export function Reveal({ children, className = "" }: { children: ReactNode; clas
 
 /* ------------------------------------------------------------------------------------------------ figures */
 
-type Tone = "default" | "mint" | "berry" | "blush" | "fuchsia";
-const toneText: Record<Tone, string> = { default: "text-ink", mint: "text-mint", berry: "text-berry-soft", blush: "text-blush", fuchsia: "text-fuchsia" };
+type Tone = "default" | "mint" | "berry" | "blush";
+const toneText: Record<Tone, string> = { default: "text-ink", mint: "text-mint", berry: "text-berry-soft", blush: "text-blush" };
 
 /**
  * One figure in a mini-card. `value === undefined` while loading draws a skeleton of the same height (no layout shift).
@@ -94,8 +94,44 @@ export function Row({ label, children }: { label: ReactNode; children: ReactNode
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5 text-sm">
       <span className="shrink-0 whitespace-nowrap text-lavender">{label}</span>
-      <span className="min-w-0 truncate text-right text-ink">{children}</span>
+      <span className="num min-w-0 truncate text-right text-ink">{children}</span>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------------ status */
+
+export type StatusTone = "ok" | "warn" | "err" | "idle";
+const DOT: Record<StatusTone, string> = { ok: "bg-mint", warn: "bg-blush", err: "bg-berry", idle: "bg-haze" };
+
+/** A live state (ready, live, active, verified…): a solid 6px dot and plain text. No container, no border. */
+export function StatusDot({ tone, children, className = "" }: { tone: StatusTone; children: ReactNode; className?: string }) {
+  return (
+    <span className={`status text-lavender ${className}`}>
+      <span aria-hidden className={`dot ${DOT[tone]}`} />
+      {children}
+    </span>
+  );
+}
+
+/** The shielded wallet's phases as status dots. */
+export const PHASE_TONE: Record<"locked" | "unlocking" | "syncing" | "ready" | "error", StatusTone> = {
+  locked: "idle",
+  unlocking: "warn",
+  syncing: "warn",
+  ready: "ok",
+  error: "err",
+};
+
+export type TagTone = "mint" | "blush" | "berry" | "strawberry" | "neutral";
+const TAG: Record<TagTone, string> = { mint: "tag-mint", blush: "tag-blush", berry: "tag-berry", strawberry: "tag-strawberry", neutral: "tag-neutral" };
+
+/** A list, order, vault or market state (settled, pending, queued, expired…): a soft rectangular tag, no border. */
+export function Tag({ tone = "neutral", children, className = "", title }: { tone?: TagTone; children: ReactNode; className?: string; title?: string }) {
+  return (
+    <span className={`${TAG[tone]} ${className}`} title={title}>
+      {children}
+    </span>
   );
 }
 
@@ -105,8 +141,8 @@ export function Row({ label, children }: { label: ReactNode; children: ReactNode
 export function PreLaunch({ title, children, className = "" }: { title: string; children: ReactNode; className?: string }) {
   return (
     <div role="status" className={`card-inset flex items-start gap-3 ${className}`}>
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-plum-700 text-lavender shadow-inset">
-        <IconClock />
+      <span className="icon-tile h-9 w-9">
+        <IconClock className="h-[18px] w-[18px]" />
       </span>
       <span className="min-w-0">
         <span className="block font-semibold text-ink">{title}</span>
@@ -118,13 +154,13 @@ export function PreLaunch({ title, children, className = "" }: { title: string; 
 
 export function Notice({ tone, children, className = "" }: { tone: "warn" | "err" | "ok" | "info"; children: ReactNode; className?: string }) {
   const style = {
-    warn: "border-blush/30 bg-blush/10 text-blush",
-    err: "border-berry/40 bg-berry/10 text-berry-soft",
-    ok: "border-mint/30 bg-mint/10 text-mint",
-    info: "border-lavender/15 bg-plum-700/50 text-lavender",
+    warn: "border-blush/25 bg-blush/[0.08] text-blush",
+    err: "border-berry/30 bg-berry/[0.08] text-berry-soft",
+    ok: "border-mint/25 bg-mint/[0.08] text-mint",
+    info: "border-line bg-plum-900 text-lavender",
   }[tone];
   return (
-    <p role={tone === "err" ? "alert" : "status"} className={`break-words rounded-2xl border px-4 py-3 text-sm leading-snug ${style} ${className}`}>
+    <p role={tone === "err" ? "alert" : "status"} className={`break-words rounded-xl border px-4 py-3 text-sm leading-snug ${style} ${className}`}>
       {children}
     </p>
   );
@@ -133,7 +169,8 @@ export function Notice({ tone, children, className = "" }: { tone: "warn" | "err
 /* ------------------------------------------------------------------------------------------------ tabs / segmented */
 
 /**
- * Segmented pills. With `panelsId` it is an ARIA tablist (arrow keys move between tabs); without, a plain button group.
+ * Tabs and segmented filters. The active option is solid strawberry with its glow; the rest are plain text. With
+ * `idPrefix` it is an ARIA tablist (arrow keys move between tabs); without, a plain button group.
  */
 export function Segmented<T extends string>({
   options,
@@ -161,7 +198,7 @@ export function Segmented<T extends string>({
     refs.current.at(next)?.focus();
   };
   return (
-    <div role={idPrefix ? "tablist" : "group"} aria-label={label} className={`inline-flex rounded-full bg-plum-950/70 p-1 shadow-inset ${className}`}>
+    <div role={idPrefix ? "tablist" : "group"} aria-label={label} className={`tabs ${className}`}>
       {options.map((o, i) => {
         const on = o.value === value;
         return (
@@ -179,9 +216,7 @@ export function Segmented<T extends string>({
             tabIndex={idPrefix && !on ? -1 : 0}
             onKeyDown={idPrefix ? (e) => onKey(e, i) : undefined}
             onClick={() => onChange(o.value)}
-            className={`whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia sm:px-4 sm:text-sm ${
-              on ? "bg-gradient-to-r from-berry-deep to-fuchsia-deep text-white shadow-glow-fuchsia" : "text-lavender hover:text-ink"
-            }`}
+            className={`tab text-xs sm:text-sm ${on ? "tab-on" : "tab-off"}`}
           >
             {o.label}
           </button>
@@ -202,12 +237,7 @@ export function TabPanel({ idPrefix, value, active, children }: { idPrefix: stri
 
 /* ------------------------------------------------------------------------------------------------ tokens */
 
-const PALETTE: [string, string][] = [
-  ["#ff2a85", "#6b33ad"],
-  ["#00c46a", "#0b0a2c"],
-  ["#ff8fc8", "#c8006a"],
-  ["#6b33ad", "#ff1a53"],
-];
+const PALETTE = ["#6b33ad", "#c8006a", "#00875a", "#4a1f80"] as const;
 
 function hash(s: string): number {
   let h = 0;
@@ -215,27 +245,20 @@ function hash(s: string): number {
   return h;
 }
 
-/** Circular token icon drawn from the on-chain symbol (no logo files, no third-party image hosts). */
+/** Flat circular token icon drawn from the on-chain symbol (no logo files, no third-party image hosts). */
 export function TokenIcon({ symbol, size = 28 }: { symbol: string | undefined; size?: number }) {
   const s = (symbol ?? "?").toUpperCase();
-  const gid = `tok-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const isBerry = s.includes("BERRY");
   const isUsd = s.startsWith("USD");
-  const [a, b] = PALETTE.at(hash(s) % PALETTE.length) ?? ["#ff2a85", "#6b33ad"];
+  const fill = isBerry ? "#ff2e63" : isUsd ? "#00c46a" : (PALETTE.at(hash(s) % PALETTE.length) ?? "#6b33ad");
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden focusable={false} className="shrink-0 rounded-full">
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor={isBerry ? "#ff2a62" : isUsd ? "#00c46a" : a} />
-          <stop offset="100%" stopColor={isBerry ? "#7d0026" : isUsd ? "#0b0a2c" : b} />
-        </linearGradient>
-      </defs>
-      <circle cx="16" cy="16" r="16" fill={`url(#${gid})`} />
+      <circle cx="16" cy="16" r="16" fill={fill} />
       {isBerry ? (
         <g>
-          <path d="M16 11.5c4.4-1.2 8 1 8 5.2 0 4.6-4.2 8.6-8 10.3-3.8-1.7-8-5.7-8-10.3 0-4.2 3.6-6.4 8-5.2Z" fill="#ffd1e3" opacity="0.95" />
-          <path d="M16 12c-1.6-2.6-4.4-3.2-6-2 2 .8 3.8 1.6 6 2Zm0 0c1.6-2.6 4.4-3.2 6-2-2 .8-3.8 1.6-6 2Zm0 0c-.6-2.6 0-4.6 1.2-5.6" stroke="#00ff88" strokeWidth="1.4" fill="#00ff88" strokeLinecap="round" />
-          <g fill="#e0003d">
+          <path d="M16 11.5c4.4-1.2 8 1 8 5.2 0 4.6-4.2 8.6-8 10.3-3.8-1.7-8-5.7-8-10.3 0-4.2 3.6-6.4 8-5.2Z" fill="#ffe1ea" />
+          <path d="M16 12c-1.6-2.6-4.4-3.2-6-2 2 .8 3.8 1.6 6 2Zm0 0c1.6-2.6 4.4-3.2 6-2-2 .8-3.8 1.6-6 2Zm0 0c-.6-2.6 0-4.6 1.2-5.6" stroke="#00c46a" strokeWidth="1.4" fill="#00c46a" strokeLinecap="round" />
+          <g fill="#ff2e63">
             <circle cx="13.5" cy="16" r="0.9" />
             <circle cx="18.5" cy="16" r="0.9" />
             <circle cx="16" cy="19.5" r="0.9" />
@@ -244,7 +267,7 @@ export function TokenIcon({ symbol, size = 28 }: { symbol: string | undefined; s
           </g>
         </g>
       ) : (
-        <text x="16" y="20.5" textAnchor="middle" fontSize={isUsd ? 14 : 11} fontWeight="800" fill="#f7eefe" fontFamily="inherit">
+        <text x="16" y="20.5" textAnchor="middle" fontSize={isUsd ? 14 : 11} fontWeight="700" fill={isUsd ? "#080214" : "#f7eefe"} fontFamily="inherit">
           {isUsd ? "$" : s.slice(0, 2)}
         </text>
       )}
@@ -252,7 +275,11 @@ export function TokenIcon({ symbol, size = 28 }: { symbol: string | undefined; s
   );
 }
 
-/** A native <select> dressed as a token pill: icon left, caret right. Native on purpose (keyboard, screen readers, tests). */
+/**
+ * Token picker: a flat dropdown on the card surface (not the browser's select element, so no OS highlight). A button opens a listbox
+ * of the pool's tokens; arrow keys, Home/End, Enter/Space and Escape work as in a native select, and a click outside
+ * closes it. Options always show the tokens' symbols.
+ */
 export function TokenSelect<V extends string | number>({
   value,
   options,
@@ -266,29 +293,108 @@ export function TokenSelect<V extends string | number>({
   ariaLabel: string;
   disabled?: boolean;
 }) {
-  const current = options.find((o) => o.value === value);
+  const [open, setOpen] = useState(false);
+  const selected = Math.max(0, options.findIndex((o) => o.value === value));
+  const [active, setActive] = useState(selected);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const listId = useId();
+  const current = options.at(selected);
+
+  useEffect(() => {
+    if (!open) return;
+    list.current?.focus();
+    const onDown = (e: PointerEvent) => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  const show = () => {
+    setActive(selected);
+    setOpen(true);
+  };
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) button.current?.focus();
+  };
+  const pick = (i: number) => {
+    const o = options.at(i);
+    if (o && o.value !== value) onChange(o.value);
+    close(true);
+  };
+  const onButtonKey = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      show();
+    }
+  };
+  const onListKey = (e: KeyboardEvent) => {
+    const last = options.length - 1;
+    if (e.key === "ArrowDown") setActive((i) => (i >= last ? 0 : i + 1));
+    else if (e.key === "ArrowUp") setActive((i) => (i <= 0 ? last : i - 1));
+    else if (e.key === "Home") setActive(0);
+    else if (e.key === "End") setActive(last);
+    else if (e.key === "Enter" || e.key === " ") pick(active);
+    else if (e.key === "Escape") close(true);
+    else if (e.key === "Tab") close(false);
+    else return;
+    if (e.key !== "Tab") e.preventDefault();
+  };
+
   return (
-    <span className="relative inline-flex shrink-0 items-center">
-      <span className="pointer-events-none absolute left-1.5">
-        <TokenIcon symbol={current?.symbol} size={30} />
-      </span>
-      <select
-        className="token-select"
-        value={String(value)}
-        aria-label={ariaLabel}
+    <span ref={wrap} className="relative inline-flex shrink-0">
+      <button
+        ref={button}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={`${ariaLabel}: ${current?.symbol ?? ""}`}
         disabled={disabled}
-        onChange={(e) => {
-          const picked = options.find((o) => String(o.value) === e.target.value);
-          if (picked) onChange(picked.value);
-        }}
+        onClick={() => (open ? close(false) : show())}
+        onKeyDown={onButtonKey}
+        className={`focus-ring inline-flex h-10 items-center gap-2 rounded-full border bg-plum-800 py-1 pl-1 pr-3 text-base font-semibold text-ink transition-colors duration-150 hover:border-line-strong hover:bg-plum-700 disabled:cursor-not-allowed disabled:opacity-60 ${
+          open ? "border-line-strong" : "border-line"
+        }`}
       >
-        {options.map((o) => (
-          <option key={String(o.value)} value={String(o.value)} className="bg-plum-900 text-ink">
-            {o.symbol}
-          </option>
-        ))}
-      </select>
-      <IconChevron className="pointer-events-none absolute right-3 h-4 w-4 text-lavender" />
+        <TokenIcon symbol={current?.symbol} size={30} />
+        <span>{current?.symbol}</span>
+        <IconChevron className={`h-4 w-4 text-lavender transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open ? (
+        <ul
+          ref={list}
+          id={listId}
+          role="listbox"
+          tabIndex={-1}
+          aria-label={ariaLabel}
+          aria-activedescendant={`${listId}-${active}`}
+          onKeyDown={onListKey}
+          className="absolute left-0 top-full z-50 mt-1.5 min-w-[11rem] animate-fade-in rounded-xl border border-line-strong bg-plum-900 p-1 outline-none"
+        >
+          {options.map((o, i) => {
+            const isSel = i === selected;
+            return (
+              <li
+                key={String(o.value)}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={isSel}
+                onPointerEnter={() => setActive(i)}
+                onClick={() => pick(i)}
+                className={`flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold ${i === active ? "bg-plum-800 text-ink" : "text-lavender"}`}
+              >
+                <TokenIcon symbol={o.symbol} size={22} />
+                <span className="flex-1">{o.symbol}</span>
+                {isSel ? <IconCheck className="h-4 w-4 text-strawberry" /> : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </span>
   );
 }
@@ -296,17 +402,16 @@ export function TokenSelect<V extends string | number>({
 /* ------------------------------------------------------------------------------------------------ sparkline */
 
 /**
- * Tiny line chart. Green when the series ends at or above its start, red below. `pending` draws a dashed baseline:
- * used when there is no feed, so the card never shows invented numbers.
+ * Tiny line chart: a single flat line, mint when the series ends at or above its start, red below. `pending` draws a
+ * dashed baseline: used when there is no feed, so the card never shows invented numbers.
  */
 export function Sparkline({ points, pending = false, className = "h-10 w-full" }: { points: number[]; pending?: boolean; className?: string }) {
-  const gid = `spark-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const W = 120;
   const H = 40;
   if (pending || points.length === 0) {
     return (
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className={className} aria-hidden focusable={false}>
-        <path d={`M2 ${H / 2}H${W - 2}`} stroke="#8f78b3" strokeOpacity="0.6" strokeWidth="1.5" strokeDasharray="4 5" fill="none" vectorEffect="non-scaling-stroke" />
+        <path d={`M2 ${H / 2}H${W - 2}`} stroke="#8f78b3" strokeOpacity="0.5" strokeWidth="1.5" strokeDasharray="4 5" fill="none" vectorEffect="non-scaling-stroke" />
       </svg>
     );
   }
@@ -318,17 +423,9 @@ export function Sparkline({ points, pending = false, className = "h-10 w-full" }
   const y = (v: number) => (hi === lo ? H / 2 : 4 + (1 - (v - lo) / span) * (H - 8));
   const line = series.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(2)} ${y(v).toFixed(2)}`).join("");
   const up = (series.at(-1) ?? 0) >= (series.at(0) ?? 0);
-  const color = up ? "#00ff88" : "#ff1a53";
   return (
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className={className} aria-hidden focusable={false}>
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.35" />
-          <stop offset="100%" stopColor={color} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={`${line}L${x(series.length - 1).toFixed(2)} ${H}L${x(0).toFixed(2)} ${H}Z`} fill={`url(#${gid})`} />
-      <path d={line} stroke={color} strokeWidth="2" fill="none" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={line} stroke={up ? "#00ff88" : "#ff1a53"} strokeWidth="1.75" fill="none" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

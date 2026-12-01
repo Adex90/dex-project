@@ -360,11 +360,9 @@ export function SettingsMenu() {
         aria-controls={panelId}
         aria-label={t("settings.button", { lang: langLabel, fiat })}
         onClick={() => setOpen((o) => !o)}
-        className={`flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia ${
-          open ? "border-fuchsia bg-plum-700 text-ink shadow-glow-fuchsia" : "border-lavender/15 bg-plum-800/70 text-lavender hover:border-fuchsia/60 hover:text-ink"
-        }`}
+        className={`chip !gap-1.5 !px-2.5 ${open ? "!border-line-strong bg-plum-800 !text-ink" : ""}`}
       >
-        <IconGlobe className="h-5 w-5" />
+        <IconGlobe className="h-[18px] w-[18px]" />
         <span className="hidden uppercase xl:inline">{lang} · {fiat}</span>
       </button>
       {open ? (
@@ -372,9 +370,9 @@ export function SettingsMenu() {
           id={panelId}
           role="dialog"
           aria-label={t("settings.title")}
-          className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] animate-fade-in rounded-3xl border border-lavender/15 bg-plum-900/95 p-5 shadow-card backdrop-blur-xl"
+          className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] animate-fade-in rounded-2xl border border-line-strong bg-plum-900 p-5"
         >
-          <h2 className="text-base font-bold">{t("settings.title")}</h2>
+          <h2 className="text-base font-semibold">{t("settings.title")}</h2>
           <div className="mt-4">
             <div className="eyebrow mb-2">{t("settings.language")}</div>
             <Segmented label={t("settings.language")} value={lang} onChange={setLang} options={LANGS} className="w-full [&>button]:flex-1" />
@@ -390,7 +388,7 @@ export function SettingsMenu() {
             />
             <p className="mt-2 text-xs leading-relaxed text-haze">{t("settings.fiatNote")}</p>
           </div>
-          <p className="mt-4 border-t border-lavender/10 pt-3 text-xs leading-relaxed text-haze">{t("settings.i18nNote")}</p>
+          <p className="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-haze">{t("settings.i18nNote")}</p>
         </div>
       ) : null}
     </div>

@@ -80,7 +80,7 @@ function ShieldedBalances() {
         <div key={a} className="card-inset min-w-0">
           <div className="flex items-center gap-2">
             <TokenIcon symbol={sym(a)} size={28} />
-            <span className="font-bold">{sym(a)}</span>
+            <span className="font-semibold">{sym(a)}</span>
           </div>
           <div className="num mt-2 truncate text-2xl font-semibold">{fmt(balances[a])}</div>
           <div className="text-xs text-haze">shielded · spendable</div>
@@ -133,9 +133,9 @@ export function PortfolioCard() {
   if (!wallet.account) {
     return (
       <Card className="flex flex-col items-center gap-4 py-10 text-center">
-        <Mascot className="h-24 w-24" float />
+        <Mascot className="h-20 w-20" />
         <div>
-          <h2 className="text-xl font-bold">Connect a wallet to see your portfolio</h2>
+          <h2 className="text-lg font-semibold">Connect a wallet to see your portfolio</h2>
           <p className="mt-1 text-sm text-lavender">Shielded balances are decrypted on this device only.</p>
         </div>
         <button type="button" className="btn-primary" onClick={openWallet}>

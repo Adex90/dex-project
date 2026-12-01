@@ -2,83 +2,127 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Inter with tabular figures as the default digits (scripts/build-tabular-font.py; SIL OFL 1.1, ./fonts/OFL.txt).
+   Bundled into the export: no font CDN. The subsets and their ranges are @fontsource-variable/inter's. */
+@font-face {
+  font-family: "Inter Tabular";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./fonts/inter-tabular-latin-ext.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
+    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Inter Tabular";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./fonts/inter-tabular-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+    U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root { color-scheme: dark; }
 
-/* The canvas is one solid, matte colour: no gradients, glows, grids or textures. Neon is reserved for the primary
-   action, the selected tab or nav item, hover and focus states, and the sparklines and chart. */
+/* One solid page colour; every surface is flat (no shading, glows, grids or textures). */
 html { background-color: #080214; }
 
 body {
   @apply min-h-screen bg-plum-950 font-sans text-ink antialiased;
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.5;
+  /* Every figure is tabular with a plain zero (the font's default digits already are; this covers fallback fonts). */
+  font-variant-numeric: tabular-nums;
   -webkit-tap-highlight-color: transparent;
 }
 
-::selection { background: #ff2a85; color: #080214; }
+::selection { background: #ff2e63; color: #080214; }
 
 * { scrollbar-width: thin; scrollbar-color: #35165f transparent; }
 
 @layer components {
-  /* ---- surfaces ---------------------------------------------------------------------------------------------- */
-  /* Card: heavy rounding, a solid matte plum surface and a lavender hairline. No glow at rest. */
-  .card { @apply relative rounded-3xl border border-lavender/10 bg-plum-850 p-5 shadow-card sm:p-6; }
-  /* Nested mini-card inside a card (input rows, status panels). */
-  .card-inset { @apply rounded-2xl bg-plum-950/60 p-4 shadow-inset; }
-  .card-title { @apply text-lg font-bold tracking-tight text-ink; }
-  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[0.16em] text-haze; }
+  /* ---- surfaces: solid, flat, 1px hairline (8 %; 14 % on hover/focus). No shadows. ----------------------------- */
+  .card { @apply relative rounded-2xl border border-line bg-plum-850 p-5 sm:p-6; }
+  /* A well inside a card (input rows, status panels, list rows). */
+  .card-inset { @apply rounded-xl border border-line bg-plum-900 p-4; }
+  /* Interactive surface (a selectable card or row): only the hairline answers the pointer. */
+  .surface-hover { @apply transition-colors duration-150 hover:border-line-strong focus-visible:border-line-strong; }
+  .card-title { @apply text-base font-semibold tracking-tight text-ink; }
+  .eyebrow { @apply text-[11px] font-medium uppercase tracking-[0.08em] text-haze; }
+  /* Icon tile in a card header or list row. */
+  .icon-tile { @apply grid shrink-0 place-items-center rounded-xl border border-line bg-plum-800 text-lavender; }
 
-  /* ---- buttons ----------------------------------------------------------------------------------------------- */
+  /* ---- focus: one visible ring everywhere ------------------------------------------------------------------- */
+  .focus-ring { @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-strawberry/70 focus-visible:ring-offset-2 focus-visible:ring-offset-plum-950; }
+
+  /* ---- buttons: solid fills; only actions and active tabs glow -------------------------------------------- */
   .btn {
-    @apply inline-flex select-none items-center justify-center gap-2 rounded-full font-semibold transition duration-200 ease-out
-           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia focus-visible:ring-offset-2 focus-visible:ring-offset-plum-950
+    @apply focus-ring inline-flex select-none items-center justify-center gap-2 rounded-full font-semibold transition-[background-color,border-color,color,box-shadow] duration-150 ease-out
            disabled:cursor-not-allowed;
   }
-  /* Primary action: deep strawberry → fuchsia gradient (white label ≥ 4.96:1), brand-red glow, gentle scale. */
+  /* Primary action: solid strawberry, outer glow at rest and on hover. */
   .btn-primary {
-    @apply btn bg-gradient-to-r from-berry-deep to-fuchsia-deep px-6 py-3 text-white shadow-glow-berry
-           hover:scale-[1.03] hover:brightness-110 active:scale-[0.98]
-           disabled:scale-100 disabled:from-plum-700 disabled:to-plum-700 disabled:text-lavender disabled:shadow-none disabled:brightness-100;
+    @apply btn bg-strawberry px-6 py-3 text-plum-950 shadow-cta
+           hover:bg-strawberry-hover hover:shadow-cta-hover active:bg-strawberry
+           disabled:bg-plum-700 disabled:text-haze disabled:shadow-none;
   }
+  /* Accented secondary control (flip, MAX, refresh): solid deep purple, purple glow. */
+  .btn-accent {
+    @apply btn bg-plum-500 px-4 py-2 text-sm text-ink shadow-accent
+           hover:bg-plum-400 hover:shadow-accent-hover
+           disabled:bg-plum-700 disabled:text-haze disabled:shadow-none;
+  }
+  /* Neutral secondary: a flat raised surface with a hairline. */
   .btn-secondary {
-    @apply btn border border-lavender/20 bg-plum-700/70 px-4 py-2 text-sm text-ink
-           hover:scale-[1.03] hover:border-fuchsia hover:shadow-glow-fuchsia active:scale-[0.98]
-           disabled:scale-100 disabled:border-lavender/10 disabled:text-haze disabled:shadow-none;
+    @apply btn border border-line bg-plum-800 px-4 py-2 text-sm text-ink
+           hover:border-line-strong hover:bg-plum-700
+           disabled:border-line disabled:bg-plum-800 disabled:text-haze;
   }
-  .btn-ghost {
-    @apply btn px-3 py-1.5 text-sm text-lavender hover:bg-plum-700/70 hover:text-ink disabled:text-haze disabled:hover:bg-transparent;
-  }
+  .btn-ghost { @apply btn px-3 py-1.5 text-sm text-lavender hover:bg-plum-800 hover:text-ink disabled:text-haze disabled:hover:bg-transparent; }
+  /* Round icon button; with .is-on it becomes an accented control (an open settings panel, a pressed toggle). */
+  .icon-btn { @apply focus-ring grid shrink-0 place-items-center rounded-full text-lavender transition-[background-color,color,box-shadow] duration-150 hover:bg-plum-800 hover:text-ink; }
+  .icon-btn.is-on { @apply bg-plum-500 text-ink shadow-accent hover:bg-plum-400 hover:shadow-accent-hover; }
 
-  /* ---- inputs: tabular monospace only where figures are typed ----------------------------------------------- */
-  .field { @apply w-full min-w-0 bg-transparent font-mono text-2xl tabular-nums text-ink outline-none placeholder:text-haze; }
+  /* ---- tabs, sub-tabs and active filters: the active one is solid strawberry with the glow ----------------- */
+  .tabs { @apply inline-flex items-center gap-1 rounded-full border border-line bg-plum-900 p-1; }
+  .tab { @apply focus-ring inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold transition-[background-color,color,box-shadow] duration-150; }
+  .tab-on { @apply bg-strawberry text-plum-950 shadow-cta hover:bg-strawberry-hover hover:shadow-cta-hover; }
+  .tab-off { @apply text-lavender hover:bg-plum-800 hover:text-ink; }
+
+  /* ---- inputs: tabular sans figures ---------------------------------------------------------------------- */
+  .field { @apply w-full min-w-0 bg-transparent text-2xl font-medium tabular-nums text-ink outline-none placeholder:text-haze; }
   .field-sm {
-    @apply w-full rounded-xl border border-lavender/15 bg-plum-950/70 px-3 py-2 font-mono text-sm tabular-nums text-ink outline-none
-           transition-colors placeholder:text-haze focus:border-fuchsia/70;
-  }
-  /* Native <select> dressed as a token pill; the icon and the caret are drawn by the wrapper (TokenSelect). */
-  .token-select {
-    @apply cursor-pointer appearance-none rounded-full border border-lavender/15 bg-plum-700/80 py-2 pl-11 pr-9 text-base font-bold text-ink
-           outline-none transition hover:border-fuchsia/60 focus-visible:ring-2 focus-visible:ring-fuchsia disabled:cursor-not-allowed disabled:opacity-60;
+    @apply w-full rounded-lg border border-line bg-plum-900 px-3 py-1.5 text-sm tabular-nums text-ink outline-none
+           transition-colors placeholder:text-haze hover:border-line-strong focus:border-line-strong;
   }
 
-  /* ---- pills / tags ------------------------------------------------------------------------------------------- */
-  .pill { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold; }
-  .pill-mint { @apply pill bg-mint/10 text-mint ring-1 ring-mint/30; }
-  .pill-berry { @apply pill bg-berry/10 text-berry-soft ring-1 ring-berry/35; }
-  .pill-blush { @apply pill bg-blush/10 text-blush ring-1 ring-blush/30; }
-  .pill-plum { @apply pill bg-plum-600/70 text-lavender ring-1 ring-lavender/15; }
-
-  .num { @apply font-mono tabular-nums; }
-
-  /* ---- async states --------------------------------------------------------------------------------------------- */
-  /* Skeleton: a solid plum block that pulses (no gradient, no glow; never a grey box). */
-  .skeleton { @apply block animate-pulse rounded-2xl bg-plum-700/70; }
-  /* Strawberry-red striped bar for proof generation / artifact download. */
-  .stripes {
-    background-image: repeating-linear-gradient(-45deg, #ff1a53 0 10px, #ff2a85 10px 20px);
-    background-size: 28px 28px;
-    @apply animate-stripes;
+  /* ---- navbar chips: compact rectangles, solid fill, 1px hairline ------------------------------------------ */
+  .chip {
+    @apply focus-ring inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg border border-line bg-plum-900 px-3 text-sm font-medium text-lavender
+           transition-colors duration-150 hover:border-line-strong hover:text-ink;
   }
+
+  /* ---- status: a 6px dot + plain text for live states; soft rectangular tags for list states -------------- */
+  .status { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-sm; }
+  .dot { @apply inline-block h-1.5 w-1.5 shrink-0 rounded-full; }
+  .tag { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium; }
+  .tag-mint { @apply tag bg-mint/10 text-mint; }
+  .tag-blush { @apply tag bg-blush/10 text-blush; }
+  .tag-berry { @apply tag bg-berry/10 text-berry-soft; }
+  .tag-strawberry { @apply tag bg-strawberry/[0.12] text-strawberry-soft; }
+  .tag-neutral { @apply tag bg-lavender/10 text-lavender; }
+
+  /* ---- figures ------------------------------------------------------------------------------------------- */
+  /* Amounts, prices, percentages: the UI sans with tabular figures and a plain zero. */
+  .num { @apply font-sans tabular-nums; }
+  /* Hex addresses, hashes and technical identifiers only. */
+  .addr { @apply font-mono text-[0.92em] tracking-tight; }
+
+  /* ---- async states -------------------------------------------------------------------------------------- */
+  .skeleton { @apply block animate-pulse rounded-lg bg-plum-800; }
+  .progress-track { @apply h-1.5 overflow-hidden rounded-full bg-plum-800; }
+  .progress-fill { @apply h-full rounded-full bg-strawberry; }
 }
 
 @layer utilities {
