@@ -330,6 +330,7 @@ async fn cada_clase_de_movimiento_con_lo_que_le_da_sentido(pool: PgPool) {
         (&json!("DEPOSITS"), &json!("ORDENANTE DE PRUEBA"), &json!("012"), &json!("7899"), &json!(spei)),
         "{dep}"
     );
+    assert_eq!(dep["bank_name"], "BBVA México");
     assert!(dep.get("ticker").is_none() && dep.get("order_id").is_none() && dep.get("contract_folio").is_none());
 
     // Las órdenes: de mercado, límite, del plan y la venta, con su activo, cantidad y precio.
@@ -369,10 +370,11 @@ async fn cada_clase_de_movimiento_con_lo_que_le_da_sentido(pool: PgPool) {
         );
     }
     assert_eq!((&pago["kind"], &devuelto["kind"]), (&json!("PAYMENT"), &json!("WITHDRAWAL_RETURNED")));
+    assert_eq!((&pago["bank_name"], &devuelto["bank_name"]), (&json!("Santander"), &json!("Santander")));
 
     // La transferencia a otro cliente no lo nombra.
     let transferencia = entradas(&v).iter().find(|m| m["kind"] == "TRANSFER_OUT").unwrap();
-    for campo in ["counterparty", "bank", "account_last4", "transfer_id"] {
+    for campo in ["counterparty", "bank", "bank_name", "account_last4", "transfer_id"] {
         assert!(transferencia.get(campo).is_none(), "{transferencia}");
     }
 

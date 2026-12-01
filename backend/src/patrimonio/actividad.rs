@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
+use super::vinculadas::nombre_banco;
 use crate::{
     db, dinero,
     error::{AppError, AppResult},
@@ -171,6 +172,9 @@ pub struct Movimiento {
     /// Clave de 3 dígitos del catálogo de bancos.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bank: Option<String>,
+    /// Su nombre, si está en el catálogo corto ([`nombre_banco`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bank_name: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_last4: Option<String>,
     /// El SPEI en el rastreador de transferencias.
@@ -308,6 +312,7 @@ impl Fila {
             order_type,
             order_id: self.orden_id,
             counterparty: self.contraparte,
+            bank_name: self.banco.as_deref().and_then(nombre_banco),
             bank: self.banco,
             account_last4: self.cuenta,
             transfer_id: self.spei_id,
