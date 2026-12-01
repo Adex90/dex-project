@@ -3619,11 +3619,18 @@ try {
     const unreadId = await unreadRow.getAttribute("data-notification-id");
     const antesDeMarcar = Number(await bell.getAttribute("data-unread"));
     await unreadRow.getByTestId("notification-mark-read").click();
+    // The badge drops as soon as it is clicked (the mark is on its way)...
     await page.waitForFunction(
       (n) => Number(document.querySelector("[data-testid=notification-bell]")?.getAttribute("data-unread")) === n,
       antesDeMarcar - 1,
     );
-    const afterOne = (await asClient("/api/v1/wealth/notifications")).body;
+    // ...and the account keeps it, which is what the next session will read.
+    let afterOne = (await asClient("/api/v1/wealth/notifications")).body;
+    for (let intento = 0; intento < 20; intento += 1) {
+      if (afterOne.notifications.find((n) => n.id === unreadId)?.read === true) break;
+      await page.waitForTimeout(500);
+      afterOne = (await asClient("/api/v1/wealth/notifications")).body;
+    }
     check(
       afterOne.unread.total === antesDeMarcar - 1 &&
         afterOne.notifications.find((n) => n.id === unreadId)?.read === true,
@@ -3632,16 +3639,19 @@ try {
     // Marking it again marks nothing: it was already read.
     const again = await asClient("/api/v1/wealth/notifications/read", {
       method: "POST",
-      body: { id: unreadId },
+      body: JSON.stringify({ id: unreadId }),
     });
     check(again.status === 200 && again.body.marked === 0, "marking a read notification again marks nothing (200)");
 
-    // Mark all as read: the badge goes.
+    // Mark all as read: the badge goes, and so does what the account has unread.
     await bellDrawer.getByTestId("notification-mark-all").click();
-    await page.waitForFunction(
-      () => document.querySelector("[data-testid=notification-badge]") === null,
-    );
-    const sinPendientes = (await asClient("/api/v1/wealth/notifications")).body;
+    await page.waitForFunction(() => document.querySelector("[data-testid=notification-badge]") === null);
+    let sinPendientes = (await asClient("/api/v1/wealth/notifications")).body;
+    for (let intento = 0; intento < 20; intento += 1) {
+      if (sinPendientes.unread.total === 0) break;
+      await page.waitForTimeout(500);
+      sinPendientes = (await asClient("/api/v1/wealth/notifications")).body;
+    }
     check(
       sinPendientes.unread.total === 0 &&
         sinPendientes.notifications.every((n) => n.read) &&
