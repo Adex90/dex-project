@@ -234,6 +234,9 @@ async fn una_compra_limite_compromete_su_efectivo_y_espera(pool: PgPool) {
             "held_cash": "1250.00000000",
             "invested_assets": "0.00000000",
             "unrealized_pnl_percentage": "0.00",
+            "usd_cash": "0.00000000",
+            "usd_cash_mxn": "0.00000000",
+            "usd_mxn_rate": "18.4500",
         })
     );
     // La lista de pendientes la trae tal cual.

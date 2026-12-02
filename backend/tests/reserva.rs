@@ -62,6 +62,7 @@ async fn corte_y_pruebas_para_todos_los_clientes(pool: PgPool) {
             hoja: p.hoja.clone(),
             ruta: p.ruta.clone(),
             posiciones: vec![],
+            divisas: vec![],
         };
         assert!(reserva::verificar_prueba(&pool, &solicitud).await.unwrap().valida);
         let mut falsa = solicitud.clone();
@@ -425,8 +426,13 @@ async fn verificacion_publica_rechaza_montos_no_canonicos(pool: PgPool) {
     depositar(&pool, &cfg, beto.cuenta_ifpe.id, "5").await;
     reserva::generar_corte(&pool).await.unwrap();
     let p = reserva::prueba_de_cliente(&pool, &Default::default(), ana.cliente.id, 0).await.unwrap();
-    let base =
-        SolicitudVerificacion { corte_id: p.corte.id, hoja: p.hoja.clone(), ruta: p.ruta.clone(), posiciones: vec![] };
+    let base = SolicitudVerificacion {
+        corte_id: p.corte.id,
+        hoja: p.hoja.clone(),
+        ruta: p.ruta.clone(),
+        posiciones: vec![],
+        divisas: vec![],
+    };
     assert!(reserva::verificar_prueba(&pool, &base).await.unwrap().valida);
 
     let mut nueve_decimales = base.clone();
@@ -587,6 +593,7 @@ async fn las_posiciones_entran_en_el_corte(pool: PgPool) {
             .iter()
             .map(|x| SolicitudPosicion { hoja: x.hoja.clone(), ruta: x.ruta.clone() })
             .collect(),
+        divisas: vec![],
     };
     let r = reserva::verificar_prueba(&pool, &solicitud).await.unwrap();
     assert!(r.valida && r.posiciones.len() == 2 && r.posiciones.iter().all(|x| x.valida), "{r:?}");

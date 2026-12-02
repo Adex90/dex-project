@@ -28,6 +28,7 @@ pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod dinero;
+pub mod divisas;
 pub mod error;
 pub mod kyc;
 pub mod ledger;

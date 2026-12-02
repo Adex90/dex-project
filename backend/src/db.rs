@@ -55,13 +55,17 @@ pub enum Rol {
     /// efectivo entre la bóveda y el mercado. En la IFPE solo escribe
     /// `saldo_disponible`, la reserva y sus dos movimientos; nunca la SOFOM.
     Mercado,
+    /// Divisas (migración 0030): cotiza el USD/MXN y convierte entre los
+    /// pesos y los dólares del cliente. En la IFPE, lo mismo que el mercado;
+    /// en los dólares, su cuenta, su custodia y su ledger.
+    Divisas,
 }
 
 impl Rol {
     /// Todos los roles transaccionales: el login de la aplicación es miembro
     /// de cada uno (sin heredar sus privilegios) y actúa con `SET LOCAL ROLE`.
     /// `sc_auditor_pld` no está: es para un verificador externo de la bitácora PLD.
-    pub const TODOS: [Rol; 11] = [
+    pub const TODOS: [Rol; 12] = [
         Rol::Ifpe,
         Rol::Sofom,
         Rol::Puente,
@@ -73,6 +77,7 @@ impl Rol {
         Rol::Auth,
         Rol::Cliente,
         Rol::Mercado,
+        Rol::Divisas,
     ];
 
     pub const fn nombre(self) -> &'static str {
@@ -88,6 +93,7 @@ impl Rol {
             Rol::Auth => "sc_auth",
             Rol::Cliente => "sc_cliente",
             Rol::Mercado => "sc_mercado",
+            Rol::Divisas => "sc_divisas",
         }
     }
 
@@ -106,6 +112,7 @@ impl Rol {
             Rol::Auth => "SET LOCAL ROLE sc_auth",
             Rol::Cliente => "SET LOCAL ROLE sc_cliente",
             Rol::Mercado => "SET LOCAL ROLE sc_mercado",
+            Rol::Divisas => "SET LOCAL ROLE sc_divisas",
         }
     }
 }

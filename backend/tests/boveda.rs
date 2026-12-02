@@ -354,6 +354,10 @@ async fn la_boveda_por_rest(pool: PgPool) {
                 "held_cash": "0.00000000",
                 "invested_assets": "0.00000000",
                 "unrealized_pnl_percentage": "0.00",
+                // Sin dólares (0030): cero, y la media con que se valorarían.
+                "usd_cash": "0.00000000",
+                "usd_cash_mxn": "0.00000000",
+                "usd_mxn_rate": "18.4500",
             },
             // Ningún corte publicado todavía.
             "reserve_proof": { "status": "pending", "zk_root_hash": RAIZ_SIN_CORTE },
@@ -386,6 +390,9 @@ async fn la_boveda_por_rest(pool: PgPool) {
             "held_cash": "0.00000000",
             "invested_assets": "400.00000000",
             "unrealized_pnl_percentage": "0.00",
+            "usd_cash": "0.00000000",
+            "usd_cash_mxn": "0.00000000",
+            "usd_mxn_rate": "18.4500",
         })
     );
     assert_eq!(v["reserve_proof"], json!({ "status": "verified", "zk_root_hash": corte.merkle_root }));
@@ -909,6 +916,9 @@ async fn una_orden_de_mercado_llega_por_el_socket(pool: PgPool) {
             "held_cash": "0.00000000",
             "invested_assets": "1249.93248000",
             "unrealized_pnl_percentage": "0.00",
+            "usd_cash": "0.00000000",
+            "usd_cash_mxn": "0.00000000",
+            "usd_mxn_rate": "18.4500",
         })
     );
     assert_eq!(

@@ -2105,6 +2105,8 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
         "/api/v1/wealth/activity?category=WITHDRAWALS",
         "/api/v1/wealth/activity?category=TRADES",
         "/api/v1/wealth/activity?category=YIELD",
+        // La cotización del USD/MXN (0030): cotizar no mueve dinero.
+        "/api/v1/wealth/fx/quote",
     ] {
         let (s, cuerpo) = api.llamar_crudo("GET", ruta, Some(&tok_ana), None).await;
         assert_eq!(s, StatusCode::OK, "{ruta}");
@@ -2112,6 +2114,23 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
         for palabra in prohibidas {
             assert!(!texto.contains(palabra), "{ruta} contiene «{palabra}»: {texto}");
         }
+    }
+    // Convertir pesos a dólares (0030) sí mueve dinero: el error constante, sin una palabra de más.
+    let (_, cotizacion) = api.get("/api/v1/wealth/fx/quote", &tok_ana).await;
+    let (s, cuerpo) = api
+        .llamar_crudo(
+            "POST",
+            "/api/v1/wealth/fx/convert",
+            Some(&tok_ana),
+            Some(json!({ "quote_id": cotizacion["quote_id"], "direction": "MXN_TO_USD", "amount": "100.00",
+                         "expected_credit": "5.40", "idempotency_key": clave_api() })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let texto = String::from_utf8(cuerpo).unwrap().to_lowercase();
+    assert!(texto.contains("operacion_no_disponible"), "{texto}");
+    for palabra in prohibidas {
+        assert!(!texto.contains(palabra), "la conversión contiene «{palabra}»: {texto}");
     }
     // Cada documento, completo: su estado de cuenta muestra lo retenido sin delatarlo.
     let (_, docs) = api.get("/api/v1/wealth/documentos", &tok_ana).await;
@@ -3779,6 +3798,8 @@ fn fuente_intercepta_toda_salida() {
         .collect();
     llamadas.sort();
     let esperado: Vec<(String, usize)> = [
+        // La compra de dólares con pesos de la bóveda (0030); la venta no se evalúa.
+        ("divisas/mod.rs", 1),
         ("ledger/mod.rs", 2),
         // La compra en el mercado (0013); la venta no se evalúa.
         ("mercado/orden.rs", 1),

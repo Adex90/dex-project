@@ -14,7 +14,7 @@ use super::modelos::{
 use crate::{
     config::Config,
     db::{self, Rol},
-    dinero,
+    dinero, divisas,
     error::{AppError, AppResult},
     mercado::calculo,
 };
@@ -81,9 +81,13 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
     .bind(cliente_id)
     .fetch_all(&mut *tx)
     .await?;
+    // Los dólares (0030) y la media con que se valoran, en la misma foto.
+    let (dolares, tasa_usd) = divisas::dolares_del_cliente(&mut tx, cliente_id).await?;
     tx.commit().await?;
 
     let cuenta = cuenta.ok_or_else(|| AppError::NoEncontrado("la bóveda del cliente".into()))?;
+    let tasa_usd = tasa_usd.map(|(media, _)| media);
+    let dolares_en_pesos = tasa_usd.map_or(Decimal::ZERO, |media| dolares * media);
     let prueba_reserva = prueba_reserva(pool).await?;
     let posiciones: Vec<Posicion> = filas
         .iter()
@@ -114,12 +118,15 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
     // El efectivo comprometido en órdenes pendientes sigue siendo del cliente.
     let saldo = SaldoBoveda {
         total: dinero::con_escala(
-            cuenta.saldo_disponible + cuenta.saldo_comprometido + cuenta.saldo_bloqueado + invertido,
+            cuenta.saldo_disponible + cuenta.saldo_comprometido + cuenta.saldo_bloqueado + invertido + dolares_en_pesos,
         ),
         disponible: dinero::con_escala(cuenta.saldo_disponible),
         comprometido: dinero::con_escala(cuenta.saldo_comprometido),
         invertido: dinero::con_escala(invertido),
         rendimiento_no_realizado,
+        dolares: dinero::con_escala(dolares),
+        dolares_en_pesos: dinero::con_escala(dolares_en_pesos),
+        tasa_usd,
     };
     Ok(Lectura {
         boveda: Boveda {
@@ -145,9 +152,13 @@ pub async fn prueba_reserva(pool: &PgPool) -> AppResult<PruebaReserva> {
     )
     .fetch_optional(&mut *tx)
     .await?;
-    let reserva_100: bool = sqlx::query_scalar("SELECT pasivo_clientes = activo_reserva FROM ifpe.estado_reserva")
-        .fetch_one(&mut *tx)
-        .await?;
+    // En pesos y en cada divisa (0030): toda custodia cubre lo que debe.
+    let reserva_100: bool = sqlx::query_scalar(
+        "SELECT (SELECT pasivo_clientes = activo_reserva FROM ifpe.estado_reserva) \
+            AND coalesce((SELECT bool_and(pasivo_clientes = activo_reserva) FROM ifpe.estado_reserva_divisas), TRUE)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     Ok(match corte {

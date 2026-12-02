@@ -221,6 +221,10 @@ fn es_invariante(codigo: &str) -> bool {
             | "AML_EVALUACION_HUERFANA"
             | "AML_RETENCION_FALTANTE"
             | "AML_REGLA_SIN_APROBACION"
+            // Divisas (0030): una conversión que no es la suya, o sus movimientos sin ella.
+            | "CONVERSION_INCOHERENTE"
+            | "DIVISAS_SIN_CONVERSION"
+            | "CUENTA_INMUTABLE"
             | "AML_LEVANTAMIENTO_SIN_APROBACION"
             | "AML_LIBERACION_SIN_APROBACION"
             | "MFA_SIN_SECRETO"
@@ -307,6 +311,8 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             }
             // El movimiento no es del cliente: para él no existe.
             "ACLARACION_AJENA" => return Some(AppError::no_encontrado("el SPEI no existe")),
+            // La cotización venció entre que se pidió y la conversión (0030): se pide otra.
+            "FX_COTIZACION_VENCIDA" => return Some(AppError::conflicto(codigo, detalle)),
             c if es_conflicto_aml(c) => return Some(AppError::conflicto(c, detalle)),
             _ => {}
         }
@@ -324,13 +330,21 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             )
         } else if restriccion.contains("reserva_saldo") {
             AppError::negocio("RESERVA_INSUFICIENTE", "la reserva en custodia no cubre esta operación")
-        } else if restriccion.contains("saldo_disponible") || restriccion.contains("saldo_bloqueado") {
+        } else if restriccion.contains("reserva_divisas_saldo") {
+            AppError::negocio("RESERVA_INSUFICIENTE", "la custodia en dólares no cubre esta operación")
+        } else if restriccion.contains("saldo_disponible")
+            || restriccion.contains("saldo_bloqueado")
+            || restriccion.contains("cuentas_divisas_saldo")
+        {
             AppError::negocio("SALDO_INSUFICIENTE", "saldo insuficiente")
         } else {
             AppError::negocio("RESTRICCION_VIOLADA", format!("la operación viola la restricción {restriccion}"))
         }),
         // unique_violation
-        "23505" => Some(if restriccion.starts_with("ux_credenciales_webauthn") {
+        "23505" => Some(if restriccion.starts_with("ux_ifpe_conversiones_cotizacion") {
+            // Dos conversiones con la misma cotización: gana una (0030).
+            AppError::conflicto("FX_COTIZACION_USADA", "esa cotización ya se usó; pide una nueva")
+        } else if restriccion.starts_with("ux_credenciales_webauthn") {
             // Un autenticador que ya registró esa misma llave (0027).
             AppError::conflicto("PASSKEY_YA_REGISTRADA", "esa llave de acceso ya está registrada")
         } else if restriccion.starts_with("ux_designaciones") {

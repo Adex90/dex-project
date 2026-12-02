@@ -44,6 +44,7 @@ pub const ALGORITMO: &str = "SHA-256 merkle-sum v1";
 
 const DOMINIO_HOJA: &[u8] = b"SC-POR-v1:hoja\x00";
 const DOMINIO_POSICION: &[u8] = b"SC-POR-v1:posicion\x00";
+const DOMINIO_DIVISA: &[u8] = b"SC-POR-v1:divisa\x00";
 const DOMINIO_NODO: &[u8] = b"SC-POR-v1:nodo\x01";
 const DOMINIO_VACIO: &[u8] = b"SC-POR-v1:vacio";
 
@@ -111,6 +112,43 @@ impl HojaPosicion {
     pub fn nodo(&self) -> Nodo {
         Nodo { hash: self.hash(), suma: self.cantidad }
     }
+}
+
+/// Hoja del árbol de una divisa (migración 0030): el saldo en dólares que la
+/// IFPE debe a una cuenta. La cuenta es la bóveda MXN del cliente, la misma
+/// identidad que en el efectivo y las posiciones; el dominio la separa de
+/// ambas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HojaDivisa {
+    /// "USD" (lo exigen la base de datos y [`es_moneda`]).
+    pub moneda: String,
+    pub cuenta_id: Uuid,
+    /// Unidades de 10^-8 de la moneda.
+    pub saldo: u128,
+    pub sal: [u8; 32],
+}
+
+impl HojaDivisa {
+    /// SHA256("SC-POR-v1:divisa" 0x00 || moneda || 0x00 || cuenta_id[16] || saldo_u128_be[16] || sal[32])
+    pub fn hash(&self) -> Hash {
+        let mut h = Sha256::new();
+        h.update(DOMINIO_DIVISA);
+        h.update(self.moneda.as_bytes());
+        h.update([0u8]);
+        h.update(self.cuenta_id.as_bytes());
+        h.update(self.saldo.to_be_bytes());
+        h.update(self.sal);
+        h.finalize().into()
+    }
+
+    pub fn nodo(&self) -> Nodo {
+        Nodo { hash: self.hash(), suma: self.saldo }
+    }
+}
+
+/// Una moneda de los árboles en divisas: hoy solo "USD".
+pub fn es_moneda(moneda: &str) -> bool {
+    moneda == "USD"
 }
 
 /// Un ticker del catálogo: la codificación de la hoja de posiciones depende
@@ -232,9 +270,32 @@ pub fn verificar_posicion(hoja: &HojaPosicion, ruta: &[Paso], raiz: &Nodo) -> bo
     es_ticker(&hoja.ticker) && matches!(raiz_desde_ruta(&hoja.nodo(), ruta), Ok(calculada) if calculada == *raiz)
 }
 
+/// Lo mismo para un saldo en divisas contra la raíz del árbol de su moneda.
+pub fn verificar_divisa(hoja: &HojaDivisa, ruta: &[Paso], raiz: &Nodo) -> bool {
+    es_moneda(&hoja.moneda) && matches!(raiz_desde_ruta(&hoja.nodo(), ruta), Ok(calculada) if calculada == *raiz)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_hoja_en_dolares_es_la_del_vector_de_referencia() {
+        // El mismo vector que tests/db/0030_divisas_usd.sql y frontend/src/lib/merkle-verifier.test.ts.
+        let hoja = HojaDivisa {
+            moneda: "USD".into(),
+            cuenta_id: Uuid::parse_str("1a000000-0000-0000-0000-00000000001a").unwrap(),
+            saldo: 3_403_000_000,
+            sal: [0x07; 32],
+        };
+        assert_eq!(hex::encode(hoja.hash()), "3c377700a6e100e382c8196889cd662000db3e75870cbe0e2475c4b8b65b57e9");
+        // Distinta de una posición con el mismo contenido ("USD" como ticker): otro dominio.
+        let posicion =
+            HojaPosicion { ticker: "USD".into(), cuenta_id: hoja.cuenta_id, cantidad: hoja.saldo, sal: hoja.sal };
+        assert_ne!(posicion.hash(), hoja.hash());
+        assert!(es_moneda("USD") && !es_moneda("MXN") && !es_moneda("usd"));
+        assert_eq!(hex::encode(raiz_vacia().hash), "05631a395df54919f9e3c5861adc71ec82eb883513c53c3fea2ce14d7998e89d");
+    }
 
     fn hoja(i: u8, saldo: u128) -> Hoja {
         Hoja { cuenta_id: Uuid::from_bytes([i; 16]), saldo, sal: [i.wrapping_mul(7); 32] }

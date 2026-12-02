@@ -223,6 +223,10 @@ pub enum TipoAsiento {
     FromFixedTerm,
     MarketBuy,
     MarketSell,
+    /// Pesos convertidos a dólares (migración 0030).
+    FxToUsd,
+    /// Dólares convertidos a pesos.
+    FxToMxn,
 }
 
 impl TipoAsiento {
@@ -237,6 +241,8 @@ impl TipoAsiento {
             TipoAsiento::FromFixedTerm => "from_fixed_term",
             TipoAsiento::MarketBuy => "market_buy",
             TipoAsiento::MarketSell => "market_sell",
+            TipoAsiento::FxToUsd => "fx_to_usd",
+            TipoAsiento::FxToMxn => "fx_to_mxn",
         }
     }
 }
@@ -254,6 +260,8 @@ pub(crate) fn asiento(m: &Movimiento, cuenta: Uuid) -> Option<(TipoAsiento, Deci
         "RETORNO_DE_SOFOM" => Some((TipoAsiento::FromFixedTerm, m.monto)),
         "COMPRA_MERCADO" => Some((TipoAsiento::MarketBuy, -m.monto)),
         "VENTA_MERCADO" => Some((TipoAsiento::MarketSell, m.monto)),
+        "COMPRA_DIVISAS" => Some((TipoAsiento::FxToUsd, -m.monto)),
+        "VENTA_DIVISAS" => Some((TipoAsiento::FxToMxn, m.monto)),
         _ => None,
     }
 }
@@ -908,6 +916,12 @@ mod pruebas {
             Some((TipoAsiento::MarketBuy, "-1250".into()))
         );
         assert_eq!(efecto(mov("VENTA_MERCADO", "900", None, Some(yo))), Some((TipoAsiento::MarketSell, "900".into())));
+        // Conversiones de divisas (0030): los pesos que salen o entran.
+        assert_eq!(efecto(mov("COMPRA_DIVISAS", "1000", Some(yo), None)), Some((TipoAsiento::FxToUsd, "-1000".into())));
+        assert_eq!(
+            efecto(mov("VENTA_DIVISAS", "367.89", None, Some(yo))),
+            Some((TipoAsiento::FxToMxn, "367.89".into()))
+        );
         for interno in ["RETENCION", "LIBERACION_RETENCION", "COMPROMISO_ORDEN", "LIBERACION_ORDEN"] {
             assert_eq!(efecto(mov(interno, "10", Some(yo), Some(yo))), None, "{interno}");
         }

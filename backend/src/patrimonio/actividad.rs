@@ -116,6 +116,12 @@ pub enum Clase {
     InversionPlazo,
     #[serde(rename = "FIXED_TERM_MATURITY")]
     VencimientoPlazo,
+    /// Pesos convertidos a dólares (migración 0030): sale el monto en pesos.
+    #[serde(rename = "FX_TO_USD")]
+    CambioAUsd,
+    /// Dólares convertidos a pesos: entra el monto en pesos.
+    #[serde(rename = "FX_TO_MXN")]
+    CambioAMxn,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -193,6 +199,18 @@ pub struct Movimiento {
     pub principal: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interest: Option<Decimal>,
+    // Conversión de divisas (0030)
+    /// La otra moneda: "USD".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fx_currency: Option<String>,
+    /// Los dólares comprados o vendidos, exactos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fx_amount: Option<Decimal>,
+    /// La tasa aplicada, MXN por dólar (4 decimales).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fx_rate: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversion_id: Option<Uuid>,
 }
 
 /// Cuántos movimientos y cuánto entró y salió, en MXN.
@@ -254,6 +272,10 @@ struct Fila {
     vence_el: Option<NaiveDate>,
     principal: Option<Decimal>,
     interes: Option<Decimal>,
+    divisa: Option<String>,
+    monto_divisa: Option<Decimal>,
+    tasa_cambio: Option<Decimal>,
+    conversion_id: Option<Uuid>,
 }
 
 /// Un valor de la vista que la API no conoce no se inventa.
@@ -282,6 +304,8 @@ impl Fila {
             "VENTA" => Clase::Venta,
             "INVERSION_PLAZO" => Clase::InversionPlazo,
             "VENCIMIENTO_PLAZO" => Clase::VencimientoPlazo,
+            "CAMBIO_A_USD" => Clase::CambioAUsd,
+            "CAMBIO_A_MXN" => Clase::CambioAMxn,
             otro => return Err(desconocido("tipo", otro)),
         };
         let direction = match self.sentido.as_str() {
@@ -322,6 +346,14 @@ impl Fila {
             maturity_date: self.vence_el,
             principal: self.principal.map(dinero::con_escala),
             interest: self.interes.map(dinero::con_escala),
+            fx_currency: self.divisa,
+            fx_amount: self.monto_divisa.map(dinero::con_escala),
+            fx_rate: self.tasa_cambio.map(|t| {
+                let mut t = t.round_dp(4);
+                t.rescale(4);
+                t
+            }),
+            conversion_id: self.conversion_id,
         })
     }
 }
@@ -381,7 +413,7 @@ pub async fn listar(
     let mut filas: Vec<Fila> = sqlx::query_as(
         "SELECT id, secuencia, ocurrida_en, categoria, tipo, sentido, monto, ticker, nombre_activo, cantidad, \
                 precio, tipo_orden, orden_id, contraparte, banco, cuenta, spei_id, folio_plazo, plazo_dias, \
-                tasa_anual, vence_el, principal, interes \
+                tasa_anual, vence_el, principal, interes, divisa, monto_divisa, tasa_cambio, conversion_id \
            FROM ifpe.v_actividad \
           WHERE cliente_id = $1 AND ($2::text IS NULL OR categoria = $2) \
             AND ($3::bigint IS NULL OR secuencia < $3) \
@@ -445,6 +477,10 @@ mod pruebas {
             vence_el: None,
             principal: None,
             interes: None,
+            divisa: None,
+            monto_divisa: None,
+            tasa_cambio: None,
+            conversion_id: None,
         }
     }
 
@@ -489,6 +525,25 @@ mod pruebas {
     }
 
     #[test]
+    fn una_conversion_con_sus_dolares_y_su_tasa() {
+        let mut f = fila("OPERACIONES", "CAMBIO_A_USD", "SALIDA");
+        f.monto = d("1000");
+        f.divisa = Some("USD".into());
+        f.monto_divisa = Some(d("54.03"));
+        f.tasa_cambio = Some(d("18.50540000"));
+        f.conversion_id = Some(Uuid::nil());
+        let v = serde_json::to_value(f.movimiento().unwrap()).unwrap();
+        assert_eq!(v["category"], "TRADES");
+        assert_eq!(v["kind"], "FX_TO_USD");
+        assert_eq!(v["direction"], "out");
+        assert_eq!(v["amount"], "1000.00000000");
+        assert_eq!(v["fx_currency"], "USD");
+        assert_eq!(v["fx_amount"], "54.03000000");
+        assert_eq!(v["fx_rate"], "18.5054");
+        assert!(v.get("ticker").is_none() && v.get("order_id").is_none(), "{v}");
+    }
+
+    #[test]
     fn cada_tipo_de_la_vista_y_ninguno_inventado() {
         for (c, t, s, cat, clase) in [
             ("DEPOSITOS", "DEPOSITO", "ENTRADA", "DEPOSITS", "DEPOSIT"),
@@ -500,6 +555,8 @@ mod pruebas {
             ("OPERACIONES", "VENTA", "ENTRADA", "TRADES", "SELL"),
             ("RENDIMIENTO", "INVERSION_PLAZO", "SALIDA", "YIELD", "FIXED_TERM_INVESTMENT"),
             ("RENDIMIENTO", "VENCIMIENTO_PLAZO", "ENTRADA", "YIELD", "FIXED_TERM_MATURITY"),
+            ("OPERACIONES", "CAMBIO_A_USD", "SALIDA", "TRADES", "FX_TO_USD"),
+            ("OPERACIONES", "CAMBIO_A_MXN", "ENTRADA", "TRADES", "FX_TO_MXN"),
         ] {
             let v = serde_json::to_value(fila(c, t, s).movimiento().unwrap()).unwrap();
             assert_eq!((v["category"].as_str(), v["kind"].as_str()), (Some(cat), Some(clase)), "{t}");
@@ -570,6 +627,8 @@ mod pruebas {
             Clase::Venta,
             Clase::InversionPlazo,
             Clase::VencimientoPlazo,
+            Clase::CambioAUsd,
+            Clase::CambioAMxn,
         ] {
             textos.push(serde_json::to_string(&k).unwrap());
         }

@@ -39,6 +39,14 @@
 //! La prueba de un cliente lleva la ruta de su hoja en cada árbol donde tiene
 //! posición. No hay registro de la custodia de los subyacentes: la raíz de un
 //! activo prueba la inclusión y el pasivo total, no su respaldo.
+//!
+//! **Divisas (0030).** El corte compromete también las cuentas en dólares: un
+//! árbol de sumas (hoja = la bóveda MXN del cliente y su saldo en dólares,
+//! con su sal y el orden barajado), con su total, la custodia en dólares que
+//! lo respalda (igual al COMMIT, como en pesos) y el ancla del ledger en
+//! dólares. A diferencia de las posiciones, aquí sí hay custodia: la raíz
+//! prueba la inclusión y el respaldo. La prueba de un cliente lleva la ruta de
+//! su hoja en dólares, si tiene saldo.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -57,12 +65,13 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::{
-    crypto::merkle::{self, ArbolSuma, Hoja, HojaPosicion, Lado, Nodo, Paso},
+    crypto::merkle::{self, ArbolSuma, Hoja, HojaDivisa, HojaPosicion, Lado, Nodo, Paso},
     db::{self, Rol},
     dinero,
     error::{AppError, AppResult},
     models::ifpe::{
-        ActivoCorte, CorteReserva, EstadoReserva, HojaCorte, HojaPosicionCorte, LedgerCabeza, ReservaCustodia,
+        ActivoCorte, CorteReserva, DivisaCorte, EstadoReserva, HojaCorte, HojaDivisaCorte, HojaPosicionCorte,
+        LedgerCabeza, ReservaCustodia,
     },
 };
 
@@ -76,6 +85,19 @@ pub struct EstadoReservaVista {
     pub custodia: Vec<CustodiaVista>,
     pub ledger: LedgerCabeza,
     pub actualizado_en: DateTime<Utc>,
+    /// Cada divisa en custodia (0030): hoy, los dólares.
+    pub divisas: Vec<EstadoDivisaVista>,
+}
+
+/// El pasivo con clientes en una moneda y la custodia que lo respalda (0030).
+#[derive(Debug, Clone, Serialize)]
+pub struct EstadoDivisaVista {
+    pub moneda: String,
+    pub pasivo_clientes: Decimal,
+    pub activo_reserva: Decimal,
+    pub reserva_100: bool,
+    pub custodia: Vec<CustodiaVista>,
+    pub ledger: LedgerCabeza,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -98,8 +120,34 @@ pub async fn estado_actual(pool: &PgPool) -> AppResult<EstadoReservaVista> {
             .await?;
     let ledger: LedgerCabeza =
         sqlx::query_as("SELECT ultima_secuencia, ultimo_hash FROM ifpe.ledger_cabeza").fetch_one(&mut *tx).await?;
+    let (pasivo_usd, activo_usd): (Decimal, Decimal) =
+        sqlx::query_as("SELECT pasivo_clientes, activo_reserva FROM ifpe.estado_reserva_divisas WHERE moneda = 'USD'")
+            .fetch_one(&mut *tx)
+            .await?;
+    let custodia_usd: Vec<(String, Decimal)> = sqlx::query_as(
+        "SELECT institucion, saldo FROM ifpe.reserva_divisas WHERE moneda = 'USD' AND (activa OR saldo > 0) \
+          ORDER BY creado_en, id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let ledger_usd: LedgerCabeza =
+        sqlx::query_as("SELECT ultima_secuencia, ultimo_hash FROM ifpe.ledger_divisas_cabeza")
+            .fetch_one(&mut *tx)
+            .await?;
     tx.commit().await?;
+    let usd = EstadoDivisaVista {
+        moneda: "USD".into(),
+        reserva_100: pasivo_usd == activo_usd,
+        pasivo_clientes: pasivo_usd,
+        activo_reserva: activo_usd,
+        custodia: custodia_usd
+            .into_iter()
+            .map(|(institucion, saldo)| CustodiaVista { institucion, tipo: "BANCO_CUSTODIO".into(), saldo })
+            .collect(),
+        ledger: ledger_usd,
+    };
     Ok(EstadoReservaVista {
+        divisas: vec![usd],
         reserva_100: estado.pasivo_clientes == estado.activo_reserva,
         pasivo_clientes: estado.pasivo_clientes,
         activo_reserva: estado.activo_reserva,
@@ -129,6 +177,13 @@ struct FilaPosicion {
     ticker: String,
     cuenta_id: Option<Uuid>,
     cantidad: Decimal,
+}
+
+/// El árbol de una divisa listo para publicar: hojas en su orden barajado (0030).
+struct ArbolDivisaNuevo {
+    hojas: Vec<HojaDivisa>,
+    hashes: Vec<merkle::Hash>,
+    raiz: Nodo,
 }
 
 /// Árbol de un activo listo para publicar: hojas en su orden barajado.
@@ -166,8 +221,10 @@ async fn bloqueante<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send +
 ///
 /// Cada tipo de movimiento se nombra con su efecto, como en
 /// `ifpe.fn_aplicar_tx_a_sombras`: abonan al cliente y a la reserva DEPOSITO,
-/// RETORNO_DE_SOFOM y VENTA_MERCADO; cargan a ambos RETIRO, TRASPASO_A_SOFOM y
-/// COMPRA_MERCADO (0013); TRANSFERENCIA mueve entre cuentas, las retenciones
+/// RETORNO_DE_SOFOM, VENTA_MERCADO y VENTA_DIVISAS; cargan a ambos RETIRO,
+/// TRASPASO_A_SOFOM, COMPRA_MERCADO (0013) y COMPRA_DIVISAS (0030); los
+/// dólares se reproducen igual, de su propio ledger: COMPRA_DIVISAS abona a la
+/// cuenta en dólares y a su custodia, VENTA_DIVISAS les carga. TRANSFERENCIA mueve entre cuentas, las retenciones
 /// entre el disponible y el bloqueado de una, y COMPROMISO_ORDEN /
 /// LIBERACION_ORDEN (0015) entre su disponible y su comprometido. Un tipo que
 /// no esté aquí no mueve nada en la reproducción, y el saldo que sí movió
@@ -175,9 +232,9 @@ async fn bloqueante<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send +
 const SQL_SALDOS_SIN_LEDGER: &str = "\
     WITH mov AS ( \
         SELECT cuenta_destino_id AS id, monto AS d, 0::numeric AS b, 0::numeric AS k FROM ifpe.transacciones \
-         WHERE tipo IN ('DEPOSITO', 'RETORNO_DE_SOFOM', 'VENTA_MERCADO', 'TRANSFERENCIA') \
+         WHERE tipo IN ('DEPOSITO', 'RETORNO_DE_SOFOM', 'VENTA_MERCADO', 'VENTA_DIVISAS', 'TRANSFERENCIA') \
         UNION ALL SELECT cuenta_origen_id, -monto, 0, 0 FROM ifpe.transacciones \
-         WHERE tipo IN ('RETIRO', 'TRASPASO_A_SOFOM', 'COMPRA_MERCADO', 'TRANSFERENCIA') \
+         WHERE tipo IN ('RETIRO', 'TRASPASO_A_SOFOM', 'COMPRA_MERCADO', 'COMPRA_DIVISAS', 'TRANSFERENCIA') \
         UNION ALL SELECT cuenta_origen_id, -monto, monto, 0 FROM ifpe.transacciones WHERE tipo = 'RETENCION' \
         UNION ALL SELECT cuenta_origen_id, monto, -monto, 0 FROM ifpe.transacciones WHERE tipo = 'LIBERACION_RETENCION' \
         UNION ALL SELECT cuenta_origen_id, -monto, 0, monto FROM ifpe.transacciones WHERE tipo = 'COMPROMISO_ORDEN' \
@@ -185,15 +242,25 @@ const SQL_SALDOS_SIN_LEDGER: &str = "\
     ), cuentas AS (SELECT id, sum(d) AS d, sum(b) AS b, sum(k) AS k FROM mov GROUP BY id), \
     reservas AS ( \
         SELECT reserva_id AS id, \
-               sum(CASE WHEN tipo IN ('DEPOSITO', 'RETORNO_DE_SOFOM', 'VENTA_MERCADO') THEN monto \
-                        WHEN tipo IN ('RETIRO', 'TRASPASO_A_SOFOM', 'COMPRA_MERCADO') THEN -monto END) AS s \
+               sum(CASE WHEN tipo IN ('DEPOSITO', 'RETORNO_DE_SOFOM', 'VENTA_MERCADO', 'VENTA_DIVISAS') THEN monto \
+                        WHEN tipo IN ('RETIRO', 'TRASPASO_A_SOFOM', 'COMPRA_MERCADO', 'COMPRA_DIVISAS') THEN -monto END) AS s \
           FROM ifpe.transacciones WHERE reserva_id IS NOT NULL GROUP BY reserva_id \
-    ) \
+    ), \
+    usd AS ( \
+        SELECT cuenta_divisas_id AS id, reserva_id, \
+               CASE tipo WHEN 'COMPRA_DIVISAS' THEN monto ELSE -monto END AS d FROM ifpe.transacciones_divisas \
+    ), \
+    cuentas_usd AS (SELECT id, sum(d) AS d FROM usd GROUP BY id), \
+    reservas_usd AS (SELECT reserva_id AS id, sum(d) AS s FROM usd GROUP BY reserva_id) \
     SELECT (SELECT count(*) FROM ifpe.cuentas c FULL JOIN cuentas r ON r.id = c.id \
              WHERE coalesce(c.saldo_disponible, 0) <> coalesce(r.d, 0) \
                 OR coalesce(c.saldo_bloqueado, 0) <> coalesce(r.b, 0) \
                 OR coalesce(c.saldo_comprometido, 0) <> coalesce(r.k, 0)) \
          + (SELECT count(*) FROM ifpe.reserva_custodia c FULL JOIN reservas r ON r.id = c.id \
+             WHERE coalesce(c.saldo, 0) <> coalesce(r.s, 0)) \
+         + (SELECT count(*) FROM ifpe.cuentas_divisas c FULL JOIN cuentas_usd r ON r.id = c.id \
+             WHERE coalesce(c.saldo_disponible, 0) <> coalesce(r.d, 0)) \
+         + (SELECT count(*) FROM ifpe.reserva_divisas c FULL JOIN reservas_usd r ON r.id = c.id \
              WHERE coalesce(c.saldo, 0) <> coalesce(r.s, 0))";
 
 /// Cuántos saldos vivos (cuentas IFPE y reservas en custodia) no justifica la
@@ -236,6 +303,26 @@ async fn generar_corte_tx(pool: &PgPool) -> AppResult<CorteReserva> {
     .await?;
     let cabeza_mercado: LedgerCabeza =
         sqlx::query_as("SELECT ultima_secuencia, ultimo_hash FROM mercado.ledger_cabeza").fetch_one(&mut *tx).await?;
+    // Las cuentas en dólares con saldo, con la bóveda MXN de su cliente; el
+    // pasivo, la custodia y la cabeza del ledger en dólares (0030), en la misma foto.
+    let dolares: Vec<(Uuid, Decimal)> = sqlx::query_as(
+        "SELECT cuenta_ifpe_id, saldo_disponible FROM ifpe.cuentas_divisas \
+          WHERE moneda = 'USD' AND saldo_disponible > 0 ORDER BY cuenta_ifpe_id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let (pasivo_usd, activo_usd): (Decimal, Decimal) =
+        sqlx::query_as("SELECT pasivo_clientes, activo_reserva FROM ifpe.estado_reserva_divisas WHERE moneda = 'USD'")
+            .fetch_one(&mut *tx)
+            .await?;
+    let custodia_usd: Decimal =
+        sqlx::query_scalar("SELECT coalesce(sum(saldo), 0) FROM ifpe.reserva_divisas WHERE moneda = 'USD'")
+            .fetch_one(&mut *tx)
+            .await?;
+    let cabeza_usd: LedgerCabeza =
+        sqlx::query_as("SELECT ultima_secuencia, ultimo_hash FROM ifpe.ledger_divisas_cabeza")
+            .fetch_one(&mut *tx)
+            .await?;
     let estado: EstadoReserva = sqlx::query_as(
         "SELECT pasivo_clientes, activo_reserva, coeficiente_reserva, actualizado_en FROM ifpe.estado_reserva",
     )
@@ -266,6 +353,18 @@ async fn generar_corte_tx(pool: &PgPool) -> AppResult<CorteReserva> {
             cabeza_mercado.ultima_secuencia
         )));
     }
+    // Ni el ledger en dólares (0030).
+    let ancla_usd: i64 = sqlx::query_scalar(
+        "SELECT coalesce(max(secuencia_ledger), 0) FROM ifpe.cortes_reserva_divisas WHERE moneda = 'USD'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if cabeza_usd.ultima_secuencia < ancla_usd {
+        return Err(AppError::Integridad(format!(
+            "la cabeza del ledger en dólares ({}) está detrás de un corte ya publicado ({ancla_usd}): ledger truncado",
+            cabeza_usd.ultima_secuencia
+        )));
+    }
     // Cada saldo de la foto debe ser exactamente el que el ledger justifica.
     let sin_ledger = saldos_sin_ledger(&mut tx).await?;
     if sin_ledger > 0 {
@@ -293,8 +392,19 @@ async fn generar_corte_tx(pool: &PgPool) -> AppResult<CorteReserva> {
             sal: aleatorio_32(),
         });
     }
+    let hojas_usd: Vec<HojaDivisa> = dolares
+        .iter()
+        .map(|(cuenta_id, saldo)| {
+            Ok(HojaDivisa {
+                moneda: "USD".into(),
+                cuenta_id: *cuenta_id,
+                saldo: unidades(*saldo)?,
+                sal: aleatorio_32(),
+            })
+        })
+        .collect::<AppResult<_>>()?;
     // Hash de cada hoja y árboles completos: CPU pura, fuera del ejecutor async.
-    let (hojas, hashes, arbol, activos) = bloqueante(move || {
+    let (hojas, hashes, arbol, activos, usd) = bloqueante(move || {
         let mut con_hash: Vec<(merkle::Hash, Hoja)> = hojas.into_iter().map(|h| (h.hash(), h)).collect();
         // Orden barajado en cada corte (el hash depende de la sal aleatoria).
         con_hash.sort_unstable_by_key(|(hash, _)| *hash);
@@ -312,7 +422,14 @@ async fn generar_corte_tx(pool: &PgPool) -> AppResult<CorteReserva> {
             let (hashes, hojas) = con_hash.into_iter().unzip::<_, _, Vec<_>, Vec<_>>();
             activos.push(ArbolActivoNuevo { ticker, hojas, hashes, raiz });
         }
-        Ok((hojas, hashes, arbol, activos))
+        // El de los dólares (0030), barajado igual; vacío, la raíz vacía.
+        let mut con_hash: Vec<(merkle::Hash, HojaDivisa)> = hojas_usd.into_iter().map(|h| (h.hash(), h)).collect();
+        con_hash.sort_unstable_by_key(|(hash, _)| *hash);
+        let nodos = con_hash.iter().map(|(hash, h)| Nodo { hash: *hash, suma: h.saldo }).collect();
+        let raiz = ArbolSuma::desde_nodos(nodos).map_err(|e| AppError::Integridad(e.to_string()))?.raiz();
+        let (hashes_usd, hojas_usd) = con_hash.into_iter().unzip::<_, _, Vec<_>, Vec<_>>();
+        let usd = ArbolDivisaNuevo { hojas: hojas_usd, hashes: hashes_usd, raiz };
+        Ok((hojas, hashes, arbol, activos, usd))
     })
     .await?;
     let raiz = arbol.raiz();
@@ -325,6 +442,13 @@ async fn generar_corte_tx(pool: &PgPool) -> AppResult<CorteReserva> {
         return Err(AppError::Integridad(format!(
             "el corte no cuadra: Σhojas={total_hojas} pasivo={} activo={} Σcustodia={reserva_custodia}",
             estado.pasivo_clientes, estado.activo_reserva
+        )));
+    }
+
+    let total_usd = monto(usd.raiz.suma)?;
+    if total_usd != pasivo_usd || pasivo_usd != activo_usd || activo_usd != custodia_usd {
+        return Err(AppError::Integridad(format!(
+            "el árbol en dólares no cuadra: Σhojas={total_usd} pasivo={pasivo_usd} activo={activo_usd} Σcustodia={custodia_usd}"
         )));
     }
 
@@ -421,6 +545,43 @@ async fn generar_corte_tx(pool: &PgPool) -> AppResult<CorteReserva> {
         }
         corte.activos.push(publicado);
     }
+    // El árbol en dólares (0030): primero su raíz, su custodia y su ancla; después sus hojas.
+    let publicado: DivisaCorte = sqlx::query_as(
+        "INSERT INTO ifpe.cortes_reserva_divisas \
+         (corte_id, moneda, merkle_root, num_hojas, total_pasivo, total_reserva, secuencia_ledger, hash_ledger) \
+         VALUES ($1, 'USD', $2, $3, $4, $5, $6, $7) \
+         RETURNING moneda, merkle_root, num_hojas, total_pasivo, total_reserva, secuencia_ledger, hash_ledger",
+    )
+    .bind(corte.id)
+    .bind(hex::encode(usd.raiz.hash))
+    .bind(i32::try_from(usd.hojas.len()).map_err(|_| AppError::Integridad("demasiadas hojas".into()))?)
+    .bind(total_usd)
+    .bind(custodia_usd)
+    .bind(cabeza_usd.ultima_secuencia)
+    .bind(&cabeza_usd.ultimo_hash)
+    .fetch_one(&mut *tx)
+    .await?;
+    for (n, lote) in usd.hojas.chunks(5_000).enumerate() {
+        let base = n * 5_000;
+        let indices: Vec<i32> = (0..lote.len()).map(|i| (base + i) as i32).collect();
+        let cuentas: Vec<Uuid> = lote.iter().map(|h| h.cuenta_id).collect();
+        let saldos: Vec<Decimal> = lote.iter().map(|h| monto(h.saldo)).collect::<AppResult<_>>()?;
+        let sales: Vec<String> = lote.iter().map(|h| hex::encode(h.sal)).collect();
+        let hashes: Vec<String> = usd.hashes[base..base + lote.len()].iter().map(hex::encode).collect();
+        sqlx::query(
+            "INSERT INTO ifpe.cortes_reserva_hojas_divisas (corte_id, moneda, indice, cuenta_id, saldo, sal, hoja_hash) \
+             SELECT $1, 'USD', * FROM UNNEST($2::int[], $3::uuid[], $4::numeric[], $5::text[], $6::text[])",
+        )
+        .bind(corte.id)
+        .bind(&indices)
+        .bind(&cuentas)
+        .bind(&saldos)
+        .bind(&sales)
+        .bind(&hashes)
+        .execute(&mut *tx)
+        .await?;
+    }
+    corte.divisas.push(con_escala_divisa(publicado));
     // Los constraint triggers diferidos comprueban al COMMIT, en la misma foto,
     // que las hojas y las posiciones son exactamente las vivas, sus sumas, sus
     // hashes, el desglose y las dos anclas.
@@ -451,10 +612,40 @@ async fn con_activos(conexion: &mut PgConnection, cortes: &mut [CorteReserva]) -
             total_cantidad: dinero::con_escala(total_cantidad),
         });
     }
-    for c in cortes {
+    for c in cortes.iter_mut() {
         c.activos = por_corte.remove(&c.id).unwrap_or_default();
     }
+    // Y el árbol de cada divisa (0030).
+    let filas: Vec<FilaDivisaCorte> = sqlx::query_as(
+        "SELECT corte_id, moneda, merkle_root, num_hojas, total_pasivo, total_reserva, secuencia_ledger, hash_ledger \
+           FROM ifpe.cortes_reserva_divisas WHERE corte_id = ANY($1) ORDER BY corte_id, moneda",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conexion)
+    .await?;
+    let mut por_corte: HashMap<Uuid, Vec<DivisaCorte>> = HashMap::new();
+    for f in filas {
+        por_corte.entry(f.corte_id).or_default().push(con_escala_divisa(f.divisa));
+    }
+    for c in cortes {
+        c.divisas = por_corte.remove(&c.id).unwrap_or_default();
+    }
     Ok(())
+}
+
+/// El árbol de una divisa con el corte al que pertenece.
+#[derive(sqlx::FromRow)]
+struct FilaDivisaCorte {
+    corte_id: Uuid,
+    #[sqlx(flatten)]
+    divisa: DivisaCorte,
+}
+
+/// Los totales de un árbol en divisas con 8 decimales, como todo importe.
+fn con_escala_divisa(mut d: DivisaCorte) -> DivisaCorte {
+    d.total_pasivo = dinero::con_escala(d.total_pasivo);
+    d.total_reserva = dinero::con_escala(d.total_reserva);
+    d
 }
 
 pub async fn ultimo_corte(pool: &PgPool) -> AppResult<Option<CorteReserva>> {
@@ -525,6 +716,8 @@ struct ArbolCorte {
 pub struct ArbolesCorte {
     efectivo: ArbolSuma,
     activos: BTreeMap<String, ArbolSuma>,
+    /// Por moneda (0030).
+    divisas: BTreeMap<String, ArbolSuma>,
 }
 
 impl CacheCortes {
@@ -571,14 +764,78 @@ async fn construir_verificado(pool: &PgPool, corte: &CorteReserva) -> AppResult<
             .bind(corte.id)
             .fetch_all(&mut *tx)
             .await?;
+    let dolares: Vec<HojaDivisaCorte> =
+        sqlx::query_as("SELECT * FROM ifpe.cortes_reserva_hojas_divisas WHERE corte_id = $1 ORDER BY moneda, indice")
+            .bind(corte.id)
+            .fetch_all(&mut *tx)
+            .await?;
     tx.commit().await?;
     let corte = corte.clone();
     bloqueante(move || {
         let efectivo = arbol_del_efectivo(&corte, &hojas)?;
         let activos = arboles_de_posiciones(&corte, posiciones)?;
-        Ok(ArbolesCorte { efectivo, activos })
+        let divisas = arboles_de_divisas(&corte, dolares)?;
+        Ok(ArbolesCorte { efectivo, activos, divisas })
     })
     .await
+}
+
+/// Un árbol por cada divisa declarada en el corte (0030), aun vacío, y solo esos.
+fn arboles_de_divisas(corte: &CorteReserva, filas: Vec<HojaDivisaCorte>) -> AppResult<BTreeMap<String, ArbolSuma>> {
+    let mut por_moneda: BTreeMap<String, Vec<HojaDivisaCorte>> = BTreeMap::new();
+    for f in filas {
+        por_moneda.entry(f.moneda.clone()).or_default().push(f);
+    }
+    if por_moneda.keys().any(|m| !corte.divisas.iter().any(|d| &d.moneda == m)) {
+        return Err(AppError::Integridad(format!("el corte {} tiene hojas en una divisa que no declara", corte.id)));
+    }
+    let mut arboles = BTreeMap::new();
+    for declarada in &corte.divisas {
+        let filas = por_moneda.remove(&declarada.moneda).unwrap_or_default();
+        if usize::try_from(declarada.num_hojas).ok() != Some(filas.len()) {
+            return Err(AppError::Integridad(format!(
+                "el árbol en {} del corte {} declara {} hojas",
+                declarada.moneda, corte.id, declarada.num_hojas
+            )));
+        }
+        let mut nodos = Vec::with_capacity(filas.len());
+        for (i, f) in filas.iter().enumerate() {
+            if usize::try_from(f.indice).ok() != Some(i) {
+                return Err(AppError::Integridad(format!(
+                    "hojas en {} del corte {} no contiguas",
+                    declarada.moneda, corte.id
+                )));
+            }
+            let hoja = divisa_de_fila(f)?;
+            let hash = hoja.hash();
+            if hex::encode(hash) != f.hoja_hash {
+                return Err(AppError::Integridad(format!(
+                    "hash de saldo en {} alterado en corte {} (índice {i})",
+                    declarada.moneda, corte.id
+                )));
+            }
+            nodos.push(Nodo { hash, suma: hoja.saldo });
+        }
+        let arbol = ArbolSuma::desde_nodos(nodos).map_err(|e| AppError::Integridad(e.to_string()))?;
+        let raiz = arbol.raiz();
+        if hex::encode(raiz.hash) != declarada.merkle_root || monto(raiz.suma)? != declarada.total_pasivo {
+            return Err(AppError::Integridad(format!(
+                "la raíz recalculada en {} del corte {} no coincide",
+                declarada.moneda, corte.id
+            )));
+        }
+        arboles.insert(declarada.moneda.clone(), arbol);
+    }
+    Ok(arboles)
+}
+
+fn divisa_de_fila(f: &HojaDivisaCorte) -> AppResult<HojaDivisa> {
+    Ok(HojaDivisa {
+        moneda: f.moneda.clone(),
+        cuenta_id: f.cuenta_id,
+        saldo: unidades(f.saldo)?,
+        sal: hash_desde_hex(&f.sal)?,
+    })
 }
 
 fn arbol_del_efectivo(corte: &CorteReserva, hojas: &[HojaCorte]) -> AppResult<ArbolSuma> {
@@ -730,6 +987,45 @@ pub struct PruebaPosicion {
     pub valida: bool,
 }
 
+/// Hoja de un árbol en divisas en JSON (0030).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HojaDivisaJson {
+    pub moneda: String,
+    pub cuenta_id: Uuid,
+    /// Saldo con 8 decimales (las unidades del árbol son este valor × 10^8).
+    #[serde(with = "rust_decimal::serde::str")]
+    pub saldo: Decimal,
+    pub sal: String,
+    #[serde(default)]
+    pub hash: Option<String>,
+}
+
+/// Prueba de inclusión de un saldo en divisas en el árbol de su moneda (0030).
+#[derive(Debug, Clone, Serialize)]
+pub struct PruebaDivisa {
+    pub indice: usize,
+    pub hoja: HojaDivisaJson,
+    pub ruta: Vec<PasoJson>,
+    /// Verificación hecha por el servidor contra la raíz publicada de la moneda.
+    pub valida: bool,
+}
+
+impl HojaDivisaJson {
+    fn a_hoja(&self) -> AppResult<HojaDivisa> {
+        if !merkle::es_moneda(&self.moneda) {
+            return Err(AppError::validacion("moneda inválida"));
+        }
+        Ok(HojaDivisa {
+            moneda: self.moneda.clone(),
+            cuenta_id: self.cuenta_id,
+            saldo: dinero::a_unidades_estricto(self.saldo)
+                .ok_or_else(|| AppError::validacion("saldo inválido: no negativo y con 8 decimales como máximo"))?,
+            sal: hash_desde_hex(&self.sal)?,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PruebaReserva {
     pub corte: CorteReserva,
@@ -740,11 +1036,15 @@ pub struct PruebaReserva {
     pub ruta: Vec<PasoJson>,
     /// Una por cada posición abierta de la cuenta en el corte (0018).
     pub posiciones: Vec<PruebaPosicion>,
+    /// Una por cada saldo en divisas de la cuenta en el corte (0030).
+    pub divisas: Vec<PruebaDivisa>,
     /// Verificación hecha por el servidor, efectivo y posiciones (el cliente
     /// debe repetirla por su cuenta).
     pub valida: bool,
     /// Saldo actual de la cuenta, para comparar con el saldo del corte.
     pub saldo_actual: Decimal,
+    /// Saldo actual en dólares (0030), para comparar con el del corte.
+    pub saldo_actual_usd: Decimal,
 }
 
 fn hash_desde_hex(s: &str) -> AppResult<merkle::Hash> {
@@ -871,6 +1171,20 @@ async fn prueba_en_ultimo_corte(
     .bind(cuenta_id)
     .fetch_all(&mut *tx)
     .await?;
+    // ...y sus saldos en divisas (0030), con el de ahora.
+    let divisas: Vec<HojaDivisaCorte> = sqlx::query_as(
+        "SELECT * FROM ifpe.cortes_reserva_hojas_divisas WHERE corte_id = $1 AND cuenta_id = $2 ORDER BY moneda",
+    )
+    .bind(corte.id)
+    .bind(cuenta_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let saldo_actual_usd: Decimal = sqlx::query_scalar(
+        "SELECT coalesce((SELECT saldo_disponible FROM ifpe.cuentas_divisas WHERE cliente_id = $1 AND moneda = 'USD'), 0)",
+    )
+    .bind(cliente_id)
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
     let Some(fila) = fila else { return Ok(None) };
 
@@ -917,6 +1231,37 @@ async fn prueba_en_ultimo_corte(
             },
         });
     }
+    let mut pruebas_divisas = Vec::with_capacity(divisas.len());
+    for f in &divisas {
+        let arbol = arboles
+            .divisas
+            .get(&f.moneda)
+            .ok_or_else(|| AppError::Integridad(format!("el corte {} no tiene el árbol en {}", corte.id, f.moneda)))?;
+        let hoja = divisa_de_fila(f)?;
+        let indice = usize::try_from(f.indice).map_err(|_| AppError::Integridad("índice de hoja inválido".into()))?;
+        let p = arbol.prueba(indice).ok_or_else(|| AppError::Integridad("índice fuera del árbol".into()))?;
+        if p.hoja != hoja.nodo() || hex::encode(p.hoja.hash) != f.hoja_hash {
+            return Err(AppError::Integridad(format!(
+                "saldo en {} alterado en corte {} (índice {indice})",
+                f.moneda, corte.id
+            )));
+        }
+        let raiz = arbol.raiz();
+        let publicada = corte.divisas.iter().find(|d| d.moneda == f.moneda).map(|d| d.merkle_root.as_str());
+        pruebas_divisas.push(PruebaDivisa {
+            indice,
+            valida: merkle::verificar_divisa(&hoja, &p.ruta, &raiz)
+                && publicada == Some(hex::encode(raiz.hash).as_str()),
+            ruta: ruta_a_json(&p.ruta)?,
+            hoja: HojaDivisaJson {
+                moneda: f.moneda.clone(),
+                cuenta_id: f.cuenta_id,
+                saldo: dinero::con_escala(f.saldo),
+                sal: f.sal.clone(),
+                hash: Some(f.hoja_hash.clone()),
+            },
+        });
+    }
     let desglose = match (fila.saldo_disponible, fila.saldo_bloqueado, fila.saldo_comprometido) {
         (Some(disponible), Some(bloqueado), Some(comprometido)) => Some(DesgloseSaldo {
             disponible: dinero::con_escala(disponible),
@@ -935,9 +1280,13 @@ async fn prueba_en_ultimo_corte(
         },
         desglose,
         ruta: ruta_a_json(&prueba.ruta)?,
-        valida: efectivo_valido && pruebas_posiciones.iter().all(|p| p.valida),
+        valida: efectivo_valido
+            && pruebas_posiciones.iter().all(|p| p.valida)
+            && pruebas_divisas.iter().all(|p| p.valida),
         posiciones: pruebas_posiciones,
+        divisas: pruebas_divisas,
         saldo_actual: dinero::con_escala(saldo_actual),
+        saldo_actual_usd: dinero::con_escala(saldo_actual_usd),
         corte,
     }))
 }
@@ -951,6 +1300,16 @@ pub struct SolicitudVerificacion {
     /// Pruebas de posiciones (0018), cada una contra el árbol de su activo.
     #[serde(default)]
     pub posiciones: Vec<SolicitudPosicion>,
+    /// Pruebas de saldos en divisas (0030), cada una contra el árbol de su moneda.
+    #[serde(default)]
+    pub divisas: Vec<SolicitudDivisa>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SolicitudDivisa {
+    pub hoja: HojaDivisaJson,
+    pub ruta: Vec<PasoJson>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -971,6 +1330,19 @@ pub struct ResultadoVerificacionPrueba {
     pub total_reserva_publicado: Decimal,
     /// En el orden de la solicitud.
     pub posiciones: Vec<ResultadoPosicion>,
+    /// En el orden de la solicitud (0030).
+    pub divisas: Vec<ResultadoDivisa>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ResultadoDivisa {
+    pub moneda: String,
+    pub valida: bool,
+    pub raiz_calculada: String,
+    pub suma_calculada: Decimal,
+    /// `None` si el corte no tiene árbol para esa moneda.
+    pub raiz_publicada: Option<String>,
+    pub total_publicado: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -989,11 +1361,17 @@ const MAX_POSICIONES_VERIFICACION: usize = 64;
 
 /// Verifica una prueba contra la raíz publicada de un corte (servicio público).
 pub async fn verificar_prueba(pool: &PgPool, s: &SolicitudVerificacion) -> AppResult<ResultadoVerificacionPrueba> {
-    if s.ruta.len() > 64 || s.posiciones.iter().any(|p| p.ruta.len() > 64) {
+    if s.ruta.len() > 64
+        || s.posiciones.iter().any(|p| p.ruta.len() > 64)
+        || s.divisas.iter().any(|d| d.ruta.len() > 64)
+    {
         return Err(AppError::validacion("ruta demasiado larga"));
     }
     if s.posiciones.len() > MAX_POSICIONES_VERIFICACION {
         return Err(AppError::validacion("demasiadas posiciones"));
+    }
+    if s.divisas.len() > 4 {
+        return Err(AppError::validacion("demasiadas divisas"));
     }
     let mut tx = db::begin_lectura(pool, Rol::Auditor).await?;
     let corte: Option<CorteReserva> = sqlx::query_as("SELECT * FROM ifpe.cortes_reserva WHERE id = $1")
@@ -1029,8 +1407,27 @@ pub async fn verificar_prueba(pool: &PgPool, s: &SolicitudVerificacion) -> AppRe
             suma_calculada,
         });
     }
+    let mut divisas = Vec::with_capacity(s.divisas.len());
+    for d in &s.divisas {
+        let hoja = d.hoja.a_hoja()?;
+        let ruta = ruta_desde_json(&d.ruta)?;
+        let calculada =
+            merkle::raiz_desde_ruta(&hoja.nodo(), &ruta).map_err(|e| AppError::validacion(e.to_string()))?;
+        let raiz_calculada = hex::encode(calculada.hash);
+        let suma_calculada = monto(calculada.suma)?;
+        let publicado = corte.divisas.iter().find(|x| x.moneda == hoja.moneda);
+        divisas.push(ResultadoDivisa {
+            valida: publicado.is_some_and(|x| x.merkle_root == raiz_calculada && x.total_pasivo == suma_calculada),
+            raiz_publicada: publicado.map(|x| x.merkle_root.clone()),
+            total_publicado: publicado.map(|x| x.total_pasivo),
+            moneda: hoja.moneda,
+            raiz_calculada,
+            suma_calculada,
+        });
+    }
     Ok(ResultadoVerificacionPrueba {
-        valida: efectivo_valido && posiciones.iter().all(|p| p.valida),
+        valida: efectivo_valido && posiciones.iter().all(|p| p.valida) && divisas.iter().all(|d| d.valida),
+        divisas,
         raiz_calculada,
         suma_calculada,
         raiz_publicada: corte.merkle_root,

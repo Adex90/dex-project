@@ -30,6 +30,7 @@ pub fn rutas() -> Router<AppState> {
         .route("/auditoria/ledger/ifpe", get(auditar_ifpe))
         .route("/auditoria/ledger/sofom", get(auditar_sofom))
         .route("/auditoria/ledger/mercado", get(auditar_mercado))
+        .route("/auditoria/ledger/divisas", get(auditar_divisas))
 }
 
 async fn estado(State(e): State<AppState>) -> AppResult<Json<EstadoReservaVista>> {
@@ -87,6 +88,12 @@ async fn auditar_ifpe(State(e): State<AppState>, u: Usuario) -> AppResult<Json<R
 async fn auditar_sofom(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ResultadoVerificacion>> {
     u.exigir_operador_o_auditor()?;
     Ok(Json(hash::verificar_cadena_sofom(&e.pool).await?))
+}
+
+/// El ledger en dólares (migración 0030): cadena, anclas, saldos y conversiones.
+async fn auditar_divisas(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ResultadoVerificacion>> {
+    u.exigir_operador_o_auditor()?;
+    Ok(Json(hash::verificar_cadena_divisas(&e.pool).await?))
 }
 
 async fn auditar_mercado(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ResultadoVerificacion>> {

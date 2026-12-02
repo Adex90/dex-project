@@ -23,6 +23,7 @@ use crate::{
     mercado::{
         self,
         alertas::{self, Alertas, Direccion, SolicitudAlerta, VistaAlerta},
+        eventos::{self, Alcance, Calendario},
         historial_ordenes::{self, HistorialOrdenes},
         pendiente::{self, SolicitudPendiente},
         planes::{self, Cambio, Frecuencia, PlanesAhorro, SolicitudPlan, VistaPlan},
@@ -49,6 +50,7 @@ pub fn rutas() -> Router<AppState> {
         .route("/market/watchlist/{ticker}/toggle", post(alternar_seguimiento))
         .route("/market/alerts", get(alertas_de_precio).post(crear_alerta))
         .route("/market/alerts/{id}/cancel", post(cancelar_alerta))
+        .route("/market/corporate-events", get(eventos_corporativos))
 }
 
 /// El catálogo (`MarketCatalog`): lo que hoy se cotiza y se opera. Cualquier sesión válida.
@@ -237,6 +239,26 @@ async fn historial(
 ) -> AppResult<Json<HistorialOrdenes>> {
     u.exigir_cliente()?;
     Ok(Json(historial_ordenes::listar(&e.pool, u.cliente_id, q.limit, q.cursor.as_deref()).await?))
+}
+
+/// `?scope=ALL|MY_PORTFOLIO` del calendario corporativo. Campos desconocidos: 400.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsultaEventosHttp {
+    #[serde(default)]
+    scope: Option<Alcance>,
+}
+
+/// El calendario de eventos corporativos (roadmap 12, `CorporateCalendar`):
+/// los del catálogo y los vencimientos de las inversiones a plazo del cliente.
+async fn eventos_corporativos(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(q): Query<ConsultaEventosHttp>,
+) -> AppResult<Json<Calendario>> {
+    u.exigir_cliente()?;
+    let alcance = q.scope.unwrap_or_default();
+    Ok(Json(eventos::calendario(&e.pool, &e.config, u.cliente_id, alcance).await?))
 }
 
 /// Los activos que sigue el cliente, con su ficha (`Watchlist`).

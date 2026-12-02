@@ -71,6 +71,15 @@ pub async fn asegurar_infraestructura(pool: &PgPool, cfg: &Config) -> AppResult<
     .bind(&cfg.reserva_cuenta)
     .execute(pool)
     .await?;
+    // La custodia de los dólares (0030), como la de los pesos.
+    sqlx::query(
+        "INSERT INTO ifpe.reserva_divisas (institucion, numero_cuenta) \
+         SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM ifpe.reserva_divisas WHERE activa)",
+    )
+    .bind(&cfg.reserva_usd_institucion)
+    .bind(&cfg.reserva_usd_cuenta)
+    .execute(pool)
+    .await?;
     sqlx::query(
         "INSERT INTO sofom.caja (institucion, numero_cuenta) \
          SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM sofom.caja WHERE activa)",

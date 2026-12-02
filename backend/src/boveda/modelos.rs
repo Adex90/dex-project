@@ -33,8 +33,9 @@ pub struct Boveda {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SaldoBoveda {
     /// Patrimonio: efectivo (disponible, comprometido en órdenes y retenido)
-    /// más lo invertido. Con una retención PLD, `available_cash` + `held_cash`
-    /// + `invested_assets` es menor que el total.
+    /// más lo invertido y los dólares a la media vigente (0030). Con una
+    /// retención PLD, `available_cash` + `held_cash` + `invested_assets` +
+    /// `usd_cash_mxn` es menor que el total.
     #[serde(rename = "total_mxn")]
     pub total: Decimal,
     /// Libre disposición: `saldo_disponible` de la cuenta IFPE.
@@ -55,6 +56,15 @@ pub struct SaldoBoveda {
     /// liquidarse, así que solo el mercado la mueve; 0.00 sin inversiones.
     #[serde(rename = "unrealized_pnl_percentage")]
     pub rendimiento_no_realizado: Decimal,
+    /// Los dólares del cliente (migración 0030): su cuenta en dólares, en USD.
+    #[serde(rename = "usd_cash")]
+    pub dolares: Decimal,
+    /// Esos dólares en pesos a la media vigente (exacto): parte del total.
+    #[serde(rename = "usd_cash_mxn")]
+    pub dolares_en_pesos: Decimal,
+    /// La media del USD/MXN con que se valoran (4 decimales); `null` si no hay tasa.
+    #[serde(rename = "usd_mxn_rate")]
+    pub tasa_usd: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

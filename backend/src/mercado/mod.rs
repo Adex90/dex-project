@@ -36,6 +36,7 @@
 
 pub mod alertas;
 pub mod calculo;
+pub mod eventos;
 pub mod historial;
 pub mod historial_ordenes;
 pub mod modelos;

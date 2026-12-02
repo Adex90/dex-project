@@ -41,6 +41,9 @@ pub enum Canal {
     /// Compra en el mercado de valores (migración 0013). La venta no es un
     /// canal: como el retorno de un mutuo, es dinero del cliente que regresa.
     CompraMercado,
+    /// Compra de dólares con los pesos de la bóveda (migración 0030). Como en
+    /// el mercado, la venta no es un canal: son pesos del cliente que regresan.
+    CompraDivisas,
     // SALIDA (SOFOM)
     DesembolsoCredito,
     // ENTRADA (SOFOM)
@@ -58,6 +61,7 @@ impl Canal {
             Canal::SpeiEnviado => "SPEI_ENVIADO",
             Canal::InversionMutuo => "INVERSION_MUTUO",
             Canal::CompraMercado => "COMPRA_MERCADO",
+            Canal::CompraDivisas => "COMPRA_DIVISAS",
             Canal::DesembolsoCredito => "DESEMBOLSO_CREDITO",
             Canal::CobroCredito => "COBRO_CREDITO",
         }
@@ -74,6 +78,7 @@ impl Canal {
             | Canal::SpeiEnviado
             | Canal::InversionMutuo
             | Canal::CompraMercado
+            | Canal::CompraDivisas
             | Canal::DesembolsoCredito => Sentido::Salida,
         }
     }
@@ -291,6 +296,7 @@ mod pruebas {
             SpeiEnviado,
             InversionMutuo,
             CompraMercado,
+            CompraDivisas,
             DesembolsoCredito,
             CobroCredito,
         ];

@@ -27,7 +27,7 @@ use crate::{
     error::AppResult,
     mercado::{calculo, Lado, Orden},
     models::{
-        ifpe::{LedgerCabeza, TipoTxIfpe, TransaccionIfpe},
+        ifpe::{LedgerCabeza, TipoTxIfpe, TransaccionDivisas, TransaccionIfpe},
         sofom::{ContratoMutuo, TipoTxSofom, TransaccionSofom},
     },
     sofom::puente,
@@ -39,6 +39,7 @@ pub const GENESIS: &str = "00000000000000000000000000000000000000000000000000000
 const VERSION_IFPE: &str = "SC-IFPE-v1";
 const VERSION_SOFOM: &str = "SC-SOFOM-v1";
 const VERSION_MERCADO: &str = "SC-MERCADO-v1";
+const VERSION_DIVISAS: &str = "SC-FX-v1";
 
 pub fn sha256_hex(datos: &[u8]) -> String {
     hex::encode(Sha256::digest(datos))
@@ -141,6 +142,28 @@ pub fn payload_mercado(o: &Orden) -> String {
         .texto(&epoch_micros(&o.creado_en))
         .texto(&o.hash_anterior);
     p.0
+}
+
+/// Payload canónico de un movimiento en dólares (`ifpe.payload_canonico_divisas`, migración 0030).
+pub fn payload_divisas(t: &TransaccionDivisas) -> String {
+    let mut p = Payload::default();
+    p.texto(VERSION_DIVISAS)
+        .texto(&t.secuencia.to_string())
+        .texto(&t.id.to_string())
+        .texto(&t.tipo)
+        .texto(&t.cuenta_divisas_id.to_string())
+        .texto(&t.reserva_id.to_string())
+        .texto(&dinero::canonico(t.monto))
+        .texto(&t.moneda)
+        .texto(&t.conversion_id.to_string())
+        .texto(&t.clave_idempotencia)
+        .texto(&epoch_micros(&t.creado_en))
+        .texto(&t.hash_anterior);
+    p.0
+}
+
+pub fn hash_divisas(t: &TransaccionDivisas) -> String {
+    sha256_hex(payload_divisas(t).as_bytes())
 }
 
 pub fn hash_mercado(o: &Orden) -> String {
@@ -368,11 +391,17 @@ pub async fn verificar_cadena_ifpe(pool: &PgPool) -> AppResult<ResultadoVerifica
             let m = t.monto;
             let cero = Decimal::ZERO;
             match t.tipo {
-                TipoTxIfpe::Deposito | TipoTxIfpe::RetornoDeSofom | TipoTxIfpe::VentaMercado => {
+                TipoTxIfpe::Deposito
+                | TipoTxIfpe::RetornoDeSofom
+                | TipoTxIfpe::VentaMercado
+                | TipoTxIfpe::VentaDivisas => {
                     cuentas.mover(t.cuenta_destino_id, m, cero);
                     reservas.mover(t.reserva_id, m, cero);
                 }
-                TipoTxIfpe::Retiro | TipoTxIfpe::TraspasoASofom | TipoTxIfpe::CompraMercado => {
+                TipoTxIfpe::Retiro
+                | TipoTxIfpe::TraspasoASofom
+                | TipoTxIfpe::CompraMercado
+                | TipoTxIfpe::CompraDivisas => {
                     cuentas.mover(t.cuenta_origen_id, -m, cero);
                     reservas.mover(t.reserva_id, -m, cero);
                 }
@@ -566,6 +595,113 @@ async fn verificar_espejos(pool: &PgPool) -> AppResult<Vec<String>> {
 /// reproducción de cada posición (cantidad y costo), el costo promedio que
 /// liberó cada venta, el par de cada orden con su movimiento IFPE y lo
 /// comprometido en órdenes límite y stop pendientes.
+/// Recorre todo el ledger en dólares (migración 0030, foto consistente):
+/// cadena de hashes, anclas de los árboles en dólares publicados, la
+/// reproducción de cada cuenta en dólares y de la custodia, y cada movimiento
+/// con su conversión y el movimiento en pesos de esa conversión.
+pub async fn verificar_cadena_divisas(pool: &PgPool) -> AppResult<ResultadoVerificacion> {
+    let mut tx = db::begin_lectura_instantanea(pool, Rol::Auditor).await?;
+    let cabeza: LedgerCabeza = sqlx::query_as("SELECT ultima_secuencia, ultimo_hash FROM ifpe.ledger_divisas_cabeza")
+        .fetch_one(&mut *tx)
+        .await?;
+    let anclas: Vec<(i64, String, Uuid)> = sqlx::query_as(
+        "SELECT secuencia_ledger, hash_ledger, corte_id FROM ifpe.cortes_reserva_divisas WHERE secuencia_ledger > 0",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut por_secuencia: HashMap<i64, Vec<(String, Uuid)>> = HashMap::new();
+    for (s, h, c) in anclas {
+        por_secuencia.entry(s).or_default().push((h, c));
+    }
+    let mut v = VerificadorCadena::default();
+    let mut cuentas = Reproduccion::default();
+    let mut reservas = Reproduccion::default();
+    let mut discrepancias = Vec::new();
+    let mut anclas_ok = 0;
+    let mut falla = None;
+    let mut desde = i64::MIN;
+    'lotes: loop {
+        let lote: Vec<TransaccionDivisas> =
+            sqlx::query_as("SELECT * FROM ifpe.transacciones_divisas WHERE secuencia > $1 ORDER BY secuencia LIMIT $2")
+                .bind(desde)
+                .bind(LOTE)
+                .fetch_all(&mut *tx)
+                .await?;
+        let Some(ultima) = lote.last() else { break };
+        desde = ultima.secuencia;
+        for t in &lote {
+            if let Err(f) = v.verificar(t.secuencia, &t.hash_anterior, &t.tx_hash, &hash_divisas(t)) {
+                falla = Some(f);
+                break 'lotes;
+            }
+            for (h, corte) in por_secuencia.remove(&t.secuencia).into_iter().flatten() {
+                if h == t.tx_hash {
+                    anclas_ok += 1;
+                } else {
+                    discrepancias
+                        .push(format!("el corte {corte} ancla la secuencia {} en dólares con otro hash", t.secuencia));
+                }
+            }
+            let m = if t.tipo == "COMPRA_DIVISAS" { t.monto } else { -t.monto };
+            cuentas.mover(Some(t.cuenta_divisas_id), m, Decimal::ZERO);
+            reservas.mover(Some(t.reserva_id), m, Decimal::ZERO);
+        }
+    }
+    let mut r = v.resultado("DIVISAS", &cabeza, falla);
+    r.anclas_verificadas = anclas_ok;
+    r.discrepancias.append(&mut discrepancias);
+    if r.falla.is_none() {
+        for (secuencia, anclas) in por_secuencia {
+            for (_, corte) in anclas {
+                r.discrepancias
+                    .push(format!("el corte {corte} ancla la secuencia {secuencia} en dólares, que no existe"));
+            }
+        }
+        verificar_conteo(&mut r, conteo_ledger(&mut tx, "ifpe.transacciones_divisas").await?, &cabeza);
+        let vivas: Vec<(Uuid, Decimal, Decimal)> =
+            sqlx::query_as("SELECT id, saldo_disponible, 0::numeric FROM ifpe.cuentas_divisas")
+                .fetch_all(&mut *tx)
+                .await?;
+        cuentas.conciliar("cuenta en dólares", &vivas, &mut r);
+        let sombras: Vec<(Uuid, Decimal, Decimal)> =
+            sqlx::query_as("SELECT cuenta_divisas_id, disponible, 0::numeric FROM ifpe.saldos_divisas_ledger")
+                .fetch_all(&mut *tx)
+                .await?;
+        cuentas.conciliar("sombra de cuenta en dólares", &sombras, &mut r);
+        let custodia: Vec<(Uuid, Decimal, Decimal)> =
+            sqlx::query_as("SELECT id, saldo, 0::numeric FROM ifpe.reserva_divisas").fetch_all(&mut *tx).await?;
+        reservas.conciliar("custodia en dólares", &custodia, &mut r);
+
+        // Cada movimiento en dólares con su conversión, y cada conversión con su movimiento en pesos.
+        let sin_conversion: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT t.id FROM ifpe.transacciones_divisas t \
+               LEFT JOIN ifpe.conversiones_divisas c ON c.id = t.conversion_id \
+              WHERE c.id IS NULL OR c.tx_divisas_id <> t.id OR c.monto_usd <> t.monto \
+                 OR (c.sentido = 'MXN_A_USD') <> (t.tipo = 'COMPRA_DIVISAS') \
+              ORDER BY t.secuencia LIMIT 100",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for (id,) in sin_conversion {
+            r.discrepancias.push(format!("el movimiento en dólares {id} no es el de su conversión"));
+        }
+        let sin_pesos: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT c.id FROM ifpe.conversiones_divisas c LEFT JOIN ifpe.transacciones t ON t.id = c.tx_ifpe_id \
+              WHERE t.id IS NULL OR t.ref_movimiento_espejo IS DISTINCT FROM c.id OR t.monto <> c.monto_mxn \
+                 OR NOT ((c.sentido = 'MXN_A_USD' AND t.tipo = 'COMPRA_DIVISAS' AND t.cuenta_origen_id = c.cuenta_ifpe_id) \
+                      OR (c.sentido = 'USD_A_MXN' AND t.tipo = 'VENTA_DIVISAS' AND t.cuenta_destino_id = c.cuenta_ifpe_id)) \
+              ORDER BY c.creado_en LIMIT 100",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for (id,) in sin_pesos {
+            r.discrepancias.push(format!("la conversión {id} no tiene su movimiento en pesos"));
+        }
+    }
+    tx.commit().await?;
+    Ok(r.cerrar())
+}
+
 pub async fn verificar_cadena_mercado(pool: &PgPool) -> AppResult<ResultadoVerificacion> {
     let mut tx = db::begin_lectura_instantanea(pool, Rol::Mercado).await?;
     let cabeza: LedgerCabeza =

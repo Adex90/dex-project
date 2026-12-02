@@ -98,6 +98,16 @@ pub enum TipoTxIfpe {
     #[sqlx(rename = "LIBERACION_ORDEN")]
     #[serde(rename = "LIBERACION_ORDEN")]
     LiberacionOrden,
+    /// El cliente compra dólares: el efectivo sale de la bóveda y de la
+    /// reserva en pesos (migración 0030). Su conversión está en
+    /// `ifpe.conversiones_divisas` y los dólares en `ifpe.transacciones_divisas`.
+    #[sqlx(rename = "COMPRA_DIVISAS")]
+    #[serde(rename = "COMPRA_DIVISAS")]
+    CompraDivisas,
+    /// El cliente vende dólares: los pesos entran a la bóveda y a la reserva.
+    #[sqlx(rename = "VENTA_DIVISAS")]
+    #[serde(rename = "VENTA_DIVISAS")]
+    VentaDivisas,
 }
 
 impl TipoTxIfpe {
@@ -114,6 +124,8 @@ impl TipoTxIfpe {
             TipoTxIfpe::VentaMercado => "VENTA_MERCADO",
             TipoTxIfpe::CompromisoOrden => "COMPROMISO_ORDEN",
             TipoTxIfpe::LiberacionOrden => "LIBERACION_ORDEN",
+            TipoTxIfpe::CompraDivisas => "COMPRA_DIVISAS",
+            TipoTxIfpe::VentaDivisas => "VENTA_DIVISAS",
         }
     }
 }
@@ -133,6 +145,25 @@ pub struct TransaccionIfpe {
     pub referencia_externa: Option<String>,
     pub clave_idempotencia: String,
     pub ref_movimiento_espejo: Option<Uuid>,
+    pub hash_anterior: String,
+    pub tx_hash: String,
+    pub creado_en: DateTime<Utc>,
+}
+
+/// Movimiento del ledger en dólares (migración 0030): inmutable, encadenado
+/// por `tx_hash` (`SC-FX-v1`), siempre con su conversión.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct TransaccionDivisas {
+    pub id: Uuid,
+    pub secuencia: i64,
+    /// COMPRA_DIVISAS (abono a la cuenta y a la custodia) o VENTA_DIVISAS (cargo).
+    pub tipo: String,
+    pub cuenta_divisas_id: Uuid,
+    pub reserva_id: Uuid,
+    pub moneda: String,
+    pub monto: Decimal,
+    pub conversion_id: Uuid,
+    pub clave_idempotencia: String,
     pub hash_anterior: String,
     pub tx_hash: String,
     pub creado_en: DateTime<Utc>,
@@ -159,6 +190,11 @@ pub struct CorteReserva {
     /// en los cortes anteriores.
     #[sqlx(skip)]
     pub activos: Vec<ActivoCorte>,
+    /// Árbol de cada divisa (0030): hoy, el de los dólares, con su custodia y
+    /// el ancla de su ledger. Lo llena `reserva` al leer el corte. Vacío en los
+    /// cortes anteriores (y en los de antes del primer movimiento en dólares).
+    #[sqlx(skip)]
+    pub divisas: Vec<DivisaCorte>,
 }
 
 /// Raíz del árbol de posiciones de un activo en un corte (0018).
@@ -169,6 +205,34 @@ pub struct ActivoCorte {
     pub num_hojas: i32,
     /// Unidades del activo que el mercado debe a sus clientes.
     pub total_cantidad: Decimal,
+}
+
+/// Raíz del árbol de una divisa en un corte (0030), con su custodia y el
+/// ancla de su ledger.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
+pub struct DivisaCorte {
+    pub moneda: String,
+    pub merkle_root: String,
+    pub num_hojas: i32,
+    /// Lo que la IFPE debe en esa moneda a sus clientes.
+    pub total_pasivo: Decimal,
+    /// La custodia en esa moneda (la base de datos exige que sea igual).
+    pub total_reserva: Decimal,
+    pub secuencia_ledger: i64,
+    pub hash_ledger: String,
+}
+
+/// Hoja del árbol de una divisa (0030): la bóveda MXN del cliente, su saldo en
+/// esa moneda y su sal.
+#[derive(Debug, Clone, FromRow)]
+pub struct HojaDivisaCorte {
+    pub corte_id: Uuid,
+    pub moneda: String,
+    pub indice: i32,
+    pub cuenta_id: Uuid,
+    pub saldo: Decimal,
+    pub sal: String,
+    pub hoja_hash: String,
 }
 
 /// Hoja de un corte (cuenta + saldo + sal).

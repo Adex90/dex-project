@@ -272,6 +272,8 @@ jobs:
             expect: "tests/db/0029_perfil_inversionista_actividad.sql: todas las pruebas pasaron (ROLLBACK)"
           - suite: 0030_divisas_usd
             expect: "tests/db/0030_divisas_usd.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0031_eventos_corporativos
+            expect: "tests/db/0031_eventos_corporativos.sql: todas las pruebas pasaron (ROLLBACK)"
     services:
       postgres:
         image: postgres:16

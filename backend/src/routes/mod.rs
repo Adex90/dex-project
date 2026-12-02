@@ -105,6 +105,7 @@
 mod aml;
 mod auth;
 mod boveda;
+mod divisas;
 mod extraccion;
 mod ifpe;
 mod kyc;
@@ -159,7 +160,8 @@ pub fn router(estado: AppState) -> Router {
         .merge(aml::rutas(estado.clone()))
         .merge(boveda::rutas())
         .merge(mercado::rutas())
-        .merge(patrimonio::rutas());
+        .merge(patrimonio::rutas())
+        .merge(divisas::rutas());
     let api = limites::aplicar(api, &por_ip.api)
         .merge(limites::aplicar(spei::webhooks().merge(kyc::webhooks()), &por_ip.webhook));
 
