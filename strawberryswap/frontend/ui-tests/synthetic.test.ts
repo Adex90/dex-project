@@ -75,4 +75,7 @@ test("signed figures use a true minus sign", () => {
   assert.equal(fmtSigned(12.345), "+12.35");
   assert.equal(fmtSigned(-1_234.5), "−1,234.50");
   assert.equal(fmtSigned(0), "0.00");
+  assert.equal(fmtSigned(0.004), "0.00", "rounds to zero: no sign");
+  assert.equal(fmtSigned(-0.004), "0.00");
+  assert.equal(fmtSigned(0.005), "+0.01");
 });

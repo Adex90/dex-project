@@ -10,6 +10,8 @@ import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IconClock, IconFlip, IconSettings, IconShield, IconStocks, IconZap } from "@/components/ui/icons";
 import { Card, Notice, Row, Segmented, Skeleton, StatusDot, TabPanel, Tag, TokenSelect } from "@/components/ui/primitives";
 import { useWalletModal } from "@/components/wallet/WalletModal";
+import { useGlider, usePresence } from "@/hooks/useMotion";
+import { pulse } from "@/lib/motion";
 
 const SLIPPAGE_PRESETS = [10, 50, 100] as const; // bps
 
@@ -66,6 +68,12 @@ export function SwapCard({ className = "" }: { className?: string }) {
   const [slippage, setSlippage] = useState("50");
   const [minutes, setMinutes] = useState("30");
   const [showSettings, setShowSettings] = useState(false);
+  const settingsPanel = usePresence(showSettings, 180);
+  const amountInput = useRef<HTMLInputElement>(null);
+  const slipInput = useRef<HTMLInputElement>(null);
+  const presetHost = useRef<HTMLSpanElement>(null);
+  const presetGlider = useRef<HTMLSpanElement>(null);
+  useGlider(presetHost, presetGlider, [slippage, settingsPanel.mounted]);
   const [orderType, setOrderType] = useState<OrderType>("swap");
   const [answered, setAnswered] = useState<string>();
 
@@ -149,26 +157,30 @@ export function SwapCard({ className = "" }: { className?: string }) {
       <p className="mb-4 px-1 text-sm text-lavender">{ORDER_TYPES.find((o) => o.value === orderType)?.subtitle}</p>
 
       <TabPanel idPrefix="order" value="swap" active={orderType === "swap"}>
-      {showSettings ? (
-        <div id="swap-settings" className="card-inset mb-4 animate-fade-in space-y-3">
+      {settingsPanel.mounted ? (
+        <div id="swap-settings" data-state={settingsPanel.state} className="reveal card-inset mb-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold">Max slippage</span>
             <div className="flex items-center gap-1.5">
-              <span role="group" aria-label="Slippage presets" className="tabs">
+              <span ref={presetHost} role="group" aria-label="Slippage presets" className="tabs glide-host">
+                <span ref={presetGlider} aria-hidden className="glider glider-strawberry" />
                 {SLIPPAGE_PRESETS.map((p) => (
                   <button
                     key={p}
                     type="button"
                     aria-pressed={slippage === String(p)}
-                    onClick={() => setSlippage(String(p))}
-                    className={`tab num !px-2.5 !py-1 ${slippage === String(p) ? "tab-on" : "tab-off"}`}
+                    onClick={() => {
+                      setSlippage(String(p));
+                      pulse(slipInput.current);
+                    }}
+                    className={`tab num !px-2.5 !py-1 ${slippage === String(p) ? "tab-on glide-on" : "tab-off"}`}
                   >
                     {p / 100}%
                   </button>
                 ))}
               </span>
               <label className="flex items-center gap-1.5">
-                <input className="field-sm !w-20 text-right" inputMode="numeric" value={slippage} onChange={(e) => setSlippage(e.target.value)} aria-label="Slippage in basis points" />
+                <input ref={slipInput} className="field-sm !w-20 text-right" inputMode="numeric" value={slippage} onChange={(e) => setSlippage(e.target.value)} aria-label="Slippage in basis points" />
                 <span className="text-xs text-haze">bps</span>
               </label>
             </div>
@@ -188,7 +200,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
 
       {/* -------------------------------------------------------------------------------------------- you sell */}
       <div className="relative">
-        <div className="card-inset">
+        <div className="input-well">
           <div className="mb-2 flex items-center justify-between text-sm">
             <span className="font-semibold text-lavender">You sell</span>
             <span className="text-haze">
@@ -199,7 +211,14 @@ export function SwapCard({ className = "" }: { className?: string }) {
                 <span className="num text-lavender">{unlocked ? fmt(balances[dir]) : "—"}</span>
               )}
               {unlocked && balances[dir] > 0n ? (
-                <button type="button" className="btn-accent ml-2 !px-2 !py-0.5 text-xs" onClick={() => setAmount(formatUnits(balances[dir], 18))}>
+                <button
+                  type="button"
+                  className="btn-accent ml-2 !px-2 !py-0.5 text-xs"
+                  onClick={() => {
+                    setAmount(formatUnits(balances[dir], 18));
+                    pulse(amountInput.current);
+                  }}
+                >
                   MAX
                 </button>
               ) : null}
@@ -207,7 +226,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
           </div>
           <div ref={sellRow} className="flex items-center gap-3">
             <TokenSelect value={dir} options={tokenOptions} onChange={(v) => setDir(v)} ariaLabel="Asset to sell" />
-            <input className="field text-right" inputMode="decimal" placeholder="0.0" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount to sell" />
+            <input ref={amountInput} className="field text-right" inputMode="decimal" placeholder="0.0" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount to sell" />
           </div>
         </div>
 

@@ -2,6 +2,7 @@
 
 import { chain, config } from "@/lib/config";
 import { useSettings } from "@/components/settings/Settings";
+import { Tooltip } from "@/components/ui/motion";
 
 /**
  * The trusted-bootstrap disclosure, at the top of every page of a testnet build (config.testnet). It cannot be
@@ -53,8 +54,8 @@ export function TestnetBadge() {
   const { t } = useSettings();
   if (!config.testnet) return null;
   return (
-    <span title={`${t("testnet.oracle")} ${t("testnet.keys")} ${t("testnet.tokens")}`} className="tag-blush shrink-0 uppercase tracking-wider">
-      {t("testnet.badge")}
-    </span>
+    <Tooltip content={`${t("testnet.oracle")} ${t("testnet.keys")} ${t("testnet.tokens")}`} side="bottom" className="shrink-0">
+      <span className="tag-blush shrink-0 uppercase tracking-wider">{t("testnet.badge")}</span>
+    </Tooltip>
   );
 }

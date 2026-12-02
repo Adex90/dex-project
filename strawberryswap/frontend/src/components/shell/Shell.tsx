@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useRef } from "react";
 import { chain } from "@/lib/config";
 import { useApp } from "@/components/AppState";
 import { SettingsMenu, useSettings } from "@/components/settings/Settings";
 import { IconEarn, IconPortfolio, IconStocks, IconTrade, IconWallet } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/Mascot";
+import { Tooltip } from "@/components/ui/motion";
 import { Addr } from "@/components/ui/primitives";
+import { useGlider } from "@/hooks/useMotion";
 import { TestnetBadge } from "@/components/shell/TestnetBanner";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 
@@ -36,7 +39,7 @@ function WalletButton() {
             {t("header.switch")}
           </button>
         ) : null}
-        <button type="button" onClick={openWallet} title={wallet.account} className="chip shrink-0 text-ink">
+        <button type="button" onClick={openWallet} className="chip shrink-0 text-ink">
           <span className={`dot ${wallet.chainOk ? "bg-mint" : "bg-blush"}`} aria-hidden />
           <Addr value={wallet.account} />
         </button>
@@ -55,6 +58,10 @@ export function AppHeader() {
   const { wallet } = useApp();
   const { t } = useSettings();
   const active = useActive();
+  const path = usePathname();
+  const nav = useRef<HTMLElement>(null);
+  const glider = useRef<HTMLSpanElement>(null);
+  useGlider(nav, glider, [path, t]);
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-plum-950">
       {/* Wider than the page content (as on most trading venues), so the brand, the four tabs, the network, settings
@@ -65,11 +72,12 @@ export function AppHeader() {
         </Link>
         <TestnetBadge />
 
-        <nav aria-label="Main" className="tabs ml-2 hidden shrink-0 lg:flex xl:ml-4">
+        <nav ref={nav} aria-label="Main" className="tabs glide-host ml-2 hidden shrink-0 lg:flex xl:ml-4">
+          <span ref={glider} aria-hidden className="glider glider-strawberry" />
           {TABS.map(({ href, label, short, Icon }) => {
             const on = active(href);
             return (
-              <Link key={href} href={href} aria-current={on ? "page" : undefined} className={`tab px-4 ${on ? "tab-on" : "tab-off"}`}>
+              <Link key={href} href={href} aria-current={on ? "page" : undefined} className={`tab px-4 ${on ? "tab-on glide-on" : "tab-off"}`}>
                 <Icon className="h-4 w-4" />
                 <span className="2xl:hidden">{t(short)}</span>
                 <span className="hidden 2xl:inline">{t(label)}</span>
@@ -81,13 +89,12 @@ export function AppHeader() {
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {/* The network, from 1360 px up (where every language still fits on one line); while the wallet is on another
               network, the Switch button takes its place. */}
-          <span
-            className={`chip hidden cursor-default ${wallet.account && !wallet.chainOk ? "" : "min-[1360px]:inline-flex"}`}
-            title="Network this build talks to"
-          >
-            <span className="dot bg-haze" aria-hidden />
-            <span className="num">{chain.name} · {chain.id}</span>
-          </span>
+          <Tooltip content="The network this build talks to" side="bottom" className={`hidden ${wallet.account && !wallet.chainOk ? "" : "min-[1360px]:inline-flex"}`}>
+            <span className="chip cursor-default">
+              <span className="dot bg-haze" aria-hidden />
+              <span className="num">{chain.name} · {chain.id}</span>
+            </span>
+          </Tooltip>
           <SettingsMenu />
           <WalletButton />
         </div>
@@ -114,10 +121,15 @@ export function AppHeader() {
 export function BottomNav() {
   const active = useActive();
   const { t } = useSettings();
+  const path = usePathname();
+  const bar = useRef<HTMLDivElement>(null);
+  const glider = useRef<HTMLSpanElement>(null);
+  useGlider(bar, glider, [path]);
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 lg:hidden">
       <div className="pb-safe mx-auto max-w-md px-3">
-        <div className="mb-1 grid grid-cols-4 gap-1 rounded-2xl border border-line bg-plum-900 p-1.5">
+        <div ref={bar} className="glide-host relative mb-1 grid grid-cols-4 gap-1 rounded-2xl border border-line bg-plum-900 p-1.5">
+          <span ref={glider} aria-hidden className="glider glider-strawberry !rounded-xl" />
           {TABS.map(({ href, short, label, Icon }) => {
             const on = active(href);
             return (
@@ -127,7 +139,7 @@ export function BottomNav() {
                 aria-label={t(label)}
                 aria-current={on ? "page" : undefined}
                 className={`focus-ring flex flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-semibold transition-[background-color,color,box-shadow] duration-150 ${
-                  on ? "bg-strawberry text-plum-950 shadow-cta" : "text-lavender hover:bg-plum-800 hover:text-ink"
+                  on ? "glide-on bg-strawberry text-plum-950 shadow-cta" : "text-lavender hover:bg-white/[0.05] hover:text-ink"
                 }`}
               >
                 <Icon className="h-5 w-5" />

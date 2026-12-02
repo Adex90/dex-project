@@ -5,6 +5,8 @@ import type { IntentView, OwnedNoteView } from "@/zk/engine";
 import { useApp, useSymbols } from "@/components/AppState";
 import { IconClock, IconLock } from "@/components/ui/icons";
 import { Card, CardHeader, Loading, Skeleton, Tag, TokenIcon, type TagTone } from "@/components/ui/primitives";
+import { useListPresence, type PresenceState } from "@/hooks/useMotion";
+import type { ReactNode } from "react";
 
 export const when = (unix: bigint): string => new Date(Number(unix) * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
@@ -12,14 +14,31 @@ const STATE_TONE: Record<string, TagTone> = { settled: "mint", refunded: "blush"
 
 const rowCls = "flex items-center justify-between gap-3 rounded-xl border border-line bg-plum-900 px-3 py-2.5";
 
+/**
+ * A list row. Without `state` it is a plain row (lists that do not animate); with it, the row opens and collapses
+ * (height and opacity) as it joins or leaves the list, the gap below it collapsing too.
+ */
+function RowShell({ state, children }: { state?: PresenceState; children: ReactNode }) {
+  if (!state) return <li className={rowCls}>{children}</li>;
+  return (
+    <li className="collapse-y" data-state={state}>
+      <div>
+        <div className="pb-2">
+          <div className={rowCls}>{children}</div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 /** One intent row: "<value> <sold> → ≥ <minOut> <bought>" plus its state (the relay's view while still open). */
-export function IntentRow({ i }: { i: IntentView }) {
+export function IntentRow({ i, state }: { i: IntentView; state?: PresenceState }) {
   const { swapper } = useApp();
   const sym = useSymbols();
   const t = swapper.tracked.find((x) => x.commitment === i.commitment);
   const label = i.state === "created" ? (t ? `relay: ${t.state}` : "on-chain · not yet sent to a relay") : i.state;
   return (
-    <li className={rowCls}>
+    <RowShell state={state}>
       <span className="flex min-w-0 items-center gap-2">
         <TokenIcon symbol={sym(i.dir)} size={22} />
         <span className="num min-w-0 truncate text-sm">
@@ -33,15 +52,15 @@ export function IntentRow({ i }: { i: IntentView }) {
           until {when(i.deadline)}
         </span>
       </span>
-    </li>
+    </RowShell>
   );
 }
 
 /** One shielded note; with `onWithdraw` it carries the unshield action. */
-export function NoteRow({ n, onWithdraw, disabled }: { n: OwnedNoteView; onWithdraw?: () => void; disabled?: boolean }) {
+export function NoteRow({ n, onWithdraw, disabled, state }: { n: OwnedNoteView; onWithdraw?: () => void; disabled?: boolean; state?: PresenceState }) {
   const sym = useSymbols();
   return (
-    <li className={rowCls}>
+    <RowShell state={state}>
       <span className="flex min-w-0 items-center gap-2">
         <TokenIcon symbol={sym(n.assetId)} size={22} />
         <span className="num min-w-0 truncate text-sm">
@@ -53,7 +72,7 @@ export function NoteRow({ n, onWithdraw, disabled }: { n: OwnedNoteView; onWithd
           Withdraw
         </button>
       ) : null}
-    </li>
+    </RowShell>
   );
 }
 
@@ -64,6 +83,8 @@ export function OrdersCard({ className = "" }: { className?: string }) {
   const unlocked = w.phase === "ready" || w.phase === "syncing";
   const unspent = (w.wallet?.notes ?? []).filter((n) => !n.spent);
   const intents = w.wallet?.intents ?? [];
+  const intentRows = useListPresence(intents, (i) => i.commitment.toString());
+  const noteRows = useListPresence(unspent, (n) => n.commitment.toString());
 
   return (
     <Card className={className} aria-labelledby="orders-title">
@@ -94,10 +115,10 @@ export function OrdersCard({ className = "" }: { className?: string }) {
         <div className="space-y-5 animate-fade-in">
           <section>
             <h3 className="eyebrow mb-2">Intents</h3>
-            {intents.length > 0 ? (
-              <ul className="space-y-2">
-                {intents.map((i) => (
-                  <IntentRow key={i.commitment.toString()} i={i} />
+            {intentRows.length > 0 ? (
+              <ul>
+                {intentRows.map(({ key, item, state }) => (
+                  <IntentRow key={key} i={item} state={state} />
                 ))}
               </ul>
             ) : (
@@ -106,10 +127,10 @@ export function OrdersCard({ className = "" }: { className?: string }) {
           </section>
           <section>
             <h3 className="eyebrow mb-2">Shielded notes</h3>
-            {unspent.length > 0 ? (
-              <ul className="space-y-2">
-                {unspent.map((n) => (
-                  <NoteRow key={n.commitment.toString()} n={n} disabled={!canAct || n.reserved} onWithdraw={() => void swapper.withdraw(n.commitment)} />
+            {noteRows.length > 0 ? (
+              <ul>
+                {noteRows.map(({ key, item, state }) => (
+                  <NoteRow key={key} n={item} state={state} disabled={!canAct || item.reserved || state === "closed"} onWithdraw={() => void swapper.withdraw(item.commitment)} />
                 ))}
               </ul>
             ) : (

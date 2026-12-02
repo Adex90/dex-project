@@ -7,6 +7,7 @@ import { useSettings } from "@/components/settings/Settings";
 import { IconDiscord, IconGitHub, IconTelegram, IconX } from "@/components/ui/brandIcons";
 import { IconArrowRight } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/Mascot";
+import { Flash, Tooltip } from "@/components/ui/motion";
 import { Skeleton, TokenIcon } from "@/components/ui/primitives";
 
 // Every destination is real: the repository, its docs and audit report, and its issue tracker. Change them here.
@@ -90,13 +91,15 @@ function BerryPriceBadge() {
   const note = price === undefined ? undefined : fiat === "USD" ? t("fiat.peg", { stable }) : t("fiat.noRate", { fiat });
   return (
     <div className="flex items-center gap-1 self-start rounded-xl border border-line bg-plum-850 py-1 pl-2 pr-1 sm:self-auto">
-      <span className="flex items-center gap-2 pr-2" title={note}>
+      <span className="flex items-center gap-2 pr-2">
         <TokenIcon symbol="BERRY" size={28} />
         {text ? (
-          <span className="num text-sm font-semibold text-ink">
-            <span className="sr-only">{t("footer.price")}: </span>
-            {text}
-          </span>
+          <Tooltip content={note}>
+            <span className="num text-sm font-semibold text-ink">
+              <span className="sr-only">{t("footer.price")}: </span>
+              <Flash value={price}>{text}</Flash>
+            </span>
+          </Tooltip>
         ) : app?.pool.configured && !app.pool.error ? (
           <Skeleton className="h-4 w-16" />
         ) : null}
@@ -152,7 +155,7 @@ export function SiteFooter({ withBottomNav = false }: { withBottomNav?: boolean 
                     rel="noopener noreferrer"
                     aria-label={t("footer.socialOn", { name })}
                     title={name}
-                    className="icon-btn h-9 w-9 border border-line bg-plum-850 hover:border-line-strong hover:bg-plum-800"
+                    className="icon-btn lift h-9 w-9 border border-line bg-plum-850"
                   >
                     <Icon />
                   </a>

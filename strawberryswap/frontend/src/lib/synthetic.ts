@@ -190,5 +190,7 @@ export function fmtIndex(x: number, decimals = INDEX_DECIMALS): string {
 
 export function fmtSigned(x: number, decimals = 2): string {
   const s = fmtIndex(Math.abs(x), decimals);
-  return x > 0 ? `+${s}` : x < 0 ? `−${s}` : s;
+  // Anything that rounds to zero is shown as zero, unsigned (never "+0.00").
+  if (!(Math.abs(x) >= 0.5 * 10 ** -decimals)) return s;
+  return x > 0 ? `+${s}` : `−${s}`;
 }

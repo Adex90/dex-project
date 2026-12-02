@@ -4,6 +4,7 @@ import type { Metadata, Viewport } from "next";
 import "@/styles/globals.css";
 import { SettingsProvider } from "@/components/settings/Settings";
 import { TestnetBanner } from "@/components/shell/TestnetBanner";
+import { MotionRoot } from "@/components/ui/motion";
 
 export const metadata: Metadata = {
   title: "StrawberrySwap — zero-fee private dark pool",
@@ -35,6 +36,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="dark">
       <body>
+        {/* Press and ripple feedback on every control (one document-level listener; nothing under reduced motion). */}
+        <MotionRoot />
         <SettingsProvider>
           {/* Every page of a testnet build opens with the trusted-bootstrap disclosure (not dismissible). */}
           <TestnetBanner />
