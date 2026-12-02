@@ -70,7 +70,10 @@ broadcast ◄── checked: same tx, signed by the vault ◄── vault (Unix 
 1. **Read** the chain in one batched request, within 80 ms. A late or failed read skips the tick.
 2. **The transaction in flight.** While one waits for its receipt, nothing else is planned. It is settled by:
    * its receipt (`MINED`);
-   * another transaction spending its nonce (`nonce_spent`);
+   * its nonce being spent with still no receipt for it 3 s after a read first showed the nonce move (`nonce_spent`):
+     another transaction replaced it, or the node lags by more than that. The engine waits those 3 s because a node
+     can count a block's nonces before it serves that block's receipts: the requests of one batched read are not
+     answered from one snapshot (anvil can serve them concurrently, and a load-balanced RPC from two nodes);
    * the node not knowing it 3 s after the broadcast (`tx_dropped`: the nonce is reused).
 
    The next nonce never goes below what the engine knows it spent, even when the node lags. A pending transaction from
