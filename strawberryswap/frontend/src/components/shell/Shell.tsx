@@ -32,11 +32,11 @@ function WalletButton() {
     return (
       <span className="flex items-center gap-2">
         {!wallet.chainOk ? (
-          <button className="btn-secondary hidden !rounded-lg !px-3 !py-1.5 text-blush sm:inline-flex" onClick={() => void wallet.switchChain()}>
+          <button className="btn-secondary hidden whitespace-nowrap !rounded-lg !px-3 !py-1.5 text-blush xl:inline-flex" onClick={() => void wallet.switchChain()}>
             {t("header.switch")}
           </button>
         ) : null}
-        <button type="button" onClick={openWallet} title={wallet.account} className="chip text-ink">
+        <button type="button" onClick={openWallet} title={wallet.account} className="chip shrink-0 text-ink">
           <span className={`dot ${wallet.chainOk ? "bg-mint" : "bg-blush"}`} aria-hidden />
           <Addr value={wallet.account} />
         </button>
@@ -57,27 +57,34 @@ export function AppHeader() {
   const active = useActive();
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-plum-950">
-      <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2.5 sm:gap-3 sm:px-6">
-        <Link href="/" aria-label="StrawberrySwap home" className="focus-ring rounded-lg">
+      {/* Wider than the page content (as on most trading venues), so the brand, the four tabs, the network, settings
+          and the wallet all fit on one line from 1024 px up without anything shrinking or clipping. */}
+      <div className="mx-auto flex max-w-[90rem] items-center gap-2 px-4 py-2.5 sm:gap-3 sm:px-6">
+        <Link href="/" aria-label="StrawberrySwap home" className="focus-ring shrink-0 rounded-lg">
           <Logo compact />
         </Link>
         <TestnetBadge />
 
-        <nav aria-label="Main" className="tabs ml-4 hidden lg:flex">
+        <nav aria-label="Main" className="tabs ml-2 hidden shrink-0 lg:flex xl:ml-4">
           {TABS.map(({ href, label, short, Icon }) => {
             const on = active(href);
             return (
               <Link key={href} href={href} aria-current={on ? "page" : undefined} className={`tab px-4 ${on ? "tab-on" : "tab-off"}`}>
                 <Icon className="h-4 w-4" />
-                <span className="xl:hidden">{t(short)}</span>
-                <span className="hidden xl:inline">{t(label)}</span>
+                <span className="2xl:hidden">{t(short)}</span>
+                <span className="hidden 2xl:inline">{t(label)}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2">
-          <span className="chip hidden cursor-default 2xl:inline-flex" title="Network this build talks to">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {/* The network, from 1360 px up (where every language still fits on one line); while the wallet is on another
+              network, the Switch button takes its place. */}
+          <span
+            className={`chip hidden cursor-default ${wallet.account && !wallet.chainOk ? "" : "min-[1360px]:inline-flex"}`}
+            title="Network this build talks to"
+          >
             <span className="dot bg-haze" aria-hidden />
             <span className="num">{chain.name} · {chain.id}</span>
           </span>
@@ -89,7 +96,7 @@ export function AppHeader() {
       {wallet.account && !wallet.chainOk ? (
         <div role="alert" className="flex items-center justify-center gap-3 border-t border-blush/20 bg-blush/[0.08] px-4 py-2 text-center text-sm text-blush">
           <span>{t("header.wrongNetwork", { chain: chain.name })}</span>
-          <button className="btn-secondary !rounded-lg !px-3 !py-1 text-xs text-blush sm:hidden" onClick={() => void wallet.switchChain()}>
+          <button className="btn-secondary shrink-0 !rounded-lg !px-3 !py-1 text-xs text-blush xl:hidden" onClick={() => void wallet.switchChain()}>
             {t("header.switch")}
           </button>
         </div>

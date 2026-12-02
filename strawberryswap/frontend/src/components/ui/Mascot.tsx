@@ -3,9 +3,18 @@
  * static export). A flat strawberry with a dark visor, mint "happy" eyes, circuit-trace seeds and an antenna. Solid
  * fills only, like the rest of the interface.
  */
-export function Mascot({ className = "h-10 w-10", title }: { className?: string; title?: string }) {
+export function Mascot({ className = "h-10 w-10", title, float = false }: { className?: string; title?: string; float?: boolean }) {
+  // `float`: a slow 6px drift up and down (3.2 s, ease-in-out), for the landing hero; still under reduced motion.
+  const motion = float ? " animate-float motion-reduce:animate-none" : "";
   return (
-    <svg viewBox="0 0 120 124" className={className} role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true} focusable={false}>
+    <svg
+      viewBox="0 0 120 124"
+      className={`${className}${motion}`}
+      role={title ? "img" : undefined}
+      aria-label={title}
+      aria-hidden={title ? undefined : true}
+      focusable={false}
+    >
       {/* antenna */}
       <path d="M60 22 V11" stroke="#00c46a" strokeWidth="2.6" strokeLinecap="round" />
       <circle cx="60" cy="8" r="3.8" fill="#ff2e63" />

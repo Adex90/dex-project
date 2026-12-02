@@ -11,10 +11,10 @@
     "prepare:zk": "node scripts/prepare-zk.mjs",
     "prebuild": "node scripts/prepare-zk.mjs",
     "test:zk": "tsx --test zk-tests/golden.test.ts zk-tests/engine.test.ts zk-tests/automator.test.ts",
-    "test:zk:proofs": "tsx --test zk-tests/proving.test.ts"
+    "test:zk:proofs": "tsx --test zk-tests/proving.test.ts",
+    "test:unit": "tsx --test ui-tests/synthetic.test.ts"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "lightweight-charts": "^5.2.1",
     "next": "^15.1.0",
     "poseidon-lite": "^0.3.0",

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { bpsToPct, fmt, parseAmount } from "@/lib/format";
 import { useApp } from "@/components/AppState";
-import { IconChevron, IconVault } from "@/components/ui/icons";
+import { IconChevron, IconLock, IconVault } from "@/components/ui/icons";
 import { Addr, Card, Loading, Notice, PreLaunch, Reveal, Row, Skeleton, TokenIcon } from "@/components/ui/primitives";
 
 const WAD = 10n ** 18n;
@@ -125,7 +125,12 @@ export function VaultCard() {
                   <Row label="Accrued perf. fee">
                     <span className={`num ${inProfit ? "text-blush" : ""}`}>{fmt(s?.pendingFee)} {inProfit ? "· accruing" : "· none due"}</span>
                   </Row>
-                  <Row label="Manager withdrawal"><span className="text-mint">none: no such function</span></Row>
+                  <Row label="Manager withdrawal">
+                    <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                      <IconLock aria-hidden className="h-3.5 w-3.5 text-zinc-500" />
+                      none: no such function
+                    </span>
+                  </Row>
                 </div>
               </div>
 

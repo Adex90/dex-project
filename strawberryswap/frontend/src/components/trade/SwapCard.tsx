@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import { useElapsed } from "@/hooks/useProver";
 import { config } from "@/lib/config";
@@ -50,6 +50,19 @@ export function SwapCard({ className = "" }: { className?: string }) {
 
   const [dir, setDir] = useState<0 | 1>(0);
   const [amount, setAmount] = useState("");
+  // The flip: its arrows turn half a turn per click; the two token rows slide into each other's place.
+  const [turns, setTurns] = useState(0);
+  const sellRow = useRef<HTMLDivElement>(null);
+  const buyRow = useRef<HTMLDivElement>(null);
+  const shownDir = useRef(dir);
+  useEffect(() => {
+    if (shownDir.current === dir) return;
+    shownDir.current = dir;
+    if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const timing = { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
+    sellRow.current?.animate?.([{ opacity: 0.35, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], timing);
+    buyRow.current?.animate?.([{ opacity: 0.35, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }], timing);
+  }, [dir]);
   const [slippage, setSlippage] = useState("50");
   const [minutes, setMinutes] = useState("30");
   const [showSettings, setShowSettings] = useState(false);
@@ -179,7 +192,12 @@ export function SwapCard({ className = "" }: { className?: string }) {
           <div className="mb-2 flex items-center justify-between text-sm">
             <span className="font-semibold text-lavender">You sell</span>
             <span className="text-haze">
-              Shielded <span className="num text-lavender">{unlocked ? fmt(balances[dir]) : "—"}</span>
+              Shielded{" "}
+              {unlocked && !w.wallet ? (
+                <Skeleton className="inline-block h-4 w-16 align-middle" />
+              ) : (
+                <span className="num text-lavender">{unlocked ? fmt(balances[dir]) : "—"}</span>
+              )}
               {unlocked && balances[dir] > 0n ? (
                 <button type="button" className="btn-accent ml-2 !px-2 !py-0.5 text-xs" onClick={() => setAmount(formatUnits(balances[dir], 18))}>
                   MAX
@@ -187,7 +205,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
               ) : null}
             </span>
           </div>
-          <div className="flex items-center gap-3">
+          <div ref={sellRow} className="flex items-center gap-3">
             <TokenSelect value={dir} options={tokenOptions} onChange={(v) => setDir(v)} ariaLabel="Asset to sell" />
             <input className="field text-right" inputMode="decimal" placeholder="0.0" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount to sell" />
           </div>
@@ -197,11 +215,14 @@ export function SwapCard({ className = "" }: { className?: string }) {
         <div className="relative z-10 -my-3 flex justify-center">
           <button
             type="button"
-            onClick={() => setDir((d) => (d === 0 ? 1 : 0))}
+            onClick={() => {
+              setDir((d) => (d === 0 ? 1 : 0));
+              setTurns((t) => t + 1);
+            }}
             aria-label="Flip assets"
             className="focus-ring grid h-10 w-10 place-items-center rounded-xl border-4 border-plum-850 bg-plum-500 text-ink shadow-accent transition-[background-color,box-shadow] duration-150 hover:bg-plum-400 hover:shadow-accent-hover"
           >
-            <IconFlip />
+            <IconFlip className="transition-transform duration-300 ease-out motion-reduce:transition-none" style={{ transform: `rotate(${turns * 180}deg)` }} />
           </button>
         </div>
 
@@ -211,7 +232,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
             <span className="font-semibold text-lavender">You receive</span>
             <span className="text-haze">indicative curve quote</span>
           </div>
-          <div className="flex items-center gap-3">
+          <div ref={buyRow} className="flex items-center gap-3">
             <TokenSelect value={other} options={tokenOptions} onChange={(v) => setDir(v === 0 ? 1 : 0)} ariaLabel="Asset to buy" />
             <div className="flex h-9 min-w-0 flex-1 items-center justify-end">
               {quoting ? (

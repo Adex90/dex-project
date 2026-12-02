@@ -200,22 +200,36 @@ A mobile-first rebuild of the UI (presentation only: every hook, ABI, `lib/` and
 | Route | Screen |
 |---|---|
 | `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw); live pool stats; market trackers |
-| `/stocks/` | Market trackers and the synthetic-RWA explainer |
+| `/stocks/` | Synthetic markets (NVDA, AAPL, SPY, QQQ, XAU, WTI) behind All / Stocks / ETFs / Commodities filters, the selected market's chart, a synthetic position card (long or short with USDB collateral) and the open positions, on a simulated testnet oracle |
 | `/earn/` | Strategy vault list card (NAV, high-water mark, share price, deposit / redeem / settle); Sovereign Bank products behind a Demand / Time segmented control |
 | `/portfolio/` | Overview, Liquidity and History tabs over the shielded wallet and the vault position |
 
 * **Shared state.** The `(app)` layout calls the existing hooks once (`components/AppState.tsx`), so an unlocked wallet and an
   in-flight proof survive switching tabs; the sticky bottom navigation (desktop: header tabs) is client-side, and
-  the page keeps 96px of bottom padding while it shows, so no card ends underneath it. The HOT ticker under the
-  header is a static strip that scrolls sideways (touch, trackpad, shift + wheel, arrow keys); no item is ever cut short.
-* **No invented numbers.** Prices come only from the chain. The vault's green/red figure is its share price against the 1.00
-  start. SPY and NVDA show *feed pending* until a zk-DECO price feed exists; the bank shows its contract terms but no
+  the page keeps 96px of bottom padding while it shows, so no card ends underneath it. The header is wider than the
+  page content, so the brand, the tabs, the network, settings and the wallet fit on one line from 1024 px up (checked in
+  English and Spanish, with and without a wrong-network warning).
+* **HOT ticker** (`components/shell/HotTicker.tsx`). A continuous marquee: the items are repeated end to end so the loop
+  has no gap, and the strip moves by advancing a real scroll position, so touch, trackpad, shift + wheel and the arrow keys
+  still scroll it by hand. It eases to a stop under the pointer, while it has focus and for a moment after a manual
+  scroll; a pause button stops it for good, and with "reduce motion" it does not move at all.
+* **No invented numbers on chain screens.** The pool, the vault, the wallet and the footer price come only from the chain.
+  The vault's green/red figure is its share price against the 1.00 start; the bank shows its contract terms but no
   actions, because this build has no bank address.
+* **Synthetic markets on a simulated testnet oracle** (`lib/synthetic.ts`, `components/stocks/`). No contract in this
+  build prices stocks, ETFs or commodities, so their index is a deterministic simulation: a pure function of the market and
+  the time (bounded waves plus smooth noise), the same in every browser at the same moment, so history and live ticks
+  agree. Every such figure is tagged *simulated*, on Stocks & RWAs, in the Trade market strip and in the ticker. A
+  position is one side of a fully collateralised pair on a capped index: 1×, worth between 0 and twice its collateral (a
+  long caps at twice the entry index, where a short is worth nothing), 0.00 % retail fee. No synthetic-market contract
+  is deployed either, so execution is simulated: positions are kept in this browser per chain and account, and no funds
+  move. `npm run test:unit` checks the simulator's determinism, bounds and continuity and the payoff caps.
 * **Market chart** (`components/markets/`). TradingView-style candles or line, 1m to 1D, OHLC under the crosshair, built on
   [lightweight-charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0; loaded on demand, attribution shown).
   History is the pool's own `spotPrice()` read at every block that emitted `Sync` in the last ~50,000 blocks (exact on
   anvil and archive RPCs; a node without historical state falls back to live points), then a live point per 12 s poll.
-  The price only moves when reserves move, so a bucket without a change is a muted flat bar.
+  The price only moves when reserves move, so a bucket without a change is a muted flat bar. The same chart draws a
+  synthetic market's simulated index (with its exact 24 h change) on Stocks & RWAs and in the Trade market strip.
 * **Wallet sheet** (`components/wallet/`). Browser wallet (named via EIP-6963, inline icons only), the native Shielded Wallet
   (connect, then unlock with one signature), hardware signers through the browser wallet, and WalletConnect shown as not in
   this build: it would route through a third-party relay. Focus is trapped, Esc closes, phones get a bottom sheet.
@@ -227,18 +241,26 @@ A mobile-first rebuild of the UI (presentation only: every hook, ABI, `lib/` and
     gradients, ambient glows, blur or hover lift;
   * only actions glow: the primary action and the active tab or filter are solid strawberry `#FF2E63`, and accented
     quick actions (flip, MAX, rescan, an open toggle) are solid deep purple;
-  * every figure is Inter with tabular digits and a plain zero, the chart's canvas axes included
-    (`scripts/build-tabular-font.py` remaps Inter's `tnum` glyphs as its default digits, because canvas text cannot turn
-    on OpenType features); JetBrains Mono is kept for `0x…` addresses and hashes only, all rendered by the `Addr`
-    component (shortened as `0x7099…79C8`, the full value in its tooltip);
+  * every figure, address and hash is Inter with tabular digits and a plain, unslashed zero (`"zero" 0`), the chart's
+    canvas axes included (`scripts/build-tabular-font.py` remaps Inter's `tnum` glyphs as its default digits, because
+    canvas text cannot turn on OpenType features). There is no monospace face: `font-mono` points at the same stack.
+    Addresses go through the `Addr` component (shortened as `0x7099…79C8`, the full value in its tooltip);
   * live states are a 6px dot and plain text, fees and secondary figures plain muted text, list states soft
     rectangular tags, and header chips compact `rounded-lg` rectangles;
   * controls share the header chips' corners: buttons, tabs and toggles are `rounded-lg`, segmented groups, token
     pickers and full-width actions `rounded-xl`, and surfaces `rounded-2xl`; `rounded-full` is left to status dots,
     token icons, step numbers and progress bars;
   * token pickers are a custom dropdown on the card surface, always listing the tokens' symbols (BERRY/USDB until the
-    pool's own symbols load).
-* **Static and private.** Inter (with tabular digits) and JetBrains Mono are bundled with the export (OFL-1.1), the mascot
+    pool's own symbols load);
+  * standing disclosures that are not alerts (development proving keys, the simulated markets) are `SurfaceNote`s: a 3 %
+    white fill, a 6 % white hairline and muted neutral text;
+  * loading data is a `Skeleton` shaped like it, a flat plum fill breathing between two card surfaces (no shimmer
+    gradient): ticker items, pool reserves and spot price, the chart, wallet balances and rows, private orders, the vault
+    and the portfolio never flash `0.0` or `—` while they load;
+  * motion is small and purposeful: the landing mascot floats 6 px up and down (3.2 s), the swap's flip arrows turn half a
+    turn per click while the two token rows slide into each other's place, and everything stops under
+    `prefers-reduced-motion`.
+* **Static and private.** Inter (with tabular digits) is bundled with the export (OFL-1.1), the mascot
   and token icons are inline SVG: the export still talks only to the configured RPC and relay (`verify:static`, e2e).
 * **Accessible.** Text meets WCAG AA on every surface (labels on strawberry fills are plum-950, 5.7:1; white would be
   3.6:1), the token dropdown is a listbox driven by arrow keys, Home/End, Enter and Escape, tabs are ARIA tablists, and
