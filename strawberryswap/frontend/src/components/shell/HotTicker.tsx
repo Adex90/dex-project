@@ -6,6 +6,7 @@ import { PAIR_FALLBACK } from "@/components/appStateContext";
 import { sinceStartPct } from "@/components/earn/VaultCard";
 import { useSettings } from "@/components/settings/Settings";
 import { IconFlame, IconPause, IconPlay } from "@/components/ui/icons";
+import { Flash } from "@/components/ui/motion";
 import { Skeleton, StatusDot, TokenIcon } from "@/components/ui/primitives";
 import { useNow, useReducedMotion } from "@/hooks/useUi";
 import { bpsToPct, fmt } from "@/lib/format";
@@ -49,7 +50,9 @@ function Items() {
       >
         {ps ? (
           <>
-            <span className="num text-ink">{fmt(ps.spot, 18, 4)}</span>
+            <Flash value={Number(ps.spot) / 1e18} className="num text-ink">
+              {fmt(ps.spot, 18, 4)}
+            </Flash>
             <StatusDot tone="ok">{t("ticker.live")}</StatusDot>
           </>
         ) : pool.configured && !pool.error ? (
@@ -87,7 +90,9 @@ function Items() {
               <Skeleton className="h-4 w-24" />
             ) : (
               <>
-                <span className="num text-ink">{fmtIndex(indexPrice(m, now))}</span>
+                <Flash value={indexPrice(m, now)} className="num text-ink">
+                  {fmtIndex(indexPrice(m, now))}
+                </Flash>
                 <span className={`num ${change >= 0 ? "text-mint" : "text-berry-soft"}`}>{`${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}</span>
                 <span className="text-[11px] text-haze" title="Simulated testnet oracle, not market data">
                   {t("ticker.simulated")}

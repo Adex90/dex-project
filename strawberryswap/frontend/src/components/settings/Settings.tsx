@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { IconGlobe } from "@/components/ui/icons";
 import { Segmented } from "@/components/ui/primitives";
+import { usePresence } from "@/hooks/useMotion";
 
 export type Lang = "en" | "es";
 export type Fiat = "USD" | "EUR" | "MXN";
@@ -329,6 +330,7 @@ export function useFiat() {
 export function SettingsMenu() {
   const { lang, fiat, setLang, setFiat, t } = useSettings();
   const [open, setOpen] = useState(false);
+  const panel = usePresence(open, 200);
   const panelId = useId();
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -367,12 +369,13 @@ export function SettingsMenu() {
         <IconGlobe className="h-[18px] w-[18px]" />
         <span className="hidden uppercase xl:inline">{lang} · {fiat}</span>
       </button>
-      {open ? (
+      {panel.mounted ? (
         <div
           id={panelId}
           role="dialog"
           aria-label={t("settings.title")}
-          className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] animate-fade-in rounded-2xl border border-line-strong bg-plum-900 p-5"
+          data-state={panel.state}
+          className="pop absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] origin-top-right rounded-2xl border border-line-strong bg-plum-900 p-5"
         >
           <h2 className="text-base font-semibold">{t("settings.title")}</h2>
           <div className="mt-4">

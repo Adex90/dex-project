@@ -3,6 +3,7 @@
 import { bpsToPct, fmt } from "@/lib/format";
 import { useApp } from "@/components/AppState";
 import { IconZap } from "@/components/ui/icons";
+import { Flash } from "@/components/ui/motion";
 import { Card, CardHeader, Notice, PreLaunch, Skeleton, StatTile } from "@/components/ui/primitives";
 
 /** Live pool market data (read-only). Trading itself happens privately through the swap card. */
@@ -43,7 +44,12 @@ export function PoolCard({ className = "" }: { className?: string }) {
           <div className="grid grid-cols-2 gap-3">
             <StatTile label={`Reserve ${s?.symbol0 ?? ""}`} value={fmt(s?.reserve0)} loading={loading} />
             <StatTile label={`Reserve ${s?.symbol1 ?? ""}`} value={fmt(s?.reserve1)} loading={loading} />
-            <StatTile label="Spot" value={fmt(s?.spot, 18, 6)} sub={s ? `${s.symbol1} per ${s.symbol0}` : undefined} loading={loading} />
+            <StatTile
+              label="Spot"
+              value={<Flash value={s ? Number(s.spot) / 1e18 : undefined}>{fmt(s?.spot, 18, 6)}</Flash>}
+              sub={s ? `${s.symbol1} per ${s.symbol0}` : undefined}
+              loading={loading}
+            />
             <StatTile
               label="MEV bounty"
               value={!s ? "—" : s.extractable === undefined ? "oracle stale" : fmt(s.extractable)}

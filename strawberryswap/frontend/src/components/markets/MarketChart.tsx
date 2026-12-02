@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CandlestickData, IChartApi, ISeriesApi, MouseEventParams, Time, UTCTimestamp } from "lightweight-charts";
 import { IconCandles, IconLine } from "@/components/ui/icons";
+import { Flash } from "@/components/ui/motion";
 import { Loading, Segmented, Skeleton } from "@/components/ui/primitives";
+import { crossfade } from "@/lib/motion";
 import { changeOver, toCandles, type Candle, type HistoryStatus, type PricePoint } from "./priceHistory";
 
 type Kind = "candles" | "line";
@@ -64,6 +66,7 @@ type Lib = typeof import("lightweight-charts");
  */
 export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartFeed; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
+  const well = useRef<HTMLDivElement>(null);
   const lib = useRef<Lib | undefined>(undefined);
   const chart = useRef<IChartApi | undefined>(undefined);
   const main = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Line"> | undefined>(undefined);
@@ -192,6 +195,16 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
     shown.current = { key, first, count: candles.length };
   }, [ready, kind, tf, candles, series.id, precision]);
 
+  // A new asset or chart type cross-fades in instead of popping.
+  const swapped = useRef(false);
+  useEffect(() => {
+    if (!swapped.current) {
+      swapped.current = true;
+      return;
+    }
+    crossfade(well.current);
+  }, [series.id, kind]);
+
   // 4. OHLC legend under the crosshair
   useEffect(() => {
     const c = chart.current;
@@ -220,7 +233,9 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
           {live ? (
             <div className="flex min-h-8 flex-wrap items-baseline gap-2">
               {lastPoint ? (
-                <span className="num text-2xl font-semibold">{fmtPrice(lastPoint.price)}</span>
+                <span className="num text-2xl font-semibold">
+                  <Flash value={lastPoint.price}>{fmtPrice(lastPoint.price)}</Flash>
+                </span>
               ) : (
                 <Skeleton className="mt-1 h-6 w-32" />
               )}
@@ -259,7 +274,7 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
               <Skeleton className="h-4 w-64" />
             ) : null}
           </div>
-          <div className="relative mt-2 h-80 overflow-hidden rounded-xl border border-line" style={{ background: BG }}>
+          <div ref={well} className="relative mt-2 h-80 overflow-hidden rounded-xl border border-line" style={{ background: BG }}>
             <div
               ref={box}
               className="absolute inset-0"

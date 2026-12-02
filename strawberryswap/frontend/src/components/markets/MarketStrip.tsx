@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type DependencyList, type ReactNode } from "
 import { MarketChart, type ChartFeed } from "./MarketChart";
 import { changeOver, usePriceSeries, type PriceSeries } from "./priceHistory";
 import { PAIR_FALLBACK } from "@/components/appStateContext";
+import { Flash, Tooltip } from "@/components/ui/motion";
 import { Loading, Skeleton, Sparkline, StatusDot, Tag, TokenIcon } from "@/components/ui/primitives";
 import { useNow, useOverflowX } from "@/hooks/useUi";
 import { change24h, fmtIndex, indexHistory, indexPrice, indexTrail, INDEX_DECIMALS, synthMarket, type SynthMarket } from "@/lib/synthetic";
@@ -12,14 +13,14 @@ const fmt6 = (p: number) => p.toFixed(6);
 
 // A selectable card: flat; the selected one is edged in solid strawberry (no glow).
 const cardCls = (selected: boolean) =>
-  `card focus-ring w-[16.5rem] shrink-0 snap-start !p-4 text-left transition-colors duration-150 ${selected ? "!border-strawberry" : "hover:border-line-strong"}`;
+  `card lift focus-ring w-[16.5rem] shrink-0 snap-start !p-4 text-left ${selected ? "!border-strawberry" : ""}`;
 
 /** The tag every simulated figure carries. */
 export function SimulatedTag({ className = "" }: { className?: string }) {
   return (
-    <Tag className={className} title="Simulated testnet oracle: generated in this browser, not market data">
-      simulated
-    </Tag>
+    <Tooltip content="Simulated testnet oracle: generated in this browser, not market data">
+      <Tag className={className}>simulated</Tag>
+    </Tooltip>
   );
 }
 
@@ -97,7 +98,7 @@ function PoolTicker({ series, selected, onSelect }: { series: PriceSeries; selec
         </Loading>
       ) : (
         <span className="mt-3 block animate-fade-in">
-          <span className="num block text-2xl font-semibold leading-7">{last ? fmt6(last.price) : "—"}</span>
+          <span className="num block text-2xl font-semibold leading-7">{last ? <Flash value={last.price}>{fmt6(last.price)}</Flash> : "—"}</span>
           <Sparkline points={pts.slice(-60).map((p) => p.price)} pending={!last} className="mt-2 h-10 w-full" />
           <span className="mt-2 flex h-5 items-center justify-between text-xs">
             <span className="text-haze">{series.symbol1 ? `${series.symbol1} per ${series.symbol0}` : "Launches with Mainnet"}</span>
@@ -134,7 +135,9 @@ export function SyntheticTicker({ market, now, selected, onSelect }: { market: S
         </Loading>
       ) : (
         <span className="mt-3 block animate-fade-in">
-          <span className="num block text-2xl font-semibold leading-7">{fmtIndex(price)}</span>
+          <span className="num block text-2xl font-semibold leading-7">
+            <Flash value={price}>{fmtIndex(price)}</Flash>
+          </span>
           <Sparkline points={indexTrail(market, now!)} className="mt-2 h-10 w-full" />
           <span className="mt-2 flex h-5 items-center justify-between text-xs">
             <span className="text-haze">index, USD</span>

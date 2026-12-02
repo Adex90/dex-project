@@ -257,9 +257,27 @@ A mobile-first rebuild of the UI (presentation only: every hook, ABI, `lib/` and
   * loading data is a `Skeleton` shaped like it, a flat plum fill breathing between two card surfaces (no shimmer
     gradient): ticker items, pool reserves and spot price, the chart, wallet balances and rows, private orders, the vault
     and the portfolio never flash `0.0` or `—` while they load;
-  * motion is small and purposeful: the landing mascot floats 6 px up and down (3.2 s), the swap's flip arrows turn half a
-    turn per click while the two token rows slide into each other's place, and everything stops under
-    `prefers-reduced-motion`.
+  * motion (`lib/motion.ts`, `hooks/useMotion.ts`, `components/ui/motion.tsx`) makes every interaction answer, using
+    `transform` and `opacity` only, and all of it stops under `prefers-reduced-motion`:
+    * every control (button, link, tab, option) springs on press (scale 0.96; 0.985 for large surfaces such as market
+      cards and list rows) and sends a flat ripple from the point of contact (its own text colour at 18 %, scale 0 to
+      2.4, 380 ms). One document-level listener (`MotionRoot`) does it all, and keyboard activation gets it too. Neutral
+      controls lift on hover with a 16 % hairline and a 5 % white veil;
+    * the active pill of every tab group and navigation (header, bottom bar, Swap / TWAP / Limit, Long / Short, Demand /
+      Time, Overview / Liquidity / History, chart type and timeframe, market filters, language and currency, slippage
+      presets) glides to the new tab (FLIP transform, 200 ms);
+    * the wallet sheet, the settings panel, token dropdowns and disclosures animate both in and out. Backdrops fade in
+      180 ms, and panels go from scale 0.96, 6 px low to rest in 200 ms on an out-quint. The dropdown chevron turns and
+      its options arrive one after another. Address and info tooltips fade in with a 4 px rise;
+    * inputs warm their well on focus; MAX and quick-amount presets pulse the value; copy buttons morph Copy to Check
+      with a spring and cross-fade their label;
+    * confirmations are flat neutral notes with a 6 px emerald dot, animating in and out (the ones on Stocks & RWAs
+      dismiss themselves). Rows open and collapse as they join or leave Stocks' open positions and Trade's private
+      orders;
+    * live figures flash a 400 ms tint (mint up, red down) in the ticker, the market cards, the pool's spot price, the
+      chart, the footer price and the open positions. A chart cross-fades when its market or type changes;
+    * routes fade and rise in 220 ms, and after a client-side navigation the page's cards follow one after another;
+    * the ticker's marquee, the landing mascot's float, the swap flip's half turn and the breathing skeletons remain.
 * **Static and private.** Inter (with tabular digits) is bundled with the export (OFL-1.1), the mascot
   and token icons are inline SVG: the export still talks only to the configured RPC and relay (`verify:static`, e2e).
 * **Accessible.** Text meets WCAG AA on every surface (labels on strawberry fills are plum-950, 5.7:1; white would be

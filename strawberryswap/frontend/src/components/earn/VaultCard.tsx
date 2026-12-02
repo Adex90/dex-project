@@ -4,7 +4,9 @@ import { useState } from "react";
 import { bpsToPct, fmt, parseAmount } from "@/lib/format";
 import { useApp } from "@/components/AppState";
 import { IconChevron, IconLock, IconVault } from "@/components/ui/icons";
+import { CopyButton } from "@/components/ui/motion";
 import { Addr, Card, Loading, Notice, PreLaunch, Reveal, Row, Skeleton, TokenIcon } from "@/components/ui/primitives";
+import { usePresence } from "@/hooks/useMotion";
 
 const WAD = 10n ** 18n;
 
@@ -31,6 +33,7 @@ export function VaultCard() {
   const { vault: v, ready } = useApp();
   const s = v.state;
   const [open, setOpen] = useState(true);
+  const details = usePresence(open, 180);
   const [dep, setDep] = useState("");
   const [red, setRed] = useState("");
   const depAmt = parseAmount(dep);
@@ -61,7 +64,7 @@ export function VaultCard() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls="vault-details"
-        className="flex w-full flex-col gap-4 p-5 text-left transition-colors duration-150 hover:bg-plum-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-strawberry/70 sm:p-6 md:flex-row md:items-center"
+        className="lift flex w-full flex-col gap-4 rounded-t-2xl p-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-strawberry/70 sm:p-6 md:flex-row md:items-center"
       >
         <span className="flex min-w-0 flex-1 items-center gap-3">
           <span className="relative">
@@ -96,8 +99,8 @@ export function VaultCard() {
       </button>
 
       {/* ------------------------------------------------------------------------------------------- details */}
-      {open ? (
-        <div id="vault-details" className="animate-fade-in border-t border-line p-5 sm:p-6">
+      {details.mounted ? (
+        <div id="vault-details" data-state={details.state} className="reveal border-t border-line p-5 sm:p-6">
           {loading ? (
             // Same footprint as the loaded details (3 rows per column, the two forms, the settle row): no layout shift.
             <Loading label="Loading vault">
@@ -135,7 +138,7 @@ export function VaultCard() {
               </div>
 
               <div className="mt-5 grid gap-4 md:grid-cols-2">
-                <div className="card-inset">
+                <div className="input-well">
                   <label className="block">
                     <span className="flex justify-between text-sm">
                       <span className="font-semibold">Deposit {s?.symbol ?? "asset"}</span>
@@ -148,7 +151,7 @@ export function VaultCard() {
                     Deposit
                   </button>
                 </div>
-                <div className="card-inset">
+                <div className="input-well">
                   <label className="block">
                     <span className="flex justify-between text-sm">
                       <span className="font-semibold">Redeem shares</span>
@@ -175,7 +178,10 @@ export function VaultCard() {
           {v.tx.kind === "pending" ? <Notice tone="warn" className="mt-3">{v.tx.label}… confirm in wallet, then wait for inclusion.</Notice> : null}
           {v.tx.kind === "done" ? (
             <Notice tone="ok" className="mt-3">
-              {v.tx.label} confirmed · <Addr value={v.tx.hash} />
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {v.tx.label} confirmed · <Addr value={v.tx.hash} />
+                <CopyButton value={v.tx.hash} label="Copy transaction hash" iconOnly className="icon-btn h-6 w-6 text-zinc-400" />
+              </span>
             </Notice>
           ) : null}
           {v.tx.kind === "error" ? <Notice tone="err" className="mt-3">{v.tx.message}</Notice> : null}

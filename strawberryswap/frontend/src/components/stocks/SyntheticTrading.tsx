@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatUnits } from "viem";
 import { SimulatedTag } from "@/components/markets/MarketStrip";
 import { IconInfo, IconStocks, IconWallet } from "@/components/ui/icons";
+import { Flash, TransientNote } from "@/components/ui/motion";
 import { Card, CardHeader, Notice, Row, Segmented, Skeleton, SurfaceNote, Tag, TokenIcon } from "@/components/ui/primitives";
+import { useListPresence } from "@/hooks/useMotion";
+import { pulse } from "@/lib/motion";
 import { parseAmount } from "@/lib/format";
 import {
   exposureUnits,
@@ -26,6 +29,7 @@ const SIDES: readonly { value: Side; label: string }[] = [
   { value: "long", label: "Long" },
   { value: "short", label: "Short" },
 ];
+const QUICK_AMOUNTS = [100, 500, 1_000, 5_000] as const;
 const SIDE_HINT: Record<Side, string> = {
   long: "Bullish: gains when the index rises.",
   short: "Bearish: gains when the index falls.",
@@ -54,6 +58,7 @@ export function PositionCard({
   const [side, setSide] = useState<Side>("long");
   const [amount, setAmount] = useState("");
   const [opened, setOpened] = useState<string>();
+  const input = useRef<HTMLInputElement>(null);
 
   const amt = parseAmount(amount);
   const collateral = amt === undefined ? undefined : Number(formatUnits(amt, 18));
@@ -92,7 +97,7 @@ export function PositionCard({
       <Segmented label="Position side" value={side} onChange={(v) => setSide(v)} options={SIDES} className="w-full [&>button]:flex-1" />
       <p className="mt-2 px-1 text-xs text-haze">{SIDE_HINT[side]}</p>
 
-      <div className="card-inset mt-3">
+      <div className="input-well mt-3">
         <div className="mb-2 flex items-center justify-between text-sm">
           <span className="font-semibold text-lavender">Collateral</span>
           <span className="text-haze">fully collateralised · 1×</span>
@@ -103,6 +108,7 @@ export function PositionCard({
             {COLLATERAL}
           </span>
           <input
+            ref={input}
             className="field text-right"
             inputMode="decimal"
             placeholder="0.0"
@@ -113,6 +119,22 @@ export function PositionCard({
             }}
             aria-label={`Collateral in ${COLLATERAL}`}
           />
+        </div>
+        <div role="group" aria-label="Quick amounts" className="mt-3 flex flex-wrap gap-1.5">
+          {QUICK_AMOUNTS.map((q) => (
+            <button
+              key={q}
+              type="button"
+              className="chip num !h-7 !px-2.5 text-xs"
+              onClick={() => {
+                setAmount(String(q));
+                setOpened(undefined);
+                pulse(input.current);
+              }}
+            >
+              {q.toLocaleString("en-US")}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -132,7 +154,7 @@ export function PositionCard({
         {!account ? <IconWallet className="h-5 w-5" /> : null}
         {cta.label}
       </button>
-      {opened ? <Notice tone="ok" className="mt-3">{opened}</Notice> : null}
+      <TransientNote message={opened} onClear={() => setOpened(undefined)} className="pt-3" />
       <SurfaceNote icon={<IconInfo />} className="mt-3">
         Simulated execution: no synthetic-market contract is deployed in this build, so the position is recorded in this browser and no funds move.
       </SurfaceNote>
@@ -157,6 +179,7 @@ export function PositionsCard({
   className?: string;
 }) {
   const [closed, setClosed] = useState<string>();
+  const rows = useListPresence(positions, (p) => p.id);
   const close = (p: SynthPosition, value: number | undefined) => {
     const c = Number(p.collateral);
     onClose(p.id);
@@ -174,16 +197,16 @@ export function PositionsCard({
         subtitle="Valued live at the simulated index"
         right={positions.length ? <Tag>{positions.length}</Tag> : undefined}
       />
-      {closed ? <Notice tone="ok" className="mb-3">{closed}</Notice> : null}
+      <TransientNote message={closed} onClear={() => setClosed(undefined)} className="pb-3" />
       {!persisted ? <Notice tone="warn" className="mb-3">This browser blocks storage: these positions last until the page is reloaded.</Notice> : null}
 
       {!account ? (
         <p className="card-inset text-sm text-lavender">Connect a wallet to open and see synthetic positions.</p>
-      ) : positions.length === 0 ? (
+      ) : rows.length === 0 ? (
         <p className="card-inset text-sm text-lavender">No open positions. A position you open above appears here, valued at the index as it moves.</p>
       ) : (
-        <ul className="space-y-2">
-          <li aria-hidden className="hidden grid-cols-[1.3fr_1fr_1.3fr_1fr_1.1fr_auto] gap-3 px-4 text-[11px] font-medium uppercase tracking-[0.08em] text-haze md:grid">
+        <ul>
+          <li aria-hidden className="mb-2 hidden grid-cols-[1.3fr_1fr_1.3fr_1fr_1.1fr_auto] gap-3 px-4 text-[11px] font-medium uppercase tracking-[0.08em] text-haze md:grid">
             <span>Market</span>
             <span className="text-right">Collateral</span>
             <span className="text-right">Entry → index</span>
@@ -191,7 +214,7 @@ export function PositionsCard({
             <span className="text-right">P&amp;L</span>
             <span className="w-[4.5rem]" />
           </li>
-          {positions.map((p) => {
+          {rows.map(({ key, item: p, state }) => {
             const m = synthMarket(p.symbol);
             const c = Number(p.collateral);
             const price = m && now !== undefined ? indexPrice(m, now) : undefined;
@@ -200,7 +223,10 @@ export function PositionsCard({
             const pct = pnl === undefined || c <= 0 ? undefined : (pnl / c) * 100;
             const tone = pnl === undefined || Math.abs(pnl) < 0.005 ? "text-lavender" : pnl > 0 ? "text-mint" : "text-berry-soft";
             return (
-              <li key={p.id} className="card-inset grid grid-cols-2 items-center gap-x-3 gap-y-2 text-sm md:grid-cols-[1.3fr_1fr_1.3fr_1fr_1.1fr_auto]">
+              <li key={key} className="collapse-y" data-state={state}>
+                <div>
+                  <div className="pb-2">
+              <div className="card-inset grid grid-cols-2 items-center gap-x-3 gap-y-2 text-sm md:grid-cols-[1.3fr_1fr_1.3fr_1fr_1.1fr_auto]">
                 <span className="col-span-2 flex min-w-0 items-center gap-2 md:col-span-1">
                   <TokenIcon symbol={p.symbol} size={24} />
                   <span className="font-semibold">{p.symbol}</span>
@@ -216,14 +242,23 @@ export function PositionsCard({
                 </span>
                 <span className="num md:text-right">
                   <span className="text-xs text-haze md:hidden">Value </span>
-                  {value === undefined ? <Skeleton className="inline-block h-4 w-16 align-middle" /> : fmtIndex(value)}
+                  {value === undefined ? <Skeleton className="inline-block h-4 w-16 align-middle" /> : <Flash value={value}>{fmtIndex(value)}</Flash>}
                 </span>
                 <span className={`num text-right font-medium ${tone}`}>
-                  {pnl === undefined ? <Skeleton className="ml-auto inline-block h-4 w-20 align-middle" /> : `${fmtSigned(pnl)} (${fmtSigned(pct ?? 0)}%)`}
+                  {pnl === undefined ? <Skeleton className="ml-auto inline-block h-4 w-20 align-middle" /> : <Flash value={pnl}>{`${fmtSigned(pnl)} (${fmtSigned(pct ?? 0)}%)`}</Flash>}
                 </span>
-                <button type="button" className="btn-secondary col-span-2 !py-1.5 md:col-span-1 md:w-[4.5rem]" onClick={() => close(p, value)} aria-label={`Close ${p.side} ${p.symbol}`}>
+                <button
+                  type="button"
+                  className="btn-secondary col-span-2 !py-1.5 md:col-span-1 md:w-[4.5rem]"
+                  disabled={state === "closed"}
+                  onClick={() => close(p, value)}
+                  aria-label={`Close ${p.side} ${p.symbol}`}
+                >
                   Close
                 </button>
+              </div>
+                  </div>
+                </div>
               </li>
             );
           })}

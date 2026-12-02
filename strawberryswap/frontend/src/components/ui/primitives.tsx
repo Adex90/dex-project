@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useGlider, usePresence } from "@/hooks/useMotion";
 import { shortAddr } from "@/lib/format";
 import { IconCheck, IconChevron, IconClock } from "./icons";
+import { StatusNote, Tooltip } from "./motion";
 
 /* ------------------------------------------------------------------------------------------------ surfaces */
 
@@ -109,10 +111,13 @@ export function Row({ label, children }: { label: ReactNode; children: ReactNode
  */
 export function Addr({ value, full = false, className = "" }: { value: string | undefined; full?: boolean; className?: string }) {
   if (!value) return <span className={className}>—</span>;
+  if (full) return <span className={`num ${className}`}>{value}</span>;
   return (
-    <span className={`num ${className}`} title={value}>
-      {full ? value : shortAddr(value)}
-    </span>
+    <Tooltip content={<span className="num">{value}</span>} className={className}>
+      <span aria-hidden className="num">
+        {shortAddr(value)}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -170,6 +175,7 @@ export function PreLaunch({ title, children, className = "" }: { title: string; 
 }
 
 export function Notice({ tone, children, className = "" }: { tone: "warn" | "err" | "ok" | "info"; children: ReactNode; className?: string }) {
+  if (tone === "ok") return <StatusNote className={className}>{children}</StatusNote>;
   const style = {
     warn: "border-blush/25 bg-blush/[0.08] text-blush",
     err: "border-berry/30 bg-berry/[0.08] text-berry-soft",
@@ -177,7 +183,7 @@ export function Notice({ tone, children, className = "" }: { tone: "warn" | "err
     info: "border-line bg-plum-900 text-lavender",
   }[tone];
   return (
-    <p role={tone === "err" ? "alert" : "status"} className={`break-words rounded-xl border px-4 py-3 text-sm leading-snug ${style} ${className}`}>
+    <p role={tone === "err" ? "alert" : "status"} className={`note-in break-words rounded-xl border px-4 py-3 text-sm leading-snug ${style} ${className}`}>
       {children}
     </p>
   );
@@ -218,6 +224,9 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const host = useRef<HTMLDivElement>(null);
+  const glider = useRef<HTMLSpanElement>(null);
+  useGlider(host, glider, [value, options.length]);
   const onKey = (e: KeyboardEvent, i: number) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
@@ -228,7 +237,8 @@ export function Segmented<T extends string>({
     refs.current.at(next)?.focus();
   };
   return (
-    <div role={idPrefix ? "tablist" : "group"} aria-label={label} className={`tabs ${className}`}>
+    <div ref={host} role={idPrefix ? "tablist" : "group"} aria-label={label} className={`tabs glide-host ${className}`}>
+      <span ref={glider} aria-hidden className="glider glider-strawberry" />
       {options.map((o, i) => {
         const on = o.value === value;
         return (
@@ -246,7 +256,7 @@ export function Segmented<T extends string>({
             tabIndex={idPrefix && !on ? -1 : 0}
             onKeyDown={idPrefix ? (e) => onKey(e, i) : undefined}
             onClick={() => onChange(o.value)}
-            className={`tab text-xs sm:text-sm ${on ? "tab-on" : "tab-off"}`}
+            className={`tab text-xs sm:text-sm ${on ? "tab-on glide-on" : "tab-off"}`}
           >
             {o.label}
           </button>
@@ -324,6 +334,7 @@ export function TokenSelect<V extends string | number>({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const { mounted, state } = usePresence(open, 160);
   const selected = Math.max(0, options.findIndex((o) => o.value === value));
   const [active, setActive] = useState(selected);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -334,7 +345,7 @@ export function TokenSelect<V extends string | number>({
 
   useEffect(() => {
     if (!open) return;
-    list.current?.focus();
+    requestAnimationFrame(() => list.current?.focus());
     const onDown = (e: PointerEvent) => {
       if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
     };
@@ -381,29 +392,30 @@ export function TokenSelect<V extends string | number>({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={open ? listId : undefined}
+        aria-controls={mounted ? listId : undefined}
         aria-label={`${ariaLabel}: ${current?.symbol ?? ""}`}
         disabled={disabled}
         onClick={() => (open ? close(false) : show())}
         onKeyDown={onButtonKey}
-        className={`focus-ring inline-flex h-10 items-center gap-2 rounded-xl border bg-plum-800 py-1 pl-1.5 pr-3 text-base font-semibold text-ink transition-colors duration-150 hover:border-line-strong hover:bg-plum-700 disabled:cursor-not-allowed disabled:opacity-60 ${
-          open ? "border-line-strong" : "border-line"
+        className={`focus-ring lift inline-flex h-10 items-center gap-2 rounded-xl border bg-plum-800 py-1 pl-1.5 pr-3 text-base font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-60 ${
+          open ? "border-white/[0.16]" : "border-line"
         }`}
       >
         <TokenIcon symbol={current?.symbol} size={30} />
         <span>{current?.symbol}</span>
-        <IconChevron className={`h-4 w-4 text-lavender transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
+        <IconChevron className={`h-4 w-4 text-lavender transition-transform duration-200 ease-out ${open ? "rotate-180" : ""}`} />
       </button>
-      {open ? (
+      {mounted ? (
         <ul
           ref={list}
           id={listId}
           role="listbox"
+          data-state={state}
           tabIndex={-1}
           aria-label={ariaLabel}
           aria-activedescendant={`${listId}-${active}`}
           onKeyDown={onListKey}
-          className="absolute left-0 top-full z-50 mt-1.5 min-w-[11rem] animate-fade-in rounded-xl border border-line-strong bg-plum-900 p-1 outline-none"
+          className="pop absolute left-0 top-full z-50 mt-1.5 min-w-[11rem] origin-top-left rounded-xl border border-line-strong bg-plum-900 p-1 outline-none"
         >
           {options.map((o, i) => {
             const isSel = i === selected;
@@ -415,7 +427,8 @@ export function TokenSelect<V extends string | number>({
                 aria-selected={isSel}
                 onPointerEnter={() => setActive(i)}
                 onClick={() => pick(i)}
-                className={`flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold ${i === active ? "bg-plum-800 text-ink" : "text-lavender"}`}
+                style={{ animationDelay: `${40 + i * 35}ms` }}
+                className={`opt-in flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-colors duration-100 ${i === active ? "bg-white/[0.06] text-ink" : "text-lavender"}`}
               >
                 <TokenIcon symbol={o.symbol} size={22} />
                 <span className="flex-1">{o.symbol}</span>

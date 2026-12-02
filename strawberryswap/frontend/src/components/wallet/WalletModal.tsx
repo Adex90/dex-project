@@ -6,8 +6,10 @@ import { chain, config } from "@/lib/config";
 import { proofsAvailable } from "@/zk/availability";
 import { useApp } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
-import { IconBrowser, IconChip, IconClose, IconCopy, IconLink, IconLock, IconShield } from "@/components/ui/icons";
+import { IconBrowser, IconChip, IconClose, IconLink, IconLock, IconShield } from "@/components/ui/icons";
+import { CopyButton } from "@/components/ui/motion";
 import { Addr, Notice, PHASE_TONE, StatusDot, Tag } from "@/components/ui/primitives";
+import { usePresence, type PresenceState } from "@/hooks/useMotion";
 
 type View = "connect" | "hardware" | "account";
 
@@ -27,12 +29,19 @@ export function useWalletModal(): WalletModalApi {
 export function WalletModalProvider({ children }: { children: ReactNode }) {
   const { wallet } = useApp();
   const [view, setView] = useState<View | null>(null);
+  // The last view shown, so the sheet keeps its content while it animates out.
+  const [shown, setShown] = useState<View | null>(null);
+  useEffect(() => {
+    if (view) setShown(view);
+  }, [view]);
+  const { mounted, state } = usePresence(view !== null, 200);
   const openWallet = useCallback(() => setView(wallet.account ? "account" : "connect"), [wallet.account]);
   const close = useCallback(() => setView(null), []);
+  const current = view ?? shown;
   return (
     <WalletModalContext.Provider value={{ openWallet }}>
       {children}
-      {view ? <WalletModal view={view} setView={setView} onClose={close} /> : null}
+      {mounted && current ? <WalletModal view={current} setView={setView} onClose={close} state={state} /> : null}
     </WalletModalContext.Provider>
   );
 }
@@ -103,7 +112,7 @@ function Option({
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function WalletModal({ view, setView, onClose }: { view: View; setView: (v: View) => void; onClose: () => void }) {
+function WalletModal({ view, setView, onClose, state }: { view: View; setView: (v: View) => void; onClose: () => void; state: PresenceState }) {
   const { wallet, ready, shielded } = useApp();
   const { t } = useSettings();
   const injected = useInjectedWalletInfo();
@@ -112,7 +121,6 @@ function WalletModal({ view, setView, onClose }: { view: View; setView: (v: View
   closeRef.current = onClose;
   const [pendingShielded, setPendingShielded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const shieldedAvailable = !!config.darkPool && proofsAvailable;
 
   // Modal mechanics: Esc closes, Tab stays inside, the page behind does not scroll, focus returns to the opener.
@@ -178,28 +186,19 @@ function WalletModal({ view, setView, onClose }: { view: View; setView: (v: View
     if (!wallet.account) void connect();
   };
 
-  const copy = async () => {
-    if (!wallet.account) return;
-    try {
-      await navigator.clipboard.writeText(wallet.account);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard blocked: the address stays selectable below */
-    }
-  };
 
   const title = view === "account" ? t("modal.account.title") : view === "hardware" ? t("modal.hardware.name") : t("modal.connect.title");
   const phaseStatus = <StatusDot tone={PHASE_TONE[shielded.phase]}>{t(`phase.${shielded.phase}`)}</StatusDot>;
 
   const sheet = (
-    <div className="fixed inset-0 z-[60] flex animate-fade-in items-end justify-center bg-plum-950/80 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="backdrop fixed inset-0 z-[60] flex items-end justify-center bg-plum-950/80 p-0 sm:items-center sm:p-4" data-state={state} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby="wallet-modal-title"
-        className="w-full max-w-md animate-sheet-up rounded-t-2xl border border-line-strong bg-plum-900 p-5 sm:rounded-2xl sm:p-6"
+        data-state={state}
+        className="pop sheet w-full max-w-md rounded-t-2xl border border-line-strong bg-plum-900 p-5 sm:rounded-2xl sm:p-6"
         style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
       >
         <header className="mb-5 flex items-start justify-between gap-3">
@@ -270,10 +269,7 @@ function WalletModal({ view, setView, onClose }: { view: View; setView: (v: View
               <p className="mt-3 select-all break-all text-sm text-ink">
                 <Addr value={wallet.account} full />
               </p>
-              <button type="button" className="btn-secondary mt-3 !py-1.5 text-xs" onClick={() => void copy()}>
-                <IconCopy className="h-4 w-4" />
-                {copied ? t("modal.account.copied") : t("modal.account.copy")}
-              </button>
+              <CopyButton value={wallet.account} label={t("modal.account.copy")} copiedLabel={t("modal.account.copied")} className="btn-secondary mt-3 !py-1.5 text-xs" />
             </div>
             <div className="card-inset flex items-center justify-between gap-3">
               <span className="flex min-w-0 items-start gap-2 text-sm">

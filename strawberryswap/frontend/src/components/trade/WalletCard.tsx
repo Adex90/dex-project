@@ -97,7 +97,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
           <div className="mt-5 border-t border-line pt-5">
             <h3 className="font-semibold">Shield tokens</h3>
             <p className="mb-3 text-sm text-lavender">Move public tokens into private notes you control.</p>
-            <div className="card-inset flex items-center gap-3">
+            <div className="input-well flex items-center gap-3">
               <TokenSelect
                 value={depAsset}
                 options={[
