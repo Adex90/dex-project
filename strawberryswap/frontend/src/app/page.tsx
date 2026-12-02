@@ -48,7 +48,7 @@ export default function Home() {
             </div>
           </div>
           <div className="mx-auto grid h-72 w-72 place-items-center sm:h-80 sm:w-80">
-            <Mascot className="h-56 w-56 sm:h-64 sm:w-64" title="Berri, the StrawberrySwap mascot" />
+            <Mascot className="h-56 w-56 sm:h-64 sm:w-64" title="Berri, the StrawberrySwap mascot" float />
           </div>
         </section>
 

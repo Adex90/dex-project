@@ -105,3 +105,9 @@ export const IconFlame = (p: P) => (
 export const IconArrowRight = (p: P) => (
   <svg {...base(p)}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
 );
+export const IconPause = (p: P) => (
+  <svg {...base(p)}><path d="M9 6v12M15 6v12" /></svg>
+);
+export const IconPlay = (p: P) => (
+  <svg {...base({ ...p, fill: "currentColor" })}><path d="M8 5.5v13l10.5-6.5z" /></svg>
+);

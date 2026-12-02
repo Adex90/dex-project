@@ -7,7 +7,7 @@ import { useSettings } from "@/components/settings/Settings";
 import { IconDiscord, IconGitHub, IconTelegram, IconX } from "@/components/ui/brandIcons";
 import { IconArrowRight } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/Mascot";
-import { TokenIcon } from "@/components/ui/primitives";
+import { Skeleton, TokenIcon } from "@/components/ui/primitives";
 
 // Every destination is real: the repository, its docs and audit report, and its issue tracker. Change them here.
 const REPO = "https://github.com/Adex90/dex-project";
@@ -97,6 +97,8 @@ function BerryPriceBadge() {
             <span className="sr-only">{t("footer.price")}: </span>
             {text}
           </span>
+        ) : app?.pool.configured && !app.pool.error ? (
+          <Skeleton className="h-4 w-16" />
         ) : null}
         <span className="text-sm font-semibold text-lavender">BERRY</span>
       </span>

@@ -32,8 +32,10 @@ body {
   @apply min-h-screen bg-plum-950 font-sans text-ink antialiased;
   font-size: 15px;
   line-height: 1.5;
-  /* Every figure is tabular with a plain zero (the font's default digits already are; this covers fallback fonts). */
+  /* Every figure, address and hash is tabular with a plain zero: Inter's default digits already are, the tabular
+     variant covers fallback fonts, and "zero" 0 keeps the slashed-zero feature off everywhere. */
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "zero" 0;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -115,12 +117,13 @@ body {
   .tag-neutral { @apply tag bg-lavender/10 text-lavender; }
 
   /* ---- figures ------------------------------------------------------------------------------------------- */
-  /* Amounts, prices, percentages: the UI sans with tabular figures and a plain zero. Hex addresses and hashes use the
-     Addr component (font-mono) instead. */
+  /* Amounts, prices, percentages, addresses and hashes: the UI sans with tabular figures and a plain zero. */
   .num { @apply font-sans tabular-nums; }
 
   /* ---- async states -------------------------------------------------------------------------------------- */
-  .skeleton { @apply block animate-pulse rounded-lg bg-plum-800; }
+  /* A placeholder shaped like the content it stands in for: a flat plum fill breathing between the raised-control
+     surface and its hover shade (no shimmer gradient). */
+  .skeleton { @apply block animate-breathe rounded-lg bg-plum-800; }
   .progress-track { @apply h-1.5 overflow-hidden rounded-full bg-plum-800; }
   .progress-fill { @apply h-full rounded-full bg-strawberry; }
 }

@@ -52,6 +52,9 @@ const EN = {
   "ticker.sinceStart": "since start",
   "ticker.synthetic": "Synthetic",
   "ticker.feedPending": "feed pending",
+  "ticker.pause": "Pause the ticker",
+  "ticker.play": "Play the ticker",
+  "ticker.simulated": "sim",
   "terms.title": "Terms of Service",
   "terms.body1": "The Terms of Service will be published on this page before StrawberrySwap's public launch.",
   "terms.body2": "Until then, this build is pre-launch software for testnet evaluation only.",
@@ -158,6 +161,9 @@ const ES: Record<Key, string> = {
   "ticker.sinceStart": "desde el inicio",
   "ticker.synthetic": "sintético",
   "ticker.feedPending": "precio pendiente",
+  "ticker.pause": "Pausar el indicador",
+  "ticker.play": "Reanudar el indicador",
+  "ticker.simulated": "sim",
   "terms.title": "Términos del servicio",
   "terms.body1": "Los Términos del servicio se publicarán en esta página antes del lanzamiento público de StrawberrySwap.",
   "terms.body2": "Hasta entonces, esta versión es software previo al lanzamiento, solo para evaluación en redes de prueba.",
@@ -356,7 +362,7 @@ export function SettingsMenu() {
         aria-controls={panelId}
         aria-label={t("settings.button", { lang: langLabel, fiat })}
         onClick={() => setOpen((o) => !o)}
-        className={`chip !gap-1.5 !px-2.5 ${open ? "!border-line-strong bg-plum-800 !text-ink" : ""}`}
+        className={`chip shrink-0 !gap-1.5 !px-2.5 ${open ? "!border-line-strong bg-plum-800 !text-ink" : ""}`}
       >
         <IconGlobe className="h-[18px] w-[18px]" />
         <span className="hidden uppercase xl:inline">{lang} · {fiat}</span>

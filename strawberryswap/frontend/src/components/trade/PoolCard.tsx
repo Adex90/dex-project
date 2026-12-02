@@ -3,7 +3,7 @@
 import { bpsToPct, fmt } from "@/lib/format";
 import { useApp } from "@/components/AppState";
 import { IconZap } from "@/components/ui/icons";
-import { Card, CardHeader, Notice, PreLaunch, StatTile } from "@/components/ui/primitives";
+import { Card, CardHeader, Notice, PreLaunch, Skeleton, StatTile } from "@/components/ui/primitives";
 
 /** Live pool market data (read-only). Trading itself happens privately through the swap card. */
 export function PoolCard({ className = "" }: { className?: string }) {
@@ -23,7 +23,13 @@ export function PoolCard({ className = "" }: { className?: string }) {
         icon={<IconZap />}
         title={<span id="pool-title">Dark pool</span>}
         subtitle={pool.configured ? "Live reserves · refreshed every 12 s" : "Zero-fee batch settlement"}
-        right={<span className="num text-sm text-haze">{s ? bpsToPct(s.feeBps) : "0.00%"} retail fee</span>}
+        right={
+          loading ? (
+            <Skeleton className="h-4 w-28" />
+          ) : (
+            <span className="num text-sm text-haze">{s ? bpsToPct(s.feeBps) : "0.00%"} retail fee</span>
+          )
+        }
       />
       {!pool.configured ? (
         <>

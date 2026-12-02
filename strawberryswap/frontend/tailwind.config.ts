@@ -37,8 +37,9 @@ const config: Config = {
         // Inter with its tabular figures as the default digits (scripts/build-tabular-font.py), self-hosted: every figure
         // lines up, the canvas chart included, and the export never reaches a font CDN (scripts/verify-static.mjs).
         sans: ['"Inter Tabular"', "Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
-        // Only for hex addresses, hashes and other technical identifiers (the Addr component), never for amounts.
-        mono: ['"JetBrains Mono Variable"', "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
+        // No monospace face: addresses and hashes are Inter too (tabular digits, plain zero). `mono` points at the same
+        // stack so that `font-mono` or a <code> element can never bring back a slashed or dotted zero.
+        mono: ['"Inter Tabular"', "Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
       },
       boxShadow: {
         // The outer glow of solid actions, at rest and on hover. Nothing else in the app casts a shadow.
@@ -51,11 +52,17 @@ const config: Config = {
         "sheet-up": { from: { transform: "translateY(16px)", opacity: "0" }, to: { transform: "translateY(0)", opacity: "1" } },
         "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
         indeterminate: { from: { transform: "translateX(-100%)" }, to: { transform: "translateX(250%)" } },
+        // The hero mascot drifts 6px either side of its place.
+        float: { "0%, 100%": { transform: "translateY(-6px)" }, "50%": { transform: "translateY(6px)" } },
+        // Skeletons: a flat fill that breathes between two plum surfaces (no gradient sweep).
+        breathe: { "0%, 100%": { backgroundColor: "#1b0a36" }, "50%": { backgroundColor: "#26104a" } },
       },
       animation: {
         "fade-in": "fade-in 200ms ease-out both",
         "sheet-up": "sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
         indeterminate: "indeterminate 1.4s ease-in-out infinite",
+        float: "float 3.2s ease-in-out infinite",
+        breathe: "breathe 1.6s ease-in-out infinite",
       },
     },
   },

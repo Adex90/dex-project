@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { shortAddr } from "@/lib/format";
 import { IconCheck, IconChevron, IconClock } from "./icons";
 
@@ -44,9 +44,12 @@ export function PageHeader({ title, subtitle, right }: { title: string; subtitle
 
 /* ------------------------------------------------------------------------------------------------ async states */
 
-/** Solid plum placeholder block. Purely decorative: wrap regions in <Loading> for screen readers. */
-export function Skeleton({ className = "h-5 w-24" }: { className?: string }) {
-  return <span aria-hidden className={`skeleton ${className}`} />;
+/**
+ * A flat plum placeholder shaped like the content it stands in for, breathing between two card surfaces (no shimmer
+ * gradient; still under reduced motion). Purely decorative: wrap regions in <Loading> for screen readers.
+ */
+export function Skeleton({ className = "h-5 w-24", style }: { className?: string; style?: CSSProperties }) {
+  return <span aria-hidden className={`skeleton ${className}`} style={style} />;
 }
 
 /** Marks a region as loading for assistive tech while its skeletons render. */
@@ -101,13 +104,13 @@ export function Row({ label, children }: { label: ReactNode; children: ReactNode
 }
 
 /**
- * A hex address, hash or other technical identifier: always `font-mono`, shortened (0x7099…79C8) unless `full`, with the
- * whole value on hover. Amounts and prices never use it: they are tabular sans (`.num`).
+ * A hex address, hash or other technical identifier: Inter with tabular digits and a plain zero, like every figure,
+ * shortened (0x7099…79C8) unless `full`, with the whole value on hover.
  */
 export function Addr({ value, full = false, className = "" }: { value: string | undefined; full?: boolean; className?: string }) {
   if (!value) return <span className={className}>—</span>;
   return (
-    <span className={`font-mono text-[0.92em] tracking-tight ${className}`} title={value}>
+    <span className={`num ${className}`} title={value}>
       {full ? value : shortAddr(value)}
     </span>
   );
@@ -176,6 +179,19 @@ export function Notice({ tone, children, className = "" }: { tone: "warn" | "err
   return (
     <p role={tone === "err" ? "alert" : "status"} className={`break-words rounded-xl border px-4 py-3 text-sm leading-snug ${style} ${className}`}>
       {children}
+    </p>
+  );
+}
+
+/**
+ * A standing disclosure or aside that is not an alert: a flat, low-contrast surface (3 % white fill, 6 % white
+ * hairline) in muted neutral text, so it informs without competing with the card's figures and actions.
+ */
+export function SurfaceNote({ icon, children, className = "" }: { icon?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <p role="note" className={`flex items-start gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-3 text-sm leading-snug text-zinc-400 ${className}`}>
+      {icon ? <span aria-hidden className="mt-0.5 shrink-0 text-zinc-500 [&>svg]:h-4 [&>svg]:w-4">{icon}</span> : null}
+      <span className="min-w-0">{children}</span>
     </p>
   );
 }

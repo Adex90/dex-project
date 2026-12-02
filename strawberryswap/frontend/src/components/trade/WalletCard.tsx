@@ -4,8 +4,8 @@ import { useState } from "react";
 import { fmt, parseAmount } from "@/lib/format";
 import { devKeys, proofsAvailable } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
-import { IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
-import { Addr, Card, CardHeader, Loading, Notice, PHASE_TONE, Reveal, Row, Skeleton, StatusDot, TokenIcon, TokenSelect } from "@/components/ui/primitives";
+import { IconInfo, IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
+import { Addr, Card, CardHeader, Loading, Notice, PHASE_TONE, Reveal, Row, Skeleton, StatusDot, SurfaceNote, TokenIcon, TokenSelect } from "@/components/ui/primitives";
 
 const PHASE_LABEL = { locked: "Locked", unlocking: "Unlocking", syncing: "Syncing", ready: "Ready", error: "Error" } as const;
 
@@ -32,9 +32,9 @@ export function WalletCard({ className = "" }: { className?: string }) {
         </Notice>
       ) : null}
       {proofsAvailable && devKeys ? (
-        <Notice tone="warn" className="mb-3">
+        <SurfaceNote icon={<IconInfo />} className="mb-3">
           Development proving keys (single-party setup). A holder of that setup could forge proofs. Use test funds only.
-        </Notice>
+        </SurfaceNote>
       ) : null}
 
       {!unlocked ? (
@@ -71,10 +71,10 @@ export function WalletCard({ className = "" }: { className?: string }) {
 
           <div className="mt-3 px-1">
             <Row label="Shielded public key">
-              <Addr value={`0x${(w.wallet?.pubKey ?? 0n).toString(16).padStart(64, "0")}`} />
+              {w.wallet ? <Addr value={`0x${(w.wallet.pubKey ?? 0n).toString(16).padStart(64, "0")}`} /> : <Skeleton className="ml-auto h-4 w-28" />}
             </Row>
             <Row label="Notes in tree / scanned">
-              <span className="num">{w.wallet?.treeSize ?? 0}</span>
+              {w.wallet ? <span className="num">{w.wallet.treeSize}</span> : <Skeleton className="ml-auto h-4 w-10" />}
             </Row>
             <Row label="Chain consistency">
               <StatusDot tone={w.inSync === undefined ? "idle" : w.inSync ? "ok" : "err"} className={w.inSync === false ? "!text-berry-soft" : ""}>
