@@ -669,8 +669,10 @@ SELECT pg_temp.exigir('lee solo el ledger y lo que le da sentido: nada de preven
   SELECT bool_and(format('%s.%s', table_schema, table_name) IN (
            'ifpe.cuentas', 'ifpe.transacciones', 'ifpe.spei_outbound', 'ifpe.spei_inbound', 'mercado.ordenes',
            'mercado.activos', 'mercado.ordenes_pendientes', 'mercado.eventos_plan', 'sofom.contratos_mutuo',
-           'sofom.transacciones'))
-     AND count(*) = 10
+           'sofom.transacciones',
+           -- 0030: las conversiones de divisas.
+           'ifpe.conversiones_divisas'))
+     AND count(*) = 11
     FROM information_schema.view_table_usage WHERE view_schema = 'ifpe' AND view_name = 'v_actividad'));
 SELECT pg_temp.exigir('ni el concepto libre, la causa o el motivo de una devolución, el estado de la cuenta o las claves', (
   SELECT NOT bool_or(column_name IN ('concepto', 'causa_devolucion', 'motivo', 'ultimo_error', 'raw_payload',
