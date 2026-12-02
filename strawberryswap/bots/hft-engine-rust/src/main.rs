@@ -70,6 +70,11 @@ pub(crate) const FETCH_BUDGET: Duration = Duration::from_millis(80);
 const VAULT_TIMEOUT: Duration = FETCH_BUDGET;
 /// A transaction that the node still does not know this long after its broadcast never arrived, or was dropped.
 const DROP_GRACE: Duration = Duration::from_secs(3);
+/// How long the engine keeps watching its transaction once the operator's nonce has moved past it without its receipt.
+/// The requests of one batched read are not answered from one snapshot (anvil can serve them concurrently, and a
+/// load-balanced RPC from two nodes), so the nonce of a block can show before that block's receipts do. Only when the
+/// receipt is still missing after this long does the engine conclude that another transaction spent the nonce.
+const RECEIPT_GRACE: Duration = Duration::from_secs(3);
 /// A transaction waiting this long for its receipt raises `tx_stuck`.
 const STUCK_AFTER: Duration = Duration::from_secs(30);
 /// The operator should hold the gas of this many rebalances at the max fee, or `low_gas_balance` is raised.
@@ -93,6 +98,19 @@ struct InFlight {
     hash: B256,
     nonce: u64,
     sent_at: Instant,
+    /// When a read first showed the operator's nonce past this transaction without its receipt (RECEIPT_GRACE).
+    spent_seen: Option<Instant>,
+}
+
+impl InFlight {
+    fn sent(hash: B256, nonce: u64) -> Self {
+        Self {
+            hash,
+            nonce,
+            sent_at: Instant::now(),
+            spent_seen: None,
+        }
+    }
 }
 
 /// What the last good read showed, for the metrics.
@@ -254,7 +272,8 @@ struct Stats {
     reverted: u64,
     /// Broadcasts the node refused.
     rejected: u64,
-    /// Transactions the node did not know after DROP_GRACE, or whose nonce another transaction spent.
+    /// Transactions the node did not know after DROP_GRACE, or whose nonce was spent with no receipt for them within
+    /// RECEIPT_GRACE.
     dropped: u64,
     /// The slowest tick, microseconds.
     slowest_us: u64,
@@ -310,7 +329,8 @@ enum Resolution {
         receipt: Receipt,
         after: Duration,
     },
-    /// Another transaction spent its nonce (replaced), or its receipt lags the node's nonce: either way it is over.
+    /// Its nonce is spent and its receipt did not show within RECEIPT_GRACE: another transaction spent the nonce
+    /// (replaced), or the node lags by more than that. Either way the engine stops waiting for it.
     Spent { nonce: u64, hash: B256 },
     /// The node does not know it DROP_GRACE after the broadcast.
     Dropped { nonce: u64, hash: B256 },
@@ -390,6 +410,10 @@ async fn tick<C: Chain, S: TxSigner>(
     // 1. The transaction in flight: one at a time.
     if let Some(flight) = state.in_flight {
         let age = flight.sent_at.elapsed();
+        // The nonce has moved past the transaction and this read has no receipt for it. The receipt can lag the nonce,
+        // so it gets RECEIPT_GRACE from the first such read before the engine stops waiting for it.
+        let spent_since =
+            (reads.nonce > flight.nonce).then(|| flight.spent_seen.unwrap_or_else(Instant::now));
         match &reads.watched {
             Watched::Mined(receipt) if receipt.tx_hash == flight.hash => {
                 report.resolution = Some(Resolution::Mined {
@@ -400,7 +424,7 @@ async fn tick<C: Chain, S: TxSigner>(
                 state.expected_nonce = Some(flight.nonce + 1);
                 state.in_flight = None;
             }
-            _ if reads.nonce > flight.nonce => {
+            _ if spent_since.is_some_and(|since| since.elapsed() >= RECEIPT_GRACE) => {
                 report.resolution = Some(Resolution::Spent {
                     nonce: flight.nonce,
                     hash: flight.hash,
@@ -408,7 +432,7 @@ async fn tick<C: Chain, S: TxSigner>(
                 state.expected_nonce = Some(reads.nonce);
                 state.in_flight = None;
             }
-            Watched::Unknown if age >= DROP_GRACE => {
+            Watched::Unknown if spent_since.is_none() && age >= DROP_GRACE => {
                 report.resolution = Some(Resolution::Dropped {
                     nonce: flight.nonce,
                     hash: flight.hash,
@@ -416,6 +440,10 @@ async fn tick<C: Chain, S: TxSigner>(
                 state.in_flight = None;
             }
             _ => {
+                state.in_flight = Some(InFlight {
+                    spent_seen: spent_since.or(flight.spent_seen),
+                    ..flight
+                });
                 report.reads = Some(reads);
                 return report.with(Outcome::Waiting(WaitingFor::InFlight {
                     nonce: flight.nonce,
@@ -498,11 +526,7 @@ async fn tick<C: Chain, S: TxSigner>(
     report.broadcast = Some(started.elapsed());
     match sent {
         Ok(Ok(hash)) => {
-            state.in_flight = Some(InFlight {
-                hash,
-                nonce,
-                sent_at: Instant::now(),
-            });
+            state.in_flight = Some(InFlight::sent(hash, nonce));
             report.with(Outcome::Sent {
                 nonce,
                 hash,
@@ -518,11 +542,7 @@ async fn tick<C: Chain, S: TxSigner>(
         Err(_) => {
             // No answer in time: the node may have it. Track it; its receipt, its nonce being spent, or the node not
             // knowing it settles it.
-            state.in_flight = Some(InFlight {
-                hash: signed.hash,
-                nonce,
-                sent_at: Instant::now(),
-            });
+            state.in_flight = Some(InFlight::sent(signed.hash, nonce));
             report.with(Outcome::Sent {
                 nonce,
                 hash: signed.hash,
@@ -646,7 +666,10 @@ impl HFTState {
                 s.dropped += 1;
                 lines.push(Line::one_off(
                     "nonce_spent",
-                    format!("nonce {nonce} was spent without the receipt of tx {hash}: replaced, or the node lags"),
+                    format!(
+                        "nonce {nonce} was spent and the receipt of tx {hash} did not show within {} s: replaced, or the node lags",
+                        RECEIPT_GRACE.as_secs()
+                    ),
                 ));
             }
             Some(Resolution::Dropped { nonce, hash }) => {
@@ -1424,7 +1447,7 @@ mod tests {
 
     /// The mock chain with the node's misbehaviours the live chain can show: a competing searcher that wins every
     /// race, transactions that take ticks to be mined, a node that drops what it accepted, a foreign pending
-    /// transaction, a nonce read one block behind.
+    /// transaction, a nonce read one block behind, a receipt served reads after the nonce that counts it.
     struct Node {
         inner: MockChain,
         /// Every simulation reverts, as when a competing searcher moved the pool first.
@@ -1432,6 +1455,11 @@ mod tests {
         /// Reads that report a transaction pending before its receipt shows.
         mine_after_reads: u32,
         hidden: Option<(B256, u32)>,
+        /// Reads that already count a mined transaction's nonce but serve no receipt for it yet, as when one batched
+        /// read is not answered from one snapshot. u32::MAX: the receipt never shows, as when another transaction
+        /// spent the nonce.
+        receipt_lag_reads: u32,
+        lagging: Option<(B256, u32)>,
         /// The next broadcasts are accepted and then lost.
         drop_next: u32,
         /// A foreign transaction from the operator is pending.
@@ -1448,6 +1476,8 @@ mod tests {
                 beaten: false,
                 mine_after_reads: 0,
                 hidden: None,
+                receipt_lag_reads: 0,
+                lagging: None,
                 drop_next: 0,
                 foreign_pending: false,
                 lag_next_read: false,
@@ -1468,6 +1498,17 @@ mod tests {
                     reads.nonce -= 1;
                 } else {
                     self.hidden = None;
+                }
+            }
+            if let Some((hash, left)) = self.lagging
+                && watch == Some(hash)
+            {
+                if left > 0 {
+                    // Mined, and its nonce counted, but no receipt in this read.
+                    self.lagging = Some((hash, left - 1));
+                    reads.watched = Watched::Pending;
+                } else {
+                    self.lagging = None;
                 }
             }
             if self.foreign_pending {
@@ -1500,6 +1541,9 @@ mod tests {
             let hash = self.inner.send_raw_transaction(raw).await?;
             if self.mine_after_reads > 0 {
                 self.hidden = Some((hash, self.mine_after_reads));
+            }
+            if self.receipt_lag_reads > 0 {
+                self.lagging = Some((hash, self.receipt_lag_reads));
             }
             Ok(hash)
         }
@@ -1809,6 +1853,78 @@ mod tests {
         let expected: Vec<u64> = (0..state.stats.sent).collect();
         assert_eq!(node.broadcasts, expected);
         assert_eq!(state.stats.rejected, 0);
+    }
+
+    /// A node whose reads count a mined transaction's nonce a few reads before they serve its receipt (one batched
+    /// read is not answered from one snapshot): the engine waits for the receipt and counts the transaction mined. It
+    /// never gives it up as spent, sends nothing on top of it, and reuses no nonce.
+    #[tokio::test(start_paused = true)]
+    async fn a_receipt_that_lags_the_nonce_is_waited_for() {
+        let (mut state, mut signer) = (mock_state(), InProcessSigner::new());
+        let mut node = Node::new(mock_chain(7));
+        node.receipt_lag_reads = 5;
+        run(
+            &mut state,
+            &mut node,
+            &mut signer,
+            quiet(2_000),
+            std::future::pending(),
+        )
+        .await;
+        let s = state.stats;
+        assert!(s.sent > 20, "{s:?}");
+        assert_eq!(
+            (s.dropped, s.reverted, s.rejected),
+            (0, 0, 0),
+            "no transaction given up while its receipt was late: {s:?}"
+        );
+        assert_eq!(
+            s.mined + u64::from(state.in_flight.is_some()),
+            s.sent,
+            "every transaction mined, the last one perhaps still waiting: {s:?}"
+        );
+        assert!(s.waiting >= 5 * (s.sent - 1), "{s:?}");
+        let expected: Vec<u64> = (0..s.sent).collect();
+        assert_eq!(
+            node.broadcasts, expected,
+            "consecutive nonces, each sent once"
+        );
+    }
+
+    /// A nonce spent with no receipt for the engine's transaction ever showing (another transaction spent it, or the
+    /// node lags for longer than RECEIPT_GRACE): the engine waits RECEIPT_GRACE, sending nothing, then gives the
+    /// transaction up and moves on to the next nonce. A spent nonce is never sent again.
+    #[tokio::test(start_paused = true)]
+    async fn a_nonce_spent_without_its_receipt_is_given_up_after_the_grace() {
+        let (mut state, mut signer) = (mock_state(), InProcessSigner::new());
+        let mut node = Node::new(mock_chain(7));
+        node.receipt_lag_reads = u32::MAX;
+        run(
+            &mut state,
+            &mut node,
+            &mut signer,
+            quiet(500),
+            std::future::pending(),
+        )
+        .await;
+        let s = state.stats;
+        assert!(s.dropped >= 2, "{s:?}");
+        assert_eq!(s.mined, 0, "{s:?}");
+        // A tick per 100 ms of the grace: each transaction given up waited it out first, and no longer.
+        let grace_ticks = u64::try_from(RECEIPT_GRACE.as_millis() / TICK.as_millis()).unwrap();
+        assert!(
+            s.waiting >= grace_ticks.saturating_sub(1) * s.dropped,
+            "each one waited RECEIPT_GRACE first: {s:?}"
+        );
+        assert!(
+            s.waiting <= (grace_ticks + 1) * s.sent,
+            "and no longer: {s:?}"
+        );
+        let expected: Vec<u64> = (0..s.sent).collect();
+        assert_eq!(
+            node.broadcasts, expected,
+            "the next nonce each time, each sent once"
+        );
     }
 
     /// A base fee above the max fee: no transaction (it would wait unmined), and an alert after a second of it.
