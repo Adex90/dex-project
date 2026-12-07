@@ -227,23 +227,20 @@ pub async fn crear_pool_propietario(url: &str) -> Result<PgPool, sqlx::Error> {
 /// triggers y saltarse los permisos por rol: la integridad depende entonces
 /// solo de la detección (anclas, auditoría), no de la prevención.
 pub async fn verificar_usuario_de_aplicacion(pool: &PgPool) -> Result<(), sqlx::Error> {
+    // Los mismos roles que `migrar` le concede (bootstrap::asegurar_login_aplicacion).
+    let roles = Rol::TODOS.map(Rol::nombre);
     let (usuario, superusuario, dueno, miembro): (String, bool, bool, bool) = sqlx::query_as(
         "SELECT current_user::text, \
                 (SELECT rolsuper FROM pg_roles WHERE rolname = current_user), \
                 EXISTS (SELECT 1 FROM pg_namespace WHERE nspname IN ('ifpe', 'sofom', 'kyc', 'nucleo') \
                          AND pg_has_role(current_user, nspowner, 'USAGE')), \
-                pg_has_role(current_user, 'sc_ifpe', 'MEMBER') AND pg_has_role(current_user, 'sc_sofom', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_puente', 'MEMBER') AND pg_has_role(current_user, 'sc_auditor', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_kyc', 'MEMBER') AND pg_has_role(current_user, 'sc_spei', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_kyc_verificador', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_aml', 'MEMBER') AND pg_has_role(current_user, 'sc_auth', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_cliente', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_mercado', 'MEMBER')",
+                (SELECT bool_and(pg_has_role(current_user, g, 'MEMBER')) FROM unnest($1::name[]) g)",
     )
+    .bind(&roles[..])
     .fetch_one(pool)
     .await?;
     if !miembro {
-        tracing::error!(%usuario, "el usuario de la aplicación no es miembro de sc_ifpe, sc_sofom, sc_puente, sc_auditor, sc_kyc, sc_kyc_verificador, sc_spei, sc_aml, sc_auth, sc_cliente y sc_mercado");
+        tracing::error!(%usuario, "el usuario de la aplicación no es miembro de {}", roles.join(", "));
     }
     if superusuario || dueno {
         tracing::warn!(
