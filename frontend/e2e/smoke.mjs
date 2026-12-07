@@ -34,7 +34,10 @@
  * asset's header, two targets either side of the price, one reached when the
  * test moves silver's price in the database: "Price target reached" on the
  * Vault, dismissed for good on this device; the Vault's Watchlist), the
- * Orders page (the whole history, 25 at a time, as the API lists it; Open)
+ * Orders page (the whole history, 25 at a time, as the API lists it; Open),
+ * the Corporate calendar (from Discover: the market's dates and the client's
+ * fixed-term maturity against the API, My portfolio & watchlist kept in the
+ * address, a ticker to its asset and the asset's own next dates)
  * and the Security page (devices signed in, Revoke and "Sign out all
  * other devices", the inactivity timeout, a password change, the security
  * log; passkeys and recovery codes on Chromium's virtual authenticator: a
@@ -67,7 +70,11 @@
  * one refused), the deposit's CEP inspector and its copied details, the
  * withdrawal settling live, the case reviewed and resolved by the SPEI
  * operator with the note on the Clarifications tab, each step in the Security
- * log, and the page on a phone.
+ * log, and the page on a phone. Last, pesos and dollars: the live quote and
+ * its spread, 1,000 MXN to dollars from the Account page and 20 USD back from
+ * the Vault, each exact to the cent against the test's own arithmetic, the
+ * receipts, Max, the sheet on a phone, both conversions in the activity, and
+ * the client's USD leaf verified by the browser in a new reserve cut.
  * The theme is dark only ("Sovereign Gold"); the passes still differ in the
  * browser's preferred color scheme, which must not change it.
  */
@@ -1297,6 +1304,218 @@ try {
       await releaseRows.nth(releasesBefore).waitFor({ timeout: 5_000 });
       await page.getByTestId("vault-held-for-orders").waitFor({ state: "detached" });
       check(true, "the release reaches the ledger and nothing stays held");
+
+      // ---------------------------------------------------------------------
+      // Pesos and dollars (roadmap item 6): the live quote and its spread, a
+      // conversion each way exact to the cent, the receipt, the dollars on the
+      // Account page and the Vault, the ledger and the activity, and the
+      // dollars' own leaf in a new Proof of Reserve cut. At the end of the
+      // second pass: a round trip costs the spread, and nothing after it
+      // counts the vault's pesos.
+      // ---------------------------------------------------------------------
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      const fxToken = await pageToken(page);
+      const asFxClient = async (path) =>
+        (await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${fxToken}` } })).json();
+      // The conversion's arithmetic, worked out here on its own: rates in steps of 0.0001, amounts in cents.
+      const rateSteps = (s) => {
+        const [whole, frac = ""] = s.split(".");
+        return BigInt(whole) * 10_000n + BigInt(frac.padEnd(4, "0").slice(0, 4));
+      };
+      const showRate = (steps) => `${steps / 10_000n}.${String(steps % 10_000n).padStart(4, "0")}`;
+      const showCents = (cents) => formatAmount(cents * 1_000_000n, 2);
+      const accountUsd = page.getByTestId("account-usd");
+      await accountUsd.waitFor();
+      check(
+        (await accountUsd.innerText()).includes("$0.00") && (await accountUsd.innerText()).includes("No dollars yet"),
+        "the Account page shows the dollars beside the pesos: none yet",
+      );
+      const pesosBeforeFx = (await asFxClient("/api/v1/vault")).balance.available_cash;
+
+      // The quote: mid, what a dollar costs (ask) and brings (bid), the spread a side, how long it holds.
+      await page.getByTestId("account-fx-convert").click();
+      const fxDrawer = page.getByTestId("fx-drawer");
+      const fxQuotePanel = fxDrawer.getByTestId("fx-quote");
+      await fxQuotePanel.waitFor();
+      const liveQuote = await asFxClient("/api/v1/wealth/fx/quote");
+      const mid = rateSteps(liveQuote.mid);
+      const spreadBps = BigInt(liveQuote.spread_bps);
+      const ask = (mid * (10_000n + spreadBps) + 9_999n) / 10_000n;
+      const bid = (mid * (10_000n - spreadBps)) / 10_000n;
+      check(
+        rateSteps(liveQuote.ask) === ask &&
+          rateSteps(liveQuote.bid) === bid &&
+          (await fxQuotePanel.getByTestId("fx-mid").innerText()) === showRate(mid) &&
+          (await fxQuotePanel.getByTestId("fx-ask").innerText()) === showRate(ask) &&
+          (await fxQuotePanel.getByTestId("fx-bid").innerText()) === showRate(bid) &&
+          (await fxQuotePanel.getByTestId("fx-spread").innerText()) ===
+            `${(Number(spreadBps) / 100).toFixed(2)}% / side` &&
+          /^Quote holds \d+s$/.test(await fxQuotePanel.getByTestId("fx-countdown").innerText()),
+        `the live quote: mid ${showRate(mid)}, ${showRate(ask)} to buy a dollar and ${showRate(bid)} to sell one (${spreadBps} bps a side), and how long it holds`,
+      );
+
+      // 1,000 pesos to dollars: the credit rounded down to the cent, the spread's cost against the mid.
+      const fxAmount = fxDrawer.getByTestId("fx-amount");
+      const fxConfirm = fxDrawer.getByTestId("fx-confirm");
+      await fxAmount.fill("99999999");
+      await fxDrawer.getByTestId("fx-amount-error").filter({ hasText: "more than your available MXN" }).waitFor();
+      check(await fxConfirm.isDisabled(), "more pesos than available are refused before anything is sent");
+      await fxAmount.fill("1000");
+      const usdBought = (100_000n * 10_000n) / ask;
+      const buyCost = 100_000n * 10_000n - usdBought * mid; // in millionths of a peso
+      await fxDrawer.getByTestId("fx-credit").filter({ hasText: "USD" }).waitFor();
+      check(
+        (await fxDrawer.getByTestId("fx-debit").innerText()) === "$1,000.00 MXN" &&
+          (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents(usdBought)} USD` &&
+          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(ask)} MXN per USD` &&
+          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `${formatAmount(buyCost * 100n, 4)} MXN`,
+        `1,000.00 MXN buys ${showCents(usdBought)} USD at ${showRate(ask)}, rounded down to the cent; the spread costs ${formatAmount(buyCost * 100n, 4)} MXN against the mid`,
+      );
+      await shot(page, "fx-drawer", { fullPage: false });
+      await fxConfirm.click();
+      const fxReceipt = fxDrawer.getByTestId("fx-receipt");
+      await fxReceipt.waitFor();
+      const pesosAfterBuy = toUnits(pesosBeforeFx) - toUnits("1000");
+      check(
+        (await fxReceipt.getByTestId("fx-receipt-debit").innerText()) === "$1,000.00 MXN" &&
+          (await fxReceipt.getByTestId("fx-receipt-credit").innerText()) === `$${showCents(usdBought)} USD` &&
+          (await fxReceipt.getByTestId("fx-receipt-rate").innerText()) === `${showRate(ask)} MXN per USD` &&
+          (await fxReceipt.getByTestId("fx-receipt-spread").innerText()) === `${formatAmount(buyCost * 100n, 4)} MXN` &&
+          (await fxReceipt.getByTestId("fx-receipt-usd").innerText()) === `$${showCents(usdBought)} USD` &&
+          (await fxReceipt.getByTestId("fx-receipt-mxn").innerText()) === `$${formatAmount(pesosAfterBuy, 2)} MXN`,
+        "the receipt at once: what left and arrived, the rate, the spread's cost and both balances now",
+      );
+      await shot(page, "fx-receipt", { fullPage: false });
+      const toDollars = await fxReceipt.getAttribute("data-conversion");
+      const vaultAfterBuy = (await asFxClient("/api/v1/vault")).balance;
+      check(
+        toUnits(vaultAfterBuy.usd_cash) === usdBought * 1_000_000n &&
+          toUnits(vaultAfterBuy.available_cash) === pesosAfterBuy &&
+          toUnits(vaultAfterBuy.usd_cash_mxn) === usdBought * mid * 100n,
+        `the vault holds ${showCents(usdBought)} USD, worth ${formatMoney(vaultAfterBuy.usd_cash_mxn)} MXN at the mid, and 1,000.00 MXN less`,
+      );
+      await fxDrawer.getByTestId("fx-done").click();
+      await fxDrawer.waitFor({ state: "detached" });
+      await accountUsd.filter({ hasText: `$${showCents(usdBought)}` }).waitFor();
+      await page.getByText("Converted to USD", { exact: true }).first().waitFor();
+      check(
+        (await accountUsd.innerText()).includes(`≈ ${formatMoney(vaultAfterBuy.usd_cash_mxn)} MXN at the mid rate`) &&
+          (await page.getByTestId("account-fx-mid").innerText()) === showRate(mid),
+        "the Account page follows live: the dollars, their worth at the mid rate, and the peso side in the ledger",
+      );
+      await shot(page, "account-currencies");
+
+      // And back from the Vault: 20 dollars to pesos at the bid, rounded down to the cent.
+      await openTab(page, "Vault");
+      const vaultUsd = page.getByTestId("vault-usd");
+      await vaultUsd.filter({ hasText: showCents(usdBought) }).waitFor();
+      await page.getByTestId("vault-fx-convert").click();
+      await fxQuotePanel.waitFor();
+      await fxDrawer.locator("[data-testid=fx-direction][data-direction=USD_TO_MXN]").click();
+      await fxAmount.fill("20");
+      const pesosBack = (2_000n * bid) / 10_000n;
+      const sellCost = 2_000n * mid - pesosBack * 10_000n;
+      await fxDrawer.getByTestId("fx-credit").filter({ hasText: "MXN" }).waitFor();
+      check(
+        (await fxDrawer.getByTestId("fx-debit").innerText()) === "$20.00 USD" &&
+          (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents(pesosBack)} MXN` &&
+          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(bid)} MXN per USD` &&
+          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `${formatAmount(sellCost * 100n, 4)} MXN`,
+        `20.00 USD bring ${showCents(pesosBack)} MXN at ${showRate(bid)}; the spread costs ${formatAmount(sellCost * 100n, 4)} MXN`,
+      );
+      await fxConfirm.click();
+      await fxReceipt.waitFor();
+      const usdLeft = usdBought - 2_000n;
+      check(
+        (await fxReceipt.getAttribute("data-conversion")) !== toDollars &&
+          (await fxReceipt.getByTestId("fx-receipt-credit").innerText()) === `$${showCents(pesosBack)} MXN` &&
+          (await fxReceipt.getByTestId("fx-receipt-usd").innerText()) === `$${showCents(usdLeft)} USD` &&
+          (await fxReceipt.getByTestId("fx-receipt-mxn").innerText()) ===
+            `$${formatAmount(pesosAfterBuy + pesosBack * 1_000_000n, 2)} MXN`,
+        `a second conversion of its own: ${showCents(usdLeft)} USD left, ${showCents(pesosBack)} MXN back`,
+      );
+      await fxDrawer.getByTestId("fx-done").click();
+      await fxDrawer.waitFor({ state: "detached" });
+      await vaultUsd.filter({ hasText: showCents(usdLeft) }).waitFor();
+      check(true, `the Vault's dollars follow live: ${showCents(usdLeft)} USD`);
+
+      // Max sells every dollar there is, rounded to the cent (and nothing is sent until Convert).
+      await page.getByTestId("vault-fx-convert").click();
+      await fxQuotePanel.waitFor();
+      await fxDrawer.locator("[data-testid=fx-direction][data-direction=USD_TO_MXN]").click();
+      await fxDrawer.getByTestId("fx-max").click();
+      check(
+        (await fxAmount.inputValue()) === showCents(usdLeft) &&
+          (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents((usdLeft * bid) / 10_000n)} MXN`,
+        `Max fills every dollar (${showCents(usdLeft)}) and shows what it would bring`,
+      );
+      // On a phone the drawer is a sheet along the bottom, as wide as the screen.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(300);
+      const fxSheet = await fxDrawer.boundingBox();
+      check(
+        fxSheet !== null && Math.round(fxSheet.width) === 390 && Math.abs(fxSheet.y + fxSheet.height - 844) <= 1,
+        "on a phone the converter is a bottom sheet across the width",
+      );
+      await shot(page, "fx-drawer-phone", { fullPage: false });
+      await page.keyboard.press("Escape");
+      await fxDrawer.waitFor({ state: "detached" });
+      await page.setViewportSize({ width: 1440, height: 1000 });
+
+      // The activity: both conversions, the pesos that moved and the dollars bought and sold.
+      await page.getByTestId("vault-activity").click();
+      await page.waitForURL("**/dashboard/activity");
+      const fxRows = page.getByTestId("activity-row").and(page.locator("[data-kind^=FX_TO_]"));
+      await fxRows.nth(1).waitFor();
+      const fxEntries = (await asFxClient("/api/v1/wealth/activity?category=TRADES&limit=200")).entries.filter((e) =>
+        e.kind.startsWith("FX_TO_"),
+      );
+      check(
+        fxEntries.length === 2 &&
+          fxEntries[0].kind === "FX_TO_MXN" &&
+          fxEntries[1].kind === "FX_TO_USD" &&
+          fxEntries[1].conversion_id === toDollars &&
+          (await fxRows.nth(0).innerText()).includes(`Sold $20.00 USD at ${showRate(bid)} MXN per USD`) &&
+          (await fxRows.nth(1).innerText()).includes(
+            `Bought $${showCents(usdBought)} USD at ${showRate(ask)} MXN per USD`,
+          ) &&
+          (await fxRows.nth(0).getByTestId("activity-amount").innerText()).replace(/\s+/g, "") ===
+            `+$${showCents(pesosBack)}MXN` &&
+          (await fxRows.nth(1).getByTestId("activity-amount").innerText()).replace(/\s+/g, "") === "−$1,000.00MXN",
+        "the activity lists both conversions: the pesos in and out, the dollars and the rate of each",
+      );
+      await page.getByTestId("activity-back").click();
+      await page.waitForURL("**/dashboard");
+
+      // The dollars in the Proof of Reserve: a new cut has a USD tree backed 100%, and the browser verifies
+      // this client's own leaf in it.
+      const usdCut = await freshCut(`e2e-${runId}-usd@example.mx`, password);
+      const usdTree = (usdCut.divisas ?? []).find((d) => d.moneda === "USD");
+      check(
+        usdTree !== undefined &&
+          usdTree.total_reserva === usdTree.total_pasivo &&
+          toUnits(usdTree.total_pasivo) >= usdLeft * 1_000_000n &&
+          usdTree.num_hojas >= 1,
+        `the new cut has a USD tree: ${usdTree?.num_hojas} leaves, ${usdTree?.total_pasivo} USD owed, the same in custody`,
+      );
+      await openTab(page, "Reserve");
+      const auditorUsd = page.getByTestId("auditor-usd");
+      await auditorUsd.waitFor();
+      check(
+        (await auditorUsd.innerText()).includes(`$${showCents(usdLeft)}`),
+        `the leaf auditor shows this client's ${showCents(usdLeft)} USD at the snapshot`,
+      );
+      await page.getByTestId("verify-inclusion").click();
+      await page.getByTestId("proof-verdict").and(page.locator("[data-status=verified]")).waitFor({ timeout: 15_000 });
+      await page.getByTestId("trace-tab").and(page.locator('[data-key="USD"]')).click();
+      await page.getByTestId("match-seal").and(page.locator("[data-status=match]")).waitFor();
+      check(
+        (await page.getByTestId("computed-root").innerText()).trim() === usdTree.merkle_root,
+        "the browser hashes the dollars' leaf up to the published USD root",
+      );
+      await shot(page, "reserve-usd");
+      await openTab(page, "Account");
+
       // A new Proof of Reserve cut still rebuilds every balance from the
       // ledger, the orders' legs included: a new account's first proof makes
       // the server cut again, over every account.
@@ -4040,6 +4259,151 @@ try {
     );
     await activityBack.click();
     await page.waitForURL("**/dashboard/account");
+
+    // ---------------------------------------------------------------------
+    // Corporate calendar (roadmap item 12): from Discover, the market's dates
+    // and this client's fixed-term maturity in date order, against the API;
+    // My portfolio & watchlist kept in the address; a ticker to its asset,
+    // whose page lists its own next dates
+    // ---------------------------------------------------------------------
+    await openTab(page, "Discover");
+    await page.getByTestId("discover-calendar").click();
+    await page.waitForURL("**/dashboard/calendar");
+    const calendarEvents = page.getByTestId("calendar-event");
+    await calendarEvents.first().waitFor();
+    const calendarToken = await pageToken(page);
+    const calendarApi = async (scope) =>
+      (
+        await fetch(`${API}/api/v1/market/corporate-events?scope=${scope}`, {
+          headers: { authorization: `Bearer ${calendarToken}` },
+        })
+      ).json();
+    const shownCalendar = async () => calendarEvents.evaluateAll((rows) => rows.map((r) => r.dataset.id));
+    const marketCalendar = await calendarApi("ALL");
+    check(
+      JSON.stringify(await shownCalendar()) === JSON.stringify(marketCalendar.events.map((e) => e.id)) &&
+        marketCalendar.events.every((e, i, all) => i === 0 || all[i - 1].date <= e.date),
+      `the calendar lists the API's ${marketCalendar.events.length} upcoming events, in date order`,
+    );
+    check(
+      marketCalendar.events.some((e) => e.ticker === "STSLA" && e.type === "QUARTERLY_REPORT" && !e.confirmed) &&
+        marketCalendar.events.some((e) => e.ticker === "CETES28" && e.type === "MATURITY" && e.confirmed) &&
+        marketCalendar.events.some((e) => e.ticker === "AUG1"),
+      "STSLA's next earnings (estimated), CETES28's weekly maturities (confirmed) and the gold attestations are on it",
+    );
+    check(
+      JSON.stringify(await page.getByTestId("calendar-type").evaluateAll((b) => b.map((x) => x.dataset.type))) ===
+        JSON.stringify([
+          ...["DIVIDEND", "QUARTERLY_REPORT", "MATURITY", "COUPON"],
+          ...marketCalendar.events.map((e) => e.type),
+        ]),
+      "each event carries its type's badge, after the legend's four",
+    );
+    const countOf = (type) => marketCalendar.events.filter((e) => e.type === type).length;
+    const legendCounts = await page
+      .getByTestId("calendar-legend")
+      .locator("li")
+      .evaluateAll((items) =>
+        items.map(
+          (li) => `${li.querySelector("[data-testid=calendar-type]").dataset.type}:${li.lastElementChild.textContent}`,
+        ),
+      );
+    check(
+      JSON.stringify(legendCounts) ===
+        JSON.stringify(["DIVIDEND", "QUARTERLY_REPORT", "MATURITY", "COUPON"].map((t) => `${t}:${countOf(t)}`)),
+      `the legend counts the events by type (${legendCounts.join(", ")})`,
+    );
+    // This client's fixed term: the contract's own maturity and what it returns.
+    const [termFolio, termMaturity, termPrincipal] = sql(
+      `SELECT c.folio, c.fecha_vencimiento, c.principal FROM sofom.contratos_mutuo c
+         JOIN kyc.clientes k ON k.id = c.cliente_id
+        WHERE lower(k.email) = lower('${email}') AND c.estado = 'VIGENTE'`,
+    )
+      .trim()
+      .split("|");
+    const ownTerm = marketCalendar.events.find((e) => e.source === "fixed_term");
+    const ownTermRow = calendarEvents.and(page.locator(`[data-id="${ownTerm?.id}"]`));
+    check(
+      ownTerm !== undefined &&
+        ownTerm.contract_folio === Number(termFolio) &&
+        ownTerm.date === termMaturity &&
+        toUnits(ownTerm.estimated_amount_mxn) > toUnits(termPrincipal) &&
+        (await ownTermRow.innerText()).includes(`Fixed term #${termFolio}`) &&
+        (await ownTermRow.getByTestId("calendar-estimate").innerText()) ===
+          `Returns $${formatAmount(ownTerm.estimated_amount_mxn, 2)} MXN`,
+      `the fixed term #${termFolio} matures on ${termMaturity} with its principal and interest ($${formatAmount(ownTerm?.estimated_amount_mxn ?? "0", 2)} MXN)`,
+    );
+    const calendarText = await page.getByTestId("calendar-page").innerText();
+    check(
+      (await page.getByTestId("calendar-back").innerText()).toLowerCase().includes("back to discover") &&
+        (await mainNav(page).getByRole("link", { name: "Discover", exact: true }).getAttribute("aria-current")) ===
+          "page",
+      "opened from Discover, the calendar belongs to it: Discover stays current and Back returns there",
+    );
+    check(
+      !/\b(hold|frozen|alert|compliance|risk)\b/i.test(calendarText),
+      "the calendar's wording tells nothing about holds or reviews",
+    );
+    await shot(page, "calendar");
+
+    // My portfolio & watchlist: what this client holds or watches, and the fixed term.
+    await page.getByTestId("calendar-scope").getByText("My portfolio & watchlist", { exact: true }).click();
+    await page.waitForURL("**/dashboard/calendar?scope=MY_PORTFOLIO");
+    const mineCalendar = await calendarApi("MY_PORTFOLIO");
+    await page.waitForFunction(
+      (ids) =>
+        JSON.stringify([...document.querySelectorAll("[data-testid=calendar-event]")].map((r) => r.dataset.id)) ===
+        JSON.stringify(ids),
+      mineCalendar.events.map((e) => e.id),
+    );
+    check(
+      mineCalendar.scope === "MY_PORTFOLIO" &&
+        mineCalendar.events.some((e) => e.id === ownTerm.id) &&
+        mineCalendar.events.every((e) => e.source === "fixed_term" || e.held || e.watched) &&
+        mineCalendar.events.every((e) => marketCalendar.events.some((m) => m.id === e.id)),
+      `My portfolio & watchlist: ${mineCalendar.events.length} of the ${marketCalendar.events.length} events, only what this client holds or watches, and the fixed term`,
+    );
+    // The address keeps the choice: a reload (or a link) opens the same view.
+    await page.reload();
+    await calendarEvents.first().waitFor();
+    check(
+      (await page.getByTestId("calendar-scope").locator("input[value=MY_PORTFOLIO]").isChecked()) &&
+        JSON.stringify(await shownCalendar()) === JSON.stringify(mineCalendar.events.map((e) => e.id)),
+      "reloaded, the calendar opens on My portfolio & watchlist again",
+    );
+    await page.getByTestId("calendar-scope").getByText("All market", { exact: true }).click();
+    await page.waitForURL((url) => url.pathname === "/dashboard/calendar" && url.search === "");
+    await page.waitForFunction(
+      (n) => document.querySelectorAll("[data-testid=calendar-event]").length === n,
+      marketCalendar.events.length,
+    );
+
+    // A ticker opens its asset; the asset's page lists its own next dates and leads back to the calendar.
+    await calendarEvents.and(page.locator("[data-ticker=STSLA]")).first().getByTestId("calendar-ticker").click();
+    await page.waitForURL("**/dashboard/asset/STSLA");
+    const assetEvents = page.getByTestId("asset-event");
+    await assetEvents.first().waitFor();
+    const teslaDates = marketCalendar.events.filter((e) => e.ticker === "STSLA").slice(0, 3);
+    check(
+      JSON.stringify(await assetEvents.evaluateAll((rows) => rows.map((r) => r.dataset.date))) ===
+        JSON.stringify(teslaDates.map((e) => e.date)) &&
+        (await page.getByTestId("asset-events").innerText()).includes(teslaDates[0].title),
+      `STSLA's page lists its next dates (${teslaDates.map((e) => e.date).join(", ")})`,
+    );
+    await shot(page, "asset-events");
+    await page.getByTestId("asset-calendar-link").click();
+    await page.waitForURL("**/dashboard/calendar");
+    await calendarEvents.first().waitFor();
+
+    // On a phone: the calendar fits, each event on its line.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    check(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      "on a phone the calendar fits the width",
+    );
+    await shot(page, "calendar-phone", { fullPage: false });
+    await page.setViewportSize({ width: 1440, height: 1000 });
 
     // ---------------------------------------------------------------------
     // Investor profile (roadmap item 19): five questions, the profile the

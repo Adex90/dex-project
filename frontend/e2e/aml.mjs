@@ -959,6 +959,28 @@ try {
     activityHits,
   );
   await shot(cp, "client-activity-frozen");
+  // The corporate calendar (migration 0031) moves no money: the market's dates and the client's own
+  // fixed terms read the same with funds on hold, and nothing on it says otherwise.
+  const calendarReads = await Promise.all(
+    ["ALL", "MY_PORTFOLIO"].map((scope) => pageFetch(cp, "GET", `/api/v1/market/corporate-events?scope=${scope}`)),
+  );
+  check(
+    calendarReads.every((r) => r.status === 200 && Array.isArray(r.body?.events) && r.body.events.length > 0) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(calendarReads.map((r) => r.body)),
+      ),
+    `the client's corporate calendar answers as for anyone (${calendarReads.map((r) => r.body?.events?.length).join(" and ")} events) and carries no AML wording`,
+    calendarReads.map((r) => r.status),
+  );
+  await cp.goto(`${BASE}/dashboard/calendar`);
+  await cp.getByTestId("calendar-event").first().waitFor();
+  const calendarHits = await tipOffWords(cp);
+  check(
+    calendarHits.length === 0,
+    `the Corporate calendar has no tipping-off words (${calendarHits.join(", ") || "none"})`,
+    calendarHits,
+  );
+  await shot(cp, "client-calendar-frozen");
   // The Vault home (balance, reserve seal, deposit card, chart) must not tip off either.
   await openTab(cp, "Vault");
   await cp.getByTestId("vault-total").waitFor();
@@ -985,6 +1007,38 @@ try {
   await cp.getByText(GENERIC).first().waitFor({ timeout: 5000 }).catch(() => undefined);
   check((await cp.getByText(GENERIC).count()) > 0, "the invest form shows only the constant OPERACION_NO_DISPONIBLE message");
   await shot(cp, "client-invest-refused");
+  // Pesos to dollars (migration 0030): the converter shows the live rate as for anyone (a quote moves no
+  // money), and converting gets the same constant refusal, in the drawer, without a word about why.
+  await openTab(cp, "Account");
+  await cp.getByTestId("account-fx-convert").click();
+  const fxDrawer = cp.getByTestId("fx-drawer");
+  await fxDrawer.getByTestId("fx-quote").waitFor({ timeout: 10_000 });
+  await fxDrawer.getByTestId("fx-amount").fill("100");
+  await fxDrawer.getByTestId("fx-credit").filter({ hasText: "USD" }).waitFor();
+  const fxR = await withResponse(
+    cp,
+    (r) => r.url().endsWith("/api/v1/wealth/fx/convert") && r.request().method() === "POST",
+    () => fxDrawer.getByTestId("fx-confirm").click(),
+  );
+  const fxBody = await fxR.json().catch(() => null);
+  await fxDrawer
+    .getByTestId("fx-error")
+    .waitFor({ timeout: 5000 })
+    .catch(() => undefined);
+  const fxShown = await fxDrawer
+    .getByTestId("fx-error")
+    .innerText()
+    .catch(() => "");
+  check(
+    fxBody?.error?.codigo === "OPERACION_NO_DISPONIBLE" && fxShown.trim() === GENERIC,
+    `converting pesos to dollars answered ${fxR.status()} ${fxBody?.error?.codigo}; the drawer shows only the constant message`,
+    { body: fxBody, shown: fxShown },
+  );
+  const fxHits = await tipOffWords(cp);
+  check(fxHits.length === 0, `the converter has no tipping-off words (${fxHits.join(", ") || "none"})`, fxHits);
+  await shot(cp, "client-fx-refused");
+  await cp.keyboard.press("Escape");
+  await fxDrawer.waitFor({ state: "detached" });
   // Transfer, SPEI send and withdrawal through the API with the client's own session.
   const internalClabe = state.b.clabe;
   const externalClabe = clabeWithCheck("01218000123456789");
@@ -1015,6 +1069,7 @@ try {
     }),
     retiro: await pageFetch(cp, "POST", "/api/v1/ifpe/retiros", { clabe_destino: externalClabe, monto: "100.00", clave_idempotencia: crypto.randomUUID() }),
     inversion: { status: invR.status(), body: invBody },
+    conversion: { status: fxR.status(), body: fxBody },
     // A new savings plan (migration 0023): refused like everything else, before any purchase.
     plan: await pageFetch(cp, "POST", "/api/v1/market/order", {
       ticker: "AUG1",

@@ -244,6 +244,7 @@ function EventRow({ event }: { event: CorporateEvent }) {
     <li
       className="min-w-0"
       data-testid="calendar-event"
+      data-id={event.id}
       data-type={event.type}
       data-source={event.source}
       data-ticker={event.ticker ?? ""}

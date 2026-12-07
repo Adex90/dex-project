@@ -167,8 +167,55 @@ what the module waits on. They do not change its scope.
     immutable event log and the trade confirmations).
 - [ ] **5. Options & Derivatives Chain** (Calls/Puts, Greeks, Expirations)
   - Gated by module 19. Waits on options market data.
-- [ ] **6. Multi-Currency FX Engine** (Live spread and exchange rates)
-  - The ledger is MXN only today.
+- [x] **6. Multi-Currency FX Engine** (Live spread and exchange rates)
+  - Live: **Convert MXN / USD** on the Vault, beside the balance (which now
+    shows the dollars next to the pesos), and on the Account page's
+    Currencies card (MXN available, USD available with its worth at the mid
+    rate, the USD/MXN mid). The drawer
+    (`components/wealth/fx-converter-drawer.tsx`) shows the live quote: the
+    mid, what a dollar costs (ask) and brings (bid), the spread per side and
+    how long the quote holds. Then the exact debit and credit, the rate
+    applied and the spread's cost against the mid, computed with the
+    backend's integer arithmetic (`lib/fx.ts`), and the receipt at once with
+    both ledger entries and the new balances. A quote renews itself before
+    it lapses; a lapsed, used or moved quote asks again instead of
+    converting at another price. On a phone, a bottom sheet.
+  - Backend (migration 0030, README "Pesos and dollars"): a USD sub-ledger
+    beside the MXN vault (`ifpe.cuentas_divisas`, `ifpe.transacciones_divisas`
+    with its own hash chain, the balance rebuilt from the ledger at commit),
+    dollars in custody held 1:1 (`ifpe.reserva_divisas`, the deferred 100 %
+    check), single-use quotes stored by the database
+    (`ifpe.cotizaciones_divisas`: 30 seconds, the rate and spread set by a
+    trigger from `ifpe.tasas_cambio`), and `ifpe.conversiones_divisas` tying
+    the MXN leg, the USD leg and the quote in one transaction (neither leg
+    can exist alone). `GET /api/v1/wealth/fx/quote` and
+    `POST /api/v1/wealth/fx/convert`: verified identity, an idempotency key,
+    and `expected_credit` (the credit the client saw, or nothing converts).
+    Amounts in whole cents stored at 10⁻⁸, rates at four decimals, the
+    credit rounded down (no dust); the vault's `seq` moves once per
+    conversion. Pesos to dollars goes through the AML pipeline (channel
+    `COMPRA_DIVISAS`); a hold refuses both directions with the constant
+    `OPERACION_NO_DISPONIBLE`.
+  - Proof of Reserve: a USD Merkle tree in every cut once dollars have
+    moved (`SC-POR-v1:divisa` leaves under the client's vault account), with
+    its own 100 % check; the Solvency Explorer verifies the client's dollar
+    leaf in the browser, and the leaf auditor shows the dollars. The
+    Activity, the Document Inbox and the ledger feed name both directions
+    ("Converted to USD", "Converted from USD"), and the Tax Center's
+    accounting export lists them (`fx_to_usd`, `fx_to_mxn`).
+  - Tests: `tests/db/0030_divisas_usd.sql` (91 checks),
+    `backend/tests/divisas.rs`, the unit tests of `backend/src/divisas/calculo.rs`
+    (golden figures), `lib/fx.test.ts`, `lib/merkle-verifier.test.ts` (the
+    golden USD leaf), `lib/proof-verdict.test.ts`, smoke e2e (the quote
+    against the test's own arithmetic, 1,000 MXN to dollars and 20 USD back
+    to the cent, the receipts, Max, the phone sheet, the activity, the USD
+    leaf verified in a new cut) and the AML e2e (with funds on hold the rate
+    shows; converting gets the constant refusal).
+  - Left: a live rate feed (the `ORACULO` source is in the schema; the demo
+    rate is simulated and refused outside `MODO_DEMO`), currencies other
+    than USD, foreign-exchange gains in the Tax Center, dollar withdrawals
+    (SPEI moves pesos only), and the regulatory standing to hold
+    foreign-currency e-money (DEPLOYMENT, risks).
 - [ ] **7. Orderbook L2** (Real-time market depth for Web Terminal)
   - Desktop terminal layout first (`lg` and up). Waits on a depth stream.
 
@@ -258,7 +305,37 @@ what the module waits on. They do not change its scope.
   - Left: sector and geography (the catalog has no such fields yet),
     dividends and yield income, and performance over time (time-weighted
     return).
-- [ ] **12. Corporate Events Calendar** (Earnings, ex-dividend dates)
+- [x] **12. Corporate Events Calendar** (Earnings, ex-dividend dates)
+  - Live: the Corporate calendar, `/dashboard/calendar`, opened from
+    Discover and from each asset's page (it belongs to the tab that opened
+    it, like Orders): the next six months in one terminal-style list, by
+    month and day, each event with its type badge (Dividend, Quarterly
+    report, Maturity, Coupon), its ticker linked to the asset, Confirmed or
+    Estimated, and its estimate (a yield, or an amount), with the client's
+    own fixed-term maturities and what each returns. All market or My
+    portfolio & watchlist (what the client holds or watches, and their fixed
+    terms), kept in the address (`?scope=MY_PORTFOLIO`). Each asset's page
+    lists its next three dates (`components/markets/asset-events.tsx`).
+  - Backend (migration 0031, README "Corporate calendar"): the catalog
+    `mercado.eventos_corporativos` (ticker, type, date, title, detail, an
+    estimated yield or amount, confirmed), seeded for STSLA (quarterly
+    earnings, estimated), AUG1 and AGT1 (quarterly custody attestations),
+    CETES28 (weekly maturities) and SCT28 (its 28-day cycle). No dividend or
+    coupon is invented: Tesla pays none, and CETES and SCT28 are
+    zero-coupon. `GET /api/v1/market/corporate-events?scope=ALL|MY_PORTFOLIO`
+    adds the client's fixed-term maturities from `sofom.contratos_mutuo`
+    (principal plus interest at the contract's rate and term) and the held
+    and watched flags.
+  - Tests: `tests/db/0031_eventos_corporativos.sql`,
+    `backend/tests/eventos_corporativos.rs`, `lib/calendar.test.ts`, smoke
+    e2e (the list against the API in date order, the legend, the fixed term
+    against its contract, the scope in the address, a ticker to its asset
+    and back) and the AML e2e (the same calendar with funds on hold, no
+    tipping-off words).
+  - Left: an issuer data feed (the seeds are dated from the migration;
+    operations keeps the catalog current, DEPLOYMENT), dividend and coupon
+    events once an asset pays them, ex-dividend and record dates, reminders
+    before an event, and an .ics export.
 
 ## Phase 3: Wealth & Liquidity
 

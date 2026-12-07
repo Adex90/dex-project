@@ -114,6 +114,7 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
 | Price alerts, the watchlist and the order history move no money and tip no one off | Same code on both: a client's follows and price alerts are written with the account locked first (migration `0024`): at most 50 of each, a follow never updated, an alert born active on the side the catalog price has not reached, its terms immutable, triggered only when the catalog price meets the target (the database writes that price and the time) or cancelled, both final, never deleted. The trigger engine's pass marks the alerts reached, client by client. None needs KYC or refuses a frozen account (a refusal would tell); their client codes say `AVISO`, and the reads (`/market/watchlist`, `/market/alerts`, `/market/orders/history`) are made under the client's RLS and carry no compliance field | Same | `tests/seguimiento.rs`, `tests/aml.rs`, `tests/db/0024_seguimiento_alertas.sql`, smoke and AML e2e (Appendix C) |
 | SPEI clarifications are the client's own, one active per transfer, never edited or deleted, and nothing about them or about a returned SPEI tips anyone off | Same code on both: the database opens a clarification only for a verified client's own SPEI (an order of theirs, a deposit credited or returned to their account) within 90 days, one active per movement (a partial unique index) and 10 per client, with the case number and tracking key it sets (migration `0025`); the terms never change, the states only advance, closing needs a note it refuses if it names AML; each step is in the client's security log. The client's SPEI reads (`/wealth/spei/transfers`, `/spei/recibidos`, `/spei/transferencias`) never carry a returned deposit's cause or an internal reason; a frozen client opens clarifications like anyone | Same | `tests/aclaraciones.rs`, `tests/aml.rs`, `tests/db/0025_aclaraciones_spei.sql`, `tests/db/0026_avisos_spei.sql`, smoke and AML e2e (Appendix C) |
 | A passkey or recovery code belongs to one client, is registered and removed only from that client's own session after a fresh step-up, and a cloned passkey is refused | Same code on both: the backend verifies every WebAuthn ceremony (challenge spent once, allowed origin, our RP ID, user verification, the signature with `ring`, the signature counter) and the database repeats what it can (migration `0027`): registration, revocation and code generation only by a `CLIENTE` from a live session with an open step-up window; a use must advance the counter unless the authenticator never counts; nothing but a use and one revocation ever changes, nothing is deleted; exactly 8 hashed codes per set, each used once while its set is current. Triggers write each registration, revocation, generation and use to the append-only security log, and `sc_auth` cannot write those events without the change. Clients and auditors never read keys, credential ids or hashes | Same | `tests/llaves.rs`, `tests/db/0027_llaves_acceso_recuperacion.sql`, smoke and AML e2e (Appendix C) |
+| A conversion between pesos and dollars credits exactly what the client was quoted and saw, and never breaks the 100 % reserve in either currency | Same code on both: one transaction under `sc_divisas`, the client's vault locked first. The database fixes every quote's bid and ask from the mid and the spread, accepts one conversion per quote (the client's own, unexpired) and checks both amounts to the cent against it; the backend converts only the credit the client saw (`expected_credit`). The dollar ledger is hash-chained and immutable, every dollar balance must replay from it, and at COMMIT Σ dollars = dollar custody and Σ pesos = peso reserve; every reserve cut commits the dollar tree once a dollar has moved. Buying dollars is an AML channel with the freeze guard, and a frozen client cannot sell. A simulated rate converts only with `MODO_DEMO` | Same | `tests/divisas.rs`, `tests/db/0030_divisas_usd.sql` |
 | Least-privilege database identities | Service holds only `sc_app` (NOINHERIT, no owner rights); owner credentials only in the migrate task and with DBAs holding the `dba-tunnel` policy | Same, plus the schema owner is **not** a superuser (`deploy/postgres/10-schema-owner.sh`); the `postgres` superuser is break-glass only | `pg_authid` query in Appendix C |
 | Containers non-root, read-only, least capability, resource-limited | uid 65532, read-only rootfs, `drop ALL`, task CPU/memory | uid 65532 / 70 / 101, `read_only`, `cap_drop: ALL`, `no-new-privileges`, CPU/memory/PID limits | `docker inspect` in Appendix C |
 | No secret in code, images, environment or state the operator does not control | Secrets Manager (CMK); RDS manages and rotates the owner password; Terraform state is CMK-encrypted | Docker secrets files (0400, owned by the reading uid); services read them through `NAME_FILE` | No secret value in `docker inspect` or image history (Appendix C) |
@@ -1400,6 +1401,78 @@ following to operations.
     load error (404). Deploy the backend first.
   - Nothing to schedule and nothing to backfill: the activity is the ledger,
     read per request, and a client has no profile until they answer.
+- **Migration `0030`** (pesos and dollars, README "Pesos and dollars") adds
+  the role `sc_divisas` and, in `ifpe`, the reference rate
+  (`tasas_cambio`, seeded `SIMULADO` at 18.4500 with 30 bps a side and
+  30-second quotes), the dollar custody (`reserva_divisas`,
+  `estado_reserva_divisas`), the clients' dollar accounts
+  (`cuentas_divisas`), the dollar ledger (`transacciones_divisas` with its
+  head), quotes, conversions and the cut's dollar tree
+  (`cortes_reserva_divisas`, `cortes_reserva_hojas_divisas`), each with its
+  triggers, RLS and grants. It also:
+  - widens the type and shape checks of `ifpe.transacciones` and the channel
+    check of `aml.evaluaciones` with `NOT VALID` (a brief lock, no scan);
+  - replaces, with the same signatures, the shadow-balance, KYC and AML
+    functions of `0009`, `0013` and `0015` that learn the two new movement
+    types and the `COMPRA_DIVISAS` channel, and recreates the AML coverage
+    trigger with them;
+  - replaces `ifpe.v_actividad` with four more columns at the end;
+  - builds a partial index on `ifpe.transacciones` (empty for existing rows,
+    but the build scans the ledger and blocks its writes meanwhile: on a
+    large ledger, run it in a quiet window);
+  - adds a deferred check on `ifpe.cortes_reserva`: once any dollar has
+    moved, a cut must commit the dollar tree (`SC_CORTE_INCOMPLETO`).
+
+  Order: **set the custody account, migrate, then the backend, then the
+  frontend.**
+  - `RESERVA_USD_INSTITUCION` and `RESERVA_USD_CUENTA` name the custody
+    account that holds the clients' dollars. The bootstrap creates it once,
+    when no dollar custody is active, and never renames it: set the real
+    account before the first start of the new backend (compose now requires
+    both; terraform takes them in `app_environment`). The defaults
+    (`Banco Custodio USD`, `SC-IFPE-USD-001`) are for development.
+  - `sc_divisas` reaches the app login through `migrar`, which grants every
+    `sc_*` role (§6). A login provisioned by hand needs
+    `GRANT sc_divisas TO sc_app WITH INHERIT FALSE, SET TRUE`; the service
+    logs an error at startup when its login lacks any of the twelve roles.
+  - An old backend on a migrated database keeps working: it never converts,
+    and while the dollar ledger is empty its cuts need no dollar tree.
+  - The new backend needs the migration.
+  - **Production stays closed until a live rate.** The seeded rate is
+    simulated: outside `MODO_DEMO` the quote answers 503
+    `FX_NO_DISPONIBLE` and nothing converts. Opening it means a rate feed
+    writing `ifpe.tasas_cambio` with `fuente = 'ORACULO'` and a fresh
+    `tasa_en` (a rate older than `antiguedad_maxima_seg`, 300 s by default,
+    stops quoting), `operable` to close it at once, and the regulatory
+    standing below (risk 53).
+  - **Rolling the backend back after a conversion** is not free: the old
+    backend cannot publish a reserve cut once a dollar has moved, its vault
+    leaves the dollars out of the client's total, and its activity does not
+    know the conversions. Roll forward instead.
+  - The new frontend against an old backend shows no dollars and the
+    converter cannot quote (404). Deploy the backend first.
+  - Nothing to backfill: a client's dollar account is created by their
+    first conversion. Reconcile the dollar custody against the custodian's
+    statement as for pesos: `ifpe.reserva_divisas.saldo` must equal what the
+    bank holds.
+- **Migration `0031`** (the corporate calendar) adds one table,
+  `mercado.eventos_corporativos` (read by `sc_cliente`, `sc_mercado` and
+  `sc_auditor`, written only by the schema owner), with its index and
+  trigger, and inserts sample events for today's assets with dates relative
+  to the day it runs. No existing object changes.
+
+  Order: **migrate, then the backend, then the frontend.**
+  - An old backend ignores the table. The new frontend against an old
+    backend shows the calendar with a load error (404), and each asset's
+    "Upcoming dates" says they could not be loaded. Deploy the backend first.
+  - **The catalog needs an owner.** The seed covers two quarters of reports
+    and attestations, eight weeks of CETES and three 28-day cycles; after
+    that the calendar empties unless operations add events (with the
+    owner's credentials, as for prices until the oracle). Without
+    `MODO_DEMO`, only assets with a real price appear, so production shows
+    the clients' own fixed-term maturities (projected from their contracts,
+    nothing to maintain) and no market events until the oracle lists the
+    assets (risk 54).
 
 ---
 
@@ -1422,6 +1495,7 @@ aid for the compliance team and the auditors, not a certification.
 | Configuration hardening | information security | 8.9 | CC6.8, CC7.1 | `hardening.sh`; read-only, non-root containers; distroless images | §5.2 output; `docker inspect` |
 | Data residency and privacy | data residency; personal data (LFPDPPP) | 5.34 | P-series, C1.1 | region `mx-central-1`; no cross-region replication | Terraform; AWS Config |
 | Client suitability (investor profile) | investment services: the client's profile before recommending or offering investments | 5.31, 5.33 | CC2.3, PI1.1 | `kyc.perfiles_inversionista`: answers only from the client, score and tier computed by the database (`SC-PERFIL-v1`), immutable hash-chained versions with session, IP and device, each in the security log; the methodology awaits compliance sign-off (risk 51) | `tests/db/0029_perfil_inversionista_actividad.sql`; `backend/tests/perfil_inversionista.rs`; `kyc.verificar_perfiles` |
+| Client funds in US dollars | e-money funds held in full (100 % reserve); an IFPE's foreign-currency operations (Banco de México); AML monitoring of the new channel | 5.31, 5.33 | PI1.2, PI1.3 | dollar accounts, custody and hash-chained ledger under `sc_divisas`; Σ dollars = custody at every COMMIT; quotes fixed by the database, converted only for the credit shown, to the cent; a dollar tree in every reserve cut; buying dollars is the AML channel `COMPRA_DIVISAS`; closed in production until a live rate, and the authorization is pending (risk 53) | `tests/db/0030_divisas_usd.sql`; `backend/tests/divisas.rs`; the reserve cuts and `/api/v1/auditoria/ledger/divisas` |
 
 The AML/CFT controls themselves (risk matrix, monitoring, UIF reports, four-eyes) are
 documented in `README.md`, "AML/CFT monitoring". The compliance team owns the mapping
@@ -1485,6 +1559,9 @@ to the specific provisions.
 | 50 | The investor profile gates nothing yet (margin and options, modules 5 and 29, do not exist), so saving it needs no step-up check | when the gates arrive, someone holding a client's open session could change the profile to unlock products | every version is immutable, chained and in the security log with its session, IP and device; the Notification Center announces each one at once in every open tab; only a verified client answers, with their own session; the score and the tier are computed by the database, never sent | require the step-up check (migration `0022`) before saving as soon as the profile gates a product, and a yearly reminder to review it (backend, frontend) |
 | 51 | The suitability methodology `SC-PERFIL-v1` (five questions, fixed points and caps, three tiers) is the engineering team's: compliance has not approved it, and the guidance by asset class is a fixed table | the profile may not meet the documented methodology the CNBV expects of investment services, or may classify differently than compliance would | the methodology is versioned in every row and in every hash; it is one SQL function and one Rust function tested against each other over all 1,024 answer sets; the page never presents the guidance as advice on a specific security | compliance review and sign-off of the questions, points, caps and guidance; a change ships as `SC-PERFIL-v2` beside the old versions (compliance, backend) |
 | 52 | The activity's totals aggregate the client's whole ledger on every request (the page itself seeks by sequence) | read cost grows with an account's history | pages of at most 200 movements through the ledger's (account, sequence) indexes; the totals come from the same snapshot as the page | per-client running totals kept with the ledger, or cached per snapshot (backend, database) |
+| 53 | **Dollar custody and conversion (migration `0030`) run on a simulated rate and have no regulatory sign-off.** An IFPE's operations in foreign currency need Banco de México's authorization and its rules for them; the dollars can only be converted back to pesos (no dollar deposit or withdrawal) | offering it in production without that standing would be a regulatory breach; a stale or wrong rate would price clients unfairly | outside `MODO_DEMO` a simulated rate never quotes (503), so production converts nothing; an oracle rate older than its maximum age stops quoting and `operable` closes it at once; the database fixes every quote's bid and ask from the mid and the spread, converts only the credit the client saw, and keeps Σ dollars = custody at every COMMIT, in the reserve cut and in its own chained ledger; buying dollars is evaluated by AML before any write | legal review and Banco de México's authorization for foreign-currency operations, then a rate feed (Banxico FIX or a liquidity provider) writing `ifpe.tasas_cambio`, daily reconciliation of the dollar custody, and limits per client if the authorization sets them (compliance, operations, backend) |
+| 54 | The corporate calendar's market events are a catalog the operations team keeps by hand; the seed is sample dates relative to the migration (two quarters at most) and outside `MODO_DEMO` only assets with a real price show | an outdated catalog shows a client no upcoming date, or a date the issuer has moved | every issuer date says Confirmed or Estimated; the clients' own fixed-term maturities are projected from their contracts and never go stale; the table is read-only for every application role | an issuer and Banxico feed (auction calendar, earnings dates, dividends and coupons with record and ex-dates) behind the oracle (operations, backend) |
+| 55 | Conversions are not in the Tax Center: the gain or loss on dollars held (Mexican tax on foreign-exchange gains) is neither computed nor exported | a client's annual return or constancia misses the FX result of their conversions | every conversion keeps the exact rate, the mid and the spread cost, immutable and chained, so the computation can be added from the record | FX gain and loss per conversion (average cost of the dollars held) in the Tax Center and its CSV export, after tax review (tax, backend) |
 
 ---
 
@@ -2252,6 +2329,88 @@ the header's bell with its drawer and `/dashboard/notifications`):
     the strip twice on the notifications page at phone width: the page rendered
     its own copy on top of the dashboard shell's since the Notification Center
     (`0028`). Removed; the smoke test now checks for exactly one.
+
+**Pesos and dollars, and the corporate calendar** (migrations `0030` and `0031`,
+`/api/v1/wealth/fx/quote`, `/api/v1/wealth/fx/convert`,
+`/api/v1/market/corporate-events`, the converter on the Vault and the Account
+page, `/dashboard/calendar`):
+
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (26 suites), the new `tests/db/0030_divisas_usd.sql` (91 checks) and
+  `tests/db/0031_eventos_corporativos.sql` (21 checks) included, and the suites of
+  the functions `0030` replaces (`0009`, `0013`, `0015`) unchanged; the `0029`
+  suite now counts eleven tables behind the activity view (the conversions). They
+  cover:
+  - the rate: four decimals, a bounded spread, written only by the schema owner;
+    an oracle rate past its maximum age, or one not operable, does not quote;
+  - quotes: the database sets the mid, bid, ask, spread, source and expiry
+    whoever writes them; never corrected or deleted; each client reads only their
+    own;
+  - the dollar account: tied to its client's MXN vault, born at zero, never
+    changing hands, its balance always what its ledger justifies;
+  - conversions: one movement on each side in the same transaction, at the rates
+    of an unexpired quote of the client's own, used once; 1,000.00 MXN buy 54.03
+    USD at 18.5054 (the spread costs 3.1465 MXN) and 20.00 USD bring 367.89 MXN at
+    18.3946 (1.1100 MXN); an unverified or frozen client converts nothing; only
+    `sc_divisas` writes these movements, and only these; buying passes through AML
+    (`COMPRA_DIVISAS`); the vault's version rises once;
+  - the dollar ledger chained (`SC-FX-v1`) and immutable, and Σ client dollars =
+    dollar custody at COMMIT;
+  - the cut: once a dollar has moved, every cut commits the dollar tree exactly as
+    the accounts stand, with the custody and the ledger's anchor;
+  - the activity shows each conversion and still adds up to the client's pesos;
+  - the calendar: each event of a market asset, of one of the four types, once per
+    asset, type and date, with at most the one estimate its type allows; the
+    sample events of the five assets on dates to come and on their calendar's
+    weekday, with no invented dividend or coupon; only the owner writes, the
+    client and the market read.
+- **Backend:** rustfmt and clippy `-D warnings` clean. 581 tests passed, 0 failed
+  (559 before):
+  - unit: the conversion arithmetic in integers against the golden figures above,
+    rounding down to the cent, the spread's exact cost, amounts that buy not a cent;
+  - `tests/divisas.rs`, against the API: the quote with its spread, reused while
+    it holds; without `MODO_DEMO` only a fresh oracle rate quotes; both directions
+    exact with the receipt, the vault and both ledgers; a repeated key returns its
+    conversion and a quote serves once; what does not convert (expired,
+    another client's, a different credit, too many decimals, not enough balance);
+    a frozen client quotes but converts in neither direction; the cut commits the
+    dollars and the client's proof includes them; each client's dollars are their
+    own;
+  - `tests/eventos_corporativos.rs`: the catalog in date order with its types and
+    estimates; My portfolio with what the client holds, follows and has at a
+    fixed term; without `MODO_DEMO`, only assets with a real price; refusals;
+  - `tests/aml.rs` adds the quote to the frozen client's allowed reads and the
+    conversion to their refused operations, without a word about why; the vault's
+    exact JSON in the market tests now carries the dollar fields.
+  - The service's startup check of its database login now reads the role list
+    from the same constant `migrar` grants from, so a login missing `sc_divisas`
+    is reported.
+- **Frontend:** lint and typecheck clean; 479 unit tests passed (465 before: the
+  conversion arithmetic in BigInt against the backend's golden figures, the quote
+  and receipt validation, the countdown, the dollar Merkle leaf, the calendar's
+  validation, scopes, day labels and an asset's next dates); `next build`
+  succeeded.
+- **End to end** (`aml-stack.sh`, fresh database):
+  - `smoke.mjs`: 482 checks passed (451 before), with only its deliberate refusals
+    in the console. New: the Account page shows no dollars yet; the live quote
+    (mid 18.4500, ask 18.5054, bid 18.3946, 30 bps a side, the countdown) checked
+    against the test's own arithmetic; 1,000 MXN to 54.03 USD from the Account page
+    and 20 USD back to 367.89 MXN from the Vault, each exact to the cent with its
+    spread cost, receipt and live balances; Max; the bottom sheet on a phone; both
+    conversions in the activity; a new reserve cut with a dollar tree whose leaf the
+    browser hashes up to the published root. The calendar lists the API's 18
+    events in date order with their legend, the client's fixed term against its
+    contract in the database, keeps My portfolio & watchlist across a reload,
+    opens a ticker's asset, which lists its next three dates, and fits a phone.
+  - `aml.mjs`: 176 checks passed, with only the deliberate 4xx calls in the console
+    and no failed request. The frozen client reads the calendar (17 and 2 events)
+    and a quote like anyone; converting gets the constant `OPERACION_NO_DISPONIBLE`
+    in the drawer; neither screen shows a tipping-off word.
+  - Two earlier smoke runs stopped at a navigation that never happened (a link
+    clicked, the address unchanged after 30 s): once after the 503 notice of an
+    asset's page, once on the Vault's Account tab. Both steps precede the new
+    sections and passed on the rerun; the first had failed the same way twice
+    before this work (November). Not explained yet.
 
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI

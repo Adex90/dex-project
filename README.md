@@ -2141,6 +2141,141 @@ movement, a frozen client, isolation), `backend/tests/actividad.rs`, unit
 tests in `actividad.rs`, `lib/activity.test.ts`, `store/activity.test.ts`,
 and the smoke and AML e2e.
 
+## Pesos and dollars (migration `0030`)
+
+The client keeps US dollars beside their pesos and converts between them in
+an instant, with the rate in view and the spread stated before they confirm
+(roadmap item 6). The Vault and the Account page show both balances; a
+**Convert MXN / USD** button on each opens the converter.
+
+- **Dollar custody, accounted like the pesos.** `ifpe.cuentas_divisas`: one
+  USD account per client, tied to their MXN vault, with 8 decimals like every
+  balance; its balance is always what its ledger justifies (shadow columns
+  and a deferred check, as in pesos). `ifpe.transacciones_divisas`: the
+  dollar ledger, immutable and chained by SHA-256 with its own head
+  (`SC-FX-v1`). `ifpe.reserva_divisas` and `ifpe.estado_reserva_divisas`:
+  Σ client dollars = Σ dollar custody at COMMIT (`SC_RESERVA_100`), exactly
+  as for pesos. RLS: a client reads only their own dollar account and ledger.
+- **One role.** `sc_divisas` alone quotes and converts. In the IFPE it writes
+  only `saldo_disponible`, the MXN reserve and its two new movement types; in
+  dollars, the account, the custody and their ledger.
+- **The rate.** `ifpe.tasas_cambio`: the mid-market rate (MXN per dollar),
+  the spread per side in basis points, how long a quote holds, and the source
+  (`SIMULADO` until the oracle, like market prices; seeded at 18.4500, 30 bps,
+  30 seconds). A simulated rate quotes only under `MODO_DEMO` (503
+  `FX_NO_DISPONIBLE` otherwise); an oracle rate older than its maximum age
+  does not quote.
+- **Quotes fixed by the database.** `ifpe.cotizaciones_divisas`: whoever
+  writes a quote, the database sets its mid, bid, ask, spread, source and
+  expiry: ask = ⌈mid·(1 + d)⌉ and bid = ⌊mid·(1 − d)⌋ to 4 decimals, d in
+  basis points. While the client holds an unused quote of the same rate with
+  at least 10 seconds left, the same quote comes back: the drawer refreshing
+  it does not fill the table.
+- **Conversions to the cent.** `ifpe.conversiones_divisas`: one per quote,
+  with both legs in the same transaction. The client gives exactly what they
+  sell and receives what they buy rounded down to the cent, never a residue
+  that cannot move: MXN → USD `usd = ⌊mxn / ask⌋`, USD → MXN
+  `mxn = ⌊usd · bid⌋`, and the spread cost against the mid, exact. The
+  request carries the credit the client saw (`expected_credit`): only that
+  figure is ever executed. The MXN ledger gains `COMPRA_DIVISAS` (out of the
+  vault and the peso reserve) and `VENTA_DIVISAS` (into both); the balance
+  changes, so the vault's version (`seq`) goes up and the WebSocket pushes
+  the new vault, dollars included.
+- **Value in the vault.** The vault adds `usd_cash` (dollars),
+  `usd_cash_mxn` (those dollars at the mid, exact, part of the total) and
+  `usd_mxn_rate`.
+- **AML.** Buying dollars is the channel `COMPRA_DIVISAS` (outflow),
+  evaluated before any write like a market buy: it counts for velocity and
+  volume, not for the structuring or rapid-movement bands. Selling dollars
+  is not evaluated (the client's own pesos coming back), but a client whose
+  funds are on hold cannot sell either: both directions answer the constant
+  `OPERACION_NO_DISPONIBLE`, with no notice. A quote moves no money: anyone
+  gets one.
+- **Proof of Reserve.** Every cut commits the dollar accounts in a sum tree
+  of their own (leaf `SC-POR-v1:divisa`: the account, its USD balance, its
+  salt, the order shuffled) with its total, the dollar custody and the
+  dollar ledger's anchor; mandatory once any dollar has moved.
+  `GET /api/v1/reserva/prueba` adds `divisas` (one inclusion proof per
+  currency balance) and `saldo_actual_usd`; `POST /api/v1/reserva/verificar`
+  accepts `divisas`. The Reserve tab shows the dollar tree, and the Solvency
+  Explorer verifies the client's dollar leaf in the browser.
+- **Activity.** Each conversion appears with what was paid or received in
+  pesos, the dollars and the rate (`FX_TO_USD`, `FX_TO_MXN`, under Trades).
+- **The API.** `GET /api/v1/wealth/fx/quote` (`FxQuote`: `quote_id`, `pair`,
+  `mid`, `bid`, `ask`, `spread_bps`, `source`, `rate_as_of`, `issued_at`,
+  `expires_at`, `valid_for_seconds`). `POST /api/v1/wealth/fx/convert` with
+  `quote_id`, `direction` (`MXN_TO_USD` or `USD_TO_MXN`), `amount` (what is
+  sold, cents at most) and `expected_credit` and `idempotency_key`: 201 with
+  the receipt (`FxReceipt`: `debit`, `credit`, `rate`, `mid`, `spread_bps`,
+  `spread_cost_mxn`, `executed_at`, both ledger links and the balances
+  after), 200 for a repeated key. Errors: 400 (more than two decimals, over
+  999,999,999.99), 404 (a quote that is not the client's), 409
+  `FX_COTIZACION_VENCIDA`, `FX_COTIZACION_USADA`, `FX_IMPORTE_DISTINTO`,
+  `CLAVE_IDEMPOTENCIA_REUTILIZADA`, 422 `MONTO_INSUFICIENTE` (not a cent of
+  the other currency), `SALDO_INSUFICIENTE`, `KYC_NO_VERIFICADO`, 503
+  `FX_NO_DISPONIBLE`.
+- **The drawer** (`components/wealth/fx-converter-drawer.tsx`,
+  `components/wealth/currency-balances.tsx`, `lib/fx.ts`): the mid, the ask
+  and the bid, the spread per side and a countdown; the amount in what the
+  client sells (Max fills it), and the exact debit, credit, rate and spread
+  cost, computed with the backend's integer arithmetic (BigInt): what is
+  shown is what converts. One idempotency key per attempt; an expired or used
+  quote fetches the next and asks again. The receipt comes at once, with both
+  ledger entries. A bottom sheet on a phone.
+
+Tests: `tests/db/0030_divisas_usd.sql` (the rounding, both reserves at 100%,
+the chains, RLS, a frozen client, the cut), `backend/tests/divisas.rs`, unit
+tests in `divisas/calculo.rs`, `lib/fx.test.ts`, and the smoke (both
+directions to the cent, the receipts, the activity, the client's dollar leaf
+in a new cut) and AML e2e (a frozen client's refusal says nothing).
+
+## Corporate calendar (migration `0031`)
+
+What happens to the market's assets on known dates, and when the client's
+own fixed-term investments mature (roadmap item 12): `/dashboard/calendar`,
+opened from Discover and from each asset's page.
+
+- **The catalog.** `mercado.eventos_corporativos`: ticker, type
+  (`DIVIDENDO`, `REPORTE_TRIMESTRAL`, `VENCIMIENTO`, `CORTE_CUPON`), date,
+  title, detail, an estimated annual yield or amount (one or neither; a
+  report estimates nothing) and whether the issuer has confirmed the date.
+  Public market information: the client and the market read it; only the
+  schema owner writes it (operations keeps it, like prices until the
+  oracle). The seed follows each asset's real cycle, relative to the
+  migration's date: Tesla's quarterly report for `STSLA` (estimated; Tesla
+  pays no dividend), the quarterly custody attestations of `AUG1` and `AGT1`,
+  the weekly 28-day CETES maturities (`CETES28`, Thursdays, with the yield)
+  and each 28-day cycle of `SCT28`. No asset of today pays a dividend or a
+  coupon, so none is invented.
+- **The client's own maturities.** The API adds the maturity of each of the
+  client's fixed-term investments (`sofom.contratos_mutuo`, `VIGENTE`),
+  projected from the contract when read (never copied): its date, its rate
+  and what it pays back (principal plus ACT/360 interest, as the settlement
+  will).
+- **The API.** `GET /api/v1/market/corporate-events?scope=ALL|MY_PORTFOLIO`:
+  from today (Mexico City) to six months ahead, chronological; each event
+  with `type` (`DIVIDEND`, `QUARTERLY_REPORT`, `MATURITY`, `COUPON`),
+  `ticker` and `asset_name`, `title`, `detail`, `estimated_yield_pct` or
+  `estimated_amount_mxn`, `confirmed`, `source` (`market` or `fixed_term`,
+  with `contract_folio`), and `held` and `watched`. `MY_PORTFOLIO` keeps the
+  assets the client holds or follows and their fixed terms. Read as the
+  client (`sc_cliente`, RLS): their positions, watchlist and contracts, never
+  anyone else's. Outside `MODO_DEMO`, only assets with a real price, like
+  Discover. A client whose funds are on hold sees it like anyone else: it
+  moves no money.
+- **The page** (`app/dashboard/calendar/page.tsx`, `lib/calendar.ts`): a
+  terminal-style list by month and day (today, tomorrow, in N days), a badge
+  per event type with a legend and its counts, the ticker linked to its
+  asset, the fixed term linked to Invest with what it returns, Confirmed or
+  Estimated, and **My portfolio & watchlist** kept in the address
+  (`?scope=MY_PORTFOLIO`). Each asset's page shows its next three dates
+  (`components/markets/asset-events.tsx`).
+
+Tests: `tests/db/0031_eventos_corporativos.sql`,
+`backend/tests/eventos_corporativos.rs`, `lib/calendar.test.ts`, and the
+smoke (the list against the API, the client's maturity against the
+database, the filter, the asset's dates, a phone) and AML e2e.
+
 ## Layout
 
 ```
@@ -2245,7 +2380,7 @@ The backend uses two database identities:
 | Identity | Variable | Used by |
 |---|---|---|
 | Schema owner (needs `CREATEROLE` the first time; on RDS, the master user) | `DATABASE_URL_PROPIETARIO` | only the one-shot `synthetic-capital migrar` |
-| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente` and `sc_mercado` | `DATABASE_URL` | the long-running service |
+| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente`, `sc_mercado` and `sc_divisas` | `DATABASE_URL` | the long-running service |
 
 The owner can disable triggers; the app login has no privileges of its own and
 acts only through `SET LOCAL ROLE` to one `sc_*` role per transaction. By
@@ -2276,7 +2411,7 @@ it then does the following in one transaction:
   `LOGIN NOINHERIT`, setting the password as a SCRAM-SHA-256 verifier
   (PBKDF2-HMAC-SHA-256, 4096 iterations, random 16-byte salt) computed by the
   backend, so the plaintext never reaches the server or its logs;
-- grants the ten `sc_*` roles above (`WITH INHERIT FALSE, SET TRUE` on
+- grants the twelve `sc_*` roles above (`WITH INHERIT FALSE, SET TRUE` on
   PostgreSQL 16+, where inheritance is set per grant), never `sc_auditor_pld`;
 - checks the result, and rolls everything back if the login is the owner, a
   member of the owner, a superuser, has `CREATEROLE`, `CREATEDB`,
@@ -2303,6 +2438,8 @@ GRANT sc_aml TO sc_app WITH INHERIT FALSE, SET TRUE;
 GRANT sc_auth, sc_cliente TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Market orders: quotes, orders and their cash through the vault (0013).
 GRANT sc_mercado TO sc_app WITH INHERIT FALSE, SET TRUE;
+-- Pesos and dollars: USD/MXN quotes and conversions (0030).
+GRANT sc_divisas TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Optional: an external job that re-verifies the whole AML audit log
 -- (SELECT * FROM aml.verificar_bitacora(1)) and can do nothing else.
 CREATE ROLE audit_job LOGIN PASSWORD '...';
@@ -2403,6 +2540,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/market/orders/history` | client: its filled, cancelled and rejected orders, newest first, by cursor pages (`limit` 1–100, `cursor`) (`OrderHistory`) |
 | GET | `/api/v1/market/watchlist` | client: the assets it follows, newest first, with their listing (`Watchlist`) |
 | POST | `/api/v1/market/watchlist/{ticker}/toggle` | client: follows or unfollows an asset; `{"watched": bool}` sets the state, no body flips it (`WatchState`) |
+| GET | `/api/v1/market/corporate-events?scope=ALL\|MY_PORTFOLIO` | client: the market's dates for six months and the maturities of its own fixed terms, in order; `MY_PORTFOLIO` keeps what it holds or follows (`CorporateCalendar`) |
 | GET, POST | `/api/v1/market/alerts` | client: its active price alerts and those reached in 30 days; POST sets a target above (rise) or below (fall) the price (201; 200 for the same key) (`PriceAlert`) |
 | POST | `/api/v1/market/alerts/{id}/cancel` | client: cancels an active price alert (409 `AVISO_DISPARADO` once reached) |
 | GET | `/api/v1/wealth/linked-accounts` | client: its linked bank accounts, all in its own name (`MODO_DEMO` links a demo one) |
@@ -2414,6 +2552,8 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/wealth/spei/transfers?limit=&cursor=`, `/api/v1/wealth/spei/transfers/{id}` | client: its SPEI transfers in and out, with their settlement steps, the counterparty masked and the CEP data (`{id}` may be a ledger movement's) |
 | GET, POST | `/api/v1/wealth/spei/disputes` | client: its SPEI clarifications; opens one (one active per transfer, within 90 days, 10 open at most) |
 | GET | `/api/v1/wealth/activity?category=&limit=&cursor=` | client: every money movement of its vault, newest first, with its SPEI, order or contract, and the totals by category of the same snapshot |
+| GET | `/api/v1/wealth/fx/quote` | client: a USD/MXN quote of its own: the mid, bid and ask, the spread per side and when it expires (`FxQuote`); moves no money |
+| POST | `/api/v1/wealth/fx/convert` | client, verified: pesos to dollars or back at that quote, to the cent, only for the credit it saw (201 `FxReceipt` with both ledger entries; 200 for a repeated key) |
 | GET | `/api/v1/wealth/notifications?category=&limit=&cursor=` | client: its notifications of the last 90 days, newest first, with the unread counts of the same snapshot |
 | POST | `/api/v1/wealth/notifications/read` | client: marks one notification (`{"id": …}`) or all (`{}`) as read; answers with the updated counts |
 | GET | `/api/v1/ifpe/cuenta`, `/api/v1/ifpe/movimientos` | client |
@@ -2426,9 +2566,9 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/sofom/mutuos/{id}/liquidar` | owning client or operator (on maturity) |
 | GET | `/api/v1/reserva/estado`, `/api/v1/reserva/cortes/ultimo` | public |
 | GET | `/api/v1/reserva/cortes?antes=&limite=`, `/api/v1/reserva/cortes/{id}` | public: history of published anchors (root, totals, ledger and market anchors, asset roots) |
-| GET | `/api/v1/reserva/prueba` | client: inclusion proofs for their account: the cash leaf with its breakdown, and each open position in its asset's tree |
-| POST | `/api/v1/reserva/verificar` | public: verify a proof, positions included, against the published roots |
-| GET | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado}` | operator / auditor |
+| GET | `/api/v1/reserva/prueba` | client: inclusion proofs for their account: the cash leaf with its breakdown, each open position in its asset's tree, and its dollars in the USD tree |
+| POST | `/api/v1/reserva/verificar` | public: verify a proof, positions and dollar balances included, against the published roots |
+| GET | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas}` | operator / auditor |
 | POST | `/api/v1/operaciones/depositos` | operator: manual entry of an incoming SPEI (5-digit `banco_emisor`, `fecha_operacion`, `clave_rastreo`); same path and same identity as the webhook, so a payment entered by hand and notified by the provider is credited once |
 | POST | `/api/v1/operaciones/creditos`, `.../{id}/pagos`, `.../{id}/castigo` | operator: loans, collections, write-offs (losses absorbed by SOFOM capital) |
 | POST | `/api/v1/operaciones/usuarios/{id}/revocar-sesiones` | operator: invalidate a user's JWTs immediately |

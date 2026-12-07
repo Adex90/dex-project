@@ -35,7 +35,7 @@
 //! | POST | `/api/v1/reserva/verificar` | público |
 //! | GET  | `/api/v1/reserva/prueba` | cliente |
 //! | POST | `/api/v1/reserva/cortes` | operador / auditor |
-//! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado}` | operador / auditor |
+//! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas}` | operador / auditor |
 //! | GET  | `/api/v1/market/assets` | cualquier sesión: el catálogo que hoy se cotiza y se opera |
 //! | GET  | `/api/v1/market/quote/{ticker}` | cualquier sesión: el activo y su historial de precios |
 //! | POST | `/api/v1/market/order` | cliente: orden de mercado (ejecutada al precio vigente), límite o stop (pendiente, con su efectivo o sus títulos comprometidos), o plan de ahorro (`savings_plan`: la misma compra cada semana, quincena o mes; la primera en seguida) |
@@ -48,6 +48,7 @@
 //! | GET  | `/api/v1/market/orders/history?limit=&cursor=` | cliente: cada orden ejecutada, cancelada o rechazada, de la más reciente a la más antigua, por páginas |
 //! | GET  | `/api/v1/market/watchlist` | cliente: los activos que sigue, con su ficha |
 //! | POST | `/api/v1/market/watchlist/{ticker}/toggle` | cliente: sigue o deja de seguir un activo (`{"watched": bool}`; sin cuerpo, alterna) |
+//! | GET  | `/api/v1/market/corporate-events?scope=ALL\|MY_PORTFOLIO` | cliente: las fechas del mercado a seis meses y los vencimientos de sus inversiones a plazo |
 //! | GET  | `/api/v1/market/alerts` | cliente: sus alertas de precio activas y las disparadas en los últimos 30 días |
 //! | POST | `/api/v1/market/alerts` | cliente: una alerta cuando el precio suba o baje a un objetivo |
 //! | POST | `/api/v1/market/alerts/{id}/cancel` | cliente: cancela una alerta activa |
@@ -57,6 +58,8 @@
 //! | GET  | `/api/v1/wealth/spei/transfers/{id}` | cliente: un SPEI suyo, por su id o por el de un movimiento del ledger que hizo |
 //! | GET  | `/api/v1/wealth/spei/disputes` | cliente: sus aclaraciones SPEI, con su historia |
 //! | POST | `/api/v1/wealth/spei/disputes` | cliente con KYC verificado: abre una aclaración sobre un SPEI suyo (una activa por SPEI) |
+//! | GET  | `/api/v1/wealth/fx/quote` | cliente: su cotización del USD/MXN (media, compra, venta, diferencial y vigencia); no mueve dinero |
+//! | POST | `/api/v1/wealth/fx/convert` | cliente con KYC verificado: pesos a dólares o de regreso, al centavo, con la cotización y solo por el abono que vio |
 //! | GET  | `/api/v1/kyc/expediente` | cliente: estado, intentos, bloqueo y último resultado |
 //! | POST | `/api/v1/kyc/perfil` | cliente: datos personales y domicilio |
 //! | POST | `/api/v1/kyc/verificar` | cliente: INE + selfie (hasta 12 MB) |
