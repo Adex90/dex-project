@@ -12,7 +12,7 @@
     "prebuild": "node scripts/prepare-zk.mjs",
     "test:zk": "tsx --test zk-tests/golden.test.ts zk-tests/engine.test.ts zk-tests/automator.test.ts",
     "test:zk:proofs": "tsx --test zk-tests/proving.test.ts",
-    "test:unit": "tsx --test ui-tests/synthetic.test.ts"
+    "test:unit": "tsx --test ui-tests/synthetic.test.ts ui-tests/relayQueue.test.ts"
   },
   "dependencies": {
     "lightweight-charts": "^5.2.1",
