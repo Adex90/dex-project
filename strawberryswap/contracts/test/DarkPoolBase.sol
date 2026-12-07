@@ -101,7 +101,14 @@ abstract contract DarkPoolBase is Test {
         b.encryptedNotes[0] = "";
         (b.in0, b.in1, b.out0, b.out1) = (in0, in1, out0, out1);
         (b.X, b.Y) = pool.effectiveReserves(); // [audit H-5]
-        oracle.set(pool.spotPrice());          // [audit C-1]
+        // [audit C-1] The oracle agrees with the pool: it reports the spot y/x as a 1e18-scaled integer, rounded in
+        // the batch's favour (up when the batch pays token0 in on net, down otherwise). A floored price under-values
+        // the token0 a seller pays in by up to one unit, and a small swap against a deep pool has less slack than that,
+        // so an exact-in quote would revert ValueLeak. Rounded this way every exact-in quote passes the value check
+        // (out1·1e18 <= in0·y·1e18/x <= in0·P); a trade beyond the quote is still refused by the K check.
+        uint256 spot = pool.spotPrice();
+        if (in0 > out0 && spot * b.X < b.Y * WAD && spot < pool.MAX_PRICE()) ++spot;
+        oracle.set(spot);
     }
 
     function _k() internal view returns (uint256) {

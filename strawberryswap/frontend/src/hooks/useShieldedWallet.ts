@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
 import { getWalletClient } from "@/lib/clients";
+import { coalesce } from "@/lib/coalesce";
 import { chain, config } from "@/lib/config";
 import { errMsg } from "@/lib/format";
 import { chainHead, fetchLeaves, poolRoot, spentAmong } from "@/lib/shielded";
@@ -25,15 +26,17 @@ export function useShieldedWallet(account: Address | undefined) {
   const [error, setError] = useState<string>();
   const [inSync, setInSync] = useState<boolean>();
   const nextBlock = useRef<bigint>(config.deployBlock);
-  const syncing = useRef(false);
+  // The newest state a scan produced. React's copy can lag a render behind it, which matters to a scan that starts
+  // right after another one.
+  const latest = useRef<WalletState | undefined>(undefined);
 
-  const sync = useCallback(async (): Promise<WalletState | undefined> => {
-    if (!pool || syncing.current) return undefined;
-    syncing.current = true;
+  /** One scan: new NoteInserted leaves into the worker's tree, spent flags from the chain, then the React state. */
+  const scan = async (): Promise<WalletState | undefined> => {
+    if (!pool) return undefined;
     try {
       const client = await prover.ensureReady();
       const head = await chainHead();
-      let st = wallet;
+      let st = latest.current;
       if (head.number >= nextBlock.current) {
         const leaves = await fetchLeaves(pool, nextBlock.current, head.number);
         st = await client.call("addLeaves", { leaves });
@@ -43,16 +46,24 @@ export function useShieldedWallet(account: Address | undefined) {
       const unspent = (st?.notes ?? []).filter((n) => !n.spent);
       if (unspent.length > 0) st = await client.call("markSpent", { nullifiers: await spentAmong(pool, unspent.map((n) => n.nullifier)) });
       st ??= await client.call("state", {});
+      latest.current = st;
       setWallet(st);
       setInSync((await poolRoot(pool)) === st.root); // a mismatch means a missed event: never prove against it
       return st;
     } catch (e) {
       setError(errMsg(e));
       throw e;
-    } finally {
-      syncing.current = false;
     }
-  }, [pool, prover, wallet]);
+  };
+  const scanRef = useRef(scan);
+  scanRef.current = scan;
+
+  /**
+   * Brings the wallet up to the chain. Scans never overlap: a call made during a scan (a background refresh while the
+   * user starts a swap, say) waits for it and then shares one fresh scan with every other call made meanwhile, instead
+   * of being turned away.
+   */
+  const sync = useMemo(() => coalesce(() => scanRef.current()), []);
 
   const unlock = useCallback(async () => {
     setError(undefined);
@@ -72,6 +83,7 @@ export function useShieldedWallet(account: Address | undefined) {
       if (signature !== again) throw new Error("this wallet signs non-deterministically, so a recoverable shielded key cannot be derived from it. Use a wallet with deterministic (RFC 6979) signatures.");
       await client.call("unlock", { signature });
       nextBlock.current = config.deployBlock;
+      latest.current = undefined;
       setPhase("syncing");
       await sync();
       setPhase("ready");
@@ -83,6 +95,7 @@ export function useShieldedWallet(account: Address | undefined) {
 
   const lock = useCallback(async () => {
     if (prover.client) setWallet(await prover.client.call("lock", {}).catch(() => undefined));
+    latest.current = undefined;
     nextBlock.current = config.deployBlock;
     setInSync(undefined);
     setPhase("locked");
