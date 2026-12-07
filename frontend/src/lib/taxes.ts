@@ -535,6 +535,8 @@ const ROW_TYPES = [
   "from_fixed_term",
   "market_buy",
   "market_sell",
+  "fx_to_usd",
+  "fx_to_mxn",
 ];
 
 /** "synthetic-capital-taxes-2026.csv". */

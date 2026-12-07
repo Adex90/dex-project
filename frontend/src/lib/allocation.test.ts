@@ -13,6 +13,9 @@ function balance(overrides: Partial<VaultBalance> = {}): VaultBalance {
     held_cash: "0.00000000",
     invested_assets: "60000.00000000",
     unrealized_pnl_percentage: "0.00",
+    usd_cash: "0.00000000",
+    usd_cash_mxn: "0.00000000",
+    usd_mxn_rate: "18.4500",
     ...overrides,
   };
 }
@@ -195,4 +198,22 @@ test("formatShare: two decimals, and a sliver of a part reads <0.01%", () => {
   assert.equal(formatShare(0, "0.01000000"), "<0.01%");
   assert.equal(formatShare(0, "0"), "0.00%");
   assert.equal(formatShare(0), "0.00%");
+});
+
+test("dollars (0030) are their own part, at the mid rate, right after cash", () => {
+  // 40 000 cash, 996.8535 in dollars, 60 000 invested in one holding.
+  const split = allocation(
+    balance({ total_mxn: "100996.85350000", usd_cash: "54.03000000", usd_cash_mxn: "996.85350000" }),
+    [holding("AUG1", "60000.00000000")],
+  );
+  assert.deepEqual(
+    split.parts.map((p) => `${p.key}:${p.value}`),
+    ["cash:40000.00000000", "usd:996.85350000", "AUG1:60000.00000000"],
+  );
+  assert.equal(split.total, "100996.85350000");
+  assert.equal(
+    split.parts.reduce((sum, p) => sum + p.basisPoints, 0),
+    10_000,
+  );
+  assert.equal(split.parts[1]?.kind, "usd");
 });

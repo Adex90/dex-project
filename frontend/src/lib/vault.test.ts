@@ -26,6 +26,9 @@ function snapshot(): VaultSnapshot {
       held_cash: "0",
       invested_assets: "110000.00",
       unrealized_pnl_percentage: "4.25",
+      usd_cash: "0",
+      usd_cash_mxn: "0",
+      usd_mxn_rate: "18.4500",
     },
     reserve_proof: { status: "verified", zk_root_hash: ROOT },
     holdings: [
@@ -168,6 +171,30 @@ test("held cash and held shares (0015): absent means 0, present must be sound", 
   assert.equal(parseVaultSnapshot({ ...snapshot(), balance: { ...snapshot().balance, held_cash: "-1" } }), null);
   const demasiados = snapshot().holdings.map((h) => (h.ticker === "NVDA" ? { ...h, held_shares: "12.50000001" } : h));
   assert.equal(parseVaultSnapshot({ ...snapshot(), holdings: demasiados }), null);
+});
+
+test("dollars (0030): absent means none and no rate, present must be sound", () => {
+  // A backend before 0030 sends no dollars.
+  const antiguo: Record<string, unknown> = { ...snapshot(), balance: { ...snapshot().balance } };
+  for (const k of ["usd_cash", "usd_cash_mxn", "usd_mxn_rate"]) delete (antiguo.balance as Record<string, unknown>)[k];
+  assert.deepEqual(parseVaultSnapshot(antiguo)?.balance, { ...snapshot().balance, usd_mxn_rate: null });
+  // 54.03 USD at 18.45 are 996.8535 MXN; a null rate is "no rate".
+  const con = {
+    ...snapshot(),
+    balance: { ...snapshot().balance, usd_cash: "54.03000000", usd_cash_mxn: "996.85350000" },
+  };
+  assert.deepEqual(parseVaultSnapshot(con), con);
+  assert.equal(
+    parseVaultSnapshot({ ...snapshot(), balance: { ...snapshot().balance, usd_mxn_rate: null } })?.balance.usd_mxn_rate,
+    null,
+  );
+  for (const mal of [{ usd_cash: "-1" }, { usd_cash_mxn: 5 }, { usd_mxn_rate: "0" }, { usd_mxn_rate: "rate" }]) {
+    assert.equal(
+      parseVaultSnapshot({ ...snapshot(), balance: { ...snapshot().balance, ...mal } }),
+      null,
+      JSON.stringify(mal),
+    );
+  }
 });
 
 test("a ticker listed twice is refused: it would be double-counted", () => {

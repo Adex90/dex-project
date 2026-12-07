@@ -90,7 +90,10 @@ export type StatementEntryKind =
   | "to_fixed_term"
   | "from_fixed_term"
   | "market_buy"
-  | "market_sell";
+  | "market_sell"
+  // Currency conversions (migration 0030): the pesos that left or came in.
+  | "fx_to_usd"
+  | "fx_to_mxn";
 
 export interface StatementEntry {
   date: string;

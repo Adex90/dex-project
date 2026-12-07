@@ -80,7 +80,7 @@ export interface AssetDetailProps {
   onPlaceOrder: (order: OrderRequest) => Promise<PlacedOrder>;
   /** At the end of the header's first line (the watchlist star). */
   headerAction?: ReactNode;
-  /** After the key stats and the position, before the action bar (the Price alerts card). */
+  /** After the key stats and the position, before the action bar (the Price alerts and Upcoming dates cards). */
   children?: ReactNode;
   className?: string;
 }

@@ -43,6 +43,9 @@ export const ACTIVITY_KINDS = [
   "SELL",
   "FIXED_TERM_INVESTMENT",
   "FIXED_TERM_MATURITY",
+  // Currency conversions (migration 0030), in Trades: the pesos that left or came in.
+  "FX_TO_USD",
+  "FX_TO_MXN",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -90,6 +93,14 @@ export interface ActivityEntry {
   maturity_date?: string;
   principal?: DecimalString;
   interest?: DecimalString;
+  // Currency conversion
+  /** The other currency: "USD". */
+  fx_currency?: "USD";
+  /** The dollars bought or sold, exact. */
+  fx_amount?: DecimalString;
+  /** The rate applied, MXN per dollar (4 decimals). */
+  fx_rate?: DecimalString;
+  conversion_id?: string;
 }
 
 /** How many movements, and how much came in and went out, in MXN. */

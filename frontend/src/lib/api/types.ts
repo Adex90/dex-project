@@ -178,7 +178,10 @@ export type TipoTxIfpe =
   // A pending limit or stop buy holds its cash, and releases it when it closes (migration 0015):
   // both move money inside the account, from available to held and back.
   | "COMPROMISO_ORDEN"
-  | "LIBERACION_ORDEN";
+  | "LIBERACION_ORDEN"
+  // A currency conversion (migration 0030): buying dollars pays pesos out of the vault, selling them pays pesos in.
+  | "COMPRA_DIVISAS"
+  | "VENTA_DIVISAS";
 
 export interface TransaccionIfpe {
   id: Uuid;
@@ -258,6 +261,17 @@ export interface ActivoCorte {
   total_cantidad: Decimal;
 }
 
+/** The tree of a currency in a cut (migration 0030): the dollars owed, their custody and the USD ledger anchor. */
+export interface DivisaCorte {
+  moneda: string;
+  merkle_root: string;
+  num_hojas: number;
+  total_pasivo: Decimal;
+  total_reserva: Decimal;
+  secuencia_ledger: number;
+  hash_ledger: string;
+}
+
 export interface CorteReserva {
   id: Uuid;
   merkle_root: string;
@@ -273,6 +287,8 @@ export interface CorteReserva {
   hash_mercado?: string | null;
   /** One tree per asset with open positions (0018): empty on older cuts, absent before 0018. */
   activos?: ActivoCorte[];
+  /** One tree per currency (0030): empty on older cuts, absent before 0030. */
+  divisas?: DivisaCorte[];
 }
 
 export type LadoMerkle = "IZQUIERDA" | "DERECHA";
@@ -299,6 +315,13 @@ export interface PruebaPosicion {
   valida: boolean;
 }
 
+export interface PruebaDivisa {
+  indice: number;
+  hoja: { moneda: string; cuenta_id: Uuid; saldo: Decimal; sal: string; hash: string | null };
+  ruta: PasoRuta[];
+  valida: boolean;
+}
+
 export interface PruebaReserva {
   corte: CorteReserva;
   indice: number;
@@ -308,8 +331,12 @@ export interface PruebaReserva {
   ruta: PasoRuta[];
   /** One per open position of the account in the cut, each in its asset's tree (absent before 0018). */
   posiciones?: PruebaPosicion[];
+  /** One per currency balance of the account in the cut (absent before 0030). */
+  divisas?: PruebaDivisa[];
   valida: boolean;
   saldo_actual: Decimal;
+  /** The account's dollars now (absent before 0030). */
+  saldo_actual_usd?: Decimal;
 }
 
 export interface ResultadoVerificacionPrueba {
@@ -566,7 +593,7 @@ export type EntidadAml = "IFPE" | "SOFOM";
 export type SentidoAlertaAml = "ENTRADA" | "SALIDA" | "NINGUNO";
 export type SentidoMovimientoAml = "ENTRADA" | "SALIDA";
 export type CanalAml = "SPEI_WEBHOOK" | "SPEI_OPERADOR" | "SPEI_DEMO" | "TRANSFERENCIA_RECIBIDA" | "TRANSFERENCIA_ENVIADA"
-  | "SPEI_ENVIADO" | "INVERSION_MUTUO" | "COMPRA_MERCADO" | "DESEMBOLSO_CREDITO" | "COBRO_CREDITO";
+  | "SPEI_ENVIADO" | "INVERSION_MUTUO" | "COMPRA_MERCADO" | "COMPRA_DIVISAS" | "DESEMBOLSO_CREDITO" | "COBRO_CREDITO";
 export type EstadoCongelamientoAml = "ACTIVO" | "LEVANTADO";
 export type OrigenCongelamientoAml = "AUTOMATICO" | "LOTE" | "MANUAL" | "LISTA_BLOQUEADAS";
 export type TipoSolicitudAml = "LEVANTAR_Y_LIBERAR" | "LEVANTAR_CONSERVANDO_RETENCIONES" | "LIBERAR_RETENCIONES";

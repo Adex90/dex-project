@@ -593,6 +593,7 @@ const CHANNELS: readonly CanalAml[] = [
   "SPEI_ENVIADO",
   "INVERSION_MUTUO",
   "COMPRA_MERCADO",
+  "COMPRA_DIVISAS",
   "DESEMBOLSO_CREDITO",
   "COBRO_CREDITO",
 ];
@@ -693,6 +694,7 @@ export const CHANNEL_LABEL: Record<CanalAml, string> = {
   SPEI_ENVIADO: "SPEI sent",
   INVERSION_MUTUO: "Mutuum investment",
   COMPRA_MERCADO: "Market buy",
+  COMPRA_DIVISAS: "USD purchase",
   DESEMBOLSO_CREDITO: "Credit disbursement",
   COBRO_CREDITO: "Credit repayment",
 };

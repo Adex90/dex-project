@@ -24,6 +24,7 @@ import { Brand } from "@/components/brand";
 import { cx } from "@/components/ui/primitives";
 import { ACTIVITY_PATH } from "@/lib/activity";
 import { BENEFICIARIES_PATH } from "@/lib/beneficiaries";
+import { CALENDAR_PATH } from "@/lib/calendar";
 import { INVESTOR_PROFILE_PATH } from "@/lib/investor-profile";
 import { NOTIFICATIONS_PATH } from "@/lib/notifications";
 import { DOCUMENTS_PATH } from "@/lib/documents";
@@ -47,8 +48,9 @@ import { TRANSFERS_PATH } from "@/lib/transfers";
  * An asset's page is not a tab of its own: it opens from the Vault's holdings
  * and from Discover, and the tab that opened it stays current there (its
  * Back link returns to that tab). Opened by its address, it is the Vault's.
- * The Orders page (open orders and the history) and the Activity ledger
- * (opened from the Vault and from the Account page) work the same way.
+ * The Orders page (open orders and the history), the Activity ledger
+ * (opened from the Vault and from the Account page) and the Corporate
+ * calendar (opened from Discover and from each asset) work the same way.
  *
  * Account pages (Transfers, Documents, Taxes, Beneficiaries, Investor
  * profile, Security, Notifications) sit in the sidebar's own
@@ -89,7 +91,7 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
 export const ACCOUNT_PAGES: readonly NavItem[] = DASHBOARD_NAV.filter((item) => item.settings);
 
 /** Pages that open from more than one tab: they belong to the tab that opened them. */
-const DETAIL_PATHS: readonly string[] = ["/dashboard/asset", ORDERS_PATH, ACTIVITY_PATH];
+const DETAIL_PATHS: readonly string[] = ["/dashboard/asset", ORDERS_PATH, ACTIVITY_PATH, CALENDAR_PATH];
 
 /** Under `path`: the page itself or one of its sub-pages. */
 function isUnder(pathname: string, path: string): boolean {

@@ -273,6 +273,18 @@ function Leaf({
             included in the next one.
           </p>
         ) : null}
+        {proof.divisas?.length ? (
+          <p className="border-t border-border pt-3 text-xs leading-relaxed text-ink-2" data-testid="auditor-usd">
+            Dollars: <Money value={proof.divisas[0]!.hoja.saldo} /> USD at the snapshot
+            {proof.saldo_actual_usd !== undefined ? (
+              <>
+                {" "}
+                · <Money value={proof.saldo_actual_usd} /> USD now
+              </>
+            ) : null}
+            . A leaf in the USD tree, under the same account, backed by the dollars in custody.
+          </p>
+        ) : null}
       </section>
     </div>
   );
@@ -303,7 +315,9 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
   const { verdict, proof } = audit;
   const ok = verdict.ok;
   const failedPositions = verdict.positions.filter((p) => !p.ok);
+  const failedCurrencies = verdict.currencies.filter((c) => !c.ok);
   const count = proof.posiciones?.length ?? 0;
+  const dollars = (proof.divisas ?? []).find((d) => d.hoja.moneda === "USD") ?? null;
   return (
     <div className="space-y-3" aria-live="polite">
       <div
@@ -326,9 +340,16 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
           {ok ? (
             <p className="text-ink-2">
               Your cash of <Money value={proof.hoja.saldo} />
+              {dollars ? (
+                <>
+                  , your <Money value={dollars.hoja.saldo} /> USD
+                </>
+              ) : null}
               {count > 0
                 ? ` and your ${count === 1 ? "position" : `${count} positions`} hash up to the roots`
-                : " hashes up to the root"}{" "}
+                : dollars
+                  ? " hash up to the roots"
+                  : " hashes up to the root"}{" "}
               the bank published, identical to its public copy, and all balances together equal the cash held in
               custody.
             </p>
@@ -342,6 +363,13 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
                   p.issues.map((issue) => (
                     <li key={`${p.ticker}-${issue}`}>
                       {p.ticker}: {ISSUE_MESSAGES[issue]}
+                    </li>
+                  )),
+                )}
+                {failedCurrencies.flatMap((c) =>
+                  c.issues.map((issue) => (
+                    <li key={`${c.moneda}-${issue}`}>
+                      {c.moneda}: {ISSUE_MESSAGES[issue]}
                     </li>
                   )),
                 )}

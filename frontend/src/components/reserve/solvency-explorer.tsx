@@ -9,7 +9,12 @@ import { SolvencyHeader } from "@/components/reserve/solvency-header";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { CorteReserva, PruebaReserva, ResultadoVerificacionPrueba } from "@/lib/api/types";
-import { defaultEngine, verifyInclusion, verifyPositionInclusion } from "@/lib/merkle-verifier";
+import {
+  defaultEngine,
+  verifyCurrencyInclusion,
+  verifyInclusion,
+  verifyPositionInclusion,
+} from "@/lib/merkle-verifier";
 import { proofVerdict } from "@/lib/proof-verdict";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
@@ -127,7 +132,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
       const proof = await loadProof();
       if (!proof || id !== run.current) return;
       const engine = defaultEngine();
-      const [cash, positions, publicCut] = await Promise.all([
+      const [cash, positions, currencies, publicCut] = await Promise.all([
         verifyInclusion(proof.hoja, proof.ruta, proof.corte.merkle_root, proof.corte.total_pasivo, {
           engine,
           shape: { index: proof.indice, leafCount: proof.corte.num_hojas },
@@ -145,6 +150,20 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
             return { ticker: p.hoja.ticker, cuenta_id: p.hoja.cuenta_id, result };
           }),
         ),
+        // Each currency balance (0030), against its currency's tree.
+        Promise.all(
+          (proof.divisas ?? []).map(async (d) => {
+            const tree = (proof.corte.divisas ?? []).find((x) => x.moneda === d.hoja.moneda) ?? null;
+            const result = await verifyCurrencyInclusion(
+              d.hoja,
+              d.ruta,
+              tree?.merkle_root ?? "",
+              tree?.total_pasivo ?? "0",
+              { engine, shape: tree ? { index: d.indice, leafCount: tree.num_hojas } : undefined },
+            );
+            return { moneda: d.hoja.moneda, cuenta_id: d.hoja.cuenta_id, result };
+          }),
+        ),
         // The public copy, fetched without credentials. A failure leaves the
         // verdict negative instead of trusting the proof's own copy.
         api.publicCut(proof.corte.id).catch(() => null),
@@ -154,6 +173,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
         local: cash,
         proof,
         positions: positions.map(({ ticker, cuenta_id, result }) => ({ ticker, cuenta_id, local: result })),
+        currencies: currencies.map(({ moneda, cuenta_id, result }) => ({ moneda, cuenta_id, local: result })),
         accountId,
         publicCut,
       });
@@ -188,6 +208,15 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
           publishedRoot:
             ((publicCut ?? proof.corte).activos ?? []).find((a) => a.ticker === p.ticker)?.merkle_root ?? null,
           match: (verdict.positions[i]?.ok ?? false) && !publicIssue,
+        })),
+        ...currencies.map((c, i) => ({
+          key: c.moneda,
+          label: c.moneda,
+          kind: "currency" as const,
+          result: c.result,
+          publishedRoot:
+            ((publicCut ?? proof.corte).divisas ?? []).find((d) => d.moneda === c.moneda)?.merkle_root ?? null,
+          match: (verdict.currencies[i]?.ok ?? false) && !publicIssue,
         })),
       ]);
       setSelected("cash");

@@ -6,6 +6,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CandlestickChart,
+  DollarSign,
   Landmark,
   PiggyBank,
   RefreshCw,
@@ -270,7 +271,12 @@ function Figure({
 }
 
 function Row({ entry: e }: { entry: ActivityEntry }) {
-  const Icon = e.kind === "TRANSFER_IN" || e.kind === "TRANSFER_OUT" ? Landmark : ICONS[e.category];
+  const Icon =
+    e.kind === "TRANSFER_IN" || e.kind === "TRANSFER_OUT"
+      ? Landmark
+      : e.kind === "FX_TO_USD" || e.kind === "FX_TO_MXN"
+        ? DollarSign
+        : ICONS[e.category];
   const links = entryLinks(e);
   const detail = entryDetail(e);
   return (

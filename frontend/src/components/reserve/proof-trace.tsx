@@ -10,10 +10,10 @@ import { formatUnits } from "@/lib/solvency";
 
 /** One tree's path, as the browser recomputed it. */
 export interface Trace {
-  /** "cash" or the asset's ticker. */
+  /** "cash", the asset's ticker, or the currency (0030). */
   key: string;
   label: string;
-  kind: "cash" | "position";
+  kind: "cash" | "position" | "currency";
   result: VerificationResult;
   /** The root the bank published for this tree, from its public copy when it could be fetched. */
   publishedRoot: string | null;
@@ -106,7 +106,7 @@ function Tabs({ traces, selected, onSelect }: { traces: Trace[]; selected: strin
 }
 
 function Amount({ kind, value }: { kind: Trace["kind"]; value: string }) {
-  return kind === "cash" ? (
+  return kind === "cash" || kind === "currency" ? (
     <Money value={value} />
   ) : (
     <span className="font-mono tabular-nums">{formatUnits(value)}</span>
@@ -126,8 +126,13 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
             </NodeHeader>
             <p className="mt-1 font-mono text-[11px] leading-relaxed break-all text-ink">{result.leafHash}</p>
             <p className="mt-1 text-[11px] text-muted">
-              SHA-256 of {kind === "cash" ? "“SC-POR-v1:hoja”" : "“SC-POR-v1:posicion” and the ticker"}, your account
-              id, the amount and your salt
+              SHA-256 of{" "}
+              {kind === "cash"
+                ? "“SC-POR-v1:hoja”"
+                : kind === "currency"
+                  ? "“SC-POR-v1:divisa” and the currency"
+                  : "“SC-POR-v1:posicion” and the ticker"}
+              , your account id, the amount and your salt
             </p>
           </div>
         </Node>

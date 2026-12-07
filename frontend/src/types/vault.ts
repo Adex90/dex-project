@@ -24,8 +24,9 @@ export type DecimalString = string;
 export interface VaultBalance {
   /**
    * Net worth: cash (available, held for open orders and on hold) plus
-   * `invested_assets`. With funds on hold, `available_cash` + `held_cash` +
-   * `invested_assets` is less than the total.
+   * `invested_assets` and the dollars at the mid rate (`usd_cash_mxn`). With
+   * funds on hold, `available_cash` + `held_cash` + `invested_assets` +
+   * `usd_cash_mxn` is less than the total.
    */
   total_mxn: DecimalString;
   /** Settled cash, free to withdraw or invest right now. */
@@ -40,6 +41,12 @@ export interface VaultBalance {
   invested_assets: DecimalString;
   /** Unrealized profit or loss on the invested assets, in percent: "4.25" is +4.25 %. */
   unrealized_pnl_percentage: DecimalString;
+  /** The client's dollars (migration 0030), in USD. "0" from a backend that predates it. */
+  usd_cash: DecimalString;
+  /** Those dollars in pesos at the mid rate: part of `total_mxn`. */
+  usd_cash_mxn: DecimalString;
+  /** The USD/MXN mid rate they are valued at (MXN per dollar); null without a rate. */
+  usd_mxn_rate: DecimalString | null;
 }
 
 /**

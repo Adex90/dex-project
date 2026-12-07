@@ -7,6 +7,8 @@
  *   cash leaf     = SHA256("SC-POR-v1:hoja" 0x00 || account_id[16] || balance_u128_be[16] || salt[32])
  *   position leaf = SHA256("SC-POR-v1:posicion" 0x00 || ticker || 0x00 || account_id[16]
  *                          || quantity_u128_be[16] || salt[32])
+ *   currency leaf = SHA256("SC-POR-v1:divisa" 0x00 || currency || 0x00 || account_id[16]
+ *                          || balance_u128_be[16] || salt[32])
  *   node          = SHA256("SC-POR-v1:nodo" 0x01 || L.hash[32] || L.sum_be[16] || R.hash[32] || R.sum_be[16])
  *
  * Amounts are integers in units of 10^-8 (pesos for cash, the asset's unit for
@@ -14,7 +16,8 @@
  * cannot hide liabilities by under-reporting a sibling's sum: any change breaks
  * the hash chain up to the published root. Cash and each asset have their own
  * tree (migration 0018); a position leaf carries its ticker, so it cannot be
- * moved to another asset's tree or pass for a cash leaf.
+ * moved to another asset's tree or pass for a cash leaf. Each currency
+ * (migration 0030: the dollars) has its tree too, under its own domain.
  *
  * Deterministic and dependency-free: hashing uses the browser's WebCrypto when
  * available and falls back to a pure-JS SHA-256 (WebCrypto is only exposed in
@@ -30,6 +33,18 @@ export type Engine = "webcrypto" | "js";
 export interface ProofLeaf {
   cuenta_id: string;
   /** Balance at the cut, 8-decimal string. */
+  saldo: string;
+  /** 32-byte salt, hex. */
+  sal: string;
+  hash?: string | null;
+}
+
+/** A balance in a currency's tree (migration 0030). */
+export interface ProofCurrencyLeaf {
+  /** "USD". */
+  moneda: string;
+  cuenta_id: string;
+  /** Balance in that currency at the cut, 8-decimal string. */
   saldo: string;
   /** 32-byte salt, hex. */
   sal: string;
@@ -100,6 +115,7 @@ const U128_LIMIT = 1n << 128n;
 const encoder = new TextEncoder();
 const LEAF_DOMAIN = concat(encoder.encode("SC-POR-v1:hoja"), new Uint8Array([0x00]));
 const POSITION_DOMAIN = concat(encoder.encode("SC-POR-v1:posicion"), new Uint8Array([0x00]));
+const CURRENCY_DOMAIN = concat(encoder.encode("SC-POR-v1:divisa"), new Uint8Array([0x00]));
 const NODE_DOMAIN = concat(encoder.encode("SC-POR-v1:nodo"), new Uint8Array([0x01]));
 const TICKER_RE = /^[A-Z][A-Z0-9]{0,11}$/;
 
@@ -149,6 +165,11 @@ export function u128ToBytes(value: bigint): Uint8Array {
 /** A catalog ticker: the position-leaf encoding relies on it having no NUL byte. */
 export function isTicker(ticker: string): boolean {
   return TICKER_RE.test(ticker);
+}
+
+/** A currency of the currency trees: today only "USD". */
+export function isCurrency(moneda: string): boolean {
+  return moneda === "USD";
 }
 
 /** An amount of the proof as 10^-8 units: at most 8 decimals, never negative. */
@@ -275,6 +296,20 @@ export async function hashPositionLeaf(leaf: ProofPositionLeaf, engine?: Engine)
   return { hash: await sha256(preimage, engine), sum };
 }
 
+export async function hashCurrencyLeaf(leaf: ProofCurrencyLeaf, engine?: Engine): Promise<SumNode> {
+  if (!isCurrency(leaf.moneda)) throw new Error(`invalid currency: ${leaf.moneda}`);
+  const sum = proofUnits(leaf.saldo, "balance");
+  const preimage = concat(
+    CURRENCY_DOMAIN,
+    encoder.encode(leaf.moneda),
+    new Uint8Array([0x00]),
+    uuidToBytes(leaf.cuenta_id),
+    u128ToBytes(sum),
+    hexToBytes(leaf.sal, 32),
+  );
+  return { hash: await sha256(preimage, engine), sum };
+}
+
 export async function combine(left: SumNode, right: SumNode, engine?: Engine): Promise<SumNode> {
   const sum = left.sum + right.sum;
   if (sum >= U128_LIMIT) throw new Error("sum overflows u128");
@@ -387,5 +422,18 @@ export async function verifyPositionInclusion(
 ): Promise<VerificationResult> {
   const engine = options.engine ?? defaultEngine();
   const node = await hashPositionLeaf(leaf, engine);
+  return climb(node, leaf.hash, path, publishedRoot, publishedTotal, { ...options, engine });
+}
+
+/** The same for a currency balance, against the published root and total of its currency's tree. */
+export async function verifyCurrencyInclusion(
+  leaf: ProofCurrencyLeaf,
+  path: ProofStep[],
+  publishedRoot: string,
+  publishedTotal: string,
+  options: VerifyOptions = {},
+): Promise<VerificationResult> {
+  const engine = options.engine ?? defaultEngine();
+  const node = await hashCurrencyLeaf(leaf, engine);
   return climb(node, leaf.hash, path, publishedRoot, publishedTotal, { ...options, engine });
 }

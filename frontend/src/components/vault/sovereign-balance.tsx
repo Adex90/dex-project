@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
+import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { formatMoney, isZero } from "@/lib/decimal";
@@ -16,12 +16,20 @@ import type { DecimalString, ReserveProof, ReserveProofStatus, VaultBalance } fr
  * Presentational and hook-free, so it renders as a Server Component or
  * inside a client tree alike. Feed it from `useVaultStore` (balance,
  * reserveProof). Amounts are decimal strings, formatted exactly.
+ *
+ * The dollars (migration 0030) sit beside the pesos and the investments, with
+ * their value in pesos at the mid rate; `onConvert` adds the "Convert MXN /
+ * USD" action (the page owns the drawer).
  */
 
 export interface SovereignBalanceProps {
   balance: VaultBalance;
   reserveProof: ReserveProof;
   className?: string;
+  /** Opens the currency converter; absent, no action is shown. */
+  onConvert?: () => void;
+  /** Shown disabled (identity not verified yet). */
+  convertLocked?: boolean;
 }
 
 /** The card both the balance and its skeleton sit in. */
@@ -31,7 +39,13 @@ const CARD =
   "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px " +
   "before:bg-gradient-to-r before:from-transparent before:via-synthetic-yellow/70 before:to-transparent";
 
-export function SovereignBalance({ balance, reserveProof, className }: SovereignBalanceProps) {
+export function SovereignBalance({
+  balance,
+  reserveProof,
+  className,
+  onConvert,
+  convertLocked = false,
+}: SovereignBalanceProps) {
   const total = moneyParts(balance.total_mxn);
   const pnl = signedPercent(balance.unrealized_pnl_percentage);
   const trend = TREND[pnl.trend];
@@ -73,10 +87,29 @@ export function SovereignBalance({ balance, reserveProof, className }: Sovereign
       </p>
 
       {/* Hairline grid: a 1 px gap over the border color draws the dividers. */}
-      <dl className="mt-7 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-border">
+      <dl className="mt-7 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-border sm:grid-cols-3">
         <BalanceStat label="Cash" value={balance.available_cash} />
         <BalanceStat label="Invested" value={balance.invested_assets} />
+        <BalanceStat
+          label="USD"
+          value={balance.usd_cash}
+          suffix="USD"
+          hint={isZero(balance.usd_cash) ? "No dollars yet" : `≈ ${formatMoney(balance.usd_cash_mxn)} MXN`}
+          testId="vault-usd"
+          className="col-span-2 sm:col-span-1"
+        />
       </dl>
+      {onConvert ? (
+        <button
+          type="button"
+          onClick={onConvert}
+          disabled={convertLocked}
+          className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 border border-synthetic-yellow/60 px-4 text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:text-muted disabled:hover:bg-transparent sm:w-auto"
+          data-testid="vault-fx-convert"
+        >
+          <ArrowLeftRight className="size-3.5" aria-hidden /> Convert MXN / USD
+        </button>
+      ) : null}
       {/* Still the client's and in custody: counted in the total, not in Cash. The link jumps to the orders. */}
       {!isZero(balance.held_cash) ? (
         <p className="mt-3 text-xs text-muted tabular-nums" data-testid="vault-held-cash">
@@ -159,11 +192,29 @@ function ReserveBadge({ status }: { status: ReserveProofStatus }) {
   );
 }
 
-function BalanceStat({ label, value }: { label: string; value: DecimalString }) {
+function BalanceStat({
+  label,
+  value,
+  suffix,
+  hint,
+  testId,
+  className,
+}: {
+  label: string;
+  value: DecimalString;
+  suffix?: string;
+  hint?: string;
+  testId?: string;
+  className?: string;
+}) {
   return (
-    <div className="bg-surface-2 px-4 py-3.5">
+    <div className={cx("bg-surface-2 px-4 py-3.5", className)} data-testid={testId}>
       <dt className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">{label}</dt>
-      <dd className="mt-1.5 text-lg font-medium tracking-tight text-ink tabular-nums">{formatMoney(value)}</dd>
+      <dd className="mt-1.5 text-lg font-medium tracking-tight text-ink tabular-nums">
+        {formatMoney(value)}
+        {suffix ? <span className="ml-1 text-xs font-normal text-muted">{suffix}</span> : null}
+      </dd>
+      {hint ? <dd className="mt-0.5 text-[11px] text-muted tabular-nums">{hint}</dd> : null}
     </div>
   );
 }

@@ -4,15 +4,16 @@
  * analytics (components/vault/portfolio-analytics.tsx).
  *
  * - The parts. Cash is everything in the vault's account (available, held
- *   for open orders, on hold): the total minus what is invested. Each holding
+ *   for open orders, on hold): the total minus what is invested and the
+ *   dollars. The dollars (migration 0030) count at the mid rate. Each holding
  *   counts at its market value. Fixed term is what is invested beyond the
  *   holdings (SOFOM mutuum contracts, at cost). Together they are the vault's
  *   total, as the backend adds it up (backend/src/boveda/consulta.rs).
  * - Exact: amounts in BigInt units of 10^-8; shares in basis points that add
  *   up to exactly 10,000 (100.00 %) by the largest remainder, so the bar, the
  *   list and the total never disagree.
- * - At most `maxParts` parts: cash first, then at most `maxParts` − 1
- *   investments, largest first; past that, the smallest fold into one Other
+ * - At most `maxParts` parts: cash first, the dollars next, then the
+ *   investments that fit, largest first; past that, the smallest fold into one Other
  *   part that names them. A part worth nothing is left out.
  *
  * Pure functions with relative `.ts` imports, so `node --test` runs them.
@@ -21,10 +22,10 @@
 import { fromUnits, toUnits } from "./decimal.ts";
 import type { DecimalString, Holding, VaultBalance } from "../types/vault.ts";
 
-export type AllocationKind = "cash" | "holding" | "fixed_term" | "other";
+export type AllocationKind = "cash" | "usd" | "holding" | "fixed_term" | "other";
 
 export interface AllocationPart {
-  /** Unique within the allocation: "cash", the ticker, "fixed-term" or "other". */
+  /** Unique within the allocation: "cash", "usd", the ticker, "fixed-term" or "other". */
   key: string;
   kind: AllocationKind;
   /** "Cash", "STSLA", "Fixed term", "Other". */
@@ -59,7 +60,8 @@ type Draft = Omit<AllocationPart, "value" | "basisPoints"> & { units: bigint };
 /** The vault's allocation (`useVaultStore`'s balance and holdings). */
 export function allocation(balance: VaultBalance, holdings: readonly Holding[], maxParts = MAX_PARTS): Allocation {
   const invested = toUnits(balance.invested_assets);
-  const cash = positive(toUnits(balance.total_mxn) - invested);
+  const usd = positive(toUnits(balance.usd_cash_mxn));
+  const cash = positive(toUnits(balance.total_mxn) - invested - usd);
   const held = holdings
     .map((holding) => ({ holding, units: toUnits(holding.total_value) }))
     .filter(({ units }) => units > 0n);
@@ -85,7 +87,7 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
   }
   investments.sort((a, b) => (a.units === b.units ? a.label.localeCompare(b.label) : a.units > b.units ? -1 : 1));
 
-  const room = Math.max(2, maxParts - 1);
+  const room = Math.max(2, maxParts - 1 - (usd > 0n ? 1 : 0));
   let shown = investments;
   if (investments.length > room) {
     const folded = investments.slice(room - 1);
@@ -102,13 +104,24 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
     ];
   }
 
-  const drafts: Draft[] =
-    cash > 0n
+  const drafts: Draft[] = [
+    ...(cash > 0n
       ? [
-          { key: "cash", kind: "cash", label: "Cash", detail: "In your vault account", units: cash, tickers: [] },
-          ...shown,
+          {
+            key: "cash",
+            kind: "cash" as const,
+            label: "Cash",
+            detail: "In your vault account",
+            units: cash,
+            tickers: [],
+          },
         ]
-      : shown;
+      : []),
+    ...(usd > 0n
+      ? [{ key: "usd", kind: "usd" as const, label: "USD", detail: "Dollars at the mid rate", units: usd, tickers: [] }]
+      : []),
+    ...shown,
+  ];
   const total = drafts.reduce((sum, part) => sum + part.units, 0n);
   const shares = basisPoints(
     drafts.map((part) => part.units),

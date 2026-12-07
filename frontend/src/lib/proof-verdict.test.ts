@@ -49,6 +49,7 @@ test("an honest proof for the customer's own account and positions verifies", ()
       { ticker: "AGT1", ok: true, issues: [] },
       { ticker: "AUG1", ok: true, issues: [] },
     ],
+    currencies: [],
   });
 });
 
@@ -60,7 +61,7 @@ test("a cut from before positions (no anchor, no asset roots) still verifies the
     positions: [],
     publicCut: old,
   });
-  assert.deepEqual(v, { ok: true, issues: [], positions: [] });
+  assert.deepEqual(v, { ok: true, issues: [], positions: [], currencies: [] });
 });
 
 test("another customer's genuine leaf is rejected", () => {
@@ -134,4 +135,40 @@ test("path, shape, leaf hash and reserve failures are reported", () => {
   const position = honest();
   position.positions![0]!.local = { ...passed(), valid: false, shapeMatches: false };
   assert.deepEqual(proofVerdict(position).positions[0], { ticker: "AGT1", ok: false, issues: ["PATH_SHAPE_MISMATCH"] });
+});
+
+test("a USD balance (0030) is judged against its currency's root, whose custody covers it", () => {
+  const usd = {
+    moneda: "USD",
+    merkle_root: "c".repeat(64),
+    num_hojas: 2,
+    total_pasivo: "142.10",
+    total_reserva: "142.10",
+    secuencia_ledger: 3,
+    hash_ledger: "d".repeat(64),
+  };
+  const withUsd: CutAnchor = { ...cut, divisas: [usd] };
+  const input = (corte: CutAnchor, publicCut: CutAnchor | null = corte): VerdictInput => ({
+    ...honest(),
+    proof: { hoja: { cuenta_id: ACCOUNT }, corte },
+    currencies: [{ moneda: "USD", cuenta_id: ACCOUNT, local: passed() }],
+    publicCut,
+  });
+  assert.deepEqual(proofVerdict(input(withUsd)).currencies, [{ moneda: "USD", ok: true, issues: [] }]);
+  assert.equal(proofVerdict(input(withUsd)).ok, true);
+  // No root for it in the snapshot.
+  assert.deepEqual(proofVerdict(input(cut)).currencies[0]?.issues, ["CURRENCY_ROOT_MISSING"]);
+  // The public copy differs in the USD tree.
+  const otherPublic = { ...withUsd, divisas: [{ ...usd, merkle_root: "e".repeat(64) }] };
+  assert.ok(proofVerdict(input(withUsd, otherPublic)).issues.includes("PUBLIC_CUT_MISMATCH"));
+  // Custody in dollars short of what is owed in dollars.
+  const short = { ...withUsd, divisas: [{ ...usd, total_reserva: "142.09" }] };
+  assert.ok(proofVerdict(input(short)).issues.includes("RESERVE_SHORT"));
+  // Someone else's USD leaf.
+  const theirs = {
+    ...input(withUsd),
+    currencies: [{ moneda: "USD", cuenta_id: "b0000000-0000-4000-8000-000000000002", local: passed() }],
+  };
+  assert.deepEqual(proofVerdict(theirs).currencies[0]?.issues, ["WRONG_ACCOUNT"]);
+  assert.equal(proofVerdict(theirs).ok, false);
 });

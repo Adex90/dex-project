@@ -6,6 +6,8 @@ import type { AssertionJSON, RegistrationJSON } from "@/types/passkeys";
 import type { InactivityMinutes, PasswordChange } from "@/types/security";
 import type { StepUpCredential } from "@/types/step-up";
 import type { W8benCertification } from "@/types/taxes";
+import type { CalendarScope } from "@/types/calendar";
+import type { FxConvertRequest } from "@/types/fx";
 import { ACTIVITY_PAGE } from "@/lib/activity";
 import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
 import type { ActivityFilter } from "@/types/activity";
@@ -331,6 +333,30 @@ export const api = {
     request<unknown>("/api/v1/wealth/withdraw", { method: "POST", token, body }),
 
   /**
+   * The client's USD/MXN quote (migration 0030): mid, bid, ask, the spread
+   * per side and until when it holds. The same unused quote comes back while
+   * it has time left. Untyped on purpose: `parseFxQuote` validates it.
+   */
+  fxQuote: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/wealth/fx/quote", { token, signal }),
+
+  /**
+   * Converts at a quote, instantly: 201 with the receipt, 200 when the
+   * idempotency key repeats the same conversion. It runs only if the backend's
+   * credit is exactly `expected_credit`. Untyped on purpose: `parseFxReceipt`
+   * validates the receipt.
+   */
+  fxConvert: (token: string, body: FxConvertRequest) =>
+    request<unknown>("/api/v1/wealth/fx/convert", { method: "POST", token, body }),
+
+  /**
+   * The corporate events calendar (migration 0031): the market's dividends,
+   * quarterly reports, maturities and coupons, and the client's own
+   * fixed-term maturities. Untyped on purpose: `parseCalendar` validates it.
+   */
+  corporateEvents: (token: string, scope: CalendarScope, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/market/corporate-events", { token, signal, query: { scope } }),
+
+  /**
    * The client's SPEI transfers, in and out, newest first, a page at a time
    * (`cursor` from the previous page; null for the first). Untyped on
    * purpose: `parseSpeiTransfers` validates each page.
@@ -490,6 +516,8 @@ export const api = {
         ...(proof.posiciones?.length
           ? { posiciones: proof.posiciones.map((p) => ({ hoja: p.hoja, ruta: p.ruta })) }
           : {}),
+        // Likewise the dollars (migration 0030).
+        ...(proof.divisas?.length ? { divisas: proof.divisas.map((d) => ({ hoja: d.hoja, ruta: d.ruta })) } : {}),
       },
     }),
 

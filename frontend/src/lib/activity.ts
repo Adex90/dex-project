@@ -60,6 +60,8 @@ const KIND_CATEGORY: Readonly<Record<ActivityKind, ActivityCategory>> = {
   SELL: "TRADES",
   FIXED_TERM_INVESTMENT: "YIELD",
   FIXED_TERM_MATURITY: "YIELD",
+  FX_TO_USD: "TRADES",
+  FX_TO_MXN: "TRADES",
 };
 
 const KIND_DIRECTION: Readonly<Record<ActivityKind, ActivityDirection>> = {
@@ -73,6 +75,8 @@ const KIND_DIRECTION: Readonly<Record<ActivityKind, ActivityDirection>> = {
   SELL: "in",
   FIXED_TERM_INVESTMENT: "out",
   FIXED_TERM_MATURITY: "in",
+  FX_TO_USD: "out",
+  FX_TO_MXN: "in",
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -128,12 +132,21 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
   const maturity_date = opt(value.maturity_date, (v): v is string => typeof v === "string" && DATE_RE.test(v));
   const principal = opt(value.principal, isPositive);
   const interest = opt(value.interest, isNonNegative);
+  const fx_currency = opt(value.fx_currency, (v): v is "USD" => v === "USD");
+  const fx_amount = opt(value.fx_amount, isPositive);
+  const fx_rate = opt(value.fx_rate, isPositive);
+  const conversion_id = opt(value.conversion_id, uuid);
   if (malformed) return null;
 
   // Coherence: what each kind must bring, and what it may not.
   const trade = category === "TRADES";
+  const order = kind === "BUY" || kind === "SELL";
   const tradeFields = [ticker, quantity, price, order_type, order_id];
-  if (trade ? tradeFields.some((f) => f === undefined) : tradeFields.some((f) => f !== undefined)) return null;
+  if (order ? tradeFields.some((f) => f === undefined) : tradeFields.some((f) => f !== undefined)) return null;
+  // A conversion brings its dollars, its rate and itself; nothing else does.
+  const fx = kind === "FX_TO_USD" || kind === "FX_TO_MXN";
+  const fxFields = [fx_currency, fx_amount, fx_rate, conversion_id];
+  if (fx ? fxFields.some((f) => f === undefined) : fxFields.some((f) => f !== undefined)) return null;
   const term = category === "YIELD";
   const termFields = [contract_folio, term_days, principal];
   if (term ? termFields.some((f) => f === undefined) : termFields.some((f) => f !== undefined)) return null;
@@ -158,6 +171,10 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
     ...(price === undefined ? {} : { price }),
     ...(order_type === undefined ? {} : { order_type }),
     ...(order_id === undefined ? {} : { order_id }),
+    ...(fx_currency === undefined ? {} : { fx_currency }),
+    ...(fx_amount === undefined ? {} : { fx_amount }),
+    ...(fx_rate === undefined ? {} : { fx_rate }),
+    ...(conversion_id === undefined ? {} : { conversion_id }),
     ...(counterparty === undefined ? {} : { counterparty }),
     ...(bank === undefined ? {} : { bank }),
     ...(bank_name === undefined ? {} : { bank_name }),
@@ -296,6 +313,10 @@ export function entryTitle(e: ActivityEntry): string {
       return `Fixed-term #${e.contract_folio ?? ""}`;
     case "FIXED_TERM_MATURITY":
       return `Fixed-term #${e.contract_folio ?? ""} matured`;
+    case "FX_TO_USD":
+      return "Converted to USD";
+    case "FX_TO_MXN":
+      return "Converted from USD";
   }
 }
 
@@ -333,6 +354,13 @@ export function entryDetail(e: ActivityEntry): string {
       const principal = e.principal === undefined ? "" : formatMoney(e.principal, 2);
       const interest = e.interest === undefined ? "" : ` + ${formatMoney(e.interest, 2)} interest`;
       return `${principal}${interest}`;
+    }
+    case "FX_TO_USD":
+    case "FX_TO_MXN": {
+      const dollars = e.fx_amount === undefined ? "" : `${formatMoney(e.fx_amount, 2)} USD`;
+      const verb = e.kind === "FX_TO_USD" ? "Bought" : "Sold";
+      const at = e.fx_rate === undefined ? "" : ` at ${formatAmount(e.fx_rate, 4)} MXN per USD`;
+      return `${verb} ${dollars}${at}`;
     }
   }
 }

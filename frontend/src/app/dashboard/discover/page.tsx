@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, Clock, FilterX, Search, SearchX, SlidersHorizontal } from "lucide-react";
+import { Activity, CalendarDays, Clock, FilterX, Search, SearchX, SlidersHorizontal } from "lucide-react";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { AssetScreener } from "@/components/markets/asset-screener";
@@ -14,6 +15,7 @@ import { MarketSearch } from "@/components/markets/market-search";
 import { Alert, Button } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import { calendarPath } from "@/lib/calendar";
 import { searchCatalog } from "@/lib/discover";
 import {
   NO_FILTERS,
@@ -51,6 +53,9 @@ import { useMarketStore } from "@/store/market";
  *   (lib/screener.ts): no other request.
  * - Every row opens /dashboard/asset/{ticker}. Discover stays the current tab
  *   there, and the asset's Back link returns here.
+ * - Under the search, the link to the Corporate calendar (earnings,
+ *   maturities, dividends and coupons ahead); Discover stays current there
+ *   too.
  * - Without live prices the backend answers 503 MERCADO_NO_DISPONIBLE: the
  *   page says the market is not open yet.
  */
@@ -139,14 +144,24 @@ export default function DiscoverPage() {
             : `${results.length} ${results.length === 1 ? "asset matches" : "assets match"} ${asked}`}
       </p>
 
-      {simulated ? (
-        <p
-          className="text-right text-[11px] font-semibold tracking-[0.2em] text-muted uppercase"
-          data-testid="discover-simulated"
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href={calendarPath()}
+          className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-synthetic-yellow/60 hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+          data-testid="discover-calendar"
         >
-          Demo · simulated prices
-        </p>
-      ) : null}
+          <CalendarDays className="size-4" aria-hidden />
+          Corporate calendar
+        </Link>
+        {simulated ? (
+          <p
+            className="ml-auto text-[11px] font-semibold tracking-[0.2em] text-muted uppercase"
+            data-testid="discover-simulated"
+          >
+            Demo · simulated prices
+          </p>
+        ) : null}
+      </div>
 
       {catalog === null ? (
         status === "error" ? (

@@ -14,12 +14,14 @@ import {
   bytesToHex,
   combine,
   expectedPathSides,
+  hashCurrencyLeaf,
   hashLeaf,
   hashPositionLeaf,
   isTicker,
   sha256,
   sha256Js,
   verifyInclusion,
+  verifyCurrencyInclusion,
   verifyPositionInclusion,
   type ProofLeaf,
   type ProofPositionLeaf,
@@ -207,4 +209,44 @@ test("decimal helpers are exact", () => {
   assert.ok(good.ok && good.value === "1500.50000000");
   assert.ok(!parseAmountInput("0").ok);
   assert.ok(!parseAmountInput("10000000000").ok);
+});
+
+test("a USD balance hashes to the reference vector (the same in Rust and SQL), in its own domain", async () => {
+  // tests/db/0030_divisas_usd.sql and backend/src/crypto/merkle.rs check the same bytes.
+  const leaf = {
+    moneda: "USD",
+    cuenta_id: "1a000000-0000-0000-0000-00000000001a",
+    saldo: "34.03000000",
+    sal: "07".repeat(32),
+  };
+  for (const engine of ["webcrypto", "js"] as const) {
+    const node = await hashCurrencyLeaf(leaf, engine);
+    assert.equal(bytesToHex(node.hash), "3c377700a6e100e382c8196889cd662000db3e75870cbe0e2475c4b8b65b57e9", engine);
+    assert.equal(node.sum, 3_403_000_000n);
+  }
+  // Not a position "USD", nor a cash leaf with the same numbers; and no other currency.
+  const position = await hashPositionLeaf({
+    ticker: "USD",
+    cuenta_id: leaf.cuenta_id,
+    cantidad: leaf.saldo,
+    sal: leaf.sal,
+  });
+  assert.notEqual(bytesToHex(position.hash), "3c377700a6e100e382c8196889cd662000db3e75870cbe0e2475c4b8b65b57e9");
+  await assert.rejects(hashCurrencyLeaf({ ...leaf, moneda: "EUR" }), /invalid currency/);
+  // A tree of one leaf: its root is the leaf; a cent more and it fails.
+  const ok = await verifyCurrencyInclusion(
+    { ...leaf, hash: "3c377700a6e100e382c8196889cd662000db3e75870cbe0e2475c4b8b65b57e9" },
+    [],
+    "3c377700a6e100e382c8196889cd662000db3e75870cbe0e2475c4b8b65b57e9",
+    "34.03",
+    { shape: { index: 0, leafCount: 1 } },
+  );
+  assert.ok(ok.valid);
+  const bad = await verifyCurrencyInclusion(
+    { ...leaf, saldo: "34.04" },
+    [],
+    "3c377700a6e100e382c8196889cd662000db3e75870cbe0e2475c4b8b65b57e9",
+    "34.03",
+  );
+  assert.ok(!bad.valid);
 });

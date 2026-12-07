@@ -17,7 +17,9 @@
  *    the leaf's index dictates in a tree of the published size.
  *
  * Positions (migration 0018) are judged one by one, each against its asset's
- * root; the audit passes only if the cash and every position pass.
+ * root, and so is each currency balance (migration 0030: the dollars) against
+ * its currency's root, whose custody must also cover what is owed in it; the
+ * audit passes only if the cash, every position and every currency pass.
  */
 import { compareAmounts } from "./decimal.ts";
 
@@ -29,6 +31,7 @@ export type VerdictIssue =
   | "WRONG_ACCOUNT"
   | "RESERVE_SHORT"
   | "ASSET_ROOT_MISSING"
+  | "CURRENCY_ROOT_MISSING"
   | "PUBLIC_CUT_MISMATCH"
   | "PUBLIC_CUT_UNAVAILABLE";
 
@@ -37,6 +40,17 @@ export interface AssetAnchor {
   merkle_root: string;
   num_hojas: number;
   total_cantidad: string;
+}
+
+/** The tree of a currency in a cut (0030): its root, its total, its custody and its ledger anchor. */
+export interface CurrencyAnchor {
+  moneda: string;
+  merkle_root: string;
+  num_hojas: number;
+  total_pasivo: string;
+  total_reserva: string;
+  secuencia_ledger: number;
+  hash_ledger: string;
 }
 
 export interface CutAnchor {
@@ -51,6 +65,8 @@ export interface CutAnchor {
   secuencia_mercado?: number | null;
   hash_mercado?: string | null;
   activos?: AssetAnchor[];
+  /** One tree per currency (0030); absent or empty before. */
+  divisas?: CurrencyAnchor[];
 }
 
 /** What the browser computed for one tree. */
@@ -68,10 +84,17 @@ export interface PositionInput {
   local: LocalCheck;
 }
 
+export interface CurrencyInput {
+  moneda: string;
+  cuenta_id: string;
+  local: LocalCheck;
+}
+
 export interface VerdictInput {
   local: LocalCheck;
   proof: { hoja: { cuenta_id: string }; corte: CutAnchor };
   positions?: PositionInput[];
+  currencies?: CurrencyInput[];
   /** The logged-in customer's IFPE account id, from their own dashboard. */
   accountId: string | null;
   /** The same cut fetched from the public, unauthenticated endpoint. */
@@ -84,11 +107,18 @@ export interface PositionVerdict {
   issues: VerdictIssue[];
 }
 
+export interface CurrencyVerdict {
+  moneda: string;
+  ok: boolean;
+  issues: VerdictIssue[];
+}
+
 export interface Verdict {
   ok: boolean;
   /** The cash leaf and the cut as a whole. */
   issues: VerdictIssue[];
   positions: PositionVerdict[];
+  currencies: CurrencyVerdict[];
 }
 
 function sameAssets(a: AssetAnchor[] = [], b: AssetAnchor[] = []): boolean {
@@ -105,6 +135,23 @@ function sameAssets(a: AssetAnchor[] = [], b: AssetAnchor[] = []): boolean {
   });
 }
 
+function sameCurrencies(a: CurrencyAnchor[] = [], b: CurrencyAnchor[] = []): boolean {
+  if (a.length !== b.length) return false;
+  const byCurrency = new Map(b.map((x) => [x.moneda, x]));
+  return a.every((x) => {
+    const y = byCurrency.get(x.moneda);
+    return (
+      y !== undefined &&
+      x.merkle_root === y.merkle_root &&
+      x.num_hojas === y.num_hojas &&
+      compareAmounts(x.total_pasivo, y.total_pasivo) === 0 &&
+      compareAmounts(x.total_reserva, y.total_reserva) === 0 &&
+      x.secuencia_ledger === y.secuencia_ledger &&
+      x.hash_ledger === y.hash_ledger
+    );
+  });
+}
+
 function sameCut(a: CutAnchor, b: CutAnchor): boolean {
   return (
     a.id === b.id &&
@@ -116,7 +163,8 @@ function sameCut(a: CutAnchor, b: CutAnchor): boolean {
     a.hash_ledger === b.hash_ledger &&
     (a.secuencia_mercado ?? null) === (b.secuencia_mercado ?? null) &&
     (a.hash_mercado ?? null) === (b.hash_mercado ?? null) &&
-    sameAssets(a.activos, b.activos)
+    sameAssets(a.activos, b.activos) &&
+    sameCurrencies(a.divisas, b.divisas)
   );
 }
 
@@ -130,9 +178,18 @@ function treeIssues(local: LocalCheck, cuentaId: string, accountId: string | nul
   return issues;
 }
 
-export function proofVerdict({ local, proof, positions = [], accountId, publicCut }: VerdictInput): Verdict {
+export function proofVerdict({
+  local,
+  proof,
+  positions = [],
+  currencies = [],
+  accountId,
+  publicCut,
+}: VerdictInput): Verdict {
   const issues = treeIssues(local, proof.hoja.cuenta_id, accountId);
-  if (compareAmounts(proof.corte.total_reserva, proof.corte.total_pasivo) < 0) issues.push("RESERVE_SHORT");
+  const shortCurrency = (proof.corte.divisas ?? []).some((d) => compareAmounts(d.total_reserva, d.total_pasivo) < 0);
+  if (compareAmounts(proof.corte.total_reserva, proof.corte.total_pasivo) < 0 || shortCurrency)
+    issues.push("RESERVE_SHORT");
   if (!publicCut) issues.push("PUBLIC_CUT_UNAVAILABLE");
   else if (!sameCut(proof.corte, publicCut)) issues.push("PUBLIC_CUT_MISMATCH");
 
@@ -142,7 +199,18 @@ export function proofVerdict({ local, proof, positions = [], accountId, publicCu
     if (!roots.has(p.ticker)) found.push("ASSET_ROOT_MISSING");
     return { ticker: p.ticker, ok: p.local.valid && found.length === 0, issues: found };
   });
-  return { ok: local.valid && issues.length === 0 && perPosition.every((p) => p.ok), issues, positions: perPosition };
+  const currencyRoots = new Set((proof.corte.divisas ?? []).map((d) => d.moneda));
+  const perCurrency = currencies.map((c) => {
+    const found = treeIssues(c.local, c.cuenta_id, accountId);
+    if (!currencyRoots.has(c.moneda)) found.push("CURRENCY_ROOT_MISSING");
+    return { moneda: c.moneda, ok: c.local.valid && found.length === 0, issues: found };
+  });
+  return {
+    ok: local.valid && issues.length === 0 && perPosition.every((p) => p.ok) && perCurrency.every((c) => c.ok),
+    issues,
+    positions: perPosition,
+    currencies: perCurrency,
+  };
 }
 
 /** Customer-facing explanation of each failed check. */
@@ -152,8 +220,9 @@ export const ISSUE_MESSAGES: Record<VerdictIssue, string> = {
   LEAF_HASH_MISMATCH: "Your leaf does not hash to the value the bank sent.",
   PATH_SHAPE_MISMATCH: "The path's left and right turns do not match your leaf's position in the tree.",
   WRONG_ACCOUNT: "The proof is for a different account than yours.",
-  RESERVE_SHORT: "The published cash in custody is less than total liabilities.",
+  RESERVE_SHORT: "The published cash in custody (pesos or dollars) is less than what is owed in it.",
   ASSET_ROOT_MISSING: "The snapshot publishes no root for this asset.",
+  CURRENCY_ROOT_MISSING: "The snapshot publishes no root for this currency.",
   PUBLIC_CUT_MISMATCH: "The snapshot in your proof differs from the bank's public copy of it.",
   PUBLIC_CUT_UNAVAILABLE:
     "The bank's public copy of this snapshot could not be fetched, so the root cannot be confirmed.",

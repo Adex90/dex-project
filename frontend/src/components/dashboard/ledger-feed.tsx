@@ -9,6 +9,7 @@ import {
   Banknote,
   ChevronRight,
   Coins,
+  DollarSign,
   FileSearch,
   Link2,
   Hourglass,
@@ -53,6 +54,9 @@ function describe(tx: TransaccionIfpe, accountId: string | null): Kind {
     // A limit or stop buy holds its cash inside the account until it fills or is cancelled.
     COMPROMISO_ORDEN: { label: "Held for order", icon: Lock, tone: "info", direction: "internal" },
     LIBERACION_ORDEN: { label: "Order hold released", icon: Unlock, tone: "info", direction: "internal" },
+    // The peso side of a currency conversion; the dollars are in the vault's USD balance.
+    COMPRA_DIVISAS: { label: "Converted to USD", icon: DollarSign, tone: "accent", direction: "out" },
+    VENTA_DIVISAS: { label: "Converted from USD", icon: DollarSign, tone: "verified", direction: "in" },
   };
   // A kind this build does not know yet: a plain movement, never a broken feed.
   return (

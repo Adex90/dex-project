@@ -8,6 +8,7 @@ import { ArrowLeft, CircleSlash, Clock } from "lucide-react";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { tabFor, useNavOrigin } from "@/components/layout/navigation";
 import { AssetDetail, AssetDetailSkeleton } from "@/components/markets/asset-detail";
+import { AssetEventsCard } from "@/components/markets/asset-events";
 import { MarketNotice, NoticeLink } from "@/components/markets/market-notice";
 import { PriceAlertsCard } from "@/components/markets/price-alerts";
 import { WatchError, WatchToggle } from "@/components/markets/watch-toggle";
@@ -57,6 +58,8 @@ import type { MarketQuote, OrderRequest, PlacedOrder } from "@/types/market";
  * - The header's star follows the asset (the Vault's Watchlist shows it while
  *   it is not held), and the Price alerts card sets and cancels price
  *   targets; both read the stores the dashboard keeps current.
+ * - Upcoming dates (components/markets/asset-events.tsx): the asset's next
+ *   corporate events, and the link to the Corporate calendar.
  */
 
 type QuoteResult =
@@ -249,6 +252,7 @@ export default function AssetPage() {
           }
         >
           <PriceAlertsCard ticker={quote.quote.asset.ticker} price={quote.quote.asset.price} token={token} />
+          <AssetEventsCard ticker={quote.quote.asset.ticker} token={token} />
         </AssetDetail>
       )}
     </div>

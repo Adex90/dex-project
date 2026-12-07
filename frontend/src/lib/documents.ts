@@ -42,6 +42,8 @@ const ENTRY_KINDS: readonly StatementEntryKind[] = [
   "from_fixed_term",
   "market_buy",
   "market_sell",
+  "fx_to_usd",
+  "fx_to_mxn",
 ];
 const MAX_DOCUMENTS = 1_000;
 const MAX_ENTRIES = 10_000;
@@ -336,6 +338,8 @@ export const ENTRY_LABELS: Record<StatementEntryKind, string> = {
   from_fixed_term: "From fixed-term contract",
   market_buy: "Market buy",
   market_sell: "Market sell",
+  fx_to_usd: "Converted to USD",
+  fx_to_mxn: "Converted from USD",
 };
 
 export const ORDER_TYPE_LABELS: Record<TradeConfirmation["order_type"], string> = {

@@ -145,6 +145,53 @@ test("what each kind must carry, and what it may not", () => {
   assert.equal(parseActivityEntry(deposit(1, { account_last4: "789" })), null);
 });
 
+/** A conversion of pesos to dollars (0030): 1 000 MXN out, 54.03 USD at 18.5054. */
+function conversion(seq: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id: id(seq),
+    sequence: seq,
+    occurred_at: "2026-12-02T18:04:05Z",
+    category: "TRADES",
+    kind: "FX_TO_USD",
+    direction: "out",
+    amount: "1000.00000000",
+    fx_currency: "USD",
+    fx_amount: "54.03000000",
+    fx_rate: "18.5054",
+    conversion_id: "c1000000-0000-4000-8000-000000000001",
+    ...overrides,
+  };
+}
+
+test("a conversion brings its dollars, its rate and itself, and nothing of an order", () => {
+  const e = parseActivityEntry(conversion(9));
+  assert.ok(e);
+  assert.equal(entryTitle(e), "Converted to USD");
+  assert.equal(entryDetail(e), "Bought $54.03 USD at 18.5054 MXN per USD");
+  assert.equal(signedAmount(e), "−$1,000.00");
+  assert.deepEqual(entryLinks(e), []);
+  const back = parseActivityEntry(
+    conversion(10, { kind: "FX_TO_MXN", direction: "in", amount: "367.89", fx_amount: "20" }),
+  );
+  assert.ok(back);
+  assert.equal(entryTitle(back), "Converted from USD");
+  assert.equal(entryDetail(back), "Sold $20.00 USD at 18.5054 MXN per USD");
+  for (const bad of [
+    { conversion_id: undefined },
+    { fx_amount: undefined },
+    { fx_currency: "EUR" },
+    { fx_rate: "0" },
+    { direction: "in" },
+    { category: "DEPOSITS" },
+    { ticker: "USD", quantity: "54.03", price: "18.5", order_type: "market", order_id: id(1) },
+  ]) {
+    assert.equal(parseActivityEntry(conversion(9, bad)), null, JSON.stringify(bad));
+  }
+  // Nothing else carries a conversion's fields.
+  assert.equal(parseActivityEntry(buy(1, { fx_amount: "1.00" })), null);
+  assert.equal(parseActivityEntry(deposit(1, { conversion_id: "c1000000-0000-4000-8000-000000000001" })), null);
+});
+
 test("the ledger order, the cursor and the totals must agree", () => {
   assert.equal(parseActivity(page([buy(5), maturity(9), deposit(2)])), null, "out of order");
   assert.equal(parseActivity(page([buy(5), deposit(5)])), null, "the same sequence twice");

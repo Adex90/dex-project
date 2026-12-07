@@ -151,16 +151,33 @@ export function parseVaultBalance(value: unknown): VaultBalance | null {
   if (!isRecord(value)) return null;
   const { total_mxn, available_cash, invested_assets, unrealized_pnl_percentage } = value;
   const held_cash = nonNegativeOrZero(value.held_cash);
+  // Dollars (migration 0030): absent from an older backend.
+  const usd_cash = nonNegativeOrZero(value.usd_cash);
+  const usd_cash_mxn = nonNegativeOrZero(value.usd_cash_mxn);
+  const rate = value.usd_mxn_rate;
+  const usd_mxn_rate = rate === undefined || rate === null ? null : isPositive(rate) ? rate : undefined;
   if (
     !isDecimalString(total_mxn) ||
     !isDecimalString(available_cash) ||
     held_cash === null ||
     !isNonNegative(invested_assets) ||
-    !isDecimalString(unrealized_pnl_percentage)
+    !isDecimalString(unrealized_pnl_percentage) ||
+    usd_cash === null ||
+    usd_cash_mxn === null ||
+    usd_mxn_rate === undefined
   ) {
     return null;
   }
-  return { total_mxn, available_cash, held_cash, invested_assets, unrealized_pnl_percentage };
+  return {
+    total_mxn,
+    available_cash,
+    held_cash,
+    invested_assets,
+    unrealized_pnl_percentage,
+    usd_cash,
+    usd_cash_mxn,
+    usd_mxn_rate,
+  };
 }
 
 export function parseReserveProof(value: unknown): ReserveProof | null {

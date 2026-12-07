@@ -16,6 +16,7 @@ import { PortfolioAnalytics, PortfolioAnalyticsSkeleton } from "@/components/vau
 import { PortfolioChart } from "@/components/vault/portfolio-chart";
 import { SovereignBalance, SovereignBalanceSkeleton } from "@/components/vault/sovereign-balance";
 import { SpeiDepositCard, SpeiDepositCardSkeleton } from "@/components/vault/spei-deposit-card";
+import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
 import { describeError } from "@/lib/api/client";
 import { addUnits } from "@/lib/decimal";
 import { ordersPath } from "@/lib/order-history";
@@ -56,6 +57,8 @@ export default function VaultPage() {
   const cashAccount = useDashboardStore((s) => s.summary?.boveda ?? null);
   const movements = useDashboardStore((s) => s.movements);
   const lastUpdated = useDashboardStore((s) => s.lastUpdated);
+  // Pesos <-> dollars (roadmap item 6): the drawer lives here, the action in the balance card.
+  const fx = useFxConverter();
 
   // The cash balance and its movements come from the same refresh, so the
   // history rebuilt backwards from that balance is exact.
@@ -85,7 +88,13 @@ export default function VaultPage() {
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-3">
         <div className="min-w-0 xl:col-span-2">
           {loaded ? (
-            <SovereignBalance balance={balance} reserveProof={reserveProof} className="h-full" />
+            <SovereignBalance
+              balance={balance}
+              reserveProof={reserveProof}
+              className="h-full"
+              onConvert={() => fx.open()}
+              convertLocked={kycLocked}
+            />
           ) : (
             <SovereignBalanceSkeleton className="h-full" />
           )}
@@ -141,6 +150,7 @@ export default function VaultPage() {
 
         <WatchlistSection className="min-w-0 xl:col-span-3" />
       </div>
+      {fx.drawer}
     </div>
   );
 }

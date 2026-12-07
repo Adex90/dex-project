@@ -9,6 +9,8 @@ import { useDashboard } from "@/components/layout/dashboard-shell";
 import { useStepUp } from "@/components/security/step-up-provider";
 import { CardManagement } from "@/components/wealth/card-management";
 import { CashYieldSection } from "@/components/wealth/cash-yield-section";
+import { CurrencyBalances } from "@/components/wealth/currency-balances";
+import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
 import { WithdrawalDrawer } from "@/components/wealth/withdrawal-drawer";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
@@ -34,6 +36,9 @@ const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
  *   (components/wealth/withdrawal-drawer.tsx), by SPEI to a linked bank
  *   account in the client's own name, from the available cash only. Money
  *   leaving needs a fresh "Confirm it's you" (step-up, roadmap item 22).
+ * - Currencies (components/wealth/currency-balances.tsx): the pesos and the
+ *   dollars side by side, the USD/MXN mid rate, and "Convert MXN / USD"
+ *   (components/wealth/fx-converter-drawer.tsx, roadmap item 6).
  * - The debit card (components/wealth/card-management.tsx): lock, PIN,
  *   settings and saveback. A preview: no card is issued yet.
  * - The account itself (balance, CLABE, deposits) and its ledger, as before.
@@ -47,6 +52,7 @@ export default function AccountPage() {
   const { token, kycLocked, refresh } = useDashboard();
   const guard = useStepUp();
   const [withdrawing, setWithdrawing] = useState(false);
+  const fx = useFxConverter();
   const cash = useVaultStore((s) => s.balance?.available_cash ?? null);
   const held = useVaultStore((s) => s.balance?.held_cash ?? "0");
   const summary = useDashboardStore((s) => s.summary);
@@ -109,6 +115,7 @@ export default function AccountPage() {
         />
         {/* self-start: as tall as its content, not stretched beside the two sections it spans. */}
         <CardManagement className="min-w-0 xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:self-start" />
+        <CurrencyBalances className="min-w-0 xl:col-span-2" onConvert={() => fx.open()} locked={kycLocked} />
         <div className="min-w-0 xl:col-span-2">
           <VaultCard
             account={summary?.boveda ?? null}
@@ -137,6 +144,7 @@ export default function AccountPage() {
         loadAccounts={loadAccounts}
         onConfirm={withdraw}
       />
+      {fx.drawer}
     </div>
   );
 }
