@@ -89,6 +89,18 @@ export function formatMoney(value: string | bigint, decimals = 2): string {
   return s.startsWith("-") ? `-$${s.slice(1)}` : `$${s}`;
 }
 
+/**
+ * Exact, with no rounding: every significant decimal up to 10^-8, at least
+ * two. "$3.45205479", "$36.94". For figures the ledgers book to 10^-8, such
+ * as the ISR withheld on fixed-term interest.
+ */
+export function formatMoneyExact(value: string | bigint): string {
+  const units = typeof value === "bigint" ? value : toUnits(value);
+  let decimals = SCALE;
+  while (decimals > 2 && units % 10n ** BigInt(SCALE - decimals + 1) === 0n) decimals--;
+  return formatMoney(units, decimals);
+}
+
 /** Annual rate "0.072500" -> "7.25%". */
 export function formatRate(rate: string): string {
   const units = toUnits(rate); // 10^-8

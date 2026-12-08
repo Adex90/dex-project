@@ -294,6 +294,8 @@ function parseFixedTerm(v: unknown): FixedTermTaxSummary | null {
     !isCount(v.contracts_paid) ||
     !isNonNegative(v.principal_returned) ||
     !isNonNegative(v.interest_paid) ||
+    !isNonNegative(v.interest_net) ||
+    toUnits(v.interest_net) > toUnits(v.interest_paid) ||
     !isCount(v.contracts_open) ||
     !isNonNegative(v.principal_open)
   ) {
@@ -303,6 +305,7 @@ function parseFixedTerm(v: unknown): FixedTermTaxSummary | null {
     contracts_paid: v.contracts_paid,
     principal_returned: v.principal_returned,
     interest_paid: v.interest_paid,
+    interest_net: v.interest_net,
     contracts_open: v.contracts_open,
     principal_open: v.principal_open,
   };
@@ -384,6 +387,8 @@ function parseSummary(v: unknown): TaxYearSummary | null {
     !isTimestamp(v.period_start) ||
     !isTimestamp(v.period_end) ||
     Date.parse(v.period_end) < Date.parse(v.period_start) ||
+    // What reached the vault: the interest paid minus the ISR withheld on it.
+    toUnits(fixedTerm.interest_net) !== toUnits(fixedTerm.interest_paid) - toUnits(isr.withheld) ||
     !isHash(v.reference)
   ) {
     return null;
@@ -521,6 +526,7 @@ export const CSV_HEADER = [
   "cost_basis",
   "realized_result",
   "interest",
+  "isr_withheld",
   "balance",
   "ledger_sequence",
   "ledger_hash",
@@ -602,7 +608,8 @@ function units(value: string): bigint | null {
 /**
  * Reconciles the export with the year's summary before it is saved: the same
  * columns, rows of that year only, and the same number of trades, gross
- * purchases and sales, realized result and interest, to the unit.
+ * purchases and sales, realized result, interest and ISR withheld, to the
+ * unit (10^-8).
  */
 export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck {
   const fail = (problem: string): ExportCheck => ({ ok: false, problem });
@@ -616,6 +623,7 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
   let proceeds = 0n;
   let result = 0n;
   let interest = 0n;
+  let withheld = 0n;
   for (const row of rows.slice(1)) {
     if (row.length !== CSV_HEADER.length) return fail("A row of the export has the wrong number of columns.");
     const type = row[col("type")]!;
@@ -627,7 +635,8 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
     const amount = units(row[col("amount")]!);
     const realized = units(row[col("realized_result")]!);
     const paid = units(row[col("interest")]!);
-    if (amount === null || realized === null || paid === null || !HASH.test(row[col("ledger_hash")]!)) {
+    const isr = units(row[col("isr_withheld")]!);
+    if (amount === null || realized === null || paid === null || isr === null || !HASH.test(row[col("ledger_hash")]!)) {
       return fail("The export has a figure that is not a number.");
     }
     if (type === "market_buy") {
@@ -639,6 +648,7 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
       result += realized;
     } else if (type === "from_fixed_term") {
       interest += paid;
+      withheld += isr;
     }
   }
   const m = summary.market;
@@ -650,6 +660,9 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
   if (interest !== toUnits(summary.fixed_term.interest_paid)) {
     return fail("The export's interest does not match the summary.");
   }
+  if (withheld !== toUnits(summary.isr.withheld)) {
+    return fail("The export's ISR withheld does not match the summary.");
+  }
   return { ok: true, rows: rows.length - 1 };
 }
 
@@ -660,7 +673,10 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
 export interface ConstanciaFigures {
   /** Fixed-term interest paid in the year. */
   nominalInterest: string;
+  /** The ISR withheld on it when it was paid (exact). */
   withheld: string;
+  /** What reached the vault: nominal interest minus the ISR withheld. */
+  netInterest: string;
   /** Net result of listed shares (the base of LISR art. 129), split into gain or loss. */
   listedGain: string;
   listedLoss: string;
@@ -677,6 +693,7 @@ export function constanciaFigures(summary: TaxYearSummary): ConstanciaFigures {
   return {
     nominalInterest: summary.fixed_term.interest_paid,
     withheld: summary.isr.withheld,
+    netInterest: summary.fixed_term.interest_net,
     listedGain: listedNet > 0n ? fromUnits(listedNet) : "0",
     listedLoss: listedNet < 0n ? fromUnits(-listedNet) : "0",
     otherResult: summary.isr.annual_return_result,

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { PnL } from "@/components/documents/document-body";
 import { Money } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
-import { formatMoney } from "@/lib/decimal";
+import { formatMoney, formatMoneyExact, isZero } from "@/lib/decimal";
 import { documentDate } from "@/lib/documents";
 import { ASSET_CLASS_LABELS, formatRate, treatmentLabel } from "@/lib/taxes";
 import type { TaxYearSummary } from "@/types/taxes";
@@ -12,8 +12,9 @@ import type { TaxYearSummary } from "@/types/taxes";
  * Realized gains and withholding for one fiscal year (the Mexico City
  * calendar year; the current one to date). Every figure is the server's,
  * derived from the ledgers: gross sales and the average cost they released,
- * the net result, fixed-term interest in the year it was paid, what was
- * withheld, and an ISR preview from the year's published rates.
+ * the net result, fixed-term interest in the year it was paid, the ISR the
+ * SOFOM withheld on it when it paid it (LISR art. 54, exact to 10^-8), and an
+ * ISR preview from the year's published rates for what is not withheld.
  */
 
 export function TaxSummary({
@@ -84,8 +85,12 @@ export function TaxSummary({
         >
           <Money value={fixedTerm.interest_paid} />
         </Tile>
-        <Tile label="ISR withheld" hint="Recorded in the ledgers" testId="tax-withheld">
-          <Money value={isr.withheld} />
+        <Tile
+          label="ISR withheld"
+          hint={`At payment · ${formatMoneyExact(fixedTerm.interest_net)} net interest`}
+          testId="tax-withheld"
+        >
+          <Money value={isr.withheld} decimals="exact" />
         </Tile>
         <Tile label="Estimated ISR" hint="Preview, not withheld" testId="tax-estimated" accent>
           {isr.estimated ? (
@@ -100,12 +105,14 @@ export function TaxSummary({
         <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">ISR preview</p>
         {isr.estimated && rates ? (
           <dl className="divide-y divide-border/60 text-sm">
-            <PreviewRow
-              label={`Withholding on fixed-term capital, ${formatRate(rates.interest_withholding_annual)} a year by days held`}
-              basis={rates.interest_basis}
-            >
-              <Money value={isr.estimated.interest_withholding} />
-            </PreviewRow>
+            {isZero(isr.estimated.interest_withholding) ? null : (
+              <PreviewRow
+                label={`Fixed-term interest paid without withholding, ${formatRate(rates.interest_withholding_annual)} a year by days held`}
+                basis={rates.interest_basis}
+              >
+                <Money value={isr.estimated.interest_withholding} />
+              </PreviewRow>
+            )}
             <PreviewRow
               label={`Listed shares, ${formatRate(rates.listed_shares)} of the year's net gain`}
               basis={rates.listed_shares_basis}
@@ -118,6 +125,11 @@ export function TaxSummary({
             The rates for {summary.year} are not published yet, so there is no estimate.
           </p>
         )}
+        <p className="text-xs text-muted" data-testid="isr-withholding-note">
+          Fixed-term interest: the SOFOM withholds ISR when it pays each contract
+          {rates ? `, ${formatRate(rates.interest_withholding_annual)} a year on the capital by days held` : ""} (LISR
+          art. 54). It is booked in its ledger and shown above as ISR withheld.
+        </p>
         <p className="text-xs text-muted">
           Commodities and fixed income:{" "}
           <span className="font-semibold text-ink-2">

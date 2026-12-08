@@ -1,0 +1,72 @@
+"use client";
+
+import { useState } from "react";
+import { FileDown } from "lucide-react";
+
+import { Button } from "@/components/ui/primitives";
+import { shortDigest } from "@/lib/pdf";
+
+/** What a download saved: its name and the digest of the JSON document it renders. */
+export interface SavedPdf {
+  name: string;
+  digest: string | null;
+}
+
+/*
+ * "Download PDF": the server-generated copy of a document (the Document
+ * Inbox's statements and confirmations, the Tax Center's Constancia), black
+ * on white, with exact figures, the SHA-256 of the document and the Proof of
+ * Reserve seal printed on it. Sits in a dialog's footer next to the print and
+ * JSON actions; after a download it says what was saved, or why not.
+ */
+export function PdfDownloadButton({
+  download,
+  disabled = false,
+  testId,
+}: {
+  /** Fetches, checks and saves the PDF; rejects with the message to show. */
+  download: () => Promise<SavedPdf>;
+  disabled?: boolean;
+  testId: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<SavedPdf | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    setSaved(null);
+    setError(null);
+    try {
+      setSaved(await download());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The PDF could not be downloaded.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {error ? (
+        <p role="alert" className="mr-auto min-w-0 text-xs text-danger" data-testid={`${testId}-error`}>
+          {error}
+        </p>
+      ) : saved ? (
+        <p
+          role="status"
+          className="mr-auto min-w-0 truncate text-xs text-muted"
+          data-testid={`${testId}-saved`}
+          data-digest={saved.digest ?? ""}
+          title={saved.digest ? `SHA-256 of the document: ${saved.digest}` : undefined}
+        >
+          Saved {saved.name}
+          {saved.digest ? <span className="font-mono"> · SHA-256 {shortDigest(saved.digest)}</span> : null}
+        </p>
+      ) : null}
+      <Button onClick={() => void run()} loading={busy} disabled={disabled} data-testid={testId}>
+        <FileDown className="size-4" aria-hidden /> Download PDF
+      </Button>
+    </>
+  );
+}

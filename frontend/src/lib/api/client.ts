@@ -139,6 +139,57 @@ export async function requestText(
   return { text, contentType: response.headers.get("content-type") ?? "" };
 }
 
+/** A binary download (a server-generated PDF) and the headers that describe it. */
+export interface FileResponse {
+  bytes: ArrayBuffer;
+  contentType: string;
+  /** `Content-Disposition`: the file name the server suggests. */
+  disposition: string;
+  /** `X-Document-Digest`: the SHA-256 of the JSON document the file renders. */
+  digest: string;
+}
+
+/**
+ * A binary download: the bytes once the API answers 2xx, otherwise the API's
+ * error, like `request`. Never cached.
+ */
+export async function requestFile(
+  path: string,
+  options: Pick<RequestOptions, "token" | "signal" | "query"> & { accept: string },
+): Promise<FileResponse> {
+  const { token, signal, query, accept } = options;
+  const url = new URL(`${API_URL}${path}`);
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined) url.searchParams.set(key, String(value));
+  }
+  const headers: Record<string, string> = { Accept: `${accept}, application/json` };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let response: Response;
+  try {
+    response = await fetch(url, { headers, signal, cache: "no-store" });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    throw new ApiError(0, "RED", `Cannot reach the Synthetic Capital API at ${API_URL}.`);
+  }
+  const bytes = await response.arrayBuffer();
+  if (!response.ok) {
+    let data: unknown = null;
+    try {
+      data = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      data = null;
+    }
+    if (isErrorBody(data)) throw apiError(response.status, data);
+    throw new ApiError(response.status, `HTTP_${response.status}`, response.statusText || "Unexpected error");
+  }
+  return {
+    bytes,
+    contentType: response.headers.get("content-type") ?? "",
+    disposition: response.headers.get("content-disposition") ?? "",
+    digest: response.headers.get("x-document-digest") ?? "",
+  };
+}
+
 /**
  * English copy for the backend's stable error codes; falls back to the server
  * message. KYC_PROVEEDOR_ERROR and KYC_IDENTIDAD_BLOQUEADA are deliberately

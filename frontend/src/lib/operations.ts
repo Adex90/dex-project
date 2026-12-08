@@ -4,7 +4,7 @@
  * imports, so `node --test` runs them.
  *
  * Every rule mirrored here is enforced by the database (migrations 0006, 0017,
- * 0025 and 0032), which has the final word: the console only tells the
+ * 0025, 0032 and 0033), which has the final word: the console only tells the
  * operator, before they submit, what the API would refuse and why.
  */
 
@@ -33,12 +33,16 @@ interface Term {
 }
 
 /**
- * The terms of the database's rule (`ifpe.nota_neutral`, migration 0025),
- * which refuses a clarification note (0025) or an operator's KYC rejection
- * reason (0032) that contains any of them. `\b` stands in for PostgreSQL's
- * `\m` and `\M` (word start and end).
+ * The terms of the database's rule (`ifpe.nota_neutral`: 0025, completed in
+ * 0033), which refuses a clarification note (0025) or an operator's KYC
+ * rejection reason (0032) that contains any of them: compliance work in
+ * Spanish and English, and since 0033 also laundering itself, illicit funds,
+ * terrorism financing, sanctions and the blocked persons list, monitoring and
+ * restrictions. The console checks the same list, so what it lets through the
+ * database accepts. `\b` stands in for PostgreSQL's `\m` and `\M` (word start
+ * and end).
  */
-const DATABASE_TERMS: readonly Term[] = [
+export const TIPPING_OFF_TERMS: readonly Term[] = [
   { label: "AML", pattern: /\baml\b/i },
   { label: "PLD", pattern: /\bpld\b/i },
   { label: "UIF", pattern: /\buif\b/i },
@@ -58,15 +62,7 @@ const DATABASE_TERMS: readonly Term[] = [
   { label: "risk", pattern: /\brisks?\b/i },
   { label: "retenido", pattern: /retenid/i },
   { label: "inusual", pattern: /inusual/i },
-];
-
-/**
- * Terms the database's rule does not catch that would still tell a client
- * about anti-money-laundering work: laundering itself, illicit funds,
- * terrorism financing, sanctions and the blocked persons list, monitoring and
- * restrictions. The console refuses them too.
- */
-const CONSOLE_TERMS: readonly Term[] = [
+  // 0033 (risk 56): until then only the console refused these.
   { label: "lavado", pattern: /lavado/i },
   { label: "laundering", pattern: /launder/i },
   { label: "ilícito", pattern: /il+[ií]cit/i },
@@ -77,9 +73,6 @@ const CONSOLE_TERMS: readonly Term[] = [
   { label: "monitoreo", pattern: /monitore|monitoring/i },
   { label: "restricción", pattern: /restric|restring/i },
 ];
-
-/** Every term, the database's first. */
-export const TIPPING_OFF_TERMS: readonly Term[] = [...DATABASE_TERMS, ...CONSOLE_TERMS];
 
 /** What `text` mentions that the client must not read, without repeats, in list order. */
 export function findTippingOffTerms(text: string): string[] {
@@ -92,7 +85,7 @@ export function findTippingOffTerms(text: string): string[] {
 
 /** Whether the database's own rule (`ifpe.nota_neutral`) would refuse `text`. */
 export function databaseRefuses(text: string): boolean {
-  return DATABASE_TERMS.some((term) => term.pattern.test(text));
+  return TIPPING_OFF_TERMS.some((term) => term.pattern.test(text));
 }
 
 /** Characters as the database counts them (`char_length`, code points), after trimming. */

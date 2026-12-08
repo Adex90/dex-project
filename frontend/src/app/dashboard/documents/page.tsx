@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeftRight, ChevronRight, FileText, RefreshCw } from "lucide-react";
 
 import { DocumentViewer } from "@/components/documents/document-viewer";
+import type { SavedPdf } from "@/components/documents/pdf-download-button";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { Money, truncateHash } from "@/components/ui/data";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
@@ -20,6 +21,8 @@ import {
   parseDocumentList,
   type InboxFilter,
 } from "@/lib/documents";
+import { saveFile } from "@/lib/download";
+import { readPdf } from "@/lib/pdf";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { DocumentList, DocumentSummary, FinancialDocument } from "@/types/documents";
@@ -27,6 +30,7 @@ import type { DocumentList, DocumentSummary, FinancialDocument } from "@/types/d
 const UNREADABLE_LIST = "Your documents could not be read. Please try again.";
 const UNREADABLE_DOCUMENT = "This document could not be read. Please try again.";
 const NOT_AVAILABLE = "This document is not available.";
+const UNREADABLE_PDF = "The PDF could not be read. Please try again.";
 
 /*
  * Documents (roadmap item 24): the client's inbox of account statements and
@@ -39,7 +43,8 @@ const NOT_AVAILABLE = "This document is not available.";
  *   closes.
  * - A row opens the viewer (components/documents/document-viewer.tsx): the
  *   exact figures, the zero-commission breakdown and the reserve seal, to
- *   print, save as PDF or download. `?id=` opens one directly.
+ *   download as the server's sealed PDF or as JSON, or to print. `?id=`
+ *   opens one directly.
  *
  * Layout: rows stacked on phones; from md, a table of date, document,
  * reference and amount.
@@ -105,6 +110,23 @@ export default function DocumentsPage() {
         if (error instanceof ApiError && error.isUnauthorized) endSession();
         if (error instanceof ApiError && error.status === 404) throw new Error(NOT_AVAILABLE);
         throw error;
+      }
+    },
+    [token, endSession],
+  );
+
+  /** The server's PDF of a document: checked, then saved under the server's name. */
+  const downloadPdf = useCallback(
+    async (summary: DocumentSummary): Promise<SavedPdf> => {
+      try {
+        const pdf = readPdf(await api.documentPdf(token, summary.id), `synthetic-capital-${summary.folio}.pdf`);
+        if (!pdf) throw new Error(UNREADABLE_PDF);
+        saveFile(pdf.name, pdf.bytes, "application/pdf");
+        return { name: pdf.name, digest: pdf.digest };
+      } catch (error) {
+        if (error instanceof ApiError && error.isUnauthorized) endSession();
+        if (error instanceof ApiError && error.status === 404) throw new Error(NOT_AVAILABLE);
+        throw new Error(describeError(error));
       }
     },
     [token, endSession],
@@ -228,7 +250,15 @@ export default function DocumentsPage() {
         ) : null}
       </section>
 
-      {open ? <DocumentViewer key={open.id} summary={open} load={loadDocument} onClose={closeDocument} /> : null}
+      {open ? (
+        <DocumentViewer
+          key={open.id}
+          summary={open}
+          load={loadDocument}
+          downloadPdf={downloadPdf}
+          onClose={closeDocument}
+        />
+      ) : null}
     </div>
   );
 }

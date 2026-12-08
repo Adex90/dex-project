@@ -13,7 +13,8 @@ import { exportFileName, type ExportCheck } from "@/lib/taxes";
  *   with each trade's cost basis and result. Before it is saved, the page
  *   reconciles it with the year's summary to the unit; a CSV that does not
  *   match is not saved.
- * - The Constancia de Retenciones, as a preview to print or save as PDF.
+ * - The Constancia de Retenciones, as a preview to print, or as the PDF the
+ *   server generates with its SHA-256 digest and proof-of-reserve seal.
  */
 
 export function TaxExportPanel({
@@ -59,8 +60,8 @@ export function TaxExportPanel({
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-semibold text-ink">Accounting CSV · {year}</p>
               <p className="text-xs text-ink-2">
-                Every movement that changed your balance, with each trade&apos;s cost basis and result, interest and the
-                ledger&apos;s hash. Checked against the summary before it is saved.
+                Every movement that changed your balance, with each trade&apos;s cost basis and result, interest, the
+                ISR withheld on it and the ledger&apos;s hash. Checked against the summary before it is saved.
               </p>
             </div>
           </div>
@@ -97,7 +98,8 @@ export function TaxExportPanel({
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-semibold text-ink">Constancia de Retenciones · {year}</p>
               <p className="text-xs text-ink-2">
-                Interest, withholding and the result of selling listed shares, ready to print.{" "}
+                Interest, the ISR withheld on it and the result of selling listed shares, to print or download as a
+                sealed PDF.{" "}
                 {inProgress ? "A preview: the year is still in progress." : "A preview of the year's constancia."}
               </p>
             </div>

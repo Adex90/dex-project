@@ -114,6 +114,8 @@ export interface FixedTermTaxSummary {
   principal_returned: DecimalString;
   /** Nominal interest paid in the year. */
   interest_paid: DecimalString;
+  /** `interest_paid` minus the ISR withheld on it (`isr.withheld`): what reached the vault. */
+  interest_net: DecimalString;
   contracts_open: number;
   principal_open: DecimalString;
 }
@@ -128,6 +130,7 @@ export interface TaxRates {
 }
 
 export interface IsrEstimate {
+  /** Only on fixed-term interest paid without withholding (contracts settled before it was booked); usually zero. */
   interest_withholding: DecimalString;
   listed_shares_net: DecimalString;
   listed_shares_tax: DecimalString;
@@ -135,7 +138,10 @@ export interface IsrEstimate {
 }
 
 export interface IsrSummary {
-  /** What the ledgers record as withheld. */
+  /**
+   * The ISR the SOFOM withheld when it paid each fixed-term contract in the
+   * year (LISR art. 54), as its ledger records it: exact to 10^-8.
+   */
   withheld: DecimalString;
   estimated: IsrEstimate | null;
   rates: TaxRates | null;
@@ -154,7 +160,7 @@ export interface TaxYearSummary {
   market: MarketTaxSummary;
   fixed_term: FixedTermTaxSummary;
   isr: IsrSummary;
-  /** SHA-256 of the summary (SC-FISCAL-v1). */
+  /** SHA-256 of the summary (SC-FISCAL-v2). */
   reference: string;
 }
 

@@ -75,7 +75,7 @@ test("the database's word-boundary terms do not catch other words", () => {
   }
 });
 
-test("the console also refuses what the database's rule misses", () => {
+test("since 0033 the database refuses everything the console does (risk 56)", () => {
   for (const [text, label] of [
     ["Por lavado de dinero.", "lavado"],
     ["Possible money laundering.", "laundering"],
@@ -93,7 +93,7 @@ test("the console also refuses what the database's rule misses", () => {
     ["Tu cuenta está restringida.", "restricción"],
     ["The account is restricted.", "restricción"],
   ] as const) {
-    assert.equal(databaseRefuses(text), false, `${text}: the database's rule lets it through`);
+    assert.equal(databaseRefuses(text), true, `${text}: the database's rule refuses it`);
     assert.deepEqual(findTippingOffTerms(text), [label], text);
   }
 });

@@ -115,16 +115,17 @@ const SUMMARY = {
     contracts_paid: 1,
     principal_returned: "5000.00000000",
     interest_paid: "36.94000000",
+    interest_net: "33.48794521",
     contracts_open: 1,
     principal_open: "2000.00000000",
   },
   isr: {
-    withheld: "0",
+    withheld: "3.45205479",
     estimated: {
-      interest_withholding: "3.45",
+      interest_withholding: "0",
       listed_shares_net: "200.00000000",
       listed_shares_tax: "20.00",
-      total: "23.45",
+      total: "20.00",
     },
     rates: {
       interest_withholding_annual: "0.9000",
@@ -189,6 +190,9 @@ test("the Tax Center's answer, validated whole", () => {
     },
     { ...CENTER, summary: { ...SUMMARY, isr: { ...SUMMARY.isr, estimated: null } } },
     { ...CENTER, summary: { ...SUMMARY, isr: { ...SUMMARY.isr, withheld: "-1" } } },
+    { ...CENTER, summary: { ...SUMMARY, isr: { ...SUMMARY.isr, withheld: "3.45205480" } } },
+    { ...CENTER, summary: { ...SUMMARY, fixed_term: { ...SUMMARY.fixed_term, interest_net: "36.94000001" } } },
+    { ...CENTER, summary: { ...SUMMARY, fixed_term: { ...SUMMARY.fixed_term, interest_net: undefined } } },
     {
       ...CENTER,
       summary: { ...SUMMARY, market: { ...market, by_asset: [{ ...market.by_asset[0], asset_class: "crypto" }] } },
@@ -288,7 +292,14 @@ const EXPORT_ROWS = [
     realized_result: "-150.00",
   }),
   ROW({ ...BASE, type: "to_fixed_term", reference: "MUTUO-1", amount: "-5000.00" }),
-  ROW({ ...BASE, type: "from_fixed_term", reference: "MUTUO-1", amount: "5036.94", interest: "36.94" }),
+  ROW({
+    ...BASE,
+    type: "from_fixed_term",
+    reference: "MUTUO-1",
+    amount: "5033.48794521",
+    interest: "36.94",
+    isr_withheld: "3.45205479",
+  }),
   ROW({ ...BASE, type: "to_fixed_term", reference: "MUTUO-2", amount: "-2000.00" }),
 ];
 
@@ -306,6 +317,9 @@ test("the export is reconciled with the summary before it is saved", () => {
   };
   assert.match(problem(changed(4, { realized_result: "201.00" })) ?? "", /realized result/);
   assert.match(problem(changed(7, { interest: "36.95" })) ?? "", /interest/);
+  assert.match(problem(changed(7, { isr_withheld: "3.45205478" })) ?? "", /ISR withheld/);
+  assert.match(problem(changed(7, { isr_withheld: "" })) ?? "", /ISR withheld/);
+  assert.match(problem(changed(7, { isr_withheld: "3,45" })) ?? "", /not a number/);
   assert.match(problem(changed(2, { amount: "-2000.01" })) ?? "", /purchases or sales/);
   assert.match(problem(changed(5, { type: "deposit" })) ?? "", /trades/);
   assert.match(problem(changed(1, { date: "2025-12-31T23:00:00-06:00" })) ?? "", /outside 2026/);
@@ -318,11 +332,12 @@ test("the Constancia de Retenciones preview reads the summary", () => {
   const summary: TaxYearSummary = parseTaxCenter(CENTER)!.summary;
   assert.deepEqual(constanciaFigures(summary), {
     nominalInterest: "36.94000000",
-    withheld: "0",
+    withheld: "3.45205479",
+    netInterest: "33.48794521",
     listedGain: "200.00000000",
     listedLoss: "0",
     otherResult: "-150.00000000",
-    estimatedTotal: "23.45",
+    estimatedTotal: "20.00",
   });
   const loss = {
     ...summary,

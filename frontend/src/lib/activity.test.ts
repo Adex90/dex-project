@@ -127,6 +127,17 @@ test("what each kind must carry, and what it may not", () => {
     null,
   );
   assert.ok(parseActivityEntry(maturity(1, { kind: "FIXED_TERM_INVESTMENT", direction: "out", interest: null })));
+  // The ISR withheld: only on a maturity, and never more than its interest.
+  assert.ok(parseActivityEntry(maturity(1, { amount: "5028.30520548", isr_withheld: "2.80479452" })));
+  assert.equal(parseActivityEntry(maturity(1, { isr_withheld: "31.11000001" })), null);
+  assert.equal(parseActivityEntry(maturity(1, { isr_withheld: "-1" })), null);
+  assert.equal(
+    parseActivityEntry(
+      maturity(1, { kind: "FIXED_TERM_INVESTMENT", direction: "out", interest: null, isr_withheld: "1.00" }),
+    ),
+    null,
+  );
+  assert.equal(parseActivityEntry(deposit(1, { isr_withheld: "1.00" })), null);
   // A transfer between clients names no one.
   const transfer = { ...deposit(1), kind: "TRANSFER_IN" };
   assert.equal(parseActivityEntry(transfer), null);
@@ -217,6 +228,11 @@ test("the words: titles, details and signed amounts, exact", () => {
   const m = parseActivityEntry(maturity(3))!;
   assert.equal(entryTitle(m), "Fixed-term #7 matured");
   assert.equal(entryDetail(m), "$5,000.00 + $31.11 interest");
+  const withheld = parseActivityEntry(maturity(3, { amount: "5028.30520548", isr_withheld: "2.80479452" }))!;
+  assert.equal(withheld.isr_withheld, "2.80479452");
+  assert.equal(entryDetail(withheld), "$5,000.00 + $31.11 interest − $2.80 ISR withheld");
+  assert.equal(signedAmount(withheld), "+$5,028.31");
+  assert.equal(entryDetail(parseActivityEntry(maturity(3, { isr_withheld: "0" }))!), "$5,000.00 + $31.11 interest");
   const i = parseActivityEntry(maturity(4, { kind: "FIXED_TERM_INVESTMENT", direction: "out", interest: null }))!;
   assert.equal(entryDetail(i), "28 days at 8.00% · matures 2026-12-01");
   const returned = parseActivityEntry(

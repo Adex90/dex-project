@@ -24,7 +24,7 @@ import type {
 import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { WithdrawalRequest } from "@/types/wealth";
 
-import { request, requestText } from "./client";
+import { request, requestFile, requestText } from "./client";
 import type {
   AmlAlertsQuery,
   Cliente,
@@ -464,6 +464,18 @@ export const api = {
     request<unknown>(`/api/v1/wealth/documentos/${encodeURIComponent(id)}`, { token, signal }),
 
   /**
+   * The same document as a PDF written by the server: exact figures, the
+   * SHA-256 of its JSON (also in `X-Document-Digest`) and the Proof-of-Reserve
+   * seal. Check it with `readPdf` before saving.
+   */
+  documentPdf: (token: string, id: string, signal?: AbortSignal) =>
+    requestFile(`/api/v1/wealth/documentos/${encodeURIComponent(id)}/pdf`, {
+      token,
+      signal,
+      accept: "application/pdf",
+    }),
+
+  /**
    * The Tax Center for a fiscal year (the current one by default): the fiscal
    * profile, the W-8BEN and the year's summary. Validate with `parseTaxCenter`.
    */
@@ -477,6 +489,19 @@ export const api = {
   /** The year's accounting export (RFC 4180 CSV); reconcile it with `verifyExport` before saving. */
   taxExport: (token: string, year: number, signal?: AbortSignal) =>
     requestText("/api/v1/wealth/impuestos/export.csv", { token, signal, query: { year } }),
+
+  /**
+   * The year's Constancia de Retenciones as a PDF written by the server (the
+   * ISR withheld on each fixed-term contract paid in the year). Check it with
+   * `readPdf` before saving.
+   */
+  taxCertificatePdf: (token: string, year: number, signal?: AbortSignal) =>
+    requestFile("/api/v1/wealth/impuestos/constancia.pdf", {
+      token,
+      signal,
+      query: { year },
+      accept: "application/pdf",
+    }),
 
   movements: (token: string, params: { limit?: number; before?: number } = {}, signal?: AbortSignal) =>
     request<TransaccionIfpe[]>("/api/v1/ifpe/movimientos", {

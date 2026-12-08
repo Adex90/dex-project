@@ -7,8 +7,10 @@ import type { TaxCenter } from "@/types/taxes";
 
 /*
  * The Constancia de Retenciones, as a preview the client can print: the
- * year's interest, its withholding, the result of selling listed shares and
- * the other results that go to the annual return, from the server's summary.
+ * year's interest, the ISR the SOFOM withheld when it paid it (exact to
+ * 10^-8, as its ledger books it) and the net received, the result of selling
+ * listed shares and the other results that go to the annual return, from the
+ * server's summary. The server's PDF carries the same figures per contract.
  *
  * It is not a CFDI: the real constancia is issued with the SAT's fiscal stamp
  * once the year closes, and it reports real interest, which needs the INPC.
@@ -68,9 +70,14 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
           <Row label="Real interest">
             <span className="text-ink-2">Determined with the INPC when the CFDI is issued</span>
           </Row>
-          <Row label="ISR withheld" strong>
+          <Row label="ISR withheld at payment (LISR art. 54)" strong>
             <span data-testid="constancia-withheld">
-              <Money value={figures.withheld} />
+              <Money value={figures.withheld} decimals="exact" />
+            </span>
+          </Row>
+          <Row label="Net interest received">
+            <span data-testid="constancia-net-interest">
+              <Money value={figures.netInterest} decimals="exact" />
             </span>
           </Row>
         </Rows>
@@ -108,9 +115,13 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
       <Section title="Estimated ISR · not withheld" testId="constancia-estimate">
         {estimate && rates ? (
           <Rows>
-            <Row label={`Withholding on fixed-term capital (${formatRate(rates.interest_withholding_annual)} a year)`}>
-              <Money value={estimate.interest_withholding} />
-            </Row>
+            {isZero(estimate.interest_withholding) ? null : (
+              <Row
+                label={`Fixed-term interest paid without withholding (${formatRate(rates.interest_withholding_annual)} a year)`}
+              >
+                <Money value={estimate.interest_withholding} />
+              </Row>
+            )}
             <Row label={`Listed shares (${formatRate(rates.listed_shares)} of the net gain)`}>
               <Money value={estimate.listed_shares_tax} />
             </Row>

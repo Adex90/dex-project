@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 
-import { formatMoney } from "@/lib/decimal";
+import { formatMoney, formatMoneyExact } from "@/lib/decimal";
 import { cx } from "./primitives";
 
 /** Amount with currency suffix; exact (BigInt-based) formatting. */
@@ -15,7 +15,8 @@ export function Money({
   currencyClassName,
 }: {
   value: string;
-  decimals?: number;
+  /** Places to round to; "exact" shows every significant decimal (10^-8). */
+  decimals?: number | "exact";
   /** Prefix "+" or "−" explicitly (ledger rows). */
   sign?: "+" | "-";
   className?: string;
@@ -24,7 +25,7 @@ export function Money({
   return (
     <span className={cx("tabular-nums", className)}>
       {sign === "-" ? "−" : sign === "+" ? "+" : ""}
-      {formatMoney(value, decimals)}
+      {decimals === "exact" ? formatMoneyExact(value) : formatMoney(value, decimals)}
       <span className={cx("ml-1 text-[0.7em] font-medium text-muted", currencyClassName)}>MXN</span>
     </span>
   );

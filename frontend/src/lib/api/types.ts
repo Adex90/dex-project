@@ -144,7 +144,26 @@ export interface Posicion {
   cuenta: CuentaSofom | null;
   contratos: ContratoMutuo[];
   total_invertido: Decimal;
+  /** Gross interest the active contracts pay at maturity. */
   intereses_por_recibir: Decimal;
+  /** The ISR the SOFOM will withhold from it when it pays (LISR art. 54; projected, exact to 10^-8). */
+  isr_al_vencimiento: Decimal;
+  /** `intereses_por_recibir - isr_al_vencimiento`. */
+  intereses_netos_por_recibir: Decimal;
+  /** Per contract with interest: the ISR withheld (settled) or projected (active). */
+  isr_contratos: IsrContrato[];
+}
+
+/** The ISR on one contract's interest (migration 0033). */
+export interface IsrContrato {
+  contrato_id: Uuid;
+  interes: Decimal;
+  isr: Decimal;
+  interes_neto: Decimal;
+  /** true: active, a projection fixed at settlement. */
+  proyectado: boolean;
+  /** false: a year of the term has no published rate yet; the latest one was used. */
+  tasa_publicada: boolean;
 }
 
 export interface EstadoReservaVista {
@@ -238,7 +257,13 @@ export interface TerminosMutuo {
 export interface ResultadoMutuo {
   contrato: ContratoMutuo;
   terminos: TerminosMutuo;
+  /** Gross interest at maturity (ACT/360). */
   interes_al_vencimiento: Decimal;
+  /** The ISR to be withheld from it at settlement (LISR art. 54; projected). */
+  isr_al_vencimiento: Decimal;
+  interes_neto_al_vencimiento: Decimal;
+  /** false: a year of the term has no published rate yet; the projection used the latest one. */
+  isr_tasa_publicada: boolean;
   tx_ifpe: TransaccionIfpe;
   tx_sofom: TransaccionSofom;
   idempotente: boolean;
@@ -246,7 +271,12 @@ export interface ResultadoMutuo {
 
 export interface ResultadoLiquidacion {
   contrato: ContratoMutuo;
+  /** Gross interest. */
   interes: Decimal;
+  /** ISR withheld from it (LISR art. 54), exact to 10^-8. */
+  isr: Decimal;
+  interes_neto: Decimal;
+  /** principal + interes_neto: what returns to the vault. */
   total_retornado: Decimal;
   tx_ifpe: TransaccionIfpe;
   idempotente: boolean;

@@ -93,6 +93,12 @@ export interface ActivityEntry {
   maturity_date?: string;
   principal?: DecimalString;
   interest?: DecimalString;
+  /**
+   * A maturity: the ISR withheld from its interest when it was paid (LISR
+   * art. 54, exact to 10^-8). The movement is principal + interest − this.
+   * Absent on contracts paid before it was withheld.
+   */
+  isr_withheld?: DecimalString;
   // Currency conversion
   /** The other currency: "USD". */
   fx_currency?: "USD";

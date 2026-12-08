@@ -20,7 +20,7 @@
  * Pure functions with relative `.ts` imports, so `node --test` runs them.
  */
 
-import { addUnits, formatAmount, formatMoney, formatRate, toUnits } from "./decimal.ts";
+import { addUnits, formatAmount, formatMoney, formatRate, isZero, toUnits } from "./decimal.ts";
 import { isOneOf, isPositive, isRecord, isText, formatShares, isNonNegative } from "./vault.ts";
 import {
   ACTIVITY_CATEGORIES,
@@ -132,6 +132,7 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
   const maturity_date = opt(value.maturity_date, (v): v is string => typeof v === "string" && DATE_RE.test(v));
   const principal = opt(value.principal, isPositive);
   const interest = opt(value.interest, isNonNegative);
+  const isr_withheld = opt(value.isr_withheld, isNonNegative);
   const fx_currency = opt(value.fx_currency, (v): v is "USD" => v === "USD");
   const fx_amount = opt(value.fx_amount, isPositive);
   const fx_rate = opt(value.fx_rate, isPositive);
@@ -151,6 +152,8 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
   const termFields = [contract_folio, term_days, principal];
   if (term ? termFields.some((f) => f === undefined) : termFields.some((f) => f !== undefined)) return null;
   if ((kind === "FIXED_TERM_MATURITY") !== (interest !== undefined)) return null;
+  // The ISR withheld belongs to a maturity, and comes out of its interest.
+  if (isr_withheld !== undefined && (interest === undefined || toUnits(isr_withheld) > toUnits(interest))) return null;
   // A SPEI's details belong to deposits and withdrawals; a bank's name, to its code.
   const spei = [counterparty, bank, account_last4, transfer_id];
   if ((trade || term) && spei.some((f) => f !== undefined)) return null;
@@ -186,6 +189,7 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
     ...(maturity_date === undefined ? {} : { maturity_date }),
     ...(principal === undefined ? {} : { principal }),
     ...(interest === undefined ? {} : { interest }),
+    ...(isr_withheld === undefined ? {} : { isr_withheld }),
   };
 }
 
@@ -353,7 +357,11 @@ export function entryDetail(e: ActivityEntry): string {
     case "FIXED_TERM_MATURITY": {
       const principal = e.principal === undefined ? "" : formatMoney(e.principal, 2);
       const interest = e.interest === undefined ? "" : ` + ${formatMoney(e.interest, 2)} interest`;
-      return `${principal}${interest}`;
+      const isr =
+        e.isr_withheld === undefined || isZero(e.isr_withheld)
+          ? ""
+          : ` − ${formatMoney(e.isr_withheld, 2)} ISR withheld`;
+      return `${principal}${interest}${isr}`;
     }
     case "FX_TO_USD":
     case "FX_TO_MXN": {

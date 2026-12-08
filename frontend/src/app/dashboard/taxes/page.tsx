@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Printer } from "lucide-react";
 
 import { DocumentDialog } from "@/components/documents/document-dialog";
+import { PdfDownloadButton, type SavedPdf } from "@/components/documents/pdf-download-button";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { ConstanciaBody } from "@/components/taxes/constancia-body";
 import { FiscalStatusCard } from "@/components/taxes/fiscal-status-card";
@@ -15,12 +16,14 @@ import { Alert, Button, Skeleton } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { saveFile } from "@/lib/download";
+import { readPdf } from "@/lib/pdf";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { exportFileName, parseTaxCenter, parseW8benState, verifyExport, type ExportCheck } from "@/lib/taxes";
 import { useAuthStore } from "@/store/auth";
 import type { TaxCenter, W8benCertification, W8benState } from "@/types/taxes";
 
 const UNREADABLE = "Your tax information could not be read. Please try again.";
+const UNREADABLE_PDF = "The PDF could not be read. Please try again.";
 
 /*
  * Taxes (roadmap item 26): the Tax Center.
@@ -33,7 +36,9 @@ const UNREADABLE = "Your tax information could not be read. Please try again.";
  *   withheld and an ISR preview from the year's published rates.
  * - Certificates & export (tax-export-panel.tsx): the accounting CSV,
  *   reconciled with the summary before it is saved, and the Constancia de
- *   Retenciones preview, printed like the Document Inbox's documents.
+ *   Retenciones preview, printed like the Document Inbox's documents or
+ *   downloaded as the PDF the server writes (the ISR withheld on each
+ *   fixed-term contract, the document's SHA-256 and the reserve seal).
  *
  * Layout: one column on phones (status, summary, export); from xl, the
  * summary in two thirds and the status and export beside it.
@@ -125,6 +130,21 @@ export default function TaxesPage() {
     return check;
   }, [center, fetchCenter, token, endSession]);
 
+  /** The year's Constancia de Retenciones as the server's PDF: checked, then saved. */
+  const downloadConstancia = useCallback(async (): Promise<SavedPdf> => {
+    if (!center) throw new Error(UNREADABLE);
+    const wanted = center.summary.year;
+    try {
+      const pdf = readPdf(await api.taxCertificatePdf(token, wanted), `synthetic-capital-constancia-${wanted}.pdf`);
+      if (!pdf) throw new Error(UNREADABLE_PDF);
+      saveFile(pdf.name, pdf.bytes, "application/pdf");
+      return { name: pdf.name, digest: pdf.digest };
+    } catch (error) {
+      if (error instanceof ApiError && error.isUnauthorized) endSession();
+      throw new Error(describeError(error));
+    }
+  }, [center, token, endSession]);
+
   return (
     <div className="space-y-6" data-testid="taxes-page">
       <div className="space-y-1">
@@ -188,9 +208,12 @@ export default function TaxesPage() {
           onClose={() => setPreviewing(false)}
           printCopy={<ConstanciaBody center={center} variant="print" />}
           footer={
-            <Button onClick={() => window.print()} data-testid="constancia-print">
-              <Printer className="size-4" aria-hidden /> Print / Save as PDF
-            </Button>
+            <>
+              <Button variant="secondary" onClick={() => window.print()} data-testid="constancia-print">
+                <Printer className="size-4" aria-hidden /> Print / Save as PDF
+              </Button>
+              <PdfDownloadButton download={downloadConstancia} testId="constancia-pdf" />
+            </>
           }
         >
           <ConstanciaBody center={center} />
