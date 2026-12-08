@@ -30,6 +30,10 @@ SET client_min_messages = notice;
 
 BEGIN;
 
+-- Una cuenta vinculada DEMO nace y recibe retiros solo con MODO_DEMO
+-- (`kyc.parametros.permite_proveedor_simulado`, 0034); esta suite las usa.
+UPDATE kyc.parametros SET permite_proveedor_simulado = true;
+
 CREATE FUNCTION pg_temp.debe_fallar(prueba TEXT, sentencias TEXT[], patron TEXT) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -445,7 +449,7 @@ SELECT pg_temp.exigir('la bitácora admite PERFIL_INVERSIONISTA_ACTUALIZADO y co
                       'PERFIL_INVERSIONISTA_ACTUALIZADO']) AS e
    WHERE c.conname = 'ck_eventos_autenticacion_evento' AND c.conrelid = 'kyc.eventos_autenticacion'::regclass)
   AND (SELECT (length(pg_get_constraintdef(c.oid)) - length(replace(pg_get_constraintdef(c.oid), '''::text', '')))
-               / length('''::text') = 32
+               / length('''::text') >= 32  -- 0034 agrega los de vinculación; su suite cuenta el catálogo completo
          FROM pg_constraint c
         WHERE c.conname = 'ck_eventos_autenticacion_evento' AND c.conrelid = 'kyc.eventos_autenticacion'::regclass));
 SELECT pg_temp.exigir('sc_kyc escribe en la bitácora los eventos de una versión que existe: beneficiarios, W-8BEN y perfil', (

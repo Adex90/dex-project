@@ -1,11 +1,12 @@
 //! Cuentas vinculadas: lectura (a nombre del cliente, con RLS) y la cuenta de
-//! demostración de `MODO_DEMO`.
+//! demostración de `MODO_DEMO`. La vinculación con el banco (centavo SPEI y
+//! CEP) y la baja viven en [`super::verificacion`].
 
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::modelos::{CuentaVinculada, VistaCuentaVinculada};
+use super::modelos::{CuentaVinculada, OrigenCuenta, VistaCuentaVinculada};
 use crate::{
     db::{self, Rol},
     error::{AppError, AppResult},
@@ -46,18 +47,26 @@ pub async fn del_cliente(pool: &PgPool, cliente_id: Uuid, id: Uuid) -> AppResult
 /// rendirse (cada una ya tomada por otro cliente lleva a la siguiente).
 const INTENTOS_DEMO: u32 = 8;
 
-/// `MODO_DEMO`: si el cliente puede operar y no tiene ninguna cuenta
-/// vinculada activa, le vincula la de demostración, a su nombre (el de
-/// kyc.clientes, en mayúsculas, como lo registra un banco). Idempotente: dos
-/// peticiones a la vez vinculan una sola (las serializa el candado de la
-/// cuenta IFPE, el primero que toma también un retiro).
+/// `MODO_DEMO`: si el cliente puede operar y nunca tuvo cuentas vinculadas
+/// ni verificaciones, le vincula la de demostración, a su nombre (el de
+/// kyc.clientes, en mayúsculas, como lo registra un banco). Una baja es
+/// definitiva: quien ya tuvo una cuenta (o pidió verificar una) no recibe la
+/// de demostración. Idempotente: dos peticiones a la vez vinculan una sola
+/// (las serializa el candado de la cuenta IFPE, el primero que toma también
+/// un retiro).
 pub async fn asegurar_demo(pool: &PgPool, cliente_id: Uuid) -> AppResult<()> {
-    let ya_tiene = !activas(pool, cliente_id).await?.is_empty();
-    if ya_tiene {
+    let mut tx = db::begin_lectura_cliente(pool, cliente_id).await?;
+    let con_historia: bool = sqlx::query_scalar(HISTORIA).bind(cliente_id).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    if con_historia {
         return Ok(());
     }
     db::con_reintentos(|| asegurar_demo_tx(pool, cliente_id)).await
 }
+
+/// ¿El cliente tuvo alguna vez una cuenta vinculada o pidió verificar una?
+const HISTORIA: &str = "SELECT EXISTS (SELECT 1 FROM ifpe.cuentas_vinculadas WHERE cliente_id = $1) \
+                            OR EXISTS (SELECT 1 FROM ifpe.verificaciones_clabe WHERE cliente_id = $1)";
 
 async fn asegurar_demo_tx(pool: &PgPool, cliente_id: Uuid) -> AppResult<()> {
     let mut tx = db::begin(pool, Rol::Ifpe).await?;
@@ -81,25 +90,23 @@ async fn asegurar_demo_tx(pool: &PgPool, cliente_id: Uuid) -> AppResult<()> {
         Err(e) => return Err(e),
     };
     ledger::bloquear_cuenta_ifpe(&mut tx, cuenta_id).await?;
-    let ya_tiene: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ifpe.cuentas_vinculadas WHERE cliente_id = $1 AND estado = 'ACTIVA')",
-    )
-    .bind(cliente_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if ya_tiene {
+    let con_historia: bool = sqlx::query_scalar(HISTORIA).bind(cliente_id).fetch_one(&mut *tx).await?;
+    if con_historia {
         tx.commit().await?;
         return Ok(());
     }
     for intento in 0..INTENTOS_DEMO {
         let clabe = clabe_demo(cliente_id, intento);
         // Una CLABE ya activa para otro cliente (o, por azar, de Synthetic
-        // Capital) no se toma: se prueba la siguiente.
+        // Capital) no se toma: se prueba la siguiente. Se mira antes de
+        // insertar: el trigger de alta la rechazaría antes del ON CONFLICT.
         let vinculada: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO ifpe.cuentas_vinculadas (cliente_id, clabe, banco, titular, origen) \
              SELECT c.id, $2, $3, upper(concat_ws(' ', c.nombre, c.apellido_paterno, c.apellido_materno)), 'DEMO' \
                FROM kyc.clientes c \
               WHERE c.id = $1 AND NOT EXISTS (SELECT 1 FROM ifpe.clabes_asignadas WHERE clabe = $2) \
+                AND NOT EXISTS (SELECT 1 FROM ifpe.cuentas WHERE clabe = $2) \
+                AND NOT EXISTS (SELECT 1 FROM ifpe.cuentas_vinculadas WHERE clabe = $2 AND estado = 'ACTIVA') \
              ON CONFLICT (clabe) WHERE estado = 'ACTIVA' DO NOTHING \
              RETURNING id",
         )
@@ -164,6 +171,7 @@ pub fn vista(c: &CuentaVinculada) -> VistaCuentaVinculada {
         clabe_final: clabe[clabe.len().saturating_sub(4)..].to_owned(),
         titular: c.titular.clone(),
         vinculada_en: c.creado_en,
+        origen: if c.es_demo() { OrigenCuenta::Demostracion } else { OrigenCuenta::Verificada },
     }
 }
 
@@ -210,6 +218,7 @@ mod pruebas {
         let json = serde_json::to_value(&v).unwrap();
         assert!(!json.to_string().contains("012180001234567899"), "{json}");
         assert_eq!(json["bank_name"], "BBVA México");
+        assert_eq!(json["source"], "demo");
         assert_eq!(nombre_banco("999"), None);
     }
 }

@@ -16,7 +16,7 @@
 
 use std::time::Duration;
 
-use crate::{aml, mercado, reserva, sofom, spei, state::AppState};
+use crate::{aml, mercado, patrimonio, reserva, sofom, spei, state::AppState};
 
 pub fn lanzar(estado: AppState) {
     let (corte_seg, liquidacion_seg) = (estado.config.corte_intervalo_seg, estado.config.liquidacion_intervalo_seg);
@@ -53,6 +53,23 @@ pub fn lanzar(estado: AppState) {
                     Err(err) => {
                         tracing::error!(codigo = err.codigo(), error = %err.detalle(), "falló el despacho SPEI")
                     }
+                }
+                // El centavo de las verificaciones de CLABE (0034), con la misma pasarela.
+                match patrimonio::verificacion::despachar(&e.pool, &*e.pasarela, &e.config.spei).await {
+                    Ok(d) if d.cambios > 0 || d.errores > 0 => {
+                        tracing::info!(
+                            reclamadas = d.reclamadas,
+                            cambios = d.cambios,
+                            errores = d.errores,
+                            "despacho de verificaciones de CLABE"
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(err) => tracing::error!(
+                        codigo = err.codigo(),
+                        error = %err.detalle(),
+                        "falló el despacho de verificaciones de CLABE"
+                    ),
                 }
             }
         });

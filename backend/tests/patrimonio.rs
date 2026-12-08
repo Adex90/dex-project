@@ -3,9 +3,10 @@
 //! cliente, el retiro que descuenta el disponible (nunca lo comprometido en
 //! órdenes) y queda en proceso con la reserva del 100 % intacta, la
 //! idempotencia, la lista blanca en las dos rutas de retiro a cuenta propia
-//! (después de PLD: a un cliente congelado se le responde lo de siempre), KYC
-//! y la entrada. Las reglas de la base de datos están en
-//! tests/db/0016_cuentas_vinculadas.sql y el aviso por WebSocket en
+//! (después de PLD: a un cliente congelado se le responde lo de siempre; una
+//! cuenta retirada ya no recibe), KYC y la entrada. Las reglas de la base de
+//! datos están en tests/db/0016_cuentas_vinculadas.sql, la vinculación por
+//! centavo y CEP (0034) en tests/vinculacion.rs y el aviso por WebSocket en
 //! tests/boveda.rs.
 
 mod comun;
@@ -16,8 +17,8 @@ use rust_decimal::Decimal;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use synthetic_capital::{
-    config::Config, db, kyc::Registro, models::kyc::RolUsuario, patrimonio::vinculadas::clabe_demo, routes,
-    spei::clabe, AppState,
+    config::Config, kyc::Registro, models::kyc::RolUsuario, patrimonio::vinculadas::clabe_demo, routes, spei::clabe,
+    AppState,
 };
 use uuid::Uuid;
 
@@ -151,7 +152,12 @@ async fn la_cuenta_de_demostracion_esta_a_nombre_del_cliente(pool: PgPool) {
         "{c}"
     );
     assert_eq!(c["holder_name"], nombre_kyc(&pool, ana.cliente.id).await);
+    assert_eq!(c["source"], "demo", "{c}");
     assert!(chrono::DateTime::parse_from_rfc3339(c["linked_at"].as_str().unwrap()).is_ok(), "{c}");
+    // Sin verificaciones; vincular otra está disponible (MODO_DEMO), con sus máximos.
+    assert_eq!(v["verifications"], json!([]), "{v}");
+    assert_eq!(v["limits"], json!({ "max_accounts": 3, "attempts_per_day": 5, "attempts_left": 5 }), "{v}");
+    assert_eq!(v["linking_available"], true, "{v}");
     // La CLABE completa no sale de la API.
     let completa = clabe_demo(ana.cliente.id, 0);
     assert!(!v.to_string().contains(completa.as_str()), "{v}");
@@ -178,15 +184,17 @@ async fn la_cuenta_de_demostracion_esta_a_nombre_del_cliente(pool: PgPool) {
 
     // Sin KYC verificado no hay cuenta.
     let carla = cliente_sin_kyc(&pool, &cfg, "Carla").await;
-    assert_eq!(api.cuentas(&api.token(carla.cliente.id).await).await, json!({ "accounts": [] }));
+    assert_eq!(api.cuentas(&api.token(carla.cliente.id).await).await["accounts"], json!([]));
     assert_eq!(vinculadas_de(&pool, carla.cliente.id).await, 0);
 
-    // Sin MODO_DEMO, nadie recibe una cuenta de demostración.
+    // Sin MODO_DEMO, nadie recibe una cuenta de demostración; y con la
+    // pasarela simulada, vincular no está disponible (tests/vinculacion.rs).
     let mut real = cfg.clone();
     real.modo_demo = false;
     let api_real = Api::nueva(&pool, real);
     let dani = cliente(&pool, &cfg, "Dani").await;
-    assert_eq!(api_real.cuentas(&api_real.token(dani.cliente.id).await).await, json!({ "accounts": [] }));
+    let v_real = api_real.cuentas(&api_real.token(dani.cliente.id).await).await;
+    assert_eq!((&v_real["accounts"], &v_real["linking_available"]), (&json!([]), &json!(false)), "{v_real}");
     assert_eq!(vinculadas_de(&pool, dani.cliente.id).await, 0);
 
     // Solo el cliente.
@@ -358,20 +366,21 @@ async fn la_lista_blanca_en_las_dos_rutas_de_retiro(pool: PgPool) {
     assert_eq!(saldos(&pool, ana.cuenta_ifpe.id).await.0, d("4980"));
     assert_eq!(ordenes_de(&pool, ana.cliente.id).await, 2);
 
-    // Dada de baja, la cuenta ya no recibe retiros por ninguna de las dos rutas.
-    let baja = format!("UPDATE ifpe.cuentas_vinculadas SET estado = 'BAJA' WHERE id = '{}'", uuid_de(&cuenta_a["id"]));
-    como(&pool, db::Rol::Ifpe, &baja).await.unwrap();
+    // Retirada por el cliente (0034, con Step-Up), la cuenta ya no recibe
+    // retiros por ninguna de las dos rutas.
+    let ruta = format!("/api/v1/wealth/linked-accounts/{}/retire", uuid_de(&cuenta_a["id"]));
+    let (s, r) = llamar_json(&api.app, "POST", &ruta, Some(&ta), None).await;
+    assert_eq!((s, &r["account"]["id"]), (StatusCode::OK, &cuenta_a["id"]), "{r}");
     let (s, e) = api.retirar(&ta, retiro(&cuenta_a, "10.00", &clave_api())).await;
     assert_eq!((s, e["error"]["codigo"].as_str()), no_vinculada, "{e}");
     let (s, e) = api.retiro_por_clabe(&ta, clabe_demo(ana.cliente.id, 0).as_str(), "10.00").await;
     assert_eq!((s, e["error"]["codigo"].as_str()), no_vinculada, "{e}");
-    // La lista ya no la muestra; con MODO_DEMO se vincula otra vez (otra fila, la misma CLABE).
-    let nueva = api.primera(&ta).await;
-    assert_ne!(nueva["id"], cuenta_a["id"]);
-    assert_eq!(nueva["clabe_last4"], "1234");
-    let (s, r) = api.retirar(&ta, retiro(&nueva, "10.00", &clave_api())).await;
-    assert_eq!(s, StatusCode::CREATED, "{r}");
-    assert_eq!(saldos(&pool, ana.cuenta_ifpe.id).await.0, d("4970"));
+    // La lista ya no la muestra, y la de demostración no vuelve: la baja es
+    // definitiva (otra vez vinculada, sería con una verificación).
+    assert_eq!(api.cuentas(&ta).await["accounts"], json!([]));
+    assert_eq!(vinculadas_de(&pool, ana.cliente.id).await, 1);
+    assert_eq!(saldos(&pool, ana.cuenta_ifpe.id).await.0, d("4980"));
+    assert_eq!(ordenes_de(&pool, ana.cliente.id).await, 2);
     verificar_invariantes(&pool).await;
 }
 

@@ -444,12 +444,16 @@ async fn cuenta_vinculada(tx: &mut Tx, cliente_id: Uuid, clabe: &str, id: Option
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?;
-    encontrada.ok_or_else(|| {
-        AppError::negocio(
-            "CUENTA_NO_VINCULADA",
-            "un retiro solo va a una cuenta vinculada a tu nombre; vincula la cuenta antes de retirar",
-        )
-    })
+    encontrada.ok_or_else(cuenta_no_vinculada)
+}
+
+/// Un retiro a cuenta propia que no va a una cuenta vinculada activa a nombre
+/// del cliente (o, fuera de MODO_DEMO, a una de demostración).
+pub fn cuenta_no_vinculada() -> AppError {
+    AppError::negocio(
+        "CUENTA_NO_VINCULADA",
+        "un retiro solo va a una cuenta vinculada a tu nombre; vincula la cuenta antes de retirar",
+    )
 }
 
 async fn transaccion(tx: &mut Tx, id: Uuid) -> AppResult<TransaccionIfpe> {
@@ -1167,7 +1171,7 @@ const ARRENDAMIENTO_SEG: f64 = 60.0;
 /// un resultado desconocido ([`ErrorPasarela::Tiempo`]).
 pub const LLAMADA_PASARELA_SEG: u64 = 20;
 
-async fn con_limite<T>(
+pub(crate) async fn con_limite<T>(
     llamada: impl std::future::Future<Output = Result<T, ErrorPasarela>>,
 ) -> Result<T, ErrorPasarela> {
     tokio::time::timeout(std::time::Duration::from_secs(LLAMADA_PASARELA_SEG), llamada)

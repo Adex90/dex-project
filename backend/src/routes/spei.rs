@@ -3,7 +3,8 @@
 //! | Método | Ruta | Acceso |
 //! |---|---|---|
 //! | POST | `/spei/webhook/inbound` | proveedor (firma HMAC): SPEI recibido |
-//! | POST | `/spei/webhook/estado` | proveedor (firma HMAC): cambio de estado de una orden |
+//! | POST | `/spei/webhook/estado` | proveedor (firma HMAC): cambio de estado de una orden o del centavo de una verificación de CLABE |
+//! | POST | `/spei/webhook/cep` | proveedor (firma HMAC): titular del CEP del centavo de una verificación de CLABE |
 //! | POST | `/spei/transfer` | cliente: enviar un SPEI |
 //! | GET  | `/spei/transferencias` | cliente: sus órdenes |
 //! | GET  | `/spei/recibidos` | cliente: sus SPEI recibidos |
@@ -24,6 +25,7 @@ use super::status_de;
 use crate::{
     auth::Usuario,
     error::{AppError, AppResult},
+    patrimonio::verificacion::{self, VerificacionClabe},
     routes::extraccion::{Cuerpo, Json, Query},
     spei::{
         firma,
@@ -49,6 +51,7 @@ pub fn webhooks() -> Router<AppState> {
     Router::new()
         .route("/spei/webhook/inbound", post(webhook_inbound))
         .route("/spei/webhook/estado", post(webhook_estado))
+        .route("/spei/webhook/cep", post(webhook_cep))
 }
 
 /// Autentica la notificación del proveedor antes de leerla.
@@ -144,7 +147,9 @@ async fn webhook_inbound(
 
 /// Cambio de estado de una orden enviada (`LIQUIDADA`/`Exito`, `CANCELADA`,
 /// `DEVUELTA`). Se identifica por el id del proveedor o por la clave de
-/// rastreo (y fecha de operación).
+/// rastreo (y fecha de operación). También el del centavo de una
+/// verificación de CLABE (0034), que al liquidarse puede traer el titular de
+/// la cuenta según el banco receptor (`nombreBeneficiario`, el del CEP).
 ///
 /// Acepta campos desconocidos a propósito, como `NotificacionAbono`: llega
 /// firmada por el proveedor (HMAC verificado antes de leerla), que puede
@@ -161,6 +166,23 @@ struct NotificacionEstado {
     estado: String,
     #[serde(default)]
     causa_devolucion: Option<i16>,
+    #[serde(default)]
+    nombre_beneficiario: Option<String>,
+}
+
+/// `fechaOperacion` como AAAAMMDD (texto o número) o AAAA-MM-DD.
+fn fecha_operacion(valor: &Option<Value>) -> AppResult<Option<chrono::NaiveDate>> {
+    let Some(v) = valor else {
+        return Ok(None);
+    };
+    let texto = match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => return Err(AppError::validacion("fechaOperacion inválida")),
+    };
+    Ok(chrono::NaiveDate::parse_from_str(&texto, "%Y%m%d")
+        .or_else(|_| chrono::NaiveDate::parse_from_str(&texto, "%Y-%m-%d"))
+        .ok())
 }
 
 async fn webhook_estado(
@@ -176,30 +198,33 @@ async fn webhook_estado(
             return Err(AppError::validacion(format!("notificación de estado ilegible: {err}")));
         }
     };
-    let fecha = match &n.fecha_operacion {
+    let fecha = fecha_operacion(&n.fecha_operacion)?;
+    let id_proveedor = match &n.id {
         None => None,
-        Some(v) => {
-            let texto = match v {
-                Value::String(s) => s.clone(),
-                Value::Number(n) => n.to_string(),
-                _ => return Err(AppError::validacion("fechaOperacion inválida")),
-            };
-            chrono::NaiveDate::parse_from_str(&texto, "%Y%m%d")
-                .or_else(|_| chrono::NaiveDate::parse_from_str(&texto, "%Y-%m-%d"))
-                .ok()
-        }
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        Some(_) => return Err(AppError::validacion("id inválido")),
     };
-    let orden: SpeiOutbound = match (&n.clave_rastreo, &n.id) {
-        (Some(rastreo), _) => outbound::buscar_por_rastreo(&e.pool, rastreo).await?,
-        (None, Some(id)) => {
-            let id = match id {
-                Value::String(s) => s.clone(),
-                Value::Number(n) => n.to_string(),
-                _ => return Err(AppError::validacion("id inválido")),
-            };
-            outbound::buscar_por_id_proveedor(&e.pool, &id).await?
-        }
+    let buscada = match (&n.clave_rastreo, &id_proveedor) {
+        (Some(rastreo), _) => outbound::buscar_por_rastreo(&e.pool, rastreo).await,
+        (None, Some(id)) => outbound::buscar_por_id_proveedor(&e.pool, id).await,
         (None, None) => return Err(AppError::validacion("la notificación debe traer claveRastreo o id")),
+    };
+    let orden: SpeiOutbound = match buscada {
+        Ok(orden) => orden,
+        // ¿El centavo de una verificación de CLABE?
+        Err(AppError::NoEncontrado(mensaje)) => {
+            let v = match (&n.clave_rastreo, &id_proveedor) {
+                (Some(rastreo), _) => verificacion::buscar_por_rastreo(&e.pool, rastreo).await?,
+                (None, Some(id)) => verificacion::buscar_por_id_proveedor(&e.pool, id).await?,
+                (None, None) => None,
+            };
+            return match v {
+                Some(v) => estado_de_verificacion(&e, &n, fecha, &v).await,
+                None => Err(AppError::NoEncontrado(mensaje)),
+            };
+        }
+        Err(err) => return Err(err),
     };
     let causa = n.causa_devolucion.unwrap_or(0);
     let evento = match n.estado.trim().to_ascii_uppercase().as_str() {
@@ -216,6 +241,84 @@ async fn webhook_estado(
     };
     let t = outbound::aplicar(&e.pool, &e.config.spei, orden.id, &evento).await?;
     Ok(Json(json!({ "mensaje": "recibido", "estado": t.orden.estado, "cambio": t.cambio })))
+}
+
+/// El estado del centavo de una verificación de CLABE: liquidado (con el
+/// titular, si lo trae, decide la verificación; sin él, se espera el CEP),
+/// cancelado o devuelto (la verificación falla).
+async fn estado_de_verificacion(
+    e: &AppState,
+    n: &NotificacionEstado,
+    fecha: Option<chrono::NaiveDate>,
+    v: &VerificacionClabe,
+) -> AppResult<Json<Value>> {
+    let causa = n.causa_devolucion.filter(|c| *c > 0);
+    let evento = match n.estado.trim().to_ascii_uppercase().as_str() {
+        "LIQUIDADA" | "LIQUIDADO" | "EXITO" | "ÉXITO" | "LQ" => {
+            verificacion::Evento::Liquidada { fecha_operacion: fecha, titular: n.nombre_beneficiario.clone() }
+        }
+        "CANCELADA" | "CANCELADO" | "RECHAZADA" | "CN" => verificacion::Evento::Fallida {
+            causa,
+            motivo: format!("el centavo fue {} por el proveedor", n.estado.trim().to_lowercase()),
+        },
+        "DEVUELTA" | "DEVUELTO" | "D" => {
+            verificacion::Evento::Fallida { causa, motivo: "el banco receptor devolvió el centavo".into() }
+        }
+        otro => return Err(AppError::validacion(format!("estado SPEI desconocido: {otro}"))),
+    };
+    let t = verificacion::aplicar(&e.pool, &e.config.spei, v.id, &evento).await?;
+    Ok(Json(json!({ "mensaje": "recibido", "estado": t.verificacion.estado, "cambio": t.cambio })))
+}
+
+/// El CEP del centavo de una verificación de CLABE: el titular de la cuenta
+/// según el banco receptor (`nombreBeneficiario`). Si trae la cuenta o el
+/// monto, deben ser los del centavo. Acepta campos desconocidos, como las
+/// demás notificaciones firmadas.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NotificacionCep {
+    clave_rastreo: String,
+    nombre_beneficiario: String,
+    #[serde(default)]
+    cuenta_beneficiario: Option<String>,
+    #[serde(default)]
+    fecha_operacion: Option<Value>,
+    #[serde(default)]
+    monto: Option<Value>,
+}
+
+async fn webhook_cep(
+    State(e): State<AppState>,
+    cabeceras: HeaderMap,
+    Cuerpo(cuerpo): Cuerpo,
+) -> AppResult<Json<Value>> {
+    verificar_firma(&e, &cabeceras, &cuerpo)?;
+    let n: NotificacionCep = match serde_json::from_slice(&cuerpo) {
+        Ok(n) => n,
+        Err(err) => {
+            inbound::cuarentena(&e.pool, "ESTADO", &cuerpo, &format!("CEP: {err}")).await?;
+            return Err(AppError::validacion(format!("notificación de CEP ilegible: {err}")));
+        }
+    };
+    let fecha = fecha_operacion(&n.fecha_operacion)?;
+    let v = verificacion::buscar_por_rastreo(&e.pool, &n.clave_rastreo)
+        .await?
+        .ok_or_else(|| AppError::no_encontrado("verificación de CLABE no encontrada"))?;
+    // Un CEP de otra cuenta o de otro monto no decide nada.
+    let cuenta_distinta = n.cuenta_beneficiario.as_deref().is_some_and(|c| c.trim() != v.clabe.trim());
+    let monto_distinto = match &n.monto {
+        None => false,
+        Some(Value::String(m)) => m.trim().parse::<Decimal>().ok() != Some(Decimal::new(1, 2)),
+        Some(Value::Number(m)) => m.to_string().parse::<Decimal>().ok() != Some(Decimal::new(1, 2)),
+        Some(_) => true,
+    };
+    if cuenta_distinta || monto_distinto {
+        tracing::warn!(rastreo = %v.clave_rastreo, cuenta_distinta, monto_distinto, "CEP inconsistente con el centavo: no se aplica");
+        return Err(AppError::negocio("CEP_INCONSISTENTE", "el CEP no corresponde a la cuenta o al monto del centavo"));
+    }
+    let evento = verificacion::Evento::Liquidada { fecha_operacion: fecha, titular: Some(n.nombre_beneficiario) };
+    let t = verificacion::aplicar(&e.pool, &e.config.spei, v.id, &evento).await?;
+    Ok(Json(json!({ "mensaje": "recibido", "estado": t.verificacion.estado, "cambio": t.cambio })))
 }
 
 #[derive(Deserialize)]

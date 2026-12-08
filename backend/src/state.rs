@@ -38,7 +38,12 @@ pub struct AppState {
 
 impl AppState {
     pub fn nuevo(pool: PgPool, config: Config) -> Self {
-        Self::con_pasarela(pool, config, Arc::new(PasarelaSimulada::default()))
+        let pasarela = PasarelaSimulada::default();
+        // El centavo de las verificaciones de CLABE sale de la cuenta operativa (0034).
+        if let Some(cuenta) = &config.spei.verificacion {
+            pasarela.fijar_cuenta_operativa(&cuenta.clabe);
+        }
+        Self::con_pasarela(pool, config, Arc::new(pasarela))
     }
 
     pub fn con_pasarela(pool: PgPool, config: Config, pasarela: Arc<dyn Pasarela>) -> Self {

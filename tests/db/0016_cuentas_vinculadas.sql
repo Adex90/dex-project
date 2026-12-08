@@ -21,6 +21,10 @@ SET client_min_messages = notice;
 
 BEGIN;
 
+-- Una cuenta vinculada DEMO nace y recibe retiros solo con MODO_DEMO
+-- (`kyc.parametros.permite_proveedor_simulado`, 0034); esta suite las usa.
+UPDATE kyc.parametros SET permite_proveedor_simulado = true;
+
 -- Las sentencias corren en una subtransacción (bloque EXCEPTION); SET
 -- CONSTRAINTS ALL IMMEDIATE dispara también las revisiones diferidas.
 CREATE FUNCTION pg_temp.debe_fallar(prueba TEXT, sentencias TEXT[], patron TEXT) RETURNS void
@@ -219,7 +223,7 @@ SELECT pg_temp.exigir('la cuenta nace activa, sin baja, con el banco de su CLABE
 
 SELECT pg_temp.debe_pasar('José María vincula a nombre de "JOSE MARIA NUNEZ IBANEZ" (sin acentos ni ñ)',
   pg_temp.vincular('cd000000-0000-0000-0000-0000000000d1', 'd0000000-0000-0000-0000-00000000000d',
-                   '012180005555555557', 'JOSE MARIA NUNEZ IBANEZ', 'VERIFICACION'));
+                   '012180005555555557', 'JOSE MARIA NUNEZ IBANEZ'));
 
 SELECT pg_temp.debe_pasar('Juan Carlos vincula su Banorte con su nombre completo (47 caracteres)',
   pg_temp.vincular('c5000000-0000-0000-0000-00000000005a', '5a000000-0000-0000-0000-00000000005a',
@@ -260,10 +264,12 @@ SELECT pg_temp.debe_fallar('la misma CLABE activa dos veces para Ana', pg_temp.v
   'ca000000-0000-0000-0000-0000000000a9', 'a0000000-0000-0000-0000-00000000000a', '012180001234567899', 'Ana Prueba'),
   'ux_cuentas_vinculadas_activa');
 
+-- Desde 0034 lo rechaza el trigger de alta con su propio código (antes, el
+-- índice único).
 SELECT pg_temp.debe_fallar('la CLABE de Ana para otra Ana Prueba (homónima): una cuenta de retiro, un cliente',
   pg_temp.vincular('ca200000-0000-0000-0000-0000000000a2', 'a2000000-0000-0000-0000-0000000000a2',
                    '012180001234567899', 'Ana Prueba'),
-  'ux_cuentas_vinculadas_activa');
+  'SC_CUENTA_VINCULADA_OTRO_CLIENTE');
 
 SELECT pg_temp.debe_fallar('sc_ifpe no vincula una cuenta ya dada de baja', ARRAY[
   'SET LOCAL ROLE sc_ifpe',
@@ -379,10 +385,16 @@ SELECT pg_temp.debe_pasar('el despachador (sc_spei) sigue llevando la orden: ENV
 -- -----------------------------------------------------------------------------
 -- Baja: definitiva, y la CLABE se puede vincular de nuevo
 -- -----------------------------------------------------------------------------
-SELECT pg_temp.debe_pasar('sc_ifpe da de baja la cuenta de Ana', ARRAY[
+-- Desde 0034, sc_ifpe da de baja solo desde la sesión del cliente con su
+-- ventana de Step-Up (tests/db/0034_verificacion_clabe.sql); sin sesión, la
+-- baja es de la institución.
+SELECT pg_temp.debe_fallar('sc_ifpe no da de baja sin la sesión del cliente', ARRAY[
   'SET LOCAL ROLE sc_ifpe',
-  $q$UPDATE ifpe.cuentas_vinculadas SET estado = 'BAJA' WHERE id = 'ca000000-0000-0000-0000-0000000000a1'$q$,
-  'RESET ROLE']);
+  $q$UPDATE ifpe.cuentas_vinculadas SET estado = 'BAJA' WHERE id = 'ca000000-0000-0000-0000-0000000000a1'$q$],
+  'row-level security policy');
+
+SELECT pg_temp.debe_pasar('la institución (dueño del esquema) da de baja la cuenta de Ana', ARRAY[
+  $q$UPDATE ifpe.cuentas_vinculadas SET estado = 'BAJA' WHERE id = 'ca000000-0000-0000-0000-0000000000a1'$q$]);
 
 SELECT pg_temp.exigir('la baja fija su fecha', (
   SELECT estado = 'BAJA' AND baja_en = now() FROM ifpe.cuentas_vinculadas WHERE id = 'ca000000-0000-0000-0000-0000000000a1'));

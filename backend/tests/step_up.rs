@@ -106,6 +106,12 @@ fn externa() -> String {
     format!("{primeros}{}", clabe::digito_verificador(primeros).unwrap())
 }
 
+/// CLABE externa válida (Banorte) que el cliente vincula a su nombre.
+fn propia() -> String {
+    let primeros = "07218000000000005";
+    format!("{primeros}{}", clabe::digito_verificador(primeros).unwrap())
+}
+
 /// Fallos contados en el cupo del inicio de sesión.
 async fn intentos(pool: &PgPool, cliente: Uuid) -> i32 {
     sqlx::query_scalar("SELECT intentos_fallidos FROM kyc.credenciales WHERE cliente_id = $1")
@@ -143,8 +149,9 @@ fn evento(nombre: &str, sesion: Uuid, detalle: Option<&str>) -> Evento {
 }
 
 /// Sin una verificación reciente, ninguna salida de dinero ni cambio de
-/// beneficiarios: 403 antes de tocar nada. Con la ventana abierta, las mismas
-/// peticiones (con su misma clave de idempotencia) pasan.
+/// beneficiarios o de cuentas vinculadas: 403 antes de tocar nada. Con la
+/// ventana abierta, las mismas peticiones (con su misma clave de
+/// idempotencia) pasan.
 #[sqlx::test(migrations = "../migrations")]
 async fn sin_ventana_no_sale_dinero_ni_cambian_los_beneficiarios(pool: PgPool) {
     let b = banco(&pool).await;
@@ -186,12 +193,19 @@ async fn sin_ventana_no_sale_dinero_ni_cambian_los_beneficiarios(pool: PgPool) {
             json!({ "version_base": 0, "beneficiarios": [{ "nombre_completo": "José López Rojas", "parentesco": "HIJO",
                                                             "fecha_nacimiento": "2005-06-07", "porcentaje": "100" }] }),
         ),
+        // Vincular una cuenta agrega un destino de retiros (0034).
+        ("/api/v1/wealth/linked-accounts/link", json!({ "clabe": propia() })),
     ];
     for (ruta, cuerpo) in &acciones {
         let (s, v) = b.llamar("POST", ruta, Some(&token), Some(cuerpo.clone())).await;
         assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO"), "{ruta}: {v}");
         assert_eq!(v["error"]["mensaje"], MENSAJE_403, "{ruta}");
     }
+    // Retirar una cuenta vinculada, también (sin cuerpo).
+    let retirar_cuenta =
+        format!("/api/v1/wealth/linked-accounts/{}/retire", cuentas["accounts"][0]["id"].as_str().unwrap());
+    let (s, v) = b.llamar("POST", &retirar_cuenta, Some(&token), None).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO"), "{v}");
     // Nada se movió ni se guardó; leer sigue abierto.
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("1000"));
     let ordenes: i64 = sqlx::query_scalar("SELECT count(*) FROM ifpe.spei_outbound WHERE cliente_id = $1")
@@ -201,7 +215,14 @@ async fn sin_ventana_no_sale_dinero_ni_cambian_los_beneficiarios(pool: PgPool) {
         .unwrap();
     let designaciones: i64 =
         sqlx::query_scalar("SELECT count(*) FROM kyc.designaciones_beneficiarios").fetch_one(&pool).await.unwrap();
-    assert_eq!((ordenes, designaciones), (0, 0));
+    let (verificaciones, bajas): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ifpe.verificaciones_clabe), \
+                (SELECT count(*) FROM ifpe.cuentas_vinculadas WHERE estado = 'BAJA')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((ordenes, designaciones, verificaciones, bajas), (0, 0, 0, 0));
     let (s, _) = b.llamar("GET", "/api/v1/ifpe/cuenta", Some(&token), None).await;
     assert_eq!(s, StatusCode::OK);
     // Sin sesión no hay verificación.
@@ -214,6 +235,8 @@ async fn sin_ventana_no_sale_dinero_ni_cambian_los_beneficiarios(pool: PgPool) {
         let (s, v) = b.llamar("POST", ruta, Some(&token), Some(cuerpo.clone())).await;
         assert_eq!(s, StatusCode::CREATED, "{ruta}: {v}");
     }
+    let (s, v) = b.llamar("POST", &retirar_cuenta, Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("600"), "salieron los cuatro pagos de 100");
     verificar_invariantes(&pool).await;
 }

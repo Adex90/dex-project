@@ -2046,6 +2046,10 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
+    // Y vincula una cuenta propia (0034) como cualquiera: el centavo sale de
+    // la cuenta operativa de la institución, no de su bóveda.
+    let (s, v) = api.post("/api/v1/wealth/linked-accounts/link", &tok_ana, json!({ "clabe": externa(40) })).await;
+    assert_eq!((s, &v["verification"]["status"]), (StatusCode::CREATED, &json!("sending")), "{v}");
 
     // Ninguna lectura del cliente delata la situación.
     let prohibidas = [
@@ -2107,6 +2111,8 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
         "/api/v1/wealth/activity?category=YIELD",
         // La cotización del USD/MXN (0030): cotizar no mueve dinero.
         "/api/v1/wealth/fx/quote",
+        // Cuentas vinculadas y sus verificaciones con el banco (0016, 0034).
+        "/api/v1/wealth/linked-accounts",
     ] {
         let (s, cuerpo) = api.llamar_crudo("GET", ruta, Some(&tok_ana), None).await;
         assert_eq!(s, StatusCode::OK, "{ruta}");

@@ -12,11 +12,13 @@
 //!   cliente. El motor lo exige en todo retiro a cuenta propia (también en
 //!   `/ifpe/retiros`), después de PLD; la base de datos, en toda orden ligada
 //!   a una cuenta vinculada.
-//! - **Demostración**: con `MODO_DEMO`, un cliente que puede operar y no tiene
-//!   cuentas vinculadas recibe una al consultarlas: BBVA México, a su nombre,
-//!   con una CLABE válida que termina en 1234. Fuera de `MODO_DEMO` no se
-//!   vincula ninguna: falta el flujo que verifica con el banco que la cuenta
-//!   es del cliente (docs/FRONTEND_ROADMAP.md, módulo 16).
+//! - **Vinculación** ([`verificacion`], migración 0034): el cliente vincula
+//!   una CLABE a su nombre con un centavo SPEI desde la cuenta operativa y el
+//!   titular que informa su banco en el CEP de Banxico; la da de baja con
+//!   Step-Up. Fuera de `MODO_DEMO`, es la única forma de vincular una cuenta.
+//! - **Demostración**: con `MODO_DEMO`, un cliente que puede operar y nunca
+//!   tuvo cuentas vinculadas recibe una al consultarlas: BBVA México, a su
+//!   nombre, con una CLABE válida que termina en 1234.
 //! - **Rastreador SPEI y aclaraciones** (roadmap 17, migración 0025): cada
 //!   SPEI del cliente con su liquidación y los datos de su CEP
 //!   ([`transferencias`]), y las aclaraciones que abre sobre ellos
@@ -29,6 +31,7 @@ pub mod impuestos;
 pub mod modelos;
 pub mod pdf;
 pub mod transferencias;
+pub mod verificacion;
 pub mod vinculadas;
 
 use rust_decimal::Decimal;
@@ -39,20 +42,37 @@ use self::modelos::{CuentasVinculadas, EstadoRetiro, ReciboRetiro, VistaRetiro};
 use crate::{
     config::Config,
     error::AppResult,
-    spei::outbound::{self, SolicitudSpei, SpeiOutbound},
+    spei::{
+        outbound::{self, SolicitudSpei, SpeiOutbound},
+        pasarela::Pasarela,
+    },
 };
 
 /// Concepto SPEI de un retiro (el juego de caracteres de SPEI).
 pub const CONCEPTO_RETIRO: &str = "RETIRO A CUENTA PROPIA";
 
-/// Las cuentas vinculadas activas del cliente (`LinkedAccounts`). Con
-/// `MODO_DEMO`, antes vincula la de demostración si no tiene ninguna.
-pub async fn cuentas_vinculadas(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult<CuentasVinculadas> {
+/// Las cuentas vinculadas activas del cliente, sus verificaciones en curso o
+/// recientes y sus máximos (`LinkedAccounts`). Con `MODO_DEMO`, antes vincula
+/// la de demostración si nunca tuvo ninguna.
+pub async fn cuentas_vinculadas(
+    pool: &PgPool,
+    config: &Config,
+    pasarela: &dyn Pasarela,
+    cliente_id: Uuid,
+) -> AppResult<CuentasVinculadas> {
     if config.modo_demo {
         vinculadas::asegurar_demo(pool, cliente_id).await?;
     }
     let cuentas = vinculadas::activas(pool, cliente_id).await?;
-    Ok(CuentasVinculadas { cuentas: cuentas.iter().map(vinculadas::vista).collect() })
+    let (verificaciones, limites) = verificacion::del_cliente(pool, cliente_id).await?;
+    Ok(CuentasVinculadas {
+        // Fuera de MODO_DEMO, una cuenta de demostración que quedó activa no
+        // recibe retiros (0034): no se ofrece.
+        cuentas: cuentas.iter().filter(|c| config.modo_demo || !c.es_demo()).map(vinculadas::vista).collect(),
+        verificaciones,
+        limites,
+        vinculacion_disponible: verificacion::disponible(config, pasarela),
+    })
 }
 
 /// Un retiro: `monto` del disponible a la cuenta vinculada elegida.
@@ -78,6 +98,10 @@ pub struct ResultadoRetiro {
 /// actual.
 pub async fn retirar(pool: &PgPool, config: &Config, s: &SolicitudRetiro) -> AppResult<ResultadoRetiro> {
     let cuenta = vinculadas::del_cliente(pool, s.cliente_id, s.cuenta_vinculada_id).await?;
+    if !config.modo_demo && cuenta.es_demo() {
+        // La base de datos también la rechaza (0034).
+        return Err(outbound::cuenta_no_vinculada());
+    }
     let r = outbound::solicitar(
         pool,
         &config.pld,

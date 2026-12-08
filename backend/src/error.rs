@@ -327,6 +327,13 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             "ACLARACION_AJENA" => return Some(AppError::no_encontrado("el SPEI no existe")),
             // La cotización venció entre que se pidió y la conversión (0030): se pide otra.
             "FX_COTIZACION_VENCIDA" => return Some(AppError::conflicto(codigo, detalle)),
+            // La orden de un retiro no va a una cuenta vinculada activa del
+            // cliente (0016), o va a una de demostración fuera de MODO_DEMO
+            // (0034): para el cliente, la de siempre.
+            "SPEI_CUENTA_VINCULADA" => {
+                tracing::warn!(%detalle, "orden a una cuenta vinculada rechazada por la base de datos");
+                return Some(crate::spei::outbound::cuenta_no_vinculada());
+            }
             c if es_conflicto_aml(c) => return Some(AppError::conflicto(c, detalle)),
             _ => {}
         }

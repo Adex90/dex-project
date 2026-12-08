@@ -247,6 +247,83 @@ pub struct ConfigSpei {
     /// (0016), la postura que protege contra el vaciado de una cuenta robada.
     /// Encenderlos es una decisión de producto y de cumplimiento.
     pub transferencias_terceros: bool,
+    /// Cuenta operativa de la institución de la que sale el centavo que
+    /// verifica una CLABE antes de vincularla (0034): `SPEI_VERIFICACION_CLABE`,
+    /// `SPEI_VERIFICACION_NOMBRE` y, opcional, `SPEI_VERIFICACION_RFC`. Nunca la
+    /// de un cliente: ni su saldo ni la reserva cambian. Sin ella (fuera de
+    /// MODO_DEMO, que usa [`CLABE_VERIFICACION_DEMO`]), vincular cuentas
+    /// responde 503: falla cerrado.
+    pub verificacion: Option<CuentaVerificacion>,
+    /// Horas, desde el envío del centavo, para que el banco lo liquide e
+    /// informe el titular (CEP); después la verificación falla
+    /// (`SPEI_VERIFICACION_ESPERA_HORAS`, 1 a 240).
+    pub verificacion_espera_horas: u64,
+}
+
+/// La cuenta operativa que envía el centavo de verificación (ordenante).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CuentaVerificacion {
+    pub clabe: String,
+    /// Razón social en el juego de caracteres de SPEI (a lo más 40).
+    pub nombre: String,
+    pub rfc: Option<String>,
+}
+
+/// La cuenta operativa de MODO_DEMO: STP (646), plaza 180. Fuera del rango
+/// de los clientes por omisión (`CLABE_PREFIJO` 999180).
+pub const CLABE_VERIFICACION_DEMO: &str = "646180110400000007";
+
+impl CuentaVerificacion {
+    /// La de MODO_DEMO ([`CLABE_VERIFICACION_DEMO`]).
+    pub fn demo() -> Self {
+        Self { clabe: CLABE_VERIFICACION_DEMO.to_owned(), nombre: "SYNTHETIC CAPITAL DEMO".to_owned(), rfc: None }
+    }
+}
+
+/// `SPEI_VERIFICACION_*`: las dos primeras van juntas; sin ninguna, la de
+/// demostración con MODO_DEMO y ninguna fuera de él.
+fn cuenta_verificacion(
+    clabe: Option<String>,
+    nombre: Option<String>,
+    rfc: Option<String>,
+    modo_demo: bool,
+    clabe_prefijo: &str,
+) -> anyhow::Result<Option<CuentaVerificacion>> {
+    let (clabe, nombre) = match (clabe, nombre) {
+        (Some(c), Some(n)) => (c, n),
+        (None, None) if rfc.is_none() => {
+            if !modo_demo {
+                return Ok(None);
+            }
+            // La de demostración, revisada como cualquier otra (CLABE_PREFIJO).
+            let d = CuentaVerificacion::demo();
+            (d.clabe, d.nombre)
+        }
+        _ => bail!("SPEI_VERIFICACION_CLABE y SPEI_VERIFICACION_NOMBRE van juntas (SPEI_VERIFICACION_RFC es opcional)"),
+    };
+    let clabe = clabe.trim().to_owned();
+    crate::spei::clabe::Clabe::parse(&clabe).map_err(|e| anyhow::anyhow!("SPEI_VERIFICACION_CLABE: {e}"))?;
+    if clabe.starts_with(clabe_prefijo) {
+        bail!(
+            "SPEI_VERIFICACION_CLABE está en el rango de las CLABE de los clientes (CLABE_PREFIJO {clabe_prefijo}): \
+             el centavo sale de una cuenta operativa de la institución"
+        );
+    }
+    let nombre = crate::spei::texto_spei("SPEI_VERIFICACION_NOMBRE", &nombre, 40)
+        .map_err(|e| anyhow::anyhow!("{e}"))?
+        .to_uppercase();
+    let rfc = match rfc.map(|r| r.trim().to_uppercase()).filter(|r| !r.is_empty()) {
+        None => None,
+        Some(r) => {
+            if !(12..=13).contains(&r.chars().count())
+                || !r.chars().all(|c| c.is_ascii_alphanumeric() || c == '&' || c == 'Ñ')
+            {
+                bail!("SPEI_VERIFICACION_RFC debe ser un RFC de 12 o 13 caracteres");
+            }
+            Some(r)
+        }
+    };
+    Ok(Some(CuentaVerificacion { clabe, nombre, rfc }))
 }
 
 impl Default for ConfigSpei {
@@ -268,6 +345,8 @@ impl Default for ConfigSpei {
             // El participante liquidador (state.rs): sus CLABE empiezan con 646.
             banco_nombre: "STP".into(),
             transferencias_terceros: false,
+            verificacion: None,
+            verificacion_espera_horas: 48,
         }
     }
 }
@@ -567,6 +646,13 @@ impl Config {
         };
         let clabe_prefijo = var("CLABE_PREFIJO")?.unwrap_or_else(|| "999180".into());
         crate::spei::clabe::validar_prefijo(&clabe_prefijo).map_err(|e| anyhow::anyhow!("CLABE_PREFIJO: {e}"))?;
+        let verificacion = cuenta_verificacion(
+            var("SPEI_VERIFICACION_CLABE")?,
+            var("SPEI_VERIFICACION_NOMBRE")?,
+            var("SPEI_VERIFICACION_RFC")?,
+            modo_demo,
+            &clabe_prefijo,
+        )?;
         for nombre in ["PLD_UMBRAL_RELEVANTE", "PLD_UMBRAL_RIESGO_ALTO", "PLD_MULTIPLO_PERFIL"] {
             if var(nombre)?.is_some() {
                 tracing::warn!(
@@ -688,6 +774,9 @@ impl Config {
                         }
                     },
                     transferencias_terceros: var_o("SPEI_TRANSFERENCIAS_TERCEROS", d.transferencias_terceros)?,
+                    verificacion,
+                    verificacion_espera_horas: var_o("SPEI_VERIFICACION_ESPERA_HORAS", d.verificacion_espera_horas)?
+                        .clamp(1, 240),
                 }
             },
             http: {
@@ -787,6 +876,8 @@ impl Config {
             spei: ConfigSpei {
                 webhook_secretos: vec!["secreto-webhook-spei-de-pruebas-0123456789abcdef".into()],
                 despacho_intervalo_ms: 0,
+                // La cuenta operativa de MODO_DEMO: vincular cuentas está disponible.
+                verificacion: Some(CuentaVerificacion::demo()),
                 ..ConfigSpei::default()
             },
             kyc: ConfigKyc {
@@ -804,7 +895,10 @@ impl Config {
 mod pruebas {
     use std::{collections::HashMap, path::PathBuf};
 
-    use super::{validar_secreto_jwt, valor, ConfigWebauthn, Cuota, LoginAplicacion, MAX_ARCHIVO};
+    use super::{
+        cuenta_verificacion, validar_secreto_jwt, valor, ConfigWebauthn, CuentaVerificacion, Cuota, LoginAplicacion,
+        CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
+    };
 
     #[test]
     fn las_llaves_de_acceso_toman_el_dominio_del_frontend() {
@@ -967,5 +1061,44 @@ mod pruebas {
             assert!(LoginAplicacion::nuevo("sc_app", password).is_err(), "{password:?}");
         }
         assert!(!format!("{login:?}").contains(pw), "Debug no muestra la contraseña");
+    }
+    #[test]
+    fn la_cuenta_operativa_del_centavo() {
+        let s = |v: &str| Some(v.to_owned());
+        // Sin variables: la de demostración solo con MODO_DEMO.
+        assert_eq!(cuenta_verificacion(None, None, None, true, "999180").unwrap(), Some(CuentaVerificacion::demo()));
+        assert_eq!(cuenta_verificacion(None, None, None, false, "999180").unwrap(), None);
+        let c = cuenta_verificacion(
+            s(" 646180110400000007 "),
+            s("Operadora Synthetic"),
+            s("sca2601011a1"),
+            false,
+            "999180",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (c.clabe.as_str(), c.nombre.as_str(), c.rfc.as_deref()),
+            (CLABE_VERIFICACION_DEMO, "OPERADORA SYNTHETIC", Some("SCA2601011A1"))
+        );
+        for (clabe, nombre, rfc, prefijo) in [
+            // Van juntas.
+            (s(CLABE_VERIFICACION_DEMO), None, None, "999180"),
+            (None, s("OPERADORA"), None, "999180"),
+            (None, None, s("SCA2601011A1"), "999180"),
+            // Dígito verificador de Banxico.
+            (s("646180110400000008"), s("OPERADORA"), None, "999180"),
+            // Nunca en el rango de las CLABE de los clientes (tampoco la de demostración).
+            (s(CLABE_VERIFICACION_DEMO), s("OPERADORA"), None, "646180"),
+            (None, None, None, "646180"),
+            // El juego de caracteres de SPEI, a lo más 40.
+            (s(CLABE_VERIFICACION_DEMO), s(&"A".repeat(41)), None, "999180"),
+            (s(CLABE_VERIFICACION_DEMO), s("OPERADORA"), s("CORTO"), "999180"),
+        ] {
+            assert!(
+                cuenta_verificacion(clabe.clone(), nombre.clone(), rfc.clone(), true, prefijo).is_err(),
+                "{clabe:?} {nombre:?} {rfc:?} {prefijo}"
+            );
+        }
     }
 }

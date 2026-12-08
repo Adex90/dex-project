@@ -278,6 +278,8 @@ jobs:
             expect: "tests/db/0032_consola_operaciones.sql: todas las pruebas pasaron (ROLLBACK)"
           - suite: 0033_retencion_isr_nota_neutral
             expect: "tests/db/0033_retencion_isr_nota_neutral.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0034_verificacion_clabe
+            expect: "tests/db/0034_verificacion_clabe.sql: todas las pruebas pasaron (ROLLBACK)"
     services:
       postgres:
         image: postgres:16

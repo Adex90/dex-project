@@ -29,9 +29,10 @@ use crate::{
         actividad::{self, Actividad, Filtro},
         documentos::{self, Documento, Documentos},
         impuestos::{self, CentroFiscal, Constancia, EstadoW8ben, SolicitudW8ben},
-        modelos::{CuentasVinculadas, ReciboRetiro},
+        modelos::{CuentaRetirada, CuentasVinculadas, ReciboRetiro, RespuestaVinculacion},
         pdf::{self, ArchivoPdf},
         transferencias::{self, Direccion, Transferencia, Transferencias},
+        verificacion::{self, SolicitudBaja, SolicitudVinculacion},
         SolicitudRetiro,
     },
     routes::extraccion::{Cuerpo, Json, Path, Query},
@@ -41,6 +42,8 @@ use crate::{
 pub fn rutas() -> Router<AppState> {
     Router::new()
         .route("/wealth/linked-accounts", get(cuentas_vinculadas))
+        .route("/wealth/linked-accounts/link", post(vincular_cuenta))
+        .route("/wealth/linked-accounts/{id}/retire", post(retirar_cuenta_vinculada))
         .route("/wealth/withdraw", post(retirar))
         .route("/wealth/documentos", get(listar_documentos))
         .route("/wealth/documentos/{id}", get(ver_documento))
@@ -306,11 +309,63 @@ async fn descargar_documento(State(e): State<AppState>, u: Usuario, Path(id): Pa
 }
 
 /// Las cuentas vinculadas activas del cliente (`LinkedAccounts`): a dónde
-/// puede retirar. Con `MODO_DEMO`, la primera consulta vincula la de
-/// demostración.
+/// puede retirar, con sus verificaciones en curso o recientes y sus máximos.
+/// Con `MODO_DEMO`, la primera consulta vincula la de demostración.
 async fn cuentas_vinculadas(State(e): State<AppState>, u: Usuario) -> AppResult<Json<CuentasVinculadas>> {
     u.exigir_cliente()?;
-    Ok(Json(patrimonio::cuentas_vinculadas(&e.pool, &e.config, u.cliente_id).await?))
+    Ok(Json(patrimonio::cuentas_vinculadas(&e.pool, &e.config, &*e.pasarela, u.cliente_id).await?))
+}
+
+/// `LinkRequest`. Campos desconocidos: 400.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolicitudVinculacionHttp {
+    /// 18 dígitos con el dígito verificador de Banxico.
+    clabe: String,
+}
+
+/// Vincula una cuenta propia: verifica la CLABE con un centavo SPEI y el
+/// titular de su CEP (`LinkResponse`). 201 con la verificación nueva; 200 si
+/// esa CLABE ya estaba en verificación (la misma). Pide verificación
+/// reforzada: agrega un destino de retiros.
+async fn vincular_cuenta(
+    State(e): State<AppState>,
+    u: Usuario,
+    origen: Origen,
+    Json(s): Json<SolicitudVinculacionHttp>,
+) -> AppResult<(StatusCode, Json<RespuestaVinculacion>)> {
+    u.exigir_cliente()?;
+    u.exigir_step_up()?;
+    let solicitud = SolicitudVinculacion {
+        cliente_id: u.cliente_id,
+        clabe: s.clabe,
+        sesion_id: u.sesion_id,
+        ip: origen.ip,
+        dispositivo: origen.dispositivo.clone(),
+    };
+    let r = verificacion::iniciar(&e.pool, &e.config, &*e.pasarela, &solicitud).await?;
+    Ok((status_de(!r.creada), Json(RespuestaVinculacion { verificacion: r.verificacion })))
+}
+
+/// Da de baja, para siempre, una cuenta vinculada del cliente
+/// (`RetiredLinkedAccount`). Pide verificación reforzada. Repetirla responde
+/// lo mismo; una ajena o inexistente, 404.
+async fn retirar_cuenta_vinculada(
+    State(e): State<AppState>,
+    u: Usuario,
+    origen: Origen,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<CuentaRetirada>> {
+    u.exigir_cliente()?;
+    u.exigir_step_up()?;
+    let solicitud = SolicitudBaja {
+        cliente_id: u.cliente_id,
+        cuenta_vinculada_id: id,
+        sesion_id: u.sesion_id,
+        ip: origen.ip,
+        dispositivo: origen.dispositivo.clone(),
+    };
+    Ok(Json(verificacion::retirar_cuenta(&e.pool, &solicitud).await?))
 }
 
 /// `WithdrawalRequest`. Campos desconocidos: 400.

@@ -26,6 +26,10 @@ SET client_min_messages = notice;
 
 BEGIN;
 
+-- Una cuenta vinculada DEMO nace y recibe retiros solo con MODO_DEMO
+-- (`kyc.parametros.permite_proveedor_simulado`, 0034); esta suite las usa.
+UPDATE kyc.parametros SET permite_proveedor_simulado = true;
+
 CREATE FUNCTION pg_temp.debe_fallar(prueba TEXT, sentencias TEXT[], patron TEXT) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE

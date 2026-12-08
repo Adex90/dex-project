@@ -325,45 +325,56 @@ pub async fn retirar(
     .await
 }
 
-/// Vincula `clabe` a nombre del cliente, como sc_ifpe y con el nombre de su
-/// expediente (una cuenta cuya titularidad se verificó). Devuelve la cuenta
-/// vinculada, o `None` si no se puede vincular y el retiro se rechazará antes
-/// por otra causa: el cliente no opera (KYC), la CLABE es inválida o es de
-/// Synthetic Capital. Si ya está vinculada al cliente, la devuelve; si está
-/// activa para otro cliente, ahí se da de baja primero (una CLABE de retiro
-/// está activa para un solo cliente).
+/// Vincula `clabe` a nombre del cliente: una cuenta de demostración (DEMO;
+/// las pruebas corren con MODO_DEMO), como sc_ifpe y con el nombre de su
+/// expediente. Las vinculadas por verificación con el banco (0034) se prueban
+/// en tests/vinculacion.rs. Devuelve la cuenta vinculada, o `None` si no se
+/// puede vincular y el retiro se rechazará antes por otra causa: el cliente
+/// no opera (KYC), la CLABE es inválida o es de Synthetic Capital. Si ya está
+/// vinculada al cliente, la devuelve. La institución (el dueño del esquema:
+/// una baja sin sesión) da de baja antes la que estorba: la misma CLABE
+/// activa para otro cliente (una CLABE de retiro está activa para uno solo)
+/// o, si el cliente llegó al máximo de cuentas activas, la más antigua.
 pub async fn vincular(pool: &PgPool, cliente_id: Uuid, clabe: &str) -> Option<Uuid> {
     if synthetic_capital::spei::clabe::Clabe::parse(clabe).is_err() {
         return None;
     }
-    let mut tx = db::begin(pool, db::Rol::Ifpe).await.unwrap();
     let activa: Option<(Uuid, Uuid)> =
         sqlx::query_as("SELECT id, cliente_id FROM ifpe.cuentas_vinculadas WHERE clabe = $1 AND estado = 'ACTIVA'")
             .bind(clabe)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(pool)
             .await
             .unwrap();
-    match activa {
-        Some((id, dueno)) if dueno == cliente_id => {
-            tx.commit().await.unwrap();
+    if let Some((id, dueno)) = activa {
+        if dueno == cliente_id {
             return Some(id);
         }
-        Some((id, _)) => {
-            sqlx::query("UPDATE ifpe.cuentas_vinculadas SET estado = 'BAJA' WHERE id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await
-                .unwrap();
-        }
-        None => {}
     }
+    sqlx::query(
+        "UPDATE ifpe.cuentas_vinculadas SET estado = 'BAJA' \
+          WHERE estado = 'ACTIVA' \
+            AND ((clabe = $2 AND cliente_id <> $1) \
+                 OR id IN (SELECT id FROM ifpe.cuentas_vinculadas \
+                            WHERE cliente_id = $1 AND estado = 'ACTIVA' \
+                              AND (SELECT count(*) FROM ifpe.cuentas_vinculadas \
+                                    WHERE cliente_id = $1 AND estado = 'ACTIVA') \
+                                  >= ifpe.maximo_cuentas_vinculadas() \
+                            ORDER BY creado_en, id LIMIT 1))",
+    )
+    .bind(cliente_id)
+    .bind(clabe)
+    .execute(pool)
+    .await
+    .unwrap();
+    let mut tx = db::begin(pool, db::Rol::Ifpe).await.unwrap();
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO ifpe.cuentas_vinculadas (cliente_id, clabe, banco, titular, origen) \
-         SELECT c.id, $2, substr($2, 1, 3), concat_ws(' ', c.nombre, c.apellido_paterno, c.apellido_materno), \
-                'VERIFICACION' \
+         SELECT c.id, $2, substr($2, 1, 3), concat_ws(' ', c.nombre, c.apellido_paterno, c.apellido_materno), 'DEMO' \
            FROM kyc.clientes c \
           WHERE c.id = $1 AND kyc.puede_operar(c.id) \
             AND NOT EXISTS (SELECT 1 FROM ifpe.clabes_asignadas WHERE clabe = $2) \
+            AND NOT EXISTS (SELECT 1 FROM ifpe.cuentas WHERE clabe = $2) \
+            AND NOT EXISTS (SELECT 1 FROM ifpe.verificaciones_clabe WHERE ordenante_clabe = $2) \
          RETURNING id",
     )
     .bind(cliente_id)
