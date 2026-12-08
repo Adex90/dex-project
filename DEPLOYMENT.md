@@ -102,7 +102,7 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
 | A market order moves exactly the cash it records, at the catalog's price, for a client allowed to trade | Same code on both: one transaction under `sc_mercado` (in the IFPE ledger it may write only the market's four movement types, and only `saldo_disponible`, `saldo_comprometido` and the reserve). Each order is paired with its IFPE movement in the same transaction (deferred triggers). The database checks each order against the catalog price, the asset's increment, the maximal quantity, the cent-rounded amount, the position and the average cost; positions must replay their hash-chained ledger on commit. KYC is enforced by RLS. A buy is an AML channel with the freeze guard, and frozen clients cannot sell. Simulated prices are listed, quoted and traded only with `MODO_DEMO` | Same | `tests/mercado.rs`, `tests/db/0013_mercado_valores.sql` |
 | A pending limit or stop order's cash or units cannot be spent twice, and holding them never breaks the 100 % reserve | Same code on both: a buy's cash moves to `saldo_comprometido` by a hash-chained IFPE movement (`COMPROMISO_ORDEN`, back by `LIBERACION_ORDEN`) inside the account, never out of custody; a sell's units to `cantidad_comprometida`, which market sales cannot sell. At COMMIT the database requires held cash and units to equal the pending orders, every hold and release to be paired with its order, held cash to replay from the ledger, and each fill to meet its order's limit or stop and sell exactly its held units. Liabilities, Merkle leaves and the reserve cut count held cash. Terms are immutable; `sc_mercado` may only close an order | Same | `tests/ordenes_avanzadas.rs`, `tests/db/0015_ordenes_avanzadas.sql` |
 | Money leaves the vault only to a bank account in the client's own name (AML whitelist), and the check never discloses an AML hold | Same code on both: every own-account withdrawal goes only to an active linked account (`ifpe.cuentas_vinculadas`) whose holder is the client's KYC name, never a CLABE of ours and active for one client only. The order records its account, and a trigger re-checks it (client, state, CLABE, holder). The whitelist runs after the AML evaluation, so a frozen client gets the neutral refusal. Linked accounts are never deleted, only retired; clients read only their own. Payments to someone else's account (`/api/v1/spei/transfer`) are refused unless `SPEI_TRANSFERENCIAS_TERCEROS=true` | Same | `tests/patrimonio.rs`, `tests/db/0016_cuentas_vinculadas.sql` |
-| A client is verified only with the declarations AML/CFT rules ask for and the agreements in force, and a declared politically exposed person only by a person | Same code on both: the database refuses a KYC submission without occupation, source of funds and the PEP answer, or without the agreements' version in force (`kyc.parametros.contratos_version`); it stamps the acceptance time itself and freezes the answers with the identity. It refuses `VERIFICADO` for a declared PEP unless an operator decides, and then marks the client PEP with risk `ALTO` | Same | `tests/kyc.rs`, `tests/db/0017_kyc_declaraciones.sql` |
+| A client is verified only with the declarations AML/CFT rules ask for and the agreements in force, and a declared politically exposed person only by a person | Same code on both: the database refuses a KYC submission without occupation, source of funds and the PEP answer, or without the agreements' version in force (`kyc.parametros.contratos_version`); it stamps the acceptance time itself and freezes the answers with the identity. It refuses `VERIFICADO` for a declared PEP unless an operator decides, and then marks the client PEP with risk `ALTO`. The reason an operator gives for a rejection, which the client reads, must be neutral: the database refuses one that names AML, compliance, a freeze, an alert, a suspicion or a risk (migration `0032`) | Same | `tests/kyc.rs`, `tests/db/0017_kyc_declaraciones.sql`, `tests/db/0032_consola_operaciones.sql`, AML e2e (Appendix C) |
 | Every open market position is in the published reserve cut, and a cut cannot omit or alter one | Same code on both: one Merkle sum tree per asset in each cut (migration `0018`). At commit, in the cut's own snapshot, the database requires the position leaves to be exactly the live open positions, one declared tree per asset and none extra, contiguous indices, the declared counts and sums, every leaf hash recomputed in SQL, the market ledger anchor equal to its head and never moving back, and each cash leaf's breakdown equal to its account. Trees and leaves are immutable; the backend rebuilds every root when it loads a cut | Same | `tests/reserva.rs`, `tests/db/0018_reserva_posiciones.sql` |
 | A session stops working the moment it is signed out, revoked or left idle, and changing the password needs the current one (and the code) | Same code on both: every access token names its row in `kyc.sesiones` (migration `0019`), and every request (and the vault channel every 60 s) checks that row is not revoked, not expired and used within the client's inactivity timeout; a token without a row is refused. Revocations are final and the rows immutable apart from last use. A password change counts toward the sign-in lockout before anything is verified, needs the TOTP code when two-step verification is on, and signs out every other session; the session that exhausts the tries is signed out. Every sign-in, failure, lockout, revocation and change goes to the append-only `kyc.eventos_autenticacion`. Clients read their own sessions and log under RLS and write nothing directly | Same | `tests/sesiones.rs`, `tests/db/0019_sesiones_seguridad.sql`, smoke e2e (Appendix C) |
 | A client's legal beneficiaries add up to exactly 100 %, and every change is an immutable, chained version in the client's security log | Same code on both: each save is a new version in `kyc.designaciones_beneficiarios` (migration `0020`) whose version, time and hash (SC-BENEF-v1, chained to the previous one) the database sets. At commit it requires 0 to 5 beneficiaries in positions 1..n with positive shares in hundredths summing to exactly 100 % (or none), none the holder or repeated, and the hash to cover exactly what was stored; only a `VERIFICADO` client designates; rows are immutable. A trigger writes `BENEFICIARIOS_DESIGNADOS` to the append-only `kyc.eventos_autenticacion` in the same transaction, and `sc_kyc` may write no other event. The backend recomputes the chain on every read. Clients read their own versions under RLS and write nothing directly | Same | `tests/beneficiarios.rs`, `tests/db/0020_beneficiarios.sql`, smoke e2e (Appendix C) |
@@ -112,7 +112,7 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
 | Money leaves an account, and its beneficiaries change, only from a session that confirmed a credential in the last five minutes | Same code on both: `/wealth/withdraw`, `/ifpe/retiros`, `/ifpe/transferencias`, `/spei/transfer` and saving the beneficiaries answer 403 `STEP_UP_REQUERIDO` without a step-up window on the request's own session, before touching anything (migration `0022`). `POST /auth/step-up` checks the strongest credential the client has (migration `0027`): a passkey, else the authenticator code, a recovery code as their fallback, the password only without either; codes and passwords count in the sign-in lockout before verifying; the try that locks the account closes the session; a code works once. The window (`kyc.sesiones.step_up_valido_hasta`) is set only by the database (now + 5 minutes, never past the session's expiry, only on a live session), and each one opened is written to the append-only security log by a trigger, with the request's IP and device. The database refuses a beneficiary designation whose session has no open window | Same | `tests/step_up.rs`, `tests/db/0022_verificacion_reforzada.sql`, smoke and AML e2e (Appendix C) |
 | A savings plan buys only on its own calendar, through every check of a market order, and its terms never change | Same code on both: each due purchase runs in the trigger engine's pass as a market buy (account lock, KYC, an active vault, an open and offered asset, the cash for the amount, AML on `COMPRA_MERCADO` before any write, the same ledger writer) with the key `plan:<plan>:<period>` (migration `0023`). The database owns the calendar (9:00 a.m. Mexico City, every 7 or 14 days or the same day each month, always a future date next) and records a purchase only while the plan is active and due: made, with the order of that period whose terms are the plan's, or skipped, with the rule's code; an order with a plan key cannot commit without that record. Terms are immutable, cancelled is final, and every change and purchase is an immutable event written by a trigger. A rule that stops a purchase skips it and the plan carries on; nothing is held | Same | `tests/planes.rs`, `tests/db/0023_planes_ahorro.sql`, smoke and AML e2e (Appendix C) |
 | Price alerts, the watchlist and the order history move no money and tip no one off | Same code on both: a client's follows and price alerts are written with the account locked first (migration `0024`): at most 50 of each, a follow never updated, an alert born active on the side the catalog price has not reached, its terms immutable, triggered only when the catalog price meets the target (the database writes that price and the time) or cancelled, both final, never deleted. The trigger engine's pass marks the alerts reached, client by client. None needs KYC or refuses a frozen account (a refusal would tell); their client codes say `AVISO`, and the reads (`/market/watchlist`, `/market/alerts`, `/market/orders/history`) are made under the client's RLS and carry no compliance field | Same | `tests/seguimiento.rs`, `tests/aml.rs`, `tests/db/0024_seguimiento_alertas.sql`, smoke and AML e2e (Appendix C) |
-| SPEI clarifications are the client's own, one active per transfer, never edited or deleted, and nothing about them or about a returned SPEI tips anyone off | Same code on both: the database opens a clarification only for a verified client's own SPEI (an order of theirs, a deposit credited or returned to their account) within 90 days, one active per movement (a partial unique index) and 10 per client, with the case number and tracking key it sets (migration `0025`); the terms never change, the states only advance, closing needs a note it refuses if it names AML; each step is in the client's security log. The client's SPEI reads (`/wealth/spei/transfers`, `/spei/recibidos`, `/spei/transferencias`) never carry a returned deposit's cause or an internal reason; a frozen client opens clarifications like anyone | Same | `tests/aclaraciones.rs`, `tests/aml.rs`, `tests/db/0025_aclaraciones_spei.sql`, `tests/db/0026_avisos_spei.sql`, smoke and AML e2e (Appendix C) |
+| SPEI clarifications are the client's own, one active per transfer, never edited or deleted, and nothing about them or about a returned SPEI tips anyone off | Same code on both: the database opens a clarification only for a verified client's own SPEI (an order of theirs, a deposit credited or returned to their account) within 90 days, one active per movement (a partial unique index) and 10 per client, with the case number and tracking key it sets (migration `0025`); the terms never change, the states only advance, closing needs a note it refuses if it names AML; each step is in the client's security log and in the staff trail with the operator who took it (`ifpe.aclaraciones_pasos`, immutable; the SPEI operator's role cannot change a clarification without naming its operator, migration `0032`). The client's SPEI reads (`/wealth/spei/transfers`, `/spei/recibidos`, `/spei/transferencias`) never carry a returned deposit's cause or an internal reason; a frozen client opens clarifications like anyone | Same | `tests/aclaraciones.rs`, `tests/aml.rs`, `tests/db/0025_aclaraciones_spei.sql`, `tests/db/0026_avisos_spei.sql`, `tests/db/0032_consola_operaciones.sql`, smoke and AML e2e (Appendix C) |
 | A passkey or recovery code belongs to one client, is registered and removed only from that client's own session after a fresh step-up, and a cloned passkey is refused | Same code on both: the backend verifies every WebAuthn ceremony (challenge spent once, allowed origin, our RP ID, user verification, the signature with `ring`, the signature counter) and the database repeats what it can (migration `0027`): registration, revocation and code generation only by a `CLIENTE` from a live session with an open step-up window; a use must advance the counter unless the authenticator never counts; nothing but a use and one revocation ever changes, nothing is deleted; exactly 8 hashed codes per set, each used once while its set is current. Triggers write each registration, revocation, generation and use to the append-only security log, and `sc_auth` cannot write those events without the change. Clients and auditors never read keys, credential ids or hashes | Same | `tests/llaves.rs`, `tests/db/0027_llaves_acceso_recuperacion.sql`, smoke and AML e2e (Appendix C) |
 | A conversion between pesos and dollars credits exactly what the client was quoted and saw, and never breaks the 100 % reserve in either currency | Same code on both: one transaction under `sc_divisas`, the client's vault locked first. The database fixes every quote's bid and ask from the mid and the spread, accepts one conversion per quote (the client's own, unexpired) and checks both amounts to the cent against it; the backend converts only the credit the client saw (`expected_credit`). The dollar ledger is hash-chained and immutable, every dollar balance must replay from it, and at COMMIT Σ dollars = dollar custody and Σ pesos = peso reserve; every reserve cut commits the dollar tree once a dollar has moved. Buying dollars is an AML channel with the freeze guard, and a frozen client cannot sell. A simulated rate converts only with `MODO_DEMO` | Same | `tests/divisas.rs`, `tests/db/0030_divisas_usd.sql` |
 | Least-privilege database identities | Service holds only `sc_app` (NOINHERIT, no owner rights); owner credentials only in the migrate task and with DBAs holding the `dba-tunnel` policy | Same, plus the schema owner is **not** a superuser (`deploy/postgres/10-schema-owner.sh`); the `postgres` superuser is break-glass only | `pg_authid` query in Appendix C |
@@ -883,6 +883,9 @@ link).
       the ticket and the second approver recorded.
 - [ ] Bootstrap operator password handed over and the hand-over recorded; the operator
       enrolled two-step verification at the first sign-in.
+- [ ] Operators trained on the operations console (§10.7): the KYC review rules, the
+      neutral wording of reasons and notes, reporting suspicions to compliance only, and
+      the 45-day clarification target with its daily check.
 - [ ] Provider contracts signed. Webhook keys exchanged through the agreed channel.
 - [ ] CLABE prefix, reserve account and SOFOM cash account set to the real values
       (`app_environment` / `deploy/compose.env`).
@@ -945,6 +948,9 @@ production.
 - **AWS:** the same statements through the Session Manager tunnel:
   `./scripts/db-tunnel.sh --outputs dba-tunnel.json --psql -- -v ON_ERROR_STOP=1 -c "..."`
   (§4.1).
+- **Where they work:** `OPERADOR` in the operations console (`/admin/operaciones`,
+  §10.7), `CUMPLIMIENTO` and `AUDITOR` in the compliance console (`/admin/aml`). Each
+  lands on their own after signing in; the other console sends them back.
 - **Revoking access:** set the role back to `CLIENTE` and revoke the sessions in the
   same statement (`tokens_validos_desde = now()`). Staff sessions last at most
   `JWT_TTL_PERSONAL_MINUTOS` (default 30).
@@ -1133,8 +1139,8 @@ following to operations.
   have no declarations on file (§12).
   - A declared PEP's file waits for a person: it appears in
     `GET /api/v1/operaciones/kyc/pendientes`, and an operator verifies or
-    rejects it with `POST /api/v1/operaciones/kyc/{cliente_id}`. There is
-    no console screen for it yet.
+    rejects it with `POST /api/v1/operaciones/kyc/{cliente_id}`, from the
+    operations console (§10.7).
   - New agreement texts ship with a new version, in the same release:
     change the texts in `frontend/src/components/onboarding/agreements.ts`
     and raise `kyc.parametros.contratos_version` in a migration. A wizard
@@ -1303,8 +1309,8 @@ following to operations.
     clarification opened on the same order at that moment aborts one of
     the two, which is retried whole.
   - Nothing new to configure. The SPEI operator works the clarifications
-    through `/api/v1/operaciones/spei/aclaraciones` (no console screen yet,
-    item 45 of §12).
+    through `/api/v1/operaciones/spei/aclaraciones`, from the operations
+    console since migration `0032` (§10.7).
   - `GET /api/v1/spei/recibidos` and `/spei/transferencias` (client) no
     longer return an order's internal reason (`motivo`, `ultimo_error`) or
     a returned deposit's cause and reason: they could name the blocked
@@ -1473,6 +1479,99 @@ following to operations.
     the clients' own fixed-term maturities (projected from their contracts,
     nothing to maintain) and no market events until the oracle lists the
     assets (risk 54).
+- **Migration `0032`** (the operations console, §10.7) adds one table,
+  `ifpe.aclaraciones_pasos` (the staff trail of the SPEI clarifications:
+  immutable, read by `sc_spei` and `sc_auditor`, written only by a trigger),
+  three functions (`ifpe.operador_declarado`,
+  `ifpe.fn_registrar_paso_aclaracion`, `kyc.fn_motivo_rechazo_neutral`, none
+  executable by an application role) and two triggers: one on
+  `ifpe.aclaraciones_spei` that records every step, the other on
+  `kyc.kyc_perfiles` that refuses an operator's rejection reason the client
+  should not read (`SC_KYC_MOTIVO`). It copies the existing clarifications'
+  steps from the clients' security log (one row per step, without an
+  operator). No table is rewritten and no existing row changes.
+
+  Order: **migrate and the backend together, then the frontend.**
+  - From the migration on, the database refuses a clarification step by the
+    SPEI operator's role that does not name its operator
+    (`SC_ACLARACION_SIN_OPERADOR`). The old backend names none: between
+    migrate and the new backend, operators cannot move clarifications
+    (500 `INTEGRIDAD`). Clients open them normally and KYC decisions are
+    unaffected (the old backend already named the operator there). Deploy
+    the backend right after migrate.
+  - The new backend needs the migration (its queue reads the staff trail).
+  - The new frontend against an old backend cannot open a case (404), and
+    the clarification desk needs the queue's new columns (amount, client,
+    target date), which the old backend does not send. Deploy the backend
+    first.
+  - **Rolling the backend back** keeps the old backend's clarification steps
+    refused. If the rollback must last, the schema owner disables the trail's
+    trigger for its duration and enables it again before the new backend
+    returns; steps taken meanwhile are missing from the staff trail (the
+    client's security log keeps them):
+    ```bash
+    sudo scripts/db-client.sh -- -v ON_ERROR_STOP=1 -c \
+      "ALTER TABLE ifpe.aclaraciones_spei DISABLE TRIGGER trg_aclaraciones_e_pasos"
+    # ... and before the new backend serves again:
+    sudo scripts/db-client.sh -- -v ON_ERROR_STOP=1 -c \
+      "ALTER TABLE ifpe.aclaraciones_spei ENABLE TRIGGER trg_aclaraciones_e_pasos"
+    ```
+    Removing the migration's objects is never needed (nothing else depends on
+    them). The reason rule can stay: the old backend's rejections pass through
+    it like the new one's.
+  - Nothing to configure and nothing to schedule. The operator accounts are
+    those of §10.3: they land on the console when they sign in.
+
+### 10.7 Operations console (KYC/PEP decisions and SPEI clarifications)
+
+`/admin/operaciones` (README "Operations console") is where `OPERADOR` users work
+the two queues that need a person: the KYC files in review (a declared PEP, or a
+provider result that asks for a human) and the clients' SPEI clarifications.
+Operators see no AML data there or anywhere: a file or a clarification of a client
+under compliance review reads like any other.
+
+- **Access.** An operator account (§10.3) with two-step verification. Clients are
+  sent to their dashboard and compliance staff to `/admin/aml`; the API refuses
+  every other role (403) and a staff session without the second factor.
+- **KYC & PEP reviews, oldest first.**
+  - A file cannot be approved below the provider's review threshold
+    (`umbral_revision`) or with a failed check; the console says why and leaves
+    only Reject.
+  - A declared PEP is approved at High only (enhanced due diligence): the
+    database makes the client PEP at `ALTO` on verification.
+  - A rejection reason is what the client reads on their verification page: say
+    what to fix (new photos, the data that did not match), never why the
+    institution looked. The console refuses AML vocabulary as it is typed, the
+    database refuses its own list (`SC_KYC_MOTIVO`, 422 `KYC_MOTIVO`), and the
+    client can submit again while attempts remain.
+  - If the client submitted again while the file was open, the decision is
+    refused (409 `KYC_DICTAMEN_DESACTUALIZADO`) and the console reloads the file.
+- **SPEI clarifications, against 45 days.** The desk counts each case from its
+  opening (LTOSF art. 23 bounds the time to answer); the tiles show those due
+  within 7 days and those overdue. Start the review (`EN_REVISION`) when work
+  begins, so the client sees it and the desk shows who has it; close with
+  Resolved or Declined and a note the client reads, under the same vocabulary
+  rule as the KYC reason (`ACLARACION_NOTA`).
+- **Something looks wrong?** An operator who suspects an unusual operation
+  reports it to compliance through the internal channel, never to the client and
+  never in a note: the operator cannot see or change the AML case, and the client
+  must not learn of it.
+- **Daily check outside the console.** There are no reminders yet (risk 45). The
+  operations lead runs, once a day:
+  ```bash
+  sudo scripts/db-client.sh -- -c "SELECT numero, clave_rastreo, estado, creada_en,
+         creada_en + interval '45 days' AS vence_en
+    FROM ifpe.aclaraciones_spei
+   WHERE estado IN ('ABIERTA', 'EN_REVISION') AND creada_en < now() - interval '38 days'
+   ORDER BY creada_en"
+  ```
+- **Evidence for audits.**
+  - KYC decisions: `kyc.kyc_historial` (each step with its database role, the
+    deciding operator and the reason).
+  - Clarifications: `ifpe.aclaraciones_pasos` (each step with its operator, role
+    and note; immutable; readable by `sc_auditor`).
+  - The client's own view of each clarification step stays in their security
+    log, without staff names.
 
 ---
 
@@ -1494,6 +1593,7 @@ aid for the compliance team and the auditors, not a certification.
 | Backup and recovery | business continuity | 8.13, 8.14 | A1.2, A1.3 | RDS 35-day point-in-time recovery, Multi-AZ; tested dump and restore (§5.9) | restore drill records |
 | Configuration hardening | information security | 8.9 | CC6.8, CC7.1 | `hardening.sh`; read-only, non-root containers; distroless images | §5.2 output; `docker inspect` |
 | Data residency and privacy | data residency; personal data (LFPDPPP) | 5.34 | P-series, C1.1 | region `mx-central-1`; no cross-region replication | Terraform; AWS Config |
+| Customer due diligence decisions and SPEI clarifications (operations console) | identification and verification of the client, enhanced due diligence for politically exposed persons, no tipping off (AML/CFT provisions); clarifications answered in time (LTOSF art. 23) | 5.3, 5.15, 8.15 | CC5.1, CC6.1, CC7.2 | `/admin/operaciones` for `OPERADOR` users only, with two-step verification, and no AML data; a declared PEP verified only by a person and only at `ALTO`; the reason or note the client reads checked as it is typed and refused by the database if it names AML, compliance, a freeze, an alert, a suspicion or a risk; each clarification against its 45-day target; every decision and step kept with its operator (`kyc.kyc_historial`, the immutable `ifpe.aclaraciones_pasos`) | `tests/db/0032_consola_operaciones.sql`; `backend/tests/kyc.rs`, `backend/tests/aclaraciones.rs`; AML e2e (Appendix C); §10.7 |
 | Client suitability (investor profile) | investment services: the client's profile before recommending or offering investments | 5.31, 5.33 | CC2.3, PI1.1 | `kyc.perfiles_inversionista`: answers only from the client, score and tier computed by the database (`SC-PERFIL-v1`), immutable hash-chained versions with session, IP and device, each in the security log; the methodology awaits compliance sign-off (risk 51) | `tests/db/0029_perfil_inversionista_actividad.sql`; `backend/tests/perfil_inversionista.rs`; `kyc.verificar_perfiles` |
 | Client funds in US dollars | e-money funds held in full (100 % reserve); an IFPE's foreign-currency operations (Banco de México); AML monitoring of the new channel | 5.31, 5.33 | PI1.2, PI1.3 | dollar accounts, custody and hash-chained ledger under `sc_divisas`; Σ dollars = custody at every COMMIT; quotes fixed by the database, converted only for the credit shown, to the cent; a dollar tree in every reserve cut; buying dollars is the AML channel `COMPRA_DIVISAS`; closed in production until a live rate, and the authorization is pending (risk 53) | `tests/db/0030_divisas_usd.sql`; `backend/tests/divisas.rs`; the reserve cuts and `/api/v1/auditoria/ledger/divisas` |
 
@@ -1550,8 +1650,8 @@ to the specific provisions.
 | 41 | Discover shows the prices read when it opened, and the Vault's Watchlist those read when the dashboard loaded or the vault last moved: neither follows every price change | a watched asset's price can be minutes old on screen | the asset's page reads a fresh quote; orders and price targets are always checked against the catalog price on the server | stream catalog prices over the vault's WebSocket (backend, frontend) |
 | 42 | The order history is read and sorted from the client's whole history for each page (the cursor seeks in the result), and the alerts' pass scans the active alerts every 5 s | read cost grows with an account's history, and the pass with the number of active alerts | 50 active alerts per client; an index on active alerts by asset; at most 500 clients per pass; pages of at most 100 orders | an index on each table's closing time per client, and checking only the assets whose price moved (backend, database) |
 | 43 | The backend does not fetch or check the CEP: the Transfers page gives the details Banxico's lookup asks for and opens Banxico's page, where the client checks it | a client sees the CEP only on Banxico's site, and nothing confirms automatically that Banxico holds one | the details come from the order and the provider's notices (tracking key, operation date, banks, amount); the link can only open `https://www.banxico.org.mx/cep/` (the frontend's parser refuses any other); a simulated transfer says it has no CEP | fetch each settled transfer's CEP from Banxico and keep it with the order (backend) |
-| 44 | A clarification's resolution note is free text by the SPEI operator, and the client reads it: the database refuses AML words, but a paraphrase could still tip a client off | an operator could disclose an AML matter in other words | the note is required to close, 10 to 500 characters, refused by the database if it names AML, the UIF, a freeze, an alert, a suspicion or a risk; each note is kept with its case | resolution templates approved by compliance, and a second approval for notes on clients under review (compliance, backend) |
-| 45 | Clarifications have no staff console screen and no deadline tracking: operators work them through the API | an answer could come late (the LTOSF, art. 23, also bounds the time to answer) | the queue lists the active ones, oldest first; the client sees each step and the note; every step is in the immutable security log | a queue in the staff console with each case's due date and reminders (frontend, operations) |
+| 44 | **Narrowed by the operations console (migration `0032`):** a clarification's resolution note, and now an operator's KYC rejection reason, are free text the client reads: the database refuses AML words, but a paraphrase could still tip a client off | an operator could disclose an AML matter in other words | operators see no AML data, so they cannot read a freeze or an alert to disclose; both texts are refused by the database if they name AML, the UIF, a PEP, compliance, a freeze, an alert, a suspicion or a risk, and the console checks them as they are typed against those words and more (risk 56), with neutral templates per outcome; every text is kept with its operator (`ifpe.aclaraciones_pasos`, `kyc.kyc_historial`) | templates approved by compliance, and a second approval for texts to clients under review (compliance, backend) |
+| 45 | **Narrowed by the operations console (migration `0032`):** clarifications are tracked against a 45-day target counted in calendar days from opening, but nobody is reminded outside the console | an answer could still come late if nobody opens the console (the LTOSF, art. 23, bounds the time to answer) | the desk lists the active ones oldest first with each target date, and counts those due within 7 days and those overdue; the daily query of §10.7; the client sees each step and the note; every step is in the client's security log and the immutable staff trail | reminders by email or pager before the date, and compliance's confirmation of the deadline and how it is counted (operations, backend) |
 | 46 | A deposit that never reached the client's account has no record to open a clarification on: the Transfers page lists only SPEI that reached it | the client must contact support about a deposit that never arrived | the sending bank traces it with its tracking key; held notifications are in the operator's review queue (`/spei/en-revision`) | a clarification for a missing deposit, with the sender's tracking key and date (backend, frontend) |
 | 47 | Passkey attestation is `none`: any authenticator a browser offers is accepted (a synced passkey, a hardware key, a software one), and the `aaguid` is informative only | a client may keep a passkey in a weaker store (a password manager without hardware protection) or a synced one whose safety rests on the provider account (Apple, Google) | user verification (biometrics or PIN) is required on every use; a passkey is bound to our RP ID, so a look-alike site cannot use it; the signature counter refuses a cloned key that counts; each passkey shows whether it is synced and where it was added; any can be removed at once | attestation with an allowlist of authenticator models for staff and for high-value clients (security, backend) |
 | 48 | Recovery codes are shown once and kept by the client; a client who loses every passkey and every code (without two-step verification) needs support | such a client cannot confirm withdrawals until a DBA removes their passkeys | the codes are 80-bit random and stored only as hashes; a wrong code counts in the lockout; the panel offers Copy and Download and suggests codes after the first passkey; the DBA runbook (§10.3) needs an identity check and a second approver, and the log shows "Passkey removed by support" | an in-app identity re-verification (the KYC selfie) to remove lost passkeys without the DBA (product, backend) |
@@ -1562,6 +1662,7 @@ to the specific provisions.
 | 53 | **Dollar custody and conversion (migration `0030`) run on a simulated rate and have no regulatory sign-off.** An IFPE's operations in foreign currency need Banco de México's authorization and its rules for them; the dollars can only be converted back to pesos (no dollar deposit or withdrawal) | offering it in production without that standing would be a regulatory breach; a stale or wrong rate would price clients unfairly | outside `MODO_DEMO` a simulated rate never quotes (503), so production converts nothing; an oracle rate older than its maximum age stops quoting and `operable` closes it at once; the database fixes every quote's bid and ask from the mid and the spread, converts only the credit the client saw, and keeps Σ dollars = custody at every COMMIT, in the reserve cut and in its own chained ledger; buying dollars is evaluated by AML before any write | legal review and Banco de México's authorization for foreign-currency operations, then a rate feed (Banxico FIX or a liquidity provider) writing `ifpe.tasas_cambio`, daily reconciliation of the dollar custody, and limits per client if the authorization sets them (compliance, operations, backend) |
 | 54 | The corporate calendar's market events are a catalog the operations team keeps by hand; the seed is sample dates relative to the migration (two quarters at most) and outside `MODO_DEMO` only assets with a real price show | an outdated catalog shows a client no upcoming date, or a date the issuer has moved | every issuer date says Confirmed or Estimated; the clients' own fixed-term maturities are projected from their contracts and never go stale; the table is read-only for every application role | an issuer and Banxico feed (auction calendar, earnings dates, dividends and coupons with record and ex-dates) behind the oracle (operations, backend) |
 | 55 | Conversions are not in the Tax Center: the gain or loss on dollars held (Mexican tax on foreign-exchange gains) is neither computed nor exported | a client's annual return or constancia misses the FX result of their conversions | every conversion keeps the exact rate, the mid and the spread cost, immutable and chained, so the computation can be added from the record | FX gain and loss per conversion (average cost of the dollars held) in the Tax Center and its CSV export, after tax review (tax, backend) |
+| 56 | The database's rule for the texts a client reads (`ifpe.nota_neutral`) misses words the console refuses: laundering, illicit funds, terrorism, sanctions, OFAC and the blocked persons list, monitoring, restrictions | an operator who calls the API directly, outside the console, could send them | only operators with two-step verification reach the routes; the console will not send them; every text is kept with its operator | add those words to `ifpe.nota_neutral` in a migration, after checking the notes already stored (backend, compliance) |
 
 ---
 
@@ -2411,6 +2512,78 @@ page, `/dashboard/calendar`):
     asset's page, once on the Vault's Account tab. Both steps precede the new
     sections and passed on the rerun; the first had failed the same way twice
     before this work (November). Not explained yet.
+
+**The operations console** (migration `0032`, `GET /api/v1/operaciones/kyc/{cliente_id}`,
+`GET /api/v1/operaciones/spei/aclaraciones/{id}`, the richer clarification queue,
+`/admin/operaciones`):
+
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (27 suites), the new `tests/db/0032_consola_operaciones.sql` (34 checks) included.
+  The `0025` and `0028` suites now name the operator when they move a clarification
+  as `sc_spei`, as the backend does, with their checks unchanged. The new suite
+  covers:
+  - the staff trail: opening a clarification records a step without an operator;
+    `sc_spei` cannot move one without naming an operator, nor by naming a text that
+    is not an id, the client, a compliance officer or an id that does not exist,
+    and a refused attempt leaves no step; each accepted step keeps its operator, the
+    role and the note in force; a note refused by `0025` leaves no step; the schema
+    owner closes one without an operator and the step keeps its database user;
+  - the trail is immutable (no update, delete or truncate), no application role
+    writes it or runs its functions, only the SPEI operator and the auditor read
+    it, and the client's own security log still names no staff;
+  - the KYC reason: an operator cannot reject with a reason that names AML (in
+    Spanish or English) or calls the client a PEP, and a refused attempt leaves the
+    file as it was; a neutral reason is kept with its operator; rejections without
+    an operator are unchanged.
+- **Backend:** rustfmt and clippy `-D warnings` clean. 583 tests passed, 0 failed
+  (581 before):
+  - `tests/kyc.rs`: the operator reads the file they decide (identity,
+    declarations with the PEP answer, the account, thresholds, the provider's
+    result for the submission under review, the history oldest first) and never
+    the risk level, the compliance PEP flag or an alert; only an operator, 404 for
+    an unknown file; a reason naming AML is refused; a PEP approved with Low stays
+    `ALTO` without an error that would tell; the history names the operator, and a
+    closed file can still be read;
+  - `tests/aclaraciones.rs`: the queue carries the amount and direction, the
+    client, the reviewer and the 45-day target; the case carries the transfer as
+    the client sees it (a returned deposit's cause as a short code, never the
+    internal reason that names the blocked persons list) and every step with its
+    operator; a closed one leaves the queue but can still be read; only an
+    operator; nothing in the queue or the case gives away an AML matter.
+- **Frontend:** lint and typecheck clean; 497 unit tests passed (479 before: the
+  tiers a file allows, what blocks an approval, the text check with the database's
+  words and the console's, lengths as the database counts them, due dates and the
+  desk's counts, the operator error messages, the next states of a
+  clarification); `next build` succeeded (`/admin/operaciones`).
+- **End to end** (`aml-stack.sh`, fresh database, smoke then AML on the same stack
+  as in CI):
+  - `smoke.mjs`: 482 checks passed, with only its deliberate refusals in the
+    console. Its stand-in for the SPEI operator, two SQL statements that move the
+    client's clarification to review and to resolved, now names the seeded
+    operator as the backend does; without that, migration `0032` refused it
+    (`SC_ACLARACION_SIN_OPERADOR`), as it should.
+  - `aml.mjs`: 206 checks passed (176 before), with only the deliberate 4xx calls
+    in the console and no failed request. New:
+    - routing: a client opening `/admin/operaciones` lands on the dashboard and an
+      officer on `/admin/aml`, neither page calls an operator route, and both get
+      403 from it directly; an operator signing in lands on the console, and
+      `/admin/aml` sends them back to it;
+    - two clients declare being PEPs and wait in the queue (the PEP tile counts
+      them); the first file opens from its link with the declaration on top, High
+      is the only tier, and the approval sends High with the submission reviewed;
+      the file leaves the queue and the client is verified; the operator's file
+      carries no risk level, PEP flag, alert or freeze;
+    - the second: the database refuses a reason naming compliance (422
+      `KYC_MOTIVO`); the console flags "AML" and "compliance" as they are typed
+      and sends nothing; the "Unreadable INE" template rejects it, and the client
+      reads that reason, with no tipping-off word;
+    - the frozen client's clarification from phase 3 is on the desk, and neither
+      the drawer nor the API's case says anything of the freeze; starting the
+      review puts the operator's email on the staff trail; a note naming the
+      freeze is flagged and not sent, the database refuses one naming compliance
+      (422 `ACLARACION_NOTA`), and a neutral note resolves it; the client reads it
+      resolved with that note; the closed case opens read-only from its link; the
+      console made no `/api/v1/aml` request.
 
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI

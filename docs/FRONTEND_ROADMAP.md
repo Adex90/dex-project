@@ -466,10 +466,11 @@ what the module waits on. They do not change its scope.
     to resolved, the Security log, a phone) and AML e2e (a frozen client's
     tracker and clarification).
   - Left: checking the CEP automatically (Banxico publishes no API: the
-    backend would fetch the CEP and compare it), the clarifications queue
-    in the staff console (the API exists), a clarification for a deposit
-    that never reached us (no record to attach it to), and email notices
-    when a case changes.
+    backend would fetch the CEP and compare it), a clarification for a
+    deposit that never reached us (no record to attach it to), and email
+    notices when a case changes. Operators work the clarifications in the
+    operations console, `/admin/operaciones` (migration 0032, README
+    "Operations console").
 
 ## Phase 4: Identity, Security & KYC
 
@@ -508,11 +509,10 @@ what the module waits on. They do not change its scope.
     AML e2e.
   - Left: passports (the backend verifies INEs against the electoral
     registry only), a real identity and biometric provider instead of the
-    simulated one, a console screen for an operator to approve a PEP's file
-    (today `POST /api/v1/operaciones/kyc/{cliente_id}`), the agreements'
-    full legal text with a downloadable signed copy, and a way to collect
-    the declarations of clients verified before migration 0017, who have
-    none on file.
+    simulated one, the agreements' full legal text with a downloadable
+    signed copy, and a way to collect the declarations of clients verified
+    before migration 0017, who have none on file. Operators decide a PEP's
+    file in the operations console, `/admin/operaciones` (migration 0032).
 - [x] **19. Investor Profiling & Quizzes** (Gatekeeping Margin/Options tiers)
   - The Investor profile page, `/dashboard/investor-profile`
     (`components/investor-profile/`), in the sidebar's Account group and in

@@ -4,7 +4,11 @@
  * funds held, while the client sees nothing (no tipping off) -> officer 1
  * proposes a false positive -> officer 2 approves -> the client operates again.
  * Also: manual freeze, escalate, confirm, UIF folio, four-eyes requests, the
- * AUDITOR read-only and CLIENTE / OPERADOR locked out of the console. Under
+ * AUDITOR read-only and CLIENTE / OPERADOR locked out of the console, and the
+ * operator's own console (/admin/operaciones): a declared PEP approved with
+ * the High tier, a rejection whose tipping-off reason the console and the
+ * database refuse, and the frozen client's SPEI clarification reviewed and
+ * resolved without the operator ever seeing the freeze. Under
  * review, the client's watchlist, price targets and order history read and
  * work as anyone's (the Vault's Watchlist, the Orders page, an asset's Price
  * alerts card) and never say why, and so do the SPEI tracker and its
@@ -371,8 +375,11 @@ async function renderJpeg(page, label, hue) {
 async function renderDataUrl(page, label, hue) {
   return `data:image/jpeg;base64,${(await renderJpeg(page, label, hue)).toString("base64")}`;
 }
-/** Registers and verifies a client through the API (simulated provider), for the scenarios that need a second client. */
-async function apiOnboard(page, seed, email) {
+/**
+ * Registers and verifies a client through the API (simulated provider), for the scenarios that need a second client.
+ * With `pep`, the client declares being politically exposed: the database sends the file to an operator (EN_REVISION).
+ */
+async function apiOnboard(page, seed, email, { pep = false } = {}) {
   const id = sampleIdentity(seed % SAMPLE_IDENTITY_SPACE, todayInMexicoCity());
   const reg = await apiCall("POST", "/api/v1/auth/registro", {
     body: { tipo_persona: "FISICA", nombre: id.profile.nombres, apellido_paterno: id.profile.apellido_paterno, email, password: client.password },
@@ -391,14 +398,15 @@ async function apiOnboard(page, seed, email) {
       ine: { ...id.credential, frente: imgs[0], reverso: imgs[1] },
       selfie: { frames: imgs.slice(2) },
       consentimiento_biometrico: true,
-      declaraciones: { ocupacion: "Economista", origen_recursos: "SALARIO", declara_pep: false },
+      declaraciones: { ocupacion: pep ? "Diputada local" : "Economista", origen_recursos: "SALARIO", declara_pep: pep },
       contratos: {
         version: file.body.contratos_vigentes,
         documentos: ["CONTRATO_CUENTA", "AVISO_PRIVACIDAD", "DECLARACION_VERACIDAD"],
       },
     },
   });
-  if (ver.body?.resultado?.estado_kyc !== "VERIFICADO") throw new Error(`verificar ${email}: ${ver.status} ${JSON.stringify(ver.body).slice(0, 300)}`);
+  const expected = pep ? "EN_REVISION" : "VERIFICADO";
+  if (ver.body?.resultado?.estado_kyc !== expected) throw new Error(`verificar ${email}: ${ver.status} ${JSON.stringify(ver.body).slice(0, 300)}`);
   return { email, token, id: reg.body.sesion.cliente_id, clabe: reg.body.cuenta_ifpe.clabe, nombre: `${id.profile.nombres} ${id.profile.apellido_paterno}` };
 }
 
@@ -696,6 +704,7 @@ try {
     () => inspector.getByTestId("clarification-submit").click(),
   );
   await inspector.getByTestId("clarification-opened").waitFor({ timeout: 10_000 });
+  state.frozenClarification = await clarified.json().catch(() => null);
   const inspectorHits = [...(await inspector.innerText()).matchAll(TIP_OFF)].map((m) => m[0]);
   check(
     clarified.status() === 201 && inspectorHits.length === 0,
@@ -1275,14 +1284,45 @@ try {
   await shot(cp, "cliente-admin-blocked");
   const cliAml = await pageFetch(cp, "GET", "/api/v1/aml/alertas");
   check(cliAml.status === 403, `CLIENTE GET /aml/alertas answered ${cliAml.status}`);
+  const beforeOpsClient = traffic.length;
+  await cp.goto(`${BASE}/admin/operaciones`);
+  await cp.waitForURL("**/dashboard", { timeout: 15_000 }).catch(() => undefined);
+  check(
+    new URL(cp.url()).pathname === "/dashboard",
+    `CLIENTE opening /admin/operaciones is sent to their dashboard (at ${new URL(cp.url()).pathname})`,
+  );
+  check(
+    !traffic.slice(beforeOpsClient).some((e) => e.label === "client" && e.path.startsWith("/api/v1/operaciones")),
+    "CLIENTE page makes no /operaciones request",
+  );
+  const cliOps = await pageFetch(cp, "GET", "/api/v1/operaciones/kyc/pendientes");
+  check(cliOps.status === 403, `CLIENTE GET /operaciones/kyc/pendientes answered ${cliOps.status}`);
+  // A compliance officer opening it is sent to the compliance console.
+  const beforeOpsOfficer = traffic.length;
+  await o1.goto(`${BASE}/admin/operaciones`);
+  await o1.waitForURL("**/admin/aml", { timeout: 15_000 }).catch(() => undefined);
+  check(
+    new URL(o1.url()).pathname === "/admin/aml",
+    `officer 1 opening /admin/operaciones is sent to the compliance console (at ${new URL(o1.url()).pathname})`,
+  );
+  check(
+    !traffic.slice(beforeOpsOfficer).some((e) => e.label === "officer1" && e.path.startsWith("/api/v1/operaciones")),
+    "officer 1's page makes no /operaciones request",
+  );
+  const offOps = await pageFetch(o1, "GET", "/api/v1/operaciones/spei/aclaraciones");
+  check(offOps.status === 403, `CUMPLIMIENTO GET /operaciones/spei/aclaraciones answered ${offOps.status}`);
   await cp.goto(`${BASE}/dashboard/account`);
   await cp.getByTestId("vault-available").waitFor();
 
   const opCtx = await newContext("operator");
   const op = await opCtx.newPage();
   await uiLogin(op, OPERATOR);
-  await op.waitForTimeout(2500);
-  check(new URL(op.url()).pathname !== "/admin/aml", `OPERADOR sign-in does not reach the console (at ${new URL(op.url()).pathname})`);
+  await op.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
+  check(
+    new URL(op.url()).pathname === "/admin/operaciones",
+    `OPERADOR sign-in lands on the operations console (at ${new URL(op.url()).pathname})`,
+  );
+  await apiQuiet(op, "operator");
   const opSession = await apiLogin(OPERATOR);
   await op.evaluate((s) => {
     sessionStorage.setItem(
@@ -1294,10 +1334,259 @@ try {
   await op.goto(`${BASE}/admin/aml`);
   await op.getByText("This console is for compliance officers and auditors.").waitFor({ timeout: 10_000 }).catch(() => undefined);
   check((await op.getByText("This console is for compliance officers and auditors.").count()) > 0, "OPERADOR session opening /admin/aml gets the staff-only notice");
+  check((await op.getByRole("link", { name: "Open the operations console" }).count()) === 1, "the notice points the operator to their own console");
   check(!traffic.slice(beforeOp).some((e) => e.label === "operator" && e.path.startsWith("/api/v1/aml")), "OPERADOR page makes no /aml request");
   await shot(op, "operador-admin-blocked");
   const opAml = await pageFetch(op, "GET", "/api/v1/aml/resumen");
   check(opAml.status === 403, `OPERADOR GET /aml/resumen answered ${opAml.status}`);
+
+  // =========================================================================
+  phase("7b-operations-console");
+  // =========================================================================
+  // Two clients declare being politically exposed: the database sends both files to an operator.
+  state.pepA = await apiOnboard(op, runId + 2, `e2e-pep-a-${runId}@example.mx`, { pep: true });
+  state.pepB = await apiOnboard(op, runId + 3, `e2e-pep-b-${runId}@example.mx`, { pep: true });
+  const opToken = opSession.token;
+  const beforeOps = traffic.length;
+  await op.goto(`${BASE}/admin/operaciones`);
+  const kycRow = (id) => op.getByTestId("ops-kyc-row").and(op.locator(`[data-cliente-id="${id}"]`));
+  await kycRow(state.pepA.id)
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  check(
+    (await kycRow(state.pepA.id).count()) === 1 && (await kycRow(state.pepB.id).count()) === 1,
+    "both declared-PEP files are in the operator's KYC queue",
+  );
+  const pepTile = Number(await op.getByTestId("ops-stat-pep").textContent());
+  check(pepTile >= 2, `the summary counts the declared-PEP files (${pepTile})`);
+  await shot(op, "ops-kyc-queue");
+
+  // A: the case file shows the declaration first; for a declared PEP the tier is High and cannot be lowered.
+  await kycRow(state.pepA.id).getByTestId("ops-kyc-open").click();
+  const caseA = op
+    .getByTestId("ops-kyc-case")
+    .and(op.locator(`[data-cliente-id="${state.pepA.id}"][data-estado=EN_REVISION]`));
+  await caseA
+    .getByTestId("ops-kyc-provider")
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  check(
+    (await caseA.getByTestId("ops-kyc-pep-banner").count()) === 1,
+    "the case file opens with the client's PEP declaration on top",
+  );
+  check(
+    new URL(op.url()).searchParams.get("expediente") === state.pepA.id,
+    `the open file is in the URL (${op.url()})`,
+  );
+  await apiQuiet(op, "operator");
+  const caseRead = lastResponse(
+    (e) => e.label === "operator" && e.method === "GET" && e.path === `/api/v1/operaciones/kyc/${state.pepA.id}`,
+  );
+  check(
+    caseRead?.status === 200 &&
+      !/nivel_riesgo|es_pep|alerta|congel|cumplimiento|uif|sospech|preventiv/i.test(JSON.stringify(caseRead?.resBody)),
+    `the operator's case file carries no compliance determination (${caseRead?.status})`,
+    caseRead?.resBody,
+  );
+  await shot(op, "ops-kyc-case-pep");
+  await op.getByTestId("ops-kyc-mode-approve").click();
+  const highTier = op.getByRole("radio", { name: /^High/ });
+  const lowTier = op.getByRole("radio", { name: /^Low/ });
+  check(
+    (await highTier.isChecked()) && (await lowTier.isDisabled()),
+    "a declared PEP gets the High tier, which cannot be lowered",
+  );
+  await op.getByTestId("ops-kyc-approve").click();
+  await op.getByTestId("ops-kyc-confirm").waitFor({ timeout: 5_000 });
+  await shot(op, "ops-kyc-approve-confirm");
+  const approved = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/kyc/${state.pepA.id}`) && x.request().method() === "POST",
+    () => op.getByTestId("ops-kyc-confirm-button").click(),
+  );
+  const approvedBody = approved.request().postDataJSON();
+  check(
+    approved.status() === 200 &&
+      approvedBody?.estatus_kyc === "VERIFICADO" &&
+      approvedBody?.nivel_riesgo_pld === "ALTO" &&
+      typeof approvedBody?.verificacion_id === "string",
+    `the operator approves A with the High tier (${approved.status()} ${JSON.stringify(approvedBody)})`,
+  );
+  await op
+    .getByTestId("ops-notice")
+    .waitFor({ timeout: 10_000 })
+    .catch(() => undefined);
+  await kycRow(state.pepA.id)
+    .waitFor({ state: "detached", timeout: 15_000 })
+    .catch(() => undefined);
+  check((await kycRow(state.pepA.id).count()) === 0, "a decided file leaves the queue");
+  const meA = await apiCall("GET", "/api/v1/yo", { token: state.pepA.token });
+  check(meA.body?.estatus_kyc === "VERIFICADO", `client A is verified (${meA.body?.estatus_kyc})`);
+
+  // B: a reason that would tip the client off is refused by the database, and by the console as it is typed.
+  const reasonProbe = await apiCall("POST", `/api/v1/operaciones/kyc/${state.pepB.id}`, {
+    token: opToken,
+    body: { estatus_kyc: "RECHAZADO", motivo: "Rechazado por revisión de cumplimiento PLD." },
+  });
+  check(
+    reasonProbe.status === 422 && reasonProbe.body?.error?.codigo === "KYC_MOTIVO",
+    `the database refuses a rejection reason that names compliance (${reasonProbe.status} ${reasonProbe.body?.error?.codigo})`,
+  );
+  await kycRow(state.pepB.id).getByTestId("ops-kyc-open").click();
+  await op
+    .getByTestId("ops-kyc-case")
+    .and(op.locator(`[data-cliente-id="${state.pepB.id}"][data-estado=EN_REVISION]`))
+    .getByTestId("ops-kyc-provider")
+    .waitFor({ timeout: 15_000 });
+  await op.getByTestId("ops-kyc-mode-reject").click();
+  const opPosts = () => traffic.filter((e) => e.label === "operator" && e.method === "POST").length;
+  const postsBeforeReject = opPosts();
+  await op.getByTestId("ops-kyc-reason").fill("Your file is under compliance review for AML reasons.");
+  const reasonError =
+    (await op
+      .getByTestId("ops-kyc-reason-error")
+      .textContent()
+      .catch(() => null)) ?? "";
+  check(
+    /Remove/.test(reasonError) && /AML/.test(reasonError) && (await op.getByTestId("ops-kyc-reject").isDisabled()),
+    `a tipping-off reason is flagged as it is typed and cannot be sent (${reasonError})`,
+  );
+  await shot(op, "ops-kyc-reject-tipoff");
+  await op.getByRole("button", { name: "Unreadable INE" }).click();
+  const reasonText = await op.getByTestId("ops-kyc-reason").inputValue();
+  await op.getByTestId("ops-kyc-reject").click();
+  await op.getByTestId("ops-kyc-confirm").waitFor({ timeout: 5_000 });
+  const rejected = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/kyc/${state.pepB.id}`) && x.request().method() === "POST",
+    () => op.getByTestId("ops-kyc-confirm-button").click(),
+  );
+  check(
+    rejected.status() === 200 &&
+      rejected.request().postDataJSON()?.motivo === reasonText &&
+      opPosts() === postsBeforeReject + 1,
+    `B is rejected with the neutral reason, the only POST sent (${rejected.status()})`,
+  );
+  const fileB = await apiCall("GET", "/api/v1/kyc/expediente", { token: state.pepB.token });
+  check(
+    fileB.body?.estado_kyc === "RECHAZADO" &&
+      fileB.body?.motivo_rechazo === reasonText &&
+      [...reasonText.matchAll(TIP_OFF)].length === 0,
+    `client B reads the neutral reason (${fileB.body?.estado_kyc}: ${fileB.body?.motivo_rechazo})`,
+  );
+
+  // The SPEI desk: the clarification the frozen client opened in phase 3 reads as anyone's.
+  const frozenKey = state.frozenClarification?.tracking_key;
+  await op.getByTestId("ops-tab-aclaraciones").click();
+  await op.waitForURL(/tab=aclaraciones/, { timeout: 10_000 }).catch(() => undefined);
+  const deskRow = op.getByTestId("ops-clarification-row").and(op.locator(`[data-clave="${frozenKey}"]`));
+  await deskRow.waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check((await deskRow.count()) === 1, `the frozen client's clarification is on the desk (${frozenKey})`);
+  await shot(op, "ops-clarifications-desk");
+  await deskRow.getByTestId("ops-clarification-open").click();
+  const opsCase = op.getByTestId("ops-clarification-case");
+  await opsCase.and(op.locator("[data-estado=ABIERTA]")).waitFor({ timeout: 15_000 });
+  const caseId = await opsCase.getAttribute("data-id");
+  const OPS_LEAK =
+    /\b(frozen|freez\w*|congel\w*|alerts?|alerta\w*|suspicious|sospech\w*|UIF|PLD|AML|restrict\w*|preventiv\w*|retenid\w*|compliance)\b/gi;
+  await apiQuiet(op, "operator");
+  const caseLeaks = [...(await opsCase.innerText()).matchAll(OPS_LEAK)].map((m) => m[0]);
+  const clarificationRead = lastResponse(
+    (e) => e.label === "operator" && e.method === "GET" && e.path === `/api/v1/operaciones/spei/aclaraciones/${caseId}`,
+  );
+  check(
+    caseLeaks.length === 0 &&
+      !/aml|pld|alerta|cumplimiento|uif|sospech|congel|preventiv|riesgo|retenid/i.test(
+        JSON.stringify(clarificationRead?.resBody),
+      ),
+    `the operator's view of the frozen client's clarification says nothing of the freeze (${caseLeaks.join(", ") || "none"})`,
+    caseLeaks,
+  );
+  await shot(op, "ops-clarification-case");
+  const started = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/spei/aclaraciones/${caseId}`) && x.request().method() === "POST",
+    () => op.getByTestId("ops-clarification-start").click(),
+  );
+  await opsCase
+    .and(op.locator("[data-estado=EN_REVISION]"))
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  const trailText =
+    (await op
+      .getByTestId("ops-clarification-trail")
+      .innerText()
+      .catch(() => "")) ?? "";
+  check(
+    started.status() === 200 && /operador@synthetic\.mx/.test(trailText),
+    `the review starts with the operator's email on the staff trail (${started.status()})`,
+  );
+  await op.getByRole("radio", { name: /^Resolved/ }).check();
+  await op.getByTestId("ops-clarification-note").fill("Your transfer was frozen during a compliance review.");
+  const noteError =
+    (await op
+      .getByTestId("ops-clarification-note-error")
+      .textContent()
+      .catch(() => null)) ?? "";
+  check(
+    /Remove/.test(noteError) &&
+      /frozen/.test(noteError) &&
+      (await op.getByTestId("ops-clarification-close").isDisabled()),
+    `a tipping-off note is flagged as it is typed and cannot be sent (${noteError})`,
+  );
+  await shot(op, "ops-clarification-note-tipoff");
+  const noteProbe = await apiCall("POST", `/api/v1/operaciones/spei/aclaraciones/${caseId}`, {
+    token: opToken,
+    body: { estado: "RESUELTA", nota: "Se retuvo por una alerta de cumplimiento." },
+  });
+  check(
+    noteProbe.status === 422 && noteProbe.body?.error?.codigo === "ACLARACION_NOTA",
+    `the database refuses a note that names compliance (${noteProbe.status} ${noteProbe.body?.error?.codigo})`,
+  );
+  const neutralNote =
+    "We confirmed the details of this deposit with the sending bank; they match the transfer's CEP receipt.";
+  await op.getByTestId("ops-clarification-note").fill(neutralNote);
+  check(await op.getByTestId("ops-clarification-close").isEnabled(), "a neutral note can be sent");
+  await op.getByTestId("ops-clarification-close").click();
+  await op.getByTestId("ops-clarification-confirm").waitFor({ timeout: 5_000 });
+  const closedCase = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/spei/aclaraciones/${caseId}`) && x.request().method() === "POST",
+    () => op.getByTestId("ops-clarification-confirm-button").click(),
+  );
+  check(closedCase.status() === 200, `the clarification is resolved (${closedCase.status()})`);
+  await op
+    .getByTestId("ops-notice")
+    .waitFor({ timeout: 10_000 })
+    .catch(() => undefined);
+  const clientSide = await pageFetch(cp, "GET", "/api/v1/wealth/spei/disputes");
+  const resolved = (clientSide.body?.clarifications ?? []).find((c) => c.clarification_id === caseId);
+  check(
+    resolved?.status === "resolved" && resolved?.resolution_note === neutralNote,
+    `the client reads the clarification resolved with the operator's note (${resolved?.status})`,
+    resolved,
+  );
+  // A closed clarification opens from its link, read-only.
+  await op.goto(`${BASE}/admin/operaciones?tab=aclaraciones&aclaracion=${caseId}`);
+  await op
+    .getByTestId("ops-clarification-closed")
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  check(
+    (
+      (await op
+        .getByTestId("ops-clarification-closed")
+        .textContent()
+        .catch(() => null)) ?? ""
+    ).includes(neutralNote) && (await op.getByTestId("ops-clarification-start").count()) === 0,
+    "a closed clarification opens from its link, read-only, with the note",
+  );
+  await shot(op, "ops-clarification-closed");
+  check(
+    !traffic.slice(beforeOps).some((e) => e.label === "operator" && e.path.startsWith("/api/v1/aml")),
+    "the operations console makes no /aml request",
+  );
+  await op.keyboard.press("Escape");
 
   // =========================================================================
   phase("8-officer2-approves");

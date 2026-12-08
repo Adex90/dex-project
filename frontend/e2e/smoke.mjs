@@ -1162,15 +1162,21 @@ try {
       await page.keyboard.press("Escape");
       await inspector.waitFor({ state: "detached" });
 
-      // Our team reviews and resolves it (the SPEI operator's role): the client sees each step and the note.
+      // Our team reviews and resolves it: the client sees each step and the note. The operations console
+      // (e2e/aml.mjs drives it) does this as the SPEI operator's role, naming the operator for the staff trail
+      // (migration 0032); the test does the same in SQL, so that it does not enroll the operator's authenticator.
       const clarificationId = sql(
         `SELECT a.id FROM ifpe.aclaraciones_spei a JOIN kyc.clientes k ON k.id = a.cliente_id WHERE k.email = '${email}' AND a.numero = 1`,
       ).trim();
+      const asOperator = (statement) =>
+        sql(
+          `SELECT set_config('sc.operador_id', c.cliente_id::text, true) FROM kyc.credenciales c JOIN kyc.clientes k ON k.id = c.cliente_id WHERE c.rol = 'OPERADOR' AND k.email = 'operador@synthetic.mx'; SET ROLE sc_spei; ${statement}`,
+        );
       const resolution = "The receiving bank confirmed the credit to your account. No further action is needed.";
-      sql(`SET ROLE sc_spei; UPDATE ifpe.aclaraciones_spei SET estado = 'EN_REVISION' WHERE id = '${clarificationId}'`);
+      asOperator(`UPDATE ifpe.aclaraciones_spei SET estado = 'EN_REVISION' WHERE id = '${clarificationId}'`);
       await withdrawalListed.getByTestId("clarification-status").and(page.locator("[data-status=in_review]")).waitFor();
-      sql(
-        `SET ROLE sc_spei; UPDATE ifpe.aclaraciones_spei SET estado = 'RESUELTA', nota_resolucion = '${resolution}' WHERE id = '${clarificationId}'`,
+      asOperator(
+        `UPDATE ifpe.aclaraciones_spei SET estado = 'RESUELTA', nota_resolucion = '${resolution}' WHERE id = '${clarificationId}'`,
       );
       await withdrawalListed.getByTestId("clarification-status").and(page.locator("[data-status=resolved]")).waitFor();
       check(true, "the row follows the clarification live: in review, then resolved");

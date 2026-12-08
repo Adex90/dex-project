@@ -266,9 +266,10 @@ agreements. Clients do it in the dashboard, at `/dashboard/verify`.
   verifies such a file: an approving provider result sends it to review
   (`EN_REVISION`, with a warning the client sees), and the database refuses
   `VERIFICADO` for it unless an operator decides
-  (`POST /operaciones/kyc/{id}`). On verification the client is marked PEP
-  and its risk level becomes `ALTO`, which the AML engine weighs; the AML
-  log records `RIESGO_CLIENTE_ELEVADO`.
+  (`POST /operaciones/kyc/{id}`, from the operations console: "Operations
+  console" below). On verification the client is marked PEP and its risk
+  level becomes `ALTO`, which the AML engine weighs; the AML log records
+  `RIESGO_CLIENTE_ELEVADO`.
 - **The wizard** (`frontend/src/app/dashboard/verify`), where the KYC
   banner's "Complete verification" leads (`/auth/onboarding` redirects to
   it), in four steps under a gold progress bar:
@@ -1553,9 +1554,11 @@ Roadmap item 17.
     transfer that is not the client's.
   - A frozen client opens clarifications like anyone: they move no money,
     and refusing would tell.
-- **The SPEI operator** (`sc_spei`, with MFA):
+- **The SPEI operator** (`sc_spei`, with MFA), in the operations console
+  ("Operations console" below):
   `GET /api/v1/operaciones/spei/aclaraciones` lists the active ones, oldest
-  first. `POST /api/v1/operaciones/spei/aclaraciones/{id}`
+  first, and `GET /api/v1/operaciones/spei/aclaraciones/{id}` reads one with
+  its transfer and staff trail. `POST /api/v1/operaciones/spei/aclaraciones/{id}`
   `{"estado": "EN_REVISION" | "RESUELTA" | "RECHAZADA", "nota"?}` moves one
   (the note is required to close); 409 `ACLARACION_CERRADA` or
   `ACLARACION_TRANSICION`.
@@ -1600,11 +1603,12 @@ Roadmap item 17.
   `frontend/src/lib/transfers.test.ts`, `frontend/src/store/transfers.test.ts`,
   `frontend/e2e/smoke.mjs` (a real deposit's CEP, a withdrawal settling
   live, a clarification from opened to resolved, a phone) and
-  `frontend/e2e/aml.mjs` (a frozen client).
+  `frontend/e2e/aml.mjs` (a frozen client, whose clarification an operator
+  resolves in the operations console).
 - Left: checking the CEP automatically (Banxico publishes no API: the
-  backend would fetch the CEP and compare it), the clarifications queue in
-  the staff console (the API exists), a clarification for a deposit that
-  never reached us (no record to attach it to), and email notices.
+  backend would fetch the CEP and compare it), a clarification for a deposit
+  that never reached us (no record to attach it to), and email notices. The
+  staff side is the operations console (migration `0032`).
 
 ## Proof of Reserve: positions and the Solvency Explorer (migration `0018`)
 
@@ -2276,6 +2280,113 @@ Tests: `tests/db/0031_eventos_corporativos.sql`,
 smoke (the list against the API, the client's maturity against the
 database, the filter, the asset's dates, a phone) and AML e2e.
 
+## Operations console (migration `0032`)
+
+The back office's two human queues in a staff console of their own,
+`/admin/operaciones`: the KYC files a person must decide (a declared PEP, a
+provider result that asks for review) and the clients' SPEI clarifications
+(LTOSF art. 23). It works through the operator routes that already moved
+them, plus two reads. Operators have no AML access, and nothing here shows
+a compliance determination.
+
+- **Access.** The console is for `OPERADOR` users. A client who opens it is
+  sent to their dashboard and compliance staff to `/admin/aml`; an operator
+  lands on it after signing in, and the staff notices of `/dashboard` and
+  `/admin/aml` link to it. The API repeats the rule: every route is operator
+  only, with the second factor (403; `MFA_REQUERIDO` for a staff session
+  without it). A 401 ends on the sign-in page with the "session expired"
+  notice.
+- **KYC & PEP reviews** (the first tab):
+  - `GET /api/v1/operaciones/kyc/pendientes`: the files in `EN_REVISION`,
+    oldest submission first, with the provider's result for the submission
+    on file.
+  - **New:** `GET /api/v1/operaciones/kyc/{cliente_id}`: the file for the
+    decision. The declared identity (name, CURP, RFC, birth, nationality,
+    address, the INE's voter key, CIC, citizen identifier and years), the
+    declarations (occupation, source of funds, PEP) and the agreements
+    accepted, the account's status and level, the thresholds
+    (`umbral_score_minimo`, `umbral_revision`, `max_intentos`), every
+    provider result, latest first (at most 50, without the evidence, the
+    signature or the raw response; the one under review is `en_curso`), and
+    the history (oldest first: each step with its database role and, for a
+    decision, the operator's email and reason). Never the compliance
+    determination: no risk level, no compliance PEP flag, no alerts.
+  - Approve: `POST /api/v1/operaciones/kyc/{cliente_id}`
+    `{"estatus_kyc": "VERIFICADO", "verificacion_id", "nivel_riesgo_pld": "BAJO" | "MEDIO" | "ALTO"}`.
+    The `verificacion_id` is the submission the operator reviewed; if the
+    client submitted again meanwhile, 409 `KYC_DICTAMEN_DESACTUALIZADO` and
+    the console reloads the file. The database still refuses a submission
+    below `umbral_revision` or with a failed check, and a declared PEP
+    becomes PEP at `ALTO` whatever the tier sent (`0017`), so the console
+    offers High alone for one and lists why a file cannot be approved. A
+    client already flagged PEP keeps `ALTO` silently: an error would tell
+    the operator that compliance flagged them.
+  - Reject: the same route with `{"estatus_kyc": "RECHAZADO", "motivo"}`.
+    The client reads the reason on their verification page, so it follows
+    the rule of the clarification notes (`ifpe.nota_neutral`, `0025`): **new
+    in `0032`**, the database refuses a reason that names AML, PLD, the UIF,
+    a PEP, compliance, a freeze, an alert, a suspicion, an investigation, a
+    risk, a hold or an unusual operation (422 `KYC_MOTIVO`). Rejections
+    without an operator (the provider's fixed texts) are unchanged.
+- **SPEI clarifications** (`?tab=aclaraciones`):
+  - `GET /api/v1/operaciones/spei/aclaraciones`: the active ones, oldest
+    first, now with the transfer's amount and direction, the client's name
+    and email, the operator who started the review and the answer's target
+    date (`vence_en`: 45 days after opening).
+  - **New:** `GET /api/v1/operaciones/spei/aclaraciones/{id}`: one
+    clarification, open or closed, with its transfer as the client sees it
+    (the same masked counterparty and Banxico's cause as a short code, never
+    the internal reasons, which can name the blocked persons list) and the
+    staff trail (`pasos`).
+  - `POST /api/v1/operaciones/spei/aclaraciones/{id}`: `EN_REVISION`, then
+    `RESUELTA` or `RECHAZADA` with the note (an open one can close at once);
+    422 `ACLARACION_NOTA`, 409 `ACLARACION_TRANSICION` or
+    `ACLARACION_CERRADA`.
+- **The staff trail** (`ifpe.aclaraciones_pasos`): immutable, one row per
+  step (the opening and each change of state) with both states, the note
+  after the step, the operator and the database role. Only a trigger writes
+  it, in the step's own transaction. The operator's transaction names the
+  operator (`sc.operador_id`, as the KYC decision already did), and the
+  database refuses a change by the SPEI operator's role without one
+  (`SC_ACLARACION_SIN_OPERADOR`, a 500 `INTEGRIDAD`: the backend always names
+  one). Steps from before the migration come from the client's security
+  log, without an operator. The SPEI operator and the auditor read it; the
+  client still sees their own steps, without the staff.
+- **No tipping off, here too.** A rejection reason and a clarification note
+  are checked as they are typed against the database's words and the ones
+  it does not catch (laundering, illicit funds, terrorism, sanctions, OFAC
+  and the blocked persons list, monitoring, restrictions): the console names
+  each word to remove and will not send the text. Neutral templates per
+  outcome start a text. A frozen client's clarification reads like anyone's.
+- **The UI** (`frontend/src/app/admin/operaciones`,
+  `frontend/src/components/admin/ops/`), Sovereign Gold: six tiles (files in
+  review, declared PEP, clarifications open, in review, due within 7 days,
+  overdue); both queues polled every 30 s (paused while the tab is hidden,
+  backing off after an error) with search and filters; a drawer per case,
+  linkable (`?expediente=`, `?aclaracion=`). The KYC drawer opens with the
+  PEP declaration, then the provider's similarity against both thresholds,
+  each check (with what the INE read next to what was declared), the
+  identity, the declarations and the history. The clarification drawer
+  shows the client's request, the transfer (clave de rastreo with copy, the
+  settlement steps, Banxico's CEP link), the staff trail and the answer.
+  Approving, rejecting and closing ask for confirmation (starting a review
+  does not); phones get cards instead of tables.
+  `frontend/src/lib/operations.ts` holds the console's rules (the tiers
+  allowed, what blocks an approval, the text check, the due dates, the
+  errors' English) and `frontend/src/types/operations.ts` the operator's
+  JSON, in Spanish like the compliance console's.
+
+Tests: `tests/db/0032_consola_operaciones.sql`, `backend/tests/kyc.rs`,
+`backend/tests/aclaraciones.rs`, `frontend/src/lib/operations.test.ts`, and
+`frontend/e2e/aml.mjs`: each role's routing, a declared PEP approved at High,
+a tipping-off rejection reason refused by the console and the database, and
+the frozen client's clarification reviewed and resolved without a word of
+the freeze.
+
+Left: compliance-approved templates and a second approval for notes to
+clients under review (DEPLOYMENT.md §12, risk 44), reminders outside the
+console, and passkeys for staff.
+
 ## Layout
 
 ```
@@ -2291,7 +2402,8 @@ backend/      Rust: axum + sqlx + tokio
   src/boveda/            Sovereign Vault: snapshot, LISTEN/NOTIFY fan-out, WebSocket
   src/routes/            HTTP API (/api/v1)
 frontend/     Next.js app: the client dashboard (tabs Vault, Discover, Account, Invest, Reserve) with identity verification,
-              the compliance console; "Sovereign Gold" theme tokens in src/app/globals.css
+              the compliance console (/admin/aml) and the operations console (/admin/operaciones);
+              "Sovereign Gold" theme tokens in src/app/globals.css
 tests/db/     SQL invariant tests for the schema
 terraform/    AWS reference architecture (VPC, RDS, ECS Fargate, ALB + WAF)
 nginx/        TLS edge for the single-host deployment
@@ -2336,7 +2448,8 @@ psql "$EMPTY_DATABASE_URL" -f tests/db/0017_kyc_declaraciones.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0018_reserva_posiciones.sql
 cd frontend && npm test && npm run build
 FRONTEND_URL=http://localhost:3000 node e2e/smoke.mjs   # needs backend (MODO_DEMO=true) + next start
-# AML/PLD console against the real stack (structuring -> freeze -> four-eyes unfreeze, roles, no tipping off):
+# AML/PLD and operations consoles against the real stack (structuring -> freeze -> four-eyes unfreeze, roles,
+# an operator's KYC/PEP decisions and SPEI clarifications, no tipping off):
 cd frontend && e2e/aml-stack.sh start && node e2e/aml.mjs; e2e/aml-stack.sh stop
 ```
 
@@ -2526,7 +2639,8 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET, POST | `/api/v1/kyc/beneficiarios` | client: the legal beneficiaries on record, their versions and the chain check; POST saves the whole designation on top of `version_base` (201; 409 if another session saved first; 403 `STEP_UP_REQUERIDO` without a step-up window) |
 | POST | `/api/v1/kyc/webhook` | biometric provider (HMAC signature `X-Kyc-Firma`) |
 | GET | `/api/v1/operaciones/kyc/pendientes` | operator: files awaiting human review |
-| POST | `/api/v1/operaciones/kyc/{cliente_id}` | operator: verify / reject (with reason) / reopen, risk level (not lowered while the client is under AML review); answers the client projection, without risk fields; an empty dictamen is 400 |
+| GET | `/api/v1/operaciones/kyc/{cliente_id}` | operator: the file for the decision (declared identity, declarations, provider results, thresholds, history); no compliance determination |
+| POST | `/api/v1/operaciones/kyc/{cliente_id}` | operator: verify (the submission reviewed: 409 `KYC_DICTAMEN_DESACTUALIZADO` if another came) / reject (with a reason the client reads: 422 `KYC_MOTIVO` if it is not neutral) / reopen, risk level (not lowered while the client is under AML review); answers the client projection, without risk fields; an empty dictamen is 400 |
 | GET | `/api/v1/tablero` | client: vault + investment + live reserve |
 | GET | `/api/v1/vault` | client: Sovereign Vault snapshot (balance, reserve proof, holdings) |
 | GET | `/api/v1/vault/ws` | client: Sovereign Vault real-time channel (WebSocket, subprotocol `sc.vault.v1`) |
@@ -2580,7 +2694,8 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/operaciones/spei/recibidos/{id}/anulacion` | operator: void a wrong manual SPEI entry and free its identity |
 | POST | `/api/v1/operaciones/spei/enviados/{id}/reembolso` | operator: refund an order in manual review that the provider never received |
 | POST | `/api/v1/operaciones/spei/en-revision/{id}/descarte` | operator: discard a held SPEI notification as a duplicate (no money moves) |
-| GET | `/api/v1/operaciones/spei/aclaraciones` | operator: the active SPEI clarifications, oldest first |
+| GET | `/api/v1/operaciones/spei/aclaraciones` | operator: the active SPEI clarifications, oldest first (amount, client, reviewer, 45-day target) |
+| GET | `/api/v1/operaciones/spei/aclaraciones/{id}` | operator: one clarification with its transfer as the client sees it and the staff trail |
 | POST | `/api/v1/operaciones/spei/aclaraciones/{id}` | operator: a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing needs a neutral note the client reads) |
 | POST | `/api/v1/operaciones/...` | operator: holds (shown to the client as neutral `ret:`/`lib:` entries), KYC, capital |
 | GET/POST | `/api/v1/aml/...` | compliance officer (auditor read-only): AML/PLD console, see above |
@@ -2588,7 +2703,8 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 Full table in `backend/src/routes/mod.rs`.
 
 **Roles.** `CLIENTE` (own account), `OPERADOR` (back office: SPEI entries,
-holds, KYC review, loans; **no AML access**), `AUDITOR` (Proof of Reserve and
+holds, KYC review, loans, SPEI clarifications; the operations console;
+**no AML access**), `AUDITOR` (Proof of Reserve and
 ledger audit; read-only on `/api/v1/aml`) and `CUMPLIMIENTO` (compliance
 officer: the AML/PLD console under `/api/v1/aml`). Unfreezing a client,
 releasing AML holds and changing risk rules need a second officer (four-eyes,
