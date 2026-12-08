@@ -11,9 +11,12 @@
 //!   caja; se crea el contrato de mutuo con `hash_terminos` y se registra
 //!   `APORTACION_MUTUO`. Ambos movimientos se referencian mutuamente.
 //!
-//! **Liquidación** ([`liquidar`]): al vencimiento, principal + intereses
-//! regresan a la bóveda. No existe retiro anticipado (lo impide también un
-//! trigger) y no se liquida un mutuo que aún fondea cartera viva.
+//! **Liquidación** ([`liquidar`]): al vencimiento, el principal y el interés
+//! neto regresan a la bóveda. El ISR del interés (LISR art. 54) se retiene de
+//! la cuenta del cliente y se queda en la caja como ISR por enterar
+//! (`RETENCION_ISR`, `sofom.isr_retenido`; migración 0033). No existe retiro
+//! anticipado (lo impide también un trigger) y no se liquida un mutuo que aún
+//! fondea cartera viva.
 //!
 //! El rol `sc_puente` no tiene privilegios sobre `sofom.creditos` ni
 //! `sofom.asignaciones_fondeo`: este módulo no puede originar préstamos.
@@ -30,7 +33,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{bloquear_caja, insertar_tx_sofom, tasas, NuevaTxSofom};
+use super::{bloquear_caja, insertar_tx_sofom, isr, tasas, NuevaTxSofom};
 use crate::{
     aml::{self, Canal, Contraparte, Decision, Operacion},
     config::ConfigAml,
@@ -175,7 +178,15 @@ pub struct SolicitudMutuo {
 pub struct ResultadoMutuo {
     pub contrato: ContratoMutuo,
     pub terminos: TerminosMutuo,
+    /// Interés bruto al vencimiento (ACT/360).
     pub interes_al_vencimiento: Decimal,
+    /// El ISR que se retendrá de ese interés al liquidar (LISR art. 54; proyección).
+    pub isr_al_vencimiento: Decimal,
+    /// `interes_al_vencimiento - isr_al_vencimiento`.
+    pub interes_neto_al_vencimiento: Decimal,
+    /// `false`: algún ejercicio del plazo aún no tiene tasa publicada y el ISR
+    /// se proyectó con la última; el monto final se fija al liquidar.
+    pub isr_tasa_publicada: bool,
     pub tx_ifpe: TransaccionIfpe,
     pub tx_sofom: TransaccionSofom,
     pub idempotente: bool,
@@ -339,16 +350,31 @@ async fn invertir_tx(pool: &PgPool, s: &SolicitudMutuo, monto: Decimal, tasa: De
     )
     .await?;
 
+    let interes = tasas::interes(contrato.principal, contrato.tasa_anual, contrato.plazo_dias);
+    let isr = proyeccion_isr(&mut tx, &contrato, interes).await?;
     tx.commit().await?;
 
     Ok(ResultadoMutuo {
-        interes_al_vencimiento: tasas::interes(contrato.principal, contrato.tasa_anual, contrato.plazo_dias),
+        interes_al_vencimiento: interes,
+        isr_al_vencimiento: isr.isr,
+        interes_neto_al_vencimiento: interes - isr.isr,
+        isr_tasa_publicada: isr.tasa_publicada,
         contrato,
         terminos,
         tx_ifpe,
         tx_sofom,
         idempotente: false,
     })
+}
+
+/// El ISR que se retendrá al vencimiento (sin tasa estricta: un ejercicio
+/// futuro sin tasa se proyecta con la última publicada y queda marcado).
+async fn proyeccion_isr(tx: &mut Tx, c: &ContratoMutuo, interes: Decimal) -> AppResult<isr::Proyeccion> {
+    if interes <= Decimal::ZERO {
+        return Ok(isr::Proyeccion { isr: dinero::con_escala(Decimal::ZERO), tasa_publicada: true });
+    }
+    let tramos = isr::tramos(tx, c.fecha_inicio, c.plazo_dias, false).await?;
+    Ok(isr::Proyeccion::de(c.principal, &tramos, interes))
 }
 
 async fn reconstruir_inversion(tx: &mut Tx, previa: TransaccionIfpe, plazo_dias: i32) -> AppResult<ResultadoMutuo> {
@@ -367,9 +393,14 @@ async fn reconstruir_inversion(tx: &mut Tx, previa: TransaccionIfpe, plazo_dias:
         .bind(previa.ref_movimiento_espejo)
         .fetch_one(&mut **tx)
         .await?;
+    let interes = tasas::interes(contrato.principal, contrato.tasa_anual, contrato.plazo_dias);
+    let isr = proyeccion_isr(tx, &contrato, interes).await?;
     Ok(ResultadoMutuo {
         terminos: verificar_terminos(&contrato)?,
-        interes_al_vencimiento: tasas::interes(contrato.principal, contrato.tasa_anual, contrato.plazo_dias),
+        interes_al_vencimiento: interes,
+        isr_al_vencimiento: isr.isr,
+        interes_neto_al_vencimiento: interes - isr.isr,
+        isr_tasa_publicada: isr.tasa_publicada,
         contrato,
         tx_ifpe: previa,
         tx_sofom,
@@ -384,7 +415,13 @@ async fn reconstruir_inversion(tx: &mut Tx, previa: TransaccionIfpe, plazo_dias:
 #[derive(Debug, Clone, Serialize)]
 pub struct ResultadoLiquidacion {
     pub contrato: ContratoMutuo,
+    /// Interés bruto (los términos aceptados, ACT/360).
     pub interes: Decimal,
+    /// ISR del interés, retenido sobre el capital (LISR art. 54), a 10^-8.
+    pub isr: Decimal,
+    /// `interes - isr`: lo que el cliente recibe de interés.
+    pub interes_neto: Decimal,
+    /// `principal + interes_neto`: lo que regresa a la bóveda.
     pub total_retornado: Decimal,
     pub tx_ifpe: TransaccionIfpe,
     pub movimientos_sofom: Vec<TransaccionSofom>,
@@ -448,15 +485,29 @@ async fn liquidar_tx(pool: &PgPool, contrato_id: Uuid, solicitante: Option<Uuid>
     verificar_terminos(&contrato)?;
 
     let interes = tasas::interes(contrato.principal, contrato.tasa_anual, contrato.plazo_dias);
-    let total = contrato.principal + interes;
+    // ISR retenido (LISR art. 54): sobre el capital, con la tasa de la LIF de
+    // cada ejercicio del plazo. Un ejercicio sin tasa publicada detiene la
+    // liquidación (ISR_TASA_NO_PUBLICADA): la tasa nunca se supone. Sin
+    // interés no hay retención (la base de datos aplica la misma regla).
+    let retenido = if interes > Decimal::ZERO {
+        let tramos = isr::tramos(&mut tx, contrato.fecha_inicio, contrato.plazo_dias, true).await?;
+        isr::retencion(contrato.principal, &tramos, interes)
+    } else {
+        Decimal::ZERO
+    };
+    let interes_neto = interes - retenido;
+    let total = contrato.principal + interes_neto;
     // El efectivo que respalda a los DEMÁS inversionistas (su principal que no
-    // está prestado, incluido el que los acreditados ya devolvieron) no se
-    // toca: el interés sale del capital propio de la SOFOM. Usar el dinero de
-    // otro inversionista sería prestar corto para pagar largo. La base de
-    // datos aplica la misma fórmula al COMMIT (sofom.requerido_liquidez).
+    // está prestado, incluido el que los acreditados ya devolvieron) y el ISR
+    // retenido por enterar no se tocan: el interés sale del capital propio de
+    // la SOFOM. Usar el dinero de otro inversionista sería prestar corto para
+    // pagar largo. La base de datos aplica la misma fórmula al COMMIT
+    // (sofom.requerido_liquidez). El ISR de este contrato se queda en la caja
+    // y pasa a ser parte de lo requerido, así que la caja debe cubrir el
+    // principal y el interés bruto.
     let requerido_otros: Decimal =
         sqlx::query_scalar("SELECT sofom.requerido_liquidez($1)").bind(contrato.id).fetch_one(&mut *tx).await?;
-    if caja.saldo - total < requerido_otros {
+    if caja.saldo - (contrato.principal + interes) < requerido_otros {
         return Err(AppError::negocio(
             "LIQUIDEZ_SOFOM_INSUFICIENTE",
             "la SOFOM no tiene capital propio suficiente para pagar el interés de este mutuo; \
@@ -551,6 +602,36 @@ async fn liquidar_tx(pool: &PgPool, contrato_id: Uuid, solicitante: Option<Uuid>
             .await?,
         );
     }
+    if retenido > Decimal::ZERO {
+        // El ISR sale de la cuenta del cliente y se queda en la caja: la base
+        // de datos recalcula el monto, abre el renglón inmutable de la cuenta
+        // por pagar (sofom.isr_retenido) y al cerrar el contrato verifica que
+        // la bóveda reciba exactamente principal + interés − ISR.
+        sqlx::query("UPDATE sofom.cuentas SET saldo_disponible = saldo_disponible - $1 WHERE id = $2")
+            .bind(retenido)
+            .bind(cuenta_sofom.id)
+            .execute(&mut *tx)
+            .await?;
+        let concepto_isr = format!("ISR del interés, LISR art. 54 (mutuo folio {})", contrato.folio);
+        movimientos.push(
+            insertar_tx_sofom(
+                &mut tx,
+                NuevaTxSofom {
+                    id: Uuid::new_v4(),
+                    tipo: TipoTxSofom::RetencionIsr,
+                    cuenta: Some(cuenta_sofom.id),
+                    contrato: Some(contrato.id),
+                    credito: None,
+                    caja: None,
+                    monto: retenido,
+                    concepto: Some(&concepto_isr),
+                    clave: &clave_liquidacion(contrato_id, "isr"),
+                    espejo: None,
+                },
+            )
+            .await?,
+        );
+    }
     sqlx::query("UPDATE sofom.caja SET saldo = saldo - $1 WHERE id = $2")
         .bind(total)
         .bind(caja.id)
@@ -585,10 +666,18 @@ async fn liquidar_tx(pool: &PgPool, contrato_id: Uuid, solicitante: Option<Uuid>
             .fetch_one(&mut *tx)
             .await?;
     tx.commit().await?;
-    tracing::info!(contrato = %contrato.id, folio = contrato.folio, %total, "mutuo liquidado y retornado a la IFPE");
+    tracing::info!(
+        contrato = %contrato.id,
+        folio = contrato.folio,
+        %total,
+        isr = %retenido,
+        "mutuo liquidado y retornado a la IFPE"
+    );
     Ok(ResultadoLiquidacion {
         contrato,
         interes,
+        isr: retenido,
+        interes_neto,
         total_retornado: total,
         tx_ifpe,
         movimientos_sofom: movimientos,
@@ -612,8 +701,12 @@ async fn reconstruir_liquidacion(
     .bind(format!("sistema:liquidacion:{contrato_id}:%"))
     .fetch_all(&mut **tx)
     .await?;
+    let retenido =
+        movimientos.iter().filter(|m| m.tipo == TipoTxSofom::RetencionIsr).fold(Decimal::ZERO, |a, m| a + m.monto);
     Ok(ResultadoLiquidacion {
         interes: contrato.interes_pagado,
+        isr: dinero::con_escala(retenido),
+        interes_neto: dinero::con_escala(contrato.interes_pagado - retenido),
         total_retornado: previa.monto,
         contrato,
         tx_ifpe: previa,

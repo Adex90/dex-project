@@ -488,6 +488,8 @@ pub async fn verificar_cadena_sofom(pool: &PgPool) -> AppResult<ResultadoVerific
     let mut cuentas = Reproduccion::default();
     let mut cajas = Reproduccion::default();
     let mut creditos = Reproduccion::default();
+    // (retenido, enterado) del ISR por los movimientos, contra `sofom.isr_retenido`.
+    let mut isr = Reproduccion::default();
     let mut falla = None;
     let mut desde = i64::MIN;
     'lotes: loop {
@@ -521,6 +523,16 @@ pub async fn verificar_cadena_sofom(pool: &PgPool) -> AppResult<ResultadoVerific
                     creditos.mover(t.credito_id, m, cero);
                 }
                 TipoTxSofom::CobroCredito | TipoTxSofom::AportacionCapital => cajas.mover(t.caja_id, m, cero),
+                // El ISR retenido sale de la cuenta del cliente y se queda en la
+                // caja (por enterar); el entero lo saca de la caja (0033).
+                TipoTxSofom::RetencionIsr => {
+                    cuentas.mover(t.cuenta_id, -m, cero);
+                    isr.mover(Some(Uuid::nil()), m, cero);
+                }
+                TipoTxSofom::EnteroIsr => {
+                    cajas.mover(t.caja_id, -m, cero);
+                    isr.mover(Some(Uuid::nil()), cero, m);
+                }
             }
         }
     }
@@ -548,6 +560,33 @@ pub async fn verificar_cadena_sofom(pool: &PgPool) -> AppResult<ResultadoVerific
         for (nombre, sql, rep) in consultas {
             let saldos: Vec<(Uuid, Decimal, Decimal)> = sqlx::query_as(sql).fetch_all(&mut *tx).await?;
             rep.conciliar(nombre, &saldos, &mut r);
+        }
+        // Lo retenido y lo enterado del ISR (0033): cada movimiento con su
+        // renglón en la cuenta por pagar, el mismo monto y el mismo tipo.
+        let por_pagar: Vec<(Uuid, Decimal, Decimal)> = sqlx::query_as(
+            "SELECT '00000000-0000-0000-0000-000000000000'::uuid, \
+                    coalesce(sum(monto) FILTER (WHERE tipo = 'RETENCION'), 0), \
+                    coalesce(sum(monto) FILTER (WHERE tipo = 'ENTERO'), 0) \
+               FROM sofom.isr_retenido HAVING count(*) > 0",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        isr.conciliar("ISR retenido (por enterar)", &por_pagar, &mut r);
+        let huerfanos: Vec<(i64, TipoTxSofom)> = sqlx::query_as(
+            "SELECT t.secuencia, t.tipo FROM sofom.transacciones t \
+               LEFT JOIN sofom.isr_retenido i ON i.transaccion_id = t.id \
+              WHERE t.tipo IN ('RETENCION_ISR', 'ENTERO_ISR') \
+                AND (i.id IS NULL OR i.monto <> t.monto \
+                     OR i.tipo <> CASE t.tipo WHEN 'RETENCION_ISR' THEN 'RETENCION' ELSE 'ENTERO' END \
+                     OR i.contrato_id IS DISTINCT FROM t.contrato_id)",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for (secuencia, tipo) in huerfanos {
+            r.discrepancias.push(format!(
+                "SOFOM secuencia {secuencia} ({}) sin su renglón en la cuenta de ISR retenido",
+                tipo.as_str()
+            ));
         }
         // Los términos vigentes de cada mutuo deben ser los que el cliente aceptó.
         let contratos: Vec<ContratoMutuo> =

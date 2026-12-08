@@ -57,6 +57,10 @@ aes-gcm = "0.10"
 qrcodegen = "1"
 # Comparaciones en tiempo constante (códigos TOTP, hashes de tokens).
 subtle = "2"
+# PDF de los documentos del cliente (comprobantes, estados de cuenta y la
+# constancia de retenciones), escritos en el servidor: Rust puro, sin
+# navegador ni dependencias del sistema; solo las 14 fuentes estándar de PDF.
+pdf-writer = "0.15"
 # Firmas de las llaves de acceso (WebAuthn: ES256, EdDSA, RS256). Ya entraba
 # con jsonwebtoken y rustls; nunca el crate `rsa` (ver .cargo/audit.toml).
 ring = "0.17"

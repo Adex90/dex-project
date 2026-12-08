@@ -1,5 +1,7 @@
-//! Rutas de operador: SPEI entrante, retenciones, KYC y crédito. El operador
-//! no tiene acceso a PLD: la consola de cumplimiento vive en `/api/v1/aml`.
+//! Rutas de operador: SPEI entrante, retenciones, KYC, crédito y el ISR
+//! retenido de los mutuos (por enterar y sus enteros al SAT; 0033). El
+//! operador no tiene acceso a PLD: la consola de cumplimiento vive en
+//! `/api/v1/aml`.
 
 use axum::{
     extract::State,
@@ -23,7 +25,10 @@ use crate::{
     },
     patrimonio::aclaraciones::{self, AclaracionEnCola, AclaracionOperador, CasoAclaracion, EstadoAclaracion},
     routes::extraccion::{Json, Path, Query},
-    sofom::credito::{self, ResultadoCastigo, ResultadoCredito, ResultadoPago},
+    sofom::{
+        credito::{self, ResultadoCastigo, ResultadoCredito, ResultadoPago},
+        isr::{self, CuentaIsr, ResultadoEntero, SolicitudEntero},
+    },
     spei::{
         inbound::{
             self, Origen, PagoDistinto, ResultadoAbono, ResultadoAnulacion, ResultadoCorreccion, ResultadoDescarte,
@@ -52,6 +57,8 @@ pub fn rutas() -> Router<AppState> {
         .route("/operaciones/creditos/{id}/castigo", post(castigar_credito))
         .route("/operaciones/usuarios/{id}/revocar-sesiones", post(revocar_sesiones))
         .route("/operaciones/capital", post(aportar_capital))
+        .route("/operaciones/isr", get(cuenta_isr))
+        .route("/operaciones/isr/enteros", post(enterar_isr))
 }
 
 #[derive(Deserialize)]
@@ -342,6 +349,42 @@ async fn aportar_capital(
     let (transaccion, idempotente) =
         credito::aportar_capital(&e.pool, s.monto, s.referencia, u.clave(&s.clave_idempotencia)?).await?;
     Ok((status_de(idempotente), Json(RespuestaCapital { transaccion, idempotente })))
+}
+
+/// El ISR retenido de los mutuos, enterado y por enterar, por periodo.
+async fn cuenta_isr(State(e): State<AppState>, u: Usuario) -> AppResult<Json<CuentaIsr>> {
+    u.exigir_operador()?;
+    Ok(Json(isr::cuenta(&e.pool).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolicitudEnteroHttp {
+    /// "AAAA-MM": el mes de las retenciones que se enteran.
+    periodo: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    monto: Decimal,
+    /// La línea de captura o la operación bancaria del pago al SAT.
+    referencia_sat: String,
+    clave_idempotencia: String,
+}
+
+/// Registra el entero al SAT del ISR retenido de un periodo (LISR art. 54):
+/// sale de la caja y queda en la cuenta por pagar con el operador que lo hizo.
+async fn enterar_isr(
+    State(e): State<AppState>,
+    u: Usuario,
+    Json(s): Json<SolicitudEnteroHttp>,
+) -> AppResult<(StatusCode, Json<ResultadoEntero>)> {
+    u.exigir_operador()?;
+    let solicitud = SolicitudEntero {
+        periodo: s.periodo,
+        monto: s.monto,
+        referencia_sat: s.referencia_sat,
+        clave_idempotencia: u.clave(&s.clave_idempotencia)?,
+    };
+    let r = isr::enterar(&e.pool, u.cliente_id, &solicitud).await?;
+    Ok((status_de(r.idempotente), Json(r)))
 }
 
 /// Castigo de un crédito vencido: la pérdida la absorbe el capital de la SOFOM.

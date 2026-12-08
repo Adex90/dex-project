@@ -11,7 +11,8 @@
 //! - los vencimientos de las inversiones a plazo del propio cliente
 //!   (`sofom.contratos_mutuo` VIGENTE), proyectados de sus contratos: la
 //!   fecha de su contrato, su tasa y lo que le regresa (principal más interés
-//!   ACT/360, como lo pagará la liquidación).
+//!   ACT/360 menos el ISR que se retendrá, LISR art. 54, como lo pagará la
+//!   liquidación).
 //!
 //! `MY_PORTFOLIO` deja los eventos de los activos que el cliente tiene o sigue
 //! y sus inversiones a plazo; `ALL`, todo el catálogo y sus inversiones. Se
@@ -19,13 +20,21 @@
 //! seguimiento y sus contratos, nunca los de otro. Un cliente congelado lo ve
 //! como cualquiera: no mueve dinero.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use crate::{config::Config, db, dinero, error::AppResult, sofom::tasas, spei};
+use crate::{
+    config::Config,
+    db, dinero,
+    error::AppResult,
+    sofom::{isr, tasas},
+    spei,
+};
 
 /// Cuántos días hacia adelante muestra el calendario (seis meses).
 pub const HORIZONTE_DIAS: i64 = 183;
@@ -132,6 +141,7 @@ struct FilaEvento {
 
 #[derive(FromRow)]
 struct FilaPlazo {
+    id: Uuid,
     folio: i64,
     principal: Decimal,
     tasa_anual: Decimal,
@@ -147,9 +157,15 @@ fn porcentaje(valor: Decimal) -> Decimal {
 }
 
 impl FilaPlazo {
-    fn evento(self) -> Evento {
+    /// `tramos`: los del ISR del plazo (sin tasa estricta); lo que regresa a la
+    /// bóveda es el principal y el interés menos el ISR que se retendrá
+    /// (LISR art. 54; migración 0033).
+    fn evento(self, tramos: &[isr::Tramo]) -> Evento {
         let tasa = porcentaje(self.tasa_anual * Decimal::ONE_HUNDRED);
         let interes = tasas::interes(self.principal, self.tasa_anual, self.plazo_dias);
+        let proyeccion = isr::Proyeccion::de(self.principal, tramos, interes);
+        let isr = if interes > Decimal::ZERO { proyeccion.isr } else { Decimal::ZERO };
+        let nota = if proyeccion.tasa_publicada { "" } else { " The ISR uses the latest published rate." };
         Evento {
             id: format!("fixed-term-{}", self.folio),
             date: self.fecha_vencimiento,
@@ -158,14 +174,16 @@ impl FilaPlazo {
             asset_name: None,
             title: format!("Fixed-term #{} matures", self.folio),
             detail: format!(
-                "{} days at {}% a year on {} MXN: the principal and {} MXN of interest return to your vault.",
+                "{} days at {}% a year on {} MXN: the principal and {} MXN of interest, less {} MXN of ISR, \
+                 return to your vault.{nota}",
                 self.plazo_dias,
                 tasa.normalize(),
                 dinero::con_escala(self.principal).round_dp(2),
-                interes.round_dp(2)
+                interes.round_dp(2),
+                isr.round_dp(2)
             ),
             estimated_yield_pct: Some(tasa),
-            estimated_amount_mxn: Some(dinero::con_escala(self.principal + interes)),
+            estimated_amount_mxn: Some(dinero::con_escala(self.principal + interes - isr)),
             confirmed: true,
             source: Origen::Plazo,
             held: true,
@@ -197,7 +215,7 @@ pub async fn calendario(pool: &PgPool, config: &Config, cliente_id: Uuid, alcanc
     .fetch_all(&mut *tx)
     .await?;
     let plazos: Vec<FilaPlazo> = sqlx::query_as(
-        "SELECT folio, principal, tasa_anual, plazo_dias, fecha_vencimiento FROM sofom.contratos_mutuo \
+        "SELECT id, folio, principal, tasa_anual, plazo_dias, fecha_vencimiento FROM sofom.contratos_mutuo \
           WHERE cliente_id = $1 AND estado = 'VIGENTE' AND fecha_vencimiento BETWEEN $2 AND $3 \
           ORDER BY fecha_vencimiento, folio",
     )
@@ -206,6 +224,8 @@ pub async fn calendario(pool: &PgPool, config: &Config, cliente_id: Uuid, alcanc
     .bind(hasta)
     .fetch_all(&mut *tx)
     .await?;
+    let ids: Vec<Uuid> = plazos.iter().map(|p| p.id).collect();
+    let tramos: HashMap<Uuid, Vec<isr::Tramo>> = isr::tramos_de_contratos(&mut tx, &ids).await?.into_iter().collect();
     tx.commit().await?;
 
     let mut events: Vec<Evento> = filas
@@ -235,7 +255,10 @@ pub async fn calendario(pool: &PgPool, config: &Config, cliente_id: Uuid, alcanc
             })
         })
         .collect();
-    events.extend(plazos.into_iter().map(FilaPlazo::evento));
+    events.extend(plazos.into_iter().map(|p| {
+        let t = tramos.get(&p.id).cloned().unwrap_or_default();
+        p.evento(&t)
+    }));
     // Cronológico; el mismo día, primero lo del cliente y después por activo.
     events.sort_by(|a, b| {
         (a.date, a.source != Origen::Plazo, a.ticker.as_deref(), a.contract_folio).cmp(&(
@@ -257,25 +280,32 @@ mod tests {
     #[test]
     fn el_vencimiento_de_una_inversion_a_plazo() {
         let e = FilaPlazo {
+            id: Uuid::nil(),
             folio: 12,
             principal: Decimal::from(5000),
             tasa_anual: Decimal::from_str("0.045000").unwrap(),
             plazo_dias: 28,
             fecha_vencimiento: NaiveDate::from_ymd_opt(2026, 12, 30).unwrap(),
         }
-        .evento();
+        .evento(&[isr::Tramo {
+            ejercicio: 2026,
+            dias: 28,
+            tasa: Decimal::from_str("0.9000").unwrap(),
+            publicada: true,
+        }]);
         let v = serde_json::to_value(&e).unwrap();
         assert_eq!(v["id"], "fixed-term-12");
         assert_eq!(v["type"], "MATURITY");
         assert_eq!(v["source"], "fixed_term");
         assert_eq!(v["title"], "Fixed-term #12 matures");
-        // 5 000 × 4.5 % × 28 / 360 = 17.50
+        // 5 000 × 4.5 % × 28 / 360 = 17.50; ISR: 5 000 × 0.90 % × 28 / 365 = 3.45205479.
         assert_eq!(
             v["detail"],
-            "28 days at 4.5% a year on 5000.00 MXN: the principal and 17.50 MXN of interest return to your vault."
+            "28 days at 4.5% a year on 5000.00 MXN: the principal and 17.50 MXN of interest, less 3.45 MXN of ISR, \
+             return to your vault."
         );
         assert_eq!(v["estimated_yield_pct"], "4.5000");
-        assert_eq!(v["estimated_amount_mxn"], "5017.50000000");
+        assert_eq!(v["estimated_amount_mxn"], "5014.04794521");
         assert_eq!((v["confirmed"].as_bool(), v["held"].as_bool()), (Some(true), Some(true)));
         assert_eq!(v["ticker"], serde_json::Value::Null);
     }

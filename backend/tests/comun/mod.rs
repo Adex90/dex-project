@@ -377,8 +377,17 @@ pub async fn vincular(pool: &PgPool, cliente_id: Uuid, clabe: &str) -> Option<Uu
 
 /// Simula el paso del tiempo para un mutuo: recorre `fecha_inicio` hacia
 /// atrás. Solo el dueño del esquema puede hacerlo, desactivando el trigger
-/// que protege los términos (la aplicación nunca puede).
+/// que protege los términos (la aplicación nunca puede). Los ejercicios del
+/// plazo sin tasa de ISR publicada reciben la de prueba
+/// ([`tasas_para_el_plazo`]).
 pub async fn envejecer_mutuo(pool: &PgPool, contrato_id: Uuid, dias: i32) {
+    envejecer_mutuo_sin_tasas(pool, contrato_id, dias).await;
+    tasas_para_el_plazo(pool, contrato_id).await;
+}
+
+/// [`envejecer_mutuo`] sin tocar las tasas de ISR: para probar la negativa a
+/// liquidar sin la del ejercicio.
+pub async fn envejecer_mutuo_sin_tasas(pool: &PgPool, contrato_id: Uuid, dias: i32) {
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("ALTER TABLE sofom.contratos_mutuo DISABLE TRIGGER trg_mutuo_proteger")
         .execute(&mut *tx)
@@ -403,6 +412,62 @@ pub async fn envejecer_mutuo(pool: &PgPool, contrato_id: Uuid, dias: i32) {
     sqlx::query("SET CONSTRAINTS ALL IMMEDIATE").execute(&mut *tx).await.unwrap();
     sqlx::query("ALTER TABLE sofom.contratos_mutuo ENABLE TRIGGER trg_mutuo_proteger").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
+}
+
+/// La liquidación retiene el ISR con la tasa de cada ejercicio del plazo y se
+/// niega sin ella (`ISR_TASA_NO_PUBLICADA`; las tasas entran por migración
+/// cuando se publica la LIF). Para que las pruebas no dependan de la fecha en
+/// que corren, un ejercicio del plazo que todavía no tiene tasa recibe, solo
+/// en la base de la prueba, la del último publicado (o la del primero, si el
+/// plazo es anterior a todos), con un fundamento que lo dice.
+pub async fn tasas_para_el_plazo(pool: &PgPool, contrato_id: Uuid) {
+    sqlx::query(
+        "INSERT INTO kyc.parametros_fiscales
+             (ejercicio, tasa_retencion_intereses, fundamento_intereses, tasa_ganancia_acciones, fundamento_acciones,
+              tasa_dividendos_eua_tratado, tasa_dividendos_eua_sin_w8ben, fundamento_dividendos_eua)
+         SELECT a.ejercicio, p.tasa_retencion_intereses, 'PRUEBA: la tasa de ' || p.ejercicio || ' en ' || a.ejercicio,
+                p.tasa_ganancia_acciones, p.fundamento_acciones, p.tasa_dividendos_eua_tratado,
+                p.tasa_dividendos_eua_sin_w8ben, p.fundamento_dividendos_eua
+           FROM (SELECT DISTINCT extract(year FROM d)::smallint AS ejercicio
+                   FROM sofom.contratos_mutuo c,
+                        generate_series(c.fecha_inicio, c.fecha_inicio + c.plazo_dias - 1, interval '1 day') d
+                  WHERE c.id = $1) a
+           CROSS JOIN LATERAL (SELECT * FROM kyc.parametros_fiscales p
+                                ORDER BY (p.ejercicio > a.ejercicio), abs(p.ejercicio - a.ejercicio) LIMIT 1) p
+         ON CONFLICT (ejercicio) DO NOTHING",
+    )
+    .bind(contrato_id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// El ISR que la base de datos retiene al liquidar un mutuo (0033): el mismo
+/// cálculo que hace el backend, para compararlo con lo que hizo.
+pub async fn isr_esperado(pool: &PgPool, contrato_id: Uuid, interes: Decimal) -> Decimal {
+    sqlx::query_scalar(
+        "SELECT sofom.isr_retencion(principal, sofom.isr_tramos(fecha_inicio, plazo_dias, true), $2)::numeric(18, 8)
+           FROM sofom.contratos_mutuo WHERE id = $1",
+    )
+    .bind(contrato_id)
+    .bind(interes)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// El ISR que se le retendrá a un mutuo abierto (la proyección: un año sin
+/// tasa publicada toma la del último publicado).
+pub async fn isr_proyectado(pool: &PgPool, contrato_id: Uuid, interes: Decimal) -> Decimal {
+    sqlx::query_scalar(
+        "SELECT sofom.isr_retencion(principal, sofom.isr_tramos(fecha_inicio, plazo_dias, false), $2)::numeric(18, 8)
+           FROM sofom.contratos_mutuo WHERE id = $1",
+    )
+    .bind(contrato_id)
+    .bind(interes)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 /// Igual que [`envejecer_mutuo`], para la fecha de desembolso de un crédito.

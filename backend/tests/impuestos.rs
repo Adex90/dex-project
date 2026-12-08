@@ -10,13 +10,15 @@ use axum::{
     http::{header, Request, StatusCode},
     Router,
 };
-use chrono::{Datelike, Days, Duration, NaiveDate, Utc};
+use chrono::{Datelike, Duration, NaiveDate, Utc};
 use comun::*;
 use http_body_util::BodyExt;
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use synthetic_capital::{config::Config, kyc::Registro, models::kyc::RolUsuario, routes, sofom::credito, AppState};
+use synthetic_capital::{
+    config::Config, kyc::Registro, models::kyc::RolUsuario, patrimonio::pdf::pesos, routes, sofom::credito, AppState,
+};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -32,6 +34,8 @@ struct Respuesta {
     status: StatusCode,
     tipo: String,
     disposicion: String,
+    /// `X-Document-Digest`: el SHA-256 del JSON que dibuja un PDF.
+    resumen: String,
     cuerpo: Vec<u8>,
 }
 
@@ -63,9 +67,10 @@ impl Api {
         let cabecera =
             |h: header::HeaderName| resp.headers().get(h).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
         let (tipo, disposicion) = (cabecera(header::CONTENT_TYPE), cabecera(header::CONTENT_DISPOSITION));
+        let resumen = cabecera(header::HeaderName::from_static("x-document-digest"));
         let status = resp.status();
         let cuerpo = resp.into_body().collect().await.unwrap().to_bytes().to_vec();
-        Respuesta { status, tipo, disposicion, cuerpo }
+        Respuesta { status, tipo, disposicion, resumen, cuerpo }
     }
 
     async fn json(&self, metodo: &str, ruta: &str, token: &str, cuerpo: Option<Value>) -> (StatusCode, Value) {
@@ -97,21 +102,6 @@ fn centavos(d: Decimal) -> Decimal {
 /// El ejercicio en curso (año de la Ciudad de México).
 fn ejercicio() -> i32 {
     (Utc::now() - Duration::hours(6)).year()
-}
-
-/// La retención estimada de un mutuo, calculada aquí por separado: la tasa
-/// anual de cada año del plazo (0.50% en 2025, 0.90% en 2026) ÷ 365 por día.
-fn retencion_esperada(principal: Decimal, inicio: NaiveDate, plazo: i32) -> Option<Decimal> {
-    let mut total = Decimal::ZERO;
-    for i in 0..u64::try_from(plazo).unwrap() {
-        let tasa = match (inicio + Days::new(i)).year() {
-            2025 => Decimal::new(50, 2),
-            2026 => Decimal::new(90, 2),
-            _ => return None,
-        };
-        total += principal * tasa / Decimal::ONE_HUNDRED / Decimal::from(365);
-    }
-    Some(centavos(total))
 }
 
 /// Un CSV RFC 4180 (comillas dobles, CRLF) en filas de campos.
@@ -202,13 +192,12 @@ async fn el_resumen_del_ejercicio_sale_de_los_ledgers(pool: PgPool) {
     .fetch_all(&pool)
     .await
     .unwrap();
-    let (interes, principal, inicio, plazo): (Decimal, Decimal, NaiveDate, i32) = sqlx::query_as(
-        "SELECT interes_pagado, principal, fecha_inicio, plazo_dias FROM sofom.contratos_mutuo WHERE id = $1",
-    )
-    .bind(mutuo)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let (interes, principal): (Decimal, Decimal) =
+        sqlx::query_as("SELECT interes_pagado, principal FROM sofom.contratos_mutuo WHERE id = $1")
+            .bind(mutuo)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let resultado =
         |t: &str| ventas.iter().filter(|v| v.ticker == t).map(|v| v.monto - v.costo_liberado).sum::<Decimal>();
     let (neto_acciones, neto_oro) = (resultado("STSLA"), resultado("AUG1"));
@@ -236,26 +225,31 @@ async fn el_resumen_del_ejercicio_sale_de_los_ledgers(pool: PgPool) {
         .collect();
     assert_eq!(activos, [("AUG1", "commodity", "annual_return"), ("STSLA", "equity", "listed_shares")]);
 
-    // Plazo fijo: el interés pagado en el ejercicio y el mutuo abierto.
+    // El ISR que la SOFOM retuvo al pagar el mutuo (LISR art. 54; 0033), como
+    // lo calcula la base de datos con la tasa de cada año del plazo.
+    let retenido = isr_esperado(&pool, mutuo, interes).await;
+    assert!(retenido > Decimal::ZERO && retenido < interes, "{retenido} de {interes}");
+
+    // Plazo fijo: el interés pagado en el ejercicio, lo que llegó neto y el mutuo abierto.
     let f = &s["fixed_term"];
     assert_eq!((&f["contracts_paid"], &f["contracts_open"]), (&json!(1), &json!(1)));
     assert_eq!((dec(&f["interest_paid"]), dec(&f["principal_returned"])), (interes, principal));
+    assert_eq!(dec(&f["interest_net"]), interes - retenido);
     assert_eq!(dec(&f["principal_open"]), d("2000"));
 
-    // ISR: nada retenido; la estimación con las tasas del ejercicio.
+    // ISR: lo retenido, exacto a 10^-8; la estimación ya no lo vuelve a contar.
     let isr = &s["isr"];
-    assert_eq!(dec(&isr["withheld"]), Decimal::ZERO);
+    assert_eq!(dec(&isr["withheld"]), retenido);
     assert_eq!(dec(&isr["annual_return_result"]), neto_oro, "el oro se acumula en la declaración anual");
-    match retencion_esperada(principal, inicio, plazo) {
-        Some(retencion) => {
-            let e = &isr["estimated"];
-            let impuesto = centavos(neto_acciones * Decimal::TEN / Decimal::ONE_HUNDRED);
-            assert_eq!(dec(&e["interest_withholding"]), retencion);
-            assert_eq!((dec(&e["listed_shares_net"]), dec(&e["listed_shares_tax"])), (neto_acciones, impuesto));
-            assert_eq!(dec(&e["total"]), retencion + impuesto);
-            assert_eq!(isr["rates"]["listed_shares"], "10.0000");
-        }
-        None => assert_eq!(isr["not_estimated_reason"], "no_rates", "{isr}"),
+    if isr["rates"].is_null() {
+        assert_eq!(isr["not_estimated_reason"], "no_rates", "{isr}");
+    } else {
+        let e = &isr["estimated"];
+        let impuesto = centavos(neto_acciones * Decimal::TEN / Decimal::ONE_HUNDRED);
+        assert_eq!(dec(&e["interest_withholding"]), Decimal::ZERO, "ya retenido: no se estima: {isr}");
+        assert_eq!((dec(&e["listed_shares_net"]), dec(&e["listed_shares_tax"])), (neto_acciones, impuesto));
+        assert_eq!(dec(&e["total"]), impuesto);
+        assert_eq!(isr["rates"]["listed_shares"], "10.0000");
     }
     let referencia = s["reference"].as_str().unwrap();
     assert!(referencia.len() == 64 && referencia.chars().all(|c| c.is_ascii_hexdigit()));
@@ -302,17 +296,25 @@ async fn el_resumen_del_ejercicio_sale_de_los_ledgers(pool: PgPool) {
     assert_eq!(
         filas[0].join(","),
         "date,type,reference,ticker,asset_name,asset_class,quantity,price,amount,commission,cost_basis,\
-         realized_result,interest,balance,ledger_sequence,ledger_hash"
+         realized_result,interest,isr_withheld,balance,ledger_sequence,ledger_hash"
     );
-    assert!(filas.iter().all(|f| f.len() == 16), "todas las filas tienen 16 campos");
+    assert!(filas.iter().all(|f| f.len() == 17), "todas las filas tienen 17 campos");
     let columna = |nombre: &str| filas[0].iter().position(|c| c == nombre).unwrap();
-    let (tipo, resultado_col, interes_col, saldo_col) =
-        (columna("type"), columna("realized_result"), columna("interest"), columna("balance"));
+    let (tipo, resultado_col, interes_col, isr_col, saldo_col, monto_col) = (
+        columna("type"),
+        columna("realized_result"),
+        columna("interest"),
+        columna("isr_withheld"),
+        columna("balance"),
+        columna("amount"),
+    );
     let suma = |col: usize, t: &str| -> Decimal {
         filas[1..].iter().filter(|f| f[tipo] == t).map(|f| f[col].parse::<Decimal>().unwrap()).sum()
     };
     assert_eq!(suma(resultado_col, "market_sell"), ingresos - costo, "el resultado de las ventas cuadra");
     assert_eq!(suma(interes_col, "from_fixed_term"), interes, "el interés pagado cuadra");
+    assert_eq!(suma(isr_col, "from_fixed_term"), retenido, "el ISR retenido cuadra");
+    assert_eq!(suma(monto_col, "from_fixed_term"), principal + interes - retenido, "llega el neto");
     let tipos: Vec<&str> = filas[1..].iter().map(|f| f[tipo].as_str()).collect();
     assert_eq!(
         tipos,
@@ -334,6 +336,73 @@ async fn el_resumen_del_ejercicio_sale_de_los_ledgers(pool: PgPool) {
         disponible + bloqueado,
         "el saldo de la última fila es el de la cuenta"
     );
+
+    // La constancia de retenciones del ejercicio: el ISR retenido de cada mutuo pagado.
+    let (st, c) = api.json("GET", "/api/v1/wealth/impuestos/constancia", &token, None).await;
+    assert_eq!(st, StatusCode::OK, "{c}");
+    assert_eq!(
+        (&c["kind"], &c["version"], &c["year"], &c["in_progress"]),
+        (&json!("tax_certificate"), &json!("SC-CONSTANCIA-v1"), &json!(ejercicio()), &json!(true))
+    );
+    assert_eq!(
+        (dec(&c["interest_paid"]), dec(&c["isr_withheld"]), dec(&c["interest_net"])),
+        (interes, retenido, interes - retenido)
+    );
+    let referencia = c["summary_reference"].as_str().unwrap();
+    assert!(referencia.len() == 64 && referencia.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(
+        (c["recipient"]["rfc"].as_str(), c["recipient"]["name"].as_str()),
+        (rfc.as_deref(), Some(nombre.as_str()))
+    );
+    let contratos = c["contracts"].as_array().unwrap();
+    assert_eq!(contratos.len(), 1, "solo el mutuo pagado");
+    let m = &contratos[0];
+    assert_eq!((dec(&m["principal"]), dec(&m["interest"]), dec(&m["isr_withheld"])), (principal, interes, retenido));
+    assert_eq!((&m["withheld_at_payment"], &m["term_days"]), (&json!(true), &json!(28)));
+    let dias: i64 = m["slices"].as_array().unwrap().iter().map(|t| t["days"].as_i64().unwrap()).sum();
+    assert_eq!(dias, 28, "los tramos cubren el plazo");
+    let folio = c["folio"].as_str().unwrap().to_owned();
+    assert!(folio.starts_with(&format!("CR-{}-", ejercicio())), "{folio}");
+
+    // Y en PDF, escrita en el servidor.
+    let r = api.pedir("GET", "/api/v1/wealth/impuestos/constancia.pdf", Some(&token), None).await;
+    assert_eq!((r.status, r.tipo.as_str()), (StatusCode::OK, "application/pdf"));
+    assert_eq!(r.disposicion, format!("attachment; filename=\"synthetic-capital-constancia-{}.pdf\"", ejercicio()));
+    assert!(r.cuerpo.starts_with(b"%PDF-1.7"));
+    let texto = synthetic_capital::pdf::textos(&r.cuerpo).join("\n");
+    for esperado in [
+        "Constancia de Retenciones".to_owned(),
+        folio.clone(),
+        nombre.clone(),
+        rfc.clone().unwrap(),
+        pesos(retenido),
+        pesos(interes),
+        pesos(interes - retenido),
+        r.resumen.clone(),
+    ] {
+        assert!(texto.contains(&esperado), "la constancia dice «{esperado}»: {texto}");
+    }
+    let minusculas = texto.to_lowercase();
+    for palabra in ["aml", "pld", "frozen", "congel", "suspicious", "alert", "compliance", "uif"] {
+        assert!(!minusculas.contains(palabra), "la constancia dice «{palabra}»");
+    }
+
+    // La de un ejercicio cerrado no cambia: su resumen es el SHA-256 del JSON que sirve la API.
+    let anterior = ejercicio() - 1;
+    let json =
+        api.pedir("GET", &format!("/api/v1/wealth/impuestos/constancia?year={anterior}"), Some(&token), None).await;
+    assert_eq!(json.status, StatusCode::OK);
+    let pdf =
+        api.pedir("GET", &format!("/api/v1/wealth/impuestos/constancia.pdf?year={anterior}"), Some(&token), None).await;
+    assert_eq!(pdf.status, StatusCode::OK);
+    assert_eq!(pdf.resumen, synthetic_capital::ledger::hash::sha256_hex(&json.cuerpo));
+    let v: Value = serde_json::from_slice(&json.cuerpo).unwrap();
+    assert_eq!((&v["in_progress"], dec(&v["isr_withheld"])), (&json!(false), Decimal::ZERO));
+    let (_, cerrado) = api.json("GET", &format!("/api/v1/wealth/impuestos?year={anterior}"), &token, None).await;
+    assert_eq!(v["summary_reference"], cerrado["summary"]["reference"], "la misma foto que el resumen del ejercicio");
+    let (st, e) =
+        api.json("GET", &format!("/api/v1/wealth/impuestos/constancia?year={}", ejercicio() + 1), &token, None).await;
+    assert_eq!((st, e["error"]["codigo"].as_str()), (StatusCode::BAD_REQUEST, Some("VALIDACION")));
 }
 
 /// `puente::invertir` (un mutuo a `plazo` días): devuelve su id.
@@ -498,13 +567,19 @@ async fn solo_certifica_quien_puede_y_cada_quien_ve_lo_suyo(pool: PgPool) {
     .unwrap_err();
     assert!(e.to_string().contains("SC_W8BEN_PERSONA_EUA"), "{e}");
 
-    // Sin sesión: 401; el personal: 403; la exportación también.
-    for r in ["/api/v1/wealth/impuestos", "/api/v1/wealth/impuestos/export.csv"] {
+    // Sin sesión: 401; el personal: 403; la exportación y la constancia también.
+    let rutas = [
+        "/api/v1/wealth/impuestos",
+        "/api/v1/wealth/impuestos/export.csv",
+        "/api/v1/wealth/impuestos/constancia",
+        "/api/v1/wealth/impuestos/constancia.pdf",
+    ];
+    for r in rutas {
         assert_eq!(api.pedir("GET", r, None, None).await.status, StatusCode::UNAUTHORIZED, "{r}");
     }
     let (operador, _) = oficial(&pool, "Ofelia").await;
     let tok_staff = token_de(&api.estado, operador, RolUsuario::Cumplimiento, true).await;
-    for r in ["/api/v1/wealth/impuestos", "/api/v1/wealth/impuestos/export.csv"] {
+    for r in rutas {
         assert_eq!(api.pedir("GET", r, Some(&tok_staff), None).await.status, StatusCode::FORBIDDEN, "{r}");
     }
     let (s, _) = api.json("POST", ruta, &tok_staff, Some(certificacion("Ofelia"))).await;

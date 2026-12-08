@@ -12,14 +12,17 @@
 //!   venta, su importe, el costo que liberó (el costo promedio, exacto a
 //!   10^-8, que comprueba la base de datos) y su resultado. Comisión: cero.
 //! - **Plazo fijo** (`sofom.contratos_mutuo`): el interés de cada mutuo en el
-//!   ejercicio en que se pagó (su RETORNO_DE_SOFOM en el ledger IFPE), y los
-//!   que siguen abiertos al cierre del periodo.
-//! - **ISR.** El retenido es el que registran los ledgers: hoy ninguno (la
-//!   SOFOM paga el interés íntegro; DEPLOYMENT.md lo lista como pendiente).
-//!   La estimación usa las tasas del ejercicio (`kyc.parametros_fiscales`);
-//!   sin ellas no se estima:
-//!   - intereses: capital × tasa anual de la LIF del año ÷ 365 × días del
-//!     plazo en ese año (LISR art. 54), en el ejercicio del pago;
+//!   ejercicio en que se pagó (su RETORNO_DE_SOFOM en el ledger IFPE), el ISR
+//!   que se le retuvo y el neto, y los que siguen abiertos al cierre del
+//!   periodo.
+//! - **ISR.** El retenido es el que registran los ledgers: la retención de
+//!   cada mutuo pagado en el ejercicio (`sofom.isr_retenido`, migración 0033;
+//!   LISR art. 54), exacta a 10^-8. La estimación es lo que NO se retuvo y usa
+//!   las tasas del ejercicio (`kyc.parametros_fiscales`); sin ellas no se
+//!   estima:
+//!   - intereses: solo los mutuos liquidados antes de la retención (0033),
+//!     sin ISR registrado: capital × tasa anual de la LIF del año ÷ 365 ×
+//!     días del plazo en ese año, en el ejercicio del pago;
 //!   - acciones y fondos (RENTA_VARIABLE, FONDO): la tasa del art. 129 LISR
 //!     sobre la ganancia neta del ejercicio; una pérdida neta no paga;
 //!   - materias primas y renta fija: su resultado se acumula en la
@@ -42,33 +45,34 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
-use super::documentos::{asiento, Movimiento, TipoAsiento, COLUMNAS_MOVIMIENTO};
+use super::documentos::{self, asiento, Movimiento, SelloReserva, TipoAsiento, COLUMNAS_MOVIMIENTO};
 use crate::{
     db::{self, Rol},
+    dinero,
     error::{AppError, AppResult},
     kyc::beneficiarios::Autor,
     ledger::hash::{sha256_hex, GENESIS},
+    sofom::isr::{self, dias_por_anio},
 };
 
 /// Desfase de la Ciudad de México (sin horario de verano desde 2022), como `spei::hoy_cdmx`.
 const DESFASE_CDMX_HORAS: i64 = 6;
 /// El primer ejercicio que se puede consultar.
 pub const PRIMER_EJERCICIO: i32 = 2000;
-/// La tasa anual de retención se prorratea por días naturales (365).
-const DIAS_PRORRATEO: i64 = 365;
 const VERSION_W8BEN: &str = "SC-W8BEN-v1";
-const VERSION_RESUMEN: &str = "SC-FISCAL-v1";
+/// v2 (0033): el ISR retenido de cada mutuo y el interés neto.
+const VERSION_RESUMEN: &str = "SC-FISCAL-v2";
 const FIRMA_MAXIMA: usize = 200;
 
 /// Las columnas de la exportación contable, en orden.
-pub const ENCABEZADO_CSV: [&str; 16] = [
+pub const ENCABEZADO_CSV: [&str; 17] = [
     "date",
     "type",
     "reference",
@@ -82,6 +86,7 @@ pub const ENCABEZADO_CSV: [&str; 16] = [
     "cost_basis",
     "realized_result",
     "interest",
+    "isr_withheld",
     "balance",
     "ledger_sequence",
     "ledger_hash",
@@ -140,6 +145,11 @@ struct Mutuo {
     fecha_inicio: NaiveDate,
     plazo_dias: i32,
     interes_pagado: Decimal,
+    /// El ISR que se le retuvo al pagarlo (`sofom.isr_retenido`); `None` si
+    /// se liquidó antes de la retención (0033) o no se ha pagado.
+    isr: Option<Decimal>,
+    /// Los tramos de esa retención (`[{ejercicio, dias, tasa, publicada}]`).
+    tramos_isr: Option<serde_json::Value>,
     creado_en: DateTime<Utc>,
     /// El RETORNO_DE_SOFOM que lo pagó (ledger IFPE), si ya se pagó.
     pagado_en: Option<DateTime<Utc>>,
@@ -230,11 +240,13 @@ async fn leer(pool: &PgPool, cliente_id: Uuid) -> AppResult<Datos> {
     .fetch_all(&mut *tx)
     .await?;
     let mutuos: Vec<Mutuo> = sqlx::query_as(
-        "SELECT c.folio, c.principal, c.fecha_inicio, c.plazo_dias, c.interes_pagado, c.creado_en, \
-                r.creado_en AS pagado_en, r.secuencia AS secuencia_pago, \
+        "SELECT c.folio, c.principal, c.fecha_inicio, c.plazo_dias, c.interes_pagado, ir.monto AS isr, \
+                ir.tramos AS tramos_isr, \
+                c.creado_en, r.creado_en AS pagado_en, r.secuencia AS secuencia_pago, \
                 (SELECT a.secuencia FROM ifpe.transacciones a WHERE a.id = c.tx_aportacion_ifpe_id) \
                     AS secuencia_aportacion \
          FROM sofom.contratos_mutuo c \
+         LEFT JOIN sofom.isr_retenido ir ON ir.contrato_id = c.id AND ir.tipo = 'RETENCION' \
          LEFT JOIN LATERAL ( \
              SELECT t.creado_en, t.secuencia FROM sofom.transacciones s \
              JOIN ifpe.transacciones t ON t.ref_movimiento_espejo = s.id AND t.tipo = 'RETORNO_DE_SOFOM' \
@@ -293,20 +305,6 @@ fn limites(anio: i32) -> (DateTime<Utc>, DateTime<Utc>) {
         ) + Duration::hours(DESFASE_CDMX_HORAS)
     };
     (a_utc(anio), a_utc(anio + 1))
-}
-
-/// Días del plazo `[inicio, inicio + dias)` que caen en cada año.
-fn dias_por_anio(inicio: NaiveDate, dias: i32) -> Vec<(i32, i64)> {
-    let fin = inicio + Days::new(u64::try_from(dias.max(0)).unwrap_or(0));
-    let mut d = inicio;
-    let mut tramos = Vec::new();
-    while d < fin {
-        let siguiente = NaiveDate::from_ymd_opt(d.year() + 1, 1, 1).expect("1 de enero");
-        let hasta = fin.min(siguiente);
-        tramos.push((d.year(), (hasta - d).num_days()));
-        d = hasta;
-    }
-    tramos
 }
 
 fn centavos(d: Decimal) -> Decimal {
@@ -448,6 +446,10 @@ pub struct PlazoFijo {
     /// Interés nominal pagado en el ejercicio.
     #[serde(with = "rust_decimal::serde::str")]
     pub interest_paid: Decimal,
+    /// `interest_paid` menos el ISR que se le retuvo (`isr.withheld`): lo que
+    /// llegó a la bóveda.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub interest_net: Decimal,
     /// Abiertos al cierre del periodo: pagan al vencer.
     pub contracts_open: i64,
     #[serde(with = "rust_decimal::serde::str")]
@@ -465,10 +467,11 @@ pub struct Tasas {
     pub listed_shares_basis: String,
 }
 
-/// `IsrEstimate`: al centavo.
+/// `IsrEstimate`: al centavo; lo que NO se retuvo.
 #[derive(Debug, Clone, Serialize)]
 pub struct Estimacion {
-    /// Retención sobre el capital de los mutuos pagados en el ejercicio.
+    /// Retención sobre el capital de los mutuos pagados en el ejercicio sin
+    /// retención registrada (liquidados antes de la 0033); cero si todos la tienen.
     #[serde(with = "rust_decimal::serde::str")]
     pub interest_withholding: Decimal,
     /// Ganancia neta de acciones y fondos (la base del art. 129).
@@ -483,7 +486,8 @@ pub struct Estimacion {
 /// `IsrSummary`.
 #[derive(Debug, Clone, Serialize)]
 pub struct Isr {
-    /// El ISR que registran los ledgers como retenido en el ejercicio.
+    /// El ISR que registran los ledgers como retenido en el ejercicio: la
+    /// retención de cada mutuo pagado en él (LISR art. 54), exacta a 10^-8.
     #[serde(with = "rust_decimal::serde::str")]
     pub withheld: Decimal,
     pub estimated: Option<Estimacion>,
@@ -509,7 +513,7 @@ pub struct ResumenFiscal {
     pub market: Mercado,
     pub fixed_term: PlazoFijo,
     pub isr: Isr,
-    /// SHA-256 del resumen (`SC-FISCAL-v1`).
+    /// SHA-256 del resumen (`SC-FISCAL-v2`).
     pub reference: String,
 }
 
@@ -728,17 +732,16 @@ fn estado_w8ben(datos: &Datos, hoy: NaiveDate) -> EstadoW8ben {
 // El resumen del ejercicio
 // -----------------------------------------------------------------------------
 
-/// Retención estimada sobre el capital de un mutuo: la tasa anual de cada año
-/// del plazo ÷ 365 × los días de ese año (al centavo). `None` si algún año no
-/// tiene tasas publicadas.
+/// Retención estimada sobre el capital de un mutuo que se liquidó sin ella
+/// (antes de la 0033): la misma cuenta que la retención real (`sofom::isr`),
+/// al centavo. `None` si algún año del plazo no tiene tasas publicadas.
 fn retencion_mutuo(m: &Mutuo, parametros: &[Parametros]) -> Option<Decimal> {
-    let mut total = Decimal::ZERO;
+    let mut tramos = Vec::new();
     for (anio, dias) in dias_por_anio(m.fecha_inicio, m.plazo_dias) {
         let p = parametros.iter().find(|p| i32::from(p.ejercicio) == anio)?;
-        total += m.principal * p.tasa_retencion_intereses / Decimal::ONE_HUNDRED * Decimal::from(dias)
-            / Decimal::from(DIAS_PRORRATEO);
+        tramos.push((dias, p.tasa_retencion_intereses));
     }
-    Some(centavos(total))
+    Some(centavos(isr::retencion_por_tramos(m.principal, &tramos, m.interes_pagado)))
 }
 
 fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
@@ -821,9 +824,12 @@ fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
         contracts_paid: 0,
         principal_returned: Decimal::ZERO,
         interest_paid: Decimal::ZERO,
+        interest_net: Decimal::ZERO,
         contracts_open: 0,
         principal_open: Decimal::ZERO,
     };
+    // Lo retenido (registrado) y la estimación de lo que no se retuvo.
+    let mut retenido = Decimal::ZERO;
     let mut retencion = Some(Decimal::ZERO);
     for m in &datos.mutuos {
         match m.pagado_en {
@@ -831,10 +837,16 @@ fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
                 plazo.contracts_paid += 1;
                 plazo.principal_returned += m.principal;
                 plazo.interest_paid += m.interes_pagado;
-                retencion = match (retencion, retencion_mutuo(m, &datos.parametros)) {
-                    (Some(a), Some(b)) => Some(a + b),
-                    _ => None,
-                };
+                match m.isr {
+                    Some(isr) => retenido += isr,
+                    None if m.interes_pagado > Decimal::ZERO => {
+                        retencion = match (retencion, retencion_mutuo(m, &datos.parametros)) {
+                            (Some(a), Some(b)) => Some(a + b),
+                            _ => None,
+                        };
+                    }
+                    None => {}
+                }
             }
             _ => {}
         }
@@ -844,6 +856,9 @@ fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
             plazo.principal_open += m.principal;
         }
     }
+
+    let retenido = dinero::con_escala(retenido);
+    plazo.interest_net = plazo.interest_paid - retenido;
 
     // ISR.
     let parametros = datos.parametros.iter().find(|p| i32::from(p.ejercicio) == anio);
@@ -864,8 +879,7 @@ fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
         _ => None,
     };
     let isr = Isr {
-        // Ningún movimiento de los ledgers retiene ISR todavía.
-        withheld: Decimal::ZERO,
+        withheld: retenido,
         not_estimated_reason: if estimado.is_none() { Some("no_rates") } else { None },
         estimated: estimado,
         rates: parametros.map(|p| Tasas {
@@ -892,7 +906,7 @@ fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
     r
 }
 
-/// `SC-FISCAL-v1`: todas las cifras del resumen, en orden.
+/// `SC-FISCAL-v2`: todas las cifras del resumen, en orden.
 fn payload_resumen(cliente_id: Uuid, r: &ResumenFiscal) -> String {
     let d = |v: Decimal| v.normalize().to_string();
     let mut p = String::new();
@@ -914,7 +928,7 @@ fn payload_resumen(cliente_id: Uuid, r: &ResumenFiscal) -> String {
         }
     }
     let f = &r.fixed_term;
-    for v in [&f.contracts_paid.to_string(), &d(f.principal_returned), &d(f.interest_paid)] {
+    for v in [&f.contracts_paid.to_string(), &d(f.principal_returned), &d(f.interest_paid), &d(f.interest_net)] {
         campo(&mut p, Some(v));
     }
     campo(&mut p, Some(&d(r.isr.withheld)));
@@ -972,6 +986,190 @@ pub async fn consultar(
         years: ejercicios(&datos, ejercicio_de(ahora)),
         summary: resumen(&datos, anio, ahora),
     })
+}
+
+// -----------------------------------------------------------------------------
+// La constancia de retenciones del ejercicio (`TaxCertificate`)
+// -----------------------------------------------------------------------------
+
+const VERSION_CONSTANCIA: &str = "SC-CONSTANCIA-v1";
+
+/// `TaxWithholdingSlice`: los días de un plazo en un ejercicio y su tasa.
+#[derive(Debug, Clone, Serialize)]
+pub struct TramoConstancia {
+    pub year: i32,
+    pub days: i32,
+    /// % anual sobre el capital (la tasa de la LIF del ejercicio).
+    #[serde(with = "rust_decimal::serde::str")]
+    pub annual_rate: Decimal,
+}
+
+/// `TaxCertificateContract`: un mutuo pagado en el ejercicio.
+#[derive(Debug, Clone, Serialize)]
+pub struct ContratoConstancia {
+    pub folio: i64,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub principal: Decimal,
+    pub start_date: NaiveDate,
+    pub term_days: i32,
+    pub paid_at: DateTime<Utc>,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub interest: Decimal,
+    /// Exacto a 10^-8; cero si se liquidó antes de la retención (0033).
+    #[serde(with = "rust_decimal::serde::str")]
+    pub isr_withheld: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub interest_net: Decimal,
+    /// `false`: liquidado antes de la retención (su ISR va en la estimación).
+    pub withheld_at_payment: bool,
+    pub slices: Vec<TramoConstancia>,
+    /// El RETORNO_DE_SOFOM que lo pagó en el ledger IFPE.
+    pub ledger_sequence: Option<i64>,
+}
+
+/// `TaxCertificate`: `GET /api/v1/wealth/impuestos/constancia?year=`. Lo que
+/// imprime la constancia (y su PDF), del mismo resumen del ejercicio, con el
+/// detalle de cada mutuo pagado y el sello de reserva que cubre el periodo.
+#[derive(Debug, Clone, Serialize)]
+pub struct Constancia {
+    pub kind: &'static str,
+    pub version: &'static str,
+    /// "CR-2026-1A2B3C4D".
+    pub folio: String,
+    pub year: i32,
+    pub in_progress: bool,
+    pub period_start: DateTime<Utc>,
+    pub period_end: DateTime<Utc>,
+    pub recipient: PerfilFiscal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub interest_paid: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub isr_withheld: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub interest_net: Decimal,
+    pub contracts: Vec<ContratoConstancia>,
+    /// Acciones y fondos (LISR art. 129): la ganancia o la pérdida neta.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub listed_shares_gain: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub listed_shares_loss: Decimal,
+    /// Materias primas y renta fija: se acumulan en la declaración anual.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub other_annual_result: Decimal,
+    pub estimated: Option<Estimacion>,
+    pub rates: Option<Tasas>,
+    /// La referencia del resumen del ejercicio (`SC-FISCAL-v2`).
+    pub summary_reference: String,
+    pub reserve_seal: SelloReserva,
+}
+
+fn tramos_de(m: &Mutuo, parametros: &[Parametros]) -> Vec<TramoConstancia> {
+    #[derive(Deserialize)]
+    struct TramoBd {
+        ejercicio: i32,
+        dias: i32,
+        tasa: Decimal,
+    }
+    if let Some(v) = &m.tramos_isr {
+        if let Ok(t) = serde_json::from_value::<Vec<TramoBd>>(v.clone()) {
+            return t
+                .into_iter()
+                .map(|t| TramoConstancia { year: t.ejercicio, days: t.dias, annual_rate: t.tasa })
+                .collect();
+        }
+    }
+    dias_por_anio(m.fecha_inicio, m.plazo_dias)
+        .into_iter()
+        .filter_map(|(anio, dias)| {
+            let p = parametros.iter().find(|p| i32::from(p.ejercicio) == anio)?;
+            Some(TramoConstancia {
+                year: anio,
+                days: i32::try_from(dias).unwrap_or(i32::MAX),
+                annual_rate: p.tasa_retencion_intereses,
+            })
+        })
+        .collect()
+}
+
+/// La constancia, sin el sello: `(constancia sin sello, secuencia IFPE y del
+/// mercado que el sello debe cubrir)`.
+fn constancia_sin_sello(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> (Constancia, i64, i64) {
+    let resumen = resumen(datos, anio, ahora);
+    let (inicio, fin) = limites(anio);
+    let en_periodo = |t: DateTime<Utc>| t >= inicio && t < fin;
+    let contracts: Vec<ContratoConstancia> = datos
+        .mutuos
+        .iter()
+        .filter_map(|m| {
+            let pagado = m.pagado_en.filter(|t| en_periodo(*t))?;
+            let isr = dinero::con_escala(m.isr.unwrap_or(Decimal::ZERO));
+            Some(ContratoConstancia {
+                folio: m.folio,
+                principal: dinero::con_escala(m.principal),
+                start_date: m.fecha_inicio,
+                term_days: m.plazo_dias,
+                paid_at: pagado,
+                interest: dinero::con_escala(m.interes_pagado),
+                isr_withheld: isr,
+                interest_net: dinero::con_escala(m.interes_pagado - isr),
+                withheld_at_payment: m.isr.is_some() || m.interes_pagado.is_zero(),
+                slices: tramos_de(m, &datos.parametros),
+                ledger_sequence: m.secuencia_pago,
+            })
+        })
+        .collect();
+    let neto_acciones: Decimal =
+        resumen.market.by_asset.iter().filter(|a| a.treatment == "listed_shares").map(|a| a.net_result).sum();
+    let secuencia_ifpe = datos.movimientos.iter().filter(|m| m.creado_en < fin).map(|m| m.secuencia).max().unwrap_or(0);
+    let secuencia_mercado = datos.ordenes.iter().filter(|o| o.creado_en < fin).map(|o| o.secuencia).max().unwrap_or(0);
+    let prefijo: String = datos.cliente_id.simple().to_string().chars().take(8).collect::<String>().to_uppercase();
+    let constancia = Constancia {
+        kind: "tax_certificate",
+        version: VERSION_CONSTANCIA,
+        folio: format!("CR-{anio}-{prefijo}"),
+        year: anio,
+        in_progress: resumen.in_progress,
+        period_start: resumen.period_start,
+        period_end: resumen.period_end,
+        recipient: perfil_fiscal(&datos.perfil),
+        interest_paid: dinero::con_escala(resumen.fixed_term.interest_paid),
+        isr_withheld: dinero::con_escala(resumen.isr.withheld),
+        interest_net: dinero::con_escala(resumen.fixed_term.interest_net),
+        contracts,
+        listed_shares_gain: neto_acciones.max(Decimal::ZERO),
+        listed_shares_loss: (-neto_acciones).max(Decimal::ZERO),
+        other_annual_result: resumen.isr.annual_return_result,
+        estimated: resumen.isr.estimated.clone(),
+        rates: resumen.isr.rates.clone(),
+        summary_reference: resumen.reference.clone(),
+        reserve_seal: SelloReserva {
+            status: "pending",
+            snapshot_id: None,
+            root: None,
+            taken_at: None,
+            reserve_ratio: None,
+            ledger_anchor: None,
+            market_anchor: None,
+            covers_ledger_sequence: secuencia_ifpe,
+            covers_market_sequence: secuencia_mercado,
+        },
+    };
+    (constancia, secuencia_ifpe, secuencia_mercado)
+}
+
+/// `GET /api/v1/wealth/impuestos/constancia?year=`: la constancia del
+/// ejercicio con el primer corte de Proof of Reserve que cubre su periodo.
+pub async fn constancia(
+    pool: &PgPool,
+    cliente_id: Uuid,
+    anio: Option<i32>,
+    ahora: DateTime<Utc>,
+) -> AppResult<Constancia> {
+    let anio = ejercicio_pedido(anio, ahora)?;
+    let datos = leer(pool, cliente_id).await?;
+    let (mut c, secuencia_ifpe, secuencia_mercado) = constancia_sin_sello(&datos, anio, ahora);
+    c.reserve_seal = documentos::sello(pool, secuencia_ifpe, secuencia_mercado).await?;
+    Ok(c)
 }
 
 // -----------------------------------------------------------------------------
@@ -1134,6 +1332,11 @@ fn csv(datos: &Datos, anio: i32) -> String {
                 (TipoAsiento::FromFixedTerm, Some(c)) => decimal_csv(c.interes_pagado),
                 _ => String::new(),
             },
+            // El ISR retenido al pagarlo (0033): `amount` = principal + interés − ISR.
+            match (tipo, mutuo) {
+                (TipoAsiento::FromFixedTerm, Some(c)) => decimal_csv(c.isr.unwrap_or(Decimal::ZERO)),
+                _ => String::new(),
+            },
             decimal_csv(saldo),
             m.secuencia.to_string(),
             m.tx_hash.clone(),
@@ -1193,7 +1396,9 @@ mod pruebas {
             principal: d(principal),
             fecha_inicio: fecha(inicio),
             plazo_dias: dias,
-            interes_pagado: d("0"),
+            interes_pagado: d("350"),
+            isr: None,
+            tramos_isr: None,
             creado_en: Utc::now(),
             pagado_en: None,
             secuencia_pago: None,
@@ -1210,6 +1415,9 @@ mod pruebas {
         assert_eq!(retencion_mutuo(&mutuo("100000", "2025-12-20", 28), &tasas), Some(d("55.89")));
         // Sin tasas para un año del plazo, no se estima.
         assert_eq!(retencion_mutuo(&mutuo("100000", "2026-12-20", 28), &tasas), None);
+        // Nunca más que el interés que se pagó.
+        let poco = Mutuo { interes_pagado: d("7.78"), ..mutuo("100000", "2026-03-01", 28) };
+        assert_eq!(retencion_mutuo(&poco, &tasas), Some(d("7.78")));
     }
 
     #[test]
@@ -1229,7 +1437,7 @@ mod pruebas {
         assert_eq!(decimal_csv(d("0.22640000")), "0.2264");
         assert_eq!(decimal_csv(d("0.00000001")), "0.00000001");
         assert_eq!(fecha_csv("2026-11-23T22:24:05Z".parse().unwrap()), "2026-11-23T16:24:05-06:00");
-        assert_eq!(ENCABEZADO_CSV.len(), 16);
+        assert_eq!(ENCABEZADO_CSV.len(), 17);
     }
 
     fn perfil() -> Perfil {

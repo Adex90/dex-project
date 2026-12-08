@@ -301,7 +301,9 @@ struct FilaCorte {
     secuencia_mercado: Option<i64>,
 }
 
-async fn sello(pool: &PgPool, secuencia_ifpe: i64, secuencia_mercado: i64) -> AppResult<SelloReserva> {
+/// El primer corte publicado que cubre hasta `secuencia_ifpe` del ledger IFPE
+/// y `secuencia_mercado` del mercado (también lo usa la constancia fiscal).
+pub(crate) async fn sello(pool: &PgPool, secuencia_ifpe: i64, secuencia_mercado: i64) -> AppResult<SelloReserva> {
     let mut tx = db::begin_lectura(pool, Rol::Auditor).await?;
     let corte: Option<FilaCorte> = sqlx::query_as(
         "SELECT id, merkle_root, creado_en, total_pasivo, total_reserva, secuencia_ledger, secuencia_mercado \

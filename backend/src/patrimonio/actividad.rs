@@ -7,8 +7,10 @@
 //! trae lo que le da sentido: el SPEI (quién envió o recibió, su banco y los
 //! cuatro últimos dígitos de su cuenta), la orden (el activo, la cantidad, el
 //! precio y si fue de mercado, límite, stop o de un plan de ahorro) o el
-//! contrato a plazo fijo (folio, plazo, tasa, vencimiento, principal e
-//! interés). `?category=` la limita a `DEPOSITS`, `WITHDRAWALS`, `TRADES` o
+//! contrato a plazo fijo (folio, plazo, tasa, vencimiento, principal,
+//! interés e ISR retenido al vencimiento, LISR art. 54; migración 0033: el
+//! monto que entra es principal + interés − ISR). `?category=` la limita a
+//! `DEPOSITS`, `WITHDRAWALS`, `TRADES` o
 //! `YIELD`. La página y los totales por categoría salen de la misma foto
 //! (REPEATABLE READ): lo que suman los totales es lo que la lista recorre.
 //!
@@ -199,6 +201,10 @@ pub struct Movimiento {
     pub principal: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interest: Option<Decimal>,
+    /// El ISR de ese interés, retenido al vencimiento (LISR art. 54): el monto
+    /// del movimiento es `principal + interest - isr_withheld`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isr_withheld: Option<Decimal>,
     // Conversión de divisas (0030)
     /// La otra moneda: "USD".
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -276,6 +282,9 @@ struct Fila {
     monto_divisa: Option<Decimal>,
     tasa_cambio: Option<Decimal>,
     conversion_id: Option<Uuid>,
+    /// El ISR retenido al vencimiento (0033): la columna de la vista se llama
+    /// `isr` para no confundirse con otras retenciones.
+    isr: Option<Decimal>,
 }
 
 /// Un valor de la vista que la API no conoce no se inventa.
@@ -346,6 +355,7 @@ impl Fila {
             maturity_date: self.vence_el,
             principal: self.principal.map(dinero::con_escala),
             interest: self.interes.map(dinero::con_escala),
+            isr_withheld: self.isr.map(dinero::con_escala),
             fx_currency: self.divisa,
             fx_amount: self.monto_divisa.map(dinero::con_escala),
             fx_rate: self.tasa_cambio.map(|t| {
@@ -413,7 +423,7 @@ pub async fn listar(
     let mut filas: Vec<Fila> = sqlx::query_as(
         "SELECT id, secuencia, ocurrida_en, categoria, tipo, sentido, monto, ticker, nombre_activo, cantidad, \
                 precio, tipo_orden, orden_id, contraparte, banco, cuenta, spei_id, folio_plazo, plazo_dias, \
-                tasa_anual, vence_el, principal, interes, divisa, monto_divisa, tasa_cambio, conversion_id \
+                tasa_anual, vence_el, principal, interes, divisa, monto_divisa, tasa_cambio, conversion_id, isr \
            FROM ifpe.v_actividad \
           WHERE cliente_id = $1 AND ($2::text IS NULL OR categoria = $2) \
             AND ($3::bigint IS NULL OR secuencia < $3) \
@@ -481,6 +491,7 @@ mod pruebas {
             monto_divisa: None,
             tasa_cambio: None,
             conversion_id: None,
+            isr: None,
         }
     }
 

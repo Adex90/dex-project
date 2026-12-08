@@ -399,7 +399,11 @@ async fn cada_clase_de_movimiento_con_lo_que_le_da_sentido(pool: PgPool) {
     assert_eq!((&vencimiento["category"], &vencimiento["contract_folio"]), (&json!("YIELD"), &json!(folio)));
     assert!(interes > Decimal::ZERO);
     assert_eq!(d(vencimiento["interest"].as_str().unwrap()), interes);
-    assert_eq!(d(vencimiento["amount"].as_str().unwrap()), d("5000") + interes, "principal más interés");
+    // El ISR que la SOFOM retuvo (LISR art. 54; 0033): llega el neto.
+    let isr = isr_esperado(&pool, e.contrato, interes).await;
+    assert!(isr > Decimal::ZERO && isr < interes, "{isr} de {interes}");
+    assert_eq!(d(vencimiento["isr_withheld"].as_str().unwrap()), isr);
+    assert_eq!(d(vencimiento["amount"].as_str().unwrap()), d("5000") + interes - isr, "principal más interés neto");
 
     // Nada del concepto libre ni de la causa de la devolución.
     let texto = v.to_string().to_lowercase();

@@ -245,6 +245,17 @@ fn es_invariante(codigo: &str) -> bool {
             // Un cambio de una aclaración del operador SPEI sin su operador
             // (0032): el backend siempre lo declara.
             | "ACLARACION_SIN_OPERADOR"
+            // Retención de ISR (0033): el backend calcula la misma retención
+            // que la base de datos, devuelve el neto, declara al operador de
+            // cada entero y nunca escribe la cuenta por pagar directamente.
+            | "ISR_RETENCION_INVALIDA"
+            | "ISR_SIN_RETENCION"
+            | "ISR_RETENCION_DIRECTA"
+            | "ISR_ENTERO_INCOHERENTE"
+            | "ISR_ENTERO_SIN_OPERADOR"
+            | "ISR_ENTERO_SIN_REGISTRO"
+            | "ISR_PLAZO_INVALIDO"
+            | "NOTA_NO_NEUTRAL"
             // Llaves de acceso y códigos de recuperación (0027): el backend
             // solo es cliente, comprueba la llave y el contador bajo un lock,
             // gasta cada desafío con su filtro y escribe 8 códigos por generación.

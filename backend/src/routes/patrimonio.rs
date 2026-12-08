@@ -28,8 +28,9 @@ use crate::{
         aclaraciones::{self, Aclaraciones, Motivo, SolicitudAclaracion, VistaAclaracion},
         actividad::{self, Actividad, Filtro},
         documentos::{self, Documento, Documentos},
-        impuestos::{self, CentroFiscal, EstadoW8ben, SolicitudW8ben},
+        impuestos::{self, CentroFiscal, Constancia, EstadoW8ben, SolicitudW8ben},
         modelos::{CuentasVinculadas, ReciboRetiro},
+        pdf::{self, ArchivoPdf},
         transferencias::{self, Direccion, Transferencia, Transferencias},
         SolicitudRetiro,
     },
@@ -43,9 +44,12 @@ pub fn rutas() -> Router<AppState> {
         .route("/wealth/withdraw", post(retirar))
         .route("/wealth/documentos", get(listar_documentos))
         .route("/wealth/documentos/{id}", get(ver_documento))
+        .route("/wealth/documentos/{id}/pdf", get(descargar_documento))
         .route("/wealth/impuestos", get(ver_impuestos))
         .route("/wealth/impuestos/w8ben", post(certificar_w8ben))
         .route("/wealth/impuestos/export.csv", get(exportar_impuestos))
+        .route("/wealth/impuestos/constancia", get(ver_constancia))
+        .route("/wealth/impuestos/constancia.pdf", get(descargar_constancia))
         .route("/wealth/spei/transfers", get(transferencias_spei))
         .route("/wealth/spei/transfers/{id}", get(transferencia_spei))
         .route("/wealth/spei/disputes", get(aclaraciones_spei).post(abrir_aclaracion))
@@ -244,6 +248,42 @@ async fn exportar_impuestos(
         .into_response())
 }
 
+/// La constancia de retenciones del ejercicio (`TaxCertificate`) en JSON: lo
+/// que dibuja `constancia.pdf`, y contra lo que se verifica su resumen.
+async fn ver_constancia(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(q): Query<ConsultaEjercicio>,
+) -> AppResult<Json<Constancia>> {
+    u.exigir_cliente()?;
+    Ok(Json(impuestos::constancia(&e.pool, u.cliente_id, q.year, Utc::now()).await?))
+}
+
+/// La constancia de retenciones del ejercicio en PDF, escrita en el servidor.
+async fn descargar_constancia(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(q): Query<ConsultaEjercicio>,
+) -> AppResult<Response> {
+    u.exigir_cliente()?;
+    Ok(respuesta_pdf(pdf::constancia(&e.pool, u.cliente_id, q.year, Utc::now()).await?))
+}
+
+/// Un PDF para descargar: sin caché (es del cliente y lleva sus datos) y con
+/// el resumen SHA-256 del JSON que dibuja en `X-Document-Digest`.
+fn respuesta_pdf(a: ArchivoPdf) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "application/pdf".to_owned()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", a.nombre)),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
+            (header::HeaderName::from_static(pdf::CABECERA_RESUMEN), a.resumen),
+        ],
+        a.bytes,
+    )
+        .into_response()
+}
+
 /// El buzón (`Documents`): estados de cuenta de cada mes con actividad y
 /// comprobantes de operación, el más reciente primero.
 async fn listar_documentos(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Documentos>> {
@@ -256,6 +296,13 @@ async fn listar_documentos(State(e): State<AppState>, u: Usuario) -> AppResult<J
 async fn ver_documento(State(e): State<AppState>, u: Usuario, Path(id): Path<String>) -> AppResult<Json<Documento>> {
     u.exigir_cliente()?;
     Ok(Json(documentos::obtener(&e.pool, u.cliente_id, &id).await?))
+}
+
+/// El mismo documento en PDF, escrito en el servidor: cifras exactas, el
+/// resumen SHA-256 de su JSON y el sello de Proof of Reserve.
+async fn descargar_documento(State(e): State<AppState>, u: Usuario, Path(id): Path<String>) -> AppResult<Response> {
+    u.exigir_cliente()?;
+    Ok(respuesta_pdf(pdf::documento(&e.pool, u.cliente_id, &id).await?))
 }
 
 /// Las cuentas vinculadas activas del cliente (`LinkedAccounts`): a dónde

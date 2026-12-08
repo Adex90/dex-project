@@ -12,6 +12,8 @@
 //! - [`patrimonio`]: cuentas vinculadas (la lista blanca de retiros) y retiros a ellas.
 //! - [`notificaciones`]: centro de notificaciones del cliente (proyección de
 //!   los hechos que ya están registrados; nada de PLD).
+//! - [`pdf`]: PDF institucionales de los documentos del cliente, escritos en
+//!   el servidor (Rust puro, deterministas).
 //! - [`routes`]: API HTTP (Axum).
 //! - [`cli`]: comandos del binario (servir, migrar, salud).
 //!
@@ -36,6 +38,7 @@ pub mod mercado;
 pub mod models;
 pub mod notificaciones;
 pub mod patrimonio;
+pub mod pdf;
 pub mod pld;
 pub mod reserva;
 pub mod routes;

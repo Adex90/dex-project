@@ -27,6 +27,7 @@ pub mod actividad;
 pub mod documentos;
 pub mod impuestos;
 pub mod modelos;
+pub mod pdf;
 pub mod transferencias;
 pub mod vinculadas;
 

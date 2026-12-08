@@ -168,15 +168,16 @@ async fn mi_portafolio_lo_que_tengo_lo_que_sigo_y_mis_inversiones_a_plazo(pool: 
         .filter(|e| e["ticker"] == "CETES28")
         .all(|e| e["held"] == true && e["watched"] == false));
     assert!(eventos(&mio).iter().filter(|e| e["ticker"] == "AUG1").all(|e| e["held"] == false && e["watched"] == true));
-    // Su plazo: la fecha del contrato, su tasa y lo que le regresa (5 000 + 17.50).
+    // Su plazo: la fecha del contrato, su tasa y lo que le regresa: 5 000 + 17.50
+    // de interés, menos el ISR que la SOFOM le retendrá al pagarlo (0033).
     let plazo = eventos(&mio).iter().find(|e| e["source"] == "fixed_term").unwrap();
     assert_eq!(plazo["id"], format!("fixed-term-{}", contrato.folio));
     assert_eq!(plazo["contract_folio"], contrato.folio);
     assert_eq!(plazo["date"], contrato.fecha_vencimiento.to_string());
-    assert_eq!(
-        (&plazo["estimated_yield_pct"], &plazo["estimated_amount_mxn"]),
-        (&json!("4.5000"), &json!("5017.50000000"))
-    );
+    let isr = isr_proyectado(&pool, contrato.id, d("17.50")).await;
+    assert!(isr > d("0") && isr < d("17.50"), "{isr}");
+    assert_eq!(plazo["estimated_yield_pct"], "4.5000");
+    assert_eq!(d(plazo["estimated_amount_mxn"].as_str().unwrap()), d("5017.50") - isr, "{plazo}");
     assert_eq!((&plazo["held"], &plazo["confirmed"], &plazo["ticker"]), (&json!(true), &json!(true), &Value::Null));
     assert_eq!(plazo["title"], format!("Fixed-term #{} matures", contrato.folio));
     // En «todo» también está, junto al catálogo entero.

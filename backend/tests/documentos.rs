@@ -41,6 +41,35 @@ impl Api {
         v
     }
 
+    /// GET sin interpretar: estado, cabeceras y bytes (los PDF).
+    async fn crudo(&self, token: &str, ruta: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let req = axum::http::Request::builder()
+            .uri(ruta)
+            .header("authorization", format!("Bearer {token}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let resp = self.app.clone().oneshot(req).await.unwrap();
+        let (status, cabeceras) = (resp.status(), resp.headers().clone());
+        (status, cabeceras, resp.into_body().collect().await.unwrap().to_bytes().to_vec())
+    }
+
+    /// Un PDF que debe responder 200, con sus cabeceras de descarga.
+    async fn pdf(&self, token: &str, ruta: &str) -> (String, Vec<u8>, String) {
+        let (s, h, bytes) = self.crudo(token, ruta).await;
+        assert_eq!(s, StatusCode::OK, "{ruta}: {}", String::from_utf8_lossy(&bytes));
+        let cabecera = |n: &str| h.get(n).map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
+        assert_eq!(cabecera("content-type"), "application/pdf");
+        assert_eq!(cabecera("cache-control"), "no-store");
+        assert!(bytes.starts_with(b"%PDF-1.7"), "{ruta}");
+        let resumen = cabecera("x-document-digest");
+        assert!(resumen.len() == 64 && resumen.chars().all(|c| c.is_ascii_hexdigit()), "{resumen}");
+        let texto = synthetic_capital::pdf::textos(&bytes).join("\n");
+        assert!(texto.contains(&resumen), "el PDF lleva su resumen: {texto}");
+        (cabecera("content-disposition"), bytes, resumen)
+    }
+
     async fn ordenar(&self, token: &str, cuerpo: Value) -> Value {
         let (s, v) = llamar_json(&self.app, "POST", "/api/v1/market/order", Some(token), Some(cuerpo)).await;
         assert!(s.is_success(), "{v}");
@@ -211,6 +240,83 @@ async fn comprobantes_y_estado_de_cuenta_de_operaciones_reales(pool: PgPool) {
     );
 }
 
+/// Los PDF del servidor: las cifras exactas del documento, el resumen SHA-256
+/// de su JSON (el que sirve la API) y la raíz Merkle del corte que lo sella.
+#[sqlx::test(migrations = "../migrations")]
+async fn los_pdf_llevan_las_cifras_su_resumen_y_el_sello(pool: PgPool) {
+    use synthetic_capital::{ledger::hash::sha256_hex, patrimonio::pdf::pesos, pdf::textos};
+    let api = Api::nueva(&pool).await;
+    let cfg = api.estado.config.clone();
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let token = token_de(&api.estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "25000").await;
+    api.ordenar(
+        &token,
+        json!({ "ticker": "AUG1", "side": "buy", "amount": "1250.00", "idempotency_key": "pdf-compra-1" }),
+    )
+    .await;
+    let orden: OrdenEnBase = sqlx::query_as(
+        "SELECT o.id, o.secuencia, o.cantidad, o.precio, o.monto, o.comision, o.tx_hash, \
+                t.secuencia AS secuencia_ifpe, t.tx_hash AS hash_ifpe \
+         FROM mercado.ordenes o JOIN ifpe.transacciones t ON t.id = o.tx_ifpe_id WHERE o.cliente_id = $1",
+    )
+    .bind(ana.cliente.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let corte = reserva::generar_corte(&pool).await.unwrap();
+
+    // El comprobante: su resumen es el SHA-256 de los bytes de su JSON.
+    let id = format!("co_{}", orden.id);
+    let (s, _, json) = api.crudo(&token, &format!("/api/v1/wealth/documentos/{id}")).await;
+    assert_eq!(s, StatusCode::OK);
+    let (disposicion, bytes, resumen) = api.pdf(&token, &format!("/api/v1/wealth/documentos/{id}/pdf")).await;
+    assert_eq!(resumen, sha256_hex(&json), "el resumen es el del JSON que sirve la API");
+    let folio = format!("CO-{:08}", orden.secuencia);
+    assert_eq!(disposicion, format!("attachment; filename=\"synthetic-capital-{folio}.pdf\""));
+    let texto = textos(&bytes).join("\n");
+    for esperado in [
+        folio.as_str(),
+        "Trade confirmation",
+        "AUG1",
+        &orden.cantidad.normalize().to_string(),
+        &pesos(orden.precio),
+        &pesos(orden.monto),
+        &orden.tx_hash,
+        &orden.hash_ifpe,
+        &corte.merkle_root,
+        "Sealed: a published reserve cut covers this document",
+    ] {
+        assert!(texto.contains(esperado), "el comprobante dice «{esperado}»: {texto}");
+    }
+    // Determinista: los mismos bytes en cada descarga.
+    assert_eq!(api.pdf(&token, &format!("/api/v1/wealth/documentos/{id}/pdf")).await.1, bytes);
+
+    // El estado de cuenta del mes: el saldo de la bóveda y la redacción neutral.
+    let (_, bytes, _) = api.pdf(&token, &format!("/api/v1/wealth/documentos/ec_{}/pdf", mes_en_curso())).await;
+    let texto = textos(&bytes).join("\n");
+    let (disponible, bloqueado, comprometido): (Decimal, Decimal, Decimal) =
+        sqlx::query_as("SELECT saldo_disponible, saldo_bloqueado, saldo_comprometido FROM ifpe.cuentas WHERE id = $1")
+            .bind(ana.cuenta_ifpe.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    for esperado in [
+        "Account statement".to_owned(),
+        "Provisional".to_owned(),
+        pesos(disponible + bloqueado + comprometido),
+        "Funds on hold (still fully backed)".to_owned(),
+        ana.cuenta_ifpe.clabe.clone(),
+        corte.merkle_root.clone(),
+    ] {
+        assert!(texto.contains(&esperado), "el estado de cuenta dice «{esperado}»: {texto}");
+    }
+    let minusculas = texto.to_lowercase();
+    for palabra in ["aml", "pld", "frozen", "congel", "suspicious", "alert", "compliance", "uif"] {
+        assert!(!minusculas.contains(palabra), "el PDF dice «{palabra}»");
+    }
+}
+
 #[sqlx::test(migrations = "../migrations")]
 async fn cada_quien_ve_sus_documentos(pool: PgPool) {
     let api = Api::nueva(&pool).await;
@@ -242,6 +348,9 @@ async fn cada_quien_ve_sus_documentos(pool: PgPool) {
     ] {
         let (s, v) = api.get(&t_beto, &ruta).await;
         assert_eq!((s, v["error"]["codigo"].as_str()), (StatusCode::NOT_FOUND, Some("NO_ENCONTRADO")), "{ruta}: {v}");
+        // Ni su PDF.
+        let (s, v) = api.get(&t_beto, &format!("{ruta}/pdf")).await;
+        assert_eq!((s, v["error"]["codigo"].as_str()), (StatusCode::NOT_FOUND, Some("NO_ENCONTRADO")), "{ruta}/pdf");
     }
     let (s, _) = llamar_json(&api.app, "GET", "/api/v1/wealth/documentos", None, None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
@@ -250,4 +359,9 @@ async fn cada_quien_ve_sus_documentos(pool: PgPool) {
     let t_oficial = token_de(&api.estado, oficial_id, RolUsuario::Cumplimiento, true).await;
     let (s, _) = api.get(&t_oficial, "/api/v1/wealth/documentos").await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = api.get(&t_oficial, &format!("/api/v1/wealth/documentos/{comprobante}/pdf")).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "el personal no descarga los documentos del cliente");
+    let (s, _) =
+        llamar_json(&api.app, "GET", &format!("/api/v1/wealth/documentos/{comprobante}/pdf"), None, None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
 }

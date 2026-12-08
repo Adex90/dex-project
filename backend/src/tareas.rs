@@ -181,8 +181,19 @@ async fn liquidaciones(e: &AppState) {
         }
     };
     for id in pendientes {
-        if let Err(err) = sofom::puente::liquidar(&e.pool, id, None).await {
-            tracing::error!(contrato = %id, codigo = err.codigo(), error = %err.detalle(), "no se pudo liquidar el mutuo");
+        match sofom::puente::liquidar(&e.pool, id, None).await {
+            Ok(_) => {}
+            // Un ejercicio del plazo sin la tasa de la LIF: el contrato espera
+            // (la tasa nunca se supone). Se carga con una migración nueva;
+            // DEPLOYMENT.md, «Tasa de retención del ejercicio siguiente».
+            Err(err) if err.codigo() == "ISR_TASA_NO_PUBLICADA" => tracing::error!(
+                contrato = %id,
+                error = %err.detalle(),
+                "mutuo vencido sin liquidar: falta la tasa de retención de ISR del ejercicio (cargarla con una migración)"
+            ),
+            Err(err) => {
+                tracing::error!(contrato = %id, codigo = err.codigo(), error = %err.detalle(), "no se pudo liquidar el mutuo")
+            }
         }
     }
 }

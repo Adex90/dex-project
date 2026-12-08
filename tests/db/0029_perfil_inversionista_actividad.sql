@@ -671,8 +671,10 @@ SELECT pg_temp.exigir('lee solo el ledger y lo que le da sentido: nada de preven
            'mercado.activos', 'mercado.ordenes_pendientes', 'mercado.eventos_plan', 'sofom.contratos_mutuo',
            'sofom.transacciones',
            -- 0030: las conversiones de divisas.
-           'ifpe.conversiones_divisas'))
-     AND count(*) = 11
+           'ifpe.conversiones_divisas',
+           -- 0033: el ISR retenido de cada vencimiento.
+           'sofom.isr_retenido'))
+     AND count(*) = 12
     FROM information_schema.view_table_usage WHERE view_schema = 'ifpe' AND view_name = 'v_actividad'));
 SELECT pg_temp.exigir('ni el concepto libre, la causa o el motivo de una devolución, el estado de la cuenta o las claves', (
   SELECT NOT bool_or(column_name IN ('concepto', 'causa_devolucion', 'motivo', 'ultimo_error', 'raw_payload',
@@ -809,28 +811,30 @@ BEGIN
 END
 $$;
 SELECT pg_temp.debe_pasar('Ana invierte 5 000 a plazo fijo (30 días al 8%)', ARRAY['SELECT pg_temp.invertir()']);
--- Como si hubieran pasado los 30 días (aquí `current_date` no avanza), como el dueño del esquema.
-SELECT pg_temp.debe_pasar('pasan los 30 días: el contrato vence hoy', ARRAY[
+-- Como si hubieran pasado los 30 días (aquí `current_date` no avanza), como el dueño del esquema. Una
+-- fecha fija: la retención de ISR (0033) usa la tasa publicada de cada año del plazo (2026: 0.90%).
+SELECT pg_temp.debe_pasar('pasan los 30 días: el contrato venció el 1 de diciembre de 2026', ARRAY[
   'ALTER TABLE sofom.contratos_mutuo DISABLE TRIGGER trg_mutuo_proteger',
-  $q$UPDATE sofom.contratos_mutuo SET fecha_inicio = current_date - 30 WHERE id = '3a000000-0000-0000-0000-000000000001'$q$,
+  $q$UPDATE sofom.contratos_mutuo SET fecha_inicio = '2026-11-01' WHERE id = '3a000000-0000-0000-0000-000000000001'$q$,
   'SET CONSTRAINTS ALL IMMEDIATE', 'SET CONSTRAINTS ALL DEFERRED',
   'ALTER TABLE sofom.contratos_mutuo ENABLE TRIGGER trg_mutuo_proteger']);
 
--- 5 000 × 8% × 30 / 360 = 33.33 de interés: la SOFOM devuelve 5 033.33.
+-- 5 000 × 8% × 30 / 360 = 33.33 de interés; retiene 5 000 × 0.90% × 30 / 365 = 3.69863014 de ISR (0033):
+-- la SOFOM devuelve 5 029.63136986.
 SELECT pg_temp.debe_pasar('la SOFOM pone capital propio para el interés (sc_sofom)', ARRAY[
   'SET LOCAL ROLE sc_sofom',
   $q$UPDATE sofom.caja SET saldo = saldo + 1000 WHERE id = 'f0000000-0000-0000-0000-00000000000f'$q$,
   $q$INSERT INTO sofom.transacciones (tipo, caja_id, monto, clave_idempotencia)
      VALUES ('APORTACION_CAPITAL', 'f0000000-0000-0000-0000-00000000000f', 1000, 'capital-0029')$q$,
   'RESET ROLE']);
-SELECT pg_temp.debe_pasar('el contrato vence y se liquida: 5 033.33 vuelven a la bóveda (sc_puente)', ARRAY[
+SELECT pg_temp.debe_pasar('el contrato vence y se liquida: 5 029.63136986 vuelven a la bóveda (sc_puente)', ARRAY[
   'SET LOCAL ROLE sc_puente',
-  $q$UPDATE ifpe.cuentas SET saldo_disponible = saldo_disponible + 5033.33 WHERE id = '1a000000-0000-0000-0000-00000000001a'$q$,
-  $q$UPDATE ifpe.reserva_custodia SET saldo = saldo + 5033.33 WHERE id = 'e0000000-0000-0000-0000-00000000000e'$q$,
+  $q$UPDATE ifpe.cuentas SET saldo_disponible = saldo_disponible + 5029.63136986 WHERE id = '1a000000-0000-0000-0000-00000000001a'$q$,
+  $q$UPDATE ifpe.reserva_custodia SET saldo = saldo + 5029.63136986 WHERE id = 'e0000000-0000-0000-0000-00000000000e'$q$,
   $q$INSERT INTO ifpe.transacciones (id, tipo, cuenta_destino_id, reserva_id, monto, concepto, clave_idempotencia,
                                      ref_movimiento_espejo)
      VALUES ('9c000000-0000-0000-0000-000000000002', 'RETORNO_DE_SOFOM', '1a000000-0000-0000-0000-00000000001a',
-             'e0000000-0000-0000-0000-00000000000e', 5033.33, 'Liquidación de mutuo', 'liq-a-1:ifpe',
+             'e0000000-0000-0000-0000-00000000000e', 5029.63136986, 'Liquidación de mutuo', 'liq-a-1:ifpe',
              '9d000000-0000-0000-0000-000000000004')$q$,
   $q$UPDATE sofom.contratos_mutuo SET estado = 'VENCIDO', interes_pagado = 33.33
       WHERE id = '3a000000-0000-0000-0000-000000000001'$q$,
@@ -843,12 +847,16 @@ SELECT pg_temp.debe_pasar('el contrato vence y se liquida: 5 033.33 vuelven a la
   $q$INSERT INTO sofom.transacciones (id, tipo, cuenta_id, contrato_id, caja_id, monto, clave_idempotencia)
      VALUES ('9d000000-0000-0000-0000-000000000003', 'PAGO_INTERES_MUTUO', '2a000000-0000-0000-0000-00000000002a',
              '3a000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-00000000000f', 33.33, 'liq-a-1:interes')$q$,
-  $q$UPDATE sofom.caja SET saldo = saldo - 5033.33 WHERE id = 'f0000000-0000-0000-0000-00000000000f'$q$,
-  $q$UPDATE sofom.cuentas SET saldo_disponible = saldo_disponible - 5033.33 WHERE id = '2a000000-0000-0000-0000-00000000002a'$q$,
+  $q$UPDATE sofom.cuentas SET saldo_disponible = saldo_disponible - 3.69863014 WHERE id = '2a000000-0000-0000-0000-00000000002a'$q$,
+  $q$INSERT INTO sofom.transacciones (tipo, cuenta_id, contrato_id, monto, clave_idempotencia)
+     VALUES ('RETENCION_ISR', '2a000000-0000-0000-0000-00000000002a', '3a000000-0000-0000-0000-000000000001', 3.69863014,
+             'liq-a-1:isr')$q$,
+  $q$UPDATE sofom.caja SET saldo = saldo - 5029.63136986 WHERE id = 'f0000000-0000-0000-0000-00000000000f'$q$,
+  $q$UPDATE sofom.cuentas SET saldo_disponible = saldo_disponible - 5029.63136986 WHERE id = '2a000000-0000-0000-0000-00000000002a'$q$,
   $q$INSERT INTO sofom.transacciones (id, tipo, cuenta_id, contrato_id, caja_id, monto, clave_idempotencia,
                                       ref_movimiento_espejo)
      VALUES ('9d000000-0000-0000-0000-000000000004', 'RETORNO_A_IFPE', '2a000000-0000-0000-0000-00000000002a',
-             '3a000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-00000000000f', 5033.33, 'liq-a-1:retorno',
+             '3a000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-00000000000f', 5029.63136986, 'liq-a-1:retorno',
              '9c000000-0000-0000-0000-000000000002')$q$,
   $q$UPDATE sofom.contratos_mutuo SET estado = 'LIQUIDADO' WHERE id = '3a000000-0000-0000-0000-000000000001'$q$,
   'RESET ROLE']);
@@ -865,16 +873,16 @@ SELECT pg_temp.exigir('la actividad de Ana, en el orden del ledger: cada movimie
     'RETIROS/RETIRO_DEVUELTO/ENTRADA/2000.00',
     'RETIROS/TRANSFERENCIA_ENVIADA/SALIDA/1500.00',
     'RENDIMIENTO/INVERSION_PLAZO/SALIDA/5000.00',
-    'RENDIMIENTO/VENCIMIENTO_PLAZO/ENTRADA/5033.33']));
+    'RENDIMIENTO/VENCIMIENTO_PLAZO/ENTRADA/5029.63']));
 SELECT pg_temp.exigir('el ledger de Ana tiene además el compromiso y la liberación de la orden límite, que no son actividad', (
   SELECT count(*) = 13 AND count(*) FILTER (WHERE tipo IN ('COMPROMISO_ORDEN', 'LIBERACION_ORDEN')) = 2
     FROM ifpe.transacciones
    WHERE '1a000000-0000-0000-0000-00000000001a' IN (cuenta_origen_id, cuenta_destino_id)));
-SELECT pg_temp.exigir('la actividad cuadra con la bóveda: lo que entró menos lo que salió es el saldo total (15 233.33)', (
+SELECT pg_temp.exigir('la actividad cuadra con la bóveda: lo que entró menos lo que salió es el saldo total (15 229.63136986)', (
   SELECT pg_temp.leer('a0000000-0000-0000-0000-00000000000a', $q$
     SELECT sum(CASE sentido WHEN 'ENTRADA' THEN monto ELSE -monto END)::text FROM ifpe.v_actividad$q$)::numeric
          = pg_temp.saldo_total('1a000000-0000-0000-0000-00000000001a')
-     AND pg_temp.saldo_total('1a000000-0000-0000-0000-00000000001a') = 15233.33));
+     AND pg_temp.saldo_total('1a000000-0000-0000-0000-00000000001a') = 15229.63136986));
 
 SELECT pg_temp.exigir('el depósito: quién lo envió, su banco (3 dígitos), los 4 últimos de su cuenta y el SPEI', (
   SELECT f ->> 'contraparte' = 'Carlos Remitente' AND f ->> 'banco' = '012' AND f ->> 'cuenta' = '3210'
@@ -912,12 +920,13 @@ SELECT pg_temp.exigir('la transferencia a otro cliente no lo nombra', (
   SELECT f ->> 'tipo' = 'TRANSFERENCIA_ENVIADA' AND f ->> 'contraparte' IS NULL AND f ->> 'banco' IS NULL
      AND f ->> 'cuenta' IS NULL AND f ->> 'spei_id' IS NULL
     FROM pg_temp.fila('a0000000-0000-0000-0000-00000000000a', '7b000000-0000-0000-0000-000000000001') f));
-SELECT pg_temp.exigir('la inversión a plazo: folio, plazo, tasa, vencimiento (hoy) y principal; su vencimiento, el interés pagado', (
+SELECT pg_temp.exigir('la inversión a plazo: folio, plazo, tasa, vencimiento y principal; su vencimiento, el interés pagado y el ISR retenido', (
   SELECT i ->> 'folio_plazo' = (SELECT folio::text FROM sofom.contratos_mutuo WHERE id = '3a000000-0000-0000-0000-000000000001')
      AND (i ->> 'plazo_dias')::int = 30 AND (i ->> 'tasa_anual')::numeric = 0.08
-     AND (i ->> 'vence_el')::date = current_date AND (i ->> 'principal')::numeric = 5000 AND i ->> 'interes' IS NULL
+     AND (i ->> 'vence_el')::date = '2026-12-01' AND (i ->> 'principal')::numeric = 5000 AND i ->> 'interes' IS NULL
+     AND i ->> 'isr' IS NULL AND (v ->> 'isr')::numeric = 3.69863014
      AND v ->> 'folio_plazo' = i ->> 'folio_plazo' AND (v ->> 'interes')::numeric = 33.33
-     AND (v ->> 'principal')::numeric = 5000 AND (v ->> 'monto')::numeric = 5033.33
+     AND (v ->> 'principal')::numeric = 5000 AND (v ->> 'monto')::numeric = 5029.63136986
     FROM pg_temp.fila('a0000000-0000-0000-0000-00000000000a', '9c000000-0000-0000-0000-000000000001') i,
          pg_temp.fila('a0000000-0000-0000-0000-00000000000a', '9c000000-0000-0000-0000-000000000002') v));
 
