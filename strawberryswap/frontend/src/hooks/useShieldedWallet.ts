@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
+import { followStep, FOLLOW_MS, type FollowMark } from "@/lib/chainFollow";
 import { getWalletClient } from "@/lib/clients";
 import { coalesce } from "@/lib/coalesce";
 import { chain, config } from "@/lib/config";
@@ -49,6 +50,7 @@ export function useShieldedWallet(account: Address | undefined) {
       latest.current = st;
       setWallet(st);
       setInSync((await poolRoot(pool)) === st.root); // a mismatch means a missed event: never prove against it
+      setError(undefined); // scans now also run unasked (below): a later one that succeeds clears an earlier failure
       return st;
     } catch (e) {
       setError(errMsg(e));
@@ -100,6 +102,43 @@ export function useShieldedWallet(account: Address | undefined) {
     setInSync(undefined);
     setPhase("locked");
   }, [prover.client]);
+
+  // While an order is open, follow the chain: when a batch lands, the pool's root moves and the wallet rescans, so the
+  // settled or refunded order and its output note show up (with the balances and Withdraw buttons) without a reload,
+  // and without depending on the relay to report it (lib/chainFollow). One eth_call per check, only while the tab is
+  // visible; a hidden tab catches up as soon as it is shown again.
+  const open = !!wallet?.intents.some((i) => i.state === "created");
+  useEffect(() => {
+    if (!pool || phase !== "ready" || !open) return;
+    let stopped = false;
+    let checking = false;
+    let mark: FollowMark | undefined;
+    const check = async () => {
+      if (stopped || checking || document.visibilityState !== "visible") return;
+      checking = true;
+      try {
+        const chainRoot = await poolRoot(pool);
+        const local = latest.current;
+        if (stopped || !local) return;
+        const step = followStep(chainRoot, local.root, mark);
+        mark = step.mark;
+        if (step.rescan) await sync().catch(() => undefined); // a failed scan shows in `error` and counts as a try
+      } catch {
+        /* the read failed: the next check tries again */
+      } finally {
+        checking = false;
+      }
+    };
+    void check();
+    const t = setInterval(() => void check(), FOLLOW_MS);
+    const onVisible = () => void check();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [pool, phase, open, sync]);
 
   // Switching accounts must never leave the previous account's notes in memory.
   const lastAccount = useRef(account);

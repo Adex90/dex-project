@@ -23,6 +23,9 @@ export const darkPoolAbi = parseAbi([
   "function extractableValue() view returns (uint256)",
   "function RETAIL_FEE_BPS() view returns (uint256)",
   "function EXTRACTION_BPS() view returns (uint256)",
+  "function oracle() view returns (address)",
+  "function MAX_ORACLE_AGE() view returns (uint256)",
+  "function MAX_PRICE() view returns (uint256)",
   "struct JoinSplit { bytes proof; bytes32 root; bytes32[2] nullifiers; bytes32[2] commitments; bytes[2] encryptedNotes; }",
   "function depositNote(uint256 assetId, uint256 amount, JoinSplit js)",
   "function transferNote(uint256 assetId, JoinSplit js)",
@@ -35,6 +38,9 @@ export const darkPoolAbi = parseAbi([
   "event BatchSettled(uint256 in0, uint256 in1, uint256 out0, uint256 out1, uint32 firstLeaf)",
   "event Rebalanced(address indexed searcher, uint256 harvest, uint256 treasuryPaid, uint256 priceBefore)",
 ]);
+
+/** contracts/src/interfaces/IZKOracle.sol: the price DarkPool checks every value-moving batch against. */
+export const zkOracleAbi = parseAbi(["function latestVerifiedPrice() view returns (uint256 price1e18, uint64 updatedAt)"]);
 
 export const vaultAbi = parseAbi([
   "function asset() view returns (address)",

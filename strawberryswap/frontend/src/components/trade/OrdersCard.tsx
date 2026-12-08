@@ -1,12 +1,15 @@
 "use client";
 
+import type { AutomatorIntentState } from "@/lib/automator";
+import { mmss, nextCutoff, utcClock } from "@/lib/cutoff";
 import { fmt } from "@/lib/format";
-import type { IntentView, OwnedNoteView } from "@/zk/engine";
+import type { IntentState, IntentView, OwnedNoteView } from "@/zk/engine";
 import { useApp, useSymbols } from "@/components/AppState";
 import { IconClock, IconLock } from "@/components/ui/icons";
 import { Card, CardHeader, Loading, Skeleton, Tag, TokenIcon, type TagTone } from "@/components/ui/primitives";
 import { useListPresence, type PresenceState } from "@/hooks/useMotion";
-import type { ReactNode } from "react";
+import { useSecond } from "@/hooks/useUi";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export const when = (unix: bigint): string => new Date(Number(unix) * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
@@ -31,25 +34,64 @@ function RowShell({ state, children }: { state?: PresenceState; children: ReactN
   );
 }
 
+/** The live mm:ss to the next settlement cutoff (lib/cutoff: :00, :15, :30 and :45 UTC), from the page's shared clock. */
+function CutoffCountdown() {
+  const now = useSecond();
+  if (now === undefined) return <Skeleton className="my-0.5 h-3 w-24" />;
+  const next = nextCutoff(now);
+  // On the narrowest screens the label gives way; the figure never does.
+  return (
+    <span className="num flex min-w-0 items-baseline gap-1 text-[11px] text-haze" title={`Next settlement cutoff: ${utcClock(next)}`}>
+      <span className="truncate">cutoff in</span>
+      <span role="timer" className="shrink-0 text-lavender">
+        {mmss(next - now)}
+      </span>
+      <span className="sr-only">, at {utcClock(next)}</span>
+    </span>
+  );
+}
+
+/**
+ * What a pending order is waiting for. In a batch the relay has submitted: that batch. Reported closed by the relay
+ * while the wallet has yet to see its output note: the rescan that is bringing it in. Otherwise: the next cutoff.
+ */
+function PendingLine({ relay }: { relay: AutomatorIntentState | undefined }) {
+  if (relay === "inflight") return <span className="truncate text-[11px] text-lavender">batch submitted · settling</span>;
+  if (relay === "settled" || relay === "refunded") return <span className="truncate text-[11px] text-lavender">{relay} · updating your balance…</span>;
+  return <CutoffCountdown />;
+}
+
 /** One intent row: "<value> <sold> → ≥ <minOut> <bought>" plus its state (the relay's view while still open). */
 export function IntentRow({ i, state }: { i: IntentView; state?: PresenceState }) {
   const { swapper } = useApp();
   const sym = useSymbols();
   const t = swapper.tracked.find((x) => x.commitment === i.commitment);
   const label = i.state === "created" ? (t ? `relay: ${t.state}` : "on-chain · not yet sent to a relay") : i.state;
+  const deadline = when(i.deadline); // "2026-12-08 14:30 UTC"
   return (
     <RowShell state={state}>
       <span className="flex min-w-0 items-center gap-2">
         <TokenIcon symbol={sym(i.dir)} size={22} />
-        <span className="num min-w-0 truncate text-sm">
-          {fmt(i.value)} {sym(i.dir)} → ≥ {fmt(i.minOut)} {sym(i.dir === 0 ? 1 : 0)}
+        <span className="flex min-w-0 flex-col">
+          <span className="num truncate text-sm">
+            {fmt(i.value)} {sym(i.dir)} → ≥ {fmt(i.minOut)} {sym(i.dir === 0 ? 1 : 0)}
+          </span>
+          {i.state === "created" ? <PendingLine relay={t?.state} /> : null}
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.5">
         <Tag tone={STATE_TONE[i.state] ?? "neutral"}>{label}</Tag>
-        <span className="num flex items-center gap-1 text-[11px] text-haze">
+        <span className="num flex items-center gap-1 text-[11px] text-haze" title={`until ${deadline}`}>
           <IconClock className="h-3 w-3" />
-          until {when(i.deadline)}
+          {i.state === "created" ? (
+            // On a phone the year gives way, leaving the countdown beside it room (the full deadline is in the title).
+            <span>
+              until <span className="hidden sm:inline">{deadline.slice(0, 5)}</span>
+              {deadline.slice(5)}
+            </span>
+          ) : (
+            <>until {deadline}</>
+          )}
         </span>
       </span>
     </RowShell>
@@ -76,18 +118,47 @@ export function NoteRow({ n, onWithdraw, disabled, state }: { n: OwnedNoteView; 
   );
 }
 
+/**
+ * The orders that closed since the last wallet update. The wallet rescans by itself once one does (useShieldedWallet
+ * follows the chain while an order is open; usePrivateSwap rescans when the relay reports it); the rows, balances and
+ * Withdraw buttons then update on their own, and this names the change for a screen reader.
+ */
+function useJustClosed(intents: readonly IntentView[] | undefined): readonly IntentView[] {
+  const prev = useRef<ReadonlyMap<bigint, IntentState> | undefined>(undefined);
+  const [closed, setClosed] = useState<readonly IntentView[]>([]);
+  useEffect(() => {
+    if (!intents) return; // locked or loading: keep the last view to compare against
+    const before = prev.current;
+    prev.current = new Map(intents.map((i) => [i.commitment, i.state]));
+    const now = before ? intents.filter((i) => i.state !== "created" && before.get(i.commitment) === "created") : [];
+    if (now.length > 0) setClosed(now);
+  }, [intents]);
+  return closed;
+}
+
 /** Open and past private orders (intents) and spendable notes, with unshield (withdraw) per note. */
 export function OrdersCard({ className = "" }: { className?: string }) {
   const { ready, shielded: w, swapper } = useApp();
+  const sym = useSymbols();
   const canAct = ready && w.phase === "ready" && w.inSync !== false && !swapper.busy;
   const unlocked = w.phase === "ready" || w.phase === "syncing";
   const unspent = (w.wallet?.notes ?? []).filter((n) => !n.spent);
   const intents = w.wallet?.intents ?? [];
   const intentRows = useListPresence(intents, (i) => i.commitment.toString());
   const noteRows = useListPresence(unspent, (n) => n.commitment.toString());
+  const justClosed = useJustClosed(w.wallet?.intents);
 
   return (
     <Card className={className} aria-labelledby="orders-title">
+      <p className="sr-only" aria-live="polite">
+        {justClosed
+          .map((i) =>
+            i.state === "settled"
+              ? `Order settled: ${fmt(i.value)} ${sym(i.dir)} swapped, and your shielded balance is updated.`
+              : `Order refunded: ${fmt(i.value)} ${sym(i.dir)} is back in your shielded balance.`,
+          )
+          .join(" ")}
+      </p>
       <CardHeader
         icon={<IconClock />}
         title={<span id="orders-title">Your private orders</span>}

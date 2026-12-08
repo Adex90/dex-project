@@ -22,6 +22,15 @@ export function parseAmount(text: string, decimals = 18): bigint | undefined {
   }
 }
 
+/** A span of time in one rounded unit: "45 s", "4 min", "3 h", "2 days". */
+export function duration(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 90) return `${s} s`;
+  if (s < 90 * 60) return `${Math.round(s / 60)} min`;
+  if (s < 48 * 3600) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86_400)} days`;
+}
+
 export function bpsToPct(bps: bigint | undefined): string {
   if (bps === undefined) return "—";
   return `${(Number(bps) / 100).toFixed(2)}%`;
