@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import { useElapsed } from "@/hooks/useProver";
 import { config } from "@/lib/config";
-import { bpsToPct, fmt, parseAmount } from "@/lib/format";
+import { bpsToPct, duration, fmt, parseAmount } from "@/lib/format";
+import { compareToOracle, edgePct, signedEdgePct } from "@/lib/oracleCheck";
 import { proofsAvailable, zkeyBytes } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IconClock, IconFlip, IconSettings, IconShield, IconStocks, IconZap } from "@/components/ui/icons";
@@ -75,7 +76,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
   const presetGlider = useRef<HTMLSpanElement>(null);
   useGlider(presetHost, presetGlider, [slippage, settingsPanel.mounted]);
   const [orderType, setOrderType] = useState<OrderType>("swap");
-  const [answered, setAnswered] = useState<string>();
+  const [answered, setAnswered] = useState<{ key: string; amount: bigint | undefined; dir: 0 | 1 }>();
 
   const swapAmt = parseAmount(amount);
   const slipBps = BigInt(Math.min(Math.max(Number.parseInt(slippage, 10) || 0, 0), 1000));
@@ -85,11 +86,12 @@ export function SwapCard({ className = "" }: { className?: string }) {
   const { requestQuote } = pool;
   const quoteKey = `${swapAmt ?? ""}|${dir}`;
   useEffect(() => {
-    const key = `${swapAmt ?? ""}|${dir}`;
-    const t = setTimeout(() => void requestQuote(swapAmt, dir === 0).finally(() => setAnswered(key)), 250);
+    const req = { key: `${swapAmt ?? ""}|${dir}`, amount: swapAmt, dir };
+    const t = setTimeout(() => void requestQuote(swapAmt, dir === 0).finally(() => setAnswered(req)), 250);
     return () => clearTimeout(t);
   }, [swapAmt, dir, requestQuote]);
-  const quoting = !!swapAmt && !!ps && answered !== quoteKey;
+  const quoting = !!swapAmt && !!ps && answered?.key !== quoteKey;
+  const poolLoading = !ps && pool.configured && !pool.error;
 
   const unavailable = !config.darkPool || !proofsAvailable;
   const unlocked = w.phase === "ready" || w.phase === "syncing";
@@ -99,6 +101,37 @@ export function SwapCard({ className = "" }: { className?: string }) {
     { value: 1 as const, symbol: sym(1) },
   ];
   const minOut = swapAmt && pool.quote !== undefined ? (pool.quote * (10_000n - slipBps)) / 10_000n : undefined;
+
+  // The quote against the oracle price DarkPool checks every batch with (lib/oracleCheck). It pairs the quote with the
+  // amount that quote answered, so while a new quote loads the warning holds instead of blinking.
+  const oracle = ps?.oracle;
+  const quoted = swapAmt && answered?.amount && answered.dir === dir ? answered.amount : undefined;
+  const check = quoted && pool.quote !== undefined && oracle?.fresh ? compareToOracle(dir, quoted, pool.quote, oracle.price) : undefined;
+  const deadlineMin = Math.round(validity / 60);
+  let oracleNote: React.ReactNode = null;
+  if (swapAmt && oracle && !oracle.fresh) {
+    oracleNote =
+      oracle.updatedAt === 0 ? (
+        <>
+          Won&apos;t settle yet: the oracle has not published a price, and without one batches can only refund. This swap would wait in the queue
+          and come back as a refund after its {deadlineMin}-minute deadline if none arrives.
+        </>
+      ) : (
+        <>
+          Won&apos;t settle yet: the oracle&apos;s last price is {duration(oracle.age)} old, and DarkPool takes none older than {oracle.maxAge} s.
+          Until a fresh one arrives, batches can only refund, so this swap would wait in the queue and come back as a refund after its{" "}
+          {deadlineMin}-minute deadline if none does.
+        </>
+      );
+  } else if (check?.leaks) {
+    oracleNote = (
+      <>
+        Won&apos;t settle at this price: it pays {edgePct(check)} above the oracle, and DarkPool rejects any batch that pays out more than the
+        oracle price (ValueLeak). The relay will hold this swap back, and unless the pool and the oracle converge, it comes back as a refund
+        after its {deadlineMin}-minute deadline.
+      </>
+    );
+  }
 
   // One primary action that always names the next required step.
   type Cta = { label: string; onClick?: () => void; disabled?: boolean };
@@ -271,8 +304,36 @@ export function SwapCard({ className = "" }: { className?: string }) {
         <Row label="Rate">
           {ps ? (
             <span className="num">1 {ps.symbol0} ≈ {fmt(ps.spot, 18, 6)} {ps.symbol1}</span>
-          ) : pool.configured && !pool.error ? (
+          ) : poolLoading ? (
             <Skeleton className="ml-auto h-4 w-36" />
+          ) : (
+            "—"
+          )}
+        </Row>
+        <Row label="Oracle price">
+          {oracle && oracle.updatedAt > 0 ? (
+            <span className="num">
+              {oracle.fresh ? null : <span className="text-blush">stale · </span>}1 {ps?.symbol0} ≈ {fmt(oracle.price, 18, 6)} {ps?.symbol1}
+            </span>
+          ) : oracle ? (
+            <span className="text-blush">not published yet</span>
+          ) : poolLoading ? (
+            <Skeleton className="ml-auto h-4 w-36" />
+          ) : (
+            "—"
+          )}
+        </Row>
+        <Row
+          label={
+            <span title="Your estimated price against the oracle's, in value. Below it (−) is the usual cost of trading; above it (+), DarkPool refuses to settle the batch (ValueLeak).">
+              Execution vs oracle (est.)
+            </span>
+          }
+        >
+          {(swapAmt && poolLoading) || (quoting && oracle?.fresh) ? (
+            <Skeleton className="ml-auto h-4 w-14" />
+          ) : check ? (
+            <span className={check.leaks ? "text-blush" : ""}>{signedEdgePct(check)}</span>
           ) : (
             "—"
           )}
@@ -307,11 +368,18 @@ export function SwapCard({ className = "" }: { className?: string }) {
 
       {orderType === "swap" ? (
         <>
+          {/* Before signing: a swap this pool would not settle at the oracle's price, said next to the button. */}
+          {oracleNote ? (
+            <div id="swap-oracle-note" className="mt-4">
+              <Notice tone="warn">{oracleNote}</Notice>
+            </div>
+          ) : null}
           <button
             type="button"
             className="btn-primary mt-4 w-full rounded-xl py-3.5 text-base"
             onClick={cta.onClick}
             disabled={cta.disabled || !cta.onClick}
+            aria-describedby={oracleNote ? "swap-oracle-note" : undefined}
           >
             {cta.label === "Shield & Swap (ZK)" ? <IconZap className="h-5 w-5" /> : null}
             {cta.label}

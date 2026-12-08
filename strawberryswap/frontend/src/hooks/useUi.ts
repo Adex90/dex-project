@@ -17,6 +17,49 @@ export function useNow(ms = 2_000): number | undefined {
   return now;
 }
 
+// One clock for every countdown on the page: it wakes just after each whole second and hands all subscribers the same
+// value, so countdowns turn over together and on time. It runs only while something subscribes.
+const secondSubs = new Set<(s: number) => void>();
+let secondTimer: ReturnType<typeof setTimeout> | undefined;
+const unixSecond = (): number => Math.floor(Date.now() / 1000);
+
+function tickSecond(): void {
+  clearTimeout(secondTimer);
+  const s = unixSecond();
+  secondSubs.forEach((f) => f(s));
+  secondTimer = setTimeout(tickSecond, 1_000 - (Date.now() % 1_000) + 10);
+}
+
+/** A hidden tab's timers are throttled: on its return, show the right second at once instead of at the next wake-up. */
+function onVisible(): void {
+  if (document.visibilityState === "visible") tickSecond();
+}
+
+function subscribeSecond(f: (s: number) => void): () => void {
+  secondSubs.add(f);
+  if (secondSubs.size === 1) {
+    document.addEventListener("visibilitychange", onVisible);
+    tickSecond();
+  } else f(unixSecond());
+  return () => {
+    secondSubs.delete(f);
+    if (secondSubs.size > 0) return;
+    clearTimeout(secondTimer);
+    secondTimer = undefined;
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+}
+
+/**
+ * Unix seconds from the shared clock above, for live countdowns. Undefined until the component has mounted, like
+ * `useNow`: the static export is prerendered, so the figure renders as a skeleton first.
+ */
+export function useSecond(): number | undefined {
+  const [now, setNow] = useState<number>();
+  useEffect(() => subscribeSecond(setNow), []);
+  return now;
+}
+
 /** Whether a horizontal scroller's content is wider than the scroller itself (re-checked on any resize of either). */
 export function useOverflowX<T extends HTMLElement>(ref: RefObject<T | null>, deps: DependencyList = []): boolean {
   const [over, setOver] = useState(false);
