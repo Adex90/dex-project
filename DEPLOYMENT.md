@@ -2742,6 +2742,91 @@ page, `/dashboard/calendar`):
       resolved with that note; the closed case opens read-only from its link; the
       console made no `/api/v1/aml` request.
 
+**ISR withholding and the server's PDFs** (migration `0033`,
+`GET /api/v1/wealth/documentos/{id}/pdf`, `GET /api/v1/wealth/impuestos/constancia[.pdf]`,
+`GET /api/v1/operaciones/isr`, `POST /api/v1/operaciones/isr/enteros`, Download PDF in the
+Document Inbox and the Tax Center):
+
+- **Risk 56 audit:** the migration's own audit ran on every database it migrated here,
+  the end-to-end stack's included: 0 clarification notes, 0 operators' rejection
+  reasons and 0 staff-trail notes failed the new rule (the `NOTICE` in §6.1). The same
+  check, run with the new list over every local database that already held
+  clarifications, found 3 stored notes, no operator rejection and 2 staff-trail notes,
+  none failing.
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (28 suites), the new `tests/db/0033_retencion_isr_nota_neutral.sql` (70 checks)
+  included. It covers:
+  - the client-text rule: the new words in Spanish and English, with accents and in
+    capitals, refused in a clarification's note and in an operator's KYC reason,
+    neutral texts accepted, and the constraint validated again on the stored notes;
+  - the withholding: the term split by calendar year with each year's rate; a year
+    without its rate refused for a settlement and projected (marked) otherwise;
+    integer arithmetic to 10⁻⁸, never above the interest;
+  - the settlement: with its exact withholding only (not with another amount, before
+    maturity, twice, without it or with the gross return); the vault credited
+    principal + interest − ISR, the reserve 1:1 and the shadows reconciled; no
+    withholding without interest; the liquidity requirement covering the ISR owed;
+  - the payments to the SAT: only with their `ENTERO_ISR`, a declared operator, a valid
+    reference and within what their month withheld; the movement alone refused;
+  - the payable: immutable (no update, delete or truncate), never written directly; a
+    client reads only its own rows, and its activity carries each maturity's ISR; no
+    application role runs the triggers' functions.
+- **Backend:** rustfmt and clippy `-D warnings` clean. 599 tests passed, 0 failed
+  (583 before). New:
+  - `tests/isr.rs`: Rust's withholding equals the database's for terms starting
+    across 2025 and 2026 (projected years included), and a term crossing the year is
+    split (100,000 × (0.50 % × 12 + 0.90 % × 16) / 365 = 55.89041096); a term in a
+    year without a rate is not settled until a migration loads it; an operator's
+    payment to the SAT, its cap and its operator;
+  - `tests/documentos.rs`: the PDFs carry the document's figures, the SHA-256 of its
+    JSON (equal to `X-Document-Digest`) and the seal's Merkle root, the same bytes
+    on every request; another client's document or PDF is 404;
+  - `tests/impuestos.rs`: the summary's withheld ISR and net interest, the CSV's
+    `isr_withheld`, and the Constancia as JSON and as a PDF;
+  - the settlement, position, calendar, activity and ledger-verifier tests with the
+    net figures (the verifier replays the new movements and reconciles the payable).
+- **Frontend:** lint and typecheck clean; 502 unit tests passed (497 before: the PDF's
+  file name, digest header and type checks; the summary's net-interest identity and
+  the CSV's withheld ISR in the reconciliation; the activity row's ISR; one word list
+  for the console, the database's); `next build` succeeded.
+- **End to end** (`aml-stack.sh`, fresh database, smoke then AML on the same stack as
+  in CI):
+  - `smoke.mjs`: 491 checks passed (482 before), with only its deliberate refusals in
+    the console. New:
+    - a new contract's receipt shows the gross interest, the ISR at maturity
+      (projected) and the net, as the position projects them;
+    - the Document Inbox's Download PDF saves `synthetic-capital-CO-00000002.pdf`,
+      the server's PDF byte for byte on every request, printed with the SHA-256 of
+      the JSON document and the seal's Merkle root;
+    - a second contract, $7,300.00 for 28 days, aged in the database past maturity;
+      a stand-in for the SOFOM operator contributes capital (the stack starts with
+      none, and the SOFOM pays interest from its own); collected from its card, it
+      paid $25.55 of interest and the SOFOM withheld $5.04 of ISR (28 days of 2026
+      at 0.90 %), booked in `sofom.isr_retenido`, and the vault received
+      $7,320.51; the card shows the interest, the ISR and the net, exact;
+    - the Tax Center: the summary matches the ledger with the contract paid and its
+      ISR withheld (nothing left to estimate on interest), the page shows $5.04
+      exact, the CSV's maturity row carries the ISR, and the Constancia preview and
+      its PDF (`synthetic-capital-constancia-2026.pdf`: the ISR withheld at payment,
+      its contract, the digest and the seal) show it; Activity lists the maturity
+      with its ISR;
+    - the second pass's vault figures include the 20.51 of net interest the first
+      pass collected;
+    - made robust: the notification drawer's check waits for the reload the bell
+      starts when its badge moved, instead of reading the rows shown a moment before
+      (it failed once that way).
+  - `aml.mjs`: 210 checks passed (206 before), with only the deliberate 4xx calls in
+    the console and no failed request (one earlier run had one: the onboarding page's
+    `GET /api/v1/kyc/expediente` aborted by the navigation to the dashboard). New:
+    - the frozen client's statement PDF from the server says nothing of the freeze:
+      held funds only as "Funds on hold (still fully backed)";
+    - the frozen client's Constancia, as JSON, on screen and as the server's PDF,
+      carries no AML wording;
+    - since `0033` the database refuses a KYC reason naming laundering, monitoring or
+      OFAC (422 `KYC_MOTIVO`), and a clarification note with each of the console's
+      other terms: lavado, ilícito, terrorismo, sanciones, OFAC, LPB, monitoreo,
+      restricciones (422 `ACLARACION_NOTA`).
+
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI
 operator's `/api/v1/operaciones/spei/aclaraciones`, the Transfers page):
