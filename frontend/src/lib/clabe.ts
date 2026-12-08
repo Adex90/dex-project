@@ -8,8 +8,12 @@
  * the check digit is (10 − sum mod 10) mod 10.
  */
 
+import { institutionName } from "./banks.ts";
+
 const CLABE_RE = /^\d{18}$/;
 const WEIGHTS = [3, 7, 1];
+/** What people type or paste between the groups: spaces, dashes and dots. */
+const SEPARATORS_RE = /[\s.-]/g;
 
 /** Digit at `index` of a string already known to be all digits. */
 function digitAt(value: string, index: number): number {
@@ -32,4 +36,38 @@ export function isValidClabe(clabe: string): boolean {
 export function formatClabe(clabe: string): string {
   if (!CLABE_RE.test(clabe)) return clabe;
   return `${clabe.slice(0, 3)} ${clabe.slice(3, 6)} ${clabe.slice(6, 17)} ${clabe.slice(17)}`;
+}
+
+/**
+ * What a person typed or pasted into a CLABE field, as its digits: the
+ * separators banks print ("012 180 01234567891 5", "012-180-…") are dropped.
+ * Null when anything else is in it (a letter) or when it is longer than 18
+ * digits: the field then keeps what it had, rather than cutting a pasted
+ * number short into another, possibly valid, CLABE.
+ */
+export function clabeDigits(value: string): string | null {
+  const digits = value.replace(SEPARATORS_RE, "");
+  return /^\d{0,18}$/.test(digits) ? digits : null;
+}
+
+/** Why the digits typed so far cannot be sent yet, or null when they are a valid CLABE. */
+export type ClabeEntryProblem = "empty" | "incomplete" | "check_digit";
+
+export function clabeEntryProblem(digits: string): ClabeEntryProblem | null {
+  if (digits === "") return "empty";
+  if (digits.length < 18) return "incomplete";
+  return isValidClabe(digits) ? null : "check_digit";
+}
+
+/** The institution, recognized from the first three digits as soon as they are typed. */
+export interface ClabeInstitution {
+  code: string;
+  /** Null when the code is not in the catalog (lib/banks.ts). */
+  name: string | null;
+}
+
+export function clabeInstitution(digits: string): ClabeInstitution | null {
+  if (!/^\d{3}/.test(digits)) return null;
+  const code = digits.slice(0, 3);
+  return { code, name: institutionName(code) };
 }

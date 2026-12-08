@@ -281,6 +281,15 @@ const MESSAGES: Record<string, string> = {
   CUENTA_NO_VINCULADA: "Withdrawals go only to a bank account linked in your name. Nothing was sent.",
   TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES:
     "Payments to other people's accounts are not available. Withdrawals go to a bank account in your name.",
+  // Linking a bank account by a 1-cent transfer (migration 0034).
+  VINCULACION_NO_DISPONIBLE:
+    "Linking a new bank account isn't available right now. Nothing was sent; your linked accounts still work.",
+  CLABE_PROPIA: "That CLABE belongs to a Synthetic Capital account. Link an account you hold at another bank.",
+  CUENTA_YA_VINCULADA: "That bank account is already linked.",
+  CUENTA_NO_DISPONIBLE: "That bank account can't be linked. Check the CLABE, or link another account in your name.",
+  LIMITE_CUENTAS_VINCULADAS:
+    "You have the maximum of 3 linked bank accounts, counting those being verified. Unlink one to add another.",
+  LIMITE_VERIFICACIONES: "You've used the 5 account verifications allowed in 24 hours. Please try again later.",
   // SPEI clarifications (migration 0025): one open per transfer, within 90 days, 10 open at most.
   ACLARACION_ACTIVA: "This transfer already has an open clarification. Follow it in Clarifications.",
   ACLARACION_VENCIDA: "Clarifications can be opened within 90 days of the transfer.",

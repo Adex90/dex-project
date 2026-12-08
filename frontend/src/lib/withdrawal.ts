@@ -1,7 +1,8 @@
 /**
- * Withdrawals to a linked bank account (types/wealth.ts): validating what the
- * API answers, the amount a numpad builds against the available cash, and
- * the request it becomes.
+ * Withdrawals to a linked bank account (types/wealth.ts; the accounts
+ * themselves, lib/linked-accounts.ts): validating what the API answers, the
+ * amount a numpad builds against the available cash, and the request it
+ * becomes.
  *
  * - Only the available cash can leave: cash held by open limit and stop
  *   orders cannot (the backend checks `saldo_disponible`, never
@@ -17,21 +18,13 @@
  */
 
 import { fromUnits, toUnits } from "./decimal.ts";
+import { parseLinkedAccount } from "./linked-accounts.ts";
 import { amountForApi, maxAmount, orderProblem, type OrderProblem } from "./market.ts";
 import { isOneOf, isPositive, isRecord, isText } from "./vault.ts";
 import type { DecimalString } from "../types/vault.ts";
-import type {
-  LinkedAccount,
-  LinkedAccounts,
-  Withdrawal,
-  WithdrawalReceipt,
-  WithdrawalRequest,
-  WithdrawalStatus,
-} from "../types/wealth.ts";
+import type { Withdrawal, WithdrawalReceipt, WithdrawalRequest, WithdrawalStatus } from "../types/wealth.ts";
 
 const STATUSES: readonly WithdrawalStatus[] = ["processing", "settled", "returned"];
-/** A client links a handful of accounts at most; anything far beyond that is not a list. */
-const MAX_ACCOUNTS = 20;
 /** A SPEI tracking key: up to 30 capital letters and digits. */
 const TRACKING_KEY_RE = /^[A-Z0-9]{1,30}$/;
 
@@ -43,37 +36,6 @@ export const STATUS_LABELS: Record<WithdrawalStatus, string> = {
 
 function isInstant(value: unknown): value is string {
   return isText(value, 64) && !Number.isNaN(Date.parse(value));
-}
-
-/** One linked account; null if malformed. */
-export function parseLinkedAccount(value: unknown): LinkedAccount | null {
-  if (!isRecord(value)) return null;
-  const { id, bank_code, bank_name, clabe_last4, holder_name, linked_at } = value;
-  if (
-    !isText(id, 64) ||
-    typeof bank_code !== "string" ||
-    !/^\d{3}$/.test(bank_code) ||
-    !(bank_name === null || isText(bank_name, 80)) ||
-    typeof clabe_last4 !== "string" ||
-    !/^\d{4}$/.test(clabe_last4) ||
-    !isText(holder_name, 120) ||
-    !isInstant(linked_at)
-  ) {
-    return null;
-  }
-  return { id, bank_code, bank_name, clabe_last4, holder_name, linked_at };
-}
-
-/** `GET /api/v1/wealth/linked-accounts`; null if any account is malformed. */
-export function parseLinkedAccounts(value: unknown): LinkedAccounts | null {
-  if (!isRecord(value) || !Array.isArray(value.accounts) || value.accounts.length > MAX_ACCOUNTS) return null;
-  const accounts: LinkedAccount[] = [];
-  for (const raw of value.accounts) {
-    const account = parseLinkedAccount(raw);
-    if (!account) return null;
-    accounts.push(account);
-  }
-  return { accounts };
 }
 
 /** `POST /api/v1/wealth/withdraw`; null if malformed. */
@@ -93,21 +55,6 @@ export function parseWithdrawalReceipt(value: unknown): WithdrawalReceipt | null
     return null;
   }
   return { withdrawal: { id, status, amount, linked_account, tracking_key, requested_at } };
-}
-
-/** The bank's name, or its code when the catalog does not have it: "BBVA México", "Bank 137". */
-export function bankName(account: Pick<LinkedAccount, "bank_code" | "bank_name">): string {
-  return account.bank_name ?? `Bank ${account.bank_code}`;
-}
-
-/** The CLABE as the screens show it: "•••• 1234". */
-export function maskedClabe(account: Pick<LinkedAccount, "clabe_last4">): string {
-  return `•••• ${account.clabe_last4}`;
-}
-
-/** "BBVA México •••• 1234". */
-export function accountLabel(account: Pick<LinkedAccount, "bank_code" | "bank_name" | "clabe_last4">): string {
-  return `${bankName(account)} ${maskedClabe(account)}`;
 }
 
 export interface WithdrawalAssessment {

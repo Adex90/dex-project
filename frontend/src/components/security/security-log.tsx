@@ -3,6 +3,7 @@
 import {
   FileSignature,
   History,
+  Landmark,
   MessageSquareText,
   KeyRound,
   LogIn,
@@ -23,8 +24,9 @@ import type { SecurityEvent } from "@/types/security";
  * sign-outs and revoked devices, password and two-step changes, the
  * inactivity timeout, every new version of the legal beneficiaries, every
  * W-8BEN certification, every "Confirm it's you" before a withdrawal or a
- * change of beneficiaries, passed or failed, and every step of a SPEI
- * clarification (opened, in review, resolved or declined). The server keeps it in an
+ * change of beneficiaries, passed or failed, every step of a SPEI
+ * clarification (opened, in review, resolved or declined), and every bank
+ * account verified, linked, not linked or unlinked. The server keeps it in an
  * append-only log: the database refuses to edit or delete an entry. This
  * shows the latest 50.
  */
@@ -47,6 +49,10 @@ const ICONS: Record<string, LucideIcon> = {
   ACLARACION_SPEI_EN_REVISION: MessageSquareText,
   ACLARACION_SPEI_RESUELTA: MessageSquareText,
   ACLARACION_SPEI_RECHAZADA: MessageSquareText,
+  CLABE_VERIFICACION_INICIADA: Landmark,
+  CUENTA_VINCULADA: Landmark,
+  CLABE_VERIFICACION_RECHAZADA: ShieldAlert,
+  CUENTA_VINCULADA_RETIRADA: Landmark,
   STEP_UP_VERIFICADO: ShieldCheck,
   STEP_UP_FALLIDO: ShieldAlert,
   MFA_CODIGO_RECHAZADO: ShieldAlert,

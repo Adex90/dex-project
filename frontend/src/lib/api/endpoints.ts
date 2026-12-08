@@ -22,7 +22,7 @@ import type {
   ExpedienteEnRevision,
 } from "@/types/operations";
 import type { SpeiClarificationRequest } from "@/types/transfers";
-import type { WithdrawalRequest } from "@/types/wealth";
+import type { LinkAccountRequest, WithdrawalRequest } from "@/types/wealth";
 
 import { request, requestFile, requestText } from "./client";
 import type {
@@ -324,12 +324,37 @@ export const api = {
     request<unknown>(`/api/v1/market/alerts/${encodeURIComponent(alertId)}/cancel`, { method: "POST", token }),
 
   /**
-   * The client's bank accounts linked for withdrawals, all in their own name.
-   * In demo mode the first call links one (BBVA México, ending in 1234).
-   * Untyped on purpose: `parseLinkedAccounts` validates the answer.
+   * The client's bank accounts linked for withdrawals, all in their own name,
+   * the verifications of new ones (in flight or from the last 7 days), the
+   * limits and whether linking is open. In demo mode the first call links one
+   * (BBVA México, ending in 1234). Untyped on purpose: `parseLinkedAccounts`
+   * validates the answer.
    */
   linkedAccounts: (token: string, signal?: AbortSignal) =>
     request<unknown>("/api/v1/wealth/linked-accounts", { token, signal }),
+
+  /**
+   * Links a bank account in the client's name (migration 0034): 1 cent goes
+   * to the CLABE by SPEI and the account links once the receiving bank
+   * confirms the holder is the client. Needs a fresh "Confirm it's you"
+   * (403 `STEP_UP_REQUERIDO` otherwise, nothing sent). 201 with a new
+   * verification; 200 with the same one when that CLABE is already being
+   * verified. Untyped on purpose: `parseLinkReceipt` validates the answer.
+   */
+  linkAccount: (token: string, body: LinkAccountRequest) =>
+    request<unknown>("/api/v1/wealth/linked-accounts/link", { method: "POST", token, body }),
+
+  /**
+   * Unlinks a bank account for good (Step-Up as above): withdrawals already
+   * on their way still arrive; linking it again takes a new verification.
+   * Repeating it answers the same. Untyped on purpose: `parseRetiredAccount`
+   * validates the answer.
+   */
+  retireLinkedAccount: (token: string, accountId: string) =>
+    request<unknown>(`/api/v1/wealth/linked-accounts/${encodeURIComponent(accountId)}/retire`, {
+      method: "POST",
+      token,
+    }),
 
   /**
    * Withdraws available cash (never cash held by open orders) to a linked

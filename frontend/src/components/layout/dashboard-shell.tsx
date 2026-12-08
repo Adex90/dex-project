@@ -25,6 +25,7 @@ import { useActivityStore } from "@/store/activity";
 import { useAuthStore } from "@/store/auth";
 import { useCardStore } from "@/store/card";
 import { useDashboardStore } from "@/store/dashboard";
+import { useLinkedAccountsStore } from "@/store/linked-accounts";
 import { useMarketStore } from "@/store/market";
 import { useOrderHistoryStore } from "@/store/order-history";
 import { useTransfersStore } from "@/store/transfers";
@@ -137,8 +138,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
   // Sign-out unmounts the dashboard: the next person in this tab starts from
   // an empty search, the card's defaults and no one's watchlist, price alerts,
-  // order history, transfers or clarifications, and an asset page opened by
-  // address belongs to the Vault.
+  // order history, transfers, clarifications or linked bank accounts, and an
+  // asset page opened by address belongs to the Vault.
   useEffect(
     () => () => {
       useMarketStore.getState().reset();
@@ -151,6 +152,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       useCardStore.getState().reset();
       useSecurityStore.getState().reset();
       useActivityStore.getState().reset();
+      useLinkedAccountsStore.getState().reset();
       resetNavOrigin();
     },
     [],

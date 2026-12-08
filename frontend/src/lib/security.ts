@@ -200,6 +200,11 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** A CLABE's last four digits as the log keeps them (a number: 71 is "0071"): "Ending in 0071". */
+function clabeEnding(digits: number | null): string | null {
+  return digits === null || digits > 9999 ? null : `Ending in ${String(digits).padStart(4, "0")}`;
+}
+
 /**
  * The log entry in words. The device in `detail` is the one concerned (the
  * one signed out, for a single revocation); the row also shows where the
@@ -290,6 +295,19 @@ export function describeEvent(event: SecurityEvent): EventDescription {
       return { title: "SPEI clarification resolved", detail: n > 0 ? `Case #${n}` : null, tone: "neutral" };
     case "ACLARACION_SPEI_RECHAZADA":
       return { title: "SPEI clarification declined", detail: n > 0 ? `Case #${n}` : null, tone: "neutral" };
+    // Linked bank accounts (migration 0034): `detail` is the CLABE's last four digits.
+    case "CLABE_VERIFICACION_INICIADA":
+      return { title: "Bank account verification started", detail: clabeEnding(event.detail), tone: "accent" };
+    case "CUENTA_VINCULADA":
+      return { title: "Bank account linked", detail: clabeEnding(event.detail), tone: "accent" };
+    // Not in the client's name, or the bank did not confirm the holder: either way, not linked.
+    case "CLABE_VERIFICACION_RECHAZADA":
+      return { title: "Bank account not linked", detail: clabeEnding(event.detail), tone: "warning" };
+    case "CUENTA_VINCULADA_RETIRADA":
+      // Without a session behind it, the bank unlinked it.
+      return event.fromThisSession || event.device
+        ? { title: "Bank account unlinked", detail: clabeEnding(event.detail), tone: "accent" }
+        : { title: "Bank account unlinked by the bank", detail: clabeEnding(event.detail), tone: "warning" };
     // Step-up (migration 0022): `detail` is the window's length in seconds.
     case "STEP_UP_VERIFICADO":
       return {

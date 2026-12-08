@@ -11,10 +11,12 @@ import {
   designationCheck,
   isStepUpRequired,
   isVerified,
+  linkAccountCheck,
   parseStepUpStatus,
   parseStepUpWindow,
   stepUpBody,
   stepUpFeedback,
+  unlinkAccountCheck,
   windowLabel,
   withdrawalCheck,
 } from "./step-up.ts";
@@ -250,5 +252,18 @@ test("what the check says is waiting: the beneficiaries, with their shares", () 
     action: "Remove every beneficiary",
     detail: "Saves a version with no one named",
     cancelled: "Not confirmed: nothing was saved.",
+  });
+});
+
+test("what the check says is waiting: linking and unlinking a bank account", () => {
+  assert.deepEqual(linkAccountCheck("Nu México •••• 4321"), {
+    action: "Link Nu México •••• 4321",
+    detail: "We send it 1 cent to confirm it's in your name",
+    cancelled: "Not confirmed: nothing was sent.",
+  });
+  assert.deepEqual(unlinkAccountCheck("BBVA México •••• 1234"), {
+    action: "Unlink BBVA México •••• 1234",
+    detail: "Withdrawals can no longer go to it",
+    cancelled: "Not confirmed: the account is still linked.",
   });
 });

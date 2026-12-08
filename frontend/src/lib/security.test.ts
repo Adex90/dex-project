@@ -86,6 +86,8 @@ test("security log: validated, with the numeric detail as a number", () => {
       { ...EVENT, id: 6, evento: "SESIONES_REVOCADAS", detalle: "3" },
       // Codes may carry digits: one unreadable code would reject the whole log.
       { ...EVENT, id: 7, evento: "W8BEN_CERTIFICADO", detalle: "2" },
+      // A CLABE's last four digits, leading zeros and all.
+      { ...EVENT, id: 8, evento: "CUENTA_VINCULADA", detalle: "0042" },
     ],
   });
   assert.ok(parsed);
@@ -95,6 +97,7 @@ test("security log: validated, with the numeric detail as a number", () => {
       ["SESION_REVOCADA", null, true],
       ["SESIONES_REVOCADAS", 3, true],
       ["W8BEN_CERTIFICADO", 2, true],
+      ["CUENTA_VINCULADA", 42, true],
     ],
   );
   for (const bad of [
@@ -233,6 +236,36 @@ test("log entries in words", () => {
   assert.equal(describeEvent(event("CODIGO_RECUPERACION_USADO", { detail: 1 })).detail, "1 code left");
   assert.equal(describeEvent(event("CODIGOS_RECUPERACION_GENERADOS", { detail: 8 })).title, "Recovery codes generated");
   assert.equal(describeEvent(event("CODIGO_RECUPERACION_RECHAZADO")).tone, "warning");
+  // Linked bank accounts (migration 0034): the CLABE's last four digits, zeros kept.
+  assert.deepEqual(describeEvent(event("CLABE_VERIFICACION_INICIADA", { detail: 42, fromThisSession: true })), {
+    title: "Bank account verification started",
+    detail: "Ending in 0042",
+    tone: "accent",
+  });
+  assert.deepEqual(describeEvent(event("CUENTA_VINCULADA", { detail: 1234 })), {
+    title: "Bank account linked",
+    detail: "Ending in 1234",
+    tone: "accent",
+  });
+  // Not in the client's name, or not confirmed in time: the same neutral words.
+  assert.deepEqual(describeEvent(event("CLABE_VERIFICACION_RECHAZADA", { detail: 9999 })), {
+    title: "Bank account not linked",
+    detail: "Ending in 9999",
+    tone: "warning",
+  });
+  assert.deepEqual(describeEvent(event("CUENTA_VINCULADA_RETIRADA", { detail: 0, device: "Chrome on macOS" })), {
+    title: "Bank account unlinked",
+    detail: "Ending in 0000",
+    tone: "accent",
+  });
+  // No session and no device: the bank unlinked it.
+  assert.deepEqual(describeEvent(event("CUENTA_VINCULADA_RETIRADA", { detail: 1234 })), {
+    title: "Bank account unlinked by the bank",
+    detail: "Ending in 1234",
+    tone: "warning",
+  });
+  assert.equal(describeEvent(event("CUENTA_VINCULADA", { detail: 12345 })).detail, null, "never more than four digits");
+  assert.equal(describeEvent(event("CUENTA_VINCULADA")).detail, null);
   assert.equal(describeEvent(event("ALGO_NUEVO")).title, "Security event");
 });
 
@@ -271,6 +304,10 @@ test("no log entry uses words that would tip off a client under review", () => {
     "CODIGOS_RECUPERACION_GENERADOS",
     "CODIGO_RECUPERACION_USADO",
     "CODIGO_RECUPERACION_RECHAZADO",
+    "CLABE_VERIFICACION_INICIADA",
+    "CUENTA_VINCULADA",
+    "CLABE_VERIFICACION_RECHAZADA",
+    "CUENTA_VINCULADA_RETIRADA",
   ];
   for (const kind of kinds) {
     const { title, detail } = describeEvent(event(kind, { detail: 2 }));

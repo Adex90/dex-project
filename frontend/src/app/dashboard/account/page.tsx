@@ -11,18 +11,21 @@ import { CardManagement } from "@/components/wealth/card-management";
 import { CashYieldSection } from "@/components/wealth/cash-yield-section";
 import { CurrencyBalances } from "@/components/wealth/currency-balances";
 import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
+import { LinkedAccountsSection } from "@/components/wealth/linked-accounts-section";
 import { WithdrawalDrawer } from "@/components/wealth/withdrawal-drawer";
+import { useLinkedAccounts } from "@/hooks/use-linked-accounts";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import { accountLabel, legalName } from "@/lib/linked-accounts";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { withdrawalCheck } from "@/lib/step-up";
-import { accountLabel, parseLinkedAccounts, parseWithdrawalReceipt } from "@/lib/withdrawal";
+import { parseWithdrawalReceipt } from "@/lib/withdrawal";
 import { useAuthStore } from "@/store/auth";
 import { useDashboardStore } from "@/store/dashboard";
+import { useLinkedAccountsStore } from "@/store/linked-accounts";
 import { useVaultStore } from "@/store/vault";
 import type { LinkedAccount, Withdrawal, WithdrawalRequest } from "@/types/wealth";
 
-const UNREADABLE_ACCOUNTS = "Your linked accounts could not be read. Please try again.";
 const UNREADABLE_RECEIPT =
   "The withdrawal was sent, but its receipt could not be read. Check your account before trying again: retrying this same withdrawal cannot send it twice.";
 const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
@@ -36,6 +39,11 @@ const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
  *   (components/wealth/withdrawal-drawer.tsx), by SPEI to a linked bank
  *   account in the client's own name, from the available cash only. Money
  *   leaving needs a fresh "Confirm it's you" (step-up, roadmap item 22).
+ * - Linked bank accounts (components/wealth/linked-accounts-section.tsx,
+ *   migration 0034): link one by its CLABE (1 cent by SPEI, and the
+ *   receiving bank must name the client as its holder), follow the
+ *   verification live, unlink one for good. The drawer links too; both read
+ *   the same store (hooks/use-linked-accounts.ts keeps it current).
  * - Currencies (components/wealth/currency-balances.tsx): the pesos and the
  *   dollars side by side, the USD/MXN mid rate, and "Convert MXN / USD"
  *   (components/wealth/fx-converter-drawer.tsx, roadmap item 6).
@@ -43,14 +51,20 @@ const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
  *   settings and saveback. A preview: no card is issued yet.
  * - The account itself (balance, CLABE, deposits) and its ledger, as before.
  *
- * Layout: one column on phones (yield, card, account, ledger); from xl, the
- * yield above the account in two thirds, the card in the third beside them,
- * and the ledger across the full width (a wide table, 760 px at least).
+ * Layout: one column on phones (yield, card, currencies, account, linked
+ * accounts, ledger); from xl, the yield, the currencies, the account and the
+ * linked accounts in two thirds, the card in the third beside them, and the
+ * ledger across the full width (a wide table, 760 px at least).
  */
 export default function AccountPage() {
   const router = useRouter();
-  const { token, kycLocked, refresh } = useDashboard();
+  const { token, client, kycLocked, refresh } = useDashboard();
   const guard = useStepUp();
+  const { refresh: refreshAccounts, link: linkAccount, retire: retireAccount } = useLinkedAccounts(token);
+  const linked = useLinkedAccountsStore((s) => s.data);
+  const linkedStatus = useLinkedAccountsStore((s) => s.status);
+  const linkedError = useLinkedAccountsStore((s) => s.error);
+  const holderName = client ? legalName(client) : null;
   const [withdrawing, setWithdrawing] = useState(false);
   const fx = useFxConverter();
   const cash = useVaultStore((s) => s.balance?.available_cash ?? null);
@@ -67,19 +81,7 @@ export default function AccountPage() {
     router.replace(EXPIRED_LOGIN_PATH);
   }, [router]);
 
-  const loadAccounts = useCallback(
-    async (signal: AbortSignal): Promise<LinkedAccount[]> => {
-      try {
-        const parsed = parseLinkedAccounts(await api.linkedAccounts(token, signal));
-        if (!parsed) throw new Error(UNREADABLE_ACCOUNTS);
-        return parsed.accounts;
-      } catch (error) {
-        if (error instanceof ApiError && error.isUnauthorized) endSession();
-        throw error;
-      }
-    },
-    [token, endSession],
-  );
+  const reloadAccounts = useCallback(() => void refreshAccounts(), [refreshAccounts]);
 
   const withdraw = useCallback(
     async (request: WithdrawalRequest, account: LinkedAccount): Promise<Withdrawal> => {
@@ -125,6 +127,17 @@ export default function AccountPage() {
             onChanged={refresh}
           />
         </div>
+        <LinkedAccountsSection
+          className="min-w-0 xl:col-span-2"
+          data={linked}
+          status={linkedStatus}
+          error={linkedError}
+          onRetry={reloadAccounts}
+          onLink={linkAccount}
+          onRetire={retireAccount}
+          locked={kycLocked}
+          holderName={holderName}
+        />
       </div>
       <div className="min-w-0">
         <LedgerFeed
@@ -141,7 +154,12 @@ export default function AccountPage() {
         onClose={() => setWithdrawing(false)}
         cash={cash ?? "0"}
         held={held}
-        loadAccounts={loadAccounts}
+        linked={linked}
+        linkedStatus={linkedStatus}
+        linkedError={linkedError}
+        onReload={reloadAccounts}
+        onLink={linkAccount}
+        holderName={holderName}
         onConfirm={withdraw}
       />
       {fx.drawer}

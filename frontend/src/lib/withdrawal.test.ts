@@ -3,11 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  accountLabel,
   assessWithdrawal,
-  bankName,
-  maskedClabe,
-  parseLinkedAccounts,
   parseWithdrawalReceipt,
   receiptTitle,
   withdrawalRequest,
@@ -21,6 +17,7 @@ const ACCOUNT = {
   clabe_last4: "1234",
   holder_name: "ANA PRUEBA",
   linked_at: "2026-11-16T18:00:00Z",
+  source: "verified",
 };
 
 const RECEIPT = {
@@ -33,31 +30,6 @@ const RECEIPT = {
     requested_at: "2026-11-16T18:05:00.123456Z",
   },
 };
-
-test("parseLinkedAccounts: the accounts as the API sends them", () => {
-  assert.deepEqual(parseLinkedAccounts({ accounts: [ACCOUNT] }), { accounts: [ACCOUNT] });
-  assert.deepEqual(parseLinkedAccounts({ accounts: [] }), { accounts: [] });
-  // A bank outside the catalog has no name.
-  assert.deepEqual(parseLinkedAccounts({ accounts: [{ ...ACCOUNT, bank_name: null }] })?.accounts[0]?.bank_name, null);
-});
-
-test("parseLinkedAccounts: one malformed account rejects the whole list", () => {
-  const broken = [
-    { ...ACCOUNT, clabe_last4: "12345" },
-    { ...ACCOUNT, clabe_last4: "12a4" },
-    { ...ACCOUNT, bank_code: "12" },
-    { ...ACCOUNT, holder_name: " " },
-    { ...ACCOUNT, linked_at: "yesterday" },
-    { ...ACCOUNT, id: "" },
-    { ...ACCOUNT, bank_name: 12 },
-  ];
-  for (const account of broken) {
-    assert.equal(parseLinkedAccounts({ accounts: [ACCOUNT, account] }), null, JSON.stringify(account));
-  }
-  assert.equal(parseLinkedAccounts({ accounts: "none" }), null);
-  assert.equal(parseLinkedAccounts([ACCOUNT]), null);
-  assert.equal(parseLinkedAccounts({ accounts: Array.from({ length: 21 }, () => ACCOUNT) }), null);
-});
 
 test("parseWithdrawalReceipt: the withdrawal and its account", () => {
   assert.deepEqual(parseWithdrawalReceipt(RECEIPT), RECEIPT);
@@ -73,6 +45,7 @@ test("parseWithdrawalReceipt: the withdrawal and its account", () => {
     { tracking_key: "A".repeat(31) },
     { requested_at: "" },
     { linked_account: { ...ACCOUNT, clabe_last4: "" } },
+    { linked_account: { ...ACCOUNT, source: "manual" } },
     { id: null },
   ];
   for (const change of broken) {
@@ -83,13 +56,6 @@ test("parseWithdrawalReceipt: the withdrawal and its account", () => {
     );
   }
   assert.equal(parseWithdrawalReceipt(RECEIPT.withdrawal), null, "the withdrawal comes wrapped");
-});
-
-test("bankName, maskedClabe and accountLabel", () => {
-  assert.equal(bankName(ACCOUNT), "BBVA México");
-  assert.equal(bankName({ bank_code: "137", bank_name: null }), "Bank 137");
-  assert.equal(maskedClabe(ACCOUNT), "•••• 1234");
-  assert.equal(accountLabel(ACCOUNT), "BBVA México •••• 1234");
 });
 
 test("assessWithdrawal: only the available cash, to the cent", () => {

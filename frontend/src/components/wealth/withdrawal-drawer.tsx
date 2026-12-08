@@ -5,35 +5,51 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
-  BadgeCheck,
   Check,
   Clock,
   Delete,
+  Info,
   Landmark,
   Loader2,
+  Plus,
   ShieldCheck,
   Undo2,
   X,
 } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
+import { LinkAccountForm } from "@/components/wealth/link-account-form";
+import {
+  BankMark,
+  DemoTag,
+  InYourNameSeal,
+  VerificationRow,
+  shortWhen,
+} from "@/components/wealth/linked-account-parts";
 import { ApiError, describeError } from "@/lib/api/client";
 import { newIdempotencyKey } from "@/lib/api/endpoints";
 import { formatAmount, formatMoney, toUnits } from "@/lib/decimal";
+import {
+  accountLabel,
+  bankName,
+  linkingBlock,
+  linkingBlockMessage,
+  maskedClabe,
+  nextAttemptAt,
+  openVerifications,
+} from "@/lib/linked-accounts";
 import { NUMPAD_KEYS, formatAmountInput, pressKey, sanitizeAmount, type NumpadKey } from "@/lib/market";
 import { transfersPath } from "@/lib/transfers";
 import {
   STATUS_LABELS,
-  accountLabel,
   assessWithdrawal,
-  bankName,
-  maskedClabe,
   receiptTitle,
   withdrawalRequest,
   withdrawalSignature,
 } from "@/lib/withdrawal";
+import type { LinkedAccountsStatus } from "@/store/linked-accounts";
 import type { DecimalString } from "@/types/vault";
-import type { LinkedAccount, Withdrawal, WithdrawalRequest } from "@/types/wealth";
+import type { ClabeVerification, LinkedAccount, LinkedAccounts, Withdrawal, WithdrawalRequest } from "@/types/wealth";
 
 /*
  * Withdrawal Drawer: the fiat off-ramp, a checkout like the trading one, in
@@ -41,7 +57,12 @@ import type { LinkedAccount, Withdrawal, WithdrawalRequest } from "@/types/wealt
  *
  * 1. Account: where the money goes. Only linked bank accounts, all in the
  *    client's own name (the backend's whitelist, migration 0016); the holder
- *    is shown as the bank has it, with the mark that it is the client.
+ *    is shown as the bank has it, with the mark that it is the client. With
+ *    none yet, or to add one, "Link a bank account" (migration 0034): the
+ *    CLABE, "Confirm it's you", 1 cent by SPEI and the receiving bank's
+ *    holder, followed live here (components/wealth/link-account-form.tsx);
+ *    once linked, the withdrawal goes on to it. Verifications in flight, or
+ *    that did not link an account, show with their status.
  * 2. Amount: a numpad, against the available cash only. Cash held by open
  *    limit and stop orders stays put (the backend checks `saldo_disponible`,
  *    never `saldo_comprometido`), and the screen says so when there is some.
@@ -73,8 +94,17 @@ export interface WithdrawalDrawerProps {
   cash: DecimalString;
   /** Cash held by open limit and stop orders: it cannot be withdrawn. */
   held: DecimalString;
-  /** Loads the linked accounts; rejects with the error to show. */
-  loadAccounts: (signal: AbortSignal) => Promise<LinkedAccount[]>;
+  /** The linked accounts and their verifications, live (store/linked-accounts.ts); null until loaded. */
+  linked: LinkedAccounts | null;
+  linkedStatus: LinkedAccountsStatus;
+  /** Why they could not be loaded, when there is nothing to show. */
+  linkedError: unknown;
+  /** Loads them again: on opening, and on "Try again". */
+  onReload: () => void;
+  /** Starts verifying a CLABE (it may first ask the person to confirm it's them); rejects with the error to show. */
+  onLink: (clabe: string) => Promise<ClabeVerification>;
+  /** The client's name as their verified identity has it: an account to link must be in it. */
+  holderName: string | null;
   /**
    * Sends the withdrawal to `account`: resolves with it, or rejects with the
    * error to show. It may first ask the person to confirm it's them (step-up).
@@ -87,8 +117,8 @@ export function WithdrawalDrawer(props: WithdrawalDrawerProps) {
   return props.open ? <WithdrawalDialog {...props} /> : null;
 }
 
-type Step = "account" | "amount" | "review" | "done";
-type EntryStep = Exclude<Step, "done">;
+type Step = "account" | "link" | "amount" | "review" | "done";
+type EntryStep = Exclude<Step, "done" | "link">;
 
 const STEPS: readonly { step: EntryStep; label: string; title: string }[] = [
   { step: "account", label: "Account", title: "Where it goes" },
@@ -114,7 +144,18 @@ function errorMessage(error: unknown): string {
   return describeError(error);
 }
 
-function WithdrawalDialog({ onClose, cash, held, loadAccounts, onConfirm }: Omit<WithdrawalDrawerProps, "open">) {
+function WithdrawalDialog({
+  onClose,
+  cash,
+  held,
+  linked,
+  linkedStatus,
+  linkedError,
+  onReload,
+  onLink,
+  holderName,
+  onConfirm,
+}: Omit<WithdrawalDrawerProps, "open">) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -124,19 +165,25 @@ function WithdrawalDialog({ onClose, cash, held, loadAccounts, onConfirm }: Omit
   const amountId = useId();
   const amountHintId = useId();
   const [step, setStep] = useState<Step>("account");
-  const [accounts, setAccounts] = useState<LinkedAccount[] | null>(null);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [loadRound, setLoadRound] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<Withdrawal | null>(null);
 
-  const selected = accounts?.find((account) => account.id === selectedId) ?? null;
+  const accounts = linked?.accounts ?? null;
+  // The chosen account, else the first: an account that was unlinked meanwhile is never kept.
+  const selected = accounts?.find((account) => account.id === selectedId) ?? accounts?.[0] ?? null;
   const assessment = assessWithdrawal(amount, cash);
   const heldSome = toUnits(held) > 0n;
-  const title = step === "done" ? "Withdrawal" : (STEPS.find((s) => s.step === step)?.title ?? "");
+  const block = linked ? linkingBlock(linked) : null;
+  const pending = linked ? openVerifications(linked) : [];
+  const title =
+    step === "done"
+      ? "Withdrawal"
+      : step === "link"
+        ? "Link a bank account"
+        : (STEPS.find((s) => s.step === step)?.title ?? "");
 
   // A modal from the first frame; the page behind does not scroll meanwhile.
   useEffect(() => {
@@ -152,27 +199,16 @@ function WithdrawalDialog({ onClose, cash, held, loadAccounts, onConfirm }: Omit
     };
   }, []);
 
-  // The accounts, once per opening (and again on "Try again"). The first is preselected.
+  // Fresh accounts on every opening; the page keeps them current while it is open.
   useEffect(() => {
-    const controller = new AbortController();
-    loadAccounts(controller.signal).then(
-      (list) => {
-        setAccounts(list);
-        setSelectedId((current) =>
-          current !== null && list.some((a) => a.id === current) ? current : (list[0]?.id ?? null),
-        );
-      },
-      (cause: unknown) => {
-        if (!controller.signal.aborted) setLoadError(cause);
-      },
-    );
-    return () => controller.abort();
-  }, [loadAccounts, loadRound]);
+    onReload();
+  }, [onReload]);
 
   useEffect(() => {
     if (step === "amount") amountRef.current?.focus();
     else if (step === "done") doneRef.current?.focus();
-    else headingRef.current?.focus();
+    // The link form focuses its own field.
+    else if (step !== "link") headingRef.current?.focus();
   }, [step]);
 
   /** Closing goes through the dialog, which hands focus back; its "close" event unmounts us. */
@@ -180,10 +216,15 @@ function WithdrawalDialog({ onClose, cash, held, loadAccounts, onConfirm }: Omit
     if (!busy) dialogRef.current?.close();
   }
 
-  function retryLoad() {
-    setLoadError(null);
-    setAccounts(null);
-    setLoadRound((n) => n + 1);
+  /** Linked: the withdrawal goes on to the new account. */
+  function onLinked(verification: ClabeVerification) {
+    const id = verification.linked_account_id;
+    if (id !== null && accounts?.some((a) => a.id === id)) {
+      setSelectedId(id);
+      setStep("amount");
+    } else {
+      setStep("account");
+    }
   }
 
   function editAmount(next: string) {
@@ -201,6 +242,11 @@ function WithdrawalDialog({ onClose, cash, held, loadAccounts, onConfirm }: Omit
     if (busy) return;
     setError(null);
     setStep(step === "review" ? "amount" : "account");
+  }
+
+  function startLinking() {
+    setError(null);
+    setStep("link");
   }
 
   async function onSubmit(event: FormEvent) {
@@ -280,23 +326,37 @@ function WithdrawalDialog({ onClose, cash, held, loadAccounts, onConfirm }: Omit
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        {step === "done" ? null : <Progress step={step} />}
+        {step === "done" ? null : <Progress step={step === "link" ? "account" : step} />}
       </header>
 
       {step === "done" && receipt ? (
         <Receipt withdrawal={receipt} doneRef={doneRef} onDone={requestClose} />
+      ) : step === "link" && linked ? (
+        // Its own form: never inside the withdrawal's.
+        <div className="px-5 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]" data-testid="withdraw-step-link">
+          <LinkAccountForm
+            onLink={onLink}
+            verifications={linked.verifications}
+            limits={linked.limits}
+            holderName={holderName}
+            onLinked={onLinked}
+            linkedLabel="Withdraw to it"
+            onCancel={back}
+            autoFocus
+          />
+        </div>
       ) : (
         <form onSubmit={onSubmit} noValidate>
-          {step === "account" ? (
+          {step === "account" || step === "link" ? (
             <div className="px-5 py-5" data-testid="withdraw-step-account">
-              {loadError !== null ? (
+              {linked === null && linkedStatus === "error" ? (
                 <div role="alert" className="border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger">
-                  <p>{errorMessage(loadError)}</p>
-                  <button type="button" onClick={retryLoad} className={cx(QUIET_ACTION, "mt-2 text-xs")}>
+                  <p>{errorMessage(linkedError)}</p>
+                  <button type="button" onClick={onReload} className={cx(QUIET_ACTION, "mt-2 text-xs")}>
                     Try again
                   </button>
                 </div>
-              ) : accounts === null ? (
+              ) : accounts === null || linked === null ? (
                 <AccountsSkeleton />
               ) : accounts.length === 0 ? (
                 <div
@@ -306,28 +366,64 @@ function WithdrawalDialog({ onClose, cash, held, loadAccounts, onConfirm }: Omit
                   <Landmark className="mx-auto size-6 text-muted" aria-hidden />
                   <p className="mt-3 text-sm font-semibold">No linked bank account yet</p>
                   <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted">
-                    Withdrawals go to a bank account in your own name. Linking one from the app is coming soon.
+                    Withdrawals go only to a bank account in your own name. Link one with its CLABE: your bank confirms
+                    it with a 1-cent transfer.
                   </p>
+                  {block === null ? (
+                    <button
+                      type="button"
+                      onClick={startLinking}
+                      className="mt-4 inline-flex h-11 items-center gap-2 border border-synthetic-yellow px-4 text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+                      data-testid="withdraw-link-account"
+                    >
+                      <Plus className="size-3.5" aria-hidden /> Link a bank account
+                    </button>
+                  ) : (
+                    <LinkingBlockNote linked={linked} />
+                  )}
                 </div>
               ) : (
-                <fieldset>
-                  <legend className="sr-only">Send to</legend>
-                  <div className="space-y-2">
-                    {accounts.map((account) => (
-                      <AccountOption
-                        key={account.id}
-                        account={account}
-                        checked={account.id === selectedId}
-                        onSelect={(id) => {
-                          setSelectedId(id);
-                          setError(null);
-                        }}
-                        disabled={busy}
-                      />
-                    ))}
-                  </div>
-                </fieldset>
+                <>
+                  <fieldset>
+                    <legend className="sr-only">Send to</legend>
+                    <div className="space-y-2">
+                      {accounts.map((account) => (
+                        <AccountOption
+                          key={account.id}
+                          account={account}
+                          checked={account.id === selected?.id}
+                          onSelect={(id) => {
+                            setSelectedId(id);
+                            setError(null);
+                          }}
+                          disabled={busy}
+                        />
+                      ))}
+                    </div>
+                  </fieldset>
+                  {block === null ? (
+                    <button
+                      type="button"
+                      onClick={startLinking}
+                      disabled={busy}
+                      className={cx(QUIET_ACTION, "mt-3 inline-flex min-h-10 items-center gap-1.5 text-[11px]")}
+                      data-testid="withdraw-link-another"
+                    >
+                      <Plus className="size-3.5" aria-hidden /> Link another bank account
+                    </button>
+                  ) : null}
+                </>
               )}
+              {linked !== null && pending.length > 0 ? (
+                <div className="mt-4" data-testid="withdraw-verifications">
+                  <p className="text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">Verifications</p>
+                  <ul className="mt-2 divide-y divide-border border border-border">
+                    {pending.map((verification) => (
+                      <VerificationRow key={verification.id} verification={verification} />
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted">
                 <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-synthetic-yellow" aria-hidden />
                 <span>Withdrawals go only to bank accounts in your own name, matching your verified identity.</span>
@@ -569,15 +665,13 @@ function AccountOption({
         disabled={disabled}
         className="sr-only"
       />
-      <span
-        aria-hidden
-        className="grid size-10 shrink-0 place-items-center border border-border bg-surface-2 text-synthetic-yellow"
-      >
-        <Landmark className="size-5" />
-      </span>
+      <BankMark />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-3">
-          <span className="truncate font-semibold">{bankName(account)}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-semibold">{bankName(account)}</span>
+            {account.source === "demo" ? <DemoTag /> : null}
+          </span>
           <span className="shrink-0 font-mono text-sm text-ink-2 tabular-nums" data-testid="withdraw-account-clabe">
             {maskedClabe(account)}
           </span>
@@ -585,9 +679,8 @@ function AccountOption({
         <span className="mt-1 block truncate text-sm text-ink-2" data-testid="withdraw-account-holder">
           {account.holder_name}
         </span>
-        <span className="mt-2.5 inline-flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.18em] text-gain uppercase">
-          <BadgeCheck className="size-3.5" aria-hidden />
-          In your name
+        <span className="mt-2.5 block">
+          <InYourNameSeal />
         </span>
       </span>
       <span
@@ -600,6 +693,22 @@ function AccountOption({
         {checked ? <Check className="size-3.5" strokeWidth={3} /> : null}
       </span>
     </label>
+  );
+}
+
+/** Why another account cannot be linked now, in a line. */
+function LinkingBlockNote({ linked }: { linked: LinkedAccounts }) {
+  const block = linkingBlock(linked);
+  if (block === null) return null;
+  const when = block === "no_attempts" ? nextAttemptAt(linked) : null;
+  return (
+    <p
+      className="mx-auto mt-4 flex max-w-xs items-start gap-2 text-left text-xs leading-relaxed text-muted"
+      data-testid="withdraw-link-blocked"
+    >
+      <Info className="mt-0.5 size-3.5 shrink-0 text-synthetic-yellow" aria-hidden />
+      <span>{linkingBlockMessage(block, linked.limits, when ? shortWhen(when) : null)}</span>
+    </p>
   );
 }
 

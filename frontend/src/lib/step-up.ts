@@ -1,9 +1,10 @@
 /**
  * Step-up authentication (migration 0022, roadmap item 22; passkeys and
  * recovery codes, migration 0027, roadmap item 19): withdrawals, transfers,
- * changes to the beneficiaries and to the client's passkeys and recovery
- * codes need, besides a valid session, a credential confirmed in the last few
- * minutes: the strongest the client has. A passkey first; else the
+ * linking or unlinking a bank account (migration 0034), changes to the
+ * beneficiaries and to the client's passkeys and recovery codes need,
+ * besides a valid session, a credential confirmed in the last few minutes:
+ * the strongest the client has. A passkey first; else the
  * authenticator code; a recovery code when either is out of reach; the
  * account password only without a passkey or two-step verification.
  *
@@ -240,6 +241,24 @@ export function withdrawalCheck(amount: string, account: string): StepUpRequest 
     action: `Withdraw ${formatMoney(amount)}`,
     detail: `To ${account}, by SPEI`,
     cancelled: "Not confirmed: nothing was sent.",
+  };
+}
+
+/** The check before linking a bank account: "Link Banorte •••• 0071", confirmed by a 1-cent transfer. */
+export function linkAccountCheck(account: string): StepUpRequest {
+  return {
+    action: `Link ${account}`,
+    detail: "We send it 1 cent to confirm it's in your name",
+    cancelled: "Not confirmed: nothing was sent.",
+  };
+}
+
+/** The check before unlinking one, for good: "Unlink BBVA México •••• 1234". */
+export function unlinkAccountCheck(account: string): StepUpRequest {
+  return {
+    action: `Unlink ${account}`,
+    detail: "Withdrawals can no longer go to it",
+    cancelled: "Not confirmed: the account is still linked.",
   };
 }
 
