@@ -1787,13 +1787,17 @@ changes.
 - **Reserve seal.** The first published Proof of Reserve snapshot whose
   ledger and market anchors reach the document's entries: its id, Merkle
   root, time, anchors and reserve ratio; `pending` until one does.
+- **As a PDF from the server** (since `0033`'s release):
+  `GET /api/v1/wealth/documentos/{id}/pdf`, with the SHA-256 of the
+  document's JSON and its reserve seal printed on it (see "ISR withholding
+  and the server's PDFs" below).
 
 **The pages** (`/dashboard/beneficiaries` and `/dashboard/documents`, with
 Security in the sidebar's Account group; on phones a strip of links on the
 Account tab and on each account page): the beneficiaries editor with its
 live gold allocation bar and the record; the inbox, filtered by kind, and a
-viewer that prints a paper copy (Print / Save as PDF) and downloads the
-document as served (JSON).
+viewer that saves the server's PDF (Download PDF, with its digest), prints a
+paper copy (Print) and downloads the document as served (JSON).
 
 ## Tax Center: fiscal year, W-8BEN and accounting export (migration `0021`)
 
@@ -1807,17 +1811,20 @@ every read, in one snapshot, from the hash-chained ledgers:
   checks) and its result, per asset with its tax treatment. Commissions:
   zero.
 - **Fixed term** (`sofom.contratos_mutuo`): interest in the year it was paid
-  (its `RETORNO_DE_SOFOM` in the cash ledger), and contracts still open.
-- **ISR.** *Withheld* is what the ledgers record: nothing yet, because the
-  SOFOM pays mutuum interest gross (DEPLOYMENT.md §12). *Estimated* uses the
-  year's rates in `kyc.parametros_fiscales` (one immutable row per year;
-  none, no estimate): withholding on fixed-term capital at the LIF's annual
-  rate (0.50% in 2025, 0.90% in 2026), divided by 365 and multiplied by the
-  days of the term in each year (LISR art. 54); 10% of the year's net gain
-  on equities and funds (LISR art. 129); commodities and fixed income are
-  reported, not estimated, because they are added to the annual return. It
-  is a preview, not a tax determination.
-- **Reference**: the SHA-256 of the summary (`SC-FISCAL-v1`).
+  (its `RETORNO_DE_SOFOM` in the cash ledger), the ISR withheld from it and
+  the net (`interest_net`), and contracts still open.
+- **ISR.** *Withheld* is what the ledgers record: since `0033` the SOFOM
+  withholds ISR when it pays the interest (`sofom.isr_retenido`), exact to
+  10⁻⁸. *Estimated* uses the year's rates in `kyc.parametros_fiscales` (one
+  immutable row per year; none, no estimate): for the fixed term, only the
+  contracts paid before `0033` (gross), at the LIF's annual rate on the
+  capital (0.50% in 2025, 0.90% in 2026), divided by 365 and multiplied by
+  the days of the term in each year (LISR art. 54); 10% of the year's net
+  gain on equities and funds (LISR art. 129); commodities and fixed income
+  are reported, not estimated, because they are added to the annual return.
+  It is a preview, not a tax determination.
+- **Reference**: the SHA-256 of the summary (`SC-FISCAL-v2` since `0033`:
+  the withheld ISR and the net interest are in it).
 
 **W-8BEN.** `POST /api/v1/wealth/impuestos/w8ben` takes the three Part III
 statements (beneficial owner, not a US person, resident of Mexico for the
@@ -1842,14 +1849,22 @@ dividends that applies (the treaty's 10% with an active form, 30% without).
 RFC 4180 CSV (CRLF, quoted fields, `text/csv; header=present`): each
 balance-changing movement of the year with its date (Mexico City), kind,
 reference, asset, quantity, price, amount, commission, cost basis,
-realized result, interest, running balance and its sequence and hash in the
-cash ledger. Holds and order commitments are internal and not listed.
+realized result, interest, the ISR withheld from it (`isr_withheld`, since
+`0033`: 17 columns), running balance and its sequence and hash in the cash
+ledger. Holds and order commitments are internal and not listed.
+
+**Constancia de Retenciones.** `GET /api/v1/wealth/impuestos/constancia?year=`
+(JSON, `SC-CONSTANCIA-v1`) and `GET /api/v1/wealth/impuestos/constancia.pdf?year=`
+(the server's PDF): the year's interest per contract, the ISR withheld at
+payment and the net, with the summary's reference. Not a CFDI.
 
 **The Taxes page** (`/dashboard/taxes`, `frontend/src/components/taxes/`):
 fiscal status with the W-8BEN and its gold Certify / Renew flow; realized
-gains and withholding for the selected year; and the export, which the page
-reconciles with a fresh summary before saving it, plus a printable
-Constancia de Retenciones preview (not a CFDI).
+gains and withholding for the selected year (the ISR withheld exact, with
+the net interest); and the export, which the page reconciles with a fresh
+summary before saving it (the ISR withheld included), plus the Constancia
+de Retenciones preview, printable or saved as the server's PDF (Download
+PDF), not a CFDI.
 
 ## Step-up authentication (migration `0022`)
 
@@ -2353,10 +2368,11 @@ a compliance determination.
   log, without an operator. The SPEI operator and the auditor read it; the
   client still sees their own steps, without the staff.
 - **No tipping off, here too.** A rejection reason and a clarification note
-  are checked as they are typed against the database's words and the ones
-  it does not catch (laundering, illicit funds, terrorism, sanctions, OFAC
-  and the blocked persons list, monitoring, restrictions): the console names
-  each word to remove and will not send the text. Neutral templates per
+  are checked as they are typed against the database's list (since `0033`
+  the same as the console's: laundering, illicit funds, terrorism,
+  sanctions, OFAC and the blocked persons list, monitoring and restrictions
+  included): the console names each word to remove and will not send the
+  text. Neutral templates per
   outcome start a text. A frozen client's clarification reads like anyone's.
 - **The UI** (`frontend/src/app/admin/operaciones`,
   `frontend/src/components/admin/ops/`), Sovereign Gold: six tiles (files in
@@ -2385,7 +2401,125 @@ the freeze.
 
 Left: compliance-approved templates and a second approval for notes to
 clients under review (DEPLOYMENT.md §12, risk 44), reminders outside the
-console, and passkeys for staff.
+console, and passkeys for staff. The database's rule caught up with the
+console in `0033` (risk 56, closed).
+
+## ISR withholding and the server's PDFs (migration `0033`)
+
+Two of the pre-launch blockers (DEPLOYMENT.md §12): the SOFOM now withholds
+ISR from the fixed-term interest it pays (risk 31, closed), and the server
+writes the client's documents as PDFs (risk 29, narrowed). The database's
+rule for the texts a client reads caught up with the operations console
+(risk 56, closed).
+
+**ISR withheld at payment** (LISR art. 54). The SOFOM is a member of the
+financial system: when it pays a mutuum's interest, it withholds ISR on the
+capital that earned it, at the annual rate the LIF sets for each year
+(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026):
+
+```text
+ISR = Σ capital × rate(year) / 100 × days of the term in that year / 365
+```
+
+to 10⁻⁸ (half up), and never more than the interest. The term's days,
+`[start, maturity)`, are split by calendar year, each at its year's rate.
+
+- **Computed twice.** `sofom.isr_tramos` splits the term and finds the rates
+  (one rule for both sides). `backend/src/sofom/isr.rs` computes the
+  withholding in integer arithmetic, and the database repeats it
+  (`sofom.isr_retencion`) when it books it: if the two differ, nothing is
+  paid.
+- **The rate is never assumed.** A year of the term without its rate stops
+  the payment (422 `ISR_TASA_NO_PUBLICADA`; the settlement worker logs it at
+  ERROR) until a migration loads the rate (DEPLOYMENT.md §10.8). A
+  projection (an open contract, a new one's receipt) uses the latest
+  published rate for that year and marks it (`tasa_publicada: false`).
+- **The ledgers.** At settlement the SOFOM books the gross interest
+  (`PAGO_INTERES_MUTUO`), then `RETENCION_ISR` (the ISR leaves the investor's
+  balance and stays in the SOFOM's cash, owed to the SAT), then
+  `RETORNO_A_IFPE` with principal + interest − ISR, mirrored by the IFPE's
+  `RETORNO_DE_SOFOM`. The reserve stays 1:1: custody receives exactly what
+  the vault is credited. A contract cannot become `LIQUIDADO` without its
+  exact withholding (`SC_ISR_SIN_RETENCION`).
+- **The payable** (`sofom.isr_retenido`, immutable, no truncate). One row
+  per withholding (its movement, the contract, the capital, the gross and
+  net interest, the slices with their rates), written only by the trigger on
+  its movement; one per payment to the SAT (`ENTERO_ISR`: the month, the
+  payment reference and the operator), never more than the month withheld
+  (`ISR_ENTERO_EXCEDE`). `sofom.v_isr_por_enterar` gives what each month
+  still owes, and the SOFOM's cash must also cover it
+  (`sofom.requerido_liquidez`). A client reads only its own rows (RLS).
+- **Operators:** `GET /api/v1/operaciones/isr` (withheld, paid and owed, by
+  month) and `POST /api/v1/operaciones/isr/enteros` (`periodo`, `monto`,
+  `referencia_sat`, `clave_idempotencia`): a payment to the SAT, with the
+  operator who recorded it.
+- **What the client sees** (exact to 10⁻⁸; the client JSON says `isr` or
+  `isr_withheld`, never `retenido` or `retención`, which in the vault name a
+  hold):
+  - investing: the receipt shows the gross interest, the ISR at payment and
+    the net (`isr_al_vencimiento`, `interes_neto_al_vencimiento`), and says
+    when a rate is projected;
+  - the Invest card: the net interest at maturity of the open contracts;
+    for a settled one, the interest paid, the ISR withheld and the net;
+  - Activity: a maturity's `isr_withheld`, and "− $X ISR withheld" on its row;
+  - the Tax Center: the ISR withheld, the `isr_withheld` CSV column and the
+    Constancia (above).
+- **Before `0033`** a contract was paid gross: it keeps no withholding, and
+  the Tax Center keeps estimating its ISR.
+
+**PDFs from the server** (`backend/src/pdf.rs`, the layout;
+`backend/src/patrimonio/pdf.rs`, the documents):
+
+- `GET /api/v1/wealth/documentos/{id}/pdf`: a trade confirmation or a
+  monthly statement; `GET /api/v1/wealth/impuestos/constancia.pdf?year=`:
+  the year's Constancia de Retenciones. The client's own documents only (404
+  for anyone else's), `Content-Disposition: attachment` with a plain file
+  name, `Cache-Control: no-store`.
+- **Pure Rust** (`pdf-writer`): no browser, no system fonts, nothing to
+  install. Letter size, black on white, only the PDF standard fonts
+  (Helvetica; Courier for figures and hashes) with WinAnsi text, so Spanish
+  prints whole. Uncompressed and deterministic: the same document gives the
+  same bytes (no creation date; the file id is the document's digest), and
+  every figure, hash and Merkle root can be found in the file with `grep`.
+- **On every PDF:** the exact figures (pesos to the cent; quantities, the
+  ISR and the balance after each movement to 10⁻⁸, never rounded); the
+  **SHA-256 of the JSON** the API serves for that document, which anyone
+  can fetch and compare (also in the `X-Document-Digest` header); the
+  ledger reference; and the **Proof of Reserve seal**: the Merkle root of
+  the first published cut that covers the document's movements (pending
+  until one does). For a closed period the digest can be recomputed at any
+  time; a document still in progress (this month's statement, this year's
+  Constancia) changes with its period.
+- **No tipping off:** a PDF says what the screens say, in the same neutral
+  words (a hold is "Funds on hold (still fully backed)"), and nothing more.
+- **The pages:** "Download PDF" next to Print and JSON in the Document
+  Inbox's viewer and on the Tax Center's Constancia. The button saves the
+  server's file under its name, only if it is a PDF, and shows what it
+  saved with the digest (`frontend/src/lib/pdf.ts`).
+
+The PDFs are not signed, and neither a statement nor the Constancia is a
+CFDI (DEPLOYMENT.md §12, risk 29).
+
+**The client-text rule, complete** (risk 56). `ifpe.nota_neutral`, which
+guards a clarification's note and an operator's KYC rejection reason, now
+refuses the console's whole list: laundering, illicit funds, terrorism,
+sanctions, OFAC and the blocked persons list, monitoring and restrictions
+too, in Spanish and in English, accents and capitals included (422
+`ACLARACION_NOTA`, `KYC_MOTIVO`). Before enforcing it, the migration audits
+what clients already read: a failing text stops it and is named by id,
+never by its words (DEPLOYMENT.md §6.1). Every database here had none. The
+console checks the same list as it is typed (`TIPPING_OFF_TERMS`).
+
+Tests: `tests/db/0033_retencion_isr_nota_neutral.sql` (70 checks),
+`backend/tests/isr.rs` (Rust's withholding is the database's, no rate no
+payment, a payment to the SAT), `backend/tests/documentos.rs` and
+`backend/tests/impuestos.rs` (the PDFs' figures, digest and seal, the same
+bytes twice, someone else's document), `frontend/src/lib/pdf.test.ts`,
+`taxes.test.ts`, `activity.test.ts`, `operations.test.ts`; end to end,
+`smoke.mjs` (a contract collected with its ISR withheld, the Tax Center, the
+CSV, the Constancia and both PDFs, read back) and `aml.mjs` (a frozen
+client's statement PDF and Constancia without a tipping-off word, and the
+database refusing each of the new words).
 
 ## Layout
 
@@ -2396,7 +2530,10 @@ backend/      Rust: axum + sqlx + tokio
   src/ledger/            IFPE engine + SHA-256 hash-chain verifier
   src/crypto/merkle.rs   Merkle sum trees (Proof of Reserve: cash and asset positions)
   src/reserva.rs         reserve cuts and per-client inclusion proofs
-  src/sofom/             IFPE -> mutuum bridge, maturity liquidation, loans
+  src/sofom/             IFPE -> mutuum bridge, maturity liquidation with ISR withholding (isr.rs), loans
+  src/patrimonio/        wealth: linked accounts, SPEI transfers and clarifications, activity, documents,
+                         the Tax Center and their PDFs (pdf.rs)
+  src/pdf.rs             server PDFs: a minimal layout on pdf-writer (pure Rust, deterministic)
   src/kyc/               onboarding: CURP/RFC/INE/MRZ validation, biometric provider, verdicts
   src/spei/              CLABE, signed SPEI webhooks, outbound dispatcher, gateway
   src/boveda/            Sovereign Vault: snapshot, LISTEN/NOTIFY fan-out, WebSocket
@@ -2660,9 +2797,11 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/wealth/linked-accounts` | client: its linked bank accounts, all in its own name (`MODO_DEMO` links a demo one) |
 | POST | `/api/v1/wealth/withdraw` | client with a step-up window: withdraws available cash to a linked account by SPEI (`WithdrawalReceipt`, processing until settled) |
 | GET | `/api/v1/wealth/documentos`, `/api/v1/wealth/documentos/{id}` | client: its statements and trade confirmations, derived from the ledgers, each with its reserve seal |
+| GET | `/api/v1/wealth/documentos/{id}/pdf` | client: that document as the server's PDF (`application/pdf`, attachment; the SHA-256 of its JSON in `X-Document-Digest` and on the page, with the reserve seal's Merkle root) |
 | GET | `/api/v1/wealth/impuestos?year=` | client: fiscal profile, W-8BEN state and the fiscal year's summary (realized results, fixed-term interest, ISR withheld and estimated) |
 | POST | `/api/v1/wealth/impuestos/w8ben` | client: certifies or renews the W-8BEN (201); the database copies Part I from the KYC file and logs it |
-| GET | `/api/v1/wealth/impuestos/export.csv?year=` | client: the year's accounting export, RFC 4180 CSV |
+| GET | `/api/v1/wealth/impuestos/export.csv?year=` | client: the year's accounting export, RFC 4180 CSV (with `isr_withheld`) |
+| GET | `/api/v1/wealth/impuestos/constancia?year=`, `/api/v1/wealth/impuestos/constancia.pdf?year=` | client: the year's Constancia de Retenciones (interest per contract, ISR withheld at payment, net), as JSON or as the server's PDF with its digest and reserve seal; not a CFDI |
 | GET | `/api/v1/wealth/spei/transfers?limit=&cursor=`, `/api/v1/wealth/spei/transfers/{id}` | client: its SPEI transfers in and out, with their settlement steps, the counterparty masked and the CEP data (`{id}` may be a ledger movement's) |
 | GET, POST | `/api/v1/wealth/spei/disputes` | client: its SPEI clarifications; opens one (one active per transfer, within 90 days, 10 open at most) |
 | GET | `/api/v1/wealth/activity?category=&limit=&cursor=` | client: every money movement of its vault, newest first, with its SPEI, order or contract, and the totals by category of the same snapshot |
@@ -2676,8 +2815,8 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/ifpe/depositos/simulados` | client with verified KYC, `MODO_DEMO` only |
 | GET | `/api/v1/sofom/tasas` | public: terms and rates |
 | GET | `/api/v1/sofom/posicion` | client |
-| POST | `/api/v1/sofom/mutuos` | client: **IFPE -> SOFOM bridge** |
-| POST | `/api/v1/sofom/mutuos/{id}/liquidar` | owning client or operator (on maturity) |
+| POST | `/api/v1/sofom/mutuos` | client: **IFPE -> SOFOM bridge** (the receipt projects the ISR at maturity and the net interest) |
+| POST | `/api/v1/sofom/mutuos/{id}/liquidar` | owning client or operator (on maturity): the vault receives principal + interest − the ISR withheld (422 `ISR_TASA_NO_PUBLICADA` while a year of the term has no rate) |
 | GET | `/api/v1/reserva/estado`, `/api/v1/reserva/cortes/ultimo` | public |
 | GET | `/api/v1/reserva/cortes?antes=&limite=`, `/api/v1/reserva/cortes/{id}` | public: history of published anchors (root, totals, ledger and market anchors, asset roots) |
 | GET | `/api/v1/reserva/prueba` | client: inclusion proofs for their account: the cash leaf with its breakdown, each open position in its asset's tree, and its dollars in the USD tree |
@@ -2685,6 +2824,8 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas}` | operator / auditor |
 | POST | `/api/v1/operaciones/depositos` | operator: manual entry of an incoming SPEI (5-digit `banco_emisor`, `fecha_operacion`, `clave_rastreo`); same path and same identity as the webhook, so a payment entered by hand and notified by the provider is credited once |
 | POST | `/api/v1/operaciones/creditos`, `.../{id}/pagos`, `.../{id}/castigo` | operator: loans, collections, write-offs (losses absorbed by SOFOM capital) |
+| GET | `/api/v1/operaciones/isr` | operator: the ISR withheld from mutuum interest, paid to the SAT and still owed, by month |
+| POST | `/api/v1/operaciones/isr/enteros` | operator: records a payment of withheld ISR to the SAT (`periodo` `YYYY-MM`, `monto`, `referencia_sat`); never more than the month still owes (422 `ISR_ENTERO_EXCEDE`) |
 | POST | `/api/v1/operaciones/usuarios/{id}/revocar-sesiones` | operator: invalidate a user's JWTs immediately |
 | POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado` | SPEI provider (HMAC signature) |
 | POST | `/api/v1/spei/transfer` | client with a step-up window: send an SPEI to someone else's account; off unless `SPEI_TRANSFERENCIAS_TERCEROS=true` (422 `TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES`, before asking for the step-up) |

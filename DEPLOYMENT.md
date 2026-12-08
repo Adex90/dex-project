@@ -772,6 +772,106 @@ instead of opening 443 to everything.
      business decision that compliance and the treasury must approve, and it needs a
      reconciliation with SPEI and the custodian afterwards.
 
+### 6.1 Migration `0033`: ISR withholding and the full client-text rule
+
+It closes risks 31 and 56 (§12). What it changes:
+
+- **The rule for the texts a client reads (risk 56).** `ifpe.nota_neutral` now
+  refuses the operations console's whole list: on top of the `0025` words,
+  laundering, illicit, terrorism, sanctions, OFAC, the blocked persons list (LPB),
+  monitoring and restrictions, in Spanish and in English. It guards a
+  clarification's note (`ck_aclaracion_nota`, recreated so the database checks every
+  stored note again) and an operator's KYC rejection reason (`0032`), whatever path
+  writes them.
+- **An audit before the rule.** The migration first checks what clients already
+  read: every clarification note, and every KYC rejection reason an operator wrote.
+  If one fails the new rule, it stops with `SC_NOTA_NO_NEUTRAL`, names the rows by
+  id (never their text) and changes nothing. The staff trail
+  (`ifpe.aclaraciones_pasos`) is only counted: clients never read it, and it is
+  immutable. The counts are in the migrate log, at INFO under
+  `sqlx::postgres::notice`: `Auditoría de la nota neutral (0033): 0 notas de
+  aclaraciones, 0 motivos de rechazo de un operador y 0 notas de la bitácora del
+  personal no cumplen la regla nueva`.
+- **ISR withholding at settlement (risk 31).** When the SOFOM pays a mutuum's
+  interest, it withholds ISR on the capital (LISR art. 54) at the annual rate the
+  LIF sets for each calendar year of the term (`kyc.parametros_fiscales`):
+  `ISR = Σ capital × rate / 100 × days in that year / 365`, to 10⁻⁸ (half up), and
+  never more than the interest. The backend (`backend/src/sofom/isr.rs`) and the
+  database (`sofom.isr_retencion`) compute it independently: a settlement whose
+  figures differ does not happen.
+  - **New SOFOM movements:** `RETENCION_ISR` (the interest's ISR stays in the
+    SOFOM's cash, owed to the SAT) and `ENTERO_ISR` (the payment to the SAT).
+  - **`sofom.isr_retenido`, the immutable payable.** One row per withholding
+    (contract, capital, gross and net interest, the slices with their rates),
+    written only by the trigger on its movement; one row per payment to the SAT
+    (period, payment reference, operator). A period's payments never exceed what it
+    withheld (`SC_ISR_ENTERO_EXCEDE`).
+  - **The vault receives principal + interest − ISR,** and the IFPE reserve stays
+    1:1: custody receives exactly what the client is credited. A contract cannot
+    become `LIQUIDADO` without its exact withholding (`SC_ISR_SIN_RETENCION`).
+  - **Liquidity.** The SOFOM's cash must also cover the ISR still owed to the SAT
+    (`sofom.requerido_liquidez`): that money is neither lent nor used to pay
+    interest.
+  - **The client's activity** (`ifpe.v_actividad`) carries the ISR withheld at each
+    maturity. A client reads only its own withholdings (RLS); the SOFOM operator and
+    the auditor read the whole payable.
+- **Unchanged:** contracts settled before `0033` have no withholding, and the Tax
+  Center keeps estimating theirs.
+
+**Before the release** (read-only queries on production: `scripts/db-client.sh` on a
+single host, the DBA tunnel on AWS, §4.1):
+
+1. **The rates.** Every year that an active contract's term reaches needs its row in
+   `kyc.parametros_fiscales` (2025 and 2026 are loaded). A contract that reaches a
+   year without one is not settled until the rate is loaded (§10.8). This lists the
+   missing years (since December 2026 a 28-day contract already reaches 2027); load
+   each with a migration first:
+   ```sql
+   SELECT DISTINCT extract(year FROM d)::int AS ejercicio
+     FROM sofom.contratos_mutuo c,
+          generate_series(c.fecha_inicio, c.fecha_vencimiento - 1, interval '1 day') d
+    WHERE c.estado = 'VIGENTE'
+   EXCEPT SELECT ejercicio FROM kyc.parametros_fiscales;
+   ```
+2. **The rehearsal** on the staging copy (step 1 above) runs the audit on real texts.
+   If it stops, see "If the audit stops" below.
+3. **Liquidity** is unchanged on the first day: nothing has been withheld yet.
+
+**Apply** as in step 4. Between the migrate job and the new backend, the old binary
+cannot settle a contract: it pays interest gross, and the database now refuses that
+(`SC_ISR_SIN_RETENCION`, logged as an error). No money moves; the worker retries on
+its next cycle, and the new binary settles them. Keep the window short: apply the
+backend right after the migrate job.
+
+**Verify** (besides step 5):
+
+- the migrate log shows the audit's counts, zero for the texts clients read;
+- the first settlement after the release has its `RETENCION_ISR` and its row in
+  `sofom.isr_retenido`, and `GET /api/v1/operaciones/isr` shows it in its month;
+- a client's Tax Center shows the ISR withheld, and the PDF routes answer
+  (`/api/v1/wealth/documentos/{id}/pdf`, `/api/v1/wealth/impuestos/constancia.pdf`).
+
+**If the audit stops** (`SC_NOTA_NO_NEUTRAL`): nothing changed, and the old binary
+keeps running. Each id it names is a text a client has already read that names an
+AML matter: report it to compliance as a possible tipping-off incident (§10.5), not
+as a data fix. Compliance decides the neutral wording, the DBA replaces the text as
+the schema owner under that incident ticket (§10.4), and the migrate job runs again.
+
+**Rollback.**
+
+- **Fix forward** with a new migration: the normal path.
+- **The binary alone** can go back to the previous image. It still reads the
+  schema, but it cannot settle a contract (the database refuses gross interest) and
+  does not show the withholding: contracts wait, with no money moved, until a fixed
+  binary is deployed.
+- **Never** drop or empty `sofom.isr_retenido` or remove a `RETENCION_ISR`: they
+  record tax withheld from clients and owed to the SAT, and the SOFOM ledger is
+  hash-chained and immutable. Undoing a withholding is a correcting entry that the
+  treasury and the tax advisor decide, never a delete.
+- **The client-text rule** is not rolled back: the console already refused those
+  words.
+- **Restoring the backup point** is step 6's business decision.
+
 ---
 
 ## 7. DNS and TLS
@@ -886,6 +986,10 @@ link).
 - [ ] Operators trained on the operations console (§10.7): the KYC review rules, the
       neutral wording of reasons and notes, reporting suspicions to compliance only, and
       the 45-day clarification target with its daily check.
+- [ ] ISR withholding ready (§10.8): the LIF rate loaded for every year an active
+      contract can reach, the alert on the `falta la tasa de retención de ISR` log
+      line, the SOFOM capital that pays interest contributed, and the calendar of
+      payments to the SAT agreed with the tax advisor.
 - [ ] Provider contracts signed. Webhook keys exchanged through the agreed channel.
 - [ ] CLABE prefix, reserve account and SOFOM cash account set to the real values
       (`app_environment` / `deploy/compose.env`).
@@ -1573,6 +1677,59 @@ under compliance review reads like any other.
   - The client's own view of each clarification step stays in their security
     log, without staff names.
 
+### 10.8 ISR withholding: next year's rate and the payments to the SAT
+
+Since migration `0033` the SOFOM withholds ISR from mutuum interest when it pays it
+(§6.1). Two duties come with it, and the client's certificate.
+
+- **Next year's withholding rate.** The LIF of each year sets the annual rate on
+  capital (LISR art. 54): 0.50 % for 2025, 0.90 % for 2026. The rate is never
+  assumed.
+  - **Without it, nothing is paid.** A contract whose term reaches a year without
+    its row in `kyc.parametros_fiscales` is not settled: the client who collects it
+    gets 422 `ISR_TASA_NO_PUBLICADA`, and the settlement worker logs, each cycle and
+    for each contract, `mutuo vencido sin liquidar: falta la tasa de retención de
+    ISR del ejercicio (cargarla con una migración)` at ERROR. The money stays where
+    it is, fully backed. Alert on that line.
+  - **Load it as soon as the LIF is published** (usually in November), and in any
+    case before the first contract whose term reaches the new year matures: a
+    28-day contract opened on December 8 matures on January 5.
+  - **How:** a new migration that inserts the year's row, reviewed by the tax
+    advisor and released as in §6. Never edit an applied migration or a stored row:
+    the table is immutable. The `0021` rows are the model:
+    ```sql
+    INSERT INTO kyc.parametros_fiscales
+        (ejercicio, tasa_retencion_intereses, fundamento_intereses, tasa_ganancia_acciones, fundamento_acciones,
+         tasa_dividendos_eua_tratado, tasa_dividendos_eua_sin_w8ben, fundamento_dividendos_eua)
+    VALUES
+        (<year>, <rate from the LIF>, 'LIF <year>, art. <n>; LISR art. 54', 10.0000, 'LISR art. 129',
+         10.0000, 30.0000, 'Tratado México–EUA, art. 10(2); IRC §871(a) y §1441');
+    ```
+  - **The smoke test follows it.** Its ISR contract (`frontend/e2e/smoke.mjs`,
+    Tax Center) expects 0.90 % on every day of its term: it nets 20.51, and the
+    second pass's vault figures include them. Once a year with another rate is
+    loaded, that check fails when the term falls in that year; update the 20.51
+    and the second pass's cash with the new net in the same change.
+  - **Until then,** the projections (`GET /api/v1/sofom/posicion`, the receipt of a
+    new contract) use the latest published rate for that year and mark it
+    (`tasa_publicada: false`; the receipt says so); the figure is fixed when the
+    contract pays.
+- **Paying the SAT (entero).** What is withheld is owed to the SAT and stays in the
+  SOFOM's cash until it is paid (the liquidity requirement covers it).
+  - `GET /api/v1/operaciones/isr` (an operator with two-step verification) shows,
+    per month, what was withheld, paid and still owed.
+  - After paying through the bank, the operator records the payment:
+    `POST /api/v1/operaciones/isr/enteros` with `periodo` (`YYYY-MM`), `monto`,
+    `referencia_sat` (the payment line or the bank's reference) and
+    `clave_idempotencia`. The database moves the cash (`ENTERO_ISR`), keeps the
+    operator, and refuses more than the month still owes (422
+    `ISR_ENTERO_EXCEDE`).
+  - The deadlines and the returns themselves are the tax advisor's calendar; these
+    routes only record the payments (there is no screen for them yet).
+- **The client's certificate.** The Tax Center's Constancia (JSON, and the server's
+  PDF) shows the year's interest, the ISR withheld per contract and the net. It is
+  not a CFDI (risk 29).
+
 ---
 
 ## 11. Compliance mapping
@@ -1635,9 +1792,9 @@ to the specific provisions.
 | 26 | `kyc.sesiones` keeps every session ever opened (rows are never deleted: they are the audit trail of each sign-in) | the table grows by one row per sign-in | small rows, indexed by client and time; per-request checks read by primary key | a retention policy (for example monthly partitions archived after the legal retention period) once volumes justify it (database, compliance) |
 | 27 | A session's device name and IP are what the request reports: the server summarizes the User-Agent, which a client can set, and takes the IP by the rate limiter's rule (`X-Forwarded-For` only behind our own proxy) | a device name or IP in the Security page or the log is a hint, not evidence | neither is used to authorize anything; the session itself (its token) is what is checked and revoked | none planned; a risk signal (new device, new country) would build on them (security) |
 | 28 | Statements are derived on every read from the client's whole ledger history (nothing is materialized), and the inbox lists the latest 200 trade confirmations | read cost grows with an account's history; older confirmations are reachable only through the statements | one `REPEATABLE READ` snapshot per read; the rows are read by indexed client keys; each month's statement lists every trade | materialize each closed month once (an immutable table with its SC-EDC-v1 hash) and page the confirmations (backend, database) |
-| 29 | Documents are printed by the browser: there is no server-side PDF with a digital signature, and a statement is not a CFDI | a printout or saved PDF is evidence the client can check, not a signed legal document | every document carries its reference hash, recomputable from the ledgers, the reserve seal names a published cut, and the JSON download is the document as served | signed PDFs generated by the server, and the SAT's CFDI for interest income with the Tax Center (roadmap 26) (backend, legal) |
+| 29 | **Narrowed by migration `0033`'s release:** the server now writes the PDFs, but they carry no digital signature, and neither a statement nor the Constancia is a CFDI | a PDF is evidence that the client and an auditor can check, not a signed legal document or a tax receipt | trade confirmations, statements and the Constancia are drawn by the server (pdf-writer, pure Rust, deterministic bytes) from the same JSON the API serves; each carries the SHA-256 of that JSON (also in `X-Document-Digest`), its ledger reference and the reserve seal's Merkle root; for a closed period the digest can be recomputed at any time (a document still in progress changes with its period); the JSON download is the document as served | an advanced electronic signature on the server's PDFs (the institution's e.firma or a qualified seal, PAdES), and the SAT's CFDI for interest and withholdings with the Tax Center (roadmap 26) (backend, legal) |
 | 30 | **Narrowed by migration `0028`:** a change of the legal beneficiaries sends the client no **email** notice (the app now notifies) | someone holding a client's open session **and** their credential (the authenticator code, or the password without two-step verification) could redirect who inherits the account, and a client who does not open the app would see it only on the Security page | saving needs a fresh step-up on that session (roadmap 22, migration `0022`), re-checked by the database; every try counts in the sign-in lockout; every version is immutable, chained and in the security log with its session, IP and device; the Notification Center announces the change at once — the bell's badge rises in every open tab by the vault's WebSocket, and the notification keeps the device and IP that made it, as it does for a new-device sign-in, the password, two-step, passkeys and recovery codes; idle sessions end; any device can be signed out remotely | an email notice of each change and of each lockout once item 1 is resolved (security, backend) |
-| 31 | **The SOFOM pays mutuum interest without withholding ISR** (LISR art. 54: a member of the financial system withholds at the LIF's annual rate on the capital, at payment) | clients receive interest gross; the institution would owe the tax it did not withhold | the Tax Center reports withheld ISR as what the ledgers record (zero) and shows the estimated withholding; the market trades only in demo mode | withhold at settlement: a withholding movement and a SAT liability account in the SOFOM, with the same per-year rates (backend, treasury, tax) — **launch blocker** |
+| 31 | **Closed by migration `0033`.** The SOFOM paid mutuum interest gross, without withholding ISR (LISR art. 54) | none left: only contracts settled before `0033` (demo data) have no withholding, and the Tax Center estimates theirs | at settlement the SOFOM withholds ISR on the capital at each year's LIF rate (`RETENCION_ISR`), credits the vault the net interest and books the ISR in the immutable payable `sofom.isr_retenido`; the database computes the same withholding and refuses a settlement without it; a year without its rate stops the payment instead of guessing it; the operator records each payment to the SAT (`ENTERO_ISR`), never more than a month withheld; the Tax Center, the CSV, the Constancia and its PDF show what was withheld (§6.1, §10.8) | load each year's rate when the LIF is published (§10.8); the returns, the payment deadlines and the annual information on interest paid (LISR art. 55, with real interest) stay with the tax advisor (treasury, tax) |
 | 32 | The tax treatment of the synthetic instruments is provisional: equities and funds are estimated at the art. 129 rate, commodities and fixed income go to the annual return; RFCs are not validated against the SAT's registry | an estimate could differ from what tax counsel decides for synthetic, unlisted instruments | the page and the Constancia preview say they are estimates, not a tax determination; the rates are data per year, cited by article | a tax opinion on the classification, and the SAT's RFC validation service at onboarding (legal, tax, backend) |
 | 33 | The Constancia de Retenciones is a preview: there is no CFDI de Retenciones (no PAC, no fiscal stamp), and real interest is not computed (it needs the INPC) | clients cannot file with the preview | the preview says it is not a CFDI; the CSV and the summary carry the nominal figures and their ledger hashes | issue the CFDI de Retenciones through a PAC after each year closes, with real interest from the INPC (backend, tax) |
 | 34 | The W-8BEN is collected electronically but not yet given to a US withholding agent, and its electronic signature has not been reviewed against the IRS requirements for electronic forms | the form may not be accepted by a US custodian as is | each version is immutable, chained and in the security log with its session, IP and device; Part I comes from the verified file | review the electronic signature process with US tax counsel, and transmit the forms when a US custodian exists (legal, backend) |
@@ -1650,7 +1807,7 @@ to the specific provisions.
 | 41 | Discover shows the prices read when it opened, and the Vault's Watchlist those read when the dashboard loaded or the vault last moved: neither follows every price change | a watched asset's price can be minutes old on screen | the asset's page reads a fresh quote; orders and price targets are always checked against the catalog price on the server | stream catalog prices over the vault's WebSocket (backend, frontend) |
 | 42 | The order history is read and sorted from the client's whole history for each page (the cursor seeks in the result), and the alerts' pass scans the active alerts every 5 s | read cost grows with an account's history, and the pass with the number of active alerts | 50 active alerts per client; an index on active alerts by asset; at most 500 clients per pass; pages of at most 100 orders | an index on each table's closing time per client, and checking only the assets whose price moved (backend, database) |
 | 43 | The backend does not fetch or check the CEP: the Transfers page gives the details Banxico's lookup asks for and opens Banxico's page, where the client checks it | a client sees the CEP only on Banxico's site, and nothing confirms automatically that Banxico holds one | the details come from the order and the provider's notices (tracking key, operation date, banks, amount); the link can only open `https://www.banxico.org.mx/cep/` (the frontend's parser refuses any other); a simulated transfer says it has no CEP | fetch each settled transfer's CEP from Banxico and keep it with the order (backend) |
-| 44 | **Narrowed by the operations console (migration `0032`):** a clarification's resolution note, and now an operator's KYC rejection reason, are free text the client reads: the database refuses AML words, but a paraphrase could still tip a client off | an operator could disclose an AML matter in other words | operators see no AML data, so they cannot read a freeze or an alert to disclose; both texts are refused by the database if they name AML, the UIF, a PEP, compliance, a freeze, an alert, a suspicion or a risk, and the console checks them as they are typed against those words and more (risk 56), with neutral templates per outcome; every text is kept with its operator (`ifpe.aclaraciones_pasos`, `kyc.kyc_historial`) | templates approved by compliance, and a second approval for texts to clients under review (compliance, backend) |
+| 44 | **Narrowed by the operations console (migration `0032`):** a clarification's resolution note, and now an operator's KYC rejection reason, are free text the client reads: the database refuses AML words, but a paraphrase could still tip a client off | an operator could disclose an AML matter in other words | operators see no AML data, so they cannot read a freeze or an alert to disclose; both texts are refused by the database if they name AML, the UIF, a PEP, compliance, a freeze, an alert, a suspicion, a risk, laundering, illicit funds, terrorism, sanctions, OFAC, the blocked persons list, monitoring or restrictions (the console's whole list since `0033`, risk 56), and the console checks them as they are typed, with neutral templates per outcome; every text is kept with its operator (`ifpe.aclaraciones_pasos`, `kyc.kyc_historial`) | templates approved by compliance, and a second approval for texts to clients under review (compliance, backend) |
 | 45 | **Narrowed by the operations console (migration `0032`):** clarifications are tracked against a 45-day target counted in calendar days from opening, but nobody is reminded outside the console | an answer could still come late if nobody opens the console (the LTOSF, art. 23, bounds the time to answer) | the desk lists the active ones oldest first with each target date, and counts those due within 7 days and those overdue; the daily query of §10.7; the client sees each step and the note; every step is in the client's security log and the immutable staff trail | reminders by email or pager before the date, and compliance's confirmation of the deadline and how it is counted (operations, backend) |
 | 46 | A deposit that never reached the client's account has no record to open a clarification on: the Transfers page lists only SPEI that reached it | the client must contact support about a deposit that never arrived | the sending bank traces it with its tracking key; held notifications are in the operator's review queue (`/spei/en-revision`) | a clarification for a missing deposit, with the sender's tracking key and date (backend, frontend) |
 | 47 | Passkey attestation is `none`: any authenticator a browser offers is accepted (a synced passkey, a hardware key, a software one), and the `aaguid` is informative only | a client may keep a passkey in a weaker store (a password manager without hardware protection) or a synced one whose safety rests on the provider account (Apple, Google) | user verification (biometrics or PIN) is required on every use; a passkey is bound to our RP ID, so a look-alike site cannot use it; the signature counter refuses a cloned key that counts; each passkey shows whether it is synced and where it was added; any can be removed at once | attestation with an allowlist of authenticator models for staff and for high-value clients (security, backend) |
@@ -1662,7 +1819,7 @@ to the specific provisions.
 | 53 | **Dollar custody and conversion (migration `0030`) run on a simulated rate and have no regulatory sign-off.** An IFPE's operations in foreign currency need Banco de México's authorization and its rules for them; the dollars can only be converted back to pesos (no dollar deposit or withdrawal) | offering it in production without that standing would be a regulatory breach; a stale or wrong rate would price clients unfairly | outside `MODO_DEMO` a simulated rate never quotes (503), so production converts nothing; an oracle rate older than its maximum age stops quoting and `operable` closes it at once; the database fixes every quote's bid and ask from the mid and the spread, converts only the credit the client saw, and keeps Σ dollars = custody at every COMMIT, in the reserve cut and in its own chained ledger; buying dollars is evaluated by AML before any write | legal review and Banco de México's authorization for foreign-currency operations, then a rate feed (Banxico FIX or a liquidity provider) writing `ifpe.tasas_cambio`, daily reconciliation of the dollar custody, and limits per client if the authorization sets them (compliance, operations, backend) |
 | 54 | The corporate calendar's market events are a catalog the operations team keeps by hand; the seed is sample dates relative to the migration (two quarters at most) and outside `MODO_DEMO` only assets with a real price show | an outdated catalog shows a client no upcoming date, or a date the issuer has moved | every issuer date says Confirmed or Estimated; the clients' own fixed-term maturities are projected from their contracts and never go stale; the table is read-only for every application role | an issuer and Banxico feed (auction calendar, earnings dates, dividends and coupons with record and ex-dates) behind the oracle (operations, backend) |
 | 55 | Conversions are not in the Tax Center: the gain or loss on dollars held (Mexican tax on foreign-exchange gains) is neither computed nor exported | a client's annual return or constancia misses the FX result of their conversions | every conversion keeps the exact rate, the mid and the spread cost, immutable and chained, so the computation can be added from the record | FX gain and loss per conversion (average cost of the dollars held) in the Tax Center and its CSV export, after tax review (tax, backend) |
-| 56 | The database's rule for the texts a client reads (`ifpe.nota_neutral`) misses words the console refuses: laundering, illicit funds, terrorism, sanctions, OFAC and the blocked persons list, monitoring, restrictions | an operator who calls the API directly, outside the console, could send them | only operators with two-step verification reach the routes; the console will not send them; every text is kept with its operator | add those words to `ifpe.nota_neutral` in a migration, after checking the notes already stored (backend, compliance) |
+| 56 | **Closed by migration `0033`.** The database's rule for the texts a client reads (`ifpe.nota_neutral`) missed words the console refused | none left: the database and the console refuse the same words | the rule now has the console's whole list (laundering, illicit funds, terrorism, sanctions, OFAC and the blocked persons list, monitoring, restrictions, in Spanish and English) for clarification notes and operators' KYC reasons; before enforcing it, the migration audited the texts clients already read (zero failing in every database here; on production it stops and names them, §6.1) and re-checks every stored note; the console uses one list, the database's (`TIPPING_OFF_TERMS`, `frontend/src/lib/operations.ts`) | add a word to both together: a migration and the console (backend, compliance) |
 
 ---
 

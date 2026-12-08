@@ -34,7 +34,7 @@
  */
 import { createHmac } from "node:crypto";
 import { createRequire } from "node:module";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,6 +43,7 @@ import { fileURLToPath } from "node:url";
 import { sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
 // And its exact decimals, to check that the activity ledger adds up to the vault.
 import { toUnits } from "../src/lib/decimal.ts";
+import { pdfText } from "./pdf-text.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 
@@ -830,6 +831,25 @@ try {
   const documentHits = await tipOffWords(cp);
   check(documentHits.length === 0, `the Documents page and its statement have no tipping-off words (${documentHits.join(", ") || "none"})`, documentHits);
   await shot(cp, "client-statement-frozen");
+  // The statement as the server's PDF (migration 0033's Download PDF): held funds with the same neutral
+  // words, and nothing else a client under review could read anything into.
+  const [frozenStatementPdf] = await Promise.all([
+    cp.waitForEvent("download"),
+    documentViewer.getByTestId("document-pdf").click(),
+  ]);
+  const frozenStatementBytes = readFileSync(await frozenStatementPdf.path());
+  const frozenStatementText = pdfText(frozenStatementBytes);
+  const frozenStatementHits = [...frozenStatementText.matchAll(TIP_OFF)].map((m) => m[0]);
+  check(
+    frozenStatementBytes.subarray(0, 5).toString() === "%PDF-" &&
+      frozenStatementHits.length === 0 &&
+      !/congel|alerta|cumplimiento|sospech|preventiv|\buif\b|\bpld\b|\baml\b/i.test(frozenStatementText) &&
+      (Number(onHold) > 0
+        ? frozenStatementText.includes("Funds on hold (still fully backed)")
+        : !/on hold/i.test(frozenStatementText)),
+    `the statement's PDF from the server says nothing either: held funds only as "Funds on hold (still fully backed)" (${frozenStatementHits.join(", ") || "no tipping-off words"})`,
+    frozenStatementHits,
+  );
   await cp.keyboard.press("Escape");
   await documentViewer.waitFor({ state: "detached" });
   await openTab(cp, "Beneficiaries");
@@ -860,6 +880,36 @@ try {
   const taxHits = await tipOffWords(cp);
   check(taxHits.length === 0, `the Tax Center has no tipping-off words (${taxHits.join(", ") || "none"})`, taxHits);
   await shot(cp, "client-taxes-frozen");
+  // The Constancia de Retenciones (migration 0033): as JSON, on screen and as the server's PDF, the same
+  // as for anyone. The recipient block is the client's own name and address, not the bank's wording.
+  const constanciaRead = await pageFetch(cp, "GET", "/api/v1/wealth/impuestos/constancia");
+  await cp.getByTestId("tax-constancia").click();
+  const frozenConstancia = cp.getByTestId("constancia-viewer");
+  await frozenConstancia.getByTestId("constancia-screen").waitFor();
+  const [frozenConstanciaPdf] = await Promise.all([
+    cp.waitForEvent("download"),
+    frozenConstancia.getByTestId("constancia-pdf").click(),
+  ]);
+  const frozenConstanciaBytes = readFileSync(await frozenConstanciaPdf.path());
+  const frozenConstanciaText = pdfText(frozenConstanciaBytes);
+  const frozenConstanciaHits = [
+    ...frozenConstanciaText.matchAll(TIP_OFF),
+    ...(await frozenConstancia.innerText()).matchAll(TIP_OFF),
+  ].map((m) => m[0]);
+  check(
+    constanciaRead.status === 200 &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(constanciaRead.body, (key, value) => (key === "recipient" ? undefined : value)),
+      ) &&
+      frozenConstanciaBytes.subarray(0, 5).toString() === "%PDF-" &&
+      frozenConstanciaHits.length === 0 &&
+      !/congel|alerta|cumplimiento|sospech|preventiv|\buif\b|\bpld\b|\baml\b/i.test(frozenConstanciaText),
+    `the Constancia, as JSON, on screen and as the server's PDF, carries no AML wording (${frozenConstanciaHits.join(", ") || "no tipping-off words"})`,
+    { hits: frozenConstanciaHits, folio: constanciaRead.body?.folio },
+  );
+  await shot(cp, "client-constancia-frozen");
+  await cp.keyboard.press("Escape");
+  await frozenConstancia.waitFor({ state: "detached" });
   // The Notification Center (migration 0028): a client with funds on hold
   // reads their notifications like anyone else, and neither the page nor what
   // the API answers says why anything was unavailable.
@@ -1432,6 +1482,24 @@ try {
     reasonProbe.status === 422 && reasonProbe.body?.error?.codigo === "KYC_MOTIVO",
     `the database refuses a rejection reason that names compliance (${reasonProbe.status} ${reasonProbe.body?.error?.codigo})`,
   );
+  // Risk 56 (migration 0033): the database's rule is now the console's whole list.
+  const widerReasons = [];
+  for (const motivo of [
+    "Rechazado por sospecha de lavado de dinero.",
+    "Rechazado por monitoreo transaccional.",
+    "Rechazado por coincidencia en la lista OFAC.",
+  ]) {
+    const r = await apiCall("POST", `/api/v1/operaciones/kyc/${state.pepB.id}`, {
+      token: opToken,
+      body: { estatus_kyc: "RECHAZADO", motivo },
+    });
+    widerReasons.push(`${r.status} ${r.body?.error?.codigo}`);
+  }
+  check(
+    widerReasons.every((r) => r === "422 KYC_MOTIVO"),
+    `since 0033 the database refuses a reason naming laundering, monitoring or OFAC too (${[...new Set(widerReasons)].join(", ")})`,
+    widerReasons,
+  );
   await kycRow(state.pepB.id).getByTestId("ops-kyc-open").click();
   await op
     .getByTestId("ops-kyc-case")
@@ -1542,6 +1610,29 @@ try {
   check(
     noteProbe.status === 422 && noteProbe.body?.error?.codigo === "ACLARACION_NOTA",
     `the database refuses a note that names compliance (${noteProbe.status} ${noteProbe.body?.error?.codigo})`,
+  );
+  // Risk 56 (migration 0033): until then only the console refused these; now the database does, each one.
+  const widerNotes = [];
+  for (const nota of [
+    "Revisamos un posible lavado de dinero.",
+    "Recursos de procedencia ilícita descartados.",
+    "Descartamos financiamiento al terrorismo.",
+    "Revisada contra las listas de sanciones.",
+    "Validada contra la lista OFAC.",
+    "Validada contra la LPB del banco.",
+    "Detectada por el monitoreo transaccional.",
+    "La cuenta tiene restricciones vigentes.",
+  ]) {
+    const r = await apiCall("POST", `/api/v1/operaciones/spei/aclaraciones/${caseId}`, {
+      token: opToken,
+      body: { estado: "RESUELTA", nota },
+    });
+    widerNotes.push(`${r.status} ${r.body?.error?.codigo}`);
+  }
+  check(
+    widerNotes.every((r) => r === "422 ACLARACION_NOTA"),
+    `since 0033 (risk 56) the database refuses each of the console's other terms in a note: lavado, ilícito, terrorismo, sanciones, OFAC, LPB, monitoreo, restricciones (${[...new Set(widerNotes)].join(", ")})`,
+    widerNotes,
   );
   const neutralNote =
     "We confirmed the details of this deposit with the sending bank; they match the transfer's CEP receipt.";

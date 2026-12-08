@@ -80,7 +80,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
@@ -88,11 +88,20 @@ import { isDeepStrictEqual } from "node:util";
 // KYC library builds an identity that passes every frontend and backend check.
 import { curpCheckDigit, sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
 // And exact decimals, to read the documents' figures as the screens do.
-import { addUnits, formatAmount, formatMoney, isZero, toUnits } from "../src/lib/decimal.ts";
+import {
+  addUnits,
+  formatAmount,
+  formatMoney,
+  formatMoneyExact,
+  fromUnits,
+  isZero,
+  toUnits,
+} from "../src/lib/decimal.ts";
 // And the activity ledger's signed amounts, to read its lines and its Net figure.
 import { signedAmount, signedNet } from "../src/lib/activity.ts";
 // And the Tax Center's RFC 4180 parser, to read the accounting export it saves.
 import { CSV_HEADER, parseCsv } from "../src/lib/taxes.ts";
+import { pdfText } from "./pdf-text.mjs";
 // And the allocation's exact math, to know what the Vault must show for the figures the API gives.
 import { allocation, formatShare } from "../src/lib/allocation.ts";
 // And the Sovereign Yield preview's, to check the Account tab's live counter against it.
@@ -458,8 +467,9 @@ try {
       await page.click("button[type=submit]");
       await page.waitForURL("**/dashboard");
       check(true, "a verified client signs in straight to the dashboard (no onboarding detour)");
-      // The Vault home: 15,000 cash plus 10,000 invested, under the reserve seal of the first pass's cut.
-      await page.getByTestId("vault-total").filter({ hasText: "25,000" }).waitFor();
+      // The Vault home: 15,020.51 cash (the first pass's 15,000 and the 20.51 net interest of the contract it
+      // collected, the ISR withheld) plus 10,000 invested, under the reserve seal of the first pass's cut.
+      await page.getByTestId("vault-total").filter({ hasText: "25,020.51" }).waitFor();
       await page.getByTestId("reserve-badge").and(page.locator("[data-status=verified]")).waitFor();
       check(
         // Case-blind: the seal is set in capitals by CSS, which innerText reports.
@@ -496,7 +506,7 @@ try {
       await page.route("**/api/v1/vault", (route) => route.abort());
       const otherDevice = await apiLogin(email, password);
       check((await apiDeposit(otherDevice, "1234.56")) === 201, "a deposit of 1,234.56 is made outside this browser");
-      await page.getByTestId("vault-total").filter({ hasText: "26,234" }).waitFor({ timeout: 5_000 });
+      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor({ timeout: 5_000 });
       check(true, "the total updates live, without a reload or a REST call");
       const spei = frames.find((m) => m.type === "spei.transfer");
       check(
@@ -504,7 +514,7 @@ try {
         `the deposit arrived as spei.transfer at a newer version (seq ${frames[0]?.seq} -> ${spei?.seq})`,
       );
       // The rest of the dashboard follows: the chart's cash reads the new balance.
-      await page.getByTestId("portfolio-chart").filter({ hasText: "16,234.56" }).waitFor({ timeout: 5_000 });
+      await page.getByTestId("portfolio-chart").filter({ hasText: "16,255.07" }).waitFor({ timeout: 5_000 });
       check(true, "the cash chart follows the deposit");
       split = await expectedAllocation(otherDevice);
       await allocationShows(page, split);
@@ -516,10 +526,10 @@ try {
       await streamStatus(page, "reconnecting", 5_000);
       await streamStatus(page, "live");
       check(vaultSockets.length === 2, "after the server goes away (1001) the dashboard reconnects on its own");
-      await page.getByTestId("vault-total").filter({ hasText: "26,234" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
 
       await openTab(page, "Account");
-      await page.getByTestId("vault-available").filter({ hasText: "16,234.56" }).waitFor();
+      await page.getByTestId("vault-available").filter({ hasText: "16,255.07" }).waitFor();
       check(true, "the Account tab shows the cash balance, deposit included");
       check(vaultSockets.length === 2, "switching tabs keeps the same socket");
 
@@ -612,16 +622,16 @@ try {
       const latest = frames.findLast((m) => m.type === "vault.snapshot");
       check(
         latest?.vault.holdings.some((h) => h.ticker === "AUG1" && h.shares === "1.55040000") === true &&
-          latest.vault.balance.available_cash === "13734.70000000",
-        "the WebSocket brings the position (1.5504: filled once) and the cash (13,734.70)",
+          latest.vault.balance.available_cash === "13755.21000000",
+        "the WebSocket brings the position (1.5504: filled once) and the cash (13,755.21)",
       );
       await page.mouse.move(0, 0);
       await shot(page, "asset-desktop-position");
 
       // Refusals, as the API would answer them, show their reason in the drawer.
       await page.getByTestId("asset-buy").click();
-      await checkout.getByText("Available: $13,734.70").waitFor();
-      check(true, "the drawer offers the cash left after both buys ($13,734.70)");
+      await checkout.getByText("Available: $13,755.21").waitFor();
+      check(true, "the drawer offers the cash left after both buys ($13,755.21)");
       for (const key of ["5", "0", "0"]) await checkout.getByRole("button", { name: key, exact: true }).click();
       for (const [status, codigo, reason] of [
         [400, "VALIDACION", "Enter an amount in pesos, with at most two decimals."],
@@ -645,7 +655,7 @@ try {
       await page.getByTestId("asset-back").click();
       await page.waitForURL("**/dashboard");
       await goldRow.filter({ hasText: "1.5504" }).waitFor();
-      await page.getByTestId("vault-total").filter({ hasText: "26,234" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
       check(vaultSockets.length === 2, "back on the Vault, the row reads 1.5504 and the total is unchanged");
       await page.mouse.move(0, 0);
       await shot(page, "vault-desktop-holding");
@@ -674,7 +684,7 @@ try {
         "on a phone the top movers and the collections are rows that swipe sideways, inside the page",
       );
       await openTab(page, "Vault");
-      await page.getByTestId("vault-total").filter({ hasText: "26,234" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
       await page.getByTestId("portfolio-line").waitFor();
       await shot(page, "vault-mobile");
       await openTab(page, "Account");
@@ -782,7 +792,7 @@ try {
       await page.getByTestId("asset-back").click();
       await page.waitForURL("**/dashboard");
       await page.getByTestId("asset-list-empty").waitFor();
-      await page.getByTestId("vault-total").filter({ hasText: "26,234" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
       await page.unroute("**/api/v1/vault");
       check(vaultSockets.length === 2, "the sale empties the asset list live; the whole loop ran on one socket");
 
@@ -851,15 +861,15 @@ try {
       const withdrawAmount = withdrawDrawer.getByTestId("withdraw-amount");
       await withdrawAmount.waitFor();
       check(
-        (await withdrawDrawer.getByTestId("withdraw-available").innerText()) === "$16,134.56" &&
+        (await withdrawDrawer.getByTestId("withdraw-available").innerText()) === "$16,155.07" &&
           (await withdrawDrawer.getByTestId("withdraw-held").innerText()).startsWith("$100.00 held by your open orders") &&
           !(await withdrawContinue.isEnabled()) &&
           (await withdrawAmount.evaluate((el) => el === document.activeElement)),
-        "the amount step offers only the available 16,134.56 (the 100.00 the limit buy holds stays), takes the keyboard's focus, and needs an amount",
+        "the amount step offers only the available 16,155.07 (the 100.00 the limit buy holds stays), takes the keyboard's focus, and needs an amount",
       );
       await withdrawDrawer.getByTestId("withdraw-max").click();
-      check((await withdrawAmount.inputValue()) === "16,134.56", "Max enters all the available cash, and nothing held");
-      await withdrawAmount.fill("16134.57");
+      check((await withdrawAmount.inputValue()) === "16,155.07", "Max enters all the available cash, and nothing held");
+      await withdrawAmount.fill("16155.08");
       check(
         (await withdrawDrawer.getByTestId("withdraw-amount-hint").innerText()).includes("More than your available cash") &&
           !(await withdrawContinue.isEnabled()),
@@ -879,8 +889,8 @@ try {
           withdrawSummary.includes("BBVA México •••• 1234") &&
           withdrawSummary.includes(holder) &&
           withdrawSummary.includes("$0.00") &&
-          (await withdrawDrawer.getByTestId("withdraw-after").innerText()).includes("$14,884.06"),
-        "Review: 1,250.50 to BBVA México •••• 1234 in the client's name, no fee, 14,884.06 left",
+          (await withdrawDrawer.getByTestId("withdraw-after").innerText()).includes("$14,904.57"),
+        "Review: 1,250.50 to BBVA México •••• 1234 in the client's name, no fee, 14,904.57 left",
       );
       const confirmWithdrawal = withdrawDrawer.getByTestId("withdraw-confirm");
       await page.mouse.move(0, 0);
@@ -954,8 +964,8 @@ try {
         `the receipt says processing, with the SPEI tracking key (${trackingKey})`,
       );
       // The vault's socket brings the new balance: the amount left the available cash at once.
-      await page.getByTestId("vault-available").filter({ hasText: "14,884.06" }).waitFor();
-      check(true, "the withdrawal leaves the available cash at once (14,884.06), pushed by the vault's socket");
+      await page.getByTestId("vault-available").filter({ hasText: "14,904.57" }).waitFor();
+      check(true, "the withdrawal leaves the available cash at once (14,904.57), pushed by the vault's socket");
       await shot(page, "withdraw-receipt-desktop", { fullPage: false });
       await withdrawDrawer.getByTestId("withdraw-done").click();
       await withdrawDrawer.waitFor({ state: "detached" });
@@ -2021,6 +2031,25 @@ try {
     await page.getByLabel(/no early withdrawal/).check();
     await page.getByRole("button", { name: /Lock funds/ }).click();
     await page.getByText(/Contract #\d+ created/).waitFor();
+    // The receipt adds the ISR the SOFOM will withhold from that interest when it pays (LISR art. 54,
+    // migration 0033): the server's projection, exact, as the position reports it for the contract.
+    const bridgeToken = await pageToken(page);
+    const bridgePosition = await (
+      await fetch(`${API}/api/v1/sofom/posicion`, { headers: { authorization: `Bearer ${bridgeToken}` } })
+    ).json();
+    const bridgeIsr = bridgePosition.isr_contratos.find((i) => i.proyectado);
+    const receiptIsr = flat(await page.getByTestId("bridge-receipt-isr").innerText());
+    check(
+      bridgeIsr !== undefined &&
+        formatMoney(bridgeIsr.interes) === "$366.53" &&
+        toUnits(bridgeIsr.isr) > 0n &&
+        toUnits(bridgeIsr.interes_neto) === toUnits(bridgeIsr.interes) - toUnits(bridgeIsr.isr) &&
+        toUnits(bridgePosition.isr_al_vencimiento) === toUnits(bridgeIsr.isr) &&
+        receiptIsr.includes(formatMoneyExact(bridgeIsr.interes)) &&
+        receiptIsr.includes(formatMoneyExact(bridgeIsr.isr)) &&
+        receiptIsr.includes(formatMoneyExact(bridgeIsr.interes_neto)),
+      `the receipt shows the gross interest, the ISR withheld at maturity (${formatMoneyExact(bridgeIsr?.isr ?? "0")}, projected) and the net, as the position projects them`,
+    );
     await page.getByTestId("sofom-locked").filter({ hasText: "10,000.00" }).waitFor();
     await openTab(page, "Account");
     await page.getByTestId("vault-available").filter({ hasText: "15,000.00" }).waitFor();
@@ -2893,6 +2922,40 @@ try {
       `Download (.json) saves ${download.suggestedFilename()}: the confirmation exactly as the API serves it`,
     );
 
+    // Download PDF: the server's own PDF of the same confirmation (pure Rust, no browser), the same bytes
+    // on every request, its digest the SHA-256 of the JSON document, the seal's Merkle root printed on it.
+    const [pdfFile] = await Promise.all([page.waitForEvent("download"), viewer.getByTestId("document-pdf").click()]);
+    const pdfPath = `${OUT}/${pdfFile.suggestedFilename()}`;
+    await pdfFile.saveAs(pdfPath);
+    await viewer.getByTestId("document-pdf-saved").waitFor();
+    const savedPdf = readFileSync(pdfPath);
+    const servedPdf = await fetch(`${API}/api/v1/wealth/documentos/${latest.id}/pdf`, {
+      headers: { authorization: `Bearer ${accountToken}` },
+    });
+    const servedPdfBytes = Buffer.from(await servedPdf.arrayBuffer());
+    const servedJsonBytes = Buffer.from(
+      await (
+        await fetch(`${API}/api/v1/wealth/documentos/${latest.id}`, {
+          headers: { authorization: `Bearer ${accountToken}` },
+        })
+      ).arrayBuffer(),
+    );
+    const confirmationDigest = createHash("sha256").update(servedJsonBytes).digest("hex");
+    const confirmationText = pdfText(savedPdf);
+    check(
+      pdfFile.suggestedFilename() === `synthetic-capital-${served.folio}.pdf` &&
+        savedPdf.subarray(0, 8).toString() === "%PDF-1.7" &&
+        servedPdf.headers.get("content-type") === "application/pdf" &&
+        servedPdf.headers.get("x-document-digest") === confirmationDigest &&
+        Buffer.compare(savedPdf, servedPdfBytes) === 0 &&
+        (await viewer.getByTestId("document-pdf-saved").getAttribute("data-digest")) === confirmationDigest &&
+        confirmationText.includes(`SHA-256 ${confirmationDigest}`) &&
+        confirmationText.includes(served.folio) &&
+        confirmationText.includes("Sealed: a published reserve cut covers this document") &&
+        confirmationText.includes(seal.root),
+      `Download PDF saves ${pdfFile.suggestedFilename()}: the server's PDF, byte for byte on every request, printed with the SHA-256 of the JSON document (${confirmationDigest.slice(0, 12)}…) and the seal's Merkle root`,
+    );
+
     // Printed: the document alone, black on white, every hash in full.
     await page.emulateMedia({ media: "print" });
     const paper = await page.evaluate(() => {
@@ -3284,10 +3347,131 @@ try {
     // Tax Center (roadmap item 26): the fiscal year from the ledgers, the
     // W-8BEN, the reconciled accounting CSV and the Constancia preview
     // ---------------------------------------------------------------------
+    // ISR on fixed-term interest (LISR art. 54, migration 0033): a second, 28-day contract, aged in the
+    // database past its maturity and collected to the vault from its card. The SOFOM withholds the ISR
+    // from the interest when it pays it; the Tax Center, the CSV and the Constancia show what it withheld.
+    // $7,300.00 at 4.5 % for 28 days earns 25.55 (ACT/360), and 0.90 % a year on it for 28 days of 365 is
+    // 5.04: every figure is whole cents, so the second pass's vault reads 20.51 more cash, exactly. A year
+    // loaded with another rate changes the 20.51 and those figures (DEPLOYMENT.md §10.8).
+    const isrInvest = await asClient("/api/v1/sofom/mutuos", {
+      method: "POST",
+      body: JSON.stringify({ monto: "7300.00", plazo_dias: 28, clave_idempotencia: `e2e-isr-${runId}` }),
+    });
+    const isrContract = isrInvest.body?.contrato;
+    check(
+      isrInvest.status === 201 && isrContract?.estado === "VIGENTE" && toUnits(isrInvest.body.isr_al_vencimiento) > 0n,
+      `a second contract, $7,300.00 for 28 days (#${isrContract?.folio}), projects the ISR to withhold at maturity`,
+    );
+    // As the backend's tests age one (tests/comun::envejecer_mutuo): the start moves back a day more than the
+    // term, so it matured yesterday, and the hash of the terms the client accepted (SC-MUTUO-v1) follows the
+    // dates; otherwise the bank would, rightly, refuse to pay a contract whose dates no longer match it.
+    sql(`BEGIN;
+      ALTER TABLE sofom.contratos_mutuo DISABLE TRIGGER trg_mutuo_proteger;
+      UPDATE sofom.contratos_mutuo SET fecha_inicio = fecha_inicio - (plazo_dias + 1) WHERE id = '${isrContract.id}';
+      UPDATE sofom.contratos_mutuo c
+         SET hash_terminos = encode(sha256(convert_to(
+               (SELECT string_agg(length(v) || ':' || v, '|' ORDER BY n)
+                  FROM unnest(ARRAY['SC-MUTUO-v1', c.cliente_id::text, c.cuenta_sofom_id::text,
+                                    c.cuenta_ifpe_origen_id::text, c.tx_aportacion_ifpe_id::text,
+                                    c.principal::numeric(18, 8)::text, c.tasa_anual::numeric(9, 6)::text,
+                                    c.plazo_dias::text, c.fecha_inicio::text, c.fecha_vencimiento::text,
+                                    'ACT/360', 'SIN_RETIRO_ANTICIPADO']) WITH ORDINALITY AS f(v, n)),
+               'UTF8')), 'hex')
+       WHERE c.id = '${isrContract.id}';
+      SET CONSTRAINTS ALL IMMEDIATE;
+      ALTER TABLE sofom.contratos_mutuo ENABLE TRIGGER trg_mutuo_proteger;
+      COMMIT;`);
+    // A year of the term with no published rate stops the payment (ISR_TASA_NO_PUBLICADA: the rate is never
+    // assumed). Should the aged term reach one, this test database alone borrows the latest published rate,
+    // labelled as such, as the backend's tests do (tests/comun::tasas_para_el_plazo).
+    sql(`INSERT INTO kyc.parametros_fiscales
+           (ejercicio, tasa_retencion_intereses, fundamento_intereses, tasa_ganancia_acciones, fundamento_acciones,
+            tasa_dividendos_eua_tratado, tasa_dividendos_eua_sin_w8ben, fundamento_dividendos_eua)
+         SELECT a.ejercicio, p.tasa_retencion_intereses, 'PRUEBA: la tasa de ' || p.ejercicio || ' en ' || a.ejercicio,
+                p.tasa_ganancia_acciones, p.fundamento_acciones, p.tasa_dividendos_eua_tratado,
+                p.tasa_dividendos_eua_sin_w8ben, p.fundamento_dividendos_eua
+           FROM (SELECT DISTINCT extract(year FROM d)::smallint AS ejercicio
+                   FROM sofom.contratos_mutuo c,
+                        generate_series(c.fecha_inicio, c.fecha_inicio + c.plazo_dias - 1, interval '1 day') d
+                  WHERE c.id = '${isrContract.id}') a
+           CROSS JOIN LATERAL (SELECT * FROM kyc.parametros_fiscales p
+                                ORDER BY (p.ejercicio > a.ejercicio), abs(p.ejercicio - a.ejercicio) LIMIT 1) p
+         ON CONFLICT (ejercicio) DO NOTHING`);
+    // The ISR, computed here from the published rates: the capital times each year's annual rate times
+    // the days of the term in that year, over 365, to 10^-8 (half up), never more than the interest.
+    const isrSlices = sql(
+      `WITH dias AS (
+         SELECT extract(year FROM d)::smallint AS anio
+           FROM sofom.contratos_mutuo c,
+                generate_series(c.fecha_inicio, c.fecha_inicio + c.plazo_dias - 1, interval '1 day') d
+          WHERE c.id = '${isrContract.id}')
+       SELECT dias.anio, count(*), p.tasa_retencion_intereses
+         FROM dias JOIN kyc.parametros_fiscales p ON p.ejercicio = dias.anio
+        GROUP BY dias.anio, p.tasa_retencion_intereses ORDER BY dias.anio`,
+    )
+      .trim()
+      .split("\n")
+      .map((line) => line.split("|"));
+    const isrUnits = isrSlices.reduce(
+      (sum, [, days, rate]) => sum + toUnits(isrContract.principal) * (toUnits(rate) / 10_000n) * BigInt(days),
+      0n,
+    );
+
+    // The SOFOM pays the interest from its own capital, never from the investors' money it holds
+    // (sofom.requerido_liquidez): this stack starts with none, so a stand-in for the SOFOM operator contributes
+    // it, as POST /api/v1/operaciones/capital does (credito::aportar_capital), under the same database role.
+    sql(`BEGIN;
+      SET LOCAL ROLE sc_sofom;
+      UPDATE sofom.caja SET saldo = saldo + 1000 WHERE id = (SELECT id FROM sofom.caja);
+      INSERT INTO sofom.transacciones (tipo, caja_id, monto, concepto, clave_idempotencia)
+        SELECT 'APORTACION_CAPITAL', id, 1000, 'Capital inicial (e2e)', 'e2e-capital-${runId}' FROM sofom.caja;
+      COMMIT;`);
+
+    await openTab(page, "Invest");
+    const isrRow = page.locator("li", { hasText: `#${String(isrContract.folio).padStart(6, "0")}` });
+    await isrRow.getByRole("button", { name: "Collect to vault" }).click();
+    await isrRow.getByText("Settled", { exact: true }).waitFor();
+    const isrPosition = (await asClient("/api/v1/sofom/posicion")).body;
+    const isrSettled = isrPosition.isr_contratos.find((i) => i.contrato_id === isrContract.id);
+    const isrInterest = toUnits(isrPosition.contratos.find((c) => c.id === isrContract.id)?.interes_pagado ?? "0");
+    const isrExpected = isrUnits === 0n ? 0n : (isrUnits + 182_500_000n) / 365_000_000n;
+    const isrWithheld = fromUnits(isrExpected < isrInterest ? isrExpected : isrInterest);
+    const isrLedger = (await asClient("/api/v1/ifpe/movimientos?limite=200")).body;
+    const isrReturn = isrLedger.find((m) => m.tipo === "RETORNO_DE_SOFOM");
+    const isrBooked = sql(
+      `SELECT monto FROM sofom.isr_retenido WHERE contrato_id = '${isrContract.id}' AND tipo = 'RETENCION'`,
+    ).trim();
+    check(
+      isrSlices.length > 0 &&
+        isrSettled !== undefined &&
+        !isrSettled.proyectado &&
+        isrInterest > 0n &&
+        toUnits(isrSettled.interes) === isrInterest &&
+        toUnits(isrSettled.isr) === toUnits(isrWithheld) &&
+        toUnits(isrSettled.interes_neto) === isrInterest - toUnits(isrWithheld) &&
+        toUnits(isrBooked) === toUnits(isrWithheld) &&
+        toUnits(isrReturn?.monto ?? "0") === toUnits(isrContract.principal) + isrInterest - toUnits(isrWithheld) &&
+        // What the second pass's vault figures add to the first pass's cash.
+        isrInterest - toUnits(isrWithheld) === toUnits("20.51"),
+      `collected at maturity, #${isrContract.folio} paid ${formatMoneyExact(fromUnits(isrInterest))} of interest and the SOFOM withheld ${formatMoneyExact(isrWithheld)} of ISR (${isrSlices.map(([y, d, r]) => `${d} days of ${y} at ${r}%`).join(", ")}): booked in its ledger, the vault credited principal + interest − ISR (20.51 net)`,
+    );
+    const isrRowText = await isrRow.getByTestId("sofom-settled-interest").innerText();
+    check(
+      isrRowText.includes(formatMoneyExact(isrWithheld)) &&
+        isrRowText.includes(formatMoneyExact(fromUnits(isrInterest - toUnits(isrWithheld)))),
+      "the settled contract's card shows the interest paid, the ISR withheld and the net, exact",
+    );
+    await shot(page, "sofom-isr-withheld", { fullPage: false });
+
     const fiscalYear = Number(mexicoMonth(new Date().toISOString()).slice(0, 4));
     const taxes = (await asClient("/api/v1/wealth/impuestos")).body;
-    const sales = cashLedger.filter((m) => m.tipo === "VENTA_MERCADO" && mexicoMonth(m.creado_en).startsWith(`${fiscalYear}-`));
-    const purchases = cashLedger.filter((m) => m.tipo === "COMPRA_MERCADO" && mexicoMonth(m.creado_en).startsWith(`${fiscalYear}-`));
+    const taxLedger = isrLedger;
+    const sales = taxLedger.filter(
+      (m) => m.tipo === "VENTA_MERCADO" && mexicoMonth(m.creado_en).startsWith(`${fiscalYear}-`),
+    );
+    const purchases = taxLedger.filter(
+      (m) => m.tipo === "COMPRA_MERCADO" && mexicoMonth(m.creado_en).startsWith(`${fiscalYear}-`),
+    );
     const units = (rows) => rows.reduce((sum, m) => sum + toUnits(m.monto), 0n);
     check(
       taxes.summary.year === fiscalYear &&
@@ -3298,8 +3482,12 @@ try {
         toUnits(taxes.summary.market.bought) === units(purchases) &&
         isZero(taxes.summary.market.commissions) &&
         taxes.summary.fixed_term.contracts_open === 1 &&
-        isZero(taxes.summary.isr.withheld),
-      `the ${fiscalYear} summary matches the cash ledger: ${sales.length} sale(s), ${purchases.length} purchase(s), zero commissions, the fixed-term contract still open, nothing withheld`,
+        taxes.summary.fixed_term.contracts_paid === 1 &&
+        toUnits(taxes.summary.fixed_term.interest_paid) === isrInterest &&
+        toUnits(taxes.summary.isr.withheld) === toUnits(isrWithheld) &&
+        toUnits(taxes.summary.fixed_term.interest_net) === isrInterest - toUnits(isrWithheld) &&
+        isZero(taxes.summary.isr.estimated.interest_withholding),
+      `the ${fiscalYear} summary matches the cash ledger: ${sales.length} sale(s), ${purchases.length} purchase(s), zero commissions, the 182-day contract still open and the 28-day one paid, with ${formatMoneyExact(isrWithheld)} of ISR withheld (nothing left to estimate on interest)`,
     );
     await openTab(page, "Taxes");
     const taxSummary = page.getByTestId("tax-summary");
@@ -3307,11 +3495,11 @@ try {
     check(
       (await page.getByTestId("tax-proceeds").innerText()).includes(formatMoney(taxes.summary.market.proceeds)) &&
         (await page.getByTestId("tax-cost-basis").innerText()).includes(formatMoney(taxes.summary.market.cost_basis)) &&
-        (await page.getByTestId("tax-withheld").innerText()).includes("$0.00") &&
+        (await page.getByTestId("tax-withheld").innerText()).includes(formatMoneyExact(isrWithheld)) &&
         (await page.getByTestId("tax-estimated").innerText()).includes(formatMoney(taxes.summary.isr.estimated.total)) &&
         (await page.getByTestId("tax-year").inputValue()) === String(fiscalYear) &&
         (await page.getByTestId("tax-asset-row").count()) === taxes.summary.market.by_asset.length,
-      "the summary shows the year's gross sales, cost basis, ISR withheld ($0.00), the estimate and each asset",
+      `the summary shows the year's gross sales, cost basis, the ISR withheld (${formatMoneyExact(isrWithheld)}, exact), the estimate and each asset`,
     );
     check(
       (await page.getByTestId("fiscal-rfc").innerText()) === taxes.profile.rfc &&
@@ -3398,7 +3586,7 @@ try {
         headers: { authorization: `Bearer ${accountToken}` },
       })
     ).text();
-    const yearMovements = cashLedger.filter(
+    const yearMovements = taxLedger.filter(
       (m) => mexicoMonth(m.creado_en).startsWith(`${fiscalYear}-`) && BALANCE_MOVEMENTS.includes(m.tipo),
     );
     check(
@@ -3409,6 +3597,17 @@ try {
         (await page.getByTestId("tax-csv-verified").innerText()).includes(`${yearMovements.length} movement`),
       `the accounting CSV is saved only after it reconciles: ${yearMovements.length} movements, RFC 4180, exactly what the API serves`,
     );
+    const isrCol = (name) => CSV_HEADER.indexOf(name);
+    const isrCsvRow = csvRows.find(
+      (r) => r[isrCol("type")] === "from_fixed_term" && r[isrCol("reference")] === `MUTUO-${isrContract.folio}`,
+    );
+    check(
+      isrCsvRow !== undefined &&
+        toUnits(isrCsvRow[isrCol("interest")]) === isrInterest &&
+        toUnits(isrCsvRow[isrCol("isr_withheld")]) === toUnits(isrWithheld) &&
+        toUnits(isrCsvRow[isrCol("amount")]) === toUnits(isrContract.principal) + isrInterest - toUnits(isrWithheld),
+      `the CSV's maturity row (MUTUO-${isrContract.folio}) has the interest, the ISR withheld and principal + interest − ISR credited`,
+    );
 
     // The Constancia de Retenciones preview, printed like the Document Inbox.
     await page.getByTestId("tax-constancia").click();
@@ -3416,10 +3615,13 @@ try {
     await constancia.getByTestId("constancia-screen").waitFor();
     check(
       (await constancia.getByTestId("constancia-year").innerText()) === String(fiscalYear) &&
-        (await constancia.getByTestId("constancia-withheld").innerText()).includes("$0.00") &&
+        (await constancia.getByTestId("constancia-withheld").innerText()).includes(formatMoneyExact(isrWithheld)) &&
+        (await constancia.getByTestId("constancia-net-interest").innerText()).includes(
+          formatMoneyExact(fromUnits(isrInterest - toUnits(isrWithheld))),
+        ) &&
         /^[0-9a-f]{64}$/.test((await constancia.getByTestId("constancia-reference").getAttribute("data-value")) ?? "") &&
         (await constancia.innerText()).includes("It is not a CFDI"),
-      "the Constancia preview shows the fiscal year, the ISR withheld, the summary's hash, and says it is not a CFDI",
+      "the Constancia preview shows the fiscal year, the ISR withheld at payment and the net interest, the summary's hash, and says it is not a CFDI",
     );
     await shot(page, "constancia", { fullPage: false });
     await page.emulateMedia({ media: "print" });
@@ -3442,6 +3644,37 @@ try {
         constanciaPdf.subarray(0, 5).toString() === "%PDF-",
       "printed, the Constancia is the paper copy alone, its hash in full, and saves as PDF",
     );
+    // Download PDF: the server's Constancia (pure Rust), the contract with its slices and its ISR, the
+    // SHA-256 of the JSON constancia it renders and the reserve seal printed on it. The year is in
+    // progress, so the JSON (and its digest) moves with every read: the PDF names the one it rendered.
+    const [constanciaFile] = await Promise.all([
+      page.waitForEvent("download"),
+      constancia.getByTestId("constancia-pdf").click(),
+    ]);
+    const constanciaPath = `${OUT}/${constanciaFile.suggestedFilename()}`;
+    await constanciaFile.saveAs(constanciaPath);
+    await constancia.getByTestId("constancia-pdf-saved").waitFor();
+    const constanciaDigest = await constancia.getByTestId("constancia-pdf-saved").getAttribute("data-digest");
+    const constanciaBytes = readFileSync(constanciaPath);
+    const constanciaText = pdfText(constanciaBytes);
+    const constanciaJson = (await asClient(`/api/v1/wealth/impuestos/constancia?year=${fiscalYear}`)).body;
+    check(
+      constanciaFile.suggestedFilename() === `synthetic-capital-constancia-${fiscalYear}.pdf` &&
+        constanciaBytes.subarray(0, 8).toString() === "%PDF-1.7" &&
+        /^[0-9a-f]{64}$/.test(constanciaDigest ?? "") &&
+        constanciaText.includes(`SHA-256 ${constanciaDigest}`) &&
+        constanciaText.includes(constanciaJson.folio) &&
+        constanciaJson.contracts.some(
+          (c) =>
+            c.folio === isrContract.folio && c.withheld_at_payment && toUnits(c.isr_withheld) === toUnits(isrWithheld),
+        ) &&
+        toUnits(constanciaJson.isr_withheld) === toUnits(isrWithheld) &&
+        constanciaText.includes(formatMoneyExact(isrWithheld).slice(1)) &&
+        constanciaText.includes("LISR art. 54") &&
+        constanciaText.includes("PROOF OF RESERVE SEAL"),
+      `Download PDF saves ${constanciaFile.suggestedFilename()}: the server's Constancia ${constanciaJson.folio}, the ISR withheld at payment (${formatMoneyExact(isrWithheld)}) and its contract, its SHA-256 and the reserve seal printed on it`,
+    );
+    await shot(page, "constancia-pdf-saved", { fullPage: false });
     await page.keyboard.press("Escape");
     await constancia.waitFor({ state: "detached" });
 
@@ -3956,6 +4189,18 @@ try {
     );
     await bell.click();
     await bellDrawer.waitFor();
+    // The badge moved first, so opening the drawer reloads its list (NotificationBell): wait for that page
+    // rather than read the rows it showed a moment before.
+    await page
+      .waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="notification-drawer"] [data-testid="notification-row"]')
+            ?.getAttribute("data-kind") === "NEW_DEVICE_SIGN_IN",
+        null,
+        { timeout: 15_000 },
+      )
+      .catch(() => {});
     const avisoReciente = bellRows.first();
     check(
       (await avisoReciente.getAttribute("data-kind")) === "NEW_DEVICE_SIGN_IN" &&
@@ -4166,8 +4411,20 @@ try {
     );
     const activityKinds = new Set(fullActivity.entries.map((e) => e.kind));
     check(
-      ["DEPOSIT", "BUY", "SELL", "FIXED_TERM_INVESTMENT"].every((k) => activityKinds.has(k)),
-      `the deposits, the buys, the sale and the fixed-term investment are all there (${[...activityKinds].join(", ")})`,
+      ["DEPOSIT", "BUY", "SELL", "FIXED_TERM_INVESTMENT", "FIXED_TERM_MATURITY"].every((k) => activityKinds.has(k)),
+      `the deposits, the buys, the sale, the fixed-term investments and the maturity are all there (${[...activityKinds].join(", ")})`,
+    );
+    const isrMaturity = fullActivity.entries.find(
+      (e) => e.kind === "FIXED_TERM_MATURITY" && e.contract_folio === isrContract.folio,
+    );
+    check(
+      isrMaturity !== undefined &&
+        toUnits(isrMaturity.isr_withheld) === toUnits(isrWithheld) &&
+        toUnits(isrMaturity.interest) === isrInterest &&
+        toUnits(isrMaturity.amount) ===
+          toUnits(isrMaturity.principal) + toUnits(isrMaturity.interest) - toUnits(isrMaturity.isr_withheld) &&
+        (await activityRows.and(page.locator(`[data-id="${isrMaturity.id}"]`)).innerText()).includes("ISR withheld"),
+      `the maturity of #${isrContract.folio} carries the ISR withheld from its interest: principal + interest − ISR`,
     );
     const shownAmounts = await page.getByTestId("activity-amount").allInnerTexts();
     check(

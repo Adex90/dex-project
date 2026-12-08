@@ -185,7 +185,7 @@ async fn liquidaciones(e: &AppState) {
             Ok(_) => {}
             // Un ejercicio del plazo sin la tasa de la LIF: el contrato espera
             // (la tasa nunca se supone). Se carga con una migración nueva;
-            // DEPLOYMENT.md, «Tasa de retención del ejercicio siguiente».
+            // DEPLOYMENT.md §10.8, «Next year's withholding rate».
             Err(err) if err.codigo() == "ISR_TASA_NO_PUBLICADA" => tracing::error!(
                 contrato = %id,
                 error = %err.detalle(),
