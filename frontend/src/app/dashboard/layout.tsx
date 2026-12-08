@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import Link from "next/link";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { homeForStaff } from "@/hooks/use-client-home";
+import { consoleNameForStaff, homeForStaff } from "@/hooks/use-client-home";
 import { useSession } from "@/hooks/use-session";
 
 /**
@@ -23,18 +23,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
   if (role !== "CLIENTE") {
     const staffHome = role ? homeForStaff(role) : null;
+    const consoleName = role ? consoleNameForStaff(role) : null;
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 px-5 text-center text-sm">
-        {staffHome ? (
+        {staffHome && consoleName ? (
           <>
-            <p className="text-ink-2">This dashboard is for account holders. Compliance staff use the compliance console.</p>
+            <p className="text-ink-2">This dashboard is for account holders. Staff work in their own console.</p>
             <Link href={staffHome} className="font-medium text-accent hover:underline">
-              Open the compliance console
+              Open the {consoleName}
             </Link>
           </>
         ) : (
           <>
-            <p className="text-ink-2">This dashboard is for account holders. Operators use the operations console.</p>
+            <p className="text-ink-2">This dashboard is for account holders.</p>
             <Link href="/auth/login" onClick={logout} className="font-medium text-accent hover:underline">
               Sign in with a client account
             </Link>

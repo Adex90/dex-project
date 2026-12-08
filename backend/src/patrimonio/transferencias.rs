@@ -39,7 +39,8 @@ use uuid::Uuid;
 
 use super::{aclaraciones::EstadoAclaracion, vinculadas::nombre_banco};
 use crate::{
-    db, dinero,
+    db::{self, Tx},
+    dinero,
     error::{AppError, AppResult},
 };
 
@@ -495,15 +496,28 @@ pub async fn listar(
 /// no es suyo.
 pub async fn obtener(pool: &PgPool, cliente_id: Uuid, pasarela_simulada: bool, id: Uuid) -> AppResult<Transferencia> {
     let mut tx = db::begin_lectura_cliente(pool, cliente_id).await?;
+    let transferencia = buscar(&mut tx, cliente_id, pasarela_simulada, id).await?;
+    tx.commit().await?;
+    Ok(transferencia)
+}
+
+/// [`obtener`] dentro de una transacción ya abierta: con el rol del cliente y
+/// RLS (sus rutas), o con el del operador SPEI, que ve el SPEI tal como lo ve
+/// su cliente (la consola de operaciones, `super::aclaraciones::caso`).
+pub(crate) async fn buscar(
+    tx: &mut Tx,
+    cliente_id: Uuid,
+    pasarela_simulada: bool,
+    id: Uuid,
+) -> AppResult<Transferencia> {
     let fila: Option<Fila> = sqlx::query_as(&format!(
         "SELECT * FROM ({SPEI_DEL_CLIENTE}) s WHERE s.id = $2 OR s.tx_id = $2 OR s.tx_reverso_id = $2 \
           ORDER BY (s.id = $2) DESC LIMIT 1"
     ))
     .bind(cliente_id)
     .bind(id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
-    tx.commit().await?;
     fila.ok_or_else(|| AppError::no_encontrado("el SPEI no existe"))?.transferencia(pasarela_simulada)
 }
 

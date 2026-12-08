@@ -15,10 +15,15 @@
 //! - **Listar** ([`listar`], `GET /api/v1/wealth/spei/disputes`): con el rol
 //!   del cliente y RLS, la más reciente primero, cada una con su historia: los
 //!   pasos que guarda la bitácora inmutable.
-//! - **El operador** ([`cola`], [`cambiar_estado`], `/api/v1/operaciones/spei/aclaraciones`):
-//!   rol `sc_spei`; la cola de las activas, la más antigua primero, y el paso
-//!   a EN_REVISION, RESUELTA o RECHAZADA (con la cuenta del cliente bloqueada
-//!   primero y la aclaración después). Cerrarla lleva una nota de 10 a 500
+//! - **El operador** ([`cola`], [`caso`], [`cambiar_estado`], `/api/v1/operaciones/spei/aclaraciones`,
+//!   la consola de operaciones): rol `sc_spei`; la cola de las activas, la
+//!   más antigua primero, con el monto, el cliente, quién la revisa y la
+//!   fecha objetivo de respuesta ([`PLAZO_RESPUESTA_DIAS`]); una, con el SPEI
+//!   como lo ve su cliente y cada paso con su operador (la bitácora del
+//!   personal, migración 0032); y el paso a EN_REVISION, RESUELTA o RECHAZADA
+//!   (con la cuenta del cliente bloqueada primero y la aclaración después),
+//!   declarando al operador (`sc.operador_id`: la base de datos no acepta un
+//!   cambio de sc_spei sin él). Cerrarla lleva una nota de 10 a 500
 //!   caracteres, que la base de datos rechaza si nombra la prevención de
 //!   lavado de dinero (el cliente la lee).
 //!
@@ -29,11 +34,12 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 
 use chrono::{DateTime, Duration, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::transferencias::Direccion;
+use super::transferencias::{self, Direccion, Transferencia};
 use crate::{
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
@@ -48,6 +54,9 @@ pub const PLAZO_DIAS: i64 = 90;
 pub const MAXIMO_TEXTO: usize = 500;
 /// Aclaraciones que lista el cliente, a lo más (las más recientes).
 pub const MAXIMO_LISTA: i64 = 200;
+/// Días naturales para responder una (LTOSF, art. 23: 45 días para entregar
+/// el dictamen al cliente): la consola marca la fecha objetivo y las vencidas.
+pub const PLAZO_RESPUESTA_DIAS: i32 = 45;
 
 /// Por qué la abre el cliente.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -484,23 +493,122 @@ pub struct AclaracionOperador {
     pub cerrada_en: Option<DateTime<Utc>>,
 }
 
+/// Una aclaración en la consola de operaciones: la de [`AclaracionOperador`]
+/// con el monto del SPEI, su cliente, quién la puso en revisión y la fecha
+/// objetivo de respuesta.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AclaracionEnCola {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub aclaracion: AclaracionOperador,
+    /// El monto del SPEI que aclara.
+    pub monto: Decimal,
+    /// SALIENTE (una orden del cliente) o ENTRANTE (un SPEI que recibió).
+    pub direccion: String,
+    pub cliente_nombre: String,
+    pub cliente_email: String,
+    /// El OPERADOR que la puso en revisión (la bitácora del personal, 0032).
+    pub revisada_por: Option<Uuid>,
+    pub revisada_por_email: Option<String>,
+    /// [`PLAZO_RESPUESTA_DIAS`] desde que se abrió.
+    pub vence_en: DateTime<Utc>,
+}
+
+/// Un paso de la bitácora del personal (`ifpe.aclaraciones_pasos`, 0032).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
+pub struct PasoPersonal {
+    /// Null en el paso que la abrió.
+    pub estado_anterior: Option<String>,
+    pub estado_nuevo: String,
+    /// La nota para el cliente después del paso.
+    pub nota: Option<String>,
+    /// El OPERADOR que dio el paso: null al abrirla (el cliente), en un paso
+    /// del dueño del esquema o en uno anterior a la migración 0032.
+    pub operador_id: Option<Uuid>,
+    pub operador_email: Option<String>,
+    /// sc_ifpe (el cliente), sc_spei (un operador) o el usuario de la base de datos.
+    pub rol: String,
+    pub ocurrido_en: DateTime<Utc>,
+}
+
+/// `GET /api/v1/operaciones/spei/aclaraciones/{id}`: la aclaración (abierta o
+/// cerrada), el SPEI tal como lo ve su cliente (`TrackedTransfer`: la misma
+/// contraparte enmascarada y la causa de Banxico en un código corto, sin los
+/// motivos internos, que pueden nombrar la Lista de Personas Bloqueadas) y
+/// cada paso con su operador.
+#[derive(Debug, Clone, Serialize)]
+pub struct CasoAclaracion {
+    #[serde(flatten)]
+    pub aclaracion: AclaracionEnCola,
+    pub transferencia: Transferencia,
+    pub pasos: Vec<PasoPersonal>,
+}
+
+/// La consulta de la cola y del caso: `$1` es [`PLAZO_RESPUESTA_DIAS`].
+const EN_COLA: &str = "\
+    SELECT a.id, a.cliente_id, a.numero, a.spei_outbound_id, a.spei_inbound_id, a.clave_rastreo, a.motivo, \
+           a.descripcion, a.estado, a.nota_resolucion, a.creada_en, a.actualizada_en, a.cerrada_en, \
+           coalesce(o.monto, i.monto) AS monto, \
+           CASE WHEN a.spei_outbound_id IS NOT NULL THEN 'SALIENTE' ELSE 'ENTRANTE' END AS direccion, \
+           concat_ws(' ', c.nombre, c.apellido_paterno, c.apellido_materno) AS cliente_nombre, \
+           c.email AS cliente_email, r.operador_id AS revisada_por, ro.email AS revisada_por_email, \
+           a.creada_en + make_interval(days => $1) AS vence_en \
+      FROM ifpe.aclaraciones_spei a \
+      JOIN kyc.clientes c ON c.id = a.cliente_id \
+      LEFT JOIN ifpe.spei_outbound o ON o.id = a.spei_outbound_id \
+      LEFT JOIN ifpe.spei_inbound i ON i.id = a.spei_inbound_id \
+      LEFT JOIN LATERAL ( \
+          SELECT p.operador_id FROM ifpe.aclaraciones_pasos p \
+           WHERE p.aclaracion_id = a.id AND p.estado_nuevo = 'EN_REVISION' ORDER BY p.id DESC LIMIT 1 \
+      ) r ON TRUE \
+      LEFT JOIN kyc.clientes ro ON ro.id = r.operador_id";
+
 /// Las aclaraciones activas, la más antigua primero.
-pub async fn cola(pool: &PgPool) -> AppResult<Vec<AclaracionOperador>> {
+pub async fn cola(pool: &PgPool) -> AppResult<Vec<AclaracionEnCola>> {
     let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
-    let filas = sqlx::query_as(
-        "SELECT id, cliente_id, numero, spei_outbound_id, spei_inbound_id, clave_rastreo, motivo, descripcion, estado, \
-                nota_resolucion, creada_en, actualizada_en, cerrada_en \
-           FROM ifpe.aclaraciones_spei WHERE estado IN ('ABIERTA', 'EN_REVISION') ORDER BY creada_en, id LIMIT 500",
-    )
+    let filas = sqlx::query_as(&format!(
+        "{EN_COLA} WHERE a.estado IN ('ABIERTA', 'EN_REVISION') ORDER BY a.creada_en, a.id LIMIT 500"
+    ))
+    .bind(PLAZO_RESPUESTA_DIAS)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(filas)
 }
 
-/// La pasa a EN_REVISION, RESUELTA o RECHAZADA. Cerrarla lleva nota.
+/// Una aclaración, abierta o cerrada, con su SPEI y su bitácora del personal.
+pub async fn caso(pool: &PgPool, pasarela_simulada: bool, id: Uuid) -> AppResult<CasoAclaracion> {
+    let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
+    let aclaracion: AclaracionEnCola = sqlx::query_as(&format!("{EN_COLA} WHERE a.id = $2"))
+        .bind(PLAZO_RESPUESTA_DIAS)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::no_encontrado("la aclaración no existe"))?;
+    let a = &aclaracion.aclaracion;
+    let spei = a
+        .spei_outbound_id
+        .or(a.spei_inbound_id)
+        .ok_or_else(|| AppError::Integridad(format!("aclaración {}: sin movimiento", a.id)))?;
+    let transferencia = transferencias::buscar(&mut tx, a.cliente_id, pasarela_simulada, spei).await?;
+    let pasos = sqlx::query_as(
+        "SELECT p.estado_anterior, p.estado_nuevo, p.nota, p.operador_id, o.email AS operador_email, p.rol, \
+                p.ocurrido_en \
+           FROM ifpe.aclaraciones_pasos p LEFT JOIN kyc.clientes o ON o.id = p.operador_id \
+          WHERE p.aclaracion_id = $1 ORDER BY p.id",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(CasoAclaracion { aclaracion, transferencia, pasos })
+}
+
+/// La pasa a EN_REVISION, RESUELTA o RECHAZADA, en nombre del operador (queda
+/// en la bitácora del personal). Cerrarla lleva nota.
 pub async fn cambiar_estado(
     pool: &PgPool,
+    operador_id: Uuid,
     id: Uuid,
     nuevo: EstadoAclaracion,
     nota: Option<&str>,
@@ -512,16 +620,22 @@ pub async fn cambiar_estado(
     if nota.as_ref().is_some_and(|n| n.chars().count() < 10) {
         return Err(AppError::validacion("la nota para el cliente lleva de 10 a 500 caracteres"));
     }
-    db::con_reintentos(|| cambiar_estado_tx(pool, id, nuevo, nota.as_deref())).await
+    db::con_reintentos(|| cambiar_estado_tx(pool, operador_id, id, nuevo, nota.as_deref())).await
 }
 
 async fn cambiar_estado_tx(
     pool: &PgPool,
+    operador_id: Uuid,
     id: Uuid,
     nuevo: EstadoAclaracion,
     nota: Option<&str>,
 ) -> AppResult<AclaracionOperador> {
     let mut tx = db::begin(pool, Rol::Spei).await?;
+    // Quién da el paso: la base de datos lo exige y lo deja en la bitácora del personal (0032).
+    sqlx::query("SELECT set_config('sc.operador_id', $1, true)")
+        .bind(operador_id.to_string())
+        .execute(&mut *tx)
+        .await?;
     let cliente_id: Option<Uuid> = sqlx::query_scalar("SELECT cliente_id FROM ifpe.aclaraciones_spei WHERE id = $1")
         .bind(id)
         .fetch_optional(&mut *tx)

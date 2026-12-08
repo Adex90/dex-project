@@ -67,6 +67,7 @@
 //! | POST | `/api/v1/operaciones/depositos` | operador (SPEI entrante) |
 //! | POST | `/api/v1/operaciones/retenciones` | operador |
 //! | GET  | `/api/v1/operaciones/kyc/pendientes` | operador |
+//! | GET  | `/api/v1/operaciones/kyc/{cliente_id}` | operador: el expediente para el dictamen (identidad, declaraciones, resultados del proveedor, historial; sin PLD) |
 //! | POST | `/api/v1/operaciones/kyc/{cliente_id}` | operador |
 //! | GET/POST | `/api/v1/operaciones/creditos` | operador |
 //! | POST | `/api/v1/operaciones/creditos/{id}/pagos` | operador |
@@ -79,7 +80,8 @@
 //! | POST | `/api/v1/operaciones/spei/recibidos/{id}/anulacion` | operador: anula una captura manual errónea |
 //! | POST | `/api/v1/operaciones/spei/enviados/{id}/reembolso` | operador: reembolsa una orden en revisión que el proveedor no tiene |
 //! | POST | `/api/v1/operaciones/spei/en-revision/{id}/descarte` | operador: descarta como duplicado una notificación retenida |
-//! | GET  | `/api/v1/operaciones/spei/aclaraciones` | operador: las aclaraciones SPEI activas, la más antigua primero |
+//! | GET  | `/api/v1/operaciones/spei/aclaraciones` | operador: las aclaraciones SPEI activas, la más antigua primero (monto, cliente, revisor, fecha objetivo) |
+//! | GET  | `/api/v1/operaciones/spei/aclaraciones/{id}` | operador: una aclaración con su SPEI y la bitácora del personal |
 //! | POST | `/api/v1/operaciones/spei/aclaraciones/{id}` | operador: pasa una aclaración a EN_REVISION, RESUELTA o RECHAZADA (con nota para el cliente) |
 //!
 //! El personal interno (operador, auditor, cumplimiento) solo opera con una

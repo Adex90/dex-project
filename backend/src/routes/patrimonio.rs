@@ -125,7 +125,7 @@ struct ConsultaTransferencias {
 
 /// Con la pasarela simulada (`MODO_DEMO`), los SPEI salientes no pasan por
 /// Banxico: no tienen CEP.
-fn pasarela_simulada(e: &AppState) -> bool {
+pub(super) fn pasarela_simulada(e: &AppState) -> bool {
     e.pasarela.nombre() == "simulada"
 }
 

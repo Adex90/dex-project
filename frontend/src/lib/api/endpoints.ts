@@ -13,6 +13,14 @@ import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
 import type { ActivityFilter } from "@/types/activity";
 import type { InvestorProfileAnswers } from "@/types/investor-profile";
 import type { MarkReadRequest, NotificationCategory } from "@/types/notifications";
+import type {
+  AclaracionEnCola,
+  CambioAclaracionInput,
+  CasoAclaracion,
+  CasoKyc,
+  DictamenKycInput,
+  ExpedienteEnRevision,
+} from "@/types/operations";
 import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { WithdrawalRequest } from "@/types/wealth";
 
@@ -68,6 +76,7 @@ import type {
 } from "./types";
 
 const AML = "/api/v1/aml";
+const OPS = "/api/v1/operaciones";
 /** Orders per page of the order history (the backend allows 1 to 100). */
 export const ORDER_HISTORY_PAGE = 25;
 
@@ -681,7 +690,40 @@ export const api = {
   /** Recomputes the audit-log hashes and seals. */
   amlVerifyAuditLog: (token: string, signal?: AbortSignal) =>
     request<VerificacionBitacoraAml>(`${AML}/bitacora/verificacion`, { token, signal }),
+
+  // ---------------------------------------------------------------------------
+  // Operations console (/admin/operaciones): OPERADOR only, with two-step
+  // verification. The API enforces the role on every route; none of them
+  // carries the compliance determination (types/operations.ts).
+  // ---------------------------------------------------------------------------
+
+  /** KYC files in review, oldest submission first. */
+  opsKycQueue: (token: string, signal?: AbortSignal) =>
+    request<ExpedienteEnRevision[]>(`${OPS}/kyc/pendientes`, { token, signal, query: { limite: OPS_KYC_QUEUE_LIMIT } }),
+
+  /** One file for the decision: identity, declarations, provider results and history. */
+  opsKycCase: (token: string, clienteId: Uuid, signal?: AbortSignal) =>
+    request<CasoKyc>(`${OPS}/kyc/${encodeURIComponent(clienteId)}`, { token, signal }),
+
+  /** Approves (with the onboarding risk tier) or rejects (with a reason the client reads) a file. */
+  opsKycDecide: (token: string, clienteId: Uuid, body: DictamenKycInput) =>
+    request<unknown>(`${OPS}/kyc/${encodeURIComponent(clienteId)}`, { method: "POST", token, body }),
+
+  /** Active SPEI clarifications, oldest first. */
+  opsClarifications: (token: string, signal?: AbortSignal) =>
+    request<AclaracionEnCola[]>(`${OPS}/spei/aclaraciones`, { token, signal }),
+
+  /** One clarification, open or closed, with its transfer and the staff trail. */
+  opsClarification: (token: string, id: Uuid, signal?: AbortSignal) =>
+    request<CasoAclaracion>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { token, signal }),
+
+  /** Moves a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing takes a note for the client). */
+  opsChangeClarification: (token: string, id: Uuid, body: CambioAclaracionInput) =>
+    request<unknown>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { method: "POST", token, body }),
 };
+
+/** KYC files the review queue loads (the API allows up to 500). */
+export const OPS_KYC_QUEUE_LIMIT = 200;
 
 /** SPEI transfers per page on the Transfers page (the backend allows up to 100). */
 export const SPEI_TRANSFERS_PAGE = 25;

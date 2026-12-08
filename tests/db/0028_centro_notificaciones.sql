@@ -225,6 +225,11 @@ $$;
 INSERT INTO kyc.clientes (id, tipo_persona, nombre, apellido_paterno, email, estatus_kyc, kyc_verificado_en, nivel_riesgo_pld) VALUES
   ('a0000000-0000-0000-0000-00000000000a', 'FISICA', 'Ana',  'Prueba', 'ana@example.mx',  'VERIFICADO', now(), 'BAJO'),
   ('b0000000-0000-0000-0000-00000000000b', 'FISICA', 'Beto', 'Prueba', 'beto@example.mx', 'VERIFICADO', now(), 'ALTO');
+-- El operador SPEI: declara quién es al cambiar una aclaración (0032).
+INSERT INTO kyc.clientes (id, tipo_persona, nombre, apellido_paterno, email, nivel_riesgo_pld) VALUES
+  ('0f000000-0000-0000-0000-0000000000f0', 'FISICA', 'Operador', 'Spei', 'operador@example.mx', 'BAJO');
+INSERT INTO kyc.credenciales (cliente_id, password_hash, rol) VALUES
+  ('0f000000-0000-0000-0000-0000000000f0', 'x', 'OPERADOR');
 INSERT INTO ifpe.reserva_custodia (id, institucion, tipo, numero_cuenta) VALUES
   ('e0000000-0000-0000-0000-00000000000e', 'Banco de México', 'BANXICO', 'SC-RES-001');
 INSERT INTO ifpe.cuentas (id, cliente_id, clabe) VALUES
@@ -446,13 +451,15 @@ SELECT pg_temp.debe_pasar('Ana abre una aclaración de la orden devuelta, desde 
              '0a000000-0000-0000-0000-000000000001', 'DEVOLUCION', NULL, 'cli:a:aclaracion-1',
              '5a000000-0000-0000-0000-000000000001', '203.0.113.7', 'Chrome on macOS')$q$,
   'RESET ROLE']);
-SELECT pg_temp.debe_pasar('el operador SPEI la revisa y la resuelve (como sc_spei)', ARRAY[
+SELECT pg_temp.debe_pasar('el operador SPEI la revisa y la resuelve (como sc_spei, declarando quién es)', ARRAY[
+  $q$SELECT set_config('sc.operador_id', '0f000000-0000-0000-0000-0000000000f0', true)$q$,
   'SET LOCAL ROLE sc_spei',
   $q$UPDATE ifpe.aclaraciones_spei SET estado = 'EN_REVISION' WHERE id = 'ac000000-0000-0000-0000-000000000001'$q$,
   $q$UPDATE ifpe.aclaraciones_spei SET estado = 'RESUELTA',
             nota_resolucion = 'El banco receptor confirmó la devolución; el dinero ya está en tu cuenta.'
       WHERE id = 'ac000000-0000-0000-0000-000000000001'$q$,
-  'RESET ROLE']);
+  'RESET ROLE',
+  $q$SELECT set_config('sc.operador_id', '', true)$q$]);
 SELECT pg_temp.exigir('cada paso de la aclaración: su folio y el SPEI que aclara, sin la nota ni la descripción', (
   SELECT pg_temp.leer('a0000000-0000-0000-0000-00000000000a', $q$
     SELECT (array_agg(tipo ORDER BY ocurrida_en, id) = ARRAY['ACLARACION_ABIERTA', 'ACLARACION_EN_REVISION',

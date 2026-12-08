@@ -102,12 +102,15 @@ LANGUAGE sql AS $$
       'RESET ROLE']
 $$;
 
--- Cambia una aclaración como sc_spei (el operador SPEI).
+-- Cambia una aclaración como sc_spei (el operador SPEI), que declara quién es
+-- (sc.operador_id, 0032).
 CREATE FUNCTION pg_temp.cambiar(id TEXT, asignacion TEXT) RETURNS TEXT[]
 LANGUAGE sql AS $$
-    SELECT ARRAY['SET LOCAL ROLE sc_spei',
+    SELECT ARRAY[$q$SELECT set_config('sc.operador_id', '0f000000-0000-0000-0000-0000000000f0', true)$q$,
+                 'SET LOCAL ROLE sc_spei',
                  format($q$UPDATE ifpe.aclaraciones_spei SET %s WHERE id = %L$q$, asignacion, id),
-                 'RESET ROLE']
+                 'RESET ROLE',
+                 $q$SELECT set_config('sc.operador_id', '', true)$q$]
 $$;
 
 -- Un SPEI devuelto al emisor (nunca abonado) a la cuenta dada, recibido hace
@@ -167,6 +170,11 @@ INSERT INTO kyc.clientes (id, tipo_persona, nombre, apellido_paterno, email, est
   ('b0000000-0000-0000-0000-00000000000b', 'FISICA', 'Beto', 'Prueba', 'beto@example.mx', 'VERIFICADO', now(), 'BAJO');
 INSERT INTO kyc.clientes (id, tipo_persona, nombre, apellido_paterno, email, nivel_riesgo_pld) VALUES
   ('c0000000-0000-0000-0000-00000000000c', 'FISICA', 'Carla', 'Prueba', 'carla@example.mx', 'BAJO');
+-- El operador SPEI: declara quién es al cambiar una aclaración (0032).
+INSERT INTO kyc.clientes (id, tipo_persona, nombre, apellido_paterno, email, nivel_riesgo_pld) VALUES
+  ('0f000000-0000-0000-0000-0000000000f0', 'FISICA', 'Operador', 'Spei', 'operador@example.mx', 'BAJO');
+INSERT INTO kyc.credenciales (cliente_id, password_hash, rol) VALUES
+  ('0f000000-0000-0000-0000-0000000000f0', 'x', 'OPERADOR');
 INSERT INTO ifpe.reserva_custodia (id, institucion, tipo, numero_cuenta) VALUES
   ('e0000000-0000-0000-0000-00000000000e', 'Banco de México', 'BANXICO', 'SC-RES-001');
 INSERT INTO ifpe.cuentas (id, cliente_id, clabe) VALUES
@@ -500,7 +508,9 @@ SELECT pg_temp.debe_fallar('ni cambia el motivo', pg_temp.cambiar(
   'ac000000-0000-0000-0000-000000000004', $q$motivo = 'OTRO'$q$), 'permission denied');
 SELECT pg_temp.debe_fallar('una aclaración no se borra', ARRAY[
   $q$DELETE FROM ifpe.aclaraciones_spei WHERE id = 'ac000000-0000-0000-0000-000000000002'$q$], 'SC_LEDGER_INMUTABLE');
-SELECT pg_temp.debe_fallar('ni se vacía la tabla', ARRAY['TRUNCATE ifpe.aclaraciones_spei'], 'SC_LEDGER_INMUTABLE');
+-- CASCADE: desde 0032 la bitácora del personal la referencia (sin CASCADE, la
+-- referencia la rechaza antes que su trigger).
+SELECT pg_temp.debe_fallar('ni se vacía la tabla', ARRAY['TRUNCATE ifpe.aclaraciones_spei CASCADE'], 'SC_LEDGER_INMUTABLE');
 
 -- -----------------------------------------------------------------------------
 -- La bitácora: cada rol escribe solo sus eventos

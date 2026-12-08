@@ -21,7 +21,7 @@ use crate::{
         kyc::ClienteVista,
         sofom::{Credito, TransaccionSofom},
     },
-    patrimonio::aclaraciones::{self, AclaracionOperador, EstadoAclaracion},
+    patrimonio::aclaraciones::{self, AclaracionEnCola, AclaracionOperador, CasoAclaracion, EstadoAclaracion},
     routes::extraccion::{Json, Path, Query},
     sofom::credito::{self, ResultadoCastigo, ResultadoCredito, ResultadoPago},
     spei::{
@@ -42,11 +42,11 @@ pub fn rutas() -> Router<AppState> {
         .route("/operaciones/spei/enviados/{id}/reembolso", post(reembolsar_spei_enviado))
         .route("/operaciones/spei/en-revision/{id}/descarte", post(descartar_spei_retenido))
         .route("/operaciones/spei/aclaraciones", get(aclaraciones_activas))
-        .route("/operaciones/spei/aclaraciones/{id}", post(cambiar_aclaracion))
+        .route("/operaciones/spei/aclaraciones/{id}", get(caso_aclaracion).post(cambiar_aclaracion))
         .route("/operaciones/depositos", post(deposito))
         .route("/operaciones/retenciones", post(retencion))
         .route("/operaciones/kyc/pendientes", get(kyc_pendientes))
-        .route("/operaciones/kyc/{cliente_id}", post(dictamen_kyc))
+        .route("/operaciones/kyc/{cliente_id}", get(caso_kyc).post(dictamen_kyc))
         .route("/operaciones/creditos", get(listar_creditos).post(originar_credito))
         .route("/operaciones/creditos/{id}/pagos", post(pagar_credito))
         .route("/operaciones/creditos/{id}/castigo", post(castigar_credito))
@@ -214,14 +214,26 @@ async fn dictamen_kyc(
     Ok(Json(kyc::dictaminar(&e.pool, u.cliente_id, cliente_id, &d).await?))
 }
 
+/// El expediente para el dictamen: la identidad, las declaraciones del cliente
+/// (su PEP declarada incluida), los contratos, cada resultado del proveedor y
+/// el historial; sin la determinación de cumplimiento.
+async fn caso_kyc(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(cliente_id): Path<Uuid>,
+) -> AppResult<Json<kyc::dictamen::CasoKyc>> {
+    u.exigir_operador()?;
+    Ok(Json(kyc::dictamen::caso(&e.pool, cliente_id).await?))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FiltroPendientes {
     limite: Option<i64>,
 }
 
-/// Expedientes EN_REVISION con el resultado del proveedor (cola del oficial
-/// de cumplimiento).
+/// Expedientes EN_REVISION con el resultado del proveedor (la cola del
+/// operador en la consola de operaciones), el envío más antiguo primero.
 async fn kyc_pendientes(
     State(e): State<AppState>,
     u: Usuario,
@@ -408,10 +420,22 @@ async fn anular_spei(
     Ok((status_de(r.idempotente), Json(r)))
 }
 
-/// Las aclaraciones SPEI activas de los clientes (0025), la más antigua primero.
-async fn aclaraciones_activas(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<AclaracionOperador>>> {
+/// Las aclaraciones SPEI activas de los clientes (0025), la más antigua
+/// primero, con el monto, el cliente, quién la revisa y la fecha objetivo.
+async fn aclaraciones_activas(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<AclaracionEnCola>>> {
     u.exigir_operador()?;
     Ok(Json(aclaraciones::cola(&e.pool).await?))
+}
+
+/// Una aclaración (abierta o cerrada), con el SPEI como lo ve su cliente y la
+/// bitácora del personal (0032).
+async fn caso_aclaracion(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<CasoAclaracion>> {
+    u.exigir_operador()?;
+    Ok(Json(aclaraciones::caso(&e.pool, super::patrimonio::pasarela_simulada(&e), id).await?))
 }
 
 /// A dónde pasa una aclaración: en revisión, resuelta o rechazada.
@@ -435,8 +459,9 @@ struct CambioAclaracionHttp {
     nota: Option<String>,
 }
 
-/// Pasa una aclaración SPEI a EN_REVISION, RESUELTA o RECHAZADA. Cerrada no
-/// cambia más (409); el cliente ve el paso en su bitácora.
+/// Pasa una aclaración SPEI a EN_REVISION, RESUELTA o RECHAZADA, en nombre del
+/// operador (la bitácora del personal, 0032). Cerrada no cambia más (409); el
+/// cliente ve el paso en su bitácora.
 async fn cambiar_aclaracion(
     State(e): State<AppState>,
     u: Usuario,
@@ -449,7 +474,7 @@ async fn cambiar_aclaracion(
         EstadoAclaracionHttp::Resuelta => EstadoAclaracion::Resuelta,
         EstadoAclaracionHttp::Rechazada => EstadoAclaracion::Rechazada,
     };
-    Ok(Json(aclaraciones::cambiar_estado(&e.pool, id, estado, s.nota.as_deref()).await?))
+    Ok(Json(aclaraciones::cambiar_estado(&e.pool, u.cliente_id, id, estado, s.nota.as_deref()).await?))
 }
 
 /// Descarta como duplicado una notificación retenida (`/spei/en-revision`)

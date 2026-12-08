@@ -31,7 +31,7 @@ use synthetic_capital::{
         verificacion::Resultado,
     },
     ledger,
-    models::kyc::{EstatusKyc, TipoPersona},
+    models::kyc::{EstatusKyc, RolUsuario, TipoPersona},
     routes,
     sofom::{credito, puente},
     spei::{
@@ -331,9 +331,14 @@ async fn reembolsos_y_vencimientos_no_dependen_del_kyc(pool: PgPool) {
     .unwrap();
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("500"));
 
-    kyc::dictaminar(&pool, op, ana.cliente.id, &dictamen(EstadoKyc::Rechazado, Some("revisión de cumplimiento")))
-        .await
-        .unwrap();
+    kyc::dictaminar(
+        &pool,
+        op,
+        ana.cliente.id,
+        &dictamen(EstadoKyc::Rechazado, Some("no pudimos confirmar tu identidad")),
+    )
+    .await
+    .unwrap();
 
     // El reembolso de su propia orden fallida ('spei-reverso:') sí entra.
     vencer_ordenes(&pool).await;
@@ -1237,4 +1242,131 @@ async fn un_pep_declarado_lo_aprueba_un_operador(pool: PgPool) {
             .unwrap();
     assert_eq!((pep, nivel.as_str(), ocupacion.as_deref()), (true, "ALTO", Some("Diputada local")));
     depositar(&pool, &cfg, ana.cuenta_ifpe.id, "10").await;
+}
+
+/// La consola de operaciones: el operador lee el expediente que dictamina (la
+/// identidad declarada, las declaraciones del cliente con su PEP, cada
+/// resultado del proveedor contra los umbrales y el historial), sin la
+/// determinación de cumplimiento; y un nivel de riesgo que no puede fijar a un
+/// PEP no le devuelve un error que lo delate.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_operador_lee_el_expediente_que_dictamina(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let op = operador(&pool).await;
+    let p = Arc::new(proveedor(&cfg));
+    let app_estado =
+        AppState::nuevo(pool.clone(), cfg.clone()).con_biometria(p.clone() as Arc<dyn ProveedorBiometrico>);
+    let api = Api { app: routes::router(app_estado.clone()) };
+    activar_mfa(&app_estado, op).await;
+    let token_op = token_de(&app_estado, op, RolUsuario::Operador, true).await;
+
+    let ana = cliente_sin_kyc(&pool, &cfg, "Ana").await;
+    let id = IdentidadPrueba::nueva("Ana");
+    expediente::guardar_datos(&pool, ana.cliente.id, &id.datos_personales(), chrono::Utc::now().date_naive())
+        .await
+        .unwrap();
+    let mut s = id.solicitud();
+    s.declaraciones.ocupacion = "Diputada local".into();
+    s.declaraciones.declara_pep = true;
+    let r = kyc::verificar_identidad(&pool, &cfg.kyc, &*p, ana.cliente.id, &s, &OrigenEnvio::default()).await.unwrap();
+    assert_eq!(r.estado_kyc, EstadoKyc::EnRevision);
+    let envio = en_curso(&pool, ana.cliente.id).await.unwrap();
+    let ruta = format!("/api/v1/operaciones/kyc/{}", ana.cliente.id);
+
+    // La identidad declarada, sus declaraciones (la PEP incluida) y su cuenta.
+    let (st, caso) = api.llamar("GET", &ruta, Some(&token_op), None, &[]).await;
+    assert_eq!(st, StatusCode::OK, "{caso}");
+    assert_eq!(
+        (&caso["cliente_id"], &caso["estado_kyc"], &caso["estatus_cliente"], &caso["email"], &caso["tipo_persona"]),
+        (
+            &json!(ana.cliente.id),
+            &json!("EN_REVISION"),
+            &json!("EN_REVISION"),
+            &json!("ana@example.mx"),
+            &json!("FISICA")
+        )
+    );
+    assert_eq!(
+        (&caso["curp"], &caso["rfc"], &caso["ine_clave_elector"]),
+        (&json!(id.curp), &json!(id.rfc), &json!(id.clave_elector))
+    );
+    assert_eq!(
+        (&caso["declara_pep"], &caso["ocupacion"], &caso["origen_recursos"], &caso["contratos_version"]),
+        (&json!(true), &json!("Diputada local"), &json!("SALARIO"), &json!("2026-11"))
+    );
+    assert_eq!(caso["verificacion_en_curso"], json!(envio));
+    assert!(caso["nivel_cuenta"].is_number() && caso["domicilio"].is_object(), "{caso}");
+
+    // Los umbrales y el resultado del proveedor del envío en curso.
+    let decimal = |v: &Value| v.as_str().unwrap().parse::<Decimal>().unwrap();
+    let u = &caso["umbrales"];
+    assert_eq!((decimal(&u["umbral_score_minimo"]), decimal(&u["umbral_revision"])), (d("0.85"), d("0.70")));
+    assert_eq!(u["max_intentos"], json!(3));
+    let resultados = caso["resultados"].as_array().unwrap();
+    assert_eq!(resultados.len(), 1);
+    let res = &resultados[0];
+    assert_eq!(
+        (&res["verificacion_id"], &res["en_curso"], &res["resultado"], &res["coincide_identidad"]),
+        (&json!(envio), &json!(true), &json!("REVISION"), &json!(true))
+    );
+    assert_eq!((&res["prueba_vida_exitosa"], &res["documento_valido"]), (&json!(true), &json!(true)));
+    assert_eq!(res["curp_ocr"], json!(id.curp));
+    assert!(decimal(&res["score_similitud"]) >= decimal(&res["umbral_aplicado"]), "{res}");
+    assert!(res["detalles_fallo"].is_array() && res.get("firma").is_none() && res.get("resultado_crudo").is_none());
+
+    // El historial, el más antiguo primero: el último paso es el envío del cliente.
+    let historial = caso["historial"].as_array().unwrap();
+    let ultimo = historial.last().unwrap();
+    assert_eq!((&ultimo["estado_nuevo"], &ultimo["operador_id"]), (&json!("EN_REVISION"), &Value::Null));
+
+    // Sin la determinación de cumplimiento: ni nivel de riesgo, ni la marca PEP, ni alertas.
+    let texto = caso.to_string().to_lowercase();
+    for prohibido in ["nivel_riesgo", "es_pep", "riesgo_evaluado", "alerta", "evidencia", "\"aml", "\"pld"] {
+        assert!(!texto.contains(prohibido), "el expediente contiene «{prohibido}»: {texto}");
+    }
+
+    // Solo el operador; un expediente que no existe, 404.
+    let token_ana = token_de(&app_estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    assert_eq!(api.llamar("GET", &ruta, Some(&token_ana), None, &[]).await.0, StatusCode::FORBIDDEN);
+    let otro = format!("/api/v1/operaciones/kyc/{}", Uuid::new_v4());
+    assert_eq!(api.llamar("GET", &otro, Some(&token_op), None, &[]).await.0, StatusCode::NOT_FOUND);
+
+    // El motivo de un rechazo lo lee el cliente: no nombra la prevención de lavado de dinero (0032).
+    for motivo in ["Rechazado por riesgo PLD.", "Your file is under compliance review."] {
+        let (st, e) = api
+            .llamar("POST", &ruta, Some(&token_op), Some(json!({ "estatus_kyc": "RECHAZADO", "motivo": motivo })), &[])
+            .await;
+        assert_eq!((st, &e["error"]["codigo"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("KYC_MOTIVO")), "{e}");
+    }
+    assert_eq!(estado(&pool, ana.cliente.id).await.0, "EN_REVISION");
+
+    // Lo aprueba con un nivel BAJO: un PEP queda en ALTO, sin un error que lo delate.
+    let (st, v) = api
+        .llamar(
+            "POST",
+            &ruta,
+            Some(&token_op),
+            Some(json!({ "estatus_kyc": "VERIFICADO", "verificacion_id": envio, "nivel_riesgo_pld": "BAJO" })),
+            &[],
+        )
+        .await;
+    assert_eq!((st, &v["estatus_kyc"]), (StatusCode::OK, &json!("VERIFICADO")), "{v}");
+    assert!(v.get("nivel_riesgo_pld").is_none() && v.get("es_pep").is_none(), "{v}");
+    let (pep, nivel): (bool, String) =
+        sqlx::query_as("SELECT es_pep, nivel_riesgo_pld FROM kyc.clientes WHERE id = $1")
+            .bind(ana.cliente.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((pep, nivel.as_str()), (true, "ALTO"));
+
+    // El historial dice quién dictaminó; el caso cerrado se sigue leyendo.
+    let (_, caso) = api.llamar("GET", &ruta, Some(&token_op), None, &[]).await;
+    let ultimo = caso["historial"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(
+        (&ultimo["estado_anterior"], &ultimo["estado_nuevo"], &ultimo["operador_id"], &ultimo["operador_email"]),
+        (&json!("EN_REVISION"), &json!("VERIFICADO"), &json!(op), &json!("cumplimiento@synthetic.mx"))
+    );
+    assert_eq!((&caso["estado_kyc"], &caso["revisado_por"]), (&json!("VERIFICADO"), &json!(op)));
+    assert_eq!(caso["resultados"][0]["en_curso"], json!(true), "el resultado es el del envío dictaminado");
 }

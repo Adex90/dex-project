@@ -12,7 +12,14 @@
 //! nivel de riesgo que fija el operador solo baja si el cliente no está bajo
 //! revisión de PLD; si lo está, la base de datos conserva el nivel sin error
 //! (un error delataría el caso) y deja el intento en `aml.bitacora`
-//! (`trg_clientes_zz_aml_riesgo`, migración 0009).
+//! (`trg_clientes_zz_aml_riesgo`, migración 0009). A un PEP (declarado o
+//! determinado por cumplimiento) la base de datos le exige riesgo ALTO: el
+//! dictamen no toca su nivel, también sin error.
+//!
+//! [`caso`] es la lectura del expediente para la consola de operaciones, con
+//! el mismo límite: la identidad, las declaraciones del cliente (su PEP
+//! declarada incluida), los resultados del proveedor y el historial, sin la
+//! determinación de cumplimiento.
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -24,7 +31,7 @@ use super::expediente::{self, EstadoKyc, Expediente};
 use crate::{
     db::{self, Rol},
     error::{AppError, AppResult},
-    models::kyc::{Cliente, ClienteVista, NivelRiesgo},
+    models::kyc::{Cliente, ClienteVista, EstatusKyc, NivelRiesgo, TipoPersona},
 };
 
 #[derive(Debug, Clone, Deserialize)]
@@ -114,10 +121,13 @@ pub async fn dictaminar(
         }
     }
     if d.nivel_riesgo_pld.is_some() || d.nivel_cuenta.is_some() {
+        // Un PEP queda en ALTO (ck_clientes_pep_riesgo_alto): su nivel no se
+        // toca, sin error. El error de la restricción le diría al operador que
+        // cumplimiento lo determinó PEP.
         sqlx::query(
             "UPDATE kyc.clientes SET \
-               nivel_riesgo_pld = coalesce($2, nivel_riesgo_pld), \
-               riesgo_evaluado_en = CASE WHEN $2 IS NULL THEN riesgo_evaluado_en ELSE now() END, \
+               nivel_riesgo_pld = CASE WHEN es_pep THEN nivel_riesgo_pld ELSE coalesce($2, nivel_riesgo_pld) END, \
+               riesgo_evaluado_en = CASE WHEN $2 IS NULL OR es_pep THEN riesgo_evaluado_en ELSE now() END, \
                nivel_cuenta = coalesce($3, nivel_cuenta) \
              WHERE id = $1",
         )
@@ -171,4 +181,121 @@ pub async fn pendientes(pool: &PgPool, limite: i64) -> AppResult<Vec<PendienteRe
     .await?;
     tx.commit().await?;
     Ok(filas)
+}
+
+// -----------------------------------------------------------------------------
+// El expediente para el dictamen (consola de operaciones)
+// -----------------------------------------------------------------------------
+
+/// Los umbrales del dictamen (`kyc.parametros`).
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct Umbrales {
+    /// Score de similitud para verificar sin intervención humana.
+    pub umbral_score_minimo: Decimal,
+    /// Score mínimo para que un operador pueda verificar; por debajo, nadie.
+    pub umbral_revision: Decimal,
+    pub max_intentos: i16,
+}
+
+/// Un resultado del proveedor biométrico (`kyc.kyc_auditoria_biometrica`), sin
+/// la evidencia, la firma ni el resultado crudo.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ResultadoBiometrico {
+    pub verificacion_id: Uuid,
+    pub proveedor: String,
+    pub referencia_proveedor: Option<String>,
+    /// Null si no hubo rostro comparable.
+    pub score_similitud: Option<Decimal>,
+    pub prueba_vida_exitosa: bool,
+    pub documento_valido: bool,
+    /// Lo que leyó el OCR de la INE: la base de datos lo compara con lo declarado.
+    pub curp_ocr: Option<String>,
+    pub clave_elector_ocr: Option<String>,
+    pub coincide_identidad: bool,
+    /// APROBADO, REVISION o RECHAZADO.
+    pub resultado: String,
+    pub umbral_aplicado: Decimal,
+    pub umbral_revision_aplicado: Decimal,
+    pub evaluado_en: DateTime<Utc>,
+    pub detalles_fallo: serde_json::Value,
+    /// El del envío en curso: el que el dictamen revisa (`verificacion_id`).
+    pub en_curso: bool,
+}
+
+/// Un paso del expediente (`kyc.kyc_historial`: lo escribe la base de datos).
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct PasoKyc {
+    pub estado_anterior: Option<EstadoKyc>,
+    pub estado_nuevo: EstadoKyc,
+    pub verificacion_id: Option<Uuid>,
+    pub intentos: i16,
+    /// El rol de la base de datos: sc_kyc (el cliente), sc_kyc_verificador
+    /// (el proveedor o un operador) o el usuario de la base de datos.
+    pub rol: String,
+    /// El OPERADOR que dictaminó (null: el cliente o el proveedor).
+    pub operador_id: Option<Uuid>,
+    pub operador_email: Option<String>,
+    pub motivo: Option<String>,
+    pub ocurrido_en: DateTime<Utc>,
+}
+
+/// `GET /api/v1/operaciones/kyc/{cliente_id}`: el expediente (la identidad
+/// declarada: CURP, RFC, INE y domicilio; las declaraciones del cliente: su
+/// ocupación, el origen de sus recursos y su declaración PEP; y los contratos
+/// que aceptó), su cuenta, los umbrales, cada resultado del proveedor (el más
+/// reciente primero) y su historial (el más antiguo primero). Sin la
+/// determinación de cumplimiento: ni el nivel de riesgo, ni la marca PEP de
+/// cumplimiento, ni alertas.
+#[derive(Debug, Clone, Serialize)]
+pub struct CasoKyc {
+    #[serde(flatten)]
+    pub expediente: Expediente,
+    pub email: String,
+    pub tipo_persona: TipoPersona,
+    /// `kyc.clientes.estatus_kyc`: espejo del expediente, salvo SUSPENDIDO.
+    pub estatus_cliente: EstatusKyc,
+    pub nivel_cuenta: i16,
+    pub umbrales: Umbrales,
+    pub resultados: Vec<ResultadoBiometrico>,
+    pub historial: Vec<PasoKyc>,
+}
+
+/// Resultados del proveedor que muestra un expediente, a lo más.
+pub const MAXIMO_RESULTADOS: i64 = 50;
+
+pub async fn caso(pool: &PgPool, cliente_id: Uuid) -> AppResult<CasoKyc> {
+    let mut tx = db::begin_lectura(pool, Rol::KycVerificador).await?;
+    let expediente = expediente::cargar(&mut tx, cliente_id).await?;
+    let (email, tipo_persona, estatus_cliente, nivel_cuenta): (String, TipoPersona, EstatusKyc, i16) =
+        sqlx::query_as("SELECT email, tipo_persona, estatus_kyc, nivel_cuenta FROM kyc.clientes WHERE id = $1")
+            .bind(cliente_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let umbrales: Umbrales =
+        sqlx::query_as("SELECT umbral_score_minimo, umbral_revision, max_intentos FROM kyc.parametros WHERE id")
+            .fetch_one(&mut *tx)
+            .await?;
+    let resultados = sqlx::query_as(
+        "SELECT verificacion_id, proveedor, referencia_proveedor, score_similitud, prueba_vida_exitosa, \
+                documento_valido, curp_ocr, clave_elector_ocr, coincide_identidad, resultado, umbral_aplicado, \
+                umbral_revision_aplicado, \"timestamp\" AS evaluado_en, detalles_fallo, \
+                verificacion_id IS NOT DISTINCT FROM $2 AS en_curso \
+           FROM kyc.kyc_auditoria_biometrica WHERE cliente_id = $1 ORDER BY id DESC LIMIT $3",
+    )
+    .bind(cliente_id)
+    .bind(expediente.verificacion_en_curso)
+    .bind(MAXIMO_RESULTADOS)
+    .fetch_all(&mut *tx)
+    .await?;
+    let historial = sqlx::query_as(
+        "SELECT h.estado_anterior::text AS estado_anterior, h.estado_nuevo::text AS estado_nuevo, h.verificacion_id, \
+                h.intentos, h.rol, h.operador_id, o.email AS operador_email, h.motivo, h.ocurrido_en \
+           FROM kyc.kyc_historial h LEFT JOIN kyc.clientes o ON o.id = h.operador_id \
+          WHERE h.cliente_id = $1 ORDER BY h.id",
+    )
+    .bind(cliente_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(CasoKyc { expediente, email, tipo_persona, estatus_cliente, nivel_cuenta, umbrales, resultados, historial })
 }

@@ -10,18 +10,26 @@ import type { Cliente, EstatusKyc, Rol, Sesion } from "@/lib/api/types";
 export const DASHBOARD_PATH = "/dashboard";
 export const ONBOARDING_PATH = "/dashboard/verify";
 export const ADMIN_AML_PATH = "/admin/aml";
+export const ADMIN_OPS_PATH = "/admin/operaciones";
 export const MFA_SETUP_PATH = "/auth/mfa-setup";
 
-/** For signed-in roles that have no console in this app. */
-export const NO_CONSOLE_MESSAGE =
-  "This app is for account holders and the compliance team. Operators use the operations console.";
+/** For a signed-in role this app has no console for (none today; a role added to the API later). */
+export const NO_CONSOLE_MESSAGE = "This app has no console for this account. Sign in with a client or staff account.";
 
 /**
- * Where staff with a console in this app belong: compliance officers and
- * auditors go to the compliance console. Other roles have none (null).
+ * Where staff belong: operators go to the operations console, compliance
+ * officers and auditors to the compliance console. Null for account holders
+ * (and any other role).
  */
 export function homeForStaff(role: Rol): string | null {
+  if (role === "OPERADOR") return ADMIN_OPS_PATH;
   return role === "CUMPLIMIENTO" || role === "AUDITOR" ? ADMIN_AML_PATH : null;
+}
+
+/** The name of a staff role's console, for links ("Open the operations console"). */
+export function consoleNameForStaff(role: Rol): string | null {
+  if (role === "OPERADOR") return "operations console";
+  return role === "CUMPLIMIENTO" || role === "AUDITOR" ? "compliance console" : null;
 }
 
 /**
@@ -50,9 +58,10 @@ export async function resolveClientHome(token: string, signal?: AbortSignal): Pr
 }
 
 /**
- * Where a session that just started belongs: the compliance console for
- * officers and auditors, the dashboard or onboarding for account holders (by
- * KYC status), and null for roles without a console here (operators).
+ * Where a session that just started belongs: the operations console for
+ * operators, the compliance console for officers and auditors, the dashboard
+ * or onboarding for account holders (by KYC status), and null for a role
+ * without a console here.
  */
 export async function homeAfterSignIn(session: Sesion): Promise<string | null> {
   const staff = homeForStaff(session.rol);
@@ -63,10 +72,10 @@ export async function homeAfterSignIn(session: Sesion): Promise<string | null> {
 
 /**
  * For the sign-in and sign-up pages: sends a visitor who already holds a
- * valid client session to their home, and a compliance session to the
- * compliance console. A form that signs in calls `claim()` before it starts
- * and navigates by itself afterwards, so the form and this redirect never
- * race; `release()` hands control back if signing in fails.
+ * valid client session to their home, and a staff session to its console.
+ * A form that signs in calls `claim()` before it starts and navigates by
+ * itself afterwards, so the form and this redirect never race; `release()`
+ * hands control back if signing in fails.
  */
 export function useClientHomeRedirect() {
   const router = useRouter();

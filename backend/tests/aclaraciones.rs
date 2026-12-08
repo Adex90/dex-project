@@ -556,6 +556,110 @@ async fn el_operador_cierra_las_aclaraciones(pool: PgPool) {
 }
 
 // -----------------------------------------------------------------------------
+// La consola de operaciones: la cola, el caso y la bitácora del personal (0032)
+// -----------------------------------------------------------------------------
+
+#[sqlx::test(migrations = "../migrations")]
+async fn la_consola_de_operaciones(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let b = Banca::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let token = b.token(ana.cliente.id).await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000.00").await;
+    b.retiro(&pool, ana.cliente.id, "1000.00", "prueba-retiro-1").await;
+    // Un SPEI que llegó y se devolvió: su motivo interno nombra la Lista de Personas Bloqueadas.
+    let regreso = devuelto(&pool, &ana, "DEVUELTO1", 2).await;
+    let lista = b.transferencias(&token).await;
+    let retiro = lista.iter().find(|t| t["direction"] == json!("outgoing")).unwrap().clone();
+    let (s, a) = b.aclarar(&token, aclaracion(&retiro, "outgoing", "delayed", Some("No ha llegado."), "c1")).await;
+    assert_eq!(s, StatusCode::CREATED, "{a}");
+    let (s, a2) =
+        b.aclarar(&token, aclaracion(por_id(&lista, &json!(regreso)), "incoming", "not_recognized", None, "c2")).await;
+    assert_eq!(s, StatusCode::CREATED, "{a2}");
+    let operador = b.token_operador(&pool).await;
+    let operador_id: Uuid = sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'operador@synthetic.mx'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let ruta = |a: &Value| format!("/api/v1/operaciones/spei/aclaraciones/{}", a["clarification_id"].as_str().unwrap());
+
+    // La cola: el monto y la dirección del SPEI, el cliente, quién la revisa
+    // (nadie todavía) y la fecha objetivo de respuesta: 45 días.
+    let cola = b.leer(&operador, "/api/v1/operaciones/spei/aclaraciones").await;
+    let (c, c2) = (&cola[0], &cola[1]);
+    assert_eq!(cola.as_array().unwrap().len(), 2);
+    assert_eq!(
+        (&c["id"], &c["monto"], &c["direccion"]),
+        (&a["clarification_id"], &retiro["amount"], &json!("SALIENTE"))
+    );
+    assert_eq!((&c2["monto"], &c2["direccion"]), (&por_id(&lista, &json!(regreso))["amount"], &json!("ENTRANTE")));
+    assert!(c["cliente_nombre"].as_str().unwrap().starts_with("Ana"), "{c}");
+    assert_eq!(c["cliente_email"], json!("ana@example.mx"));
+    assert_eq!((&c["revisada_por"], &c["revisada_por_email"]), (&Value::Null, &Value::Null));
+    let instante = |v: &Value| chrono::DateTime::parse_from_rfc3339(v.as_str().unwrap()).unwrap();
+    assert_eq!(instante(&c["vence_en"]) - instante(&c["creada_en"]), chrono::Duration::days(45));
+
+    // En revisión: la cola dice quién la tomó.
+    let (s, _) = b.cambiar(&operador, &a["clarification_id"], json!({ "estado": "EN_REVISION" })).await;
+    assert_eq!(s, StatusCode::OK);
+    let cola = b.leer(&operador, "/api/v1/operaciones/spei/aclaraciones").await;
+    assert_eq!(
+        (&cola[0]["revisada_por"], &cola[0]["revisada_por_email"]),
+        (&json!(operador_id), &json!("operador@synthetic.mx"))
+    );
+
+    // El caso: lo de la cola, el SPEI tal como lo ve su cliente y cada paso con su operador.
+    let caso = b.leer(&operador, &ruta(&a)).await;
+    assert_eq!(
+        (&caso["id"], &caso["estado"], &caso["descripcion"], &caso["revisada_por"]),
+        (&a["clarification_id"], &json!("EN_REVISION"), &json!("No ha llegado."), &json!(operador_id))
+    );
+    let del_cliente =
+        b.leer(&token, &format!("/api/v1/wealth/spei/transfers/{}", retiro["transfer_id"].as_str().unwrap())).await;
+    assert_eq!(caso["transferencia"], del_cliente, "el SPEI del caso es el que ve el cliente");
+    assert_eq!(caso["transferencia"]["clarification"]["status"], json!("in_review"));
+    let paso = |p: &Value| {
+        (p["estado_anterior"].clone(), p["estado_nuevo"].clone(), p["operador_id"].clone(), p["rol"].clone())
+    };
+    let pasos: Vec<_> = caso["pasos"].as_array().unwrap().iter().map(paso).collect();
+    assert_eq!(
+        pasos,
+        [
+            (Value::Null, json!("ABIERTA"), Value::Null, json!("sc_ifpe")),
+            (json!("ABIERTA"), json!("EN_REVISION"), json!(operador_id), json!("sc_spei")),
+        ]
+    );
+    assert_eq!(caso["pasos"][1]["operador_email"], json!("operador@synthetic.mx"));
+
+    // Cerrada sale de la cola, pero el caso se sigue leyendo, con la nota en su último paso.
+    let nota = "El banco receptor confirmó el abono del 24 de noviembre.";
+    let (s, _) = b.cambiar(&operador, &a["clarification_id"], json!({ "estado": "RESUELTA", "nota": nota })).await;
+    assert_eq!(s, StatusCode::OK);
+    let caso = b.leer(&operador, &ruta(&a)).await;
+    assert_eq!((&caso["estado"], &caso["nota_resolucion"]), (&json!("RESUELTA"), &json!(nota)));
+    assert!(caso["cerrada_en"].is_string());
+    let ultimo = &caso["pasos"][2];
+    assert_eq!(
+        (paso(ultimo), &ultimo["nota"]),
+        ((json!("EN_REVISION"), json!("RESUELTA"), json!(operador_id), json!("sc_spei")), &json!(nota))
+    );
+    let cola = b.leer(&operador, "/api/v1/operaciones/spei/aclaraciones").await;
+    assert_eq!(cola.as_array().unwrap().len(), 1);
+
+    // El SPEI devuelto: la causa en un código corto, sin el motivo interno.
+    let caso2 = b.leer(&operador, &ruta(&a2)).await;
+    assert_eq!(caso2["transferencia"]["transfer_id"], json!(regreso));
+    let texto = caso2.to_string().to_lowercase();
+    assert!(!texto.contains("bloqueadas") && !texto.contains("personas"), "{texto}");
+
+    // Solo el operador; una que no existe, 404.
+    assert_eq!(b.get(&token, &ruta(&a)).await.0, StatusCode::FORBIDDEN);
+    let desconocida = format!("/api/v1/operaciones/spei/aclaraciones/{}", Uuid::new_v4());
+    assert_eq!(b.get(&operador, &desconocida).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(b.get(&operador, "/api/v1/operaciones/spei/aclaraciones/no-es-uuid").await.0, StatusCode::BAD_REQUEST);
+}
+
+// -----------------------------------------------------------------------------
 // Los límites: 10 activas, 90 días
 // -----------------------------------------------------------------------------
 
@@ -610,6 +714,12 @@ async fn un_congelamiento_pld_no_cambia_nada(pool: PgPool) {
     let (s, a) = b.aclarar(&token, aclaracion(&lista[0], "incoming", "not_recognized", None, "f1")).await;
     assert_eq!(s, StatusCode::CREATED, "{a}");
     let operador = b.token_operador(&pool).await;
+    // El operador no tiene acceso a PLD: su cola y su caso tampoco lo delatan.
+    let caso = format!("/api/v1/operaciones/spei/aclaraciones/{}", a["clarification_id"].as_str().unwrap());
+    let mut del_operador = vec![
+        b.leer(&operador, "/api/v1/operaciones/spei/aclaraciones").await.to_string(),
+        b.leer(&operador, &caso).await.to_string(),
+    ];
     let (s, _) = b
         .cambiar(
             &operador,
@@ -618,6 +728,15 @@ async fn un_congelamiento_pld_no_cambia_nada(pool: PgPool) {
         )
         .await;
     assert_eq!(s, StatusCode::OK);
+    del_operador.push(b.leer(&operador, &caso).await.to_string());
+    for texto in del_operador {
+        let texto = texto.to_lowercase();
+        for palabra in
+            ["aml", "pld", "alerta", "cumplimiento", "uif", "sospech", "congel", "preventiv", "riesgo", "retenid"]
+        {
+            assert!(!texto.contains(palabra), "la consola de operaciones contiene «{palabra}»: {texto}");
+        }
+    }
     for ruta in ["/api/v1/wealth/spei/transfers", "/api/v1/wealth/spei/disputes"] {
         let texto = b.leer(&token, ruta).await.to_string().to_lowercase();
         for palabra in

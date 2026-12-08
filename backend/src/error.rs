@@ -242,6 +242,9 @@ fn es_invariante(codigo: &str) -> bool {
             | "AVISO_TRANSICION"
             | "AVISO_CERRADO"
             | "ACLARACION_INCOHERENTE"
+            // Un cambio de una aclaración del operador SPEI sin su operador
+            // (0032): el backend siempre lo declara.
+            | "ACLARACION_SIN_OPERADOR"
             // Llaves de acceso y códigos de recuperación (0027): el backend
             // solo es cliente, comprueba la llave y el contador bajo un lock,
             // gasta cada desafío con su filtro y escribe 8 códigos por generación.
