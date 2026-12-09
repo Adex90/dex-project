@@ -1179,9 +1179,10 @@ try {
   );
   // Linking a bank account in their own name moves none of their money either (the cent leaves the
   // institution's operating account, migration 0034): it starts as for anyone, and neither the answers
-  // nor the Account page say anything.
+  // nor the Account page say anything. A CLABE smoke.mjs never links: a CLABE is active for one client
+  // only, and a smoke run that stops before unlinking its own must not fail this check.
   const linking = await pageFetch(cp, "POST", "/api/v1/wealth/linked-accounts/link", {
-    clabe: clabeWithCheck("63818000004567891"),
+    clabe: clabeWithCheck("63818000001357913"),
   });
   const linkedRead = await pageFetch(cp, "GET", "/api/v1/wealth/linked-accounts");
   check(

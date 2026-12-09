@@ -145,6 +145,22 @@ function check(condition, message) {
   console.log(`ok - ${message}`);
 }
 
+/**
+ * Whether `locator`'s element takes the focus within `timeout` ms. For focus that an effect or a
+ * timer moves after the element shows (the CLABE field's), so reading it once would race the page.
+ */
+async function focused(locator, timeout = 5_000) {
+  const element = await locator.elementHandle();
+  try {
+    await locator.page().waitForFunction((el) => el === document.activeElement, element, { timeout });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await element?.dispose();
+  }
+}
+
 /** Signs in through the API, as another device would: a session of its own (named after `userAgent`). */
 async function apiLogin(emailAddress, secret, userAgent) {
   const response = await fetch(`${API}/api/v1/auth/login`, {
@@ -1378,7 +1394,7 @@ try {
       const linkSubmit = linkPanel.getByTestId("link-submit");
       await clabeField.waitFor();
       check(
-        (await clabeField.evaluate((el) => el === document.activeElement)) && !(await linkSubmit.isEnabled()),
+        (await focused(clabeField)) && !(await linkSubmit.isEnabled()),
         "Link a bank account opens the form, the CLABE field focused and Verify waiting for digits",
       );
       await clabeField.pressSequentially("638");
@@ -1524,7 +1540,7 @@ try {
       await linkPanel.getByTestId("link-try-another").click();
       await clabeField.waitFor();
       check(
-        (await clabeField.inputValue()) === "" && (await clabeField.evaluate((el) => el === document.activeElement)),
+        (await clabeField.inputValue()) === "" && (await focused(clabeField)),
         "Try another CLABE empties the field and focuses it",
       );
       const santanderClabe = "014180655000000002";
