@@ -1119,8 +1119,10 @@ link).
 - [ ] Every secret generated fresh for production. Nothing reused from staging.
 - [ ] External penetration test of the deployed environment, with findings closed or
       accepted.
-- [ ] **Launch blockers in §12 resolved or formally accepted** (an email provider for
-      password resets; the SPEI participant's client, item 57).
+- [ ] **Launch blockers in §12 resolved or formally accepted**: an email provider for
+      password resets (item 1), the agreements' full texts and a signed copy (item 23)
+      and the SPEI participant's client (item 57). Before the market trades for real,
+      also the custody attestations (item 25).
 - [ ] DBA access: the bastion is `Online` in Systems Manager, and the `dba-tunnel` policy
       is attached only to the named DBAs (ticket with a second approver).
 - [ ] Every staff account enrolled two-step verification: one `MFA_ACTIVADO` row per staff
