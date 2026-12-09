@@ -12,7 +12,9 @@
  * review, the client's watchlist, price targets and order history read and
  * work as anyone's (the Vault's Watchlist, the Orders page, an asset's Price
  * alerts card) and never say why, and so do the SPEI tracker and its
- * clarifications (one opens on a deposit as for anyone). Staff sign
+ * clarifications (one opens on a deposit as for anyone), and linking a bank
+ * account in their own name (the 1-cent check starts as for anyone: it moves
+ * none of their money). Staff sign
  * in with two-step verification (TOTP): the first sign-in of each one enrolls
  * an authenticator through the UI or the API, as a person would, and every
  * later sign-in answers the code (RFC 6238, computed here).
@@ -1175,6 +1177,36 @@ try {
     `under review the client still unfollows (${followingChanges.unfollow.status}), sets (${followingChanges["new target"].status}) and cancels (${followingChanges["cancel target"].status}) price targets, and nothing says why`,
     Object.fromEntries(Object.entries(followingChanges).map(([k, v]) => [k, [v.status, v.body]])),
   );
+  // Linking a bank account in their own name moves none of their money either (the cent leaves the
+  // institution's operating account, migration 0034): it starts as for anyone, and neither the answers
+  // nor the Account page say anything.
+  const linking = await pageFetch(cp, "POST", "/api/v1/wealth/linked-accounts/link", {
+    clabe: clabeWithCheck("63818000004567891"),
+  });
+  const linkedRead = await pageFetch(cp, "GET", "/api/v1/wealth/linked-accounts");
+  check(
+    linking.status === 201 &&
+      linking.body?.verification?.status === "sending" &&
+      linkedRead.status === 200 &&
+      linkedRead.body?.verifications?.some((v) => v.id === linking.body?.verification?.id) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv|riesgo|OPERACION_NO_DISPONIBLE/i.test(
+        JSON.stringify([linking.body, linkedRead.body]),
+      ),
+    `under review the client still links an account in their name, as anyone (${linking.status} ${linking.body?.verification?.status}), and neither answer says anything`,
+    [linking.status, linking.body, linkedRead.body],
+  );
+  const verificationOnPage = cp.getByTestId("linked-accounts").getByTestId("verification-row");
+  await verificationOnPage
+    .first()
+    .waitFor({ timeout: 10_000 })
+    .catch(() => undefined);
+  const linkedHits = await tipOffWords(cp);
+  check(
+    (await verificationOnPage.count()) === 1 && linkedHits.length === 0,
+    `the Account page shows the verification as for anyone, with no tipping-off words (${linkedHits.join(", ") || "none"})`,
+    linkedHits,
+  );
+  await shot(cp, "client-linked-accounts-frozen");
 
   // =========================================================================
   phase("5-officer1-console");

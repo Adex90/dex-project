@@ -70,7 +70,15 @@
  * one refused), the deposit's CEP inspector and its copied details, the
  * withdrawal settling live, the case reviewed and resolved by the SPEI
  * operator with the note on the Clarifications tab, each step in the Security
- * log, and the page on a phone. Last, pesos and dollars: the live quote and
+ * log, and the page on a phone. Then linked bank accounts (migration 0034):
+ * the bank named from a CLABE's first digits, a wrong check digit caught, the
+ * vault's own CLABE refused after "Confirm it's you", then 1 cent per account
+ * with the test as the provider: Nu México linked once the CEP names the
+ * client, Mercado Pago not linked (another holder, never shown), Santander not
+ * verified (the cent returned), BBVA linked from Withdraw and withdrawn to at
+ * once, the third account blocking a fourth, Nu México unlinked behind the
+ * check, the balance never moved, and each step in the Security log. Last,
+ * pesos and dollars: the live quote and
  * its spread, 1,000 MXN to dollars from the Account page and 20 USD back from
  * the Vault, each exact to the cent against the test's own arithmetic, the
  * receipts, Max, the sheet on a phone, both conversions in the activity, and
@@ -1320,6 +1328,392 @@ try {
       await releaseRows.nth(releasesBefore).waitFor({ timeout: 5_000 });
       await page.getByTestId("vault-held-for-orders").waitFor({ state: "detached" });
       check(true, "the release reaches the ledger and nothing stays held");
+
+      // ---------------------------------------------------------------------
+      // Linked bank accounts (roadmap item 16, migration 0034): an account links
+      // only in the client's own name, and the receiving bank confirms it: 1 cent
+      // (MXN 0.01) by SPEI from the institution's operating account, and the
+      // holder in the bank's CEP must be the client's verified name. This stack's
+      // dispatcher is off, so the test plays the provider: its signed notices move
+      // each verification, and the page follows live over the vault's socket.
+      // ---------------------------------------------------------------------
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      const linkToken = await pageToken(page);
+      const asLinkClient = async (path) =>
+        (await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${linkToken}` } })).json();
+      const closeStepUpWindow = () =>
+        sql(`UPDATE kyc.sesiones SET step_up_valido_hasta = NULL WHERE id = '${sidOf(linkToken)}'`);
+      const operationDate = operationDay.replaceAll("-", "");
+      const cashBeforeLinking = (await asLinkClient("/api/v1/vault")).balance.available_cash;
+      // The holder as a bank writes it: capitals, no accents.
+      const holderAsBank = holder.normalize("NFD").replace(/\p{M}/gu, "");
+      const verificationKey = (clabe) =>
+        sql(`SELECT clave_rastreo FROM ifpe.verificaciones_clabe WHERE clabe = '${clabe}'`).trim();
+      const linkedSection = page.getByTestId("linked-accounts");
+      const linkedRows = linkedSection.getByTestId("linked-account");
+      const linkedLimits = linkedSection.getByTestId("linked-limits");
+      const linkedAdd = linkedSection.getByTestId("linked-add");
+      await linkedRows.first().waitFor();
+      await linkedSection.scrollIntoViewIfNeeded();
+      check(
+        (await linkedRows.count()) === 1 &&
+          (await linkedRows.first().getAttribute("data-source")) === "demo" &&
+          flat(await linkedRows.first().innerText()).includes("BBVA México") &&
+          /in your name/i.test(await linkedRows.first().innerText()) &&
+          (await linkedRows.first().getByTestId("linked-account-clabe").innerText()) === "•••• 1234" &&
+          (await linkedRows.first().getByTestId("linked-account-holder").innerText()) === holder &&
+          flat(await linkedLimits.innerText()).includes("1 of 3 accounts linked") &&
+          flat(await linkedLimits.innerText()).includes("5 of 5 verifications left in 24 hours") &&
+          (await linkedSection.evaluate((el) => getComputedStyle(el).borderRadius)) === "0px",
+        "Account lists the linked accounts: the demo's BBVA México •••• 1234, In your name, then 1 of 3 accounts and 5 verifications left in 24 hours",
+      );
+      await shot(page, "linked-accounts-desktop", { fullPage: false });
+
+      // Link a bank account: the bank is named from the first three digits as they are typed, and a
+      // CLABE is checked (18 digits, Banxico's check digit) before anything is sent.
+      await linkedAdd.click();
+      const linkPanel = linkedSection.getByTestId("linked-add-panel");
+      const clabeField = linkPanel.getByTestId("link-clabe");
+      const linkBank = linkPanel.getByTestId("link-bank");
+      const linkSubmit = linkPanel.getByTestId("link-submit");
+      await clabeField.waitFor();
+      check(
+        (await clabeField.evaluate((el) => el === document.activeElement)) && !(await linkSubmit.isEnabled()),
+        "Link a bank account opens the form, the CLABE field focused and Verify waiting for digits",
+      );
+      await clabeField.pressSequentially("638");
+      await linkBank.filter({ hasText: "Nu México" }).waitFor();
+      check(
+        flat(await linkBank.innerText()) === "Nu México Banxico code 638",
+        "the first three digits name the bank as they are typed: 638 is Nu México in Banxico's SPEI catalog",
+      );
+      await clabeField.fill("032");
+      await linkBank.filter({ hasText: "Bank 032" }).waitFor();
+      check(
+        flat(await linkBank.innerText()) === "Bank 032 Not in our list: any bank in Mexico works",
+        "a code outside the catalog still links, as Bank 032",
+      );
+      await clabeField.fill("638 180 00004567891 3");
+      const linkProblem = linkPanel.getByTestId("link-problem");
+      await linkProblem.waitFor();
+      await linkSubmit.click();
+      check(
+        (await clabeField.inputValue()) === "638180000045678913" &&
+          (await linkPanel.getByTestId("link-count").innerText()) === "18/18" &&
+          (await linkProblem.innerText()).includes("the last digit doesn't match") &&
+          (await clabeField.getAttribute("aria-invalid")) === "true" &&
+          (await linkPanel.getByTestId("link-following").count()) === 0 &&
+          (await asLinkClient("/api/v1/wealth/linked-accounts")).verifications.length === 0,
+        "a pasted CLABE keeps its digits (the printed groups dropped); a wrong check digit is caught, and nothing is sent",
+      );
+      await shot(page, "link-clabe-invalid-desktop", { fullPage: false });
+
+      // The vault's own CLABE, after "Confirm it's you" (the withdrawal's window is closed first, as five
+      // minutes would close it): refused, and it costs no verification.
+      closeStepUpWindow();
+      await clabeField.fill(ownClabe);
+      expectFailure("/api/v1/wealth/linked-accounts/link");
+      await linkSubmit.click();
+      const linkCheck = page.getByTestId("step-up-modal");
+      await linkCheck.getByTestId("step-up-password").waitFor();
+      const linkWaiting = flat(await linkCheck.getByTestId("step-up-action").innerText());
+      check(
+        linkWaiting.includes(`Link Bank ${ownClabe.slice(0, 3)} •••• ${ownClabe.slice(-4)}`) &&
+          linkWaiting.includes("We send it 1 cent to confirm it's in your name"),
+        `Verify first asks to confirm it's you, naming the account and the cent (${linkWaiting})`,
+      );
+      await linkCheck.getByTestId("step-up-password").fill(password);
+      expectFailure("/api/v1/wealth/linked-accounts/link");
+      await linkCheck.getByTestId("step-up-submit").click();
+      await linkCheck.waitFor({ state: "detached" });
+      await linkPanel.getByTestId("link-error").waitFor();
+      check(
+        (await linkPanel.getByTestId("link-error").innerText()) ===
+          "That CLABE belongs to a Synthetic Capital account. Link an account you hold at another bank." &&
+          (await asLinkClient("/api/v1/wealth/linked-accounts")).limits.attempts_left === 5,
+        "the vault's own CLABE is refused once confirmed, and the refusal costs no verification",
+      );
+
+      // A Nu México account in the client's name: within the window it goes straight through. The cent
+      // leaves the institution's operating account; the client's balance never moves.
+      const nuClabe = "638180000045678912";
+      await clabeField.fill(nuClabe);
+      await linkSubmit.click();
+      const following = linkPanel.getByTestId("link-following");
+      await following.waitFor();
+      check(
+        (await following.getAttribute("data-status")) === "sending" &&
+          flat(await following.innerText()).includes("Nu México •••• 8912") &&
+          (await following.getByTestId("verification-badge").textContent()) === "Sending 1¢" &&
+          (await following.getByTestId("link-following-message").innerText()).includes("Your balance doesn't change") &&
+          (await page.getByTestId("step-up-modal").count()) === 0,
+        "within the window Verify goes straight through: Nu México •••• 8912, sending 1 cent, the balance untouched",
+      );
+      const nuKey = verificationKey(nuClabe);
+      const nuSettled = await speiWebhook("estado", {
+        claveRastreo: nuKey,
+        estado: "LIQUIDADA",
+        fechaOperacion: operationDate,
+      });
+      check(nuSettled.status === 200, "the provider reports the cent settled, without the holder yet (signed webhook)");
+      await following.and(page.locator("[data-status=verifying]")).waitFor();
+      check(
+        (await following.getByTestId("verification-badge").textContent()) === "Verifying" &&
+          (await following.getByTestId("link-following-message").innerText()).includes(
+            "confirming who holds the account",
+          ),
+        "live: the cent arrived, and the bank is confirming who holds the account",
+      );
+      await shot(page, "link-verifying-desktop", { fullPage: false });
+      // Banxico's CEP names the holder: the client.
+      const nuCep = await speiWebhook("cep", {
+        claveRastreo: nuKey,
+        nombreBeneficiario: holderAsBank,
+        cuentaBeneficiario: nuClabe,
+        monto: "0.01",
+        fechaOperacion: operationDate,
+      });
+      check(nuCep.status === 200, "the CEP names the holder (signed webhook)");
+      await following.and(page.locator("[data-status=verified]")).waitFor();
+      const nuRow = linkedRows.filter({ hasText: "•••• 8912" });
+      await nuRow.waitFor();
+      check(
+        (await following.getByTestId("verification-badge").textContent()) === "Linked" &&
+          (await following.getByTestId("link-following-message").innerText()).includes(
+            "confirmed the account is in your name",
+          ) &&
+          (await nuRow.getAttribute("data-source")) === "verified" &&
+          /in your name/i.test(await nuRow.innerText()) &&
+          (await nuRow.getByTestId("linked-account-holder").innerText()) === holder,
+        "live: the holder is the client, so Nu México •••• 8912 is linked, In your name",
+      );
+      await shot(page, "link-linked-desktop", { fullPage: false });
+      await linkPanel.getByTestId("link-linked-action").click();
+      await linkPanel.waitFor({ state: "detached" });
+
+      // Mercado Pago, but the bank names someone else (sharing a name with the client, as people do): not
+      // linked, and the page never says whose it is.
+      const otherHolder = "MARIA FERNANDA OTRA PERSONA";
+      const mpClabe = "722969000123499991";
+      await linkedAdd.click();
+      await clabeField.fill(mpClabe);
+      await linkSubmit.click();
+      await following.and(page.locator("[data-status=sending]")).waitFor();
+      const mpSettled = await speiWebhook("estado", {
+        claveRastreo: verificationKey(mpClabe),
+        estado: "LIQUIDADA",
+        fechaOperacion: operationDate,
+        nombreBeneficiario: otherHolder,
+      });
+      check(mpSettled.status === 200, "the provider reports the cent settled, with another holder (signed webhook)");
+      await following.and(page.locator("[data-status=name_mismatch]")).waitFor();
+      const mismatch = flat(await following.innerText());
+      const listAfterMismatch = JSON.stringify(await asLinkClient("/api/v1/wealth/linked-accounts"));
+      check(
+        mismatch.includes("Mercado Pago •••• 9991") &&
+          (await following.getByTestId("verification-badge").textContent()) === "Not in your name" &&
+          mismatch.includes("not in your name, so it was not linked") &&
+          !/otra persona/i.test(await page.content()) &&
+          !/otra persona/i.test(listAfterMismatch) &&
+          (await linkedRows.count()) === 2,
+        "another holder: Mercado Pago •••• 9991 is not linked, and neither the page nor the API says whose it is",
+      );
+      await shot(page, "link-not-in-name-desktop", { fullPage: false });
+
+      // Santander: the bank returns the cent (no such account), so nothing confirms it.
+      await linkPanel.getByTestId("link-try-another").click();
+      await clabeField.waitFor();
+      check(
+        (await clabeField.inputValue()) === "" && (await clabeField.evaluate((el) => el === document.activeElement)),
+        "Try another CLABE empties the field and focuses it",
+      );
+      const santanderClabe = "014180655000000002";
+      await clabeField.fill(santanderClabe);
+      await linkSubmit.click();
+      await following.and(page.locator("[data-status=sending]")).waitFor();
+      const returnedCent = await speiWebhook("estado", {
+        claveRastreo: verificationKey(santanderClabe),
+        estado: "DEVUELTA",
+        causaDevolucion: 1,
+        fechaOperacion: operationDate,
+      });
+      check(returnedCent.status === 200, "the provider reports the cent returned (signed webhook)");
+      await following.and(page.locator("[data-status=failed]")).waitFor();
+      check(
+        flat(await following.innerText()).includes("Santander •••• 0002") &&
+          (await following.getByTestId("verification-badge").textContent()) === "Not verified" &&
+          (await following.getByTestId("link-following-message").innerText()).includes(
+            "couldn't confirm this account, so it was not linked",
+          ),
+        "the cent came back: Santander •••• 0002 is not verified, nor linked",
+      );
+      await linkPanel.getByTestId("link-close").click();
+      await linkPanel.waitFor({ state: "detached" });
+      const verificationRows = linkedSection.getByTestId("linked-verifications").getByTestId("verification-row");
+      await verificationRows.nth(1).waitFor();
+      check(
+        JSON.stringify(
+          await verificationRows.evaluateAll((rows) =>
+            rows.map((r) => r.querySelector("[data-testid=verification-badge]")?.getAttribute("data-status")),
+          ),
+        ) === JSON.stringify(["failed", "name_mismatch"]) &&
+          flat(await linkedLimits.innerText()).includes("2 of 3 accounts linked") &&
+          flat(await linkedLimits.innerText()).includes("2 of 5 verifications left in 24 hours"),
+        "the verifications that linked nothing stay listed with their badges, newest first; 2 of 3 accounts, 2 verifications left",
+      );
+      await shot(page, "linked-verifications-desktop", { fullPage: false });
+
+      // From Withdraw: link another account and send money to it straight away.
+      await withdrawOpen.click();
+      await accountOption.nth(1).waitFor();
+      check(
+        (await accountOption.count()) === 2 &&
+          flat(await accountOption.nth(1).innerText()).includes("Nu México") &&
+          /in your name/i.test(await accountOption.nth(1).innerText()) &&
+          (await withdrawDrawer.getByTestId("withdraw-verifications").getByTestId("verification-row").count()) === 2,
+        "Withdraw lists both linked accounts In your name, and the verifications that did not link one",
+      );
+      await withdrawDrawer.getByTestId("withdraw-link-another").click();
+      const drawerLink = withdrawDrawer.getByTestId("withdraw-step-link");
+      await drawerLink.getByTestId("link-clabe").waitFor();
+      check(
+        (await withdrawDrawer.getAttribute("data-step")) === "link" &&
+          (await withdrawDrawer.getByRole("heading", { level: 2 }).innerText()) === "Link a bank account",
+        "Link another bank account opens the link step inside Withdraw",
+      );
+      const bbvaClabe = "012180009876543215";
+      await drawerLink.getByTestId("link-clabe").fill(bbvaClabe);
+      await shot(page, "withdraw-link-desktop", { fullPage: false });
+      await drawerLink.getByTestId("link-submit").click();
+      const drawerFollowing = drawerLink.getByTestId("link-following");
+      await drawerFollowing.and(page.locator("[data-status=sending]")).waitFor();
+      // The provider's status notice can carry the holder itself: settled and confirmed at once.
+      const bbvaSettled = await speiWebhook("estado", {
+        claveRastreo: verificationKey(bbvaClabe),
+        estado: "LIQUIDADA",
+        fechaOperacion: operationDate,
+        nombreBeneficiario: holderAsBank,
+      });
+      check(
+        bbvaSettled.status === 200,
+        "the provider reports the cent settled with the client as holder (signed webhook)",
+      );
+      await drawerFollowing.and(page.locator("[data-status=verified]")).waitFor();
+      await drawerLink.getByTestId("link-linked-action").click();
+      await withdrawDrawer.getByTestId("withdraw-step-amount").waitFor();
+      check(
+        flat(await withdrawDrawer.getByTestId("withdraw-step-amount").innerText()).includes("To BBVA México •••• 3215"),
+        "Withdraw to it: the withdrawal goes on to the amount, to the account just linked",
+      );
+      await page.keyboard.press("Escape");
+      await withdrawDrawer.waitFor({ state: "detached" });
+
+      // Three accounts: no fourth until one is unlinked.
+      await linkedRows.nth(2).waitFor();
+      const linkedBlock = linkedSection.getByTestId("linked-block");
+      check(
+        (await linkedAdd.isDisabled()) &&
+          (await linkedBlock.getAttribute("data-block")) === "max_accounts" &&
+          (await linkedBlock.innerText()).includes("maximum of 3 linked accounts") &&
+          flat(await linkedLimits.innerText()).includes("3 of 3 accounts linked") &&
+          flat(await linkedLimits.innerText()).includes("1 of 5 verifications left in 24 hours"),
+        "with 3 accounts linked, Link a bank account waits, and says why: unlink one to add another",
+      );
+
+      // Unlink Nu México: asked first, then "Confirm it's you" names it (its window closed first, as
+      // five minutes would). For good: linking it again takes a new cent.
+      closeStepUpWindow();
+      const nuAccountId = (await asLinkClient("/api/v1/wealth/linked-accounts")).accounts.find(
+        (a) => a.clabe_last4 === "8912",
+      ).id;
+      await nuRow.getByTestId("linked-unlink").click();
+      const unlinkConfirm = nuRow.getByTestId("linked-unlink-confirm");
+      await unlinkConfirm.waitFor();
+      check(
+        flat(await unlinkConfirm.innerText()).includes("Unlink Nu México •••• 8912?") &&
+          flat(await unlinkConfirm.innerText()).includes("This is permanent"),
+        "Unlink asks first: for good, withdrawals on their way still arrive",
+      );
+      await shot(page, "linked-unlink-desktop", { fullPage: false });
+      expectFailure(`/api/v1/wealth/linked-accounts/${nuAccountId}/retire`);
+      await unlinkConfirm.getByTestId("linked-unlink-confirm-button").click();
+      const unlinkCheck = page.getByTestId("step-up-modal");
+      await unlinkCheck.getByTestId("step-up-password").waitFor();
+      const unlinkWaiting = flat(await unlinkCheck.getByTestId("step-up-action").innerText());
+      check(
+        unlinkWaiting.includes("Unlink Nu México •••• 8912") &&
+          unlinkWaiting.includes("Withdrawals can no longer go to it"),
+        `Unlink account asks to confirm it's you, naming the account (${unlinkWaiting})`,
+      );
+      await unlinkCheck.getByTestId("step-up-password").fill(password);
+      await unlinkCheck.getByTestId("step-up-submit").click();
+      await unlinkCheck.waitFor({ state: "detached" });
+      await linkedSection.getByTestId("linked-notice").waitFor();
+      await linkedRows.nth(2).waitFor({ state: "detached" });
+      const linkedAfter = await asLinkClient("/api/v1/wealth/linked-accounts");
+      check(
+        (await linkedSection.getByTestId("linked-notice").innerText()) ===
+          "Nu México •••• 8912 was unlinked. Withdrawals can no longer go to it." &&
+          (await nuRow.count()) === 0 &&
+          (await linkedAdd.isEnabled()) &&
+          linkedAfter.accounts.map((a) => a.clabe_last4).join(",") === "1234,3215",
+        "unlinked: Nu México •••• 8912 leaves the list and the API, and Link a bank account is back",
+      );
+      check(
+        (await asLinkClient("/api/v1/vault")).balance.available_cash === cashBeforeLinking,
+        "four cents sent and the client's balance never moved: each came from the institution's operating account",
+      );
+
+      // On a phone: the section fits.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await linkedSection.scrollIntoViewIfNeeded();
+      check(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        "on a phone the linked accounts fit the width",
+      );
+      await shot(page, "linked-accounts-phone", { fullPage: false });
+      await page.setViewportSize({ width: 1440, height: 1000 });
+
+      // Each step is in the security log: started and unlinked from this device, the bank's answers
+      // without a device or an IP.
+      await mainNav(page).getByRole("link", { name: "Security", exact: true }).click();
+      await page.waitForURL("**/dashboard/security");
+      const bankEvents = page.getByTestId("security-event").filter({ hasText: "Bank account" });
+      await bankEvents.nth(8).waitFor();
+      const bankLog = await bankEvents.evaluateAll((rows) =>
+        rows
+          .slice(0, 9)
+          .map((r) => [
+            r.getAttribute("data-kind"),
+            (r.innerText.match(/Ending in \d{4}/) ?? [""])[0],
+            r.innerText.includes("This device"),
+            r.innerText.includes("· IP"),
+          ]),
+      );
+      check(
+        isDeepStrictEqual(bankLog, [
+          ["CUENTA_VINCULADA_RETIRADA", "Ending in 8912", true, true],
+          ["CUENTA_VINCULADA", "Ending in 3215", false, false],
+          ["CLABE_VERIFICACION_INICIADA", "Ending in 3215", true, true],
+          ["CLABE_VERIFICACION_RECHAZADA", "Ending in 0002", false, false],
+          ["CLABE_VERIFICACION_INICIADA", "Ending in 0002", true, true],
+          ["CLABE_VERIFICACION_RECHAZADA", "Ending in 9991", false, false],
+          ["CLABE_VERIFICACION_INICIADA", "Ending in 9991", true, true],
+          ["CUENTA_VINCULADA", "Ending in 8912", false, false],
+          ["CLABE_VERIFICACION_INICIADA", "Ending in 8912", true, true],
+        ]),
+        `the security log has every step, newest first: started and unlinked here, the bank's answers without a device (${JSON.stringify(bankLog)})`,
+      );
+      check(
+        !TRACKER_TIP_OFF.test(await page.getByTestId("security-log").innerText()),
+        "the security log never tips anything off",
+      );
+      await openTab(page, "Account");
+      await page.getByTestId("linked-accounts").waitFor();
+      check(
+        !TRACKER_TIP_OFF.test(await page.getByTestId("linked-accounts").innerText()),
+        "the linked accounts never tip anything off",
+      );
 
       // ---------------------------------------------------------------------
       // Pesos and dollars (roadmap item 6): the live quote and its spread, a

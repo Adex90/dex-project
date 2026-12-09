@@ -294,7 +294,7 @@ function ClabeGroups({
   recognized: boolean;
 }) {
   return (
-    <div aria-hidden className="mt-2 grid grid-cols-[3fr_3fr_11fr_2fr] gap-1" data-testid="link-groups">
+    <div aria-hidden className="mt-2 grid grid-cols-[3fr_3fr_9fr_3fr] gap-1" data-testid="link-groups">
       {GROUPS.map((group) => {
         const part = digits.slice(group.from, group.to);
         const full = part.length === group.to - group.from;
