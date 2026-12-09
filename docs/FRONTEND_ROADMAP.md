@@ -746,9 +746,12 @@ what the module waits on. They do not change its scope.
     the neutral copy, held for open orders), its movements, trades,
     positions and content hash. Both carry the reserve seal: the first
     Proof of Reserve snapshot that covers them (100.00% backed, Merkle root,
-    anchors), or pending until one does. Print / Save as PDF prints a paper
-    copy in normal flow (every hash in full); Download (.json) saves the
-    document as served. `?id=` opens one directly.
+    anchors), or pending until one does. Download PDF saves the server's
+    copy (since migration 0033: deterministic, with the SHA-256 of the
+    document's JSON and the reserve seal printed on it) and shows its
+    digest; Print / Save as PDF prints a paper copy in normal flow (every
+    hash in full); Download (.json) saves the document as served. `?id=`
+    opens one directly.
   - The contract (README "Document Inbox"): `GET /api/v1/wealth/documentos`
     and `GET /api/v1/wealth/documentos/{id}`, derived on every read from
     `mercado.ordenes` and the IFPE ledger, so an issued document never
@@ -759,9 +762,9 @@ what the module waits on. They do not change its scope.
     account's balance, the download compared with the API, the printed page
     and both PDFs) and the AML e2e (a frozen client's statement and pages
     carry no tipping-off words).
-  - Left: server-side PDF generation with a digital signature (today the
-    browser prints), closed months materialized once instead of derived on
-    every read, and the SAT's CFDI for interest (module 26).
+  - Left: a digital signature on the server's PDFs (unsigned today;
+    DEPLOYMENT.md §12, risk 29), closed months materialized once instead of
+    derived on every read, and the SAT's CFDI for interest (module 26).
 - [x] **25. Legal Beneficiaries** (Assigning heirs and succession percentages)
   - The Beneficiaries page, `/dashboard/beneficiaries`
     (`components/beneficiaries/`): up to five people with their full legal
@@ -802,15 +805,17 @@ what the module waits on. They do not change its scope.
     - Realized gains and withholding for the selected fiscal year (the
       Mexico City calendar year; the current one to date): gross sales, the
       average cost they released, the net result, fixed-term interest in
-      the year it was paid, ISR withheld, and an ISR preview from the year's
-      published rates (0.90% a year on fixed-term capital by days held in
-      2026, 0.50% in 2025; 10% of the year's net gain on equities and
-      funds; commodities and fixed income go to the annual return), with
-      each asset's treatment.
+      the year it was paid, the ISR the SOFOM withheld when it paid it
+      (since migration 0033), and an ISR preview from the year's published
+      rates (0.90% a year on fixed-term capital by days held in 2026, 0.50%
+      in 2025, for contracts paid gross before 0033; 10% of the year's net
+      gain on equities and funds; commodities and fixed income go to the
+      annual return), with each asset's treatment.
     - Certificates and export: the accounting CSV (RFC 4180), parsed and
       reconciled to the unit with a fresh summary before it is saved, and a
       printable Constancia de Retenciones preview, in the Document Inbox's
-      frame and paper style.
+      frame and paper style, with its PDF from the server (Download PDF,
+      migration 0033).
   - The contract (migration 0021, README "Tax Center"):
     `GET /api/v1/wealth/impuestos?year=`,
     `POST /api/v1/wealth/impuestos/w8ben` and
@@ -823,9 +828,8 @@ what the module waits on. They do not change its scope.
     the CSV reconciled and identical to the API's, the Constancia printed
     to PDF) and the AML e2e (a frozen client's Tax Center and its reads).
   - Left: the CFDI de Retenciones itself (a PAC, the fiscal stamp, real
-    interest with the INPC), withholding ISR on fixed-term interest at
-    payment, the W-8BEN-E for business accounts, and dividend equivalents
-    once corporate actions exist (module 27).
+    interest with the INPC), the W-8BEN-E for business accounts, and
+    dividend equivalents once corporate actions exist (module 27).
 - [ ] **27. Corporate Actions UI** (Proxy voting, DRIP elections)
 - [x] **28. Cryptographic Solvency Explorer** (Merkle tree leaf node auditor)
   - The Reserve tab (`components/reserve/`), in three parts. The published
