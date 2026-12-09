@@ -1,0 +1,588 @@
+# Synthetic Capital: Technical Specification
+
+**Scope.** This is a read-only audit of branch `claude/wonderful-newton-jo2uqk` at `2d3f465`, the head of [Adex90/dex-project#45](https://github.com/Adex90/dex-project/pull/45), dated 2026-12-09.
+
+**CI.** All 50 check runs on `2d3f465` pass:
+- 49 GitHub Actions checks: 44 from `ci.yml`, including `CI result`, and 5 from `security.yml`, including `Security result`;
+- Vercel's check run, and the Vercel commit status.
+
+The PR is mergeable (`clean`), has no reviews or review comments, and is not merged.
+
+**Sources.**
+- The code: `migrations/`, `backend/`, `frontend/`, `terraform/`, `docker-compose.yml` and `.github/workflows/`.
+- The PostgreSQL catalog of a database freshly migrated through `0034`.
+- `README.md`, `DEPLOYMENT.md` and `docs/FRONTEND_ROADMAP.md`.
+
+Nothing in the repository was changed for this document. The monorepo also hosts the separate StrawberrySwap project (`strawberryswap/`). It appears here only where it shares the CI pipeline.
+
+---
+
+## 1. System Overview & Tech Stack
+
+**What it is.** Synthetic Capital is a 100 %-reserve bank for Mexico (the Rothbardian model). It has three legal compartments, kept apart in separate schemas, roles and ledgers.
+
+| Compartment | What it does | Rule the database enforces |
+|---|---|---|
+| **IFPE** (sight vault, e-money, SPEI) | Deposits, withdrawals, transfers, USD custody | Client liabilities equal the liquid reserve in custody at every COMMIT (`SC_RESERVA_100`, a deferred constraint trigger). Vault money is never lent. |
+| **SOFOM** (credit) | Fixed-term mutuum contracts and loans | A loan is disbursed only if fully funded by mutuums that mature on or after it (`SC_CALCE_PLAZOS`, `SC_FONDEO_INCOMPLETO`). There is no early withdrawal. |
+| **Market** (synthetic instruments) | Market, limit and stop orders, savings plans | Each order is paired with its IFPE cash movement. Positions replay their hash-chained ledger. Every position is in each reserve cut. |
+
+**Around the compartments:**
+- KYC and onboarding.
+- An AML/CFT (PLD/FT) engine.
+- A Proof of Reserve made of Merkle sum trees, which the client's browser verifies.
+- A real-time vault channel over WebSocket.
+- Two staff consoles: compliance (`/admin/aml`) and operations (`/admin/operaciones`).
+
+### 1.1 Versions and key dependencies (locked)
+
+| Layer | Version and pins |
+|---|---|
+| **PostgreSQL** | **16**. Compose: `postgres:16.15-alpine` pinned by digest (`sha256:0cefaabd…`). AWS: RDS PostgreSQL `16` (minor upgrades automatic), Multi-AZ, `db.m7g.large`, 100 → 1000 GB autoscaling, 35-day point-in-time recovery, reached through RDS Proxy over TLS. CI: `postgres:16` service containers. |
+| **Rust backend** | Crate `synthetic-capital-backend` 0.1.0, edition 2021, MSRV `1.80`. CI toolchain `1.97`. Docker builder `rust:1.97.1-slim-trixie`, runtime `gcr.io/distroless/cc-debian13:nonroot` (uid 65532). About 44.9 k lines in `src/`. |
+| Rust crates (from `Cargo.lock`) | axum 0.8.9 (`macros`, `ws`) · hyper 1.12.0 and hyper-util 0.1 (own HTTP/1.1 server) · tokio 1.54.1 · tower 0.5 and tower-http 0.6.11 · tower_governor 0.8.0 and governor 0.10.4 (GCRA) · sqlx 0.8.6 (postgres, rustls, migrate, uuid, chrono, rust_decimal, json) · **rust_decimal 1.43.0** (`serde-with-str`) · serde 1.0.230 and serde_json (`raw_value`) · jsonwebtoken 9.3.1 (HS256) · argon2 0.5.3 · totp-rs 5.7.2 · aes-gcm 0.10.3 · ring 0.17.14 · sha2 0.10.9 · hmac 0.12.1 · subtle 2 · zeroize 1 · pdf-writer 0.15.0 · qrcodegen 1 · chrono 0.4.45 · uuid 1.28.0 · unicode-normalization 0.1. Dev only: tokio-tungstenite 0.29. |
+| **Next.js frontend** | next **15.5.29** (App Router) · react and react-dom 19.3.0 · zustand 5.0.15 · typescript 5.9.3 · tailwindcss and @tailwindcss/postcss 4.3.3 · eslint 9.39.5 and eslint-config-next 15.5.29 · lucide-react 1.55.0 · geist 1.7.2. `overrides`: postcss 8.5.30. Node `>=22.18`. Unit tests run on `node --test` with native type stripping. Build image `node:22.23.4-trixie-slim`, runtime `gcr.io/distroless/nodejs22-debian13:nonroot`. |
+| **docker-compose.yml** (single hardened host) | Services: `db` (postgres 16.15-alpine), the one-shot `migrate` job, `backend`, `frontend`, `nginx` (1.30.7-alpine, digest-pinned). Only nginx publishes ports (80 and 443). Internal networks: `web`, `api`, `data`, and `egress` (internal by default). Containers are read-only, `cap_drop: ALL`, `no-new-privileges`, non-root (uids 65532, 70 and 101), with CPU, memory and PID limits. Secrets are files read through `NAME_FILE`. |
+| **Terraform** (AWS reference) | `required_version >= 1.10.0` (CI uses 1.16.7). Providers: hashicorp/aws `~> 6.70`, random `~> 3.7`, http `~> 3.5`. Files: `vpc`, `rds`, `ecs` (Fargate), `alb` (TLS 1.3 policy), `waf`, `kms` (customer keys, yearly rotation), `ecr`, `secrets`, `logs`, `bastion` (Session Manager only), `security_groups`. Region `mx-central-1`. |
+| **CI** (GitHub Actions) | `ci.yml` has 15 jobs, including a 29-way SQL-suite matrix and a 2-way Docker matrix, gated by `ci-ok`. `security.yml` has 4 jobs: lockfiles, third-party image list, a per-image matrix, and `security-ok`. Pins: Trivy v0.76.0, tflint v0.64.0, Terraform 1.16.7, hadolint v2.14.0, shellcheck v0.11.0, actionlint 1.7.12 and cargo-audit 0.22.2. The last four are downloads checked against a pinned SHA-256. Playwright 1.56.1 is pinned in `.github/e2e-tools`. Actions used: checkout@v7, setup-node@v7, upload-artifact@v7, docker/build-push-action@v7, trivy-action@v0.36.0. StrawberrySwap jobs (Foundry v1.7.1, three Rust crates, Python, Go) run in the same workflow. |
+
+### 1.2 Core architectural rules
+
+1. **10⁻⁸ precision, never floats.**
+   - Amounts are `NUMERIC(18,8)` (85 columns) and aggregates `NUMERIC(20,8)` (19 columns). AML sums use `NUMERIC(24,8)` and cut asset totals `NUMERIC(28,8)`.
+   - Rust uses `rust_decimal` and serializes amounts as strings. A JSON number is rejected with 400, and SPEI webhook amounts are read from the raw JSON text.
+   - The browser uses `BigInt` units of 10⁻⁸ (`lib/decimal.ts`).
+   - Merkle leaves commit balances as big-endian u128 integers in units of 10⁻⁸.
+2. **A double-entry, hash-chained ledger.**
+   - Every IFPE movement is one row of `ifpe.transacciones` that names both of its legs.
+   - A CHECK fixes the legs for each of the 13 types:
+     - `DEPOSITO`: the reserve leg and the destination account.
+     - `RETIRO`: the source account and the reserve leg.
+     - `TRANSFERENCIA`: account to account.
+     - `RETENCION` and `LIBERACION_RETENCION`, `COMPROMISO_ORDEN` and `LIBERACION_ORDEN`: within the same account.
+     - `TRASPASO_A_SOFOM` and `RETORNO_DE_SOFOM`, `COMPRA_MERCADO` and `VENTA_MERCADO`, `COMPRA_DIVISAS` and `VENTA_DIVISAS`: the account leg and the reserve leg, plus `ref_movimiento_espejo` pointing to the mirror entry in the SOFOM, market or dollar ledger.
+   - The database assigns `secuencia`, `hash_anterior` and `tx_hash` (SHA-256 of a canonical payload), and keeps the head in `*_ledger_cabeza`.
+   - Balances are shadows (`saldos_ledger`, `reserva_ledger`, `caja_ledger`, `creditos_ledger`, `saldos_divisas_ledger`) written only by the ledger's insert triggers.
+   - Deferred triggers reject at COMMIT any balance the ledger does not justify (`SC_SALDO_SIN_LEDGER`) and any break of Σ liabilities = reserve, in MXN and in USD.
+   - The backend re-derives the hash chain independently (`ledger/hash.rs`), and the chain audit replays every balance.
+3. **Fail-closed gates outside `MODO_DEMO`.** Each simulator works only with `MODO_DEMO=true`. Without it:
+   - `POST /ifpe/depositos/simulados` answers 404.
+   - The biometric provider is `ProveedorNoConfigurado`: onboarding answers 503, and the database refuses simulated results.
+   - Password-reset email is neither sent nor logged.
+   - Linking a bank account answers 503 `VINCULACION_NO_DISPONIBLE` before any write unless a real gateway and operating account are configured. The database refuses `VERIFICADA` from the simulated gateway (`SC_VERIFICACION_CLABE_SIMULADA`) and withdrawals to demo accounts.
+   - Simulated-price assets are neither listed, quoted nor traded.
+   - A simulated FX rate is not operable; a conversion needs an `ORACULO` quote.
+   - Demo compliance officers are never bootstrapped.
+   - Payments to third parties are off unless `SPEI_TRANSFERENCIAS_TERCEROS=true`.
+
+   Startup also refuses to boot on bad configuration:
+   - weak or sample `JWT_SECRET` values (fewer than 32 characters, example values, or too little variety);
+   - a missing `MFA_CLAVE_CIFRADO`;
+   - a WebAuthn RP ID or origin that does not match;
+   - both `NAME` and `NAME_FILE` set.
+4. **The database is the final arbiter.** The rules live in triggers, deferred constraint triggers, CHECKs, per-role grants and RLS. The backend checks them again.
+   - Every business transaction starts with `SET LOCAL ROLE <sc_role>` in `db.rs`. A test enforces that `db.rs` is the only caller of `pool.begin()`.
+   - The application login `sc_app` is `NOINHERIT` and has no privileges of its own.
+5. **API contract.**
+   - `deny_unknown_fields` on every body and query.
+   - One error envelope: `{"error":{"codigo","mensaje"}}`.
+   - Business rules answer 422. An invariant violation answers 500 `INTEGRIDAD` and is logged at ERROR.
+   - Every money movement takes a `clave_idempotencia` of 8 to 64 characters: 201 for a new operation, 200 for a replay, 409 for the same key with different data.
+   - Languages: client JSON in English, operator and compliance JSON in Spanish, identifiers and comments in Spanish.
+
+---
+
+## 2. Database Architecture (Migrations `0001`–`0034`)
+
+**Size:**
+- 34 sqlx migrations (`0001` is approved and immutable).
+- 98 tables and 7 views in 5 business schemas, plus `nucleo` (shared functions only) and `public._sqlx_migrations`.
+- 330 user triggers.
+- 98 RLS policies on 38 tables.
+- 208 distinct `SC_*` error codes.
+
+### 2.1 Migrations
+
+| # | Purpose |
+|---|---|
+| 0001 | Initial schema. `ifpe` and `sofom` with the 100 % reserve (deferred `SC_RESERVA_100`), mutuum funding and maturity matching, append-only SHA-256-chained ledgers. Roles `sc_ifpe`, `sc_sofom`, `sc_puente` and `sc_auditor`. `kyc.clientes` and `kyc.credenciales`. |
+| 0002 | Identity, SOFOM capital, Proof-of-Reserve leaves (`ifpe.cortes_reserva_hojas`). Role `sc_kyc`. |
+| 0003 | Hardening after adversarial review: SOFOM liquidity, write-offs absorbed by capital, value dates (no back-dating), collections (`sofom.cobros`). |
+| 0004 | Balances bound to the ledger (shadow tables, `SC_SALDO_SIN_LEDGER`) and integrity of reserve cuts (anchors, leaf hashes). |
+| 0005 | SPEI (STP/Banxico): assigned CLABEs, outbound and inbound tables, quarantine, corrections, reconciliation view. Role `sc_spei`. |
+| 0006 | Digital onboarding and biometric KYC (`kyc_perfiles`, biometric audit, history, parameters). Role `sc_kyc_verificador`. |
+| 0007 | KYC hardening: identity conflicts, attempts, an identity frozen once verified. |
+| 0008 | SPEI hardening: resolutions, incidents, voids, discards, the review view. |
+| 0009 | AML/PLD in the database: the `aml` schema (17 tables and `v_historial_pld`), the freeze guard, four-eyes, a sealed and chained audit log, UIF reports. Roles `sc_aml` and `sc_auditor_pld`. `ifpe.retenciones_operador`. |
+| 0010 | TOTP second factor (AES-GCM-encrypted secrets, replay step) and password reset (SHA-256-hashed tokens). `kyc.eventos_autenticacion`. Role `sc_auth`. |
+| 0011 | Row-level security per client: role `sc_cliente`, keyed on `nucleo.cliente_actual()`. |
+| 0012 | Real-time vault: a version per account and `LISTEN/NOTIFY` on channel `sc_boveda`. |
+| 0013 | Market: assets, hash-chained orders, positions. Role `sc_mercado`. |
+| 0014 | Market catalog (the explorer). |
+| 0015 | Limit and stop orders: committed cash and units (`mercado.ordenes_pendientes`). |
+| 0016 | Linked accounts, the withdrawal whitelist in the client's own name (`ifpe.titular_coincide`). |
+| 0017 | KYC declarations (occupation, source of funds, PEP) and acceptance of the agreements' version. |
+| 0018 | Market positions in the reserve cut: one Merkle sum tree per asset (`cortes_reserva_activos`, `cortes_reserva_posiciones`). |
+| 0019 | Per-device sessions (`kyc.sesiones`), security preferences, the append-only security log. |
+| 0020 | Legal beneficiaries: chained versions (`SC-BENEF-v1`) that sum to exactly 100 %. |
+| 0021 | Tax Center: W-8BEN versions (`SC-W8BEN-v1`) and one immutable fiscal-parameters row per year. |
+| 0022 | Step-up window `kyc.sesiones.step_up_valido_hasta`, set only by the database. |
+| 0023 | Savings plans (DCA) and their immutable event trail. |
+| 0024 | Watchlist and price alerts. |
+| 0025 | SPEI clarifications and `ifpe.nota_neutral` (client-facing text rule). |
+| 0026 | Vault notices on every SPEI state change. |
+| 0027 | Passkeys (WebAuthn credentials, challenges, user handles) and recovery codes (8 hashed codes per set). |
+| 0028 | Notification Center (`kyc.v_notificaciones`, read state, 90-day horizon). |
+| 0029 | Investor profile (`SC-PERFIL-v1`, chained versions) and the activity view `ifpe.v_actividad`. |
+| 0030 | USD custody and MXN↔USD conversion: 12 tables, including the dollar ledger, quotes, conversions and cut trees. Role `sc_divisas`. |
+| 0031 | Corporate events calendar (`mercado.eventos_corporativos`). |
+| 0032 | Operations console: the immutable staff trail on clarifications (`ifpe.aclaraciones_pasos`) and a neutral KYC rejection reason. |
+| 0033 | The complete client-text rule (risk 56) and ISR withholding on mutuum interest (`sofom.isr_retenido`, `sofom.v_isr_por_enterar`; risk 31). |
+| 0034 | CLABE verification by a 1-cent SPEI and the CEP's holder (`ifpe.verificaciones_clabe`), the activation rule, audit events. |
+
+### 2.2 Schemas and core tables
+
+| Schema | Tables / views | Core tables |
+|---|---|---|
+| `nucleo` | functions only | `cliente_actual()`, `sha()`, `hash_genesis()`, `campo()`, `clabe_valida()`, `epoch_micros()`, `mover_sombra()`, `fn_ledger_inmutable()`, `fn_verificar_saldo_vs_ledger()`, `fn_tocar_actualizado_en()` |
+| `kyc` | 22 / 1 | `clientes`, `credenciales` (Argon2 hash, encrypted TOTP), `kyc_perfiles`, `kyc_historial`, `kyc_auditoria_biometrica`, `kyc_conflictos_identidad`, `parametros`, `parametros_fiscales`, `sesiones`, `preferencias_seguridad`, `eventos_autenticacion`, `designaciones_beneficiarios` and `beneficiarios`, `formularios_w8ben`, `usuarios_webauthn`, `credenciales_webauthn`, `desafios_webauthn`, `lotes_recuperacion`, `codigos_recuperacion`, `notificaciones_leidas`, `perfiles_inversionista`, `alertas_pld` (legacy); view `v_notificaciones` |
+| `ifpe` | 37 / 4 | `cuentas`, `transacciones` and `ledger_cabeza`, `saldos_ledger`, `reserva_custodia` and `reserva_ledger`, `estado_reserva`, `cortes_reserva` with `_hojas`, `_activos`, `_posiciones`, `_divisas`, `_hojas_divisas`; `clabes_asignadas`, `spei_inbound`, `spei_outbound`, `spei_cuarentena`, `spei_correcciones`, `spei_anulaciones`, `spei_descartes`, `spei_incidentes`, `spei_resoluciones`; `cuentas_vinculadas`, `verificaciones_clabe`, `aclaraciones_spei` and `aclaraciones_pasos`, `retenciones_operador`; USD: `cuentas_divisas`, `transacciones_divisas` and `ledger_divisas_cabeza`, `saldos_divisas_ledger`, `reserva_divisas` and `reserva_divisas_ledger`, `estado_reserva_divisas`, `tasas_cambio`, `cotizaciones_divisas`, `conversiones_divisas`. Views: `v_hojas_reserva`, `v_spei_conciliacion`, `v_spei_en_revision`, `v_actividad` |
+| `mercado` | 10 / 0 | `activos`, `ordenes` and `ledger_cabeza`, `posiciones`, `ordenes_pendientes`, `planes_ahorro` and `eventos_plan`, `watchlist`, `alertas_precio`, `eventos_corporativos` |
+| `sofom` | 12 / 1 | `cuentas`, `caja` and `caja_ledger`, `contratos_mutuo` (`hash_terminos`), `creditos` and `creditos_ledger`, `asignaciones_fondeo`, `cobros`, `transacciones` and `ledger_cabeza`, `saldos_ledger`, `isr_retenido`; view `v_isr_por_enterar` |
+| `aml` | 17 / 1 | `parametros`, `reglas_riesgo`, `propuestas_cambio` (four-eyes rule changes), `evaluaciones` and `alerta_evaluaciones`, `alertas`, `congelamientos`, `retenciones`, `solicitudes_levantamiento` (four-eyes unfreeze), `operaciones_relevantes`, `notificaciones`, `acciones`, `bitacora`, `sellos_bitacora`, `verificaciones_bitacora`, `monitoreo_estado`, `monitoreo_fallos`; view `v_historial_pld` |
+
+### 2.3 Least-privilege roles
+
+- All 13 `sc_*` roles are `NOLOGIN`, without `BYPASSRLS` and without superuser rights.
+- The service logs in as `sc_app`:
+  - `LOGIN NOINHERIT`, granted 12 roles `WITH INHERIT FALSE, SET TRUE`, so it acts only through `SET LOCAL ROLE`;
+  - its password is a SCRAM-SHA-256 verifier computed by the backend;
+  - `migrar` refuses the grant if `sc_app` is the owner, a superuser, has `CREATEROLE`, `CREATEDB`, `REPLICATION` or `BYPASSRLS`, or inherits any `sc_*` role.
+- The schema owner is not a superuser (`deploy/postgres/10-schema-owner.sh`) and is used only by the one-shot `migrar` and DBA break-glass.
+
+| Role | Scope |
+|---|---|
+| `sc_ifpe` | IFPE engine: accounts, ledger, reserve, SPEI orders |
+| `sc_sofom` | Credit: loans, funding assignments, collections, write-offs |
+| `sc_puente` | IFPE → mutuum bridge. Exclusive `TRASPASO_A_SOFOM` and `RETORNO_DE_SOFOM`; no privileges on loans. |
+| `sc_auditor` | Proof of Reserve and ledger audit reads (also `/tablero`, `/reserva/prueba`); **no access to `aml`** |
+| `sc_kyc` / `sc_kyc_verificador` | Onboarding capture (only while `PENDIENTE`) / verdicts |
+| `sc_spei` | SPEI webhooks and dispatcher |
+| `sc_aml` | Compliance console and batch monitor; every function re-checks the officer's role |
+| `sc_auditor_pld` | Optional external job that may only run `aml.verificar_bitacora()`; never granted to `sc_app` |
+| `sc_auth` | Credentials, TOTP, sessions, passkeys, recovery codes |
+| `sc_cliente` | A client's own reads, `SELECT` only, under RESTRICTIVE RLS |
+| `sc_mercado` | Market orders. In the IFPE ledger it may write only the 4 market movement types (`tx_mercado_exclusivo`). |
+| `sc_divisas` | FX quotes and conversions. Exclusive `COMPRA_DIVISAS` and `VENTA_DIVISAS`. |
+
+### 2.4 Row-level security (RLS)
+
+- **Key.** `nucleo.cliente_actual()` = `nullif(current_setting('sc.cliente_actual', true), '')::uuid`. It is transaction-local and written by the backend in the same transaction as `SET LOCAL ROLE sc_cliente`.
+- **Policy pattern.** There are 98 policies on 38 tables:
+  - 34 RESTRICTIVE `solo_del_cliente` policies for `sc_cliente`, comparing `cliente_id` (or the owning account or designation) to `cliente_actual()`;
+  - 29 PERMISSIVE `por_privilegios` policies (`true`), so grants decide for the service roles;
+  - command-specific policies for the rest.
+- **Command-specific policies:**
+  - `*_alta_con_kyc` (INSERT only when `ifpe.kyc_permite_movimiento(...)` allows it);
+  - `tx_mercado_exclusivo`, `tx_puente_exclusivo` and `tx_divisas_exclusivo` (movement types reserved to one role);
+  - `step_up_con_ventana` (`STEP_UP_VERIFICADO` only for a live session with an open window);
+  - `baja_desde_sesion` (an account is unlinked only with a session);
+  - `solo_eventos_{kyc,ifpe,spei}` and `credenciales_con_su_cambio` (each role writes only its own security events);
+  - `perfiles_captura` and `perfiles_dictamen` (KYC capture versus verdict);
+  - `solo_fuera_del_horizonte` (read-state cleanup).
+- **RLS is not FORCEd.** The owner bypasses it; service roles own nothing.
+- **Tests.** `tests/db/0011_rls_por_cliente.sql`, `backend/tests/rls.rs`.
+
+### 2.5 Hash chains and append-only tables
+
+- **Money ledgers.** These four are `secuencia` + `hash_anterior` + `tx_hash CHAR(64)` with a head in `*_ledger_cabeza.ultimo_hash`, computed in SQL and re-verified in Rust:
+  - `ifpe.transacciones`
+  - `ifpe.transacciones_divisas`
+  - `mercado.ordenes`
+  - `sofom.transacciones`
+- **Versioned client records** (`hash` + `hash_anterior`, recomputed on every read, and in the browser for the investor profile):
+  - `kyc.designaciones_beneficiarios` (`SC-BENEF-v1`)
+  - `kyc.formularios_w8ben` (`SC-W8BEN-v1`)
+  - `kyc.perfiles_inversionista` (`SC-PERFIL-v1`)
+- **AML audit log.**
+  - `aml.bitacora.hash_contenido` rows are sealed in batches into `aml.sellos_bitacora`, each seal holding `hash_lote` and `hash_anterior`.
+  - `aml.verificar_bitacora()` re-verifies the log; the runs are recorded in `aml.verificaciones_bitacora`.
+  - In the e2e run it reported `{"filas":105,"sellos":1,"valido":true}`.
+- **Reserve cuts.** `ifpe.cortes_reserva` anchors `(secuencia_ledger, hash_ledger)` and `hash_mercado`, which must equal the live heads and never move back. Leaf tables carry `hoja_hash` (cash, positions, currencies). Contract terms carry `sofom.contratos_mutuo.hash_terminos`.
+- **Immutability guards.**
+  - `fn_ledger_inmutable` (100 triggers) and `fn_bitacora_inmutable` guard 57 tables. They block UPDATE, DELETE and TRUNCATE, or allow only named columns, such as a session's last use.
+  - Covered: every ledger, cut and leaf table, SPEI record, AML evidence, security event, passkey, recovery code, beneficiary and W-8BEN version, clarification step, CLABE verification and linked account. Linked accounts are retired, never deleted.
+
+### 2.6 Key triggers and constraints
+
+- **Deferred constraint triggers** (checked at COMMIT):
+  - `trg_ifpe_reserva_100` and `trg_ifpe_reserva_divisas_100` (the reserve equation in each currency);
+  - `*_saldo_ledger` and `trg_ifpe_sombra_*` (balances equal their ledger);
+  - `trg_ifpe_cuentas_comprometido_*` (held cash equals pending orders);
+  - `trg_cortes_{hojas,posiciones,divisas}_completas` (a cut contains exactly the live leaves);
+  - `trg_spei_*_ledger` (every SPEI record is paired with its ledger movement);
+  - `trg_ifpe_tx_mercado_ligado` and `trg_ifpe_tx_compromiso_ligado` (order ↔ movement pairing);
+  - `trg_ifpe_tx_zz_aml_*` and `trg_ifpe_cuentas_zz_aml_*` (AML holds and mirrors).
+- **Other notable triggers:**
+  - `fn_encadenar_tx` (hash chaining);
+  - `fn_aplicar_tx_a_sombras` (shadow balances);
+  - `fn_verificar_liquidez` (SOFOM cash covers unlent principal);
+  - `fn_fecha_valor_hoy` (no back-dating);
+  - `aml.fn_despacho_retenido` (a frozen client's SPEI order is silently never claimed for dispatch);
+  - `fn_avisar_boveda_*` (`NOTIFY sc_boveda`);
+  - `fn_auditar_*` (security-log events written in the same transaction);
+  - `fn_proteger_*` (AML evidence immutability);
+  - `fn_pld_legado` (the pre-0009 `kyc.alertas_pld` is read-only history).
+- **Representative error codes:**
+  - money: `SC_RESERVA_100`, `SC_CALCE_PLAZOS`, `SC_FONDEO_INCOMPLETO`, `SC_SALDO_SIN_LEDGER`, `SC_LIQUIDEZ_MUTUOS`, `SC_MUTUO_RETIRO_ANTICIPADO`;
+  - cuts: `SC_CORTE_INVALIDO`, `SC_CORTE_INCOMPLETO`;
+  - client and AML: `SC_OPERACION_NO_DISPONIBLE`, `SC_CUENTA_CONGELADA`, `SC_KYC_NO_VERIFICADO`, `SC_AML_AUTORESOLUCION`;
+  - authentication: `SC_STEP_UP_REQUERIDO`, `SC_SOLO_CLIENTES`;
+  - CLABE verification: `SC_VERIFICACION_CLABE_SIMULADA`, `SC_CUENTA_VINCULADA_PROPIA`;
+  - market and tax: `SC_MERCADO_CERRADO`, `SC_ISR_TASA_NO_PUBLICADA`.
+
+---
+
+## 3. Backend API & Workers (`backend/src/`)
+
+### 3.1 Process
+
+- **Binary `synthetic-capital`:**
+  - `servir` (the default) serves HTTP;
+  - `migrar` runs the one-shot migrations, bootstrap and the `sc_app` login, then exits 0 or 1;
+  - `salud [vivo|listo]` is a std-only probe for the distroless `HEALTHCHECK`.
+- **HTTP server.** hyper HTTP/1.1, not `axum::serve`, so it can enforce:
+  - a header deadline of 10 s, a body deadline of 15 s and a whole-request deadline of 30 s;
+  - at most 512 connections (also the per-task WebSocket cap);
+  - graceful shutdown within 20 s;
+  - a 64 KB body limit, except KYC up to 12 MB.
+- **Per-IP rate limits** (`routes/limites.rs`, GCRA, per task, behind the edge's own limits):
+  - `auth`: 5/min, burst 10;
+  - `kyc`: 4/min, burst 4;
+  - `api`: 600/min, burst 50;
+  - `webhook`: 3000/min, burst 200;
+  - over the limit: 429 `REINTENTAR` with `Retry-After`;
+  - the key is the last `X-Forwarded-For` hop, and an IPv6 address counts by its /64.
+- **Health.** `/vivo` never touches the database; `/salud` checks it.
+
+### 3.2 Modules
+
+| Module | Responsibility |
+|---|---|
+| `main.rs`, `cli.rs`, `servidor.rs`, `config.rs`, `state.rs`, `bootstrap.rs` | Entry point, subcommands, HTTP server, `*_FILE`-aware configuration with fail-closed validation, shared state (pool, JWT keys, TOTP cipher, mailbox, cut cache, SPEI gateway, biometric provider, vault hub), bootstrap |
+| `db.rs` | Role-scoped transactions (`SET LOCAL ROLE`); the only caller of `begin()` |
+| `dinero.rs`, `error.rs` | Exact decimal parsing and formatting; the error envelope and `SC_*` → HTTP mapping |
+| `ledger/` (`hash.rs`) | IFPE engine and the independent SHA-256 chain verifier |
+| `crypto/` (`merkle.rs`, `cifrado.rs`, `scram.rs`) | Merkle sum trees (`SC-POR-v1`), AES-256-GCM with owner-bound additional data, the SCRAM verifier |
+| `reserva.rs` | Reserve cuts (cash, per-asset and USD trees), inclusion proofs, verification, cut cache |
+| `sofom/` (`puente`, `credito`, `tasas`, `isr`) | IFPE → mutuum bridge, loans, collections, write-offs, rates, maturity settlement with ISR withholding |
+| `spei/` (`clabe`, `firma`, `inbound`, `outbound`, `pasarela`) | CLABE validation, HMAC-signed webhooks, inbound crediting, the outbound dispatcher, the `Pasarela` trait (STP-shaped `PasarelaSimulada` today) |
+| `kyc/` (`curp`, `rfc`, `ine`, `biometria`, `verificacion`, `dictamen`, `expediente`, `beneficiarios`, `perfil_inversionista`, `texto`) | CURP, RFC, INE and MRZ validation, the biometric provider, verdicts, the file, beneficiaries, investor profile, NFC text |
+| `auth/` (`jwt`, `password`, `mfa`, `sesiones`, `step_up`, `webauthn`, `cbor`, `llaves`, `recuperacion`, `restablecimiento`, `seguridad`, `correo`) | JWT (HS256), Argon2 on a bounded pool, TOTP, sessions, step-up, WebAuthn with `ring` and a strict CBOR reader, passkeys, recovery codes, password reset, security log, mailbox |
+| `aml/` (`evaluacion`, `monitoreo`, `oficial`, `consultas`, `modelos`) and `pld.rs` | Real-time rule evaluation on every money channel, the batch monitor, officer actions with four-eyes, the console queries, the KYC and blocked-persons gate |
+| `mercado/` (`orden`, `pendiente`, `planes`, `alertas`, `seguimiento`, `historial`, `historial_ordenes`, `eventos`, `calculo`) | Orders, the limit and stop trigger engine, savings plans, price alerts, watchlist, price history, order history, corporate calendar |
+| `divisas/` (`calculo`) | USD/MXN quotes and conversions |
+| `patrimonio/` (`vinculadas`, `verificacion`, `transferencias`, `aclaraciones`, `actividad`, `documentos`, `impuestos`, `pdf`) | Linked accounts and the 1-cent CLABE check, the SPEI tracker, clarifications, the activity feed, documents, the Tax Center and its PDFs |
+| `pdf.rs` | Deterministic server PDFs on `pdf-writer` (the 14 standard fonts) |
+| `boveda/` (`central`, `socket`, `consulta`, `modelos`) | Vault snapshot, `LISTEN sc_boveda` fan-out, the WebSocket |
+| `notificaciones.rs` | Notification Center |
+| `models/`, `routes/` (15 files, including `extraccion.rs` extractors and `limites.rs`) | Data types; the HTTP API |
+
+### 3.3 Background workers
+
+| Worker | Cadence | What it does |
+|---|---|---|
+| Reserve cut | `CORTE_INTERVALO_SEG` (300 s; `CORTE_MIN_INTERVALO_SEG` 60 s) | Publishes a cut when the ledger advanced: replays the ledger, builds the cash, per-asset and USD trees, sets the anchors |
+| SPEI dispatcher | `SPEI_DESPACHO_INTERVALO_MS` (1000 ms; queries every `SPEI_CONSULTA_INTERVALO_SEG`) | Registers and queries outbound orders with the gateway. The same loop dispatches the CLABE-verification cents (`patrimonio::verificacion::despachar`). |
+| AML monitor | `AML_MONITOREO_INTERVALO_SEG` (300 s) | 7- and 30-day rules and networks between clients, re-evaluation of deferred flags, compliance deadlines, audit-log sealing, notification delivery |
+| Market engine | `MERCADO_DISPARO_INTERVALO_SEG` (5 s) | Fills limit and stop orders the price reached, runs due savings-plan purchases (`plan:<plan>:<period>`), triggers price alerts |
+| Settlement | `LIQUIDACION_INTERVALO_SEG` (3600 s) | Marks overdue loans, lists mutuums blocked by the loan book, settles matured mutuums (principal + interest − ISR) |
+| Vault hub | continuous | One `LISTEN` connection per task, fanning out to that client's sockets; a full snapshot after reconnecting |
+
+### 3.4 HTTP and WebSocket endpoints
+
+There are 134 route paths and 144 method + path pairs: 142 under `/api/v1`, plus `GET /salud` and `GET /vivo`. Access is enforced by extractor guards: `exigir_cliente`, `exigir_operador`, `exigir_operador_o_auditor`, `exigir_cumplimiento`, `exigir_cumplimiento_o_auditor`, `exigir_mfa` and `exigir_step_up`. All paths below are relative to `/api/v1`.
+
+- **Auth (28).**
+  - Public or pre-session (partial tokens), with the strict rate limit: `POST /auth/registro`, `/auth/login` (`OK`, `2FA_REQUIRED` or `MFA_ENROLLMENT_REQUIRED`), `/auth/verify-mfa`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/password/forgot`, `/auth/password/reset`, `/auth/passkeys/login/start`, `/auth/passkeys/login/finish`.
+  - Any session: `GET /yo`, `POST /auth/logout`, `GET /auth/sessions`, `POST /auth/sessions/revoke-others`, `POST /auth/sessions/{id}/revoke`, `POST /auth/password/change`, `GET /auth/security/events`, `GET|POST /auth/security/preferences`, `GET|POST /auth/step-up`.
+  - Client: `GET /tablero` (vault, investment and live reserve), `POST /auth/step-up/passkey`, `GET /auth/passkeys`, `POST /auth/passkeys/register/start` and `/finish` (step-up), `POST /auth/passkeys/{id}/revoke` (step-up), `GET /auth/recovery-codes`, `POST /auth/recovery-codes/generate` (step-up).
+- **KYC (8).** `GET /kyc/expediente`, `POST /kyc/perfil`, `POST /kyc/verificar` (up to 12 MB), `GET|POST /kyc/beneficiarios` (step-up, optimistic `version_base`), `GET|POST /kyc/investor-profile`, `POST /kyc/webhook` (HMAC header `X-Kyc-Firma`).
+- **Vault and IFPE (7).**
+  - `GET /vault` and `GET /vault/ws` (WebSocket).
+  - `GET /ifpe/cuenta`, `GET /ifpe/movimientos`.
+  - `POST /ifpe/transferencias` and `POST /ifpe/retiros` (both with step-up).
+  - `POST /ifpe/depositos/simulados` (`MODO_DEMO` only).
+- **Market (16).** `GET /market/assets`, `GET /market/quote/{ticker}`, `POST /market/order` (market, limit, stop or savings plan), `GET /market/orders/pending`, `POST /market/orders/{id}/cancel`, `GET /market/orders/history` (cursor), `GET /market/savings-plans`, `POST /market/savings-plans/{id}/{pause,resume,cancel}`, `GET /market/watchlist`, `POST /market/watchlist/{ticker}/toggle`, `GET|POST /market/alerts`, `POST /market/alerts/{id}/cancel`, `GET /market/corporate-events?scope=ALL|MY_PORTFOLIO`.
+- **Wealth (21).**
+  - Linked accounts: `GET /wealth/linked-accounts`, `POST /wealth/linked-accounts/link` (step-up, 1-cent SPEI), `POST /wealth/linked-accounts/{id}/retire` (step-up), `POST /wealth/withdraw` (step-up).
+  - Documents: `GET /wealth/documentos`, `/wealth/documentos/{id}`, `/wealth/documentos/{id}/pdf` (`X-Document-Digest`).
+  - Tax Center: `GET /wealth/impuestos`, `POST /wealth/impuestos/w8ben`, `GET /wealth/impuestos/export.csv`, `/wealth/impuestos/constancia`, `/wealth/impuestos/constancia.pdf`.
+  - SPEI: `GET /wealth/spei/transfers`, `/wealth/spei/transfers/{id}`, `GET|POST /wealth/spei/disputes`.
+  - Activity and notifications: `GET /wealth/activity`, `GET /wealth/notifications`, `POST /wealth/notifications/read`.
+  - FX: `GET /wealth/fx/quote`, `POST /wealth/fx/convert`.
+- **SOFOM (5).** `GET /sofom/tasas` (public), `GET /sofom/posicion`, `POST /sofom/mutuos` (the bridge), `GET /sofom/mutuos/{id}/terminos`, `POST /sofom/mutuos/{id}/liquidar` (the owner, or an operator at maturity).
+- **Reserve and audit (11).**
+  - Public: `GET /reserva/estado`, `/reserva/cortes/ultimo`, `/reserva/cortes`, `/reserva/cortes/{id}`, `POST /reserva/verificar`.
+  - Operator or auditor: `POST /reserva/cortes`.
+  - Client: `GET /reserva/prueba` (cash, position and USD proofs).
+  - Operator or auditor: `GET /auditoria/ledger/{ifpe,sofom,mercado,divisas}`.
+- **SPEI (8).**
+  - Client: `POST /spei/transfer` (third-party payment; off by default; step-up), `GET /spei/transferencias`, `GET /spei/recibidos`.
+  - Operator or auditor: `GET /spei/conciliacion`, `GET /spei/en-revision`.
+  - Provider, HMAC-signed: `POST /spei/webhook/inbound`, `/spei/webhook/estado`, `/spei/webhook/cep`.
+- **Operations (20, operator; staff need verified MFA).**
+  - SPEI: `POST /operaciones/spei/recibidos/{id}/correccion` and `/anulacion`, `/operaciones/spei/enviados/{id}/reembolso`, `/operaciones/spei/en-revision/{id}/descarte`.
+  - Clarifications: `GET /operaciones/spei/aclaraciones`, `GET|POST /operaciones/spei/aclaraciones/{id}`.
+  - Deposits and holds: `POST /operaciones/depositos`, `POST /operaciones/retenciones`.
+  - KYC: `GET /operaciones/kyc/pendientes`, `GET|POST /operaciones/kyc/{cliente_id}`.
+  - Loans: `GET|POST /operaciones/creditos`, `POST /operaciones/creditos/{id}/pagos` and `/castigo`.
+  - Sessions and capital: `POST /operaciones/usuarios/{id}/revocar-sesiones`, `POST /operaciones/capital`.
+  - ISR: `GET /operaciones/isr`, `POST /operaciones/isr/enteros`.
+- **AML console (18; `CUMPLIMIENTO`, `AUDITOR` read-only, `OPERADOR` refused).** `GET /aml/resumen`, `GET /aml/alertas`, `GET /aml/alertas/{id}`, `POST /aml/alertas/{id}/resolver`, `POST /aml/alertas/{id}/reporte-uif`, `GET /aml/clientes/{id}`, `POST /aml/clientes/{id}/congelar`, `GET /aml/congelamientos`, `POST /aml/congelamientos/{id}/solicitudes`, `GET /aml/solicitudes`, `POST /aml/solicitudes/{id}/decision`, `GET /aml/notificaciones`, `GET /aml/reglas`, `GET|POST /aml/propuestas`, `POST /aml/propuestas/{id}/decision`, `GET /aml/relevantes`, `GET /aml/bitacora/verificacion`.
+
+### 3.5 The vault channel `GET /api/v1/vault/ws`
+
+- **Authentication.** Subprotocols `["sc.vault.v1", "bearer.<jwt>"]`; the server echoes only `sc.vault.v1`. The handshake runs the same JWT and session checks as every route, requires `Origin` = `FRONTEND_ORIGIN`, and is capped per client and per task.
+- **Server → client:**
+  - `vault.snapshot {seq, vault}`: on connect, on resync, on a new reserve cut (same `seq`), on any non-SPEI balance change;
+  - `spei.transfer {seq, transfer, balance}`;
+  - `notifications.changed {unread}`, which carries no `seq`.
+- **`seq` and resync.** `seq` is the account's version column (migration 0012). The client → server message `{"type":"resync"}` is served at most once per second and merged.
+- **Liveness and session checks.** The server pings every 25 s. It re-checks the session every 60 s and at JWT expiry (close code 4001); close code 1001 means a restart or 75 s of silence. Reads run as `sc_cliente` under RLS.
+
+---
+
+## 4. Frontend Architecture (`frontend/src/`)
+
+### 4.1 Routes (`app/`, 25 pages)
+
+| Area | Routes |
+|---|---|
+| Public | `/`: the landing page with the **public Proof-of-Reserve ticker** (`ReserveTicker`, live liabilities vs custody from the unauthenticated `GET /reserva/estado`). Public cut history and verification are also served unauthenticated by `GET /reserva/cortes[/{id}]` and `POST /reserva/verificar`. |
+| Auth | `/auth/login` (password, TOTP or recovery code, passkey), `/auth/register`, `/auth/forgot-password`, `/auth/reset-password` (token in the URL fragment), `/auth/mfa-setup` (staff enrollment with a QR code) |
+| Client dashboard | `/dashboard` (Vault), `/dashboard/discover`, `/dashboard/asset/[ticker]`, `/dashboard/account`, `/dashboard/invest`, `/dashboard/reserve` (**Solvency Explorer**), `/dashboard/orders`, `/dashboard/calendar`, `/dashboard/activity`, `/dashboard/transfers`, `/dashboard/documents`, `/dashboard/taxes`, `/dashboard/beneficiaries`, `/dashboard/investor-profile`, `/dashboard/security`, `/dashboard/notifications`, `/dashboard/verify` (the 4-step KYC wizard) |
+| Staff | `/admin/aml` (compliance console: alerts, client review, freezes, four-eyes approvals, rule proposals, relevant operations, UIF folio, audit-log verification), `/admin/operaciones` (operations console: "KYC & PEP reviews" and "SPEI clarifications") |
+
+**Shell.** Layouts per area (`app/{dashboard,admin,auth}/layout.tsx`). The tab bar holds Vault, Discover, Account, Invest and Reserve; settings pages sit one level down. The design tokens are the "Sovereign Gold" theme in `app/globals.css`. There are 110 component files.
+
+### 4.2 State
+
+- **Stores** (Zustand, `store/`):
+  - `auth`: the session JWT persisted in `sessionStorage`; challenge state kept in memory only;
+  - `vault`: the `seq`-ordered real-time state;
+  - `dashboard`, `market`, `orders`, `savings-plans`, `watchlist`, `price-alerts`, `order-history`, `transfers`, `activity`, `notifications`, `linked-accounts`, `card`, `security`.
+  - Most have `node --test` suites, with optimistic actions and rollback.
+- **Hooks** (`hooks/`): `use-vault-socket`, `use-vault-data`, `use-dashboard-data`, `use-client-home`, `use-linked-accounts`, `use-session`, `use-idle-sign-out` (inactivity timeout), `use-sign-out-on-401`, `use-aml-feed`, `use-ops-queues`.
+- **API layer** (`lib/api/{client,endpoints,types}.ts`):
+  - typed endpoints with Bearer authentication and decimal strings;
+  - `lib/<domain>.ts` validates every payload at runtime against `types/<domain>.ts` (16 contract files).
+
+### 4.3 Real-time synchronization (`lib/vault-socket.ts` + `store/vault.ts`)
+
+- **Connection.** The socket URL is derived from the API base (http → ws, https → wss). Reconnection backs off from 1 s, doubling to a 30 s cap, scaled by a random 50–100 % jitter. Close code 4001 ends the session with no reconnection.
+- **Ordering.** `receive()` applies each message at most once, in `seq` order, and classifies it:
+
+  | Result | Meaning | Effect |
+  |---|---|---|
+  | `applied` | The next `seq` | State updated |
+  | `gap` | Applied, but at least one earlier message never arrived | State marked `stale`; the socket sends `{"type":"resync"}` |
+  | `duplicate` | A delta at or below the last `seq`, or an older snapshot | Ignored |
+  | `no-baseline` | No snapshot has arrived yet | Not applied |
+  | `invalid` | Malformed message | Not applied |
+
+- **Snapshots.** A snapshot at the current `seq` applies; this is how a resync answers and how a new reserve proof arrives.
+- **Notifications.** `notifications.changed` updates the bell's counts outside the `seq` order.
+
+### 4.4 Browser-side cryptographic verifiers
+
+- **`lib/merkle-verifier.ts`** independently re-implements `SC-POR-v1` Merkle sum trees:
+  - `leaf = SHA256("SC-POR-v1:hoja"‖0x00‖account_id[16]‖balance_u128_be[16]‖salt[32])`, with `posicion` and `divisa` domains carrying the ticker or currency;
+  - `node = SHA256("SC-POR-v1:nodo"‖0x01‖L.hash‖L.sum_be‖R.hash‖R.sum_be)`, so each node commits to both children's sums;
+  - hashing uses WebCrypto, with a pure-JS SHA-256 fallback outside secure contexts; both are checked against independent vectors.
+- **`lib/proof-verdict.ts`** gives the verdict for cash, each position and the USD balance. It requires:
+  - the leaf to be the client's own account;
+  - each path to turn where the leaf index dictates;
+  - the root and total to match the published cut;
+  - the authenticated cut to equal the **public copy fetched without credentials**.
+
+  Its issue codes are `ROOT_MISMATCH`, `TOTAL_MISMATCH`, `LEAF_HASH_MISMATCH`, `PATH_SHAPE_MISMATCH`, `WRONG_ACCOUNT`, `RESERVE_SHORT`, `ASSET_ROOT_MISSING`, `CURRENCY_ROOT_MISSING` and `PUBLIC_CUT_MISMATCH`. It is surfaced by the Solvency Explorer (`components/reserve/solvency-explorer.tsx`, `leaf-auditor.tsx`, `proof-trace.tsx`).
+- **`lib/investor-profile.ts`** recomputes each `SC-PERFIL-v1` version hash with WebCrypto and checks the chain down to genesis (`profile-seal.tsx`).
+- **`lib/pdf.ts`** checks that a server PDF really is a PDF (`%PDF-`) before saving it, and reads its `X-Document-Digest` (the SHA-256 of the document's JSON) for display. The JSON and the reserve-seal Merkle root can be fetched and recomputed independently.
+- **Hashes shown for independent checking:**
+  - the ledger feed shows each entry's `tx_hash` and its link to the previous entry;
+  - the bridge receipt shows the mutuum's SHA-256 terms hash (`hash_terminos`).
+
+---
+
+## 5. Security, Compliance & Verification Posture
+
+### 5.1 Authentication hierarchy
+
+| Layer | Who | Mechanism |
+|---|---|---|
+| Password | All | Argon2 on blocking threads, capped by a semaphore sized to the CPUs. Login allows 5 attempts per 15 min, counted **before** hashing; wrong passwords and codes together lock the account for 15 min after the fifth. A password reset always answers 202 with the same body and sends at most one email a minute. Its token (256 bits, single-use, 30 min) travels in the URL fragment and is stored only as a SHA-256 hash. A reset revokes every session. |
+| TOTP (RFC 6238, SHA-1, 6 digits, 30 s, ±1 step, never twice) | **Mandatory for staff** (`OPERADOR`, `AUDITOR`, `CUMPLIMIENTO`); optional for clients | A password alone never gives staff a session. Partial tokens (`token_mfa` 5 min, `token_inscripcion` 15 min) use their own audiences and derived keys. Secrets are AES-256-GCM-encrypted with `MFA_CLAVE_CIFRADO`, bound to their owner, and rotatable (`_ANTERIOR`). Only the schema owner can disable an enabled TOTP. Staff without verified MFA get 403 `MFA_REQUERIDO` everywhere. |
+| Passkeys (WebAuthn) | Clients only (`SC_SOLO_CLIENTES`) | ES256, EdDSA and RS256 via `ring` and a strict CBOR reader. Each check: the challenge is spent once; the origin is allowed and never cross-origin; the RP-ID hash matches; user presence and verification are set. Attestation is `none`. A non-advancing signature counter is treated as a clone and refused. At most 10 per client, under a random 32-byte user handle. Passkey sign-in counts as two factors. |
+| Recovery codes | Clients | Sets of 8, stored hashed and shown once; each works once. They are the fallback for TOTP or a passkey. |
+| Sessions | All | Each JWT (HS256; clients 60 min, staff ≤ 30 min) names a `kyc.sesiones` row. Every request (and the WebSocket every 60 s) checks it is not revoked, not expired and inside the inactivity timeout (5, 15, 30 or 60 min). Clients can revoke one device or all others. A password change needs the current password (and code) and signs out the other sessions. |
+| **Step-up** | Client actions that move money or change payees | Requires a 5-minute window on **this** session (`step_up_valido_hasta`, set by the database, capped at session expiry), confirmed with the strongest factor held: passkey > TOTP > recovery code > password (the password only with no strong factor). Required for `/wealth/withdraw`, `/ifpe/retiros`, `/ifpe/transferencias`, `/spei/transfer`, beneficiaries, CLABE link and retire, passkey register and revoke, and recovery-code generation. Without it: 403 `STEP_UP_REQUERIDO` before any AML rule. The database repeats the rule for beneficiaries, CLABE verifications and retirements. |
+| Authorization | Roles `CLIENTE`, `OPERADOR`, `AUDITOR`, `CUMPLIMIENTO` | Operators have **no AML access**: route guards refuse them, and every `sc_aml` function re-checks the caller's role (auditors read only). Client-serving roles (`sc_cliente`, `sc_auditor`) have no grants on `aml`. Unfreezing, releasing AML holds and changing rules need a **second officer**, enforced by the database. |
+
+Every sign-in, failure, lockout, enrollment, step-up, passkey or code change and designation is appended, with IP and device, to the immutable `kyc.eventos_autenticacion`.
+
+### 5.2 Anti-tipping-off, layer by layer
+
+- **Database.**
+  - `ifpe.nota_neutral` refuses any client-facing clarification note or KYC rejection reason that names AML, PLD, UIF, PEP, alerts, compliance, suspicion, freezes, restrictions, monitoring, laundering, illicit funds, terrorism, sanctions, OFAC or the blocked-persons list. It covers Spanish and English, accents and case (0032/0033; 422 `ACLARACION_NOTA` and `KYC_MOTIVO`).
+  - A freeze, a lift or a risk change does not touch the client-visible `actualizado_en`.
+  - Operator holds are indistinguishable from AML holds (`ret:<id>` and `lib:<id>`, neutral concepts).
+  - `sc_cliente` and `sc_auditor` cannot read `aml`.
+- **API.**
+  - A frozen client gets one constant response for every blocked operation (422 `OPERACION_NO_DISPONIBLE`, the same bytes whatever the reason). Their account still reads `"estado": "ACTIVA"`.
+  - `/yo`, `/tablero` and `/auth/registro` omit the risk tier and PEP flag.
+  - Senders to a frozen client see a normal success.
+  - The step-up guard runs before AML, so a restricted client hears what anyone hears.
+  - Linking a CLABE starts normally for a client under review.
+  - SPEI reads never carry a return cause or internal reason.
+  - Watchlist and alerts never refuse a frozen account.
+- **UI and PDFs.**
+  - A hold reads only "Funds on hold (still fully backed)"; the card uses "Lock", never "freeze".
+  - The operations console checks texts as they are typed (`TIPPING_OFF_TERMS` in `lib/operations.ts`).
+  - Unit tests scan client copy.
+  - The AML e2e asserts that no client screen, statement PDF, Constancia, tax summary, W-8BEN or CSV matches `TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk)\b/gi`, and that client JSON never matches `/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i`.
+
+### 5.3 Platform controls
+
+- **Network.**
+  - The database sits in private subnets with no route out (AWS) or on an internal `data` network (single host).
+  - There is **no inbound administrative port**: DBAs use SSM Session Manager port forwarding to a bastion with no ingress, no key pair and no sshd.
+  - Backend egress is limited to `backend_egress_cidrs`, which is empty by default.
+  - The edge runs TLS 1.3, HSTS and a strict CSP, behind WAF or nginx rate limits.
+- **Containers.** Distroless, non-root (uid 65532), read-only root filesystem, all capabilities dropped. On AWS there is no task role and no public IP.
+- **Secrets.** No secret is in code, images or plain environment variables: AWS Secrets Manager with customer KMS keys, or Docker secrets files (0400) read through `NAME_FILE`.
+- **Supply chain.**
+  - `cargo audit` denies vulnerable, unsound and yanked crates, with 2 documented exceptions that are never compiled.
+  - `npm audit` has no runtime exceptions.
+  - Both run inside each Dockerfile's `audit` stage with `AUDIT_EPOCH`.
+  - Trivy scans images, lockfiles, IaC and third-party images; actionlint, shellcheck, hadolint and tflint also run.
+
+### 5.4 Final test matrix (all green locally and in CI at `2d3f465`)
+
+| Suite | Count | Where |
+|---|---|---|
+| SQL invariant suites | **29** files (0001, 0006–0013, 0015–0034), each run on an empty, freshly migrated database and rolled back | `tests/db/*.sql`; CI matrix `sql-suites` |
+| Rust tests | **616**: 256 unit tests in `src/` and 360 integration tests in 36 binaries under `backend/tests/` | `cargo test` (fmt and clippy gated) |
+| Frontend unit tests | **526** in 53 files (`lib/`, `store/`, `components/onboarding/`) | `npm test` (`node --test`), plus lint, typecheck and build |
+| Smoke e2e | **523** checks: sign-up → KYC → deposit → investment → Proof of Reserve → Discover → trading → … → linking a CLABE | `frontend/e2e/smoke.mjs`, Playwright 1.56.1 |
+| AML e2e | **212** checks: structuring → freeze → four-eyes unfreeze → roles → operator KYC and PEP and clarifications → no tipping off → contract probes and audit-log verification | `frontend/e2e/aml.mjs` against `e2e/aml-stack.sh` |
+
+The final commits for PR #45:
+- `1cd5db3`: serde 1.0.230 in the three StrawberrySwap lockfiles; `cargo audit` had denied yanked 1.0.229.
+- `2d3f465`: the smoke waits up to 5 s for the CLABE field's focus instead of reading it once, and AML links a CLABE of its own, so a cut-off smoke cannot cascade into AML.
+
+Local validation ran on a fresh stack with Playwright 1.56.1: smoke 523/523 and AML 212/212.
+
+---
+
+## 6. Current Boundaries, Residual Risks & Production Blockers
+
+### 6.1 Launch blockers (`DEPLOYMENT.md` §9 and §12)
+
+| # | Blocker | State today | To close |
+|---|---|---|---|
+| 1 | **Password-reset email is simulated** | The flow is complete; outside `MODO_DEMO` the link is neither sent nor logged | Integrate an email provider in the residency region (`auth/correo.rs`) |
+| 23 | **Agreements shown as summaries** | No full legal text is served, and there is no signed copy | Publish the versioned full texts and a downloadable signed copy |
+| 57 | **SPEI participant client not integrated** | Only the STP-shaped simulated gateway; linking fails closed (503), so clients cannot withdraw | Implement STP behind `Pasarela`: RSA-signed orders, status queries, the CEP holder, webhooks mapped to `/spei/webhook/{estado,cep}`. Certify it on STP's test environment, and keep third-party payments off until then. |
+| 25 | **Before the market trades for real:** no custody attestation | Positions are committed in each cut, but the underlying assets are not attested | Publish a custodian attestation per asset and compare it with each root's total |
+
+### 6.2 Open residual risks (by theme)
+
+- **Identity and authentication:**
+  - staff MFA is TOTP-only, and a client's TOTP device is moved by support (2);
+  - the first enrollment trusts whoever holds the password (3);
+  - step-up falls back to the password for clients with no strong factor (35);
+  - withdrawals do not record their session, so only the backend checks their step-up window (36);
+  - passkey attestation is `none` (47);
+  - losing every passkey and code needs support (48);
+  - Safari's tap-freshness window (49);
+  - devices and IPs are self-reported (27).
+- **Data and infrastructure:**
+  - no pgaudit for the DBA's data changes (4);
+  - single host: no high availability, firewall-based egress, `sslmode=disable`, nginx uid, tmpfs (5–7, 13, 14);
+  - Fargate cannot set `no-new-privileges` (8);
+  - the ALB cannot add Referrer-Policy, Permissions-Policy, COOP or CORP headers (9);
+  - RDS Proxy pinning (10);
+  - migrations run with a 30 s `statement_timeout` (11);
+  - findings in third-party images (12);
+  - CSP `'unsafe-inline'` and the JWT in `sessionStorage` (17);
+  - unsigned images without an SBOM (18);
+  - the account-admin SSM gap (19);
+  - per-process rate limits (20);
+  - RLS keyed on a transaction-local setting (21);
+  - two audit exceptions, which retire with sqlx 0.9; the SQLite one expires 2027-02-10 (22);
+  - unbounded `kyc.sesiones` retention (26);
+  - `terraform plan` and `apply` never ran: no AWS credentials, though the code passes `validate`, checkov, Trivy and tflint.
+- **Product and operations:**
+  - statements are derived on every read (28);
+  - no market calendar for savings plans (37);
+  - in-app-only notices: no email or Web Push (30, 38, 40);
+  - missed plan periods leave no skipped record (39);
+  - prices are not streamed (41);
+  - full-history scans in the order history and the alert pass (42), and in the activity totals (52);
+  - the backend does not fetch the CEP (43);
+  - clarification notes and rejection reasons are free text (44);
+  - no 45-day reminders for clarifications (45);
+  - no clarification for a deposit that never arrived (46);
+  - the corporate calendar is kept by hand (54);
+  - CLABE confirmation compares names, not the RFC or CURP (58);
+  - the operating account's cents are reconciled outside the ledger (59).
+- **Tax and legal:**
+  - PDFs are unsigned and nothing is a CFDI: PAdES and e.firma are needed (29);
+  - the tax treatment of synthetic instruments is provisional (32);
+  - the Constancia is a preview with no PAC and no real-interest computation from the INPC (33);
+  - the W-8BEN is not transmitted, and its e-signature has not been reviewed by US counsel (34);
+  - FX gains are not in the Tax Center (55);
+  - the yearly ISR rate must be loaded from each published LIF (§10.8). It is not assumed for 2027: payment answers `ISR_TASA_NO_PUBLICADA` until it is loaded.
+- **Compliance:**
+  - clients verified before 0017 have no declarations on file (24);
+  - the investor profile gates nothing yet (50);
+  - `SC-PERFIL-v1` is not approved by compliance (51);
+  - **USD custody runs on a simulated rate without Banco de México authorization** (53; closed in production).
+
+**Closed:** 31 (ISR withholding, 0033) and 56 (the complete client-text rule, 0033).
+
+### 6.3 External and legal prerequisites before operating with real money
+
+- **Licensing** (`docs/FRONTEND_ROADMAP.md`, "Licensing scope"; to be confirmed by legal):
+  - The platform is an IFPE (e-money, SPEI) plus a SOFOM.
+  - Trading, options and margin need a securities intermediary: a casa de bolsa license or a partner broker.
+  - The Ley Fintech bars an IFPE from paying interest on e-money, so any yield needs a permitted structure (a SOFOM contract, a fund, or a banking licence).
+  - Foreign-currency operations need Banco de México's authorization (53).
+- **Provider contracts** (§2.2):
+  - the SPEI participant (STP), including address ranges, HMAC procedure and CEP-holder reporting;
+  - a certified biometric KYC provider;
+  - an email provider;
+  - a USD rate feed (Banxico FIX or a liquidity provider);
+  - a PAC for CFDI;
+  - custodians for attestations;
+  - an e.firma or qualified seal.
+- **Institution data and accounts:**
+  - the CLABE prefix;
+  - the reserve custody account (100 % IFPE);
+  - the SOFOM cash account;
+  - the SPEI operating account for the 1-cent checks;
+  - the compliance contact;
+  - the domain with a CAA record.
+- **People and governance** (§2.1):
+  - at least **two** compliance officers (four-eyes);
+  - segregation of the infrastructure administrator, DBA custodian, release manager, operators and officers;
+  - a second approver on every production change;
+  - initial staff credentials delivered out of band.
+- **Sign-offs:**
+  - compliance's mapping of the §11 controls to the specific provisions ("not legal advice");
+  - approved client-text templates;
+  - `SC-PERFIL-v1`;
+  - a tax opinion on the instruments;
+  - US counsel on the W-8BEN;
+  - a restore drill and the go-live checklist in §9.
