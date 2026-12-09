@@ -21,6 +21,7 @@ use synthetic_capital::{
     error::AppResult,
     kyc::Registro,
     ledger::{self, hash, Movimiento},
+    mercado::planes,
     models::kyc::RolUsuario,
     routes,
     sofom::{credito, puente},
@@ -113,7 +114,12 @@ impl Api {
 }
 
 async fn api(pool: &PgPool) -> (Api, Config) {
-    let cfg = preparar(pool).await;
+    api_con(pool, |_| {}).await
+}
+
+async fn api_con(pool: &PgPool, ajustar: impl FnOnce(&mut Config)) -> (Api, Config) {
+    let mut cfg = preparar(pool).await;
+    ajustar(&mut cfg);
     bootstrap::asegurar_operador(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
     (Api { app: routes::router(AppState::nuevo(pool.clone(), cfg.clone())), totp: Autenticadora::default() }, cfg)
 }
@@ -138,9 +144,12 @@ async fn token_oficial(api: &Api, pool: &PgPool, nombre: &str) -> (Uuid, String)
     (id, api.token(&email, PASSWORD_INTERNO).await)
 }
 
-/// Token de un cliente creado con `comun::cliente`.
+/// Token de un cliente creado con `comun::cliente`, con la sesión ya
+/// verificada de nuevo (0022): estas pruebas mueven dinero.
 async fn token_cliente(api: &Api, nombre: &str) -> String {
-    api.token(&format!("{}@example.mx", nombre.to_lowercase()), "contraseña-de-prueba-123").await
+    let token = api.token(&format!("{}@example.mx", nombre.to_lowercase()), PASSWORD_CLIENTE).await;
+    verificar_de_nuevo(&api.app, &token).await;
+    token
 }
 
 /// Id de la alerta del cliente con la regla indicada.
@@ -178,7 +187,14 @@ fn clave_api() -> String {
 
 /// Oficial de cumplimiento como `Usuario` (para llamar a `aml::oficial` directamente).
 async fn usuario_oficial(pool: &PgPool, nombre: &str) -> Usuario {
-    Usuario { cliente_id: oficial(pool, nombre).await.0, rol: RolUsuario::Cumplimiento, mfa: true }
+    // Las funciones de la consola reciben el usuario ya validado; la sesión no se consulta.
+    Usuario {
+        cliente_id: oficial(pool, nombre).await.0,
+        rol: RolUsuario::Cumplimiento,
+        mfa: true,
+        sesion_id: Uuid::new_v4(),
+        step_up_hasta: None,
+    }
 }
 
 /// Operador de mesa (capturas, correcciones, retenciones).
@@ -1905,17 +1921,42 @@ async fn segregacion_de_funciones(pool: PgPool) {
 /// responde los mismos bytes.
 #[sqlx::test(migrations = "../migrations")]
 async fn sin_aviso_al_cliente(pool: PgPool) {
-    let (api, cfg) = api(&pool).await;
+    // Beto dispersa por SPEI a terceros: encendidos para esta prueba.
+    let (api, cfg) = api_con(&pool, |c| c.spei.transferencias_terceros = true).await;
     let ana = cliente(&pool, &cfg, "Ana").await;
     let beto = cliente(&pool, &cfg, "Beto").await;
     let tok_ana = token_cliente(&api, "Ana").await;
     let tok_beto = token_cliente(&api, "Beto").await;
+    // Un plan de ahorro de Ana (0023), antes de tener efectivo: su primera compra se omite.
+    let (s, plan) = api
+        .post(
+            "/api/v1/market/order",
+            &tok_ana,
+            json!({ "ticker": "AUG1", "side": "buy", "amount": "500.00", "idempotency_key": clave_api(),
+                    "order_type": "savings_plan", "frequency": "weekly" }),
+        )
+        .await;
+    assert_eq!((s, &plan["failure_reason"]), (StatusCode::CREATED, &json!("SALDO_INSUFICIENTE")), "{plan}");
+    // Sigue el oro y le pone una alerta de precio (0024): nada de eso cambia al congelarla.
+    let (s, _) = api.post("/api/v1/market/watchlist/AUG1/toggle", &tok_ana, json!({ "watched": true })).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, a) = api
+        .post(
+            "/api/v1/market/alerts",
+            &tok_ana,
+            json!({ "ticker": "AUG1", "target_price": "1700", "direction": "above", "idempotency_key": clave_api() }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{a}");
     // Ana: 10,000 libres y luego la estructuración, todo por el webhook del proveedor.
     for monto in ["10000", "145000", "145000", "145000"] {
         let (s, r) = api.webhook(&cfg, cuerpo_abono(&ana.cuenta_ifpe.clabe, monto)).await;
         assert_eq!((s, &r["mensaje"], &r["estado"]), (StatusCode::OK, &json!("confirmar"), &json!("ABONADO")), "{r}");
     }
     assert!(congelamiento_activo(&pool, ana.cliente.id).await.is_some());
+    // En su fecha, la compra del plan se omite con el error constante; el plan sigue.
+    vencer_plan(&pool, plan["plan_id"].as_str().unwrap().parse().unwrap()).await;
+    assert_eq!(planes::ejecutar_vencidos(&pool, &cfg).await.unwrap().omitidos, 1);
 
     // Quien envía a un cliente congelado ve un éxito normal.
     let (s, r) = api.webhook(&cfg, cuerpo_abono(&beto.cuenta_ifpe.clabe, "450000")).await;
@@ -1966,6 +2007,50 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
     assert_eq!(bloqueo_ana, bloqueo_beto, "los bloqueos son idénticos byte a byte");
     assert_eq!(String::from_utf8(bloqueo_ana).unwrap(), NO_DISPONIBLE);
 
+    // La verificación reforzada (0022) va antes que PLD y es la de siempre:
+    // sin ventana, la cuenta congelada y una que no lo está oyen lo mismo; y
+    // la congelada verifica de nuevo como cualquiera.
+    let carla = cliente(&pool, &cfg, "Carla").await;
+    let carla_sin_ventana = api.token("carla@example.mx", PASSWORD_CLIENTE).await;
+    let ana_sin_ventana = api.token("ana@example.mx", PASSWORD_CLIENTE).await;
+    let mut sin_ventana = Vec::new();
+    for token in [&ana_sin_ventana, &carla_sin_ventana] {
+        let cuerpo =
+            json!({ "clabe_destino": beto.cuenta_ifpe.clabe, "monto": "5000", "clave_idempotencia": clave_api() });
+        let (s, r) = api.llamar_crudo("POST", "/api/v1/ifpe/transferencias", Some(token), Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        sin_ventana.push(r);
+    }
+    assert_eq!(sin_ventana[0], sin_ventana[1], "la respuesta sin ventana no depende del congelamiento");
+    assert!(String::from_utf8_lossy(&sin_ventana[0]).contains("STEP_UP_REQUERIDO"));
+    let (s, v) = api
+        .llamar_crudo(
+            "POST",
+            "/api/v1/auth/step-up",
+            Some(&ana_sin_ventana),
+            Some(json!({ "password": PASSWORD_CLIENTE })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&v));
+    let texto = String::from_utf8(v).unwrap().to_lowercase();
+    assert!(!["aml", "pld", "congel", "retenido"].iter().any(|p| texto.contains(p)), "{texto}");
+    assert!(congelamiento_activo(&pool, carla.cliente.id).await.is_none());
+
+    // Ana responde su perfil de inversionista (0029) como cualquiera: no mueve dinero.
+    let (s, v) = api
+        .post(
+            "/api/v1/kyc/investor-profile",
+            &tok_ana,
+            json!({ "horizon": "MORE_THAN_FIVE_YEARS", "objective": "GROWTH", "liquidity": "LESS_THAN_HALF",
+                    "experience": "INTERMEDIATE", "drawdown": "HOLD" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // Y vincula una cuenta propia (0034) como cualquiera: el centavo sale de
+    // la cuenta operativa de la institución, no de su bóveda.
+    let (s, v) = api.post("/api/v1/wealth/linked-accounts/link", &tok_ana, json!({ "clabe": externa(40) })).await;
+    assert_eq!((s, &v["verification"]["status"]), (StatusCode::CREATED, &json!("sending")), "{v}");
+
     // Ninguna lectura del cliente delata la situación.
     let prohibidas = [
         "aml",
@@ -1988,8 +2073,79 @@ async fn sin_aviso_al_cliente(pool: PgPool) {
         "/api/v1/sofom/posicion",
         "/api/v1/spei/transferencias",
         "/api/v1/spei/recibidos",
+        // Centro de seguridad (0019): sesiones, bitácora y preferencias.
+        "/api/v1/auth/sessions",
+        "/api/v1/auth/security/events",
+        "/api/v1/auth/security/preferences",
+        // Beneficiarios (0020) y el buzón de documentos.
+        "/api/v1/kyc/beneficiarios",
+        "/api/v1/wealth/documentos",
+        // Centro fiscal (0021): el resumen, el W-8BEN y la exportación contable.
+        "/api/v1/wealth/impuestos",
+        "/api/v1/wealth/impuestos/export.csv",
+        // Verificación reforzada (0022).
+        "/api/v1/auth/step-up",
+        // Planes de ahorro (0023), con la compra omitida bajo el congelamiento.
+        "/api/v1/market/savings-plans",
+        // Lista de seguimiento, alertas de precio (0024) e historial de órdenes.
+        "/api/v1/market/watchlist",
+        "/api/v1/market/alerts",
+        "/api/v1/market/orders/history",
+        // Rastreador SPEI y aclaraciones (0025).
+        "/api/v1/wealth/spei/transfers",
+        "/api/v1/wealth/spei/disputes",
+        // Llaves de acceso y códigos de recuperación (0027).
+        "/api/v1/auth/passkeys",
+        "/api/v1/auth/recovery-codes",
+        // Centro de notificaciones (0028), con cada filtro.
+        "/api/v1/wealth/notifications",
+        "/api/v1/wealth/notifications?category=MARKET",
+        "/api/v1/wealth/notifications?category=TRANSFERS",
+        "/api/v1/wealth/notifications?category=SECURITY",
+        // Perfil de inversionista y actividad financiera (0029), con cada filtro.
+        "/api/v1/kyc/investor-profile",
+        "/api/v1/wealth/activity",
+        "/api/v1/wealth/activity?category=DEPOSITS",
+        "/api/v1/wealth/activity?category=WITHDRAWALS",
+        "/api/v1/wealth/activity?category=TRADES",
+        "/api/v1/wealth/activity?category=YIELD",
+        // La cotización del USD/MXN (0030): cotizar no mueve dinero.
+        "/api/v1/wealth/fx/quote",
+        // Cuentas vinculadas y sus verificaciones con el banco (0016, 0034).
+        "/api/v1/wealth/linked-accounts",
     ] {
         let (s, cuerpo) = api.llamar_crudo("GET", ruta, Some(&tok_ana), None).await;
+        assert_eq!(s, StatusCode::OK, "{ruta}");
+        let texto = String::from_utf8(cuerpo).unwrap().to_lowercase();
+        for palabra in prohibidas {
+            assert!(!texto.contains(palabra), "{ruta} contiene «{palabra}»: {texto}");
+        }
+    }
+    // Convertir pesos a dólares (0030) sí mueve dinero: el error constante, sin una palabra de más.
+    let (_, cotizacion) = api.get("/api/v1/wealth/fx/quote", &tok_ana).await;
+    let (s, cuerpo) = api
+        .llamar_crudo(
+            "POST",
+            "/api/v1/wealth/fx/convert",
+            Some(&tok_ana),
+            Some(json!({ "quote_id": cotizacion["quote_id"], "direction": "MXN_TO_USD", "amount": "100.00",
+                         "expected_credit": "5.40", "idempotency_key": clave_api() })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let texto = String::from_utf8(cuerpo).unwrap().to_lowercase();
+    assert!(texto.contains("operacion_no_disponible"), "{texto}");
+    for palabra in prohibidas {
+        assert!(!texto.contains(palabra), "la conversión contiene «{palabra}»: {texto}");
+    }
+    // Cada documento, completo: su estado de cuenta muestra lo retenido sin delatarlo.
+    let (_, docs) = api.get("/api/v1/wealth/documentos", &tok_ana).await;
+    let ids: Vec<String> =
+        docs["documents"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap().to_owned()).collect();
+    assert!(ids.iter().any(|id| id.starts_with("ec_")), "Ana tiene su estado de cuenta: {docs}");
+    for id in ids {
+        let ruta = format!("/api/v1/wealth/documentos/{id}");
+        let (s, cuerpo) = api.llamar_crudo("GET", &ruta, Some(&tok_ana), None).await;
         assert_eq!(s, StatusCode::OK, "{ruta}");
         let texto = String::from_utf8(cuerpo).unwrap().to_lowercase();
         for palabra in prohibidas {
@@ -3263,7 +3419,8 @@ async fn oficial_sujeto_no_ve_su_expediente(pool: PgPool) {
     )
     .await
     .unwrap();
-    let tok_dario = token_cliente(&api, "Dario").await;
+    // Ya es personal (segundo factor obligatorio): su sesión no mueve dinero.
+    let tok_dario = api.token("dario@example.mx", PASSWORD_CLIENTE).await;
     let (_, c1) = token_oficial(&api, &pool, "Uno").await;
     let (s, v) = api
         .post(
@@ -3647,7 +3804,17 @@ fn fuente_intercepta_toda_salida() {
         .collect();
     llamadas.sort();
     let esperado: Vec<(String, usize)> = [
+        // La compra de dólares con pesos de la bóveda (0030); la venta no se evalúa.
+        ("divisas/mod.rs", 1),
         ("ledger/mod.rs", 2),
+        // La compra en el mercado (0013); la venta no se evalúa.
+        ("mercado/orden.rs", 1),
+        // La compra que ejecuta una orden límite o stop (0015), al dispararse;
+        // comprometer su efectivo no es una salida.
+        ("mercado/pendiente.rs", 1),
+        // Cada compra de un plan de ahorro (0023), en su fecha; crear el plan
+        // no mueve dinero.
+        ("mercado/planes.rs", 1),
         ("sofom/credito.rs", 2),
         ("sofom/puente.rs", 1),
         ("spei/inbound.rs", 1),

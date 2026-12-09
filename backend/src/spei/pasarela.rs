@@ -16,8 +16,19 @@
 //!
 //! La [`PasarelaSimulada`] reproduce esos casos y lleva el saldo de la cuenta
 //! en el custodio para comprobar la conciliación.
+//!
+//! Verificación de CLABE (0034): el centavo sale de una cuenta operativa de la
+//! institución y, ya liquidado, [`Pasarela::titular_cep`] da el titular de la
+//! cuenta según el banco receptor (el beneficiario del CEP de Banxico). En la
+//! simulación, los centavos mueven el saldo operativo, nunca el del custodio,
+//! y el resultado lo decide la CLABE (ver [`PasarelaSimulada::titular_demo`]).
 
-use std::{collections::HashMap, future::Future, pin::Pin, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    future::Future,
+    pin::Pin,
+    sync::Mutex,
+};
 
 use chrono::{Datelike, Days, NaiveDate, Weekday};
 use rust_decimal::Decimal;
@@ -109,6 +120,16 @@ pub trait Pasarela: Send + Sync {
     fn registrar<'a>(&'a self, orden: &'a OrdenPasarela) -> Futuro<'a, Result<Registro, ErrorPasarela>>;
 
     fn consultar<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<EstadoProveedor, ErrorPasarela>>;
+
+    /// El titular de la cuenta beneficiaria de una orden liquidada según su
+    /// banco: el nombre del beneficiario en el CEP de Banxico (lo informa el
+    /// participante receptor al liquidar). `Ok(None)`: aún no hay CEP, o la
+    /// orden no está liquidada. Por omisión, `None`: un proveedor sin CEP no
+    /// verifica cuentas (la verificación espera su plazo y falla).
+    fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<String>, ErrorPasarela>> {
+        let _ = consulta;
+        Box::pin(async { Ok(None) })
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -136,7 +157,17 @@ pub enum Comportamiento {
     /// Las primeras `veces` llamadas a `registrar` no llegan al proveedor
     /// (conexión rechazada): nada se registra.
     SinConexionAlRegistrar { veces: u32 },
+    /// El CEP de una orden liquidada nombra a este titular (el que tiene el
+    /// banco receptor), en lugar del de la regla de demostración.
+    TitularCep { nombre: String },
+    /// Las primeras `veces` consultas del CEP de una orden liquidada aún no
+    /// lo encuentran.
+    SinCep { veces: u32 },
 }
+
+/// El titular que da el CEP de un centavo a una cuenta cuyos últimos cuatro
+/// dígitos de cuenta son 9999 (demostración: un titular que no es el cliente).
+pub const TITULAR_DEMO_DISTINTO: &str = "TITULAR DISTINTO DE PRUEBA";
 
 #[derive(Debug, Clone)]
 enum EstadoSimulado {
@@ -168,6 +199,41 @@ struct Simulacion {
     saldo_custodio: Decimal,
     /// Veces que se liquidó cada orden (debe ser 0 o 1).
     liquidaciones: HashMap<String, u32>,
+    /// CLABE de las cuentas operativas de la institución (el centavo de las
+    /// verificaciones sale de ellas, no del custodio).
+    cuentas_operativas: HashSet<String>,
+    saldo_operativo: Decimal,
+    llamadas_cep: HashMap<String, u32>,
+}
+
+impl Simulacion {
+    /// Lo que sale (negativo) o regresa (positivo) por una orden: de la
+    /// cuenta operativa si la ordena una, del custodio si no.
+    fn mover(&mut self, orden: &OrdenPasarela, delta: Decimal) {
+        if self.cuentas_operativas.contains(&orden.ordenante_clabe) {
+            self.saldo_operativo += delta;
+        } else {
+            self.saldo_custodio += delta;
+        }
+    }
+
+    /// Las reglas programadas para la CLABE beneficiaria y, en un centavo de
+    /// verificación, la de demostración: una cuenta que termina en 0000 no
+    /// existe (el banco devuelve el centavo, causa 1).
+    fn reglas_de(&self, orden: &OrdenPasarela) -> Vec<Comportamiento> {
+        let mut reglas = self.reglas.get(&orden.beneficiario_clabe).cloned().unwrap_or_default();
+        if self.cuentas_operativas.contains(&orden.ordenante_clabe)
+            && cuenta_final(&orden.beneficiario_clabe) == Some("0000")
+        {
+            reglas.push(Comportamiento::DevolverTrasLiquidar { causa: 1 });
+        }
+        reglas
+    }
+}
+
+/// Los últimos cuatro dígitos de la cuenta de una CLABE (antes del verificador).
+fn cuenta_final(clabe: &str) -> Option<&str> {
+    clabe.get(13..17)
 }
 
 /// Pasarela en memoria. Cada orden queda en proceso hasta su
@@ -227,6 +293,41 @@ impl PasarelaSimulada {
         self.sim().saldo_custodio
     }
 
+    /// Registra una cuenta operativa de la institución: sus órdenes (los
+    /// centavos de verificación) mueven el saldo operativo, no el custodio.
+    pub fn fijar_cuenta_operativa(&self, clabe: &str) {
+        self.sim().cuentas_operativas.insert(clabe.to_owned());
+    }
+
+    /// Lo que salió de las cuentas operativas (negativo: centavos liquidados).
+    pub fn saldo_operativo(&self) -> Decimal {
+        self.sim().saldo_operativo
+    }
+
+    /// Consultas de CEP recibidas para una clave de rastreo.
+    pub fn llamadas_cep(&self, clave_rastreo: &str) -> u32 {
+        self.sim().llamadas_cep.get(clave_rastreo).copied().unwrap_or(0)
+    }
+
+    /// El titular que informa el banco receptor en la simulación: el
+    /// programado ([`Comportamiento::TitularCep`]) o, si no hay, la regla de
+    /// demostración sobre los últimos cuatro dígitos de la cuenta: 9999, un
+    /// titular que no es el cliente ([`TITULAR_DEMO_DISTINTO`]); 0000, ninguno
+    /// (la cuenta no existe); cualquier otra, el nombre con que se ordenó.
+    pub fn titular_demo(reglas: &[Comportamiento], orden: &OrdenPasarela) -> Option<String> {
+        if let Some(nombre) = reglas.iter().find_map(|r| match r {
+            Comportamiento::TitularCep { nombre } => Some(nombre.clone()),
+            _ => None,
+        }) {
+            return Some(nombre);
+        }
+        match cuenta_final(&orden.beneficiario_clabe) {
+            Some("0000") => None,
+            Some("9999") => Some(TITULAR_DEMO_DISTINTO.to_owned()),
+            _ => Some(orden.beneficiario_nombre.to_uppercase()),
+        }
+    }
+
     /// Máximo de veces que una misma orden se liquidó (1 si todo va bien).
     pub fn max_liquidaciones_por_orden(&self) -> u32 {
         self.sim().liquidaciones.values().copied().max().unwrap_or(0)
@@ -270,23 +371,31 @@ impl PasarelaSimulada {
     pub fn liquidar(&self, clave_rastreo: &str) {
         let mut g = self.sim();
         let s = &mut *g;
+        let mut movimientos = Vec::new();
         for o in s.ordenes.get_mut(clave_rastreo).into_iter().flatten() {
             if matches!(o.estado, EstadoSimulado::EnProceso { .. }) {
                 o.estado = EstadoSimulado::Liquidada;
-                s.saldo_custodio -= o.orden.monto;
+                movimientos.push((o.orden.clone(), -o.orden.monto));
                 *s.liquidaciones.entry(clave_rastreo.to_owned()).or_default() += 1;
             }
+        }
+        for (orden, delta) in movimientos {
+            s.mover(&orden, delta);
         }
     }
 
     pub fn devolver(&self, clave_rastreo: &str, causa: i16) {
         let mut g = self.sim();
         let s = &mut *g;
+        let mut movimientos = Vec::new();
         for o in s.ordenes.get_mut(clave_rastreo).into_iter().flatten() {
             if matches!(o.estado, EstadoSimulado::Liquidada) {
                 o.estado = EstadoSimulado::Devuelta { causa };
-                s.saldo_custodio += o.orden.monto;
+                movimientos.push((o.orden.clone(), o.orden.monto));
             }
+        }
+        for (orden, delta) in movimientos {
+            s.mover(&orden, delta);
         }
     }
 
@@ -298,7 +407,7 @@ impl PasarelaSimulada {
             *n += 1;
             *n
         };
-        let reglas = s.reglas.get(&orden.beneficiario_clabe).cloned().unwrap_or_default();
+        let reglas = s.reglas_de(orden);
         // Una petición que no llega al proveedor no ve ni registra nada.
         if reglas.iter().any(|r| matches!(r, Comportamiento::SinConexionAlRegistrar { veces } if llamada <= *veces)) {
             return Err(ErrorPasarela::NoRecibida("conexión rechazada".into()));
@@ -349,14 +458,17 @@ impl PasarelaSimulada {
         // las fechas candidatas (como un proveedor que consulta por día; sin
         // fechas, cualquiera).
         let candidatas = &consulta.fechas_candidatas;
-        let Some(o) = s
-            .ordenes
-            .get_mut(&clave)
-            .and_then(|v| v.iter_mut().find(|o| candidatas.is_empty() || candidatas.contains(&o.fecha_operacion)))
+        let visible = |o: &OrdenSimulada| candidatas.is_empty() || candidatas.contains(&o.fecha_operacion);
+        let Some(orden) = s.ordenes.get(&clave).and_then(|v| v.iter().find(|o| visible(o))).map(|o| o.orden.clone())
         else {
             return Ok(EstadoProveedor::NoExiste);
         };
-        let reglas = s.reglas.get(&o.orden.beneficiario_clabe).cloned().unwrap_or_default();
+        let reglas = s.reglas_de(&orden);
+        let o = s
+            .ordenes
+            .get_mut(&clave)
+            .and_then(|v| v.iter_mut().find(|o| visible(o)))
+            .expect("la orden se encontró arriba");
         for regla in &reglas {
             match regla {
                 Comportamiento::TiempoAgotadoAlConsultar { veces } if llamada <= *veces => {
@@ -376,25 +488,34 @@ impl PasarelaSimulada {
             Comportamiento::DevolverTrasLiquidar { causa } => Some(*causa),
             _ => None,
         });
+        let (mut movimiento, mut liquidada) = (None, false);
         let siguiente = match (&o.estado, cancelar, devolver) {
             (EstadoSimulado::EnProceso { .. }, Some(causa), _) => EstadoSimulado::Cancelada { causa },
             (EstadoSimulado::EnProceso { consultas }, None, _) if consultas + 1 >= self.consultas_para_liquidar => {
-                s.saldo_custodio -= o.orden.monto;
-                *s.liquidaciones.entry(clave.clone()).or_default() += 1;
+                movimiento = Some(-o.orden.monto);
+                liquidada = true;
                 EstadoSimulado::Liquidada
             }
             (EstadoSimulado::EnProceso { consultas }, None, _) => {
                 EstadoSimulado::EnProceso { consultas: consultas + 1 }
             }
             (EstadoSimulado::Liquidada, _, Some(causa)) => {
-                s.saldo_custodio += o.orden.monto;
+                movimiento = Some(o.orden.monto);
                 EstadoSimulado::Devuelta { causa }
             }
             (otro, _, _) => otro.clone(),
         };
         o.estado = siguiente;
         let fecha = Some(o.fecha_operacion);
-        Ok(match &o.estado {
+        let estado = o.estado.clone();
+        let orden = o.orden.clone();
+        if let Some(delta) = movimiento {
+            s.mover(&orden, delta);
+        }
+        if liquidada {
+            *s.liquidaciones.entry(clave.clone()).or_default() += 1;
+        }
+        Ok(match &estado {
             EstadoSimulado::EnProceso { .. } => EstadoProveedor::EnProceso { fecha_operacion: fecha },
             EstadoSimulado::Liquidada => EstadoProveedor::Liquidada { fecha_operacion: fecha },
             EstadoSimulado::Devuelta { causa } => {
@@ -407,9 +528,46 @@ impl PasarelaSimulada {
     }
 }
 
+impl PasarelaSimulada {
+    fn titular_cep_sync(&self, consulta: &ConsultaOrden) -> Result<Option<String>, ErrorPasarela> {
+        let mut guardia = self.sim();
+        let s = &mut *guardia;
+        let clave = consulta.clave_rastreo.clone();
+        let llamada = {
+            let n = s.llamadas_cep.entry(clave.clone()).or_default();
+            *n += 1;
+            *n
+        };
+        let candidatas = &consulta.fechas_candidatas;
+        // El CEP existe solo para una orden liquidada.
+        let Some(orden) = s
+            .ordenes
+            .get(&clave)
+            .and_then(|v| {
+                v.iter().find(|o| {
+                    (candidatas.is_empty() || candidatas.contains(&o.fecha_operacion))
+                        && matches!(o.estado, EstadoSimulado::Liquidada)
+                })
+            })
+            .map(|o| o.orden.clone())
+        else {
+            return Ok(None);
+        };
+        let reglas = s.reglas_de(&orden);
+        if reglas.iter().any(|r| matches!(r, Comportamiento::SinCep { veces } if llamada <= *veces)) {
+            return Ok(None);
+        }
+        Ok(Self::titular_demo(&reglas, &orden))
+    }
+}
+
 impl Pasarela for PasarelaSimulada {
     fn nombre(&self) -> &'static str {
         "simulada"
+    }
+
+    fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<String>, ErrorPasarela>> {
+        Box::pin(async move { self.titular_cep_sync(consulta) })
     }
 
     fn registrar<'a>(&'a self, orden: &'a OrdenPasarela) -> Futuro<'a, Result<Registro, ErrorPasarela>> {
@@ -496,6 +654,60 @@ mod pruebas {
         assert_eq!(p.ordenes_registradas(), 2);
         p.liquidar("SC4");
         assert_eq!(p.max_liquidaciones_por_orden(), 2, "pago doble");
+    }
+
+    /// El centavo de una verificación: sale de la cuenta operativa (no del
+    /// custodio) y el CEP da el titular según la regla de demostración.
+    #[tokio::test]
+    async fn centavo_de_verificacion_y_titular_del_cep() {
+        let p = PasarelaSimulada::new(1);
+        p.fijar_saldo_custodio(Decimal::new(1_000, 0));
+        p.fijar_cuenta_operativa("646180110400000007");
+        let centavo = |clabe: &str, rastreo: &str| OrdenPasarela {
+            monto: Decimal::new(1, 2),
+            ordenante_clabe: "646180110400000007".into(),
+            beneficiario_nombre: "Ana Prueba".into(),
+            ..orden(clabe, rastreo)
+        };
+        // Cualquier cuenta: el titular es el nombre con que se ordenó.
+        let o = centavo("012180001234567899", "SCV1");
+        p.registrar(&o).await.unwrap();
+        assert_eq!(p.titular_cep(&consulta("SCV1")).await.unwrap(), None, "sin liquidar no hay CEP");
+        assert!(matches!(p.consultar(&consulta("SCV1")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
+        assert_eq!(p.titular_cep(&consulta("SCV1")).await.unwrap().as_deref(), Some("ANA PRUEBA"));
+        assert_eq!(p.saldo_custodio(), Decimal::new(1_000, 0), "el custodio no cambia");
+        assert_eq!(p.saldo_operativo(), Decimal::new(-1, 2));
+
+        // 9999: otro titular.
+        let o = centavo("012180000000099990", "SCV2");
+        p.registrar(&o).await.unwrap();
+        p.consultar(&consulta("SCV2")).await.unwrap();
+        assert_eq!(p.titular_cep(&consulta("SCV2")).await.unwrap().as_deref(), Some(TITULAR_DEMO_DISTINTO));
+
+        // 0000: la cuenta no existe; el banco devuelve el centavo y no hay titular.
+        let o = centavo("012180000000000002", "SCV3");
+        p.registrar(&o).await.unwrap();
+        assert!(matches!(p.consultar(&consulta("SCV3")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
+        assert_eq!(p.titular_cep(&consulta("SCV3")).await.unwrap(), None);
+        assert!(matches!(p.consultar(&consulta("SCV3")).await.unwrap(), EstadoProveedor::Devuelta { causa: 1, .. }));
+        assert_eq!(p.saldo_operativo(), Decimal::new(-2, 2), "el centavo devuelto regresa");
+
+        // Lo programado manda, y el CEP puede tardar.
+        let o = centavo("002010077777777771", "SCV4");
+        p.programar(&o.beneficiario_clabe, Comportamiento::TitularCep { nombre: "JUAN PEREZ".into() });
+        p.programar(&o.beneficiario_clabe, Comportamiento::SinCep { veces: 1 });
+        p.registrar(&o).await.unwrap();
+        p.consultar(&consulta("SCV4")).await.unwrap();
+        assert_eq!(p.titular_cep(&consulta("SCV4")).await.unwrap(), None);
+        assert_eq!(p.titular_cep(&consulta("SCV4")).await.unwrap().as_deref(), Some("JUAN PEREZ"));
+        assert_eq!(p.llamadas_cep("SCV4"), 2);
+
+        // Un retiro (del custodio) a una cuenta 0000 no sigue la regla del centavo.
+        let o = orden("012180000000000002", "SC9");
+        p.registrar(&o).await.unwrap();
+        assert!(matches!(p.consultar(&consulta("SC9")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
+        assert!(matches!(p.consultar(&consulta("SC9")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
+        assert_eq!(p.saldo_custodio(), Decimal::new(900, 0));
     }
 
     #[test]

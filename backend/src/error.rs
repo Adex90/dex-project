@@ -40,6 +40,27 @@ pub enum AppError {
     /// Token parcial (desafío MFA o de inscripción) vencido, revocado o ajeno.
     #[error("el inicio de sesión venció; vuelve a iniciar sesión")]
     DesafioVencido,
+    /// Inicio de sesión con una llave de acceso desconocida, revocada o que
+    /// no se pudo verificar (0027). No dice cuál de las tres.
+    #[error("esa llave de acceso no es válida para este sitio o fue revocada")]
+    PasskeyRechazada,
+    /// Código de recuperación incorrecto, ya usado o reemplazado (0027), en el
+    /// segundo paso del inicio de sesión.
+    #[error("el código de recuperación no es válido o ya se usó")]
+    CodigoRecuperacionInvalido,
+    /// Acción sensible (sacar dinero de la cuenta, cambiar los beneficiarios)
+    /// sin una verificación reforzada reciente en esta sesión (0022): antes,
+    /// `POST /auth/step-up`.
+    #[error("esta operación pide verificar de nuevo tu identidad: el código de tu app autenticadora o tu contraseña")]
+    StepUpRequerido,
+    /// Credencial rechazada en una verificación que cuenta en el cupo de
+    /// intentos del inicio de sesión; dice cuántos quedan antes del bloqueo.
+    #[error("{mensaje}")]
+    CredencialRechazada { codigo: &'static str, mensaje: String, intentos_restantes: i32 },
+    /// El intento que agotó el cupo desde una sesión abierta: la cuenta quedó
+    /// bloqueada y esa sesión se cerró (verificación reforzada, 0022).
+    #[error("demasiados intentos fallidos: la cuenta quedó bloqueada {minutos} minutos y esta sesión se cerró")]
+    SesionBloqueada { minutos: i64 },
     #[error("{0}")]
     NoEncontrado(String),
     #[error("{0}")]
@@ -109,10 +130,15 @@ impl AppError {
             Self::MfaRequerido => "MFA_REQUERIDO",
             Self::CodigoMfaInvalido => "CODIGO_MFA_INVALIDO",
             Self::DesafioVencido => "DESAFIO_MFA_VENCIDO",
+            Self::PasskeyRechazada => "PASSKEY_RECHAZADA",
+            Self::CodigoRecuperacionInvalido => "CODIGO_RECUPERACION_INVALIDO",
+            Self::StepUpRequerido => "STEP_UP_REQUERIDO",
+            Self::CredencialRechazada { codigo, .. } => codigo,
             Self::NoEncontrado(_) => "NO_ENCONTRADO",
             Self::Validacion(_) => "VALIDACION",
             Self::Negocio { codigo, .. } | Self::Conflicto { codigo, .. } => codigo,
             Self::Bloqueado(_) => "BLOQUEADO",
+            Self::SesionBloqueada { .. } => "SESION_BLOQUEADA",
             Self::OperacionNoDisponible => "OPERACION_NO_DISPONIBLE",
             Self::Peticion { codigo, .. } => codigo,
             Self::Reintentable => "REINTENTAR",
@@ -123,15 +149,20 @@ impl AppError {
 
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::NoAutenticado | Self::CredencialesInvalidas(_) | Self::CodigoMfaInvalido | Self::DesafioVencido => {
-                StatusCode::UNAUTHORIZED
-            }
-            Self::Prohibido | Self::MfaRequerido => StatusCode::FORBIDDEN,
+            Self::NoAutenticado
+            | Self::CredencialesInvalidas(_)
+            | Self::CodigoMfaInvalido
+            | Self::DesafioVencido
+            | Self::PasskeyRechazada
+            | Self::CodigoRecuperacionInvalido => StatusCode::UNAUTHORIZED,
+            Self::Prohibido | Self::MfaRequerido | Self::StepUpRequerido => StatusCode::FORBIDDEN,
             Self::NoEncontrado(_) => StatusCode::NOT_FOUND,
             Self::Validacion(_) => StatusCode::BAD_REQUEST,
-            Self::Negocio { .. } | Self::OperacionNoDisponible => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Negocio { .. } | Self::CredencialRechazada { .. } | Self::OperacionNoDisponible => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             Self::Conflicto { .. } => StatusCode::CONFLICT,
-            Self::Bloqueado(_) => StatusCode::LOCKED,
+            Self::Bloqueado(_) | Self::SesionBloqueada { .. } => StatusCode::LOCKED,
             Self::Peticion { status, .. } => *status,
             Self::Reintentable => StatusCode::SERVICE_UNAVAILABLE,
             Self::Integridad(_) | Self::Interno(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -174,6 +205,13 @@ fn es_invariante(codigo: &str) -> bool {
             | "SPEI_DESCUADRE"
             | "SPEI_TRANSICION"
             | "RETORNO_SIN_CONTRATO"
+            | "MERCADO_SIN_ORDEN"
+            | "ORDEN_SIN_MOVIMIENTO"
+            | "ORDEN_INCOHERENTE"
+            | "POSICION_SIN_LEDGER"
+            | "COMPROMISO_DESCUADRE"
+            | "COMPROMISO_SIN_ORDEN"
+            | "ORDEN_SIN_COMPROMISO"
             | "MUTUO_TITULAR"
             | "AML_ESPEJO"
             | "AML_AISLAMIENTO"
@@ -183,10 +221,54 @@ fn es_invariante(codigo: &str) -> bool {
             | "AML_EVALUACION_HUERFANA"
             | "AML_RETENCION_FALTANTE"
             | "AML_REGLA_SIN_APROBACION"
+            // Divisas (0030): una conversión que no es la suya, o sus movimientos sin ella.
+            | "CONVERSION_INCOHERENTE"
+            | "DIVISAS_SIN_CONVERSION"
+            | "CUENTA_INMUTABLE"
             | "AML_LEVANTAMIENTO_SIN_APROBACION"
             | "AML_LIBERACION_SIN_APROBACION"
             | "MFA_SIN_SECRETO"
             | "MFA_SOLO_DUENO"
+            | "DESIGNACION_INVALIDA"
+            | "STEP_UP_INVALIDO"
+            | "STEP_UP_SESION_NO_VIGENTE"
+            | "PLAN_INCOHERENTE"
+            | "PLAN_NO_ACTIVO"
+            | "PLAN_NO_VENCIDO"
+            | "PLAN_SIN_EJECUCION"
+            | "PLAN_CALENDARIO"
+            | "PLAN_TRANSICION"
+            | "AVISO_INCOHERENTE"
+            | "AVISO_TRANSICION"
+            | "AVISO_CERRADO"
+            | "ACLARACION_INCOHERENTE"
+            // Un cambio de una aclaración del operador SPEI sin su operador
+            // (0032): el backend siempre lo declara.
+            | "ACLARACION_SIN_OPERADOR"
+            // Retención de ISR (0033): el backend calcula la misma retención
+            // que la base de datos, devuelve el neto, declara al operador de
+            // cada entero y nunca escribe la cuenta por pagar directamente.
+            | "ISR_RETENCION_INVALIDA"
+            | "ISR_SIN_RETENCION"
+            | "ISR_RETENCION_DIRECTA"
+            | "ISR_ENTERO_INCOHERENTE"
+            | "ISR_ENTERO_SIN_OPERADOR"
+            | "ISR_ENTERO_SIN_REGISTRO"
+            | "ISR_PLAZO_INVALIDO"
+            | "NOTA_NO_NEUTRAL"
+            // Llaves de acceso y códigos de recuperación (0027): el backend
+            // solo es cliente, comprueba la llave y el contador bajo un lock,
+            // gasta cada desafío con su filtro y escribe 8 códigos por generación.
+            | "SOLO_CLIENTES"
+            | "PASSKEY_INCOHERENTE"
+            | "PASSKEY_CONTADOR"
+            | "PASSKEY_REVOCADA"
+            | "DESAFIO_USADO"
+            | "DESAFIO_VENCIDO"
+            | "DESAFIO_VIGENTE"
+            | "LOTE_INCOMPLETO"
+            | "LOTE_CERRADO"
+            | "CODIGO_USADO"
     ) || codigo.ends_with("_INMUTABLE")
 }
 
@@ -214,6 +296,12 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
         let (codigo, detalle) = resto.split_once(':').unwrap_or((resto, ""));
         let detalle = detalle.trim();
         let detalle = if detalle.is_empty() { mensaje } else { detalle };
+        if codigo == "MERCADO_PRECIO_CAMBIO" || codigo == "AVISO_NO_ALCANZADO" {
+            // El precio cambió entre la cotización y la orden (o entre que el
+            // motor eligió una alerta y la disparó): la operación completa se
+            // repite con el precio nuevo.
+            return Some(AppError::Reintentable);
+        }
         if codigo == "OPERACION_NO_DISPONIBLE" {
             tracing::warn!(target: "aml", "débito rechazado por la guardia PLD de la base de datos");
             return Some(AppError::OperacionNoDisponible); // ignora `detalle` a propósito (sin aviso)
@@ -223,7 +311,29 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
         }
         match codigo {
             "AML_NO_AUTORIZADO" => return Some(AppError::Prohibido),
+            // La designación de beneficiarios exige la ventana de su sesión (0022).
+            "STEP_UP_REQUERIDO" => return Some(AppError::StepUpRequerido),
             "AML_NO_ENCONTRADO" => return Some(AppError::no_encontrado(detalle)),
+            // Otra petición (o el motor de disparo) cerró la orden primero.
+            "ORDEN_NO_PENDIENTE" => return Some(AppError::conflicto("ORDEN_NO_PENDIENTE", detalle)),
+            // Otra sesión canceló el plan de ahorro primero (0023).
+            "PLAN_CANCELADO" => return Some(AppError::conflicto("PLAN_CANCELADO", detalle)),
+            // Aclaraciones SPEI (0025): otra activa del mismo movimiento, o
+            // otro operador la movió o la cerró primero.
+            "ACLARACION_ACTIVA" | "ACLARACION_CERRADA" | "ACLARACION_TRANSICION" => {
+                return Some(AppError::conflicto(codigo, detalle))
+            }
+            // El movimiento no es del cliente: para él no existe.
+            "ACLARACION_AJENA" => return Some(AppError::no_encontrado("el SPEI no existe")),
+            // La cotización venció entre que se pidió y la conversión (0030): se pide otra.
+            "FX_COTIZACION_VENCIDA" => return Some(AppError::conflicto(codigo, detalle)),
+            // La orden de un retiro no va a una cuenta vinculada activa del
+            // cliente (0016), o va a una de demostración fuera de MODO_DEMO
+            // (0034): para el cliente, la de siempre.
+            "SPEI_CUENTA_VINCULADA" => {
+                tracing::warn!(%detalle, "orden a una cuenta vinculada rechazada por la base de datos");
+                return Some(crate::spei::outbound::cuenta_no_vinculada());
+            }
             c if es_conflicto_aml(c) => return Some(AppError::conflicto(c, detalle)),
             _ => {}
         }
@@ -241,13 +351,41 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             )
         } else if restriccion.contains("reserva_saldo") {
             AppError::negocio("RESERVA_INSUFICIENTE", "la reserva en custodia no cubre esta operación")
-        } else if restriccion.contains("saldo_disponible") || restriccion.contains("saldo_bloqueado") {
+        } else if restriccion.contains("reserva_divisas_saldo") {
+            AppError::negocio("RESERVA_INSUFICIENTE", "la custodia en dólares no cubre esta operación")
+        } else if restriccion.contains("saldo_disponible")
+            || restriccion.contains("saldo_bloqueado")
+            || restriccion.contains("cuentas_divisas_saldo")
+        {
             AppError::negocio("SALDO_INSUFICIENTE", "saldo insuficiente")
         } else {
             AppError::negocio("RESTRICCION_VIOLADA", format!("la operación viola la restricción {restriccion}"))
         }),
         // unique_violation
-        "23505" => Some(if restriccion.starts_with("ux_perfiles") {
+        "23505" => Some(if restriccion.starts_with("ux_ifpe_conversiones_cotizacion") {
+            // Dos conversiones con la misma cotización: gana una (0030).
+            AppError::conflicto("FX_COTIZACION_USADA", "esa cotización ya se usó; pide una nueva")
+        } else if restriccion.starts_with("ux_credenciales_webauthn") {
+            // Un autenticador que ya registró esa misma llave (0027).
+            AppError::conflicto("PASSKEY_YA_REGISTRADA", "esa llave de acceso ya está registrada")
+        } else if restriccion.starts_with("ux_designaciones") {
+            // Dos guardados de beneficiarios sobre la misma versión: gana uno.
+            AppError::conflicto(
+                "DESIGNACION_DESACTUALIZADA",
+                "tus beneficiarios cambiaron en otra sesión; vuelve a cargarlos antes de guardar",
+            )
+        } else if restriccion.starts_with("ux_w8ben") {
+            // Dos certificaciones del W-8BEN a la vez: gana una.
+            AppError::conflicto(
+                "W8BEN_CONCURRENTE",
+                "otra sesión certificó tu W-8BEN al mismo tiempo; vuelve a cargarlo",
+            )
+        } else if restriccion.starts_with("ux_aclaraciones_activa") {
+            // Dos aclaraciones del mismo movimiento a la vez: gana una (0025).
+            AppError::conflicto("ACLARACION_ACTIVA", "ese SPEI ya tiene una aclaración activa")
+        } else if restriccion.starts_with("ux_beneficiarios") {
+            AppError::negocio("BENEFICIARIO_DUPLICADO", "un beneficiario aparece dos veces")
+        } else if restriccion.starts_with("ux_perfiles") {
             AppError::conflicto(
                 "IDENTIDAD_EN_USO",
                 "esa CURP, RFC o clave de elector ya está en un expediente verificado o en revisión",
@@ -356,7 +494,10 @@ impl IntoResponse for AppError {
             }
             otro => otro.to_string(),
         };
-        let cuerpo = json!({ "error": { "codigo": self.codigo(), "mensaje": mensaje } });
+        let mut cuerpo = json!({ "error": { "codigo": self.codigo(), "mensaje": mensaje } });
+        if let AppError::CredencialRechazada { intentos_restantes, .. } = &self {
+            cuerpo["error"]["intentos_restantes"] = json!(intentos_restantes);
+        }
         (status, Json(cuerpo)).into_response()
     }
 }
@@ -381,11 +522,116 @@ mod pruebas {
             "SC_LEDGER_INMUTABLE: el ledger es de solo inserción",
             "SC_CORTE_INVALIDO: el ancla retrocede",
             "SC_MUTUO_INMUTABLE: los términos no se modifican",
+            "SC_MERCADO_SIN_ORDEN: el movimiento x no tiene su orden",
+            "SC_ORDEN_SIN_MOVIMIENTO: la orden x no tiene su movimiento IFPE",
+            "SC_ORDEN_INCOHERENTE: 0.7751 AUG1 no es lo que compran 1250 MXN",
+            "SC_POSICION_SIN_LEDGER: la posición no coincide con el ledger",
+            "SC_ACTIVO_INMUTABLE: el incremento no cambia",
         ] {
             let e = traducir_error_bd("P0001", mensaje, "").unwrap();
             assert_eq!(e.codigo(), "INTEGRIDAD", "{mensaje}");
             assert_eq!(e.status(), StatusCode::INTERNAL_SERVER_ERROR);
             assert!(e.to_string().contains(mensaje.split(':').next().unwrap()));
+        }
+    }
+
+    #[test]
+    fn mercado_reintenta_un_precio_que_cambio_y_traduce_sus_reglas() {
+        // La orden completa se repite con el precio nuevo (con_reintentos).
+        let e = traducir_error_bd("23514", "SC_MERCADO_PRECIO_CAMBIO: el precio de AUG1 cambió", "").unwrap();
+        assert!(matches!(e, AppError::Reintentable));
+        for (mensaje, codigo) in [
+            ("SC_MERCADO_CERRADO: AUG1 no opera en este momento", "MERCADO_CERRADO"),
+            ("SC_POSICION_INSUFICIENTE: excede lo que vale la posición", "POSICION_INSUFICIENTE"),
+            ("SC_CUENTA_CONGELADA: la cuenta IFPE está congelada", "CUENTA_CONGELADA"),
+        ] {
+            let e = traducir_error_bd("23514", mensaje, "").unwrap();
+            assert_eq!((e.status(), e.codigo()), (StatusCode::UNPROCESSABLE_ENTITY, codigo), "{mensaje}");
+        }
+    }
+
+    #[test]
+    fn planes_de_ahorro_conflictos_e_invariantes() {
+        // Otra sesión lo canceló primero: 409.
+        let e = traducir_error_bd("23514", "SC_PLAN_CANCELADO: el plan x ya está cancelado", "").unwrap();
+        assert_eq!((e.status(), e.codigo()), (StatusCode::CONFLICT, "PLAN_CANCELADO"));
+        // Reglas que el backend comprueba antes: 422 con su código.
+        for (mensaje, codigo) in [
+            ("SC_LIMITE_PLANES: el cliente ya tiene 20 planes", "LIMITE_PLANES"),
+            ("SC_MONTO_INSUFICIENTE: 0.10 MXN no compran el incremento mínimo de AUG1", "MONTO_INSUFICIENTE"),
+        ] {
+            let e = traducir_error_bd("23514", mensaje, "").unwrap();
+            assert_eq!((e.status(), e.codigo()), (StatusCode::UNPROCESSABLE_ENTITY, codigo), "{mensaje}");
+        }
+        // Lo que solo un error del backend (o una base alterada) provoca: 500.
+        for mensaje in [
+            "SC_PLAN_INCOHERENTE: la orden x no es la compra 3 del plan y",
+            "SC_PLAN_NO_ACTIVO: el plan x no está activo",
+            "SC_PLAN_NO_VENCIDO: la compra del plan x es hasta mañana",
+            "SC_PLAN_SIN_EJECUCION: la orden x no es una compra registrada de su plan",
+            "SC_PLAN_CALENDARIO: sin fecha siguiente",
+            "SC_PLAN_TRANSICION: el plan x no pasa de CANCELADO a ACTIVO",
+            "SC_PLAN_INMUTABLE: los términos del plan x no cambian",
+        ] {
+            let e = traducir_error_bd("P0001", mensaje, "").unwrap();
+            assert_eq!(e.codigo(), "INTEGRIDAD", "{mensaje}");
+        }
+    }
+
+    #[test]
+    fn alertas_de_precio_y_seguimiento() {
+        // El oráculo movió el precio desde que el motor eligió la alerta: se repite.
+        let e = traducir_error_bd("P0001", "SC_AVISO_NO_ALCANZADO: AUG1 está en 1690", "").unwrap();
+        assert!(matches!(e, AppError::Reintentable));
+        for (mensaje, codigo) in [
+            ("SC_AVISO_YA_ALCANZADO: AUG1 ya está en 1612.40", "AVISO_YA_ALCANZADO"),
+            ("SC_LIMITE_AVISOS_PRECIO: el cliente ya tiene 50", "LIMITE_AVISOS_PRECIO"),
+            ("SC_LIMITE_SEGUIMIENTO: el cliente ya sigue 50 activos", "LIMITE_SEGUIMIENTO"),
+        ] {
+            let e = traducir_error_bd("23514", mensaje, "").unwrap();
+            assert_eq!((e.status(), e.codigo()), (StatusCode::UNPROCESSABLE_ENTITY, codigo), "{mensaje}");
+        }
+        for mensaje in [
+            "SC_AVISO_INCOHERENTE: una alerta de precio nace activa",
+            "SC_AVISO_TRANSICION: la alerta x sigue activa",
+            "SC_AVISO_CERRADO: la alerta x ya está disparada",
+            "SC_AVISO_INMUTABLE: los términos no cambian",
+            "SC_SEGUIMIENTO_INMUTABLE: el renglón no se edita",
+        ] {
+            let e = traducir_error_bd("P0001", mensaje, "").unwrap();
+            assert_eq!(e.codigo(), "INTEGRIDAD", "{mensaje}");
+        }
+    }
+
+    #[test]
+    fn aclaraciones_spei() {
+        for (mensaje, codigo) in [
+            ("SC_ACLARACION_ACTIVA: el SPEI X ya tiene una aclaración activa", "ACLARACION_ACTIVA"),
+            ("SC_ACLARACION_CERRADA: la aclaración 3 ya se cerró", "ACLARACION_CERRADA"),
+            ("SC_ACLARACION_TRANSICION: la aclaración 3 no pasa de EN_REVISION a ABIERTA", "ACLARACION_TRANSICION"),
+        ] {
+            let e = traducir_error_bd("P0001", mensaje, "").unwrap();
+            assert_eq!((e.status(), e.codigo()), (StatusCode::CONFLICT, codigo), "{mensaje}");
+        }
+        for (mensaje, codigo) in [
+            ("SC_LIMITE_ACLARACIONES: a lo más 10", "LIMITE_ACLARACIONES"),
+            ("SC_ACLARACION_VENCIDA: dentro de los 90 días", "ACLARACION_VENCIDA"),
+            ("SC_ACLARACION_NOTA: la nota la lee el cliente", "ACLARACION_NOTA"),
+        ] {
+            let e = traducir_error_bd("P0001", mensaje, "").unwrap();
+            assert_eq!((e.status(), e.codigo()), (StatusCode::UNPROCESSABLE_ENTITY, codigo), "{mensaje}");
+        }
+        let ajena =
+            traducir_error_bd("P0001", "SC_ACLARACION_AJENA: el movimiento SPEI no es del cliente", "").unwrap();
+        assert_eq!(ajena.status(), StatusCode::NOT_FOUND);
+        let carrera = traducir_error_bd("23505", "duplicate key", "ux_aclaraciones_activa_inbound").unwrap();
+        assert_eq!((carrera.status(), carrera.codigo()), (StatusCode::CONFLICT, "ACLARACION_ACTIVA"));
+        for mensaje in [
+            "SC_ACLARACION_INCOHERENTE: una aclaración nace ABIERTA",
+            "SC_ACLARACION_INMUTABLE: los términos no cambian",
+        ] {
+            let e = traducir_error_bd("P0001", mensaje, "").unwrap();
+            assert_eq!(e.codigo(), "INTEGRIDAD", "{mensaje}");
         }
     }
 
@@ -446,5 +692,35 @@ mod pruebas {
         assert_eq!((e.status(), e.codigo()), (StatusCode::UNPROCESSABLE_ENTITY, "RETENCION_PROTEGIDA"));
         let e = traducir_error_bd("23514", "SC_CUENTA_CONGELADA: la cuenta IFPE está congelada", "").unwrap();
         assert_eq!(e.codigo(), "CUENTA_CONGELADA");
+    }
+
+    #[test]
+    fn verificacion_reforzada() {
+        // La guardia de la designación (0022): el mismo 403 que el backend.
+        let e =
+            traducir_error_bd("42501", "SC_STEP_UP_REQUERIDO: cambiar los beneficiarios pide verificar", "").unwrap();
+        assert_eq!((e.status(), e.codigo()), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO"));
+        assert_eq!(e.to_string(), AppError::StepUpRequerido.to_string(), "mensaje constante, sin el del trigger");
+        // Una ventana fuera de la regla solo la escribe alguien por fuera de la aplicación.
+        for mensaje in ["SC_STEP_UP_INVALIDO: nace sin ventana", "SC_STEP_UP_SESION_NO_VIGENTE: revocada"] {
+            assert_eq!(traducir_error_bd("23514", mensaje, "").unwrap().codigo(), "INTEGRIDAD", "{mensaje}");
+        }
+    }
+
+    #[tokio::test]
+    async fn una_credencial_rechazada_dice_cuantos_intentos_quedan() {
+        let e = AppError::CredencialRechazada {
+            codigo: "CODIGO_MFA_INVALIDO",
+            mensaje: "el código no es válido".into(),
+            intentos_restantes: 3,
+        };
+        let r = e.into_response();
+        assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let cuerpo = axum::body::to_bytes(r.into_body(), 1024).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&cuerpo).unwrap();
+        assert_eq!(
+            v,
+            json!({ "error": { "codigo": "CODIGO_MFA_INVALIDO", "mensaje": "el código no es válido", "intentos_restantes": 3 } })
+        );
     }
 }

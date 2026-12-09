@@ -10,9 +10,10 @@ use synthetic_capital::{
     config::Config,
     db::{self, Rol},
     kyc::Registro,
-    models::sofom::{EstadoCredito, EstadoMutuo},
+    models::sofom::{EstadoCredito, EstadoMutuo, TipoTxSofom},
     sofom::{credito, puente, tasas},
 };
+use uuid::Uuid;
 
 async fn invertir(pool: &PgPool, cfg: &Config, r: &Registro, monto: &str, plazo: i32) -> puente::ResultadoMutuo {
     puente::invertir(
@@ -180,17 +181,46 @@ async fn liquidacion_al_vencimiento_regresa_principal_e_interes(pool: PgPool) {
     let e = puente::liquidar(&pool, vencido.contrato.id, Some(otro.cliente.id)).await.unwrap_err();
     assert_eq!(e.codigo(), "NO_ENCONTRADO", "solo el dueño puede liquidar");
 
+    let caja_antes = caja(&pool).await;
     let r = puente::liquidar(&pool, vencido.contrato.id, Some(ana.cliente.id)).await.unwrap();
     let interes = tasas::interes(d("5000"), tasas::tasa_para(28).unwrap(), 28);
-    assert_eq!(r.interes, interes);
-    assert_eq!(r.total_retornado, d("5000") + interes);
+    // La SOFOM retiene el ISR del interés (LISR art. 54; 0033) y abona el neto.
+    let isr = isr_esperado(&pool, vencido.contrato.id, interes).await;
+    assert!(isr > Decimal::ZERO && isr < interes, "{isr} de {interes}");
+    assert_eq!((r.interes, r.isr, r.interes_neto), (interes, isr, interes - isr));
+    assert_eq!(r.total_retornado, d("5000") + interes - isr);
     assert_eq!(r.contrato.estado, EstadoMutuo::Liquidado);
-    assert_eq!(r.movimientos_sofom.len(), 3);
-    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("4000") + d("5000") + interes);
+    let tipos: Vec<TipoTxSofom> = r.movimientos_sofom.iter().map(|m| m.tipo).collect();
+    assert_eq!(
+        tipos,
+        [
+            TipoTxSofom::VencimientoMutuo,
+            TipoTxSofom::PagoInteresMutuo,
+            TipoTxSofom::RetencionIsr,
+            TipoTxSofom::RetornoAIfpe
+        ]
+    );
+    assert_eq!(r.movimientos_sofom[2].monto, isr);
+    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("4000") + d("5000") + interes - isr);
+    // El ISR no sale de la caja: queda en ella como pasivo, por enterar al SAT.
+    assert_eq!(caja(&pool).await, caja_antes - r.total_retornado);
+    let (monto, bruto, neto, cliente, tx): (Decimal, Decimal, Decimal, Uuid, Uuid) = sqlx::query_as(
+        "SELECT monto, interes_bruto, interes_neto, cliente_id, transaccion_id FROM sofom.isr_retenido \
+          WHERE tipo = 'RETENCION' AND contrato_id = $1",
+    )
+    .bind(vencido.contrato.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (monto, bruto, neto, cliente, tx),
+        (isr, interes, interes - isr, ana.cliente.id, r.movimientos_sofom[2].id)
+    );
 
     let otra_vez = puente::liquidar(&pool, vencido.contrato.id, None).await.unwrap();
     assert!(otra_vez.idempotente);
-    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("9000") + interes);
+    assert_eq!((otra_vez.isr, otra_vez.total_retornado), (isr, r.total_retornado));
+    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("9000") + interes - isr);
     verificar_invariantes(&pool).await;
 }
 
@@ -220,8 +250,9 @@ async fn interes_nunca_sale_del_dinero_de_otros_inversionistas(pool: PgPool) {
     // Con capital propio para el interés, la liquidación procede.
     let interes = tasas::interes(d("100000"), tasas::tasa_para(28).unwrap(), 28);
     credito::aportar_capital(&pool, interes, None, clave()).await.unwrap();
-    puente::liquidar(&pool, m_ana.contrato.id, None).await.unwrap();
-    assert_eq!(caja(&pool).await, d("100000"), "queda exactamente el principal de Beto");
+    let r = puente::liquidar(&pool, m_ana.contrato.id, None).await.unwrap();
+    assert!(r.isr > Decimal::ZERO);
+    assert_eq!(caja(&pool).await, d("100000") + r.isr, "queda exactamente el principal de Beto y el ISR por enterar");
     verificar_invariantes(&pool).await;
 }
 
@@ -326,9 +357,11 @@ async fn castigo_libera_el_mutuo_y_la_perdida_la_absorbe_el_capital(pool: PgPool
     assert_eq!(rec.credito.estado, EstadoCredito::Castigado);
     assert_eq!(rec.credito.saldo_insoluto, d("60"));
 
-    // El inversionista recibe principal + interés completos.
+    // El inversionista recibe principal + interés completos (menos el ISR que se le retiene).
     let r = puente::liquidar(&pool, m.contrato.id, None).await.unwrap();
-    assert_eq!(r.total_retornado, d("1000") + tasas::interes(d("1000"), tasas::tasa_para(28).unwrap(), 28));
+    let interes = tasas::interes(d("1000"), tasas::tasa_para(28).unwrap(), 28);
+    assert_eq!(r.isr, isr_esperado(&pool, m.contrato.id, interes).await);
+    assert_eq!(r.total_retornado, d("1000") + interes - r.isr);
     assert!(puente::contratos_bloqueados_por_cartera(&pool).await.unwrap().is_empty());
     verificar_invariantes(&pool).await;
 }
@@ -430,12 +463,12 @@ async fn ultimo_pago_del_acreditado_nunca_se_rechaza(pool: PgPool) {
     assert_eq!(e.codigo(), "LIQUIDEZ_SOFOM_INSUFICIENTE");
     let interes = tasas::interes(d("500"), tasas::tasa_para(28).unwrap(), 28);
     credito::aportar_capital(&pool, interes, None, clave()).await.unwrap();
-    puente::liquidar(&pool, m_beto.contrato.id, None).await.unwrap();
+    let r = puente::liquidar(&pool, m_beto.contrato.id, None).await.unwrap();
 
     // El último pago del acreditado procede y libera el fondeo de Ana.
     let fin = credito::pagar(&pool, &pago("100")).await.unwrap();
     assert_eq!(fin.credito.estado, EstadoCredito::Liquidado);
-    assert_eq!(caja(&pool).await, d("1000"), "la caja respalda exactamente el mutuo de Ana");
+    assert_eq!(caja(&pool).await, d("1000") + r.isr, "la caja respalda exactamente el mutuo de Ana y el ISR de Beto");
     verificar_invariantes(&pool).await;
 }
 

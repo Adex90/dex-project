@@ -6,19 +6,25 @@
 //! - [`credito`]: originación de crédito fondeado al 100% por mutuos cuyo
 //!   vencimiento es igual o posterior al del crédito (rol `sc_sofom`).
 //! - [`tasas`]: plazos admitidos y tasa anual de cada uno.
+//! - [`isr`]: la retención de ISR sobre el interés de cada mutuo (LISR art. 54).
 
 pub mod credito;
+pub mod isr;
 pub mod puente;
 pub mod tasas;
 
+use std::collections::HashMap;
+
+use rust_decimal::Decimal;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
     db::{self, Tx},
+    dinero,
     error::{AppError, AppResult},
     ledger::hash,
-    models::sofom::{Caja, ContratoMutuo, CuentaSofom, TipoTxSofom, TransaccionSofom},
+    models::sofom::{Caja, ContratoMutuo, CuentaSofom, EstadoMutuo, TipoTxSofom, TransaccionSofom},
 };
 
 pub(crate) struct NuevaTxSofom<'a> {
@@ -28,7 +34,7 @@ pub(crate) struct NuevaTxSofom<'a> {
     pub contrato: Option<Uuid>,
     pub credito: Option<Uuid>,
     pub caja: Option<Uuid>,
-    pub monto: rust_decimal::Decimal,
+    pub monto: Decimal,
     pub concepto: Option<&'a str>,
     pub clave: &'a str,
     pub espejo: Option<Uuid>,
@@ -84,9 +90,29 @@ pub struct Posicion {
     pub cuenta: Option<CuentaSofom>,
     pub contratos: Vec<ContratoMutuo>,
     /// Principal en mutuos vigentes.
-    pub total_invertido: rust_decimal::Decimal,
-    /// Interés que pagarán los mutuos vigentes a su vencimiento.
-    pub intereses_por_recibir: rust_decimal::Decimal,
+    pub total_invertido: Decimal,
+    /// Interés (bruto) que pagarán los mutuos vigentes a su vencimiento.
+    pub intereses_por_recibir: Decimal,
+    /// El ISR de ese interés que se retendrá al liquidar (LISR art. 54; proyección).
+    pub isr_al_vencimiento: Decimal,
+    /// `intereses_por_recibir - isr_al_vencimiento`.
+    pub intereses_netos_por_recibir: Decimal,
+    /// El ISR de cada contrato con interés: el ya retenido de los liquidados y
+    /// el proyectado de los vigentes.
+    pub isr_contratos: Vec<IsrContrato>,
+}
+
+/// El ISR del interés de un contrato.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct IsrContrato {
+    pub contrato_id: Uuid,
+    pub interes: Decimal,
+    pub isr: Decimal,
+    pub interes_neto: Decimal,
+    /// `true`: vigente, el monto es una proyección que se fija al liquidar.
+    pub proyectado: bool,
+    /// `false`: algún ejercicio del plazo aún no tiene tasa publicada (se usó la última).
+    pub tasa_publicada: bool,
 }
 
 pub async fn posicion_de_cliente(pool: &PgPool, cliente_id: Uuid) -> AppResult<Posicion> {
@@ -101,11 +127,66 @@ pub async fn posicion_de_cliente(pool: &PgPool, cliente_id: Uuid) -> AppResult<P
             .bind(cliente_id)
             .fetch_all(&mut *tx)
             .await?;
+    let vigentes: Vec<&ContratoMutuo> = contratos
+        .iter()
+        .filter(|c| {
+            c.estado == EstadoMutuo::Vigente && tasas::interes(c.principal, c.tasa_anual, c.plazo_dias) > Decimal::ZERO
+        })
+        .collect();
+    let ids: Vec<Uuid> = vigentes.iter().map(|c| c.id).collect();
+    let tramos: HashMap<Uuid, Vec<isr::Tramo>> = isr::tramos_de_contratos(&mut tx, &ids).await?.into_iter().collect();
+    let retenidos: HashMap<Uuid, Decimal> = sqlx::query_as(
+        "SELECT contrato_id, monto FROM sofom.isr_retenido WHERE cliente_id = $1 AND tipo = 'RETENCION'",
+    )
+    .bind(cliente_id)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
     tx.commit().await?;
-    let vigentes = contratos.iter().filter(|c| c.estado == crate::models::sofom::EstadoMutuo::Vigente);
-    let (total_invertido, intereses_por_recibir) = vigentes
-        .fold((rust_decimal::Decimal::ZERO, rust_decimal::Decimal::ZERO), |(p, i), c| {
+
+    let mut isr_contratos = Vec::new();
+    for c in &contratos {
+        if c.estado == EstadoMutuo::Vigente {
+            let interes = tasas::interes(c.principal, c.tasa_anual, c.plazo_dias);
+            let Some(t) = tramos.get(&c.id) else { continue };
+            let p = isr::Proyeccion::de(c.principal, t, interes);
+            isr_contratos.push(IsrContrato {
+                contrato_id: c.id,
+                interes,
+                isr: p.isr,
+                interes_neto: interes - p.isr,
+                proyectado: true,
+                tasa_publicada: p.tasa_publicada,
+            });
+        } else if c.interes_pagado > Decimal::ZERO {
+            // Sin renglón: liquidado antes de la retención (0033), sin ISR retenido.
+            let isr = dinero::con_escala(retenidos.get(&c.id).copied().unwrap_or(Decimal::ZERO));
+            isr_contratos.push(IsrContrato {
+                contrato_id: c.id,
+                interes: c.interes_pagado,
+                isr,
+                interes_neto: c.interes_pagado - isr,
+                proyectado: false,
+                tasa_publicada: true,
+            });
+        }
+    }
+    let (total_invertido, intereses_por_recibir) = contratos
+        .iter()
+        .filter(|c| c.estado == EstadoMutuo::Vigente)
+        .fold((Decimal::ZERO, Decimal::ZERO), |(p, i), c| {
             (p + c.principal, i + tasas::interes(c.principal, c.tasa_anual, c.plazo_dias))
         });
-    Ok(Posicion { cuenta, contratos, total_invertido, intereses_por_recibir })
+    let isr_al_vencimiento =
+        dinero::con_escala(isr_contratos.iter().filter(|i| i.proyectado).fold(Decimal::ZERO, |a, i| a + i.isr));
+    Ok(Posicion {
+        cuenta,
+        contratos,
+        total_invertido,
+        intereses_por_recibir,
+        isr_al_vencimiento,
+        intereses_netos_por_recibir: intereses_por_recibir - isr_al_vencimiento,
+        isr_contratos,
+    })
 }

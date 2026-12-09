@@ -127,6 +127,15 @@ pub enum TipoTxSofom {
     #[sqlx(rename = "APORTACION_CAPITAL")]
     #[serde(rename = "APORTACION_CAPITAL")]
     AportacionCapital,
+    /// ISR retenido al pagar el interés de un mutuo (LISR art. 54; 0033):
+    /// sale de la cuenta del cliente y queda en la caja como ISR por enterar.
+    #[sqlx(rename = "RETENCION_ISR")]
+    #[serde(rename = "RETENCION_ISR")]
+    RetencionIsr,
+    /// ISR retenido que la caja entera al SAT (0033).
+    #[sqlx(rename = "ENTERO_ISR")]
+    #[serde(rename = "ENTERO_ISR")]
+    EnteroIsr,
 }
 
 impl TipoTxSofom {
@@ -139,6 +148,8 @@ impl TipoTxSofom {
             TipoTxSofom::DesembolsoCredito => "DESEMBOLSO_CREDITO",
             TipoTxSofom::CobroCredito => "COBRO_CREDITO",
             TipoTxSofom::AportacionCapital => "APORTACION_CAPITAL",
+            TipoTxSofom::RetencionIsr => "RETENCION_ISR",
+            TipoTxSofom::EnteroIsr => "ENTERO_ISR",
         }
     }
 }

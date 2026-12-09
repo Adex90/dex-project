@@ -38,8 +38,11 @@ Integrity checks (migration `0004` and the backend):
   every anchor, replays every balance and checks the IFPE<->SOFOM mirror
   entries and each mutuum's terms hash.
 - **Proofs are checked in the browser.** The dashboard verdict requires that
-  the leaf is the customer's own account and that the cut matches the public,
-  unauthenticated copy (`GET /reserva/cortes/{id}`).
+  the leaf is the customer's own account, that every path turns where the
+  leaf's index dictates, and that the cut, asset roots included, matches the
+  public, unauthenticated copy (`GET /reserva/cortes/{id}`). Asset positions
+  have their own trees in the same cut (migration `0018`, "Proof of Reserve:
+  positions and the Solvency Explorer").
 
 ## SPEI (interbank transfers, migrations `0005` and `0008`)
 
@@ -88,9 +91,14 @@ IFPE vault and its custody reserve; the SOFOM never sees it.
   Pre-0004 credits that kept only the bare tracking key match with the same
   ±7-day window as everything else, so a payer who reuses a tracking key
   every week is not held forever.
-- **Sending:** `POST /api/v1/spei/transfer`. The balance and the reserve go
-  down at once (the money is committed to the order and cannot be spent
-  twice), and the order is dispatched by a background worker. The worker
+- **Sending:** `POST /api/v1/spei/transfer` pays someone else's account. It
+  is off unless `SPEI_TRANSFERENCIAS_TERCEROS=true`; otherwise it answers
+  422 `TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES` before any money moves, and
+  money leaves only for an account linked in the client's own name ("Linked
+  accounts and withdrawals"). For every outgoing order, withdrawals
+  included, the balance and the reserve go down at once (the money is
+  committed to the order and cannot be spent twice), and the order is
+  dispatched by a background worker. The worker
   never refunds on a timeout or an ambiguous answer. A rejection counts as
   final only on the first attempt; afterwards (for example "duplicate
   tracking key" on a resend) the order goes to manual review. A first-attempt
@@ -149,13 +157,17 @@ IFPE vault and its custody reserve; the SOFOM never sees it.
 `backend/src/spei/pasarela.rs` defines the gateway interface. The simulated
 gateway reproduces STP's behaviour, including duplicate rejections on resend
 and delayed status queries. A production STP client (RSA-signed orders,
-participant catalog) plugs in there.
+participant catalog) plugs in there. The same interface carries the 1-cent
+check that links a client's bank account and reports its CEP holder
+(`titular_cep`); until the production client is plugged in, that linking
+answers 503 outside `MODO_DEMO` ("Linked accounts and withdrawals").
 
-## Digital onboarding and biometric KYC (migration `0006`)
+## Digital onboarding and biometric KYC (migrations `0006` and `0017`)
 
 Remote identification of individuals (CNBV / Ley Fintech, AML/CFT): personal
 data, INE (front and back) and a liveness selfie matched against the
-credential photograph.
+credential photograph, plus the client's declarations and the signed
+agreements. Clients do it in the dashboard, at `/dashboard/verify`.
 
 - **Strict gating, enforced by PostgreSQL row-level security.** A client
   whose KYC is not `VERIFICADO` cannot receive deposits (SPEI or simulated),
@@ -231,6 +243,52 @@ credential photograph.
     match, liveness and document checks have their own columns.
   - `/kyc/verificar` runs at most 8 at a time, and cheap checks run before
     any image is decoded.
+- **Declarations and agreements** (migration `0017`). `POST /kyc/verificar`
+  also carries:
+  - `declaraciones`: the client's occupation, the source of their funds
+    (`SALARIO`, `NEGOCIO_PROPIO`, `HONORARIOS`, `INVERSIONES`, `PENSION`,
+    `HERENCIA_O_DONACION`, `VENTA_DE_BIENES`, `APOYO_FAMILIAR`) and whether
+    they are, or were in the last year, a politically exposed person (PEP),
+    or a PEP's spouse, relative or close associate (`declara_pep`);
+  - `contratos`: the version accepted and the three documents:
+    `CONTRATO_CUENTA` (the account and custody agreement with Synthetic
+    Capital, S.A.P.I. de C.V.), `AVISO_PRIVACIDAD` (the privacy notice) and
+    `DECLARACION_VERACIDAD` (the sworn statement).
+
+  The backend refuses a missing document (422 `KYC_SIN_ACEPTACION`) or an
+  outdated version (422 `KYC_CONTRATOS_DESACTUALIZADOS`), and the database
+  checks again on submission (`KYC_DECLARACIONES_INCOMPLETAS`,
+  `KYC_CONTRATOS_SIN_ACEPTAR`). It requires the version in force
+  (`kyc.parametros.contratos_version`) and stamps the time itself; with the
+  submission's IP and browser (above) that makes a simple electronic
+  signature. The answers freeze with the identity. `GET /kyc/expediente`
+  returns them, the version in force (`contratos_vigentes`) and when the
+  client accepted. On verification, occupation and source of funds are
+  copied to `kyc.clientes`.
+- **A declared PEP is approved by a person.** The automatic check never
+  verifies such a file: an approving provider result sends it to review
+  (`EN_REVISION`, with a warning the client sees), and the database refuses
+  `VERIFICADO` for it unless an operator decides
+  (`POST /operaciones/kyc/{id}`, from the operations console: "Operations
+  console" below). On verification the client is marked PEP and its risk
+  level becomes `ALTO`, which the AML engine weighs; the AML log records
+  `RIESGO_CLIENTE_ELEVADO`.
+- **The wizard** (`frontend/src/app/dashboard/verify`), where the KYC
+  banner's "Complete verification" leads (`/auth/onboarding` redirects to
+  it), in four steps under a gold progress bar:
+  1. identity: legal name, CURP and RFC checked as typed, the date of birth
+     and nationality read from the CURP, and the address
+     (`POST /kyc/perfil`);
+  2. the INE: both sides by camera, upload or drag and drop, re-encoded and
+     previewed in the browser, and the printed details;
+  3. biometric consent and the liveness check (the frames stay in memory
+     until submitted), then the three declarations, none with a default;
+  4. a review of every answer, each part with Edit, the three agreements
+     accepted one by one, and "Submit for Verification".
+
+  Then the status page. When the file is `VERIFICADO` (at once with the
+  simulated provider) the page reloads the dashboard's summary, so
+  deposits, withdrawals and trading unlock without a page reload.
 - **Identity squatting:** CURP, RFC and voter key are unique only among
   submitted or verified files. A value merely typed at sign-up blocks no one.
 - **No side doors** (`0007`): only the bridge role (`sc_puente`) writes
@@ -474,7 +532,8 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
 - **Sign-in.** `POST /api/v1/auth/login` answers `estado`:
   - `OK`: a session (clients without two-step verification);
   - `2FA_REQUIRED`: the password was right; `token_mfa` (5 minutes) and the
-    code go to `POST /api/v1/auth/verify-mfa`;
+    code (or, for a client, one of their recovery codes, migration `0027`)
+    go to `POST /api/v1/auth/verify-mfa`;
   - `MFA_ENROLLMENT_REQUIRED`: staff without two-step verification;
     `token_inscripcion` (15 minutes) calls `POST /api/v1/auth/mfa/setup`
     (secret, `otpauth://` URL and its QR code as an SVG) and
@@ -527,7 +586,8 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
     email provider (DEPLOYMENT.md).
 - **Sessions.** Staff sessions last `JWT_TTL_PERSONAL_MINUTOS` (default 30).
   Turning on two-step verification or resetting the password revokes every
-  other session.
+  other session. Since migration `0019` each session is a row of its own
+  (below, "Security Center: per-device sessions").
 - **Key rotation.** Set the old key as `MFA_CLAVE_CIFRADO_ANTERIOR` and the new
   one as `MFA_CLAVE_CIFRADO`, then run `synthetic-capital migrar`: it
   re-encrypts every secret with the new key. Then remove the old one.
@@ -588,6 +648,1993 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
 - **Dependency audits.** Both image builds fail on a known vulnerability (see
   "Dependency audits" under "Running locally").
 
+## Sovereign Vault: snapshot and real-time channel (migration `0012`)
+
+The dashboard's vault (Bóveda Soberana) comes from two client-only routes in
+the `API` rate-limit group. Their JSON contract is
+`frontend/src/types/vault.ts`; the dashboard's home tab (`/dashboard`) renders
+it, with a cash-balance chart rebuilt from the IFPE ledger.
+
+- **`GET /api/v1/vault`** returns the whole vault in one call, read as the
+  client with row-level security (`sc_cliente`, one REPEATABLE READ snapshot):
+  - `user_id`, `clabe`, and `bank_name` (`SPEI_BANCO_NOMBRE`, default `STP`);
+  - `balance`:
+    - `available_cash`: the IFPE account's available balance;
+    - `invested_assets`: the principal of the client's SOFOM mutuums that are
+      in force or matured and not yet settled, plus the market value of their
+      positions in the market (migration `0013`);
+    - `total_mxn`: available plus held plus invested;
+    - `unrealized_pnl_percentage`: (market value − cost of the positions) /
+      (mutuums + cost of the positions), in percent. Mutuums are carried at
+      cost and their interest is realized at settlement, so only market
+      positions move it; `"0.00"` with nothing invested.
+  - `reserve_proof`: the Merkle root of the last published reserve cut
+    (`zk_root_hash`) and its status:
+    - `verified` when that cut covers the deposits and the live reserve is at 100 %;
+    - `failed` otherwise;
+    - `pending`, with a root of 64 zeros, until the first cut.
+  - `holdings`: the client's market positions at the current price
+    (`shares`, `current_price`, `total_value`, `daily_change_pct`); `[]` with none.
+  - Amounts are decimal strings with 8 decimals, like the rest of the API.
+- **`GET /api/v1/vault/ws`** is a WebSocket (`backend/src/boveda/`) that
+  pushes every change to the vault.
+  - **Authentication.** A browser cannot set headers on a WebSocket, so the
+    JWT travels as a subprotocol entry:
+    `new WebSocket(url, ["sc.vault.v1", "bearer." + token])`.
+    - The server confirms only `sc.vault.v1`; the token is never echoed back.
+    - Non-browser clients may send `Authorization: Bearer` instead, but must
+      still offer `sc.vault.v1`.
+    - The checks are those of every authenticated route: signature, audience,
+      expiry, and then current role, revocation, block and second factor in
+      the database.
+    - `Origin`, when present, must equal `FRONTEND_ORIGIN`, because CORS does
+      not cover WebSockets.
+    - The edge's CSP (`connect-src 'self'`) already allows `wss:` to the
+      same host.
+  - **Handshake errors** use the usual JSON envelope:
+
+    | Status | Code | Cause |
+    |---|---|---|
+    | 400 | `WEBSOCKET_REQUERIDO` | not a WebSocket upgrade |
+    | 400 | `PROTOCOLO_REQUERIDO` | `sc.vault.v1` not offered |
+    | 401 | `NO_AUTENTICADO` | missing, invalid, expired or revoked token |
+    | 403 | `PROHIBIDO` | wrong `Origin`, or not a client |
+    | 429 | `DEMASIADAS_CONEXIONES` | the client already has 5 sockets open on this task |
+    | 429 | `REINTENTAR` | per-IP rate limit (`API` group) |
+    | 503 | `REINTENTAR` | the task already holds `HTTP_MAX_CONEXIONES` sockets |
+
+  - **Messages.** Every message carries `seq`, the account's version.
+    - **`vault.snapshot`**, the whole vault, is sent:
+      - first, when the socket opens;
+      - after `{"type":"resync"}` from the browser. At most one per second:
+        requests within that second are merged into one;
+      - when a reserve cut is published (same `seq`, new proof);
+      - when the socket fell behind;
+      - when the server's `LISTEN` reconnects.
+    - **`spei.transfer`**: an inbound SPEI credited (`inbound`/`settled`) or an
+      outgoing order refunded (`outbound`/`returned`), with the balance it left.
+      `counterparty_bank` is the 3-digit bank code of the CLABE (`012` is BBVA
+      México); there is no name catalog yet.
+    - **Any other balance change** (internal transfer, outgoing order,
+      investment, market order, hold) arrives as a `vault.snapshot`.
+    - **Ordering.**
+      - A delta is only sent with a `seq` above the last one sent.
+      - A gap means messages were skipped. The browser marks the vault stale
+        and asks for `resync`.
+      - Balances are always those of the `seq` they carry. Two changes that
+        commit within milliseconds can merge into one message, so the transfer
+        feed is best-effort; the balance is not.
+  - **Liveness and session.**
+    - The server pings every 25 s. A socket silent for 75 s is closed with
+      1001.
+    - The session is re-checked against the database every 60 s.
+    - The socket closes with **4001** when the JWT expires or the session is
+      revoked or blocked; the browser signs in again.
+    - A deploy closes sockets with **1001**, and the browser reconnects.
+  - **Limits.**
+    - Each backend task holds up to `HTTP_MAX_CONEXIONES` sockets, and 5 per
+      client.
+    - An open socket no longer counts against the HTTP connection limit.
+    - Vault reads (snapshots and notified changes) use at most half of the
+      database pool at a time, so a burst waits instead of starving HTTP
+      requests.
+    - The browser may send 4 KB per message.
+- **The dashboard's side** (`frontend/src/lib/vault-socket.ts`, run by
+  `useVaultSocket` in the dashboard shell):
+  - **One socket** per signed-in browser tab, kept across the dashboard's tabs.
+  - **Messages:** every frame goes to the store's `receive()`, which applies
+    them in order. A gap, or a delta before any snapshot, sends `resync`.
+  - **Reconnection:** after a drop or a deploy (1001), with jittered backoff
+    from 1 s to 30 s. It reconnects at once when the browser comes back online
+    or the tab becomes visible.
+  - **Session end:** a 4001 signs out to the sign-in page instead of
+    reconnecting.
+  - **REST:** `GET /api/v1/vault` gives the first paint and fills in while the
+    stream is down; its polling pauses while the stream is live.
+  - **Other tabs:** a newer version reloads the summary and the ledger, so the
+    chart and the Account tab follow.
+  - **Header indicator:** reads "Live" only once a snapshot has applied.
+- **Where versions come from (migration `0012`).**
+  - `ifpe.cuentas.seq` goes up by exactly one in every transaction that
+    changes an account's balances. A trigger does it, so every code path is
+    covered and nobody can set or rewrite it.
+  - On commit, PostgreSQL sends `NOTIFY sc_boveda`. Notifications are
+    delivered only for committed transactions, in commit order.
+  - The SPEI credit or refund that moved the money carries the same
+    transaction id (`xact`), which is how a change is matched to its transfer.
+  - Each backend task holds one connection from its pool for
+    `LISTEN sc_boveda`. It probes that connection every 30 s, reconnects when
+    it fails, and fans changes out to its own sockets, so any number of tasks
+    work behind the load balancer without coordination.
+  - Tests:
+    - `tests/db/0012_boveda_tiempo_real.sql`: the triggers, in one
+      transaction.
+    - `backend/tests/boveda.rs`: delivery, the REST contract, and the
+      WebSocket end to end against the real server (handshake rules, caps,
+      rate limit, heartbeat, revocation, LISTEN reconnection, shutdown).
+
+## Markets: catalog, quotes and market orders (migrations `0013`, `0014`)
+
+The trading screens (`frontend/src/components/markets/`) read one contract,
+`frontend/src/types/market.ts`. The backend is `backend/src/mercado/`, with
+three routes in the `API` rate-limit group, all behind the JWT extractor:
+
+- **`GET /api/v1/market/assets`** (any signed-in session): the catalog for
+  the Discover tab, by ticker. Each entry is the quote's `MarketAsset` plus
+  its `price_source`, read from `mercado.activos`: the table quotes and orders
+  use, so every listed asset can be opened and traded. Outside `MODO_DEMO`
+  only live prices are listed, and the answer is 503 `MERCADO_NO_DISPONIBLE`
+  when none is.
+- **`GET /api/v1/market/quote/{ticker}`** (any signed-in session): the asset
+  (`MarketAsset`: price, 24-hour change against the previous close, market
+  cap, volume, yield, quantity increment) and its price history for the
+  chart: every 15 minutes over the last day, hourly over the last week, daily
+  for a year. Unknown tickers are 404.
+- **`POST /api/v1/market/order`** (clients):
+  `{"ticker", "side": "buy" | "sell", "amount": "1250.00", "idempotency_key"}`.
+  A market order fills at once at the current price and answers an
+  `OrderReceipt` (201; 200 with the same receipt when the key repeats; 409
+  when the key was used for something else).
+  - **Buy:** as many units as the amount covers in the asset's increment
+    (0.0001 g of gold, one whole bill). The charge is `quantity × price` to
+    the cent, never more than asked; the rest stays as cash. 1,250 MXN of
+    gold at 1,612.40 buys 0.7752 g for 1,249.93.
+  - **Sell:** the amount in pesos to sell. An amount worth the whole position
+    (the checkout's Max) sells all of it, with no dust; more than the
+    position is worth is 422 `POSICION_INSUFICIENTE`. A sale releases the
+    position's cost at average cost.
+  - **Commission:** zero, and a database constraint keeps it so.
+  - **Errors:** 422 `SALDO_INSUFICIENTE`, `MONTO_INSUFICIENTE` (less than one
+    increment), `POSICION_INSUFICIENTE`, `MERCADO_CERRADO`,
+    `KYC_NO_VERIFICADO`, `OPERACION_NO_DISPONIBLE` (AML freeze, the constant
+    message); 400 for fractions of a cent, numbers instead of strings or
+    unknown fields.
+- **Money path.** One transaction under the role `sc_mercado`, in the global
+  lock order: the client's IFPE account, the AML lock (buys), the custody
+  reserve, then the ledger heads, the asset (`FOR SHARE`) and the position.
+  - The cash leg is an IFPE ledger movement: `COMPRA_MERCADO` takes cash out
+    of the vault and the custody reserve (like an investment in a mutuum);
+    `VENTA_MERCADO` brings it back. The 100 % reserve, the shadow balances
+    and the hash chain hold as for every other movement, and the replay a
+    Proof of Reserve cut runs before publishing (`reserva::saldos_sin_ledger`)
+    counts both. The integration tests run that same replay after every money
+    path, so a new movement type it does not know fails there first.
+  - The order itself is a row in `mercado.ordenes`, the market's own
+    append-only ledger, hash-chained like the IFPE and SOFOM ledgers
+    (`SC-MERCADO-v1`). Each movement has its order in the same transaction,
+    and each order its movement.
+  - Before inserting, the database checks the order against the catalog and
+    the position:
+    - the current price and source, and a quantity in the asset's increment;
+    - for a buy, the largest quantity the amount covers;
+    - an amount equal to `quantity × price` to the cent;
+    - for a sale, a position that covers it and the exact average cost it
+      releases.
+  - `mercado.posiciones` is written only by the order trigger, and on commit
+    it must equal the replay of its ledger (`SC_POSICION_SIN_LEDGER`).
+  - The balance change raises the vault's `seq`, so the WebSocket pushes the
+    new vault (cash, holdings, invested, P&L) when the order commits.
+- **KYC and AML.** Only clients with verified KYC trade (RLS on the order and
+  on the IFPE movement).
+  - A buy is a new AML channel, `COMPRA_MERCADO` (outgoing). It works like
+    an investment in a mutuum: online evaluation before any write, the
+    freeze guard, coverage and velocity. It does not count toward
+    structuring or pass-through.
+  - A sale is the client's own money coming back, like a matured mutuum: it
+    is not evaluated.
+  - A frozen client neither buys nor sells. A blocked buy still records the
+    attempt.
+- **Simulated prices.** Until the pricing oracle is connected, the catalog
+  has `SIMULADO` prices and the history is generated:
+  - `AUG1` tokenized gold and `AGT1` tokenized silver (0.0001 increments);
+  - `SCT28`, a 28-day synthetic bill, and `CETES28`, CETES at 28 days (whole
+    titles; `0014`);
+  - `STSLA`, a synthetic Tesla share (0.0001 increments; `0014`).
+
+  The history is deterministic, decimal-only, ends at the current price and
+  passes through the previous close exactly 24 hours earlier. Outside
+  `MODO_DEMO`, a simulated price is neither listed, quoted nor traded (503
+  `MERCADO_NO_DISPONIBLE`), so production never fills at a demo price. The
+  oracle will update `mercado.activos` (price, previous close, source
+  `ORACULO`).
+- **Frontend: Discover** (`/dashboard/discover`, a tab in the sidebar and the
+  phone's tab bar):
+  - The catalog is validated whole (`frontend/src/lib/market-data.ts`) and kept
+    in `frontend/src/store/market.ts` with the search, so coming back from an
+    asset shows the same results at once while the prices refresh.
+  - The search matches the ticker, the name or the class, accents and case
+    aside (`frontend/src/lib/discover.ts`). With nothing typed the list is
+    Trending: the most traded over the last 24 hours first.
+  - Every row opens the asset's page, where a first buy happens. The Vault's
+    empty asset list points here.
+  - Above the list, the day's top movers (the largest 24-hour rise and fall
+    in the whole catalog) and three collections (Hard Assets, Synthetic
+    Equities, Fixed Income) with their assets and equal-weight 24-hour
+    change (`frontend/src/components/markets/discover-highlights.tsx`). On a
+    phone each is a row that swipes; both step aside while a search is typed.
+  - The screener (`frontend/src/components/markets/asset-screener.tsx`)
+    narrows the list by asset class and by the direction of the 24-hour
+    change. Choices add up within a row and narrow across rows, combine with
+    the search, and show what each would leave; a collection presets the
+    asset class. All of it is computed from the catalog
+    (`frontend/src/lib/screener.ts`): no other request.
+- **Frontend: the asset's page** (`/dashboard/asset/[ticker]`, inside the
+  dashboard shell):
+  - It belongs to the tab that opened it: from Discover, Discover stays
+    current and Back returns there; from the Vault's holdings (or opened by
+    address), the Vault.
+  - On load it reads the quote with the session's token and validates it
+    whole (`frontend/src/lib/market-data.ts`) before `AssetDetail` renders it.
+    An unknown ticker shows "No such asset"; a 503 says the market is not
+    open yet.
+  - The cash and the position come from the vault store. An order carries the
+    checkout's idempotency key, kept on a retry, so a lost answer never fills
+    twice. The page validates the receipt and never writes the store: the
+    commit raises `seq`, and the WebSocket brings the new cash and position.
+  - Each row of the vault's asset list opens its asset's page. The ledger
+    shows the cash legs as "Market buy" and "Market sale", and the cash chart
+    counts them.
+- **Frontend: order types** (the checkout drawer,
+  `frontend/src/components/markets/order-checkout-drawer.tsx`):
+  - A toggle at the top chooses Market, Limit, Stop or, to buy, Savings plan.
+    A limit or stop adds its price, typed on the same numpad as the amount. A
+    savings plan asks how often (weekly, every 2 weeks, monthly) and shows
+    what that adds up to in a month.
+  - Each type has its own estimate and rules (`assessOrder` in
+    `frontend/src/lib/market.ts`):
+    - a limit estimates at its price, and says when the price already meets it;
+    - a stop must be above the price to buy and below it to sell;
+    - a sale can take what the position is worth at the order's price;
+    - an amount too small for one unit is refused before it is sent.
+  - The contract is `OrderRequest` in `frontend/src/types/market.ts`, a union
+    on `order_type` with `limit_price`, `stop_price` and `frequency`. Market,
+    limit and stop orders are live (`LIVE_ORDER_TYPES`; next section); a
+    savings plan can be set up and previewed, but its button stays disabled
+    with a note saying why. `api.placeOrder` sends a market order without
+    `order_type` and a limit or stop order with its type and price.
+- **Audit:** `GET /api/v1/auditoria/ledger/mercado` (operator / auditor)
+  re-verifies the chain, replays every position and every sale's average
+  cost, and checks each order against its IFPE movement.
+- Tests:
+  - `tests/db/0013_mercado_valores.sql`: the database rules, in one
+    transaction.
+  - `backend/tests/mercado.rs`: the API (catalog, quote, buy and sell,
+    idempotency, rules, KYC, roles, AML freeze, concurrent orders, tamper
+    detection).
+  - `backend/tests/boveda.rs`: an order pushed over the WebSocket.
+  - `frontend/e2e/smoke.mjs`: Discover and the trading loop in the browser.
+    The catalog and its search; a first buy from Discover, sold back from the
+    Vault; a buy on another device appears live; a buy whose answer is lost
+    fills once; refusals show their reason; "Max" sells everything on a
+    phone; the ledger lists the legs; a new reserve cut still succeeds.
+
+## Limit and stop orders (migration `0015`)
+
+A limit or stop order waits for its price with what it would use **held**,
+so nothing spends it twice, and the trigger engine fills it at the current
+price when the price reaches it. The backend is
+`backend/src/mercado/pendiente.rs`; the contract, `PendingOrder` in
+`frontend/src/types/market.ts`.
+
+- **`POST /api/v1/market/order`** takes `order_type` (`market` when absent,
+  the original contract) and the order's price:
+  `{"ticker", "side", "amount", "idempotency_key", "order_type": "limit", "limit_price": "1600.0000"}`
+  or `"order_type": "stop", "stop_price"`. A market order answers its
+  `OrderReceipt` (now with `"order_type": "market"`); a limit or stop order
+  answers a `PendingOrder`: its terms, `status` (`pending`, `filled`,
+  `cancelled`, `rejected`), `held_cash` / `held_quantity`, and its
+  `execution` once filled. 201 for a new order; 200 when the key repeats the
+  same order (as it stands now); 409 `CLAVE_IDEMPOTENCIA_REUTILIZADA` when
+  the key was used for another order, market or pending, or a savings plan.
+  `"order_type": "savings_plan"` creates a savings plan (see "Savings plans"
+  below).
+- **`GET /api/v1/market/orders/pending`** (client): `{"orders": [...]}`, the
+  client's orders still waiting, newest first.
+- **`POST /api/v1/market/orders/{id}/cancel`** (client): the cancelled order,
+  its cash or units released. Repeating it answers the same order; one that
+  already filled or was rejected is 409 `ORDEN_NO_PENDIENTE`; another
+  client's order does not exist (404). Cancelling works on a frozen account:
+  giving back what is held is always allowed.
+- **What a pending order holds:**
+  - A **buy** holds its whole amount: a third balance of the IFPE account,
+    `saldo_comprometido`, moved from `saldo_disponible` by a new
+    hash-chained IFPE movement, `COMPROMISO_ORDEN`, and back by
+    `LIBERACION_ORDEN` when the order closes. Both stay inside the account
+    and never touch the custody reserve: the liabilities, the 100 % reserve,
+    the shadow balances and the Merkle leaves all count held cash (it is the
+    client's and in custody), and `saldo_disponible` keeps meaning
+    "spendable", so withdrawals, transfers, investments and AML holds are
+    unchanged. The amount must buy at least one increment at the order's
+    price.
+  - A **sell** holds the units its amount sells at the order's price, from
+    the free units (`mercado.posiciones.cantidad_comprometida`). From then
+    on a market sale sells only free units (422 `POSICION_INSUFICIENTE`
+    otherwise), and the vault's "Max" is the free units' value.
+- **Rules at placement:** verified KYC, an active account (a preventive AML
+  freeze answers the constant `OPERACION_NO_DISPONIBLE`), an asset that
+  trades and is offered (real price, or simulated with `MODO_DEMO`), a stop
+  the price has not reached yet (a buy stop above the price, a sell stop
+  below; 422 `PRECIO_STOP_INVALIDO`), the cash or the free units, and at
+  most 50 open orders per client (422 `LIMITE_ORDENES_PENDIENTES`).
+- **Execution.** The trigger engine (`MERCADO_DISPARO_INTERVALO_SEG`,
+  default 5 s, 0 disables it) fills, oldest first, every pending order whose
+  asset trades and whose price the current one reaches: a limit at its price
+  or better, a stop once its price is touched. A limit already reachable when
+  placed (buy at 1,700 or less with the price at 1,612.40) fills at once, in
+  the same request, through the same code.
+  - A **buy** closes `filled`, releases its cash and buys with all of it at
+    the current price, exactly as a market buy (AML evaluated before any
+    write); the rest stays available.
+  - A **sell** closes `filled`, releasing its units, and sells exactly those
+    units at the current price.
+  - The fill is a row of the market ledger with the key
+    `ord:<order>:ejecucion`, and the database checks it against the pending
+    order's terms: never worse than a limit, never before a stop, the same
+    amount, exactly the held units.
+  - A rule that no longer holds (KYC revoked, an account frozen by the
+    operator or by AML, an amount that no longer buys one increment after a
+    stop gapped up) closes it `rejected` with the error code in
+    `reject_reason`, and what it held is released. A suspended asset or a
+    transient error leaves it pending for the next pass. Concurrent engines
+    (several replicas) and a cancel racing a fill are serialized by the
+    account and order locks: an order closes once.
+- **What the database guarantees** (`mercado.ordenes_pendientes` and deferred
+  checks at COMMIT): an order is born pending; its terms never change; its
+  state only moves forward; each account's held cash equals its pending buys
+  and each position's held units its pending sells
+  (`SC_COMPROMISO_DESCUADRE`); every hold and release is paired with its
+  order in the same transaction (`SC_COMPROMISO_SIN_ORDEN`,
+  `SC_ORDEN_SIN_COMPROMISO`); held cash is replayed from the ledger like the
+  other balances (`SC_SALDO_SIN_LEDGER`); a closed account holds nothing.
+  `sc_mercado` may only close an order (state, reason and links), never edit
+  its terms; `sc_cliente` reads only its own orders (RLS).
+- **The vault** (`GET /api/v1/vault` and the WebSocket): `balance.held_cash`
+  (counted in `total_mxn`, not in `available_cash`) and each holding's
+  `held_shares`. Placing, cancelling, filling or rejecting an order raises
+  the vault's `seq`, a sell order included (it moves no cash: the account's
+  order version does), so every change is pushed live. The ledger feed shows
+  "Held for order" and "Order hold released"; the Account tab shows the cash
+  held for open orders.
+- **Audit:** `GET /api/v1/auditoria/ledger/ifpe` replays the held cash with
+  the other balances; `/mercado` also reconciles held cash and units against
+  the pending orders and every hold or release against its order.
+- **Frontend: placing them.** The checkout drawer places limit and stop
+  orders through the same endpoint. Before confirming, its summary says what
+  stays held until the order fills (the amount for a buy, the units for a
+  sell). The receipt follows the answer: "Limit buy placed" with what fills
+  it and what it holds, "Order filled" when a limit was already reachable,
+  or "Order not filled" with the reason. The asset page validates the
+  answer (`parsePendingOrder`) and refreshes the open orders.
+- **Frontend: Open orders** (`frontend/src/components/markets/open-orders-list.tsx`,
+  on the Vault above the assets, absent when there are none):
+  - One row per order: the ticker (it opens the asset's page), the kind
+    ("Limit buy", "Stop-loss") and what fills it ("at $4,200.00 or lower",
+    "when the price falls to $4,000.00"), its amount with what it trades (an
+    estimate for a buy, at its own price and in the asset's increment;
+    exactly the units a sell holds), and what it holds, with a lock. The
+    header adds up the cash held, from the vault; the balance card links to
+    the list from its "held for open orders" line.
+  - Cancel is optimistic (`frontend/src/store/orders.ts`): the row leaves at
+    once and `POST /api/v1/market/orders/{id}/cancel` goes out. A failure
+    brings it back and says why; an order that filled or was rejected
+    meanwhile (409) is gone anyway; a load that started before can never
+    bring a cancelled order back. The released cash or units come back
+    through the vault's WebSocket, never through arithmetic in the page.
+  - The list reloads whenever the vault moves (the WebSocket's new version),
+    so an order placed on another device appears and a filled one goes.
+  - On a phone the amount and what is held move under the order, and the
+    rows fit the width, Cancel included.
+- Tests:
+  - `tests/db/0015_ordenes_avanzadas.sql`: holds, pairing, immutability,
+    validation of each fill against its order, the free-unit rule and the
+    global invariants, in one transaction (the numbers of the Rust tests).
+  - `backend/tests/ordenes_avanzadas.rs`: the API and the engine (holds and
+    the reserve cut, idempotency, the list, cancelling, fills at each price,
+    a limit filled at once, rules, rejections that release, the AML freeze,
+    a cancel racing a fill, tamper detection).
+  - `backend/tests/boveda.rs`: placing, cancelling and filling, pushed over
+    the WebSocket.
+  - `frontend/src/lib/orders.test.ts` and `frontend/src/store/orders.test.ts`:
+    how an order is described, and the open orders store (validated loads,
+    optimistic cancel, its rollback and the 409, a stale load).
+  - `frontend/e2e/smoke.mjs`: a limit buy placed in the checkout (its held
+    amount before and after), listed on the Vault above the assets; a
+    stop-loss placed on another device appears there live; both cancelled
+    from the list, the cash back through the WebSocket; the rows on a phone.
+    Also a limit buy from another device shows its hold in the Account
+    tab's ledger, and cancelling releases it.
+
+## Savings plans (migration `0023`)
+
+A savings plan buys the same amount of an asset every week, every two weeks
+or every month (dollar-cost averaging), with the vault's available cash. Each
+purchase is a market order like any other: the same hash-chained market
+ledger, the same IFPE movement, the same 100 % reserve and the same AML
+evaluation; only the scheduler places it. The backend is
+`backend/src/mercado/planes.rs`; the contract, `SavingsPlan` in
+`frontend/src/types/market.ts`.
+
+- **`POST /api/v1/market/order`** with
+  `{"ticker", "side": "buy", "amount", "idempotency_key", "order_type": "savings_plan", "frequency": "weekly" | "biweekly" | "monthly"}`
+  (no prices; a plan only buys) creates the plan and makes its first purchase
+  at once, in its own transaction, so the answer (201) is the plan with that
+  purchase made, or skipped and why, and its next dates. 200 when the key
+  repeats the same plan (as it stands now); 409 `CLAVE_IDEMPOTENCIA_REUTILIZADA`
+  when the key was used for anything else, and a plan's key cannot be reused
+  by an order either.
+- **Rules at creation**, those of a market buy: verified KYC, an active vault
+  (a preventive AML freeze answers the constant `OPERACION_NO_DISPONIBLE`),
+  an asset that trades and is offered (real price, or simulated with
+  `MODO_DEMO`), an amount in cents that buys at least one increment at
+  today's price (422 `MONTO_INSUFICIENTE`), and at most 20 open plans (active
+  or paused) per client (422 `LIMITE_PLANES`). Nothing is held: each purchase
+  draws on the cash of its day.
+- **The calendar is the database's** (`mercado.momento_plan`). The day of
+  creation in Mexico City is the anchor; the first purchase is immediate and
+  the next ones run at 9:00 a.m. Mexico City time, every 7 or 14 days from
+  the anchor or on the anchor's day of each month (the 31st falls on the last
+  day of shorter months and comes back the next, without drifting). The
+  backend only records what happened to a due purchase; the database then
+  sets the next one, always in the future: a purchase missed while the
+  service was down is not made up.
+- **Execution.** The trigger engine's pass (`MERCADO_DISPARO_INTERVALO_SEG`,
+  default 5 s) also runs every due purchase, oldest first
+  (`mercado::planes::ejecutar_vencidos`): with the account and the plan
+  locked, and only if the plan is still active and due, the market buy's
+  checks (KYC, an active vault, an open and offered asset, the cash for the
+  amount, one increment at the current price), then AML on
+  `COMPRA_MERCADO` before any write, then the order through the market
+  order's own writer with the key `plan:<plan>:<period>`, and the plan
+  records it (`EJECUTADA`, with that order).
+  - A rule that stops it (not enough available cash, a closed or suspended
+    market, KYC, a frozen vault, an AML block) records the purchase as
+    `OMITIDA` with the rule's code (`failure_reason`), in its own
+    transaction, and the plan carries on at its next date. Nothing is held
+    and nothing is retried until then. A frozen vault skips without counting
+    a client attempt: the scheduler is not the client.
+  - A transient error leaves the purchase due for the next pass. Concurrent
+    engines (several replicas) and a pause racing a purchase are serialized
+    by the account and plan locks: a period is bought at most once.
+- **`GET /api/v1/market/savings-plans`** (client): `{"plans": [...]}`, the
+  active and paused plans, newest first, read with the client's role (RLS).
+  Each one: its terms, `status` (`active`, `paused`, `cancelled`),
+  `anchor_date`, `next_execution_at` and the three `upcoming` dates (active
+  only), `last_execution_at`, `last_result` (`executed` or `skipped`),
+  `failure_reason`, `last_purchase` (the latest fill, an `OrderExecution`),
+  and its totals: `purchases`, `skipped`, `invested` (MXN) and `quantity`.
+- **`POST /api/v1/market/savings-plans/{id}/pause`**, **`/resume`** and
+  **`/cancel`** (client) answer the plan as it stands. Paused, it has no date;
+  resumed, its next purchase is the first date of its calendar still to come
+  (those that passed while paused are not made up); cancelled is final, and
+  what it bought stays in the vault. Repeating an action answers the same
+  plan; pausing or resuming a cancelled plan is 409 `PLAN_CANCELADO`;
+  another client's plan does not exist (404). Pausing and cancelling work on
+  a frozen account: they stop purchases and move no money.
+- **What the database guarantees** (`mercado.planes_ahorro`,
+  `mercado.eventos_plan`): a plan is born active, from the client's own MXN
+  vault, on an operable asset, buying at least one increment; its terms
+  (client, vault, asset, amount, frequency, anchor, key) never change
+  (`SC_PLAN_INMUTABLE`); its state only pauses, resumes or cancels, and
+  cancelled is final; its dates are computed, never written; a purchase is
+  recorded only when active and due (`SC_PLAN_NO_ACTIVO`,
+  `SC_PLAN_NO_VENCIDO`), `EJECUTADA` only with the order of its period whose
+  terms are the plan's, `OMITIDA` only with a code (`SC_PLAN_INCOHERENTE`);
+  an order with a plan key cannot exist without that record
+  (`SC_PLAN_SIN_EJECUCION`, at COMMIT). Every creation, pause, resume,
+  cancellation and purchase, made or skipped, leaves its immutable event,
+  written by a trigger; plans and events are never deleted. `sc_mercado`
+  writes only the terms, the state and the purchase records; `sc_cliente`
+  reads only its own (RLS).
+- **The vault:** every change and purchase raises the account's order
+  version, so the vault's `seq` moves and the WebSocket pushes: the Vault's
+  list follows each purchase as it happens. Purchases show in the ledger feed
+  and the trade confirmations like any market buy.
+- **Frontend: creating one.** The checkout's Savings plan type (buys only)
+  takes the amount per purchase and the frequency, and shows the quantity at
+  today's price, "First purchase: Now", the time of the next ones and the
+  monthly equivalent. When today's cash would not cover the first purchase,
+  the amount hint says it would be skipped, before anything is sent. Create
+  Savings Plan answers with the receipt: the first purchase (bought, skipped
+  and why, or in a moment), what it charged, the next purchase and the two
+  after it, in Mexico City time. The asset page validates the answer
+  (`parseSavingsPlan`) and refreshes the Vault's list.
+- **Frontend: Savings plans** (`frontend/src/components/markets/savings-plans-list.tsx`,
+  on the Vault after Open orders, absent when there are none): one row per
+  plan with the ticker (it opens the asset's page), "$500.00 weekly", its
+  next purchase (or Paused) and the two after it, the last purchase (bought,
+  or skipped in neutral words: the reasons a client can act on, else "the
+  purchase was not available at that time"), and what it has invested and
+  bought. The header counts active and paused plans and adds up what the
+  active ones invest in an average month. Pause and Resume are instant and
+  optimistic (`frontend/src/store/savings-plans.ts`): the row changes at
+  once, a failure brings it back and says why. Cancel asks once more in
+  place ("Cancel for good?", Keep focused) before it goes. The list reloads
+  whenever the vault moves; on a phone the details stack under the plan and
+  the rows fit the width.
+- Tests:
+  - `tests/db/0023_planes_ahorro.sql`: the calendar (weekly, biweekly, month
+    ends and leap years, 9:00 a.m. Mexico City), creation rules and refusals,
+    purchases recorded made or skipped, missed dates not made up, pause,
+    resume, cancel, immutability, privileges and RLS, in one transaction.
+  - `backend/tests/planes.rs`: the API and the scheduler (the receipt and its
+    first purchase, idempotency both ways, rules, a skipped purchase without
+    cash that keeps the plan, a later one at another price, a suspended
+    asset, transitions and a long pause, a PLD freeze without tipping off,
+    concurrent creations and passes, a pause racing a purchase); the AML
+    tipping-off and source-scan tests list the plans too.
+  - `frontend/src/lib/savings-plans.test.ts` and
+    `frontend/src/store/savings-plans.test.ts`: validation, dates in Mexico
+    City, the words (no tipping off), and the store (optimistic actions,
+    rollbacks, a plan cancelled elsewhere, a stale load).
+  - `frontend/e2e/smoke.mjs`: a weekly gold plan created in the checkout
+    (the cash warning first, then the receipt with its first purchase and
+    next date), listed on the Vault; a CETES plan from another device appears
+    live; Pause, Resume and Cancel (Keep, then Yes, cancel); the phone
+    layout. `frontend/e2e/aml.mjs`: a frozen client's plan list and screen
+    say nothing, a new plan is refused with the identical constant, pausing
+    still works.
+
+## Watchlist, price alerts and order history (migration `0024`)
+
+The watchlist follows assets the client does not hold yet; a price alert
+waits for an asset's price to reach a target; the order history lists every
+order that is no longer open. The backend is
+`backend/src/mercado/seguimiento.rs`, `alertas.rs` and
+`historial_ordenes.rs`; the contracts, `Watchlist`, `PriceAlert` and
+`OrderHistory` in `frontend/src/types/market.ts`.
+
+- **`GET /api/v1/market/watchlist`** (client): `{"items": [{"ticker", "added_at", "asset"}]}`,
+  newest first, each with its catalog listing (`MarketListing`), read with
+  the client's role (RLS). Without `MODO_DEMO`, simulated assets are left
+  out, as in the catalog.
+- **`POST /api/v1/market/watchlist/{ticker}/toggle`** (client): with
+  `{"watched": true | false}` it sets that state, so repeating it changes
+  nothing and a retry is safe; with no body it flips it. Answers
+  `{"ticker", "watched", "added_at"}` (200). Following needs an asset that
+  exists (404) and is offered (503 `MERCADO_NO_DISPONIBLE`), at most 50 per
+  client (422 `LIMITE_SEGUIMIENTO`).
+- **`POST /api/v1/market/alerts`** (client):
+  `{"ticker", "target_price", "direction": "above" | "below", "idempotency_key"}`
+  answers the alert: 201, or 200 when the key repeats the same one (409
+  `CLAVE_IDEMPOTENCIA_REUTILIZADA` for different terms). The target is a
+  price (positive, at most 8 decimals) on the side the price has not reached:
+  above the current price to wait for a rise, below it for a fall (422
+  `AVISO_YA_ALCANZADO`); at most 50 active per client (422
+  `LIMITE_AVISOS_PRECIO`). The database records the catalog price it was set
+  against (`reference_price`).
+- **`GET /api/v1/market/alerts`** (client): `{"alerts": [...]}`, the active
+  ones and those reached in the last 30 days, newest first. Each one:
+  `alert_id`, `ticker`, `direction`, `target_price`, `status` (`active`,
+  `triggered`, `cancelled`), `reference_price`, `triggered_price`,
+  `created_at`, `triggered_at` and `cancelled_at`.
+- **`POST /api/v1/market/alerts/{id}/cancel`** (client) answers the alert,
+  cancelled. Repeating it answers the same; one already reached is 409
+  `AVISO_DISPARADO`; another client's does not exist (404).
+- **Reaching a target.** The trigger engine's pass
+  (`MERCADO_DISPARO_INTERVALO_SEG`, default 5 s) also marks every active
+  alert whose target the current price has reached, on offered assets only
+  (`mercado::alertas::evaluar`): client by client, each in its own
+  transaction with the account locked first. The database writes the catalog
+  price that reached it (`triggered_price`) and the time; a price that moved
+  back meanwhile makes the transaction retry, and the alert stays active.
+- **No KYC, and no refusal on a frozen account:** following and price alerts
+  move no money, and refusing them would tip off. The client-facing codes say
+  `AVISO`, never `ALERTA`, and no client screen says "alert" in the singular
+  ("Price alerts", "price target", "Notify me").
+- **`GET /api/v1/market/orders/history?limit=&cursor=`** (client):
+  `{"orders": [...], "next_cursor"}`. Every filled order of the market ledger
+  (`mercado.ordenes`: a market order, a limit or stop order's fill, a savings
+  plan's purchase) and every limit or stop order cancelled or rejected
+  (`mercado.ordenes_pendientes`), newest first by when it closed; `limit` 1
+  to 100 (default 50) and an opaque cursor for the next page (null on the
+  last; an invalid one is 400). Each order: `order_id`, `status` (`filled`,
+  `cancelled`, `rejected`), `order_type` (`market`, `limit`, `stop`,
+  `savings_plan`, from the order's real relations, not its key), `side`,
+  `ticker`, `amount` (asked), `limit_price`, `stop_price`, a fill's
+  `quantity`, `price`, `total` and `commission`, a rejection's
+  `reject_reason` (the rule's code), `placed_at`, `closed_at`,
+  `source_order_id` (the limit or stop order it filled) and `plan_id`. Read
+  with the client's role (RLS); it writes nothing.
+- **What the database guarantees** (`mercado.watchlist`,
+  `mercado.alertas_precio`): a follow is the client's own, once per asset,
+  never updated (`SC_SEGUIMIENTO_INMUTABLE`), at most 50
+  (`SC_LIMITE_SEGUIMIENTO`). An alert is born active (`SC_AVISO_INCOHERENTE`)
+  on the side the catalog price has not reached (`SC_AVISO_YA_ALCANZADO`),
+  at most 50 active (`SC_LIMITE_AVISOS_PRECIO`); its terms never change
+  (`SC_AVISO_INMUTABLE`); only an active one moves, to triggered (only when
+  the price meets the target, `SC_AVISO_NO_ALCANZADO`, its price and time
+  written by the database) or to cancelled, and both are final
+  (`SC_AVISO_CERRADO`); alerts are never deleted. `sc_mercado` inserts and
+  deletes follows, inserts alerts and changes only their status;
+  `sc_cliente` reads only its own (RLS). Following, unfollowing, setting,
+  cancelling and reaching a target raise the account's order version: the
+  vault's `seq` moves and the WebSocket pushes, so every device follows.
+- **Frontend: the stars** (`frontend/src/components/markets/watch-toggle.tsx`):
+  on each Discover row (its own column; the row ignores the click) and on
+  the asset's header ("Watch", "Watching"). Outlined zinc, solid gold once
+  followed; optimistic, and a failure restores it and says why beside it.
+  The dashboard loads the watchlist and the price alerts once and reloads
+  them whenever the vault moves (`components/markets/following-sync.tsx`).
+- **Frontend: Price alerts** (`frontend/src/components/markets/price-alerts.tsx`,
+  on the asset's page after the key stats): a target price, the sentence of
+  what it will do ("Notify me when AUG1 rises to $1,700.00", or why a target
+  at the current price cannot be set) and Notify me, which keeps its
+  idempotency key while the target stays the same. Below it, the active
+  targets nearest first with Cancel (optimistic), then those reached, with
+  the price that reached them.
+- **Frontend: Price target reached**
+  (`frontend/src/components/markets/price-target-notices.tsx`): at the top of
+  every dashboard page, the targets reached since this device last dismissed
+  the notice (the first time, the last day), each with its asset's page.
+- **Frontend: the Vault's Watchlist**
+  (`frontend/src/components/markets/watchlist-section.tsx`, after the
+  assets, absent when empty): the assets followed and not held, with their
+  price, 24-hour change and nearest active target; the star unfollows.
+- **Frontend: Orders** (`/dashboard/orders`, linked from the open orders'
+  header and the assets' last line on the Vault; like an asset's page it
+  belongs to the tab that opened it): Open (the open orders, with Cancel) and
+  History (`frontend/src/components/markets/order-history-list.tsx`):
+  status badges (Filled in gold, Cancelled in zinc, Rejected in red), when it
+  closed and, for one that waited, when it was placed, the fill's price and
+  units or the price it waited for, a rejection's reason in plain English
+  (the reasons a client can act on; anything else, one neutral sentence), and
+  Load more, 25 at a time. The tab is in the address (`?tab=history`).
+- Tests:
+  - `tests/db/0024_seguimiento_alertas.sql`: follows (unique, capped,
+    immutable), alerts (born active on the right side, capped, the
+    transitions and their final states, the price written by the database,
+    no deletes), the vault's version, privileges and RLS.
+  - `backend/tests/seguimiento.rs`: the watchlist (set, flip, idempotent
+    retries, cap, unknown and non-offered assets, RLS), alerts (creation,
+    idempotency both ways, the side and range rules, cap, cancel and its
+    409), the engine reaching targets (only those, at the price that reached
+    them, once even with two passes at a time), a PLD freeze that changes
+    nothing and says nothing, and the history (every kind, the order, the
+    cursor pages, limits); the AML tipping-off and source-scan tests list the
+    three routes too.
+  - `frontend/src/lib/{watchlist,price-alerts,order-history}.test.ts` and
+    `frontend/src/store/{watchlist,price-alerts,order-history}.test.ts`:
+    validation, the words (no tipping off), and the stores (optimistic
+    changes and rollbacks, stale loads, pages joined in order).
+  - `frontend/e2e/smoke.mjs`: a star on Discover and on the asset's header,
+    two targets either side of silver's price, one reached when the test
+    moves the price in the database ("Price target reached" on the Vault,
+    dismissed for good on this device; announced once on another), the
+    Vault's Watchlist and its phone layout, the whole order history page by
+    page against the API, and Open. `frontend/e2e/aml.mjs`: under review, the
+    client's watchlist, price targets and history read and work as anyone's,
+    on the API and on screen, and say nothing.
+
+## Pro chart and portfolio allocation (frontend)
+
+Two analytics views in the Sovereign Gold identity, in native SVG and HTML (no
+charting library, nothing new for the CSP). Money stays exact: decimal strings
+and BigInt (`frontend/src/lib/decimal.ts`); only pixel positions and axis
+labels use floating point.
+
+- **Pro chart** (`frontend/src/components/charts/pro-candlestick-chart.tsx`,
+  on the asset page):
+  - A gold line or candlesticks. A rising candle (close at or above its open)
+    is hollow green, a falling one solid red, so direction never rests on
+    color alone. The toggle sits beside the ranges, and the device remembers
+    the choice (`localStorage`, a convenience only).
+  - Both modes share one window and one set of axes (`priceView`): whole
+    candle periods from the one the range starts in to the one forming now.
+    The period fits the range: 30 minutes over a day, 4 hours over a week, a
+    day over a month, a week over a year.
+  - The crosshair snaps to the nearest point or candle. Its exact price is
+    tagged on the price axis and in the headline, and its date and time on
+    the time axis. The legend reads the candle's open, high, low, close,
+    change and volume, or the line's high, low and change over the range.
+    The volume is its own pane under the price, on the same time axis. The
+    keyboard (arrows, Home, End, Escape) reads each point or candle aloud.
+- **Candles until the oracle serves them** (`frontend/src/lib/candles.ts`):
+  - One candle per point of the quote's history: it opens at the point
+    before and closes at its own price. Grouping into periods is exact.
+  - For simulated prices (`price_source`, demo mode) the candles also get
+    simulated wicks and volume. They are seeded with the ticker and the
+    instant, so a quote always draws the same candles, and the last 24 hours
+    of volume add up to the quote's `volume_24h` exactly. Live prices never
+    get invented wicks or volume.
+- **Allocation** (`frontend/src/components/vault/portfolio-analytics.tsx`, on
+  the Vault under the balance):
+  - The invested and cash shares, then a segmented bar: cash in gold, the
+    investments largest first on a zinc scale. Beside it, the list of parts
+    with value and share; holdings open their asset's page.
+  - The math (`frontend/src/lib/allocation.ts`): cash is the total minus what
+    is invested (available, held for open orders, on hold); each holding at
+    its market value; fixed term is what is invested beyond the holdings
+    (SOFOM contracts). Shares are basis points that add up to exactly 100.00 %
+    (largest remainder). At most five parts: past four investments the
+    smallest fold into Other, because four zinc steps are all that stay apart
+    on the charcoal surface.
+  - It follows `useVaultStore`, so the vault's WebSocket keeps it live.
+- Tests:
+  - `frontend/src/lib/candles.test.ts`: candles from the history, simulated
+    wicks and volume, exact grouping, each range's window, the time axis, in
+    any time zone.
+  - `frontend/src/lib/allocation.test.ts`: the parts, Other, and shares that
+    add up to 100.00 %.
+  - `frontend/e2e/smoke.mjs`: the chart as a line and as candles (crosshair,
+    legend, keyboard, ranges, the remembered type, the phone width). The
+    Vault's allocation against the shares the vault's own figures give,
+    following a deposit and a buy live.
+
+## Account: Sovereign Yield and the debit card (previews)
+
+The Account tab (`frontend/src/app/dashboard/account/page.tsx`) holds the
+liquidity and banking tools around the IFPE account. Two of them are previews,
+labelled as such on screen: no yield is paid and no card is issued yet, and
+nothing they show is sent to the backend.
+
+- **Sovereign Yield** (`frontend/src/components/wealth/cash-yield-section.tsx`):
+  the uninvested cash (`available_cash` from the vault store) and a live
+  "Earned this month" counter at a mocked 7.25 % a year.
+  - The math (`frontend/src/lib/wealth.ts`): actual time over a 360-day year
+    (ACT/360, the SOFOM's convention), in BigInt units of 10^-8 rounded down,
+    on today's available cash since the 1st of the month in Mexico City. With
+    it, a day's yield and the whole month's projection.
+  - The counter writes its digits on each animation frame without re-rendering
+    React, with as many decimals as the last one needs to move (four to
+    eight); once a second with reduced motion.
+  - Licensing: the Ley Fintech bars an IFPE from paying interest on e-money,
+    so paying this yield needs a structure the licence allows first
+    (`docs/FRONTEND_ROADMAP.md`, "Licensing scope").
+- **Debit card** (`frontend/src/components/wealth/card-management.tsx`): the
+  card face (pure black, square, the number masked until issued), Lock (never
+  "freeze": client screens must not use the words of an AML hold, which
+  `frontend/e2e/aml.mjs` checks), Show PIN (a 10-second window; a preview card
+  has no PIN yet), Settings (online,
+  contactless, ATM, abroad) and a Saveback tracker (1 % of card payments up to
+  $300.00 a month, on simulated spending). The state lives in
+  `frontend/src/store/card.ts` and resets on sign-out.
+- Tests: `frontend/src/lib/wealth.test.ts` (the month in Mexico City, the
+  accrual, the counter's decimals, saveback, the name on the card) and
+  `frontend/src/store/card.test.ts`; `frontend/e2e/smoke.mjs` checks the
+  counter against the exact accrual as it ticks, the card's states, and the tab
+  on a phone.
+
+## Linked accounts and withdrawals (migrations `0016` and `0034`)
+
+The fiat off-ramp. Money leaves the vault only to a bank account in the
+client's own name: the AML whitelist. Clients link those accounts
+themselves, and the bank confirms the holder with a 1-cent SPEI transfer
+(migration `0034`).
+
+- **Linked accounts** (`ifpe.cuentas_vinculadas`): the external CLABEs a
+  client may withdraw to. To link one, the database requires:
+  - the client can operate (`kyc.puede_operar`: KYC verified, not on the
+    blocked persons list);
+  - the holder is the client: their name in `kyc.clientes`, compared
+    without accents, case or punctuation (`ifpe.nombre_comparable`);
+  - the CLABE is valid and external (never one of Synthetic Capital's);
+  - the CLABE is active for one client only, so two clients with the same
+    name cannot share a withdrawal account;
+  - since `0034`, the bank's confirmation: an account with origin
+    `VERIFICACION` comes only from a `VERIFICADA` verification of the same
+    client and CLABE whose CEP holder is the client, and a client has at
+    most 3 active. An account with origin `DEMO` (no verification) is
+    linked only with `MODO_DEMO`, and a withdrawal to one leaves only with
+    `MODO_DEMO`.
+
+  A linked account is never deleted or edited. It is retired
+  (`ACTIVA -> BAJA`), and the retirement is final. Clients read only their
+  own accounts (RLS, as in `0011`).
+- **The whitelist in the SPEI engine** (`backend/src/spei/outbound.rs`).
+  An own-account withdrawal (no payee: the payee is the client) goes only
+  to an active linked account in the client's name with that CLABE. The
+  order records it in `spei_outbound.cuenta_vinculada_id`, and a trigger
+  checks it again: same client, active, same CLABE, the payee is the
+  holder (the SPEI name may be cut at 40 characters).
+  - The check runs after the AML evaluation, so a frozen client still gets
+    the neutral `OPERACION_NO_DISPONIBLE` and never a refusal that would
+    disclose the freeze.
+  - It covers both own-account routes. A third-party payment
+    (`/spei/transfer`, off by default) has no link.
+  - Otherwise the answer is 422 `CUENTA_NO_VINCULADA`.
+- **Linking a CLABE: the 1-cent check** (`backend/src/patrimonio/verificacion.rs`,
+  `ifpe.verificaciones_clabe`, `PENDIENTE_ENVIO -> ENVIADA -> VERIFICADA |
+  RECHAZADA_TITULAR | FALLIDA`):
+  1. **`POST /api/v1/wealth/linked-accounts/link`** (client with a step-up
+     window, KYC verified): `{"clabe": "638180000045678912"}`.
+     - The CLABE must pass Banxico's check digit (400 `VALIDACION`) and be
+       external (422 `CLABE_PROPIA` for one of ours).
+     - An account already linked is 409 `CUENTA_YA_VINCULADA`; one active
+       for another client gets the neutral 422 `CUENTA_NO_DISPONIBLE`.
+     - At most 3 accounts linked or in verification (422
+       `LIMITE_CUENTAS_VINCULADAS`) and 5 verifications in 24 hours,
+       whatever their result (422 `LIMITE_VERIFICACIONES`): the cent tells
+       whether a name holds a CLABE, so it is not offered as a lookup.
+     - It answers `{"verification": {...}}`: 201 when new, 200 with the same
+       verification when that CLABE is already being verified. A client's
+       requests run one at a time (the lock on their IFPE account).
+  2. **The cent.** The verification carries an order of MXN 0.01 from the
+     institution's operating account (`SPEI_VERIFICACION_CLABE`,
+     `SPEI_VERIFICACION_NOMBRE`, optional `SPEI_VERIFICACION_RFC`) to the
+     client, by their KYC name (SPEI's 40 characters), at that CLABE, with
+     the concept `VERIFICACION DE CUENTA`. Neither the client's balance nor
+     the custody reserve moves. The SPEI dispatcher registers it with the
+     gateway, as it does withdrawals, and queries it until it settles, comes
+     back or is cancelled.
+  3. **The holder.** Once the cent settles, the receiving bank names the
+     account's holder: the beneficiary on Banxico's CEP, from the gateway
+     (`Pasarela::titular_cep`) or the provider's signed webhooks:
+     - `POST /api/v1/spei/webhook/estado` with `nombreBeneficiario`;
+     - `POST /api/v1/spei/webhook/cep`: `claveRastreo` and
+       `nombreBeneficiario`; `cuentaBeneficiario` and `monto`, if present,
+       must be the cent's (else 422 `CEP_INCONSISTENTE`, and nothing
+       changes).
+
+     `ifpe.titular_coincide` compares the holder with the KYC name by
+     `0016`'s rule, and a name cut at SPEI's 40 characters matches the start
+     of the client's:
+     - the client's name: `VERIFICADA`, and the database links the account
+       (origin `VERIFICACION`) in the same transaction;
+     - another name: `RECHAZADA_TITULAR`;
+     - a cent the bank refused or returned, or with no CEP within
+       `SPEI_VERIFICACION_ESPERA_HORAS` (48 by default): `FALLIDA`.
+
+     If the holder matches but the account can no longer be linked (the
+     client can no longer operate, the CLABE was linked meanwhile, or the
+     client reached 3 accounts), the verification fails, keeping the holder
+     as evidence.
+  4. **`POST /api/v1/wealth/linked-accounts/{id}/retire`** (client with a
+     step-up window) retires the account for good, recording the session,
+     IP and device; withdrawals already on their way still arrive. It
+     answers `{"account": {...}, "retired_at"}`. Repeating it answers the
+     same; another client's or a missing account is 404 `NO_ENCONTRADO`.
+
+  Every step writes the client's security log and bumps the vault's
+  version, so the WebSocket refreshes the screen:
+  `CLABE_VERIFICACION_INICIADA` (with the session, IP and device),
+  `CUENTA_VINCULADA`, `CLABE_VERIFICACION_RECHAZADA` and
+  `CUENTA_VINCULADA_RETIRADA`, each with the CLABE's last four digits. The
+  client reads its verifications' status and dates (RLS and column grants),
+  never the name the bank reported or the reason a verification failed. A
+  frozen client links like anyone (the cent moves none of their money);
+  their withdrawals still get the neutral refusal.
+- **When linking is available** (`linking_available`): with the operating
+  account set **and** either `MODO_DEMO` or a gateway other than the
+  simulated one. Otherwise `POST /link` answers 503
+  `VINCULACION_NO_DISPONIBLE` before anything is written, and the accounts
+  already linked keep working. The backend ships only the simulated gateway
+  ("SPEI" above), so outside `MODO_DEMO` linking waits for the production
+  SPEI participant's client. It fails closed, like the biometric provider:
+  the database also refuses a verification by the simulated gateway
+  outside `MODO_DEMO` (`SC_VERIFICACION_CLABE_SIMULADA`). DEPLOYMENT.md
+  §6.2 covers the operating account and the rollout.
+- **Demo mode.** Without `SPEI_VERIFICACION_*`, `MODO_DEMO` uses a demo
+  operating account. The simulated gateway settles the cent and reports the
+  client's KYC name as the holder, except for an account number whose last
+  four digits (before the check digit) are `0000`, where the cent comes
+  back (no such account: not verified), or `9999`, where another holder is
+  reported (not in your name).
+- **`GET /api/v1/wealth/linked-accounts`** (client):
+  `{"accounts": [{"id", "bank_code", "bank_name", "clabe_last4", "holder_name", "linked_at", "source": "verified" | "demo"}], "verifications": [{"id", "bank_code", "bank_name", "clabe_last4", "status": "sending" | "verifying" | "verified" | "name_mismatch" | "failed", "requested_at", "completed_at", "linked_account_id"}], "limits": {"max_accounts", "attempts_per_day", "attempts_left"}, "linking_available"}`.
+  The full CLABE never leaves the API. The verifications listed are those
+  in flight and those of the last 7 days (at most 20). With `MODO_DEMO`,
+  the first call by a verified client with no account links one: BBVA
+  México, in their KYC name, with a valid CLABE ending in 1234 derived from
+  their id. Concurrent first calls link one. Outside `MODO_DEMO` a demo
+  account is not listed.
+- **`POST /api/v1/wealth/withdraw`** (client):
+  `{"linked_account_id", "amount": "1250.50", "idempotency_key"}`.
+  - It is a SPEI withdrawal of available cash only: the engine checks
+    `saldo_disponible`, never `saldo_comprometido`, so cash held by open
+    limit and stop orders stays put.
+  - The RETIRO lowers the available cash and the custody reserve at once,
+    and the order is "processing" until the network settles it, or is
+    refunded if returned.
+  - The balance change bumps the vault's `seq` (`0012`), so the WebSocket
+    pushes the new balance.
+  - It answers `{"withdrawal": {"id", "status": "processing" | "settled" | "returned", "amount", "linked_account", "tracking_key", "requested_at"}}`:
+    201 when new, 200 with its current state when the key repeats it, and
+    409 when the key was used for something else.
+  - Another client's account, or a missing one, is 404 `NO_ENCONTRADO`.
+    A retired account is 422 `CUENTA_NO_VINCULADA`.
+- **The UI** (`frontend/src/components/wealth/withdrawal-drawer.tsx`): a
+  Withdraw button beside the Sovereign Yield counter opens a checkout in
+  three steps:
+  1. the linked account, with the holder and "In your name";
+  2. a numpad for the amount, with Max (rounded down to the cent) and a
+     note when open orders hold cash;
+  3. confirm, with a stark gold button.
+
+  The receipt says "processing" and gives the SPEI tracking key. One
+  idempotency key per account and amount, so a retry never sends twice.
+  `frontend/src/lib/withdrawal.ts` validates the answers and the amount.
+- **Linking in the UI**: the Account page's Linked bank accounts section
+  (`frontend/src/components/wealth/linked-accounts-section.tsx`) and a link
+  step in the Withdraw drawer, both with `link-account-form.tsx`.
+  - The 18-digit CLABE field drops pasted groups and separators, names the
+    bank from the first three digits as they are typed (Banxico's SPEI
+    catalog, `lib/banks.ts`; a code outside it still links) and checks the
+    check digit before anything is sent (`lib/clabe.ts`).
+  - Verify asks to confirm it's you, naming the account and the cent. Then
+    the verification follows live: Sending 1¢, Verifying, Linked, Not in
+    your name, Not verified. It updates through the vault's WebSocket, with
+    a 4-second refresh while one is in flight and the tab is visible.
+  - Linked accounts show "In your name"; the verifications that linked
+    nothing stay listed with their badge, and the limits are shown.
+  - Unlink asks first, then confirms it's you. From Withdraw, an account
+    just linked goes straight on to the amount.
+  - `lib/linked-accounts.ts` validates every answer, and
+    `store/linked-accounts.ts` keeps only the latest one.
+- Tests:
+  - `tests/db/0016_cuentas_vinculadas.sql` and
+    `tests/db/0034_verificacion_clabe.sql` (database rules);
+  - `backend/tests/patrimonio.rs` (API, whitelist, AML ordering, KYC,
+    available vs. held cash, idempotency);
+  - `backend/tests/vinculacion.rs` (linking: the checks and limits, the
+    cent, the holder through the gateway and the webhooks, the deadline,
+    retirement, failing closed);
+  - the WebSocket push in `backend/tests/boveda.rs`;
+  - `frontend/src/lib/withdrawal.test.ts`, `lib/linked-accounts.test.ts`,
+    `lib/clabe.test.ts` and `store/linked-accounts.test.ts`;
+  - `frontend/e2e/smoke.mjs` (withdrawing, and linking: the bank named as
+    typed, a wrong check digit, our own CLABE, a match, another holder, a
+    returned cent, from Withdraw, the limit, unlinking and the security
+    log, on a desktop and a phone) and `frontend/e2e/aml.mjs` (a frozen
+    client links with no tip-off).
+- Left: the production SPEI participant's client (STP) behind
+  `backend/src/spei/pasarela.rs`. Until it is plugged in, linking fails
+  closed outside `MODO_DEMO` (DEPLOYMENT.md §12, item 57).
+
+## SPEI tracker and clarifications (migrations `0025` and `0026`)
+
+Where each SPEI transfer of the client is, what Banxico's CEP (Comprobante
+Electrónico de Pago) lookup asks for, and the clarification (aclaración) a
+client opens when a transfer is delayed, doesn't arrive or comes back.
+Roadmap item 17.
+
+- **`GET /api/v1/wealth/spei/transfers?limit=&cursor=`** (client, with its
+  role and RLS): its SPEI transfers in and out, newest first, 50 a page
+  (`limit` 1 to 100) with an opaque `next_cursor`. `GET .../transfers/{id}`
+  reads one by its id or by the id of a ledger movement it made (an
+  order's charge or its refund, a deposit's credit); another client's is
+  404. Each one:
+  `{"transfer_id", "direction": "incoming" | "outgoing", "kind": "deposit" | "withdrawal" | "payment", "status": "pending" | "settled" | "returned", "stage": "initiated" | "sent" | "settled" | "returned" | "rejected", "amount", "tracking_key", "operation_date", "concept", "numeric_reference", "counterparty": {"name", "bank": {"code", "name"}, "account_last4"}, "initiated_at", "sent_at", "settled_at", "returned_at", "return_reason", "transaction_id", "refund_transaction_id", "simulated", "cep", "clarification"}`.
+  - Incoming: the deposits credited to the client's account, and those it
+    could not receive (returned to the sender, never credited). A returned
+    deposit carries no cause and no reason: they could name the blocked
+    persons list (no tipping off). The return of one of our orders is not
+    listed apart: it is that order's outcome.
+  - Outgoing: withdrawals to a linked account and payments to someone else.
+    PENDIENTE is `initiated`; ENVIADA is `sent` (STP has it, on Banxico's
+    SPEI network); then LIQUIDADA, DEVUELTA (the receiving bank returned it)
+    or RECHAZADA (it never settled). In the last two the money is back in
+    the vault. The return cause is a short code (Banxico's causes 1, 2, 3
+    and 14, else `other`); the provider's reason and errors never leave the
+    API.
+  - The counterparty: name, bank (the short catalog of linked accounts) and
+    the last four digits of its account. Another person's full CLABE never
+    leaves the API.
+  - `cep`, once it settled: the operation date, the tracking key, the sender
+    and the receiver bank, the beneficiary account (the client's own CLABE
+    in full when they are the beneficiary, else its last four digits), the
+    amount and Banxico's page. A simulated transfer (demo deposits, the
+    simulated gateway) has no CEP at Banxico, and says so (`available:
+    false`).
+- **`ifpe.aclaraciones_spei`** (migration `0025`): each clarification, with
+  its case number per client (set by the database), the movement (one order
+  of `ifpe.spei_outbound` or one record of `ifpe.spei_inbound`), its
+  tracking key (copied from the movement), the reason, the client's
+  description, who opened it (the session of `0019`, the IP and the
+  device), the status and the resolution note.
+  - Opening one, the database requires: born ABIERTA without a note; KYC
+    VERIFICADO; the movement is the client's (an order of theirs, a deposit
+    credited or returned to their account); at most 90 calendar days since
+    the transfer (Ley para la Transparencia y Ordenamiento de los Servicios
+    Financieros, art. 23); no other active clarification of the movement (a
+    partial unique index guarantees it); at most 10 active per client.
+  - The terms never change. ABIERTA -> EN_REVISION -> RESUELTA | RECHAZADA
+    (an ABIERTA one may close directly). Closing needs a note of 10 to 500
+    characters, refused if it names AML, the UIF, a freeze, an alert, a
+    suspicion or a risk: the client reads it. Nothing is deleted.
+  - Every step goes into the client's security log (`ACLARACION_SPEI_*`;
+    the opening with its session, IP and device, the institution's steps
+    without them) and bumps the client's vault version.
+  - RLS: the client reads its own; `sc_ifpe` opens; `sc_spei` reviews and
+    closes; `sc_auditor` reads.
+- **`GET /api/v1/wealth/spei/disputes`** (client): its clarifications,
+  newest first (the latest 200), each with its history from the security
+  log. **`POST /api/v1/wealth/spei/disputes`**:
+  `{"transfer_id", "direction", "reason": "delayed" | "not_received" | "returned" | "wrong_amount" | "not_recognized" | "other", "description"?, "idempotency_key"}`
+  ("other" needs a description of at least 10 characters; 500 at most).
+  - 201 with the clarification; 200 when the key repeats the same terms,
+    409 `CLAVE_IDEMPOTENCIA_REUTILIZADA` with other terms.
+  - 409 `ACLARACION_ACTIVA`; 422 `ACLARACION_VENCIDA` (past 90 days),
+    `LIMITE_ACLARACIONES` (10 open) or `KYC_NO_VERIFICADO`; 404 for a
+    transfer that is not the client's.
+  - A frozen client opens clarifications like anyone: they move no money,
+    and refusing would tell.
+- **The SPEI operator** (`sc_spei`, with MFA), in the operations console
+  ("Operations console" below):
+  `GET /api/v1/operaciones/spei/aclaraciones` lists the active ones, oldest
+  first, and `GET /api/v1/operaciones/spei/aclaraciones/{id}` reads one with
+  its transfer and staff trail. `POST /api/v1/operaciones/spei/aclaraciones/{id}`
+  `{"estado": "EN_REVISION" | "RESUELTA" | "RECHAZADA", "nota"?}` moves one
+  (the note is required to close); 409 `ACLARACION_CERRADA` or
+  `ACLARACION_TRANSICION`.
+- **Live** (migration `0026`): a change of state of an order, a new
+  operation date and a deposit returned to the sender bump the vault
+  version of the client's account (`version_ordenes`) although no money
+  moves, so the WebSocket pushes a snapshot and the page reads again. The
+  settlement locks the order and then the account, as the refund of a
+  returned order already did; a deadlock against a clarification being
+  opened on the same order aborts one of the two, which
+  `db::con_reintentos` retries whole.
+- **The older client routes** `GET /api/v1/spei/recibidos` and
+  `/api/v1/spei/transferencias` keep their shape but no longer carry a
+  returned deposit's cause and reason, or an order's internal reason
+  (`motivo`, `ultimo_error`): a deposit refused for a client on the blocked
+  persons list was returned with a reason that said so.
+- **The UI**: `/dashboard/transfers` (`frontend/src/components/transfers/`),
+  first in the sidebar's Account group and in the phones' strip of account
+  pages.
+  - Transfers: the list, 25 a page with Load more. Each row: what it was,
+    the counterparty, the amount, the status (Processing, Settled, Returned
+    or Not completed), its clarification and its tracking key.
+  - The inspector, a drawer on the right (a sheet along the bottom on
+    phones): the timeline (Initiated -> Sent to Banxico via STP -> Settled,
+    then Returned or Not completed; a deposit is received from Banxico via
+    STP and credited, or returned to the sender), the clave de rastreo with
+    one-tap copy, the details, the CEP inspector (Copy details, and Verify
+    on Banxico at `https://www.banxico.org.mx/cep/`, the only site the link
+    may open) and "Report a delay" / "Open a clarification".
+  - Clarifications: each case with its number, reason, status (Open, In
+    review, Resolved, Declined), history and the note from the team.
+  - Links in: Track on the Account ledger's SPEI rows and in a movement's
+    details, and "Track this transfer" on the withdrawal receipt
+    (`?transfer=` takes a transfer's id or a ledger movement's). The
+    Security log names each step ("SPEI clarification opened", "... in
+    review", "... resolved", "... declined").
+  - `frontend/src/lib/transfers.ts` validates every answer whole, coherence
+    included, and holds the words; `frontend/src/store/transfers.ts` keeps
+    the pages, the inspected transfer and the clarifications.
+- Tests: `tests/db/0025_aclaraciones_spei.sql`,
+  `tests/db/0026_avisos_spei.sql`, `backend/tests/aclaraciones.rs`,
+  `frontend/src/lib/transfers.test.ts`, `frontend/src/store/transfers.test.ts`,
+  `frontend/e2e/smoke.mjs` (a real deposit's CEP, a withdrawal settling
+  live, a clarification from opened to resolved, a phone) and
+  `frontend/e2e/aml.mjs` (a frozen client, whose clarification an operator
+  resolves in the operations console).
+- Left: checking the CEP automatically (Banxico publishes no API: the
+  backend would fetch the CEP and compare it), a clarification for a deposit
+  that never reached us (no record to attach it to), and email notices. The
+  staff side is the operations console (migration `0032`).
+
+## Proof of Reserve: positions and the Solvency Explorer (migration `0018`)
+
+A Proof of Reserve cut (`backend/src/reserva.rs`) commits to every client's
+cash in a Merkle sum tree (`backend/src/crypto/merkle.rs`, "SHA-256
+merkle-sum v1") anchored to the ledger head, and the database refuses a cut
+that does not match the live balances (above). Migration `0018` extends the
+cut without touching that tree: same encoding, same root.
+
+- **Positions.** Every open market position is a leaf in its asset's own
+  Merkle sum tree:
+  `SHA256("SC-POR-v1:posicion" 0x00 || ticker || 0x00 || account_id[16] || quantity_u128_be[16] || salt[32])`,
+  the quantity in 10^-8 units, with a fresh salt per leaf and cut and a
+  shuffled order, like the cash leaves. Nodes use the cash tree's encoding.
+  The domain and the ticker keep a leaf from moving between trees or passing
+  for a cash leaf, and the leaf's account is the client's IFPE account, the
+  same as their cash leaf. The cut publishes each tree in `activos`
+  (ticker, root, leaves, units owed to clients).
+- **No custody record for assets yet.** An asset's root proves that the
+  positions are included and counted, not that they are backed
+  (DEPLOYMENT §12).
+- **Market anchor.** The cut also anchors the market ledger head
+  (`secuencia_mercado`, `hash_mercado`). It never moves back.
+- **Cash breakdown.** Each cash leaf stores its available, on-hold and
+  held-for-orders parts, outside the hash: the leaf still commits to the
+  total.
+- **Checked at commit,** in the generator's own snapshot, by a deferred
+  trigger:
+  - the market anchor is the head;
+  - the position leaves are exactly the live open positions, in one declared
+    tree per asset and none extra;
+  - indices are contiguous, counts and sums are the declared ones, and every
+    leaf hash is recomputed in SQL;
+  - each cash breakdown is its account's.
+
+  The backend rebuilds every asset root whenever it loads a cut, as it does
+  the cash root.
+- **API.**
+  - `GET /api/v1/reserva/prueba` adds `desglose` and `posiciones` (each
+    position's leaf and path).
+  - The public cuts carry `activos` and the market anchor.
+  - `POST /api/v1/reserva/verificar` accepts `posiciones`.
+
+**The Solvency Explorer** (the Reserve tab, `frontend/src/components/reserve/`):
+
+- the latest public snapshot: the reserve root with Copy root, when it was
+  taken, the reserve ratio (custody over client liabilities, rounded down,
+  so a cent short never reads 100.00%), both totals, both ledger anchors and
+  the asset roots;
+- the leaf node auditor: the client's leaf hash and what it commits to (cash
+  line by line, funds on hold in the neutral copy every client screen uses,
+  each position at the snapshot next to what the client holds now), a JSON
+  download, and **Verify My Inclusion**;
+- the step-by-step trace, one per tree: from the leaf, each level's two
+  children in hashing order with their sums and the node their SHA-256
+  gives, to the computed root beside the published one, under a match seal.
+
+Verifying fetches a fresh proof and recomputes every path in the browser
+(`frontend/src/lib/merkle-verifier.ts`: WebCrypto SHA-256 with a pure-JS
+fallback, no dependencies). The verdict (`lib/proof-verdict.ts`) also
+requires the client's own account, the turns the leaf's index dictates, and
+the snapshot, asset roots included, equal to the copy fetched without
+credentials. The server's check is shown as a second opinion only.
+Reference vectors computed separately from the spec pin the same hashes in
+Rust, TypeScript and SQL.
+
+## Security Center: per-device sessions (migration `0019`)
+
+Until `0019` an access token had no record of its own: the only revocation
+was all of a person's tokens at once (`tokens_validos_desde`, operators
+only). Now every sign-in is a row in `kyc.sesiones` and the token carries its
+id (`sid`).
+
+- **Opening.** Sign-in, the authenticator code, sign-up and turning on
+  two-step verification each open a session: its expiry (the token's `exp`),
+  whether it verified the code, the device summarized from the User-Agent by
+  the server ("Chrome on macOS", never the raw string) and the sign-in IP.
+  The database stamps the times; `sc_auth` cannot choose them.
+- **Every request** (the `Usuario` extractor, `backend/src/auth/mod.rs`)
+  checks, besides role, blocklist and two-step verification, that the
+  token's session exists, is the person's, is not revoked, has not expired
+  and was used within the client's inactivity timeout (5, 15, 30 or 60
+  minutes; 30 by default). Requests mark last use at most once a minute; the
+  vault socket's periodic revalidation does not, so an open tab with no
+  requests also ends. A token without a session is refused: **deploying
+  `0019` signs everyone out once** (DEPLOYMENT.md).
+- **Closing.** A revocation is final and records why: signed out, revoked
+  from another device, "all other devices", password changed or reset,
+  two-step verification turned on, timeout changed (sessions already idle
+  under the old timeout are closed, so a longer one revives nothing), the
+  tries exhausted while changing the password or confirming a sensitive
+  action (step-up, `0022`), or an operator. Rows are never deleted; only
+  last use moves, forward, and the step-up window, which the database sets.
+- **Password change.** `POST /api/v1/auth/password/change` takes the current
+  password and, with two-step verification on, the code. Each try counts in
+  the sign-in lockout before anything is verified. The new password follows
+  the policy and must differ. Success signs out every other session and
+  voids a pending reset link; the session that exhausts the tries is signed
+  out.
+- **Security log.** Sign-ins, failed tries, lockouts, sign-outs and
+  revocations, password changes and refusals and timeout changes join the
+  two-step events in `kyc.eventos_autenticacion`, with the acting session,
+  the device and a numeric detail (how many sessions, how many minutes). It
+  stays append-only. Tries during a lockout are not logged, so the log
+  cannot be flooded.
+- **Roles.** `sc_auth` writes; `sc_kyc` reads only what per-request
+  validation needs; a client reads their own sessions, log and preference
+  through `sc_cliente` and row-level security, and writes nothing directly.
+  `tests/db/0019_sesiones_seguridad.sql` checks all of it in the database.
+
+**The Security page** (`/dashboard/security`,
+`frontend/src/components/security/`): active devices, this one marked
+"Current device", with Revoke and "Sign out all other devices"; the
+password change; the inactivity timeout; two-step verification's status,
+with a way to turn it on; passkey readiness (status only); and the log in
+words. Signing out ends the session on the server too, and an unattended
+tab signs itself out after the timeout, here and on the server, saying why
+on the sign-in page.
+
+## Legal beneficiaries and the Document Inbox (migration `0020`)
+
+**Legal beneficiaries.** A verified client names who receives the account
+should they die (as a bank deposit account does under art. 56 of the Ley de
+Instituciones de Crédito): up to five people, each with their full legal
+name, relationship, CURP or date of birth, and a share.
+
+- **Versions.** `kyc.designaciones_beneficiarios` keeps every save as a new,
+  immutable version with the session, IP and device that saved it;
+  `kyc.beneficiarios` holds its people. The database sets the version, the
+  time and the chain: each version's `hash` is the SHA-256 of the canonical
+  payload SC-BENEF-v1 over the version and its beneficiaries, linked to the
+  previous one. The backend recomputes the whole chain on every read
+  (`cadena_verificada`); an empty version withdraws the designation.
+- **At commit** the database checks every new version: as many
+  beneficiaries as it declares, in positions 1..n, shares that are positive,
+  in hundredths, and add up to **exactly 100%**; none the holder (their
+  CURP), none repeated; a CURP whose date matches the date of birth; and a
+  hash covering exactly what was stored. Only a `VERIFICADO` client
+  designates. Nothing is corrected or deleted, and altering a stored row
+  breaks the chain at that version.
+- **Audit trail.** The same transaction writes `BENEFICIARIOS_DESIGNADOS`
+  (with the version) to the client's append-only security log, so the
+  Security page shows "Beneficiaries updated". A trigger writes it, so no
+  path saves a version without it; `sc_kyc` may write that event and no
+  other, only for a version that exists, with its own session and device.
+- **The API.** `GET /api/v1/kyc/beneficiarios`: the version on record, its
+  history and whether the client may designate. `POST` takes the whole
+  designation and `version_base`, the version the client edited: if another
+  session saved since, 409 `DESIGNACION_DESACTUALIZADA` and nothing changes.
+  Refusals: `BENEFICIARIOS_PORCENTAJE`, `BENEFICIARIOS_MAXIMO`,
+  `BENEFICIARIO_TITULAR`, `BENEFICIARIO_DUPLICADO`, `KYC_NO_VERIFICADO`
+  (422) and `VALIDACION` (400).
+
+**The Document Inbox.** `GET /api/v1/wealth/documentos` lists a trade
+confirmation (Comprobante de Operación) for every executed order and an
+account statement (Estado de Cuenta) for every month with activity, newest
+first; `GET /api/v1/wealth/documentos/{id}` returns one. Both are derived on
+every read, in one snapshot, from the hash-chained ledgers
+(`mercado.ordenes` and `ifpe.transacciones`), so an issued document never
+changes.
+
+- **Trade confirmation** (`co_<order id>`, folio `CO-` and the market
+  ledger's sequence): side, order type and its limit or stop, amount
+  requested, quantity, price and its source, gross amount, commission
+  (zero), net, and for a sale the cost basis and realized gain or loss. Its
+  reference is the order's hash in the market ledger; it also carries the
+  cash ledger entry that settled it.
+- **Account statement** (`ec_<YYYY-MM>`, folio `EC-<period>-<last 4 of the
+  CLABE>`): Mexico City calendar months; the month in progress is
+  `provisional`. Opening and closing balance, credits, debits, the
+  balance-changing movements with their running balance (holds and order
+  commitments move cash inside the account: they appear only in the
+  closing breakdown, the hold with the neutral copy), trades, positions at
+  the end of the period, and a reference: the SHA-256 of the canonical
+  payload SC-EDC-v1 over all of it.
+- **Reserve seal.** The first published Proof of Reserve snapshot whose
+  ledger and market anchors reach the document's entries: its id, Merkle
+  root, time, anchors and reserve ratio; `pending` until one does.
+- **As a PDF from the server** (since `0033`'s release):
+  `GET /api/v1/wealth/documentos/{id}/pdf`, with the SHA-256 of the
+  document's JSON and its reserve seal printed on it (see "ISR withholding
+  and the server's PDFs" below).
+
+**The pages** (`/dashboard/beneficiaries` and `/dashboard/documents`, with
+Security in the sidebar's Account group; on phones a strip of links on the
+Account tab and on each account page): the beneficiaries editor with its
+live gold allocation bar and the record; the inbox, filtered by kind, and a
+viewer that saves the server's PDF (Download PDF, with its digest), prints a
+paper copy (Print) and downloads the document as served (JSON).
+
+## Tax Center: fiscal year, W-8BEN and accounting export (migration `0021`)
+
+`GET /api/v1/wealth/impuestos?year=` gives a client their fiscal profile,
+their W-8BEN and a summary of a fiscal year: the Mexico City calendar year,
+the current one to date. Like the Document Inbox, the summary is derived on
+every read, in one snapshot, from the hash-chained ledgers:
+
+- **Market** (`mercado.ordenes`): purchases by amount; each sale's amount,
+  the average cost it released (exact to 10⁻⁸, the figure the database
+  checks) and its result, per asset with its tax treatment. Commissions:
+  zero.
+- **Fixed term** (`sofom.contratos_mutuo`): interest in the year it was paid
+  (its `RETORNO_DE_SOFOM` in the cash ledger), the ISR withheld from it and
+  the net (`interest_net`), and contracts still open.
+- **ISR.** *Withheld* is what the ledgers record: since `0033` the SOFOM
+  withholds ISR when it pays the interest (`sofom.isr_retenido`), exact to
+  10⁻⁸. *Estimated* uses the year's rates in `kyc.parametros_fiscales` (one
+  immutable row per year; none, no estimate): for the fixed term, only the
+  contracts paid before `0033` (gross), at the LIF's annual rate on the
+  capital (0.50% in 2025, 0.90% in 2026), divided by 365 and multiplied by
+  the days of the term in each year (LISR art. 54); 10% of the year's net
+  gain on equities and funds (LISR art. 129); commodities and fixed income
+  are reported, not estimated, because they are added to the annual return.
+  It is a preview, not a tax determination.
+- **Reference**: the SHA-256 of the summary (`SC-FISCAL-v2` since `0033`:
+  the withheld ISR and the net interest are in it).
+
+**W-8BEN.** `POST /api/v1/wealth/impuestos/w8ben` takes the three Part III
+statements (beneficial owner, not a US person, resident of Mexico for the
+US–Mexico treaty) and the signature. Each certification is a new
+immutable version in `kyc.formularios_w8ben`, chained by hash
+(`SC-W8BEN-v1`). The database copies Part I from the verified KYC file
+(legal name, citizenship, residence, permanent address, the RFC as the
+foreign TIN, date of birth), requires the signature to be the legal name
+(normalized with ICU, whatever the database's locale), stamps the signing
+time and sets the validity to December 31 of the third year after signing.
+Only a verified individual resident in Mexico who is not a US person
+certifies (`W8BEN_PERSONA_EUA`, `W8BEN_PERSONA_MORAL`, `W8BEN_RESIDENCIA`,
+`W8BEN_DATOS_INCOMPLETOS`, `KYC_NO_VERIFICADO`); `W8BEN_FIRMA` and
+`W8BEN_CERTIFICACIONES` refuse a wrong signature or an unconfirmed
+statement. The same transaction writes `W8BEN_CERTIFICADO` to the client's
+security log. The state is `pending`, `active`, `expired` or `outdated`
+(the file no longer matches the signed Part I: a change in circumstances),
+with the chain recomputed on read and the US withholding on US-source
+dividends that applies (the treaty's 10% with an active form, 30% without).
+
+**Accounting export.** `GET /api/v1/wealth/impuestos/export.csv?year=` is
+RFC 4180 CSV (CRLF, quoted fields, `text/csv; header=present`): each
+balance-changing movement of the year with its date (Mexico City), kind,
+reference, asset, quantity, price, amount, commission, cost basis,
+realized result, interest, the ISR withheld from it (`isr_withheld`, since
+`0033`: 17 columns), running balance and its sequence and hash in the cash
+ledger. Holds and order commitments are internal and not listed.
+
+**Constancia de Retenciones.** `GET /api/v1/wealth/impuestos/constancia?year=`
+(JSON, `SC-CONSTANCIA-v1`) and `GET /api/v1/wealth/impuestos/constancia.pdf?year=`
+(the server's PDF): the year's interest per contract, the ISR withheld at
+payment and the net, with the summary's reference. Not a CFDI.
+
+**The Taxes page** (`/dashboard/taxes`, `frontend/src/components/taxes/`):
+fiscal status with the W-8BEN and its gold Certify / Renew flow; realized
+gains and withholding for the selected year (the ISR withheld exact, with
+the net interest); and the export, which the page reconciles with a fresh
+summary before saving it (the ISR withheld included), plus the Constancia
+de Retenciones preview, printable or saved as the server's PDF (Download
+PDF), not a CFDI.
+
+## Step-up authentication (migration `0022`)
+
+A valid session is not enough for the actions a stolen token would be used
+for. Money leaving the account (`/wealth/withdraw`, `/ifpe/retiros`, a
+transfer to another account with `/ifpe/transferencias`, a payment to a third
+party with `/spei/transfer`) and saving the beneficiaries also need a
+credential confirmed in the last five minutes, **on that session**:
+
+- **The credential: the strongest the person has** (migration `0027`). A
+  passkey if they registered one; the current 6-digit authenticator code if
+  two-step verification is on; a recovery code as the fallback for either
+  (a lost or forgotten device); the account password only without a passkey
+  or two-step verification. With a strong factor enrolled the password alone
+  is refused (`PASSKEY_REQUERIDA` or `CODIGO_MFA_REQUERIDO`), uncounted.
+  `POST /api/v1/auth/step-up` takes exactly one of `{ "codigo" }`,
+  `{ "codigo_recuperacion" }`, `{ "password" }` or
+  `{ "passkey": { "ceremony_id", "credential" } }` (the answer to
+  `POST /api/v1/auth/step-up/passkey`); `GET /api/v1/auth/step-up` names the
+  preferred method (`metodo`), all accepted ones (`metodos`: `PASSKEY`,
+  `TOTP`, `CODIGO_RECUPERACION`, `CONTRASENA`) and whether a window is open.
+- **The lockout.** Every try with a secret (a code or the password) counts in
+  the sign-in lockout, before anything is verified: 5 wrong ones lock the
+  account 15 minutes. A refused passkey does not count (it cannot be
+  guessed) and logs `PASSKEY_RECHAZADA`. A refused try
+  answers 422 with `intentos_restantes`; the one that locks the account also
+  closes the session it came from (423 `SESION_BLOQUEADA`), and a try while
+  the account is locked answers 423 `BLOQUEADO` without counting. A code
+  works once, as at sign-in.
+- **The window.** `kyc.sesiones.step_up_valido_hasta`, written only by the
+  database: any write becomes `least(now() + 5 minutes, the session's
+  expiry)`, on a live session only; a session is born without one. Each
+  window opened writes `STEP_UP_VERIFICADO` to the client's security log, with
+  the request's IP and device and the window's seconds; each refusal writes
+  `STEP_UP_FALLIDO`.
+- **The guard.** Without a window those routes answer 403
+  `STEP_UP_REQUERIDO` before touching anything and before any AML rule, so a
+  restricted client hears what anyone else hears. The database repeats the
+  rule for the beneficiaries: a designation must come from a live session of
+  that client with an open window, whoever writes it. Withdrawals do not
+  record their session, so there the backend is the guard.
+  `tests/db/0022_verificacion_reforzada.sql` and `backend/tests/step_up.rs`
+  cover it.
+
+**The UI** (`frontend/src/components/security/step-up-modal.tsx` and
+`step-up-provider.tsx`): the withdrawal drawer's Confirm, the
+beneficiaries' Save and the Security page's passkey and recovery-code
+actions send the request as it is; when the server asks, "Confirm it's you"
+opens above, names what is waiting (the amount and account, or who and each
+share), offers the preferred method (with a passkey: one tap on "Use your
+passkey", then Face ID, Touch ID, Windows Hello or a security key) and the
+other accepted ones a tap away, says how many tries are left, and once
+confirmed sends the same request again with the same idempotency key. A
+session already confirmed in the last five minutes is not asked. A lockout
+signs the person out with a notice on the sign-in page.
+
+## Passkeys and recovery codes (migration `0027`)
+
+Clients can sign in and confirm sensitive actions with a **passkey**
+(WebAuthn: Face ID, Touch ID, Windows Hello, a security key) and keep eight
+single-use **recovery codes** for when their devices are out of reach. Staff
+keep their mandatory TOTP: passkeys and codes are for clients only, and the
+database refuses them for anyone else (`SC_SOLO_CLIENTES`).
+
+- **WebAuthn without new crypto crates.** `backend/src/auth/webauthn.rs`
+  verifies what the browser returns with `ring` (already in the build) and a
+  strict, bounded CBOR reader (`auth/cbor.rs`): ES256, EdDSA and RS256 (the
+  `rsa` crate stays out, see `backend/.cargo/audit.toml`). It checks the
+  client data (ceremony type, the challenge in constant time, an allowed
+  origin, never cross-origin), the authenticator data (the SHA-256 of our RP
+  ID, user presence **and** user verification, coherent backup flags), the
+  COSE key, the signature over `authenticatorData || SHA-256(clientDataJSON)`
+  and the **signature counter**, which must advance unless the authenticator
+  never counts: a counter that does not move is a cloned key, refused and
+  logged. Attestation is `none`: no vendor is trusted, so none is checked.
+- **Ceremonies.** Each start stores a 32-byte challenge in
+  `kyc.desafios_webauthn`, valid 5 minutes and spent when presented, in its
+  own transaction: a response never works twice, even a failed one. A
+  registration or a step-up challenge is bound to its session.
+- **Registering** (`POST /api/v1/auth/passkeys/register/start` and
+  `/finish`, with a step-up window): a discoverable credential under a
+  random 32-byte user handle (`kyc.usuarios_webauthn`, never the client id
+  or email), named by the client (1 to 60 characters), at most 10 active.
+  The browser excludes the passkeys already registered.
+- **Signing in** (`POST /api/v1/auth/passkeys/login/start` and `/finish`,
+  public, in the strict auth rate-limit group): no email or password; the
+  device offers the passkeys it holds for this site. A valid passkey opens a
+  normal session in `kyc.sesiones`, with the second factor verified (a
+  passkey that verified the person is itself two factors), and logs
+  `INICIO_SESION_PASSKEY`. It respects the sign-in lockout and the blocked
+  list and resets the failed-attempt counter; a client turned staff member
+  can no longer use one.
+- **Listing and removing** (`GET /api/v1/auth/passkeys`,
+  `POST /api/v1/auth/passkeys/{id}/revoke`, the latter with a step-up
+  window): name, where and when it was added, last use and count, transports
+  and whether its provider syncs it. A removed passkey stops working at once;
+  its row stays for the log.
+- **Recovery codes** (`GET /api/v1/auth/recovery-codes`,
+  `POST /api/v1/auth/recovery-codes/generate` with a step-up window, answered
+  once with `Cache-Control: no-store`): 8 codes of 16 Crockford base32
+  characters (80 bits), shown as `XXXX-XXXX-XXXX-XXXX`; the database keeps
+  only SHA-256 (domain-separated) of each. A new set replaces the last. A
+  code works once: in the sign-in's second step instead of the TOTP code
+  (`POST /api/v1/auth/verify-mfa` with `codigo_recuperacion`) or as the
+  step-up fallback; a wrong one counts in the lockout.
+- **The database enforces it** (`migrations/0027_llaves_acceso_recuperacion.sql`):
+  registration and revocation only by the client, from a live session with
+  an open step-up window (the schema owner may revoke without one, for
+  support); nothing about a passkey changes but a use (the counter only
+  advances, the use count goes up by one, the database sets the time) and a
+  single revocation; exactly 8 codes per set; codes used once, only while
+  their set is current, in a session of their client; nothing is deleted.
+  Triggers write `PASSKEY_REGISTRADA`, `PASSKEY_REVOCADA`,
+  `CODIGOS_RECUPERACION_GENERADOS` and `CODIGO_RECUPERACION_USADO` to the
+  security log, and a restrictive policy keeps `sc_auth` from writing them
+  (or `INICIO_SESION_PASSKEY`) without the change. Clients and auditors read
+  names, dates and uses, never keys, credential ids or hashes.
+- **Configuration.** `WEBAUTHN_RP_ID` (default: the host of
+  `FRONTEND_ORIGIN`), `WEBAUTHN_ORIGENES` (comma-separated exact origins;
+  default `FRONTEND_ORIGIN`) and `WEBAUTHN_RP_NOMBRE` (default "Synthetic
+  Capital"), validated at startup: every origin's host is the RP ID or a
+  subdomain of it. Changing the RP ID makes every registered passkey
+  useless.
+- **The UI.** Sign-in has "Sign in with a passkey" below the password form,
+  and its two-step screen takes a recovery code. The Security page has a
+  Passkeys panel (add with a name, the list, remove) and a Recovery codes
+  panel (generate, shown once with Copy and Download, how many are left).
+
+Tests: `tests/db/0027_llaves_acceso_recuperacion.sql`,
+`backend/tests/llaves.rs` (a software authenticator built on `ring`), unit
+tests in `auth/webauthn.rs` (an RS256 vector signed offline), `auth/cbor.rs`
+and `auth/recuperacion.rs`, `lib/webauthn.test.ts`,
+`lib/recovery-codes.test.ts`, and the smoke e2e on Chromium's virtual
+authenticator.
+
+## The Notification Center (migration `0028`)
+
+Everything that happened in a client's account, in one place: a **bell** in
+the dashboard header with a gold badge for what is unread, its slide-over
+**drawer**, and the full page at `/dashboard/notifications` (roadmap item 30).
+
+- **Nothing is stored twice.** `kyc.v_notificaciones` *projects* the facts
+  that are already recorded, with `security_invoker` so the client reads it
+  with their own role and RLS: price targets reached
+  (`mercado.alertas_precio`), savings plan purchases made or skipped
+  (`mercado.eventos_plan`), SPEI settled, returned, rejected or received
+  (`ifpe.spei_outbound`, `ifpe.spei_inbound`), each step of a clarification,
+  and the security and account changes from the immutable log
+  (`kyc.eventos_autenticacion`), including a sign-in from a device the
+  account had not used in 180 days (never the first sign-in of all). The last
+  90 days (`kyc.notificaciones_horizonte()`); the full history stays in
+  Orders, Transfers and the security log.
+- **Only the read marks are new.** `kyc.notificaciones_leidas` holds, per
+  client, the notifications they marked: one, or all the ones they could see
+  when they asked (the later arrivals stay unread). Whatever happened before
+  the migration counts as read (`kyc.notificaciones_inicio()`), so nobody
+  wakes up to their own history. `sc_kyc` writes them and only for the client
+  of the transaction (`sc.cliente_actual`, the RLS variable of `0011`); a mark
+  is never corrected, and it is deleted only once what it marked leaves the
+  90-day window. `sc_cliente` still writes nothing.
+- **No tipping off.** The view reads nothing from `aml`, and not the account's
+  state, the risk level, the cause or motive of a returned SPEI, or a
+  clarification's note. A savings plan purchase that an internal rule stopped
+  says only that it was not available (`UNAVAILABLE`); the five client-facing
+  reasons (not enough cash, market closed, market not open, amount below one
+  unit, verification pending) say what they are. A client whose funds are on
+  hold sees their notifications like anyone else.
+- **The API** (`backend/src/notificaciones.rs`):
+  **`GET /api/v1/wealth/notifications`** pages through them newest first
+  (`?limit=` up to 100, `?cursor=` opaque) filtered by `?category=ALL`,
+  `MARKET`, `TRANSFERS` or `SECURITY`, and every answer carries how many are
+  unread in total and per category, read from the same snapshot
+  (REPEATABLE READ) as the page. **`POST /api/v1/wealth/notifications/read`**
+  marks one (`{"id": "ts-…"}`) or all (`{}`, or an empty body) and answers
+  with how many it marked and the counts already updated, so the badge drops
+  without another request. A notification that is not the client's is a 404.
+- **Real time, on the vault's channel.** A notifiable event in the log and
+  every read mark announce `{tipo: avisos, cliente_id}` on `sc_boveda`
+  (migration `0012`), and the vault's hub turns it into a
+  `notifications.changed` frame with the counts only — no `seq`, so it never
+  touches the vault's own versions. Anything that moves the vault (a target
+  reached, a scheduled purchase, a SPEI step, a clarification) has the bell
+  read its counts again. Marking in one tab clears the badge in the others.
+- **The frontend** (`components/notifications/notification-center.tsx`,
+  `lib/notifications.ts`, `store/notifications.ts`): the bell on the desktop
+  and at 390 px, the drawer as a sheet along the bottom on a phone and a panel
+  on the right from `sm`, the category chips with their unread counts,
+  "Mark all as read", and a day heading per group on the full page. Each row
+  links to what it is about: the asset, the order history, the transfer, or
+  the Security page. Marking one is optimistic and puts the row back if the
+  server refuses. The top-of-page "Price target reached" notice and the center
+  are the same thing seen twice: dismissing the notice marks those
+  notifications read.
+
+Tests: `tests/db/0028_centro_notificaciones.sql`,
+`backend/tests/notificaciones.rs` (the API, the categories, the pages, the
+marks, the isolation between clients and the WebSocket badge), unit tests in
+`notificaciones.rs`, `lib/notifications.test.ts`,
+`store/notifications.test.ts`, and the smoke and AML e2e.
+
+## Investor profile (migration `0029`)
+
+The suitability assessment the CNBV asks of whoever provides investment
+services (roadmap item 19): `/dashboard/investor-profile`, in the Account
+group.
+
+- **Five questions, four options each**, from the most cautious to the most
+  willing: the time horizon, the primary objective, how much of the money
+  may be needed within 12 months, market experience, and what the client
+  would do if the portfolio fell 20% in a month. The contract names them in
+  English (`horizon`, `objective`, `liquidity`, `experience`, `drawdown`);
+  the database keeps its own codes in Spanish (`kyc.opciones_perfil`).
+- **The methodology `SC-PERFIL-v1`, in the database.** Each answer is worth
+  its position (0 to 3) and the score is the sum (0 to 15): 0-5
+  `CONSERVADOR`, 6-10 `MODERADO`, 11-15 `CRECIMIENTO`. Two caps rule over the
+  score: money needed within a year, or all of it within the year, is
+  Conservative; no market experience, or selling everything after the fall,
+  is at most Moderate. Only the answers are written: a `BEFORE INSERT`
+  trigger computes the score and the tier, and a `CHECK` ties both to the
+  answers, so not even the schema owner stores a profile its answers do not
+  give. The backend (`kyc/perfil_inversionista.rs`) computes the same and
+  refuses a mismatch; the 1,024 combinations are tested against each other
+  (502 Conservative, 421 Moderate, 101 Growth).
+- **Versions, never corrections.** Every save is a new row of
+  `kyc.perfiles_inversionista`, immutable, with the session, IP and device
+  that answered, chained by SHA-256 (`kyc.payload_perfil`); the same answers
+  again save nothing. Only a verified client answers, with their own
+  session. Each version writes `PERFIL_INVERSIONISTA_ACTUALIZADO` to the
+  security log (the third event `sc_kyc` may write, only for a version that
+  exists) and reaches the Notification Center (`INVESTOR_PROFILE_UPDATED`).
+- **The API.** `GET /api/v1/kyc/investor-profile` answers the current
+  version, the history, `chain_verified` (the chain recomputed by the backend
+  from the genesis) and what the profile allows of each asset class with
+  today's assets (`SUITABLE`, `LIMITED`, `NOT_SUITABLE`); every version
+  carries every field of its payload. `POST` takes the five answers: 201
+  with a new version, 200 when they are the answers on record, 422
+  `KYC_NO_VERIFICADO` before the identity is verified.
+- **The page** (`components/investor-profile/`, `lib/investor-profile.ts`):
+  square answer tiles (native radio inputs), a live preview of the tier as
+  the client answers, the tier as a square gold badge, the score on a
+  15-cell meter, the caps that applied, the guidance, and the **version
+  seal**: every hash recomputed in the browser with WebCrypto from the
+  fields on screen and every link checked down to the genesis, beside the
+  server's check. Then the history with each version's answers.
+- **No tipping off.** A client whose funds are on hold answers like anyone
+  else (it moves no money), and no client screen says "risk": the tiers are
+  Conservative, Moderate and Growth, and the questions speak of time, needs
+  and price swings.
+
+Tests: `tests/db/0029_perfil_inversionista_actividad.sql`,
+`backend/tests/perfil_inversionista.rs`, unit tests in
+`perfil_inversionista.rs`, `lib/investor-profile.test.ts`, and the smoke and
+AML e2e.
+
+## Activity (migration `0029`)
+
+Every money movement of the vault in one chronological ledger (roadmap item
+23): `/dashboard/activity`, opened from the Vault's assets and from the
+Account page's transaction history.
+
+- **The ledger itself, projected.** `ifpe.v_actividad` (`security_invoker`)
+  reads `ifpe.transacciones` with the client's role and RLS, and joins each
+  movement to what gives it meaning: the SPEI (the counterparty, their bank
+  and the last four digits of their account, the transfer in the tracker),
+  the order (the asset, the quantity, the price and whether it was a market,
+  limit, stop or savings-plan order), or the fixed-term contract (folio,
+  term, rate, maturity, principal and the interest paid). Categories:
+  deposits (SPEI received, transfers from another client), withdrawals (to
+  an own account, payments to someone else, the refund of one that came
+  back, transfers to another client), trades and yield (fixed-term
+  investments and maturities).
+- **No tipping off, and it adds up.** Holds and their releases and order
+  commitments (cash moving inside the same account) are not activity and do
+  not appear; neither do free-text concepts or a return's cause. In minus
+  out is the vault's cash, funds on hold included: the SQL suite and the
+  smoke test check it against the balance.
+- **The API.** `GET /api/v1/wealth/activity` pages through it newest first in
+  the ledger's order (`?limit=` up to 200, `?cursor=` the ledger sequence of
+  the last movement), filtered by `?category=ALL`, `DEPOSITS`, `WITHDRAWALS`,
+  `TRADES` or `YIELD`, with the totals of all the activity by category (count,
+  inflow, outflow) from the same REPEATABLE READ snapshot as the page.
+- **The page** (`components/activity/`, `lib/activity.ts`,
+  `store/activity.ts`): the totals of the filter (in, out, net, how many),
+  the filter pills with their counts, a heading per day with its net, and
+  per line its time, what it was, who or what, the exact signed amount in MXN
+  and its links: the transfer in the tracker, the trade confirmation
+  (`co_<order>`) and the asset, or the fixed-term. When the vault moves, the
+  first page reloads by itself; deeper in the list a bar offers to refresh
+  instead of jumping back to the top.
+
+Tests: `tests/db/0029_perfil_inversionista_actividad.sql` (every kind of
+movement, a frozen client, isolation), `backend/tests/actividad.rs`, unit
+tests in `actividad.rs`, `lib/activity.test.ts`, `store/activity.test.ts`,
+and the smoke and AML e2e.
+
+## Pesos and dollars (migration `0030`)
+
+The client keeps US dollars beside their pesos and converts between them in
+an instant, with the rate in view and the spread stated before they confirm
+(roadmap item 6). The Vault and the Account page show both balances; a
+**Convert MXN / USD** button on each opens the converter.
+
+- **Dollar custody, accounted like the pesos.** `ifpe.cuentas_divisas`: one
+  USD account per client, tied to their MXN vault, with 8 decimals like every
+  balance; its balance is always what its ledger justifies (shadow columns
+  and a deferred check, as in pesos). `ifpe.transacciones_divisas`: the
+  dollar ledger, immutable and chained by SHA-256 with its own head
+  (`SC-FX-v1`). `ifpe.reserva_divisas` and `ifpe.estado_reserva_divisas`:
+  Σ client dollars = Σ dollar custody at COMMIT (`SC_RESERVA_100`), exactly
+  as for pesos. RLS: a client reads only their own dollar account and ledger.
+- **One role.** `sc_divisas` alone quotes and converts. In the IFPE it writes
+  only `saldo_disponible`, the MXN reserve and its two new movement types; in
+  dollars, the account, the custody and their ledger.
+- **The rate.** `ifpe.tasas_cambio`: the mid-market rate (MXN per dollar),
+  the spread per side in basis points, how long a quote holds, and the source
+  (`SIMULADO` until the oracle, like market prices; seeded at 18.4500, 30 bps,
+  30 seconds). A simulated rate quotes only under `MODO_DEMO` (503
+  `FX_NO_DISPONIBLE` otherwise); an oracle rate older than its maximum age
+  does not quote.
+- **Quotes fixed by the database.** `ifpe.cotizaciones_divisas`: whoever
+  writes a quote, the database sets its mid, bid, ask, spread, source and
+  expiry: ask = ⌈mid·(1 + d)⌉ and bid = ⌊mid·(1 − d)⌋ to 4 decimals, d in
+  basis points. While the client holds an unused quote of the same rate with
+  at least 10 seconds left, the same quote comes back: the drawer refreshing
+  it does not fill the table.
+- **Conversions to the cent.** `ifpe.conversiones_divisas`: one per quote,
+  with both legs in the same transaction. The client gives exactly what they
+  sell and receives what they buy rounded down to the cent, never a residue
+  that cannot move: MXN → USD `usd = ⌊mxn / ask⌋`, USD → MXN
+  `mxn = ⌊usd · bid⌋`, and the spread cost against the mid, exact. The
+  request carries the credit the client saw (`expected_credit`): only that
+  figure is ever executed. The MXN ledger gains `COMPRA_DIVISAS` (out of the
+  vault and the peso reserve) and `VENTA_DIVISAS` (into both); the balance
+  changes, so the vault's version (`seq`) goes up and the WebSocket pushes
+  the new vault, dollars included.
+- **Value in the vault.** The vault adds `usd_cash` (dollars),
+  `usd_cash_mxn` (those dollars at the mid, exact, part of the total) and
+  `usd_mxn_rate`.
+- **AML.** Buying dollars is the channel `COMPRA_DIVISAS` (outflow),
+  evaluated before any write like a market buy: it counts for velocity and
+  volume, not for the structuring or rapid-movement bands. Selling dollars
+  is not evaluated (the client's own pesos coming back), but a client whose
+  funds are on hold cannot sell either: both directions answer the constant
+  `OPERACION_NO_DISPONIBLE`, with no notice. A quote moves no money: anyone
+  gets one.
+- **Proof of Reserve.** Every cut commits the dollar accounts in a sum tree
+  of their own (leaf `SC-POR-v1:divisa`: the account, its USD balance, its
+  salt, the order shuffled) with its total, the dollar custody and the
+  dollar ledger's anchor; mandatory once any dollar has moved.
+  `GET /api/v1/reserva/prueba` adds `divisas` (one inclusion proof per
+  currency balance) and `saldo_actual_usd`; `POST /api/v1/reserva/verificar`
+  accepts `divisas`. The Reserve tab shows the dollar tree, and the Solvency
+  Explorer verifies the client's dollar leaf in the browser.
+- **Activity.** Each conversion appears with what was paid or received in
+  pesos, the dollars and the rate (`FX_TO_USD`, `FX_TO_MXN`, under Trades).
+- **The API.** `GET /api/v1/wealth/fx/quote` (`FxQuote`: `quote_id`, `pair`,
+  `mid`, `bid`, `ask`, `spread_bps`, `source`, `rate_as_of`, `issued_at`,
+  `expires_at`, `valid_for_seconds`). `POST /api/v1/wealth/fx/convert` with
+  `quote_id`, `direction` (`MXN_TO_USD` or `USD_TO_MXN`), `amount` (what is
+  sold, cents at most) and `expected_credit` and `idempotency_key`: 201 with
+  the receipt (`FxReceipt`: `debit`, `credit`, `rate`, `mid`, `spread_bps`,
+  `spread_cost_mxn`, `executed_at`, both ledger links and the balances
+  after), 200 for a repeated key. Errors: 400 (more than two decimals, over
+  999,999,999.99), 404 (a quote that is not the client's), 409
+  `FX_COTIZACION_VENCIDA`, `FX_COTIZACION_USADA`, `FX_IMPORTE_DISTINTO`,
+  `CLAVE_IDEMPOTENCIA_REUTILIZADA`, 422 `MONTO_INSUFICIENTE` (not a cent of
+  the other currency), `SALDO_INSUFICIENTE`, `KYC_NO_VERIFICADO`, 503
+  `FX_NO_DISPONIBLE`.
+- **The drawer** (`components/wealth/fx-converter-drawer.tsx`,
+  `components/wealth/currency-balances.tsx`, `lib/fx.ts`): the mid, the ask
+  and the bid, the spread per side and a countdown; the amount in what the
+  client sells (Max fills it), and the exact debit, credit, rate and spread
+  cost, computed with the backend's integer arithmetic (BigInt): what is
+  shown is what converts. One idempotency key per attempt; an expired or used
+  quote fetches the next and asks again. The receipt comes at once, with both
+  ledger entries. A bottom sheet on a phone.
+
+Tests: `tests/db/0030_divisas_usd.sql` (the rounding, both reserves at 100%,
+the chains, RLS, a frozen client, the cut), `backend/tests/divisas.rs`, unit
+tests in `divisas/calculo.rs`, `lib/fx.test.ts`, and the smoke (both
+directions to the cent, the receipts, the activity, the client's dollar leaf
+in a new cut) and AML e2e (a frozen client's refusal says nothing).
+
+## Corporate calendar (migration `0031`)
+
+What happens to the market's assets on known dates, and when the client's
+own fixed-term investments mature (roadmap item 12): `/dashboard/calendar`,
+opened from Discover and from each asset's page.
+
+- **The catalog.** `mercado.eventos_corporativos`: ticker, type
+  (`DIVIDENDO`, `REPORTE_TRIMESTRAL`, `VENCIMIENTO`, `CORTE_CUPON`), date,
+  title, detail, an estimated annual yield or amount (one or neither; a
+  report estimates nothing) and whether the issuer has confirmed the date.
+  Public market information: the client and the market read it; only the
+  schema owner writes it (operations keeps it, like prices until the
+  oracle). The seed follows each asset's real cycle, relative to the
+  migration's date: Tesla's quarterly report for `STSLA` (estimated; Tesla
+  pays no dividend), the quarterly custody attestations of `AUG1` and `AGT1`,
+  the weekly 28-day CETES maturities (`CETES28`, Thursdays, with the yield)
+  and each 28-day cycle of `SCT28`. No asset of today pays a dividend or a
+  coupon, so none is invented.
+- **The client's own maturities.** The API adds the maturity of each of the
+  client's fixed-term investments (`sofom.contratos_mutuo`, `VIGENTE`),
+  projected from the contract when read (never copied): its date, its rate
+  and what it pays back (principal plus ACT/360 interest, as the settlement
+  will).
+- **The API.** `GET /api/v1/market/corporate-events?scope=ALL|MY_PORTFOLIO`:
+  from today (Mexico City) to six months ahead, chronological; each event
+  with `type` (`DIVIDEND`, `QUARTERLY_REPORT`, `MATURITY`, `COUPON`),
+  `ticker` and `asset_name`, `title`, `detail`, `estimated_yield_pct` or
+  `estimated_amount_mxn`, `confirmed`, `source` (`market` or `fixed_term`,
+  with `contract_folio`), and `held` and `watched`. `MY_PORTFOLIO` keeps the
+  assets the client holds or follows and their fixed terms. Read as the
+  client (`sc_cliente`, RLS): their positions, watchlist and contracts, never
+  anyone else's. Outside `MODO_DEMO`, only assets with a real price, like
+  Discover. A client whose funds are on hold sees it like anyone else: it
+  moves no money.
+- **The page** (`app/dashboard/calendar/page.tsx`, `lib/calendar.ts`): a
+  terminal-style list by month and day (today, tomorrow, in N days), a badge
+  per event type with a legend and its counts, the ticker linked to its
+  asset, the fixed term linked to Invest with what it returns, Confirmed or
+  Estimated, and **My portfolio & watchlist** kept in the address
+  (`?scope=MY_PORTFOLIO`). Each asset's page shows its next three dates
+  (`components/markets/asset-events.tsx`).
+
+Tests: `tests/db/0031_eventos_corporativos.sql`,
+`backend/tests/eventos_corporativos.rs`, `lib/calendar.test.ts`, and the
+smoke (the list against the API, the client's maturity against the
+database, the filter, the asset's dates, a phone) and AML e2e.
+
+## Operations console (migration `0032`)
+
+The back office's two human queues in a staff console of their own,
+`/admin/operaciones`: the KYC files a person must decide (a declared PEP, a
+provider result that asks for review) and the clients' SPEI clarifications
+(LTOSF art. 23). It works through the operator routes that already moved
+them, plus two reads. Operators have no AML access, and nothing here shows
+a compliance determination.
+
+- **Access.** The console is for `OPERADOR` users. A client who opens it is
+  sent to their dashboard and compliance staff to `/admin/aml`; an operator
+  lands on it after signing in, and the staff notices of `/dashboard` and
+  `/admin/aml` link to it. The API repeats the rule: every route is operator
+  only, with the second factor (403; `MFA_REQUERIDO` for a staff session
+  without it). A 401 ends on the sign-in page with the "session expired"
+  notice.
+- **KYC & PEP reviews** (the first tab):
+  - `GET /api/v1/operaciones/kyc/pendientes`: the files in `EN_REVISION`,
+    oldest submission first, with the provider's result for the submission
+    on file.
+  - **New:** `GET /api/v1/operaciones/kyc/{cliente_id}`: the file for the
+    decision. The declared identity (name, CURP, RFC, birth, nationality,
+    address, the INE's voter key, CIC, citizen identifier and years), the
+    declarations (occupation, source of funds, PEP) and the agreements
+    accepted, the account's status and level, the thresholds
+    (`umbral_score_minimo`, `umbral_revision`, `max_intentos`), every
+    provider result, latest first (at most 50, without the evidence, the
+    signature or the raw response; the one under review is `en_curso`), and
+    the history (oldest first: each step with its database role and, for a
+    decision, the operator's email and reason). Never the compliance
+    determination: no risk level, no compliance PEP flag, no alerts.
+  - Approve: `POST /api/v1/operaciones/kyc/{cliente_id}`
+    `{"estatus_kyc": "VERIFICADO", "verificacion_id", "nivel_riesgo_pld": "BAJO" | "MEDIO" | "ALTO"}`.
+    The `verificacion_id` is the submission the operator reviewed; if the
+    client submitted again meanwhile, 409 `KYC_DICTAMEN_DESACTUALIZADO` and
+    the console reloads the file. The database still refuses a submission
+    below `umbral_revision` or with a failed check, and a declared PEP
+    becomes PEP at `ALTO` whatever the tier sent (`0017`), so the console
+    offers High alone for one and lists why a file cannot be approved. A
+    client already flagged PEP keeps `ALTO` silently: an error would tell
+    the operator that compliance flagged them.
+  - Reject: the same route with `{"estatus_kyc": "RECHAZADO", "motivo"}`.
+    The client reads the reason on their verification page, so it follows
+    the rule of the clarification notes (`ifpe.nota_neutral`, `0025`): **new
+    in `0032`**, the database refuses a reason that names AML, PLD, the UIF,
+    a PEP, compliance, a freeze, an alert, a suspicion, an investigation, a
+    risk, a hold or an unusual operation (422 `KYC_MOTIVO`). Rejections
+    without an operator (the provider's fixed texts) are unchanged.
+- **SPEI clarifications** (`?tab=aclaraciones`):
+  - `GET /api/v1/operaciones/spei/aclaraciones`: the active ones, oldest
+    first, now with the transfer's amount and direction, the client's name
+    and email, the operator who started the review and the answer's target
+    date (`vence_en`: 45 days after opening).
+  - **New:** `GET /api/v1/operaciones/spei/aclaraciones/{id}`: one
+    clarification, open or closed, with its transfer as the client sees it
+    (the same masked counterparty and Banxico's cause as a short code, never
+    the internal reasons, which can name the blocked persons list) and the
+    staff trail (`pasos`).
+  - `POST /api/v1/operaciones/spei/aclaraciones/{id}`: `EN_REVISION`, then
+    `RESUELTA` or `RECHAZADA` with the note (an open one can close at once);
+    422 `ACLARACION_NOTA`, 409 `ACLARACION_TRANSICION` or
+    `ACLARACION_CERRADA`.
+- **The staff trail** (`ifpe.aclaraciones_pasos`): immutable, one row per
+  step (the opening and each change of state) with both states, the note
+  after the step, the operator and the database role. Only a trigger writes
+  it, in the step's own transaction. The operator's transaction names the
+  operator (`sc.operador_id`, as the KYC decision already did), and the
+  database refuses a change by the SPEI operator's role without one
+  (`SC_ACLARACION_SIN_OPERADOR`, a 500 `INTEGRIDAD`: the backend always names
+  one). Steps from before the migration come from the client's security
+  log, without an operator. The SPEI operator and the auditor read it; the
+  client still sees their own steps, without the staff.
+- **No tipping off, here too.** A rejection reason and a clarification note
+  are checked as they are typed against the database's list (since `0033`
+  the same as the console's: laundering, illicit funds, terrorism,
+  sanctions, OFAC and the blocked persons list, monitoring and restrictions
+  included): the console names each word to remove and will not send the
+  text. Neutral templates per
+  outcome start a text. A frozen client's clarification reads like anyone's.
+- **The UI** (`frontend/src/app/admin/operaciones`,
+  `frontend/src/components/admin/ops/`), Sovereign Gold: six tiles (files in
+  review, declared PEP, clarifications open, in review, due within 7 days,
+  overdue); both queues polled every 30 s (paused while the tab is hidden,
+  backing off after an error) with search and filters; a drawer per case,
+  linkable (`?expediente=`, `?aclaracion=`). The KYC drawer opens with the
+  PEP declaration, then the provider's similarity against both thresholds,
+  each check (with what the INE read next to what was declared), the
+  identity, the declarations and the history. The clarification drawer
+  shows the client's request, the transfer (clave de rastreo with copy, the
+  settlement steps, Banxico's CEP link), the staff trail and the answer.
+  Approving, rejecting and closing ask for confirmation (starting a review
+  does not); phones get cards instead of tables.
+  `frontend/src/lib/operations.ts` holds the console's rules (the tiers
+  allowed, what blocks an approval, the text check, the due dates, the
+  errors' English) and `frontend/src/types/operations.ts` the operator's
+  JSON, in Spanish like the compliance console's.
+
+Tests: `tests/db/0032_consola_operaciones.sql`, `backend/tests/kyc.rs`,
+`backend/tests/aclaraciones.rs`, `frontend/src/lib/operations.test.ts`, and
+`frontend/e2e/aml.mjs`: each role's routing, a declared PEP approved at High,
+a tipping-off rejection reason refused by the console and the database, and
+the frozen client's clarification reviewed and resolved without a word of
+the freeze.
+
+Left: compliance-approved templates and a second approval for notes to
+clients under review (DEPLOYMENT.md §12, risk 44), reminders outside the
+console, and passkeys for staff. The database's rule caught up with the
+console in `0033` (risk 56, closed).
+
+## ISR withholding and the server's PDFs (migration `0033`)
+
+Two of the pre-launch blockers (DEPLOYMENT.md §12): the SOFOM now withholds
+ISR from the fixed-term interest it pays (risk 31, closed), and the server
+writes the client's documents as PDFs (risk 29, narrowed). The database's
+rule for the texts a client reads caught up with the operations console
+(risk 56, closed).
+
+**ISR withheld at payment** (LISR art. 54). The SOFOM is a member of the
+financial system: when it pays a mutuum's interest, it withholds ISR on the
+capital that earned it, at the annual rate the LIF sets for each year
+(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026):
+
+```text
+ISR = Σ capital × rate(year) / 100 × days of the term in that year / 365
+```
+
+to 10⁻⁸ (half up), and never more than the interest. The term's days,
+`[start, maturity)`, are split by calendar year, each at its year's rate.
+
+- **Computed twice.** `sofom.isr_tramos` splits the term and finds the rates
+  (one rule for both sides). `backend/src/sofom/isr.rs` computes the
+  withholding in integer arithmetic, and the database repeats it
+  (`sofom.isr_retencion`) when it books it: if the two differ, nothing is
+  paid.
+- **The rate is never assumed.** A year of the term without its rate stops
+  the payment (422 `ISR_TASA_NO_PUBLICADA`; the settlement worker logs it at
+  ERROR) until a migration loads the rate (DEPLOYMENT.md §10.8). A
+  projection (an open contract, a new one's receipt) uses the latest
+  published rate for that year and marks it (`tasa_publicada: false`).
+- **The ledgers.** At settlement the SOFOM books the gross interest
+  (`PAGO_INTERES_MUTUO`), then `RETENCION_ISR` (the ISR leaves the investor's
+  balance and stays in the SOFOM's cash, owed to the SAT), then
+  `RETORNO_A_IFPE` with principal + interest − ISR, mirrored by the IFPE's
+  `RETORNO_DE_SOFOM`. The reserve stays 1:1: custody receives exactly what
+  the vault is credited. A contract cannot become `LIQUIDADO` without its
+  exact withholding (`SC_ISR_SIN_RETENCION`).
+- **The payable** (`sofom.isr_retenido`, immutable, no truncate). One row
+  per withholding (its movement, the contract, the capital, the gross and
+  net interest, the slices with their rates), written only by the trigger on
+  its movement; one per payment to the SAT (`ENTERO_ISR`: the month, the
+  payment reference and the operator), never more than the month withheld
+  (`ISR_ENTERO_EXCEDE`). `sofom.v_isr_por_enterar` gives what each month
+  still owes, and the SOFOM's cash must also cover it
+  (`sofom.requerido_liquidez`). A client reads only its own rows (RLS).
+- **Operators:** `GET /api/v1/operaciones/isr` (withheld, paid and owed, by
+  month) and `POST /api/v1/operaciones/isr/enteros` (`periodo`, `monto`,
+  `referencia_sat`, `clave_idempotencia`): a payment to the SAT, with the
+  operator who recorded it.
+- **What the client sees** (exact to 10⁻⁸; the client JSON says `isr` or
+  `isr_withheld`, never `retenido` or `retención`, which in the vault name a
+  hold):
+  - investing: the receipt shows the gross interest, the ISR at payment and
+    the net (`isr_al_vencimiento`, `interes_neto_al_vencimiento`), and says
+    when a rate is projected;
+  - the Invest card: the net interest at maturity of the open contracts;
+    for a settled one, the interest paid, the ISR withheld and the net;
+  - Activity: a maturity's `isr_withheld`, and "− $X ISR withheld" on its row;
+  - the Tax Center: the ISR withheld, the `isr_withheld` CSV column and the
+    Constancia (above).
+- **Before `0033`** a contract was paid gross: it keeps no withholding, and
+  the Tax Center keeps estimating its ISR.
+
+**PDFs from the server** (`backend/src/pdf.rs`, the layout;
+`backend/src/patrimonio/pdf.rs`, the documents):
+
+- `GET /api/v1/wealth/documentos/{id}/pdf`: a trade confirmation or a
+  monthly statement; `GET /api/v1/wealth/impuestos/constancia.pdf?year=`:
+  the year's Constancia de Retenciones. The client's own documents only (404
+  for anyone else's), `Content-Disposition: attachment` with a plain file
+  name, `Cache-Control: no-store`.
+- **Pure Rust** (`pdf-writer`): no browser, no system fonts, nothing to
+  install. Letter size, black on white, only the PDF standard fonts
+  (Helvetica; Courier for figures and hashes) with WinAnsi text, so Spanish
+  prints whole. Uncompressed and deterministic: the same document gives the
+  same bytes (no creation date; the file id is the document's digest), and
+  every figure, hash and Merkle root can be found in the file with `grep`.
+- **On every PDF:** the exact figures (pesos to the cent; quantities, the
+  ISR and the balance after each movement to 10⁻⁸, never rounded); the
+  **SHA-256 of the JSON** the API serves for that document, which anyone
+  can fetch and compare (also in the `X-Document-Digest` header); the
+  ledger reference; and the **Proof of Reserve seal**: the Merkle root of
+  the first published cut that covers the document's movements (pending
+  until one does). For a closed period the digest can be recomputed at any
+  time; a document still in progress (this month's statement, this year's
+  Constancia) changes with its period.
+- **No tipping off:** a PDF says what the screens say, in the same neutral
+  words (a hold is "Funds on hold (still fully backed)"), and nothing more.
+- **The pages:** "Download PDF" next to Print and JSON in the Document
+  Inbox's viewer and on the Tax Center's Constancia. The button saves the
+  server's file under its name, only if it is a PDF, and shows what it
+  saved with the digest (`frontend/src/lib/pdf.ts`).
+
+The PDFs are not signed, and neither a statement nor the Constancia is a
+CFDI (DEPLOYMENT.md §12, risk 29).
+
+**The client-text rule, complete** (risk 56). `ifpe.nota_neutral`, which
+guards a clarification's note and an operator's KYC rejection reason, now
+refuses the console's whole list: laundering, illicit funds, terrorism,
+sanctions, OFAC and the blocked persons list, monitoring and restrictions
+too, in Spanish and in English, accents and capitals included (422
+`ACLARACION_NOTA`, `KYC_MOTIVO`). Before enforcing it, the migration audits
+what clients already read: a failing text stops it and is named by id,
+never by its words (DEPLOYMENT.md §6.1). Every database here had none. The
+console checks the same list as it is typed (`TIPPING_OFF_TERMS`).
+
+Tests: `tests/db/0033_retencion_isr_nota_neutral.sql` (70 checks),
+`backend/tests/isr.rs` (Rust's withholding is the database's, no rate no
+payment, a payment to the SAT), `backend/tests/documentos.rs` and
+`backend/tests/impuestos.rs` (the PDFs' figures, digest and seal, the same
+bytes twice, someone else's document), `frontend/src/lib/pdf.test.ts`,
+`taxes.test.ts`, `activity.test.ts`, `operations.test.ts`; end to end,
+`smoke.mjs` (a contract collected with its ISR withheld, the Tax Center, the
+CSV, the Constancia and both PDFs, read back) and `aml.mjs` (a frozen
+client's statement PDF and Constancia without a tipping-off word, and the
+database refusing each of the new words).
+
 ## Layout
 
 ```
@@ -595,13 +2642,19 @@ migrations/   SQL schema (sqlx-cli); 0001 approved and immutable
 backend/      Rust: axum + sqlx + tokio
   src/db.rs              role-scoped transactions (the only place that calls begin())
   src/ledger/            IFPE engine + SHA-256 hash-chain verifier
-  src/crypto/merkle.rs   Merkle sum tree (Proof of Reserve)
+  src/crypto/merkle.rs   Merkle sum trees (Proof of Reserve: cash and asset positions)
   src/reserva.rs         reserve cuts and per-client inclusion proofs
-  src/sofom/             IFPE -> mutuum bridge, maturity liquidation, loans
+  src/sofom/             IFPE -> mutuum bridge, maturity liquidation with ISR withholding (isr.rs), loans
+  src/patrimonio/        wealth: linked accounts, SPEI transfers and clarifications, activity, documents,
+                         the Tax Center and their PDFs (pdf.rs)
+  src/pdf.rs             server PDFs: a minimal layout on pdf-writer (pure Rust, deterministic)
   src/kyc/               onboarding: CURP/RFC/INE/MRZ validation, biometric provider, verdicts
   src/spei/              CLABE, signed SPEI webhooks, outbound dispatcher, gateway
+  src/boveda/            Sovereign Vault: snapshot, LISTEN/NOTIFY fan-out, WebSocket
   src/routes/            HTTP API (/api/v1)
-frontend/     Next.js dashboard (Task 3)
+frontend/     Next.js app: the client dashboard (tabs Vault, Discover, Account, Invest, Reserve) with identity verification,
+              the compliance console (/admin/aml) and the operations console (/admin/operaciones);
+              "Sovereign Gold" theme tokens in src/app/globals.css
 tests/db/     SQL invariant tests for the schema
 terraform/    AWS reference architecture (VPC, RDS, ECS Fargate, ALB + WAF)
 nginx/        TLS edge for the single-host deployment
@@ -638,9 +2691,16 @@ psql "$EMPTY_DATABASE_URL" -f tests/db/0008_spei.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0009_aml.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0010_auth_mfa.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0011_rls_por_cliente.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0012_boveda_tiempo_real.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0013_mercado_valores.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0015_ordenes_avanzadas.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0016_cuentas_vinculadas.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0017_kyc_declaraciones.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0018_reserva_posiciones.sql
 cd frontend && npm test && npm run build
 FRONTEND_URL=http://localhost:3000 node e2e/smoke.mjs   # needs backend (MODO_DEMO=true) + next start
-# AML/PLD console against the real stack (structuring -> freeze -> four-eyes unfreeze, roles, no tipping off):
+# AML/PLD and operations consoles against the real stack (structuring -> freeze -> four-eyes unfreeze, roles,
+# an operator's KYC/PEP decisions and SPEI clarifications, no tipping off):
 cd frontend && e2e/aml-stack.sh start && node e2e/aml.mjs; e2e/aml-stack.sh stop
 ```
 
@@ -695,7 +2755,7 @@ The backend uses two database identities:
 | Identity | Variable | Used by |
 |---|---|---|
 | Schema owner (needs `CREATEROLE` the first time; on RDS, the master user) | `DATABASE_URL_PROPIETARIO` | only the one-shot `synthetic-capital migrar` |
-| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth` and `sc_cliente` | `DATABASE_URL` | the long-running service |
+| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente`, `sc_mercado` and `sc_divisas` | `DATABASE_URL` | the long-running service |
 
 The owner can disable triggers; the app login has no privileges of its own and
 acts only through `SET LOCAL ROLE` to one `sc_*` role per transaction. By
@@ -726,7 +2786,7 @@ it then does the following in one transaction:
   `LOGIN NOINHERIT`, setting the password as a SCRAM-SHA-256 verifier
   (PBKDF2-HMAC-SHA-256, 4096 iterations, random 16-byte salt) computed by the
   backend, so the plaintext never reaches the server or its logs;
-- grants the ten `sc_*` roles above (`WITH INHERIT FALSE, SET TRUE` on
+- grants the twelve `sc_*` roles above (`WITH INHERIT FALSE, SET TRUE` on
   PostgreSQL 16+, where inheritance is set per grant), never `sc_auditor_pld`;
 - checks the result, and rolls everything back if the login is the owner, a
   member of the owner, a superuser, has `CREATEROLE`, `CREATEDB`,
@@ -751,6 +2811,10 @@ GRANT sc_ifpe, sc_sofom, sc_puente, sc_auditor, sc_kyc, sc_kyc_verificador, sc_s
 GRANT sc_aml TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Two-step verification and password reset (0010); a client's own reads under RLS (0011).
 GRANT sc_auth, sc_cliente TO sc_app WITH INHERIT FALSE, SET TRUE;
+-- Market orders: quotes, orders and their cash through the vault (0013).
+GRANT sc_mercado TO sc_app WITH INHERIT FALSE, SET TRUE;
+-- Pesos and dollars: USD/MXN quotes and conversions (0030).
+GRANT sc_divisas TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Optional: an external job that re-verifies the whole AML audit log
 -- (SELECT * FROM aml.verificar_bitacora(1)) and can do nothing else.
 CREATE ROLE audit_job LOGIN PASSWORD '...';
@@ -786,7 +2850,7 @@ in front for production.
 | `HTTP_CABECERAS_SEG` | 10 | Close connections that do not send a full request head in time, including idle keep-alive and silent sockets |
 | `HTTP_CUERPO_SEG` | 15 | Request body deadline (408 `TIEMPO_AGOTADO`) |
 | `HTTP_PETICION_SEG` | 30 | Whole-request deadline (503 `TIEMPO_AGOTADO`; the transaction rolls back) |
-| `HTTP_MAX_CONEXIONES` | 512 | Concurrent connections; beyond this the server stops accepting instead of running out of file descriptors |
+| `HTTP_MAX_CONEXIONES` | 512 | Concurrent connections; beyond this the server stops accepting instead of running out of file descriptors. Also the cap on open vault WebSockets per task, counted separately |
 | `HTTP_APAGADO_SEG` | 20 | Graceful shutdown deadline |
 
 Request bodies are limited to 64 KB. Per-IP rate limits (`HTTP_LIMITE_*`) are
@@ -813,46 +2877,102 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | Method | Route | Access |
 |---|---|---|
 | POST | `/api/v1/auth/registro`, `/api/v1/auth/login` | public (sign-up starts with KYC `PENDIENTE`; staff sign-in needs the second step) |
-| POST | `/api/v1/auth/verify-mfa`, `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` | two-step verification (see above) |
+| POST | `/api/v1/auth/verify-mfa`, `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` | two-step verification (see above); `verify-mfa` takes `codigo` or `codigo_recuperacion` |
+| POST | `/api/v1/auth/passkeys/login/start`, `/api/v1/auth/passkeys/login/finish` | public: sign in with a passkey (`{ ceremony_id, options }`, then `{ ceremony_id, credential }` → a session, `estado` `OK`; 401 `PASSKEY_RECHAZADA`) |
 | POST | `/api/v1/auth/password/forgot`, `/api/v1/auth/password/reset` | public: password reset by single-use link |
-| GET | `/api/v1/kyc/expediente` | client: onboarding state, attempts, last biometric result |
+| POST | `/api/v1/auth/logout` | any session: ends this session on the server (204) |
+| GET | `/api/v1/auth/sessions` | any session: its person's active sessions (device, sign-in IP, times, `actual`) and the inactivity timeout |
+| POST | `/api/v1/auth/sessions/{id}/revoke`, `/api/v1/auth/sessions/revoke-others` | any session: sign out one session of its person (404 if not theirs or already ended), or every other |
+| POST | `/api/v1/auth/password/change` | any session: current password (+ TOTP code if on); counts toward the sign-in lockout; signs out the other sessions |
+| GET | `/api/v1/auth/step-up` | any session: how it confirms a sensitive action (`metodo`, and every accepted one in `metodos`: `PASSKEY`, `TOTP`, `CODIGO_RECUPERACION`, `CONTRASENA`) and its open window, if any |
+| POST | `/api/v1/auth/step-up` | any session: one of `{ "codigo" }`, `{ "codigo_recuperacion" }`, `{ "password" }` or `{ "passkey": { ceremony_id, credential } }`, the strongest the person has; opens a 5-minute window on this session; a code or password counts toward the sign-in lockout (422 with `intentos_restantes`, 423 `SESION_BLOQUEADA` when it locks) |
+| POST | `/api/v1/auth/step-up/passkey` | client: a step-up ceremony with the client's passkeys (422 `SIN_PASSKEYS` without one) |
+| GET | `/api/v1/auth/passkeys` | client: active passkeys (`name`, `created_at`, `last_used_at`, `uses`, `transports`, `synced`, `registered_from`) and `max` (10) |
+| POST | `/api/v1/auth/passkeys/register/start`, `/api/v1/auth/passkeys/register/finish` | client with a step-up window: add a passkey (`{ ceremony_id, name, credential }`, 201; 409 `PASSKEY_YA_REGISTRADA`, 422 `LIMITE_PASSKEYS`) |
+| POST | `/api/v1/auth/passkeys/{id}/revoke` | client with a step-up window: remove a passkey (204; 404 if not theirs or already removed) |
+| GET | `/api/v1/auth/recovery-codes` | client: `total` (8), `remaining` and `generated_at` of the current set |
+| POST | `/api/v1/auth/recovery-codes/generate` | client with a step-up window: 8 new codes, shown once (201, `no-store`); the previous set stops working |
+| GET | `/api/v1/auth/security/events` | any session: its person's security log, newest first (`limite`, 1–100, default 50) |
+| GET, POST | `/api/v1/auth/security/preferences` | any session: inactivity timeout (5, 15, 30, 60) and two-step verification status |
+| GET | `/api/v1/kyc/expediente` | client: onboarding state, attempts, last biometric result, own declarations and the agreements' version in force |
 | POST | `/api/v1/kyc/perfil` | client: step 1, personal data, CURP, RFC and address |
-| POST | `/api/v1/kyc/verificar` | client: steps 2-3, INE images and data + liveness frames + consent (up to 12 MB) |
+| POST | `/api/v1/kyc/verificar` | client: the wizard's submission, INE images and data + liveness frames + consent + declarations + accepted agreements (up to 12 MB) |
+| GET, POST | `/api/v1/kyc/investor-profile` | client: the investor profile (current version, history, the chain check, guidance by asset class); POST answers the five questions (201 a new version, 200 the same answers; verified clients) |
+| GET, POST | `/api/v1/kyc/beneficiarios` | client: the legal beneficiaries on record, their versions and the chain check; POST saves the whole designation on top of `version_base` (201; 409 if another session saved first; 403 `STEP_UP_REQUERIDO` without a step-up window) |
 | POST | `/api/v1/kyc/webhook` | biometric provider (HMAC signature `X-Kyc-Firma`) |
 | GET | `/api/v1/operaciones/kyc/pendientes` | operator: files awaiting human review |
-| POST | `/api/v1/operaciones/kyc/{cliente_id}` | operator: verify / reject (with reason) / reopen, risk level (not lowered while the client is under AML review); answers the client projection, without risk fields; an empty dictamen is 400 |
+| GET | `/api/v1/operaciones/kyc/{cliente_id}` | operator: the file for the decision (declared identity, declarations, provider results, thresholds, history); no compliance determination |
+| POST | `/api/v1/operaciones/kyc/{cliente_id}` | operator: verify (the submission reviewed: 409 `KYC_DICTAMEN_DESACTUALIZADO` if another came) / reject (with a reason the client reads: 422 `KYC_MOTIVO` if it is not neutral) / reopen, risk level (not lowered while the client is under AML review); answers the client projection, without risk fields; an empty dictamen is 400 |
 | GET | `/api/v1/tablero` | client: vault + investment + live reserve |
+| GET | `/api/v1/vault` | client: Sovereign Vault snapshot (balance, reserve proof, holdings) |
+| GET | `/api/v1/vault/ws` | client: Sovereign Vault real-time channel (WebSocket, subprotocol `sc.vault.v1`) |
+| GET | `/api/v1/market/assets` | any session: the catalog that can be quoted and traded now (`MarketCatalog`) |
+| GET | `/api/v1/market/quote/{ticker}` | any session: the asset and its price history (`MarketQuote`) |
+| POST | `/api/v1/market/order` | client: order by amount (`OrderRequest`): market (`OrderReceipt`, filled at the current price), limit or stop (`PendingOrder`, its cash or units held until it fills), or savings plan (`SavingsPlan`, its first purchase at once) |
+| GET | `/api/v1/market/orders/pending` | client: its limit and stop orders still waiting (`PendingOrders`) |
+| POST | `/api/v1/market/orders/{id}/cancel` | client: cancels a pending order and releases what it held |
+| GET | `/api/v1/market/savings-plans` | client: its active and paused savings plans, with their next dates and totals (`SavingsPlans`) |
+| POST | `/api/v1/market/savings-plans/{id}/pause`, `/resume`, `/cancel` | client: pauses, resumes (at the next date still to come) or cancels (final) a savings plan |
+| GET | `/api/v1/market/orders/history` | client: its filled, cancelled and rejected orders, newest first, by cursor pages (`limit` 1–100, `cursor`) (`OrderHistory`) |
+| GET | `/api/v1/market/watchlist` | client: the assets it follows, newest first, with their listing (`Watchlist`) |
+| POST | `/api/v1/market/watchlist/{ticker}/toggle` | client: follows or unfollows an asset; `{"watched": bool}` sets the state, no body flips it (`WatchState`) |
+| GET | `/api/v1/market/corporate-events?scope=ALL\|MY_PORTFOLIO` | client: the market's dates for six months and the maturities of its own fixed terms, in order; `MY_PORTFOLIO` keeps what it holds or follows (`CorporateCalendar`) |
+| GET, POST | `/api/v1/market/alerts` | client: its active price alerts and those reached in 30 days; POST sets a target above (rise) or below (fall) the price (201; 200 for the same key) (`PriceAlert`) |
+| POST | `/api/v1/market/alerts/{id}/cancel` | client: cancels an active price alert (409 `AVISO_DISPARADO` once reached) |
+| GET | `/api/v1/wealth/linked-accounts` | client: its linked bank accounts, all in its own name, its CLABE verifications and its limits (`MODO_DEMO` links a demo one) |
+| POST | `/api/v1/wealth/linked-accounts/link` | client with a step-up window: links a CLABE in its own name with a 1-cent SPEI check and the CEP's holder (201; 200 for one already in verification; 503 `VINCULACION_NO_DISPONIBLE` when linking is off) |
+| POST | `/api/v1/wealth/linked-accounts/{id}/retire` | client with a step-up window: unlinks an account for good |
+| POST | `/api/v1/wealth/withdraw` | client with a step-up window: withdraws available cash to a linked account by SPEI (`WithdrawalReceipt`, processing until settled) |
+| GET | `/api/v1/wealth/documentos`, `/api/v1/wealth/documentos/{id}` | client: its statements and trade confirmations, derived from the ledgers, each with its reserve seal |
+| GET | `/api/v1/wealth/documentos/{id}/pdf` | client: that document as the server's PDF (`application/pdf`, attachment; the SHA-256 of its JSON in `X-Document-Digest` and on the page, with the reserve seal's Merkle root) |
+| GET | `/api/v1/wealth/impuestos?year=` | client: fiscal profile, W-8BEN state and the fiscal year's summary (realized results, fixed-term interest, ISR withheld and estimated) |
+| POST | `/api/v1/wealth/impuestos/w8ben` | client: certifies or renews the W-8BEN (201); the database copies Part I from the KYC file and logs it |
+| GET | `/api/v1/wealth/impuestos/export.csv?year=` | client: the year's accounting export, RFC 4180 CSV (with `isr_withheld`) |
+| GET | `/api/v1/wealth/impuestos/constancia?year=`, `/api/v1/wealth/impuestos/constancia.pdf?year=` | client: the year's Constancia de Retenciones (interest per contract, ISR withheld at payment, net), as JSON or as the server's PDF with its digest and reserve seal; not a CFDI |
+| GET | `/api/v1/wealth/spei/transfers?limit=&cursor=`, `/api/v1/wealth/spei/transfers/{id}` | client: its SPEI transfers in and out, with their settlement steps, the counterparty masked and the CEP data (`{id}` may be a ledger movement's) |
+| GET, POST | `/api/v1/wealth/spei/disputes` | client: its SPEI clarifications; opens one (one active per transfer, within 90 days, 10 open at most) |
+| GET | `/api/v1/wealth/activity?category=&limit=&cursor=` | client: every money movement of its vault, newest first, with its SPEI, order or contract, and the totals by category of the same snapshot |
+| GET | `/api/v1/wealth/fx/quote` | client: a USD/MXN quote of its own: the mid, bid and ask, the spread per side and when it expires (`FxQuote`); moves no money |
+| POST | `/api/v1/wealth/fx/convert` | client, verified: pesos to dollars or back at that quote, to the cent, only for the credit it saw (201 `FxReceipt` with both ledger entries; 200 for a repeated key) |
+| GET | `/api/v1/wealth/notifications?category=&limit=&cursor=` | client: its notifications of the last 90 days, newest first, with the unread counts of the same snapshot |
+| POST | `/api/v1/wealth/notifications/read` | client: marks one notification (`{"id": …}`) or all (`{}`) as read; answers with the updated counts |
 | GET | `/api/v1/ifpe/cuenta`, `/api/v1/ifpe/movimientos` | client |
-| POST | `/api/v1/ifpe/transferencias` | client: internal transfer |
-| POST | `/api/v1/ifpe/retiros` | client: withdrawal to own external CLABE (an outgoing SPEI) |
+| POST | `/api/v1/ifpe/transferencias` | client with a step-up window: internal transfer |
+| POST | `/api/v1/ifpe/retiros` | client with a step-up window: withdrawal to own external CLABE (an outgoing SPEI), which must be a linked account |
 | POST | `/api/v1/ifpe/depositos/simulados` | client with verified KYC, `MODO_DEMO` only |
 | GET | `/api/v1/sofom/tasas` | public: terms and rates |
 | GET | `/api/v1/sofom/posicion` | client |
-| POST | `/api/v1/sofom/mutuos` | client: **IFPE -> SOFOM bridge** |
-| POST | `/api/v1/sofom/mutuos/{id}/liquidar` | owning client or operator (on maturity) |
+| POST | `/api/v1/sofom/mutuos` | client: **IFPE -> SOFOM bridge** (the receipt projects the ISR at maturity and the net interest) |
+| POST | `/api/v1/sofom/mutuos/{id}/liquidar` | owning client or operator (on maturity): the vault receives principal + interest − the ISR withheld (422 `ISR_TASA_NO_PUBLICADA` while a year of the term has no rate) |
 | GET | `/api/v1/reserva/estado`, `/api/v1/reserva/cortes/ultimo` | public |
-| GET | `/api/v1/reserva/cortes?antes=&limite=`, `/api/v1/reserva/cortes/{id}` | public: history of published anchors (root, totals, ledger sequence and hash) |
-| GET | `/api/v1/reserva/prueba` | client: Merkle proof for their account |
-| POST | `/api/v1/reserva/verificar` | public: verify a proof against the published root |
-| GET | `/api/v1/auditoria/ledger/{ifpe,sofom}` | operator / auditor |
+| GET | `/api/v1/reserva/cortes?antes=&limite=`, `/api/v1/reserva/cortes/{id}` | public: history of published anchors (root, totals, ledger and market anchors, asset roots) |
+| GET | `/api/v1/reserva/prueba` | client: inclusion proofs for their account: the cash leaf with its breakdown, each open position in its asset's tree, and its dollars in the USD tree |
+| POST | `/api/v1/reserva/verificar` | public: verify a proof, positions and dollar balances included, against the published roots |
+| GET | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas}` | operator / auditor |
 | POST | `/api/v1/operaciones/depositos` | operator: manual entry of an incoming SPEI (5-digit `banco_emisor`, `fecha_operacion`, `clave_rastreo`); same path and same identity as the webhook, so a payment entered by hand and notified by the provider is credited once |
 | POST | `/api/v1/operaciones/creditos`, `.../{id}/pagos`, `.../{id}/castigo` | operator: loans, collections, write-offs (losses absorbed by SOFOM capital) |
+| GET | `/api/v1/operaciones/isr` | operator: the ISR withheld from mutuum interest, paid to the SAT and still owed, by month |
+| POST | `/api/v1/operaciones/isr/enteros` | operator: records a payment of withheld ISR to the SAT (`periodo` `YYYY-MM`, `monto`, `referencia_sat`); never more than the month still owes (422 `ISR_ENTERO_EXCEDE`) |
 | POST | `/api/v1/operaciones/usuarios/{id}/revocar-sesiones` | operator: invalidate a user's JWTs immediately |
-| POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado` | SPEI provider (HMAC signature) |
-| POST | `/api/v1/spei/transfer` | client: send an SPEI |
-| GET | `/api/v1/spei/transferencias`, `/api/v1/spei/recibidos` | client |
+| POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado`, `/api/v1/spei/webhook/cep` | SPEI provider (HMAC signature; `cep`: the holder of a CLABE verification's cent) |
+| POST | `/api/v1/spei/transfer` | client with a step-up window: send an SPEI to someone else's account; off unless `SPEI_TRANSFERENCIAS_TERCEROS=true` (422 `TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES`, before asking for the step-up) |
+| GET | `/api/v1/spei/transferencias`, `/api/v1/spei/recibidos` | client: its SPEI orders and received SPEI, without internal reasons or a returned deposit's cause (the Transfers page reads `/wealth/spei/transfers`) |
 | GET | `/api/v1/spei/conciliacion`, `/api/v1/spei/en-revision` | operator / auditor |
 | POST | `/api/v1/operaciones/spei/recibidos/{id}/correccion` | operator: reverse a wrong SPEI credit |
 | POST | `/api/v1/operaciones/spei/recibidos/{id}/anulacion` | operator: void a wrong manual SPEI entry and free its identity |
 | POST | `/api/v1/operaciones/spei/enviados/{id}/reembolso` | operator: refund an order in manual review that the provider never received |
 | POST | `/api/v1/operaciones/spei/en-revision/{id}/descarte` | operator: discard a held SPEI notification as a duplicate (no money moves) |
+| GET | `/api/v1/operaciones/spei/aclaraciones` | operator: the active SPEI clarifications, oldest first (amount, client, reviewer, 45-day target) |
+| GET | `/api/v1/operaciones/spei/aclaraciones/{id}` | operator: one clarification with its transfer as the client sees it and the staff trail |
+| POST | `/api/v1/operaciones/spei/aclaraciones/{id}` | operator: a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing needs a neutral note the client reads) |
 | POST | `/api/v1/operaciones/...` | operator: holds (shown to the client as neutral `ret:`/`lib:` entries), KYC, capital |
 | GET/POST | `/api/v1/aml/...` | compliance officer (auditor read-only): AML/PLD console, see above |
 
 Full table in `backend/src/routes/mod.rs`.
 
 **Roles.** `CLIENTE` (own account), `OPERADOR` (back office: SPEI entries,
-holds, KYC review, loans; **no AML access**), `AUDITOR` (Proof of Reserve and
+holds, KYC review, loans, SPEI clarifications; the operations console;
+**no AML access**), `AUDITOR` (Proof of Reserve and
 ledger audit; read-only on `/api/v1/aml`) and `CUMPLIMIENTO` (compliance
 officer: the AML/PLD console under `/api/v1/aml`). Unfreezing a client,
 releasing AML holds and changing risk rules need a second officer (four-eyes,

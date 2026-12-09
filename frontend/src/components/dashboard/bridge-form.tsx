@@ -195,24 +195,30 @@ export function BridgeForm({
               </fieldset>
 
               {preview ? (
-                <dl className="grid grid-cols-3 gap-3 rounded-lg bg-surface-2 p-3 text-xs animate-reveal">
-                  <div>
-                    <dt className="text-muted">Matures</dt>
-                    <dd className="mt-0.5 font-semibold">{formatDate(preview.maturity)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted">Interest</dt>
-                    <dd className="mt-0.5 font-semibold">
-                      <Money value={preview.interest} />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted">You receive</dt>
-                    <dd className="mt-0.5 font-semibold">
-                      <Money value={preview.total} />
-                    </dd>
-                  </div>
-                </dl>
+                <div className="space-y-2 rounded-lg bg-surface-2 p-3 text-xs animate-reveal">
+                  <dl className="grid grid-cols-3 gap-3">
+                    <div>
+                      <dt className="text-muted">Matures</dt>
+                      <dd className="mt-0.5 font-semibold">{formatDate(preview.maturity)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Gross interest</dt>
+                      <dd className="mt-0.5 font-semibold">
+                        <Money value={preview.interest} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">You receive, before ISR</dt>
+                      <dd className="mt-0.5 font-semibold">
+                        <Money value={preview.total} />
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-[11px] text-muted" data-testid="bridge-isr-note">
+                    ISR is withheld from the interest when the contract pays (LISR art. 54): the year&apos;s rate on the
+                    capital, by days held. Your receipt shows the exact amount.
+                  </p>
+                </div>
               ) : null}
 
               <div className="flex gap-2 rounded-lg border border-info/25 bg-info-soft px-3 py-2.5 text-[12px] leading-relaxed text-info">
@@ -269,6 +275,33 @@ function Receipt({ receipt, onDone }: { receipt: ResultadoMutuo; onDone: () => v
             {formatDate(c.fecha_vencimiento)} with <Money value={receipt.interes_al_vencimiento} /> interest.
           </p>
         </div>
+      </div>
+      <div className="space-y-2 rounded-lg bg-surface-2 p-3 text-xs" data-testid="bridge-receipt-isr">
+        <dl className="grid grid-cols-3 gap-3">
+          <div>
+            <dt className="text-muted">Gross interest</dt>
+            <dd className="mt-0.5 font-semibold">
+              <Money value={receipt.interes_al_vencimiento} decimals="exact" />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted">ISR withheld at payment</dt>
+            <dd className="mt-0.5 font-semibold">
+              <Money value={receipt.isr_al_vencimiento} decimals="exact" />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted">Net interest</dt>
+            <dd className="mt-0.5 font-semibold">
+              <Money value={receipt.interes_neto_al_vencimiento} decimals="exact" />
+            </dd>
+          </div>
+        </dl>
+        <p className="text-[11px] text-muted">
+          {receipt.isr_tasa_publicada
+            ? "Projected with the published rates of each year of the term (LISR art. 54); fixed when the contract pays."
+            : "Part of the term falls in a year whose rate is not published yet: projected with the latest one, and fixed when the contract pays."}
+        </p>
       </div>
       <dl className="space-y-2 rounded-lg bg-surface-2 p-3 text-xs">
         {(

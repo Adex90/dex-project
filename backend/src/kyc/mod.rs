@@ -16,11 +16,13 @@
 //!    firmado) -> VERIFICADO, revisión humana, reintento o RECHAZADO.
 //! 3. [`dictamen::dictaminar`]: decisión del oficial de cumplimiento.
 
+pub mod beneficiarios;
 pub mod biometria;
 pub mod curp;
 pub mod dictamen;
 pub mod expediente;
 pub mod ine;
+pub mod perfil_inversionista;
 pub mod rfc;
 pub mod texto;
 pub mod verificacion;
@@ -268,6 +270,8 @@ pub async fn verificar_identidad(
         ));
     }
     expediente::exigir_consentimiento(s)?;
+    expediente::validar_declaraciones(&s.declaraciones)?;
+    expediente::exigir_contratos(&s.contratos, &expediente::contratos_vigentes(pool).await?)?;
     expediente::exigir_enviable(pool, cliente_id).await?;
     let imagenes = expediente::decodificar_imagenes(s)?;
     let enviado = match expediente::enviar(pool, cliente_id, s, &imagenes, origen, spei::hoy_cdmx()).await {

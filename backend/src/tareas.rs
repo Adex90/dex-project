@@ -7,10 +7,16 @@
 //! - Monitoreo PLD por lotes ([`aml::monitoreo`]): reglas de 7 y 30 días y de
 //!   redes entre clientes, reevaluación de marcas diferidas, plazos de
 //!   cumplimiento, sellado de la bitácora y entrega de notificaciones.
+//! - Motor de disparo del mercado ([`mercado::pendiente::disparar`]): ejecuta
+//!   las órdenes límite y stop que el precio vigente alcanzó; en la misma
+//!   pasada, el programador de planes de ahorro
+//!   ([`mercado::planes::ejecutar_vencidos`]) hace (u omite) cada compra
+//!   vencida, y las alertas de precio ([`mercado::alertas::evaluar`]) que el
+//!   precio vigente alcanzó se disparan.
 
 use std::time::Duration;
 
-use crate::{aml, reserva, sofom, spei, state::AppState};
+use crate::{aml, mercado, patrimonio, reserva, sofom, spei, state::AppState};
 
 pub fn lanzar(estado: AppState) {
     let (corte_seg, liquidacion_seg) = (estado.config.corte_intervalo_seg, estado.config.liquidacion_intervalo_seg);
@@ -48,6 +54,23 @@ pub fn lanzar(estado: AppState) {
                         tracing::error!(codigo = err.codigo(), error = %err.detalle(), "falló el despacho SPEI")
                     }
                 }
+                // El centavo de las verificaciones de CLABE (0034), con la misma pasarela.
+                match patrimonio::verificacion::despachar(&e.pool, &*e.pasarela, &e.config.spei).await {
+                    Ok(d) if d.cambios > 0 || d.errores > 0 => {
+                        tracing::info!(
+                            reclamadas = d.reclamadas,
+                            cambios = d.cambios,
+                            errores = d.errores,
+                            "despacho de verificaciones de CLABE"
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(err) => tracing::error!(
+                        codigo = err.codigo(),
+                        error = %err.detalle(),
+                        "falló el despacho de verificaciones de CLABE"
+                    ),
+                }
             }
         });
     }
@@ -66,6 +89,61 @@ pub fn lanzar(estado: AppState) {
                     Ok(_) => {}
                     Err(err) => {
                         tracing::error!(target: "aml", codigo = err.codigo(), error = %err.detalle(), "falló el ciclo de monitoreo AML")
+                    }
+                }
+            }
+        });
+    }
+    let disparo_seg = estado.config.mercado_disparo_intervalo_seg;
+    if disparo_seg > 0 {
+        let e = estado.clone();
+        tokio::spawn(async move {
+            let mut intervalo = tokio::time::interval(Duration::from_secs(disparo_seg));
+            intervalo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                intervalo.tick().await;
+                match mercado::pendiente::disparar(&e.pool, &e.config).await {
+                    Ok(r) if r.ejecutadas + r.rechazadas + r.errores > 0 => {
+                        tracing::info!(
+                            revisadas = r.revisadas,
+                            ejecutadas = r.ejecutadas,
+                            rechazadas = r.rechazadas,
+                            errores = r.errores,
+                            "motor de disparo del mercado"
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::error!(codigo = err.codigo(), error = %err.detalle(), "falló el motor de disparo del mercado")
+                    }
+                }
+                match mercado::planes::ejecutar_vencidos(&e.pool, &e.config).await {
+                    Ok(r) if r.ejecutados + r.omitidos + r.errores > 0 => {
+                        tracing::info!(
+                            revisados = r.revisados,
+                            ejecutados = r.ejecutados,
+                            omitidos = r.omitidos,
+                            errores = r.errores,
+                            "programador de planes de ahorro"
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::error!(codigo = err.codigo(), error = %err.detalle(), "falló el programador de planes de ahorro")
+                    }
+                }
+                match mercado::alertas::evaluar(&e.pool, &e.config).await {
+                    Ok(r) if r.disparadas + r.errores > 0 => {
+                        tracing::info!(
+                            clientes = r.clientes,
+                            disparadas = r.disparadas,
+                            errores = r.errores,
+                            "alertas de precio"
+                        )
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::error!(codigo = err.codigo(), error = %err.detalle(), "falló la revisión de alertas de precio")
                     }
                 }
             }
@@ -120,8 +198,19 @@ async fn liquidaciones(e: &AppState) {
         }
     };
     for id in pendientes {
-        if let Err(err) = sofom::puente::liquidar(&e.pool, id, None).await {
-            tracing::error!(contrato = %id, codigo = err.codigo(), error = %err.detalle(), "no se pudo liquidar el mutuo");
+        match sofom::puente::liquidar(&e.pool, id, None).await {
+            Ok(_) => {}
+            // Un ejercicio del plazo sin la tasa de la LIF: el contrato espera
+            // (la tasa nunca se supone). Se carga con una migración nueva;
+            // DEPLOYMENT.md §10.8, «Next year's withholding rate».
+            Err(err) if err.codigo() == "ISR_TASA_NO_PUBLICADA" => tracing::error!(
+                contrato = %id,
+                error = %err.detalle(),
+                "mutuo vencido sin liquidar: falta la tasa de retención de ISR del ejercicio (cargarla con una migración)"
+            ),
+            Err(err) => {
+                tracing::error!(contrato = %id, codigo = err.codigo(), error = %err.detalle(), "no se pudo liquidar el mutuo")
+            }
         }
     }
 }

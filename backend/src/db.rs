@@ -51,13 +51,21 @@ pub enum Rol {
     /// las filas del cliente de la transacción. Se abre con
     /// [`begin_lectura_cliente`]; sin cliente no ve nada.
     Cliente,
+    /// Mercado de valores: coloca órdenes (compra y venta) y mueve su
+    /// efectivo entre la bóveda y el mercado. En la IFPE solo escribe
+    /// `saldo_disponible`, la reserva y sus dos movimientos; nunca la SOFOM.
+    Mercado,
+    /// Divisas (migración 0030): cotiza el USD/MXN y convierte entre los
+    /// pesos y los dólares del cliente. En la IFPE, lo mismo que el mercado;
+    /// en los dólares, su cuenta, su custodia y su ledger.
+    Divisas,
 }
 
 impl Rol {
     /// Todos los roles transaccionales: el login de la aplicación es miembro
     /// de cada uno (sin heredar sus privilegios) y actúa con `SET LOCAL ROLE`.
     /// `sc_auditor_pld` no está: es para un verificador externo de la bitácora PLD.
-    pub const TODOS: [Rol; 10] = [
+    pub const TODOS: [Rol; 12] = [
         Rol::Ifpe,
         Rol::Sofom,
         Rol::Puente,
@@ -68,6 +76,8 @@ impl Rol {
         Rol::Aml,
         Rol::Auth,
         Rol::Cliente,
+        Rol::Mercado,
+        Rol::Divisas,
     ];
 
     pub const fn nombre(self) -> &'static str {
@@ -82,6 +92,8 @@ impl Rol {
             Rol::Aml => "sc_aml",
             Rol::Auth => "sc_auth",
             Rol::Cliente => "sc_cliente",
+            Rol::Mercado => "sc_mercado",
+            Rol::Divisas => "sc_divisas",
         }
     }
 
@@ -99,6 +111,8 @@ impl Rol {
             Rol::Aml => "SET LOCAL ROLE sc_aml",
             Rol::Auth => "SET LOCAL ROLE sc_auth",
             Rol::Cliente => "SET LOCAL ROLE sc_cliente",
+            Rol::Mercado => "SET LOCAL ROLE sc_mercado",
+            Rol::Divisas => "SET LOCAL ROLE sc_divisas",
         }
     }
 }
@@ -128,7 +142,33 @@ pub async fn begin_lectura(pool: &PgPool, rol: Rol) -> Result<Tx, sqlx::Error> {
 /// deja ver solo las filas de ese cliente, aunque la consulta pida otras: un
 /// id equivocado o un `WHERE` olvidado no muestran datos ajenos.
 pub async fn begin_lectura_cliente(pool: &PgPool, cliente_id: Uuid) -> Result<Tx, sqlx::Error> {
-    let mut tx = begin_con(pool, Rol::Cliente, Modo::Lectura).await?;
+    begin_cliente(pool, cliente_id, Modo::Lectura).await
+}
+
+/// Como [`begin_lectura_cliente`] (mismo rol, misma RLS), pero REPEATABLE
+/// READ: varias consultas ven una sola foto. La bóveda la usa para que la
+/// versión de la cuenta, sus saldos y su principal invertido vengan de la
+/// misma confirmación.
+pub async fn begin_lectura_instantanea_cliente(pool: &PgPool, cliente_id: Uuid) -> Result<Tx, sqlx::Error> {
+    begin_cliente(pool, cliente_id, Modo::LecturaInstantanea).await
+}
+
+async fn begin_cliente(pool: &PgPool, cliente_id: Uuid, modo: Modo) -> Result<Tx, sqlx::Error> {
+    begin_por_cliente_con(pool, Rol::Cliente, cliente_id, modo).await
+}
+
+/// Escritura **a nombre de** un cliente: el rol que indica (con sus
+/// privilegios) y el id del cliente en `sc.cliente_actual`, solo para esta
+/// transacción. Las políticas RESTRICTIVE que miran esa variable
+/// (`nucleo.cliente_actual()`) limitan lo que escribe a las filas de ese
+/// cliente: el centro de notificaciones marca leídas las suyas y de nadie más
+/// (migración 0028). Sin la variable no escribiría ninguna.
+pub async fn begin_por_cliente(pool: &PgPool, rol: Rol, cliente_id: Uuid) -> Result<Tx, sqlx::Error> {
+    begin_por_cliente_con(pool, rol, cliente_id, Modo::Escritura).await
+}
+
+async fn begin_por_cliente_con(pool: &PgPool, rol: Rol, cliente_id: Uuid, modo: Modo) -> Result<Tx, sqlx::Error> {
+    let mut tx = begin_con(pool, rol, modo).await?;
     sqlx::query("SELECT set_config('sc.cliente_actual', $1, true)")
         .bind(cliente_id.to_string())
         .execute(&mut *tx)
@@ -187,22 +227,20 @@ pub async fn crear_pool_propietario(url: &str) -> Result<PgPool, sqlx::Error> {
 /// triggers y saltarse los permisos por rol: la integridad depende entonces
 /// solo de la detección (anclas, auditoría), no de la prevención.
 pub async fn verificar_usuario_de_aplicacion(pool: &PgPool) -> Result<(), sqlx::Error> {
+    // Los mismos roles que `migrar` le concede (bootstrap::asegurar_login_aplicacion).
+    let roles = Rol::TODOS.map(Rol::nombre);
     let (usuario, superusuario, dueno, miembro): (String, bool, bool, bool) = sqlx::query_as(
         "SELECT current_user::text, \
                 (SELECT rolsuper FROM pg_roles WHERE rolname = current_user), \
                 EXISTS (SELECT 1 FROM pg_namespace WHERE nspname IN ('ifpe', 'sofom', 'kyc', 'nucleo') \
                          AND pg_has_role(current_user, nspowner, 'USAGE')), \
-                pg_has_role(current_user, 'sc_ifpe', 'MEMBER') AND pg_has_role(current_user, 'sc_sofom', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_puente', 'MEMBER') AND pg_has_role(current_user, 'sc_auditor', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_kyc', 'MEMBER') AND pg_has_role(current_user, 'sc_spei', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_kyc_verificador', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_aml', 'MEMBER') AND pg_has_role(current_user, 'sc_auth', 'MEMBER') \
-                AND pg_has_role(current_user, 'sc_cliente', 'MEMBER')",
+                (SELECT bool_and(pg_has_role(current_user, g, 'MEMBER')) FROM unnest($1::name[]) g)",
     )
+    .bind(&roles[..])
     .fetch_one(pool)
     .await?;
     if !miembro {
-        tracing::error!(%usuario, "el usuario de la aplicación no es miembro de sc_ifpe, sc_sofom, sc_puente, sc_auditor, sc_kyc, sc_kyc_verificador, sc_spei, sc_aml, sc_auth y sc_cliente");
+        tracing::error!(%usuario, "el usuario de la aplicación no es miembro de {}", roles.join(", "));
     }
     if superusuario || dueno {
         tracing::warn!(

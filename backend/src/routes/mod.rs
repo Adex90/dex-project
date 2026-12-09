@@ -11,6 +11,8 @@
 //! | POST | `/api/v1/auth/mfa/enable` | token de inscripción o sesión: primer código; activa el segundo factor |
 //! | POST | `/api/v1/auth/password/forgot` | público: enlace de restablecimiento (siempre 202) |
 //! | POST | `/api/v1/auth/password/reset` | público: token del enlace + contraseña nueva; revoca las sesiones |
+//! | GET  | `/api/v1/auth/step-up` | cualquier sesión: con qué se verifica (código TOTP o contraseña) y si tiene una ventana abierta |
+//! | POST | `/api/v1/auth/step-up` | cualquier sesión: verificación reforzada (0022), abre una ventana de 5 minutos; cuenta en el bloqueo del inicio de sesión |
 //! | GET  | `/api/v1/yo` | cualquier rol (sin nivel de riesgo PLD) |
 //! | GET  | `/api/v1/kyc/expediente` | cliente: estado del onboarding |
 //! | POST | `/api/v1/kyc/perfil` | cliente: datos personales (paso 1) |
@@ -19,8 +21,8 @@
 //! | GET  | `/api/v1/tablero` | cliente |
 //! | GET  | `/api/v1/ifpe/cuenta` | cliente |
 //! | GET  | `/api/v1/ifpe/movimientos` | cliente |
-//! | POST | `/api/v1/ifpe/transferencias` | cliente |
-//! | POST | `/api/v1/ifpe/retiros` | cliente |
+//! | POST | `/api/v1/ifpe/transferencias` | cliente con verificación reforzada |
+//! | POST | `/api/v1/ifpe/retiros` | cliente con verificación reforzada: retiro a cuenta propia, solo a una CLABE vinculada |
 //! | POST | `/api/v1/ifpe/depositos/simulados` | cliente (solo `MODO_DEMO`) |
 //! | GET  | `/api/v1/sofom/tasas` | público |
 //! | GET  | `/api/v1/sofom/posicion` | cliente |
@@ -33,7 +35,33 @@
 //! | POST | `/api/v1/reserva/verificar` | público |
 //! | GET  | `/api/v1/reserva/prueba` | cliente |
 //! | POST | `/api/v1/reserva/cortes` | operador / auditor |
-//! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom}` | operador / auditor |
+//! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas}` | operador / auditor |
+//! | GET  | `/api/v1/market/assets` | cualquier sesión: el catálogo que hoy se cotiza y se opera |
+//! | GET  | `/api/v1/market/quote/{ticker}` | cualquier sesión: el activo y su historial de precios |
+//! | POST | `/api/v1/market/order` | cliente: orden de mercado (ejecutada al precio vigente), límite o stop (pendiente, con su efectivo o sus títulos comprometidos), o plan de ahorro (`savings_plan`: la misma compra cada semana, quincena o mes; la primera en seguida) |
+//! | GET  | `/api/v1/market/orders/pending` | cliente: sus órdenes límite y stop que esperan |
+//! | POST | `/api/v1/market/orders/{id}/cancel` | cliente: cancela una orden pendiente y devuelve lo comprometido |
+//! | GET  | `/api/v1/market/savings-plans` | cliente: sus planes de ahorro activos y pausados, con sus próximas compras |
+//! | POST | `/api/v1/market/savings-plans/{id}/pause` | cliente: pausa un plan de ahorro |
+//! | POST | `/api/v1/market/savings-plans/{id}/resume` | cliente: reanuda un plan pausado en su siguiente fecha |
+//! | POST | `/api/v1/market/savings-plans/{id}/cancel` | cliente: cancela un plan de ahorro (definitivo) |
+//! | GET  | `/api/v1/market/orders/history?limit=&cursor=` | cliente: cada orden ejecutada, cancelada o rechazada, de la más reciente a la más antigua, por páginas |
+//! | GET  | `/api/v1/market/watchlist` | cliente: los activos que sigue, con su ficha |
+//! | POST | `/api/v1/market/watchlist/{ticker}/toggle` | cliente: sigue o deja de seguir un activo (`{"watched": bool}`; sin cuerpo, alterna) |
+//! | GET  | `/api/v1/market/corporate-events?scope=ALL\|MY_PORTFOLIO` | cliente: las fechas del mercado a seis meses y los vencimientos de sus inversiones a plazo |
+//! | GET  | `/api/v1/market/alerts` | cliente: sus alertas de precio activas y las disparadas en los últimos 30 días |
+//! | POST | `/api/v1/market/alerts` | cliente: una alerta cuando el precio suba o baje a un objetivo |
+//! | POST | `/api/v1/market/alerts/{id}/cancel` | cliente: cancela una alerta activa |
+//! | GET  | `/api/v1/wealth/linked-accounts` | cliente: sus cuentas vinculadas, a dónde puede retirar, sus verificaciones de CLABE y sus límites (con `MODO_DEMO`, vincula la de demostración) |
+//! | POST | `/api/v1/wealth/linked-accounts/link` | cliente con verificación reforzada: vincula una CLABE a su nombre con el centavo SPEI de la cuenta operativa y el titular del CEP (0034; 503 sin cuenta operativa o con la pasarela simulada fuera de `MODO_DEMO`) |
+//! | POST | `/api/v1/wealth/linked-accounts/{id}/retire` | cliente con verificación reforzada: da de baja, para siempre, una cuenta vinculada |
+//! | POST | `/api/v1/wealth/withdraw` | cliente con verificación reforzada: retira efectivo disponible a una cuenta vinculada (SPEI a cuenta propia, en proceso hasta liquidarse) |
+//! | GET  | `/api/v1/wealth/spei/transfers?limit=&cursor=` | cliente: sus SPEI entrantes y salientes con su liquidación y los datos de su CEP, por páginas |
+//! | GET  | `/api/v1/wealth/spei/transfers/{id}` | cliente: un SPEI suyo, por su id o por el de un movimiento del ledger que hizo |
+//! | GET  | `/api/v1/wealth/spei/disputes` | cliente: sus aclaraciones SPEI, con su historia |
+//! | POST | `/api/v1/wealth/spei/disputes` | cliente con KYC verificado: abre una aclaración sobre un SPEI suyo (una activa por SPEI) |
+//! | GET  | `/api/v1/wealth/fx/quote` | cliente: su cotización del USD/MXN (media, compra, venta, diferencial y vigencia); no mueve dinero |
+//! | POST | `/api/v1/wealth/fx/convert` | cliente con KYC verificado: pesos a dólares o de regreso, al centavo, con la cotización y solo por el abono que vio |
 //! | GET  | `/api/v1/kyc/expediente` | cliente: estado, intentos, bloqueo y último resultado |
 //! | POST | `/api/v1/kyc/perfil` | cliente: datos personales y domicilio |
 //! | POST | `/api/v1/kyc/verificar` | cliente: INE + selfie (hasta 12 MB) |
@@ -41,18 +69,22 @@
 //! | POST | `/api/v1/operaciones/depositos` | operador (SPEI entrante) |
 //! | POST | `/api/v1/operaciones/retenciones` | operador |
 //! | GET  | `/api/v1/operaciones/kyc/pendientes` | operador |
+//! | GET  | `/api/v1/operaciones/kyc/{cliente_id}` | operador: el expediente para el dictamen (identidad, declaraciones, resultados del proveedor, historial; sin PLD) |
 //! | POST | `/api/v1/operaciones/kyc/{cliente_id}` | operador |
 //! | GET/POST | `/api/v1/operaciones/creditos` | operador |
 //! | POST | `/api/v1/operaciones/creditos/{id}/pagos` | operador |
 //! | POST | `/api/v1/operaciones/capital` | operador |
-//! | POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado` | proveedor SPEI (firma HMAC) |
-//! | POST | `/api/v1/spei/transfer` | cliente: SPEI saliente |
+//! | POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado`, `/api/v1/spei/webhook/cep` | proveedor SPEI (firma HMAC; `cep`: el titular del centavo de una verificación de CLABE) |
+//! | POST | `/api/v1/spei/transfer` | cliente con verificación reforzada: SPEI a un tercero, solo con `SPEI_TRANSFERENCIAS_TERCEROS` (apagado por omisión) |
 //! | GET  | `/api/v1/spei/transferencias`, `/api/v1/spei/recibidos` | cliente |
 //! | GET  | `/api/v1/spei/conciliacion`, `/api/v1/spei/en-revision` | operador / auditor |
 //! | POST | `/api/v1/operaciones/spei/recibidos/{id}/correccion` | operador: revierte un abono SPEI erróneo |
 //! | POST | `/api/v1/operaciones/spei/recibidos/{id}/anulacion` | operador: anula una captura manual errónea |
 //! | POST | `/api/v1/operaciones/spei/enviados/{id}/reembolso` | operador: reembolsa una orden en revisión que el proveedor no tiene |
 //! | POST | `/api/v1/operaciones/spei/en-revision/{id}/descarte` | operador: descarta como duplicado una notificación retenida |
+//! | GET  | `/api/v1/operaciones/spei/aclaraciones` | operador: las aclaraciones SPEI activas, la más antigua primero (monto, cliente, revisor, fecha objetivo) |
+//! | GET  | `/api/v1/operaciones/spei/aclaraciones/{id}` | operador: una aclaración con su SPEI y la bitácora del personal |
+//! | POST | `/api/v1/operaciones/spei/aclaraciones/{id}` | operador: pasa una aclaración a EN_REVISION, RESUELTA o RECHAZADA (con nota para el cliente) |
 //!
 //! El personal interno (operador, auditor, cumplimiento) solo opera con una
 //! sesión que verificó el segundo factor (`MFA_REQUERIDO` si no).
@@ -79,11 +111,15 @@
 
 mod aml;
 mod auth;
+mod boveda;
+mod divisas;
 mod extraccion;
 mod ifpe;
 mod kyc;
 pub mod limites;
+mod mercado;
 mod operaciones;
+mod patrimonio;
 mod reserva;
 mod sofom;
 mod spei;
@@ -113,7 +149,13 @@ pub fn router(estado: AppState) -> Router {
         Ok(origen) => CorsLayer::new()
             .allow_origin(origen)
             .allow_methods([Method::GET, Method::POST])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            // Las descargas (CSV y PDF): el nombre del archivo y el resumen
+            // SHA-256 del documento que dibuja el PDF.
+            .expose_headers([
+                header::CONTENT_DISPOSITION,
+                header::HeaderName::from_static(crate::patrimonio::pdf::CABECERA_RESUMEN),
+            ]),
         Err(_) => CorsLayer::new(),
     };
 
@@ -128,7 +170,11 @@ pub fn router(estado: AppState) -> Router {
         .merge(reserva::rutas())
         .merge(operaciones::rutas())
         .merge(spei::rutas())
-        .merge(aml::rutas(estado.clone()));
+        .merge(aml::rutas(estado.clone()))
+        .merge(boveda::rutas())
+        .merge(mercado::rutas())
+        .merge(patrimonio::rutas())
+        .merge(divisas::rutas());
     let api = limites::aplicar(api, &por_ip.api)
         .merge(limites::aplicar(spei::webhooks().merge(kyc::webhooks()), &por_ip.webhook));
 

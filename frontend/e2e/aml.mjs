@@ -4,7 +4,17 @@
  * funds held, while the client sees nothing (no tipping off) -> officer 1
  * proposes a false positive -> officer 2 approves -> the client operates again.
  * Also: manual freeze, escalate, confirm, UIF folio, four-eyes requests, the
- * AUDITOR read-only and CLIENTE / OPERADOR locked out of the console. Staff sign
+ * AUDITOR read-only and CLIENTE / OPERADOR locked out of the console, and the
+ * operator's own console (/admin/operaciones): a declared PEP approved with
+ * the High tier, a rejection whose tipping-off reason the console and the
+ * database refuse, and the frozen client's SPEI clarification reviewed and
+ * resolved without the operator ever seeing the freeze. Under
+ * review, the client's watchlist, price targets and order history read and
+ * work as anyone's (the Vault's Watchlist, the Orders page, an asset's Price
+ * alerts card) and never say why, and so do the SPEI tracker and its
+ * clarifications (one opens on a deposit as for anyone), and linking a bank
+ * account in their own name (the 1-cent check starts as for anyone: it moves
+ * none of their money). Staff sign
  * in with two-step verification (TOTP): the first sign-in of each one enrolls
  * an authenticator through the UI or the API, as a person would, and every
  * later sign-in answers the code (RFC 6238, computed here).
@@ -26,13 +36,16 @@
  */
 import { createHmac } from "node:crypto";
 import { createRequire } from "node:module";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Node >= 22.18 strips TypeScript types: the app's own KYC library builds a
 // valid identity for each run, as in smoke.mjs.
 import { sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
+// And its exact decimals, to check that the activity ledger adds up to the vault.
+import { toUnits } from "../src/lib/decimal.ts";
+import { pdfText } from "./pdf-text.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 
@@ -195,8 +208,29 @@ function clabeWithCheck(d17) {
 // ---------------------------------------------------------------------------
 const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 
+/** API requests each context has in flight: a reload in the middle would abort them (net::ERR_ABORTED). */
+const inFlight = new Map();
+
+/** Waits until `label`'s context has had no API request in flight for 300 ms (at most `timeout` ms). */
+async function apiQuiet(page, label, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  let quietSince = Date.now();
+  while (Date.now() < deadline) {
+    if ((inFlight.get(label) ?? 0) > 0) quietSince = Date.now();
+    else if (Date.now() - quietSince >= 300) return;
+    await page.waitForTimeout(50);
+  }
+}
+
 async function newContext(label, options = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, permissions: ["camera"], ...options });
+  const settled = (req) => {
+    if (req.url().startsWith(API)) inFlight.set(label, Math.max(0, (inFlight.get(label) ?? 0) - 1));
+  };
+  ctx.on("request", (req) => {
+    if (req.url().startsWith(API)) inFlight.set(label, (inFlight.get(label) ?? 0) + 1);
+  });
+  ctx.on("requestfinished", settled);
   ctx.on("response", async (res) => {
     const req = res.request();
     const url = req.url();
@@ -219,6 +253,7 @@ async function newContext(label, options = {}) {
     }
   });
   ctx.on("requestfailed", (req) => {
+    settled(req);
     if (!req.url().startsWith(API)) return;
     failedRequests.push({ label, step, method: req.method(), url: req.url(), error: req.failure()?.errorText });
   });
@@ -293,7 +328,18 @@ async function withResponse(page, pred, action, timeout = 20_000) {
   const [r] = await Promise.all([page.waitForResponse(pred, { timeout }), action()]);
   return r;
 }
+/** Opens a client dashboard tab from its main navigation (the sidebar at this viewport). */
+async function openTab(page, name) {
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
+  await page.waitForURL(name === "Vault" ? "**/dashboard" : `**/dashboard/${name.toLowerCase()}`);
+}
+/** The tipping-off words in the text of the client page on screen. */
+async function tipOffWords(page) {
+  return [...(await page.locator("main").innerText()).matchAll(TIP_OFF)].map((m) => m[0]);
+}
 async function demoDeposit(page, amount) {
+  // The demo deposit lives on the Account tab's vault card.
+  if (new URL(page.url()).pathname !== "/dashboard/account") await openTab(page, "Account");
   await page.getByRole("button", { name: /Add funds/ }).click();
   await page.fill("#demo-amount", amount);
   const r = await withResponse(page, (x) => x.url().includes("/ifpe/depositos/simulados") && x.request().method() === "POST", () =>
@@ -332,8 +378,11 @@ async function renderJpeg(page, label, hue) {
 async function renderDataUrl(page, label, hue) {
   return `data:image/jpeg;base64,${(await renderJpeg(page, label, hue)).toString("base64")}`;
 }
-/** Registers and verifies a client through the API (simulated provider), for the scenarios that need a second client. */
-async function apiOnboard(page, seed, email) {
+/**
+ * Registers and verifies a client through the API (simulated provider), for the scenarios that need a second client.
+ * With `pep`, the client declares being politically exposed: the database sends the file to an operator (EN_REVISION).
+ */
+async function apiOnboard(page, seed, email, { pep = false } = {}) {
   const id = sampleIdentity(seed % SAMPLE_IDENTITY_SPACE, todayInMexicoCity());
   const reg = await apiCall("POST", "/api/v1/auth/registro", {
     body: { tipo_persona: "FISICA", nombre: id.profile.nombres, apellido_paterno: id.profile.apellido_paterno, email, password: client.password },
@@ -344,11 +393,23 @@ async function apiOnboard(page, seed, email) {
   if (perfil.status >= 300) throw new Error(`perfil ${email}: ${perfil.status} ${JSON.stringify(perfil.body)}`);
   const imgs = [];
   for (const [label, hue] of [["INE F", 200], ["INE R", 20], ["S1", 90], ["S2", 130], ["S3", 170]]) imgs.push(await renderDataUrl(page, `${label} ${seed}`, hue));
+  // The declarations and the agreements in force (migration 0017) travel with the submission.
+  const file = await apiCall("GET", "/api/v1/kyc/expediente", { token });
   const ver = await apiCall("POST", "/api/v1/kyc/verificar", {
     token,
-    body: { ine: { ...id.credential, frente: imgs[0], reverso: imgs[1] }, selfie: { frames: imgs.slice(2) }, consentimiento_biometrico: true },
+    body: {
+      ine: { ...id.credential, frente: imgs[0], reverso: imgs[1] },
+      selfie: { frames: imgs.slice(2) },
+      consentimiento_biometrico: true,
+      declaraciones: { ocupacion: pep ? "Diputada local" : "Economista", origen_recursos: "SALARIO", declara_pep: pep },
+      contratos: {
+        version: file.body.contratos_vigentes,
+        documentos: ["CONTRATO_CUENTA", "AVISO_PRIVACIDAD", "DECLARACION_VERACIDAD"],
+      },
+    },
   });
-  if (ver.body?.resultado?.estado_kyc !== "VERIFICADO") throw new Error(`verificar ${email}: ${ver.status} ${JSON.stringify(ver.body).slice(0, 300)}`);
+  const expected = pep ? "EN_REVISION" : "VERIFICADO";
+  if (ver.body?.resultado?.estado_kyc !== expected) throw new Error(`verificar ${email}: ${ver.status} ${JSON.stringify(ver.body).slice(0, 300)}`);
   return { email, token, id: reg.body.sesion.cliente_id, clabe: reg.body.cuenta_ifpe.clabe, nombre: `${id.profile.nombres} ${id.profile.apellido_paterno}` };
 }
 
@@ -376,9 +437,9 @@ try {
   await cp.fill("#password", client.password);
   await cp.fill("#confirm", client.password);
   await cp.click("button[type=submit]");
-  await cp.waitForURL("**/auth/onboarding");
+  await cp.waitForURL("**/dashboard/verify");
   await cp.getByTestId("onboarding-step-1").waitFor();
-  check(true, "client signs up and lands on onboarding step 1");
+  check(true, "client signs up and lands on the verification wizard (step 1)");
   clientId = await cp.evaluate(() => JSON.parse(sessionStorage.getItem("synthetic-capital-session")).state.clientId);
 
   const p = identity.profile;
@@ -415,18 +476,69 @@ try {
   const step3 = cp.getByTestId("onboarding-step-3");
   await step3.waitFor();
   await cp.check("#consentimiento");
-  const verify = cp.waitForResponse((r) => r.url().includes("/kyc/verificar") && r.request().method() === "POST", { timeout: 60_000 });
   await step3.getByRole("button", { name: "Start liveness check" }).click();
+  await step3.getByTestId("liveness-captured").waitFor({ timeout: 60_000 });
+  await cp.fill("#ocupacion", "Economist");
+  await cp.selectOption("#origen-recursos", "SALARIO");
+  await cp.check("#declara-pep-no");
+  // What regulation asks the client is worded for the client: no compliance vocabulary.
+  const declarationsHits = [...((await step3.textContent()) ?? "").matchAll(TIP_OFF)].map((m) => m[0]);
+  check(declarationsHits.length === 0, `the liveness and declarations step has no tipping-off words${declarationsHits.length ? `: ${declarationsHits.join(", ")}` : ""}`);
+  await step3.getByTestId("step3-continue").click();
+  const step4 = cp.getByTestId("onboarding-step-4");
+  await step4.waitFor();
+  // textContent: the agreements' collapsed text counts too.
+  const reviewHits = [...((await step4.textContent()) ?? "").matchAll(TIP_OFF)].map((m) => m[0]);
+  check(reviewHits.length === 0, `the review and the agreements have no tipping-off words${reviewHits.length ? `: ${reviewHits.join(", ")}` : ""}`);
+  await cp.check("#acuerdo-contrato-cuenta");
+  await cp.check("#acuerdo-aviso-privacidad");
+  await cp.check("#acuerdo-declaracion-veracidad");
+  const verify = cp.waitForResponse((r) => r.url().includes("/kyc/verificar") && r.request().method() === "POST", { timeout: 60_000 });
+  await step4.getByTestId("submit-verification").click();
   const vr = await verify;
   const verdict = await vr.json();
   check(vr.status() === 200 && verdict.resultado?.resultado === "APROBADO", `KYC verification ${vr.status()} ${verdict.resultado?.resultado ?? JSON.stringify(verdict)}`);
-  const step4 = cp.getByTestId("onboarding-step-4");
-  await step4.waitFor();
-  await step4.getByTestId("kyc-status-badge").and(cp.locator("[data-status=VERIFICADO]")).waitFor({ timeout: 30_000 });
-  await step4.getByRole("button", { name: "Go to dashboard" }).click();
+  const status = cp.getByTestId("onboarding-status");
+  await status.waitFor();
+  await status.getByTestId("kyc-status-badge").and(cp.locator("[data-status=VERIFICADO]")).waitFor({ timeout: 30_000 });
+  await status.getByRole("button", { name: "Go to dashboard" }).click();
   await cp.waitForURL("**/dashboard");
   await cp.getByTestId("kyc-header-badge").and(cp.locator("[data-status=VERIFICADO]")).waitFor();
   check(true, "client completes onboarding (VERIFICADO) and reaches the dashboard");
+  // A savings plan (migration 0023) before any cash: its first purchase is skipped and the plan carries on.
+  // Once the account is under review, neither the plan nor the Vault's Savings plans say anything about it.
+  const plan = await pageFetch(cp, "POST", "/api/v1/market/order", {
+    ticker: "AUG1",
+    side: "buy",
+    amount: "500.00",
+    idempotency_key: crypto.randomUUID(),
+    order_type: "savings_plan",
+    frequency: "monthly",
+  });
+  state.plan = plan.body;
+  check(
+    plan.status === 201 && plan.body?.status === "active" && plan.body?.failure_reason === "SALDO_INSUFICIENTE",
+    `a savings plan created before any deposit answered ${plan.status}: active, its first purchase skipped (${plan.body?.failure_reason})`,
+    plan.body,
+  );
+  // The watchlist and a price target (migration 0024), before the review: under it, both keep working
+  // like anyone's and never say why.
+  const watched = await pageFetch(cp, "POST", "/api/v1/market/watchlist/AUG1/toggle", { watched: true });
+  const target = await pageFetch(cp, "POST", "/api/v1/market/alerts", {
+    ticker: "AUG1",
+    target_price: "1800.00",
+    direction: "above",
+    idempotency_key: crypto.randomUUID(),
+  });
+  state.target = target.body;
+  check(
+    watched.status === 200 &&
+      watched.body?.watched === true &&
+      target.status === 201 &&
+      target.body?.status === "active",
+    `the client follows AUG1 (${watched.status}) and sets a price target at 1,800.00 (${target.status} ${target.body?.status})`,
+    [watched.body, target.body],
+  );
   // Client B: verified through the API; the internal-transfer recipient here and the subject of scenario B.
   state.b = await apiOnboard(cp, runId + 1, `e2e-b-${runId}@example.mx`);
   check(true, `client B ${state.b.nombre} verified through the API (CLABE ${state.b.clabe})`);
@@ -463,6 +575,8 @@ try {
   // =========================================================================
   phase("3-client-sees-nothing");
   // =========================================================================
+  // The last deposit's live refresh may still be loading: let it finish, or the reload aborts it.
+  await apiQuiet(cp, "client");
   await cp.reload();
   await cp.getByTestId("vault-available").waitFor();
   await cp.waitForTimeout(1500);
@@ -485,11 +599,462 @@ try {
   const hits = [...vaultText.matchAll(TIP_OFF)].map((m) => m[0]);
   check(hits.length === 0, `dashboard text has no tipping-off words (${hits.join(", ") || "none"})`, hits);
   await shot(cp, "client-dashboard-frozen");
+  // The Vault's Savings plans (migration 0023): the plan, active, its skipped purchase in neutral words.
+  await openTab(cp, "Vault");
+  const planRow = cp.getByTestId("savings-plan").and(cp.locator(`[data-plan-id="${state.plan?.plan_id}"]`));
+  await planRow.waitFor({ timeout: 10_000 }).catch(() => undefined);
+  const plans = await pageFetch(cp, "GET", "/api/v1/market/savings-plans");
+  check(
+    plans.status === 200 &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv|riesgo/i.test(
+        JSON.stringify(plans.body),
+      ),
+    "the client's savings plans from the API carry no AML wording",
+    plans.body,
+  );
+  check(
+    (await planRow.count()) === 1 &&
+      (await planRow.getAttribute("data-status")) === "active" &&
+      (await planRow.getByTestId("savings-plan-last").innerText()).includes("not enough available cash"),
+    "the Vault lists the plan, active, its skipped purchase in neutral words",
+    (await planRow.count()) === 1 ? await planRow.innerText() : "no row",
+  );
+  // The Watchlist (migration 0024): AUG1, not held, with its price target; the reads say nothing either.
+  const watchRow = cp.getByTestId("watchlist-row").and(cp.locator("[data-ticker=AUG1]"));
+  await watchRow.waitFor({ timeout: 10_000 }).catch(() => undefined);
+  const following = {
+    watchlist: await pageFetch(cp, "GET", "/api/v1/market/watchlist"),
+    "price targets": await pageFetch(cp, "GET", "/api/v1/market/alerts"),
+    "order history": await pageFetch(cp, "GET", "/api/v1/market/orders/history"),
+  };
+  for (const [what, read] of Object.entries(following)) {
+    check(
+      read.status === 200 &&
+        !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv|riesgo/i.test(
+          JSON.stringify(read.body),
+        ),
+      `the client's ${what} from the API (${read.status}) carries no AML wording`,
+      read.body,
+    );
+  }
+  check(
+    (await watchRow.count()) === 1 &&
+      (await watchRow.getByTestId("watchlist-row-target").innerText()) === "Rises to $1,800.00",
+    "the Vault's Watchlist lists AUG1 with its price target, as for anyone",
+    (await watchRow.count()) === 1 ? await watchRow.innerText() : "no row",
+  );
+  const vaultHits = await tipOffWords(cp);
+  check(
+    vaultHits.length === 0,
+    `the Vault, its savings plans and watchlist included, has no tipping-off words (${vaultHits.join(", ") || "none"})`,
+    vaultHits,
+  );
+  await shot(cp, "client-vault-plans-frozen");
+  // The Orders page (its history) and the asset's Price alerts card: nothing there either.
+  await cp.getByTestId("vault-order-history").click();
+  await cp.waitForURL("**/dashboard/orders?tab=history");
+  await cp.getByTestId("order-history").waitFor({ timeout: 10_000 }).catch(() => undefined);
+  const ordersHits = await tipOffWords(cp);
+  check(
+    (await cp.getByTestId("order-history").count()) === 1 && ordersHits.length === 0,
+    `the Orders page's history has no tipping-off words (${ordersHits.join(", ") || "none"})`,
+    ordersHits,
+  );
+  await shot(cp, "client-orders-frozen");
+  // The SPEI tracker (roadmap item 17): the client's transfers and clarifications read as anyone's,
+  // the Transfers page and the inspector say nothing, and a clarification still opens (it moves no
+  // money; refusing it would tell).
+  const trackerReads = {
+    transfers: await pageFetch(cp, "GET", "/api/v1/wealth/spei/transfers"),
+    clarifications: await pageFetch(cp, "GET", "/api/v1/wealth/spei/disputes"),
+  };
+  for (const [what, read] of Object.entries(trackerReads)) {
+    check(
+      read.status === 200 &&
+        !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv|riesgo/i.test(
+          JSON.stringify(read.body),
+        ),
+      `the client's SPEI ${what} from the API (${read.status}) carry no AML wording`,
+      read.body,
+    );
+  }
+  check(
+    (trackerReads.transfers.body?.transfers ?? []).some((t) => t.kind === "deposit" && t.status === "settled"),
+    "the deposits made while frozen are in the tracker, settled, like anyone's",
+    trackerReads.transfers.body,
+  );
+  await openTab(cp, "Transfers");
+  const depositRow = cp
+    .getByTestId("transfer-row")
+    .and(cp.locator("[data-direction=incoming][data-status=settled]"))
+    .first();
+  await depositRow.waitFor({ timeout: 10_000 });
+  const transfersHits = await tipOffWords(cp);
+  check(
+    transfersHits.length === 0,
+    `the Transfers page has no tipping-off words (${transfersHits.join(", ") || "none"})`,
+    transfersHits,
+  );
+  await shot(cp, "client-transfers-frozen");
+  await depositRow.click();
+  const inspector = cp.getByTestId("transfer-inspector");
+  await inspector.and(cp.locator("[data-status=ready]")).waitFor({ timeout: 10_000 });
+  await inspector.getByTestId("clarification-start").click();
+  await inspector.getByTestId("clarification-reason").and(cp.locator("[data-reason=not_recognized]")).click();
+  const clarified = await withResponse(
+    cp,
+    (x) => x.url().endsWith("/api/v1/wealth/spei/disputes") && x.request().method() === "POST",
+    () => inspector.getByTestId("clarification-submit").click(),
+  );
+  await inspector.getByTestId("clarification-opened").waitFor({ timeout: 10_000 });
+  state.frozenClarification = await clarified.json().catch(() => null);
+  const inspectorHits = [...(await inspector.innerText()).matchAll(TIP_OFF)].map((m) => m[0]);
+  check(
+    clarified.status() === 201 && inspectorHits.length === 0,
+    `a clarification opens on a deposit as for anyone (${clarified.status()}); the inspector has no tipping-off words (${inspectorHits.join(", ") || "none"})`,
+    inspectorHits,
+  );
+  await shot(cp, "client-clarification-frozen");
+  await cp.keyboard.press("Escape");
+  await inspector.waitFor({ state: "detached" });
+  await cp
+    .getByTestId("transfers-tabs")
+    .getByText(/^Clarifications/)
+    .click();
+  await cp.getByTestId("clarification").first().waitFor({ timeout: 10_000 });
+  const clarificationsHits = await tipOffWords(cp);
+  check(
+    clarificationsHits.length === 0,
+    `the client's clarifications have no tipping-off words (${clarificationsHits.join(", ") || "none"})`,
+    clarificationsHits,
+  );
+  await cp.goto(`${BASE}/dashboard/asset/AUG1`);
+  const targetRow = cp.getByTestId("price-alert").and(cp.locator(`[data-alert-id="${state.target?.alert_id}"]`));
+  await targetRow.waitFor({ timeout: 10_000 }).catch(() => undefined);
+  const assetHits = await tipOffWords(cp);
+  check(
+    (await targetRow.count()) === 1 &&
+      (await targetRow.getAttribute("data-status")) === "active" &&
+      (await cp.getByTestId("watch-toggle").getAttribute("aria-pressed")) === "true" &&
+      assetHits.length === 0,
+    `AUG1's page shows the star and the active target, with no tipping-off words (${assetHits.join(", ") || "none"})`,
+    assetHits,
+  );
+  await shot(cp, "client-price-alerts-frozen");
+  // The Reserve tab on a fresh snapshot (a new client's first proof cuts again,
+  // over every account): the held funds are in the leaf, with the neutral copy,
+  // and the proof still verifies.
+  const cutClient = { email: `e2e-cut-${runId}@example.mx`, password: client.password };
+  const cutReg = await apiCall("POST", "/api/v1/auth/registro", {
+    body: { tipo_persona: "FISICA", nombre: "Corte", apellido_paterno: "Nuevo", email: cutClient.email, password: cutClient.password },
+  });
+  const cutProof = await apiCall("GET", "/api/v1/reserva/prueba", { token: (await apiLogin(cutClient)).token });
+  check(cutReg.status === 201 && cutProof.status === 200, `a fresh reserve snapshot is cut (proof ${cutProof.status})`);
+  const ownProof = await pageFetch(cp, "GET", "/api/v1/reserva/prueba");
+  check(!/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido/i.test(JSON.stringify(ownProof.body ?? {})), "the client's reserve proof carries no AML wording", ownProof.body);
+  await openTab(cp, "Reserve");
+  await cp.getByTestId("leaf-total").waitFor();
+  const holdRow = cp.getByTestId("balance-line").and(cp.locator("[data-key=hold]"));
+  const heldAtCut = Number(ownProof.body?.desglose?.bloqueado ?? 0);
+  check(
+    heldAtCut > 0 ? (await holdRow.innerText()).includes("Funds on hold (still fully backed)") : (await holdRow.count()) === 0,
+    `held funds in the leaf use the neutral hold copy (${ownProof.body?.desglose?.bloqueado ?? "no breakdown"} on hold)`,
+  );
+  await cp.getByTestId("verify-inclusion").click();
+  await cp.getByTestId("proof-verdict").and(cp.locator("[data-status=verified]")).waitFor({ timeout: 20_000 });
+  check(true, "a client with funds on hold still verifies their inclusion in the reserve");
+  const reserveHits = await tipOffWords(cp);
+  check(reserveHits.length === 0, `the Reserve tab has no tipping-off words (${reserveHits.join(", ") || "none"})`, reserveHits);
+  await shot(cp, "client-reserve-held");
+  // The Security tab (migration 0019): the devices, the credentials and the
+  // security log tell a client under review nothing either, on screen or in
+  // what the API answers.
+  await openTab(cp, "Security");
+  await cp.getByTestId("session-row").first().waitFor();
+  await cp.getByTestId("security-event").first().waitFor();
+  // Passkeys and recovery codes (migration 0027) load with the rest.
+  await cp.getByTestId("passkeys-empty").waitFor();
+  await cp.getByTestId("recovery-generate").waitFor();
+  const securityReads = await Promise.all(
+    [
+      "/api/v1/auth/sessions",
+      "/api/v1/auth/security/events",
+      "/api/v1/auth/security/preferences",
+      "/api/v1/auth/passkeys",
+      "/api/v1/auth/recovery-codes",
+      "/api/v1/auth/step-up",
+    ].map((path) => pageFetch(cp, "GET", path)),
+  );
+  check(
+    securityReads.every((r) => r.status === 200) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(securityReads.map((r) => r.body)),
+      ),
+    "the client's sessions, security log, preferences, passkeys, recovery codes and step-up methods carry no AML wording",
+    securityReads.map((r) => r.body),
+  );
+  check(
+    await cp.getByTestId("session-row").first().getByTestId("current-device-badge").isVisible(),
+    "a client with funds on hold still sees their devices, this one marked current",
+  );
+  const securityHits = await tipOffWords(cp);
+  check(securityHits.length === 0, `the Security tab has no tipping-off words (${securityHits.join(", ") || "none"})`, securityHits);
+  await shot(cp, "client-security-frozen");
+  // The Document Inbox and Legal Beneficiaries (migration 0020): the month's
+  // statement shows held funds with the neutral copy only, and neither page,
+  // nor what the API answers, tells a client under review anything.
+  await openTab(cp, "Documents");
+  const statementRow = cp.getByTestId("document-row").and(cp.locator("[data-kind=account_statement]")).first();
+  await statementRow.waitFor();
+  const statementId = await statementRow.getAttribute("data-id");
+  await statementRow.click();
+  const documentViewer = cp.getByTestId("document-viewer");
+  await documentViewer.getByTestId("statement-closing").waitFor();
+  const documentReads = await Promise.all(
+    ["/api/v1/wealth/documentos", `/api/v1/wealth/documentos/${statementId}`, "/api/v1/kyc/beneficiarios"].map((path) =>
+      pageFetch(cp, "GET", path),
+    ),
+  );
+  check(
+    documentReads.every((r) => r.status === 200) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        // The holder's own name is not the bank's wording.
+        JSON.stringify(documentReads.map((r) => r.body), (key, value) => (key === "holder" ? undefined : value)),
+      ),
+    "the client's documents, statement and beneficiaries carry no AML wording",
+    documentReads.map((r) => r.body),
+  );
+  const onHold = documentReads[1].body?.closing_breakdown?.on_hold ?? "0";
+  const statementText = await documentViewer.getByTestId("document-screen").innerText();
+  check(
+    Number(onHold) > 0 ? statementText.includes("Funds on hold (still fully backed)") : !statementText.includes("on hold"),
+    `the statement shows held funds only as "Funds on hold (still fully backed)" (${onHold} on hold)`,
+  );
+  const documentHits = await tipOffWords(cp);
+  check(documentHits.length === 0, `the Documents page and its statement have no tipping-off words (${documentHits.join(", ") || "none"})`, documentHits);
+  await shot(cp, "client-statement-frozen");
+  // The statement as the server's PDF (migration 0033's Download PDF): held funds with the same neutral
+  // words, and nothing else a client under review could read anything into.
+  const [frozenStatementPdf] = await Promise.all([
+    cp.waitForEvent("download"),
+    documentViewer.getByTestId("document-pdf").click(),
+  ]);
+  const frozenStatementBytes = readFileSync(await frozenStatementPdf.path());
+  const frozenStatementText = pdfText(frozenStatementBytes);
+  const frozenStatementHits = [...frozenStatementText.matchAll(TIP_OFF)].map((m) => m[0]);
+  check(
+    frozenStatementBytes.subarray(0, 5).toString() === "%PDF-" &&
+      frozenStatementHits.length === 0 &&
+      !/congel|alerta|cumplimiento|sospech|preventiv|\buif\b|\bpld\b|\baml\b/i.test(frozenStatementText) &&
+      (Number(onHold) > 0
+        ? frozenStatementText.includes("Funds on hold (still fully backed)")
+        : !/on hold/i.test(frozenStatementText)),
+    `the statement's PDF from the server says nothing either: held funds only as "Funds on hold (still fully backed)" (${frozenStatementHits.join(", ") || "no tipping-off words"})`,
+    frozenStatementHits,
+  );
+  await cp.keyboard.press("Escape");
+  await documentViewer.waitFor({ state: "detached" });
+  await openTab(cp, "Beneficiaries");
+  await cp.getByTestId("designation-history").waitFor();
+  const beneficiaryHits = await tipOffWords(cp);
+  check(beneficiaryHits.length === 0, `the Beneficiaries page has no tipping-off words (${beneficiaryHits.join(", ") || "none"})`, beneficiaryHits);
+  await shot(cp, "client-beneficiaries-frozen");
+  // The Tax Center (migration 0021): the summary, the W-8BEN and the
+  // accounting CSV tell a client under review nothing either.
+  await openTab(cp, "Taxes");
+  await cp.getByTestId("tax-summary").waitFor();
+  await cp.getByTestId("w8ben-panel").waitFor();
+  const taxRead = await pageFetch(cp, "GET", "/api/v1/wealth/impuestos");
+  const taxCsv = await cp.evaluate(async (api) => {
+    const token = JSON.parse(sessionStorage.getItem("synthetic-capital-session") ?? "{}")?.state?.token;
+    const r = await fetch(`${api}/api/v1/wealth/impuestos/export.csv`, { headers: { authorization: `Bearer ${token}` } });
+    return { status: r.status, text: await r.text() };
+  }, API);
+  check(
+    taxRead.status === 200 &&
+      taxCsv.status === 200 &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(taxRead.body, (key, value) => (key === "profile" ? undefined : value)) + taxCsv.text,
+      ),
+    "the client's tax summary, W-8BEN and accounting CSV carry no AML wording",
+    { body: taxRead.body, csv: taxCsv.text.slice(0, 400) },
+  );
+  const taxHits = await tipOffWords(cp);
+  check(taxHits.length === 0, `the Tax Center has no tipping-off words (${taxHits.join(", ") || "none"})`, taxHits);
+  await shot(cp, "client-taxes-frozen");
+  // The Constancia de Retenciones (migration 0033): as JSON, on screen and as the server's PDF, the same
+  // as for anyone. The recipient block is the client's own name and address, not the bank's wording.
+  const constanciaRead = await pageFetch(cp, "GET", "/api/v1/wealth/impuestos/constancia");
+  await cp.getByTestId("tax-constancia").click();
+  const frozenConstancia = cp.getByTestId("constancia-viewer");
+  await frozenConstancia.getByTestId("constancia-screen").waitFor();
+  const [frozenConstanciaPdf] = await Promise.all([
+    cp.waitForEvent("download"),
+    frozenConstancia.getByTestId("constancia-pdf").click(),
+  ]);
+  const frozenConstanciaBytes = readFileSync(await frozenConstanciaPdf.path());
+  const frozenConstanciaText = pdfText(frozenConstanciaBytes);
+  const frozenConstanciaHits = [
+    ...frozenConstanciaText.matchAll(TIP_OFF),
+    ...(await frozenConstancia.innerText()).matchAll(TIP_OFF),
+  ].map((m) => m[0]);
+  check(
+    constanciaRead.status === 200 &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(constanciaRead.body, (key, value) => (key === "recipient" ? undefined : value)),
+      ) &&
+      frozenConstanciaBytes.subarray(0, 5).toString() === "%PDF-" &&
+      frozenConstanciaHits.length === 0 &&
+      !/congel|alerta|cumplimiento|sospech|preventiv|\buif\b|\bpld\b|\baml\b/i.test(frozenConstanciaText),
+    `the Constancia, as JSON, on screen and as the server's PDF, carries no AML wording (${frozenConstanciaHits.join(", ") || "no tipping-off words"})`,
+    { hits: frozenConstanciaHits, folio: constanciaRead.body?.folio },
+  );
+  await shot(cp, "client-constancia-frozen");
+  await cp.keyboard.press("Escape");
+  await frozenConstancia.waitFor({ state: "detached" });
+  // The Notification Center (migration 0028): a client with funds on hold
+  // reads their notifications like anyone else, and neither the page nor what
+  // the API answers says why anything was unavailable.
+  const notificationReads = await Promise.all(
+    [
+      "/api/v1/wealth/notifications",
+      "/api/v1/wealth/notifications?category=MARKET",
+      "/api/v1/wealth/notifications?category=TRANSFERS",
+      "/api/v1/wealth/notifications?category=SECURITY",
+    ].map((path) => pageFetch(cp, "GET", path)),
+  );
+  check(
+    notificationReads.every((r) => r.status === 200) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(notificationReads.map((r) => r.body)),
+      ),
+    "the client's notifications, in every category, carry no AML wording",
+    notificationReads.map((r) => r.body.unread),
+  );
+  await cp.goto(`${BASE}/dashboard/notifications`);
+  await cp.getByTestId("notification-center").waitFor();
+  const notificationHits = await tipOffWords(cp);
+  check(
+    notificationHits.length === 0,
+    `the Notification Center has no tipping-off words (${notificationHits.join(", ") || "none"})`,
+    notificationHits,
+  );
+  check(
+    await cp.getByTestId("notification-bell").isVisible(),
+    "a client with funds on hold still has their notification bell",
+  );
+  await shot(cp, "client-notifications-frozen");
+  // The investor profile (migration 0029): a client with funds on hold answers
+  // it like anyone else (it moves no money, and refusing would tell), and
+  // neither the page nor the API says anything about the review.
+  await cp.goto(`${BASE}/dashboard/investor-profile`);
+  await cp.getByTestId("profile-question").first().waitFor();
+  for (const [key, label] of [
+    ["horizon", "In more than 5 years"],
+    ["objective", "Growth over the long term"],
+    ["liquidity", "Less than half"],
+    ["experience", "Regularly: funds and stocks"],
+    ["drawdown", "Hold and wait"],
+  ]) {
+    await cp.locator(`[data-testid=profile-question][data-key=${key}]`).getByText(label, { exact: true }).click();
+  }
+  const profileSaved = cp.waitForResponse(
+    (r) => r.url().includes("/api/v1/kyc/investor-profile") && r.request().method() === "POST",
+  );
+  await cp.getByTestId("profile-save").click();
+  check(
+    (await profileSaved).status() === 201,
+    "a client with funds on hold saves their investor profile like anyone else (201)",
+  );
+  await cp.waitForFunction(
+    () => document.querySelector("[data-testid=profile-seal]")?.getAttribute("data-status") === "verified",
+  );
+  const profileRead = await pageFetch(cp, "GET", "/api/v1/kyc/investor-profile");
+  check(
+    profileRead.status === 200 &&
+      profileRead.body.current?.risk_profile === "GROWTH" &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(profileRead.body),
+      ),
+    "the client's investor profile carries no AML wording",
+    profileRead.body?.current,
+  );
+  const profileHits = await tipOffWords(cp);
+  check(
+    profileHits.length === 0,
+    `the Investor profile page has no tipping-off words, not even "risk" (${profileHits.join(", ") || "none"})`,
+    profileHits,
+  );
+  await shot(cp, "client-investor-profile-frozen");
+  // The activity ledger (migration 0029): the deposits that are on hold show as
+  // deposits, the holds themselves never, and it still adds up to the vault.
+  const activityReads = await Promise.all(
+    ["", "?category=DEPOSITS", "?category=WITHDRAWALS", "?category=TRADES", "?category=YIELD"].map((query) =>
+      pageFetch(cp, "GET", `/api/v1/wealth/activity${query}`),
+    ),
+  );
+  check(
+    activityReads.every((r) => r.status === 200) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|retenci|sospech|uif|preventiv/i.test(
+        JSON.stringify(activityReads.map((r) => r.body)),
+      ),
+    "the client's activity, in every category, carries no AML wording and no hold",
+    activityReads[0].body?.totals,
+  );
+  const frozenVault = (await pageFetch(cp, "GET", "/api/v1/tablero")).body.boveda;
+  const frozenTotals = activityReads[0].body.totals.all;
+  check(
+    toUnits(frozenTotals.inflow) - toUnits(frozenTotals.outflow) ===
+      toUnits(frozenVault.saldo_disponible) +
+        toUnits(frozenVault.saldo_bloqueado) +
+        toUnits(frozenVault.saldo_comprometido ?? "0"),
+    "the activity adds up to the vault's cash, the funds on hold included",
+    { totals: frozenTotals, vault: frozenVault },
+  );
+  await cp.goto(`${BASE}/dashboard/activity`);
+  await cp.getByTestId("activity-row").first().waitFor();
+  const activityHits = await tipOffWords(cp);
+  check(
+    activityHits.length === 0,
+    `the Activity ledger has no tipping-off words (${activityHits.join(", ") || "none"})`,
+    activityHits,
+  );
+  await shot(cp, "client-activity-frozen");
+  // The corporate calendar (migration 0031) moves no money: the market's dates and the client's own
+  // fixed terms read the same with funds on hold, and nothing on it says otherwise.
+  const calendarReads = await Promise.all(
+    ["ALL", "MY_PORTFOLIO"].map((scope) => pageFetch(cp, "GET", `/api/v1/market/corporate-events?scope=${scope}`)),
+  );
+  check(
+    calendarReads.every((r) => r.status === 200 && Array.isArray(r.body?.events) && r.body.events.length > 0) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv/i.test(
+        JSON.stringify(calendarReads.map((r) => r.body)),
+      ),
+    `the client's corporate calendar answers as for anyone (${calendarReads.map((r) => r.body?.events?.length).join(" and ")} events) and carries no AML wording`,
+    calendarReads.map((r) => r.status),
+  );
+  await cp.goto(`${BASE}/dashboard/calendar`);
+  await cp.getByTestId("calendar-event").first().waitFor();
+  const calendarHits = await tipOffWords(cp);
+  check(
+    calendarHits.length === 0,
+    `the Corporate calendar has no tipping-off words (${calendarHits.join(", ") || "none"})`,
+    calendarHits,
+  );
+  await shot(cp, "client-calendar-frozen");
+  // The Vault home (balance, reserve seal, deposit card, chart) must not tip off either.
+  await openTab(cp, "Vault");
+  await cp.getByTestId("vault-total").waitFor();
+  await cp.getByTestId("spei-copy").waitFor();
+  const homeHits = await tipOffWords(cp);
+  check(homeHits.length === 0, `vault home text has no tipping-off words (${homeHits.join(", ") || "none"})`, homeHits);
+  await shot(cp, "client-vault-frozen");
 
   // =========================================================================
   phase("4-client-operations-refused");
   // =========================================================================
   // Invest through the UI.
+  await openTab(cp, "Invest");
   await cp.fill("#bridge-amount", "1000");
   await cp.getByText("182d").click();
   await cp.getByLabel(/no early withdrawal/).check();
@@ -503,9 +1068,58 @@ try {
   await cp.getByText(GENERIC).first().waitFor({ timeout: 5000 }).catch(() => undefined);
   check((await cp.getByText(GENERIC).count()) > 0, "the invest form shows only the constant OPERACION_NO_DISPONIBLE message");
   await shot(cp, "client-invest-refused");
+  // Pesos to dollars (migration 0030): the converter shows the live rate as for anyone (a quote moves no
+  // money), and converting gets the same constant refusal, in the drawer, without a word about why.
+  await openTab(cp, "Account");
+  await cp.getByTestId("account-fx-convert").click();
+  const fxDrawer = cp.getByTestId("fx-drawer");
+  await fxDrawer.getByTestId("fx-quote").waitFor({ timeout: 10_000 });
+  await fxDrawer.getByTestId("fx-amount").fill("100");
+  await fxDrawer.getByTestId("fx-credit").filter({ hasText: "USD" }).waitFor();
+  const fxR = await withResponse(
+    cp,
+    (r) => r.url().endsWith("/api/v1/wealth/fx/convert") && r.request().method() === "POST",
+    () => fxDrawer.getByTestId("fx-confirm").click(),
+  );
+  const fxBody = await fxR.json().catch(() => null);
+  await fxDrawer
+    .getByTestId("fx-error")
+    .waitFor({ timeout: 5000 })
+    .catch(() => undefined);
+  const fxShown = await fxDrawer
+    .getByTestId("fx-error")
+    .innerText()
+    .catch(() => "");
+  check(
+    fxBody?.error?.codigo === "OPERACION_NO_DISPONIBLE" && fxShown.trim() === GENERIC,
+    `converting pesos to dollars answered ${fxR.status()} ${fxBody?.error?.codigo}; the drawer shows only the constant message`,
+    { body: fxBody, shown: fxShown },
+  );
+  const fxHits = await tipOffWords(cp);
+  check(fxHits.length === 0, `the converter has no tipping-off words (${fxHits.join(", ") || "none"})`, fxHits);
+  await shot(cp, "client-fx-refused");
+  await cp.keyboard.press("Escape");
+  await fxDrawer.waitFor({ state: "detached" });
   // Transfer, SPEI send and withdrawal through the API with the client's own session.
   const internalClabe = state.b.clabe;
   const externalClabe = clabeWithCheck("01218000123456789");
+  // Money leaving needs a fresh check first (step-up, migration 0022), asked before any AML rule:
+  // without it any client gets the same 403, and the check itself works and says nothing.
+  const unconfirmed = await pageFetch(cp, "POST", "/api/v1/ifpe/transferencias", {
+    clabe_destino: internalClabe,
+    monto: "100.00",
+    clave_idempotencia: crypto.randomUUID(),
+  });
+  const confirmed = await pageFetch(cp, "POST", "/api/v1/auth/step-up", { password: client.password });
+  check(
+    unconfirmed.status === 403 &&
+      unconfirmed.body?.error?.codigo === "STEP_UP_REQUERIDO" &&
+      confirmed.status === 200 &&
+      confirmed.body?.metodo === "CONTRASENA" &&
+      !/aml|pld|congel|alerta|cumplimiento|retenido|sospech|uif|preventiv|riesgo/i.test(JSON.stringify([unconfirmed.body, confirmed.body])),
+    `without a fresh check a transfer answers ${unconfirmed.status} ${unconfirmed.body?.error?.codigo}; the client confirms like anyone (${confirmed.status}), and neither answer says anything`,
+    [unconfirmed.body, confirmed.body],
+  );
   const attempts = {
     transferencia: await pageFetch(cp, "POST", "/api/v1/ifpe/transferencias", { clabe_destino: internalClabe, monto: "100.00", clave_idempotencia: crypto.randomUUID() }),
     spei: await pageFetch(cp, "POST", "/api/v1/spei/transfer", {
@@ -516,6 +1130,16 @@ try {
     }),
     retiro: await pageFetch(cp, "POST", "/api/v1/ifpe/retiros", { clabe_destino: externalClabe, monto: "100.00", clave_idempotencia: crypto.randomUUID() }),
     inversion: { status: invR.status(), body: invBody },
+    conversion: { status: fxR.status(), body: fxBody },
+    // A new savings plan (migration 0023): refused like everything else, before any purchase.
+    plan: await pageFetch(cp, "POST", "/api/v1/market/order", {
+      ticker: "AUG1",
+      side: "buy",
+      amount: "100.00",
+      idempotency_key: crypto.randomUUID(),
+      order_type: "savings_plan",
+      frequency: "weekly",
+    }),
   };
   state.refusals = attempts;
   for (const [k, v] of Object.entries(attempts)) {
@@ -523,6 +1147,67 @@ try {
   }
   const shapes = new Set(Object.values(attempts).map((v) => JSON.stringify([v.status, v.body])));
   check(shapes.size === 1, "every refused operation gets the identical status and body", [...shapes]);
+  // Stopping purchases moves no money: pausing the existing plan works as for anyone.
+  const paused = await pageFetch(cp, "POST", `/api/v1/market/savings-plans/${state.plan?.plan_id}/pause`);
+  check(
+    paused.status === 200 && paused.body?.status === "paused",
+    `the client under review can still pause a savings plan (${paused.status} ${paused.body?.status})`,
+    paused.body,
+  );
+  // Following and price targets move no money: they work as for anyone (refusing them would tip off).
+  const followingChanges = {
+    unfollow: await pageFetch(cp, "POST", "/api/v1/market/watchlist/AUG1/toggle", { watched: false }),
+    "new target": await pageFetch(cp, "POST", "/api/v1/market/alerts", {
+      ticker: "AUG1",
+      target_price: "1500.00",
+      direction: "below",
+      idempotency_key: crypto.randomUUID(),
+    }),
+    "cancel target": await pageFetch(cp, "POST", `/api/v1/market/alerts/${state.target?.alert_id}/cancel`),
+  };
+  check(
+    followingChanges.unfollow.status === 200 &&
+      followingChanges.unfollow.body?.watched === false &&
+      followingChanges["new target"].status === 201 &&
+      followingChanges["cancel target"].status === 200 &&
+      followingChanges["cancel target"].body?.status === "cancelled" &&
+      !/aml|pld|congel|alerta|cumplimiento|retenido|sospech|uif|preventiv|riesgo|OPERACION_NO_DISPONIBLE/i.test(
+        JSON.stringify(Object.values(followingChanges).map((r) => r.body)),
+      ),
+    `under review the client still unfollows (${followingChanges.unfollow.status}), sets (${followingChanges["new target"].status}) and cancels (${followingChanges["cancel target"].status}) price targets, and nothing says why`,
+    Object.fromEntries(Object.entries(followingChanges).map(([k, v]) => [k, [v.status, v.body]])),
+  );
+  // Linking a bank account in their own name moves none of their money either (the cent leaves the
+  // institution's operating account, migration 0034): it starts as for anyone, and neither the answers
+  // nor the Account page say anything. A CLABE smoke.mjs never links: a CLABE is active for one client
+  // only, and a smoke run that stops before unlinking its own must not fail this check.
+  const linking = await pageFetch(cp, "POST", "/api/v1/wealth/linked-accounts/link", {
+    clabe: clabeWithCheck("63818000001357913"),
+  });
+  const linkedRead = await pageFetch(cp, "GET", "/api/v1/wealth/linked-accounts");
+  check(
+    linking.status === 201 &&
+      linking.body?.verification?.status === "sending" &&
+      linkedRead.status === 200 &&
+      linkedRead.body?.verifications?.some((v) => v.id === linking.body?.verification?.id) &&
+      !/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido|sospech|uif|preventiv|riesgo|OPERACION_NO_DISPONIBLE/i.test(
+        JSON.stringify([linking.body, linkedRead.body]),
+      ),
+    `under review the client still links an account in their name, as anyone (${linking.status} ${linking.body?.verification?.status}), and neither answer says anything`,
+    [linking.status, linking.body, linkedRead.body],
+  );
+  const verificationOnPage = cp.getByTestId("linked-accounts").getByTestId("verification-row");
+  await verificationOnPage
+    .first()
+    .waitFor({ timeout: 10_000 })
+    .catch(() => undefined);
+  const linkedHits = await tipOffWords(cp);
+  check(
+    (await verificationOnPage.count()) === 1 && linkedHits.length === 0,
+    `the Account page shows the verification as for anyone, with no tipping-off words (${linkedHits.join(", ") || "none"})`,
+    linkedHits,
+  );
+  await shot(cp, "client-linked-accounts-frozen");
 
   // =========================================================================
   phase("5-officer1-console");
@@ -682,14 +1367,45 @@ try {
   await shot(cp, "cliente-admin-blocked");
   const cliAml = await pageFetch(cp, "GET", "/api/v1/aml/alertas");
   check(cliAml.status === 403, `CLIENTE GET /aml/alertas answered ${cliAml.status}`);
-  await cp.goto(`${BASE}/dashboard`);
+  const beforeOpsClient = traffic.length;
+  await cp.goto(`${BASE}/admin/operaciones`);
+  await cp.waitForURL("**/dashboard", { timeout: 15_000 }).catch(() => undefined);
+  check(
+    new URL(cp.url()).pathname === "/dashboard",
+    `CLIENTE opening /admin/operaciones is sent to their dashboard (at ${new URL(cp.url()).pathname})`,
+  );
+  check(
+    !traffic.slice(beforeOpsClient).some((e) => e.label === "client" && e.path.startsWith("/api/v1/operaciones")),
+    "CLIENTE page makes no /operaciones request",
+  );
+  const cliOps = await pageFetch(cp, "GET", "/api/v1/operaciones/kyc/pendientes");
+  check(cliOps.status === 403, `CLIENTE GET /operaciones/kyc/pendientes answered ${cliOps.status}`);
+  // A compliance officer opening it is sent to the compliance console.
+  const beforeOpsOfficer = traffic.length;
+  await o1.goto(`${BASE}/admin/operaciones`);
+  await o1.waitForURL("**/admin/aml", { timeout: 15_000 }).catch(() => undefined);
+  check(
+    new URL(o1.url()).pathname === "/admin/aml",
+    `officer 1 opening /admin/operaciones is sent to the compliance console (at ${new URL(o1.url()).pathname})`,
+  );
+  check(
+    !traffic.slice(beforeOpsOfficer).some((e) => e.label === "officer1" && e.path.startsWith("/api/v1/operaciones")),
+    "officer 1's page makes no /operaciones request",
+  );
+  const offOps = await pageFetch(o1, "GET", "/api/v1/operaciones/spei/aclaraciones");
+  check(offOps.status === 403, `CUMPLIMIENTO GET /operaciones/spei/aclaraciones answered ${offOps.status}`);
+  await cp.goto(`${BASE}/dashboard/account`);
   await cp.getByTestId("vault-available").waitFor();
 
   const opCtx = await newContext("operator");
   const op = await opCtx.newPage();
   await uiLogin(op, OPERATOR);
-  await op.waitForTimeout(2500);
-  check(new URL(op.url()).pathname !== "/admin/aml", `OPERADOR sign-in does not reach the console (at ${new URL(op.url()).pathname})`);
+  await op.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
+  check(
+    new URL(op.url()).pathname === "/admin/operaciones",
+    `OPERADOR sign-in lands on the operations console (at ${new URL(op.url()).pathname})`,
+  );
+  await apiQuiet(op, "operator");
   const opSession = await apiLogin(OPERATOR);
   await op.evaluate((s) => {
     sessionStorage.setItem(
@@ -701,10 +1417,300 @@ try {
   await op.goto(`${BASE}/admin/aml`);
   await op.getByText("This console is for compliance officers and auditors.").waitFor({ timeout: 10_000 }).catch(() => undefined);
   check((await op.getByText("This console is for compliance officers and auditors.").count()) > 0, "OPERADOR session opening /admin/aml gets the staff-only notice");
+  check((await op.getByRole("link", { name: "Open the operations console" }).count()) === 1, "the notice points the operator to their own console");
   check(!traffic.slice(beforeOp).some((e) => e.label === "operator" && e.path.startsWith("/api/v1/aml")), "OPERADOR page makes no /aml request");
   await shot(op, "operador-admin-blocked");
   const opAml = await pageFetch(op, "GET", "/api/v1/aml/resumen");
   check(opAml.status === 403, `OPERADOR GET /aml/resumen answered ${opAml.status}`);
+
+  // =========================================================================
+  phase("7b-operations-console");
+  // =========================================================================
+  // Two clients declare being politically exposed: the database sends both files to an operator.
+  state.pepA = await apiOnboard(op, runId + 2, `e2e-pep-a-${runId}@example.mx`, { pep: true });
+  state.pepB = await apiOnboard(op, runId + 3, `e2e-pep-b-${runId}@example.mx`, { pep: true });
+  const opToken = opSession.token;
+  const beforeOps = traffic.length;
+  await op.goto(`${BASE}/admin/operaciones`);
+  const kycRow = (id) => op.getByTestId("ops-kyc-row").and(op.locator(`[data-cliente-id="${id}"]`));
+  await kycRow(state.pepA.id)
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  check(
+    (await kycRow(state.pepA.id).count()) === 1 && (await kycRow(state.pepB.id).count()) === 1,
+    "both declared-PEP files are in the operator's KYC queue",
+  );
+  const pepTile = Number(await op.getByTestId("ops-stat-pep").textContent());
+  check(pepTile >= 2, `the summary counts the declared-PEP files (${pepTile})`);
+  await shot(op, "ops-kyc-queue");
+
+  // A: the case file shows the declaration first; for a declared PEP the tier is High and cannot be lowered.
+  await kycRow(state.pepA.id).getByTestId("ops-kyc-open").click();
+  const caseA = op
+    .getByTestId("ops-kyc-case")
+    .and(op.locator(`[data-cliente-id="${state.pepA.id}"][data-estado=EN_REVISION]`));
+  await caseA
+    .getByTestId("ops-kyc-provider")
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  check(
+    (await caseA.getByTestId("ops-kyc-pep-banner").count()) === 1,
+    "the case file opens with the client's PEP declaration on top",
+  );
+  check(
+    new URL(op.url()).searchParams.get("expediente") === state.pepA.id,
+    `the open file is in the URL (${op.url()})`,
+  );
+  await apiQuiet(op, "operator");
+  const caseRead = lastResponse(
+    (e) => e.label === "operator" && e.method === "GET" && e.path === `/api/v1/operaciones/kyc/${state.pepA.id}`,
+  );
+  check(
+    caseRead?.status === 200 &&
+      !/nivel_riesgo|es_pep|alerta|congel|cumplimiento|uif|sospech|preventiv/i.test(JSON.stringify(caseRead?.resBody)),
+    `the operator's case file carries no compliance determination (${caseRead?.status})`,
+    caseRead?.resBody,
+  );
+  await shot(op, "ops-kyc-case-pep");
+  await op.getByTestId("ops-kyc-mode-approve").click();
+  const highTier = op.getByRole("radio", { name: /^High/ });
+  const lowTier = op.getByRole("radio", { name: /^Low/ });
+  check(
+    (await highTier.isChecked()) && (await lowTier.isDisabled()),
+    "a declared PEP gets the High tier, which cannot be lowered",
+  );
+  await op.getByTestId("ops-kyc-approve").click();
+  await op.getByTestId("ops-kyc-confirm").waitFor({ timeout: 5_000 });
+  await shot(op, "ops-kyc-approve-confirm");
+  const approved = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/kyc/${state.pepA.id}`) && x.request().method() === "POST",
+    () => op.getByTestId("ops-kyc-confirm-button").click(),
+  );
+  const approvedBody = approved.request().postDataJSON();
+  check(
+    approved.status() === 200 &&
+      approvedBody?.estatus_kyc === "VERIFICADO" &&
+      approvedBody?.nivel_riesgo_pld === "ALTO" &&
+      typeof approvedBody?.verificacion_id === "string",
+    `the operator approves A with the High tier (${approved.status()} ${JSON.stringify(approvedBody)})`,
+  );
+  await op
+    .getByTestId("ops-notice")
+    .waitFor({ timeout: 10_000 })
+    .catch(() => undefined);
+  await kycRow(state.pepA.id)
+    .waitFor({ state: "detached", timeout: 15_000 })
+    .catch(() => undefined);
+  check((await kycRow(state.pepA.id).count()) === 0, "a decided file leaves the queue");
+  const meA = await apiCall("GET", "/api/v1/yo", { token: state.pepA.token });
+  check(meA.body?.estatus_kyc === "VERIFICADO", `client A is verified (${meA.body?.estatus_kyc})`);
+
+  // B: a reason that would tip the client off is refused by the database, and by the console as it is typed.
+  const reasonProbe = await apiCall("POST", `/api/v1/operaciones/kyc/${state.pepB.id}`, {
+    token: opToken,
+    body: { estatus_kyc: "RECHAZADO", motivo: "Rechazado por revisión de cumplimiento PLD." },
+  });
+  check(
+    reasonProbe.status === 422 && reasonProbe.body?.error?.codigo === "KYC_MOTIVO",
+    `the database refuses a rejection reason that names compliance (${reasonProbe.status} ${reasonProbe.body?.error?.codigo})`,
+  );
+  // Risk 56 (migration 0033): the database's rule is now the console's whole list.
+  const widerReasons = [];
+  for (const motivo of [
+    "Rechazado por sospecha de lavado de dinero.",
+    "Rechazado por monitoreo transaccional.",
+    "Rechazado por coincidencia en la lista OFAC.",
+  ]) {
+    const r = await apiCall("POST", `/api/v1/operaciones/kyc/${state.pepB.id}`, {
+      token: opToken,
+      body: { estatus_kyc: "RECHAZADO", motivo },
+    });
+    widerReasons.push(`${r.status} ${r.body?.error?.codigo}`);
+  }
+  check(
+    widerReasons.every((r) => r === "422 KYC_MOTIVO"),
+    `since 0033 the database refuses a reason naming laundering, monitoring or OFAC too (${[...new Set(widerReasons)].join(", ")})`,
+    widerReasons,
+  );
+  await kycRow(state.pepB.id).getByTestId("ops-kyc-open").click();
+  await op
+    .getByTestId("ops-kyc-case")
+    .and(op.locator(`[data-cliente-id="${state.pepB.id}"][data-estado=EN_REVISION]`))
+    .getByTestId("ops-kyc-provider")
+    .waitFor({ timeout: 15_000 });
+  await op.getByTestId("ops-kyc-mode-reject").click();
+  const opPosts = () => traffic.filter((e) => e.label === "operator" && e.method === "POST").length;
+  const postsBeforeReject = opPosts();
+  await op.getByTestId("ops-kyc-reason").fill("Your file is under compliance review for AML reasons.");
+  const reasonError =
+    (await op
+      .getByTestId("ops-kyc-reason-error")
+      .textContent()
+      .catch(() => null)) ?? "";
+  check(
+    /Remove/.test(reasonError) && /AML/.test(reasonError) && (await op.getByTestId("ops-kyc-reject").isDisabled()),
+    `a tipping-off reason is flagged as it is typed and cannot be sent (${reasonError})`,
+  );
+  await shot(op, "ops-kyc-reject-tipoff");
+  await op.getByRole("button", { name: "Unreadable INE" }).click();
+  const reasonText = await op.getByTestId("ops-kyc-reason").inputValue();
+  await op.getByTestId("ops-kyc-reject").click();
+  await op.getByTestId("ops-kyc-confirm").waitFor({ timeout: 5_000 });
+  const rejected = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/kyc/${state.pepB.id}`) && x.request().method() === "POST",
+    () => op.getByTestId("ops-kyc-confirm-button").click(),
+  );
+  check(
+    rejected.status() === 200 &&
+      rejected.request().postDataJSON()?.motivo === reasonText &&
+      opPosts() === postsBeforeReject + 1,
+    `B is rejected with the neutral reason, the only POST sent (${rejected.status()})`,
+  );
+  const fileB = await apiCall("GET", "/api/v1/kyc/expediente", { token: state.pepB.token });
+  check(
+    fileB.body?.estado_kyc === "RECHAZADO" &&
+      fileB.body?.motivo_rechazo === reasonText &&
+      [...reasonText.matchAll(TIP_OFF)].length === 0,
+    `client B reads the neutral reason (${fileB.body?.estado_kyc}: ${fileB.body?.motivo_rechazo})`,
+  );
+
+  // The SPEI desk: the clarification the frozen client opened in phase 3 reads as anyone's.
+  const frozenKey = state.frozenClarification?.tracking_key;
+  await op.getByTestId("ops-tab-aclaraciones").click();
+  await op.waitForURL(/tab=aclaraciones/, { timeout: 10_000 }).catch(() => undefined);
+  const deskRow = op.getByTestId("ops-clarification-row").and(op.locator(`[data-clave="${frozenKey}"]`));
+  await deskRow.waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check((await deskRow.count()) === 1, `the frozen client's clarification is on the desk (${frozenKey})`);
+  await shot(op, "ops-clarifications-desk");
+  await deskRow.getByTestId("ops-clarification-open").click();
+  const opsCase = op.getByTestId("ops-clarification-case");
+  await opsCase.and(op.locator("[data-estado=ABIERTA]")).waitFor({ timeout: 15_000 });
+  const caseId = await opsCase.getAttribute("data-id");
+  const OPS_LEAK =
+    /\b(frozen|freez\w*|congel\w*|alerts?|alerta\w*|suspicious|sospech\w*|UIF|PLD|AML|restrict\w*|preventiv\w*|retenid\w*|compliance)\b/gi;
+  await apiQuiet(op, "operator");
+  const caseLeaks = [...(await opsCase.innerText()).matchAll(OPS_LEAK)].map((m) => m[0]);
+  const clarificationRead = lastResponse(
+    (e) => e.label === "operator" && e.method === "GET" && e.path === `/api/v1/operaciones/spei/aclaraciones/${caseId}`,
+  );
+  check(
+    caseLeaks.length === 0 &&
+      !/aml|pld|alerta|cumplimiento|uif|sospech|congel|preventiv|riesgo|retenid/i.test(
+        JSON.stringify(clarificationRead?.resBody),
+      ),
+    `the operator's view of the frozen client's clarification says nothing of the freeze (${caseLeaks.join(", ") || "none"})`,
+    caseLeaks,
+  );
+  await shot(op, "ops-clarification-case");
+  const started = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/spei/aclaraciones/${caseId}`) && x.request().method() === "POST",
+    () => op.getByTestId("ops-clarification-start").click(),
+  );
+  await opsCase
+    .and(op.locator("[data-estado=EN_REVISION]"))
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  const trailText =
+    (await op
+      .getByTestId("ops-clarification-trail")
+      .innerText()
+      .catch(() => "")) ?? "";
+  check(
+    started.status() === 200 && /operador@synthetic\.mx/.test(trailText),
+    `the review starts with the operator's email on the staff trail (${started.status()})`,
+  );
+  await op.getByRole("radio", { name: /^Resolved/ }).check();
+  await op.getByTestId("ops-clarification-note").fill("Your transfer was frozen during a compliance review.");
+  const noteError =
+    (await op
+      .getByTestId("ops-clarification-note-error")
+      .textContent()
+      .catch(() => null)) ?? "";
+  check(
+    /Remove/.test(noteError) &&
+      /frozen/.test(noteError) &&
+      (await op.getByTestId("ops-clarification-close").isDisabled()),
+    `a tipping-off note is flagged as it is typed and cannot be sent (${noteError})`,
+  );
+  await shot(op, "ops-clarification-note-tipoff");
+  const noteProbe = await apiCall("POST", `/api/v1/operaciones/spei/aclaraciones/${caseId}`, {
+    token: opToken,
+    body: { estado: "RESUELTA", nota: "Se retuvo por una alerta de cumplimiento." },
+  });
+  check(
+    noteProbe.status === 422 && noteProbe.body?.error?.codigo === "ACLARACION_NOTA",
+    `the database refuses a note that names compliance (${noteProbe.status} ${noteProbe.body?.error?.codigo})`,
+  );
+  // Risk 56 (migration 0033): until then only the console refused these; now the database does, each one.
+  const widerNotes = [];
+  for (const nota of [
+    "Revisamos un posible lavado de dinero.",
+    "Recursos de procedencia ilícita descartados.",
+    "Descartamos financiamiento al terrorismo.",
+    "Revisada contra las listas de sanciones.",
+    "Validada contra la lista OFAC.",
+    "Validada contra la LPB del banco.",
+    "Detectada por el monitoreo transaccional.",
+    "La cuenta tiene restricciones vigentes.",
+  ]) {
+    const r = await apiCall("POST", `/api/v1/operaciones/spei/aclaraciones/${caseId}`, {
+      token: opToken,
+      body: { estado: "RESUELTA", nota },
+    });
+    widerNotes.push(`${r.status} ${r.body?.error?.codigo}`);
+  }
+  check(
+    widerNotes.every((r) => r === "422 ACLARACION_NOTA"),
+    `since 0033 (risk 56) the database refuses each of the console's other terms in a note: lavado, ilícito, terrorismo, sanciones, OFAC, LPB, monitoreo, restricciones (${[...new Set(widerNotes)].join(", ")})`,
+    widerNotes,
+  );
+  const neutralNote =
+    "We confirmed the details of this deposit with the sending bank; they match the transfer's CEP receipt.";
+  await op.getByTestId("ops-clarification-note").fill(neutralNote);
+  check(await op.getByTestId("ops-clarification-close").isEnabled(), "a neutral note can be sent");
+  await op.getByTestId("ops-clarification-close").click();
+  await op.getByTestId("ops-clarification-confirm").waitFor({ timeout: 5_000 });
+  const closedCase = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/spei/aclaraciones/${caseId}`) && x.request().method() === "POST",
+    () => op.getByTestId("ops-clarification-confirm-button").click(),
+  );
+  check(closedCase.status() === 200, `the clarification is resolved (${closedCase.status()})`);
+  await op
+    .getByTestId("ops-notice")
+    .waitFor({ timeout: 10_000 })
+    .catch(() => undefined);
+  const clientSide = await pageFetch(cp, "GET", "/api/v1/wealth/spei/disputes");
+  const resolved = (clientSide.body?.clarifications ?? []).find((c) => c.clarification_id === caseId);
+  check(
+    resolved?.status === "resolved" && resolved?.resolution_note === neutralNote,
+    `the client reads the clarification resolved with the operator's note (${resolved?.status})`,
+    resolved,
+  );
+  // A closed clarification opens from its link, read-only.
+  await op.goto(`${BASE}/admin/operaciones?tab=aclaraciones&aclaracion=${caseId}`);
+  await op
+    .getByTestId("ops-clarification-closed")
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  check(
+    (
+      (await op
+        .getByTestId("ops-clarification-closed")
+        .textContent()
+        .catch(() => null)) ?? ""
+    ).includes(neutralNote) && (await op.getByTestId("ops-clarification-start").count()) === 0,
+    "a closed clarification opens from its link, read-only, with the note",
+  );
+  await shot(op, "ops-clarification-closed");
+  check(
+    !traffic.slice(beforeOps).some((e) => e.label === "operator" && e.path.startsWith("/api/v1/aml")),
+    "the operations console makes no /aml request",
+  );
+  await op.keyboard.press("Escape");
 
   // =========================================================================
   phase("8-officer2-approves");
@@ -742,12 +1748,14 @@ try {
   // =========================================================================
   phase("9-client-operates-again");
   // =========================================================================
+  await apiQuiet(cp, "client");
   await cp.reload();
   await cp.getByTestId("vault-available").waitFor();
   await cp.waitForTimeout(1500);
   const tab2 = lastResponse((e) => e.label === "client" && e.path === "/api/v1/tablero" && e.status === 200);
   check(/^0(\.0+)?$/.test(tab2?.resBody?.boveda?.saldo_bloqueado ?? "x"), `held funds released (saldo_bloqueado ${tab2?.resBody?.boveda?.saldo_bloqueado})`);
   check((await cp.getByText(/on hold \(still fully backed\)/).count()) === 0, "no hold line on the vault after release");
+  await openTab(cp, "Invest");
   await cp.fill("#bridge-amount", "1000");
   await cp.getByText("182d").click();
   await cp.getByLabel(/no early withdrawal/).check();
@@ -756,12 +1764,22 @@ try {
   );
   check(inv2R.status() === 201, `invest after the approval answered ${inv2R.status()}`, await inv2R.json().catch(() => null));
   await cp.getByText(/Contract #\d+ created/).waitFor({ timeout: 10_000 }).catch(() => undefined);
+  // A fresh check again (the first one may have run out), then the transfer goes through.
+  const confirmedAgain = await pageFetch(cp, "POST", "/api/v1/auth/step-up", { password: client.password });
+  check(confirmedAgain.status === 200, `the client confirms it's them again (${confirmedAgain.status})`, confirmedAgain.body);
   const tr2 = await pageFetch(cp, "POST", "/api/v1/ifpe/transferencias", { clabe_destino: internalClabe, monto: "100.00", clave_idempotencia: crypto.randomUUID() });
-  check(tr2.body?.error?.codigo !== "OPERACION_NO_DISPONIBLE", `transfer after the approval answered ${tr2.status} ${tr2.body?.error?.codigo ?? "ok"}`, tr2.body);
-  const ledgerText = await cp.locator("main").innerText();
-  const hits2 = [...ledgerText.matchAll(TIP_OFF)].map((m) => m[0]);
+  check(tr2.status === 201 && tr2.body?.error?.codigo === undefined, `transfer after the approval answered ${tr2.status} ${tr2.body?.error?.codigo ?? "ok"}`, tr2.body);
+  // The ledger (Account) and the Vault home, after it all.
+  await openTab(cp, "Account");
+  await cp.getByTestId("vault-available").waitFor();
+  await cp.locator("tbody tr").first().waitFor();
+  const hits2 = await tipOffWords(cp);
   check(hits2.length === 0, `dashboard after release has no tipping-off words (${hits2.join(", ") || "none"})`);
   await shot(cp, "client-dashboard-released");
+  await openTab(cp, "Vault");
+  await cp.getByTestId("vault-total").waitFor();
+  const homeHits2 = await tipOffWords(cp);
+  check(homeHits2.length === 0, `vault home after release has no tipping-off words (${homeHits2.join(", ") || "none"})`, homeHits2);
 
   // =========================================================================
   phase("10-new-alert-reaches-open-console");
@@ -834,6 +1852,8 @@ try {
     // Client B, now frozen: a deposit is held, an SPEI send is refused with the constant error.
     const dep = await apiCall("POST", "/api/v1/ifpe/depositos/simulados", { token: B.token, body: { monto: "5000.00", clave_idempotencia: crypto.randomUUID() } });
     check(dep.status === 201, `frozen client B deposit answered ${dep.status}`);
+    const bConfirmed = await apiCall("POST", "/api/v1/auth/step-up", { token: B.token, body: { password: client.password } });
+    check(bConfirmed.status === 200, `frozen client B confirms it's them before sending (${bConfirmed.status})`, bConfirmed.body);
     const sp = await apiCall("POST", "/api/v1/spei/transfer", {
       token: B.token,
       body: { clabe_destino: clabeWithCheck("01218000123456789"), beneficiario_nombre: "Proveedor Externo SA", monto: "10.00", clave_idempotencia: crypto.randomUUID() },

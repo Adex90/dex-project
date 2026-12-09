@@ -7,9 +7,9 @@ import { HashText, Money, formatDate } from "@/components/ui/data";
 import { Alert, Badge, Button, Card, CardHeader, Skeleton, Stat, type Tone } from "@/components/ui/primitives";
 import { describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
-import type { ContratoMutuo, EstadoMutuo, Posicion } from "@/lib/api/types";
+import type { ContratoMutuo, EstadoMutuo, IsrContrato, Posicion } from "@/lib/api/types";
 import { daysBetween, todayUtc } from "@/lib/dates";
-import { addUnits, formatRate, interestAct360 } from "@/lib/decimal";
+import { addUnits, formatMoneyExact, formatRate, interestAct360 } from "@/lib/decimal";
 
 const STATUS: Record<EstadoMutuo, { label: string; tone: Tone }> = {
   VIGENTE: { label: "Active", tone: "info" },
@@ -39,6 +39,10 @@ export function SofomCard({
     () => (active.length ? addUnits(...active.map((c) => accrued(c, today))) : "0"),
     [active, today],
   );
+  const isrByContract = useMemo(
+    () => new Map((position?.isr_contratos ?? []).map((i) => [i.contrato_id, i])),
+    [position],
+  );
 
   return (
     <Card className="flex flex-col" aria-labelledby="sofom-title">
@@ -62,7 +66,20 @@ export function SofomCard({
               </dd>
             </div>
             <Stat label="Accrued to date" value={<Money value={accruedTotal} />} hint="ACT/360, simple interest" />
-            <Stat label="Interest at maturity" value={<Money value={position.intereses_por_recibir} />} />
+            <Stat
+              label="Net interest at maturity"
+              value={
+                <span data-testid="sofom-net-interest">
+                  <Money value={position.intereses_netos_por_recibir} decimals="exact" />
+                </span>
+              }
+              hint={
+                <span data-testid="sofom-isr-projection">
+                  {formatMoneyExact(position.intereses_por_recibir)} gross · ISR{" "}
+                  {formatMoneyExact(position.isr_al_vencimiento)} withheld at payment
+                </span>
+              }
+            />
           </dl>
 
           {position.contratos.length === 0 ? (
@@ -77,7 +94,14 @@ export function SofomCard({
           ) : (
             <ul className="divide-y divide-border rounded-lg border border-border">
               {position.contratos.map((c) => (
-                <ContractRow key={c.id} contract={c} today={today} token={token} onChanged={onChanged} />
+                <ContractRow
+                  key={c.id}
+                  contract={c}
+                  isr={isrByContract.get(c.id) ?? null}
+                  today={today}
+                  token={token}
+                  onChanged={onChanged}
+                />
               ))}
             </ul>
           )}
@@ -94,11 +118,14 @@ export function SofomCard({
 
 function ContractRow({
   contract: c,
+  isr,
   today,
   token,
   onChanged,
 }: {
   contract: ContratoMutuo;
+  /** The ISR on its interest: withheld (settled) or projected (active). */
+  isr: IsrContrato | null;
   today: string;
   token: string;
   onChanged: () => Promise<void>;
@@ -147,14 +174,14 @@ function ContractRow({
       {c.estado === "VIGENTE" ? (
         <div>
           <div
-            className="h-1.5 overflow-hidden rounded-full bg-surface-2"
+            className="h-1.5 overflow-hidden rounded-sm bg-surface-2"
             role="progressbar"
             aria-valuenow={progress}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-label={`Contract ${c.folio} term elapsed`}
           >
-            <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progress}%` }} />
+            <div className="h-full rounded-sm bg-accent transition-all" style={{ width: `${progress}%` }} />
           </div>
           <div className="mt-1.5 flex justify-between text-[11px] text-muted">
             <span>{formatDate(c.fecha_inicio)}</span>
@@ -165,7 +192,19 @@ function ContractRow({
       ) : (
         <p className="text-[11px] text-muted">
           {formatDate(c.fecha_inicio)} → {formatDate(c.fecha_vencimiento)}
-          {c.estado === "LIQUIDADO" ? <> · interest paid <Money value={c.interes_pagado} /></> : null}
+          {c.estado === "LIQUIDADO" ? (
+            <span data-testid="sofom-settled-interest">
+              {" "}
+              · interest paid <Money value={c.interes_pagado} decimals="exact" />
+              {isr && !isr.proyectado ? (
+                <>
+                  {" "}
+                  · ISR withheld <Money value={isr.isr} decimals="exact" /> · net{" "}
+                  <Money value={isr.interes_neto} decimals="exact" />
+                </>
+              ) : null}
+            </span>
+          ) : null}
         </p>
       )}
       <div className="flex items-center gap-1.5 text-[11px] text-muted">

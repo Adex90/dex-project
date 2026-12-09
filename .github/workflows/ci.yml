@@ -801,6 +801,50 @@ jobs:
             expect: "tests/db/0010_auth_mfa.sql: todas las pruebas pasaron (ROLLBACK)"
           - suite: 0011_rls_por_cliente
             expect: "tests/db/0011_rls_por_cliente.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0012_boveda_tiempo_real
+            expect: "tests/db/0012_boveda_tiempo_real.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0013_mercado_valores
+            expect: "tests/db/0013_mercado_valores.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0015_ordenes_avanzadas
+            expect: "tests/db/0015_ordenes_avanzadas.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0016_cuentas_vinculadas
+            expect: "tests/db/0016_cuentas_vinculadas.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0017_kyc_declaraciones
+            expect: "tests/db/0017_kyc_declaraciones.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0018_reserva_posiciones
+            expect: "tests/db/0018_reserva_posiciones.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0019_sesiones_seguridad
+            expect: "tests/db/0019_sesiones_seguridad.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0020_beneficiarios
+            expect: "tests/db/0020_beneficiarios.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0021_centro_fiscal
+            expect: "tests/db/0021_centro_fiscal.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0022_verificacion_reforzada
+            expect: "tests/db/0022_verificacion_reforzada.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0023_planes_ahorro
+            expect: "tests/db/0023_planes_ahorro.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0024_seguimiento_alertas
+            expect: "tests/db/0024_seguimiento_alertas.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0025_aclaraciones_spei
+            expect: "tests/db/0025_aclaraciones_spei.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0026_avisos_spei
+            expect: "tests/db/0026_avisos_spei.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0027_llaves_acceso_recuperacion
+            expect: "tests/db/0027_llaves_acceso_recuperacion.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0028_centro_notificaciones
+            expect: "tests/db/0028_centro_notificaciones.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0029_perfil_inversionista_actividad
+            expect: "tests/db/0029_perfil_inversionista_actividad.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0030_divisas_usd
+            expect: "tests/db/0030_divisas_usd.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0031_eventos_corporativos
+            expect: "tests/db/0031_eventos_corporativos.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0032_consola_operaciones
+            expect: "tests/db/0032_consola_operaciones.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0033_retencion_isr_nota_neutral
+            expect: "tests/db/0033_retencion_isr_nota_neutral.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0034_verificacion_clabe
+            expect: "tests/db/0034_verificacion_clabe.sql: todas las pruebas pasaron (ROLLBACK)"
     services:
       postgres:
         image: postgres:16
@@ -998,7 +1042,7 @@ jobs:
           SKIP_FRONTEND_BUILD: "1"
         run: e2e/aml-stack.sh start
 
-      - name: Smoke test (sign-up, KYC onboarding, deposit, investment, Proof of Reserve)
+      - name: Smoke test (sign-up, KYC onboarding, deposit, investment, Proof of Reserve, Discover, trading)
         working-directory: frontend
         timeout-minutes: 10
         run: node e2e/smoke.mjs "${E2E_OUT}/smoke"

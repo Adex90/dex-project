@@ -1,4 +1,30 @@
-import { request } from "./client";
+import { passwordChangeBody } from "@/lib/security";
+import { stepUpBody } from "@/lib/step-up";
+import type { OrderRequest, PlanAction, PriceAlertRequest } from "@/types/market";
+import type { DesignationRequest } from "@/types/beneficiaries";
+import type { AssertionJSON, RegistrationJSON } from "@/types/passkeys";
+import type { InactivityMinutes, PasswordChange } from "@/types/security";
+import type { StepUpCredential } from "@/types/step-up";
+import type { W8benCertification } from "@/types/taxes";
+import type { CalendarScope } from "@/types/calendar";
+import type { FxConvertRequest } from "@/types/fx";
+import { ACTIVITY_PAGE } from "@/lib/activity";
+import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
+import type { ActivityFilter } from "@/types/activity";
+import type { InvestorProfileAnswers } from "@/types/investor-profile";
+import type { MarkReadRequest, NotificationCategory } from "@/types/notifications";
+import type {
+  AclaracionEnCola,
+  CambioAclaracionInput,
+  CasoAclaracion,
+  CasoKyc,
+  DictamenKycInput,
+  ExpedienteEnRevision,
+} from "@/types/operations";
+import type { SpeiClarificationRequest } from "@/types/transfers";
+import type { LinkAccountRequest, WithdrawalRequest } from "@/types/wealth";
+
+import { request, requestFile, requestText } from "./client";
 import type {
   AmlAlertsQuery,
   Cliente,
@@ -50,16 +76,70 @@ import type {
 } from "./types";
 
 const AML = "/api/v1/aml";
+const OPS = "/api/v1/operaciones";
+/** Orders per page of the order history (the backend allows 1 to 100). */
+export const ORDER_HISTORY_PAGE = 25;
 
 /** One function per backend route used by the client app (see backend/src/routes). */
 export const api = {
-  register: (input: RegistroInput) => request<RegistroRespuesta>("/api/v1/auth/registro", { method: "POST", body: input }),
+  register: (input: RegistroInput) =>
+    request<RegistroRespuesta>("/api/v1/auth/registro", { method: "POST", body: input }),
 
   login: (email: string, password: string) =>
     request<ResultadoLogin>("/api/v1/auth/login", { method: "POST", body: { email, password } }),
 
-  verifyMfa: (tokenMfa: string, codigo: string) =>
-    request<ResultadoLogin>("/api/v1/auth/verify-mfa", { method: "POST", body: { token_mfa: tokenMfa, codigo } }),
+  /** The sign-in's second step: the authenticator code, or a recovery code (migration 0027). */
+  verifyMfa: (tokenMfa: string, second: { code: string } | { recoveryCode: string }) =>
+    request<ResultadoLogin>("/api/v1/auth/verify-mfa", {
+      method: "POST",
+      body:
+        "code" in second
+          ? { token_mfa: tokenMfa, codigo: second.code }
+          : { token_mfa: tokenMfa, codigo_recuperacion: second.recoveryCode },
+    }),
+
+  // Passkeys and recovery codes (migration 0027). Each ceremony is validated
+  // with `parseCeremony` before its options reach `navigator.credentials`.
+
+  /** Opens a passkey sign-in (no email: the device offers the passkeys it holds for this site). */
+  passkeySignInStart: () => request<unknown>("/api/v1/auth/passkeys/login/start", { method: "POST", body: {} }),
+
+  /** Signs in with the passkey's signature: a session, like `login`. */
+  passkeySignInFinish: (ceremonyId: string, credential: AssertionJSON) =>
+    request<ResultadoLogin>("/api/v1/auth/passkeys/login/finish", {
+      method: "POST",
+      body: { ceremony_id: ceremonyId, credential },
+    }),
+
+  /** The client's active passkeys; validate with `parsePasskeyList`. */
+  passkeys: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/auth/passkeys", { token, signal }),
+
+  /** Opens adding a passkey (needs a fresh step-up: 403 STEP_UP_REQUERIDO otherwise). */
+  passkeyRegisterStart: (token: string) =>
+    request<unknown>("/api/v1/auth/passkeys/register/start", { method: "POST", token }),
+
+  /** Saves the new passkey under `name`; validate with `parseNewPasskey`. */
+  passkeyRegisterFinish: (token: string, ceremonyId: string, name: string, credential: RegistrationJSON) =>
+    request<unknown>("/api/v1/auth/passkeys/register/finish", {
+      method: "POST",
+      token,
+      body: { ceremony_id: ceremonyId, name, credential },
+    }),
+
+  /** Removes a passkey (204; needs a fresh step-up); 404 when it was already gone. */
+  revokePasskey: (token: string, passkeyId: string) =>
+    request<null>(`/api/v1/auth/passkeys/${encodeURIComponent(passkeyId)}/revoke`, { method: "POST", token }),
+
+  /** Opens a step-up with a passkey: only this client's passkeys may answer. */
+  stepUpPasskeyStart: (token: string) => request<unknown>("/api/v1/auth/step-up/passkey", { method: "POST", token }),
+
+  /** How many recovery codes are left; validate with `parseRecoveryStatus`. */
+  recoveryCodes: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/auth/recovery-codes", { token, signal }),
+
+  /** Eight new codes, shown once (needs a fresh step-up); validate with `parseRecoveryCodes`. */
+  generateRecoveryCodes: (token: string) =>
+    request<unknown>("/api/v1/auth/recovery-codes/generate", { method: "POST", token }),
 
   /** `token`: the enrollment token from sign-in, or a session's own token. */
   mfaSetup: (token: string) => request<ConfiguracionMfa>("/api/v1/auth/mfa/setup", { method: "POST", token }),
@@ -74,7 +154,379 @@ export const api = {
   resetPassword: (token: string, password: string) =>
     request<{ estado: "OK" }>("/api/v1/auth/password/reset", { method: "POST", body: { token, password } }),
 
+  // Security Center (migration 0019): every session is a row on the server.
+
+  /** Ends this session on the server (204): its token stops working at once. */
+  logout: (token: string) => request<null>("/api/v1/auth/logout", { method: "POST", token }),
+
+  /** The signed-in devices; validate with `parseDeviceSessions`. */
+  sessions: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/auth/sessions", { token, signal }),
+
+  /** Signs one device out (204); 404 when it had already ended. */
+  revokeSession: (token: string, sessionId: string) =>
+    request<null>(`/api/v1/auth/sessions/${encodeURIComponent(sessionId)}/revoke`, { method: "POST", token }),
+
+  /** Signs every other device out; validate with `parseRevokedCount`. */
+  revokeOtherSessions: (token: string) =>
+    request<unknown>("/api/v1/auth/sessions/revoke-others", { method: "POST", token }),
+
+  /** Current password (and authenticator code, with two-step verification on); signs other devices out. */
+  changePassword: (token: string, change: PasswordChange) =>
+    request<unknown>("/api/v1/auth/password/change", { method: "POST", token, body: passwordChangeBody(change) }),
+
+  /** How this session confirms a sensitive action, and its open window; validate with `parseStepUpStatus`. */
+  stepUpStatus: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/auth/step-up", { token, signal }),
+
+  /**
+   * Confirms the passkey, the authenticator code, a recovery code or the
+   * password (the method `stepUpStatus` names) and opens a 5-minute window on
+   * this session; validate with `parseStepUpWindow`. A wrong code or password
+   * counts toward the sign-in lockout.
+   */
+  stepUp: (token: string, credential: StepUpCredential) =>
+    request<unknown>("/api/v1/auth/step-up", { method: "POST", token, body: stepUpBody(credential) }),
+
+  /** The security log, newest first; validate with `parseSecurityEvents`. */
+  securityEvents: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/auth/security/events", { token, signal }),
+
+  /** Inactivity timeout and two-step status; validate with `parseSecurityPreferences`. */
+  securityPreferences: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/auth/security/preferences", { token, signal }),
+
+  saveSecurityPreferences: (token: string, inactivityMinutes: InactivityMinutes) =>
+    request<unknown>("/api/v1/auth/security/preferences", {
+      method: "POST",
+      token,
+      body: { inactividad_minutos: inactivityMinutes },
+    }),
+
   dashboard: (token: string, signal?: AbortSignal) => request<Tablero>("/api/v1/tablero", { token, signal }),
+
+  /**
+   * The Sovereign Vault snapshot (src/types/vault.ts). Untyped on purpose:
+   * `useVaultStore.load` validates the body before anything renders it.
+   */
+  vault: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/vault", { token, signal }),
+
+  /**
+   * The market catalog: every asset that can be quoted and traded now.
+   * Untyped on purpose: `parseMarketCatalog` validates it before it is stored.
+   */
+  marketAssets: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/market/assets", { token, signal }),
+
+  /**
+   * A market quote: the asset and its price history (src/types/market.ts).
+   * Untyped on purpose: `parseMarketQuote` validates the body before it renders.
+   */
+  marketQuote: (token: string, ticker: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/v1/market/quote/${encodeURIComponent(ticker)}`, { token, signal }),
+
+  /**
+   * Places an order. A market order is sent without `order_type` (what the
+   * endpoint reads as market) and answers an `OrderReceipt`, filled at the
+   * current price; a limit or stop order carries its type and price and
+   * answers a `PendingOrder`, waiting with its cash or units held (or filled
+   * at once, when a limit is already reachable); a savings plan carries its
+   * frequency and answers the `SavingsPlan`, its first purchase made (or
+   * skipped). 201 for a new order, 200 when the idempotency key repeats the
+   * same one. Untyped on purpose: `parseOrderReceipt`, `parsePendingOrder`
+   * and `parseSavingsPlan` validate the answer.
+   */
+  placeOrder: (token: string, order: OrderRequest) =>
+    request<unknown>("/api/v1/market/order", { method: "POST", token, body: orderBody(order) }),
+
+  /**
+   * The client's limit and stop orders still waiting for their price, newest
+   * first. Untyped on purpose: `parsePendingOrders` validates the list.
+   */
+  pendingOrders: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/market/orders/pending", { token, signal }),
+
+  /**
+   * Cancels a pending limit or stop order: its cash or units are released.
+   * Repeating it answers the same cancelled order; one that already filled or
+   * was rejected is 409 `ORDEN_NO_PENDIENTE`. Untyped on purpose:
+   * `parsePendingOrder` validates the answer.
+   */
+  cancelOrder: (token: string, orderId: string) =>
+    request<unknown>(`/api/v1/market/orders/${encodeURIComponent(orderId)}/cancel`, { method: "POST", token }),
+
+  /**
+   * The client's active and paused savings plans, newest first, with their
+   * next dates and what they bought. Untyped on purpose: `parseSavingsPlans`
+   * validates the list.
+   */
+  savingsPlans: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/market/savings-plans", { token, signal }),
+
+  /**
+   * Pauses, resumes or cancels a savings plan and answers it as it stands.
+   * Repeating an action answers the same plan; a cancelled plan is 409
+   * `PLAN_CANCELADO` to pause or resume. Untyped on purpose:
+   * `parseSavingsPlan` validates the answer.
+   */
+  changeSavingsPlan: (token: string, planId: string, action: PlanAction) =>
+    request<unknown>(`/api/v1/market/savings-plans/${encodeURIComponent(planId)}/${action}`, {
+      method: "POST",
+      token,
+    }),
+
+  /**
+   * One page of the client's order history, newest first: every filled order
+   * (market, limit, stop and savings plan purchases) and every limit or stop
+   * order cancelled or rejected. `cursor` is the previous page's
+   * `next_cursor`. Untyped on purpose: `parseOrderHistory` validates it.
+   */
+  orderHistory: (token: string, cursor: string | null, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ limit: String(ORDER_HISTORY_PAGE) });
+    if (cursor !== null) query.set("cursor", cursor);
+    return request<unknown>(`/api/v1/market/orders/history?${query}`, { token, signal });
+  },
+
+  /**
+   * The assets the client follows, newest first, each with its catalog
+   * listing. Untyped on purpose: `parseWatchlist` validates the list.
+   */
+  watchlist: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/market/watchlist", { token, signal }),
+
+  /**
+   * Follows or unfollows an asset. The body asks for the state, so repeating
+   * it changes nothing (a retry is safe). Untyped on purpose:
+   * `parseWatchState` validates the answer.
+   */
+  setWatched: (token: string, ticker: string, watched: boolean) =>
+    request<unknown>(`/api/v1/market/watchlist/${encodeURIComponent(ticker)}/toggle`, {
+      method: "POST",
+      token,
+      body: { watched },
+    }),
+
+  /**
+   * The client's price alerts: the active ones and those reached in the last
+   * 30 days. Untyped on purpose: `parsePriceAlerts` validates the list.
+   */
+  priceAlerts: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/market/alerts", { token, signal }),
+
+  /**
+   * Sets a price target. 201 for a new one, 200 when the idempotency key
+   * repeats the same one; a target the price is already at is 422
+   * `AVISO_YA_ALCANZADO`. Untyped on purpose: `parsePriceAlert` validates it.
+   */
+  createPriceAlert: (token: string, body: PriceAlertRequest) =>
+    request<unknown>("/api/v1/market/alerts", { method: "POST", token, body }),
+
+  /**
+   * Cancels an active price alert. Repeating it answers the same one; one
+   * already reached is 409 `AVISO_DISPARADO`.
+   */
+  cancelPriceAlert: (token: string, alertId: string) =>
+    request<unknown>(`/api/v1/market/alerts/${encodeURIComponent(alertId)}/cancel`, { method: "POST", token }),
+
+  /**
+   * The client's bank accounts linked for withdrawals, all in their own name,
+   * the verifications of new ones (in flight or from the last 7 days), the
+   * limits and whether linking is open. In demo mode the first call links one
+   * (BBVA México, ending in 1234). Untyped on purpose: `parseLinkedAccounts`
+   * validates the answer.
+   */
+  linkedAccounts: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/linked-accounts", { token, signal }),
+
+  /**
+   * Links a bank account in the client's name (migration 0034): 1 cent goes
+   * to the CLABE by SPEI and the account links once the receiving bank
+   * confirms the holder is the client. Needs a fresh "Confirm it's you"
+   * (403 `STEP_UP_REQUERIDO` otherwise, nothing sent). 201 with a new
+   * verification; 200 with the same one when that CLABE is already being
+   * verified. Untyped on purpose: `parseLinkReceipt` validates the answer.
+   */
+  linkAccount: (token: string, body: LinkAccountRequest) =>
+    request<unknown>("/api/v1/wealth/linked-accounts/link", { method: "POST", token, body }),
+
+  /**
+   * Unlinks a bank account for good (Step-Up as above): withdrawals already
+   * on their way still arrive; linking it again takes a new verification.
+   * Repeating it answers the same. Untyped on purpose: `parseRetiredAccount`
+   * validates the answer.
+   */
+  retireLinkedAccount: (token: string, accountId: string) =>
+    request<unknown>(`/api/v1/wealth/linked-accounts/${encodeURIComponent(accountId)}/retire`, {
+      method: "POST",
+      token,
+    }),
+
+  /**
+   * Withdraws available cash (never cash held by open orders) to a linked
+   * account by SPEI: it leaves the available cash at once and stays
+   * "processing" until the network settles it. 201 for a new withdrawal, 200
+   * when the idempotency key repeats one. Untyped on purpose:
+   * `parseWithdrawalReceipt` validates the answer.
+   */
+  withdraw: (token: string, body: WithdrawalRequest) =>
+    request<unknown>("/api/v1/wealth/withdraw", { method: "POST", token, body }),
+
+  /**
+   * The client's USD/MXN quote (migration 0030): mid, bid, ask, the spread
+   * per side and until when it holds. The same unused quote comes back while
+   * it has time left. Untyped on purpose: `parseFxQuote` validates it.
+   */
+  fxQuote: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/wealth/fx/quote", { token, signal }),
+
+  /**
+   * Converts at a quote, instantly: 201 with the receipt, 200 when the
+   * idempotency key repeats the same conversion. It runs only if the backend's
+   * credit is exactly `expected_credit`. Untyped on purpose: `parseFxReceipt`
+   * validates the receipt.
+   */
+  fxConvert: (token: string, body: FxConvertRequest) =>
+    request<unknown>("/api/v1/wealth/fx/convert", { method: "POST", token, body }),
+
+  /**
+   * The corporate events calendar (migration 0031): the market's dividends,
+   * quarterly reports, maturities and coupons, and the client's own
+   * fixed-term maturities. Untyped on purpose: `parseCalendar` validates it.
+   */
+  corporateEvents: (token: string, scope: CalendarScope, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/market/corporate-events", { token, signal, query: { scope } }),
+
+  /**
+   * The client's SPEI transfers, in and out, newest first, a page at a time
+   * (`cursor` from the previous page; null for the first). Untyped on
+   * purpose: `parseSpeiTransfers` validates each page.
+   */
+  speiTransfers: (token: string, cursor: string | null, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/spei/transfers", {
+      token,
+      signal,
+      query: { limit: SPEI_TRANSFERS_PAGE, cursor: cursor ?? undefined },
+    }),
+
+  /**
+   * One SPEI transfer, by its id or by the id of a ledger movement it made
+   * (an order's charge or refund, a deposit's credit); 404 when it is not the
+   * client's. Validate with `parseTrackedTransfer`.
+   */
+  speiTransfer: (token: string, id: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/v1/wealth/spei/transfers/${encodeURIComponent(id)}`, { token, signal }),
+
+  /**
+   * The client's notifications, newest first, a page at a time (`cursor`
+   * from the previous page; null for the first), filtered by category.
+   * Untyped on purpose: `parseNotifications` validates each page.
+   */
+  notifications: (token: string, category: NotificationCategory, cursor: string | null, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/notifications", {
+      token,
+      signal,
+      query: { category, limit: NOTIFICATIONS_PAGE, cursor: cursor ?? undefined },
+    }),
+
+  /**
+   * Marks one notification as read (`id`), or every one the client can see
+   * (no `id`). Answers with how many it marked and the counts already
+   * updated; `parseMarkReadResult` validates it.
+   */
+  markNotificationsRead: (token: string, id?: string) =>
+    request<unknown>("/api/v1/wealth/notifications/read", {
+      method: "POST",
+      token,
+      body: id === undefined ? {} : ({ id } satisfies MarkReadRequest),
+    }),
+
+  /**
+   * The client's investor profile: the current version, the history, the
+   * chain as the server re-computed it and the guidance by asset class.
+   * Untyped on purpose: `parseInvestorProfile` validates it.
+   */
+  investorProfile: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/kyc/investor-profile", { token, signal }),
+
+  /**
+   * Answers the questionnaire (verified clients): 201 with a new version, 200
+   * when they are the answers already on record. The database computes the
+   * score and the tier; the answer is the whole profile again.
+   */
+  submitInvestorProfile: (token: string, answers: InvestorProfileAnswers) =>
+    request<unknown>("/api/v1/kyc/investor-profile", { method: "POST", token, body: answers }),
+
+  /**
+   * The client's financial activity, newest first, a page at a time
+   * (`cursor` from the previous page; null for the first), filtered by
+   * category, with the totals of the same snapshot. Untyped on purpose:
+   * `parseActivity` validates each page.
+   */
+  activity: (token: string, filter: ActivityFilter, cursor: string | null, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/activity", {
+      token,
+      signal,
+      query: { category: filter, limit: ACTIVITY_PAGE, cursor: cursor ?? undefined },
+    }),
+
+  /** The client's SPEI clarifications, newest first, with their history. Validate with `parseSpeiClarifications`. */
+  speiClarifications: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/spei/disputes", { token, signal }),
+
+  /**
+   * Opens a clarification on one of the client's SPEI transfers: 201 for a
+   * new one, 200 when the idempotency key repeats it. 409
+   * `ACLARACION_ACTIVA` when the transfer already has one open, 422
+   * `ACLARACION_VENCIDA` past 90 days and `LIMITE_ACLARACIONES` with 10 open.
+   * Untyped on purpose: `parseClarification` validates the answer.
+   */
+  openSpeiClarification: (token: string, body: SpeiClarificationRequest) =>
+    request<unknown>("/api/v1/wealth/spei/disputes", { method: "POST", token, body }),
+
+  /**
+   * The Document Inbox: monthly account statements and a trade confirmation
+   * for every executed order, derived from the hash-chained ledgers, newest
+   * first. Untyped on purpose: `parseDocumentList` validates the answer.
+   */
+  documents: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/wealth/documentos", { token, signal }),
+
+  /** One document ("co_<order id>" or "ec_<YYYY-MM>"); 404 when it is not the client's. Validate with `parseDocument`. */
+  document: (token: string, id: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/v1/wealth/documentos/${encodeURIComponent(id)}`, { token, signal }),
+
+  /**
+   * The same document as a PDF written by the server: exact figures, the
+   * SHA-256 of its JSON (also in `X-Document-Digest`) and the Proof-of-Reserve
+   * seal. Check it with `readPdf` before saving.
+   */
+  documentPdf: (token: string, id: string, signal?: AbortSignal) =>
+    requestFile(`/api/v1/wealth/documentos/${encodeURIComponent(id)}/pdf`, {
+      token,
+      signal,
+      accept: "application/pdf",
+    }),
+
+  /**
+   * The Tax Center for a fiscal year (the current one by default): the fiscal
+   * profile, the W-8BEN and the year's summary. Validate with `parseTaxCenter`.
+   */
+  taxCenter: (token: string, year?: number, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/impuestos", { token, signal, query: { year } }),
+
+  /** Certifies or renews the W-8BEN (201); validate the answer with `parseW8benState`. */
+  certifyW8ben: (token: string, body: W8benCertification) =>
+    request<unknown>("/api/v1/wealth/impuestos/w8ben", { method: "POST", token, body }),
+
+  /** The year's accounting export (RFC 4180 CSV); reconcile it with `verifyExport` before saving. */
+  taxExport: (token: string, year: number, signal?: AbortSignal) =>
+    requestText("/api/v1/wealth/impuestos/export.csv", { token, signal, query: { year } }),
+
+  /**
+   * The year's Constancia de Retenciones as a PDF written by the server (the
+   * ISR withheld on each fixed-term contract paid in the year). Check it with
+   * `readPdf` before saving.
+   */
+  taxCertificatePdf: (token: string, year: number, signal?: AbortSignal) =>
+    requestFile("/api/v1/wealth/impuestos/constancia.pdf", {
+      token,
+      signal,
+      query: { year },
+      accept: "application/pdf",
+    }),
 
   movements: (token: string, params: { limit?: number; before?: number } = {}, signal?: AbortSignal) =>
     request<TransaccionIfpe[]>("/api/v1/ifpe/movimientos", {
@@ -84,7 +536,11 @@ export const api = {
     }),
 
   simulatedDeposit: (token: string, monto: string, clave_idempotencia: string) =>
-    request<Movimiento>("/api/v1/ifpe/depositos/simulados", { method: "POST", token, body: { monto, clave_idempotencia } }),
+    request<Movimiento>("/api/v1/ifpe/depositos/simulados", {
+      method: "POST",
+      token,
+      body: { monto, clave_idempotencia },
+    }),
 
   rates: () => request<PlazoTasa[]>("/api/v1/sofom/tasas"),
 
@@ -105,17 +561,31 @@ export const api = {
   /** Public copy of a published cut, fetched without credentials. */
   publicCut: (id: string) => request<CorteReserva>(`/api/v1/reserva/cortes/${encodeURIComponent(id)}`),
 
+  /** The latest published cut (public): its roots, totals and anchors. */
+  latestCut: (signal?: AbortSignal) => request<CorteReserva>("/api/v1/reserva/cortes/ultimo", { signal }),
+
   verifyProof: (proof: PruebaReserva) =>
     request<ResultadoVerificacionPrueba>("/api/v1/reserva/verificar", {
       method: "POST",
-      body: { corte_id: proof.corte.id, hoja: proof.hoja, ruta: proof.ruta },
+      body: {
+        corte_id: proof.corte.id,
+        hoja: proof.hoja,
+        ruta: proof.ruta,
+        // Only with positions: a backend from before migration 0018 refuses unknown fields.
+        ...(proof.posiciones?.length
+          ? { posiciones: proof.posiciones.map((p) => ({ hoja: p.hoja, ruta: p.ruta })) }
+          : {}),
+        // Likewise the dollars (migration 0030).
+        ...(proof.divisas?.length ? { divisas: proof.divisas.map((d) => ({ hoja: d.hoja, ruta: d.ruta })) } : {}),
+      },
     }),
 
   /** The signed-in client (its `estatus_kyc` tells a SUSPENDIDO client from a rejected one). */
   me: (token: string, signal?: AbortSignal) => request<Cliente>("/api/v1/yo", { token, signal }),
 
   /** The customer's KYC file: state, attempts left and the last biometric result. */
-  kycFile: (token: string, signal?: AbortSignal) => request<VistaExpediente>("/api/v1/kyc/expediente", { token, signal }),
+  kycFile: (token: string, signal?: AbortSignal) =>
+    request<VistaExpediente>("/api/v1/kyc/expediente", { token, signal }),
 
   /** Step 1: personal data and address (only while the file is PENDIENTE). */
   kycSaveProfile: (token: string, body: DatosPersonalesInput) =>
@@ -127,6 +597,18 @@ export const api = {
    */
   kycVerify: (token: string, body: SolicitudVerificacion, signal?: AbortSignal) =>
     request<EnvioVerificacion>("/api/v1/kyc/verificar", { method: "POST", token, body, signal }),
+
+  /** Legal beneficiaries: the current designation and its history. Validate with `parseBeneficiaries`. */
+  beneficiaries: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/kyc/beneficiarios", { token, signal }),
+
+  /**
+   * Saves the whole designation as a new version on top of `version_base`
+   * (201); an empty list withdraws it. 409 DESIGNACION_DESACTUALIZADA when
+   * another session saved first. Validate the answer with `parseBeneficiaries`.
+   */
+  saveBeneficiaries: (token: string, body: DesignationRequest) =>
+    request<unknown>("/api/v1/kyc/beneficiarios", { method: "POST", token, body }),
 
   // ---------------------------------------------------------------------------
   // Compliance console (/admin/aml): CUMPLIMIENTO and AUDITOR only; every POST
@@ -199,7 +681,11 @@ export const api = {
 
   /** Four-eyes queue, PENDIENTE by default. */
   amlRequests: (token: string, q: { estado?: string; limite?: number }, signal?: AbortSignal) =>
-    request<ListaSolicitudesAml>(`${AML}/solicitudes`, { token, signal, query: { estado: q.estado, limite: q.limite } }),
+    request<ListaSolicitudesAml>(`${AML}/solicitudes`, {
+      token,
+      signal,
+      query: { estado: q.estado, limite: q.limite },
+    }),
 
   /** Second officer's decision on an unfreeze or release request. */
   amlDecideRequest: (token: string, requestId: Uuid, body: DecisionInput) =>
@@ -233,10 +719,18 @@ export const api = {
     request<PropuestaCreadaAml>(`${AML}/propuestas`, { method: "POST", token, body }),
 
   amlDecideProposal: (token: string, id: Uuid, body: DecisionInput) =>
-    request<DecisionPropuestaAml>(`${AML}/propuestas/${encodeURIComponent(id)}/decision`, { method: "POST", token, body }),
+    request<DecisionPropuestaAml>(`${AML}/propuestas/${encodeURIComponent(id)}/decision`, {
+      method: "POST",
+      token,
+      body,
+    }),
 
   /** Quarterly register of relevant operations. */
-  amlRelevant: (token: string, q: { trimestre?: string; antes_de?: IsoDateTime; limite?: number }, signal?: AbortSignal) =>
+  amlRelevant: (
+    token: string,
+    q: { trimestre?: string; antes_de?: IsoDateTime; limite?: number },
+    signal?: AbortSignal,
+  ) =>
     request<ListaRelevantesAml>(`${AML}/relevantes`, {
       token,
       signal,
@@ -246,7 +740,43 @@ export const api = {
   /** Recomputes the audit-log hashes and seals. */
   amlVerifyAuditLog: (token: string, signal?: AbortSignal) =>
     request<VerificacionBitacoraAml>(`${AML}/bitacora/verificacion`, { token, signal }),
+
+  // ---------------------------------------------------------------------------
+  // Operations console (/admin/operaciones): OPERADOR only, with two-step
+  // verification. The API enforces the role on every route; none of them
+  // carries the compliance determination (types/operations.ts).
+  // ---------------------------------------------------------------------------
+
+  /** KYC files in review, oldest submission first. */
+  opsKycQueue: (token: string, signal?: AbortSignal) =>
+    request<ExpedienteEnRevision[]>(`${OPS}/kyc/pendientes`, { token, signal, query: { limite: OPS_KYC_QUEUE_LIMIT } }),
+
+  /** One file for the decision: identity, declarations, provider results and history. */
+  opsKycCase: (token: string, clienteId: Uuid, signal?: AbortSignal) =>
+    request<CasoKyc>(`${OPS}/kyc/${encodeURIComponent(clienteId)}`, { token, signal }),
+
+  /** Approves (with the onboarding risk tier) or rejects (with a reason the client reads) a file. */
+  opsKycDecide: (token: string, clienteId: Uuid, body: DictamenKycInput) =>
+    request<unknown>(`${OPS}/kyc/${encodeURIComponent(clienteId)}`, { method: "POST", token, body }),
+
+  /** Active SPEI clarifications, oldest first. */
+  opsClarifications: (token: string, signal?: AbortSignal) =>
+    request<AclaracionEnCola[]>(`${OPS}/spei/aclaraciones`, { token, signal }),
+
+  /** One clarification, open or closed, with its transfer and the staff trail. */
+  opsClarification: (token: string, id: Uuid, signal?: AbortSignal) =>
+    request<CasoAclaracion>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { token, signal }),
+
+  /** Moves a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing takes a note for the client). */
+  opsChangeClarification: (token: string, id: Uuid, body: CambioAclaracionInput) =>
+    request<unknown>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { method: "POST", token, body }),
 };
+
+/** KYC files the review queue loads (the API allows up to 500). */
+export const OPS_KYC_QUEUE_LIMIT = 200;
+
+/** SPEI transfers per page on the Transfers page (the backend allows up to 100). */
+export const SPEI_TRANSFERS_PAGE = 25;
 
 /** A fresh idempotency key: one per logical operation, reused on retries. */
 export function newIdempotencyKey(): string {
@@ -257,4 +787,19 @@ export function newIdempotencyKey(): string {
   b[8] = (b[8]! & 0x3f) | 0x80;
   const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** The body of `POST /api/v1/market/order`: exactly the fields the backend reads for each type. */
+export function orderBody(order: OrderRequest): Record<string, string> {
+  const base = { ticker: order.ticker, side: order.side, amount: order.amount, idempotency_key: order.idempotency_key };
+  switch (order.order_type) {
+    case "market":
+      return base;
+    case "limit":
+      return { ...base, order_type: "limit", limit_price: order.limit_price };
+    case "stop":
+      return { ...base, order_type: "stop", stop_price: order.stop_price };
+    case "savings_plan":
+      return { ...base, order_type: "savings_plan", frequency: order.frequency };
+  }
 }

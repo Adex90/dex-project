@@ -33,6 +33,8 @@
 //!    ese cliente). En una transferencia ambas filas ya están tomadas, así que
 //!    tomar origen y luego destino no forma ciclos;
 //! 3. reserva en custodia (`ifpe.reserva_custodia`);
+//!    (conversión de divisas, 0030: después, la cuenta en dólares del
+//!    cliente y la custodia en dólares, que solo toman las conversiones);
 //! 4. cuenta SOFOM;
 //! 5. caja de la SOFOM;
 //! 6. contrato o crédito;

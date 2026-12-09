@@ -26,7 +26,10 @@ use synthetic_capital::{
         self,
         biometria::ProveedorSimulado,
         curp::{self, Sexo},
-        expediente::{self, DatosIne, DatosPersonales, Domicilio, OrigenEnvio, Selfie, SolicitudVerificacion},
+        expediente::{
+            self, Aceptacion, DatosIne, DatosPersonales, Declaraciones, Domicilio, OrigenEnvio, OrigenRecursos, Selfie,
+            SolicitudVerificacion, CONTRATOS,
+        },
         ine, rfc, DatosRegistro, EnvioVerificacion, Registro,
     },
     ledger::{hash, Movimiento},
@@ -34,6 +37,7 @@ use synthetic_capital::{
         kyc::{RolUsuario, TipoPersona},
         sofom::ContratoMutuo,
     },
+    reserva,
     sofom::puente,
     spei::{
         inbound::{self, Origen, SiNoAcreditable},
@@ -41,6 +45,9 @@ use synthetic_capital::{
     },
 };
 use uuid::Uuid;
+
+/// La versión de los contratos que siembra la migración 0017 (`kyc.parametros`).
+pub const CONTRATOS_VIGENTES: &str = "2026-11";
 
 pub fn d(s: &str) -> Decimal {
     Decimal::from_str(s).unwrap()
@@ -51,6 +58,9 @@ pub async fn preparar(pool: &PgPool) -> Config {
     bootstrap::asegurar_infraestructura(pool, &cfg).await.unwrap();
     cfg
 }
+
+/// La contraseña de los clientes de prueba ([`cliente`], [`cliente_sin_kyc`]).
+pub const PASSWORD_CLIENTE: &str = "contraseña-de-prueba-123";
 
 /// Cliente persona física con cuenta IFPE y KYC VERIFICADO por el camino
 /// real: datos personales, INE y selfie evaluados por el proveedor simulado.
@@ -74,7 +84,7 @@ pub async fn cliente_sin_kyc(pool: &PgPool, cfg: &Config, nombre: &str) -> Regis
             apellido_paterno: Some("Prueba".into()),
             apellido_materno: None,
             email: format!("{}@example.mx", nombre.to_lowercase()),
-            password: "contraseña-de-prueba-123".into(),
+            password: PASSWORD_CLIENTE.into(),
             curp: None,
             rfc: None,
             telefono: None,
@@ -184,6 +194,15 @@ impl IdentidadPrueba {
                 reto: Some("PARPADEA".into()),
             },
             consentimiento_biometrico: true,
+            declaraciones: Declaraciones {
+                ocupacion: "Economista".into(),
+                origen_recursos: OrigenRecursos::Salario,
+                declara_pep: false,
+            },
+            contratos: Aceptacion {
+                version: CONTRATOS_VIGENTES.into(),
+                documentos: CONTRATOS.iter().map(|d| (*d).to_owned()).collect(),
+            },
         }
     }
 
@@ -205,6 +224,8 @@ impl IdentidadPrueba {
             },
             "selfie": { "frames": s.selfie.frames, "reto": s.selfie.reto },
             "consentimiento_biometrico": true,
+            "declaraciones": { "ocupacion": "Economista", "origen_recursos": "SALARIO", "declara_pep": false },
+            "contratos": { "version": CONTRATOS_VIGENTES, "documentos": CONTRATOS },
         })
     }
 }
@@ -271,6 +292,10 @@ pub async fn vencer_ordenes(pool: &PgPool) {
 }
 
 /// Retiro (SPEI saliente a cuenta propia).
+/// Retiro a cuenta propia (SPEI sin beneficiario) a `clabe_destino`, que
+/// antes se vincula a nombre del cliente ([`vincular`]): un retiro a cuenta
+/// propia solo va a una cuenta vinculada (migración 0016). Las pruebas de la
+/// lista blanca están en tests/patrimonio.rs.
 pub async fn retirar(
     pool: &PgPool,
     cfg: &Config,
@@ -280,6 +305,7 @@ pub async fn retirar(
     concepto: Option<&str>,
     clave_idempotencia: &str,
 ) -> AppResult<outbound::ResultadoOrden> {
+    vincular(pool, cliente_id, clabe_destino).await;
     outbound::solicitar(
         pool,
         &cfg.pld,
@@ -293,15 +319,86 @@ pub async fn retirar(
             concepto: concepto.map(Into::into),
             referencia_numerica: None,
             clave_idempotencia: clave_idempotencia.into(),
+            cuenta_vinculada_id: None,
         },
     )
     .await
 }
 
+/// Vincula `clabe` a nombre del cliente: una cuenta de demostración (DEMO;
+/// las pruebas corren con MODO_DEMO), como sc_ifpe y con el nombre de su
+/// expediente. Las vinculadas por verificación con el banco (0034) se prueban
+/// en tests/vinculacion.rs. Devuelve la cuenta vinculada, o `None` si no se
+/// puede vincular y el retiro se rechazará antes por otra causa: el cliente
+/// no opera (KYC), la CLABE es inválida o es de Synthetic Capital. Si ya está
+/// vinculada al cliente, la devuelve. La institución (el dueño del esquema:
+/// una baja sin sesión) da de baja antes la que estorba: la misma CLABE
+/// activa para otro cliente (una CLABE de retiro está activa para uno solo)
+/// o, si el cliente llegó al máximo de cuentas activas, la más antigua.
+pub async fn vincular(pool: &PgPool, cliente_id: Uuid, clabe: &str) -> Option<Uuid> {
+    if synthetic_capital::spei::clabe::Clabe::parse(clabe).is_err() {
+        return None;
+    }
+    let activa: Option<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT id, cliente_id FROM ifpe.cuentas_vinculadas WHERE clabe = $1 AND estado = 'ACTIVA'")
+            .bind(clabe)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+    if let Some((id, dueno)) = activa {
+        if dueno == cliente_id {
+            return Some(id);
+        }
+    }
+    sqlx::query(
+        "UPDATE ifpe.cuentas_vinculadas SET estado = 'BAJA' \
+          WHERE estado = 'ACTIVA' \
+            AND ((clabe = $2 AND cliente_id <> $1) \
+                 OR id IN (SELECT id FROM ifpe.cuentas_vinculadas \
+                            WHERE cliente_id = $1 AND estado = 'ACTIVA' \
+                              AND (SELECT count(*) FROM ifpe.cuentas_vinculadas \
+                                    WHERE cliente_id = $1 AND estado = 'ACTIVA') \
+                                  >= ifpe.maximo_cuentas_vinculadas() \
+                            ORDER BY creado_en, id LIMIT 1))",
+    )
+    .bind(cliente_id)
+    .bind(clabe)
+    .execute(pool)
+    .await
+    .unwrap();
+    let mut tx = db::begin(pool, db::Rol::Ifpe).await.unwrap();
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO ifpe.cuentas_vinculadas (cliente_id, clabe, banco, titular, origen) \
+         SELECT c.id, $2, substr($2, 1, 3), concat_ws(' ', c.nombre, c.apellido_paterno, c.apellido_materno), 'DEMO' \
+           FROM kyc.clientes c \
+          WHERE c.id = $1 AND kyc.puede_operar(c.id) \
+            AND NOT EXISTS (SELECT 1 FROM ifpe.clabes_asignadas WHERE clabe = $2) \
+            AND NOT EXISTS (SELECT 1 FROM ifpe.cuentas WHERE clabe = $2) \
+            AND NOT EXISTS (SELECT 1 FROM ifpe.verificaciones_clabe WHERE ordenante_clabe = $2) \
+         RETURNING id",
+    )
+    .bind(cliente_id)
+    .bind(clabe)
+    .fetch_optional(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
 /// Simula el paso del tiempo para un mutuo: recorre `fecha_inicio` hacia
 /// atrás. Solo el dueño del esquema puede hacerlo, desactivando el trigger
-/// que protege los términos (la aplicación nunca puede).
+/// que protege los términos (la aplicación nunca puede). Los ejercicios del
+/// plazo sin tasa de ISR publicada reciben la de prueba
+/// ([`tasas_para_el_plazo`]).
 pub async fn envejecer_mutuo(pool: &PgPool, contrato_id: Uuid, dias: i32) {
+    envejecer_mutuo_sin_tasas(pool, contrato_id, dias).await;
+    tasas_para_el_plazo(pool, contrato_id).await;
+}
+
+/// [`envejecer_mutuo`] sin tocar las tasas de ISR: para probar la negativa a
+/// liquidar sin la del ejercicio.
+pub async fn envejecer_mutuo_sin_tasas(pool: &PgPool, contrato_id: Uuid, dias: i32) {
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("ALTER TABLE sofom.contratos_mutuo DISABLE TRIGGER trg_mutuo_proteger")
         .execute(&mut *tx)
@@ -326,6 +423,62 @@ pub async fn envejecer_mutuo(pool: &PgPool, contrato_id: Uuid, dias: i32) {
     sqlx::query("SET CONSTRAINTS ALL IMMEDIATE").execute(&mut *tx).await.unwrap();
     sqlx::query("ALTER TABLE sofom.contratos_mutuo ENABLE TRIGGER trg_mutuo_proteger").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
+}
+
+/// La liquidación retiene el ISR con la tasa de cada ejercicio del plazo y se
+/// niega sin ella (`ISR_TASA_NO_PUBLICADA`; las tasas entran por migración
+/// cuando se publica la LIF). Para que las pruebas no dependan de la fecha en
+/// que corren, un ejercicio del plazo que todavía no tiene tasa recibe, solo
+/// en la base de la prueba, la del último publicado (o la del primero, si el
+/// plazo es anterior a todos), con un fundamento que lo dice.
+pub async fn tasas_para_el_plazo(pool: &PgPool, contrato_id: Uuid) {
+    sqlx::query(
+        "INSERT INTO kyc.parametros_fiscales
+             (ejercicio, tasa_retencion_intereses, fundamento_intereses, tasa_ganancia_acciones, fundamento_acciones,
+              tasa_dividendos_eua_tratado, tasa_dividendos_eua_sin_w8ben, fundamento_dividendos_eua)
+         SELECT a.ejercicio, p.tasa_retencion_intereses, 'PRUEBA: la tasa de ' || p.ejercicio || ' en ' || a.ejercicio,
+                p.tasa_ganancia_acciones, p.fundamento_acciones, p.tasa_dividendos_eua_tratado,
+                p.tasa_dividendos_eua_sin_w8ben, p.fundamento_dividendos_eua
+           FROM (SELECT DISTINCT extract(year FROM d)::smallint AS ejercicio
+                   FROM sofom.contratos_mutuo c,
+                        generate_series(c.fecha_inicio, c.fecha_inicio + c.plazo_dias - 1, interval '1 day') d
+                  WHERE c.id = $1) a
+           CROSS JOIN LATERAL (SELECT * FROM kyc.parametros_fiscales p
+                                ORDER BY (p.ejercicio > a.ejercicio), abs(p.ejercicio - a.ejercicio) LIMIT 1) p
+         ON CONFLICT (ejercicio) DO NOTHING",
+    )
+    .bind(contrato_id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// El ISR que la base de datos retiene al liquidar un mutuo (0033): el mismo
+/// cálculo que hace el backend, para compararlo con lo que hizo.
+pub async fn isr_esperado(pool: &PgPool, contrato_id: Uuid, interes: Decimal) -> Decimal {
+    sqlx::query_scalar(
+        "SELECT sofom.isr_retencion(principal, sofom.isr_tramos(fecha_inicio, plazo_dias, true), $2)::numeric(18, 8)
+           FROM sofom.contratos_mutuo WHERE id = $1",
+    )
+    .bind(contrato_id)
+    .bind(interes)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// El ISR que se le retendrá a un mutuo abierto (la proyección: un año sin
+/// tasa publicada toma la del último publicado).
+pub async fn isr_proyectado(pool: &PgPool, contrato_id: Uuid, interes: Decimal) -> Decimal {
+    sqlx::query_scalar(
+        "SELECT sofom.isr_retencion(principal, sofom.isr_tramos(fecha_inicio, plazo_dias, false), $2)::numeric(18, 8)
+           FROM sofom.contratos_mutuo WHERE id = $1",
+    )
+    .bind(contrato_id)
+    .bind(interes)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 /// Igual que [`envejecer_mutuo`], para la fecha de desembolso de un crédito.
@@ -364,11 +517,13 @@ pub async fn verificar_invariantes(pool: &PgPool) {
             .fetch_one(pool)
             .await
             .unwrap();
-    let suma_cuentas: Decimal =
-        sqlx::query_scalar("SELECT coalesce(sum(saldo_disponible + saldo_bloqueado), 0) FROM ifpe.cuentas")
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    // El efectivo comprometido en órdenes pendientes (0015) sigue siendo del cliente.
+    let suma_cuentas: Decimal = sqlx::query_scalar(
+        "SELECT coalesce(sum(saldo_disponible + saldo_bloqueado + saldo_comprometido), 0) FROM ifpe.cuentas",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
     let suma_custodia: Decimal =
         sqlx::query_scalar("SELECT coalesce(sum(saldo), 0) FROM ifpe.reserva_custodia").fetch_one(pool).await.unwrap();
     assert_eq!(pasivo, activo, "pasivo IFPE != reserva");
@@ -376,23 +531,44 @@ pub async fn verificar_invariantes(pool: &PgPool) {
     assert_eq!(activo, suma_custodia, "estado_reserva.activo no cuadra con la custodia");
 
     // Los saldos de cada cuenta IFPE se pueden reconstruir solo con el ledger.
+    // Las retenciones y los compromisos de órdenes mueven dinero dentro de una
+    // cuenta: no cambian su total.
     let descuadres: i64 = sqlx::query_scalar(
         "WITH efectos AS ( \
            SELECT cuenta_destino_id AS cuenta, \
-                  CASE WHEN tipo IN ('RETENCION','LIBERACION_RETENCION') THEN 0 ELSE monto END AS delta \
+                  CASE WHEN tipo IN ('RETENCION','LIBERACION_RETENCION','COMPROMISO_ORDEN','LIBERACION_ORDEN') \
+                       THEN 0 ELSE monto END AS delta \
              FROM ifpe.transacciones WHERE cuenta_destino_id IS NOT NULL \
            UNION ALL \
            SELECT cuenta_origen_id, \
-                  CASE WHEN tipo IN ('RETENCION','LIBERACION_RETENCION') THEN 0 ELSE -monto END \
+                  CASE WHEN tipo IN ('RETENCION','LIBERACION_RETENCION','COMPROMISO_ORDEN','LIBERACION_ORDEN') \
+                       THEN 0 ELSE -monto END \
              FROM ifpe.transacciones WHERE cuenta_origen_id IS NOT NULL) \
          SELECT count(*) FROM ifpe.cuentas c \
           LEFT JOIN (SELECT cuenta, sum(delta) AS total FROM efectos GROUP BY cuenta) e ON e.cuenta = c.id \
-         WHERE coalesce(e.total, 0) <> c.saldo_disponible + c.saldo_bloqueado",
+         WHERE coalesce(e.total, 0) <> c.saldo_disponible + c.saldo_bloqueado + c.saldo_comprometido",
     )
     .fetch_one(pool)
     .await
     .unwrap();
     assert_eq!(descuadres, 0, "hay cuentas IFPE cuyo saldo no se reconstruye desde el ledger");
+    // Y por la reproducción del corte de Proof of Reserve, que nombra cada tipo
+    // de movimiento: uno que no conozca haría fallar el siguiente corte.
+    let mut conexion = pool.acquire().await.unwrap();
+    let sin_ledger = reserva::saldos_sin_ledger(&mut conexion).await.unwrap();
+    assert_eq!(sin_ledger, 0, "el corte de reserva no reproduce desde el ledger {sin_ledger} saldos");
+    // Lo comprometido es exactamente lo de las órdenes pendientes (0015).
+    let (efectivo, compras, titulos, ventas): (Decimal, Decimal, Decimal, Decimal) = sqlx::query_as(
+        "SELECT (SELECT coalesce(sum(saldo_comprometido), 0) FROM ifpe.cuentas), \
+                (SELECT coalesce(sum(efectivo_comprometido), 0) FROM mercado.ordenes_pendientes WHERE estado = 'PENDIENTE'), \
+                (SELECT coalesce(sum(cantidad_comprometida), 0) FROM mercado.posiciones), \
+                (SELECT coalesce(sum(titulos_comprometidos), 0) FROM mercado.ordenes_pendientes WHERE estado = 'PENDIENTE')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(efectivo, compras, "efectivo comprometido != compras pendientes");
+    assert_eq!(titulos, ventas, "títulos comprometidos != ventas pendientes");
 
     // Regla 2: el saldo bloqueado SOFOM es exactamente el principal de los mutuos vigentes,
     // y ningún mutuo está sobreasignado.
@@ -419,6 +595,9 @@ pub async fn verificar_invariantes(pool: &PgPool) {
     assert!(ifpe.valido, "cadena IFPE inválida: {ifpe:?}");
     let sofom = hash::verificar_cadena_sofom(pool).await.unwrap();
     assert!(sofom.valido, "cadena SOFOM inválida: {sofom:?}");
+    // Mercado: cadena, posiciones reproducidas y cada orden con su movimiento IFPE.
+    let mercado = hash::verificar_cadena_mercado(pool).await.unwrap();
+    assert!(mercado.valido, "cadena del mercado inválida: {mercado:?}");
 }
 
 /// Crea `n` cuentas IFPE vacías directamente (como dueño del esquema), sin
@@ -613,6 +792,21 @@ pub async fn evaluaciones_de(pool: &PgPool, cliente: Uuid) -> Vec<(String, Strin
 /// `(ultima_secuencia, ultimo_hash)` de la cabeza del ledger IFPE.
 pub async fn cabeza_ifpe(pool: &PgPool) -> (i64, String) {
     sqlx::query_as("SELECT ultima_secuencia, ultimo_hash::text FROM ifpe.ledger_cabeza").fetch_one(pool).await.unwrap()
+}
+
+/// Como si ya hubiera llegado la compra siguiente de un plan de ahorro
+/// (`now()` no avanza en una prueba): el dueño del esquema adelanta su fecha
+/// sin el trigger que la protege (0023).
+pub async fn vencer_plan(pool: &PgPool, plan: Uuid) {
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [
+        "ALTER TABLE mercado.planes_ahorro DISABLE TRIGGER trg_planes_b_transicion",
+        "UPDATE mercado.planes_ahorro SET proxima_ejecucion_en = now() - interval '1 second' WHERE id = $1",
+        "ALTER TABLE mercado.planes_ahorro ENABLE TRIGGER trg_planes_b_transicion",
+    ] {
+        sqlx::query(sql).bind(plan).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
 }
 
 /// Ejecuta `sql` (una o varias sentencias) con el rol indicado y confirma;
@@ -810,9 +1004,45 @@ pub async fn iniciar_sesion(
 /// Segundo factor activo por el flujo real (secreto cifrado y primer código),
 /// sin HTTP: para pruebas que emiten sus tokens directamente. Devuelve el secreto.
 pub async fn activar_mfa(estado: &synthetic_capital::AppState, cliente_id: Uuid) -> Vec<u8> {
-    use synthetic_capital::auth::mfa;
-    let conf = mfa::configurar(estado, cliente_id, None).await.unwrap();
+    use synthetic_capital::auth::{mfa, sesiones::Origen};
+    let conf = mfa::configurar(estado, cliente_id, &Origen::desconocido()).await.unwrap();
     let secreto = secreto_base32(&conf.secreto);
-    mfa::activar(estado, cliente_id, &codigo_totp(&secreto, paso_totp_actual()), None).await.unwrap();
+    mfa::activar(estado, cliente_id, &codigo_totp(&secreto, paso_totp_actual()), &Origen::desconocido()).await.unwrap();
     secreto
+}
+
+/// Token de acceso de una sesión real (su fila en `kyc.sesiones`, como la
+/// abre un inicio de sesión), sin HTTP. `mfa`: la sesión dice haber
+/// verificado el segundo factor; la validación lo contrasta con la base.
+pub async fn token_de(
+    estado: &synthetic_capital::AppState,
+    cliente_id: Uuid,
+    rol: synthetic_capital::models::kyc::RolUsuario,
+    mfa: bool,
+) -> String {
+    use synthetic_capital::auth::sesiones::{self, Origen};
+    sesiones::abrir(estado, cliente_id, rol, mfa, &Origen::desconocido()).await.unwrap().token
+}
+
+/// Verificación reforzada por la API (0022) con la contraseña del cliente de
+/// prueba (sin segundo factor): abre la ventana de la sesión del token para
+/// las acciones sensibles (retiros, transferencias, beneficiarios).
+pub async fn verificar_de_nuevo(app: &axum::Router, token: &str) {
+    let (s, v) = llamar_json(
+        app,
+        "POST",
+        "/api/v1/auth/step-up",
+        Some(token),
+        Some(serde_json::json!({ "password": PASSWORD_CLIENTE })),
+    )
+    .await;
+    assert_eq!(s, axum::http::StatusCode::OK, "verificación reforzada: {v}");
+}
+
+/// [`token_de`] de un cliente sin segundo factor, con la sesión ya verificada
+/// de nuevo por la API ([`verificar_de_nuevo`]).
+pub async fn token_verificado(estado: &synthetic_capital::AppState, app: &axum::Router, cliente_id: Uuid) -> String {
+    let token = token_de(estado, cliente_id, RolUsuario::Cliente, false).await;
+    verificar_de_nuevo(app, &token).await;
+    token
 }

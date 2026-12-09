@@ -1,5 +1,7 @@
-//! Rutas de operador: SPEI entrante, retenciones, KYC y crédito. El operador
-//! no tiene acceso a PLD: la consola de cumplimiento vive en `/api/v1/aml`.
+//! Rutas de operador: SPEI entrante, retenciones, KYC, crédito y el ISR
+//! retenido de los mutuos (por enterar y sus enteros al SAT; 0033). El
+//! operador no tiene acceso a PLD: la consola de cumplimiento vive en
+//! `/api/v1/aml`.
 
 use axum::{
     extract::State,
@@ -21,8 +23,12 @@ use crate::{
         kyc::ClienteVista,
         sofom::{Credito, TransaccionSofom},
     },
+    patrimonio::aclaraciones::{self, AclaracionEnCola, AclaracionOperador, CasoAclaracion, EstadoAclaracion},
     routes::extraccion::{Json, Path, Query},
-    sofom::credito::{self, ResultadoCastigo, ResultadoCredito, ResultadoPago},
+    sofom::{
+        credito::{self, ResultadoCastigo, ResultadoCredito, ResultadoPago},
+        isr::{self, CuentaIsr, ResultadoEntero, SolicitudEntero},
+    },
     spei::{
         inbound::{
             self, Origen, PagoDistinto, ResultadoAbono, ResultadoAnulacion, ResultadoCorreccion, ResultadoDescarte,
@@ -40,15 +46,19 @@ pub fn rutas() -> Router<AppState> {
         .route("/operaciones/spei/recibidos/{id}/anulacion", post(anular_spei))
         .route("/operaciones/spei/enviados/{id}/reembolso", post(reembolsar_spei_enviado))
         .route("/operaciones/spei/en-revision/{id}/descarte", post(descartar_spei_retenido))
+        .route("/operaciones/spei/aclaraciones", get(aclaraciones_activas))
+        .route("/operaciones/spei/aclaraciones/{id}", get(caso_aclaracion).post(cambiar_aclaracion))
         .route("/operaciones/depositos", post(deposito))
         .route("/operaciones/retenciones", post(retencion))
         .route("/operaciones/kyc/pendientes", get(kyc_pendientes))
-        .route("/operaciones/kyc/{cliente_id}", post(dictamen_kyc))
+        .route("/operaciones/kyc/{cliente_id}", get(caso_kyc).post(dictamen_kyc))
         .route("/operaciones/creditos", get(listar_creditos).post(originar_credito))
         .route("/operaciones/creditos/{id}/pagos", post(pagar_credito))
         .route("/operaciones/creditos/{id}/castigo", post(castigar_credito))
         .route("/operaciones/usuarios/{id}/revocar-sesiones", post(revocar_sesiones))
         .route("/operaciones/capital", post(aportar_capital))
+        .route("/operaciones/isr", get(cuenta_isr))
+        .route("/operaciones/isr/enteros", post(enterar_isr))
 }
 
 #[derive(Deserialize)]
@@ -211,14 +221,26 @@ async fn dictamen_kyc(
     Ok(Json(kyc::dictaminar(&e.pool, u.cliente_id, cliente_id, &d).await?))
 }
 
+/// El expediente para el dictamen: la identidad, las declaraciones del cliente
+/// (su PEP declarada incluida), los contratos, cada resultado del proveedor y
+/// el historial; sin la determinación de cumplimiento.
+async fn caso_kyc(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(cliente_id): Path<Uuid>,
+) -> AppResult<Json<kyc::dictamen::CasoKyc>> {
+    u.exigir_operador()?;
+    Ok(Json(kyc::dictamen::caso(&e.pool, cliente_id).await?))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FiltroPendientes {
     limite: Option<i64>,
 }
 
-/// Expedientes EN_REVISION con el resultado del proveedor (cola del oficial
-/// de cumplimiento).
+/// Expedientes EN_REVISION con el resultado del proveedor (la cola del
+/// operador en la consola de operaciones), el envío más antiguo primero.
 async fn kyc_pendientes(
     State(e): State<AppState>,
     u: Usuario,
@@ -329,6 +351,42 @@ async fn aportar_capital(
     Ok((status_de(idempotente), Json(RespuestaCapital { transaccion, idempotente })))
 }
 
+/// El ISR retenido de los mutuos, enterado y por enterar, por periodo.
+async fn cuenta_isr(State(e): State<AppState>, u: Usuario) -> AppResult<Json<CuentaIsr>> {
+    u.exigir_operador()?;
+    Ok(Json(isr::cuenta(&e.pool).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolicitudEnteroHttp {
+    /// "AAAA-MM": el mes de las retenciones que se enteran.
+    periodo: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    monto: Decimal,
+    /// La línea de captura o la operación bancaria del pago al SAT.
+    referencia_sat: String,
+    clave_idempotencia: String,
+}
+
+/// Registra el entero al SAT del ISR retenido de un periodo (LISR art. 54):
+/// sale de la caja y queda en la cuenta por pagar con el operador que lo hizo.
+async fn enterar_isr(
+    State(e): State<AppState>,
+    u: Usuario,
+    Json(s): Json<SolicitudEnteroHttp>,
+) -> AppResult<(StatusCode, Json<ResultadoEntero>)> {
+    u.exigir_operador()?;
+    let solicitud = SolicitudEntero {
+        periodo: s.periodo,
+        monto: s.monto,
+        referencia_sat: s.referencia_sat,
+        clave_idempotencia: u.clave(&s.clave_idempotencia)?,
+    };
+    let r = isr::enterar(&e.pool, u.cliente_id, &solicitud).await?;
+    Ok((status_de(r.idempotente), Json(r)))
+}
+
 /// Castigo de un crédito vencido: la pérdida la absorbe el capital de la SOFOM.
 async fn castigar_credito(
     State(e): State<AppState>,
@@ -403,6 +461,63 @@ async fn anular_spei(
     };
     let r = inbound::anular(&e.pool, &solicitud).await?;
     Ok((status_de(r.idempotente), Json(r)))
+}
+
+/// Las aclaraciones SPEI activas de los clientes (0025), la más antigua
+/// primero, con el monto, el cliente, quién la revisa y la fecha objetivo.
+async fn aclaraciones_activas(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<AclaracionEnCola>>> {
+    u.exigir_operador()?;
+    Ok(Json(aclaraciones::cola(&e.pool).await?))
+}
+
+/// Una aclaración (abierta o cerrada), con el SPEI como lo ve su cliente y la
+/// bitácora del personal (0032).
+async fn caso_aclaracion(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<CasoAclaracion>> {
+    u.exigir_operador()?;
+    Ok(Json(aclaraciones::caso(&e.pool, super::patrimonio::pasarela_simulada(&e), id).await?))
+}
+
+/// A dónde pasa una aclaración: en revisión, resuelta o rechazada.
+#[derive(Deserialize)]
+enum EstadoAclaracionHttp {
+    #[serde(rename = "EN_REVISION")]
+    EnRevision,
+    #[serde(rename = "RESUELTA")]
+    Resuelta,
+    #[serde(rename = "RECHAZADA")]
+    Rechazada,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CambioAclaracionHttp {
+    estado: EstadoAclaracionHttp,
+    /// Para el cliente: obligatoria al cerrarla (10 a 500 caracteres) y sin
+    /// nombrar la prevención de lavado de dinero (la base de datos lo exige).
+    #[serde(default)]
+    nota: Option<String>,
+}
+
+/// Pasa una aclaración SPEI a EN_REVISION, RESUELTA o RECHAZADA, en nombre del
+/// operador (la bitácora del personal, 0032). Cerrada no cambia más (409); el
+/// cliente ve el paso en su bitácora.
+async fn cambiar_aclaracion(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(s): Json<CambioAclaracionHttp>,
+) -> AppResult<Json<AclaracionOperador>> {
+    u.exigir_operador()?;
+    let estado = match s.estado {
+        EstadoAclaracionHttp::EnRevision => EstadoAclaracion::EnRevision,
+        EstadoAclaracionHttp::Resuelta => EstadoAclaracion::Resuelta,
+        EstadoAclaracionHttp::Rechazada => EstadoAclaracion::Rechazada,
+    };
+    Ok(Json(aclaraciones::cambiar_estado(&e.pool, u.cliente_id, id, estado, s.nota.as_deref()).await?))
 }
 
 /// Descarta como duplicado una notificación retenida (`/spei/en-revision`)

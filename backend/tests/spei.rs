@@ -121,7 +121,7 @@ impl Banco {
                 activar_mfa(&self.estado, id).await;
             }
         }
-        self.estado.jwt.emitir(id, rol, mfa).unwrap().0
+        token_de(&self.estado, id, rol, mfa).await
     }
 
     /// Petición autenticada a la API.
@@ -183,6 +183,7 @@ impl Banco {
                 concepto: Some("Pago de prueba".into()),
                 referencia_numerica: Some(123),
                 clave_idempotencia: clave(),
+                cuenta_vinculada_id: None,
             },
         )
         .await
@@ -425,11 +426,12 @@ async fn captura_manual_con_otra_identidad_no_duplica(pool: PgPool) {
 
 #[sqlx::test(migrations = "../migrations")]
 async fn transferencia_saliente_ciclo_completo(pool: PgPool) {
-    let b = banco(&pool).await;
+    // Los pagos a terceros están apagados por omisión (tests/patrimonio.rs).
+    let b = banco_con(&pool, |c| c.spei.transferencias_terceros = true).await;
     let ana = cliente(&pool, &b.cfg, "Ana").await;
     depositar(&pool, &b.cfg, ana.cuenta_ifpe.id, "1000").await;
     b.pasarela.fijar_saldo_custodio(reserva_total(&pool).await);
-    let (token, _) = b.estado.jwt.emitir(ana.cliente.id, RolUsuario::Cliente, false).unwrap();
+    let token = token_verificado(&b.estado, &b.app, ana.cliente.id).await;
     let cuerpo = json!({
         "clabe_destino": EXTERNA_A,
         "beneficiario_nombre": "Beto Núñez",
@@ -510,6 +512,7 @@ async fn validaciones_de_la_transferencia(pool: PgPool) {
             concepto: None,
             referencia_numerica: None,
             clave_idempotencia: clave(),
+            cuenta_vinculada_id: None,
         };
         async move {
             outbound::solicitar(&pool, &cfg.pld, &cfg.spei, &s).await.map(|_| ()).map_err(|e| e.codigo().to_string())
@@ -931,6 +934,7 @@ async fn dia_de_trafico_interbancario_intenso(pool: PgPool) {
                             concepto: None,
                             referencia_numerica: None,
                             clave_idempotencia: clave(),
+                            cuenta_vinculada_id: None,
                         };
                         match outbound::solicitar(&b.pool, &b.cfg.pld, &b.cfg.spei, &s).await {
                             Ok(_) => {}

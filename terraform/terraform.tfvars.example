@@ -37,6 +37,15 @@ app_environment = {
   RESERVA_CUENTA       = "SC-IFPE-RESERVA-001"
   CAJA_INSTITUCION     = "Banco Custodio SOFOM"
   CAJA_CUENTA          = "SC-SOFOM-CAJA-001"
+  # The clients' US dollars (migration 0030): set the real custody account.
+  RESERVA_USD_INSTITUCION = "Banco Custodio USD"
+  RESERVA_USD_CUENTA      = "SC-IFPE-USD-001"
+  # Linking clients' bank accounts (migration 0034): the operating account the 1-cent
+  # check leaves from, outside CLABE_PREFIJO. Unset: linking answers 503.
+  # SPEI_VERIFICACION_CLABE        = "" # its 18-digit CLABE
+  # SPEI_VERIFICACION_NOMBRE       = "" # its holder, as SPEI shows it (<= 40 characters)
+  # SPEI_VERIFICACION_RFC          = ""
+  # SPEI_VERIFICACION_ESPERA_HORAS = "48"
   # KYC_SCORE_MINIMO   = "0.85"
   # KYC_SCORE_REVISION = "0.70"
   # KYC_MAX_INTENTOS   = "3"

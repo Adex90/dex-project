@@ -17,7 +17,8 @@ export type NivelRiesgo = "BAJO" | "MEDIO" | "ALTO";
 export type EstadoCuenta = "ACTIVA" | "CONGELADA" | "CERRADA";
 
 export interface ApiErrorBody {
-  error: { codigo: string; mensaje: string };
+  /** `intentos_restantes`: a refused credential, the tries left before the lockout (step-up, 0022). */
+  error: { codigo: string; mensaje: string; intentos_restantes?: number };
 }
 
 export interface Sesion {
@@ -25,6 +26,8 @@ export interface Sesion {
   expira_en: IsoDateTime;
   cliente_id: Uuid;
   rol: Rol;
+  /** Its row on the server (migration 0019): the Security page's "current device". */
+  sesion_id?: Uuid;
 }
 
 /**
@@ -95,6 +98,11 @@ export interface CuentaIfpe {
   moneda: string;
   saldo_disponible: Decimal;
   saldo_bloqueado: Decimal;
+  /**
+   * Cash committed to pending limit and stop buys (migration 0015): the
+   * client's, not spendable. Absent from a backend that predates it.
+   */
+  saldo_comprometido?: Decimal;
   estado: EstadoCuenta;
   creado_en: IsoDateTime;
   actualizado_en: IsoDateTime;
@@ -136,7 +144,26 @@ export interface Posicion {
   cuenta: CuentaSofom | null;
   contratos: ContratoMutuo[];
   total_invertido: Decimal;
+  /** Gross interest the active contracts pay at maturity. */
   intereses_por_recibir: Decimal;
+  /** The ISR the SOFOM will withhold from it when it pays (LISR art. 54; projected, exact to 10^-8). */
+  isr_al_vencimiento: Decimal;
+  /** `intereses_por_recibir - isr_al_vencimiento`. */
+  intereses_netos_por_recibir: Decimal;
+  /** Per contract with interest: the ISR withheld (settled) or projected (active). */
+  isr_contratos: IsrContrato[];
+}
+
+/** The ISR on one contract's interest (migration 0033). */
+export interface IsrContrato {
+  contrato_id: Uuid;
+  interes: Decimal;
+  isr: Decimal;
+  interes_neto: Decimal;
+  /** true: active, a projection fixed at settlement. */
+  proyectado: boolean;
+  /** false: a year of the term has no published rate yet; the latest one was used. */
+  tasa_publicada: boolean;
 }
 
 export interface EstadoReservaVista {
@@ -163,7 +190,17 @@ export type TipoTxIfpe =
   | "TRASPASO_A_SOFOM"
   | "RETORNO_DE_SOFOM"
   | "RETENCION"
-  | "LIBERACION_RETENCION";
+  | "LIBERACION_RETENCION"
+  // The cash legs of market orders (migration 0013): a buy pays from the vault, a sale pays into it.
+  | "COMPRA_MERCADO"
+  | "VENTA_MERCADO"
+  // A pending limit or stop buy holds its cash, and releases it when it closes (migration 0015):
+  // both move money inside the account, from available to held and back.
+  | "COMPROMISO_ORDEN"
+  | "LIBERACION_ORDEN"
+  // A currency conversion (migration 0030): buying dollars pays pesos out of the vault, selling them pays pesos in.
+  | "COMPRA_DIVISAS"
+  | "VENTA_DIVISAS";
 
 export interface TransaccionIfpe {
   id: Uuid;
@@ -220,7 +257,13 @@ export interface TerminosMutuo {
 export interface ResultadoMutuo {
   contrato: ContratoMutuo;
   terminos: TerminosMutuo;
+  /** Gross interest at maturity (ACT/360). */
   interes_al_vencimiento: Decimal;
+  /** The ISR to be withheld from it at settlement (LISR art. 54; projected). */
+  isr_al_vencimiento: Decimal;
+  interes_neto_al_vencimiento: Decimal;
+  /** false: a year of the term has no published rate yet; the projection used the latest one. */
+  isr_tasa_publicada: boolean;
   tx_ifpe: TransaccionIfpe;
   tx_sofom: TransaccionSofom;
   idempotente: boolean;
@@ -228,10 +271,35 @@ export interface ResultadoMutuo {
 
 export interface ResultadoLiquidacion {
   contrato: ContratoMutuo;
+  /** Gross interest. */
   interes: Decimal;
+  /** ISR withheld from it (LISR art. 54), exact to 10^-8. */
+  isr: Decimal;
+  interes_neto: Decimal;
+  /** principal + interes_neto: what returns to the vault. */
   total_retornado: Decimal;
   tx_ifpe: TransaccionIfpe;
   idempotente: boolean;
+}
+
+/** Root of one asset's tree of positions in a cut (migration 0018). */
+export interface ActivoCorte {
+  ticker: string;
+  merkle_root: string;
+  num_hojas: number;
+  /** Units of the asset owed to all clients. */
+  total_cantidad: Decimal;
+}
+
+/** The tree of a currency in a cut (migration 0030): the dollars owed, their custody and the USD ledger anchor. */
+export interface DivisaCorte {
+  moneda: string;
+  merkle_root: string;
+  num_hojas: number;
+  total_pasivo: Decimal;
+  total_reserva: Decimal;
+  secuencia_ledger: number;
+  hash_ledger: string;
 }
 
 export interface CorteReserva {
@@ -244,17 +312,61 @@ export interface CorteReserva {
   hash_ledger: string;
   algoritmo: string;
   creado_en: IsoDateTime;
+  /** Market ledger anchor (0018): null on older cuts, absent from a backend before 0018. */
+  secuencia_mercado?: number | null;
+  hash_mercado?: string | null;
+  /** One tree per asset with open positions (0018): empty on older cuts, absent before 0018. */
+  activos?: ActivoCorte[];
+  /** One tree per currency (0030): empty on older cuts, absent before 0030. */
+  divisas?: DivisaCorte[];
 }
 
 export type LadoMerkle = "IZQUIERDA" | "DERECHA";
+
+export interface PasoRuta {
+  lado: LadoMerkle;
+  hash: string;
+  suma: Decimal;
+}
+
+/** What the cash leaf's balance was made of at the cut (0018; outside the hash). */
+export interface DesgloseSaldo {
+  disponible: Decimal;
+  /** Funds on hold: shown to the client only with the neutral hold copy (lib/aml.ts). */
+  bloqueado: Decimal;
+  /** Held by open limit and stop orders. */
+  comprometido: Decimal;
+}
+
+export interface PruebaPosicion {
+  indice: number;
+  hoja: { ticker: string; cuenta_id: Uuid; cantidad: Decimal; sal: string; hash: string | null };
+  ruta: PasoRuta[];
+  valida: boolean;
+}
+
+export interface PruebaDivisa {
+  indice: number;
+  hoja: { moneda: string; cuenta_id: Uuid; saldo: Decimal; sal: string; hash: string | null };
+  ruta: PasoRuta[];
+  valida: boolean;
+}
 
 export interface PruebaReserva {
   corte: CorteReserva;
   indice: number;
   hoja: { cuenta_id: Uuid; saldo: Decimal; sal: string; hash: string | null };
-  ruta: { lado: LadoMerkle; hash: string; suma: Decimal }[];
+  /** Null on cuts from before migration 0018 (absent from an older backend). */
+  desglose?: DesgloseSaldo | null;
+  ruta: PasoRuta[];
+  /** One per open position of the account in the cut, each in its asset's tree (absent before 0018). */
+  posiciones?: PruebaPosicion[];
+  /** One per currency balance of the account in the cut (absent before 0030). */
+  divisas?: PruebaDivisa[];
   valida: boolean;
   saldo_actual: Decimal;
+  /** The account's dollars now (absent before 0030). */
+  saldo_actual_usd?: Decimal;
 }
 
 export interface ResultadoVerificacionPrueba {
@@ -264,6 +376,14 @@ export interface ResultadoVerificacionPrueba {
   raiz_publicada: string;
   total_pasivo_publicado: Decimal;
   total_reserva_publicado: Decimal;
+  posiciones: {
+    ticker: string;
+    valida: boolean;
+    raiz_calculada: string;
+    suma_calculada: Decimal;
+    raiz_publicada: string | null;
+    total_publicado: Decimal | null;
+  }[];
 }
 
 // -----------------------------------------------------------------------------
@@ -301,6 +421,36 @@ export interface DatosPersonalesInput {
   curp: string;
   rfc: string;
   domicilio: Domicilio;
+}
+
+/** Source of funds: the backend's catalog (migration 0017). */
+export type OrigenRecursos =
+  | "SALARIO"
+  | "NEGOCIO_PROPIO"
+  | "HONORARIOS"
+  | "INVERSIONES"
+  | "PENSION"
+  | "HERENCIA_O_DONACION"
+  | "VENTA_DE_BIENES"
+  | "APOYO_FAMILIAR";
+
+/** The client's AML declarations, sent with the verification (migration 0017). */
+export interface Declaraciones {
+  /** In their own words, 2 to 120 characters ("Civil engineer"). */
+  ocupacion: string;
+  origen_recursos: OrigenRecursos;
+  /** Is, or was in the last year, a politically exposed person, or their spouse, a relative or a close associate is. */
+  declara_pep: boolean;
+}
+
+/** The agreements a client accepts with the verification (migration 0017). */
+export type DocumentoContrato = "CONTRATO_CUENTA" | "AVISO_PRIVACIDAD" | "DECLARACION_VERACIDAD";
+
+export interface AceptacionContratos {
+  /** The version shown: it must be the one in force (`contratos_vigentes`), or the API answers KYC_CONTRATOS_DESACTUALIZADOS. */
+  version: string;
+  /** All three documents, or the API answers KYC_SIN_ACEPTACION. */
+  documentos: DocumentoContrato[];
 }
 
 /** One finding of a verification: errors reject it, warnings send it to human review. */
@@ -342,6 +492,13 @@ export interface ExpedienteKyc {
   revisado_por: Uuid | null;
   creado_en: IsoDateTime;
   actualizado_en: IsoDateTime;
+  /** The client's declarations of the last submission (null before the first one). */
+  ocupacion: string | null;
+  origen_recursos: OrigenRecursos | null;
+  declara_pep: boolean | null;
+  /** The agreements version accepted, and when (set by the database on submission). */
+  contratos_version: string | null;
+  contratos_aceptados_en: IsoDateTime | null;
 }
 
 /** Last biometric result of the file (`kyc.kyc_auditoria_biometrica`). */
@@ -375,6 +532,8 @@ export interface VistaExpediente extends ExpedienteKyc {
   /** The account status (`estatus_kyc` of the client): mirrors the file, except SUSPENDIDO. */
   estatus_cliente: EstatusKyc;
   max_intentos: number;
+  /** The agreements version in force: the one a submission must accept. */
+  contratos_vigentes: string;
   /** 0 while `bloqueo` is set. */
   intentos_restantes: number;
   bloqueo: BloqueoKyc | null;
@@ -418,6 +577,8 @@ export interface SolicitudVerificacion {
   selfie: SelfieInput;
   /** Explicit consent to process biometric data; without it the API answers KYC_SIN_CONSENTIMIENTO. */
   consentimiento_biometrico: true;
+  declaraciones: Declaraciones;
+  contratos: AceptacionContratos;
 }
 
 /** Verdict on a verification (POST /kyc/verificar and the provider webhook). */
@@ -462,7 +623,7 @@ export type EntidadAml = "IFPE" | "SOFOM";
 export type SentidoAlertaAml = "ENTRADA" | "SALIDA" | "NINGUNO";
 export type SentidoMovimientoAml = "ENTRADA" | "SALIDA";
 export type CanalAml = "SPEI_WEBHOOK" | "SPEI_OPERADOR" | "SPEI_DEMO" | "TRANSFERENCIA_RECIBIDA" | "TRANSFERENCIA_ENVIADA"
-  | "SPEI_ENVIADO" | "INVERSION_MUTUO" | "DESEMBOLSO_CREDITO" | "COBRO_CREDITO";
+  | "SPEI_ENVIADO" | "INVERSION_MUTUO" | "COMPRA_MERCADO" | "COMPRA_DIVISAS" | "DESEMBOLSO_CREDITO" | "COBRO_CREDITO";
 export type EstadoCongelamientoAml = "ACTIVO" | "LEVANTADO";
 export type OrigenCongelamientoAml = "AUTOMATICO" | "LOTE" | "MANUAL" | "LISTA_BLOQUEADAS";
 export type TipoSolicitudAml = "LEVANTAR_Y_LIBERAR" | "LEVANTAR_CONSERVANDO_RETENCIONES" | "LIBERAR_RETENCIONES";

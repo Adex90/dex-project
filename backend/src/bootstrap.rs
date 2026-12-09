@@ -71,6 +71,15 @@ pub async fn asegurar_infraestructura(pool: &PgPool, cfg: &Config) -> AppResult<
     .bind(&cfg.reserva_cuenta)
     .execute(pool)
     .await?;
+    // La custodia de los dólares (0030), como la de los pesos.
+    sqlx::query(
+        "INSERT INTO ifpe.reserva_divisas (institucion, numero_cuenta) \
+         SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM ifpe.reserva_divisas WHERE activa)",
+    )
+    .bind(&cfg.reserva_usd_institucion)
+    .bind(&cfg.reserva_usd_cuenta)
+    .execute(pool)
+    .await?;
     sqlx::query(
         "INSERT INTO sofom.caja (institucion, numero_cuenta) \
          SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM sofom.caja WHERE activa)",
@@ -224,7 +233,7 @@ async fn verificar_login_aplicacion(tx: &mut db::Tx, usuario: &str, version: i32
                     (SELECT bool_and(pg_has_role(r.oid, g, $3)) FROM unnest($2::name[]) g), \
                     (SELECT bool_or(pg_has_role(r.oid, g, 'USAGE')) FROM unnest($2::name[]) g), \
                     EXISTS (SELECT 1 FROM pg_namespace n \
-                             WHERE n.nspname IN ('nucleo', 'kyc', 'ifpe', 'sofom', 'aml') \
+                             WHERE n.nspname IN ('nucleo', 'kyc', 'ifpe', 'sofom', 'aml', 'mercado') \
                                AND pg_has_role(r.oid, n.nspowner, 'MEMBER')) \
                FROM pg_roles r WHERE r.rolname = $1",
         )
