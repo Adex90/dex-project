@@ -52,7 +52,9 @@
 //! | GET  | `/api/v1/market/alerts` | cliente: sus alertas de precio activas y las disparadas en los últimos 30 días |
 //! | POST | `/api/v1/market/alerts` | cliente: una alerta cuando el precio suba o baje a un objetivo |
 //! | POST | `/api/v1/market/alerts/{id}/cancel` | cliente: cancela una alerta activa |
-//! | GET  | `/api/v1/wealth/linked-accounts` | cliente: sus cuentas vinculadas, a dónde puede retirar (con `MODO_DEMO`, vincula la de demostración) |
+//! | GET  | `/api/v1/wealth/linked-accounts` | cliente: sus cuentas vinculadas, a dónde puede retirar, sus verificaciones de CLABE y sus límites (con `MODO_DEMO`, vincula la de demostración) |
+//! | POST | `/api/v1/wealth/linked-accounts/link` | cliente con verificación reforzada: vincula una CLABE a su nombre con el centavo SPEI de la cuenta operativa y el titular del CEP (0034; 503 sin cuenta operativa o con la pasarela simulada fuera de `MODO_DEMO`) |
+//! | POST | `/api/v1/wealth/linked-accounts/{id}/retire` | cliente con verificación reforzada: da de baja, para siempre, una cuenta vinculada |
 //! | POST | `/api/v1/wealth/withdraw` | cliente con verificación reforzada: retira efectivo disponible a una cuenta vinculada (SPEI a cuenta propia, en proceso hasta liquidarse) |
 //! | GET  | `/api/v1/wealth/spei/transfers?limit=&cursor=` | cliente: sus SPEI entrantes y salientes con su liquidación y los datos de su CEP, por páginas |
 //! | GET  | `/api/v1/wealth/spei/transfers/{id}` | cliente: un SPEI suyo, por su id o por el de un movimiento del ledger que hizo |
@@ -72,7 +74,7 @@
 //! | GET/POST | `/api/v1/operaciones/creditos` | operador |
 //! | POST | `/api/v1/operaciones/creditos/{id}/pagos` | operador |
 //! | POST | `/api/v1/operaciones/capital` | operador |
-//! | POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado` | proveedor SPEI (firma HMAC) |
+//! | POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado`, `/api/v1/spei/webhook/cep` | proveedor SPEI (firma HMAC; `cep`: el titular del centavo de una verificación de CLABE) |
 //! | POST | `/api/v1/spei/transfer` | cliente con verificación reforzada: SPEI a un tercero, solo con `SPEI_TRANSFERENCIAS_TERCEROS` (apagado por omisión) |
 //! | GET  | `/api/v1/spei/transferencias`, `/api/v1/spei/recibidos` | cliente |
 //! | GET  | `/api/v1/spei/conciliacion`, `/api/v1/spei/en-revision` | operador / auditor |

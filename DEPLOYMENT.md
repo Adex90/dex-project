@@ -101,7 +101,7 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
 | A client's live vault channel carries only that client's data, and only while the session is valid | Same code on both: the WebSocket handshake runs the same JWT and database checks as every route (token as a subprotocol entry, never echoed), requires `Origin` = `FRONTEND_ORIGIN`, sits in the `API` rate-limit group and is capped per client and per task; the session is re-checked every 60 s and at JWT expiry (close 4001); reads run as `sc_cliente` under RLS | Same, plus nginx's dedicated location (`limit_conn` 20 per IP) | `tests/boveda.rs`, `tests/db/0012_boveda_tiempo_real.sql` |
 | A market order moves exactly the cash it records, at the catalog's price, for a client allowed to trade | Same code on both: one transaction under `sc_mercado` (in the IFPE ledger it may write only the market's four movement types, and only `saldo_disponible`, `saldo_comprometido` and the reserve). Each order is paired with its IFPE movement in the same transaction (deferred triggers). The database checks each order against the catalog price, the asset's increment, the maximal quantity, the cent-rounded amount, the position and the average cost; positions must replay their hash-chained ledger on commit. KYC is enforced by RLS. A buy is an AML channel with the freeze guard, and frozen clients cannot sell. Simulated prices are listed, quoted and traded only with `MODO_DEMO` | Same | `tests/mercado.rs`, `tests/db/0013_mercado_valores.sql` |
 | A pending limit or stop order's cash or units cannot be spent twice, and holding them never breaks the 100 % reserve | Same code on both: a buy's cash moves to `saldo_comprometido` by a hash-chained IFPE movement (`COMPROMISO_ORDEN`, back by `LIBERACION_ORDEN`) inside the account, never out of custody; a sell's units to `cantidad_comprometida`, which market sales cannot sell. At COMMIT the database requires held cash and units to equal the pending orders, every hold and release to be paired with its order, held cash to replay from the ledger, and each fill to meet its order's limit or stop and sell exactly its held units. Liabilities, Merkle leaves and the reserve cut count held cash. Terms are immutable; `sc_mercado` may only close an order | Same | `tests/ordenes_avanzadas.rs`, `tests/db/0015_ordenes_avanzadas.sql` |
-| Money leaves the vault only to a bank account in the client's own name (AML whitelist), and the check never discloses an AML hold | Same code on both: every own-account withdrawal goes only to an active linked account (`ifpe.cuentas_vinculadas`) whose holder is the client's KYC name, never a CLABE of ours and active for one client only. The order records its account, and a trigger re-checks it (client, state, CLABE, holder). The whitelist runs after the AML evaluation, so a frozen client gets the neutral refusal. Linked accounts are never deleted, only retired; clients read only their own. Payments to someone else's account (`/api/v1/spei/transfer`) are refused unless `SPEI_TRANSFERENCIAS_TERCEROS=true` | Same | `tests/patrimonio.rs`, `tests/db/0016_cuentas_vinculadas.sql` |
+| Money leaves the vault only to a bank account in the client's own name (AML whitelist), and the check never discloses an AML hold | Same code on both: every own-account withdrawal goes only to an active linked account (`ifpe.cuentas_vinculadas`) whose holder is the client's KYC name, never a CLABE of ours and active for one client only. The order records its account, and a trigger re-checks it (client, state, CLABE, holder). The whitelist runs after the AML evaluation, so a frozen client gets the neutral refusal. Linked accounts are never deleted, only retired; clients read only their own. Since migration `0034` an account is linked only on the bank's word: a 1-cent SPEI transfer from the institution's operating account to the CLABE, and the database links it only from a `VERIFICADA` verification of the same client and CLABE whose CEP holder is the client's KYC name (`ifpe.titular_coincide`, `0016`'s rule), at most 3 accounts and 5 verifications in 24 hours per client; a demo account only with `MODO_DEMO`, and no withdrawal to one without it (§6.2). Payments to someone else's account (`/api/v1/spei/transfer`) are refused unless `SPEI_TRANSFERENCIAS_TERCEROS=true` | Same | `tests/patrimonio.rs`, `tests/vinculacion.rs`, `tests/db/0016_cuentas_vinculadas.sql`, `tests/db/0034_verificacion_clabe.sql` |
 | A client is verified only with the declarations AML/CFT rules ask for and the agreements in force, and a declared politically exposed person only by a person | Same code on both: the database refuses a KYC submission without occupation, source of funds and the PEP answer, or without the agreements' version in force (`kyc.parametros.contratos_version`); it stamps the acceptance time itself and freezes the answers with the identity. It refuses `VERIFICADO` for a declared PEP unless an operator decides, and then marks the client PEP with risk `ALTO`. The reason an operator gives for a rejection, which the client reads, must be neutral: the database refuses one that names AML, compliance, a freeze, an alert, a suspicion or a risk (migration `0032`) | Same | `tests/kyc.rs`, `tests/db/0017_kyc_declaraciones.sql`, `tests/db/0032_consola_operaciones.sql`, AML e2e (Appendix C) |
 | Every open market position is in the published reserve cut, and a cut cannot omit or alter one | Same code on both: one Merkle sum tree per asset in each cut (migration `0018`). At commit, in the cut's own snapshot, the database requires the position leaves to be exactly the live open positions, one declared tree per asset and none extra, contiguous indices, the declared counts and sums, every leaf hash recomputed in SQL, the market ledger anchor equal to its head and never moving back, and each cash leaf's breakdown equal to its account. Trees and leaves are immutable; the backend rebuilds every root when it loads a cut | Same | `tests/reserva.rs`, `tests/db/0018_reserva_posiciones.sql` |
 | A session stops working the moment it is signed out, revoked or left idle, and changing the password needs the current one (and the code) | Same code on both: every access token names its row in `kyc.sesiones` (migration `0019`), and every request (and the vault channel every 60 s) checks that row is not revoked, not expired and used within the client's inactivity timeout; a token without a row is refused. Revocations are final and the rows immutable apart from last use. A password change counts toward the sign-in lockout before anything is verified, needs the TOTP code when two-step verification is on, and signs out every other session; the session that exhausts the tries is signed out. Every sign-in, failure, lockout, revocation and change goes to the append-only `kyc.eventos_autenticacion`. Clients read their own sessions and log under RLS and write nothing directly | Same | `tests/sesiones.rs`, `tests/db/0019_sesiones_seguridad.sql`, smoke e2e (Appendix C) |
@@ -109,7 +109,7 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
 | Statements and trade confirmations show only what the ledgers hold | Same code on both: `GET /api/v1/wealth/documentos` derives every document on read, in one `REPEATABLE READ` snapshot as `sc_cliente` under RLS, from `mercado.ordenes` and the IFPE ledger; nothing is stored, so nothing can drift. A confirmation's reference is its order's hash in the market ledger; a statement's is the SHA-256 of its content (SC-EDC-v1). The reserve seal is the first published cut whose anchors cover the document. Funds on hold appear only in the closing breakdown, with the neutral copy | Same | `tests/documentos.rs`, smoke and AML e2e (Appendix C) |
 | A W-8BEN is only what the verified file says, signed by its holder, and every certification is an immutable, chained version in the client's security log; a year's tax rates never change once published | Same code on both: each certification is a new version in `kyc.formularios_w8ben` (migration `0021`). The database copies Part I from the verified KYC file, requires the three Part III statements and a signature equal to the legal name (normalized with ICU), sets the version, signing time, validity (December 31 of the third year after signing) and hash (SC-W8BEN-v1, chained), refuses unverified clients, businesses, US persons and non-residents, and writes `W8BEN_CERTIFICADO` to the append-only security log in the same transaction (`sc_kyc` may write only that and the 0020 event). Rows are immutable; the backend recomputes the chain on every read. `kyc.parametros_fiscales` holds one immutable row per fiscal year. The tax summary and the CSV are derived on read from the ledgers, as `sc_cliente` under RLS | Same | `tests/impuestos.rs`, `tests/db/0021_centro_fiscal.sql`, smoke e2e (Appendix C) |
 | No request field outside the API contract is accepted | Same code on both: `deny_unknown_fields` on every body and query type (400 `VALIDACION`) | Same | `tests/entrada.rs` (source scan and HTTP) |
-| Money leaves an account, and its beneficiaries change, only from a session that confirmed a credential in the last five minutes | Same code on both: `/wealth/withdraw`, `/ifpe/retiros`, `/ifpe/transferencias`, `/spei/transfer` and saving the beneficiaries answer 403 `STEP_UP_REQUERIDO` without a step-up window on the request's own session, before touching anything (migration `0022`). `POST /auth/step-up` checks the strongest credential the client has (migration `0027`): a passkey, else the authenticator code, a recovery code as their fallback, the password only without either; codes and passwords count in the sign-in lockout before verifying; the try that locks the account closes the session; a code works once. The window (`kyc.sesiones.step_up_valido_hasta`) is set only by the database (now + 5 minutes, never past the session's expiry, only on a live session), and each one opened is written to the append-only security log by a trigger, with the request's IP and device. The database refuses a beneficiary designation whose session has no open window | Same | `tests/step_up.rs`, `tests/db/0022_verificacion_reforzada.sql`, smoke and AML e2e (Appendix C) |
+| Money leaves an account, its beneficiaries change, and the accounts it can withdraw to change, only from a session that confirmed a credential in the last five minutes | Same code on both: `/wealth/withdraw`, `/ifpe/retiros`, `/ifpe/transferencias`, `/spei/transfer`, saving the beneficiaries, and linking or unlinking a bank account (`/wealth/linked-accounts/link`, `/wealth/linked-accounts/{id}/retire`) answer 403 `STEP_UP_REQUERIDO` without a step-up window on the request's own session, before touching anything (migration `0022`). `POST /auth/step-up` checks the strongest credential the client has (migration `0027`): a passkey, else the authenticator code, a recovery code as their fallback, the password only without either; codes and passwords count in the sign-in lockout before verifying; the try that locks the account closes the session; a code works once. The window (`kyc.sesiones.step_up_valido_hasta`) is set only by the database (now + 5 minutes, never past the session's expiry, only on a live session), and each one opened is written to the append-only security log by a trigger, with the request's IP and device. The database refuses a beneficiary designation, a CLABE verification or a linked account's retirement whose session has no open window (migration `0034` for the last two) | Same | `tests/step_up.rs`, `tests/vinculacion.rs`, `tests/db/0022_verificacion_reforzada.sql`, `tests/db/0034_verificacion_clabe.sql`, smoke and AML e2e (Appendix C) |
 | A savings plan buys only on its own calendar, through every check of a market order, and its terms never change | Same code on both: each due purchase runs in the trigger engine's pass as a market buy (account lock, KYC, an active vault, an open and offered asset, the cash for the amount, AML on `COMPRA_MERCADO` before any write, the same ledger writer) with the key `plan:<plan>:<period>` (migration `0023`). The database owns the calendar (9:00 a.m. Mexico City, every 7 or 14 days or the same day each month, always a future date next) and records a purchase only while the plan is active and due: made, with the order of that period whose terms are the plan's, or skipped, with the rule's code; an order with a plan key cannot commit without that record. Terms are immutable, cancelled is final, and every change and purchase is an immutable event written by a trigger. A rule that stops a purchase skips it and the plan carries on; nothing is held | Same | `tests/planes.rs`, `tests/db/0023_planes_ahorro.sql`, smoke and AML e2e (Appendix C) |
 | Price alerts, the watchlist and the order history move no money and tip no one off | Same code on both: a client's follows and price alerts are written with the account locked first (migration `0024`): at most 50 of each, a follow never updated, an alert born active on the side the catalog price has not reached, its terms immutable, triggered only when the catalog price meets the target (the database writes that price and the time) or cancelled, both final, never deleted. The trigger engine's pass marks the alerts reached, client by client. None needs KYC or refuses a frozen account (a refusal would tell); their client codes say `AVISO`, and the reads (`/market/watchlist`, `/market/alerts`, `/market/orders/history`) are made under the client's RLS and carry no compliance field | Same | `tests/seguimiento.rs`, `tests/aml.rs`, `tests/db/0024_seguimiento_alertas.sql`, smoke and AML e2e (Appendix C) |
 | SPEI clarifications are the client's own, one active per transfer, never edited or deleted, and nothing about them or about a returned SPEI tips anyone off | Same code on both: the database opens a clarification only for a verified client's own SPEI (an order of theirs, a deposit credited or returned to their account) within 90 days, one active per movement (a partial unique index) and 10 per client, with the case number and tracking key it sets (migration `0025`); the terms never change, the states only advance, closing needs a note it refuses if it names AML; each step is in the client's security log and in the staff trail with the operator who took it (`ifpe.aclaraciones_pasos`, immutable; the SPEI operator's role cannot change a clarification without naming its operator, migration `0032`). The client's SPEI reads (`/wealth/spei/transfers`, `/spei/recibidos`, `/spei/transferencias`) never carry a returned deposit's cause or an internal reason; a frozen client opens clarifications like anyone | Same | `tests/aclaraciones.rs`, `tests/aml.rs`, `tests/db/0025_aclaraciones_spei.sql`, `tests/db/0026_avisos_spei.sql`, `tests/db/0032_consola_operaciones.sql`, smoke and AML e2e (Appendix C) |
@@ -145,12 +145,15 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
   ability to create records. Add a CAA record restricting issuance to your CA.
 - **Provider contracts:**
   - **SPEI participant (e.g. STP):** its API address ranges (for egress), its webhook
-    source ranges (for the allowlist) and the webhook HMAC procedure.
+    source ranges (for the allowlist) and the webhook HMAC procedure. It must also
+    report the CEP holder (the beneficiary's name) of a settled transfer: that is how
+    clients link their bank accounts (§6.2).
   - **Biometric KYC provider:** the same items.
 - **Institution data:**
   - **CLABE prefix:** bank code and plaza, plus up to 4 digits.
-  - **Accounts:** the reserve custody account (IFPE, 100% reserve) and the SOFOM cash
-    account.
+  - **Accounts:** the reserve custody account (IFPE, 100% reserve), the SOFOM cash
+    account, and the SPEI operating account the 1-cent checks leave from when clients
+    link their bank accounts (§6.2).
   - **Compliance contact:** the email address shown in the app.
 - **AWS only:**
   - **Account baseline:** see `terraform/README.md`, "State and account baseline".
@@ -872,6 +875,149 @@ the schema owner under that incident ticket (§10.4), and the migrate job runs a
   words.
 - **Restoring the backup point** is step 6's business decision.
 
+### 6.2 Migration `0034`: linking a bank account with a 1-cent check
+
+It closes the production gap of roadmap item 16: outside `MODO_DEMO`, a client links a
+bank account in their own name because the bank confirmed the holder. What it changes:
+
+- **`ifpe.verificaciones_clabe`**, one row per attempt:
+  - the 1-cent order, from the institution's operating account to the client at the
+    CLABE;
+  - what the provider reports: the settlement, a return's cause, the CEP's holder;
+  - who asked: the session, IP and device.
+
+  The states are `PENDIENTE_ENVIO → ENVIADA → VERIFICADA | RECHAZADA_TITULAR |
+  FALLIDA`. Nothing is deleted, and the order and who asked never change. A client
+  reads its own rows' status and dates (RLS and column grants), never the holder the
+  bank reported. `sc_spei` (the dispatcher and the signed webhooks) records what the
+  provider reports, and the auditor reads everything.
+- **The database links the account.** On `VERIFICADA` it inserts the linked account
+  (origin `VERIFICACION`) in the same transaction. It accepts one only from a
+  `VERIFICADA` row of the same client and CLABE whose holder matches the KYC name
+  (`ifpe.titular_coincide`: `0016`'s normalization, plus SPEI's 40-character cut). An
+  account with origin `DEMO` is linked, and receives a withdrawal, only while
+  `kyc.parametros.permite_proveedor_simulado` is set (startup sets it from
+  `MODO_DEMO`).
+- **Asking for one** needs:
+  - the client's own live session, with a step-up window open (`0022`);
+  - a client who can operate;
+  - a valid external CLABE, neither ours nor active for anyone;
+  - at most 3 accounts linked or in verification, and 5 verifications in 24 hours,
+    per client.
+
+  **Retiring** one needs the same window and is final.
+- **The security log** gets four events: `CLABE_VERIFICACION_INICIADA`,
+  `CUENTA_VINCULADA`, `CLABE_VERIFICACION_RECHAZADA` and `CUENTA_VINCULADA_RETIRADA`.
+  Each carries the CLABE's last four digits only.
+- **The backend:**
+  - `POST /api/v1/wealth/linked-accounts/link` and
+    `POST /api/v1/wealth/linked-accounts/{id}/retire`;
+  - the new fields of `GET /api/v1/wealth/linked-accounts`: verifications, limits and
+    `linking_available`;
+  - the webhook `POST /api/v1/spei/webhook/cep`, and the holder on
+    `/spei/webhook/estado` (`nombreBeneficiario`).
+
+  The SPEI dispatcher sends and follows the cents, as it does withdrawals
+  (`SPEI_DESPACHO_INTERVALO_MS`).
+
+**The operating account.** The cents leave an account of the institution at the SPEI
+participant, never a client's:
+
+| Variable | Meaning |
+|---|---|
+| `SPEI_VERIFICACION_CLABE` | Its 18-digit CLABE. It must pass the check digit and lie outside `CLABE_PREFIJO` (the clients' range), or the backend does not start |
+| `SPEI_VERIFICACION_NOMBRE` | Its holder as SPEI shows it (SPEI's characters, at most 40) |
+| `SPEI_VERIFICACION_RFC` | Optional: its RFC (12 or 13 characters) |
+| `SPEI_VERIFICACION_ESPERA_HORAS` | Hours from the cent's dispatch to its CEP before the verification fails (1 to 240; 48 by default) |
+
+- **Where to set them.** `app_environment` on AWS, `deploy/compose.env` on a single
+  host; none is a secret. The CLABE and the name go together: one without the other
+  stops startup. With both empty, linking answers 503 `VINCULACION_NO_DISPONIBLE`,
+  and accounts already linked keep receiving withdrawals.
+- **Funding and reconciliation (treasury).**
+  - Each verification costs MXN 0.01 plus the participant's fee per transfer, at
+    most 5 per client a day. A returned cent comes back to the account.
+  - The cents never touch a client's balance or the custody reserve, so they are not
+    in the client ledger. Reconcile the account against `ifpe.verificaciones_clabe`:
+    one row per cent, with its tracking key, its date and its result.
+  - An empty account makes the participant refuse the cents. The verifications then
+    fail (`FALLIDA`), and clients can try again within their daily five.
+- **The holder must come back.** For each settled cent the participant reports the
+  beneficiary's name on its CEP, through either path:
+  - the gateway (`Pasarela::titular_cep`);
+  - signed webhooks: `/spei/webhook/estado` with `nombreBeneficiario`, or
+    `/spei/webhook/cep`, with `SPEI_WEBHOOK_SECRETO` and the webhook allowlist as
+    for the other SPEI webhooks (§2.2).
+
+  Without it, every verification fails after `SPEI_VERIFICACION_ESPERA_HORAS`.
+- **When linking turns on.** `linking_available` needs the operating account **and**
+  either `MODO_DEMO` or a gateway other than the simulated one.
+  - The backend ships only the simulated gateway, so in production linking answers
+    503 until the participant's client is plugged in (§12, item 57).
+  - The database also refuses the simulated gateway's verifications outside
+    `MODO_DEMO` (`SC_VERIFICACION_CLABE_SIMULADA`).
+  - Configure the account anyway: the release that brings the client turns linking
+    on without another migration.
+
+**Before the release** (read-only queries, as in §6.1):
+
+1. **The audit.** The migration starts by counting the linked accounts. An active one
+   with origin `VERIFICACION` has no verification to back it (no flow created one
+   before `0034`), and it stops the migration (`SC_MIGRACION_0034`). This lists the
+   accounts; production should have none with that origin:
+   ```sql
+   SELECT origen, estado, count(*) FROM ifpe.cuentas_vinculadas GROUP BY 1, 2;
+   ```
+   If one appears, compliance decides. The DBA retires it as the schema owner under
+   that ticket (`UPDATE ifpe.cuentas_vinculadas SET estado = 'BAJA' WHERE id =
+   '<id>'`, which is final), and the migrate job runs again. Active `DEMO` accounts
+   are only counted (the `NOTICE` in the migrate log). From `0034` on, outside
+   `MODO_DEMO`, they neither show nor receive withdrawals.
+2. **The operating account.** Set it in the release's environment (above) and check
+   it with the treasury: the CLABE, the holder's name exactly as the participant
+   registers it, and its funding.
+3. **The rehearsal** on the staging copy (step 1 above) runs the audit on real data.
+
+**Apply** as in step 4: migrate, then the backend, then the frontend.
+
+- An old backend on a migrated database keeps working: it never touches the new
+  table, and it retires no account.
+- The new backend needs the migration: its listing reads the verifications.
+- The new frontend needs the new backend. Against the old one the linked accounts do
+  not load (the answer lacks the new fields), and a withdrawal's receipt cannot be
+  read although the withdrawal is sent (repeating it returns the same one). Deploy
+  the backend first.
+- The old frontend against the new backend works as before, without linking: it
+  ignores the new fields.
+
+**Verify** (besides step 5):
+
+- the migrate log shows the audit's counts, zero for `VERIFICACION`;
+- `GET /api/v1/wealth/linked-accounts` answers `linking_available: false` until the
+  participant's client is in place, and `true` once it is;
+- once it is, a test link from an employee's own account, on staging and then in
+  production:
+  - the cent leaves the operating account, the holder matches and the account is
+    linked;
+  - the employee's security log shows `CLABE_VERIFICACION_INICIADA` and
+    `CUENTA_VINCULADA`;
+  - another person's account is refused (`name_mismatch`).
+
+**Rollback.**
+
+- **Fix forward** with a new migration: the normal path.
+- **The binary alone** can go back to the previous image, with the previous frontend.
+  It ignores the verifications: those in flight wait for the new binary, and one
+  older than `SPEI_VERIFICACION_ESPERA_HORAS` then fails (the client tries again).
+  Accounts linked meanwhile stay linked and receive withdrawals.
+- **Turning linking off** needs no rollback: empty `SPEI_VERIFICACION_CLABE` and
+  `SPEI_VERIFICACION_NOMBRE` and restart. Linking answers 503, and the linked
+  accounts keep working.
+- **Never** delete a verification or a linked account: they are the evidence that the
+  bank confirmed the holder, and the database refuses it. An account that must go is
+  retired, for good.
+- **Restoring the backup point** is step 6's business decision.
+
 ---
 
 ## 7. DNS and TLS
@@ -972,7 +1118,7 @@ link).
 - [ ] External penetration test of the deployed environment, with findings closed or
       accepted.
 - [ ] **Launch blockers in §12 resolved or formally accepted** (an email provider for
-      password resets).
+      password resets; the SPEI participant's client, item 57).
 - [ ] DBA access: the bastion is `Online` in Systems Manager, and the `dba-tunnel` policy
       is attached only to the named DBAs (ticket with a second approver).
 - [ ] Every staff account enrolled two-step verification: one `MFA_ACTIVADO` row per staff
@@ -990,9 +1136,14 @@ link).
       contract can reach, the alert on the `falta la tasa de retención de ISR` log
       line, the SOFOM capital that pays interest contributed, and the calendar of
       payments to the SAT agreed with the tax advisor.
+- [ ] Linking bank accounts ready (§6.2): the operating account set
+      (`SPEI_VERIFICACION_*`) and funded, with the treasury's reconciliation against
+      `ifpe.verificaciones_clabe`; the participant reports each cent's CEP holder;
+      `linking_available` is `true`, and a test link from an employee's own account
+      linked it while another person's account was refused.
 - [ ] Provider contracts signed. Webhook keys exchanged through the agreed channel.
-- [ ] CLABE prefix, reserve account and SOFOM cash account set to the real values
-      (`app_environment` / `deploy/compose.env`).
+- [ ] CLABE prefix, reserve account, SOFOM cash account and the SPEI operating account
+      set to the real values (`app_environment` / `deploy/compose.env`).
 - [ ] Data residency confirmed: region `mx-central-1`, backups in-region.
 - [ ] Runbooks for this document's procedures in the on-call wiki. Contacts for the
       providers and the custodian.
@@ -1210,9 +1361,9 @@ following to operations.
 
   Deploy migrate, then the backend. Once the new backend serves, an
   own-account withdrawal (`/api/v1/ifpe/retiros` too) needs a linked
-  account. Outside `MODO_DEMO` none is linked until the verification flow
-  exists, so production own-account withdrawals answer
-  `CUENTA_NO_VINCULADA` until then. Third-party SPEI payments are a
+  account. Outside `MODO_DEMO` none is linked until a client links one
+  through migration `0034`'s verification (§6.2), so production own-account
+  withdrawals answer `CUENTA_NO_VINCULADA` until then. Third-party SPEI payments are a
   separate switch (next item). An old binary on a migrated database still
   sends own-account withdrawals without the check; finish the rollout
   before relying on the whitelist.
@@ -1820,6 +1971,9 @@ to the specific provisions.
 | 54 | The corporate calendar's market events are a catalog the operations team keeps by hand; the seed is sample dates relative to the migration (two quarters at most) and outside `MODO_DEMO` only assets with a real price show | an outdated catalog shows a client no upcoming date, or a date the issuer has moved | every issuer date says Confirmed or Estimated; the clients' own fixed-term maturities are projected from their contracts and never go stale; the table is read-only for every application role | an issuer and Banxico feed (auction calendar, earnings dates, dividends and coupons with record and ex-dates) behind the oracle (operations, backend) |
 | 55 | Conversions are not in the Tax Center: the gain or loss on dollars held (Mexican tax on foreign-exchange gains) is neither computed nor exported | a client's annual return or constancia misses the FX result of their conversions | every conversion keeps the exact rate, the mid and the spread cost, immutable and chained, so the computation can be added from the record | FX gain and loss per conversion (average cost of the dollars held) in the Tax Center and its CSV export, after tax review (tax, backend) |
 | 56 | **Closed by migration `0033`.** The database's rule for the texts a client reads (`ifpe.nota_neutral`) missed words the console refused | none left: the database and the console refuse the same words | the rule now has the console's whole list (laundering, illicit funds, terrorism, sanctions, OFAC and the blocked persons list, monitoring, restrictions, in Spanish and English) for clarification notes and operators' KYC reasons; before enforcing it, the migration audited the texts clients already read (zero failing in every database here; on production it stops and names them, §6.1) and re-checks every stored note; the console uses one list, the database's (`TIPPING_OFF_TERMS`, `frontend/src/lib/operations.ts`) | add a word to both together: a migration and the console (backend, compliance) |
+| 57 | **The SPEI participant's client is not integrated:** the backend ships only the simulated gateway (`backend/src/spei/pasarela.rs`), which reproduces STP's behaviour but moves no money | outside `MODO_DEMO` no bank account can be linked, so clients cannot withdraw; a third-party payment, if turned on, would debit the client without reaching the payee | linking fails closed: 503 `VINCULACION_NO_DISPONIBLE` before anything is written, and the database refuses the simulated gateway's verifications, and withdrawals to demo accounts, outside `MODO_DEMO` (§6.2); third-party payments are off by default (`SPEI_TRANSFERENCIAS_TERCEROS=false`) | plug STP's client in behind `Pasarela` (RSA-signed orders, status queries, the CEP holder for `titular_cep`, or STP's webhooks mapped to `/spei/webhook/estado` and `/spei/webhook/cep`), certify it on STP's test environment, and keep third-party payments off until then (backend, treasury) — **launch blocker** |
+| 58 | The bank's confirmation compares names only: the CEP's beneficiary against the KYC name, without accents, case or punctuation, a name cut at SPEI's 40 characters matching the start of the client's | a CLABE held by someone with exactly the client's name would link; a bank that reports the holder differently (abbreviated, a surname missing) fails the match, and the client cannot link that account | the CLABE must be active for no other client; at most 5 verifications a day, each in the security log; the client never learns the name a bank reported; withdrawals still need the client's own step-up and go only to an account in their name | compare the CEP's beneficiary RFC or CURP with the client's when the participant reports it; a reviewed path for a holder that differs only in format (compliance, backend) |
+| 59 | The operating account that pays the cents is outside the client ledger: its balance, the participant's fees and the returned cents are reconciled by the treasury, not by the database | an empty account makes every verification fail; a cent nobody reconciles goes unnoticed | one row per cent in `ifpe.verificaciones_clabe` (tracking key, date, result) to reconcile against the participant's statement; at most 5 cents per client a day; a returned cent comes back to the account (§6.2) | an alert on the account's balance and a monthly reconciliation in the treasury's routine (treasury) |
 
 ---
 
@@ -1833,6 +1987,10 @@ to the specific provisions.
   an example in `terraform/terraform.tfvars.example`.
 - **Edge:** `nginx/` (rate-limit table in `nginx/snippets/rate-limits.conf`; webhook
   allowlists in `nginx/allowlist/`).
+- **Linking bank accounts (migration `0034`):** `SPEI_VERIFICACION_CLABE`,
+  `SPEI_VERIFICACION_NOMBRE`, `SPEI_VERIFICACION_RFC` and
+  `SPEI_VERIFICACION_ESPERA_HORAS`, explained in §6.2 (`app_environment` on AWS,
+  `deploy/compose.env` on a single host).
 
 ## Appendix B. Version pins outside Dependabot
 
@@ -2826,6 +2984,90 @@ Document Inbox and the Tax Center):
       OFAC (422 `KYC_MOTIVO`), and a clarification note with each of the console's
       other terms: lavado, ilícito, terrorismo, sanciones, OFAC, LPB, monitoreo,
       restricciones (422 `ACLARACION_NOTA`).
+
+**Linking a bank account with a 1-cent check** (migration `0034`,
+`POST /api/v1/wealth/linked-accounts/link`, `POST /api/v1/wealth/linked-accounts/{id}/retire`,
+`POST /api/v1/spei/webhook/cep`, the Linked bank accounts section and the link step in
+Withdraw):
+
+- **The migration's audit** passed on every database it migrated here: fresh ones (each
+  SQL suite, the end-to-end stack) and the long-lived database of the backend tests. No
+  active `VERIFICACION` account lacked a verification (§6.2).
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (29 suites), the new `tests/db/0034_verificacion_clabe.sql` (117 checks) included. It
+  covers:
+  - asking: only from the client's own live session with its step-up window (not
+    another client's, a revoked one or one without the window), with KYC verified, a
+    CLABE with its check digit and its bank, external (not a client's, not the
+    operating account), the cent leaving an account that is no client's for the client
+    by name, and the simulated gateway only with `MODO_DEMO`;
+  - the states: no jumps (a cent never sent is never settled); `VERIFICADA` only with
+    the bank's name and only when it is the client's (accents, capitals and double
+    spaces ignored; SPEI's 40-character cut, never a shorter start, not even padded
+    with spaces); `RECHAZADA_TITULAR` only when it is not; `FALLIDA` only with its
+    reason. Finished rows, the cent's order and who asked never change; nothing is
+    deleted or truncated;
+  - the link, in the same transaction as `VERIFICADA`: no `VERIFICACION` account
+    without its verification (not even by the schema owner), a verification backs one
+    account only, no demo account outside `MODO_DEMO` and no withdrawal to one, while
+    a verified account receives withdrawals without `MODO_DEMO`; a namesake cannot
+    verify a CLABE linked to another client;
+  - the limits: 3 accounts active or in verification, 5 verifications in 24 hours;
+  - retirement: only from the client's session with its window, final, with who asked;
+    the institution retires as the schema owner, without a session;
+  - the security log: each step's event, written only by its role (`sc_ifpe` the
+    request and the retirement, `sc_spei` the bank's answers), with the session, IP
+    and device where the client acted;
+  - what the client reads: its own verifications' status and dates (RLS, failing
+    closed without a client), never the holder the bank reported or the internal
+    reason; a client role asks for none.
+- **Backend:** rustfmt and clippy `-D warnings` clean. 616 tests passed, 0 failed
+  (599 before). New:
+  - `tests/vinculacion.rs`: linking needs the step-up window and a valid external
+    CLABE; the cent and the CEP link the account (the cent leaves the operating
+    account, and the client's balance and the reserve stay put); the CEP's holder
+    decides (accents, the 40-character cut, another holder); a cent refused or
+    returned fails; no CEP within the deadline fails; retries never send a second
+    cent; the limits; a CLABE belongs to one client; the provider's signed webhooks
+    (the holder on `estado`, the `cep` webhook, an inconsistent CEP refused, a bad
+    signature); retiring an account (step-up, final, another client's is 404);
+    outside `MODO_DEMO` only with a real gateway (503 with the simulated one, and
+    demo accounts neither listed nor paid);
+  - `tests/step_up.rs` (linking and unlinking answer 403 without the window),
+    `tests/patrimonio.rs` (an account retired by its client receives no withdrawal
+    by either route) and `tests/aml.rs` (a frozen client links as anyone does).
+- **Frontend:** lint and typecheck clean; 526 unit tests passed (502 before: the
+  answers' validation, the bank catalog and CLABE entry, the store's ordering of
+  answers, the badges' and messages' wording against the tip-off list, the limits and
+  the next attempt, the security log's four events, the step-up wording); `next build`
+  succeeded. The CLABE's four groups, measured with the compiled CSS from 256 to 408 px
+  wide, keep every label and the account's 11 digits whole.
+- **End to end** (`aml-stack.sh`, fresh database, smoke then AML on the same stack as
+  in CI):
+  - `smoke.mjs`: 523 checks passed (491 before), with only its deliberate refusals
+    in the console. New, with the dispatcher off and the provider played through its
+    signed webhooks:
+    - the Account page lists the demo account, In your name, with 1 of 3 accounts and
+      5 of 5 verifications left; the form names the bank as the CLABE is typed (638 is
+      Nu México; 032, outside the catalog, still links), keeps a pasted CLABE's digits
+      and catches a wrong check digit without sending anything;
+    - the vault's own CLABE, after "Confirm it's you" (which names the account and the
+      cent), is refused at no cost;
+    - Nu México: Sending 1¢, then Verifying once the cent settles, then Linked when the
+      CEP names the client, In your name;
+    - Mercado Pago with another holder: Not in your name, and neither the page nor the
+      API names that holder; Santander's returned cent: Not verified;
+    - from Withdraw, a BBVA account linked and straight on to the amount; with 3
+      accounts, linking waits and says why;
+    - unlinking Nu México asks first, then confirms it's you; the account leaves the
+      list and the API, and linking is back;
+    - four cents later the client's balance has not moved; the section fits a phone;
+      the security log lists the nine steps newest first (started and unlinked from
+      this device, the bank's answers without a device), with no tip-off words.
+  - `aml.mjs`: 212 checks passed (210 before), with only the deliberate 4xx calls in
+    the console. New: under review, the client still links an account in their name as
+    anyone does (201, sending), and neither the answers nor the Account page say
+    anything.
 
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI

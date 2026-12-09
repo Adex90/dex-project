@@ -401,7 +401,9 @@ what the module waits on. They do not change its scope.
     confirm step has a stark gold button. The receipt says "processing" and
     gives the SPEI tracking key. One idempotency key per account and amount.
   - Demo mode links one account per verified client on first look: BBVA
-    México, in the client's KYC name, with a valid CLABE ending in 1234.
+    México, in the client's KYC name, with a valid CLABE ending in 1234,
+    tagged Demo. Outside demo mode such an account neither shows nor
+    receives a withdrawal (migration `0034`).
   - Tests: `tests/db/0016_cuentas_vinculadas.sql`, `backend/tests/patrimonio.rs`,
     the WebSocket push in `backend/tests/boveda.rs`, `lib/withdrawal.test.ts`,
     and smoke e2e (the whole flow on a desktop and a phone).
@@ -410,12 +412,46 @@ what the module waits on. They do not change its scope.
     `TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES`): money leaves only for an
     account in the client's own name, which limits what a taken-over
     session can drain. Decided with the product owner after this module.
-  - Left: linking a real account. The decided design is an STP penny drop
-    to the CLABE plus the holder's name on Banxico's CEP for it, matched
-    against the KYC name. Until that exists no account is linked outside
-    demo mode, so production cannot withdraw yet. Also left: unlinking from
-    the app and a limit on accounts per client. A withdrawal's later states
-    (sent, settled, returned) are on the Transfers page (module 17).
+  - Linking a real account, with the bank confirming the holder (migration
+    `0034`, README "Linked accounts and withdrawals"). The client gives an
+    18-digit CLABE (Banxico's check digit, never one of ours). After "Confirm
+    it's you", the institution sends 1 cent (MXN 0.01) by SPEI from its own
+    operating account to that CLABE: the client's balance and the reserve
+    never move. When the cent settles, the receiving bank names the holder
+    (the beneficiary on Banxico's CEP, from the provider's API or its signed
+    webhooks), and the database compares it with the KYC name by `0016`'s
+    rule, SPEI's 40-character cut included:
+    - the client's name links the account, in the same transaction;
+    - another name leaves it unlinked ("Not in your name");
+    - a cent refused or returned, or with no CEP within 48 hours, fails.
+
+    At most 3 accounts linked or in verification and 5 verifications in 24
+    hours per client. Unlinking is permanent and needs the same check;
+    withdrawals already on their way still arrive. Every step is in the
+    security log (last four digits only). The client never sees the name the
+    bank reported: the cent is not a lookup of who holds a CLABE. A frozen
+    client links like anyone (the cent moves none of their money), and their
+    withdrawals still get the neutral refusal.
+  - The UI: the Account page's Linked bank accounts section and the Withdraw
+    drawer (a link step when there is no account, Link another bank account
+    otherwise). The bank's name appears from the CLABE's first three digits
+    as they are typed (Banxico's SPEI catalog), the check digit is checked
+    before anything is sent, and the status follows live: Sending 1¢,
+    Verifying, Linked, Not in your name, Not verified. From Withdraw, an
+    account just linked goes straight on to the amount. Unlink asks first,
+    then confirms it's you.
+  - Tests: `tests/db/0034_verificacion_clabe.sql`, `backend/tests/vinculacion.rs`,
+    `lib/linked-accounts.test.ts`, `lib/clabe.test.ts`,
+    `store/linked-accounts.test.ts`, smoke e2e (the whole flow on a desktop
+    and a phone, with the provider's signed webhooks) and AML e2e (a frozen
+    client links with no tip-off).
+  - Production needs the institution's operating account
+    (`SPEI_VERIFICACION_*`) and the SPEI participant's client behind the
+    gateway interface. Without either, linking answers 503 and the app says
+    "Linking a new bank account isn't available right now"
+    (DEPLOYMENT.md §6.2, and §12 item 57). In demo mode the simulated
+    gateway plays the bank. A withdrawal's later states (sent, settled,
+    returned) are on the Transfers page (module 17).
 - [x] **17. SPEI Dispute Tracker** (Banxico CEP integration for delayed transfers)
   - The Transfers page, `/dashboard/transfers` (`components/transfers/`),
     first in the sidebar's Account group and in the phones' strip of

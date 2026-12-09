@@ -157,7 +157,10 @@ IFPE vault and its custody reserve; the SOFOM never sees it.
 `backend/src/spei/pasarela.rs` defines the gateway interface. The simulated
 gateway reproduces STP's behaviour, including duplicate rejections on resend
 and delayed status queries. A production STP client (RSA-signed orders,
-participant catalog) plugs in there.
+participant catalog) plugs in there. The same interface carries the 1-cent
+check that links a client's bank account and reports its CEP holder
+(`titular_cep`); until the production client is plugged in, that linking
+answers 503 outside `MODO_DEMO` ("Linked accounts and withdrawals").
 
 ## Digital onboarding and biometric KYC (migrations `0006` and `0017`)
 
@@ -1411,10 +1414,12 @@ nothing they show is sent to the backend.
   counter against the exact accrual as it ticks, the card's states, and the tab
   on a phone.
 
-## Linked accounts and withdrawals (migration `0016`)
+## Linked accounts and withdrawals (migrations `0016` and `0034`)
 
 The fiat off-ramp. Money leaves the vault only to a bank account in the
-client's own name: the AML whitelist.
+client's own name: the AML whitelist. Clients link those accounts
+themselves, and the bank confirms the holder with a 1-cent SPEI transfer
+(migration `0034`).
 
 - **Linked accounts** (`ifpe.cuentas_vinculadas`): the external CLABEs a
   client may withdraw to. To link one, the database requires:
@@ -1424,7 +1429,13 @@ client's own name: the AML whitelist.
     without accents, case or punctuation (`ifpe.nombre_comparable`);
   - the CLABE is valid and external (never one of Synthetic Capital's);
   - the CLABE is active for one client only, so two clients with the same
-    name cannot share a withdrawal account.
+    name cannot share a withdrawal account;
+  - since `0034`, the bank's confirmation: an account with origin
+    `VERIFICACION` comes only from a `VERIFICADA` verification of the same
+    client and CLABE whose CEP holder is the client, and a client has at
+    most 3 active. An account with origin `DEMO` (no verification) is
+    linked only with `MODO_DEMO`, and a withdrawal to one leaves only with
+    `MODO_DEMO`.
 
   A linked account is never deleted or edited. It is retired
   (`ACTIVA -> BAJA`), and the retirement is final. Clients read only their
@@ -1441,12 +1452,91 @@ client's own name: the AML whitelist.
   - It covers both own-account routes. A third-party payment
     (`/spei/transfer`, off by default) has no link.
   - Otherwise the answer is 422 `CUENTA_NO_VINCULADA`.
+- **Linking a CLABE: the 1-cent check** (`backend/src/patrimonio/verificacion.rs`,
+  `ifpe.verificaciones_clabe`, `PENDIENTE_ENVIO -> ENVIADA -> VERIFICADA |
+  RECHAZADA_TITULAR | FALLIDA`):
+  1. **`POST /api/v1/wealth/linked-accounts/link`** (client with a step-up
+     window, KYC verified): `{"clabe": "638180000045678912"}`.
+     - The CLABE must pass Banxico's check digit (400 `VALIDACION`) and be
+       external (422 `CLABE_PROPIA` for one of ours).
+     - An account already linked is 409 `CUENTA_YA_VINCULADA`; one active
+       for another client gets the neutral 422 `CUENTA_NO_DISPONIBLE`.
+     - At most 3 accounts linked or in verification (422
+       `LIMITE_CUENTAS_VINCULADAS`) and 5 verifications in 24 hours,
+       whatever their result (422 `LIMITE_VERIFICACIONES`): the cent tells
+       whether a name holds a CLABE, so it is not offered as a lookup.
+     - It answers `{"verification": {...}}`: 201 when new, 200 with the same
+       verification when that CLABE is already being verified. A client's
+       requests run one at a time (the lock on their IFPE account).
+  2. **The cent.** The verification carries an order of MXN 0.01 from the
+     institution's operating account (`SPEI_VERIFICACION_CLABE`,
+     `SPEI_VERIFICACION_NOMBRE`, optional `SPEI_VERIFICACION_RFC`) to the
+     client, by their KYC name (SPEI's 40 characters), at that CLABE, with
+     the concept `VERIFICACION DE CUENTA`. Neither the client's balance nor
+     the custody reserve moves. The SPEI dispatcher registers it with the
+     gateway, as it does withdrawals, and queries it until it settles, comes
+     back or is cancelled.
+  3. **The holder.** Once the cent settles, the receiving bank names the
+     account's holder: the beneficiary on Banxico's CEP, from the gateway
+     (`Pasarela::titular_cep`) or the provider's signed webhooks:
+     - `POST /api/v1/spei/webhook/estado` with `nombreBeneficiario`;
+     - `POST /api/v1/spei/webhook/cep`: `claveRastreo` and
+       `nombreBeneficiario`; `cuentaBeneficiario` and `monto`, if present,
+       must be the cent's (else 422 `CEP_INCONSISTENTE`, and nothing
+       changes).
+
+     `ifpe.titular_coincide` compares the holder with the KYC name by
+     `0016`'s rule, and a name cut at SPEI's 40 characters matches the start
+     of the client's:
+     - the client's name: `VERIFICADA`, and the database links the account
+       (origin `VERIFICACION`) in the same transaction;
+     - another name: `RECHAZADA_TITULAR`;
+     - a cent the bank refused or returned, or with no CEP within
+       `SPEI_VERIFICACION_ESPERA_HORAS` (48 by default): `FALLIDA`.
+
+     If the holder matches but the account can no longer be linked (the
+     client can no longer operate, the CLABE was linked meanwhile, or the
+     client reached 3 accounts), the verification fails, keeping the holder
+     as evidence.
+  4. **`POST /api/v1/wealth/linked-accounts/{id}/retire`** (client with a
+     step-up window) retires the account for good, recording the session,
+     IP and device; withdrawals already on their way still arrive. It
+     answers `{"account": {...}, "retired_at"}`. Repeating it answers the
+     same; another client's or a missing account is 404 `NO_ENCONTRADO`.
+
+  Every step writes the client's security log and bumps the vault's
+  version, so the WebSocket refreshes the screen:
+  `CLABE_VERIFICACION_INICIADA` (with the session, IP and device),
+  `CUENTA_VINCULADA`, `CLABE_VERIFICACION_RECHAZADA` and
+  `CUENTA_VINCULADA_RETIRADA`, each with the CLABE's last four digits. The
+  client reads its verifications' status and dates (RLS and column grants),
+  never the name the bank reported or the reason a verification failed. A
+  frozen client links like anyone (the cent moves none of their money);
+  their withdrawals still get the neutral refusal.
+- **When linking is available** (`linking_available`): with the operating
+  account set **and** either `MODO_DEMO` or a gateway other than the
+  simulated one. Otherwise `POST /link` answers 503
+  `VINCULACION_NO_DISPONIBLE` before anything is written, and the accounts
+  already linked keep working. The backend ships only the simulated gateway
+  ("SPEI" above), so outside `MODO_DEMO` linking waits for the production
+  SPEI participant's client. It fails closed, like the biometric provider:
+  the database also refuses a verification by the simulated gateway
+  outside `MODO_DEMO` (`SC_VERIFICACION_CLABE_SIMULADA`). DEPLOYMENT.md
+  §6.2 covers the operating account and the rollout.
+- **Demo mode.** Without `SPEI_VERIFICACION_*`, `MODO_DEMO` uses a demo
+  operating account. The simulated gateway settles the cent and reports the
+  client's KYC name as the holder, except for an account number whose last
+  four digits (before the check digit) are `0000`, where the cent comes
+  back (no such account: not verified), or `9999`, where another holder is
+  reported (not in your name).
 - **`GET /api/v1/wealth/linked-accounts`** (client):
-  `{"accounts": [{"id", "bank_code", "bank_name", "clabe_last4", "holder_name", "linked_at"}]}`.
-  The full CLABE never leaves the API. With `MODO_DEMO`, the first call by
-  a verified client with no account links one: BBVA México, in their KYC
-  name, with a valid CLABE ending in 1234 derived from their id. Concurrent
-  first calls link one.
+  `{"accounts": [{"id", "bank_code", "bank_name", "clabe_last4", "holder_name", "linked_at", "source": "verified" | "demo"}], "verifications": [{"id", "bank_code", "bank_name", "clabe_last4", "status": "sending" | "verifying" | "verified" | "name_mismatch" | "failed", "requested_at", "completed_at", "linked_account_id"}], "limits": {"max_accounts", "attempts_per_day", "attempts_left"}, "linking_available"}`.
+  The full CLABE never leaves the API. The verifications listed are those
+  in flight and those of the last 7 days (at most 20). With `MODO_DEMO`,
+  the first call by a verified client with no account links one: BBVA
+  México, in their KYC name, with a valid CLABE ending in 1234 derived from
+  their id. Concurrent first calls link one. Outside `MODO_DEMO` a demo
+  account is not listed.
 - **`POST /api/v1/wealth/withdraw`** (client):
   `{"linked_account_id", "amount": "1250.50", "idempotency_key"}`.
   - It is a SPEI withdrawal of available cash only: the engine checks
@@ -1473,18 +1563,42 @@ client's own name: the AML whitelist.
   The receipt says "processing" and gives the SPEI tracking key. One
   idempotency key per account and amount, so a retry never sends twice.
   `frontend/src/lib/withdrawal.ts` validates the answers and the amount.
+- **Linking in the UI**: the Account page's Linked bank accounts section
+  (`frontend/src/components/wealth/linked-accounts-section.tsx`) and a link
+  step in the Withdraw drawer, both with `link-account-form.tsx`.
+  - The 18-digit CLABE field drops pasted groups and separators, names the
+    bank from the first three digits as they are typed (Banxico's SPEI
+    catalog, `lib/banks.ts`; a code outside it still links) and checks the
+    check digit before anything is sent (`lib/clabe.ts`).
+  - Verify asks to confirm it's you, naming the account and the cent. Then
+    the verification follows live: Sending 1¢, Verifying, Linked, Not in
+    your name, Not verified. It updates through the vault's WebSocket, with
+    a 4-second refresh while one is in flight and the tab is visible.
+  - Linked accounts show "In your name"; the verifications that linked
+    nothing stay listed with their badge, and the limits are shown.
+  - Unlink asks first, then confirms it's you. From Withdraw, an account
+    just linked goes straight on to the amount.
+  - `lib/linked-accounts.ts` validates every answer, and
+    `store/linked-accounts.ts` keeps only the latest one.
 - Tests:
-  - `tests/db/0016_cuentas_vinculadas.sql` (database rules);
+  - `tests/db/0016_cuentas_vinculadas.sql` and
+    `tests/db/0034_verificacion_clabe.sql` (database rules);
   - `backend/tests/patrimonio.rs` (API, whitelist, AML ordering, KYC,
     available vs. held cash, idempotency);
+  - `backend/tests/vinculacion.rs` (linking: the checks and limits, the
+    cent, the holder through the gateway and the webhooks, the deadline,
+    retirement, failing closed);
   - the WebSocket push in `backend/tests/boveda.rs`;
-  - `frontend/src/lib/withdrawal.test.ts`;
-  - `frontend/e2e/smoke.mjs` (the flow on a desktop and a phone).
-- Left: linking a real account with the bank confirming the holder. The
-  decided design is an STP penny drop to the CLABE plus the holder's name
-  on Banxico's CEP for it, matched against the KYC name. Outside
-  `MODO_DEMO` no account is linked yet, so withdrawals need that flow
-  first (`docs/FRONTEND_ROADMAP.md`, module 16).
+  - `frontend/src/lib/withdrawal.test.ts`, `lib/linked-accounts.test.ts`,
+    `lib/clabe.test.ts` and `store/linked-accounts.test.ts`;
+  - `frontend/e2e/smoke.mjs` (withdrawing, and linking: the bank named as
+    typed, a wrong check digit, our own CLABE, a match, another holder, a
+    returned cent, from Withdraw, the limit, unlinking and the security
+    log, on a desktop and a phone) and `frontend/e2e/aml.mjs` (a frozen
+    client links with no tip-off).
+- Left: the production SPEI participant's client (STP) behind
+  `backend/src/spei/pasarela.rs`. Until it is plugged in, linking fails
+  closed outside `MODO_DEMO` (DEPLOYMENT.md §12, item 57).
 
 ## SPEI tracker and clarifications (migrations `0025` and `0026`)
 
@@ -2794,7 +2908,9 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/market/corporate-events?scope=ALL\|MY_PORTFOLIO` | client: the market's dates for six months and the maturities of its own fixed terms, in order; `MY_PORTFOLIO` keeps what it holds or follows (`CorporateCalendar`) |
 | GET, POST | `/api/v1/market/alerts` | client: its active price alerts and those reached in 30 days; POST sets a target above (rise) or below (fall) the price (201; 200 for the same key) (`PriceAlert`) |
 | POST | `/api/v1/market/alerts/{id}/cancel` | client: cancels an active price alert (409 `AVISO_DISPARADO` once reached) |
-| GET | `/api/v1/wealth/linked-accounts` | client: its linked bank accounts, all in its own name (`MODO_DEMO` links a demo one) |
+| GET | `/api/v1/wealth/linked-accounts` | client: its linked bank accounts, all in its own name, its CLABE verifications and its limits (`MODO_DEMO` links a demo one) |
+| POST | `/api/v1/wealth/linked-accounts/link` | client with a step-up window: links a CLABE in its own name with a 1-cent SPEI check and the CEP's holder (201; 200 for one already in verification; 503 `VINCULACION_NO_DISPONIBLE` when linking is off) |
+| POST | `/api/v1/wealth/linked-accounts/{id}/retire` | client with a step-up window: unlinks an account for good |
 | POST | `/api/v1/wealth/withdraw` | client with a step-up window: withdraws available cash to a linked account by SPEI (`WithdrawalReceipt`, processing until settled) |
 | GET | `/api/v1/wealth/documentos`, `/api/v1/wealth/documentos/{id}` | client: its statements and trade confirmations, derived from the ledgers, each with its reserve seal |
 | GET | `/api/v1/wealth/documentos/{id}/pdf` | client: that document as the server's PDF (`application/pdf`, attachment; the SHA-256 of its JSON in `X-Document-Digest` and on the page, with the reserve seal's Merkle root) |
@@ -2827,7 +2943,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/operaciones/isr` | operator: the ISR withheld from mutuum interest, paid to the SAT and still owed, by month |
 | POST | `/api/v1/operaciones/isr/enteros` | operator: records a payment of withheld ISR to the SAT (`periodo` `YYYY-MM`, `monto`, `referencia_sat`); never more than the month still owes (422 `ISR_ENTERO_EXCEDE`) |
 | POST | `/api/v1/operaciones/usuarios/{id}/revocar-sesiones` | operator: invalidate a user's JWTs immediately |
-| POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado` | SPEI provider (HMAC signature) |
+| POST | `/api/v1/spei/webhook/inbound`, `/api/v1/spei/webhook/estado`, `/api/v1/spei/webhook/cep` | SPEI provider (HMAC signature; `cep`: the holder of a CLABE verification's cent) |
 | POST | `/api/v1/spei/transfer` | client with a step-up window: send an SPEI to someone else's account; off unless `SPEI_TRANSFERENCIAS_TERCEROS=true` (422 `TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES`, before asking for the step-up) |
 | GET | `/api/v1/spei/transferencias`, `/api/v1/spei/recibidos` | client: its SPEI orders and received SPEI, without internal reasons or a returned deposit's cause (the Transfers page reads `/wealth/spei/transfers`) |
 | GET | `/api/v1/spei/conciliacion`, `/api/v1/spei/en-revision` | operator / auditor |
