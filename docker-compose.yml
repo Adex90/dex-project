@@ -177,6 +177,10 @@ services:
       <<: *bootstrap-env
       BIND_ADDR: 0.0.0.0:8080
       FRONTEND_ORIGIN: https://${PUBLIC_HOST:?set PUBLIC_HOST (the public host name)}
+      # Passkeys (migration 0027); empty: the RP ID is PUBLIC_HOST and the only origin is FRONTEND_ORIGIN.
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      WEBAUTHN_ORIGENES: ${WEBAUTHN_ORIGENES:-}
+      WEBAUTHN_RP_NOMBRE: ${WEBAUTHN_RP_NOMBRE:-}
       MIGRAR_AL_INICIO: "false"
       ARRANQUE_AL_INICIO: "false"
       # nginx is the edge: the client IP is the last X-Forwarded-For hop it sets.

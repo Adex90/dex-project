@@ -1593,9 +1593,11 @@ following to operations.
     later move to a subdomain, set `WEBAUTHN_RP_ID` to the registrable
     parent now: every passkey is bound to the RP ID, and changing it makes
     all of them useless (clients would sign in with their password and add
-    new ones). `WEBAUTHN_ORIGENES` lists any other exact origin allowed (a
-    second front end of the same domain); the backend refuses to start if
-    an origin is outside the RP ID. Passkeys need HTTPS (browsers allow
+    new ones). `WEBAUTHN_ORIGENES` is the whole list of exact origins
+    allowed, and it replaces the default (`FRONTEND_ORIGIN`): to add a second
+    front end of the same domain, list both. The backend refuses to start if
+    an origin is outside the RP ID. Set them in `app_environment` on AWS or
+    in `deploy/compose.env` on a single host. Passkeys need HTTPS (browsers allow
     plain HTTP only on `localhost`).
   - The passkey sign-in routes are under `/api/v1/auth/`, so the edge's auth
     rate limit and the backend's own `auth` group apply. Expired ceremonies
