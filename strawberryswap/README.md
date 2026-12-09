@@ -53,8 +53,11 @@ strawberryswap/
 │   └── src/{app/{,trade},components,hooks,lib,styles}
 ├── bots/
 │   ├── automator/                  # Go relayer: intents → batch → proof → settleBatch; Tor-only metadata layer
+│   ├── hft-engine-rust/            # A-S execution engine: 100 ms loop, curve planner, vault-signed txs, live chain (iteration 2)
 │   ├── searcher-rust/              # (reserved) production RPC / signer adapters
 │   └── inventory-cpp/              # Searcher core: LOB signals, Avellaneda–Stoikov, curve planner (C++20)
+├── vaults/threshold-signer/        # the testnet vault: one role per process, its key in AWS KMS, chain-state rules (iteration 1)
+├── oracle/                         # price-proof pipeline: ETHUSD endpoint, KMS notary, ~15 s relayer → ZkPriceFeed
 ├── mpc/tss-vault/                  # (Phase 4) threshold-ECDSA/EdDSA corporate vault coordinator
 ├── infra/
 │   ├── terraform/{modules/{network,ec2-bots,rds,s3-ipfs-pin},envs/prod}
@@ -104,6 +107,8 @@ cd contracts && forge build
 # frontend: static export for IPFS (addresses are inlined at build time)
 cd frontend && npm ci && NEXT_PUBLIC_DARKPOOL_ADDRESS=0x… NEXT_PUBLIC_VAULT_ADDRESS=0x… npm run build && npm run verify:static
 #   ./out is the directory to `ipfs add -r`; serve from an origin root (ipfs://, <cid>.ipfs.<gw>, ENS/DNSLink)
+#   placeholders until launch: the footer links x.com, t.me and discord.gg /StrawberrySwap. Those handles are NOT
+#   verified as ours: set NEXT_PUBLIC_SOCIAL_X / _TELEGRAM / _DISCORD=https://… to the official URLs before any public deployment
 
 # searcher: unit/property tests + dry run (no network, no keys)
 cd bots/inventory-cpp && cmake -S . -B build && cmake --build build && ./build/selftest && ./build/searcher_dryrun
@@ -179,44 +184,220 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
 
 ### Mainnet blockers (not solved by this phase)
 1. **Trusted setup.** Every verifier is built from single-party DEV keys; a public multi-party ceremony is required.
-2. **No production price oracle.** `DarkPool` needs an `IZKOracle` implementation (a feed of zk-DECO-attested prices);
-   only test mocks exist. Batches and rebalances depend on it being fresh (≤ 60 s).
+2. **No production price source yet.** `ZkPriceFeed` (Phase 1, `docs/ORACLE.md`) implements `IZKOracle`: it keeps the
+   newest zk-DECO-attested price, with strict ordering and freshness rules. The pipeline that feeds it (Phase 2,
+   `oracle/`) is built and tested end to end on anvil. Testnet runs it as a **trusted bootstrap**: we operate the
+   endpoint and the notary, and this is disclosed. Mainnet needs independent providers and a decentralized notary (or
+   in-circuit TLS). Batches and rebalances depend on the price being fresh (≤ 60 s).
 3. **No external audit.** The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
    (operator sandwich residual, oracle-relative slippage, anonymity floor on-chain, deadline window, intent relaying,
    searcher RPC architecture, among others).
 
-## Frontend — "Cyber-Strawberry" app shell
+## Frontend — the app shell
 
 A mobile-first rebuild of the UI (presentation only: every hook, ABI, `lib/` and `zk/` file is byte-for-byte unchanged).
 
 | Route | Screen |
 |---|---|
-| `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, striped bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw); live pool stats; market trackers |
-| `/stocks/` | Market trackers and the synthetic-RWA explainer |
+| `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw); live pool stats; market trackers |
+| `/stocks/` | Synthetic markets (NVDA, AAPL, SPY, QQQ, XAU, WTI) behind All / Stocks / ETFs / Commodities filters, the selected market's chart, a synthetic position card (long or short with USDB collateral) and the open positions, on a simulated testnet oracle |
 | `/earn/` | Strategy vault list card (NAV, high-water mark, share price, deposit / redeem / settle); Sovereign Bank products behind a Demand / Time segmented control |
 | `/portfolio/` | Overview, Liquidity and History tabs over the shielded wallet and the vault position |
 
 * **Shared state.** The `(app)` layout calls the existing hooks once (`components/AppState.tsx`), so an unlocked wallet and an
-  in-flight proof survive switching tabs; the sticky bottom navigation (desktop: header pills) is client-side.
-* **No invented numbers.** Prices come only from the chain. The vault's green/red pill is its share price against the 1.00
-  start. SPY and NVDA show *feed pending* until a zk-DECO price feed exists; the bank shows its contract terms but no
+  in-flight proof survive switching tabs; the sticky bottom navigation (desktop: header tabs) is client-side, and
+  the page keeps 96px of bottom padding while it shows, so no card ends underneath it. The header is wider than the
+  page content, so the brand, the tabs, the network, settings and the wallet fit on one line from 1024 px up (checked in
+  English and Spanish, with and without a wrong-network warning).
+* **HOT ticker** (`components/shell/HotTicker.tsx`). A continuous marquee: the items are repeated end to end so the loop
+  has no gap, and the strip moves by advancing a real scroll position, so touch, trackpad, shift + wheel and the arrow keys
+  still scroll it by hand. It eases to a stop under the pointer, while it has focus and for a moment after a manual
+  scroll; a pause button stops it for good, and with "reduce motion" it does not move at all.
+* **No invented numbers on chain screens.** The pool, the vault, the wallet and the footer price come only from the chain.
+  The vault's green/red figure is its share price against the 1.00 start; the bank shows its contract terms but no
   actions, because this build has no bank address.
+* **Synthetic markets on a simulated testnet oracle** (`lib/synthetic.ts`, `components/stocks/`). No contract in this
+  build prices stocks, ETFs or commodities, so their index is a deterministic simulation: a pure function of the market and
+  the time (bounded waves plus smooth noise), the same in every browser at the same moment, so history and live ticks
+  agree. Every such figure is tagged *simulated*, on Stocks & RWAs, in the Trade market strip and in the ticker. A
+  position is one side of a fully collateralised pair on a capped index: 1×, worth between 0 and twice its collateral (a
+  long caps at twice the entry index, where a short is worth nothing), 0.00 % retail fee. No synthetic-market contract
+  is deployed either, so execution is simulated: positions are kept in this browser per chain and account, and no funds
+  move. `npm run test:unit` checks the simulator's determinism, bounds and continuity and the payoff caps.
 * **Market chart** (`components/markets/`). TradingView-style candles or line, 1m to 1D, OHLC under the crosshair, built on
   [lightweight-charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0; loaded on demand, attribution shown).
   History is the pool's own `spotPrice()` read at every block that emitted `Sync` in the last ~50,000 blocks (exact on
   anvil and archive RPCs; a node without historical state falls back to live points), then a live point per 12 s poll.
-  The price only moves when reserves move, so a bucket without a change is a muted flat bar.
+  The price only moves when reserves move, so a bucket without a change is a muted flat bar. The same chart draws a
+  synthetic market's simulated index (with its exact 24 h change) on Stocks & RWAs and in the Trade market strip.
 * **Wallet sheet** (`components/wallet/`). Browser wallet (named via EIP-6963, inline icons only), the native Shielded Wallet
   (connect, then unlock with one signature), hardware signers through the browser wallet, and WalletConnect shown as not in
   this build: it would route through a third-party relay. Focus is trapped, Esc closes, phones get a bottom sheet.
 * **Language and currency** (`components/settings/`). English or Español and USD / EUR / MXN, remembered in
   `localStorage`. Navigation, dialogs and page headings are translated; trading screens follow later. Fiat totals use real
   rates only: USD through the pool's USD stablecoin (stated as such); EUR and MXN show no number until a rate feed exists.
-* **Static and private.** Outfit and JetBrains Mono are bundled from npm (`@fontsource-variable/*`, OFL-1.1), the mascot and
-  token icons are inline SVG: the export still talks only to the configured RPC and relay (`verify:static`, e2e).
-* **Accessible.** Text meets WCAG AA on every surface (button fills use deeper brand shades for white labels), token pickers
-  are native `<select>`s, tabs are ARIA tablists, and motion stops under `prefers-reduced-motion`. Skeletons are sized like
-  the data they stand in for, so content fades in without layout shift.
+* **Visual system** (`tailwind.config.ts`, `src/styles/globals.css`, `components/ui/primitives.tsx`). Solid and flat:
+  * every surface is one solid plum colour edged by a 1px white hairline (8 %, 14 % on hover and focus); there are no
+    gradients, ambient glows, blur or hover lift;
+  * only actions glow: the primary action and the active tab or filter are solid strawberry `#FF2E63`, and accented
+    quick actions (flip, MAX, rescan, an open toggle) are solid deep purple;
+  * every figure, address and hash is Inter with tabular digits and a plain, unslashed zero (`"zero" 0`), the chart's
+    canvas axes included (`scripts/build-tabular-font.py` remaps Inter's `tnum` glyphs as its default digits, because
+    canvas text cannot turn on OpenType features). There is no monospace face: `font-mono` points at the same stack.
+    Addresses go through the `Addr` component (shortened as `0x7099…79C8`, the full value in its tooltip);
+  * live states are a 6px dot and plain text, fees and secondary figures plain muted text, list states soft
+    rectangular tags, and header chips compact `rounded-lg` rectangles;
+  * controls share the header chips' corners: buttons, tabs and toggles are `rounded-lg`, segmented groups, token
+    pickers and full-width actions `rounded-xl`, and surfaces `rounded-2xl`; `rounded-full` is left to status dots,
+    token icons, step numbers and progress bars;
+  * token pickers are a custom dropdown on the card surface, always listing the tokens' symbols (BERRY/USDB until the
+    pool's own symbols load);
+  * standing disclosures that are not alerts (development proving keys, the simulated markets) are `SurfaceNote`s: a 3 %
+    white fill, a 6 % white hairline and muted neutral text;
+  * loading data is a `Skeleton` shaped like it, a flat plum fill breathing between two card surfaces (no shimmer
+    gradient): ticker items, pool reserves and spot price, the chart, wallet balances and rows, private orders, the vault
+    and the portfolio never flash `0.0` or `—` while they load;
+  * motion (`lib/motion.ts`, `hooks/useMotion.ts`, `components/ui/motion.tsx`) makes every interaction answer, using
+    `transform` and `opacity` only, and all of it stops under `prefers-reduced-motion`:
+    * every control (button, link, tab, option) springs on press (scale 0.96; 0.985 for large surfaces such as market
+      cards and list rows) and sends a flat ripple from the point of contact (its own text colour at 18 %, scale 0 to
+      2.4, 380 ms). One document-level listener (`MotionRoot`) does it all, and keyboard activation gets it too. Neutral
+      controls lift on hover with a 16 % hairline and a 5 % white veil;
+    * the active pill of every tab group and navigation (header, bottom bar, Swap / TWAP / Limit, Long / Short, Demand /
+      Time, Overview / Liquidity / History, chart type and timeframe, market filters, language and currency, slippage
+      presets) glides to the new tab (FLIP transform, 200 ms);
+    * the wallet sheet, the settings panel, token dropdowns and disclosures animate both in and out. Backdrops fade in
+      180 ms, and panels go from scale 0.96, 6 px low to rest in 200 ms on an out-quint. The dropdown chevron turns and
+      its options arrive one after another. Address and info tooltips fade in with a 4 px rise;
+    * inputs warm their well on focus; MAX and quick-amount presets pulse the value; copy buttons morph Copy to Check
+      with a spring and cross-fade their label;
+    * confirmations are flat neutral notes with a 6 px emerald dot, animating in and out (the ones on Stocks & RWAs
+      dismiss themselves). Rows open and collapse as they join or leave Stocks' open positions and Trade's private
+      orders;
+    * live figures flash a 400 ms tint (mint up, red down) in the ticker, the market cards, the pool's spot price, the
+      chart, the footer price and the open positions. A chart cross-fades when its market or type changes;
+    * routes fade and rise in 220 ms, and after a client-side navigation the page's cards follow one after another;
+    * the ticker's marquee, the landing mascot's float, the swap flip's half turn and the breathing skeletons remain.
+* **Static and private.** Inter (with tabular digits) is bundled with the export (OFL-1.1), the mascot
+  and token icons are inline SVG: the export still talks only to the configured RPC and relay (`verify:static`, e2e).
+* **Accessible.** Text meets WCAG AA on every surface (labels on strawberry fills are plum-950, 5.7:1; white would be
+  3.6:1), the token dropdown is a listbox driven by arrow keys, Home/End, Enter and Escape, tabs are ARIA tablists, and
+  motion stops under `prefers-reduced-motion`. Skeletons are sized like the data they stand in for, so content fades in
+  without layout shift.
+
+## HFT execution engine (Rust), iteration 2: the live chain
+
+`bots/hft-engine-rust/` runs the market-making loop end to end, every 100 ms:
+
+1. **Read** the chain in one batched RPC request: the zk oracle (through the pool), the reserves, the executor's
+   inventory, the block, the operator's nonces and gas balance. One `eth_call` of a never-deployed lens
+   (`EngineLens`) returns the contract reads from a single block.
+2. **Quote** with the Python lab's Avellaneda–Stoikov closed forms, using the `engine` block of `calibration.json`.
+3. **Size** a DarkPool rebalance with the C++ engine's curve planner, ported bit for bit, and build the unsigned
+   EIP-1559 `SearcherExecutor.rebalance` transaction.
+4. **Simulate** it as an `eth_call` from the vault's address. One a competing searcher already made unprofitable is
+   dropped before any signature.
+5. **Sign** through the operator vault's Unix socket, within a deadline. Then check the signed transaction and
+   broadcast it, with one transaction in flight at a time.
+
+* **No key in the engine.** End-to-end tests recover every broadcast transaction to the vault's address. They scan
+  the engine's memory for the signing key, on the mock chain (the vault's test key) and live on anvil (the operator's
+  KMS key): it is never there.
+* **Checked at start.** The vault is an operator vault, its address is the executor's operator, the engine's fees and
+  gas are within its policy, and the chain and the pool's feed are the expected ones.
+* **Structured output.** Events, alerts (`rpc_down`, `oracle_stale`, `tx_stuck`, …) and a metrics snapshot with
+  latency histograms, as text or JSON lines.
+* **The whole live path in CI.** On anvil, with the real contracts, the oracle pipeline pushing proven prices through
+  the relayer vault, and the engine: when the market moves, the engine rebalances the pool through the operator
+  vault.
+* **Matches the references.**
+  * Planner: bit-identical to the C++ on 311 golden cases.
+  * A-S: within 1 ulp of the lab.
+* **Safe and clean.** `forbid(unsafe_code)`; valgrind memcheck shows no errors.
+
+```bash
+cd bots/hft-engine-rust && cargo test     # unit tests, plus end to end with the vault binary
+```
+
+## The Arbitrum Sepolia testnet: testnet Phase 5
+
+Deploying the whole stack on Arbitrum Sepolia, and soaking it. `docs/TESTNET.md` is the deployment, end to end;
+`ops/soak/RUNBOOK.md` is the 72-hour soak.
+
+* **Keys** (`infra/terraform/modules/signing-keys`). One secp256k1 key in KMS per role (operator, relayer,
+  automator, notary; optionally deployer), each signable by one IAM role only, digests only. Administrators cannot sign.
+  The bot host may assume exactly the signer roles; each signer runs as its own user, and only those users reach
+  instance metadata. `terraform test` checks the rendered policies offline.
+* **Deployment** (`contracts/script/DeployTestnet.s.sol`). Faucet-capped tWETH and tUSD, the clearly labelled dev-key
+  verifiers, Poseidon, the notary registry, ZkPriceFeed, a minimal Treasury, DarkPool, SearcherExecutor bound to the
+  operator's KMS address, and `TestnetDisclosure` on chain. It refuses any chain but 421614 and 31337, checks every
+  wiring and writes the manifest; `CheckTestnet` re-checks it at any time. `script/verify-testnet.sh` source-verifies
+  every contract.
+* **Frontend.** Built from the manifest (`scripts/env-from-manifest.mjs`), with a trusted-bootstrap banner on every
+  page that cannot be dismissed. Reproducible: the same commit gives the same IPFS CID. `ops/release/publish-ipfs.sh`
+  publishes the site and the build artifacts (contract artifacts, manifest, the three dev proving keys) to IPFS.
+* **Soak and drills** (`ops/`). Telemetry export in the calibration lab's formats and a comparison at γ = 0.0041; the
+  service levels; an RPC failover proxy; and five drills (vault down, stale feed, RPC failover, chain reorg, competing
+  searcher), each judged from the engine's own events.
+
+```bash
+python3 -m unittest discover -s ops/soak/tests -t ops/soak     # the soak harness, the proxy and the drills' scripts
+cd infra/terraform/modules/signing-keys && terraform init -backend=false && terraform test
+```
+
+CI rehearses the release on anvil on every change: the deployment and CheckTestnet, the frontend built from that
+manifest with its banner checked, and the IPFS CIDs.
+
+## The vault (Rust), iteration 1: testnet Phase 4
+
+`vaults/threshold-signer/` signs for the bots, so that no bot holds a key. **One role per process,** each with its own
+key in **AWS KMS** (generated in its HSMs, never exported), its own socket and its own user. Each role signs **one
+function on one contract** and refuses the others' by name:
+
+| role | client | signs only |
+|---|---|---|
+| operator | HFT engine | `SearcherExecutor.rebalance` (never `sweep`) |
+| relayer | oracle relayer | `ZkPriceFeed.submit`, for the feed's own provider and instrument |
+| automator | batch automator | `DarkPool.settleBatch` |
+
+* **The exchange.** A client sends an unsigned EIP-1559 transaction over a local Unix socket. The vault decodes it
+  strictly, checks it, has KMS sign it, and returns the signed transaction. The socket sits in a private directory,
+  and the kernel checks the caller's uid (`SO_PEERCRED`).
+* **Checked against the chain at start.** The operator's key must be the executor's `operator()`, and no other role's
+  key may be. The relayer reads its feed's configuration, and the automator its pool's batch size.
+* **Nonce sequencing.** Only the chain's next nonce (or up to `--max-pending` beyond it) is signed, so no signature can
+  be stockpiled. Every nonce the chain moves past must be the vault's own transaction (its receipt); anything else
+  means the key signs elsewhere, and the vault stops until restarted.
+* **Per-window caps** on signatures, fee budget, token volumes and notes.
+
+The crate's README has the rules, the protocol, the IAM policy per key, and the path to t-of-n threshold ECDSA before
+mainnet.
+
+```bash
+cd vaults/threshold-signer && cargo test     # 38 tests: policies, rules, KMS (local stand-in), socket
+```
+
+## Price-proof pipeline (Rust), testnet Phase 2
+
+`oracle/` keeps `ZkPriceFeed` fresh. Three services, one crate (`docs/ORACLE.md` has the design and the trust model):
+
+* **`price-endpoint`** serves `GET /v1/ETHUSD`: the circuit's canonical body of the median of Coinbase, Kraken and
+  Bitstamp. It needs two quotes within 1 % of each other and no older than 10 s; otherwise it answers 503 (fail
+  closed).
+* **`notary`** fetches that body itself over HTTPS and checks it byte for byte. It then has **AWS KMS** sign
+  `ZkDecoOracle`'s digest of its commitment, and checks that the signature recovers to it before handing it out.
+* **`relayer`** runs every ~15 s. It checks the attestation as the contract will and proves it (Groth16, the committed
+  DEV keys in `oracle/zk/`). It preflights `submit`, then pushes an EIP-1559 transaction, with capped fees, signed by
+  the relayer vault (Phase 4): the relayer holds no key.
+
+No process holds key material: the notary's key and the relayer's (behind its vault) are KMS keys, the interim custody
+until the MPC vault. The tests run the production KMS signer against a stand-in that speaks KMS's protocol, and real
+proofs throughout. CI's end-to-end test runs the three binaries and the relayer vault against `ZkPriceFeed` on anvil
+while the market moves.
+
+```bash
+cd oracle && cargo test     # needs `npm ci` in circuits/ (snarkjs); the anvil end to end runs in CI (--ignored)
+```
 
 ## Known limitations (read before Phase 2)
 

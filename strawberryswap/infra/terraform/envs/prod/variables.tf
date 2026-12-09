@@ -14,8 +14,20 @@ variable "alert_email" {
 }
 
 variable "monthly_budget_usd" {
-  type    = number
-  default = 5
+  type        = number
+  default     = 20
+  description = "Alert threshold. The testnet's signing keys cost about $1 a month each (5 with a deployer key) plus ~$0.15 per 10,000 signatures: the relayer's and the notary's ~15 s cadence is about 173,000 each a month (~$2.60 each)."
+}
+
+variable "deployer_principal_arns" {
+  type        = list(string)
+  default     = []
+  description = "IAM roles or users that may sign with the deployer's KMS key (forge script --aws). Empty: no deployer key; deploy with a hardware wallet instead."
+}
+
+variable "bot_ami_id" {
+  type        = string
+  description = "The bot host's Amazon Linux 2023 x86_64 image, pinned by id (modules/ec2-bots). A new id replaces the host and deletes its disk: change it deliberately, never during a soak, and only with the relayer's salt backed up. The current image: aws ssm get-parameter --region us-east-1 --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 --query Parameter.Value --output text"
 }
 
 variable "instance_type" {

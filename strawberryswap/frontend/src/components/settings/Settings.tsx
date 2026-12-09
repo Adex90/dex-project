@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { IconGlobe } from "@/components/ui/icons";
 import { Segmented } from "@/components/ui/primitives";
+import { usePresence } from "@/hooks/useMotion";
 
 export type Lang = "en" | "es";
 export type Fiat = "USD" | "EUR" | "MXN";
@@ -39,6 +40,22 @@ const EN = {
   "footer.terms": "Terms of Service",
   "footer.support": "Support",
   "footer.noEmissions": "No farms · no lotteries · no token emissions",
+  "footer.social": "Community",
+  "footer.socialOn": "StrawberrySwap on {name}",
+  "footer.price": "BERRY price",
+  "footer.buy": "Buy BERRY",
+  "ticker.label": "Market ticker",
+  "ticker.hot": "Hot",
+  "ticker.live": "live",
+  "ticker.prelaunch": "launches with Mainnet",
+  "ticker.fee": "Retail fee",
+  "ticker.vault": "Strategy vault",
+  "ticker.sinceStart": "since start",
+  "ticker.synthetic": "Synthetic",
+  "ticker.feedPending": "feed pending",
+  "ticker.pause": "Pause the ticker",
+  "ticker.play": "Play the ticker",
+  "ticker.simulated": "sim",
   "terms.title": "Terms of Service",
   "terms.body1": "The Terms of Service will be published on this page before StrawberrySwap's public launch.",
   "terms.body2": "Until then, this build is pre-launch software for testnet evaluation only.",
@@ -98,6 +115,14 @@ const EN = {
   "phase.syncing": "Syncing",
   "phase.ready": "Ready",
   "phase.error": "Error",
+  "testnet.badge": "Testnet",
+  "testnet.region": "Testnet disclosure",
+  "testnet.title": "{chain} testnet with a trusted bootstrap. Nothing here has value.",
+  "testnet.oracle": "Rothbard operates the ETHUSD price endpoint and the notary, so the on-chain price is only as honest as both.",
+  "testnet.keys": "The zero-knowledge verifiers use development keys from a single-party setup: whoever holds that setup's secret could forge proofs.",
+  "testnet.tokens": "tWETH and tUSD are faucet tokens with no value.",
+  "testnet.disclosure": "On-chain disclosure",
+  "testnet.faucet": "{token} faucet",
 } as const;
 
 type Key = keyof typeof EN;
@@ -124,6 +149,22 @@ const ES: Record<Key, string> = {
   "footer.terms": "Términos del servicio",
   "footer.support": "Soporte",
   "footer.noEmissions": "Sin farms · sin loterías · sin emisión de tokens",
+  "footer.social": "Comunidad",
+  "footer.socialOn": "StrawberrySwap en {name}",
+  "footer.price": "Precio de BERRY",
+  "footer.buy": "Comprar BERRY",
+  "ticker.label": "Indicador de mercado",
+  "ticker.hot": "Hot",
+  "ticker.live": "en vivo",
+  "ticker.prelaunch": "llega con Mainnet",
+  "ticker.fee": "Comisión minorista",
+  "ticker.vault": "Bóveda de estrategia",
+  "ticker.sinceStart": "desde el inicio",
+  "ticker.synthetic": "sintético",
+  "ticker.feedPending": "precio pendiente",
+  "ticker.pause": "Pausar el indicador",
+  "ticker.play": "Reanudar el indicador",
+  "ticker.simulated": "sim",
   "terms.title": "Términos del servicio",
   "terms.body1": "Los Términos del servicio se publicarán en esta página antes del lanzamiento público de StrawberrySwap.",
   "terms.body2": "Hasta entonces, esta versión es software previo al lanzamiento, solo para evaluación en redes de prueba.",
@@ -183,6 +224,14 @@ const ES: Record<Key, string> = {
   "phase.syncing": "Sincronizando",
   "phase.ready": "Lista",
   "phase.error": "Error",
+  "testnet.badge": "Testnet",
+  "testnet.region": "Aviso de red de prueba",
+  "testnet.title": "Red de prueba {chain} con arranque de confianza. Nada aquí tiene valor.",
+  "testnet.oracle": "Rothbard opera el servicio de precios ETHUSD y el notario, así que el precio en la cadena es tan honesto como ambos.",
+  "testnet.keys": "Los verificadores de conocimiento cero usan claves de desarrollo de una configuración de una sola parte: quien tenga el secreto de esa configuración podría falsificar pruebas.",
+  "testnet.tokens": "tWETH y tUSD son tokens de grifo sin valor.",
+  "testnet.disclosure": "Aviso en la cadena",
+  "testnet.faucet": "Grifo de {token}",
 };
 
 const DICT: Record<Lang, Record<Key, string>> = { en: EN, es: ES };
@@ -281,6 +330,7 @@ export function useFiat() {
 export function SettingsMenu() {
   const { lang, fiat, setLang, setFiat, t } = useSettings();
   const [open, setOpen] = useState(false);
+  const panel = usePresence(open, 200);
   const panelId = useId();
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -314,21 +364,20 @@ export function SettingsMenu() {
         aria-controls={panelId}
         aria-label={t("settings.button", { lang: langLabel, fiat })}
         onClick={() => setOpen((o) => !o)}
-        className={`flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia ${
-          open ? "border-fuchsia bg-plum-700 text-ink shadow-glow-fuchsia" : "border-lavender/15 bg-plum-800/70 text-lavender hover:border-fuchsia/60 hover:text-ink"
-        }`}
+        className={`chip shrink-0 !gap-1.5 !px-2.5 ${open ? "!border-line-strong bg-plum-800 !text-ink" : ""}`}
       >
-        <IconGlobe className="h-5 w-5" />
+        <IconGlobe className="h-[18px] w-[18px]" />
         <span className="hidden uppercase xl:inline">{lang} · {fiat}</span>
       </button>
-      {open ? (
+      {panel.mounted ? (
         <div
           id={panelId}
           role="dialog"
           aria-label={t("settings.title")}
-          className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] animate-fade-in rounded-3xl border border-lavender/15 bg-plum-900/95 p-5 shadow-card backdrop-blur-xl"
+          data-state={panel.state}
+          className="pop absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] origin-top-right rounded-2xl border border-line-strong bg-plum-900 p-5"
         >
-          <h2 className="text-base font-bold">{t("settings.title")}</h2>
+          <h2 className="text-base font-semibold">{t("settings.title")}</h2>
           <div className="mt-4">
             <div className="eyebrow mb-2">{t("settings.language")}</div>
             <Segmented label={t("settings.language")} value={lang} onChange={setLang} options={LANGS} className="w-full [&>button]:flex-1" />
@@ -344,7 +393,7 @@ export function SettingsMenu() {
             />
             <p className="mt-2 text-xs leading-relaxed text-haze">{t("settings.fiatNote")}</p>
           </div>
-          <p className="mt-4 border-t border-lavender/10 pt-3 text-xs leading-relaxed text-haze">{t("settings.i18nNote")}</p>
+          <p className="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-haze">{t("settings.i18nNote")}</p>
         </div>
       ) : null}
     </div>

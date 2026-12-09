@@ -5,12 +5,15 @@ import type { Address, Hex } from "viem";
 import { darkPoolAbi, erc20Abi } from "@/lib/abi";
 import { fetchInfo, getIntentStatus, NoteNotYetKnown, submitIntent, validateAutomatorUrl, type AutomatorIntentState } from "@/lib/automator";
 import { getWalletClient, publicClient } from "@/lib/clients";
-import { config } from "@/lib/config";
+import { chain, config } from "@/lib/config";
 import { errMsg } from "@/lib/format";
+import { advances, applyRelayStates, browserStore, dropClosedOnChain, editQueue, isOpenRelayState, nowSec, queueKey, scheduleSettleSync, upsertOrder } from "@/lib/relayQueue";
 import { chainHead, toJoinSplitArg } from "@/lib/shielded";
 import { bigintToHex32 } from "@/zk/field";
+import type { IntentState } from "@/zk/engine";
 import type { IntentOpening } from "@/zk/notes";
 import type { PoolState } from "./useDarkPool";
+import { useIsoLayoutEffect } from "./useMotion";
 import type { useShieldedWallet } from "./useShieldedWallet";
 
 export interface Step {
@@ -49,6 +52,10 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
   const [busy, setBusy] = useState(false);
   const [tracked, setTracked] = useState<TrackedIntent[]>([]);
   const seq = useRef(0);
+  // Where orders the relay has accepted are remembered across reloads (lib/relayQueue): per chain and pool.
+  const qKey = poolAddr ? queueKey(chain.id, poolAddr) : undefined;
+  const wRef = useRef(w);
+  wRef.current = w;
 
   const begin = useCallback((label: string): number => {
     const id = ++seq.current;
@@ -133,9 +140,13 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
   );
 
   // -------------------------------------------------------------------------------- swap
-  const track = useCallback((commitment: bigint, receipt: string) => {
-    setTracked((t) => [...t.filter((x) => x.commitment !== commitment), { commitment, receipt, state: "queued" }]);
-  }, []);
+  const track = useCallback(
+    (commitment: bigint, receipt: string, deadline: number) => {
+      setTracked((t) => [...t.filter((x) => x.commitment !== commitment), { commitment, receipt, state: "queued" }]);
+      if (qKey) editQueue(browserStore(), qKey, nowSec(), upsertOrder({ commitment: noteKey(commitment), receipt, state: "queued", queuedAt: Date.now(), deadline }));
+    },
+    [qKey],
+  );
 
   const postOpening = useCallback(
     async (base: string, commitment: bigint, opening: IntentOpening) => {
@@ -144,7 +155,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
       for (let i = 0; i < 12; i++) {
         try {
           const receipt = await submitIntent(base, opening);
-          track(commitment, receipt);
+          track(commitment, receipt, opening.deadline);
           return;
         } catch (e) {
           lastErr = e;
@@ -209,7 +220,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
         const base = config.automatorUrl;
         if (!base || !w.prover.client) throw new Error("no Automator configured");
         const list = await w.prover.client.call("pendingOpenings", {});
-        const known = new Set(tracked.map((t) => t.commitment));
+        const known = new Set(tracked.filter((t) => t.state !== "dropped").map((t) => t.commitment)); // dropped: the relay lost it
         for (const p of list.filter((x) => !known.has(x.commitment))) await step("Resubmitting a pending intent", () => postOpening(base, p.commitment, p.opening));
       }),
     [guard, postOpening, step, tracked, w.prover.client],
@@ -237,32 +248,90 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     [freshState, guard, requireReady, step, w],
   );
 
+  // -------------------------------------------------------------------------------- relay status across reloads
+  // Orders the relay accepted are kept in localStorage until they close (lib/relayQueue). Expired records go at load.
+  useEffect(() => {
+    if (qKey) editQueue(browserStore(), qKey, nowSec());
+  }, [qKey]);
+
+  // Each time the wallet catches up with the chain (unlock included): forget records of orders the chain shows closed,
+  // and show the relay's status again for those still pending on-chain and before their deadline, so a reload does not
+  // turn "relay: queued" into "not yet sent to a relay". A layout effect, so the first paint already has the status.
+  useIsoLayoutEffect(() => {
+    const intents = w.wallet?.intents;
+    if (!intents || !qKey) return;
+    const onChain = new Map<string, IntentState>(intents.map((i) => [noteKey(i.commitment), i.state]));
+    const kept = editQueue(browserStore(), qKey, nowSec(), dropClosedOnChain(onChain));
+    setTracked((cur) => {
+      // An order the chain shows closed needs no more relay polling.
+      let next = cur.map((x) => {
+        const s = onChain.get(noteKey(x.commitment));
+        return (s === "settled" || s === "refunded") && isOpenRelayState(x.state) ? { ...x, state: s } : x;
+      });
+      const have = new Set<string>(next.map((x) => noteKey(x.commitment)));
+      const revived = kept.filter((o) => onChain.get(o.commitment) === "created" && !have.has(o.commitment));
+      if (revived.length > 0) next = [...next, ...revived.map((o) => ({ commitment: BigInt(o.commitment), receipt: o.receipt, state: o.state }))];
+      return next.length === cur.length && next.every((x, i) => x === cur[i]) ? cur : next;
+    });
+  }, [w.wallet, qKey]);
+
   // -------------------------------------------------------------------------------- status polling
-  const syncRef = useRef(w.sync);
-  syncRef.current = w.sync;
+  const polling = useRef(false); // one round of status requests at a time
+  const followUps = useRef(new Set<() => void>());
+  useEffect(() => {
+    const pending = followUps.current;
+    return () => pending.forEach((cancel) => cancel());
+  }, []);
+
   useEffect(() => {
     const base = config.automatorUrl;
-    if (!base || tracked.every((t) => t.state !== "queued" && t.state !== "inflight")) return;
+    const open = tracked.filter((t) => isOpenRelayState(t.state));
+    // Only while the wallet is unlocked: the orders are shown, and a closed one is followed by a rescan, only then.
+    if (!base || open.length === 0 || w.phase !== "ready") return;
     const t = setInterval(() => {
+      if (polling.current) return;
+      polling.current = true;
       void (async () => {
-        const next = await Promise.all(
-          tracked.map(async (x) => {
-            if (x.state !== "queued" && x.state !== "inflight") return x;
-            try {
-              return { ...x, state: (await getIntentStatus(base, x.receipt)).state };
-            } catch {
-              return x;
-            }
-          }),
-        );
-        if (next.some((n, i) => n.state !== tracked[i]?.state)) {
-          setTracked(next);
-          if (next.some((n) => n.state === "settled" || n.state === "refunded")) await syncRef.current().catch(() => undefined);
+        try {
+          const replies = await Promise.all(
+            open.map(async (x) => {
+              try {
+                return { x, state: (await getIntentStatus(base, x.receipt)).state };
+              } catch {
+                return undefined;
+              }
+            }),
+          );
+          const moved = new Map<bigint, AutomatorIntentState>();
+          for (const r of replies) if (r && advances(r.x.state, r.state)) moved.set(r.x.commitment, r.state);
+          // Also drops records past their deadline, so one is cleared within a poll of expiring.
+          if (qKey) editQueue(browserStore(), qKey, nowSec(), applyRelayStates(new Map([...moved].map(([c, st]) => [noteKey(c), st]))));
+          if (moved.size === 0) return;
+          setTracked((cur) =>
+            cur.map((x) => {
+              const st = moved.get(x.commitment);
+              return st && advances(x.state, st) ? { ...x, state: st } : x;
+            }),
+          );
+          const closed = [...moved].filter(([, st]) => st === "settled" || st === "refunded").map(([c]) => c);
+          if (closed.length === 0) return;
+          // The output note is on-chain now. Rescan at once, again shortly after, and once more if the note is still
+          // missing (the relay's view of the chain can be ahead of this browser's RPC).
+          const cancel = scheduleSettleSync(closed, {
+            sync: () => wRef.current.sync(),
+            current: () => wRef.current.wallet,
+            active: () => wRef.current.phase === "ready",
+            done: () => followUps.current.delete(cancel),
+          });
+          followUps.current.add(cancel);
+          if (wRef.current.phase === "ready") await wRef.current.sync().catch(() => undefined);
+        } finally {
+          polling.current = false;
         }
       })();
     }, 10_000);
     return () => clearInterval(t);
-  }, [tracked]);
+  }, [tracked, w.phase, qKey]);
 
   return { steps, busy, tracked, deposit, swap, withdraw, resubmit, clearSteps: () => setSteps([]) };
 }

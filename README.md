@@ -2722,20 +2722,31 @@ advisory published after the lockfile last changed. Locally:
 # Rust: Cargo.lock against the RustSec database (cargo install cargo-audit --locked).
 # Policy in backend/.cargo/audit.toml: vulnerabilities, unsound and yanked crates fail.
 cd backend && cargo audit
-# Node: runtime dependencies fail from "moderate", the whole tree (build tools
-# included) from "high".
-cd frontend && npm audit --omit=dev --audit-level=moderate && npm audit --audit-level=high
+# Node: runtime dependencies fail from "moderate", with no exceptions; the whole
+# tree (build tools included) from "high", less frontend/audit-exceptions.json.
+cd frontend && npm audit --omit=dev --audit-level=moderate && node scripts/audit.mjs
 ```
 
 - **Fix first.** Update the dependency (`cargo update -p <crate>`, `npm update
   <package>` or an `overrides` entry). Never relax the gate itself.
 - **Rust exceptions** go in `ignore` in `backend/.cargo/audit.toml`, each with
   its ticket: why it does not apply, who approved it, when it expires. Today
-  there is one, RUSTSEC-2023-0071 (`rsa`): it is in Cargo.lock only through
-  sqlx's optional MySQL driver and is never compiled. The backend build fails if
-  `rsa` ever enters the build graph.
-- **npm** has no exception file. A finding with no fixed version is pinned
-  through `overrides` or removed.
+  there are two, and neither crate is ever compiled: RUSTSEC-2023-0071 (`rsa`),
+  in Cargo.lock only through sqlx's optional MySQL driver, and RUSTSEC-2026-0459
+  (`libsqlite3-sys`), only through its optional SQLite driver (fixed upstream in
+  sqlx 0.9; expires 2027-02-10). The backend build fails if either crate enters
+  the build graph.
+- **npm exceptions** go in `frontend/audit-exceptions.json`, for dev and build
+  tooling only, each with its statement, approval and expiry date. Runtime
+  dependencies take none: their gate runs first and has no exception file.
+  `scripts/audit.mjs` honours an exception only while npm reports the advisory
+  with the approved range, the package has no release newer than the approved
+  one (any may be the fix), the date has not passed, and every vulnerable copy
+  in `package-lock.json` is a dev dependency. Today there are none: the last,
+  GHSA-fc5q-39xc-vjpf (`picomatch`, dev tooling only), was removed on
+  2026-11-23 once npm stopped reporting the advisory, as its approval provided.
+  Otherwise a finding with no fixed version is pinned through `overrides` or
+  removed.
 
 ### Production database users
 

@@ -1,19 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { fmt, parseAmount, shortAddr } from "@/lib/format";
+import { fmt, parseAmount } from "@/lib/format";
 import { devKeys, proofsAvailable } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
-import { IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
-import { Card, CardHeader, Loading, Notice, Reveal, Row, Skeleton, TokenIcon, TokenSelect } from "@/components/ui/primitives";
+import { IconInfo, IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
+import { Addr, Card, CardHeader, Loading, Notice, PHASE_TONE, Reveal, Row, Skeleton, StatusDot, SurfaceNote, TokenIcon, TokenSelect } from "@/components/ui/primitives";
 
-const PHASE_PILL = {
-  locked: <span className="pill-plum">Locked</span>,
-  unlocking: <span className="pill-blush">Unlocking</span>,
-  syncing: <span className="pill-blush">Syncing</span>,
-  ready: <span className="pill-mint">Ready</span>,
-  error: <span className="pill-berry">Error</span>,
-} as const;
+const PHASE_LABEL = { locked: "Locked", unlocking: "Unlocking", syncing: "Syncing", ready: "Ready", error: "Error" } as const;
 
 /** The shielded wallet: status, spendable balances, chain consistency, and the shield (public → shielded) form. */
 export function WalletCard({ className = "" }: { className?: string }) {
@@ -30,7 +24,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
 
   return (
     <Card className={className} aria-labelledby="wallet-title">
-      <CardHeader icon={<IconShield />} title={<span id="wallet-title">Shielded wallet</span>} subtitle="Keys and notes stay on this device" right={PHASE_PILL[w.phase]} />
+      <CardHeader icon={<IconShield />} title={<span id="wallet-title">Shielded wallet</span>} subtitle="Keys and notes stay on this device" right={<StatusDot tone={PHASE_TONE[w.phase]}>{PHASE_LABEL[w.phase]}</StatusDot>} />
 
       {!proofsAvailable ? (
         <Notice tone="err" className="mb-3">
@@ -38,9 +32,9 @@ export function WalletCard({ className = "" }: { className?: string }) {
         </Notice>
       ) : null}
       {proofsAvailable && devKeys ? (
-        <Notice tone="warn" className="mb-3">
+        <SurfaceNote icon={<IconInfo />} className="mb-3">
           Development proving keys (single-party setup). A holder of that setup could forge proofs. Use test funds only.
-        </Notice>
+        </SurfaceNote>
       ) : null}
 
       {!unlocked ? (
@@ -77,19 +71,19 @@ export function WalletCard({ className = "" }: { className?: string }) {
 
           <div className="mt-3 px-1">
             <Row label="Shielded public key">
-              <span className="num">{shortAddr(`0x${(w.wallet?.pubKey ?? 0n).toString(16).padStart(64, "0")}`)}</span>
+              {w.wallet ? <Addr value={`0x${(w.wallet.pubKey ?? 0n).toString(16).padStart(64, "0")}`} /> : <Skeleton className="ml-auto h-4 w-28" />}
             </Row>
             <Row label="Notes in tree / scanned">
-              <span className="num">{w.wallet?.treeSize ?? 0}</span>
+              {w.wallet ? <span className="num">{w.wallet.treeSize}</span> : <Skeleton className="ml-auto h-4 w-10" />}
             </Row>
             <Row label="Chain consistency">
-              <span className={w.inSync === false ? "text-berry-soft" : "text-mint"}>
+              <StatusDot tone={w.inSync === undefined ? "idle" : w.inSync ? "ok" : "err"} className={w.inSync === false ? "!text-berry-soft" : ""}>
                 {w.inSync === undefined ? "checking…" : w.inSync ? "local tree == on-chain root" : "MISMATCH — resync before acting"}
-              </span>
+              </StatusDot>
             </Row>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary" disabled={swapper.busy} onClick={() => void w.sync()}>
+            <button type="button" className="btn-accent" disabled={swapper.busy} onClick={() => void w.sync()}>
               <IconRefresh className="h-4 w-4" />
               Rescan chain
             </button>
@@ -100,10 +94,10 @@ export function WalletCard({ className = "" }: { className?: string }) {
           </div>
 
           {/* ---------------------------------------------------------------------------------------- shield */}
-          <div className="mt-5 border-t border-lavender/10 pt-5">
-            <h3 className="font-bold">Shield tokens</h3>
+          <div className="mt-5 border-t border-line pt-5">
+            <h3 className="font-semibold">Shield tokens</h3>
             <p className="mb-3 text-sm text-lavender">Move public tokens into private notes you control.</p>
-            <div className="card-inset flex items-center gap-3">
+            <div className="input-well flex items-center gap-3">
               <TokenSelect
                 value={depAsset}
                 options={[
@@ -115,7 +109,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
               />
               <input className="field text-right" inputMode="decimal" placeholder="0.0" value={depAmount} onChange={(e) => setDepAmount(e.target.value)} aria-label="Deposit amount" />
             </div>
-            <button type="button" className="btn-primary mt-3 w-full" disabled={!canAct || !depAmt} onClick={() => depAmt && void swapper.deposit(depAsset, depAmt)}>
+            <button type="button" className="btn-primary mt-3 w-full rounded-xl" disabled={!canAct || !depAmt} onClick={() => depAmt && void swapper.deposit(depAsset, depAmt)}>
               <IconShield className="h-5 w-5" />
               Deposit
             </button>

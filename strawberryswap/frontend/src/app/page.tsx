@@ -30,8 +30,8 @@ export default function Home() {
         {/* ------------------------------------------------------------------------------------------------ hero */}
         <section className="grid items-center gap-10 pb-16 pt-8 md:grid-cols-[1.2fr_1fr] md:pt-16">
           <div>
-            <span className="pill-mint">0% retail fee · 100% reserve</span>
-            <h1 className="mt-5 text-balance text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">
+            <p className="text-sm font-medium text-lavender">0% retail fee · 100% reserve</p>
+            <h1 className="mt-4 text-balance text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl">
               A broker that cannot lend your deposit, print money, or be switched off.
             </h1>
             <p className="mt-5 max-w-xl text-lg text-lavender">
@@ -39,29 +39,27 @@ export default function Home() {
               a segregated deposit bank and non-custodial strategy vaults.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/trade/" className="btn-primary px-8 py-4 text-lg no-underline">
+              <Link href="/trade/" className="btn-primary px-7 py-3.5 text-base no-underline">
                 Start trading privately
               </Link>
-              <Link href="/earn/" className="btn-secondary px-6 py-4 text-base no-underline">
+              <Link href="/earn/" className="btn-secondary px-6 py-3.5 text-base no-underline">
                 Explore Earn
               </Link>
             </div>
           </div>
-          <div className="relative mx-auto grid h-72 w-72 place-items-center sm:h-80 sm:w-80">
-            <div className="absolute inset-0 rounded-full border border-lavender/10" aria-hidden />
-            <div className="absolute inset-10 rounded-full border border-lavender/10" aria-hidden />
-            <Mascot className="relative h-56 w-56 sm:h-64 sm:w-64" float title="Berri, the StrawberrySwap mascot" />
+          <div className="mx-auto grid h-72 w-72 place-items-center sm:h-80 sm:w-80">
+            <Mascot className="h-56 w-56 sm:h-64 sm:w-64" title="Berri, the StrawberrySwap mascot" float />
           </div>
         </section>
 
         {/* ------------------------------------------------------------------------------------------------ flow */}
         <section aria-labelledby="flow-title" className="card">
-          <h2 id="flow-title" className="text-2xl font-bold">How a private swap works</h2>
+          <h2 id="flow-title" className="text-xl font-semibold tracking-tight">How a private swap works</h2>
           <ol className="mt-5 grid gap-4 md:grid-cols-3">
             {FLOW.map(([title, text], i) => (
               <li key={title} className="card-inset">
-                <span className="grid h-9 w-9 place-items-center rounded-full bg-plum-700 font-bold text-ink ring-1 ring-lavender/15">{i + 1}</span>
-                <h3 className="mt-3 text-lg font-bold">{title}</h3>
+                <span className="num grid h-8 w-8 place-items-center rounded-full border border-line bg-plum-800 text-sm font-semibold text-ink">{i + 1}</span>
+                <h3 className="mt-3 text-base font-semibold">{title}</h3>
                 <p className="mt-1 text-sm text-lavender">{text}</p>
               </li>
             ))}
@@ -70,16 +68,16 @@ export default function Home() {
 
         {/* ------------------------------------------------------------------------------------------------ principles */}
         <section aria-labelledby="principles-title" className="mt-12">
-          <h2 id="principles-title" className="text-2xl font-bold">Design principles</h2>
+          <h2 id="principles-title" className="text-xl font-semibold tracking-tight">Design principles</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             {PRINCIPLES.map(({ name, scope, text, Icon }) => (
-              <article key={name} className="card group transition duration-300 hover:-translate-y-1 hover:border-fuchsia/40 hover:shadow-glow-fuchsia">
+              <article key={name} className="card surface-hover">
                 <div className="flex items-center gap-3">
-                  <span className="grid h-11 w-11 place-items-center rounded-2xl bg-plum-700 text-lavender shadow-inset transition group-hover:text-fuchsia">
+                  <span className="icon-tile h-10 w-10">
                     <Icon />
                   </span>
                   <div>
-                    <h3 className="text-lg font-bold">{name}</h3>
+                    <h3 className="text-base font-semibold">{name}</h3>
                     <p className="eyebrow">{scope}</p>
                   </div>
                 </div>

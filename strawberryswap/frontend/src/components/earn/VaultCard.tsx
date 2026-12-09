@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { bpsToPct, fmt, parseAmount, shortAddr } from "@/lib/format";
+import { bpsToPct, fmt, parseAmount } from "@/lib/format";
 import { useApp } from "@/components/AppState";
-import { IconChevron, IconVault } from "@/components/ui/icons";
-import { Card, Loading, Notice, Reveal, Row, Skeleton, TokenIcon } from "@/components/ui/primitives";
+import { IconChevron, IconLock, IconVault } from "@/components/ui/icons";
+import { CopyButton } from "@/components/ui/motion";
+import { Addr, Card, Loading, Notice, PreLaunch, Reveal, Row, Skeleton, TokenIcon } from "@/components/ui/primitives";
+import { usePresence } from "@/hooks/useMotion";
 
 const WAD = 10n ** 18n;
 
@@ -13,23 +15,25 @@ export function sinceStartPct(sharePrice: bigint): number {
   return Number(((sharePrice - WAD) * 1_000_000n) / WAD) / 10_000;
 }
 
-function PerfPill({ pct }: { pct: number }) {
-  const cls = pct > 0 ? "pill-mint" : pct < 0 ? "pill-berry" : "pill-plum";
+/** Share price against 1.00 at launch: plain coloured figure + muted label (no chip). */
+function Perf({ pct }: { pct: number }) {
+  const cls = pct > 0 ? "text-mint" : pct < 0 ? "text-berry-soft" : "text-lavender";
   return (
-    <span className={`${cls} text-sm`} title="Share price against 1.00 at launch, gross of any pending performance fee">
-      {`${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`} since start
+    <span className="num text-sm" title="Share price against 1.00 at launch, gross of any pending performance fee">
+      <span className={`font-medium ${cls}`}>{`${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`}</span> <span className="text-haze">since start</span>
     </span>
   );
 }
 
 /**
- * Strategy vault as an expandable list card (NAV, high-water mark, share price, performance pill). The deposit,
+ * Strategy vault as an expandable list card (NAV, high-water mark, share price, performance). The deposit,
  * redeem and settle actions and their guards are the old panel's, unchanged.
  */
 export function VaultCard() {
   const { vault: v, ready } = useApp();
   const s = v.state;
   const [open, setOpen] = useState(true);
+  const details = usePresence(open, 180);
   const [dep, setDep] = useState("");
   const [red, setRed] = useState("");
   const depAmt = parseAmount(dep);
@@ -45,7 +49,9 @@ export function VaultCard() {
   if (!v.configured) {
     return (
       <Card>
-        <Notice tone="warn">No vault address in this build. Set NEXT_PUBLIC_VAULT_ADDRESS and rebuild.</Notice>
+        <PreLaunch title="Strategy vaults launch with Mainnet">
+          Deposits, the share price and the high-water mark appear here once the vault contract is deployed.
+        </PreLaunch>
       </Card>
     );
   }
@@ -58,11 +64,11 @@ export function VaultCard() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls="vault-details"
-        className="flex w-full flex-col gap-4 p-5 text-left transition hover:bg-plum-700/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fuchsia sm:p-6 md:flex-row md:items-center"
+        className="lift flex w-full flex-col gap-4 rounded-t-2xl p-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-strawberry/70 sm:p-6 md:flex-row md:items-center"
       >
         <span className="flex min-w-0 flex-1 items-center gap-3">
           <span className="relative">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-plum-700 text-lavender shadow-inset">
+            <span className="icon-tile h-11 w-11">
               <IconVault />
             </span>
             {s ? (
@@ -72,8 +78,8 @@ export function VaultCard() {
             ) : null}
           </span>
           <span className="min-w-0">
-            <span id="vault-title" className="block truncate text-lg font-bold">Strategy Vault {s ? `· ${s.symbol}` : ""}</span>
-            <span className="block h-6">{loading ? <Skeleton className="mt-1 h-5 w-32" /> : s ? <PerfPill pct={sinceStartPct(s.sharePrice)} /> : null}</span>
+            <span id="vault-title" className="block truncate text-base font-semibold">Strategy Vault {s ? `· ${s.symbol}` : ""}</span>
+            <span className="block h-6">{loading ? <Skeleton className="mt-1 h-5 w-32" /> : s ? <Perf pct={sinceStartPct(s.sharePrice)} /> : null}</span>
           </span>
         </span>
         <span className="grid grid-cols-3 gap-3 md:w-[26rem]">
@@ -93,8 +99,8 @@ export function VaultCard() {
       </button>
 
       {/* ------------------------------------------------------------------------------------------- details */}
-      {open ? (
-        <div id="vault-details" className="animate-fade-in border-t border-lavender/10 p-5 sm:p-6">
+      {details.mounted ? (
+        <div id="vault-details" data-state={details.state} className="reveal border-t border-line p-5 sm:p-6">
           {loading ? (
             // Same footprint as the loaded details (3 rows per column, the two forms, the settle row): no layout shift.
             <Loading label="Loading vault">
@@ -113,7 +119,7 @@ export function VaultCard() {
             <Reveal>
               <div className="grid gap-x-8 md:grid-cols-2">
                 <div>
-                  <Row label="Manager (trade-only role)"><span className="num">{shortAddr(s?.manager)}</span></Row>
+                  <Row label="Manager (trade-only role)"><Addr value={s?.manager} /></Row>
                   <Row label="Maximum per trade"><span className="num">{bpsToPct(s?.maxTradeBps)} of NAV</span></Row>
                   <Row label="Maximum loss per trade"><span className="num">{bpsToPct(s?.maxLossBps)}</span></Row>
                 </div>
@@ -122,12 +128,17 @@ export function VaultCard() {
                   <Row label="Accrued perf. fee">
                     <span className={`num ${inProfit ? "text-blush" : ""}`}>{fmt(s?.pendingFee)} {inProfit ? "· accruing" : "· none due"}</span>
                   </Row>
-                  <Row label="Manager withdrawal"><span className="text-mint">none: no such function</span></Row>
+                  <Row label="Manager withdrawal">
+                    <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                      <IconLock aria-hidden className="h-3.5 w-3.5 text-zinc-500" />
+                      none: no such function
+                    </span>
+                  </Row>
                 </div>
               </div>
 
               <div className="mt-5 grid gap-4 md:grid-cols-2">
-                <div className="card-inset">
+                <div className="input-well">
                   <label className="block">
                     <span className="flex justify-between text-sm">
                       <span className="font-semibold">Deposit {s?.symbol ?? "asset"}</span>
@@ -136,11 +147,11 @@ export function VaultCard() {
                     <input className="field mt-2" inputMode="decimal" placeholder="0.0" value={dep} onChange={(e) => setDep(e.target.value)} aria-label="Deposit amount" />
                   </label>
                   <div className="num mt-1 text-xs text-haze">≈ {fmt(previewShares)} shares</div>
-                  <button type="button" className="btn-primary mt-3 w-full" disabled={!ready || !depAmt || busy || (s ? depAmt > s.myAssetBalance : true)} onClick={() => depAmt && void v.deposit(depAmt)}>
+                  <button type="button" className="btn-primary mt-3 w-full rounded-xl" disabled={!ready || !depAmt || busy || (s ? depAmt > s.myAssetBalance : true)} onClick={() => depAmt && void v.deposit(depAmt)}>
                     Deposit
                   </button>
                 </div>
-                <div className="card-inset">
+                <div className="input-well">
                   <label className="block">
                     <span className="flex justify-between text-sm">
                       <span className="font-semibold">Redeem shares</span>
@@ -149,7 +160,7 @@ export function VaultCard() {
                     <input className="field mt-2" inputMode="decimal" placeholder="0.0" value={red} onChange={(e) => setRed(e.target.value)} aria-label="Shares to redeem" />
                   </label>
                   <div className="num mt-1 text-xs text-haze">≈ {fmt(previewAssets)} {s?.symbol} (needs idle cash)</div>
-                  <button type="button" className="btn-secondary mt-3 w-full !py-3 !text-base" disabled={!ready || !redAmt || busy || (s ? redAmt > s.myShares : true)} onClick={() => redAmt && void v.redeem(redAmt)}>
+                  <button type="button" className="btn-secondary mt-3 w-full rounded-xl !py-[11px] !text-base" disabled={!ready || !redAmt || busy || (s ? redAmt > s.myShares : true)} onClick={() => redAmt && void v.redeem(redAmt)}>
                     Redeem
                   </button>
                 </div>
@@ -165,7 +176,14 @@ export function VaultCard() {
           )}
 
           {v.tx.kind === "pending" ? <Notice tone="warn" className="mt-3">{v.tx.label}… confirm in wallet, then wait for inclusion.</Notice> : null}
-          {v.tx.kind === "done" ? <Notice tone="ok" className="mt-3">{v.tx.label} confirmed · {shortAddr(v.tx.hash)}</Notice> : null}
+          {v.tx.kind === "done" ? (
+            <Notice tone="ok" className="mt-3">
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {v.tx.label} confirmed · <Addr value={v.tx.hash} />
+                <CopyButton value={v.tx.hash} label="Copy transaction hash" iconOnly className="icon-btn h-6 w-6 text-zinc-400" />
+              </span>
+            </Notice>
+          ) : null}
           {v.tx.kind === "error" ? <Notice tone="err" className="mt-3">{v.tx.message}</Notice> : null}
         </div>
       ) : null}

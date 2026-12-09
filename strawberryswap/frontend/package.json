@@ -11,11 +11,10 @@
     "prepare:zk": "node scripts/prepare-zk.mjs",
     "prebuild": "node scripts/prepare-zk.mjs",
     "test:zk": "tsx --test zk-tests/golden.test.ts zk-tests/engine.test.ts zk-tests/automator.test.ts",
-    "test:zk:proofs": "tsx --test zk-tests/proving.test.ts"
+    "test:zk:proofs": "tsx --test zk-tests/proving.test.ts",
+    "test:unit": "tsx --test ui-tests/synthetic.test.ts ui-tests/relayQueue.test.ts ui-tests/orderUx.test.ts"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@fontsource-variable/outfit": "^5.3.0",
     "lightweight-charts": "^5.2.1",
     "next": "^15.1.0",
     "poseidon-lite": "^0.3.0",
@@ -25,13 +24,20 @@
     "viem": "^2.21.0"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "autoprefixer": "^10.4.20",
-    "postcss": "^8.4.49",
+    "postcss": "^8.5.18",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.23.15",
     "typescript": "^5.7.0"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.18"
+    },
+    "underscore": "1.13.8"
   }
 }

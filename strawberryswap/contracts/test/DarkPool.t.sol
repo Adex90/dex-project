@@ -78,7 +78,7 @@ contract DarkPoolTest is DarkPoolBase {
         uint256 n1 = uint256(pool.reserve1()) + in1 - out1;
         bool kOk = (n0 + pool.virtual0()) * (n1 + pool.virtual1()) >= kBefore;
         DarkPool.Batch memory b = _batch(in0, in1, out0, out1);
-        uint256 P = pool.spotPrice();
+        uint256 P = oracle.price(); // what _batch set: the spot, rounded in the batch's favour
         kOk = kOk && in0 * P + in1 * WAD >= out0 * P + out1 * WAD; // [audit C-1]: value at the oracle may not fall
 
         try pool.settleBatch(b) {

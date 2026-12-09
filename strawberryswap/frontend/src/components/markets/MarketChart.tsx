@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CandlestickData, IChartApi, ISeriesApi, MouseEventParams, Time, UTCTimestamp } from "lightweight-charts";
 import { IconCandles, IconLine } from "@/components/ui/icons";
+import { Flash } from "@/components/ui/motion";
 import { Loading, Segmented, Skeleton } from "@/components/ui/primitives";
-import { changeOver, toCandles, type Candle, type PriceSeries } from "./priceHistory";
+import { crossfade } from "@/lib/motion";
+import { changeOver, toCandles, type Candle, type HistoryStatus, type PricePoint } from "./priceHistory";
 
 type Kind = "candles" | "line";
 const TIMEFRAMES = [
@@ -16,35 +18,67 @@ const TIMEFRAMES = [
 ] as const;
 type Tf = (typeof TIMEFRAMES)[number]["value"];
 
-// Midnight-Berry chart theme.
-const BG = "#080214";
+// Flat chart theme: a solid well, neutral hairlines, the app's tabular sans on the axes (canvas text cannot switch on
+// `tnum`, so the font's default digits are the tabular ones: scripts/build-tabular-font.py).
+const BG = "#0f0520"; // plum-900, the well inside the card
 const UP = "#00ff88";
 const DOWN = "#ff1a53";
 const FLAT = "rgba(185, 163, 217, 0.45)"; // a bucket where the pool price did not move
-const GRID = "rgba(255, 42, 133, 0.07)";
-const AXIS = "rgba(185, 163, 217, 0.15)";
-const fmtPrice = (p: number) => (p >= 1000 ? p.toFixed(2) : p.toFixed(6));
+const GRID = "rgba(255, 255, 255, 0.04)";
+const AXIS = "rgba(255, 255, 255, 0.08)";
+const CROSS = "rgba(185, 163, 217, 0.45)";
+const LINE = "#ff2e63";
+const FONT = "'Inter Tabular', Inter, system-ui, sans-serif";
 const VISIBLE_BARS = 60;
+
+/** A price series the chart can draw: the pool's on-chain history, or a simulated index. */
+export interface ChartFeed {
+  /** Identifies the series: a new id reloads the chart's data. */
+  id: string;
+  title: string;
+  /** What the price is quoted in (under the title). */
+  unit?: string;
+  /** Next to the title, e.g. a "Simulated" tag. */
+  badge?: ReactNode;
+  configured: boolean;
+  status: HistoryStatus;
+  points: PricePoint[];
+  /** Decimals on the axis, the legend and the headline price. */
+  precision: number;
+  /** In place of the chart when the feed has no contract in this build. */
+  notConfigured?: string;
+  /** When the feed is configured and loaded but has no point yet. */
+  empty?: string;
+  /** Where the figures come from: under the chart, before the TradingView credit. */
+  source: ReactNode;
+  /** The exact 24 h change, when the feed knows it (a simulated index does); otherwise it is read off the points. */
+  change?: { pct: number; full: boolean };
+}
+
+const grouped = (p: number, d: number) => p.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 type Lib = typeof import("lightweight-charts");
 
 /**
- * TradingView-style chart of the pool price (lightweight-charts, Apache-2.0, attribution kept on the chart and below
- * it). Candles or line, five timeframes, OHLC legend under the crosshair, live updates without resetting the user's
- * zoom. For markets without a feed it renders an explicit empty state instead of a chart.
+ * TradingView-style chart (lightweight-charts, Apache-2.0, attribution kept on the chart and below it) of any feed:
+ * candles or line, five timeframes, OHLC legend under the crosshair, live updates without resetting the user's zoom.
+ * A feed without a contract in this build renders an explicit state instead of a chart.
  */
-export function MarketChart({ series, market, pendingName }: { series: PriceSeries; market: string; pendingName?: string }) {
+export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartFeed; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
+  const well = useRef<HTMLDivElement>(null);
   const lib = useRef<Lib | undefined>(undefined);
   const chart = useRef<IChartApi | undefined>(undefined);
-  const main = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Area"> | undefined>(undefined);
+  const main = useRef<ISeriesApi<"Candlestick"> | ISeriesApi<"Line"> | undefined>(undefined);
   const shown = useRef<{ key: string; first: number; count: number } | undefined>(undefined);
   const [ready, setReady] = useState(false);
   const [kind, setKind] = useState<Kind>("candles");
   const [tf, setTfState] = useState<Tf>("15m");
   const [tfChosen, setTfChosen] = useState(false);
   const [hover, setHover] = useState<Candle | undefined>();
-  const isPool = market === "pool";
+  const live = series.configured;
+  const precision = series.precision;
+  const fmtPrice = (p: number) => grouped(p, precision);
   const setTf = (v: Tf) => {
     setTfChosen(true);
     setTfState(v);
@@ -63,13 +97,16 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
   const bucket = TIMEFRAMES.find((x) => x.value === tf)?.sec ?? 900;
   const candles = useMemo(() => toCandles(series.points, bucket, Math.floor(Date.now() / 1000)), [series.points, bucket]);
   const lastPoint = series.points.at(-1);
-  const change = useMemo(() => changeOver(series.points, 86_400, Math.floor(Date.now() / 1000)), [series.points]);
+  const measured = useMemo(() => changeOver(series.points, 86_400, Math.floor(Date.now() / 1000)), [series.points]);
+  const change = series.change ?? measured;
 
   // 1. create the chart once (client only; the library is code-split and never runs during prerender)
   useEffect(() => {
-    if (!isPool) return;
+    if (!live) return;
     let disposed = false;
-    void import("lightweight-charts").then((lc) => {
+    // The axes are drawn on a canvas: load the face first so the first frame already uses it (a failed load falls back).
+    const font = typeof document !== "undefined" && document.fonts ? document.fonts.load(`11px ${FONT}`).catch(() => undefined) : Promise.resolve();
+    void Promise.all([import("lightweight-charts"), font]).then(([lc]) => {
       if (disposed || !box.current) return;
       lib.current = lc;
       chart.current = lc.createChart(box.current, {
@@ -77,19 +114,18 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
         layout: {
           background: { type: lc.ColorType.Solid, color: BG },
           textColor: "#b9a3d9",
-          fontFamily: "'Outfit Variable', system-ui, sans-serif",
+          fontFamily: FONT,
           fontSize: 11,
           attributionLogo: true, // the link to tradingview.com the library's licence asks for
         },
         grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
         crosshair: {
           mode: lc.CrosshairMode.Normal,
-          vertLine: { color: "rgba(255, 42, 133, 0.55)", labelBackgroundColor: "#c8006a" },
-          horzLine: { color: "rgba(255, 42, 133, 0.55)", labelBackgroundColor: "#c8006a" },
+          vertLine: { color: CROSS, labelBackgroundColor: "#35165f" },
+          horzLine: { color: CROSS, labelBackgroundColor: "#35165f" },
         },
         rightPriceScale: { borderColor: AXIS },
         timeScale: { borderColor: AXIS, timeVisible: true, secondsVisible: false },
-        localization: { priceFormatter: fmtPrice },
       });
       setReady(true);
     });
@@ -101,7 +137,13 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
       shown.current = undefined;
       setReady(false);
     };
-  }, [isPool]);
+  }, [live]);
+
+  // The axis and crosshair labels follow the feed's precision (a pool price has 6 decimals, an index 2).
+  useEffect(() => {
+    if (!ready || !chart.current) return;
+    chart.current.applyOptions({ localization: { priceFormatter: (p: number) => grouped(p, precision) } });
+  }, [ready, precision]);
 
   // 2. (re)create the series when the chart type changes
   useEffect(() => {
@@ -119,18 +161,16 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
             borderDownColor: DOWN,
             wickUpColor: UP,
             wickDownColor: DOWN,
-            priceLineColor: "#ff2a85",
-            priceFormat: { type: "price", precision: 6, minMove: 0.000001 },
+            priceLineColor: LINE,
+            priceFormat: { type: "price", precision, minMove: 10 ** -precision },
           })
-        : c.addSeries(lc.AreaSeries, {
-            lineColor: "#ff2a85",
-            topColor: "rgba(255, 42, 133, 0.35)",
-            bottomColor: "rgba(255, 42, 133, 0.02)",
+        : c.addSeries(lc.LineSeries, {
+            color: LINE,
             lineWidth: 2,
-            priceLineColor: "#ff2a85",
-            priceFormat: { type: "price", precision: 6, minMove: 0.000001 },
+            priceLineColor: LINE,
+            priceFormat: { type: "price", precision, minMove: 10 ** -precision },
           });
-  }, [ready, kind]);
+  }, [ready, kind, precision]);
 
   // 3. data: full reload on a new timeframe/type/history, in-place update for live ticks (keeps the user's zoom)
   useEffect(() => {
@@ -141,7 +181,7 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
       kind === "candles"
         ? ({ time: k.time as UTCTimestamp, open: k.open, high: k.high, low: k.low, close: k.close, ...(k.moved ? {} : { color: FLAT, borderColor: FLAT, wickColor: FLAT }) } satisfies CandlestickData<Time>)
         : { time: k.time as UTCTimestamp, value: k.close };
-    const key = `${kind}|${tf}`;
+    const key = `${series.id}|${kind}|${tf}|${precision}`;
     const first = candles[0]!.time;
     const prev = shown.current;
     if (prev && prev.key === key && prev.first === first && candles.length >= prev.count && candles.length <= prev.count + 1) {
@@ -153,7 +193,17 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
       c.timeScale().setVisibleLogicalRange({ from: n - VISIBLE_BARS, to: n + 1 });
     }
     shown.current = { key, first, count: candles.length };
-  }, [ready, kind, tf, candles]);
+  }, [ready, kind, tf, candles, series.id, precision]);
+
+  // A new asset or chart type cross-fades in instead of popping.
+  const swapped = useRef(false);
+  useEffect(() => {
+    if (!swapped.current) {
+      swapped.current = true;
+      return;
+    }
+    crossfade(well.current);
+  }, [series.id, kind]);
 
   // 4. OHLC legend under the crosshair
   useEffect(() => {
@@ -168,23 +218,33 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
   }, [ready, candles]);
 
   const legend = hover ?? candles.at(-1);
-  const pair = series.symbol0 && series.symbol1 ? `${series.symbol0}/${series.symbol1}` : "Dark pool";
+  const pair = series.title;
   const up = (change?.pct ?? 0) >= 0;
+  const loadingFirst = live && series.status === "loading" && series.points.length === 0;
 
   return (
-    <div className="card mt-4 !p-4 sm:!p-5">
+    <div className={`card !p-4 sm:!p-5 ${className}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-lg font-bold">{isPool ? pair : pendingName ?? market}</div>
-          {isPool ? (
-            <div className="flex flex-wrap items-baseline gap-2">
-              <span className="num text-2xl font-semibold">{lastPoint ? fmtPrice(lastPoint.price) : "—"}</span>
-              {series.symbol1 ? <span className="text-xs text-haze">{series.symbol1} per {series.symbol0}</span> : null}
-              {change ? <span className={up ? "pill-mint" : "pill-berry"}>{`${up ? "+" : ""}${change.pct.toFixed(2)}% ${change.full ? "24h" : "in range"}`}</span> : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-base font-semibold">{pair}</span>
+            {series.badge}
+          </div>
+          {live ? (
+            <div className="flex min-h-8 flex-wrap items-baseline gap-2">
+              {lastPoint ? (
+                <span className="num text-2xl font-semibold">
+                  <Flash value={lastPoint.price}>{fmtPrice(lastPoint.price)}</Flash>
+                </span>
+              ) : (
+                <Skeleton className="mt-1 h-6 w-32" />
+              )}
+              {series.unit ? <span className="text-xs text-haze">{series.unit}</span> : null}
+              {change ? <span className={`num text-sm font-medium ${up ? "text-mint" : "text-berry-soft"}`}>{`${up ? "+" : ""}${change.pct.toFixed(2)}% ${change.full ? "24h" : "in range"}`}</span> : null}
             </div>
           ) : null}
         </div>
-        {isPool ? (
+        {live ? (
           <div className="flex flex-wrap items-center gap-2">
             <Segmented
               label="Chart type"
@@ -200,7 +260,7 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
         ) : null}
       </div>
 
-      {isPool ? (
+      {live ? (
         <>
           <div className="num mt-3 flex min-h-5 flex-wrap gap-x-3 text-xs text-lavender" aria-live="off">
             {legend ? (
@@ -210,29 +270,33 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
                 <span>L <span className="text-berry-soft">{fmtPrice(legend.low)}</span></span>
                 <span>C <span className="text-ink">{fmtPrice(legend.close)}</span></span>
               </>
+            ) : loadingFirst ? (
+              <Skeleton className="h-4 w-64" />
             ) : null}
           </div>
-          <div className="relative mt-2 h-80 overflow-hidden rounded-2xl border border-lavender/10" style={{ background: BG }}>
+          <div ref={well} className="relative mt-2 h-80 overflow-hidden rounded-xl border border-line" style={{ background: BG }}>
             <div
               ref={box}
               className="absolute inset-0"
               role="img"
               aria-label={lastPoint ? `${pair} price chart, ${candles.length} ${tf} bars, last ${fmtPrice(lastPoint.price)}` : `${pair} price chart`}
             />
-            {!series.configured ? (
-              <p className="absolute inset-0 grid place-items-center text-sm text-haze">No pool in this build.</p>
-            ) : series.status === "loading" && series.points.length === 0 ? (
-              <Loading label="Loading price history" className="absolute inset-0 flex flex-col justify-end gap-2 p-4">
-                <Skeleton className="h-full w-full" />
+            {/* overlays sit above the chart's canvases (z-10), which otherwise paint over them */}
+            {loadingFirst ? (
+              <Loading label="Loading price history" className="absolute inset-0 z-10 flex flex-col gap-3 p-4" >
+                <div className="flex flex-1 items-end gap-1.5">
+                  {CHART_SKELETON.map((h, i) => (
+                    <Skeleton key={i} className="w-full !rounded-sm" style={{ height: `${h}%` }} />
+                  ))}
+                </div>
+                <Skeleton className="h-3 w-full" />
               </Loading>
             ) : series.points.length === 0 ? (
-              <p className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-haze">No reserve changes yet: the chart starts with the first trade.</p>
+              <p className="absolute inset-0 z-10 grid place-items-center px-6 text-center text-sm text-haze">{series.empty ?? "No price yet."}</p>
             ) : null}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-haze">
-            {series.status === "unavailable"
-              ? "This RPC does not serve historical state, so the chart shows live prices since this page opened. "
-              : "Pool spot price after every reserve change, read from the chain at that block, then live every 12 s. Flat bars: the price did not move. "}
+            {series.source}{" "}
             Charts by{" "}
             <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="underline decoration-dotted hover:text-lavender">
               TradingView Lightweight Charts™
@@ -241,13 +305,13 @@ export function MarketChart({ series, market, pendingName }: { series: PriceSeri
           </p>
         </>
       ) : (
-        <div className="mt-4 grid h-80 place-items-center rounded-2xl border border-dashed border-lavender/20" style={{ background: BG }}>
-          <div className="max-w-sm px-6 text-center">
-            <p className="font-semibold text-ink">No feed for {market} yet</p>
-            <p className="mt-1 text-sm text-haze">Its chart appears when a production zk-DECO price feed is connected; until then there is nothing real to plot.</p>
-          </div>
+        <div className="mt-4 grid h-80 place-items-center rounded-xl border border-line" style={{ background: BG }}>
+          <p className="max-w-sm px-6 text-center text-sm text-haze">{series.notConfigured ?? "No feed in this build."}</p>
         </div>
       )}
     </div>
   );
 }
+
+/** Bar heights of the loading chart: a flat silhouette of candles, so the well keeps its shape while history loads. */
+const CHART_SKELETON = [38, 46, 41, 55, 50, 62, 58, 66, 61, 72, 64, 70, 59, 63, 54, 60, 52, 57, 49, 55, 47, 52, 44, 50];

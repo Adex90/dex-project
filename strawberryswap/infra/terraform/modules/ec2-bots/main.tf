@@ -3,11 +3,6 @@
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
-# Latest Amazon Linux 2023 x86_64 (resolved through the public SSM parameter, not a hard-coded AMI id)
-data "aws_ssm_parameter" "al2023" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
-}
-
 data "aws_iam_policy_document" "assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -28,9 +23,18 @@ resource "aws_iam_role_policy_attachment" "ssm_core" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-# Least privilege: read ONLY this project's parameters, read/write ONLY the metadata bucket.
-# Note: the bots hold NO signing key. Transactions are signed by a remote MPC/TSS signer.
+# Least privilege: read ONLY this project's parameters, read/write ONLY the metadata bucket, and assume ONLY the
+# signer roles (modules/signing-keys). The bots hold NO signing key and no KMS permission: each signer (a vault per
+# role, the notary) runs as its own user whose AWS profile assumes its own role, which alone may sign with its key.
 data "aws_iam_policy_document" "bot" {
+  dynamic "statement" {
+    for_each = length(var.signer_role_arns) > 0 ? [1] : []
+    content {
+      sid       = "AssumeTheSignerRolesOnly"
+      actions   = ["sts:AssumeRole"]
+      resources = sort(values(var.signer_role_arns))
+    }
+  }
   statement {
     sid       = "ReadOwnParameters"
     actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
@@ -73,7 +77,9 @@ resource "aws_iam_instance_profile" "bot" {
 resource "aws_instance" "bot" {
   count = var.instance_count
 
-  ami                         = data.aws_ssm_parameter.al2023.value
+  # A pinned image (var.ami_id), never the floating "latest" parameter. A new image replaces the instance and
+  # deletes its disk, so it happens only when the operator changes the pin, never on a routine apply.
+  ami                         = var.ami_id
   instance_type               = var.instance_type
   subnet_id                   = var.public_subnet_ids[count.index % length(var.public_subnet_ids)]
   vpc_security_group_ids      = [var.security_group_id]
@@ -90,6 +96,7 @@ resource "aws_instance" "bot" {
     db_user     = var.db_user
     db_password = var.db_password_parameter_name
     bucket      = var.metadata_bucket_name
+    signers     = var.signer_role_arns
   })
 
   metadata_options {
