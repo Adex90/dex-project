@@ -6,7 +6,7 @@ import { useRef } from "react";
 import { chain } from "@/lib/config";
 import { useApp } from "@/components/AppState";
 import { SettingsMenu, useSettings } from "@/components/settings/Settings";
-import { IconEarn, IconPortfolio, IconStocks, IconTrade, IconWallet } from "@/components/ui/icons";
+import { IconEarn, IconLock, IconPortfolio, IconStocks, IconTrade, IconWallet } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/Mascot";
 import { Tooltip } from "@/components/ui/motion";
 import { Addr } from "@/components/ui/primitives";
@@ -17,6 +17,7 @@ import { useWalletModal } from "@/components/wallet/WalletModal";
 const TABS = [
   { href: "/trade/", label: "nav.trade", short: "nav.trade", Icon: IconTrade },
   { href: "/stocks/", label: "nav.stocks", short: "nav.stocks.short", Icon: IconStocks },
+  { href: "/options/", label: "nav.options", short: "nav.options.short", Icon: IconLock },
   { href: "/earn/", label: "nav.earn", short: "nav.earn.short", Icon: IconEarn },
   { href: "/portfolio/", label: "nav.portfolio", short: "nav.portfolio", Icon: IconPortfolio },
 ] as const;

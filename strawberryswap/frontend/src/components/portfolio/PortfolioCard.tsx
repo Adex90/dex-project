@@ -216,6 +216,42 @@ function SyntheticRwaPositions() {
   );
 }
 
+function OptionsPositions() {
+  const { options } = useApp();
+  const { t } = useSettings();
+  const s = options.state;
+  if (!options.configured) return <Empty>{t("portfolio.optionsEmpty")}</Empty>;
+  if (!s) {
+    return (
+      <Loading label={t("options.loading")}>
+        <Skeleton className="h-20 w-full" />
+      </Loading>
+    );
+  }
+  const held = s.seriesList.filter((sr) => sr.myLong > 0n || sr.myWritten > 0n);
+  if (held.length === 0) return <Empty>{t("portfolio.optionsEmpty")}</Empty>;
+
+  const totalLong = held.reduce((acc, sr) => acc + sr.myLong, 0n);
+  const totalWritten = held.reduce((acc, sr) => acc + sr.myWritten, 0n);
+
+  return (
+    <Reveal className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+      <div className="card-inset min-w-0">
+        <div className="eyebrow">{t("portfolio.optionsSeries")}</div>
+        <div className="num mt-1 text-lg font-semibold">{held.length}</div>
+      </div>
+      <div className="card-inset min-w-0">
+        <div className="eyebrow">{t("portfolio.optionsLong")}</div>
+        <div className="num mt-1 text-lg font-semibold text-mint">{totalLong.toString()}</div>
+      </div>
+      <div className="card-inset min-w-0">
+        <div className="eyebrow">{t("portfolio.optionsWritten")}</div>
+        <div className="num mt-1 text-lg font-semibold text-strawberry">{totalWritten.toString()}</div>
+      </div>
+    </Reveal>
+  );
+}
+
 export function PortfolioCard() {
   const { wallet, ready, shielded: w, swapper } = useApp();
   const { t } = useSettings();
@@ -279,6 +315,10 @@ export function PortfolioCard() {
           <section>
             <h3 className="eyebrow mb-2">{t("portfolio.syntheticRwa")}</h3>
             <SyntheticRwaPositions />
+          </section>
+          <section>
+            <h3 className="eyebrow mb-2">{t("portfolio.optionsMarket")}</h3>
+            <OptionsPositions />
           </section>
         </div>
       </TabPanel>

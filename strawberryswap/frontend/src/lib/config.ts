@@ -14,6 +14,7 @@ const env = {
   bank: process.env.NEXT_PUBLIC_BANK_ADDRESS,
   syntheticRwa: process.env.NEXT_PUBLIC_SYNTHETIC_RWA_ADDRESS,
   zkOracle: process.env.NEXT_PUBLIC_ZK_ORACLE_ADDRESS,
+  optionsMarket: process.env.NEXT_PUBLIC_OPTIONS_ADDRESS,
   automator: process.env.NEXT_PUBLIC_AUTOMATOR_URL,
   deployBlock: process.env.NEXT_PUBLIC_DEPLOY_BLOCK,
   logChunk: process.env.NEXT_PUBLIC_LOG_CHUNK,
@@ -51,6 +52,7 @@ export const config = {
   bank: addr(env.bank),
   syntheticRwa: addr(env.syntheticRwa),
   zkOracle: addr(env.zkOracle),
+  optionsMarket: addr(env.optionsMarket),
   automatorUrl: env.automator && env.automator.length > 0 ? env.automator.replace(/\/$/, "") : undefined,
   /** First block to scan for NoteInserted (the pool's deployment block). */
   deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : "0"),

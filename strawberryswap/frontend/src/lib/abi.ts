@@ -120,3 +120,27 @@ export const zkDecoOracleAbi = parseAbi([
   "function verifier() view returns (address)",
   "function verifierGas() view returns (uint256)",
 ]);
+
+export const optionsMarketAbi = parseAbi([
+  "struct SeriesParams { address underlying; address quote; uint128 underlyingPerContract; uint128 quotePerContract; uint64 expiry; bool isCall; }",
+  "function EXERCISE_WINDOW() view returns (uint64)",
+  "function seriesId(SeriesParams p) pure returns (uint256)",
+  "function series(uint256 id) view returns (address underlying, address quote, uint128 underlyingPerContract, uint128 quotePerContract, uint64 expiry, bool isCall, bool exists)",
+  "function written(uint256 id) view returns (uint256)",
+  "function exercised(uint256 id) view returns (uint256)",
+  "function totalSupply(uint256 id) view returns (uint256)",
+  "function collateralHeld(uint256 id) view returns (uint256)",
+  "function proceedsHeld(uint256 id) view returns (uint256)",
+  "function writtenBy(uint256 id, address writer) view returns (uint256)",
+  "function balanceOf(uint256 id, address holder) view returns (uint256)",
+  "function mintOptionToken(SeriesParams p, uint256 qty, address to) returns (uint256 id)",
+  "function closePosition(uint256 id, uint256 qty)",
+  "function exercise(uint256 id, uint256 qty, address to)",
+  "function claimWriter(uint256 id, address to)",
+  "function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes data)",
+  "event SeriesCreated(uint256 indexed id, address underlying, address quote, uint256 u, uint256 q, uint64 expiry, bool isCall)",
+  "event Written(uint256 indexed id, address indexed writer, address indexed to, uint256 qty, uint256 collateral)",
+  "event Closed(uint256 indexed id, address indexed writer, uint256 qty, uint256 collateralReturned)",
+  "event Exercised(uint256 indexed id, address indexed holder, address indexed to, uint256 qty, uint256 paid, uint256 received)",
+  "event WriterClaimed(uint256 indexed id, address indexed writer, uint256 collateralOut, uint256 proceedsOut)",
+]);
