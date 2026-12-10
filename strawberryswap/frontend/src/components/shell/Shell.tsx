@@ -72,7 +72,7 @@ export function AppHeader() {
         </Link>
         <TestnetBadge />
 
-        <nav ref={nav} aria-label="Main" className="tabs glide-host ml-2 hidden shrink-0 lg:flex xl:ml-4">
+        <nav ref={nav} aria-label={t("nav.aria")} className="tabs glide-host ml-2 hidden shrink-0 lg:flex xl:ml-4">
           <span ref={glider} aria-hidden className="glider glider-strawberry" />
           {TABS.map(({ href, label, short, Icon }) => {
             const on = active(href);
@@ -89,7 +89,7 @@ export function AppHeader() {
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {/* The network, from 1360 px up (where every language still fits on one line); while the wallet is on another
               network, the Switch button takes its place. */}
-          <Tooltip content="The network this build talks to" side="bottom" className={`hidden ${wallet.account && !wallet.chainOk ? "" : "min-[1360px]:inline-flex"}`}>
+          <Tooltip content={t("header.networkTip")} side="bottom" className={`hidden ${wallet.account && !wallet.chainOk ? "" : "min-[1360px]:inline-flex"}`}>
             <span className="chip cursor-default">
               <span className="dot bg-haze" aria-hidden />
               <span className="num">{chain.name} · {chain.id}</span>
@@ -126,7 +126,7 @@ export function BottomNav() {
   const glider = useRef<HTMLSpanElement>(null);
   useGlider(bar, glider, [path]);
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 lg:hidden">
+    <nav aria-label={t("nav.aria")} className="fixed inset-x-0 bottom-0 z-40 lg:hidden">
       <div className="pb-safe mx-auto max-w-md px-3">
         <div ref={bar} className="glide-host relative mb-1 grid grid-cols-4 gap-1 rounded-2xl border border-line bg-plum-900 p-1.5">
           <span ref={glider} aria-hidden className="glider glider-strawberry !rounded-xl" />

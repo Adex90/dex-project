@@ -1,50 +1,14 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useSettings } from "@/components/settings/Settings";
 import { IconBank, IconClock, IconShield } from "@/components/ui/icons";
 import { Card, CardHeader, Notice, Segmented, TabPanel } from "@/components/ui/primitives";
 
-// `facts` are the product's headline figures, shown as muted plain text (no chips).
 type Product = { name: string; icon: ReactNode; facts: string[]; terms: [string, string][] };
 
-// Terms are the contracts' own rules (contracts/src/banking/SovereignBank.sol and its tests), not marketing figures.
-const DEMAND: Product[] = [
-  {
-    name: "Demand deposit",
-    icon: <IconShield />,
-    facts: ["100% reserve", "0% yield"],
-    terms: [
-      ["Withdraw", "any time, to any address"],
-      ["Custody", "held 1:1; the contract has no function to lend it"],
-      ["If a token loses balance", "shared pro rata, never a freeze"],
-    ],
-  },
-];
-
-const TIME: Product[] = [
-  {
-    name: "Time deposit · Hold",
-    icon: <IconClock />,
-    facts: ["100% reserve", "0% yield"],
-    terms: [
-      ["Term", "1 day to 5 years"],
-      ["At maturity", "principal back to the owner"],
-      ["Before maturity", "locked"],
-    ],
-  },
-  {
-    name: "Time deposit · Routed",
-    icon: <IconClock />,
-    facts: ["Variable adapter yield"],
-    terms: [
-      ["Term", "1 day to 5 years"],
-      ["At maturity", "exactly what the chosen yield adapter returns"],
-      ["Loss", "borne by that deposit only"],
-    ],
-  },
-];
-
 function ProductCard({ p }: { p: Product }) {
+  const { t } = useSettings();
   return (
     <article className="card-inset flex flex-col gap-3 sm:flex-row sm:items-center">
       <span className="flex min-w-0 flex-1 items-center gap-3">
@@ -62,51 +26,87 @@ function ProductCard({ p }: { p: Product }) {
           </div>
         ))}
       </dl>
-      <button type="button" className="btn-secondary shrink-0" disabled title="The bank contracts are not connected in this build">
-        Not in this build
+      <button type="button" className="btn-secondary shrink-0" disabled title={t("common.notInBuild")}>
+        {t("common.notInBuild")}
       </button>
     </article>
   );
 }
 
-/** Sovereign Bank products behind a Demand / Time segmented control. Informational until the bank is wired into a build. */
 export function BankCard() {
+  const { t } = useSettings();
   const [tab, setTab] = useState<"demand" | "time">("demand");
+
+  const demand: Product[] = [
+    {
+      name: t("earn.demandName"),
+      icon: <IconShield />,
+      facts: [t("earn.fullReserve"), t("earn.zeroYield")],
+      terms: [
+        [t("earn.termWithdraw"), t("earn.termWithdrawVal")],
+        [t("earn.termCustody"), t("earn.termCustodyVal")],
+        [t("earn.termLoss"), t("earn.termLossVal")],
+      ],
+    },
+  ];
+
+  const time: Product[] = [
+    {
+      name: t("earn.timeHoldName"),
+      icon: <IconClock />,
+      facts: [t("earn.fullReserve"), t("earn.zeroYield")],
+      terms: [
+        [t("earn.termDuration"), t("earn.termDurationVal")],
+        [t("earn.termMaturity"), t("earn.termMaturityHold")],
+        [t("earn.termBefore"), t("earn.termLocked")],
+      ],
+    },
+    {
+      name: t("earn.timeRoutedName"),
+      icon: <IconClock />,
+      facts: [t("earn.variableYield")],
+      terms: [
+        [t("earn.termDuration"), t("earn.termDurationVal")],
+        [t("earn.termMaturity"), t("earn.termMaturityRouted")],
+        [t("earn.termLossSingle"), t("earn.termLossSingleVal")],
+      ],
+    },
+  ];
+
   return (
     <Card aria-labelledby="bank-title">
       <CardHeader
         icon={<IconBank />}
         title={<span id="bank-title">Sovereign Bank</span>}
-        subtitle="Segregated deposits: never lent, staked or rehypothecated"
+        subtitle={t("earn.bankSubtitle")}
       />
       <Segmented
         idPrefix="bank"
-        label="Deposit type"
+        label={t("earn.depositType")}
         value={tab}
         onChange={setTab}
         options={[
-          { value: "demand", label: "Demand Deposits" },
-          { value: "time", label: "Time Deposits (Lockups)" },
+          { value: "demand", label: t("earn.demandTab") },
+          { value: "time", label: t("earn.timeTab") },
         ]}
         className="mb-4 w-full [&>button]:flex-1 sm:w-auto sm:[&>button]:flex-none"
       />
       <TabPanel idPrefix="bank" value="demand" active={tab === "demand"}>
         <div className="space-y-3">
-          {DEMAND.map((p) => (
+          {demand.map((p) => (
             <ProductCard key={p.name} p={p} />
           ))}
         </div>
       </TabPanel>
       <TabPanel idPrefix="bank" value="time" active={tab === "time"}>
         <div className="space-y-3">
-          {TIME.map((p) => (
+          {time.map((p) => (
             <ProductCard key={p.name} p={p} />
           ))}
         </div>
       </TabPanel>
       <Notice tone="info" className="mt-4">
-        This build has no bank address, so deposits open here once the bank contracts are connected. The terms above are enforced by the contract
-        code itself.
+        {t("earn.bankNotice")}
       </Notice>
     </Card>
   );

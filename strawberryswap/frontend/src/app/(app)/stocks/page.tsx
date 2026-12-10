@@ -15,12 +15,6 @@ import { SYNTH_CATEGORIES, SYNTH_MARKETS, synthMarket, type SynthCategory } from
 
 type Category = "all" | SynthCategory;
 
-const STEPS: [string, string][] = [
-  ["Pick a side", "A long gains when the index rises, a short when it falls. Each is one side of a fully collateralised pair on a capped index."],
-  ["Capped payoff", "A side is worth between 0 and twice its collateral: a long caps at twice the entry index, where a short is worth nothing. 1×, no leverage, no liquidation."],
-  ["Settle on proof", "On mainnet a pair's collateral is split at expiry at a zk-DECO-attested index; with no valid proof, both sides get their collateral back. On this testnet, prices and settlement are simulated."],
-];
-
 export default function StocksPage() {
   const { t } = useSettings();
   const { wallet } = useApp();
@@ -29,6 +23,19 @@ export default function StocksPage() {
   const [category, setCategory] = useState<Category>("all");
   const [symbol, setSymbol] = useState("NVDA");
   const { positions, open, close, persisted } = useSynthPositions(wallet.account);
+
+  const steps: [string, string][] = [
+    [t("stocks.step1Title"), t("stocks.step1Text")],
+    [t("stocks.step2Title"), t("stocks.step2Text")],
+    [t("stocks.step3Title"), t("stocks.step3Text")],
+  ];
+
+  const catLabel = (c: Category) => {
+    if (c === "all") return t("stocks.catAll");
+    if (c === "stock") return t("stocks.catStock");
+    if (c === "etf") return t("stocks.catEtf");
+    return t("stocks.catCommodity");
+  };
 
   const markets = SYNTH_MARKETS.filter((m) => category === "all" || m.category === category);
   const market = synthMarket(symbol) ?? SYNTH_MARKETS[0]!;
@@ -44,17 +51,22 @@ export default function StocksPage() {
     <>
       <PageHeader title={t("page.stocks.title")} subtitle={t("page.stocks.subtitle")} />
       <SurfaceNote icon={<IconInfo />} className="mb-6">
-        Testnet simulation. Index prices on this page come from a simulated testnet oracle: a deterministic feed generated in your browser, the
-        same for everyone at the same moment. They are not market data. No synthetic-market contract is deployed in this build, so positions are
-        simulated too and no funds move.
+        {t("stocks.simBanner")}
       </SurfaceNote>
 
       <section aria-labelledby="synth-markets-title">
         <MarketRail
-          title="Markets"
+          title={t("stocks.markets")}
           titleId="synth-markets-title"
           deps={[category]}
-          right={<Segmented label="Market category" value={category} onChange={pickCategory} options={SYNTH_CATEGORIES} />}
+          right={
+            <Segmented
+              label={t("stocks.categoryLabel")}
+              value={category}
+              onChange={pickCategory}
+              options={SYNTH_CATEGORIES.map((c) => ({ value: c.value, label: catLabel(c.value) }))}
+            />
+          }
         >
           {markets.map((m) => (
             <SyntheticTicker key={m.symbol} market={m} now={now} selected={m.symbol === market.symbol} onSelect={() => setSymbol(m.symbol)} />
@@ -70,9 +82,9 @@ export default function StocksPage() {
       <PositionsCard className="mt-6" positions={positions} now={now} account={wallet.account} persisted={persisted} onClose={close} />
 
       <Card className="mt-6" aria-labelledby="rwa-title">
-        <CardHeader icon={<IconStocks />} title={<span id="rwa-title">How synthetic positions work</span>} subtitle="Long/short index pairs with 100% collateral" />
+        <CardHeader icon={<IconStocks />} title={<span id="rwa-title">{t("stocks.howTitle")}</span>} subtitle={t("stocks.howSub")} />
         <ol className="grid gap-3 md:grid-cols-3">
-          {STEPS.map(([title, text], i) => (
+          {steps.map(([title, text], i) => (
             <li key={title} className="card-inset">
               <span className="num grid h-8 w-8 place-items-center rounded-full border border-line bg-plum-800 text-sm font-semibold text-ink">{i + 1}</span>
               <h3 className="mt-3 font-semibold">{title}</h3>

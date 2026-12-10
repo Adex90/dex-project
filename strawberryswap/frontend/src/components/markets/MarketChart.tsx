@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CandlestickData, IChartApi, ISeriesApi, MouseEventParams, Time, UTCTimestamp } from "lightweight-charts";
+import { useSettings } from "@/components/settings/Settings";
 import { IconCandles, IconLine } from "@/components/ui/icons";
 import { Flash } from "@/components/ui/motion";
 import { Loading, Segmented, Skeleton } from "@/components/ui/primitives";
@@ -65,6 +66,7 @@ type Lib = typeof import("lightweight-charts");
  * A feed without a contract in this build renders an explicit state instead of a chart.
  */
 export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartFeed; className?: string }) {
+  const { t } = useSettings();
   const box = useRef<HTMLDivElement>(null);
   const well = useRef<HTMLDivElement>(null);
   const lib = useRef<Lib | undefined>(undefined);
@@ -240,22 +242,22 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
                 <Skeleton className="mt-1 h-6 w-32" />
               )}
               {series.unit ? <span className="text-xs text-haze">{series.unit}</span> : null}
-              {change ? <span className={`num text-sm font-medium ${up ? "text-mint" : "text-berry-soft"}`}>{`${up ? "+" : ""}${change.pct.toFixed(2)}% ${change.full ? "24h" : "in range"}`}</span> : null}
+              {change ? <span className={`num text-sm font-medium ${up ? "text-mint" : "text-berry-soft"}`}>{`${up ? "+" : ""}${change.pct.toFixed(2)}% ${change.full ? "24h" : t("chart.inRange")}`}</span> : null}
             </div>
           ) : null}
         </div>
         {live ? (
           <div className="flex flex-wrap items-center gap-2">
             <Segmented
-              label="Chart type"
+              label={t("chart.type")}
               value={kind}
               onChange={setKind}
               options={[
-                { value: "candles", label: <span className="flex items-center gap-1.5"><IconCandles className="h-4 w-4" />Candles</span> },
-                { value: "line", label: <span className="flex items-center gap-1.5"><IconLine className="h-4 w-4" />Line</span> },
+                { value: "candles", label: <span className="flex items-center gap-1.5"><IconCandles className="h-4 w-4" />{t("chart.candles")}</span> },
+                { value: "line", label: <span className="flex items-center gap-1.5"><IconLine className="h-4 w-4" />{t("chart.line")}</span> },
               ]}
             />
-            <Segmented label="Timeframe" value={tf} onChange={setTf} options={TIMEFRAMES} />
+            <Segmented label={t("chart.timeframe")} value={tf} onChange={setTf} options={TIMEFRAMES} />
           </div>
         ) : null}
       </div>
@@ -283,7 +285,7 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
             />
             {/* overlays sit above the chart's canvases (z-10), which otherwise paint over them */}
             {loadingFirst ? (
-              <Loading label="Loading price history" className="absolute inset-0 z-10 flex flex-col gap-3 p-4" >
+              <Loading label={t("chart.loadingHistory")} className="absolute inset-0 z-10 flex flex-col gap-3 p-4" >
                 <div className="flex flex-1 items-end gap-1.5">
                   {CHART_SKELETON.map((h, i) => (
                     <Skeleton key={i} className="w-full !rounded-sm" style={{ height: `${h}%` }} />
@@ -292,12 +294,12 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
                 <Skeleton className="h-3 w-full" />
               </Loading>
             ) : series.points.length === 0 ? (
-              <p className="absolute inset-0 z-10 grid place-items-center px-6 text-center text-sm text-haze">{series.empty ?? "No price yet."}</p>
+              <p className="absolute inset-0 z-10 grid place-items-center px-6 text-center text-sm text-haze">{series.empty ?? t("chart.noPrice")}</p>
             ) : null}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-haze">
             {series.source}{" "}
-            Charts by{" "}
+            {t("chart.by")}{" "}
             <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="underline decoration-dotted hover:text-lavender">
               TradingView Lightweight Charts™
             </a>
@@ -306,7 +308,7 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
         </>
       ) : (
         <div className="mt-4 grid h-80 place-items-center rounded-xl border border-line" style={{ background: BG }}>
-          <p className="max-w-sm px-6 text-center text-sm text-haze">{series.notConfigured ?? "No feed in this build."}</p>
+          <p className="max-w-sm px-6 text-center text-sm text-haze">{series.notConfigured ?? t("chart.noFeed")}</p>
         </div>
       )}
     </div>

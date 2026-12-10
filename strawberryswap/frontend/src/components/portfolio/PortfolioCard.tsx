@@ -19,12 +19,9 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <p className="card-inset text-center text-sm text-haze">{children}</p>;
 }
 
-/**
- * Total shielded value in the reference currency, from on-chain data only: the pool price converts the non-stable leg into
- * the pool's USD stablecoin, and only USD has a rate (the peg, stated). EUR/MXN say so instead of guessing.
- */
 function FiatTotal({ balances }: { balances: [bigint, bigint] }) {
   const { pool } = useApp();
+  const { t } = useSettings();
   const fiat = useFiat();
   const s = pool.state;
   let usd: number | undefined;
@@ -32,14 +29,14 @@ function FiatTotal({ balances }: { balances: [bigint, bigint] }) {
   if (s && s.spot > 0n) {
     const b0 = Number(balances[0]) / 1e18;
     const b1 = Number(balances[1]) / 1e18;
-    const spot = Number(s.spot) / 1e18; // token1 per token0
+    const spot = Number(s.spot) / 1e18;
     if (s.symbol0.toUpperCase().startsWith("USD")) [usd, stable] = [b0 + b1 / spot, s.symbol0];
     else if (s.symbol1.toUpperCase().startsWith("USD")) [usd, stable] = [b0 * spot + b1, s.symbol1];
   }
   const v = fiat(usd, stable);
   return (
     <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 px-1">
-      <span className="text-sm text-lavender">Estimated total</span>
+      <span className="text-sm text-lavender">{t("portfolio.estimatedTotal")}</span>
       <span className="text-right">
         {v.text ? <span className="num text-xl font-semibold text-ink">≈ {v.text}</span> : null}
         <span className="ml-2 text-xs text-haze">{v.note}</span>
@@ -59,7 +56,7 @@ function ShieldedBalances() {
     return (
       <div className="card-inset flex flex-col items-center gap-3 py-6 text-center">
         <IconLock className="h-6 w-6 text-lavender" />
-        <p className="max-w-sm text-sm text-lavender">Shielded balances are encrypted to a key derived on this device. Unlock to scan the chain for your notes.</p>
+        <p className="max-w-sm text-sm text-lavender">{t("portfolio.lockedDesc")}</p>
         {!wallet.chainOk ? (
           <div className="flex flex-wrap items-center justify-center gap-2">
             <span className="text-xs text-blush">{t("modal.switchFirst", { chain: chain.name })}</span>
@@ -69,7 +66,7 @@ function ShieldedBalances() {
           </div>
         ) : (
           <button type="button" className="btn-primary" disabled={unavailable || !ready} onClick={() => void w.unlock()}>
-            Unlock shielded wallet
+            {t("modal.account.unlock")}
           </button>
         )}
         {w.phase === "error" && w.error ? <Notice tone="err" className="w-full max-w-md text-left">{w.error}</Notice> : null}
@@ -78,7 +75,7 @@ function ShieldedBalances() {
   }
   if (!w.wallet) {
     return (
-      <Loading label="Scanning the chain for your notes" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <Loading label={t("wallet.scanning")} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-24 w-full" />
       </Loading>
@@ -95,13 +92,13 @@ function ShieldedBalances() {
             <span className="font-semibold">{sym(a)}</span>
           </div>
           <div className="num mt-2 truncate text-2xl font-semibold">{fmt(balances[a])}</div>
-          <div className="text-xs text-haze">shielded · spendable</div>
+          <div className="text-xs text-haze">{t("portfolio.shieldedSpendable")}</div>
         </div>
       ))}
       </div>
       {reservedCount > 0 ? (
         <p className="mt-2 px-1 text-xs text-haze">
-          {reservedCount} {reservedCount === 1 ? "note is" : "notes are"} reserved in a pending swap and excluded from spendable balances.
+          {reservedCount === 1 ? t("portfolio.reservedOne") : t("portfolio.reservedMany", { count: String(reservedCount) })}
         </p>
       ) : null}
     </Reveal>
@@ -110,12 +107,13 @@ function ShieldedBalances() {
 
 function VaultPosition() {
   const { vault: v } = useApp();
+  const { t } = useSettings();
   const s = v.state;
-  if (!v.configured) return <Empty>Strategy vaults launch with Mainnet.</Empty>;
-  if (!s && v.error) return <Notice tone="err">Vault read failed: {v.error}</Notice>;
+  if (!v.configured) return <Empty>{t("portfolio.vaultPrelaunch")}</Empty>;
+  if (!s && v.error) return <Notice tone="err">{t("portfolio.vaultReadFailed", { err: v.error })}</Notice>;
   if (!s) {
     return (
-      <Loading label="Loading vault position">
+      <Loading label={t("portfolio.loadingVault")}>
         <Skeleton className="h-20 w-full" />
       </Loading>
     );
@@ -125,24 +123,24 @@ function VaultPosition() {
   return (
     <Reveal className="card-inset grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
       <div className="min-w-0">
-        <div className="eyebrow">Vault shares</div>
+        <div className="eyebrow">{t("portfolio.vaultShares")}</div>
         <div className="num truncate text-lg font-semibold">{fmt(s.myShares)}</div>
       </div>
       <div className="min-w-0">
-        <div className="eyebrow">Value ≈</div>
+        <div className="eyebrow">{t("portfolio.valueApprox")}</div>
         <div className="num truncate text-lg font-semibold">{fmt(value)} <span className="text-xs text-haze">{s.symbol}</span></div>
       </div>
       <div className="min-w-0">
-        <div className="eyebrow">Of the fund</div>
+        <div className="eyebrow">{t("portfolio.ofFund")}</div>
         <div className="num truncate text-lg font-semibold">{(Number(shareBps) / 100).toFixed(2)}%</div>
       </div>
     </Reveal>
   );
 }
 
-/** Wallet overview: Overview (balances), Liquidity (vault share + private notes), History (intents + this session). */
 export function PortfolioCard() {
   const { wallet, ready, shielded: w, swapper } = useApp();
+  const { t } = useSettings();
   const { openWallet } = useWalletModal();
   const [tab, setTab] = useState<Tab>("overview");
   const canAct = ready && w.phase === "ready" && w.inSync !== false && !swapper.busy;
@@ -154,12 +152,12 @@ export function PortfolioCard() {
       <Card className="flex flex-col items-center gap-4 py-10 text-center">
         <Mascot className="h-20 w-20" />
         <div>
-          <h2 className="text-lg font-semibold">Connect a wallet to see your portfolio</h2>
-          <p className="mt-1 text-sm text-lavender">Shielded balances are decrypted on this device only.</p>
+          <h2 className="text-lg font-semibold">{t("portfolio.connectTitle")}</h2>
+          <p className="mt-1 text-sm text-lavender">{t("portfolio.connectSub")}</p>
         </div>
         <button type="button" className="btn-primary" onClick={openWallet}>
           <IconWallet className="h-5 w-5" />
-          Connect Wallet
+          {t("header.connect")}
         </button>
       </Card>
     );
@@ -169,19 +167,19 @@ export function PortfolioCard() {
     <Card aria-labelledby="pf-title">
       <CardHeader
         icon={<IconPortfolio />}
-        title={<span id="pf-title">Your portfolio</span>}
-        subtitle="Private balances are computed here, never sent anywhere"
+        title={<span id="pf-title">{t("portfolio.title")}</span>}
+        subtitle={t("portfolio.subtitle")}
         right={<Addr value={wallet.account} className="text-sm text-lavender" />}
       />
       <Segmented
         idPrefix="pf"
-        label="Portfolio view"
+        label={t("portfolio.viewLabel")}
         value={tab}
         onChange={setTab}
         options={[
-          { value: "overview", label: "Overview" },
-          { value: "liquidity", label: "Liquidity" },
-          { value: "history", label: "History" },
+          { value: "overview", label: t("portfolio.tabOverview") },
+          { value: "liquidity", label: t("portfolio.tabLiquidity") },
+          { value: "history", label: t("portfolio.tabHistory") },
         ]}
         className="mb-5 w-full [&>button]:flex-1 sm:w-auto sm:[&>button]:flex-none"
       />
@@ -189,11 +187,11 @@ export function PortfolioCard() {
       <TabPanel idPrefix="pf" value="overview" active={tab === "overview"}>
         <div className="space-y-5">
           <section>
-            <h3 className="eyebrow mb-2">Shielded balances</h3>
+            <h3 className="eyebrow mb-2">{t("portfolio.shieldedBalances")}</h3>
             <ShieldedBalances />
           </section>
           <section>
-            <h3 className="eyebrow mb-2">Strategy vault</h3>
+            <h3 className="eyebrow mb-2">{t("portfolio.strategyVault")}</h3>
             <VaultPosition />
           </section>
         </div>
@@ -202,15 +200,15 @@ export function PortfolioCard() {
       <TabPanel idPrefix="pf" value="liquidity" active={tab === "liquidity"}>
         <div className="space-y-5">
           <section>
-            <h3 className="eyebrow mb-2">Vault liquidity</h3>
+            <h3 className="eyebrow mb-2">{t("portfolio.vaultLiquidity")}</h3>
             <VaultPosition />
           </section>
           <section>
-            <h3 className="eyebrow mb-2">Private notes</h3>
+            <h3 className="eyebrow mb-2">{t("portfolio.privateNotes")}</h3>
             {w.phase === "locked" || w.phase === "error" ? (
-              <Empty>Unlock the shielded wallet (Overview) to list your notes.</Empty>
+              <Empty>{t("portfolio.unlockNotes")}</Empty>
             ) : !w.wallet ? (
-              <Loading label="Loading notes" className="space-y-2">
+              <Loading label={t("portfolio.loadingNotes")} className="space-y-2">
                 <Skeleton className="h-12 w-full" />
                 <Skeleton className="h-12 w-full" />
               </Loading>
@@ -226,7 +224,7 @@ export function PortfolioCard() {
                 ))}
               </ul>
             ) : (
-              <Empty>No notes yet. Shield tokens on the Trade tab.</Empty>
+              <Empty>{t("portfolio.noNotes")}</Empty>
             )}
           </section>
         </div>
@@ -235,11 +233,11 @@ export function PortfolioCard() {
       <TabPanel idPrefix="pf" value="history" active={tab === "history"}>
         <div className="space-y-5">
           <section>
-            <h3 className="eyebrow mb-2">Private swaps</h3>
+            <h3 className="eyebrow mb-2">{t("portfolio.privateSwaps")}</h3>
             {w.phase === "locked" || w.phase === "error" ? (
-              <Empty>Unlock the shielded wallet (Overview) to load your intents.</Empty>
+              <Empty>{t("portfolio.unlockIntents")}</Empty>
             ) : !w.wallet ? (
-              <Loading label="Loading intents">
+              <Loading label={t("portfolio.loadingIntents")}>
                 <Skeleton className="h-12 w-full" />
               </Loading>
             ) : intents.length > 0 ? (
@@ -249,11 +247,11 @@ export function PortfolioCard() {
                 ))}
               </ul>
             ) : (
-              <Empty>No private swaps yet.</Empty>
+              <Empty>{t("portfolio.noSwaps")}</Empty>
             )}
           </section>
           <section>
-            <h3 className="eyebrow mb-2">This session</h3>
+            <h3 className="eyebrow mb-2">{t("portfolio.thisSession")}</h3>
             {swapper.steps.length > 0 ? (
               <ol className="card-inset space-y-0.5 text-sm">
                 {swapper.steps.map((s) => (
@@ -264,7 +262,7 @@ export function PortfolioCard() {
                 ))}
               </ol>
             ) : (
-              <Empty>Nothing yet. Deposits, swaps and withdrawals you make here show up step by step.</Empty>
+              <Empty>{t("portfolio.noSession")}</Empty>
             )}
           </section>
         </div>

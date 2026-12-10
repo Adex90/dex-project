@@ -11,7 +11,7 @@ export default function EarnPage() {
     <>
       <PageHeader title={t("page.earn.title")} subtitle={t("page.earn.subtitle")} />
       <section aria-labelledby="vaults-heading" className="space-y-3">
-        <h2 id="vaults-heading" className="text-base font-semibold">Strategy vaults</h2>
+        <h2 id="vaults-heading" className="text-base font-semibold">{t("earn.vaultsHeading")}</h2>
         <VaultCard />
       </section>
       <section aria-label="Sovereign Bank" className="mt-8">

@@ -14,8 +14,8 @@
     },
     "vkey": {
       "path": "zk/joinsplit.vkey.json",
-      "sha256": "27df09c725c1b1b315d60205a7087bd49c3b5127f60f13862ef74ae1466664a3",
-      "bytes": 4393
+      "sha256": "8efa8a6245d0f84163d632f7c3b763a844277e6f0988853e9130a031048f312f",
+      "bytes": 4526
     }
   }
 }

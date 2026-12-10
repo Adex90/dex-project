@@ -1,62 +1,71 @@
+"use client";
+
 import Link from "next/link";
+import { SettingsMenu, useSettings } from "@/components/settings/Settings";
+import { SiteFooter } from "@/components/shell/Footer";
+import { TestnetBadge } from "@/components/shell/TestnetBanner";
 import { IconBank, IconShield, IconVault, IconZap } from "@/components/ui/icons";
 import { Logo, Mascot } from "@/components/ui/Mascot";
-import { SiteFooter } from "@/components/shell/Footer";
-
-const PRINCIPLES = [
-  { name: "Full reserve", scope: "Demand deposits", Icon: IconBank, text: "Held in a contract whose code contains no function to lend, stake or rehypothecate them. This is a property of the bytecode, not a setting." },
-  { name: "Fixed supply", scope: "Berrycoin", Icon: IconShield, text: "The entire supply is created once, in the genesis block. The deployed contract has no mint function and no administrator." },
-  { name: "Zero retail fee", scope: "Dark pool", Icon: IconZap, text: "Arbitrageurs pay the Treasury for the right to rebalance the pool toward the oracle price. Retail traders pay no trading fee." },
-  { name: "No custody risk", scope: "Strategy vaults", Icon: IconVault, text: "A manager may trade through audited adapters under per-trade limits. No function exists by which a manager can withdraw fund assets." },
-] as const;
-
-const FLOW: [string, string][] = [
-  ["Shield", "Deposit tokens into private notes. Only this edge is public."],
-  ["Swap privately", "Your browser proves the trade; a relay batches it with others at one uniform price."],
-  ["Unshield", "Withdraw your notes to any address, whenever you like."],
-];
 
 export default function Home() {
+  const { t } = useSettings();
+
+  const principles = [
+    { name: t("landing.p1Name"), scope: t("landing.p1Scope"), Icon: IconBank, text: t("landing.p1Text") },
+    { name: t("landing.p2Name"), scope: t("landing.p2Scope"), Icon: IconShield, text: t("landing.p2Text") },
+    { name: t("landing.p3Name"), scope: t("landing.p3Scope"), Icon: IconZap, text: t("landing.p3Text") },
+    { name: t("landing.p4Name"), scope: t("landing.p4Scope"), Icon: IconVault, text: t("landing.p4Text") },
+  ] as const;
+
+  const flow: [string, string][] = [
+    [t("landing.flow1Title"), t("landing.flow1Text")],
+    [t("landing.flow2Title"), t("landing.flow2Text")],
+    [t("landing.flow3Title"), t("landing.flow3Text")],
+  ];
+
   return (
     <>
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-        <Logo />
-        <Link href="/trade/" className="btn-primary !px-5 !py-2.5 text-sm no-underline">
-          Launch app
-        </Link>
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Logo />
+          <TestnetBadge />
+        </div>
+        <div className="flex items-center gap-2">
+          <SettingsMenu />
+          <Link href="/trade/" className="btn-primary !px-5 !py-2.5 text-sm no-underline">
+            {t("landing.launch")}
+          </Link>
+        </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
-        {/* ------------------------------------------------------------------------------------------------ hero */}
         <section className="grid items-center gap-10 pb-16 pt-8 md:grid-cols-[1.2fr_1fr] md:pt-16">
           <div>
-            <p className="text-sm font-medium text-lavender">0% retail fee · 100% reserve</p>
+            <p className="text-sm font-medium text-lavender">{t("landing.eyebrow")}</p>
             <h1 className="mt-4 text-balance text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl">
-              A broker that cannot lend your deposit, print money, or be switched off.
+              {t("landing.heroTitle")}
             </h1>
             <p className="mt-5 max-w-xl text-lg text-lavender">
-              StrawberrySwap is a trading venue built from immutable smart contracts: a zero-fee private dark pool, fully collateralised derivatives,
-              a segregated deposit bank and non-custodial strategy vaults.
+              {t("landing.heroSub")}
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/trade/" className="btn-primary px-7 py-3.5 text-base no-underline">
-                Start trading privately
+                {t("landing.ctaTrade")}
               </Link>
               <Link href="/earn/" className="btn-secondary px-6 py-3.5 text-base no-underline">
-                Explore Earn
+                {t("landing.ctaEarn")}
               </Link>
             </div>
           </div>
           <div className="mx-auto grid h-72 w-72 place-items-center sm:h-80 sm:w-80">
-            <Mascot className="h-56 w-56 sm:h-64 sm:w-64" title="Berri, the StrawberrySwap mascot" float />
+            <Mascot className="h-56 w-56 sm:h-64 sm:w-64" title={t("landing.mascotAlt")} float />
           </div>
         </section>
 
-        {/* ------------------------------------------------------------------------------------------------ flow */}
         <section aria-labelledby="flow-title" className="card">
-          <h2 id="flow-title" className="text-xl font-semibold tracking-tight">How a private swap works</h2>
+          <h2 id="flow-title" className="text-xl font-semibold tracking-tight">{t("landing.flowTitle")}</h2>
           <ol className="mt-5 grid gap-4 md:grid-cols-3">
-            {FLOW.map(([title, text], i) => (
+            {flow.map(([title, text], i) => (
               <li key={title} className="card-inset">
                 <span className="num grid h-8 w-8 place-items-center rounded-full border border-line bg-plum-800 text-sm font-semibold text-ink">{i + 1}</span>
                 <h3 className="mt-3 text-base font-semibold">{title}</h3>
@@ -66,11 +75,10 @@ export default function Home() {
           </ol>
         </section>
 
-        {/* ------------------------------------------------------------------------------------------------ principles */}
         <section aria-labelledby="principles-title" className="mt-12">
-          <h2 id="principles-title" className="text-xl font-semibold tracking-tight">Design principles</h2>
+          <h2 id="principles-title" className="text-xl font-semibold tracking-tight">{t("landing.principlesTitle")}</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            {PRINCIPLES.map(({ name, scope, text, Icon }) => (
+            {principles.map(({ name, scope, text, Icon }) => (
               <article key={name} className="card surface-hover">
                 <div className="flex items-center gap-3">
                   <span className="icon-tile h-10 w-10">
@@ -87,7 +95,7 @@ export default function Home() {
           </div>
         </section>
 
-        <p className="mt-16 text-center text-xs text-haze">This page describes intended behaviour of the contracts, not a guarantee.</p>
+        <p className="mt-16 text-center text-xs text-haze">{t("landing.disclaimer")}</p>
       </main>
       <SiteFooter />
     </>

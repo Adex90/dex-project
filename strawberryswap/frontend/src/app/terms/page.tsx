@@ -1,25 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useSettings } from "@/components/settings/Settings";
+import { SettingsMenu, useSettings } from "@/components/settings/Settings";
 import { ExternalLink, FOOTER_LINKS, SiteFooter } from "@/components/shell/Footer";
 import { Logo } from "@/components/ui/Mascot";
 
-/**
- * Placeholder until the operator publishes its Terms of Service. Deliberately states only facts about this build:
- * legal terms are the operator's to write, not something to improvise in code.
- */
 export default function TermsPage() {
   const { t } = useSettings();
   return (
     <>
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
-        <Link href="/" aria-label="StrawberrySwap home" className="focus-ring rounded-lg">
+        <Link href="/" aria-label="StrawberrySwap" className="focus-ring rounded-lg">
           <Logo compact />
         </Link>
-        <Link href="/trade/" className="btn-secondary">
-          {t("terms.back")}
-        </Link>
+        <div className="flex items-center gap-2">
+          <SettingsMenu />
+          <Link href="/trade/" className="btn-secondary">
+            {t("terms.back")}
+          </Link>
+        </div>
       </header>
       <main className="mx-auto max-w-3xl px-4 pb-8 pt-8 sm:px-6">
         <article className="card">

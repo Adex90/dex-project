@@ -8,52 +8,50 @@ import { bpsToPct, duration, fmt, parseAmount } from "@/lib/format";
 import { compareToOracle, edgePct, signedEdgePct } from "@/lib/oracleCheck";
 import { proofsAvailable, zkeyBytes } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
+import { useSettings } from "@/components/settings/Settings";
 import { IconClock, IconFlip, IconSettings, IconShield, IconStocks, IconZap } from "@/components/ui/icons";
 import { Card, Notice, Row, Segmented, Skeleton, StatusDot, TabPanel, Tag, TokenSelect } from "@/components/ui/primitives";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 import { useGlider, usePresence } from "@/hooks/useMotion";
 import { pulse } from "@/lib/motion";
 
-const SLIPPAGE_PRESETS = [10, 50, 100] as const; // bps
+const SLIPPAGE_PRESETS = [10, 50, 100] as const;
 
 type OrderType = "swap" | "twap" | "limit";
-const ORDER_TYPES: readonly { value: OrderType; label: string; soon: boolean; subtitle: string }[] = [
-  { value: "swap", label: "Swap", soon: false, subtitle: "Private · settled in batches at one uniform price" },
-  { value: "twap", label: "TWAP", soon: true, subtitle: "Large orders, sliced across batches · coming soon" },
-  { value: "limit", label: "Limit", soon: true, subtitle: "Fill at your price or better · coming soon" },
-];
 
-/** TWAP / Limit: what the order type will do, stated plainly; no form that looks live but cannot submit. */
 function ComingSoon({ icon, title, body, onBack }: { icon: React.ReactNode; title: string; body: string; onBack: () => void }) {
+  const { t } = useSettings();
   return (
     <div className="card-inset flex flex-col items-center gap-3 py-8 text-center">
       <span className="icon-tile h-11 w-11">{icon}</span>
       <div className="flex flex-col items-center gap-1.5">
         <h3 className="text-base font-semibold">{title}</h3>
-        <Tag>Not available in this build</Tag>
+        <Tag>{t("common.notInBuild")}</Tag>
       </div>
       <p className="max-w-sm text-sm text-lavender">{body}</p>
       <button type="button" className="btn-secondary mt-1" onClick={onBack}>
-        Back to Swap
+        {t("swap.backToSwap")}
       </button>
     </div>
   );
 }
 
-/**
- * § 1 Dark-pool swap. Same state, same hook calls and the same request/validation rules as the old private-swap form:
- * the debounced curve quote, slippage clamped to 0–1000 bps, validity in minutes, `swapper.swap(...)` on submit.
- */
 export function SwapCard({ className = "" }: { className?: string }) {
   const { wallet, pool, shielded: w, swapper } = useApp();
+  const { t } = useSettings();
   const sym = useSymbols();
   const balances = useShieldedBalances();
   const ps = pool.state;
   const { openWallet } = useWalletModal();
 
+  const orderTypes: readonly { value: OrderType; label: string; soon: boolean; subtitle: string }[] = [
+    { value: "swap", label: t("swap.swap"), soon: false, subtitle: t("swap.swapSub") },
+    { value: "twap", label: "TWAP", soon: true, subtitle: t("swap.twapSub") },
+    { value: "limit", label: "Limit", soon: true, subtitle: t("swap.limitSub") },
+  ];
+
   const [dir, setDir] = useState<0 | 1>(0);
   const [amount, setAmount] = useState("");
-  // The flip: its arrows turn half a turn per click; the two token rows slide into each other's place.
   const [turns, setTurns] = useState(0);
   const sellRow = useRef<HTMLDivElement>(null);
   const buyRow = useRef<HTMLDivElement>(null);
@@ -82,13 +80,12 @@ export function SwapCard({ className = "" }: { className?: string }) {
   const slipBps = BigInt(Math.min(Math.max(Number.parseInt(slippage, 10) || 0, 0), 1000));
   const validity = Math.max(Number.parseInt(minutes, 10) || 0, 0) * 60;
 
-  // Debounced indicative quote, exactly as before; `answered` only tells the UI which request the shown quote belongs to.
   const { requestQuote } = pool;
   const quoteKey = `${swapAmt ?? ""}|${dir}`;
   useEffect(() => {
     const req = { key: `${swapAmt ?? ""}|${dir}`, amount: swapAmt, dir };
-    const t = setTimeout(() => void requestQuote(swapAmt, dir === 0).finally(() => setAnswered(req)), 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => void requestQuote(swapAmt, dir === 0).finally(() => setAnswered(req)), 250);
+    return () => clearTimeout(timer);
   }, [swapAmt, dir, requestQuote]);
   const quoting = !!swapAmt && !!ps && answered?.key !== quoteKey;
   const poolLoading = !ps && pool.configured && !pool.error;
@@ -102,8 +99,6 @@ export function SwapCard({ className = "" }: { className?: string }) {
   ];
   const minOut = swapAmt && pool.quote !== undefined ? (pool.quote * (10_000n - slipBps)) / 10_000n : undefined;
 
-  // The quote against the oracle price DarkPool checks every batch with (lib/oracleCheck). It pairs the quote with the
-  // amount that quote answered, so while a new quote loads the warning holds instead of blinking.
   const oracle = ps?.oracle;
   const quoted = swapAmt && answered?.amount && answered.dir === dir ? answered.amount : undefined;
   const check = quoted && pool.quote !== undefined && oracle?.fresh ? compareToOracle(dir, quoted, pool.quote, oracle.price) : undefined;
@@ -111,60 +106,44 @@ export function SwapCard({ className = "" }: { className?: string }) {
   let oracleNote: React.ReactNode = null;
   if (swapAmt && oracle && !oracle.fresh) {
     oracleNote =
-      oracle.updatedAt === 0 ? (
-        <>
-          Won&apos;t settle yet: the oracle has not published a price, and without one batches can only refund. This swap would wait in the queue
-          and come back as a refund after its {deadlineMin}-minute deadline if none arrives.
-        </>
-      ) : (
-        <>
-          Won&apos;t settle yet: the oracle&apos;s last price is {duration(oracle.age)} old, and DarkPool takes none older than {oracle.maxAge} s.
-          Until a fresh one arrives, batches can only refund, so this swap would wait in the queue and come back as a refund after its{" "}
-          {deadlineMin}-minute deadline if none does.
-        </>
-      );
+      oracle.updatedAt === 0
+        ? t("swap.oracleUnpublished", { min: String(deadlineMin) })
+        : t("swap.oracleStale", { age: duration(oracle.age), maxAge: String(oracle.maxAge), min: String(deadlineMin) });
   } else if (check?.leaks) {
-    oracleNote = (
-      <>
-        Won&apos;t settle at this price: it pays {edgePct(check)} above the oracle, and DarkPool rejects any batch that pays out more than the
-        oracle price (ValueLeak). The relay will hold this swap back, and unless the pool and the oracle converge, it comes back as a refund
-        after its {deadlineMin}-minute deadline.
-      </>
-    );
+    oracleNote = t("swap.oracleLeak", { edge: edgePct(check), min: String(deadlineMin) });
   }
 
-  // One primary action that always names the next required step.
-  type Cta = { label: string; onClick?: () => void; disabled?: boolean };
+  type Cta = { label: string; onClick?: () => void; disabled?: boolean; isSwap?: boolean };
   let cta: Cta;
-  if (!wallet.account) cta = { label: "Connect Wallet", onClick: openWallet };
-  else if (!wallet.chainOk) cta = { label: "Switch network", onClick: () => void wallet.switchChain() };
-  else if (!config.darkPool) cta = { label: "Private swaps open with Mainnet", disabled: true };
-  else if (unavailable) cta = { label: "Private swaps unavailable in this build", disabled: true };
-  else if (w.phase === "locked" || w.phase === "error") cta = { label: "Unlock shielded wallet", onClick: () => void w.unlock() };
-  else if (w.phase === "unlocking") cta = { label: "Unlocking…", disabled: true };
-  else if (w.phase === "syncing") cta = { label: "Syncing with the chain…", disabled: true };
-  else if (w.inSync === false) cta = { label: "Resync before swapping", onClick: () => void w.sync() };
-  else if (swapper.busy) cta = { label: "Proving on this device…", disabled: true };
-  else if (!swapAmt) cta = { label: "Enter an amount", disabled: true };
-  else if (swapAmt > balances[dir]) cta = { label: `Insufficient shielded ${sym(dir)}`, disabled: true };
-  else if (!config.automatorUrl) cta = { label: "No relay configured in this build", disabled: true };
-  else cta = { label: "Shield & Swap (ZK)", onClick: () => void swapper.swap({ dir, amount: swapAmt, slippageBps: slipBps, validitySec: validity }) };
+  if (!wallet.account) cta = { label: t("header.connect"), onClick: openWallet };
+  else if (!wallet.chainOk) cta = { label: t("header.switch"), onClick: () => void wallet.switchChain() };
+  else if (!config.darkPool) cta = { label: t("swap.ctaMainnet"), disabled: true };
+  else if (unavailable) cta = { label: t("swap.ctaUnavailable"), disabled: true };
+  else if (w.phase === "locked" || w.phase === "error") cta = { label: t("modal.account.unlock"), onClick: () => void w.unlock() };
+  else if (w.phase === "unlocking") cta = { label: t("swap.ctaUnlocking"), disabled: true };
+  else if (w.phase === "syncing") cta = { label: t("swap.ctaSyncing"), disabled: true };
+  else if (w.inSync === false) cta = { label: t("swap.ctaResync"), onClick: () => void w.sync() };
+  else if (swapper.busy) cta = { label: t("swap.ctaProving"), disabled: true };
+  else if (!swapAmt) cta = { label: t("common.enterAmount"), disabled: true };
+  else if (swapAmt > balances[dir]) cta = { label: t("swap.ctaInsufficient", { sym: sym(dir) }), disabled: true };
+  else if (!config.automatorUrl) cta = { label: t("swap.ctaNoRelay"), disabled: true };
+  else cta = { label: t("swap.ctaSubmit"), isSwap: true, onClick: () => void swapper.swap({ dir, amount: swapAmt, slippageBps: slipBps, validitySec: validity }) };
 
   return (
     <Card className={className} aria-labelledby="swap-title">
-      <h2 id="swap-title" className="sr-only">Order entry</h2>
+      <h2 id="swap-title" className="sr-only">{t("swap.orderEntry")}</h2>
       <header className="mb-2 flex items-center justify-between gap-3">
         <Segmented
           idPrefix="order"
-          label="Order type"
+          label={t("swap.orderType")}
           value={orderType}
           onChange={setOrderType}
-          options={ORDER_TYPES.map((o) => ({
+          options={orderTypes.map((o) => ({
             value: o.value,
             label: o.soon ? (
               <span className="flex items-center gap-1.5">
                 {o.label}
-                <span className="tag bg-plum-950/25 !px-1 !py-0 text-[10px] uppercase tracking-wide">Soon</span>
+                <span className="tag bg-plum-950/25 !px-1 !py-0 text-[10px] uppercase tracking-wide">{t("swap.soon")}</span>
               </span>
             ) : (
               o.label
@@ -172,14 +151,14 @@ export function SwapCard({ className = "" }: { className?: string }) {
           }))}
         />
         <div className="flex items-center gap-2">
-          <span className="num hidden text-sm text-haze sm:inline">{ps ? bpsToPct(ps.feeBps) : "0.00%"} fee</span>
+          <span className="num hidden text-sm text-haze sm:inline">{t("swap.fee", { fee: ps ? bpsToPct(ps.feeBps) : "0.00%" })}</span>
           {orderType === "swap" ? (
             <button
               type="button"
               className={`icon-btn h-9 w-9 ${showSettings ? "is-on" : ""}`}
               aria-expanded={showSettings}
               aria-controls="swap-settings"
-              aria-label="Swap settings"
+              aria-label={t("swap.settings")}
               onClick={() => setShowSettings((s) => !s)}
             >
               <IconSettings />
@@ -187,15 +166,15 @@ export function SwapCard({ className = "" }: { className?: string }) {
           ) : null}
         </div>
       </header>
-      <p className="mb-4 px-1 text-sm text-lavender">{ORDER_TYPES.find((o) => o.value === orderType)?.subtitle}</p>
+      <p className="mb-4 px-1 text-sm text-lavender">{orderTypes.find((o) => o.value === orderType)?.subtitle}</p>
 
       <TabPanel idPrefix="order" value="swap" active={orderType === "swap"}>
       {settingsPanel.mounted ? (
         <div id="swap-settings" data-state={settingsPanel.state} className="reveal card-inset mb-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-semibold">Max slippage</span>
+            <span className="text-sm font-semibold">{t("swap.maxSlippage")}</span>
             <div className="flex items-center gap-1.5">
-              <span ref={presetHost} role="group" aria-label="Slippage presets" className="tabs glide-host">
+              <span ref={presetHost} role="group" aria-label={t("swap.slippagePresets")} className="tabs glide-host">
                 <span ref={presetGlider} aria-hidden className="glider glider-strawberry" />
                 {SLIPPAGE_PRESETS.map((p) => (
                   <button
@@ -213,31 +192,30 @@ export function SwapCard({ className = "" }: { className?: string }) {
                 ))}
               </span>
               <label className="flex items-center gap-1.5">
-                <input ref={slipInput} className="field-sm !w-20 text-right" inputMode="numeric" value={slippage} onChange={(e) => setSlippage(e.target.value)} aria-label="Slippage in basis points" />
+                <input ref={slipInput} className="field-sm !w-20 text-right" inputMode="numeric" value={slippage} onChange={(e) => setSlippage(e.target.value)} aria-label={t("swap.slippageBps")} />
                 <span className="text-xs text-haze">bps</span>
               </label>
             </div>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold">Valid for</span>
+            <span className="text-sm font-semibold">{t("swap.validFor")}</span>
             <label className="flex items-center gap-1.5">
-              <input className="field-sm !w-20 text-right" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-label="Validity in minutes" />
-              <span className="text-xs text-haze">min</span>
+              <input className="field-sm !w-20 text-right" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-label={t("swap.validityMin")} />
+              <span className="text-xs text-haze">{t("swap.min")}</span>
             </label>
           </div>
           {slipBps > 100n ? (
-            <Notice tone="warn">High slippage: the batch may pay you up to {bpsToPct(slipBps)} less than the curve quote.</Notice>
+            <Notice tone="warn">{t("swap.highSlippage", { pct: bpsToPct(slipBps) })}</Notice>
           ) : null}
         </div>
       ) : null}
 
-      {/* -------------------------------------------------------------------------------------------- you sell */}
       <div className="relative">
         <div className="input-well">
           <div className="mb-2 flex items-center justify-between text-sm">
-            <span className="font-semibold text-lavender">You sell</span>
+            <span className="font-semibold text-lavender">{t("swap.youSell")}</span>
             <span className="text-haze">
-              Shielded{" "}
+              {t("swap.shielded")}{" "}
               {unlocked && !w.wallet ? (
                 <Skeleton className="inline-block h-4 w-16 align-middle" />
               ) : (
@@ -258,39 +236,37 @@ export function SwapCard({ className = "" }: { className?: string }) {
             </span>
           </div>
           <div ref={sellRow} className="flex items-center gap-3">
-            <TokenSelect value={dir} options={tokenOptions} onChange={(v) => setDir(v)} ariaLabel="Asset to sell" />
-            <input ref={amountInput} className="field text-right" inputMode="decimal" placeholder="0.0" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount to sell" />
+            <TokenSelect value={dir} options={tokenOptions} onChange={(v) => setDir(v)} ariaLabel={t("swap.assetSell")} />
+            <input ref={amountInput} className="field text-right" inputMode="decimal" placeholder="0.0" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={t("swap.amountSell")} />
           </div>
         </div>
 
-        {/* flip */}
         <div className="relative z-10 -my-3 flex justify-center">
           <button
             type="button"
             onClick={() => {
               setDir((d) => (d === 0 ? 1 : 0));
-              setTurns((t) => t + 1);
+              setTurns((x) => x + 1);
             }}
-            aria-label="Flip assets"
+            aria-label={t("swap.flip")}
             className="focus-ring grid h-10 w-10 place-items-center rounded-xl border-4 border-plum-850 bg-plum-500 text-ink shadow-accent transition-[background-color,box-shadow] duration-150 hover:bg-plum-400 hover:shadow-accent-hover"
           >
             <IconFlip className="transition-transform duration-300 ease-out motion-reduce:transition-none" style={{ transform: `rotate(${turns * 180}deg)` }} />
           </button>
         </div>
 
-        {/* ------------------------------------------------------------------------------------------ you receive */}
         <div className="card-inset">
           <div className="mb-2 flex items-center justify-between text-sm">
-            <span className="font-semibold text-lavender">You receive</span>
-            <span className="text-haze">indicative curve quote</span>
+            <span className="font-semibold text-lavender">{t("swap.youReceive")}</span>
+            <span className="text-haze">{t("swap.indicativeQuote")}</span>
           </div>
           <div ref={buyRow} className="flex items-center gap-3">
-            <TokenSelect value={other} options={tokenOptions} onChange={(v) => setDir(v === 0 ? 1 : 0)} ariaLabel="Asset to buy" />
+            <TokenSelect value={other} options={tokenOptions} onChange={(v) => setDir(v === 0 ? 1 : 0)} ariaLabel={t("swap.assetBuy")} />
             <div className="flex h-9 min-w-0 flex-1 items-center justify-end">
               {quoting ? (
                 <Skeleton className="h-7 w-32" />
               ) : (
-                <output aria-label="Indicative amount received" className="num block truncate text-right text-2xl font-medium text-ink animate-fade-in">
+                <output aria-label={t("swap.indicativeOut")} className="num block truncate text-right text-2xl font-medium text-ink animate-fade-in">
                   {swapAmt ? fmt(pool.quote) : <span className="text-haze">0.0</span>}
                 </output>
               )}
@@ -299,9 +275,8 @@ export function SwapCard({ className = "" }: { className?: string }) {
         </div>
       </div>
 
-      {/* ---------------------------------------------------------------------------------------------- details */}
       <div className="mt-3 px-1">
-        <Row label="Rate">
+        <Row label={t("swap.rate")}>
           {ps ? (
             <span className="num">1 {ps.symbol0} ≈ {fmt(ps.spot, 18, 6)} {ps.symbol1}</span>
           ) : poolLoading ? (
@@ -310,26 +285,20 @@ export function SwapCard({ className = "" }: { className?: string }) {
             "—"
           )}
         </Row>
-        <Row label="Oracle price">
+        <Row label={t("swap.oraclePrice")}>
           {oracle && oracle.updatedAt > 0 ? (
             <span className="num">
-              {oracle.fresh ? null : <span className="text-blush">stale · </span>}1 {ps?.symbol0} ≈ {fmt(oracle.price, 18, 6)} {ps?.symbol1}
+              {oracle.fresh ? null : <span className="text-blush">{t("swap.stale")}</span>}1 {ps?.symbol0} ≈ {fmt(oracle.price, 18, 6)} {ps?.symbol1}
             </span>
           ) : oracle ? (
-            <span className="text-blush">not published yet</span>
+            <span className="text-blush">{t("swap.notPublished")}</span>
           ) : poolLoading ? (
             <Skeleton className="ml-auto h-4 w-36" />
           ) : (
             "—"
           )}
         </Row>
-        <Row
-          label={
-            <span title="Your estimated price against the oracle's, in value. Below it (−) is the usual cost of trading; above it (+), DarkPool refuses to settle the batch (ValueLeak).">
-              Execution vs oracle (est.)
-            </span>
-          }
-        >
+        <Row label={<span title={t("swap.execTip")}>{t("swap.execVsOracle")}</span>}>
           {(swapAmt && poolLoading) || (quoting && oracle?.fresh) ? (
             <Skeleton className="ml-auto h-4 w-14" />
           ) : check ? (
@@ -338,37 +307,26 @@ export function SwapCard({ className = "" }: { className?: string }) {
             "—"
           )}
         </Row>
-        <Row label="Minimum received (est.)">
+        <Row label={t("swap.minReceived")}>
           <span className="num">{minOut !== undefined ? `${fmt(minOut)} ${sym(other)}` : "—"}</span>
         </Row>
-        <Row label="Max slippage · valid for">
-          <span className={slipBps > 100n ? "text-blush" : ""}>{bpsToPct(slipBps)} · {Math.round(validity / 60)} min</span>
+        <Row label={t("swap.slippageAndValid")}>
+          <span className={slipBps > 100n ? "text-blush" : ""}>{bpsToPct(slipBps)} · {Math.round(validity / 60)} {t("swap.min")}</span>
         </Row>
       </div>
       </TabPanel>
 
       <TabPanel idPrefix="order" value="twap" active={orderType === "twap"}>
-        <ComingSoon
-          icon={<IconClock />}
-          title="Time-weighted average price"
-          body="Split a large order into equal private intents that settle across consecutive batches over a period you choose, so size never shows up in a single batch."
-          onBack={() => setOrderType("swap")}
-        />
+        <ComingSoon icon={<IconClock />} title={t("swap.twapTitle")} body={t("swap.twapBody")} onBack={() => setOrderType("swap")} />
       </TabPanel>
       <TabPanel idPrefix="order" value="limit" active={orderType === "limit"}>
-        <ComingSoon
-          icon={<IconStocks />}
-          title="Limit order"
-          body="A private intent that fills only at your price or better before its deadline, and refunds you otherwise. Today's swap already protects you with a minimum output and a deadline."
-          onBack={() => setOrderType("swap")}
-        />
+        <ComingSoon icon={<IconStocks />} title={t("swap.limitTitle")} body={t("swap.limitBody")} onBack={() => setOrderType("swap")} />
       </TabPanel>
 
       <ZkStatus />
 
       {orderType === "swap" ? (
         <>
-          {/* Before signing: a swap this pool would not settle at the oracle's price, said next to the button. */}
           {oracleNote ? (
             <div id="swap-oracle-note" className="mt-4">
               <Notice tone="warn">{oracleNote}</Notice>
@@ -381,25 +339,19 @@ export function SwapCard({ className = "" }: { className?: string }) {
             disabled={cta.disabled || !cta.onClick}
             aria-describedby={oracleNote ? "swap-oracle-note" : undefined}
           >
-            {cta.label === "Shield & Swap (ZK)" ? <IconZap className="h-5 w-5" /> : null}
+            {cta.isSwap ? <IconZap className="h-5 w-5" /> : null}
             {cta.label}
           </button>
-          <p className="mt-3 text-center text-xs leading-relaxed text-haze">
-            Funds move into an intent note only the batch circuit can spend: it pays at least your minimum before the deadline, or refunds you
-            after it. The relay receives the terms, never a key.
-          </p>
+          <p className="mt-3 text-center text-xs leading-relaxed text-haze">{t("swap.footerNote")}</p>
         </>
       ) : null}
     </Card>
   );
 }
 
-/**
- * The proving engine as a nested mini-card: artifact download (real byte progress), readiness, and every step of the
- * current action, with a solid strawberry progress bar while a proof is generated on this device.
- */
 function ZkStatus() {
   const { shielded: w, swapper } = useApp();
+  const { t } = useSettings();
   const status = w.prover.status;
   const proving = swapper.busy && swapper.steps.some((s) => s.state === "active" && s.label.startsWith("Generating"));
   const elapsed = useElapsed(proving);
@@ -408,28 +360,24 @@ function ZkStatus() {
 
   return (
     <div className="card-inset mt-4">
-      {/* Screen readers hear each step once, not the ticking seconds counter. */}
       <p className="sr-only" aria-live="polite">
-        {last ? `${last.state === "done" ? "Done" : last.state === "error" ? "Failed" : "In progress"}: ${last.label}` : ""}
+        {last ? `${last.state === "done" ? "OK" : last.state === "error" ? "Error" : "..."}: ${last.label}` : ""}
       </p>
       <div className="flex items-center justify-between gap-3">
         <span className="flex items-center gap-2 text-sm font-semibold">
           <IconShield className="h-4 w-4 text-lavender" />
-          ZK prover
+          {t("swap.zkProver")}
         </span>
         <span className="text-xs">
-          {status.phase === "idle" ? <StatusDot tone="idle" className="!text-xs">not loaded</StatusDot> : null}
-          {status.phase === "loading" ? <StatusDot tone="warn" className="!text-xs">loading</StatusDot> : null}
-          {status.phase === "ready" ? <StatusDot tone="ok" className="!text-xs">ready · hash-verified</StatusDot> : null}
-          {status.phase === "error" ? <StatusDot tone="err" className="!text-xs">error</StatusDot> : null}
+          {status.phase === "idle" ? <StatusDot tone="idle" className="!text-xs">{t("swap.zkIdle")}</StatusDot> : null}
+          {status.phase === "loading" ? <StatusDot tone="warn" className="!text-xs">{t("swap.zkLoading")}</StatusDot> : null}
+          {status.phase === "ready" ? <StatusDot tone="ok" className="!text-xs">{t("swap.zkReady")}</StatusDot> : null}
+          {status.phase === "error" ? <StatusDot tone="err" className="!text-xs">{t("swap.zkError")}</StatusDot> : null}
         </span>
       </div>
 
       {status.phase === "idle" && proofsAvailable ? (
-        <p className="mt-2 text-xs text-haze">
-          ≈{(zkeyBytes / 1e6 + 3).toFixed(0)} MB of proving artifacts download once on first use, are checked against a hash compiled into this page, then
-          cached. Proofs are generated here, on your device.
-        </p>
+        <p className="mt-2 text-xs text-haze">{t("swap.zkIdleDesc", { mb: (zkeyBytes / 1e6 + 3).toFixed(0) })}</p>
       ) : null}
       {status.phase === "error" ? <p className="mt-2 text-xs text-berry-soft">{status.message}</p> : null}
 
@@ -441,7 +389,7 @@ function ZkStatus() {
               {Math.round(status.loaded / 1e5) / 10} / {Math.round(status.total / 1e5) / 10} MB
             </span>
           </div>
-          <div role="progressbar" aria-label="Downloading proving artifacts" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="progress-track">
+          <div role="progressbar" aria-label={t("swap.zkDownloading")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="progress-track">
             {status.total > 1 ? <div className="progress-fill transition-[width] duration-300" style={{ width: `${pct}%` }} /> : <div className="progress-fill w-1/3 animate-indeterminate" />}
           </div>
         </div>
@@ -450,10 +398,10 @@ function ZkStatus() {
       {proving ? (
         <div className="mt-3">
           <div className="mb-1 flex justify-between text-xs text-lavender">
-            <span>Generating proof on this device</span>
+            <span>{t("swap.zkGenerating")}</span>
             <span className="num">{elapsed} s</span>
           </div>
-          <div role="progressbar" aria-label="Generating proof" aria-valuetext={`${elapsed} seconds elapsed`} className="progress-track">
+          <div role="progressbar" aria-label={t("swap.zkGenerating")} aria-valuetext={`${elapsed} s`} className="progress-track">
             <div className="progress-fill w-1/3 animate-indeterminate" />
           </div>
         </div>
@@ -472,7 +420,7 @@ function ZkStatus() {
             ))}
           </ol>
           <button type="button" className="btn-ghost -ml-3 mt-1 !py-1 text-xs" onClick={swapper.clearSteps} disabled={swapper.busy}>
-            Clear activity
+            {t("swap.zkClear")}
           </button>
         </div>
       ) : null}

@@ -4,14 +4,13 @@ import { useState } from "react";
 import { fmt, parseAmount } from "@/lib/format";
 import { devKeys, proofsAvailable } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
+import { useSettings } from "@/components/settings/Settings";
 import { IconInfo, IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
 import { Addr, Card, CardHeader, Loading, Notice, PHASE_TONE, Reveal, Row, Skeleton, StatusDot, SurfaceNote, TokenIcon, TokenSelect } from "@/components/ui/primitives";
 
-const PHASE_LABEL = { locked: "Locked", unlocking: "Unlocking", syncing: "Syncing", ready: "Ready", error: "Error" } as const;
-
-/** The shielded wallet: status, spendable balances, chain consistency, and the shield (public → shielded) form. */
 export function WalletCard({ className = "" }: { className?: string }) {
   const { ready, shielded: w, swapper } = useApp();
+  const { t } = useSettings();
   const sym = useSymbols();
   const balances = useShieldedBalances();
   const [depAsset, setDepAsset] = useState<0 | 1>(0);
@@ -24,33 +23,29 @@ export function WalletCard({ className = "" }: { className?: string }) {
 
   return (
     <Card className={className} aria-labelledby="wallet-title">
-      <CardHeader icon={<IconShield />} title={<span id="wallet-title">Shielded wallet</span>} subtitle="Keys and notes stay on this device" right={<StatusDot tone={PHASE_TONE[w.phase]}>{PHASE_LABEL[w.phase]}</StatusDot>} />
+      <CardHeader
+        icon={<IconShield />}
+        title={<span id="wallet-title">{t("wallet.title")}</span>}
+        subtitle={t("wallet.subtitle")}
+        right={<StatusDot tone={PHASE_TONE[w.phase]}>{t(`phase.${w.phase}`)}</StatusDot>}
+      />
 
       {!proofsAvailable ? (
-        <Notice tone="err" className="mb-3">
-          This build contains no proving artifacts, so private operations are unavailable. Rebuild after `npm run compile &amp;&amp; npm run setup:dev` in circuits/.
-        </Notice>
+        <Notice tone="err" className="mb-3">{t("wallet.noArtifacts")}</Notice>
       ) : null}
       {proofsAvailable && devKeys ? (
-        <SurfaceNote icon={<IconInfo />} className="mb-3">
-          Development proving keys (single-party setup). A holder of that setup could forge proofs. Use test funds only.
-        </SurfaceNote>
+        <SurfaceNote icon={<IconInfo />} className="mb-3">{t("wallet.devKeys")}</SurfaceNote>
       ) : null}
 
       {!unlocked ? (
         <div className="card-inset flex gap-3">
           <IconLock className="mt-0.5 h-5 w-5 shrink-0 text-lavender" />
-          <p className="text-sm text-lavender">
-            Unlocking asks your wallet to sign one message. The signature stays on this device and derives the key that controls your shielded notes
-            inside a Web Worker. Your private key and trade parameters are never sent anywhere. Reloading the page forgets it; signing again restores
-            everything from the chain.
-          </p>
+          <p className="text-sm text-lavender">{t("wallet.lockedDesc")}</p>
         </div>
       ) : (
         <>
-          {/* ---------------------------------------------------------------------------------------- balances */}
           {firstSync ? (
-            <Loading label="Scanning the chain for your notes" className="grid grid-cols-2 gap-3">
+            <Loading label={t("wallet.scanning")} className="grid grid-cols-2 gap-3">
               <Skeleton className="h-[5.25rem] w-full" />
               <Skeleton className="h-[5.25rem] w-full" />
             </Loading>
@@ -60,43 +55,42 @@ export function WalletCard({ className = "" }: { className?: string }) {
                 <div key={a} className="card-inset min-w-0">
                   <div className="flex items-center gap-2">
                     <TokenIcon symbol={sym(a)} size={22} />
-                    <span className="eyebrow">Shielded {sym(a)}</span>
+                    <span className="eyebrow">{t("wallet.shieldedAsset", { sym: sym(a) })}</span>
                   </div>
                   <div className="num mt-1 truncate text-xl font-semibold">{fmt(balances[a])}</div>
-                  <div className="text-xs text-haze">spendable</div>
+                  <div className="text-xs text-haze">{t("wallet.spendable")}</div>
                 </div>
               ))}
             </Reveal>
           )}
 
           <div className="mt-3 px-1">
-            <Row label="Shielded public key">
+            <Row label={t("wallet.pubKey")}>
               {w.wallet ? <Addr value={`0x${(w.wallet.pubKey ?? 0n).toString(16).padStart(64, "0")}`} /> : <Skeleton className="ml-auto h-4 w-28" />}
             </Row>
-            <Row label="Notes in tree / scanned">
+            <Row label={t("wallet.notesScanned")}>
               {w.wallet ? <span className="num">{w.wallet.treeSize}</span> : <Skeleton className="ml-auto h-4 w-10" />}
             </Row>
-            <Row label="Chain consistency">
+            <Row label={t("wallet.chainConsistency")}>
               <StatusDot tone={w.inSync === undefined ? "idle" : w.inSync ? "ok" : "err"} className={w.inSync === false ? "!text-berry-soft" : ""}>
-                {w.inSync === undefined ? "checking…" : w.inSync ? "local tree == on-chain root" : "MISMATCH — resync before acting"}
+                {w.inSync === undefined ? t("wallet.checking") : w.inSync ? t("wallet.inSync") : t("wallet.mismatch")}
               </StatusDot>
             </Row>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="btn-accent" disabled={swapper.busy} onClick={() => void w.sync()}>
               <IconRefresh className="h-4 w-4" />
-              Rescan chain
+              {t("wallet.rescan")}
             </button>
             <button type="button" className="btn-ghost" disabled={swapper.busy} onClick={() => void w.lock()}>
               <IconLock className="h-4 w-4" />
-              Lock &amp; forget
+              {t("modal.account.lock")}
             </button>
           </div>
 
-          {/* ---------------------------------------------------------------------------------------- shield */}
           <div className="mt-5 border-t border-line pt-5">
-            <h3 className="font-semibold">Shield tokens</h3>
-            <p className="mb-3 text-sm text-lavender">Move public tokens into private notes you control.</p>
+            <h3 className="font-semibold">{t("wallet.shieldTitle")}</h3>
+            <p className="mb-3 text-sm text-lavender">{t("wallet.shieldSub")}</p>
             <div className="input-well flex items-center gap-3">
               <TokenSelect
                 value={depAsset}
@@ -105,15 +99,15 @@ export function WalletCard({ className = "" }: { className?: string }) {
                   { value: 1 as const, symbol: sym(1) },
                 ]}
                 onChange={(v) => setDepAsset(v)}
-                ariaLabel="Deposit asset"
+                ariaLabel={t("wallet.depositAsset")}
               />
-              <input className="field text-right" inputMode="decimal" placeholder="0.0" value={depAmount} onChange={(e) => setDepAmount(e.target.value)} aria-label="Deposit amount" />
+              <input className="field text-right" inputMode="decimal" placeholder="0.0" value={depAmount} onChange={(e) => setDepAmount(e.target.value)} aria-label={t("wallet.depositAmount")} />
             </div>
             <button type="button" className="btn-primary mt-3 w-full rounded-xl" disabled={!canAct || !depAmt} onClick={() => depAmt && void swapper.deposit(depAsset, depAmt)}>
               <IconShield className="h-5 w-5" />
-              Deposit
+              {t("common.deposit")}
             </button>
-            <p className="mt-2 text-xs text-haze">The amount and your address are public at this edge, by definition.</p>
+            <p className="mt-2 text-xs text-haze">{t("wallet.shieldFoot")}</p>
           </div>
         </>
       )}
