@@ -5,6 +5,7 @@ import { AppStateContext, PAIR_FALLBACK } from "@/components/appStateContext";
 import { useDarkPool } from "@/hooks/useDarkPool";
 import { usePrivateSwap } from "@/hooks/usePrivateSwap";
 import { useShieldedWallet } from "@/hooks/useShieldedWallet";
+import { useSovereignBank } from "@/hooks/useSovereignBank";
 import { useStrategyVault } from "@/hooks/useStrategyVault";
 import { useWallet } from "@/hooks/useWallet";
 
@@ -20,7 +21,8 @@ function useAppStateValue() {
   const shielded = useShieldedWallet(wallet.account);
   const swapper = usePrivateSwap(wallet.account, shielded, pool.state);
   const vault = useStrategyVault(wallet.account);
-  return { wallet, ready, pool, shielded, swapper, vault };
+  const bank = useSovereignBank(wallet.account, pool.state);
+  return { wallet, ready, pool, shielded, swapper, vault, bank };
 }
 
 export type AppState = ReturnType<typeof useAppStateValue>;

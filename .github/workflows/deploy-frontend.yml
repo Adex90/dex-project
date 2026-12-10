@@ -48,6 +48,7 @@ jobs:
           NEXT_PUBLIC_SOCIAL_TELEGRAM: "https://d3eqtt7ix25roo.cloudfront.net"
           NEXT_PUBLIC_SOCIAL_X: "https://d3eqtt7ix25roo.cloudfront.net"
           NEXT_PUBLIC_VAULT_ADDRESS: "0x3c12ff7d4def5279de1bcc1968c35b6fbd35c9ff"
+          NEXT_PUBLIC_BANK_ADDRESS: "0x56e677942fe11ea06ccb90363f91ff80ef34b6e7"
           NEXT_PUBLIC_X: "https://d3eqtt7ix25roo.cloudfront.net"
 
       - name: Sync out/ to S3 and invalidate CloudFront

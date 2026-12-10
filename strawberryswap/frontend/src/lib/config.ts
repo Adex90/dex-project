@@ -11,6 +11,7 @@ const env = {
   rpcUrl: process.env.NEXT_PUBLIC_RPC_URL,
   darkPool: process.env.NEXT_PUBLIC_DARKPOOL_ADDRESS,
   vault: process.env.NEXT_PUBLIC_VAULT_ADDRESS,
+  bank: process.env.NEXT_PUBLIC_BANK_ADDRESS,
   automator: process.env.NEXT_PUBLIC_AUTOMATOR_URL,
   deployBlock: process.env.NEXT_PUBLIC_DEPLOY_BLOCK,
   logChunk: process.env.NEXT_PUBLIC_LOG_CHUNK,
@@ -45,6 +46,7 @@ export const config = {
   chain,
   darkPool: addr(env.darkPool),
   vault: addr(env.vault),
+  bank: addr(env.bank),
   automatorUrl: env.automator && env.automator.length > 0 ? env.automator.replace(/\/$/, "") : undefined,
   /** First block to scan for NoteInserted (the pool's deployment block). */
   deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : "0"),

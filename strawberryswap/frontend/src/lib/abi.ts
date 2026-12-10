@@ -61,3 +61,29 @@ export const vaultAbi = parseAbi([
   "event TradeExecuted(address indexed adapter, uint256 amountIn, uint256 navBefore, uint256 navAfter)",
   "event FeeCrystallised(uint256 feeAssets, uint256 feeShares, uint256 newHighWaterMark, uint256 grossPrice)",
 ]);
+
+export const sovereignBankAbi = parseAbi([
+  "function demand() view returns (address)",
+  "function time() view returns (address)",
+]);
+
+export const demandDepositsAbi = parseAbi([
+  "function balanceOf(address token, address account) view returns (uint256)",
+  "function totalDeposits(address token) view returns (uint256)",
+  "function deposit(address token, uint256 amount)",
+  "function withdraw(address token, uint256 amount, address to)",
+  "event Deposited(address indexed token, address indexed account, uint256 amount)",
+  "event Withdrawn(address indexed token, address indexed account, address to, uint256 amount)",
+]);
+
+export const timeDepositsAbi = parseAbi([
+  "function MIN_TERM() view returns (uint64)",
+  "function MAX_TERM() view returns (uint64)",
+  "function depositCount() view returns (uint256)",
+  "function heldInContract(address token) view returns (uint256)",
+  "function deposits(uint256 id) view returns (address owner, address token, address adapter, uint128 principal, uint64 maturity, bool closed, bytes32 handle)",
+  "function open(address token, uint256 amount, uint64 term, address adapter, bytes adapterData) returns (uint256 id)",
+  "function settle(uint256 id, address to)",
+  "event Opened(uint256 indexed id, address indexed owner, address token, uint256 amount, uint64 maturity, address adapter, bytes32 handle)",
+  "event Settled(uint256 indexed id, address indexed owner, address to, uint256 principal, uint256 paid)",
+]);
