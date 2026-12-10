@@ -9,6 +9,9 @@ on:
       - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -34,28 +37,24 @@ jobs:
         run: npm run build
         env:
           REQUIRE_ZK: "1"
-          NEXT_PUBLIC_AUTOMATOR_URL: https://d3eqtt7ix25roo.cloudfront.net
-          NEXT_PUBLIC_CHAIN_ID: 421614
-          NEXT_PUBLIC_CHAIN_NAME: Arbitrum Sepolia
-          NEXT_PUBLIC_DARKPOOL_ADDRESS: 0xFcECb3715B681721e464567b5C5e675488E2B1d6
-          NEXT_PUBLIC_DEPLOY_BLOCK: 333958896
-          NEXT_PUBLIC_LOG_CHUNK: 2000
-          NEXT_PUBLIC_RPC_URL: https://sepolia-rollup.arbitrum.io/rpc
-          NEXT_PUBLIC_SOCIAL_DISCORD: https://d3eqtt7ix25roo.cloudfront.net
-          NEXT_PUBLIC_SOCIAL_TELEGRAM: https://d3eqtt7ix25roo.cloudfront.net
-          NEXT_PUBLIC_SOCIAL_X: https://d3eqtt7ix25roo.cloudfront.net
-          NEXT_PUBLIC_VAULT_ADDRESS: 0x3c12ff7d4def5279de1bcc1968c35b6fbd35c9ff
-          NEXT_PUBLIC_X: https://d3eqtt7ix25roo.cloudfront.net
+          NEXT_PUBLIC_AUTOMATOR_URL: "https://d3eqtt7ix25roo.cloudfront.net"
+          NEXT_PUBLIC_CHAIN_ID: "421614"
+          NEXT_PUBLIC_CHAIN_NAME: "Arbitrum Sepolia"
+          NEXT_PUBLIC_DARKPOOL_ADDRESS: "0xFcECb3715B681721e464567b5C5e675488E2B1d6"
+          NEXT_PUBLIC_DEPLOY_BLOCK: "333958896"
+          NEXT_PUBLIC_LOG_CHUNK: "2000"
+          NEXT_PUBLIC_RPC_URL: "https://sepolia-rollup.arbitrum.io/rpc"
+          NEXT_PUBLIC_SOCIAL_DISCORD: "https://d3eqtt7ix25roo.cloudfront.net"
+          NEXT_PUBLIC_SOCIAL_TELEGRAM: "https://d3eqtt7ix25roo.cloudfront.net"
+          NEXT_PUBLIC_SOCIAL_X: "https://d3eqtt7ix25roo.cloudfront.net"
+          NEXT_PUBLIC_VAULT_ADDRESS: "0x3c12ff7d4def5279de1bcc1968c35b6fbd35c9ff"
+          NEXT_PUBLIC_X: "https://d3eqtt7ix25roo.cloudfront.net"
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-1
-
-      - name: Sync out/ to S3
-        run: aws s3 sync out/ s3://strawberryswap-web-321918867670 --delete
-
-      - name: Invalidate CloudFront cache
-        run: aws cloudfront create-invalidation --distribution-id E1D3G6VJII55M6 --paths "/*"
+      - name: Sync out/ to S3 and invalidate CloudFront
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: "us-east-1"
+        run: |
+          aws s3 sync out/ s3://strawberryswap-web-321918867670 --delete
+          aws cloudfront create-invalidation --distribution-id E1D3G6VJII55M6 --paths "/*"
