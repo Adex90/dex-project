@@ -51,7 +51,7 @@ export default function StocksPage() {
     <>
       <PageHeader title={t("page.stocks.title")} subtitle={t("page.stocks.subtitle")} />
       <SurfaceNote icon={<IconInfo />} className="mb-6">
-        {t("stocks.simBanner")}
+        {t("stocks.liveBanner")}
       </SurfaceNote>
 
       <section aria-labelledby="synth-markets-title">

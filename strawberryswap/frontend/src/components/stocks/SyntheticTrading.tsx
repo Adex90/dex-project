@@ -1,269 +1,486 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { formatUnits } from "viem";
-import { SimulatedTag } from "@/components/markets/MarketStrip";
+import { useState } from "react";
+import { isAddress, type Address, type Hex } from "viem";
+import { useApp } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
-import { IconInfo, IconStocks, IconWallet } from "@/components/ui/icons";
-import { Flash, TransientNote } from "@/components/ui/motion";
-import { Card, CardHeader, Notice, Row, Segmented, Skeleton, SurfaceNote, Tag, TokenIcon } from "@/components/ui/primitives";
-import { useListPresence } from "@/hooks/useMotion";
-import { pulse } from "@/lib/motion";
-import { parseAmount } from "@/lib/format";
-import {
-  exposureUnits,
-  fmtIndex,
-  fmtSigned,
-  indexPrice,
-  MAX_COLLATERAL,
-  payoffBounds,
-  positionValue,
-  SYNTH_FEE_BPS,
-  synthMarket,
-  type Side,
-  type SynthMarket,
-  type SynthPosition,
-} from "@/lib/synthetic";
+import { IconClock, IconLock, IconStocks, IconWallet } from "@/components/ui/icons";
+import { CopyButton } from "@/components/ui/motion";
+import { Addr, Card, CardHeader, Loading, Notice, Row, Segmented, Skeleton, Tag, TokenIcon } from "@/components/ui/primitives";
+import type { OnChainSeries } from "@/hooks/useSyntheticRwa";
+import { useSecond } from "@/hooks/useUi";
+import { fmt } from "@/lib/format";
+import { fmtIndex, type SynthMarket } from "@/lib/synthetic";
 
-const COLLATERAL = "USDB";
-const QUICK_AMOUNTS = [100, 500, 1_000, 5_000] as const;
+const WAD = 10n ** 18n;
+const TERM_OPTIONS = [1, 7, 30, 90] as const;
+const QTY_PRESETS = [1, 10, 50, 100] as const;
+
+const fmtUtc = (unix: bigint): string => new Date(Number(unix) * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+
+function parsePositiveInt(raw: string): bigint | undefined {
+  const clean = raw.trim();
+  if (!/^[1-9]\d{0,8}$/.test(clean)) return undefined;
+  return BigInt(clean);
+}
 
 export function PositionCard({
   market,
-  now,
-  account,
   onConnect,
-  onOpen,
   className = "",
 }: {
   market: SynthMarket;
-  now: number | undefined;
-  account: string | undefined;
+  now?: number | undefined;
+  account?: string | undefined;
   onConnect: () => void;
-  onOpen: (p: { symbol: string; side: Side; collateral: string; entry: number }) => SynthPosition | undefined;
+  onOpen?: unknown;
   className?: string;
 }) {
+  const { rwa, ready, wallet } = useApp();
   const { t } = useSettings();
-  const [side, setSide] = useState<Side>("long");
-  const [amount, setAmount] = useState("");
-  const [opened, setOpened] = useState<string>();
-  const input = useRef<HTMLInputElement>(null);
+  const now = useSecond();
+  const s = rwa.state;
 
-  const sides: readonly { value: Side; label: string }[] = [
-    { value: "long", label: t("stocks.long") },
-    { value: "short", label: t("stocks.short") },
-  ];
-  const sideHint: Record<Side, string> = {
-    long: t("stocks.longHint"),
-    short: t("stocks.shortHint"),
-  };
+  const [mode, setMode] = useState<"mint" | "create">("mint");
+  const [selectedId, setSelectedId] = useState<Hex | undefined>(undefined);
+  const [qtyInput, setQtyInput] = useState("10");
+  const [splitMode, setSplitMode] = useState<"self" | "split">("self");
+  const [longToInput, setLongToInput] = useState("");
+  const [shortToInput, setShortToInput] = useState("");
+  const [termDays, setTermDays] = useState<number>(30);
 
-  const amt = parseAmount(amount);
-  const collateral = amt === undefined ? undefined : Number(formatUnits(amt, 18));
-  const price = now === undefined ? undefined : indexPrice(market, now);
-  const typed = amount.trim() !== "";
-  const tooBig = collateral !== undefined && collateral > MAX_COLLATERAL;
-  const bounds = collateral !== undefined && price !== undefined ? payoffBounds(collateral, price) : undefined;
-  const units = collateral !== undefined && price !== undefined ? exposureUnits(collateral, price) : undefined;
+  const nowBig = now !== undefined ? BigInt(now) : 0n;
+  const matchingSeries = (s?.seriesList ?? []).filter((item) => item.symbol === market.symbol);
+  const openSeries = matchingSeries.filter((item) => nowBig === 0n || item.expiry > nowBig);
+  const activeSeries: OnChainSeries | undefined =
+    openSeries.find((item) => item.id === selectedId) ?? openSeries[0];
 
-  let cta: { label: string; onClick?: () => void };
-  if (!account) cta = { label: t("header.connect"), onClick: onConnect };
-  else if (price === undefined) cta = { label: t("stocks.loadingIndex") };
-  else if (!typed) cta = { label: t("common.enterAmount") };
-  else if (amt === undefined || amt <= 0n || !collateral || collateral <= 0) cta = { label: t("common.enterValidAmount") };
-  else if (tooBig) cta = { label: t("stocks.maxCollateral", { max: fmtIndex(MAX_COLLATERAL, 0), asset: COLLATERAL }) };
-  else
-    cta = {
-      label: side === "long" ? t("stocks.buyLong") : t("stocks.buyShort"),
-      onClick: () => {
-        const p = onOpen({ symbol: market.symbol, side, collateral: amount.trim(), entry: price });
-        if (!p) return;
-        const sideLabel = side === "long" ? t("stocks.long") : t("stocks.short");
-        setOpened(`${sideLabel} ${market.symbol}: ${fmtIndex(collateral!)} ${COLLATERAL} @ ${fmtIndex(price)} (${t("stocks.simulated")}).`);
-        setAmount("");
-      },
-    };
+  const effectiveMode = openSeries.length === 0 ? "create" : mode;
+  const busy = rwa.tx.kind === "pending";
+  const loading = rwa.configured && !s && !rwa.error;
+
+  const qty = parsePositiveInt(qtyInput);
+  const requiredCollateral = activeSeries && qty ? qty * activeSeries.collateralPerContract : 0n;
+  const insufficientCol = !!(s && requiredCollateral > 0n && requiredCollateral > s.myCollateralBalance);
+
+  const longTrim = longToInput.trim();
+  const shortTrim = shortToInput.trim();
+  const longValid = splitMode === "self" || longTrim === "" || isAddress(longTrim);
+  const shortValid = splitMode === "self" || shortTrim === "" || isAddress(shortTrim);
+  const targetLong: Address | undefined =
+    splitMode === "split" && longTrim !== "" && isAddress(longTrim) ? longTrim : undefined;
+  const targetShort: Address | undefined =
+    splitMode === "split" && shortTrim !== "" && isAddress(shortTrim) ? shortTrim : undefined;
+
+  const colSym = s?.collateralSymbol ?? "USDB";
+  const capDisplay = Math.max(1, Math.round(market.base * 2));
 
   return (
-    <Card className={className} aria-labelledby="position-title">
+    <Card className={className} aria-labelledby="rwa-trade-title">
       <CardHeader
         icon={<IconStocks />}
-        title={<span id="position-title">{t("stocks.posTitle")}</span>}
-        subtitle={`${market.symbol} · ${market.name}`}
-        right={<SimulatedTag />}
+        title={<span id="rwa-trade-title">{market.symbol} · {market.name}</span>}
+        subtitle={t("rwa.unitCollateral") + ": 1 " + colSym}
+        right={s ? <Addr value={s.rwaAddress} className="text-xs text-lavender" /> : undefined}
       />
 
-      <Segmented label={t("stocks.posSide")} value={side} onChange={(v) => setSide(v)} options={sides} className="w-full [&>button]:flex-1" />
-      <p className="mt-2 px-1 text-xs text-haze">{sideHint[side]}</p>
+      {loading ? (
+        <Loading label={t("rwa.loading")} className="space-y-3">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-40 w-full" />
+        </Loading>
+      ) : s ? (
+        <div className="space-y-4">
+          <div className="border-b border-line pb-3 text-xs">
+            <Row label={t("rwa.oracleLabel")}><Addr value={s.oracleAddress} /></Row>
+            <Row label={t("rwa.notaryLabel")}><Addr value={s.oracleNotary} /></Row>
+          </div>
 
-      <div className="input-well mt-3">
-        <div className="mb-2 flex items-center justify-between text-sm">
-          <span className="font-semibold text-lavender">{t("stocks.collateral")}</span>
-          <span className="text-haze">{t("stocks.collateralNote")}</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="flex shrink-0 items-center gap-2 rounded-xl border border-line bg-plum-800 py-1.5 pl-1.5 pr-3 font-semibold">
-            <TokenIcon symbol={COLLATERAL} size={26} />
-            {COLLATERAL}
-          </span>
-          <input
-            ref={input}
-            className="field text-right"
-            inputMode="decimal"
-            placeholder="0.0"
-            value={amount}
-            onChange={(e) => {
-              setAmount(e.target.value);
-              setOpened(undefined);
-            }}
-            aria-label={`${t("stocks.collateral")} (${COLLATERAL})`}
-          />
-        </div>
-        <div role="group" aria-label={t("stocks.quickAmounts")} className="mt-3 flex flex-wrap gap-1.5">
-          {QUICK_AMOUNTS.map((q) => (
-            <button
-              key={q}
-              type="button"
-              className="chip num !h-7 !px-2.5 text-xs"
-              onClick={() => {
-                setAmount(String(q));
-                setOpened(undefined);
-                pulse(input.current);
-              }}
-            >
-              {q.toLocaleString("en-US")}
-            </button>
-          ))}
-        </div>
-      </div>
+          {openSeries.length > 0 ? (
+            <Segmented
+              idPrefix="rwa-mode"
+              label={t("rwa.activeSeries")}
+              value={effectiveMode}
+              onChange={setMode}
+              options={[
+                { value: "mint", label: t("rwa.modeMint") },
+                { value: "create", label: t("rwa.modeNewSeries") },
+              ]}
+              className="w-full [&>button]:flex-1"
+            />
+          ) : (
+            <Notice tone="info">{t("rwa.noSeriesForMarket", { symbol: market.symbol })}</Notice>
+          )}
 
-      <div className="mt-3 px-1">
-        <Row label={t("stocks.indexPrice")}>
-          {price === undefined ? <Skeleton className="ml-auto h-4 w-24" /> : <span>{fmtIndex(price)} <span className="text-haze">{t("stocks.simulated")}</span></span>}
-        </Row>
-        <Row label={t("stocks.retailFee")}>{(SYNTH_FEE_BPS / 100).toFixed(2)}%</Row>
-        <Row label={t("stocks.positionSize")}>{units !== undefined ? `≈ ${units.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${market.symbol}` : "—"}</Row>
-        <Row label={t("stocks.payoffBounds")}>{bounds ? `${fmtIndex(bounds.minValue)} – ${fmtIndex(bounds.maxValue)} ${COLLATERAL}` : t("stocks.payoffDefault")}</Row>
-        <Row label={side === "long" ? t("stocks.gainCappedAt") : t("stocks.zeroAt")}>
-          {price === undefined ? <Skeleton className="ml-auto h-4 w-20" /> : fmtIndex(payoffBounds(0, price).indexCap)}
-        </Row>
-      </div>
+          {effectiveMode === "mint" && activeSeries ? (
+            <div className="space-y-3">
+              {openSeries.length > 1 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {openSeries.map((sr) => (
+                    <button
+                      key={sr.id}
+                      type="button"
+                      onClick={() => setSelectedId(sr.id)}
+                      className={`chip num !h-7 !px-2.5 text-xs ${sr.id === activeSeries.id ? "!border-strawberry/60 !bg-plum-700 text-ink" : ""}`}
+                    >
+                      {sr.id.slice(0, 8)} · Cap ${fmtIndex(Number(sr.cap / WAD), 0)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
 
-      <button type="button" className="btn-primary mt-4 w-full rounded-xl py-3.5 text-base" disabled={!cta.onClick} onClick={cta.onClick}>
-        {!account ? <IconWallet className="h-5 w-5" /> : null}
-        {cta.label}
-      </button>
-      <TransientNote message={opened} onClear={() => setOpened(undefined)} className="pt-3" />
-      <SurfaceNote icon={<IconInfo />} className="mt-3">
-        {t("stocks.simNote")}
-      </SurfaceNote>
+              <div className="card-inset space-y-1 text-xs">
+                <Row label={t("rwa.activeSeries")}><Addr value={activeSeries.id} /></Row>
+                <Row label={t("rwa.capLabel")}>
+                  <span className="num font-semibold text-ink">${fmtIndex(Number(activeSeries.cap / WAD), 0)}</span>
+                </Row>
+                <Row label={t("rwa.expiryUtc")}>
+                  <span className="num text-lavender">{fmtUtc(activeSeries.expiry)}</span>
+                </Row>
+              </div>
+
+              <div className="input-well space-y-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <label htmlFor="rwa-qty" className="font-semibold text-ink">{t("rwa.qtyLabel")}</label>
+                  <span className="num text-haze">
+                    {t("rwa.walletCollateral", { symbol: colSym })}: {fmt(s.myCollateralBalance)}
+                  </span>
+                </div>
+
+                <input
+                  id="rwa-qty"
+                  className="field"
+                  inputMode="numeric"
+                  placeholder="10"
+                  value={qtyInput}
+                  onChange={(e) => setQtyInput(e.target.value)}
+                />
+
+                <div className="flex flex-wrap gap-1.5">
+                  {QTY_PRESETS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => setQtyInput(String(q))}
+                      className={`chip num !h-7 !px-2.5 text-xs ${qtyInput === String(q) ? "!border-strawberry/60 !bg-plum-700 text-ink" : ""}`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+
+                <Segmented
+                  idPrefix="rwa-split"
+                  label={t("rwa.splitModeLabel")}
+                  value={splitMode}
+                  onChange={setSplitMode}
+                  options={[
+                    { value: "self", label: t("rwa.splitSelf") },
+                    { value: "split", label: t("rwa.splitCounterparty") },
+                  ]}
+                  className="w-full [&>button]:flex-1"
+                />
+
+                {splitMode === "split" ? (
+                  <div className="space-y-2">
+                    <input
+                      className="field-sm !w-full font-mono text-xs"
+                      placeholder={t("rwa.longRecipient")}
+                      value={longToInput}
+                      onChange={(e) => setLongToInput(e.target.value)}
+                    />
+                    <input
+                      className="field-sm !w-full font-mono text-xs"
+                      placeholder={t("rwa.shortRecipient")}
+                      value={shortToInput}
+                      onChange={(e) => setShortToInput(e.target.value)}
+                    />
+                  </div>
+                ) : null}
+
+                <div className="flex items-center justify-between text-xs text-lavender">
+                  <span>{t("rwa.requiredCollateral")}</span>
+                  <span className="num font-semibold text-ink">
+                    {qty ? `${qty.toString()} ${colSym}` : `0 ${colSym}`}
+                  </span>
+                </div>
+
+                {!wallet.account ? (
+                  <button type="button" className="btn-primary w-full rounded-xl" onClick={onConnect}>
+                    <IconWallet className="h-4 w-4" />
+                    {t("header.connect")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-primary w-full rounded-xl"
+                    disabled={!ready || !qty || busy || insufficientCol || !longValid || !shortValid}
+                    onClick={() => {
+                      if (!qty || !longValid || !shortValid) return;
+                      void rwa.mintPair(activeSeries, qty, targetLong, targetShort);
+                    }}
+                  >
+                    {!longValid || !shortValid
+                      ? t("rwa.invalidAddr")
+                      : insufficientCol
+                        ? t("rwa.insufficientCollateral", { symbol: colSym })
+                        : t("rwa.mintPairBtn", { qty: qty ? qty.toString() : "0", symbol: market.symbol })}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="input-well space-y-3">
+              <div className="text-sm font-semibold">{t("rwa.createSeriesTitle", { symbol: market.symbol })}</div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-haze">{t("rwa.termLabel")}</span>
+                <div className="flex gap-1.5">
+                  {TERM_OPTIONS.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setTermDays(d)}
+                      className={`chip num !h-7 !px-2.5 text-xs ${termDays === d ? "!border-strawberry/60 !bg-plum-700 text-ink" : ""}`}
+                    >
+                      {d}d
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="card-inset space-y-1 text-xs">
+                <Row label={t("rwa.capLabel")}>
+                  <span className="num font-semibold text-ink">${fmtIndex(capDisplay, 0)}</span>
+                </Row>
+                <Row label={t("rwa.unitCollateral")}>
+                  <span className="num font-semibold text-ink">1 {colSym}</span>
+                </Row>
+              </div>
+
+              {!wallet.account ? (
+                <button type="button" className="btn-primary w-full rounded-xl" onClick={onConnect}>
+                  <IconWallet className="h-4 w-4" />
+                  {t("header.connect")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary w-full rounded-xl"
+                  disabled={!ready || busy || !s.collateralAddress}
+                  onClick={() => void rwa.createMarketSeries(market.symbol, market.base, termDays)}
+                >
+                  <IconLock className="h-4 w-4" />
+                  {t("rwa.createSeriesBtn", { symbol: market.symbol })}
+                </button>
+              )}
+            </div>
+          )}
+
+          {rwa.tx.kind === "pending" ? (
+            <Notice tone="warn">{t("common.confirmWallet", { label: rwa.tx.label })}</Notice>
+          ) : null}
+          {rwa.tx.kind === "done" ? (
+            <Notice tone="ok">
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {t("common.txConfirmed", { label: rwa.tx.label })} · <Addr value={rwa.tx.hash} />
+                <CopyButton value={rwa.tx.hash} label={t("common.copyTx")} iconOnly className="icon-btn h-6 w-6 text-zinc-400" />
+              </span>
+            </Notice>
+          ) : null}
+          {rwa.tx.kind === "error" ? <Notice tone="err">{rwa.tx.message}</Notice> : null}
+        </div>
+      ) : null}
+
+      {rwa.error ? <Notice tone="err" className="mt-3">{rwa.error}</Notice> : null}
     </Card>
   );
 }
 
-export function PositionsCard({
-  positions,
-  now,
-  account,
-  persisted,
-  onClose,
-  className = "",
-}: {
-  positions: SynthPosition[];
-  now: number | undefined;
-  account: string | undefined;
-  persisted: boolean;
-  onClose: (id: string) => SynthPosition | undefined;
-  className?: string;
-}) {
+function SeriesPositionRow({ sr, nowBig, busy }: { sr: OnChainSeries; nowBig: bigint; busy: boolean }) {
+  const { rwa, ready } = useApp();
   const { t } = useSettings();
-  const [closed, setClosed] = useState<string>();
-  const rows = useListPresence(positions, (p) => p.id);
-  const close = (p: SynthPosition, value: number | undefined) => {
-    const c = Number(p.collateral);
-    const sideLabel = p.side === "long" ? t("stocks.long") : t("stocks.short");
-    onClose(p.id);
-    setClosed(
-      value === undefined
-        ? `${sideLabel} ${p.symbol} (${t("stocks.simulated")}).`
-        : `${sideLabel} ${p.symbol}: ${fmtSigned(value - c)} ${COLLATERAL} (${t("stocks.simulated")}).`,
-    );
-  };
+  const [legSide, setLegSide] = useState<"long" | "short">(sr.myLong > 0n ? "long" : "short");
+  const [transferTo, setTransferTo] = useState("");
+  const [transferQty, setTransferQty] = useState("1");
+
+  const expired = nowBig > 0n && nowBig >= sr.expiry;
+  const finalSettled = sr.settled && nowBig >= sr.expiry + 600n;
+  const fallbackFinal = !sr.settled && nowBig >= sr.expiry + 600n + 604_800n;
+  const isFinal = finalSettled || fallbackFinal;
+
+  const statusLabel = finalSettled
+    ? t("rwa.statusSettled")
+    : fallbackFinal
+      ? t("rwa.statusFallback")
+      : expired
+        ? t("rwa.statusWindow")
+        : t("rwa.statusActive");
+  const statusTone = isFinal ? "mint" : expired ? "blush" : "neutral";
+
+  const pairedQty = sr.myLong < sr.myShort ? sr.myLong : sr.myShort;
+  const maxHeld = sr.myLong > sr.myShort ? sr.myLong : sr.myShort;
+  const lockedCol = maxHeld * sr.collateralPerContract;
+
+  const tQty = parsePositiveInt(transferQty);
+  const availLeg = legSide === "long" ? sr.myLong : sr.myShort;
+  const trimTo = transferTo.trim();
+  const validTo = isAddress(trimTo);
+  const canTransfer = !expired && validTo && !!tQty && tQty <= availLeg && !busy && ready;
 
   return (
-    <Card className={className} aria-labelledby="positions-title">
-      <CardHeader
-        title={<span id="positions-title">{t("stocks.openPositions")}</span>}
-        subtitle={t("stocks.openPositionsSub")}
-        right={positions.length ? <Tag>{positions.length}</Tag> : undefined}
-      />
-      <TransientNote message={closed} onClear={() => setClosed(undefined)} className="pb-3" />
-      {!persisted ? <Notice tone="warn" className="mb-3">{t("stocks.noStorage")}</Notice> : null}
+    <li className="card-inset space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <TokenIcon symbol={sr.symbol} size={26} />
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-ink">{sr.symbol}</span>
+              <Addr value={sr.id} className="text-xs text-haze" />
+            </div>
+            <div className="num text-xs text-haze">
+              {t("rwa.expiryUtc")}: {fmtUtc(sr.expiry)} · Cap ${fmtIndex(Number(sr.cap / WAD), 0)}
+            </div>
+          </div>
+        </div>
+        <Tag tone={statusTone}>{statusLabel}</Tag>
+      </div>
 
-      {!account ? (
-        <p className="card-inset text-sm text-lavender">{t("stocks.connectPrompt")}</p>
-      ) : rows.length === 0 ? (
-        <p className="card-inset text-sm text-lavender">{t("stocks.emptyPositions")}</p>
+      <div className="grid grid-cols-3 gap-2 text-xs">
+        <div className="rounded-lg border border-line/60 bg-plum-900/50 p-2">
+          <div className="eyebrow">{t("rwa.longLeg")}</div>
+          <div className="num mt-0.5 text-sm font-semibold text-mint">{sr.myLong.toString()}</div>
+        </div>
+        <div className="rounded-lg border border-line/60 bg-plum-900/50 p-2">
+          <div className="eyebrow">{t("rwa.shortLeg")}</div>
+          <div className="num mt-0.5 text-sm font-semibold text-strawberry">{sr.myShort.toString()}</div>
+        </div>
+        <div className="rounded-lg border border-line/60 bg-plum-900/50 p-2">
+          <div className="eyebrow">{t("rwa.lockedValue")}</div>
+          <div className="num mt-0.5 text-sm font-semibold text-ink">{fmt(lockedCol)} {sr.collateralSymbol}</div>
+        </div>
+      </div>
+
+      {!expired && pairedQty > 0n ? (
+        <button
+          type="button"
+          className="btn-secondary w-full rounded-xl !py-2 text-xs"
+          disabled={!ready || busy}
+          onClick={() => void rwa.redeemPair(sr, pairedQty)}
+        >
+          {t("rwa.redeemPairBtn", { qty: pairedQty.toString(), symbol: sr.collateralSymbol })}
+        </button>
+      ) : null}
+
+      {!expired && (sr.myLong > 0n || sr.myShort > 0n) ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2.5 text-xs">
+          <span className="text-haze">{t("rwa.transferTitle")}:</span>
+          <div className="flex gap-1">
+            <button
+              type="button"
+              disabled={sr.myLong === 0n}
+              onClick={() => setLegSide("long")}
+              className={`chip !h-7 !px-2 text-[11px] ${legSide === "long" ? "!border-mint/60 text-mint" : ""}`}
+            >
+              {t("rwa.longLeg")} ({sr.myLong.toString()})
+            </button>
+            <button
+              type="button"
+              disabled={sr.myShort === 0n}
+              onClick={() => setLegSide("short")}
+              className={`chip !h-7 !px-2 text-[11px] ${legSide === "short" ? "!border-strawberry/60 text-strawberry" : ""}`}
+            >
+              {t("rwa.shortLeg")} ({sr.myShort.toString()})
+            </button>
+          </div>
+          <input
+            className="field-sm !w-16 text-right"
+            inputMode="numeric"
+            value={transferQty}
+            onChange={(e) => setTransferQty(e.target.value)}
+          />
+          <input
+            className="field-sm min-w-[10rem] flex-1 font-mono text-xs"
+            placeholder={t("rwa.transferTo")}
+            value={transferTo}
+            onChange={(e) => setTransferTo(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn-primary !px-3 !py-1.5 text-xs"
+            disabled={!canTransfer}
+            onClick={() => {
+              if (!tQty || !isAddress(trimTo)) return;
+              void rwa.transferLeg(sr, legSide === "long", trimTo, tQty);
+              setTransferTo("");
+            }}
+          >
+            {t("rwa.transferBtn")}
+          </button>
+        </div>
+      ) : null}
+
+      {isFinal ? (
+        <div className="flex flex-wrap gap-2">
+          {sr.myLong > 0n ? (
+            <button
+              type="button"
+              className="btn-primary flex-1 rounded-xl !py-2 text-xs"
+              disabled={!ready || busy}
+              onClick={() => void rwa.redeemFinal(sr, true, sr.myLong)}
+            >
+              {t("rwa.claimLongBtn")} ({sr.myLong.toString()})
+            </button>
+          ) : null}
+          {sr.myShort > 0n ? (
+            <button
+              type="button"
+              className="btn-primary flex-1 rounded-xl !py-2 text-xs"
+              disabled={!ready || busy}
+              onClick={() => void rwa.redeemFinal(sr, false, sr.myShort)}
+            >
+              {t("rwa.claimShortBtn")} ({sr.myShort.toString()})
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+export function PositionsCard({
+  className = "",
+}: {
+  positions?: unknown;
+  now?: number | undefined;
+  account?: string | undefined;
+  persisted?: boolean;
+  onClose?: unknown;
+  className?: string;
+}) {
+  const { rwa } = useApp();
+  const { t } = useSettings();
+  const now = useSecond();
+  const nowBig = now !== undefined ? BigInt(now) : 0n;
+  const busy = rwa.tx.kind === "pending";
+
+  const mySeries = (rwa.state?.seriesList ?? []).filter((sr) => sr.myLong > 0n || sr.myShort > 0n);
+
+  return (
+    <Card className={className} aria-labelledby="rwa-positions-title">
+      <CardHeader
+        icon={<IconClock />}
+        title={<span id="rwa-positions-title">{t("rwa.yourPositionsTitle")}</span>}
+        subtitle={t("rwa.yourPositionsSub")}
+      />
+
+      {mySeries.length === 0 ? (
+        <p className="card-inset text-sm text-haze">{t("rwa.noPositions")}</p>
       ) : (
-        <ul>
-          <li aria-hidden className="mb-2 hidden grid-cols-[1.3fr_1fr_1.3fr_1fr_1.1fr_auto] gap-3 px-4 text-[11px] font-medium uppercase tracking-[0.08em] text-haze md:grid">
-            <span>{t("stocks.colMarket")}</span>
-            <span className="text-right">{t("stocks.colCollateral")}</span>
-            <span className="text-right">{t("stocks.colEntry")}</span>
-            <span className="text-right">{t("stocks.colValue")}</span>
-            <span className="text-right">{t("stocks.colPnl")}</span>
-            <span className="w-[4.5rem]" />
-          </li>
-          {rows.map(({ key, item: p, state }) => {
-            const m = synthMarket(p.symbol);
-            const c = Number(p.collateral);
-            const price = m && now !== undefined ? indexPrice(m, now) : undefined;
-            const value = price === undefined ? undefined : positionValue(p.side, c, p.entry, price);
-            const pnl = value === undefined ? undefined : value - c;
-            const pct = pnl === undefined || c <= 0 ? undefined : (pnl / c) * 100;
-            const tone = pnl === undefined || Math.abs(pnl) < 0.005 ? "text-lavender" : pnl > 0 ? "text-mint" : "text-berry-soft";
-            const sideLabel = p.side === "long" ? t("stocks.long") : t("stocks.short");
-            return (
-              <li key={key} className="collapse-y" data-state={state}>
-                <div>
-                  <div className="pb-2">
-                    <div className="card-inset grid grid-cols-2 items-center gap-x-3 gap-y-2 text-sm md:grid-cols-[1.3fr_1fr_1.3fr_1fr_1.1fr_auto]">
-                      <span className="col-span-2 flex min-w-0 items-center gap-2 md:col-span-1">
-                        <TokenIcon symbol={p.symbol} size={24} />
-                        <span className="font-semibold">{p.symbol}</span>
-                        <Tag tone={p.side === "long" ? "mint" : "berry"}>{sideLabel}</Tag>
-                      </span>
-                      <span className="num md:text-right">
-                        <span className="text-xs text-haze md:hidden">{t("stocks.colCollateral")} </span>
-                        {fmtIndex(c)}
-                      </span>
-                      <span className="num col-span-2 flex items-center justify-between md:col-span-1 md:block md:text-right">
-                        <span className="text-xs text-haze md:hidden">{t("stocks.colEntry")}</span>
-                        <span>{fmtIndex(p.entry)} → {price === undefined ? <Skeleton className="inline-block h-4 w-14 align-middle" /> : fmtIndex(price)}</span>
-                      </span>
-                      <span className="num md:text-right">
-                        <span className="text-xs text-haze md:hidden">{t("stocks.colValue")} </span>
-                        {value === undefined ? <Skeleton className="inline-block h-4 w-16 align-middle" /> : <Flash value={value}>{fmtIndex(value)}</Flash>}
-                      </span>
-                      <span className={`num text-right font-medium ${tone}`}>
-                        <span className="text-xs font-normal text-haze md:hidden">{t("stocks.colPnl")} </span>
-                        {pnl === undefined ? <Skeleton className="ml-auto inline-block h-4 w-20 align-middle" /> : <Flash value={pnl}>{`${fmtSigned(pnl)} (${fmtSigned(pct ?? 0)}%)`}</Flash>}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn-secondary col-span-2 !py-1.5 md:col-span-1 md:w-[4.5rem]"
-                        disabled={state === "closed"}
-                        onClick={() => close(p, value)}
-                        aria-label={`${t("common.close")} ${sideLabel} ${p.symbol}`}
-                      >
-                        {t("common.close")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
+        <ul className="space-y-3">
+          {mySeries.map((sr) => (
+            <SeriesPositionRow key={sr.id} sr={sr} nowBig={nowBig} busy={busy} />
+          ))}
         </ul>
       )}
     </Card>

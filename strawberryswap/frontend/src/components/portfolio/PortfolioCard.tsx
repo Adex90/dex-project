@@ -138,6 +138,84 @@ function VaultPosition() {
   );
 }
 
+function BankPositions() {
+  const { bank: b } = useApp();
+  const { t } = useSettings();
+  const s = b.state;
+  if (!b.configured) return <Empty>{t("portfolio.bankEmpty")}</Empty>;
+  if (!s) {
+    return (
+      <Loading label={t("bank.loading")}>
+        <Skeleton className="h-20 w-full" />
+      </Loading>
+    );
+  }
+  const activeDemand = s.tokens.filter((tk) => tk.demandBalance > 0n);
+  const activeTime = s.timeDeposits.filter((d) => !d.closed);
+  const totalTimePrincipal = activeTime.reduce((acc, d) => acc + d.principal, 0n);
+
+  if (activeDemand.length === 0 && activeTime.length === 0) {
+    return <Empty>{t("portfolio.bankEmpty")}</Empty>;
+  }
+
+  return (
+    <Reveal className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+      {activeDemand.map((tk) => (
+        <div key={tk.address} className="card-inset min-w-0">
+          <div className="eyebrow">{t("portfolio.bankDemand")} · {tk.symbol}</div>
+          <div className="num mt-1 truncate text-lg font-semibold text-mint">
+            {fmt(tk.demandBalance)} <span className="text-xs text-haze">{tk.symbol}</span>
+          </div>
+        </div>
+      ))}
+      <div className="card-inset min-w-0">
+        <div className="eyebrow">{t("portfolio.bankTimeActive")}</div>
+        <div className="num mt-1 text-lg font-semibold">{activeTime.length}</div>
+      </div>
+      <div className="card-inset min-w-0">
+        <div className="eyebrow">{t("portfolio.bankTimeLocked")}</div>
+        <div className="num mt-1 truncate text-lg font-semibold">{fmt(totalTimePrincipal)}</div>
+      </div>
+    </Reveal>
+  );
+}
+
+function SyntheticRwaPositions() {
+  const { rwa } = useApp();
+  const { t } = useSettings();
+  const s = rwa.state;
+  if (!rwa.configured) return <Empty>{t("portfolio.rwaEmpty")}</Empty>;
+  if (!s) {
+    return (
+      <Loading label={t("rwa.loading")}>
+        <Skeleton className="h-20 w-full" />
+      </Loading>
+    );
+  }
+  const held = s.seriesList.filter((sr) => sr.myLong > 0n || sr.myShort > 0n);
+  if (held.length === 0) return <Empty>{t("portfolio.rwaEmpty")}</Empty>;
+
+  const totalLong = held.reduce((acc, sr) => acc + sr.myLong, 0n);
+  const totalShort = held.reduce((acc, sr) => acc + sr.myShort, 0n);
+
+  return (
+    <Reveal className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+      <div className="card-inset min-w-0">
+        <div className="eyebrow">{t("portfolio.rwaActiveSeries")}</div>
+        <div className="num mt-1 text-lg font-semibold">{held.length}</div>
+      </div>
+      <div className="card-inset min-w-0">
+        <div className="eyebrow">{t("portfolio.rwaLongTotal")}</div>
+        <div className="num mt-1 text-lg font-semibold text-mint">{totalLong.toString()}</div>
+      </div>
+      <div className="card-inset min-w-0">
+        <div className="eyebrow">{t("portfolio.rwaShortTotal")}</div>
+        <div className="num mt-1 text-lg font-semibold text-strawberry">{totalShort.toString()}</div>
+      </div>
+    </Reveal>
+  );
+}
+
 export function PortfolioCard() {
   const { wallet, ready, shielded: w, swapper } = useApp();
   const { t } = useSettings();
@@ -193,6 +271,14 @@ export function PortfolioCard() {
           <section>
             <h3 className="eyebrow mb-2">{t("portfolio.strategyVault")}</h3>
             <VaultPosition />
+          </section>
+          <section>
+            <h3 className="eyebrow mb-2">{t("portfolio.sovereignBank")}</h3>
+            <BankPositions />
+          </section>
+          <section>
+            <h3 className="eyebrow mb-2">{t("portfolio.syntheticRwa")}</h3>
+            <SyntheticRwaPositions />
           </section>
         </div>
       </TabPanel>

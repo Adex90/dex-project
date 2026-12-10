@@ -87,3 +87,36 @@ export const timeDepositsAbi = parseAbi([
   "event Opened(uint256 indexed id, address indexed owner, address token, uint256 amount, uint64 maturity, address adapter, bytes32 handle)",
   "event Settled(uint256 indexed id, address indexed owner, address to, uint256 principal, uint256 paid)",
 ]);
+
+export const syntheticRwaAbi = parseAbi([
+  "struct SeriesParams { address collateral; uint128 collateralPerContract; uint256 cap; uint64 expiry; bytes32 providerId; bytes32 queryCommitment; }",
+  "function oracle() view returns (address)",
+  "function SETTLE_WINDOW() view returns (uint64)",
+  "function FALLBACK_DELAY() view returns (uint64)",
+  "function seriesId(SeriesParams p) pure returns (bytes32)",
+  "function createSeries(SeriesParams p) returns (bytes32 id)",
+  "function series(bytes32 id) view returns (SeriesParams p, bool exists, bool settled, uint256 settlementPrice, uint64 settlementObservedAt)",
+  "function pairsOutstanding(bytes32 id) view returns (uint256)",
+  "function longSupply(bytes32 id) view returns (uint256)",
+  "function shortSupply(bytes32 id) view returns (uint256)",
+  "function longBalance(bytes32 id, address account) view returns (uint256)",
+  "function shortBalance(bytes32 id, address account) view returns (uint256)",
+  "function totalCollateral(address token) view returns (uint256)",
+  "function longPayoutPerContract(bytes32 id) view returns (uint256)",
+  "function mintPair(bytes32 id, uint256 qty, address longTo, address shortTo)",
+  "function redeemPair(bytes32 id, uint256 qty, address to)",
+  "function transferPosition(bytes32 id, bool isLong, address to, uint256 qty)",
+  "function redeemLong(bytes32 id, uint256 qty, address to)",
+  "function redeemShort(bytes32 id, uint256 qty, address to)",
+  "event SeriesCreated(bytes32 indexed id, address collateral, uint256 c, uint256 cap, uint64 expiry, bytes32 providerId, bytes32 queryCommitment)",
+  "event PairMinted(bytes32 indexed id, address indexed minter, address longTo, address shortTo, uint256 qty)",
+  "event PairRedeemed(bytes32 indexed id, address indexed holder, uint256 qty)",
+  "event Settled(bytes32 indexed id, uint256 price, uint64 observedAt)",
+  "event Redeemed(bytes32 indexed id, address indexed holder, bool isLong, uint256 qty, uint256 payout)",
+]);
+
+export const zkDecoOracleAbi = parseAbi([
+  "function notaryOf(bytes32 providerId) view returns (address)",
+  "function verifier() view returns (address)",
+  "function verifierGas() view returns (uint256)",
+]);
