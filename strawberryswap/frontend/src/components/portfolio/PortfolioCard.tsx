@@ -1,15 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { config } from "@/lib/config";
+import { chain, config } from "@/lib/config";
 import { fmt } from "@/lib/format";
 import { proofsAvailable } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IntentRow, NoteRow } from "@/components/trade/OrdersCard";
 import { IconLock, IconPortfolio, IconWallet } from "@/components/ui/icons";
 import { Mascot } from "@/components/ui/Mascot";
-import { Addr, Card, CardHeader, Loading, Reveal, Segmented, Skeleton, TabPanel, TokenIcon } from "@/components/ui/primitives";
-import { useFiat } from "@/components/settings/Settings";
+import { Addr, Card, CardHeader, Loading, Notice, Reveal, Segmented, Skeleton, TabPanel, TokenIcon } from "@/components/ui/primitives";
+import { useFiat, useSettings } from "@/components/settings/Settings";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 
 const WAD = 10n ** 18n;
@@ -49,24 +49,36 @@ function FiatTotal({ balances }: { balances: [bigint, bigint] }) {
 }
 
 function ShieldedBalances() {
-  const { ready, shielded: w } = useApp();
+  const { wallet, ready, shielded: w } = useApp();
+  const { t } = useSettings();
   const unavailable = !config.darkPool || !proofsAvailable;
   const sym = useSymbols();
   const balances = useShieldedBalances();
+  const reservedCount = (w.wallet?.notes ?? []).filter((n) => !n.spent && n.reserved).length;
   if (w.phase === "locked" || w.phase === "error") {
     return (
       <div className="card-inset flex flex-col items-center gap-3 py-6 text-center">
         <IconLock className="h-6 w-6 text-lavender" />
         <p className="max-w-sm text-sm text-lavender">Shielded balances are encrypted to a key derived on this device. Unlock to scan the chain for your notes.</p>
-        <button type="button" className="btn-primary" disabled={unavailable || !ready} onClick={() => void w.unlock()}>
-          Unlock shielded wallet
-        </button>
+        {!wallet.chainOk ? (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <span className="text-xs text-blush">{t("modal.switchFirst", { chain: chain.name })}</span>
+            <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => void wallet.switchChain()}>
+              {t("header.switch")}
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="btn-primary" disabled={unavailable || !ready} onClick={() => void w.unlock()}>
+            Unlock shielded wallet
+          </button>
+        )}
+        {w.phase === "error" && w.error ? <Notice tone="err" className="w-full max-w-md text-left">{w.error}</Notice> : null}
       </div>
     );
   }
   if (!w.wallet) {
     return (
-      <Loading label="Scanning the chain for your notes" className="grid grid-cols-2 gap-3">
+      <Loading label="Scanning the chain for your notes" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-24 w-full" />
       </Loading>
@@ -75,7 +87,7 @@ function ShieldedBalances() {
   return (
     <Reveal>
       <FiatTotal balances={balances} />
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {([0, 1] as const).map((a) => (
         <div key={a} className="card-inset min-w-0">
           <div className="flex items-center gap-2">
@@ -87,6 +99,11 @@ function ShieldedBalances() {
         </div>
       ))}
       </div>
+      {reservedCount > 0 ? (
+        <p className="mt-2 px-1 text-xs text-haze">
+          {reservedCount} {reservedCount === 1 ? "note is" : "notes are"} reserved in a pending swap and excluded from spendable balances.
+        </p>
+      ) : null}
     </Reveal>
   );
 }
@@ -95,6 +112,7 @@ function VaultPosition() {
   const { vault: v } = useApp();
   const s = v.state;
   if (!v.configured) return <Empty>Strategy vaults launch with Mainnet.</Empty>;
+  if (!s && v.error) return <Notice tone="err">Vault read failed: {v.error}</Notice>;
   if (!s) {
     return (
       <Loading label="Loading vault position">
@@ -105,7 +123,7 @@ function VaultPosition() {
   const value = (s.myShares * s.sharePrice) / WAD;
   const shareBps = s.totalShares > 0n ? (s.myShares * 10_000n) / s.totalShares : 0n;
   return (
-    <Reveal className="card-inset grid grid-cols-3 gap-3">
+    <Reveal className="card-inset grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
       <div className="min-w-0">
         <div className="eyebrow">Vault shares</div>
         <div className="num truncate text-lg font-semibold">{fmt(s.myShares)}</div>
@@ -124,9 +142,10 @@ function VaultPosition() {
 
 /** Wallet overview: Overview (balances), Liquidity (vault share + private notes), History (intents + this session). */
 export function PortfolioCard() {
-  const { wallet, shielded: w, swapper } = useApp();
+  const { wallet, ready, shielded: w, swapper } = useApp();
   const { openWallet } = useWalletModal();
   const [tab, setTab] = useState<Tab>("overview");
+  const canAct = ready && w.phase === "ready" && w.inSync !== false && !swapper.busy;
   const notes = (w.wallet?.notes ?? []).filter((n) => !n.spent);
   const intents = w.wallet?.intents ?? [];
 
@@ -198,7 +217,12 @@ export function PortfolioCard() {
             ) : notes.length > 0 ? (
               <ul className="space-y-2 animate-fade-in">
                 {notes.map((n) => (
-                  <NoteRow key={n.commitment.toString()} n={n} />
+                  <NoteRow
+                    key={n.commitment.toString()}
+                    n={n}
+                    disabled={!canAct || n.reserved}
+                    onWithdraw={() => void swapper.withdraw(n.commitment)}
+                  />
                 ))}
               </ul>
             ) : (
