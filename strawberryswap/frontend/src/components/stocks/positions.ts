@@ -19,6 +19,8 @@ function isPosition(v: unknown): v is SynthPosition {
     typeof p.symbol === "string" &&
     (p.side === "long" || p.side === "short") &&
     typeof p.collateral === "string" &&
+    Number.isFinite(Number(p.collateral)) &&
+    Number(p.collateral) > 0 &&
     typeof p.entry === "number" &&
     Number.isFinite(p.entry) &&
     p.entry > 0 &&
@@ -70,7 +72,10 @@ export function useSynthPositions(account: string | undefined) {
   useEffect(() => {
     current.current = account ? load(account) : [];
     setPositions(current.current);
-    if (!account) return;
+    if (!account) {
+      setPersisted(true);
+      return;
+    }
     const onStorage = (e: StorageEvent) => {
       if (e.key !== key(account)) return;
       current.current = load(account);

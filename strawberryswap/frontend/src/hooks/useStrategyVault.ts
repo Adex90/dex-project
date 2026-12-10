@@ -94,8 +94,10 @@ export function useStrategyVault(account: Address | undefined) {
       run("deposit", async (w, a) => {
         if (!state || !vault) throw new Error("Vault not loaded");
         if (state.myAllowance < assets) {
+          setTx({ kind: "pending", label: `approve ${state.symbol}` });
           const h = await w.writeContract({ account: a, address: state.asset, abi: erc20Abi, functionName: "approve", args: [vault, assets] });
           await publicClient.waitForTransactionReceipt({ hash: h });
+          setTx({ kind: "pending", label: "deposit" });
         }
         return w.writeContract({ account: a, address: vault, abi: vaultAbi, functionName: "deposit", args: [assets, a] });
       }),

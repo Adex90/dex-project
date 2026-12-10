@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatUnits } from "viem";
 import { bpsToPct, fmt, parseAmount } from "@/lib/format";
 import { useApp } from "@/components/AppState";
 import { IconChevron, IconLock, IconVault } from "@/components/ui/icons";
@@ -39,12 +40,23 @@ export function VaultCard() {
   const depAmt = parseAmount(dep);
   const redAmt = parseAmount(red);
 
-  // client-side previews mirror the contract's maths (shares = assets × S / NAV); the chain is authoritative
-  const previewShares = s && depAmt && s.totalShares > 0n && s.nav > 0n ? (depAmt * s.totalShares) / s.nav : undefined;
+  // client-side previews mirror the contract's maths (shares = assets × S / NAV); first deposit mints 1:1
+  const previewShares =
+    s && depAmt
+      ? s.totalShares > 0n && s.nav > 0n
+        ? (depAmt * s.totalShares) / s.nav
+        : s.totalShares === 0n
+          ? depAmt
+          : undefined
+      : undefined;
   const previewAssets = s && redAmt && s.totalShares > 0n ? (redAmt * s.nav) / s.totalShares : undefined;
   const busy = v.tx.kind === "pending";
   const inProfit = s ? s.sharePrice > s.highWaterMark : false;
   const loading = v.configured && !s && !v.error;
+  const depTooHigh = !!(s && depAmt && depAmt > s.myAssetBalance);
+  const redTooHigh = !!(s && redAmt && redAmt > s.myShares);
+  const depInvalid = dep.trim() !== "" && !depAmt;
+  const redInvalid = red.trim() !== "" && !redAmt;
 
   if (!v.configured) {
     return (
@@ -82,7 +94,7 @@ export function VaultCard() {
             <span className="block h-6">{loading ? <Skeleton className="mt-1 h-5 w-32" /> : s ? <Perf pct={sinceStartPct(s.sharePrice)} /> : null}</span>
           </span>
         </span>
-        <span className="grid grid-cols-3 gap-3 md:w-[26rem]">
+        <span className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3 md:w-[26rem]">
           {[
             ["NAV", s ? `${fmt(s.nav)}` : undefined, s?.symbol],
             ["High-water mark", s ? fmt(s.highWaterMark, 18, 6) : undefined, "per share"],
@@ -139,29 +151,63 @@ export function VaultCard() {
 
               <div className="mt-5 grid gap-4 md:grid-cols-2">
                 <div className="input-well">
-                  <label className="block">
-                    <span className="flex justify-between text-sm">
-                      <span className="font-semibold">Deposit {s?.symbol ?? "asset"}</span>
-                      <span className="text-haze">balance <span className="num text-lavender">{fmt(s?.myAssetBalance)}</span></span>
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <label htmlFor="vault-deposit-input" className="font-semibold">Deposit {s?.symbol ?? "asset"}</label>
+                    <span className="flex items-center gap-1.5 text-haze">
+                      <span>balance <span className="num text-lavender">{fmt(s?.myAssetBalance)}</span></span>
+                      <button
+                        type="button"
+                        className="chip num !h-6 !px-2 text-[11px]"
+                        disabled={!s || s.myAssetBalance === 0n || busy}
+                        onClick={() => s && setDep(formatUnits(s.myAssetBalance, 18))}
+                      >
+                        MAX
+                      </button>
                     </span>
-                    <input className="field mt-2" inputMode="decimal" placeholder="0.0" value={dep} onChange={(e) => setDep(e.target.value)} aria-label="Deposit amount" />
-                  </label>
+                  </div>
+                  <input id="vault-deposit-input" className="field mt-2" inputMode="decimal" placeholder="0.0" value={dep} onChange={(e) => setDep(e.target.value)} aria-label="Deposit amount" />
                   <div className="num mt-1 text-xs text-haze">≈ {fmt(previewShares)} shares</div>
-                  <button type="button" className="btn-primary mt-3 w-full rounded-xl" disabled={!ready || !depAmt || busy || (s ? depAmt > s.myAssetBalance : true)} onClick={() => depAmt && void v.deposit(depAmt)}>
-                    Deposit
+                  <button
+                    type="button"
+                    className="btn-primary mt-3 w-full rounded-xl"
+                    disabled={!ready || !depAmt || busy || !s || depTooHigh}
+                    onClick={async () => {
+                      if (!depAmt || !s) return;
+                      await v.deposit(depAmt);
+                      if (depAmt <= s.myAssetBalance) setDep("");
+                    }}
+                  >
+                    {depInvalid ? "Enter a valid amount" : depTooHigh ? `Insufficient ${s?.symbol ?? "asset"} balance` : "Deposit"}
                   </button>
                 </div>
                 <div className="input-well">
-                  <label className="block">
-                    <span className="flex justify-between text-sm">
-                      <span className="font-semibold">Redeem shares</span>
-                      <span className="text-haze">held <span className="num text-lavender">{fmt(s?.myShares)}</span></span>
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <label htmlFor="vault-redeem-input" className="font-semibold">Redeem shares</label>
+                    <span className="flex items-center gap-1.5 text-haze">
+                      <span>held <span className="num text-lavender">{fmt(s?.myShares)}</span></span>
+                      <button
+                        type="button"
+                        className="chip num !h-6 !px-2 text-[11px]"
+                        disabled={!s || s.myShares === 0n || busy}
+                        onClick={() => s && setRed(formatUnits(s.myShares, 18))}
+                      >
+                        MAX
+                      </button>
                     </span>
-                    <input className="field mt-2" inputMode="decimal" placeholder="0.0" value={red} onChange={(e) => setRed(e.target.value)} aria-label="Shares to redeem" />
-                  </label>
+                  </div>
+                  <input id="vault-redeem-input" className="field mt-2" inputMode="decimal" placeholder="0.0" value={red} onChange={(e) => setRed(e.target.value)} aria-label="Shares to redeem" />
                   <div className="num mt-1 text-xs text-haze">≈ {fmt(previewAssets)} {s?.symbol} (needs idle cash)</div>
-                  <button type="button" className="btn-secondary mt-3 w-full rounded-xl !py-[11px] !text-base" disabled={!ready || !redAmt || busy || (s ? redAmt > s.myShares : true)} onClick={() => redAmt && void v.redeem(redAmt)}>
-                    Redeem
+                  <button
+                    type="button"
+                    className="btn-secondary mt-3 w-full rounded-xl !py-[11px] !text-base"
+                    disabled={!ready || !redAmt || busy || !s || redTooHigh}
+                    onClick={async () => {
+                      if (!redAmt || !s) return;
+                      await v.redeem(redAmt);
+                      if (redAmt <= s.myShares) setRed("");
+                    }}
+                  >
+                    {redInvalid ? "Enter a valid amount" : redTooHigh ? "Insufficient shares" : "Redeem"}
                   </button>
                 </div>
               </div>

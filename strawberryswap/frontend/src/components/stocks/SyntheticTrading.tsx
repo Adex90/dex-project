@@ -72,7 +72,7 @@ export function PositionCard({
   if (!account) cta = { label: "Connect Wallet", onClick: onConnect };
   else if (price === undefined) cta = { label: "Loading the index…" };
   else if (!typed) cta = { label: "Enter an amount" };
-  else if (amt === undefined) cta = { label: "Enter a valid amount" };
+  else if (amt === undefined || amt <= 0n || !collateral || collateral <= 0) cta = { label: "Enter a valid amount" };
   else if (tooBig) cta = { label: `At most ${fmtIndex(MAX_COLLATERAL, 0)} ${COLLATERAL} per position` };
   else
     cta = {
@@ -236,15 +236,16 @@ export function PositionsCard({
                   <span className="text-xs text-haze md:hidden">Collateral </span>
                   {fmtIndex(c)}
                 </span>
-                <span className="num text-right">
-                  <span className="text-xs text-haze md:hidden">Entry → index </span>
-                  {fmtIndex(p.entry)} → {price === undefined ? <Skeleton className="inline-block h-4 w-14 align-middle" /> : fmtIndex(price)}
+                <span className="num col-span-2 flex items-center justify-between md:col-span-1 md:block md:text-right">
+                  <span className="text-xs text-haze md:hidden">Entry → index</span>
+                  <span>{fmtIndex(p.entry)} → {price === undefined ? <Skeleton className="inline-block h-4 w-14 align-middle" /> : fmtIndex(price)}</span>
                 </span>
                 <span className="num md:text-right">
                   <span className="text-xs text-haze md:hidden">Value </span>
                   {value === undefined ? <Skeleton className="inline-block h-4 w-16 align-middle" /> : <Flash value={value}>{fmtIndex(value)}</Flash>}
                 </span>
                 <span className={`num text-right font-medium ${tone}`}>
+                  <span className="text-xs font-normal text-haze md:hidden">P&amp;L </span>
                   {pnl === undefined ? <Skeleton className="ml-auto inline-block h-4 w-20 align-middle" /> : <Flash value={pnl}>{`${fmtSigned(pnl)} (${fmtSigned(pct ?? 0)}%)`}</Flash>}
                 </span>
                 <button
