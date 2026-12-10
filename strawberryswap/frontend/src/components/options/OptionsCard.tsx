@@ -361,6 +361,8 @@ export function OptionsCard() {
             {options.tx.kind === "error" ? <Notice tone="err">{options.tx.message}</Notice> : null}
           </div>
         ) : null}
+
+        {options.error ? <Notice tone="err" className="mt-3">{options.error}</Notice> : null}
       </Card>
 
       <Card aria-labelledby="opt-list-title">

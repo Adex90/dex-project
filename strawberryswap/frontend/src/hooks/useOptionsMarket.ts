@@ -81,11 +81,13 @@ export function useOptionsMarket(account: Address | undefined, pool: PoolState |
   const loadOptions = useCallback(async (): Promise<OptionsMarketState> => {
     if (!optAddr) throw new Error("OptionsMarket not configured");
 
-    const exerciseWindow = await publicClient.readContract({
-      address: optAddr,
-      abi: optionsMarketAbi,
-      functionName: "EXERCISE_WINDOW",
-    });
+    const exerciseWindow = await publicClient
+      .readContract({
+        address: optAddr,
+        abi: optionsMarketAbi,
+        functionName: "EXERCISE_WINDOW",
+      })
+      .catch(() => 86_400n);
 
     const head = await publicClient.getBlockNumber();
     const startBlock = scannedToRef.current !== null ? scannedToRef.current + 1n : config.deployBlock;
