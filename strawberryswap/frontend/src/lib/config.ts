@@ -55,7 +55,7 @@ export const config = {
   optionsMarket: addr(env.optionsMarket) ?? "0x2545a3bf6b58ea581ba4a589110e8e4ce19d17a7",
   automatorUrl: env.automator && env.automator.length > 0 ? env.automator.replace(/\/$/, "") : undefined,
   /** First block to scan for NoteInserted (the pool's deployment block). */
-  deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : "334796700"),
+  deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : "333958896"),
   /** Blocks per eth_getLogs request (public RPCs cap this). */
   logChunk: BigInt(env.logChunk && /^\d+$/.test(env.logChunk) ? env.logChunk : "50000"),
   pollMs: 12_000,

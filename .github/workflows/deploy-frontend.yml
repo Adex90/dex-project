@@ -41,7 +41,7 @@ jobs:
           NEXT_PUBLIC_CHAIN_ID: "421614"
           NEXT_PUBLIC_CHAIN_NAME: "Arbitrum Sepolia"
           NEXT_PUBLIC_DARKPOOL_ADDRESS: "0xFcECb3715B681721e464567b5C5e675488E2B1d6"
-          NEXT_PUBLIC_DEPLOY_BLOCK: "334796700"
+          NEXT_PUBLIC_DEPLOY_BLOCK: "333958896"
           NEXT_PUBLIC_LOG_CHUNK: "50000"
           NEXT_PUBLIC_RPC_URL: "https://sepolia-rollup.arbitrum.io/rpc"
           NEXT_PUBLIC_SOCIAL_DISCORD: "https://d3eqtt7ix25roo.cloudfront.net"
