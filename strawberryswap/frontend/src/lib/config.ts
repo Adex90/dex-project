@@ -57,7 +57,7 @@ export const config = {
   /** First block to scan for NoteInserted (the pool's deployment block). */
   deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : "334796700"),
   /** Blocks per eth_getLogs request (public RPCs cap this). */
-  logChunk: BigInt(env.logChunk && /^\d+$/.test(env.logChunk) ? env.logChunk : "10000"),
+  logChunk: BigInt(env.logChunk && /^\d+$/.test(env.logChunk) ? env.logChunk : "50000"),
   pollMs: 12_000,
   /**
    * A testnet build: the trusted-bootstrap banner is shown on every page and cannot be dismissed. A test chain is

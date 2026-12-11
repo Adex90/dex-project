@@ -1,3 +1,4 @@
+import { fallback } from "viem";
 import { createPublicClient, createWalletClient, custom, http, type EIP1193Provider } from "viem";
 import { chain } from "./config";
 
@@ -8,7 +9,7 @@ declare global {
 }
 
 /** Read client: plain HTTP JSON-RPC to the configured endpoint (no wallet needed to look at the market). */
-export const publicClient = createPublicClient({ chain, transport: http(), batch: { multicall: true } });
+export const publicClient = createPublicClient({ chain, transport: fallback([http(undefined, { retryCount: 3, retryDelay: 400 }), http("https://arbitrum-sepolia-rpc.publicnode.com", { retryCount: 3, retryDelay: 400 })]), batch: { multicall: true } });
 
 /** Write client: only exists in a browser with an injected EIP-1193 wallet. */
 export function getWalletClient() {

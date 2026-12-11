@@ -21,7 +21,7 @@ export async function chainHead(): Promise<ChainHead> {
 export async function fetchLeaves(pool: Address, from: bigint, to: bigint, onChunk?: (scannedTo: bigint) => void): Promise<LeafEvent[]> {
   const out: LeafEvent[] = [];
   let cursor = from;
-  let step = config.logChunk > 0n ? config.logChunk : 10_000n;
+  let step = config.logChunk > 0n ? config.logChunk : 50_000n;
   while (cursor <= to) {
     const end = cursor + step - 1n < to ? cursor + step - 1n : to;
     let logs;
@@ -31,12 +31,12 @@ export async function fetchLeaves(pool: Address, from: bigint, to: bigint, onChu
         logs = await publicClient.getLogs({ address: pool, event: noteInserted, fromBlock: cursor, toBlock: end });
         break;
       } catch (err) {
-        if (step > 1_000n) {
+        if (step > 2_000n) {
           step = step / 2n;
           break;
         }
         if (attempt >= 4) throw err;
-        await new Promise((r) => setTimeout(r, 350 * 2 ** attempt));
+        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
         attempt += 1;
       }
     }
@@ -49,6 +49,7 @@ export async function fetchLeaves(pool: Address, from: bigint, to: bigint, onChu
     }
     onChunk?.(end);
     cursor = end + 1n;
+    if (cursor <= to) await new Promise((r) => setTimeout(r, 60));
   }
   // CHAIN order, never leaf-index order: indices restart at 0 when the on-chain tree rolls over.
   return out.sort((a, b) => ((a.seq as bigint) < (b.seq as bigint) ? -1 : (a.seq as bigint) > (b.seq as bigint) ? 1 : 0));
