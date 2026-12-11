@@ -20,9 +20,27 @@ export async function chainHead(): Promise<ChainHead> {
 /** NoteInserted events in [from, to], oldest first, scanned in `logChunk`-block windows. */
 export async function fetchLeaves(pool: Address, from: bigint, to: bigint, onChunk?: (scannedTo: bigint) => void): Promise<LeafEvent[]> {
   const out: LeafEvent[] = [];
-  for (let start = from; start <= to; start += config.logChunk) {
-    const end = start + config.logChunk - 1n < to ? start + config.logChunk - 1n : to;
-    const logs = await publicClient.getLogs({ address: pool, event: noteInserted, fromBlock: start, toBlock: end });
+  let cursor = from;
+  let step = config.logChunk > 0n ? config.logChunk : 10_000n;
+  while (cursor <= to) {
+    const end = cursor + step - 1n < to ? cursor + step - 1n : to;
+    let logs;
+    let attempt = 0;
+    while (true) {
+      try {
+        logs = await publicClient.getLogs({ address: pool, event: noteInserted, fromBlock: cursor, toBlock: end });
+        break;
+      } catch (err) {
+        if (step > 1_000n) {
+          step = step / 2n;
+          break;
+        }
+        if (attempt >= 4) throw err;
+        await new Promise((r) => setTimeout(r, 350 * 2 ** attempt));
+        attempt += 1;
+      }
+    }
+    if (!logs) continue;
     for (const l of logs) {
       const { leafIndex, commitment, encryptedNote } = l.args;
       if (leafIndex === undefined || commitment === undefined || encryptedNote === undefined) throw new Error("malformed NoteInserted log");
@@ -30,6 +48,7 @@ export async function fetchLeaves(pool: Address, from: bigint, to: bigint, onChu
       out.push({ index: Number(leafIndex), commitment: BigInt(commitment), encryptedNote, seq: (l.blockNumber << 32n) | BigInt(l.logIndex) });
     }
     onChunk?.(end);
+    cursor = end + 1n;
   }
   // CHAIN order, never leaf-index order: indices restart at 0 when the on-chain tree rolls over.
   return out.sort((a, b) => ((a.seq as bigint) < (b.seq as bigint) ? -1 : (a.seq as bigint) > (b.seq as bigint) ? 1 : 0));
