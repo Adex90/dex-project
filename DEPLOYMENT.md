@@ -3444,6 +3444,10 @@ Withdraw):
     one of STP's codes; the return cause as a number or as text; without a settlement
     participant nothing leaves (503 `SPEI_NO_DISPONIBLE`, `VINCULACION_NO_DISPONIBLE`).
   - `cargo tree -i rsa` and `-i libsqlite3-sys` print nothing: neither is built.
+  - `cargo audit` (cargo-audit 0.22.2 with `backend/.cargo/audit.toml`, as in the
+    Dockerfile): 323 crates against 1,645 advisories, nothing beyond the two exceptions
+    in `audit.toml`. One allowed warning: `chrono` is unmaintained (RUSTSEC-2026-0543,
+    2026-09-14); it predates this branch.
 - **Frontend:** unchanged. Lint and typecheck clean, 526 unit tests passed, `next build`
   succeeded.
 - **End to end** (`aml-stack.sh`, fresh database, smoke then AML on the same stack as in

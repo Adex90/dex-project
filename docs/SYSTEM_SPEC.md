@@ -472,7 +472,7 @@ Every sign-in, failure, lockout, enrollment, step-up, passkey or code change and
 - **Containers.** Distroless, non-root (uid 65532), read-only root filesystem, all capabilities dropped. On AWS there is no task role and no public IP.
 - **Secrets.** No secret is in code, images or plain environment variables: AWS Secrets Manager with customer KMS keys, or Docker secrets files (0400) read through `NAME_FILE`. That includes the STP key, its passphrase and certificate and the email API key (`enable_stp`, `enable_email_provider`); `app_environment` refuses their names.
 - **Supply chain.**
-  - `cargo audit` denies vulnerable, unsound and yanked crates, with 2 documented exceptions that are never compiled.
+  - `cargo audit` denies vulnerable, unsound and yanked crates, with 2 documented exceptions that are never compiled. It also reports one warning the policy allows: `chrono` is unmaintained (RUSTSEC-2026-0543).
   - `npm audit` has no runtime exceptions.
   - Both run inside each Dockerfile's `audit` stage with `AUDIT_EPOCH`.
   - Trivy scans images, lockfiles, IaC and third-party images; actionlint, shellcheck, hadolint and tflint also run.
