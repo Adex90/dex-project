@@ -3391,6 +3391,86 @@ Withdraw):
     anyone does (201, sending), and neither the answers nor the Account page say
     anything.
 
+**The production STP gateway, transactional email and the RFC or CURP on the CEP**
+(migration `0035`, `backend/src/spei/stp.rs`, `backend/src/https.rs`,
+`backend/src/auth/correo.rs`; branch `feat/prod-stp-and-gold-vault`):
+
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (30 suites), the new `tests/db/0035_stp_cep_rfc.sql` (55 checks) included. It covers:
+  - the column: `VARCHAR(18)`, optional; `sc_spei` writes it with the holder, `sc_ifpe`
+    cannot choose it, the client never reads it and the auditor does;
+  - the rule on 21 vectors: no value, the two generic RFCs, the client's CURP and RFC,
+    a namesake's born the same day, an RFC without its homoclave, a file without RFC or
+    CURP, a business's RFC, and 10, 11 and 17 characters. It is never NULL;
+  - the format: stored normalized only (no lower case, hyphens, spaces or `ND`), and only
+    an RFC or a CURP (11 characters, an invalid sex or more than 18 are refused);
+  - the decision: `VERIFICADA` with a namesake's CURP or RFC is refused; the namesake's
+    CEP ends `RECHAZADA_TITULAR`, links nothing and keeps the value as evidence, which
+    not even the schema owner can change; the client's own name and CURP cannot end
+    `RECHAZADA_TITULAR`; `VERIFICADA` links the account in the same transaction; an RFC
+    without homoclave verifies; a generic RFC leaves it to the name; a value the file
+    lacks fails closed;
+  - the linked accounts' trigger: a retired account is not linked again with its
+    verification.
+- **Backend:** rustfmt and clippy `-D warnings` clean. 671 tests passed, 0 failed (616
+  before): 296 unit tests in `src/` and 375 integration tests in 38 binaries. New:
+  - `src/spei/stp.rs`: the cadena original equals the example in STP's SDK byte for
+    byte, and the signature equals `openssl dgst -sha256 -sign`'s; credentials that do
+    not load (a wrong passphrase, named but not shown; a 1024-bit key; another
+    certificate; a key that is not PKCS#8, with the conversion that fixes it), the text
+    a `.p12` export puts before the key ignored, and a `Debug` that hides the key; the
+    order's fields and body; the query's cadena and dates; the answers of both calls;
+    every STP state; transport errors that tell "not sent" from "unknown outcome";
+  - `tests/https.rs`, against a local TLS server with a test PKI (DER fixtures; no PEM
+    private key in the repository): mutual TLS from the encrypted PKCS#8 key; no client
+    certificate, no service; an untrusted server receives nothing; no connection or no
+    TLS is "not sent"; no answer in time and an oversized answer are "unknown"; the STP
+    gateway end to end against a simulated STP that checks each order's and query's
+    RSA signature with its own cadena; an order whose signature STP does not accept
+    is a rejection with a neutral reason (the dispatcher refunds it), and its query an
+    unknown outcome;
+  - `src/auth/correo.rs` and `tests/correo.rs`: the provider's contract (bearer key,
+    idempotency key, the link only in the body), the sender and key validation,
+    transient errors retried with the same key and final ones not, at most 64 in
+    flight; the provider receives the link and the log does not; `forgot` does not wait
+    for the provider; without one, 503 for every address alike; the demo mailbox keeps
+    the link without logging it;
+  - `src/config.rs`: `STP_*` and `CORREO_*` all or nothing, never with `MODO_DEMO`,
+    https only, the 646 rules, the webhook secret and its alias, `_FILE`;
+  - `src/patrimonio/verificacion.rs`, `src/routes/spei.rs` and `tests/vinculacion.rs`:
+    the RFC or CURP normalized or refused and compared on the SQL suite's 21 vectors;
+    namesakes told apart through the gateway and through both webhooks; the Rust and SQL
+    rules agree on every combination, and on the format; the notified state as a word or
+    one of STP's codes; the return cause as a number or as text; without a settlement
+    participant nothing leaves (503 `SPEI_NO_DISPONIBLE`, `VINCULACION_NO_DISPONIBLE`).
+  - `cargo tree -i rsa` and `-i libsqlite3-sys` print nothing: neither is built.
+- **Frontend:** unchanged. Lint and typecheck clean, 526 unit tests passed, `next build`
+  succeeded.
+- **End to end** (`aml-stack.sh`, fresh database, smoke then AML on the same stack as in
+  CI; Playwright 1.63.0, the version installed here, where CI pins 1.56.1): `smoke.mjs`
+  523 checks and `aml.mjs` 212 checks passed, the same suites as at `0034` (the frontend
+  did not change), with only the deliberate refusals in the console and no error in the
+  backend's log. The stack runs with `MODO_DEMO`, so it exercises the simulated gateway
+  and mailbox; STP and the email provider are covered by the backend tests above. Their
+  CEPs report no RFC or CURP: the name decided the three verifications a CEP answered
+  (two linked, one with another holder) as before `0035`, the new column stayed empty
+  and nothing went to quarantine.
+- **Deployment files:**
+  - `docker compose config` (compose v5.7.1) renders `docker-compose.yml` with
+    `deploy/compose.env.example`: the `STP_*` and `CORREO_*` settings and the four
+    provider secrets;
+  - `scripts/generate-secrets.sh` (ShellCheck 0.11.0 clean), in a scratch directory: the
+    first run creates the four provider files empty; a filled one is kept, also through
+    `--rotate app,jwt,spei,kyc,mfa`; a link in their place stops the run before anything
+    is written;
+  - Terraform 1.16.7, with the locked providers from a local mirror checked against
+    `.terraform.lock.hcl`: `fmt`, `validate` and tflint (bundled ruleset; the AWS ruleset
+    could not be fetched here, CI runs it) pass. `terraform plan` on the variables alone
+    accepted the valid combinations and refused, 9 of 13 cases, a flag without its
+    settings, settings without their flag, and a secret's name in `app_environment`;
+  - the key conversions in §10.9, with throwaway keys and OpenSSL 3.0.13: the
+    traditional encrypted key and a `.p12` export both come out as encrypted PKCS#8.
+
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI
 operator's `/api/v1/operaciones/spei/aclaraciones`, the Transfers page):

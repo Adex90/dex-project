@@ -51,7 +51,7 @@ Nothing in the repository was changed for this document. The monorepo also hosts
 | **Next.js frontend** | next **15.5.29** (App Router) · react and react-dom 19.3.0 · zustand 5.0.15 · typescript 5.9.3 · tailwindcss and @tailwindcss/postcss 4.3.3 · eslint 9.39.5 and eslint-config-next 15.5.29 · lucide-react 1.55.0 · geist 1.7.2. `overrides`: postcss 8.5.30. Node `>=22.18`. Unit tests run on `node --test` with native type stripping. Build image `node:22.23.4-trixie-slim`, runtime `gcr.io/distroless/nodejs22-debian13:nonroot`. |
 | **docker-compose.yml** (single hardened host) | Services: `db` (postgres 16.15-alpine), the one-shot `migrate` job, `backend`, `frontend`, `nginx` (1.30.7-alpine, digest-pinned). Only nginx publishes ports (80 and 443). Internal networks: `web`, `api`, `data`, and `egress` (internal by default). Containers are read-only, `cap_drop: ALL`, `no-new-privileges`, non-root (uids 65532, 70 and 101), with CPU, memory and PID limits. Secrets are files read through `NAME_FILE`. |
 | **Terraform** (AWS reference) | `required_version >= 1.10.0` (CI uses 1.16.7). Providers: hashicorp/aws `~> 6.70`, random `~> 3.7`, http `~> 3.5`. Files: `vpc`, `rds`, `ecs` (Fargate), `alb` (TLS 1.3 policy), `waf`, `kms` (customer keys, yearly rotation), `ecr`, `secrets`, `logs`, `bastion` (Session Manager only), `security_groups`. Region `mx-central-1`. |
-| **CI** (GitHub Actions) | `ci.yml` has 15 jobs, including a 30-way SQL-suite matrix (29 at `2d3f465`) and a 2-way Docker matrix, gated by `ci-ok`. `security.yml` has 4 jobs: lockfiles, third-party image list, a per-image matrix, and `security-ok`. Pins: Trivy v0.76.0, tflint v0.64.0, Terraform 1.16.7, hadolint v2.14.0, shellcheck v0.11.0, actionlint 1.7.12 and cargo-audit 0.22.2. The last four are downloads checked against a pinned SHA-256. Playwright 1.56.1 is pinned in `.github/e2e-tools`. Actions used: checkout@v7, setup-node@v7, upload-artifact@v7, docker/build-push-action@v7, trivy-action@v0.36.0. StrawberrySwap jobs (Foundry v1.7.1, three Rust crates, Python, Go) run in the same workflow. |
+| **CI** (GitHub Actions) | `ci.yml` has 15 jobs, including a 30-way SQL-suite matrix (29 at `2d3f465`) and a 2-way Docker matrix, gated by `ci-ok`. `security.yml` has 4 jobs: lockfiles, third-party image list, a per-image matrix, and `security-ok`. Pins: Trivy v0.76.0, tflint v0.64.0, Terraform 1.16.7, hadolint v2.14.0, shellcheck v0.11.0, actionlint 1.7.12 and cargo-audit 0.22.2. The last four are downloads checked against a pinned SHA-256. Playwright 1.56.1 is pinned in `.github/e2e-tools`. Actions used: checkout@v7, setup-node@v7, upload-artifact@v7, docker/build-push-action@v7, trivy-action@v0.36.0. StrawberrySwap jobs (Foundry v1.7.1, three Rust crates, Python, Go) run in the same workflow. A third workflow, `deploy-frontend.yml` (on `main` after `0923805`), builds StrawberrySwap's frontend and syncs it to S3 and CloudFront on pushes to `main` that touch `strawberryswap/frontend/`; it builds nothing of Synthetic Capital. |
 
 ### 1.2 Core architectural rules
 
@@ -477,21 +477,23 @@ Every sign-in, failure, lockout, enrollment, step-up, passkey or code change and
   - Both run inside each Dockerfile's `audit` stage with `AUDIT_EPOCH`.
   - Trivy scans images, lockfiles, IaC and third-party images; actionlint, shellcheck, hadolint and tflint also run.
 
-### 5.4 Final test matrix (all green locally and in CI at `2d3f465`)
+### 5.4 Final test matrix (this branch, green locally; PR #45's counts, green locally and in CI at `2d3f465`, in brackets)
 
 | Suite | Count | Where |
 |---|---|---|
-| SQL invariant suites | **29** files (0001, 0006–0013, 0015–0034), each run on an empty, freshly migrated database and rolled back | `tests/db/*.sql`; CI matrix `sql-suites` |
-| Rust tests | **616**: 256 unit tests in `src/` and 360 integration tests in 36 binaries under `backend/tests/` | `cargo test` (fmt and clippy gated) |
-| Frontend unit tests | **526** in 53 files (`lib/`, `store/`, `components/onboarding/`) | `npm test` (`node --test`), plus lint, typecheck and build |
-| Smoke e2e | **523** checks: sign-up → KYC → deposit → investment → Proof of Reserve → Discover → trading → … → linking a CLABE | `frontend/e2e/smoke.mjs`, Playwright 1.56.1 |
-| AML e2e | **212** checks: structuring → freeze → four-eyes unfreeze → roles → operator KYC and PEP and clarifications → no tipping off → contract probes and audit-log verification | `frontend/e2e/aml.mjs` against `e2e/aml-stack.sh` |
+| SQL invariant suites | **30** files [29] (0001, 0006–0013, 0015–0035), each run on an empty, freshly migrated database and rolled back; `0035_stp_cep_rfc.sql` adds 55 checks | `tests/db/*.sql`; CI matrix `sql-suites` |
+| Rust tests | **671** [616]: 296 unit tests in `src/` [256] and 375 integration tests in 38 binaries under `backend/tests/` [360 in 36] | `cargo test` (fmt and clippy gated) |
+| Frontend unit tests | **526** [526] in 53 files (`lib/`, `store/`, `components/onboarding/`); the frontend did not change | `npm test` (`node --test`), plus lint, typecheck and build |
+| Smoke e2e | **523** [523] checks: sign-up → KYC → deposit → investment → Proof of Reserve → Discover → trading → … → linking a CLABE | `frontend/e2e/smoke.mjs`; Playwright 1.56.1 in CI, 1.63.0 in this branch's local run |
+| AML e2e | **212** [212] checks: structuring → freeze → four-eyes unfreeze → roles → operator KYC and PEP and clarifications → no tipping off → contract probes and audit-log verification | `frontend/e2e/aml.mjs` against `e2e/aml-stack.sh` |
+
+The end-to-end stack runs with `MODO_DEMO`, so the end-to-end suites exercise the simulated gateway and mailbox. The STP gateway and the email provider are covered by the Rust tests: `src/spei/stp.rs`, `tests/https.rs` (mutual TLS against a local server with a test PKI, and a simulated STP that checks each RSA signature), `src/auth/correo.rs`, `tests/correo.rs` and `tests/vinculacion.rs`. CI runs on pull requests and on `main`; no pull request was opened for this branch, so CI has not run on it yet.
 
 The final commits for PR #45:
 - `1cd5db3`: serde 1.0.230 in the three StrawberrySwap lockfiles; `cargo audit` had denied yanked 1.0.229.
 - `2d3f465`: the smoke waits up to 5 s for the CLABE field's focus instead of reading it once, and AML links a CLABE of its own, so a cut-off smoke cannot cascade into AML.
 
-Local validation ran on a fresh stack with Playwright 1.56.1: smoke 523/523 and AML 212/212.
+PR #45's local validation ran on a fresh stack with Playwright 1.56.1: smoke 523/523 and AML 212/212.
 
 ---
 
