@@ -388,6 +388,7 @@ async fn retirar(
     Json(s): Json<SolicitudRetiroHttp>,
 ) -> AppResult<(StatusCode, Json<ReciboRetiro>)> {
     u.exigir_cliente()?;
+    super::exigir_spei(&e)?;
     // El dinero sale de la cuenta: verificación reforzada (0022).
     u.exigir_step_up()?;
     let solicitud = SolicitudRetiro {

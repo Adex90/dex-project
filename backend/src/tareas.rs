@@ -33,7 +33,14 @@ pub fn lanzar(estado: AppState) {
         });
     }
     let despacho_ms = estado.config.spei.despacho_intervalo_ms;
-    if despacho_ms > 0 {
+    if despacho_ms > 0 && !estado.pasarela.operativa() {
+        // Sin participante liquidador no hay a quién enviar: las órdenes
+        // (que no pueden crearse, ver `routes::exigir_spei`) esperan.
+        tracing::warn!(
+            pasarela = estado.pasarela.nombre(),
+            "sin participante liquidador: el despachador SPEI no corre"
+        );
+    } else if despacho_ms > 0 {
         let e = estado.clone();
         tokio::spawn(async move {
             let mut intervalo = tokio::time::interval(Duration::from_millis(despacho_ms));

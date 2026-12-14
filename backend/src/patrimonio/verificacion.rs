@@ -177,10 +177,12 @@ impl VerificacionClabe {
 // -----------------------------------------------------------------------------
 
 /// ¿Se pueden vincular cuentas? Con la cuenta operativa configurada y un
-/// proveedor que liquida de verdad: fuera de `MODO_DEMO`, la pasarela
-/// simulada no verifica (la base de datos también rechaza su VERIFICADA).
+/// proveedor que liquida de verdad: sin participante liquidador
+/// ([`Pasarela::operativa`]) no sale el centavo, y fuera de `MODO_DEMO` la
+/// pasarela simulada no verifica (la base de datos también rechaza su
+/// VERIFICADA).
 pub fn disponible(config: &Config, pasarela: &dyn Pasarela) -> bool {
-    config.spei.verificacion.is_some() && (config.modo_demo || pasarela.nombre() != "simulada")
+    config.spei.verificacion.is_some() && pasarela.operativa() && (config.modo_demo || pasarela.nombre() != "simulada")
 }
 
 fn no_disponible() -> AppError {

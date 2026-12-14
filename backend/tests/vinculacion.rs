@@ -925,3 +925,81 @@ async fn fuera_de_modo_demo_solo_con_un_proveedor_real(pool: PgPool) {
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("900"));
     verificar_invariantes(&pool).await;
 }
+
+/// Fuera de MODO_DEMO y sin `STP_*` no hay participante liquidador: el estado
+/// arranca con la pasarela no configurada (no la simulada), vincular responde
+/// 503 `VINCULACION_NO_DISPONIBLE` y los tres envíos (retiro a la cuenta
+/// vinculada, retiro por CLABE y pago a terceros) 503 `SPEI_NO_DISPONIBLE`,
+/// sin tocar el saldo ni crear órdenes. La cuenta ya verificada se sigue
+/// viendo, y una orden que quedó pendiente (de antes de quitar STP) no sale
+/// ni se reembolsa aunque un despachador corriera de todos modos.
+#[sqlx::test(migrations = "../migrations")]
+async fn sin_participante_liquidador_nada_sale(pool: PgPool) {
+    // Una cuenta ya verificada con un proveedor real.
+    let demo = banco(&pool).await;
+    let ana = con_efectivo(&demo, "Ana", "1000").await;
+    let mut cfg = demo.cfg.clone();
+    cfg.modo_demo = false;
+    cfg.spei.transferencias_terceros = true;
+    bootstrap::asegurar_infraestructura(&pool, &cfg).await.unwrap();
+    let sim = Arc::new(simulacion());
+    let real = Banco::nuevo(&pool, cfg.clone(), Arc::new(ProveedorReal(sim.clone())), sim);
+    let token = real.token(ana.cliente.id).await;
+    let (s, r) = real.vincular(&token, &clabe_de("072", 42)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    real.despachar(2).await;
+    let (s, w) = real.retiro(&token, &real.cuentas(&token).await["accounts"][0], "100.00").await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    let pendiente: Uuid = sqlx::query_scalar("SELECT id FROM ifpe.spei_outbound WHERE estado = 'PENDIENTE'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // El mismo despliegue sin STP_*: la selección de AppState::nuevo.
+    assert!(cfg.spei.stp.is_none());
+    let estado = AppState::nuevo(pool.clone(), cfg.clone());
+    assert_eq!((estado.pasarela.nombre(), estado.pasarela.operativa()), ("no_configurada", false));
+    let b = Banco { pool: pool.clone(), app: routes::router(estado.clone()), estado, cfg, pasarela: real.pasarela };
+    let token = b.token(ana.cliente.id).await;
+    let c = b.cuentas(&token).await;
+    assert_eq!((c["accounts"].as_array().map(Vec::len), &c["linking_available"]), (Some(1), &json!(false)), "{c}");
+    let cuenta = c["accounts"][0].clone();
+    assert_eq!(cuenta["source"], "verified");
+
+    let saldo = saldo_ifpe(&pool, ana.cuenta_ifpe.id).await;
+    let ordenes = contar(&pool, "SELECT count(*) FROM ifpe.spei_outbound").await;
+    let verificaciones = contar(&pool, "SELECT count(*) FROM ifpe.verificaciones_clabe").await;
+
+    let (s, e) = b.vincular(&token, &clabe_de("072", 43)).await;
+    assert_eq!((s, codigo(&e)), (StatusCode::SERVICE_UNAVAILABLE, "VINCULACION_NO_DISPONIBLE"), "{e}");
+    let (s, e) = b.retiro(&token, &cuenta, "100.00").await;
+    assert_eq!((s, codigo(&e)), (StatusCode::SERVICE_UNAVAILABLE, "SPEI_NO_DISPONIBLE"), "{e}");
+    let cuerpo = json!({ "clabe_destino": clabe_de("072", 42), "monto": "100.00",
+                         "clave_idempotencia": Uuid::new_v4().to_string() });
+    let (s, e) = llamar_json(&b.app, "POST", "/api/v1/ifpe/retiros", Some(&token), Some(cuerpo)).await;
+    assert_eq!((s, codigo(&e)), (StatusCode::SERVICE_UNAVAILABLE, "SPEI_NO_DISPONIBLE"), "{e}");
+    let cuerpo = json!({ "clabe_destino": clabe_de("012", 77), "beneficiario_nombre": "BETO PRUEBA SINTETICA",
+                         "monto": "100.00", "clave_idempotencia": Uuid::new_v4().to_string() });
+    let (s, e) = llamar_json(&b.app, "POST", "/api/v1/spei/transfer", Some(&token), Some(cuerpo)).await;
+    assert_eq!((s, codigo(&e)), (StatusCode::SERVICE_UNAVAILABLE, "SPEI_NO_DISPONIBLE"), "{e}");
+    let texto = e.to_string().to_lowercase();
+    for palabra in ["pld", "aml", "congel", "alerta", "cumplimiento", "retenido"] {
+        assert!(!texto.contains(palabra), "{palabra}: {e}");
+    }
+
+    // Nada se movió; y la orden pendiente sigue pendiente: sin envío ni reembolso.
+    b.despachar(1).await;
+    b.despachar_retiros(2).await;
+    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await, saldo);
+    assert_eq!(saldo.0, d("900"));
+    let (estado_orden, intentos): (String, i32) =
+        sqlx::query_as("SELECT estado, intentos_envio FROM ifpe.spei_outbound WHERE id = $1")
+            .bind(pendiente)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(estado_orden, "PENDIENTE", "intentos: {intentos}");
+    assert_eq!(contar(&pool, "SELECT count(*) FROM ifpe.spei_outbound").await, ordenes);
+    assert_eq!(contar(&pool, "SELECT count(*) FROM ifpe.verificaciones_clabe").await, verificaciones);
+    verificar_invariantes(&pool).await;
+}

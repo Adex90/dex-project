@@ -12,7 +12,10 @@ use crate::{
     crypto::cifrado::Cifrador,
     kyc::biometria::{ProveedorBiometrico, ProveedorNoConfigurado, ProveedorSimulado},
     reserva::CacheCortes,
-    spei::pasarela::{Pasarela, PasarelaSimulada},
+    spei::{
+        pasarela::{Pasarela, PasarelaNoConfigurada, PasarelaSimulada},
+        stp::PasarelaStp,
+    },
 };
 
 /// Estado compartido por todos los handlers.
@@ -29,7 +32,8 @@ pub struct AppState {
     pub correo: Correo,
     /// Árbol Merkle verificado del último corte (una construcción por corte).
     pub cortes: Arc<CacheCortes>,
-    /// Participante liquidador SPEI (STP). Por ahora, la pasarela simulada.
+    /// Participante liquidador SPEI ([`AppState::nuevo`]): STP, la simulada
+    /// (solo MODO_DEMO) o ninguna (falla cerrado).
     pub pasarela: Arc<dyn Pasarela>,
     /// Proveedor biométrico (prueba de vida, comparación facial, OCR de la
     /// INE). El simulado solo en MODO_DEMO: fuera de él, mientras no haya un
@@ -42,13 +46,27 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// La pasarela sale de la configuración: STP si `STP_*` está completo
+    /// (config.rs lo rechaza con MODO_DEMO y ya validó sus credenciales); si
+    /// no, la simulada con MODO_DEMO; si no, ninguna ([`PasarelaNoConfigurada`]:
+    /// retirar y vincular cuentas responden 503 y el despachador no corre).
     pub fn nuevo(pool: PgPool, config: Config) -> Self {
-        let pasarela = PasarelaSimulada::default();
-        // El centavo de las verificaciones de CLABE sale de la cuenta operativa (0034).
-        if let Some(cuenta) = &config.spei.verificacion {
-            pasarela.fijar_cuenta_operativa(&cuenta.clabe);
-        }
-        Self::con_pasarela(pool, config, Arc::new(pasarela))
+        let pasarela: Arc<dyn Pasarela> = match &config.spei.stp {
+            Some(stp) => {
+                Arc::new(PasarelaStp::nueva(stp).expect("config.rs ya armó el cliente TLS de STP con sus credenciales"))
+            }
+            None if config.modo_demo => {
+                let simulada = PasarelaSimulada::default();
+                // El centavo de las verificaciones de CLABE sale de la cuenta operativa (0034).
+                if let Some(cuenta) = &config.spei.verificacion {
+                    simulada.fijar_cuenta_operativa(&cuenta.clabe);
+                }
+                Arc::new(simulada)
+            }
+            None => Arc::new(PasarelaNoConfigurada),
+        };
+        tracing::info!(pasarela = pasarela.nombre(), operativa = pasarela.operativa(), "participante liquidador SPEI");
+        Self::con_pasarela(pool, config, pasarela)
     }
 
     pub fn con_pasarela(pool: PgPool, config: Config, pasarela: Arc<dyn Pasarela>) -> Self {

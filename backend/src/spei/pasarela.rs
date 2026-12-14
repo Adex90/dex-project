@@ -1,9 +1,12 @@
-//! Interfaz con el participante liquidador (STP) y una pasarela simulada.
+//! Interfaz con el participante liquidador, una pasarela simulada y la que
+//! falla cerrado.
 //!
-//! El cliente real de STP (registro de órdenes firmadas con RSA sobre la
-//! "cadena original", consulta de estado y catálogo de instituciones para la
-//! clave de participante de 5 dígitos del banco receptor) se conecta
-//! implementando [`Pasarela`].
+//! El cliente real es [`super::stp::PasarelaStp`] (órdenes firmadas con RSA
+//! sobre la "cadena original", consulta de estado y la clave de participante
+//! del banco receptor). `AppState::nuevo` elige: STP si `STP_*` está completo;
+//! si no, la [`PasarelaSimulada`] con `MODO_DEMO`; si no,
+//! [`PasarelaNoConfigurada`] (no es [`Pasarela::operativa`]: retirar y
+//! vincular cuentas responden 503 y el despachador no corre).
 //!
 //! Supuestos que el despachador NO hace sobre el proveedor:
 //! - que reenviar una orden sea idempotente: un reenvío con la misma clave de
@@ -117,6 +120,12 @@ pub enum ErrorPasarela {
 pub trait Pasarela: Send + Sync {
     fn nombre(&self) -> &'static str;
 
+    /// ¿Mueve dinero? `false` solo sin participante liquidador
+    /// ([`PasarelaNoConfigurada`]): no se aceptan retiros ni verificaciones.
+    fn operativa(&self) -> bool {
+        true
+    }
+
     fn registrar<'a>(&'a self, orden: &'a OrdenPasarela) -> Futuro<'a, Result<Registro, ErrorPasarela>>;
 
     fn consultar<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<EstadoProveedor, ErrorPasarela>>;
@@ -129,6 +138,38 @@ pub trait Pasarela: Send + Sync {
     fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<String>, ErrorPasarela>> {
         let _ = consulta;
         Box::pin(async { Ok(None) })
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Sin participante liquidador
+// -----------------------------------------------------------------------------
+
+/// Sin `STP_*` y fuera de `MODO_DEMO`: falla cerrado. No es
+/// [`Pasarela::operativa`], así que nada llega a llamarla; si algo la llama,
+/// la petición "no llegó al proveedor" (nada pudo registrarse).
+#[derive(Debug, Default)]
+pub struct PasarelaNoConfigurada;
+
+const SIN_PROVEEDOR: &str = "no hay participante liquidador configurado (STP_*)";
+
+impl Pasarela for PasarelaNoConfigurada {
+    fn nombre(&self) -> &'static str {
+        "no_configurada"
+    }
+
+    fn operativa(&self) -> bool {
+        false
+    }
+
+    fn registrar<'a>(&'a self, orden: &'a OrdenPasarela) -> Futuro<'a, Result<Registro, ErrorPasarela>> {
+        let _ = orden;
+        Box::pin(async { Err(ErrorPasarela::NoRecibida(SIN_PROVEEDOR.into())) })
+    }
+
+    fn consultar<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<EstadoProveedor, ErrorPasarela>> {
+        let _ = consulta;
+        Box::pin(async { Err(ErrorPasarela::NoRecibida(SIN_PROVEEDOR.into())) })
     }
 }
 
@@ -708,6 +749,17 @@ mod pruebas {
         assert!(matches!(p.consultar(&consulta("SC9")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
         assert!(matches!(p.consultar(&consulta("SC9")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
         assert_eq!(p.saldo_custodio(), Decimal::new(900, 0));
+    }
+
+    #[tokio::test]
+    async fn sin_participante_liquidador_nada_sale() {
+        let p = PasarelaNoConfigurada;
+        assert!(!p.operativa());
+        assert!(PasarelaSimulada::default().operativa());
+        let o = orden("012180001234567899", "SC1");
+        assert!(matches!(p.registrar(&o).await, Err(ErrorPasarela::NoRecibida(_))));
+        assert!(matches!(p.consultar(&consulta("SC1")).await, Err(ErrorPasarela::NoRecibida(_))));
+        assert_eq!(p.titular_cep(&consulta("SC1")).await.unwrap(), None);
     }
 
     #[test]

@@ -75,8 +75,11 @@ ring = "0.17"
 # Secretos descifrados que se borran de la memoria al soltarlos.
 zeroize = "1"
 # La llave privada de STP: PKCS#8 cifrado (PBES2: PBKDF2 con AES o 3DES, como
-# la entrega STP). Se descifra al arrancar; ring firma con ella.
-pkcs8 = { version = "0.10", features = ["encryption", "3des", "pem", "std"] }
+# la entrega STP). Se descifra al arrancar; ring firma con ella. sha1-insecure:
+# las llaves de STP (y las exportadas de un .p12) derivan la clave con
+# PBKDF2-HMAC-SHA1; las colisiones de SHA-1 no afectan a HMAC ni a PBKDF2, y
+# sha1 ya está en el árbol (WebSocket).
+pkcs8 = { version = "0.10", features = ["encryption", "3des", "sha1-insecure", "pem", "std"] }
 
 # Serialización y utilidades
 serde = { version = "1", features = ["derive"] }

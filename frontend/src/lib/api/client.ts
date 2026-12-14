@@ -282,6 +282,8 @@ const MESSAGES: Record<string, string> = {
   CUENTA_NO_VINCULADA: "Withdrawals go only to a bank account linked in your name. Nothing was sent.",
   TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES:
     "Payments to other people's accounts are not available. Withdrawals go to a bank account in your name.",
+  SPEI_NO_DISPONIBLE:
+    "Bank transfers out aren't available right now. Nothing was sent; your money stays in your vault.",
   // Linking a bank account by a 1-cent transfer (migration 0034).
   VINCULACION_NO_DISPONIBLE:
     "Linking a new bank account isn't available right now. Nothing was sent; your linked accounts still work.",

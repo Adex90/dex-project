@@ -238,6 +238,21 @@ async fn vivo() -> Json<serde_json::Value> {
     Json(json!({ "estado": "ok" }))
 }
 
+/// Sin participante liquidador (fuera de `MODO_DEMO` y sin `STP_*`, ver
+/// `AppState::nuevo`) ningún SPEI sale: 503 `SPEI_NO_DISPONIBLE` antes de
+/// tocar dinero, PLD o la verificación reforzada. La misma respuesta para
+/// todos los clientes.
+pub(crate) fn exigir_spei(e: &AppState) -> Result<(), AppError> {
+    if e.pasarela.operativa() {
+        return Ok(());
+    }
+    Err(AppError::peticion(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "SPEI_NO_DISPONIBLE",
+        "los envíos SPEI no están disponibles por ahora; tu dinero sigue en tu bóveda",
+    ))
+}
+
 /// 201 si la operación es nueva, 200 si es una repetición idempotente.
 pub(crate) fn status_de(idempotente: bool) -> StatusCode {
     if idempotente {

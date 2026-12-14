@@ -103,6 +103,7 @@ async fn retirar(
     Json(s): Json<SolicitudRetiro>,
 ) -> AppResult<(StatusCode, Json<ResultadoOrden>)> {
     u.exigir_cliente()?;
+    super::exigir_spei(&e)?;
     u.exigir_step_up()?;
     let solicitud = SolicitudSpei {
         cliente_id: u.cliente_id,
