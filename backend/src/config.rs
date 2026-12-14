@@ -9,7 +9,14 @@ use std::{env, fmt, io::Read, net::SocketAddr, str::FromStr};
 use anyhow::{bail, Context};
 use rust_decimal::Decimal;
 
-use crate::{crypto::cifrado::Clave, db::Rol};
+use zeroize::Zeroizing;
+
+use crate::{
+    auth::correo::{validar_remitente, ConfigCorreo, LlaveApi},
+    crypto::cifrado::Clave,
+    db::Rol,
+    https::UrlHttps,
+};
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -64,6 +71,9 @@ pub struct Config {
     pub http: LimitesHttp,
     pub spei: ConfigSpei,
     pub kyc: ConfigKyc,
+    /// El proveedor de correo transaccional (`CORREO_*`, [`config_correo`]):
+    /// sin él, el correo es el simulado con MODO_DEMO o ninguno (503).
+    pub correo: Option<ConfigCorreo>,
 }
 
 /// Segundo factor: claves AES-256-GCM de los secretos TOTP (fuera de la base
@@ -324,6 +334,49 @@ fn cuenta_verificacion(
         }
     };
     Ok(Some(CuentaVerificacion { clabe, nombre, rfc }))
+}
+
+/// `CORREO_*`: el proveedor de correo transaccional, todo junto o nada:
+/// `CORREO_API_URL` (el recurso de envío, https), `CORREO_API_KEY` (en
+/// producción con `_FILE`) y `CORREO_REMITENTE`. Falla al arrancar, nunca en el
+/// primer correo: si falta alguna, si choca con MODO_DEMO, si un valor no es
+/// válido, o si el enlace del correo no sería https (`FRONTEND_ORIGIN`).
+fn config_correo(
+    leer: impl Fn(&str) -> anyhow::Result<Option<String>>,
+    modo_demo: bool,
+    frontend_origin: &str,
+) -> anyhow::Result<Option<ConfigCorreo>> {
+    let url = leer("CORREO_API_URL")?;
+    let llave = leer("CORREO_API_KEY")?.map(Zeroizing::new);
+    let remitente = leer("CORREO_REMITENTE")?;
+    if url.is_none() && llave.is_none() && remitente.is_none() {
+        return Ok(None);
+    }
+    if modo_demo {
+        bail!("CORREO_* no va con MODO_DEMO=true: la demostración usa el correo simulado y no escribe a nadie");
+    }
+    let faltan: Vec<&str> = [
+        ("CORREO_API_URL", url.is_none()),
+        ("CORREO_API_KEY_FILE", llave.is_none()),
+        ("CORREO_REMITENTE", remitente.is_none()),
+    ]
+    .into_iter()
+    .filter(|(_, falta)| *falta)
+    .map(|(nombre, _)| nombre)
+    .collect();
+    let (Some(url), Some(llave), Some(remitente), true) = (url, llave, remitente, faltan.is_empty()) else {
+        bail!("CORREO_* va completo o no va: falta {}", faltan.join(", "));
+    };
+    if !frontend_origin.trim().get(..8).is_some_and(|esquema| esquema.eq_ignore_ascii_case("https://")) {
+        bail!(
+            "con CORREO_*, FRONTEND_ORIGIN debe ser https://: el enlace del correo lleva el token de restablecimiento"
+        );
+    }
+    Ok(Some(ConfigCorreo {
+        url: UrlHttps::nueva("CORREO_API_URL", &url)?,
+        llave_api: LlaveApi::nueva("CORREO_API_KEY", &llave)?,
+        remitente: validar_remitente(&remitente)?,
+    }))
 }
 
 impl Default for ConfigSpei {
@@ -662,6 +715,17 @@ impl Config {
         }
         let database_url_propietario = var("DATABASE_URL_PROPIETARIO")?;
         let frontend_origin = var("FRONTEND_ORIGIN")?.unwrap_or_else(|| "http://localhost:3000".into());
+        let correo = match uso {
+            Uso::Servidor => config_correo(var, modo_demo, &frontend_origin)?,
+            // `migrar` no envía correos.
+            Uso::Migracion => None,
+        };
+        if uso == Uso::Servidor && correo.is_none() && !modo_demo {
+            tracing::warn!(
+                "sin CORREO_*: pedir un enlace para restablecer la contraseña responde 503 CORREO_NO_DISPONIBLE \
+                 hasta configurar el proveedor de correo"
+            );
+        }
         let database_url = match (var("DATABASE_URL")?, uso) {
             (Some(url), _) => url,
             (None, Uso::Migracion) => {
@@ -830,6 +894,7 @@ impl Config {
                         .map_err(|e| anyhow::anyhow!("KYC_MAX_INTENTOS inválida: {e}"))?,
                 }
             },
+            correo,
         })
     }
 
@@ -887,6 +952,8 @@ impl Config {
                 score_revision: None,
                 max_intentos: None,
             },
+            // MODO_DEMO: el correo simulado.
+            correo: None,
         }
     }
 }
@@ -896,8 +963,8 @@ mod pruebas {
     use std::{collections::HashMap, path::PathBuf};
 
     use super::{
-        cuenta_verificacion, validar_secreto_jwt, valor, ConfigWebauthn, CuentaVerificacion, Cuota, LoginAplicacion,
-        CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
+        config_correo, cuenta_verificacion, validar_secreto_jwt, valor, ConfigWebauthn, CuentaVerificacion, Cuota,
+        LoginAplicacion, CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
     };
 
     #[test]
@@ -1100,5 +1167,66 @@ mod pruebas {
                 "{clabe:?} {nombre:?} {rfc:?} {prefijo}"
             );
         }
+    }
+
+    const LLAVE_CORREO: &str = "llave-de-pruebas-K7q2Wm9xT4vB8nR3";
+
+    fn correo(
+        pares: &[(&str, &str)],
+        demo: bool,
+        frontend: &str,
+    ) -> anyhow::Result<Option<crate::auth::correo::ConfigCorreo>> {
+        let env = entorno(pares);
+        config_correo(|n| valor(n, &env), demo, frontend)
+    }
+
+    #[test]
+    fn correo_completo_activa_el_proveedor_http() {
+        let llave = Archivo::nuevo(format!("{LLAVE_CORREO}\n").as_bytes());
+        let ruta = llave.ruta();
+        let base = [
+            ("CORREO_API_URL", "https://api.resend.com/emails"),
+            ("CORREO_API_KEY_FILE", ruta.as_str()),
+            ("CORREO_REMITENTE", "Synthetic Capital <no-reply@mail.example.mx>"),
+        ];
+        assert!(correo(&[], false, "https://app.example.mx").unwrap().is_none(), "sin CORREO_*, ninguno");
+        assert!(correo(&[], true, "http://localhost:3000").unwrap().is_none());
+        let c = correo(&base, false, "https://app.example.mx").unwrap().unwrap();
+        assert_eq!(c.url.to_string(), "https://api.resend.com/emails");
+        assert_eq!(c.remitente, "Synthetic Capital <no-reply@mail.example.mx>");
+        let depurado = format!("{c:?}");
+        assert!(!depurado.contains(LLAVE_CORREO) && depurado.contains("<oculta>"), "{depurado}");
+        // También directa (fuera de producción) y con el origen en mayúsculas.
+        let directa = [base[0], ("CORREO_API_KEY", LLAVE_CORREO), base[2]];
+        assert!(correo(&directa, false, "HTTPS://App.Example.mx").unwrap().is_some());
+    }
+
+    #[test]
+    fn correo_incompleto_o_incoherente_no_arranca() {
+        let base = [
+            ("CORREO_API_URL", "https://api.resend.com/emails"),
+            ("CORREO_API_KEY", LLAVE_CORREO),
+            ("CORREO_REMITENTE", "no-reply@mail.example.mx"),
+        ];
+        let error = |pares: &[(&str, &str)], demo: bool, frontend: &str| {
+            format!("{:#}", correo(pares, demo, frontend).unwrap_err())
+        };
+        let e = error(&base[..1], false, "https://app.example.mx");
+        assert!(e.contains("CORREO_API_KEY_FILE") && e.contains("CORREO_REMITENTE"), "{e}");
+        assert!(error(&base[1..], false, "https://app.example.mx").contains("falta CORREO_API_URL"));
+        assert!(error(&base, true, "https://app.example.mx").contains("MODO_DEMO"));
+        assert!(error(&base, false, "http://localhost:3000").contains("FRONTEND_ORIGIN"));
+        let mut http = base;
+        http[0].1 = "http://api.resend.com/emails";
+        assert!(error(&http, false, "https://app.example.mx").contains("CORREO_API_URL"));
+        let mut corta = base;
+        corta[1].1 = "corta";
+        let e = error(&corta, false, "https://app.example.mx");
+        assert!(e.contains("CORREO_API_KEY") && !e.contains("corta"), "{e}");
+        let mut remitente = base;
+        remitente[2].1 = "no-reply@mail.example.mx\r\nBcc: otro@example.mx";
+        assert!(error(&remitente, false, "https://app.example.mx").contains("CORREO_REMITENTE"));
+        let con_las_dos = [base[0], base[1], ("CORREO_API_KEY_FILE", "/run/secrets/correo"), base[2]];
+        assert!(error(&con_las_dos, false, "https://app.example.mx").contains("usa solo una"));
     }
 }

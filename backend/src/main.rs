@@ -93,6 +93,7 @@ async fn servir() -> anyhow::Result<()> {
     tokio::spawn(boveda::central::escuchar(estado.boveda.clone()));
     let boveda = estado.boveda.clone();
     let sockets = estado.boveda.clone();
+    let correo = estado.correo.clone();
     let app = routes::router(estado);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
@@ -106,6 +107,10 @@ async fn servir() -> anyhow::Result<()> {
     servidor::servir(listener, app, &limites, apagado).await;
     if !sockets.esperar_cierre(Duration::from_secs(2)).await {
         tracing::warn!(abiertos = sockets.sockets(), "sockets de la bóveda sin cerrar al apagar");
+    }
+    // Un enlace pedido justo antes de apagar todavía sale.
+    if !correo.esperar(Duration::from_secs(10)).await {
+        tracing::warn!(target: "correo", "correos en curso sin terminar al apagar");
     }
     // Las tareas de fondo terminan con el runtime; se cierra el pool con plazo.
     if tokio::time::timeout(Duration::from_secs(5), pool.close()).await.is_err() {

@@ -14,6 +14,7 @@
 //!   los hechos que ya están registrados; nada de PLD).
 //! - [`pdf`]: PDF institucionales de los documentos del cliente, escritos en
 //!   el servidor (Rust puro, deterministas).
+//! - [`https`]: cliente HTTPS saliente (STP y el proveedor de correo), con mTLS.
 //! - [`routes`]: API HTTP (Axum).
 //! - [`cli`]: comandos del binario (servir, migrar, salud).
 //!
@@ -32,6 +33,7 @@ pub mod db;
 pub mod dinero;
 pub mod divisas;
 pub mod error;
+pub mod https;
 pub mod kyc;
 pub mod ledger;
 pub mod mercado;
