@@ -37,6 +37,8 @@ Recommended: `availability_zones` (pin them), `acm_certificate_arn` or `route53_
 `backend_egress_cidrs` (provider API ranges; empty = no internet egress),
 `spei_webhook_allowed_cidrs` / `kyc_webhook_allowed_cidrs`, `app_environment`
 (`CLABE_PREFIJO`, `RESERVA_*`, `CAJA_*`, ...), `bootstrap_operator_email`, `tags`.
+For production: `enable_stp` (the SPEI participant) and `enable_email_provider` (password
+resets), with their settings in `app_environment` (Secrets, below).
 See `terraform.tfvars.example`. No secret is ever a variable.
 
 ## Deploying (summary)
@@ -74,6 +76,8 @@ need the backend drained first.
 | `<name>/backend/DATABASE_URL` | `postgres://sc_app:...@<proxy>:5432/<db>?sslmode=verify-full` | yes (generated) |
 | `<name>/backend/JWT_SECRET`, `SPEI_WEBHOOK_SECRETO`, `KYC_WEBHOOK_SECRETO` (+ `*_ANTERIOR` with `enable_previous_webhook_secrets`) | put out of band | no |
 | `<name>/backend/MFA_CLAVE_CIFRADO` (+ `MFA_CLAVE_CIFRADO_ANTERIOR` with `enable_previous_mfa_key`): AES-256-GCM key of the staff's TOTP secrets, 64 hex characters (`openssl rand -hex 32`) | put out of band | no |
+| `<name>/backend/STP_LLAVE_PRIVADA_PEM`, `STP_CLAVE_PRIVADA_PASS`, `STP_CERTIFICADO_PEM` (with `enable_stp`): the company's STP signing key (encrypted PKCS#8 PEM), its passphrase and its certificate (DEPLOYMENT.md §10.9) | put out of band | no |
+| `<name>/backend/CORREO_API_KEY` (with `enable_email_provider`): the transactional email provider's API key (DEPLOYMENT.md §10.10) | put out of band | no |
 | `<name>/migrate/BOOTSTRAP_OPERADOR_PASSWORD` (with `bootstrap_operator_email`) | put out of band | no |
 | RDS-managed master secret (`db_master_user_secret_arn`) | generated and rotated by RDS | no |
 
@@ -87,6 +91,18 @@ openssl rand -hex 64 | tr -d '\n' | aws secretsmanager put-secret-value \
 
 The webhook keys (>= 32 random characters) are shared with the providers. ECS refuses to
 start a task whose secret has no value, which is why the services start at zero tasks.
+
+STP and email, on a running deployment (same pattern as the MFA key below):
+1. Create the empty secrets only, e.g.
+   `terraform apply -var enable_stp=true -target='aws_secretsmanager_secret.backend["STP_LLAVE_PRIVADA_PEM"]'`
+   (and the same for `STP_CLAVE_PRIVADA_PASS` and `STP_CERTIFICADO_PEM`, or
+   `CORREO_API_KEY` with `enable_email_provider`).
+2. Put the values from files, never from the command line:
+   `aws secretsmanager put-secret-value --secret-id <arn> --secret-string file://stp_private_key`.
+3. Set the flag and the non-secret settings (`STP_URL_BASE`, `STP_EMPRESA`; `CORREO_API_URL`,
+   `CORREO_REMITENTE`) in `terraform.tfvars`, add the provider's ranges to
+   `backend_egress_cidrs`, and `terraform apply`: the backend redeploys with them. The
+   variables' validations refuse a flag without its settings, and the reverse.
 
 Rotation. `JWT_SECRET`: put a new value, `aws ecs update-service --force-new-deployment`
 (open sessions end). Webhook keys: enable `*_ANTERIOR`, copy the current key there, put
@@ -202,7 +218,9 @@ ephemeral-storage volume. Fargate gives it the ownership of the image's
 declaration it would be root:root 0755 and unwritable.
 
 Egress: the backend may reach `backend_egress_cidrs` on 443 through the NAT gateways
-(`egress_public_ips` are the source addresses providers allowlist). AWS APIs go through
+(`egress_public_ips` are the source addresses providers allowlist). Only 443: STP's
+test environment listens on 7024, so certify against it from a single-host staging
+(DEPLOYMENT.md §5.11, §10.9). AWS APIs go through
 VPC endpoints whose policies only admit principals of this account. If a provider
 cannot publish stable ranges, do not fall back to `0.0.0.0/0`: put AWS Network
 Firewall (domain allowlist with TLS SNI inspection) or an egress proxy in front of the

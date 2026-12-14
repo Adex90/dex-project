@@ -586,9 +586,11 @@ variable "app_environment" {
   }
 
   validation {
-    # Secrets go to Secrets Manager, never into tfvars or task definition environments.
-    condition     = alltrue([for k in keys(var.app_environment) : !can(regex("(SECRET|PASSWORD|TOKEN|DATABASE_URL|_FILE$|^PG)", k))])
-    error_message = "app_environment must not contain secrets, database URLs, *_FILE indirections or libpq PG* variables."
+    # Secrets go to Secrets Manager, never into tfvars or task definition environments
+    # (the STP key, its passphrase and certificate, and CORREO_API_KEY: enable_stp and
+    # enable_email_provider).
+    condition     = alltrue([for k in keys(var.app_environment) : !can(regex("(SECRET|PASSWORD|TOKEN|DATABASE_URL|_FILE$|^PG|^STP_(LLAVE|CLAVE|CERTIFICADO)_|^CORREO_API_KEY$)", k))])
+    error_message = "app_environment must not contain secrets (STP_LLAVE_PRIVADA_PEM, STP_CLAVE_PRIVADA_PASS, STP_CERTIFICADO_PEM and CORREO_API_KEY included), database URLs, *_FILE indirections or libpq PG* variables."
   }
 
   validation {
@@ -625,8 +627,40 @@ variable "enable_previous_mfa_key" {
   default     = false
 }
 
+variable "enable_stp" {
+  description = "The production SPEI participant (STP, DEPLOYMENT.md §10.9): inject STP_LLAVE_PRIVADA_PEM, STP_CLAVE_PRIVADA_PASS and STP_CERTIFICADO_PEM into the backend (secrets created empty; populate them before the next deployment), with STP_URL_BASE and STP_EMPRESA (and STP_URL_CONSULTA, if STP serves it elsewhere) in app_environment. Off: no SPEI is sent, and withdrawals, transfers and account linking answer 503."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = var.enable_stp == alltrue([for k in ["STP_URL_BASE", "STP_EMPRESA"] : contains(keys(var.app_environment), k)])
+    error_message = "enable_stp and STP_URL_BASE plus STP_EMPRESA in app_environment go together: the backend refuses to start with part of STP_*."
+  }
+
+  validation {
+    condition     = var.enable_stp || !anytrue([for k in keys(var.app_environment) : startswith(k, "STP_")])
+    error_message = "STP_* settings in app_environment need enable_stp = true: the backend refuses to start with part of STP_*."
+  }
+}
+
+variable "enable_email_provider" {
+  description = "Transactional email for password resets (DEPLOYMENT.md §10.10): inject CORREO_API_KEY into the backend (secret created empty; populate it before the next deployment), with CORREO_API_URL and CORREO_REMITENTE in app_environment. Off: password reset answers 503."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = var.enable_email_provider == alltrue([for k in ["CORREO_API_URL", "CORREO_REMITENTE"] : contains(keys(var.app_environment), k)])
+    error_message = "enable_email_provider and CORREO_API_URL plus CORREO_REMITENTE in app_environment go together: the backend refuses to start with part of CORREO_*."
+  }
+
+  validation {
+    condition     = var.enable_email_provider || !anytrue([for k in keys(var.app_environment) : startswith(k, "CORREO_")])
+    error_message = "CORREO_* settings in app_environment need enable_email_provider = true: the backend refuses to start with part of CORREO_*."
+  }
+}
+
 variable "backend_egress_cidrs" {
-  description = "IPv4 CIDR blocks the backend may reach on 443 through the NAT gateways: the SPEI and KYC providers' API ranges. Empty by default (deny): the current backend makes no outbound calls, and a compromised task cannot reach the internet. [\"0.0.0.0/0\"] opens all of it, an explicit risk decision. AWS APIs go through VPC endpoints and are not affected."
+  description = "IPv4 CIDR blocks the backend may reach on 443 through the NAT gateways: the API ranges of STP, the email provider and the KYC provider. Empty by default (deny): without enable_stp and enable_email_provider the backend makes no outbound calls, and a compromised task cannot reach the internet. [\"0.0.0.0/0\"] opens all of it, an explicit risk decision. AWS APIs go through VPC endpoints and are not affected."
   type        = list(string)
   default     = []
 

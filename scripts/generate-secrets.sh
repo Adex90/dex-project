@@ -36,6 +36,11 @@
 # 65532 (backend, migrate) for the rest. The directory is 0700. Re-running the script
 # restores those permissions on the files it keeps. The bootstrap passwords are only
 # used when the migrate job first creates those accounts.
+#
+# Credentials a provider issues are never generated or replaced: stp_private_key,
+# stp_private_key_passphrase, stp_certificate (the SPEI participant, STP) and
+# email_api_key (transactional email). A missing one is created empty, which the
+# backend reads as "not configured"; fill it in as DEPLOYMENT.md §5.4 shows.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -232,6 +237,28 @@ db_password() {
   commit "$name"
   estado[$name]=generated
 }
+
+# Provider credentials (DEPLOYMENT.md §5.4): never generated or replaced. Compose needs
+# every secret's file to exist, so a missing one is created empty ("not configured").
+# Checked before anything is generated, so a bad one stops the run with nothing changed.
+provided=(stp_private_key stp_private_key_passphrase stp_certificate email_api_key)
+for name in "${provided[@]}"; do
+  if [[ -L "$dir/$name" || ( -e "$dir/$name" && ! -f "$dir/$name" ) ]]; then
+    die "$dir/$name must be a regular file (not a link or a directory)"
+  fi
+done
+for name in "${provided[@]}"; do
+  uid_of[$name]=65532
+  files+=("$name")
+  if [[ ! -e "$dir/$name" ]]; then
+    write_secret "$name" ""
+    estado[$name]="created empty (provided by the operator; not configured)"
+  elif [[ -s "$dir/$name" ]]; then
+    estado[$name]="kept (provided by the operator)"
+  else
+    estado[$name]="empty (not configured)"
+  fi
+done
 
 db_password postgres_password "$superuser" superuser
 db_password db_owner_password "$owner_user" owner

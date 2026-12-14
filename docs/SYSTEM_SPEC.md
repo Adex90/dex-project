@@ -8,9 +8,16 @@
 
 The PR is mergeable (`clean`), has no reviews or review comments, and is not merged.
 
+**Revision (2026-12-14), branch `feat/prod-stp-and-gold-vault`.** This branch adds three things:
+- migration `0035` (the RFC or CURP on the CEP);
+- the production STP gateway;
+- the transactional email provider.
+
+They close launch blockers 1 and 57 and residual risk 58. The sections that describe them were updated: §1.1, §1.2, §2 (recounted on a database migrated through `0035`), §3.2, §5.3, §5.4 (this branch's test counts) and §6. The CI paragraph above still describes the audit of PR #45.
+
 **Sources.**
 - The code: `migrations/`, `backend/`, `frontend/`, `terraform/`, `docker-compose.yml` and `.github/workflows/`.
-- The PostgreSQL catalog of a database freshly migrated through `0034`.
+- The PostgreSQL catalog of a database freshly migrated through `0034` (and, for the revision, through `0035`).
 - `README.md`, `DEPLOYMENT.md` and `docs/FRONTEND_ROADMAP.md`.
 
 Nothing in the repository was changed for this document. The monorepo also hosts the separate StrawberrySwap project (`strawberryswap/`). It appears here only where it shares the CI pipeline.
@@ -40,11 +47,11 @@ Nothing in the repository was changed for this document. The monorepo also hosts
 |---|---|
 | **PostgreSQL** | **16**. Compose: `postgres:16.15-alpine` pinned by digest (`sha256:0cefaabd…`). AWS: RDS PostgreSQL `16` (minor upgrades automatic), Multi-AZ, `db.m7g.large`, 100 → 1000 GB autoscaling, 35-day point-in-time recovery, reached through RDS Proxy over TLS. CI: `postgres:16` service containers. |
 | **Rust backend** | Crate `synthetic-capital-backend` 0.1.0, edition 2021, MSRV `1.80`. CI toolchain `1.97`. Docker builder `rust:1.97.1-slim-trixie`, runtime `gcr.io/distroless/cc-debian13:nonroot` (uid 65532). About 44.9 k lines in `src/`. |
-| Rust crates (from `Cargo.lock`) | axum 0.8.9 (`macros`, `ws`) · hyper 1.12.0 and hyper-util 0.1 (own HTTP/1.1 server) · tokio 1.54.1 · tower 0.5 and tower-http 0.6.11 · tower_governor 0.8.0 and governor 0.10.4 (GCRA) · sqlx 0.8.6 (postgres, rustls, migrate, uuid, chrono, rust_decimal, json) · **rust_decimal 1.43.0** (`serde-with-str`) · serde 1.0.230 and serde_json (`raw_value`) · jsonwebtoken 9.3.1 (HS256) · argon2 0.5.3 · totp-rs 5.7.2 · aes-gcm 0.10.3 · ring 0.17.14 · sha2 0.10.9 · hmac 0.12.1 · subtle 2 · zeroize 1 · pdf-writer 0.15.0 · qrcodegen 1 · chrono 0.4.45 · uuid 1.28.0 · unicode-normalization 0.1. Dev only: tokio-tungstenite 0.29. |
+| Rust crates (from `Cargo.lock`) | axum 0.8.9 (`macros`, `ws`) · hyper 1.12.0 and hyper-util 0.1 (own HTTP/1.1 server, and the outbound HTTPS client) · rustls 0.23.46 and tokio-rustls 0.26.6 (ring, TLS 1.2 and 1.3) with webpki-roots 1.0.11 (Mozilla's roots in the binary) · pkcs8 0.10.2 (the encrypted STP key: PBES2, PBKDF2 with AES or 3DES) · tokio 1.54.1 · tower 0.5 and tower-http 0.6.11 · tower_governor 0.8.0 and governor 0.10.4 (GCRA) · sqlx 0.8.6 (postgres, rustls, migrate, uuid, chrono, rust_decimal, json) · **rust_decimal 1.43.0** (`serde-with-str`) · serde 1.0.230 and serde_json (`raw_value`) · jsonwebtoken 9.3.1 (HS256) · argon2 0.5.3 · totp-rs 5.7.2 · aes-gcm 0.10.3 · ring 0.17.14 · sha2 0.10.9 · hmac 0.12.1 · subtle 2 · zeroize 1 · pdf-writer 0.15.0 · qrcodegen 1 · chrono 0.4.45 · uuid 1.28.0 · unicode-normalization 0.1. Dev only: tokio-tungstenite 0.29. |
 | **Next.js frontend** | next **15.5.29** (App Router) · react and react-dom 19.3.0 · zustand 5.0.15 · typescript 5.9.3 · tailwindcss and @tailwindcss/postcss 4.3.3 · eslint 9.39.5 and eslint-config-next 15.5.29 · lucide-react 1.55.0 · geist 1.7.2. `overrides`: postcss 8.5.30. Node `>=22.18`. Unit tests run on `node --test` with native type stripping. Build image `node:22.23.4-trixie-slim`, runtime `gcr.io/distroless/nodejs22-debian13:nonroot`. |
 | **docker-compose.yml** (single hardened host) | Services: `db` (postgres 16.15-alpine), the one-shot `migrate` job, `backend`, `frontend`, `nginx` (1.30.7-alpine, digest-pinned). Only nginx publishes ports (80 and 443). Internal networks: `web`, `api`, `data`, and `egress` (internal by default). Containers are read-only, `cap_drop: ALL`, `no-new-privileges`, non-root (uids 65532, 70 and 101), with CPU, memory and PID limits. Secrets are files read through `NAME_FILE`. |
 | **Terraform** (AWS reference) | `required_version >= 1.10.0` (CI uses 1.16.7). Providers: hashicorp/aws `~> 6.70`, random `~> 3.7`, http `~> 3.5`. Files: `vpc`, `rds`, `ecs` (Fargate), `alb` (TLS 1.3 policy), `waf`, `kms` (customer keys, yearly rotation), `ecr`, `secrets`, `logs`, `bastion` (Session Manager only), `security_groups`. Region `mx-central-1`. |
-| **CI** (GitHub Actions) | `ci.yml` has 15 jobs, including a 29-way SQL-suite matrix and a 2-way Docker matrix, gated by `ci-ok`. `security.yml` has 4 jobs: lockfiles, third-party image list, a per-image matrix, and `security-ok`. Pins: Trivy v0.76.0, tflint v0.64.0, Terraform 1.16.7, hadolint v2.14.0, shellcheck v0.11.0, actionlint 1.7.12 and cargo-audit 0.22.2. The last four are downloads checked against a pinned SHA-256. Playwright 1.56.1 is pinned in `.github/e2e-tools`. Actions used: checkout@v7, setup-node@v7, upload-artifact@v7, docker/build-push-action@v7, trivy-action@v0.36.0. StrawberrySwap jobs (Foundry v1.7.1, three Rust crates, Python, Go) run in the same workflow. |
+| **CI** (GitHub Actions) | `ci.yml` has 15 jobs, including a 30-way SQL-suite matrix (29 at `2d3f465`) and a 2-way Docker matrix, gated by `ci-ok`. `security.yml` has 4 jobs: lockfiles, third-party image list, a per-image matrix, and `security-ok`. Pins: Trivy v0.76.0, tflint v0.64.0, Terraform 1.16.7, hadolint v2.14.0, shellcheck v0.11.0, actionlint 1.7.12 and cargo-audit 0.22.2. The last four are downloads checked against a pinned SHA-256. Playwright 1.56.1 is pinned in `.github/e2e-tools`. Actions used: checkout@v7, setup-node@v7, upload-artifact@v7, docker/build-push-action@v7, trivy-action@v0.36.0. StrawberrySwap jobs (Foundry v1.7.1, three Rust crates, Python, Go) run in the same workflow. |
 
 ### 1.2 Core architectural rules
 
@@ -68,8 +75,8 @@ Nothing in the repository was changed for this document. The monorepo also hosts
 3. **Fail-closed gates outside `MODO_DEMO`.** Each simulator works only with `MODO_DEMO=true`. Without it:
    - `POST /ifpe/depositos/simulados` answers 404.
    - The biometric provider is `ProveedorNoConfigurado`: onboarding answers 503, and the database refuses simulated results.
-   - Password-reset email is neither sent nor logged.
-   - Linking a bank account answers 503 `VINCULACION_NO_DISPONIBLE` before any write unless a real gateway and operating account are configured. The database refuses `VERIFICADA` from the simulated gateway (`SC_VERIFICACION_CLABE_SIMULADA`) and withdrawals to demo accounts.
+   - Without `CORREO_*`, password reset answers 503 `CORREO_NO_DISPONIBLE` for every address, before the account lookup. The simulated mailbox exists only in demo mode.
+   - Without `STP_*` there is no SPEI gateway. Withdrawals and `/spei/transfer` answer 503 `SPEI_NO_DISPONIBLE`, and linking a bank account answers 503 `VINCULACION_NO_DISPONIBLE`, before any write; the dispatcher does not run. The database refuses `VERIFICADA` from the simulated gateway (`SC_VERIFICACION_CLABE_SIMULADA`) and withdrawals to demo accounts.
    - Simulated-price assets are neither listed, quoted nor traded.
    - A simulated FX rate is not operable; a conversion needs an `ORACULO` quote.
    - Demo compliance officers are never bootstrapped.
@@ -79,7 +86,8 @@ Nothing in the repository was changed for this document. The monorepo also hosts
    - weak or sample `JWT_SECRET` values (fewer than 32 characters, example values, or too little variety);
    - a missing `MFA_CLAVE_CIFRADO`;
    - a WebAuthn RP ID or origin that does not match;
-   - both `NAME` and `NAME_FILE` set.
+   - both `NAME` and `NAME_FILE` set;
+   - an incomplete `STP_*` or `CORREO_*`, either with `MODO_DEMO`, an `http://` URL, an STP key that does not decrypt or match its certificate, a non-STP `CLABE_PREFIJO` or operating account with STP, STP without the webhook secret, and email with an `http://` `FRONTEND_ORIGIN`.
 4. **The database is the final arbiter.** The rules live in triggers, deferred constraint triggers, CHECKs, per-role grants and RLS. The backend checks them again.
    - Every business transaction starts with `SET LOCAL ROLE <sc_role>` in `db.rs`. A test enforces that `db.rs` is the only caller of `pool.begin()`.
    - The application login `sc_app` is `NOINHERIT` and has no privileges of its own.
@@ -92,12 +100,12 @@ Nothing in the repository was changed for this document. The monorepo also hosts
 
 ---
 
-## 2. Database Architecture (Migrations `0001`–`0034`)
+## 2. Database Architecture (Migrations `0001`–`0035`)
 
 **Size:**
-- 34 sqlx migrations (`0001` is approved and immutable).
+- 35 sqlx migrations (`0001` is approved and immutable).
 - 98 tables and 7 views in 5 business schemas, plus `nucleo` (shared functions only) and `public._sqlx_migrations`.
-- 330 user triggers.
+- 331 user triggers (330 through `0034`; `0035` adds one).
 - 98 RLS policies on 38 tables.
 - 208 distinct `SC_*` error codes.
 
@@ -139,6 +147,7 @@ Nothing in the repository was changed for this document. The monorepo also hosts
 | 0032 | Operations console: the immutable staff trail on clarifications (`ifpe.aclaraciones_pasos`) and a neutral KYC rejection reason. |
 | 0033 | The complete client-text rule (risk 56) and ISR withholding on mutuum interest (`sofom.isr_retenido`, `sofom.v_isr_por_enterar`; risk 31). |
 | 0034 | CLABE verification by a 1-cent SPEI and the CEP's holder (`ifpe.verificaciones_clabe`), the activation rule, audit events. |
+| 0035 | The RFC or CURP on the CEP (risk 58): `verificaciones_clabe.rfc_curp_devuelto`, the rule `ifpe.rfc_curp_coincide` (the same in Rust), `VERIFICADA` needs the name and the RFC or CURP, and the linked account's trigger checks it again. |
 
 ### 2.2 Schemas and core tables
 
@@ -238,7 +247,7 @@ Nothing in the repository was changed for this document. The monorepo also hosts
   - cuts: `SC_CORTE_INVALIDO`, `SC_CORTE_INCOMPLETO`;
   - client and AML: `SC_OPERACION_NO_DISPONIBLE`, `SC_CUENTA_CONGELADA`, `SC_KYC_NO_VERIFICADO`, `SC_AML_AUTORESOLUCION`;
   - authentication: `SC_STEP_UP_REQUERIDO`, `SC_SOLO_CLIENTES`;
-  - CLABE verification: `SC_VERIFICACION_CLABE_SIMULADA`, `SC_CUENTA_VINCULADA_PROPIA`;
+  - CLABE verification: `SC_VERIFICACION_CLABE_SIMULADA`, `SC_VERIFICACION_CLABE_TITULAR`, `SC_CUENTA_VINCULADA_PROPIA`, `SC_CUENTA_VINCULADA_VERIFICACION`;
   - market and tax: `SC_MERCADO_CERRADO`, `SC_ISR_TASA_NO_PUBLICADA`.
 
 ---
@@ -269,20 +278,21 @@ Nothing in the repository was changed for this document. The monorepo also hosts
 
 | Module | Responsibility |
 |---|---|
-| `main.rs`, `cli.rs`, `servidor.rs`, `config.rs`, `state.rs`, `bootstrap.rs` | Entry point, subcommands, HTTP server, `*_FILE`-aware configuration with fail-closed validation, shared state (pool, JWT keys, TOTP cipher, mailbox, cut cache, SPEI gateway, biometric provider, vault hub), bootstrap |
+| `main.rs`, `cli.rs`, `servidor.rs`, `config.rs`, `state.rs`, `bootstrap.rs` | Entry point, subcommands, HTTP server, `*_FILE`-aware configuration with fail-closed validation, shared state (pool, JWT keys, TOTP cipher, email provider, cut cache, SPEI gateway, biometric provider, vault hub), bootstrap |
+| `https.rs` | The outbound HTTPS client (hyper + rustls, Mozilla's roots, optional client certificate): it tells "not sent" from "unknown outcome", logs no body or header value, and has an in-memory transport for tests |
 | `db.rs` | Role-scoped transactions (`SET LOCAL ROLE`); the only caller of `begin()` |
 | `dinero.rs`, `error.rs` | Exact decimal parsing and formatting; the error envelope and `SC_*` → HTTP mapping |
 | `ledger/` (`hash.rs`) | IFPE engine and the independent SHA-256 chain verifier |
 | `crypto/` (`merkle.rs`, `cifrado.rs`, `scram.rs`) | Merkle sum trees (`SC-POR-v1`), AES-256-GCM with owner-bound additional data, the SCRAM verifier |
 | `reserva.rs` | Reserve cuts (cash, per-asset and USD trees), inclusion proofs, verification, cut cache |
 | `sofom/` (`puente`, `credito`, `tasas`, `isr`) | IFPE → mutuum bridge, loans, collections, write-offs, rates, maturity settlement with ISR withholding |
-| `spei/` (`clabe`, `firma`, `inbound`, `outbound`, `pasarela`) | CLABE validation, HMAC-signed webhooks, inbound crediting, the outbound dispatcher, the `Pasarela` trait (STP-shaped `PasarelaSimulada` today) |
+| `spei/` (`clabe`, `firma`, `inbound`, `outbound`, `pasarela`, `stp`, `participantes`) | CLABE validation, HMAC-signed webhooks, inbound crediting, the outbound dispatcher, the `Pasarela` trait: `PasarelaStp` (registraOrden and consultaOrden signed with RSA-SHA256 over mutual TLS), `PasarelaSimulada` (`MODO_DEMO` only) or `PasarelaNoConfigurada`; the SPEI participant catalog (from the `clabe` package STP's SDK uses) |
 | `kyc/` (`curp`, `rfc`, `ine`, `biometria`, `verificacion`, `dictamen`, `expediente`, `beneficiarios`, `perfil_inversionista`, `texto`) | CURP, RFC, INE and MRZ validation, the biometric provider, verdicts, the file, beneficiaries, investor profile, NFC text |
-| `auth/` (`jwt`, `password`, `mfa`, `sesiones`, `step_up`, `webauthn`, `cbor`, `llaves`, `recuperacion`, `restablecimiento`, `seguridad`, `correo`) | JWT (HS256), Argon2 on a bounded pool, TOTP, sessions, step-up, WebAuthn with `ring` and a strict CBOR reader, passkeys, recovery codes, password reset, security log, mailbox |
+| `auth/` (`jwt`, `password`, `mfa`, `sesiones`, `step_up`, `webauthn`, `cbor`, `llaves`, `recuperacion`, `restablecimiento`, `seguridad`, `correo`) | JWT (HS256), Argon2 on a bounded pool, TOTP, sessions, step-up, WebAuthn with `ring` and a strict CBOR reader, passkeys, recovery codes, password reset, security log, the `ProveedorCorreo` trait (`CorreoHttp` over HTTPS, `CorreoSimulado` in demo mode, `CorreoNoConfigurado`) |
 | `aml/` (`evaluacion`, `monitoreo`, `oficial`, `consultas`, `modelos`) and `pld.rs` | Real-time rule evaluation on every money channel, the batch monitor, officer actions with four-eyes, the console queries, the KYC and blocked-persons gate |
 | `mercado/` (`orden`, `pendiente`, `planes`, `alertas`, `seguimiento`, `historial`, `historial_ordenes`, `eventos`, `calculo`) | Orders, the limit and stop trigger engine, savings plans, price alerts, watchlist, price history, order history, corporate calendar |
 | `divisas/` (`calculo`) | USD/MXN quotes and conversions |
-| `patrimonio/` (`vinculadas`, `verificacion`, `transferencias`, `aclaraciones`, `actividad`, `documentos`, `impuestos`, `pdf`) | Linked accounts and the 1-cent CLABE check, the SPEI tracker, clarifications, the activity feed, documents, the Tax Center and its PDFs |
+| `patrimonio/` (`vinculadas`, `verificacion`, `transferencias`, `aclaraciones`, `actividad`, `documentos`, `impuestos`, `pdf`) | Linked accounts and the 1-cent CLABE check (holder name and, since `0035`, RFC or CURP), the SPEI tracker, clarifications, the activity feed, documents, the Tax Center and its PDFs |
 | `pdf.rs` | Deterministic server PDFs on `pdf-writer` (the 14 standard fonts) |
 | `boveda/` (`central`, `socket`, `consulta`, `modelos`) | Vault snapshot, `LISTEN sc_boveda` fan-out, the WebSocket |
 | `notificaciones.rs` | Notification Center |
@@ -457,10 +467,10 @@ Every sign-in, failure, lockout, enrollment, step-up, passkey or code change and
 - **Network.**
   - The database sits in private subnets with no route out (AWS) or on an internal `data` network (single host).
   - There is **no inbound administrative port**: DBAs use SSM Session Manager port forwarding to a bastion with no ingress, no key pair and no sshd.
-  - Backend egress is limited to `backend_egress_cidrs`, which is empty by default.
+  - Backend egress is limited to `backend_egress_cidrs`, which is empty by default. STP and the email provider are its only outbound HTTPS destinations; the client offers no HTTP proxy setting.
   - The edge runs TLS 1.3, HSTS and a strict CSP, behind WAF or nginx rate limits.
 - **Containers.** Distroless, non-root (uid 65532), read-only root filesystem, all capabilities dropped. On AWS there is no task role and no public IP.
-- **Secrets.** No secret is in code, images or plain environment variables: AWS Secrets Manager with customer KMS keys, or Docker secrets files (0400) read through `NAME_FILE`.
+- **Secrets.** No secret is in code, images or plain environment variables: AWS Secrets Manager with customer KMS keys, or Docker secrets files (0400) read through `NAME_FILE`. That includes the STP key, its passphrase and certificate and the email API key (`enable_stp`, `enable_email_provider`); `app_environment` refuses their names.
 - **Supply chain.**
   - `cargo audit` denies vulnerable, unsound and yanked crates, with 2 documented exceptions that are never compiled.
   - `npm audit` has no runtime exceptions.
@@ -491,9 +501,9 @@ Local validation ran on a fresh stack with Playwright 1.56.1: smoke 523/523 and 
 
 | # | Blocker | State today | To close |
 |---|---|---|---|
-| 1 | **Password-reset email is simulated** | The flow is complete; outside `MODO_DEMO` the link is neither sent nor logged | Integrate an email provider in the residency region (`auth/correo.rs`) |
+| 1 | **Closed in code:** password-reset email | `CorreoHttp` sends the link over HTTPS (Resend's contract); without `CORREO_*`, 503 `CORREO_NO_DISPONIBLE` | Configure a provider that meets the residency requirement, verify the sending domain, send the go-live test (`DEPLOYMENT.md` §10.10) |
 | 23 | **Agreements shown as summaries** | No full legal text is served, and there is no signed copy | Publish the versioned full texts and a downloadable signed copy |
-| 57 | **SPEI participant client not integrated** | Only the STP-shaped simulated gateway; linking fails closed (503), so clients cannot withdraw | Implement STP behind `Pasarela`: RSA-signed orders, status queries, the CEP holder, webhooks mapped to `/spei/webhook/{estado,cep}`. Certify it on STP's test environment, and keep third-party payments off until then. |
+| 57 | **Closed in code:** the SPEI participant | `PasarelaStp`: RSA-signed `registraOrden` and `consultaOrden` over mutual TLS, the 34 states mapped conservatively; the CEP through the signed webhooks from the institution's relay (60); without `STP_*`, 503 | Certify on STP's test environment, configure production, build the relay; keep third-party payments off until the treasury approves them (`DEPLOYMENT.md` §10.9) |
 | 25 | **Before the market trades for real:** no custody attestation | Positions are committed in each cut, but the underlying assets are not attested | Publish a custodian attestation per asset and compare it with each root's total |
 
 ### 6.2 Open residual risks (by theme)
@@ -522,7 +532,8 @@ Local validation ran on a fresh stack with Playwright 1.56.1: smoke 523/523 and 
   - RLS keyed on a transaction-local setting (21);
   - two audit exceptions, which retire with sqlx 0.9; the SQLite one expires 2027-02-10 (22);
   - unbounded `kyc.sesiones` retention (26);
-  - `terraform plan` and `apply` never ran: no AWS credentials, though the code passes `validate`, checkov, Trivy and tflint.
+  - `terraform plan` and `apply` never ran: no AWS credentials, though the code passes `validate`, checkov, Trivy and tflint;
+  - on AWS the backend's egress opens 443 only, so STP's test environment (port 7024) is reached from a single-host staging.
 - **Product and operations:**
   - statements are derived on every read (28);
   - no market calendar for savings plans (37);
@@ -530,12 +541,12 @@ Local validation ran on a fresh stack with Playwright 1.56.1: smoke 523/523 and 
   - missed plan periods leave no skipped record (39);
   - prices are not streamed (41);
   - full-history scans in the order history and the alert pass (42), and in the activity totals (52);
-  - the backend does not fetch the CEP (43);
+  - the backend does not fetch the CEP (43); the cents' CEP comes through the institution's relay, which also forwards STP's notifications (60);
   - clarification notes and rejection reasons are free text (44);
   - no 45-day reminders for clarifications (45);
   - no clarification for a deposit that never arrived (46);
   - the corporate calendar is kept by hand (54);
-  - CLABE confirmation compares names, not the RFC or CURP (58);
+  - a namesake still links where the bank reports no RFC or CURP on the CEP (58, otherwise closed by `0035`);
   - the operating account's cents are reconciled outside the ledger (59).
 - **Tax and legal:**
   - PDFs are unsigned and nothing is a CFDI: PAdES and e.firma are needed (29);
@@ -550,7 +561,7 @@ Local validation ran on a fresh stack with Playwright 1.56.1: smoke 523/523 and 
   - `SC-PERFIL-v1` is not approved by compliance (51);
   - **USD custody runs on a simulated rate without Banco de México authorization** (53; closed in production).
 
-**Closed:** 31 (ISR withholding, 0033) and 56 (the complete client-text rule, 0033).
+**Closed:** 31 (ISR withholding, 0033), 56 (the complete client-text rule, 0033), 1 (transactional email), 57 (the STP gateway) and 58 where the bank reports the RFC or CURP (0035).
 
 ### 6.3 External and legal prerequisites before operating with real money
 
@@ -560,9 +571,9 @@ Local validation ran on a fresh stack with Playwright 1.56.1: smoke 523/523 and 
   - The Ley Fintech bars an IFPE from paying interest on e-money, so any yield needs a permitted structure (a SOFOM contract, a fund, or a banking licence).
   - Foreign-currency operations need Banco de México's authorization (53).
 - **Provider contracts** (§2.2):
-  - the SPEI participant (STP), including address ranges, HMAC procedure and CEP-holder reporting;
+  - the SPEI participant (STP): the company, its signing key and certificate, address ranges, and the relay that forwards its notifications and each cent's CEP signed with HMAC;
   - a certified biometric KYC provider;
-  - an email provider;
+  - an email provider, with a sending domain verified by SPF, DKIM and DMARC;
   - a USD rate feed (Banxico FIX or a liquidity provider);
   - a PAC for CFDI;
   - custodians for attestations;

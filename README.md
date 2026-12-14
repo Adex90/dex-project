@@ -154,13 +154,31 @@ IFPE vault and its custody reserve; the SOFOM never sees it.
   as its replacement (`reemplaza_a`). Provider-reported credits cannot be
   voided.
 
-`backend/src/spei/pasarela.rs` defines the gateway interface. The simulated
-gateway reproduces STP's behaviour, including duplicate rejections on resend
-and delayed status queries. A production STP client (RSA-signed orders,
-participant catalog) plugs in there. The same interface carries the 1-cent
-check that links a client's bank account and reports its CEP holder
-(`titular_cep`); until the production client is plugged in, that linking
-answers 503 outside `MODO_DEMO` ("Linked accounts and withdrawals").
+`backend/src/spei/pasarela.rs` defines the gateway interface, with three
+implementations that `AppState::nuevo` chooses at startup:
+
+- **STP** (`backend/src/spei/stp.rs`), when `STP_*` is complete: orders
+  registered with `registraOrden` and followed with `consultaOrden`, each
+  signed with the company's RSA key (PKCS#1 v1.5, SHA-256) over STP's
+  pipe-delimited "cadena original", over HTTPS with the company's client
+  certificate (mutual TLS, hyper + rustls). Only a validation error STP
+  documents is a rejection the dispatcher refunds; anything else (a
+  duplicate, an HTTP error, no answer) is an unknown outcome that is queried
+  again, never refunded. STP's 34 order states map conservatively: settled
+  (LQ, TLQ), returned (D, TD), cancelled (CN, CL, CA, RA, RL, RB, EL, TCL),
+  in progress for every other one ("to be returned", XD, included).
+- **The simulated gateway**, only with `MODO_DEMO`. It reproduces STP's
+  behaviour, including duplicate rejections on resend and delayed status
+  queries, and moves no money.
+- **None** (`PasarelaNoConfigurada`) outside `MODO_DEMO` without `STP_*`:
+  nothing can be sent. The dispatchers do not run, and withdrawals,
+  `POST /spei/transfer` and linking answer 503 (`SPEI_NO_DISPONIBLE`,
+  `VINCULACION_NO_DISPONIBLE`) before anything is written.
+
+The same interface carries the 1-cent check that links a client's bank
+account and reports its CEP holder (`titular_cep`; with STP, the CEP comes
+through the signed webhooks: "Linked accounts and withdrawals").
+DEPLOYMENT.md §10.9 covers STP's configuration.
 
 ## Digital onboarding and biometric KYC (migrations `0006` and `0017`)
 
@@ -581,9 +599,14 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
     apart send no new email.
   - `POST /api/v1/auth/password/reset` sets the new password, unlocks the
     account and **revokes every session**. Two-step verification stays on.
-  - Email is simulated: with `MODO_DEMO` the link is logged (`target:
-    "correo"`); otherwise nothing is sent or logged, and production needs an
-    email provider (DEPLOYMENT.md).
+  - The email goes through a transactional email provider over HTTPS
+    (`CORREO_API_URL`, `CORREO_API_KEY_FILE`, `CORREO_REMITENTE`; Resend's
+    sending contract, DEPLOYMENT.md §10.10), sent in the background so the
+    202 takes as long whether or not the account exists. With `MODO_DEMO`
+    the email goes to an in-memory mailbox for the tests, and nothing is
+    sent. Outside `MODO_DEMO` without a provider, `forgot` answers 503
+    `CORREO_NO_DISPONIBLE` for every address alike. The token is never
+    logged, by either.
 - **Sessions.** Staff sessions last `JWT_TTL_PERSONAL_MINUTOS` (default 30).
   Turning on two-step verification or resetting the password revokes every
   other session. Since migration `0019` each session is a row of its own
@@ -1414,7 +1437,7 @@ nothing they show is sent to the backend.
   counter against the exact accrual as it ticks, the card's states, and the tab
   on a phone.
 
-## Linked accounts and withdrawals (migrations `0016` and `0034`)
+## Linked accounts and withdrawals (migrations `0016`, `0034` and `0035`)
 
 The fiat off-ramp. Money leaves the vault only to a bank account in the
 client's own name: the AML whitelist. Clients link those accounts
@@ -1432,7 +1455,8 @@ themselves, and the bank confirms the holder with a 1-cent SPEI transfer
     name cannot share a withdrawal account;
   - since `0034`, the bank's confirmation: an account with origin
     `VERIFICACION` comes only from a `VERIFICADA` verification of the same
-    client and CLABE whose CEP holder is the client, and a client has at
+    client and CLABE whose CEP holder is the client (since `0035`, also
+    their RFC or CURP when the bank reports one), and a client has at
     most 3 active. An account with origin `DEMO` (no verification) is
     linked only with `MODO_DEMO`, and a withdrawal to one leaves only with
     `MODO_DEMO`.
@@ -1477,22 +1501,37 @@ themselves, and the bank confirms the holder with a 1-cent SPEI transfer
      gateway, as it does withdrawals, and queries it until it settles, comes
      back or is cancelled.
   3. **The holder.** Once the cent settles, the receiving bank names the
-     account's holder: the beneficiary on Banxico's CEP, from the gateway
-     (`Pasarela::titular_cep`) or the provider's signed webhooks:
-     - `POST /api/v1/spei/webhook/estado` with `nombreBeneficiario`;
-     - `POST /api/v1/spei/webhook/cep`: `claveRastreo` and
-       `nombreBeneficiario`; `cuentaBeneficiario` and `monto`, if present,
-       must be the cent's (else 422 `CEP_INCONSISTENTE`, and nothing
-       changes).
+     account's holder: the beneficiary on Banxico's CEP, and sometimes their
+     RFC or CURP, from the gateway (`Pasarela::titular_cep`) or the
+     provider's signed webhooks:
+     - `POST /api/v1/spei/webhook/estado` with `nombreBeneficiario` and
+       `rfcCurpBeneficiario` (the state as a word, or as one of STP's 34
+       codes in any case: in-flight codes are acknowledged without a
+       change, an unknown one is 400);
+     - `POST /api/v1/spei/webhook/cep`: `claveRastreo`,
+       `nombreBeneficiario` and, if the bank reports it,
+       `rfcCurpBeneficiario` (`ND` or empty: not reported);
+       `cuentaBeneficiario` and `monto`, if present, must be the cent's
+       (else 422 `CEP_INCONSISTENTE`, and nothing changes).
 
      `ifpe.titular_coincide` compares the holder with the KYC name by
      `0016`'s rule, and a name cut at SPEI's 40 characters matches the start
-     of the client's:
-     - the client's name: `VERIFICADA`, and the database links the account
-       (origin `VERIFICACION`) in the same transaction;
-     - another name: `RECHAZADA_TITULAR`;
-     - a cent the bank refused or returned, or with no CEP within
-       `SPEI_VERIFICACION_ESPERA_HORAS` (48 by default): `FALLIDA`.
+     of the client's. Since `0035`, an RFC or CURP the bank reports is
+     normalized (capitals, no spaces or hyphens) and must be the client's
+     too (`ifpe.rfc_curp_coincide`, the same rule in Rust and the database,
+     which both decide and must agree): an 18-character CURP, a 12- or
+     13-character RFC, or an RFC without its homoclave that starts the
+     client's; a generic SAT RFC (`XAXX010101000`, `XEXX010101000`) does
+     not decide:
+     - the client's name (and RFC or CURP, if reported): `VERIFICADA`, and
+       the database links the account (origin `VERIFICACION`) in the same
+       transaction;
+     - another name, or the client's name with someone else's RFC or CURP
+       (a namesake): `RECHAZADA_TITULAR`;
+     - a cent the bank refused or returned, with no CEP within
+       `SPEI_VERIFICACION_ESPERA_HORAS` (48 by default), or with an RFC or
+       CURP that is neither (the notification is also kept in quarantine,
+       without the value in its reason): `FALLIDA`.
 
      If the holder matches but the account can no longer be linked (the
      client can no longer operate, the CLABE was linked meanwhile, or the
@@ -1510,25 +1549,27 @@ themselves, and the bank confirms the holder with a 1-cent SPEI transfer
   `CUENTA_VINCULADA`, `CLABE_VERIFICACION_RECHAZADA` and
   `CUENTA_VINCULADA_RETIRADA`, each with the CLABE's last four digits. The
   client reads its verifications' status and dates (RLS and column grants),
-  never the name the bank reported or the reason a verification failed. A
+  never the name, RFC or CURP the bank reported or the reason a
+  verification failed; none of them is logged either. A
   frozen client links like anyone (the cent moves none of their money);
   their withdrawals still get the neutral refusal.
 - **When linking is available** (`linking_available`): with the operating
-  account set **and** either `MODO_DEMO` or a gateway other than the
-  simulated one. Otherwise `POST /link` answers 503
+  account set **and** either `MODO_DEMO` or a gateway that sends money (STP,
+  "SPEI" above). Otherwise `POST /link` answers 503
   `VINCULACION_NO_DISPONIBLE` before anything is written, and the accounts
-  already linked keep working. The backend ships only the simulated gateway
-  ("SPEI" above), so outside `MODO_DEMO` linking waits for the production
-  SPEI participant's client. It fails closed, like the biometric provider:
-  the database also refuses a verification by the simulated gateway
-  outside `MODO_DEMO` (`SC_VERIFICACION_CLABE_SIMULADA`). DEPLOYMENT.md
-  §6.2 covers the operating account and the rollout.
+  already linked keep working. It fails closed, like the biometric
+  provider: the database also refuses a verification by the simulated
+  gateway outside `MODO_DEMO` (`SC_VERIFICACION_CLABE_SIMULADA`).
+  DEPLOYMENT.md §6.2 and §6.3 cover the operating account and the rollout,
+  §10.9 STP.
 - **Demo mode.** Without `SPEI_VERIFICACION_*`, `MODO_DEMO` uses a demo
   operating account. The simulated gateway settles the cent and reports the
-  client's KYC name as the holder, except for an account number whose last
-  four digits (before the check digit) are `0000`, where the cent comes
-  back (no such account: not verified), or `9999`, where another holder is
-  reported (not in your name).
+  client's KYC name as the holder, with no RFC, except for an account
+  number whose last four digits (before the check digit) are `0000`, where
+  the cent comes back (no such account: not verified), `9999`, where
+  another holder is reported (not in your name), or `8888`, where a
+  namesake is reported: the client's name with another RFC (not in your
+  name either).
 - **`GET /api/v1/wealth/linked-accounts`** (client):
   `{"accounts": [{"id", "bank_code", "bank_name", "clabe_last4", "holder_name", "linked_at", "source": "verified" | "demo"}], "verifications": [{"id", "bank_code", "bank_name", "clabe_last4", "status": "sending" | "verifying" | "verified" | "name_mismatch" | "failed", "requested_at", "completed_at", "linked_account_id"}], "limits": {"max_accounts", "attempts_per_day", "attempts_left"}, "linking_available"}`.
   The full CLABE never leaves the API. The verifications listed are those
@@ -1581,12 +1622,14 @@ themselves, and the bank confirms the holder with a 1-cent SPEI transfer
   - `lib/linked-accounts.ts` validates every answer, and
     `store/linked-accounts.ts` keeps only the latest one.
 - Tests:
-  - `tests/db/0016_cuentas_vinculadas.sql` and
-    `tests/db/0034_verificacion_clabe.sql` (database rules);
+  - `tests/db/0016_cuentas_vinculadas.sql`,
+    `tests/db/0034_verificacion_clabe.sql` and
+    `tests/db/0035_stp_cep_rfc.sql` (database rules);
   - `backend/tests/patrimonio.rs` (API, whitelist, AML ordering, KYC,
     available vs. held cash, idempotency);
   - `backend/tests/vinculacion.rs` (linking: the checks and limits, the
-    cent, the holder through the gateway and the webhooks, the deadline,
+    cent, the holder and its RFC or CURP through the gateway and the
+    webhooks, namesakes, the Rust and SQL rules agreeing, the deadline,
     retirement, failing closed);
   - the WebSocket push in `backend/tests/boveda.rs`;
   - `frontend/src/lib/withdrawal.test.ts`, `lib/linked-accounts.test.ts`,
@@ -1596,9 +1639,10 @@ themselves, and the bank confirms the holder with a 1-cent SPEI transfer
     returned cent, from Withdraw, the limit, unlinking and the security
     log, on a desktop and a phone) and `frontend/e2e/aml.mjs` (a frozen
     client links with no tip-off).
-- Left: the production SPEI participant's client (STP) behind
-  `backend/src/spei/pasarela.rs`. Until it is plugged in, linking fails
-  closed outside `MODO_DEMO` (DEPLOYMENT.md §12, item 57).
+- Left: certifying on STP's test environment, the relay that forwards
+  STP's notifications and each cent's CEP (DEPLOYMENT.md §10.9; §12, item
+  60), and a reviewed path for a bank that reports the holder's name in
+  another format (item 58).
 
 ## SPEI tracker and clarifications (migrations `0025` and `0026`)
 
