@@ -30,7 +30,7 @@
 # The process writes nothing to disk: run it with a read-only root filesystem.
 
 # --------------------------------------------------------------------------
-FROM docker.io/library/rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS audit
+FROM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS audit
 
 # cargo-audit itself, pinned and built from its own lockfile (cached layer).
 RUN --mount=type=secret,id=extra_ca,required=false \
@@ -61,7 +61,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     touch /audit.ok
 
 # --------------------------------------------------------------------------
-FROM docker.io/library/rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS builder
+FROM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
 
 # Release profile for the image: fat LTO, one codegen unit, debuginfo stripped
 # (symbols stay, so panic messages and backtraces remain readable). panic stays
@@ -120,7 +120,7 @@ RUN touch src/main.rs src/lib.rs \
 COPY --from=audit /audit.ok /tmp/audit.ok
 
 # --------------------------------------------------------------------------
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:3ee00291cf386ec52a552e6a858d555debd74776eb4bfa53fa3df2cd6677515e
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 
 ARG VERSION=0.1.0
 ARG REVISION=unknown
