@@ -3,8 +3,8 @@
 //! | Método | Ruta | Acceso |
 //! |---|---|---|
 //! | POST | `/spei/webhook/inbound` | proveedor (firma HMAC): SPEI recibido |
-//! | POST | `/spei/webhook/estado` | proveedor (firma HMAC): cambio de estado de una orden o del centavo de una verificación de CLABE |
-//! | POST | `/spei/webhook/cep` | proveedor (firma HMAC): titular del CEP del centavo de una verificación de CLABE |
+//! | POST | `/spei/webhook/estado` | proveedor (firma HMAC): cambio de estado de una orden o del centavo de una verificación de CLABE (palabra o código de STP) |
+//! | POST | `/spei/webhook/cep` | proveedor (firma HMAC): titular del CEP (nombre y RFC o CURP) del centavo de una verificación de CLABE |
 //! | POST | `/spei/transfer` | cliente: enviar un SPEI |
 //! | GET  | `/spei/transferencias` | cliente: sus órdenes |
 //! | GET  | `/spei/recibidos` | cliente: sus SPEI recibidos |
@@ -31,7 +31,8 @@ use crate::{
         firma,
         inbound::{self, Origen, ResultadoAbono, Retenida, SiNoAcreditable, SpeiInbound},
         outbound::{self, Conciliacion, Evento, ResultadoOrden, SolicitudSpei, SpeiOutbound},
-        CausaDevolucion,
+        pasarela::{EstadoProveedor, TitularCep},
+        stp, CausaDevolucion,
     },
     state::AppState,
 };
@@ -145,11 +146,13 @@ async fn webhook_inbound(
     Ok(Json(r.respuesta_proveedor()))
 }
 
-/// Cambio de estado de una orden enviada (`LIQUIDADA`/`Exito`, `CANCELADA`,
-/// `DEVUELTA`). Se identifica por el id del proveedor o por la clave de
-/// rastreo (y fecha de operación). También el del centavo de una
+/// Cambio de estado de una orden enviada: con palabra (`LIQUIDADA`/`Exito`,
+/// `CANCELADA`, `DEVUELTA`) o con el código de STP (`LQ`, `CN`, `D`... ver
+/// [`estado_notificado`]). Se identifica por el id del proveedor o por la
+/// clave de rastreo (y fecha de operación). También el del centavo de una
 /// verificación de CLABE (0034), que al liquidarse puede traer el titular de
-/// la cuenta según el banco receptor (`nombreBeneficiario`, el del CEP).
+/// la cuenta según el banco receptor (`nombreBeneficiario`, el del CEP) y su
+/// RFC o CURP (`rfcCurpBeneficiario`, 0035).
 ///
 /// Acepta campos desconocidos a propósito, como `NotificacionAbono`: llega
 /// firmada por el proveedor (HMAC verificado antes de leerla), que puede
@@ -164,10 +167,57 @@ struct NotificacionEstado {
     #[serde(default)]
     fecha_operacion: Option<Value>,
     estado: String,
+    /// Número o texto numérico.
     #[serde(default)]
-    causa_devolucion: Option<i16>,
+    causa_devolucion: Option<Value>,
     #[serde(default)]
     nombre_beneficiario: Option<String>,
+    #[serde(default)]
+    rfc_curp_beneficiario: Option<String>,
+}
+
+/// Lo que significa el `estado` de una notificación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EstadoNotificado {
+    Liquidada,
+    Cancelada,
+    Devuelta,
+    /// Un estado intermedio de STP (capturada, enviada, por devolver...): se
+    /// acusa sin cambiar nada; el despachador sigue consultando.
+    EnProceso,
+}
+
+/// Las palabras de siempre (en cualquier combinación de mayúsculas) o
+/// cualquiera de los 34 códigos de STP, con su mapeo conservador
+/// ([`stp::estado_de_orden`]). `None`: un estado que no se conoce (400).
+fn estado_notificado(estado: &str) -> Option<EstadoNotificado> {
+    let estado = estado.trim().to_uppercase();
+    Some(match estado.as_str() {
+        "LIQUIDADA" | "LIQUIDADO" | "EXITO" | "ÉXITO" => EstadoNotificado::Liquidada,
+        "CANCELADA" | "CANCELADO" | "RECHAZADA" => EstadoNotificado::Cancelada,
+        "DEVUELTA" | "DEVUELTO" => EstadoNotificado::Devuelta,
+        codigo => match stp::estado_de_orden(codigo, None, None)? {
+            EstadoProveedor::Liquidada { .. } => EstadoNotificado::Liquidada,
+            EstadoProveedor::Cancelada { .. } => EstadoNotificado::Cancelada,
+            EstadoProveedor::Devuelta { .. } => EstadoNotificado::Devuelta,
+            EstadoProveedor::EnProceso { .. } | EstadoProveedor::NoExiste => EstadoNotificado::EnProceso,
+        },
+    })
+}
+
+/// `causaDevolucion`: un número o un texto numérico; 0 o ausente, ninguna.
+fn causa_devolucion(valor: &Option<Value>) -> Result<Option<i16>, &'static str> {
+    let causa = match valor {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Number(n)) => n.as_i64().and_then(|c| i16::try_from(c).ok()),
+        Some(Value::String(s)) if s.trim().is_empty() => return Ok(None),
+        Some(Value::String(s)) => s.trim().parse::<i16>().ok(),
+        Some(_) => None,
+    };
+    match causa {
+        Some(c) if c >= 0 => Ok(Some(c).filter(|c| *c > 0)),
+        _ => Err("causaDevolucion inválida"),
+    }
 }
 
 /// `fechaOperacion` como AAAAMMDD (texto o número) o AAAA-MM-DD.
@@ -198,6 +248,16 @@ async fn webhook_estado(
             return Err(AppError::validacion(format!("notificación de estado ilegible: {err}")));
         }
     };
+    let causa = match causa_devolucion(&n.causa_devolucion) {
+        Ok(c) => c,
+        Err(err) => {
+            inbound::cuarentena(&e.pool, "ESTADO", &cuerpo, err).await?;
+            return Err(AppError::validacion(err));
+        }
+    };
+    let Some(estado) = estado_notificado(&n.estado) else {
+        return Err(AppError::validacion(format!("estado SPEI desconocido: {}", n.estado.trim())));
+    };
     let fecha = fecha_operacion(&n.fecha_operacion)?;
     let id_proveedor = match &n.id {
         None => None,
@@ -220,24 +280,22 @@ async fn webhook_estado(
                 (None, None) => None,
             };
             return match v {
-                Some(v) => estado_de_verificacion(&e, &n, fecha, &v).await,
+                Some(v) => estado_de_verificacion(&e, &cuerpo, &n, estado, causa, fecha, &v).await,
                 None => Err(AppError::NoEncontrado(mensaje)),
             };
         }
         Err(err) => return Err(err),
     };
-    let causa = n.causa_devolucion.unwrap_or(0);
-    let evento = match n.estado.trim().to_ascii_uppercase().as_str() {
-        "LIQUIDADA" | "LIQUIDADO" | "EXITO" | "ÉXITO" | "LQ" => Evento::Liquidada { fecha_operacion: fecha },
-        "CANCELADA" | "CANCELADO" | "RECHAZADA" | "CN" => Evento::Rechazada {
-            causa: if causa > 0 { causa } else { 99 },
-            motivo: format!("{} por el proveedor", n.estado),
-        },
-        "DEVUELTA" | "DEVUELTO" | "D" => Evento::Devuelta {
-            causa: if causa > 0 { causa } else { 99 },
-            motivo: "devuelta por el banco receptor".into(),
-        },
-        otro => return Err(AppError::validacion(format!("estado SPEI desconocido: {otro}"))),
+    let causa = causa.unwrap_or(99);
+    let evento = match estado {
+        EstadoNotificado::Liquidada => Evento::Liquidada { fecha_operacion: fecha },
+        EstadoNotificado::Cancelada => {
+            Evento::Rechazada { causa, motivo: format!("{} por el proveedor", n.estado.trim()) }
+        }
+        EstadoNotificado::Devuelta => Evento::Devuelta { causa, motivo: "devuelta por el banco receptor".into() },
+        EstadoNotificado::EnProceso => {
+            return Ok(Json(json!({ "mensaje": "recibido", "estado": orden.estado, "cambio": false })));
+        }
     };
     let t = outbound::aplicar(&e.pool, &e.config.spei, orden.id, &evento).await?;
     Ok(Json(json!({ "mensaje": "recibido", "estado": t.orden.estado, "cambio": t.cambio })))
@@ -245,40 +303,67 @@ async fn webhook_estado(
 
 /// El estado del centavo de una verificación de CLABE: liquidado (con el
 /// titular, si lo trae, decide la verificación; sin él, se espera el CEP),
-/// cancelado o devuelto (la verificación falla).
+/// cancelado o devuelto (la verificación falla), o en proceso (sin cambio).
 async fn estado_de_verificacion(
     e: &AppState,
+    cuerpo: &[u8],
     n: &NotificacionEstado,
+    estado: EstadoNotificado,
+    causa: Option<i16>,
     fecha: Option<chrono::NaiveDate>,
     v: &VerificacionClabe,
 ) -> AppResult<Json<Value>> {
-    let causa = n.causa_devolucion.filter(|c| *c > 0);
-    let evento = match n.estado.trim().to_ascii_uppercase().as_str() {
-        "LIQUIDADA" | "LIQUIDADO" | "EXITO" | "ÉXITO" | "LQ" => {
-            verificacion::Evento::Liquidada { fecha_operacion: fecha, titular: n.nombre_beneficiario.clone() }
-        }
-        "CANCELADA" | "CANCELADO" | "RECHAZADA" | "CN" => verificacion::Evento::Fallida {
+    let evento = match estado {
+        EstadoNotificado::Liquidada => verificacion::Evento::Liquidada {
+            fecha_operacion: fecha,
+            titular: n
+                .nombre_beneficiario
+                .as_ref()
+                .map(|nombre| TitularCep { nombre: nombre.clone(), rfc_curp: n.rfc_curp_beneficiario.clone() }),
+        },
+        EstadoNotificado::Cancelada => verificacion::Evento::Fallida {
             causa,
             motivo: format!("el centavo fue {} por el proveedor", n.estado.trim().to_lowercase()),
         },
-        "DEVUELTA" | "DEVUELTO" | "D" => {
+        EstadoNotificado::Devuelta => {
             verificacion::Evento::Fallida { causa, motivo: "el banco receptor devolvió el centavo".into() }
         }
-        otro => return Err(AppError::validacion(format!("estado SPEI desconocido: {otro}"))),
+        EstadoNotificado::EnProceso => {
+            return Ok(Json(json!({ "mensaje": "recibido", "estado": v.estado, "cambio": false })));
+        }
     };
-    let t = verificacion::aplicar(&e.pool, &e.config.spei, v.id, &evento).await?;
+    aplicar_a_verificacion(e, cuerpo, v, &evento).await
+}
+
+/// Aplica un evento a una verificación y responde como los demás webhooks.
+/// Si el banco informó un RFC o CURP con formato inválido, la verificación
+/// falla cerrado y la notificación queda en cuarentena como evidencia (una
+/// vez: la transición), sin que el dato llegue a los logs.
+async fn aplicar_a_verificacion(
+    e: &AppState,
+    cuerpo: &[u8],
+    v: &VerificacionClabe,
+    evento: &verificacion::Evento,
+) -> AppResult<Json<Value>> {
+    let t = verificacion::aplicar(&e.pool, &e.config.spei, v.id, evento).await?;
+    if t.cambio && t.verificacion.motivo_falla.as_deref() == Some(verificacion::MOTIVO_RFC_CURP_INVALIDO) {
+        inbound::cuarentena(&e.pool, "ESTADO", cuerpo, "CEP: rfcCurpBeneficiario con formato inválido").await?;
+    }
     Ok(Json(json!({ "mensaje": "recibido", "estado": t.verificacion.estado, "cambio": t.cambio })))
 }
 
 /// El CEP del centavo de una verificación de CLABE: el titular de la cuenta
-/// según el banco receptor (`nombreBeneficiario`). Si trae la cuenta o el
-/// monto, deben ser los del centavo. Acepta campos desconocidos, como las
-/// demás notificaciones firmadas.
+/// según el banco receptor (`nombreBeneficiario`) y, si lo informa, su RFC o
+/// CURP (`rfcCurpBeneficiario`; "ND" o vacío, no lo informó). Si trae la
+/// cuenta o el monto, deben ser los del centavo. Acepta campos desconocidos,
+/// como las demás notificaciones firmadas.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NotificacionCep {
     clave_rastreo: String,
     nombre_beneficiario: String,
+    #[serde(default)]
+    rfc_curp_beneficiario: Option<String>,
     #[serde(default)]
     cuenta_beneficiario: Option<String>,
     #[serde(default)]
@@ -316,9 +401,9 @@ async fn webhook_cep(
         tracing::warn!(rastreo = %v.clave_rastreo, cuenta_distinta, monto_distinto, "CEP inconsistente con el centavo: no se aplica");
         return Err(AppError::negocio("CEP_INCONSISTENTE", "el CEP no corresponde a la cuenta o al monto del centavo"));
     }
-    let evento = verificacion::Evento::Liquidada { fecha_operacion: fecha, titular: Some(n.nombre_beneficiario) };
-    let t = verificacion::aplicar(&e.pool, &e.config.spei, v.id, &evento).await?;
-    Ok(Json(json!({ "mensaje": "recibido", "estado": t.verificacion.estado, "cambio": t.cambio })))
+    let titular = TitularCep { nombre: n.nombre_beneficiario, rfc_curp: n.rfc_curp_beneficiario };
+    let evento = verificacion::Evento::Liquidada { fecha_operacion: fecha, titular: Some(titular) };
+    aplicar_a_verificacion(&e, &cuerpo, &v, &evento).await
 }
 
 #[derive(Deserialize)]
@@ -425,4 +510,57 @@ async fn conciliacion(State(e): State<AppState>, u: Usuario) -> AppResult<Json<V
 async fn en_revision(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<Retenida>>> {
     u.exigir_operador_o_auditor()?;
     Ok(Json(inbound::en_revision(&e.pool).await?))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_estado_notificado_con_palabras_o_codigos_de_stp() {
+        use EstadoNotificado::*;
+        for (estado, esperado) in [
+            ("LIQUIDADA", Some(Liquidada)),
+            (" Exito ", Some(Liquidada)),
+            ("éxito", Some(Liquidada)),
+            ("lq", Some(Liquidada)),
+            ("TLQ", Some(Liquidada)),
+            ("cancelado", Some(Cancelada)),
+            ("RECHAZADA", Some(Cancelada)),
+            ("CN", Some(Cancelada)),
+            ("RB", Some(Cancelada)),
+            ("Devuelto", Some(Devuelta)),
+            ("D", Some(Devuelta)),
+            ("TD", Some(Devuelta)),
+            ("XD", Some(EnProceso)),
+            ("E", Some(EnProceso)),
+            ("c", Some(EnProceso)),
+            ("", None),
+            ("ZZ", None),
+            ("LIQUIDADAS", None),
+            ("L Q", None),
+        ] {
+            assert_eq!(estado_notificado(estado), esperado, "{estado:?}");
+        }
+        // Los 34 códigos de STP significan algo, en cualquier combinación de mayúsculas.
+        for codigo in stp::ESTADOS {
+            assert!(estado_notificado(codigo).is_some(), "{codigo}");
+            assert_eq!(estado_notificado(codigo), estado_notificado(&codigo.to_lowercase()), "{codigo}");
+        }
+    }
+
+    #[test]
+    fn la_causa_de_devolucion_como_numero_o_texto() {
+        let causa = |v: Value| causa_devolucion(&Some(v));
+        assert_eq!(causa_devolucion(&None), Ok(None));
+        assert_eq!(causa(Value::Null), Ok(None));
+        assert_eq!(causa(json!(1)), Ok(Some(1)));
+        assert_eq!(causa(json!(" 14 ")), Ok(Some(14)));
+        assert_eq!(causa(json!("")), Ok(None));
+        assert_eq!(causa(json!(0)), Ok(None));
+        assert_eq!(causa(json!("0")), Ok(None));
+        for invalida in [json!(-1), json!("x"), json!(1.5), json!(70_000), json!(true), json!([1]), json!("1e2")] {
+            assert!(causa(invalida.clone()).is_err(), "{invalida}");
+        }
+    }
 }

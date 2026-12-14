@@ -35,7 +35,7 @@ use synthetic_capital::{
         clabe, firma, outbound,
         pasarela::{
             Comportamiento, ConsultaOrden, ErrorPasarela, EstadoProveedor, Futuro, OrdenPasarela, Pasarela,
-            PasarelaSimulada, Registro as RegistroPasarela, TITULAR_DEMO_DISTINTO,
+            PasarelaSimulada, Registro as RegistroPasarela, TitularCep, RFC_DEMO_HOMONIMO, TITULAR_DEMO_DISTINTO,
         },
     },
     AppState,
@@ -99,7 +99,7 @@ impl Pasarela for ProveedorReal {
         self.0.consultar(consulta)
     }
 
-    fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<String>, ErrorPasarela>> {
+    fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<TitularCep>, ErrorPasarela>> {
         self.0.titular_cep(consulta)
     }
 }
@@ -233,6 +233,25 @@ async fn nombre_kyc(pool: &PgPool, cliente: Uuid) -> String {
     .fetch_one(pool)
     .await
     .unwrap()
+}
+
+/// El RFC y la CURP del expediente KYC.
+async fn rfc_curp_kyc(pool: &PgPool, cliente: Uuid) -> (String, String) {
+    let (rfc, curp): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT rfc, curp FROM kyc.clientes WHERE id = $1").bind(cliente).fetch_one(pool).await.unwrap();
+    (rfc.expect("el expediente verificado tiene RFC"), curp.expect("el expediente verificado tiene CURP"))
+}
+
+/// El RFC de un homónimo nacido el mismo día: otra homoclave.
+fn otra_homoclave(rfc: &str) -> String {
+    let homoclave = if rfc.ends_with("ZZ9") { "ZZ8" } else { "ZZ9" };
+    format!("{}{homoclave}", &rfc[..rfc.len() - 3])
+}
+
+/// La CURP de un homónimo nacido el mismo día: el otro sexo.
+fn otro_sexo(curp: &str) -> String {
+    let sexo = if &curp[10..11] == "H" { "M" } else { "H" };
+    format!("{}{sexo}{}", &curp[..10], &curp[11..])
 }
 
 async fn contar(pool: &PgPool, sql: &str) -> i64 {
@@ -461,12 +480,14 @@ async fn el_titular_del_cep_decide(pool: PgPool) {
 
     // El banco escribe el nombre a su manera: sigue siendo el cliente.
     let propia = clabe_de("014", 2);
-    b.pasarela.programar(&propia, Comportamiento::TitularCep { nombre: "  ana   prueba-sintética. ".into() });
+    b.pasarela
+        .programar(&propia, Comportamiento::TitularCep { nombre: "  ana   prueba-sintética. ".into(), rfc_curp: None });
     let (s, r) = b.vincular(&token, &propia).await;
     assert_eq!(s, StatusCode::CREATED, "{r}");
     b.despachar(2).await;
     let fila = b.verificacion(&r["verification"]["id"]).await;
     assert_eq!((fila.estado.as_str(), fila.titular_devuelto.as_deref()), ("VERIFICADA", Some("ana prueba-sintética.")));
+    assert_eq!(fila.rfc_curp_devuelto, None, "el banco no informó el RFC: decidió el nombre");
     let c = b.cuentas(&token).await;
     assert_eq!(c["accounts"][0]["clabe_last4"], ultimos4(&propia), "{c}");
     assert_eq!(c["accounts"][0]["bank_name"], "Santander", "{c}");
@@ -790,6 +811,335 @@ async fn los_webhooks_del_proveedor(pool: PgPool) {
         c["verifications"].as_array().unwrap().iter().map(|v| v["status"].as_str().unwrap()).collect();
     assert_eq!(vistos, ["failed", "name_mismatch", "verified"], "{c}");
     assert_eq!(c["accounts"].as_array().map(Vec::len), Some(1), "{c}");
+}
+
+/// Riesgo residual 58 (0035): un homónimo exacto, titular de la CLABE, tiene
+/// el nombre del cliente pero no su RFC ni su CURP. Si el banco los informa en
+/// el CEP, también deciden: los de otra persona rechazan la verificación
+/// aunque el nombre coincida; los del cliente (como los escriba el banco, o
+/// el RFC sin homoclave) la verifican; un RFC genérico o "ND" no deciden
+/// (decide el nombre); un dato con formato inválido falla cerrado. Se guarda
+/// normalizado, y el cliente nunca lo ve.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_rfc_o_curp_del_cep_separa_a_los_homonimos(pool: PgPool) {
+    let b = banco(&pool).await;
+    let ana = cliente(&pool, &b.cfg, "Ana").await;
+    let token = b.token(ana.cliente.id).await;
+    let nombre = nombre_kyc(&pool, ana.cliente.id).await;
+    let (rfc, curp) = rfc_curp_kyc(&pool, ana.cliente.id).await;
+    let (rfc_homonimo, curp_homonimo) = (otra_homoclave(&rfc), otro_sexo(&curp));
+
+    // (CLABE, lo que informa el banco, resultado, lo que se guarda). Una por
+    // una: a lo más 3 cuentas activas o en verificación, 5 en el día.
+    let casos = [
+        (clabe_de("012", 101), Some(rfc_homonimo.clone()), "RECHAZADA_TITULAR", Some(rfc_homonimo.clone())),
+        (clabe_de("014", 102), Some(curp_homonimo.to_lowercase()), "RECHAZADA_TITULAR", Some(curp_homonimo.clone())),
+        (clabe_de("072", 103), Some(format!(" {} ", curp.to_lowercase())), "VERIFICADA", Some(curp.clone())),
+        (
+            clabe_de("002", 104),
+            Some(format!("{}-{}", &rfc[..4], &rfc[4..10])),
+            "VERIFICADA",
+            Some(rfc[..10].to_owned()),
+        ),
+        (clabe_de("021", 105), Some("XAXX010101000".to_owned()), "VERIFICADA", Some("XAXX010101000".to_owned())),
+    ];
+    for (clabe, informado, estado, guardado) in &casos {
+        b.pasarela.programar(
+            clabe,
+            Comportamiento::TitularCep { nombre: nombre.to_lowercase(), rfc_curp: informado.clone() },
+        );
+        let (s, r) = b.vincular(&token, clabe).await;
+        assert_eq!(s, StatusCode::CREATED, "{clabe}: {r}");
+        b.despachar(2).await;
+        let fila = b.verificacion(&r["verification"]["id"]).await;
+        assert_eq!(
+            (fila.estado.as_str(), fila.titular_devuelto.as_deref(), fila.rfc_curp_devuelto.as_ref()),
+            (*estado, Some(nombre.to_lowercase().as_str()), guardado.as_ref()),
+            "{clabe}: {:?}",
+            fila.motivo_falla
+        );
+    }
+    let c = b.cuentas(&token).await;
+    let vinculadas: Vec<&str> =
+        c["accounts"].as_array().unwrap().iter().map(|a| a["clabe_last4"].as_str().unwrap()).collect();
+    assert_eq!(vinculadas.len(), 3, "{c}");
+    for (clabe, _, estado, _) in &casos {
+        assert_eq!(vinculadas.contains(&ultimos4(clabe)), *estado == "VERIFICADA", "{clabe}: {c}");
+    }
+    let vistos: Vec<&str> =
+        c["verifications"].as_array().unwrap().iter().map(|v| v["status"].as_str().unwrap()).collect();
+    assert_eq!(vistos, ["verified", "verified", "verified", "name_mismatch", "name_mismatch"], "{c}");
+    let visto = c.to_string();
+    for dato in [&rfc, &curp, &rfc_homonimo, &curp_homonimo, &rfc[..10].to_owned()] {
+        assert!(!visto.contains(dato.as_str()), "el cliente no ve el RFC o CURP del banco: {c}");
+    }
+    assert!(!visto.to_lowercase().contains("rfc") && !visto.to_lowercase().contains("curp"), "{c}");
+    let rechazadas = eventos(&pool, ana.cliente.id)
+        .await
+        .into_iter()
+        .filter(|(e, _, _)| e == "CLABE_VERIFICACION_RECHAZADA")
+        .count();
+    assert_eq!(rechazadas, 2);
+
+    // Demostración: una cuenta que termina en 8888 es de un homónimo.
+    let beto = cliente(&pool, &b.cfg, "Beto").await;
+    let token = b.token(beto.cliente.id).await;
+    let (s, r) = b.vincular(&token, &clabe_de("014", 8_888)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    b.despachar(2).await;
+    let fila = b.verificacion(&r["verification"]["id"]).await;
+    assert_eq!(
+        (fila.estado.as_str(), fila.rfc_curp_devuelto.as_deref()),
+        ("RECHAZADA_TITULAR", Some(RFC_DEMO_HOMONIMO))
+    );
+    // Un RFC o CURP con formato inválido: FALLIDA, con el nombre como
+    // evidencia y sin el dato. "ND" (no disponible): decide el nombre.
+    let nombre = nombre_kyc(&pool, beto.cliente.id).await;
+    for (cuenta, informado) in [(201, "PUAN-80"), (202, " nd ")] {
+        let clabe = clabe_de("072", cuenta);
+        b.pasarela.programar(
+            &clabe,
+            Comportamiento::TitularCep { nombre: nombre.clone(), rfc_curp: Some(informado.to_owned()) },
+        );
+        let (s, r) = b.vincular(&token, &clabe).await;
+        assert_eq!(s, StatusCode::CREATED, "{r}");
+        b.despachar(2).await;
+    }
+    let filas: Vec<VerificacionClabe> =
+        sqlx::query_as("SELECT * FROM ifpe.verificaciones_clabe WHERE cliente_id = $1 ORDER BY creado_en, id")
+            .bind(beto.cliente.id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let resumen: Vec<_> = filas
+        .iter()
+        .map(|f| {
+            (f.estado.as_str(), f.titular_devuelto.is_some(), f.rfc_curp_devuelto.as_deref(), f.motivo_falla.as_deref())
+        })
+        .collect();
+    assert_eq!(
+        resumen,
+        [
+            ("RECHAZADA_TITULAR", true, Some(RFC_DEMO_HOMONIMO), None),
+            ("FALLIDA", true, None, Some(verificacion::MOTIVO_RFC_CURP_INVALIDO)),
+            ("VERIFICADA", true, None, None),
+        ]
+    );
+    verificar_invariantes(&pool).await;
+}
+
+/// Los webhooks firmados con el RFC o CURP del CEP (`rfcCurpBeneficiario`), en
+/// el del CEP y en el de estado, que también entiende los códigos de STP: LQ
+/// (en cualquier combinación de mayúsculas) liquida; los intermedios (E, XD,
+/// C, PL...) se acusan sin cambio; uno desconocido es 400. Un RFC o CURP con
+/// formato inválido falla cerrado y deja la notificación en cuarentena una
+/// sola vez, sin el dato en el motivo. `causaDevolucion` puede llegar como
+/// texto; ilegible, va a cuarentena.
+#[sqlx::test(migrations = "../migrations")]
+async fn los_webhooks_con_el_rfc_o_curp_del_cep(pool: PgPool) {
+    let b = banco(&pool).await;
+    let ana = cliente(&pool, &b.cfg, "Ana").await;
+    let token = b.token(ana.cliente.id).await;
+    let nombre = nombre_kyc(&pool, ana.cliente.id).await;
+    let (rfc, curp) = rfc_curp_kyc(&pool, ana.cliente.id).await;
+    let clabes = [clabe_de("072", 61), clabe_de("072", 62), clabe_de("072", 63)];
+    let mut ids = Vec::new();
+    for x in &clabes {
+        let (s, r) = b.vincular(&token, x).await;
+        assert_eq!(s, StatusCode::CREATED, "{r}");
+        ids.push(r["verification"]["id"].clone());
+    }
+    b.despachar(1).await;
+    let mut v = Vec::new();
+    for id in &ids {
+        v.push(b.verificacion(id).await);
+    }
+
+    // Los estados intermedios de STP se acusan sin cambio; uno desconocido, 400.
+    for e in ["E", "XD", "c", "PL", "A"] {
+        let (s, r) = b.webhook(ESTADO, json!({ "claveRastreo": v[0].clave_rastreo, "estado": e })).await;
+        assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("ENVIADA"), &json!(false)), "{e}: {r}");
+    }
+    let (s, e) = b.webhook(ESTADO, json!({ "claveRastreo": v[0].clave_rastreo, "estado": "ZZ" })).await;
+    assert_eq!((s, codigo(&e)), (StatusCode::BAD_REQUEST, "VALIDACION"), "{e}");
+    assert!(b.verificacion(&ids[0]).await.liquidada_en.is_none(), "nada de eso liquidó");
+
+    // El CEP de un homónimo (su nombre, otro RFC, como lo escribe su banco).
+    let homonimo = otra_homoclave(&rfc);
+    let cep = json!({
+        "claveRastreo": v[0].clave_rastreo, "nombreBeneficiario": nombre.to_lowercase(),
+        "rfcCurpBeneficiario": format!(" {} ", homonimo.to_lowercase()), "cuentaBeneficiario": clabes[0], "monto": "0.01",
+    });
+    let (s, r) = b.webhook(CEP, cep).await;
+    assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("RECHAZADA_TITULAR"), &json!(true)), "{r}");
+    assert_eq!(b.verificacion(&ids[0]).await.rfc_curp_devuelto.as_deref(), Some(homonimo.as_str()));
+
+    // El de estado con el código de STP y su CURP: VERIFICADA. Repetido, sin efecto.
+    let liquidada = json!({
+        "claveRastreo": v[1].clave_rastreo, "estado": "LQ", "nombreBeneficiario": nombre, "rfcCurpBeneficiario": curp,
+    });
+    let (s, r) = b.webhook(ESTADO, liquidada.clone()).await;
+    assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("VERIFICADA"), &json!(true)), "{r}");
+    let (s, r) = b.webhook(ESTADO, liquidada).await;
+    assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("VERIFICADA"), &json!(false)), "{r}");
+    assert_eq!(b.verificacion(&ids[1]).await.rfc_curp_devuelto.as_deref(), Some(curp.as_str()));
+
+    // "lq" sin titular: liquidado, se espera el CEP.
+    let (s, r) = b.webhook(ESTADO, json!({ "claveRastreo": v[2].clave_rastreo, "estado": "lq" })).await;
+    assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("ENVIADA"), &json!(true)), "{r}");
+    // El CEP con un RFC inválido: FALLIDA, en cuarentena una vez y sin el dato.
+    let cuarentena = contar(&pool, "SELECT count(*) FROM ifpe.spei_cuarentena").await;
+    let invalido = json!({
+        "claveRastreo": v[2].clave_rastreo, "nombreBeneficiario": nombre, "rfcCurpBeneficiario": "RFC-INVALIDO-123",
+    });
+    let (s, r) = b.webhook(CEP, invalido.clone()).await;
+    assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("FALLIDA"), &json!(true)), "{r}");
+    let (s, r) = b.webhook(CEP, invalido).await;
+    assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("FALLIDA"), &json!(false)), "{r}");
+    let fila = b.verificacion(&ids[2]).await;
+    assert_eq!(
+        (fila.motivo_falla.as_deref(), fila.titular_devuelto.as_deref(), fila.rfc_curp_devuelto),
+        (Some(verificacion::MOTIVO_RFC_CURP_INVALIDO), Some(nombre.as_str()), None)
+    );
+    let errores: Vec<String> =
+        sqlx::query_scalar("SELECT error FROM ifpe.spei_cuarentena ORDER BY recibido_en DESC, id DESC")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(errores.len() as i64, cuarentena + 1, "una sola vez: {errores:?}");
+    assert_eq!(errores[0], "CEP: rfcCurpBeneficiario con formato inválido");
+
+    // Beto: devuelto, con causaDevolucion como texto; ilegible antes: 400 y cuarentena.
+    let beto = cliente(&pool, &b.cfg, "Beto").await;
+    let token_beto = b.token(beto.cliente.id).await;
+    let (s, r) = b.vincular(&token_beto, &clabe_de("014", 64)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let id = r["verification"]["id"].clone();
+    b.despachar(1).await;
+    let rastreo = b.verificacion(&id).await.clave_rastreo;
+    for causa in [json!("x"), json!(-1), json!(1.5), json!(70_000)] {
+        let (s, e) =
+            b.webhook(ESTADO, json!({ "claveRastreo": rastreo, "estado": "D", "causaDevolucion": causa })).await;
+        assert_eq!((s, codigo(&e)), (StatusCode::BAD_REQUEST, "VALIDACION"), "{causa}: {e}");
+    }
+    assert_eq!(contar(&pool, "SELECT count(*) FROM ifpe.spei_cuarentena").await, cuarentena + 5);
+    let (s, r) = b.webhook(ESTADO, json!({ "claveRastreo": rastreo, "estado": "D", "causaDevolucion": " 1 " })).await;
+    assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("FALLIDA"), &json!(true)), "{r}");
+    assert_eq!(b.verificacion(&id).await.causa_devolucion, Some(1));
+
+    // El cliente no ve el RFC ni la CURP que informó el banco.
+    let c = b.cuentas(&token).await;
+    for dato in [&rfc, &curp, &homonimo] {
+        assert!(!c.to_string().contains(dato.as_str()), "{c}");
+    }
+    assert_eq!(c["accounts"].as_array().map(Vec::len), Some(1), "{c}");
+    verificar_invariantes(&pool).await;
+}
+
+/// La regla del RFC o CURP es una sola: la de Rust
+/// (`verificacion::rfc_curp_coincide` y el formato de `normalizar_rfc_curp`)
+/// da lo mismo que la de la base de datos (`ifpe.rfc_curp_coincide` y el
+/// CHECK de `rfc_curp_devuelto`) en todas las combinaciones.
+#[sqlx::test(migrations = "../migrations")]
+async fn la_regla_del_rfc_o_curp_es_la_misma_en_rust_y_en_la_base_de_datos(pool: PgPool) {
+    let devueltos: Vec<Option<&str>> = vec![
+        None,
+        Some(""),
+        Some("XAXX010101000"),
+        Some("XEXX010101000"),
+        Some("XAXX010101"),
+        Some("PUAN800101"),
+        Some("PUAN800101AB1"),
+        Some("PUAN800101XY9"),
+        Some("PUAN920315"),
+        Some("PUAN800101MDFRBN09"),
+        Some("PUAN800101HDFRBN01"),
+        Some("ABC010203"),
+        Some("ABC010203XY4"),
+        Some("ABC010203X"),
+        Some("PUAN800101A"),
+        Some("PUAN800101MDFRBN0"),
+        Some("NUÑE800101"),
+        Some("NUÑE800101AB1"),
+        Some("NUÑE80010"),
+    ];
+    let rfcs: Vec<Option<&str>> = vec![
+        None,
+        Some(""),
+        Some("PUAN800101AB1"),
+        Some("ABC010203XY4"),
+        Some("NUÑE800101AB1"),
+        Some("PUAN800101"),
+        Some("XAXX010101000"),
+    ];
+    let curps: Vec<Option<&str>> = vec![None, Some(""), Some("PUAN800101MDFRBN09"), Some("PUAN800101HDFRBN01")];
+    let filas: Vec<(i64, i64, i64, Option<bool>)> = sqlx::query_as(
+        "SELECT d.i, r.j, c.k, ifpe.rfc_curp_coincide(d.v, r.v, c.v) \
+           FROM unnest($1::text[]) WITH ORDINALITY AS d(v, i), \
+                unnest($2::text[]) WITH ORDINALITY AS r(v, j), \
+                unnest($3::text[]) WITH ORDINALITY AS c(v, k)",
+    )
+    .bind(&devueltos)
+    .bind(&rfcs)
+    .bind(&curps)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(filas.len(), devueltos.len() * rfcs.len() * curps.len());
+    let mut coinciden = 0;
+    for (i, j, k, en_bd) in filas {
+        let (d, r, c) = (devueltos[i as usize - 1], rfcs[j as usize - 1], curps[k as usize - 1]);
+        let en_rust = verificacion::rfc_curp_coincide(d, r, c);
+        assert_eq!(en_bd, Some(en_rust), "devuelto {d:?}, RFC {r:?}, CURP {c:?}");
+        coinciden += usize::from(en_rust);
+    }
+    assert!(coinciden > 0 && coinciden < devueltos.len() * rfcs.len() * curps.len(), "{coinciden}");
+
+    // El formato: lo que Rust acepta (ya normalizado) es lo que acepta el
+    // CHECK de la columna.
+    let definicion: String = sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_verificaciones_clabe_rfc_curp_formato'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let inicio = definicion.find("~ '").expect("CHECK con una expresión regular") + 3;
+    let patron = &definicion[inicio..inicio + definicion[inicio..].find('\'').unwrap()];
+    assert!(patron.starts_with('^') && patron.ends_with('$'), "{definicion}");
+    for muestra in [
+        "",
+        "ND",
+        "N/D",
+        "PUAN800101",
+        "ABC010203",
+        "PUAN800101AB1",
+        "ABC010203XY4",
+        "A&B010203XY4",
+        "NUÑE800101AB1",
+        "ÑUÑE800101",
+        "XAXX010101000",
+        "PUAN800101MDFRBN09",
+        "PUAN800101XDFRBNA0",
+        "puan800101ab1",
+        "PUAN800101A",
+        "PUAN800101AB",
+        "PUAN80010AAB1",
+        "P1AN800101AB1",
+        "PUAN800101AB!",
+        "PUAN800101ZDFRBN09",
+        "PUAÑ800101MDFRBN09",
+        "PUAN800101MDFRBN0A",
+        "PUAN800101MDFRBN0",
+        "PUAN800101MDFRBN09X",
+        "ÉUAN800101AB1",
+        "PUAN８00101AB1",
+        "PUAN 800101AB1",
+    ] {
+        let en_bd: bool =
+            sqlx::query_scalar("SELECT $1 ~ $2").bind(muestra).bind(patron).fetch_one(&pool).await.unwrap();
+        let en_rust = verificacion::normalizar_rfc_curp(Some(muestra)) == Ok(Some(muestra.to_owned()));
+        assert_eq!(en_rust, en_bd, "{muestra:?}");
+    }
 }
 
 // -----------------------------------------------------------------------------

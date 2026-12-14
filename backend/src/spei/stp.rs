@@ -44,9 +44,11 @@
 //! # Estados
 //!
 //! Mapeo conservador de los 34 estados de STP ([`ESTADOS`]): liquidada (LQ,
-//! TLQ y XD, "por devolver", cuyo dinero aún no regresa), devuelta (D, TD),
-//! cancelada (CN, CL, CA, RA, RL, RB, EL, TCL) y en proceso todos los demás.
-//! Un código fuera del catálogo es un error, nunca un reembolso.
+//! TLQ), devuelta (D, TD), cancelada (CN, CL, CA, RA, RL, RB, EL, TCL) y en
+//! proceso todos los demás, XD ("por devolver") incluido: el dinero aún no
+//! regresa, así que no se reembolsa, y un centavo de verificación que el banco
+//! está devolviendo no verifica nada. Un código fuera del catálogo es un
+//! error, nunca un reembolso.
 //!
 //! # CEP
 //!
@@ -544,7 +546,7 @@ pub fn estado_de_orden(
     }
     let causa = causa.and_then(|c| i16::try_from(c).ok()).filter(|c| (1..=99).contains(c)).unwrap_or(CAUSA_RECHAZO);
     Some(match codigo {
-        "LQ" | "TLQ" | "XD" => EstadoProveedor::Liquidada { fecha_operacion },
+        "LQ" | "TLQ" => EstadoProveedor::Liquidada { fecha_operacion },
         "D" | "TD" => {
             EstadoProveedor::Devuelta { causa, motivo: format!("devuelta por el banco receptor (STP: {codigo})") }
         }
@@ -1026,7 +1028,7 @@ mod pruebas {
             assert!(vistos.insert(codigo), "{codigo} repetido");
             let estado = estado_de_orden(codigo, f, Some(3)).unwrap();
             let esperado = match codigo {
-                "LQ" | "TLQ" | "XD" => "liquidada",
+                "LQ" | "TLQ" => "liquidada",
                 "D" | "TD" => "devuelta",
                 "CN" | "CL" | "CA" | "RA" | "RL" | "RB" | "EL" | "TCL" => "cancelada",
                 _ => "en proceso",
