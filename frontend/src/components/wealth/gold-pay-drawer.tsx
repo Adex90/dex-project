@@ -591,8 +591,9 @@ export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
 
   const drawer = (
     <GoldPayDrawer
-      // A fresh drawer each opening, once the linked accounts are known.
-      key={open && accounts !== null ? `open-${opened}` : "closed"}
+      // A fresh drawer each opening, once the linked accounts are known. Its own prefix: the Vault renders
+      // the gold and FX drawers side by side, and siblings keyed alike would be duplicated or dropped.
+      key={open && accounts !== null ? `gold-pay-open-${opened}` : "gold-pay-closed"}
       open={open && balance !== null && accounts !== null}
       onClose={() => setOpen(false)}
       goldMg={balance?.gold_mg ?? "0"}

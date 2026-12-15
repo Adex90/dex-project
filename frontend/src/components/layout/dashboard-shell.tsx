@@ -225,7 +225,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             ) : null}
             {client && kycLocked && !verifying ? <KycBanner client={client} token={context.token} /> : null}
             {client ? <PriceTargetNotices key={client.id} clientId={client.id} /> : null}
-            {client && !company ? <TreasuryInvitations key={client.id} token={context.token} /> : null}
+            {/* Its own key: siblings keyed alike (the notices above) would be duplicated or dropped. */}
+            {client && !company ? <TreasuryInvitations key={`invitations:${client.id}`} token={context.token} /> : null}
             {accountLinks ? <AccountLinks items={nav} /> : null}
             {children}
           </main>

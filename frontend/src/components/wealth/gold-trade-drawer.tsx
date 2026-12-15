@@ -351,8 +351,9 @@ export function useGoldTrade(): { open: (direction?: GoldDirection) => void; dra
 
   const drawer = (
     <GoldTradeDrawer
-      // A fresh drawer each opening.
-      key={state.open ? `open-${state.direction}` : "closed"}
+      // A fresh drawer each opening. Its own prefix: the Vault renders the gold and FX drawers side by side,
+      // and siblings keyed alike would be duplicated or dropped.
+      key={state.open ? `gold-trade-open-${state.direction}` : "gold-trade-closed"}
       open={state.open && balance !== null}
       onClose={() => setState((s) => ({ ...s, open: false }))}
       balances={{ mxn: balance?.available_cash ?? "0", goldMg: balance?.gold_mg ?? "0" }}
