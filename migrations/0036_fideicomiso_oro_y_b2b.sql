@@ -3330,7 +3330,9 @@ GRANT EXECUTE ON FUNCTION ifpe.aml_evaluar(UUID, TEXT, TEXT, NUMERIC, UUID, TEXT
                           ifpe.aml_evaluar_oro(UUID, TEXT, TEXT, NUMERIC, UUID, TEXT, JSONB)
     TO sc_oro;
 GRANT SELECT ON ifpe.precios_oro, ifpe.estado_reserva_oro, ifpe.ledger_oro_cabeza, ifpe.lingotes_fideicomiso,
-                ifpe.tarifas_custodia, ifpe.pagos_oro_spei, kyc.lotes_fiscales_oro
+                ifpe.tarifas_custodia, ifpe.pagos_oro_spei, kyc.lotes_fiscales_oro,
+                -- El destino de una transferencia de oro se identifica por su CLABE, como en pesos.
+                ifpe.clabes_asignadas
     TO sc_oro;
 GRANT SELECT, UPDATE (saldo_mg) ON ifpe.reserva_oro TO sc_oro;
 GRANT SELECT, INSERT (id, cliente_id) ON ifpe.cotizaciones_oro TO sc_oro;

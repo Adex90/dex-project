@@ -35,7 +35,7 @@
 //! | POST | `/api/v1/reserva/verificar` | público |
 //! | GET  | `/api/v1/reserva/prueba` | cliente |
 //! | POST | `/api/v1/reserva/cortes` | operador / auditor |
-//! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas}` | operador / auditor |
+//! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas,oro}` | operador / auditor |
 //! | GET  | `/api/v1/market/assets` | cualquier sesión: el catálogo que hoy se cotiza y se opera |
 //! | GET  | `/api/v1/market/quote/{ticker}` | cualquier sesión: el activo y su historial de precios |
 //! | POST | `/api/v1/market/order` | cliente: orden de mercado (ejecutada al precio vigente), límite o stop (pendiente, con su efectivo o sus títulos comprometidos), o plan de ahorro (`savings_plan`: la misma compra cada semana, quincena o mes; la primera en seguida) |
@@ -62,6 +62,11 @@
 //! | POST | `/api/v1/wealth/spei/disputes` | cliente con KYC verificado: abre una aclaración sobre un SPEI suyo (una activa por SPEI) |
 //! | GET  | `/api/v1/wealth/fx/quote` | cliente: su cotización del USD/MXN (media, compra, venta, diferencial y vigencia); no mueve dinero |
 //! | POST | `/api/v1/wealth/fx/convert` | cliente con KYC verificado: pesos a dólares o de regreso, al centavo, con la cotización y solo por el abono que vio |
+//! | GET  | `/api/v1/ifpe/oro/cuenta` | cliente: su oro asignado en miligramos, su valor a la media, el precio y la comisión de custodia (0036) |
+//! | GET  | `/api/v1/ifpe/oro/movimientos?limit=&before=` | cliente: los movimientos de su cuenta en oro, del más reciente al más viejo |
+//! | GET  | `/api/v1/ifpe/oro/cotizacion` | cliente: su cotización del oro (media, compra, venta por gramo, diferencial y vigencia); no mueve nada |
+//! | POST | `/api/v1/ifpe/oro/convertir` | cliente con KYC verificado: pesos o dólares a oro y de regreso, al µg o al centavo, con la cotización y solo por el abono que vio |
+//! | POST | `/api/v1/ifpe/oro/transferencias` | cliente con verificación reforzada: oro a otro cliente de la bóveda por su CLABE, sin comisión |
 //! | GET  | `/api/v1/kyc/expediente` | cliente: estado, intentos, bloqueo y último resultado |
 //! | POST | `/api/v1/kyc/perfil` | cliente: datos personales y domicilio |
 //! | POST | `/api/v1/kyc/verificar` | cliente: INE + selfie (hasta 12 MB) |
@@ -119,6 +124,7 @@ mod kyc;
 pub mod limites;
 mod mercado;
 mod operaciones;
+mod oro;
 mod patrimonio;
 mod reserva;
 mod sofom;
@@ -174,7 +180,8 @@ pub fn router(estado: AppState) -> Router {
         .merge(boveda::rutas())
         .merge(mercado::rutas())
         .merge(patrimonio::rutas())
-        .merge(divisas::rutas());
+        .merge(divisas::rutas())
+        .merge(oro::rutas());
     let api = limites::aplicar(api, &por_ip.api)
         .merge(limites::aplicar(spei::webhooks().merge(kyc::webhooks()), &por_ip.webhook));
 

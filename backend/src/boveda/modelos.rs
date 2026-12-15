@@ -33,9 +33,10 @@ pub struct Boveda {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SaldoBoveda {
     /// Patrimonio: efectivo (disponible, comprometido en órdenes y retenido)
-    /// más lo invertido y los dólares a la media vigente (0030). Con una
-    /// retención PLD, `available_cash` + `held_cash` + `invested_assets` +
-    /// `usd_cash_mxn` es menor que el total.
+    /// más lo invertido, los dólares a la media vigente (0030) y el oro a la
+    /// media vigente (0036). Con una retención PLD, `available_cash` +
+    /// `held_cash` + `invested_assets` + `usd_cash_mxn` + `gold_mxn` es menor
+    /// que el total.
     #[serde(rename = "total_mxn")]
     pub total: Decimal,
     /// Libre disposición: `saldo_disponible` de la cuenta IFPE.
@@ -65,6 +66,16 @@ pub struct SaldoBoveda {
     /// La media del USD/MXN con que se valoran (4 decimales); `null` si no hay tasa.
     #[serde(rename = "usd_mxn_rate")]
     pub tasa_usd: Option<Decimal>,
+    /// El oro asignado del cliente (migración 0036): miligramos de oro fino
+    /// en custodia del fideicomiso (3 decimales: 1 µg).
+    #[serde(rename = "gold_mg")]
+    pub oro_mg: Decimal,
+    /// Ese oro en pesos a la media vigente, al centavo hacia abajo: parte del total.
+    #[serde(rename = "gold_mxn")]
+    pub oro_en_pesos: Decimal,
+    /// La media del oro en pesos por gramo (4 decimales); `null` si no hay precio.
+    #[serde(rename = "gold_price_per_gram")]
+    pub precio_oro: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

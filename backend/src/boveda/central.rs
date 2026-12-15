@@ -1,8 +1,8 @@
 //! Los sockets de la bóveda abiertos en esta tarea, y lo que los alimenta.
 //!
 //! PostgreSQL avisa por `sc_boveda` (migración 0012) cada versión nueva de una
-//! cuenta y cada corte de reserva publicado, solo si la transacción confirma
-//! y en orden de confirmación. Cada tarea del backend escucha con una conexión
+//! cuenta, cada cambio del oro de un cliente (0036) y cada corte de reserva
+//! publicado, solo si la transacción confirma y en orden de confirmación. Cada tarea del backend escucha con una conexión
 //! propia (LISTEN) y reparte el aviso entre los sockets que tiene abiertos
 //! para ese cliente: funciona igual con una tarea que con muchas detrás del
 //! balanceador, sin coordinación entre ellas.
@@ -29,8 +29,8 @@ use tokio::sync::{
 use uuid::Uuid;
 
 use super::{
-    consulta::{self, Lectura},
-    modelos::{AvisoNotificaciones, Mensaje, PruebaReserva},
+    consulta::{self, Cambio, Lectura},
+    modelos::{AvisoNotificaciones, PruebaReserva},
     socket::Tiempos,
 };
 use crate::{config::Config, error::AppResult, notificaciones};
@@ -51,8 +51,9 @@ const ESPERA_SONDEO: Duration = Duration::from_secs(10);
 /// Lo que la central entrega a cada socket.
 #[derive(Debug, Clone)]
 pub enum Evento {
-    /// Cambio en la bóveda del cliente, ya leído: el mismo para todos sus sockets.
-    Cambio(Arc<Mensaje>),
+    /// Cambio en la bóveda del cliente, ya leído: el mismo para todos sus
+    /// sockets, con la versión de la foto que lo produjo.
+    Cambio(Arc<Cambio>),
     /// El centro de notificaciones del cliente cambió (migración 0028): llegó
     /// una, o se marcaron leídas. Lleva el contador, no la lista.
     Notificaciones(Arc<AvisoNotificaciones>),
@@ -76,6 +77,11 @@ enum Aviso {
     },
     /// Notificaciones del cliente (migración 0028): sin más datos, se leen.
     Avisos {
+        cliente_id: Uuid,
+    },
+    /// El oro del cliente cambió (migración 0036): una transferencia de oro o
+    /// una comisión de custodia no mueven sus pesos (ni su `seq`).
+    Oro {
         cliente_id: Uuid,
     },
 }
@@ -219,9 +225,27 @@ impl CentralBoveda {
                         consulta::mensaje_por_cambio(&central.pool, &central.config, cliente_id, &xact).await
                     };
                     let evento = match leido {
-                        Ok(mensaje) => Evento::Cambio(Arc::new(mensaje)),
+                        Ok(cambio) => Evento::Cambio(Arc::new(cambio)),
                         Err(e) => {
                             tracing::warn!(%cliente_id, seq, error = %e.detalle(), "no se pudo leer el cambio de la bóveda");
+                            Evento::Resincronizar
+                        }
+                    };
+                    let _ = canal.send(evento);
+                });
+            }
+            Ok(Aviso::Oro { cliente_id }) => {
+                let Some(canal) = self.canal(cliente_id) else { return };
+                let central = Arc::clone(self);
+                tokio::spawn(async move {
+                    let leido = {
+                        let _turno = central.turno().await;
+                        consulta::foto_por_oro(&central.pool, &central.config, cliente_id).await
+                    };
+                    let evento = match leido {
+                        Ok(cambio) => Evento::Cambio(Arc::new(cambio)),
+                        Err(e) => {
+                            tracing::warn!(%cliente_id, error = %e.detalle(), "no se pudo leer el oro de la bóveda");
                             Evento::Resincronizar
                         }
                     };

@@ -44,6 +44,14 @@ pub enum Canal {
     /// Compra de dólares con los pesos de la bóveda (migración 0030). Como en
     /// el mercado, la venta no es un canal: son pesos del cliente que regresan.
     CompraDivisas,
+    /// Compra de oro con los pesos de la bóveda (migración 0036). La venta,
+    /// como la de dólares, no es un canal.
+    CompraOro,
+    // SALIDA (ORO): una transferencia de oro a otro cliente, valuada en pesos
+    // al precio medio (migración 0036).
+    OroEnviado,
+    // ENTRADA (ORO): el oro que otro cliente le transfiere.
+    OroRecibido,
     // SALIDA (SOFOM)
     DesembolsoCredito,
     // ENTRADA (SOFOM)
@@ -62,6 +70,9 @@ impl Canal {
             Canal::InversionMutuo => "INVERSION_MUTUO",
             Canal::CompraMercado => "COMPRA_MERCADO",
             Canal::CompraDivisas => "COMPRA_DIVISAS",
+            Canal::CompraOro => "COMPRA_ORO",
+            Canal::OroEnviado => "ORO_ENVIADO",
+            Canal::OroRecibido => "ORO_RECIBIDO",
             Canal::DesembolsoCredito => "DESEMBOLSO_CREDITO",
             Canal::CobroCredito => "COBRO_CREDITO",
         }
@@ -73,12 +84,15 @@ impl Canal {
             | Canal::SpeiOperador
             | Canal::SpeiDemo
             | Canal::TransferenciaRecibida
+            | Canal::OroRecibido
             | Canal::CobroCredito => Sentido::Entrada,
             Canal::TransferenciaEnviada
             | Canal::SpeiEnviado
             | Canal::InversionMutuo
             | Canal::CompraMercado
             | Canal::CompraDivisas
+            | Canal::CompraOro
+            | Canal::OroEnviado
             | Canal::DesembolsoCredito => Sentido::Salida,
         }
     }
@@ -86,6 +100,7 @@ impl Canal {
     pub const fn entidad(self) -> Entidad {
         match self {
             Canal::DesembolsoCredito | Canal::CobroCredito => Entidad::Sofom,
+            Canal::OroEnviado | Canal::OroRecibido => Entidad::Oro,
             _ => Entidad::Ifpe,
         }
     }
@@ -115,7 +130,8 @@ pub struct Operacion<'a> {
     pub canal: Canal,
     pub monto: Decimal,
     /// Id del renglón del ledger que este camino VA a insertar (IFPE o SOFOM
-    /// según `canal.entidad()`).
+    /// según `canal.entidad()`; con la entidad ORO, el de la transferencia de
+    /// oro, `ifpe.transferencias_oro`).
     pub transaccion_id: Uuid,
     /// La `clave_idempotencia` que se escribirá en el ledger (ya acotada por
     /// `Usuario::clave`).
@@ -297,13 +313,23 @@ mod pruebas {
             InversionMutuo,
             CompraMercado,
             CompraDivisas,
+            CompraOro,
+            OroEnviado,
+            OroRecibido,
             DesembolsoCredito,
             CobroCredito,
         ];
         let entradas: Vec<_> = todos.iter().filter(|c| c.sentido() == Sentido::Entrada).map(|c| c.as_str()).collect();
-        assert_eq!(entradas, ["SPEI_WEBHOOK", "SPEI_OPERADOR", "SPEI_DEMO", "TRANSFERENCIA_RECIBIDA", "COBRO_CREDITO"]);
+        assert_eq!(
+            entradas,
+            ["SPEI_WEBHOOK", "SPEI_OPERADOR", "SPEI_DEMO", "TRANSFERENCIA_RECIBIDA", "ORO_RECIBIDO", "COBRO_CREDITO"]
+        );
         let sofom: Vec<_> = todos.iter().filter(|c| c.entidad() == Entidad::Sofom).map(|c| c.as_str()).collect();
         assert_eq!(sofom, ["DESEMBOLSO_CREDITO", "COBRO_CREDITO"]);
+        // La compra de oro es de la bóveda MXN (IFPE); la transferencia, de la entidad ORO.
+        let oro: Vec<_> = todos.iter().filter(|c| c.entidad() == Entidad::Oro).map(|c| c.as_str()).collect();
+        assert_eq!(oro, ["ORO_ENVIADO", "ORO_RECIBIDO"]);
+        assert_eq!(CompraOro.entidad(), Entidad::Ifpe);
         assert_eq!(Canal::de_origen_spei(Origen::Operador(Uuid::nil())), SpeiOperador);
     }
 

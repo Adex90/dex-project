@@ -59,13 +59,19 @@ pub enum Rol {
     /// pesos y los dólares del cliente. En la IFPE, lo mismo que el mercado;
     /// en los dólares, su cuenta, su custodia y su ledger.
     Divisas,
+    /// Oro asignado (migración 0036): cotiza el oro, convierte entre los
+    /// pesos y el oro del cliente, transfiere oro entre clientes y cobra la
+    /// comisión de custodia. En la IFPE, lo mismo que las divisas; en el oro,
+    /// sus cuentas, la reserva de cada fideicomiso y su ledger. Nunca los
+    /// lingotes ni los movimientos físicos (son del dueño del esquema).
+    Oro,
 }
 
 impl Rol {
     /// Todos los roles transaccionales: el login de la aplicación es miembro
     /// de cada uno (sin heredar sus privilegios) y actúa con `SET LOCAL ROLE`.
     /// `sc_auditor_pld` no está: es para un verificador externo de la bitácora PLD.
-    pub const TODOS: [Rol; 12] = [
+    pub const TODOS: [Rol; 13] = [
         Rol::Ifpe,
         Rol::Sofom,
         Rol::Puente,
@@ -78,6 +84,7 @@ impl Rol {
         Rol::Cliente,
         Rol::Mercado,
         Rol::Divisas,
+        Rol::Oro,
     ];
 
     pub const fn nombre(self) -> &'static str {
@@ -94,6 +101,7 @@ impl Rol {
             Rol::Cliente => "sc_cliente",
             Rol::Mercado => "sc_mercado",
             Rol::Divisas => "sc_divisas",
+            Rol::Oro => "sc_oro",
         }
     }
 
@@ -113,6 +121,7 @@ impl Rol {
             Rol::Cliente => "SET LOCAL ROLE sc_cliente",
             Rol::Mercado => "SET LOCAL ROLE sc_mercado",
             Rol::Divisas => "SET LOCAL ROLE sc_divisas",
+            Rol::Oro => "SET LOCAL ROLE sc_oro",
         }
     }
 }
@@ -200,6 +209,17 @@ async fn begin_con(pool: &PgPool, rol: Rol, modo: Modo) -> Result<Tx, sqlx::Erro
     }
     (&mut *tx).execute(rol.set_local()).await?;
     Ok(tx)
+}
+
+/// Cambia el rol de una transacción ya abierta (`SET LOCAL ROLE`), para una
+/// operación que cruza dos caminos en una sola transacción: el pago SPEI con
+/// oro vende el oro como `sc_oro` y envía la orden como `sc_ifpe`; una
+/// conversión entre dólares y oro mueve los dólares como `sc_divisas` y el
+/// oro como `sc_oro`. Cada tramo conserva solo los privilegios de su rol, y
+/// el último `SET LOCAL` también se revierte al terminar la transacción.
+pub async fn cambiar_rol(tx: &mut Tx, rol: Rol) -> Result<(), sqlx::Error> {
+    (&mut **tx).execute(rol.set_local()).await?;
+    Ok(())
 }
 
 /// Transacción con el usuario dueño del esquema, **sin** rol restringido.

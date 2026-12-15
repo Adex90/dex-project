@@ -27,7 +27,7 @@ use crate::{
     error::AppResult,
     mercado::{calculo, Lado, Orden},
     models::{
-        ifpe::{LedgerCabeza, TipoTxIfpe, TransaccionDivisas, TransaccionIfpe},
+        ifpe::{LedgerCabeza, TipoTxIfpe, TransaccionDivisas, TransaccionIfpe, TransaccionOro},
         sofom::{ContratoMutuo, TipoTxSofom, TransaccionSofom},
     },
     sofom::puente,
@@ -40,6 +40,7 @@ const VERSION_IFPE: &str = "SC-IFPE-v1";
 const VERSION_SOFOM: &str = "SC-SOFOM-v1";
 const VERSION_MERCADO: &str = "SC-MERCADO-v1";
 const VERSION_DIVISAS: &str = "SC-FX-v1";
+const VERSION_ORO: &str = "SC-ORO-v1";
 
 pub fn sha256_hex(datos: &[u8]) -> String {
     hex::encode(Sha256::digest(datos))
@@ -160,6 +161,28 @@ pub fn payload_divisas(t: &TransaccionDivisas) -> String {
         .texto(&epoch_micros(&t.creado_en))
         .texto(&t.hash_anterior);
     p.0
+}
+
+/// Payload canónico de un movimiento del oro (`ifpe.payload_canonico_oro`, migración 0036).
+pub fn payload_oro(t: &TransaccionOro) -> String {
+    let mut p = Payload::default();
+    p.texto(VERSION_ORO)
+        .texto(&t.secuencia.to_string())
+        .texto(&t.id.to_string())
+        .texto(&t.tipo)
+        .opcional(t.cuenta_origen_id)
+        .opcional(t.cuenta_destino_id)
+        .opcional(t.reserva_oro_id)
+        .texto(&dinero::canonico(t.monto_mg))
+        .opcional(t.referencia_id)
+        .texto(&t.clave_idempotencia)
+        .texto(&epoch_micros(&t.creado_en))
+        .texto(&t.hash_anterior);
+    p.0
+}
+
+pub fn hash_oro(t: &TransaccionOro) -> String {
+    sha256_hex(payload_oro(t).as_bytes())
 }
 
 pub fn hash_divisas(t: &TransaccionDivisas) -> String {
@@ -394,14 +417,16 @@ pub async fn verificar_cadena_ifpe(pool: &PgPool) -> AppResult<ResultadoVerifica
                 TipoTxIfpe::Deposito
                 | TipoTxIfpe::RetornoDeSofom
                 | TipoTxIfpe::VentaMercado
-                | TipoTxIfpe::VentaDivisas => {
+                | TipoTxIfpe::VentaDivisas
+                | TipoTxIfpe::VentaOro => {
                     cuentas.mover(t.cuenta_destino_id, m, cero);
                     reservas.mover(t.reserva_id, m, cero);
                 }
                 TipoTxIfpe::Retiro
                 | TipoTxIfpe::TraspasoASofom
                 | TipoTxIfpe::CompraMercado
-                | TipoTxIfpe::CompraDivisas => {
+                | TipoTxIfpe::CompraDivisas
+                | TipoTxIfpe::CompraOro => {
                     cuentas.mover(t.cuenta_origen_id, -m, cero);
                     reservas.mover(t.reserva_id, -m, cero);
                 }
@@ -741,6 +766,127 @@ pub async fn verificar_cadena_divisas(pool: &PgPool) -> AppResult<ResultadoVerif
     Ok(r.cerrar())
 }
 
+/// Recorre todo el ledger del oro (migración 0036, foto consistente): cadena
+/// de hashes, anclas de los árboles del oro publicados, la reproducción de
+/// cada cuenta en oro y de la reserva de cada fideicomiso, y cada movimiento
+/// con su explicación (conversión, transferencia o cobro de custodia; los
+/// depósitos y retiros físicos no tienen) y cada conversión con su movimiento
+/// en pesos.
+pub async fn verificar_cadena_oro(pool: &PgPool) -> AppResult<ResultadoVerificacion> {
+    let mut tx = db::begin_lectura_instantanea(pool, Rol::Auditor).await?;
+    let cabeza: LedgerCabeza =
+        sqlx::query_as("SELECT ultima_secuencia, ultimo_hash FROM ifpe.ledger_oro_cabeza").fetch_one(&mut *tx).await?;
+    let anclas: Vec<(i64, String, Uuid)> = sqlx::query_as(
+        "SELECT secuencia_ledger, hash_ledger, corte_id FROM ifpe.cortes_reserva_oro WHERE secuencia_ledger > 0",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut por_secuencia: HashMap<i64, Vec<(String, Uuid)>> = HashMap::new();
+    for (s, h, c) in anclas {
+        por_secuencia.entry(s).or_default().push((h, c));
+    }
+    let mut v = VerificadorCadena::default();
+    let mut cuentas = Reproduccion::default();
+    let mut reservas = Reproduccion::default();
+    let mut discrepancias = Vec::new();
+    let mut anclas_ok = 0;
+    let mut falla = None;
+    let mut desde = i64::MIN;
+    'lotes: loop {
+        let lote: Vec<TransaccionOro> =
+            sqlx::query_as("SELECT * FROM ifpe.transacciones_oro WHERE secuencia > $1 ORDER BY secuencia LIMIT $2")
+                .bind(desde)
+                .bind(LOTE)
+                .fetch_all(&mut *tx)
+                .await?;
+        let Some(ultima) = lote.last() else { break };
+        desde = ultima.secuencia;
+        for t in &lote {
+            if let Err(f) = v.verificar(t.secuencia, &t.hash_anterior, &t.tx_hash, &hash_oro(t)) {
+                falla = Some(f);
+                break 'lotes;
+            }
+            for (h, corte) in por_secuencia.remove(&t.secuencia).into_iter().flatten() {
+                if h == t.tx_hash {
+                    anclas_ok += 1;
+                } else {
+                    discrepancias
+                        .push(format!("el corte {corte} ancla la secuencia {} del oro con otro hash", t.secuencia));
+                }
+            }
+            // La forma (ck_ifpe_tx_oro_forma): origen carga, destino abona; la
+            // reserva sube con un destino (depósito, compra) y baja sin él.
+            let m = t.monto_mg;
+            let cero = Decimal::ZERO;
+            cuentas.mover(t.cuenta_origen_id, -m, cero);
+            cuentas.mover(t.cuenta_destino_id, m, cero);
+            let delta_reserva = if t.cuenta_destino_id.is_some() { m } else { -m };
+            reservas.mover(t.reserva_oro_id, delta_reserva, cero);
+        }
+    }
+    let mut r = v.resultado("ORO", &cabeza, falla);
+    r.anclas_verificadas = anclas_ok;
+    r.discrepancias.append(&mut discrepancias);
+    if r.falla.is_none() {
+        for (secuencia, anclas) in por_secuencia {
+            for (_, corte) in anclas {
+                r.discrepancias.push(format!("el corte {corte} ancla la secuencia {secuencia} del oro, que no existe"));
+            }
+        }
+        verificar_conteo(&mut r, conteo_ledger(&mut tx, "ifpe.transacciones_oro").await?, &cabeza);
+        let vivas: Vec<(Uuid, Decimal, Decimal)> =
+            sqlx::query_as("SELECT id, saldo_mg, 0::numeric FROM ifpe.cuentas_oro").fetch_all(&mut *tx).await?;
+        cuentas.conciliar("cuenta en oro", &vivas, &mut r);
+        let sombras: Vec<(Uuid, Decimal, Decimal)> =
+            sqlx::query_as("SELECT cuenta_oro_id, saldo_mg, 0::numeric FROM ifpe.saldos_oro_ledger")
+                .fetch_all(&mut *tx)
+                .await?;
+        cuentas.conciliar("sombra de cuenta en oro", &sombras, &mut r);
+        let fideicomisos: Vec<(Uuid, Decimal, Decimal)> =
+            sqlx::query_as("SELECT id, saldo_mg, 0::numeric FROM ifpe.reserva_oro").fetch_all(&mut *tx).await?;
+        reservas.conciliar("reserva del fideicomiso", &fideicomisos, &mut r);
+        let sombras: Vec<(Uuid, Decimal, Decimal)> =
+            sqlx::query_as("SELECT reserva_oro_id, saldo_mg, 0::numeric FROM ifpe.reserva_oro_ledger")
+                .fetch_all(&mut *tx)
+                .await?;
+        reservas.conciliar("sombra de la reserva del fideicomiso", &sombras, &mut r);
+
+        // Cada movimiento con su explicación, y cada conversión con su movimiento en pesos.
+        let sin_explicacion: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT t.secuencia, t.tipo FROM ifpe.transacciones_oro t \
+               LEFT JOIN ifpe.conversiones_oro c ON c.id = t.referencia_id AND c.tx_oro_id = t.id \
+                    AND t.tipo IN ('COMPRA_ORO', 'VENTA_ORO') AND c.monto_mg = t.monto_mg \
+                    AND (c.sentido = 'MXN_A_ORO') = (t.tipo = 'COMPRA_ORO') \
+               LEFT JOIN ifpe.transferencias_oro x ON x.id = t.referencia_id AND x.tx_oro_id = t.id \
+                    AND t.tipo = 'TRANSFERENCIA_ORO' AND x.monto_mg = t.monto_mg \
+               LEFT JOIN ifpe.cobros_custodia_oro k ON k.id = t.referencia_id AND k.tx_oro_id = t.id \
+                    AND t.tipo = 'COMISION_CUSTODIA_AUC' AND k.cobrado_mg = t.monto_mg \
+              WHERE t.tipo NOT IN ('DEPOSITO_ORO', 'RETIRO_ORO') \
+                AND c.id IS NULL AND x.id IS NULL AND k.id IS NULL \
+              ORDER BY t.secuencia LIMIT 100",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for (secuencia, tipo) in sin_explicacion {
+            r.discrepancias.push(format!("el movimiento del oro {secuencia} ({tipo}) no tiene su explicación"));
+        }
+        let sin_pesos: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT c.id FROM ifpe.conversiones_oro c LEFT JOIN ifpe.transacciones t ON t.id = c.tx_ifpe_id \
+              WHERE t.id IS NULL OR t.ref_movimiento_espejo IS DISTINCT FROM c.id OR t.monto <> c.monto_mxn \
+                 OR NOT ((c.sentido = 'MXN_A_ORO' AND t.tipo = 'COMPRA_ORO' AND t.cuenta_origen_id = c.cuenta_ifpe_id) \
+                      OR (c.sentido = 'ORO_A_MXN' AND t.tipo = 'VENTA_ORO' AND t.cuenta_destino_id = c.cuenta_ifpe_id)) \
+              ORDER BY c.creado_en LIMIT 100",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for (id,) in sin_pesos {
+            r.discrepancias.push(format!("la conversión de oro {id} no tiene su movimiento en pesos"));
+        }
+    }
+    tx.commit().await?;
+    Ok(r.cerrar())
+}
+
 pub async fn verificar_cadena_mercado(pool: &PgPool) -> AppResult<ResultadoVerificacion> {
     let mut tx = db::begin_lectura_instantanea(pool, Rol::Mercado).await?;
     let cabeza: LedgerCabeza =
@@ -911,6 +1057,34 @@ mod pruebas {
              64:abababababababababababababababababababababababababababababababab"
         );
         assert_eq!(hash_ifpe(&t), "b0ed8c2a3a0d1679c73ffb1da181bc66ef5e3dd23f7b1be946b0719f3f0da389");
+    }
+
+    /// El vector de `tests/db/0036_fideicomiso_oro_y_b2b.sql` (`ifpe.payload_canonico_oro`);
+    /// el navegador repite el mismo.
+    #[test]
+    fn paridad_con_postgres_oro() {
+        let t = TransaccionOro {
+            id: u("70000000-0000-0000-0000-000000000001"),
+            secuencia: 1,
+            tipo: "COMPRA_ORO".into(),
+            cuenta_origen_id: None,
+            cuenta_destino_id: Some(u("2a000000-0000-0000-0000-00000000002a")),
+            reserva_oro_id: Some(u("e2000000-0000-0000-0000-0000000000e2")),
+            monto_mg: Decimal::from(10_000),
+            referencia_id: Some(u("cc000000-0000-0000-0000-000000000001")),
+            clave_idempotencia: "oro:cc000000-0000-0000-0000-000000000001".into(),
+            hash_anterior: GENESIS.into(),
+            tx_hash: "f".repeat(64),
+            creado_en: ts("2026-12-01T18:00:00Z"),
+        };
+        assert_eq!(
+            payload_oro(&t),
+            "9:SC-ORO-v1|1:1|36:70000000-0000-0000-0000-000000000001|10:COMPRA_ORO|~|\
+             36:2a000000-0000-0000-0000-00000000002a|36:e2000000-0000-0000-0000-0000000000e2|14:10000.00000000|\
+             36:cc000000-0000-0000-0000-000000000001|40:oro:cc000000-0000-0000-0000-000000000001|\
+             16:1796148000000000|64:0000000000000000000000000000000000000000000000000000000000000000"
+        );
+        assert_eq!(hash_oro(&t), "f4268ebcc552e09a1c573df606a75c2b96103ebc2e81577f79442bbcadadfa86");
     }
 
     #[test]

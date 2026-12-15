@@ -31,6 +31,7 @@ pub fn rutas() -> Router<AppState> {
         .route("/auditoria/ledger/sofom", get(auditar_sofom))
         .route("/auditoria/ledger/mercado", get(auditar_mercado))
         .route("/auditoria/ledger/divisas", get(auditar_divisas))
+        .route("/auditoria/ledger/oro", get(auditar_oro))
 }
 
 async fn estado(State(e): State<AppState>) -> AppResult<Json<EstadoReservaVista>> {
@@ -94,6 +95,13 @@ async fn auditar_sofom(State(e): State<AppState>, u: Usuario) -> AppResult<Json<
 async fn auditar_divisas(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ResultadoVerificacion>> {
     u.exigir_operador_o_auditor()?;
     Ok(Json(hash::verificar_cadena_divisas(&e.pool).await?))
+}
+
+/// El ledger del oro (0036): la cadena, sus anclas y que cada saldo en oro, de
+/// cliente y de fideicomiso, sea el que su ledger justifica.
+async fn auditar_oro(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ResultadoVerificacion>> {
+    u.exigir_operador_o_auditor()?;
+    Ok(Json(hash::verificar_cadena_oro(&e.pool).await?))
 }
 
 async fn auditar_mercado(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ResultadoVerificacion>> {

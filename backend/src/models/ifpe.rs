@@ -108,6 +108,17 @@ pub enum TipoTxIfpe {
     #[sqlx(rename = "VENTA_DIVISAS")]
     #[serde(rename = "VENTA_DIVISAS")]
     VentaDivisas,
+    /// El cliente compra oro: el efectivo sale de la bóveda y de la reserva
+    /// en pesos (migración 0036). Su conversión está en `ifpe.conversiones_oro`
+    /// y el oro en `ifpe.transacciones_oro`.
+    #[sqlx(rename = "COMPRA_ORO")]
+    #[serde(rename = "COMPRA_ORO")]
+    CompraOro,
+    /// El cliente vende oro (o lo vende para pagar por SPEI): los pesos entran
+    /// a la bóveda y a la reserva.
+    #[sqlx(rename = "VENTA_ORO")]
+    #[serde(rename = "VENTA_ORO")]
+    VentaOro,
 }
 
 impl TipoTxIfpe {
@@ -126,6 +137,8 @@ impl TipoTxIfpe {
             TipoTxIfpe::LiberacionOrden => "LIBERACION_ORDEN",
             TipoTxIfpe::CompraDivisas => "COMPRA_DIVISAS",
             TipoTxIfpe::VentaDivisas => "VENTA_DIVISAS",
+            TipoTxIfpe::CompraOro => "COMPRA_ORO",
+            TipoTxIfpe::VentaOro => "VENTA_ORO",
         }
     }
 }
@@ -163,6 +176,28 @@ pub struct TransaccionDivisas {
     pub moneda: String,
     pub monto: Decimal,
     pub conversion_id: Uuid,
+    pub clave_idempotencia: String,
+    pub hash_anterior: String,
+    pub tx_hash: String,
+    pub creado_en: DateTime<Utc>,
+}
+
+/// Movimiento del ledger del oro (migración 0036): inmutable, encadenado por
+/// `tx_hash` (`SC-ORO-v1`), en miligramos de oro fino al µg.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct TransaccionOro {
+    pub id: Uuid,
+    pub secuencia: i64,
+    /// DEPOSITO_ORO, RETIRO_ORO, TRANSFERENCIA_ORO, COMPRA_ORO, VENTA_ORO o
+    /// COMISION_CUSTODIA_AUC.
+    pub tipo: String,
+    pub cuenta_origen_id: Option<Uuid>,
+    pub cuenta_destino_id: Option<Uuid>,
+    pub reserva_oro_id: Option<Uuid>,
+    pub monto_mg: Decimal,
+    /// La conversión, la transferencia o el cobro que lo explica (los
+    /// movimientos físicos no tienen).
+    pub referencia_id: Option<Uuid>,
     pub clave_idempotencia: String,
     pub hash_anterior: String,
     pub tx_hash: String,

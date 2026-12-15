@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 pub enum Entidad {
     Ifpe,
     Sofom,
+    /// El oro asignado (migración 0036): las transferencias de oro entre
+    /// clientes se evalúan con esta entidad.
+    Oro,
 }
 
 impl Entidad {
@@ -23,6 +26,7 @@ impl Entidad {
         match self {
             Entidad::Ifpe => "IFPE",
             Entidad::Sofom => "SOFOM",
+            Entidad::Oro => "ORO",
         }
     }
 }
