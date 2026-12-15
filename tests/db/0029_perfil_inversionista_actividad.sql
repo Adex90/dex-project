@@ -677,8 +677,10 @@ SELECT pg_temp.exigir('lee solo el ledger y lo que le da sentido: nada de preven
            -- 0030: las conversiones de divisas.
            'ifpe.conversiones_divisas',
            -- 0033: el ISR retenido de cada vencimiento.
-           'sofom.isr_retenido'))
-     AND count(*) = 12
+           'sofom.isr_retenido',
+           -- 0036: las conversiones de oro.
+           'ifpe.conversiones_oro'))
+     AND count(*) = 13
     FROM information_schema.view_table_usage WHERE view_schema = 'ifpe' AND view_name = 'v_actividad'));
 SELECT pg_temp.exigir('ni el concepto libre, la causa o el motivo de una devolución, el estado de la cuenta o las claves', (
   SELECT NOT bool_or(column_name IN ('concepto', 'causa_devolucion', 'motivo', 'ultimo_error', 'raw_payload',

@@ -156,8 +156,9 @@ SELECT pg_temp.exigir('nadie de la aplicación ejecuta las funciones de la bitá
 SELECT pg_temp.exigir('la regla del motivo corre después de la transición del expediente y es SECURITY DEFINER', (
   SELECT array_agg(tgname::text ORDER BY tgname COLLATE "C") FROM pg_trigger
    WHERE tgrelid = 'kyc.kyc_perfiles'::regclass AND NOT tgisinternal AND tgtype & 2 = 2 AND tgtype & 16 = 16)
-    = ARRAY['trg_perfiles_actualizado_en', 'trg_perfiles_declaraciones', 'trg_perfiles_proteger',
-            'trg_perfiles_zz_motivo_neutral']
+    = ARRAY['trg_perfiles_actualizado_en', 'trg_perfiles_declaraciones',
+            'trg_perfiles_persona_moral',  -- 0036: el expediente biométrico de una persona moral no cambia de estado
+            'trg_perfiles_proteger', 'trg_perfiles_zz_motivo_neutral']
   AND (SELECT prosecdef FROM pg_proc WHERE oid = 'kyc.fn_motivo_rechazo_neutral()'::regprocedure));
 
 SELECT pg_temp.exigir('el trigger corre después de los de 0025 y es SECURITY DEFINER', (

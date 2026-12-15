@@ -340,10 +340,10 @@ SELECT pg_temp.exigir('Catálogo: ninguna función de aml ni envoltura ifpe.aml_
                CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'
                  AND (n.nspname = 'aml' OR (n.nspname IN ('ifpe', 'sofom') AND p.proname LIKE 'aml\_%'))));
-SELECT pg_temp.exigir('Catálogo: hay funciones en aml y las cinco envolturas',
+SELECT pg_temp.exigir('Catálogo: hay funciones en aml y las cinco envolturas (seis con la del oro, 0036)',
   (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'aml') > 50
   AND (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname IN ('ifpe', 'sofom') AND p.proname LIKE 'aml\_%') = 5);
+        WHERE n.nspname IN ('ifpe', 'sofom') AND p.proname LIKE 'aml\_%') = 6);
 -- authz#9: sc_auditor sirve rutas del cliente (/tablero, /reserva/prueba): sin
 -- USAGE en aml. El verificador externo de la bitácora es sc_auditor_pld.
 SELECT pg_temp.exigir('Catálogo: sin USAGE en aml para los seis roles transaccionales ni sc_auditor; sí para sc_aml y sc_auditor_pld',
@@ -1662,7 +1662,8 @@ SELECT pg_temp.exigir('JSON: ClienteAml y CuentasAml',
     'entidad_nacimiento', 'domicilio', 'actividad_economica', 'ocupacion', 'ingreso_mensual_estimado', 'nivel_riesgo_pld',
     'riesgo_evaluado_en', 'es_pep', 'en_lista_bloqueadas', 'estatus_kyc', 'kyc_verificado_en', 'es_interno', 'cliente_desde'])
   AND pg_temp.mismas_claves(aml.cliente_json(pg_temp.c('Ana')) -> 'domicilio', ARRAY['estado', 'municipio', 'codigo_postal'])
-  AND pg_temp.mismas_claves(aml.cuentas_json(pg_temp.c('Mut')), ARRAY['ifpe', 'sofom'])
+  AND pg_temp.mismas_claves(aml.cuentas_json(pg_temp.c('Mut')), ARRAY['ifpe', 'sofom', 'oro'])  -- 0036: el oro en custodia
+  AND aml.cuentas_json(pg_temp.c('Mut')) -> 'oro' = 'null'
   AND pg_temp.mismas_claves(aml.cuentas_json(pg_temp.c('Mut')) -> 'ifpe', ARRAY[
     'id', 'clabe', 'estado', 'saldo_disponible', 'saldo_bloqueado', 'retenido_aml', 'creado_en'])
   AND pg_temp.mismas_claves(aml.cuentas_json(pg_temp.c('Mut')) -> 'sofom', ARRAY[
