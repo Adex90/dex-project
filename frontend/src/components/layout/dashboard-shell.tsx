@@ -3,9 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
+import { TreasuryInvitations } from "@/components/company/treasury-invitations";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { KycBanner, isKycLocked } from "@/components/dashboard/kyc-status";
-import { AccountLinks, Navigation, activeItem, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
+import { AccountLinks, Navigation, activeItem, navFor, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
 import { FollowingSync } from "@/components/markets/following-sync";
 import { PriceTargetNotices } from "@/components/markets/price-target-notices";
 import { StepUpProvider } from "@/components/security/step-up-provider";
@@ -19,6 +20,7 @@ import { useVaultSocket } from "@/hooks/use-vault-socket";
 import { describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { Cliente } from "@/lib/api/types";
+import { TREASURY_PATH } from "@/lib/company";
 import { SECURITY_PATH, parseSecurityPreferences } from "@/lib/security";
 import { EXPIRED_LOGIN_PATH, IDLE_LOGIN_PATH, LOCKED_LOGIN_PATH } from "@/lib/session";
 import { useActivityStore } from "@/store/activity";
@@ -134,7 +136,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const loading = useDashboardStore((s) => s.loading);
   const error = useDashboardStore((s) => s.error);
   const lastUpdated = useDashboardStore((s) => s.lastUpdated);
-  const origin = useNavOrigin();
+  // A company's session adds its Treasury to the navigation.
+  const nav = navFor(summary?.cliente.tipo_persona);
+  const origin = useNavOrigin(nav);
 
   // Sign-out unmounts the dashboard: the next person in this tab starts from
   // an empty search, the card's defaults and no one's watchlist, price alerts,
@@ -177,20 +181,27 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   );
 
   if (!context) return null;
-  const section = activeItem(pathname, origin);
+  const section = activeItem(pathname, origin, nav);
   // The verification wizard is the banner's destination: it does not repeat it.
   const verifying = pathname === ONBOARDING_PATH;
+  const company = client?.tipo_persona === "MORAL";
+  // Not in an individual's navigation: the page of their roles in companies.
+  const title = verifying
+    ? company
+      ? "Verify company"
+      : "Verify identity"
+    : (section?.label ?? (pathname === TREASURY_PATH ? "Company roles" : "Dashboard"));
   // Phones reach the account pages from the Account tab and from one another.
   const accountLinks = section?.settings === true || pathname === ACCOUNT_TAB_PATH;
 
   return (
     <DashboardContext value={context}>
       <StepUpProvider token={context.token} onSessionEnded={endStepUpSession}>
-        <Navigation />
+        <Navigation items={nav} />
         <FollowingSync token={context.token} />
         <div className="lg:pl-60">
           <DashboardHeader
-            title={verifying ? "Verify identity" : (section?.label ?? "Dashboard")}
+            title={title}
             client={client}
             realtime={realtime}
             lastUpdated={lastUpdated}
@@ -214,7 +225,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             ) : null}
             {client && kycLocked && !verifying ? <KycBanner client={client} token={context.token} /> : null}
             {client ? <PriceTargetNotices key={client.id} clientId={client.id} /> : null}
-            {accountLinks ? <AccountLinks /> : null}
+            {client && !company ? <TreasuryInvitations key={client.id} token={context.token} /> : null}
+            {accountLinks ? <AccountLinks items={nav} /> : null}
             {children}
           </main>
         </div>

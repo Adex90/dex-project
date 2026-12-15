@@ -710,6 +710,126 @@ export interface EnvioVerificacion {
 }
 
 // -----------------------------------------------------------------------------
+// Companies (personas morales, migration 0036): the company's record at
+// /kyc/empresa (backend/src/kyc/empresa.rs) and its treasury roles at
+// /empresa/usuarios (backend/src/routes/empresa.rs). Dates are "YYYY-MM-DD";
+// `advertencias` and `motivo_rechazo` are Spanish (src/lib/company.ts).
+// -----------------------------------------------------------------------------
+
+/** The KYC desk's verdict on a company's record. */
+export type EstadoEmpresa = "EN_REVISION" | "VERIFICADA" | "RECHAZADA";
+/** A person's role in a company's treasury. */
+export type RolEmpresa = "ADMIN_TESORERIA" | "OPERADOR_PAGOS" | "AUDITOR_EXTERNO";
+/** PENDIENTE until the person answers; REVOCADO by the company. */
+export type EstadoPapel = "PENDIENTE" | "ACTIVO" | "RECHAZADO" | "REVOCADO";
+
+/** Body of POST /kyc/empresa (unknown fields are rejected). */
+export interface DatosEmpresaInput {
+  /** 12 characters: 3 letters, incorporation date YYMMDD, homoclave and check digit. */
+  rfc: string;
+  razon_social: string;
+  fecha_constitucion: string;
+  acta: {
+    numero_escritura: string;
+    /** The notary (or commercial notary) who certified the deed. */
+    fedatario_nombre: string;
+    fedatario_numero: string;
+    /** The notary's state. */
+    entidad: string;
+  };
+  /** Electronic commercial folio of the Registro Público de Comercio. */
+  folio_mercantil: string;
+  representante: {
+    /** The email of the representative's own individual account. */
+    email: string;
+    poder_numero_escritura: string;
+    poder_fecha: string;
+  };
+}
+
+/** The company's record, as filed. */
+export interface ExpedienteEmpresa {
+  rfc: string;
+  razon_social: string;
+  fecha_constitucion: string;
+  acta: DatosEmpresaInput["acta"];
+  folio_mercantil: string;
+  representante: {
+    email: string;
+    /** Their name, once they accepted. */
+    nombre: string | null;
+    poder_numero_escritura: string;
+    poder_fecha: string;
+    /** Their answer to the representative's role; null without one. */
+    aceptacion: EstadoPapel | null;
+  };
+  estado: EstadoEmpresa;
+  /** Why a RECHAZADA record was not approved (Spanish). */
+  motivo_rechazo: string | null;
+  enviado_en: IsoDateTime;
+  revisado_en: IsoDateTime | null;
+}
+
+/** GET and POST /kyc/empresa (201 the first time, 200 after). */
+export interface VistaEmpresa {
+  cliente_id: Uuid;
+  /** The company account's status: PENDIENTE until the KYC desk verifies the record. */
+  estatus_cuenta: EstatusKyc;
+  /** null until the company files its record. */
+  expediente: ExpedienteEmpresa | null;
+  /** Non-blocking notes on the record (Spanish), reviewed by the KYC desk. */
+  advertencias: string[];
+}
+
+/** Body of POST /empresa/usuarios: the person, by the email of their individual account. */
+export interface SolicitudPapel {
+  email: string;
+  rol: RolEmpresa;
+}
+
+export interface EmpresaResumen {
+  cliente_id: Uuid;
+  razon_social: string;
+  rfc: string;
+  estado: EstadoEmpresa;
+}
+
+/** A role, as the company sees it (with its history). */
+export interface PapelEnEmpresa {
+  id: Uuid;
+  persona: { email: string; nombre: string | null };
+  rol: RolEmpresa;
+  es_representante: boolean;
+  estado: EstadoPapel;
+  otorgado_en: IsoDateTime;
+  respondido_en: IsoDateTime | null;
+  revocado_en: IsoDateTime | null;
+}
+
+/** A role, as the person who holds it (or was offered it) sees it. */
+export interface PapelPropio {
+  id: Uuid;
+  empresa: EmpresaResumen;
+  rol: RolEmpresa;
+  es_representante: boolean;
+  estado: EstadoPapel;
+  otorgado_en: IsoDateTime;
+  respondido_en: IsoDateTime | null;
+  revocado_en: IsoDateTime | null;
+}
+
+/**
+ * GET /empresa/usuarios: a company's session gets its summary and every role
+ * (`usuarios`); an individual's session gets its roles in companies,
+ * invitations included (`papeles`).
+ */
+export interface VistaUsuarios {
+  empresa: EmpresaResumen | null;
+  usuarios: PapelEnEmpresa[];
+  papeles: PapelPropio[];
+}
+
+// -----------------------------------------------------------------------------
 // AML/PLD compliance console (backend/src/routes/aml.rs, /api/v1/aml). Staff
 // only: CUMPLIMIENTO (full) and AUDITOR (read-only). The JSON bodies are built
 // by SQL functions (aml.*_json); these shapes mirror them exactly. Scores and

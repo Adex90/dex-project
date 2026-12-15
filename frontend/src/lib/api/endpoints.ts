@@ -33,6 +33,7 @@ import type {
   CongelamientoManualAml,
   CongelarClienteInput,
   CorteReserva,
+  DatosEmpresaInput,
   DatosGuardados,
   DatosPersonalesInput,
   DecisionInput,
@@ -50,6 +51,8 @@ import type {
   ListaRelevantesAml,
   ListaSolicitudesAml,
   Movimiento,
+  PapelEnEmpresa,
+  PapelPropio,
   PlazoTasa,
   PropuestaCreadaAml,
   PropuestaInput,
@@ -69,12 +72,15 @@ import type {
   RevisionClienteAml,
   SolicitudCreadaAml,
   SolicitudLevantamientoInput,
+  SolicitudPapel,
   SolicitudVerificacion,
   Tablero,
   TransaccionIfpe,
   Uuid,
   VerificacionBitacoraAml,
+  VistaEmpresa,
   VistaExpediente,
+  VistaUsuarios,
 } from "./types";
 
 const AML = "/api/v1/aml";
@@ -646,6 +652,36 @@ export const api = {
    */
   kycVerify: (token: string, body: SolicitudVerificacion, signal?: AbortSignal) =>
     request<EnvioVerificacion>("/api/v1/kyc/verificar", { method: "POST", token, body, signal }),
+
+  /** A company's record (persona moral, migration 0036): its state and its legal representative's answer. */
+  companyFile: (token: string, signal?: AbortSignal) =>
+    request<VistaEmpresa>("/api/v1/kyc/empresa", { token, signal }),
+
+  /** Files (201) or corrects (200) the company's record: either way it goes (back) to the KYC desk. */
+  companySave: (token: string, body: DatosEmpresaInput) =>
+    request<VistaEmpresa>("/api/v1/kyc/empresa", { method: "POST", token, body }),
+
+  /** A company's treasury roles (its own session), or an individual's roles in companies, invitations included. */
+  treasuryRoles: (token: string, signal?: AbortSignal) =>
+    request<VistaUsuarios>("/api/v1/empresa/usuarios", { token, signal }),
+
+  /**
+   * A verified company offers a role to a registered individual, who accepts it from their own session
+   * (201; 200 with the same role if they already had it). Needs a fresh check (step-up).
+   */
+  grantTreasuryRole: (token: string, body: SolicitudPapel) =>
+    request<PapelEnEmpresa>("/api/v1/empresa/usuarios", { method: "POST", token, body }),
+
+  /** The company revokes a pending or accepted role (not its legal representative's). Needs a fresh check. */
+  revokeTreasuryRole: (token: string, id: Uuid) =>
+    request<PapelEnEmpresa>(`/api/v1/empresa/usuarios/${encodeURIComponent(id)}/revocar`, { method: "POST", token }),
+
+  /** The individual accepts (needs their verified identity) or declines a pending role. */
+  answerTreasuryRole: (token: string, id: Uuid, accept: boolean) =>
+    request<PapelPropio>(
+      `/api/v1/empresa/usuarios/${encodeURIComponent(id)}/${accept ? "aceptar" : "rechazar"}`,
+      { method: "POST", token },
+    ),
 
   /** Legal beneficiaries: the current designation and its history. Validate with `parseBeneficiaries`. */
   beneficiaries: (token: string, signal?: AbortSignal) =>

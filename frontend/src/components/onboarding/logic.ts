@@ -274,7 +274,8 @@ export function profileProblem(code: string, mensaje: string): ProfileProblem | 
   }
 }
 
-export const MORAL_EXPLANATION = `Remote biometric verification is only for individuals (personas físicas). Companies (personas morales) are onboarded at a branch with their legal representative and incorporation documents. To arrange it, ${CONTACT_COMPLIANCE.charAt(0).toLowerCase()}${CONTACT_COMPLIANCE.slice(1)}`;
+export const MORAL_EXPLANATION =
+  "Remote biometric verification is only for individuals (personas físicas). A company (persona moral) is verified through its company record: the acta constitutiva, the folio mercantil and its legal representative, who accepts from their own account.";
 
 export const IDENTITY_IN_USE = `That CURP, RFC or voter key is already linked to another account that is verified or under review. If you think this is a mistake, ${CONTACT_COMPLIANCE.charAt(0).toLowerCase()}${CONTACT_COMPLIANCE.slice(1)}`;
 

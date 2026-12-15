@@ -10,6 +10,7 @@ import { Alert, Button, Field, Input, cx, fieldDescribedBy } from "@/components/
 import { ONBOARDING_PATH, useClientHomeRedirect } from "@/hooks/use-client-home";
 import { describeError } from "@/lib/api/client";
 import type { RegistroInput, TipoPersona } from "@/lib/api/types";
+import { rfcDates, validateCompanyRfc } from "@/lib/company";
 import { COMPLIANCE_EMAIL } from "@/lib/config";
 import {
   KYC_MESSAGES,
@@ -19,7 +20,6 @@ import {
   curpNameWarnings,
   entidadName,
   parseCurp,
-  rfcCheckDigit,
   rfcCurpCheck,
   todayInMexicoCity,
   validateRfc,
@@ -28,8 +28,6 @@ import {
 import { useAuthStore } from "@/store/auth";
 
 const MIN_PASSWORD = 12;
-/** A company's RFC (persona moral): 3 letters, incorporation date YYMMDD, homoclave and check digit. */
-const COMPANY_RFC_RE = /^[A-ZÑ&]{3}[0-9]{6}[A-Z0-9]{3}$/;
 
 interface FormState {
   tipo: TipoPersona;
@@ -46,15 +44,16 @@ interface FormState {
 type Errors = Partial<Record<keyof FormState, string>>;
 
 /** Form order, for focusing the first invalid input after a failed submit. */
-const FIELD_ORDER: readonly (keyof FormState)[] = ["nombre", "paterno", "email", "password", "confirm", "curp", "rfc"];
+const FIELD_ORDER: Readonly<Record<TipoPersona, readonly (keyof FormState)[]>> = {
+  FISICA: ["nombre", "paterno", "email", "password", "confirm", "curp", "rfc"],
+  MORAL: ["nombre", "rfc", "email", "password", "confirm"],
+};
 
-/** Company RFC as the backend checks it at sign-up (kyc::rfc_valido): structure and check digit. */
-function companyRfcError(rfc: string): string | null {
-  if ([...rfc].length !== 12) return "A company's RFC has 12 characters.";
-  if (!COMPANY_RFC_RE.test(rfc)) return "The RFC does not follow the official format (3 letters, date YYMMDD and homoclave).";
-  if (rfcCheckDigit(rfc.slice(0, 11)) !== rfc.slice(11)) return KYC_MESSAGES.rfcCheckDigit;
-  return null;
-}
+/** The two kinds of account holder, as the selector offers them. */
+const HOLDER_TYPES: readonly { value: TipoPersona; label: string; legal: string }[] = [
+  { value: "FISICA", label: "Individual", legal: "Persona física" },
+  { value: "MORAL", label: "Business Treasury", legal: "Persona moral" },
+];
 
 interface IdCheck {
   curp?: string;
@@ -87,7 +86,9 @@ function checkIds(f: FormState, today: string): IdCheck {
   }
   if (rfc) {
     if (f.tipo === "MORAL") {
-      out.rfc = companyRfcError(rfc) ?? undefined;
+      // As the backend checks it at sign-up (kyc::rfc_de, rfc::validar_persona_moral): structure, date and check digit.
+      const valid = validateCompanyRfc(rfc);
+      if (!valid.ok) out.rfc = valid.error;
     } else {
       const valid = validateRfc(rfc);
       if (!valid.ok) {
@@ -105,10 +106,20 @@ function checkIds(f: FormState, today: string): IdCheck {
   return out;
 }
 
+/** Under the company's RFC: what it holds, then the incorporation date it carries once it is valid. */
+function companyRfcHint(rfc: string, today: string): string {
+  const valid = validateCompanyRfc(rfc);
+  if (!valid.ok) return "12 characters: 3 letters, the incorporation date (YYMMDD) and the homoclave";
+  const dates = rfcDates(valid.value).filter((d) => d <= today);
+  return dates.length === 1 ? `Check digit OK · incorporated ${formatDate(dates[0] ?? "")}` : "Check digit OK";
+}
+
 function validate(f: FormState, ids: IdCheck): Errors {
   const e: Errors = {};
-  if (!f.nombre.trim()) e.nombre = f.tipo === "FISICA" ? "Enter your given name." : "Enter the legal name.";
+  if (!f.nombre.trim()) e.nombre = f.tipo === "FISICA" ? "Enter your given name." : "Enter the company's razón social.";
   if (f.tipo === "FISICA" && !f.paterno.trim()) e.paterno = "Enter your paternal surname.";
+  // A company's record starts from its RFC: it is required for a Business Treasury account.
+  if (f.tipo === "MORAL" && !f.rfc.trim()) e.rfc = "Enter the company's RFC.";
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = "Enter a valid email address.";
   if ([...f.password].length < MIN_PASSWORD) e.password = `Use at least ${MIN_PASSWORD} characters.`;
   if (f.confirm !== f.password) e.confirm = "Passwords do not match.";
@@ -151,8 +162,8 @@ export default function RegisterPage() {
     event.preventDefault();
     setTouched(true);
     setError(null);
-    if (allErrors.curp || allErrors.rfc) setIdsOpen(true);
-    const firstInvalid = FIELD_ORDER.find((f) => allErrors[f]);
+    if (form.tipo === "FISICA" && (allErrors.curp || allErrors.rfc)) setIdsOpen(true);
+    const firstInvalid = FIELD_ORDER[form.tipo].find((f) => allErrors[f]);
     if (firstInvalid) {
       // After the commit: the IDs section may only now be opening.
       requestAnimationFrame(() => document.getElementById(firstInvalid)?.focus());
@@ -173,7 +184,8 @@ export default function RegisterPage() {
     try {
       await register(input);
       // Every new client starts with a PENDIENTE KYC file: deposits, transfers
-      // and investments stay locked until identity verification is complete.
+      // and investments stay locked until identity verification (or, for a
+      // company, the KYC desk's review of its record) is complete.
       router.replace(ONBOARDING_PATH);
     } catch (e) {
       release();
@@ -188,25 +200,20 @@ export default function RegisterPage() {
         <h1 className="text-xl font-semibold tracking-tight">Open an account</h1>
         <p className="text-sm text-muted">
           {form.tipo === "MORAL"
-            ? "You get a vault account with its own CLABE right away. Deposits, transfers and investments unlock once your company is verified at a branch with its legal representative."
+            ? "Your company gets a vault account with its own CLABE right away. Next, file its record (acta constitutiva, folio mercantil and legal representative): deposits, transfers and investments unlock once our KYC desk verifies it."
             : "You get a vault account with its own CLABE right away. Next, verify your identity to unlock deposits, transfers and investments."}
         </p>
       </div>
 
       {error ? <Alert tone="error">{error}</Alert> : null}
 
-      <fieldset className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-2 p-1">
+      <fieldset className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-2 p-1" data-testid="register-holder-type">
         <legend className="sr-only">Account holder type</legend>
-        {(
-          [
-            ["FISICA", "Individual"],
-            ["MORAL", "Company"],
-          ] as const
-        ).map(([value, label]) => (
+        {HOLDER_TYPES.map(({ value, label, legal }) => (
           <label
             key={value}
             className={cx(
-              "cursor-pointer rounded-md px-3 py-1.5 text-center text-sm font-medium transition",
+              "cursor-pointer rounded-md px-3 py-1.5 text-center text-sm font-medium transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent",
               form.tipo === value ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
             )}
           >
@@ -218,21 +225,43 @@ export default function RegisterPage() {
               onChange={() => set("tipo", value)}
               className="sr-only"
             />
-            {label}
+            <span className="block">{label}</span>
+            <span className="block text-[11px] font-normal italic text-muted">{legal}</span>
           </label>
         ))}
       </fieldset>
 
-      <Field label={form.tipo === "FISICA" ? "Given name(s)" : "Legal name"} htmlFor="nombre" error={errors.nombre}>
+      <Field
+        label={form.tipo === "FISICA" ? "Given name(s)" : "Razón social"}
+        htmlFor="nombre"
+        error={errors.nombre}
+        hint={form.tipo === "MORAL" ? "The company's legal name, as on its acta constitutiva." : undefined}
+      >
         <Input
           id="nombre"
           autoComplete={form.tipo === "FISICA" ? "given-name" : "organization"}
           value={form.nombre}
           onChange={(e) => set("nombre", e.target.value)}
           invalid={Boolean(errors.nombre)}
-          aria-describedby={fieldDescribedBy("nombre", errors.nombre, undefined)}
+          aria-describedby={fieldDescribedBy("nombre", errors.nombre, form.tipo === "MORAL" ? true : undefined)}
         />
       </Field>
+
+      {form.tipo === "MORAL" ? (
+        <Field label="Company RFC" htmlFor="rfc" error={errors.rfc} hint={companyRfcHint(form.rfc, todayInMexicoCity())}>
+          <Input
+            id="rfc"
+            autoComplete="off"
+            spellCheck={false}
+            value={form.rfc}
+            onChange={(e) => set("rfc", cleanIdInput(e.target.value).slice(0, 12))}
+            onBlur={() => setBlurred((b) => ({ ...b, rfc: true }))}
+            invalid={Boolean(errors.rfc)}
+            aria-describedby={fieldDescribedBy("rfc", errors.rfc, true)}
+            className="font-mono uppercase"
+          />
+        </Field>
+      ) : null}
 
       {form.tipo === "FISICA" ? (
         <div className="grid grid-cols-2 gap-3">
@@ -294,15 +323,15 @@ export default function RegisterPage() {
         </Field>
       </div>
 
-      <details
-        className="group rounded-lg border border-border px-3 py-2 text-sm"
-        open={idsOpen}
-        onToggle={(e) => setIdsOpen(e.currentTarget.open)}
-      >
-        <summary className="cursor-pointer text-ink-2 select-none">Tax and identity IDs (optional)</summary>
-        {/* One column: an 18-character CURP does not fit in half of the card. */}
-        <div className="mt-3 grid gap-3">
-          {form.tipo === "FISICA" ? (
+      {form.tipo === "FISICA" ? (
+        <details
+          className="group rounded-lg border border-border px-3 py-2 text-sm"
+          open={idsOpen}
+          onToggle={(e) => setIdsOpen(e.currentTarget.open)}
+        >
+          <summary className="cursor-pointer text-ink-2 select-none">Tax and identity IDs (optional)</summary>
+          {/* One column: an 18-character CURP does not fit in half of the card. */}
+          <div className="mt-3 grid gap-3">
             <Field
               label="CURP"
               htmlFor="curp"
@@ -326,45 +355,40 @@ export default function RegisterPage() {
                 className="font-mono uppercase"
               />
             </Field>
-          ) : null}
-          <Field
-            label="RFC"
-            htmlFor="rfc"
-            error={errors.rfc}
-            hint={form.tipo === "FISICA" ? "13 characters, with homoclave" : "12 characters, with homoclave"}
-          >
-            <Input
-              id="rfc"
-              autoComplete="off"
-              spellCheck={false}
-              value={form.rfc}
-              onChange={(e) => set("rfc", cleanIdInput(e.target.value).slice(0, 13))}
-              onBlur={() => setBlurred((b) => ({ ...b, rfc: true }))}
-              invalid={Boolean(errors.rfc)}
-              aria-describedby={fieldDescribedBy("rfc", errors.rfc, true)}
-              className="font-mono uppercase"
-            />
-          </Field>
-        </div>
-        {ids.warnings.length && !allErrors.curp && !allErrors.rfc ? (
-          <div
-            className="mt-3 flex gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[12px] leading-relaxed text-warning"
-            role="status"
-            data-testid="register-id-warnings"
-          >
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            <div className="space-y-1">
-              {ids.warnings.map((w) => (
-                <p key={w}>{w}</p>
-              ))}
-              <p>
-                You can still open the account, but your identity verification will be reviewed by a person instead of
-                being approved automatically. Check for typos first.
-              </p>
-            </div>
+            <Field label="RFC" htmlFor="rfc" error={errors.rfc} hint="13 characters, with homoclave">
+              <Input
+                id="rfc"
+                autoComplete="off"
+                spellCheck={false}
+                value={form.rfc}
+                onChange={(e) => set("rfc", cleanIdInput(e.target.value).slice(0, 13))}
+                onBlur={() => setBlurred((b) => ({ ...b, rfc: true }))}
+                invalid={Boolean(errors.rfc)}
+                aria-describedby={fieldDescribedBy("rfc", errors.rfc, true)}
+                className="font-mono uppercase"
+              />
+            </Field>
           </div>
-        ) : null}
-      </details>
+          {ids.warnings.length && !allErrors.curp && !allErrors.rfc ? (
+            <div
+              className="mt-3 flex gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[12px] leading-relaxed text-warning"
+              role="status"
+              data-testid="register-id-warnings"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <div className="space-y-1">
+                {ids.warnings.map((w) => (
+                  <p key={w}>{w}</p>
+                ))}
+                <p>
+                  You can still open the account, but your identity verification will be reviewed by a person instead of
+                  being approved automatically. Check for typos first.
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </details>
+      ) : null}
 
       <Button type="submit" className="w-full" size="lg" loading={submitting}>
         <UserPlus className="size-4" aria-hidden />

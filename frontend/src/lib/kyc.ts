@@ -1099,8 +1099,9 @@ const EXACT: Record<string, string> = {
   "cada imagen (anverso, reverso y cuadros de la selfie) debe ser distinta": M.distinctImages,
   [`la prueba de vida requiere de ${MIN_SELFIE} a ${MAX_SELFIE} cuadros de la cámara`]: M.frameCount,
   "la apertura remota es solo para mayores de edad": M.underage,
-  "la identificación biométrica remota es para personas físicas; las personas morales se dan de alta en sucursal":
-    "Remote biometric verification is only for individuals; companies are onboarded at a branch.",
+  // KYC_SOLO_PERSONA_FISICA, translated part by part (the backend joins them with "; ").
+  "la identificación biométrica remota es para personas físicas": "Remote biometric verification is only for individuals.",
+  "una persona moral se verifica con el expediente de su empresa": "A company is verified through its company record.",
   "el expediente ya está en revisión; espera el resultado": "Your file is already under review; please wait for the result.",
   "el expediente ya está verificado": "Your identity is already verified.",
   "el expediente fue rechazado; solo cumplimiento puede reabrirlo":

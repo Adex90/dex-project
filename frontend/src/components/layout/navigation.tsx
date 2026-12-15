@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
   Bell,
+  Building2,
   FileText,
   Gauge,
   Landmark,
@@ -23,8 +24,10 @@ import { create } from "zustand";
 import { Brand } from "@/components/brand";
 import { cx } from "@/components/ui/primitives";
 import { ACTIVITY_PATH } from "@/lib/activity";
+import type { TipoPersona } from "@/lib/api/types";
 import { BENEFICIARIES_PATH } from "@/lib/beneficiaries";
 import { CALENDAR_PATH } from "@/lib/calendar";
+import { TREASURY_PATH } from "@/lib/company";
 import { INVESTOR_PROFILE_PATH } from "@/lib/investor-profile";
 import { NOTIFICATIONS_PATH } from "@/lib/notifications";
 import { DOCUMENTS_PATH } from "@/lib/documents";
@@ -57,6 +60,10 @@ import { TRANSFERS_PATH } from "@/lib/transfers";
  * "Account" group. On phones the tab bar keeps its five tabs: the Account tab
  * and each account page carry a strip of links to them (`AccountLinks`), and
  * the header's lock opens Security while its bell opens the notifications.
+ *
+ * A company's session (persona moral, migration 0036) also has Treasury, its
+ * treasury users, after Transfers (`navFor`). An individual reaches the same
+ * page, their roles in companies, from the notice of a waiting invitation.
  */
 
 export interface NavItem {
@@ -86,6 +93,18 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
   { href: SECURITY_PATH, label: "Security", icon: LockKeyhole, settings: true },
   { href: NOTIFICATIONS_PATH, label: "Notifications", icon: Bell, settings: true },
 ];
+
+/** A company's treasury users (persona moral). */
+const TREASURY: NavItem = { href: TREASURY_PATH, label: "Treasury", icon: Building2, settings: true };
+
+const COMPANY_NAV: readonly NavItem[] = DASHBOARD_NAV.flatMap((item) =>
+  item.href === TRANSFERS_PATH ? [item, TREASURY] : [item],
+);
+
+/** The destinations of a session: a company's adds its Treasury. The same arrays every time. */
+export function navFor(tipo: TipoPersona | null | undefined): readonly NavItem[] {
+  return tipo === "MORAL" ? COMPANY_NAV : DASHBOARD_NAV;
+}
 
 /** The account pages, in the sidebar's "Account" group and in `AccountLinks`. */
 export const ACCOUNT_PAGES: readonly NavItem[] = DASHBOARD_NAV.filter((item) => item.settings);
@@ -278,14 +297,15 @@ const LAST_SPAN: Readonly<Record<number, string>> = {
   4: "sm:last:col-span-4",
 };
 
-export function AccountLinks({ className }: { className?: string }) {
+export function AccountLinks({ className, items = DASHBOARD_NAV }: { className?: string; items?: readonly NavItem[] }) {
   const pathname = usePathname();
-  const lastSpan = LAST_SPAN[4 - ((ACCOUNT_PAGES.length - 1) % 4)] ?? "";
+  const pages = items === DASHBOARD_NAV ? ACCOUNT_PAGES : items.filter((item) => item.settings);
+  const lastSpan = LAST_SPAN[4 - ((pages.length - 1) % 4)] ?? "";
   return (
     <nav aria-label="Account pages" className={cx("lg:hidden", className)}>
       {/* Hairlines between the cells whatever the columns: the gaps show the border color. */}
       <ul className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4">
-        {ACCOUNT_PAGES.map((item) => {
+        {pages.map((item) => {
           const active = isActive(item, pathname);
           const Icon = item.icon;
           return (

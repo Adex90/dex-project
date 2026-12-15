@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Building2, Clock } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clock } from "lucide-react";
 
+import { CompanyVerification } from "@/components/company/company-verification";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { acceptanceFor } from "@/components/onboarding/agreements";
 import {
   DECLARATION_INPUT_IDS,
   EMPTY_INE,
-  MORAL_EXPLANATION,
   STEPS,
   canRetry,
   canVisitStep,
@@ -37,7 +37,7 @@ import { StepIne } from "@/components/onboarding/step-ine";
 import { StepLiveness, type LivenessCapture } from "@/components/onboarding/step-liveness";
 import { StepPersonal } from "@/components/onboarding/step-personal";
 import { StepReview, type SubmitProblem } from "@/components/onboarding/step-review";
-import { KycStatusBadge, StepStatus, type SubmitNotice } from "@/components/onboarding/step-status";
+import { StepStatus, type SubmitNotice } from "@/components/onboarding/step-status";
 import { Alert, Button, Skeleton } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
@@ -69,6 +69,11 @@ import { useAuthStore } from "@/store/auth";
  * 10 s), or not approved with the reasons and the attempts left. Once the
  * file is VERIFICADO the dashboard reloads its summary, so deposits,
  * withdrawals and trading unlock without a page reload.
+ *
+ * A company (persona moral, migration 0036) is not verified with an INE and
+ * a selfie: it files its company record instead, its legal representative
+ * accepts from their own account, and the KYC desk reviews it
+ * (components/company/company-verification.tsx).
  */
 
 /** How often the status page asks for news while a file is in review. */
@@ -345,7 +350,21 @@ export default function VerifyPage() {
   // Render
   // ---------------------------------------------------------------------------
 
-  const header = (
+  // A company files its record instead of an INE and a selfie: known from the account, or else from the file.
+  const moral = (client?.tipo_persona ?? file?.tipo_persona) === "MORAL";
+
+  const header = moral ? (
+    <header className="space-y-2">
+      <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
+        Company verification
+      </p>
+      <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Verify your company</h2>
+      <p className="max-w-2xl text-sm text-ink-2">
+        Mexican financial regulation requires it before your company can deposit, withdraw or invest. Keep the acta
+        constitutiva and your legal representative&apos;s power of attorney at hand.
+      </p>
+    </header>
+  ) : (
     <header className="space-y-2">
       <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
         Identity verification
@@ -362,6 +381,15 @@ export default function VerifyPage() {
       </p>
     </header>
   );
+
+  if (moral) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-6" data-testid="verify-page">
+        {header}
+        <CompanyVerification token={token} client={client} onVerified={() => void refresh()} onUnauthorized={expire} />
+      </div>
+    );
+  }
 
   if (!file) {
     return (
@@ -388,26 +416,6 @@ export default function VerifyPage() {
             <Skeleton className="h-96 w-full" />
           </div>
         )}
-      </div>
-    );
-  }
-
-  if (file.tipo_persona === "MORAL") {
-    return (
-      <div className="mx-auto max-w-3xl space-y-6" data-testid="verify-page">
-        {header}
-        <section
-          data-testid="onboarding-moral"
-          aria-labelledby="moral-title"
-          className="space-y-4 border border-border bg-surface p-7 text-center"
-        >
-          <Building2 className="mx-auto size-8 text-synthetic-yellow" aria-hidden />
-          <h2 id="moral-title" className="text-lg font-semibold">
-            Remote verification is for individuals
-          </h2>
-          <p className="text-sm text-ink-2">{MORAL_EXPLANATION}</p>
-          <KycStatusBadge estado={file.estado_kyc} />
-        </section>
       </div>
     );
   }
