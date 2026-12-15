@@ -26,6 +26,8 @@
 //!   sin comisión y al instante, con verificación reforzada.
 //! - **La cuenta, sus movimientos y lo que la bóveda muestra**: el oro en
 //!   miligramos y su valor a la media, al centavo hacia abajo.
+//! - **La comisión de custodia** ([`custodia`]): almacenaje y seguro, en oro,
+//!   al cerrar cada mes, por la tarea periódica.
 //!
 //! Candados (se suman al orden global de [`crate::ledger`]): todo camino del
 //! oro bloquea primero la bóveda MXN de cada cliente que toca (1 del orden
@@ -42,6 +44,7 @@
 
 pub mod calculo;
 pub mod conversion;
+pub mod custodia;
 pub mod transferencias;
 
 use axum::http::StatusCode;

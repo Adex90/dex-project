@@ -63,6 +63,9 @@ pub struct Config {
     /// Periodicidad del motor de disparo de órdenes límite y stop, del
     /// programador de planes de ahorro y de las alertas de precio (0 = desactivado).
     pub mercado_disparo_intervalo_seg: u64,
+    /// Periodicidad del cobro de la comisión de custodia del oro de los meses
+    /// cerrados (0036; 0 = desactivado).
+    pub custodia_oro_intervalo_seg: u64,
     pub reserva_institucion: String,
     pub reserva_cuenta: String,
     /// La custodia de los dólares de los clientes (migración 0030).
@@ -917,6 +920,7 @@ impl Config {
             corte_min_intervalo_seg: var_o("CORTE_MIN_INTERVALO_SEG", 60)?,
             liquidacion_intervalo_seg: var_o("LIQUIDACION_INTERVALO_SEG", 3600)?,
             mercado_disparo_intervalo_seg: var_o("MERCADO_DISPARO_INTERVALO_SEG", 5)?,
+            custodia_oro_intervalo_seg: var_o("CUSTODIA_ORO_INTERVALO_SEG", 3600)?,
             reserva_institucion: var("RESERVA_INSTITUCION")?.unwrap_or_else(|| "Banco de México".into()),
             reserva_cuenta: var("RESERVA_CUENTA")?.unwrap_or_else(|| "SC-IFPE-RESERVA-001".into()),
             reserva_usd_institucion: var("RESERVA_USD_INSTITUCION")?.unwrap_or_else(|| "Banco Custodio USD".into()),
@@ -1051,6 +1055,7 @@ impl Config {
             corte_min_intervalo_seg: 0,
             liquidacion_intervalo_seg: 0,
             mercado_disparo_intervalo_seg: 0,
+            custodia_oro_intervalo_seg: 0,
             reserva_institucion: "Banco de México".into(),
             reserva_cuenta: "SC-IFPE-RESERVA-001".into(),
             reserva_usd_institucion: "Banco Custodio USD".into(),

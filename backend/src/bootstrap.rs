@@ -131,7 +131,7 @@ const PESO_FINO_DEMO_MG: &str = "999900";
 /// repite el fideicomiso ni un número de serie, y no agrega lingotes a un
 /// fideicomiso inactivo.
 async fn asegurar_oro_de_demostracion(pool: &PgPool) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = db::begin_administrativa(pool).await?;
     sqlx::query(
         "INSERT INTO ifpe.reserva_oro (institucion_fiduciaria, folio_fideicomiso, es_demostracion) \
          VALUES ($1, $2, TRUE) ON CONFLICT (institucion_fiduciaria, folio_fideicomiso) DO NOTHING",

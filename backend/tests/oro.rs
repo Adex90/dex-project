@@ -5,18 +5,33 @@
 //! promedio), la bóveda y la actividad con su oro, las transferencias de oro
 //! entre clientes (sin comisión y con verificación reforzada), la
 //! idempotencia, los rechazos, un cliente congelado, los fideicomisos (de
-//! demostración y reales, con sus lingotes) y el ledger del oro encadenado.
-//! Las reglas de la base de datos están en
+//! demostración y reales, con sus lingotes), el ledger del oro encadenado y
+//! la prueba de reserva del oro (su árbol, la lista de lingotes de cada corte
+//! con las constancias de la fiduciaria y la prueba de inclusión del cliente)
+//! y la comisión mensual de custodia que cobra la tarea periódica (una vez por
+//! mes cerrado, en oro, con su lote fiscal; en espera mientras la bóveda está
+//! congelada o el precio no se ofrece; condonada en lo que el saldo no
+//! alcanza). Las reglas de la base de datos están en
 //! tests/db/0036_fideicomiso_oro_y_b2b.sql.
 
 mod comun;
 
 use axum::http::StatusCode;
+use chrono::{Days, NaiveDate};
 use comun::*;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use synthetic_capital::{config::Config, ledger::hash, models::kyc::RolUsuario, routes, AppState};
+use synthetic_capital::{
+    aml::{oficial, AccionResolucion, SolicitudCongelamiento, SolicitudDecision, SolicitudResolucion},
+    auth::Usuario,
+    config::Config,
+    ledger::hash,
+    models::kyc::RolUsuario,
+    oro::custodia::{self, Cobro, MesPendiente, ResumenCustodia},
+    reserva::{self, SolicitudOro, SolicitudVerificacion},
+    routes, AppState,
+};
 use uuid::Uuid;
 
 const COTIZAR: &str = "/api/v1/ifpe/oro/cotizacion";
@@ -995,4 +1010,601 @@ async fn el_ledger_del_oro_se_audita_y_se_rompe_a_la_vista(pool: PgPool) {
     assert!(!r.valido, "{r:?}");
     let falla = r.falla.expect("la ruptura");
     assert_eq!(falla.secuencia, 2, "{falla:?}");
+}
+
+// -----------------------------------------------------------------------------
+// Proof of Reserve del oro
+// -----------------------------------------------------------------------------
+
+/// Una constancia de la fiduciaria del fideicomiso de demostración, `dias`
+/// días después de la fecha del corte, como la registra operación (el dueño
+/// del esquema).
+async fn constancia(pool: &PgPool, corte: &serde_json::Value, dias: i32, lingotes: i32, hash: Option<&str>) {
+    sqlx::query(
+        "INSERT INTO ifpe.constancias_fideicomiso (reserva_oro_id, fecha_constancia, num_lingotes, peso_fino_total_mg, \
+                hash_inventario, documento_sha256, referencia_documento) \
+         SELECT id, ($1::timestamptz AT TIME ZONE 'America/Mexico_City')::date + $2, $3, 999900 * $3, $4, \
+                repeat('d', 64), 'Constancia de custodia ' || folio_fideicomiso \
+           FROM ifpe.reserva_oro WHERE folio_fideicomiso = 'DEMO-FID-0001'",
+    )
+    .bind(corte["creado_en"].as_str().unwrap())
+    .bind(dias)
+    .bind(lingotes)
+    .bind(hash)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn el_corte_compromete_el_oro_y_sus_lingotes_y_la_prueba_del_cliente_lo_incluye(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    for (r, monto, mg, clave) in [(&ana, "10000.00", "4234.148", "r1"), (&beto, "1000.00", "423.414", "r2")] {
+        depositar(&pool, &cfg, r.cuenta_ifpe.id, "20000").await;
+        let token = api.token(r.cliente.id).await;
+        let q = api.cotizacion(&token).await;
+        api.convertido(&token, conversion(&q, "MXN_TO_GOLD", monto, mg, clave)).await;
+    }
+
+    // El corte: dos hojas, el pasivo igual a la reserva, los cinco lingotes de
+    // demostración (999 900 mg cada uno) y el ancla en la cabeza del ledger del oro.
+    let corte = reserva::generar_corte(&pool).await.unwrap();
+    let oro = corte.oro.clone().expect("el árbol del oro");
+    assert_eq!(
+        (oro.metal.as_str(), oro.num_hojas, oro.total_pasivo_mg, oro.total_reserva_mg),
+        ("XAU", 2, d("4657.562"), d("4657.562"))
+    );
+    assert_eq!((oro.num_lingotes, oro.total_lingotes_mg, oro.secuencia_ledger), (5, d("4999500"), 2));
+    let vivo: String = sqlx::query_scalar("SELECT ifpe.hash_inventario_lingotes()").fetch_one(&pool).await.unwrap();
+    assert_eq!(oro.hash_inventario, vivo);
+    let cadena = hash::verificar_cadena_oro(&pool).await.unwrap();
+    assert!(cadena.valido && cadena.anclas_verificadas == 1, "{cadena:?}");
+
+    // La prueba de Ana lleva su hoja en oro (por su bóveda MXN), válida.
+    let token = api.token(ana.cliente.id).await;
+    let p = api.get(&token, "/api/v1/reserva/prueba").await;
+    assert_eq!(p["valida"], true, "{p}");
+    assert_eq!(p["corte"]["id"], json!(corte.id));
+    assert_eq!(
+        (&p["oro"]["valida"], &p["oro"]["hoja"]["cuenta_id"], &p["oro"]["hoja"]["saldo_mg"]),
+        (&json!(true), &json!(ana.cuenta_ifpe.id), &json!("4234.14800000"))
+    );
+    assert_eq!(p["saldo_actual_oro_mg"], "4234.14800000");
+    assert_eq!(p["corte"]["oro"]["total_pasivo_mg"], "4657.56200000");
+    assert_eq!(p["corte"]["oro"]["hash_inventario"], json!(oro.hash_inventario));
+
+    // La verificación pública con la prueba del oro; un µg de más la invalida.
+    let solicitud = json!({
+        "corte_id": p["corte"]["id"],
+        "hoja": p["hoja"],
+        "ruta": p["ruta"],
+        "oro": { "hoja": p["oro"]["hoja"], "ruta": p["oro"]["ruta"] },
+    });
+    let (s, r) = api.llamar("POST", "/api/v1/reserva/verificar", None, Some(solicitud.clone())).await;
+    assert_eq!((s, &r["valida"], &r["oro"]["valida"]), (StatusCode::OK, &json!(true), &json!(true)), "{r}");
+    assert_eq!(r["oro"]["total_publicado_mg"], "4657.56200000");
+    let mut falsa = solicitud.clone();
+    falsa["oro"]["hoja"]["saldo_mg"] = json!("4234.14900000");
+    let (_, r) = api.llamar("POST", "/api/v1/reserva/verificar", None, Some(falsa)).await;
+    assert_eq!((&r["valida"], &r["oro"]["valida"]), (&json!(false), &json!(false)), "{r}");
+    // Beto no tiene la ruta de Ana: su hoja con la ruta de ella no verifica.
+    let p_beto = reserva::prueba_de_cliente(&pool, &api.estado.cortes, beto.cliente.id, 0).await.unwrap();
+    let o_beto = p_beto.oro.clone().expect("la hoja en oro de Beto");
+    assert_eq!((o_beto.hoja.saldo_mg, p_beto.saldo_actual_oro_mg), (d("423.414"), d("423.414")));
+    let cruzada = SolicitudVerificacion {
+        corte_id: corte.id,
+        hoja: p_beto.hoja.clone(),
+        ruta: p_beto.ruta.clone(),
+        posiciones: vec![],
+        divisas: vec![],
+        oro: Some(SolicitudOro {
+            hoja: o_beto.hoja.clone(),
+            ruta: serde_json::from_value::<Vec<reserva::PasoJson>>(p["oro"]["ruta"].clone()).unwrap(),
+        }),
+    };
+    let r = reserva::verificar_prueba(&pool, &cruzada).await.unwrap();
+    assert!(!r.valida && r.oro.is_some_and(|o| !o.valida));
+
+    // La lista pública de lingotes del corte, sin su ubicación: con ella
+    // cualquiera recalcula el hash publicado del inventario.
+    let ruta = format!("/api/v1/reserva/cortes/{}/lingotes", corte.id);
+    let (s, inv) = api.llamar("GET", &ruta, None, None).await;
+    assert_eq!(s, StatusCode::OK, "{inv}");
+    assert_eq!(
+        (&inv["hash_inventario"], &inv["num_lingotes"], &inv["total_lingotes_mg"], &inv["total_reserva_mg"]),
+        (&json!(oro.hash_inventario), &json!(5), &json!("4999500.00000000"), &json!("4657.56200000"))
+    );
+    assert_eq!(
+        inv["lingotes"][0],
+        json!({
+            "indice": 0,
+            "institucion_fiduciaria": "Fiduciaria de demostración",
+            "folio_fideicomiso": "DEMO-FID-0001",
+            "refinador": "Refinadora de demostración",
+            "numero_serie": "DEMO-KB-0001",
+            "ley": "999.9",
+            "peso_fino_mg": "999900.00000000",
+            "es_demostracion": true,
+        })
+    );
+    assert!(!inv.to_string().contains("anaquel"), "la ubicación no se publica: {inv}");
+    let mut campos = vec!["SC-POR-v1:lingotes".to_string(), "5".to_string()];
+    for l in inv["lingotes"].as_array().unwrap() {
+        for c in ["institucion_fiduciaria", "folio_fideicomiso", "refinador", "numero_serie", "ley", "peso_fino_mg"] {
+            campos.push(l[c].as_str().unwrap().to_string());
+        }
+        campos.push((if l["es_demostracion"] == true { "DEMOSTRACION" } else { "CUSTODIA" }).to_string());
+    }
+    let refs: Vec<&str> = campos.iter().map(String::as_str).collect();
+    assert_eq!(hash::hash_campos(&refs), oro.hash_inventario, "el hash se recalcula desde la lista publicada");
+    let series: Vec<&str> =
+        inv["lingotes"].as_array().unwrap().iter().map(|l| l["numero_serie"].as_str().unwrap()).collect();
+    assert_eq!(series, ["DEMO-KB-0001", "DEMO-KB-0002", "DEMO-KB-0003", "DEMO-KB-0004", "DEMO-KB-0005"]);
+    // Un fideicomiso, de demostración, irrevocable, aún sin constancia.
+    let f = &inv["fideicomisos"][0];
+    assert_eq!(inv["fideicomisos"].as_array().unwrap().len(), 1, "{inv}");
+    assert_eq!(
+        (&f["folio_fideicomiso"], &f["tipo_contrato"], &f["irrevocable"], &f["es_demostracion"]),
+        (&json!("DEMO-FID-0001"), &json!("ADMINISTRACION_Y_CUSTODIA"), &json!(true), &json!(true))
+    );
+    assert_eq!((&f["num_lingotes"], &f["lingotes_mg"]), (&json!(5), &json!("4999500.00000000")));
+    assert_eq!(f["hash_inventario"], inv["hash_inventario"], "un solo fideicomiso: su parte es todo el inventario");
+    assert_eq!((&f["constancia"], &f["constancia_coincide"]), (&json!(null), &json!(null)));
+
+    // Las constancias de la fiduciaria: la última con fecha hasta la del corte,
+    // comparada con la lista del corte.
+    let el_corte = api.llamar("GET", &format!("/api/v1/reserva/cortes/{}", corte.id), None, None).await.1;
+    constancia(&pool, &el_corte, -1, 4, None).await;
+    let f = api.llamar("GET", &ruta, None, None).await.1["fideicomisos"][0].clone();
+    assert_eq!((&f["constancia"]["num_lingotes"], &f["constancia_coincide"]), (&json!(4), &json!(false)), "{f}");
+    constancia(&pool, &el_corte, 0, 5, Some(oro.hash_inventario.as_str())).await;
+    constancia(&pool, &el_corte, 1, 7, None).await;
+    let f = api.llamar("GET", &ruta, None, None).await.1["fideicomisos"][0].clone();
+    assert_eq!(
+        (&f["constancia"]["num_lingotes"], &f["constancia"]["peso_fino_total_mg"], &f["constancia_coincide"]),
+        (&json!(5), &json!("4999500.00000000"), &json!(true)),
+        "{f}"
+    );
+    assert_eq!(f["constancia"]["documento_sha256"], "d".repeat(64));
+
+    // El estado en tiempo real: el pasivo en oro, su reserva y los lingotes que la respaldan.
+    let (_, e) = api.llamar("GET", "/api/v1/reserva/estado", None, None).await;
+    assert_eq!(
+        (&e["oro"]["pasivo_clientes_mg"], &e["oro"]["activo_reserva_mg"], &e["oro"]["reserva_100"]),
+        (&json!("4657.56200000"), &json!("4657.56200000"), &json!(true)),
+        "{e}"
+    );
+    assert_eq!((&e["oro"]["num_lingotes"], &e["oro"]["lingotes_mg"]), (&json!(5), &json!("4999500.00000000")));
+    assert_eq!(
+        (&e["oro"]["fideicomisos"][0]["folio_fideicomiso"], &e["oro"]["fideicomisos"][0]["reserva_mg"]),
+        (&json!("DEMO-FID-0001"), &json!("4657.56200000"))
+    );
+    assert_eq!(e["oro"]["ledger"]["ultima_secuencia"], 2);
+    verificar_invariantes(&pool).await;
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn sin_oro_el_corte_publica_el_arbol_vacio_y_los_lingotes(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "100").await;
+    let corte = reserva::generar_corte(&pool).await.unwrap();
+    let oro = corte.oro.expect("el árbol del oro, vacío");
+    assert_eq!((oro.num_hojas, oro.total_pasivo_mg, oro.num_lingotes, oro.secuencia_ledger), (0, d("0"), 5, 0));
+    assert_eq!(oro.merkle_root, "05631a395df54919f9e3c5861adc71ec82eb883513c53c3fea2ce14d7998e89d");
+    let p = reserva::prueba_de_cliente(&pool, &api.estado.cortes, ana.cliente.id, 0).await.unwrap();
+    assert!(p.valida && p.oro.is_none() && p.saldo_actual_oro_mg == d("0"), "{p:?}");
+    // Un corte que no existe no tiene lingotes.
+    let (s, _) = api.llamar("GET", &format!("/api/v1/reserva/cortes/{}/lingotes", Uuid::new_v4()), None, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn una_hoja_del_oro_o_un_lingote_alterados_despues_se_detectan(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let token = api.token(ana.cliente.id).await;
+    let q = api.cotizacion(&token).await;
+    api.convertido(&token, conversion(&q, "MXN_TO_GOLD", "1000.00", "423.414", "t1")).await;
+    let corte = reserva::generar_corte(&pool).await.unwrap();
+
+    // Como dueño del esquema, sin el trigger que lo impide.
+    async fn alterar(pool: &PgPool, tabla: &str, trigger: &str, sql: &str, corte: Uuid) {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(&format!("ALTER TABLE ifpe.{tabla} DISABLE TRIGGER {trigger}")).execute(&mut *tx).await.unwrap();
+        sqlx::query(sql).bind(corte).execute(&mut *tx).await.unwrap();
+        sqlx::query(&format!("ALTER TABLE ifpe.{tabla} ENABLE TRIGGER {trigger}")).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let prueba = || async { reserva::prueba_de_cliente(&pool, &Default::default(), ana.cliente.id, 0).await };
+    assert!(prueba().await.unwrap().valida);
+
+    // Un saldo en oro alterado en el corte: la reconstrucción del árbol lo detecta.
+    alterar(
+        &pool,
+        "cortes_reserva_hojas_oro",
+        "trg_cortes_hojas_oro_inmutable",
+        "UPDATE ifpe.cortes_reserva_hojas_oro SET saldo_mg = saldo_mg + 1 WHERE corte_id = $1",
+        corte.id,
+    )
+    .await;
+    assert_eq!(prueba().await.unwrap_err().codigo(), "INTEGRIDAD");
+    alterar(
+        &pool,
+        "cortes_reserva_hojas_oro",
+        "trg_cortes_hojas_oro_inmutable",
+        "UPDATE ifpe.cortes_reserva_hojas_oro SET saldo_mg = saldo_mg - 1 WHERE corte_id = $1",
+        corte.id,
+    )
+    .await;
+    assert!(prueba().await.unwrap().valida);
+
+    // Un número de serie cambiado en la lista publicada: ya no da el hash del inventario.
+    alterar(
+        &pool,
+        "cortes_reserva_lingotes_oro",
+        "trg_cortes_lingotes_oro_inmutable",
+        "UPDATE ifpe.cortes_reserva_lingotes_oro SET numero_serie = 'DEMO-KB-9999' \
+          WHERE corte_id = $1 AND numero_serie = 'DEMO-KB-0005'",
+        corte.id,
+    )
+    .await;
+    assert_eq!(prueba().await.unwrap_err().codigo(), "INTEGRIDAD");
+}
+
+// -----------------------------------------------------------------------------
+// Comisión de custodia (almacenaje y seguro)
+// -----------------------------------------------------------------------------
+
+/// El primer día del mes de hace `k` meses en la Ciudad de México y sus días.
+async fn mes(pool: &PgPool, k: i32) -> (NaiveDate, i64) {
+    sqlx::query_as(
+        "SELECT p, ((p + interval '1 month')::date - p)::int8 \
+           FROM (SELECT (date_trunc('month', ifpe.dia_cdmx(now())::timestamp) - make_interval(months => $1))::date \
+                        AS p) s",
+    )
+    .bind(k)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// La comisión de un mes sobre la suma de los saldos de cierre de cada día
+/// (mg·día): 40 pb anuales, Actual/365, al µg hacia abajo.
+fn comision(suma_cierres_mg: i64) -> Decimal {
+    Decimal::new(suma_cierres_mg * 40 * 1000 / 3_650_000, 3)
+}
+
+/// Lo cobrado a la media de la semilla (2350 MXN/g), al centavo hacia abajo.
+fn valor(mg: Decimal) -> Decimal {
+    (mg * d("2350") / d("1000")).round_dp_with_strategy(2, RoundingStrategy::ToZero)
+}
+
+/// Un depósito físico de `mg` a la cuenta en oro del cliente, a mediodía de
+/// la Ciudad de México de `dia` (un mes ya cerrado), al fideicomiso de
+/// demostración. Como en la suite de SQL, el dueño del esquema encadena el
+/// movimiento a mano: el trigger que lo encadena le pondría la fecha de hoy.
+/// Abre la cuenta en oro si el cliente no la tiene.
+async fn deposito_fisico_pasado(pool: &PgPool, cliente_id: Uuid, cuenta_ifpe_id: Uuid, mg: &str, dia: NaiveDate) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO ifpe.cuentas_oro (cliente_id, cuenta_ifpe_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+        .bind(cliente_id)
+        .bind(cuenta_ifpe_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let (cuenta, reserva): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT (SELECT id FROM ifpe.cuentas_oro WHERE cliente_id = $1), \
+                (SELECT id FROM ifpe.reserva_oro WHERE es_demostracion)",
+    )
+    .bind(cliente_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let id = Uuid::new_v4();
+    sqlx::query("ALTER TABLE ifpe.transacciones_oro DISABLE TRIGGER trg_ifpe_tx_oro_encadenar")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for (sql, fila) in [
+        ("UPDATE ifpe.cuentas_oro SET saldo_mg = saldo_mg + $2::numeric WHERE id = $1", cuenta),
+        ("UPDATE ifpe.reserva_oro SET saldo_mg = saldo_mg + $2::numeric WHERE id = $1", reserva),
+    ] {
+        sqlx::query(sql).bind(fila).bind(mg).execute(&mut *tx).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO ifpe.transacciones_oro (id, secuencia, tipo, cuenta_destino_id, reserva_oro_id, monto_mg, \
+                                             clave_idempotencia, hash_anterior, tx_hash, creado_en) \
+         SELECT (x).id, (x).secuencia, (x).tipo, (x).cuenta_destino_id, (x).reserva_oro_id, (x).monto_mg, \
+                (x).clave_idempotencia, (x).hash_anterior, nucleo.sha256_hex(ifpe.payload_canonico_oro(x)), \
+                (x).creado_en \
+           FROM (SELECT ROW($1::uuid, c.ultima_secuencia + 1, 'DEPOSITO_ORO', NULL::uuid, $2::uuid, $3::uuid, \
+                            $4::numeric, NULL::uuid, 'fisico:' || $1::text, c.ultimo_hash, repeat('0', 64), \
+                            ($5::date + interval '18 hours') AT TIME ZONE 'UTC')::ifpe.transacciones_oro AS x \
+                   FROM ifpe.ledger_oro_cabeza c WHERE c.id) s",
+    )
+    .bind(id)
+    .bind(cuenta)
+    .bind(reserva)
+    .bind(mg)
+    .bind(dia)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE ifpe.ledger_oro_cabeza c SET ultima_secuencia = t.secuencia, ultimo_hash = t.tx_hash \
+           FROM ifpe.transacciones_oro t WHERE c.id AND t.id = $1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // Las reglas diferidas se revisan antes de volver a encender el trigger
+    // (no se altera una tabla con eventos pendientes).
+    for sql in [
+        "SET CONSTRAINTS ALL IMMEDIATE",
+        "SET CONSTRAINTS ALL DEFERRED",
+        "ALTER TABLE ifpe.transacciones_oro ENABLE TRIGGER trg_ifpe_tx_oro_encadenar",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// `(periodo, días, tasa, comisión, cobrado, condonado, precio, valor, con movimiento)` por mes.
+type FilaCobro = (NaiveDate, i32, i32, Decimal, Decimal, Decimal, Option<Decimal>, Option<Decimal>, bool);
+
+async fn cobros(pool: &PgPool, cliente: Uuid) -> Vec<FilaCobro> {
+    sqlx::query_as(
+        "SELECT periodo, dias, tasa_anual_pb, comision_mg, cobrado_mg, condonado_mg, precio_referencia, valor_mxn, \
+                tx_oro_id IS NOT NULL \
+           FROM ifpe.cobros_custodia_oro WHERE cliente_id = $1 ORDER BY periodo",
+    )
+    .bind(cliente)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn cuenta_oro(pool: &PgPool, cliente: Uuid) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM ifpe.cuentas_oro WHERE cliente_id = $1")
+        .bind(cliente)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn la_custodia_se_cobra_en_oro_una_vez_por_mes_cerrado_con_su_lote(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let rosa = cliente(&pool, &cfg, "Rosa").await;
+    let (hace_dos, dias_dos) = mes(&pool, 2).await;
+    let (hace_uno, dias_uno) = mes(&pool, 1).await;
+    // 100 g desde el primer día de hace dos meses y 20 g más desde el día 10 del mes pasado.
+    deposito_fisico_pasado(&pool, rosa.cliente.id, rosa.cuenta_ifpe.id, "100000", hace_dos).await;
+    deposito_fisico_pasado(&pool, rosa.cliente.id, rosa.cuenta_ifpe.id, "20000", hace_uno + Days::new(9)).await;
+    let c2 = comision(100_000 * dias_dos);
+    let c1 = comision(100_000 * dias_uno + 20_000 * (dias_uno - 9));
+    assert!(c2 > Decimal::ZERO && c1 > c2, "{c2} {c1}");
+
+    // La pasada cobra los dos meses cerrados, del más viejo al más reciente; el mes en curso no.
+    let r = custodia::cobrar_pendientes(&pool, &cfg, 1_000).await.unwrap();
+    assert_eq!(r, ResumenCustodia { pendientes: 2, cobrados: 2, ..Default::default() });
+    let precio = Some(d("2350"));
+    assert_eq!(
+        cobros(&pool, rosa.cliente.id).await,
+        [
+            (hace_dos, dias_dos as i32, 40, c2, c2, Decimal::ZERO, precio, Some(valor(c2)), true),
+            (hace_uno, dias_uno as i32, 40, c1, c1, Decimal::ZERO, precio, Some(valor(c1)), true),
+        ]
+    );
+    // Sale de su cuenta y de la reserva del fideicomiso: pasivo = reserva.
+    let resto = d("120000") - c2 - c1;
+    assert_eq!(saldo_oro(&pool, rosa.cliente.id).await, resto);
+    assert_eq!(fideicomisos(&pool).await, [("DEMO-FID-0001".to_string(), true, resto)]);
+    // Cada cobro es una enajenación a valor de referencia, al costo promedio (2.35 MXN/mg).
+    let l = lotes(&pool, rosa.cliente.id).await;
+    assert_eq!(l.len(), 4, "{l:?}");
+    for (lote, (cobrado, saldo)) in l[2..].iter().zip([(c2, d("120000") - c2), (c1, resto)]) {
+        let costo = cobrado * d("2.35");
+        assert_eq!(
+            lote,
+            &(
+                "ENAJENACION".to_string(),
+                "COMISION_CUSTODIA".to_string(),
+                cobrado,
+                Some(valor(cobrado)),
+                Some(costo),
+                Some(valor(cobrado) - costo),
+                saldo,
+                saldo * d("2.35")
+            )
+        );
+    }
+    // Su dueña lo ve en sus movimientos, valuado.
+    let token = api.token(rosa.cliente.id).await;
+    let m = api.get(&token, MOVIMIENTOS).await;
+    assert_eq!(m.as_array().unwrap().len(), 4, "{m}");
+    for (x, cobrado) in m.as_array().unwrap()[..2].iter().zip([c1, c2]) {
+        assert_eq!(
+            (&x["type"], &x["direction"], &x["amount_mg"], &x["mxn_amount"], &x["price_per_gram"]),
+            (
+                &json!("COMISION_CUSTODIA_AUC"),
+                &json!("debit"),
+                &json!(format!("{:.3}", cobrado)),
+                &json!(format!("{:.8}", valor(cobrado))),
+                &json!("2350.0000")
+            ),
+            "{m}"
+        );
+    }
+
+    // Una segunda pasada no encuentra nada, y el mismo mes no se cobra dos veces.
+    assert_eq!(custodia::cobrar_pendientes(&pool, &cfg, 1_000).await.unwrap(), ResumenCustodia::default());
+    let cuenta = cuenta_oro(&pool, rosa.cliente.id).await;
+    let otra = custodia::cobrar(&pool, &cfg, MesPendiente { cuenta_oro_id: cuenta, periodo: hace_uno }).await;
+    assert_eq!(otra.unwrap(), Cobro::YaCobrado);
+    assert_eq!(saldo_oro(&pool, rosa.cliente.id).await, resto);
+    let cadena = hash::verificar_cadena_oro(&pool).await.unwrap();
+    assert!(cadena.valido && cadena.movimientos_verificados == 4, "{cadena:?}");
+    verificar_invariantes(&pool).await;
+}
+
+/// Un oficial de cumplimiento para la consola (sin HTTP: la sesión no se consulta).
+async fn oficial_de_cumplimiento(pool: &PgPool, nombre: &str) -> Usuario {
+    Usuario {
+        cliente_id: oficial(pool, nombre).await.0,
+        rol: RolUsuario::Cumplimiento,
+        mfa: true,
+        sesion_id: Uuid::new_v4(),
+        step_up_hasta: None,
+    }
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn una_boveda_congelada_espera_su_cobro_y_lo_paga_al_levantarse(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let c1 = oficial_de_cumplimiento(&pool, "Uno").await;
+    let c2 = oficial_de_cumplimiento(&pool, "Dos").await;
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let (hace_uno, dias) = mes(&pool, 1).await;
+    deposito_fisico_pasado(&pool, ana.cliente.id, ana.cuenta_ifpe.id, "50000", hace_uno).await;
+    let esperada = comision(50_000 * dias);
+
+    // Congelada, su mes espera: sin cobro, sin movimiento, y sigue pendiente.
+    let congelamiento = oficial::congelar_manual(
+        &pool,
+        &c1,
+        ana.cliente.id,
+        &SolicitudCongelamiento {
+            motivo: "Instrucción de la autoridad competente recibida por oficio; congelamiento preventivo.".into(),
+            alerta_id: None,
+            clave_idempotencia: Uuid::new_v4().to_string(),
+        },
+    )
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        let r = custodia::cobrar_pendientes(&pool, &cfg, 1_000).await.unwrap();
+        assert_eq!(r, ResumenCustodia { pendientes: 1, en_espera: 1, ..Default::default() });
+    }
+    assert!(cobros(&pool, ana.cliente.id).await.is_empty());
+    assert_eq!(saldo_oro(&pool, ana.cliente.id).await, d("50000"));
+
+    // Levantado con cuatro ojos: sin un precio que se ofrezca, todavía espera.
+    let alerta: Uuid = congelamiento["alerta"]["id"].as_str().unwrap().parse().unwrap();
+    for (accion, dictamen) in [
+        (AccionResolucion::Tomar, None),
+        (
+            AccionResolucion::FalsoPositivo,
+            Some("Expediente revisado completo: el oficio no se refiere a la clienta; sin indicios."),
+        ),
+    ] {
+        let s = SolicitudResolucion {
+            accion,
+            dictamen: dictamen.map(Into::into),
+            tipo_reporte: None,
+            urgente: None,
+            congelar: None,
+            tipo_levantamiento: None,
+            clave_idempotencia: Uuid::new_v4().to_string(),
+        };
+        oficial::resolver_alerta(&pool, &c1, alerta, &s).await.unwrap();
+    }
+    let solicitud: Uuid = sqlx::query_scalar(
+        "SELECT s.id FROM aml.solicitudes_levantamiento s JOIN aml.alertas a ON a.congelamiento_id = s.congelamiento_id \
+          WHERE a.id = $1 AND s.estado = 'PENDIENTE'",
+    )
+    .bind(alerta)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let decision = SolicitudDecision {
+        aprobar: true,
+        comentario: "Revisado el expediente completo.".into(),
+        clave_idempotencia: Uuid::new_v4().to_string(),
+    };
+    oficial::decidir_levantamiento(&pool, &c2, solicitud, &decision).await.unwrap();
+    assert_eq!(estado_cuenta(&pool, ana.cuenta_ifpe.id).await, "ACTIVA");
+    sqlx::query("UPDATE ifpe.precios_oro SET precio_en = now(), operable = FALSE WHERE metal = 'XAU'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = custodia::cobrar_pendientes(&pool, &cfg, 1_000).await.unwrap();
+    assert_eq!(r, ResumenCustodia { pendientes: 1, en_espera: 1, ..Default::default() });
+    assert!(cobros(&pool, ana.cliente.id).await.is_empty());
+
+    // Con el precio de vuelta, la siguiente pasada lo cobra completo.
+    sqlx::query("UPDATE ifpe.precios_oro SET precio_en = now(), operable = TRUE WHERE metal = 'XAU'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = custodia::cobrar_pendientes(&pool, &cfg, 1_000).await.unwrap();
+    assert_eq!(r, ResumenCustodia { pendientes: 1, cobrados: 1, ..Default::default() });
+    let precio = Some(d("2350"));
+    assert_eq!(
+        cobros(&pool, ana.cliente.id).await,
+        [(hace_uno, dias as i32, 40, esperada, esperada, Decimal::ZERO, precio, Some(valor(esperada)), true)]
+    );
+    assert_eq!(saldo_oro(&pool, ana.cliente.id).await, d("50000") - esperada);
+    verificar_invariantes(&pool).await;
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn si_el_saldo_no_alcanza_se_cobra_lo_que_hay_y_el_resto_se_condona(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    let carla = cliente(&pool, &cfg, "Carla").await;
+    let (hace_uno, dias) = mes(&pool, 1).await;
+    deposito_fisico_pasado(&pool, ana.cliente.id, ana.cuenta_ifpe.id, "1000", hace_uno).await;
+    deposito_fisico_pasado(&pool, carla.cliente.id, carla.cuenta_ifpe.id, "1000", hace_uno).await;
+    let esperada = comision(1_000 * dias);
+    assert!(esperada > d("0.100"), "{esperada}");
+
+    // Este mes Ana envía a Beto todo menos 0.100 mg, y Carla todo su oro.
+    for (quien, mg, clave) in [(&ana, "999.900", "k1"), (&carla, "1000.000", "k2")] {
+        let token = api.token_reforzado(quien.cliente.id).await;
+        let (s, v) = api.transferir(&token, transferencia(&beto.cuenta_ifpe.clabe, mg, None, clave)).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+    }
+
+    // Ana paga lo que le queda y se le condona el resto; a Carla, toda. Beto
+    // recibió su oro este mes: todavía no tiene un mes cerrado.
+    let r = custodia::cobrar_pendientes(&pool, &cfg, 1_000).await.unwrap();
+    assert_eq!(r, ResumenCustodia { pendientes: 2, cobrados: 1, sin_cargo: 1, ..Default::default() });
+    let precio = Some(d("2350"));
+    let poco = d("0.100");
+    assert_eq!(
+        cobros(&pool, ana.cliente.id).await,
+        [(hace_uno, dias as i32, 40, esperada, poco, esperada - poco, precio, Some(d("0.23")), true)]
+    );
+    assert_eq!(
+        cobros(&pool, carla.cliente.id).await,
+        [(hace_uno, dias as i32, 40, esperada, Decimal::ZERO, esperada, None, None, false)]
+    );
+    assert!(cobros(&pool, beto.cliente.id).await.is_empty());
+    assert_eq!(saldo_oro(&pool, ana.cliente.id).await, Decimal::ZERO);
+    assert_eq!(saldo_oro(&pool, carla.cliente.id).await, Decimal::ZERO);
+    assert_eq!(saldo_oro(&pool, beto.cliente.id).await, d("1999.900"));
+    // Solo lo cobrado es enajenación: el lote de Ana, y ninguno para Carla.
+    let l = lotes(&pool, ana.cliente.id).await;
+    assert_eq!((l.last().unwrap().1.as_str(), l.last().unwrap().2), ("COMISION_CUSTODIA", poco), "{l:?}");
+    let l = lotes(&pool, carla.cliente.id).await;
+    assert!(l.iter().all(|x| x.1 != "COMISION_CUSTODIA"), "{l:?}");
+    // Al pedirlo otra vez, cada mes ya está cobrado.
+    for quien in [&ana, &carla] {
+        let cuenta = cuenta_oro(&pool, quien.cliente.id).await;
+        let otra = custodia::cobrar(&pool, &cfg, MesPendiente { cuenta_oro_id: cuenta, periodo: hace_uno }).await;
+        assert_eq!(otra.unwrap(), Cobro::YaCobrado);
+    }
+    verificar_invariantes(&pool).await;
 }

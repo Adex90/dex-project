@@ -17,6 +17,8 @@
 //! ```text
 //! hoja     = SHA256("SC-POR-v1:hoja" || 0x00 || cuenta_id[16] || saldo_u128_be[16] || sal[32])
 //! posición = SHA256("SC-POR-v1:posicion" || 0x00 || ticker || 0x00 || cuenta_id[16] || cantidad_u128_be[16] || sal[32])
+//! divisa   = SHA256("SC-POR-v1:divisa" || 0x00 || moneda || 0x00 || cuenta_id[16] || saldo_u128_be[16] || sal[32])
+//! oro      = SHA256("SC-POR-v1:oro" || 0x00 || cuenta_id[16] || saldo_mg_u128_be[16] || sal[32])
 //! nodo     = SHA256("SC-POR-v1:nodo" || 0x01 || izq.hash[32] || izq.suma_be[16] || der.hash[32] || der.suma_be[16])
 //! vacío    = SHA256("SC-POR-v1:vacio"), suma 0
 //! ```
@@ -25,6 +27,8 @@
 //! aparte del efectivo, con la misma codificación de nodos: su hoja lleva su
 //! propio dominio y el ticker (`[A-Z][A-Z0-9]{0,11}`, sin bytes nulos), así
 //! que no puede pasar de un árbol a otro ni hacerse pasar por una del efectivo.
+//! Los dólares (0030) y el oro asignado (0036) también tienen cada uno su
+//! árbol y su dominio; la hoja del oro cuenta miligramos (unidades de 10^-8 mg).
 //!
 //! Los saldos son enteros en unidades de 10^-8 MXN. Si un nivel tiene un número
 //! impar de nodos, el último sube sin cambios al siguiente nivel (no se
@@ -45,6 +49,7 @@ pub const ALGORITMO: &str = "SHA-256 merkle-sum v1";
 const DOMINIO_HOJA: &[u8] = b"SC-POR-v1:hoja\x00";
 const DOMINIO_POSICION: &[u8] = b"SC-POR-v1:posicion\x00";
 const DOMINIO_DIVISA: &[u8] = b"SC-POR-v1:divisa\x00";
+const DOMINIO_ORO: &[u8] = b"SC-POR-v1:oro\x00";
 const DOMINIO_NODO: &[u8] = b"SC-POR-v1:nodo\x01";
 const DOMINIO_VACIO: &[u8] = b"SC-POR-v1:vacio";
 
@@ -143,6 +148,33 @@ impl HojaDivisa {
 
     pub fn nodo(&self) -> Nodo {
         Nodo { hash: self.hash(), suma: self.saldo }
+    }
+}
+
+/// Hoja del árbol del oro (migración 0036): los miligramos de oro asignado
+/// que la IFPE debe a una cuenta. La cuenta es la bóveda MXN del cliente, como
+/// en las divisas; el dominio separa la hoja de las demás.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HojaOro {
+    pub cuenta_id: Uuid,
+    /// Unidades de 10^-8 mg.
+    pub saldo_mg: u128,
+    pub sal: [u8; 32],
+}
+
+impl HojaOro {
+    /// SHA256("SC-POR-v1:oro" 0x00 || cuenta_id[16] || saldo_mg_u128_be[16] || sal[32])
+    pub fn hash(&self) -> Hash {
+        let mut h = Sha256::new();
+        h.update(DOMINIO_ORO);
+        h.update(self.cuenta_id.as_bytes());
+        h.update(self.saldo_mg.to_be_bytes());
+        h.update(self.sal);
+        h.finalize().into()
+    }
+
+    pub fn nodo(&self) -> Nodo {
+        Nodo { hash: self.hash(), suma: self.saldo_mg }
     }
 }
 
@@ -275,9 +307,37 @@ pub fn verificar_divisa(hoja: &HojaDivisa, ruta: &[Paso], raiz: &Nodo) -> bool {
     es_moneda(&hoja.moneda) && matches!(raiz_desde_ruta(&hoja.nodo(), ruta), Ok(calculada) if calculada == *raiz)
 }
 
+/// Lo mismo para un saldo en oro contra la raíz del árbol del oro.
+pub fn verificar_oro(hoja: &HojaOro, ruta: &[Paso], raiz: &Nodo) -> bool {
+    matches!(raiz_desde_ruta(&hoja.nodo(), ruta), Ok(calculada) if calculada == *raiz)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_hoja_del_oro_es_la_del_vector_de_referencia() {
+        // El mismo vector que tests/db/0036_fideicomiso_oro_y_b2b.sql: 6072.329 mg de Ana.
+        let hoja = HojaOro {
+            cuenta_id: Uuid::parse_str("1a000000-0000-0000-0000-00000000001a").unwrap(),
+            saldo_mg: 607_232_900_000,
+            sal: [0x07; 32],
+        };
+        assert_eq!(hex::encode(hoja.hash()), "13788f034626b2561a2cb69eb584ecdfa76b7f453e1d14dd3d146bec9af1471b");
+        // Otro dominio que el efectivo y los dólares con el mismo contenido.
+        let efectivo = Hoja { cuenta_id: hoja.cuenta_id, saldo: hoja.saldo_mg, sal: hoja.sal };
+        let dolares =
+            HojaDivisa { moneda: "USD".into(), cuenta_id: hoja.cuenta_id, saldo: hoja.saldo_mg, sal: hoja.sal };
+        assert_ne!(efectivo.hash(), hoja.hash());
+        assert_ne!(dolares.hash(), hoja.hash());
+        let otra = HojaOro { cuenta_id: Uuid::from_bytes([0x22; 16]), saldo_mg: 1, sal: [0x01; 32] };
+        let a = ArbolSuma::desde_nodos(vec![hoja.nodo(), otra.nodo()]).unwrap();
+        assert!(verificar_oro(&hoja, &a.prueba(0).unwrap().ruta, &a.raiz()));
+        let mut falsa = hoja.clone();
+        falsa.saldo_mg += 1;
+        assert!(!verificar_oro(&falsa, &a.prueba(0).unwrap().ruta, &a.raiz()));
+    }
 
     #[test]
     fn la_hoja_en_dolares_es_la_del_vector_de_referencia() {

@@ -13,10 +13,12 @@
 //!   ([`mercado::planes::ejecutar_vencidos`]) hace (u omite) cada compra
 //!   vencida, y las alertas de precio ([`mercado::alertas::evaluar`]) que el
 //!   precio vigente alcanzó se disparan.
+//! - Comisión de custodia del oro ([`oro::custodia`]): almacenaje y seguro de
+//!   los meses cerrados, cobrada en oro.
 
 use std::time::Duration;
 
-use crate::{aml, mercado, patrimonio, reserva, sofom, spei, state::AppState};
+use crate::{aml, mercado, oro, patrimonio, reserva, sofom, spei, state::AppState};
 
 pub fn lanzar(estado: AppState) {
     let (corte_seg, liquidacion_seg) = (estado.config.corte_intervalo_seg, estado.config.liquidacion_intervalo_seg);
@@ -156,6 +158,33 @@ pub fn lanzar(estado: AppState) {
             }
         });
     }
+    let custodia_seg = estado.config.custodia_oro_intervalo_seg;
+    if custodia_seg > 0 {
+        let e = estado.clone();
+        tokio::spawn(async move {
+            let mut intervalo = tokio::time::interval(Duration::from_secs(custodia_seg));
+            intervalo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                intervalo.tick().await;
+                match oro::custodia::cobrar_pendientes(&e.pool, &e.config, 1_000).await {
+                    Ok(r) if r.pendientes > 0 => tracing::info!(
+                        pendientes = r.pendientes,
+                        cobrados = r.cobrados,
+                        sin_cargo = r.sin_cargo,
+                        en_espera = r.en_espera,
+                        errores = r.errores,
+                        "comisión de custodia del oro"
+                    ),
+                    Ok(_) => {}
+                    Err(err) => tracing::error!(
+                        codigo = err.codigo(),
+                        error = %err.detalle(),
+                        "falló el cobro de la comisión de custodia del oro"
+                    ),
+                }
+            }
+        });
+    }
     if liquidacion_seg > 0 {
         let e = estado;
         tokio::spawn(async move {
@@ -168,10 +197,16 @@ pub fn lanzar(estado: AppState) {
     }
 }
 
+/// Un corte nuevo cuando el ledger IFPE avanzó, o el del oro, o cambió el
+/// inventario de lingotes en custodia (0036), desde el último publicado.
 async fn corte_si_hay_cambios(e: &AppState) -> crate::AppResult<()> {
     let ultimo = reserva::ultimo_corte(&e.pool).await?;
     let actual = reserva::estado_actual(&e.pool).await?;
-    let hay_cambios = ultimo.map_or(true, |c| c.secuencia_ledger != actual.ledger.ultima_secuencia);
+    let hay_cambios = ultimo.map_or(true, |c| {
+        c.secuencia_ledger != actual.ledger.ultima_secuencia
+            || c.oro.as_ref().map(|o| (o.secuencia_ledger, o.hash_inventario.as_str()))
+                != Some((actual.oro.ledger.ultima_secuencia, actual.oro.hash_inventario.as_str()))
+    });
     if hay_cambios {
         match reserva::generar_corte(&e.pool).await {
             Err(crate::AppError::Conflicto { codigo, .. }) if codigo == "CORTE_EN_CURSO" => {}

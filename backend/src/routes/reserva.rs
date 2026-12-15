@@ -14,7 +14,9 @@ use crate::{
     error::{AppError, AppResult},
     ledger::hash::{self, ResultadoVerificacion},
     models::ifpe::CorteReserva,
-    reserva::{self, EstadoReservaVista, PruebaReserva, ResultadoVerificacionPrueba, SolicitudVerificacion},
+    reserva::{
+        self, EstadoReservaVista, InventarioCorte, PruebaReserva, ResultadoVerificacionPrueba, SolicitudVerificacion,
+    },
     routes::extraccion::{Json, Path, Query},
     state::AppState,
 };
@@ -25,6 +27,7 @@ pub fn rutas() -> Router<AppState> {
         .route("/reserva/cortes/ultimo", get(ultimo_corte))
         .route("/reserva/cortes", get(listar_cortes).post(generar_corte))
         .route("/reserva/cortes/{id}", get(corte))
+        .route("/reserva/cortes/{id}/lingotes", get(lingotes))
         .route("/reserva/prueba", get(prueba))
         .route("/reserva/verificar", post(verificar))
         .route("/auditoria/ledger/ifpe", get(auditar_ifpe))
@@ -61,6 +64,13 @@ async fn listar_cortes(State(e): State<AppState>, Query(f): Query<FiltroCortes>)
 /// prueba con esta copia pública, no solo con la respuesta autenticada.
 async fn corte(State(e): State<AppState>, Path(id): Path<Uuid>) -> AppResult<Json<CorteReserva>> {
     Ok(Json(reserva::corte_por_id(&e.pool, id).await?))
+}
+
+/// Los lingotes en custodia que respaldan el oro de un corte (0036), sin
+/// autenticación: la lista con la que se recalcula el hash del inventario, por
+/// fideicomiso y con la última constancia de su fiduciaria.
+async fn lingotes(State(e): State<AppState>, Path(id): Path<Uuid>) -> AppResult<Json<InventarioCorte>> {
+    Ok(Json(reserva::inventario_de_corte(&e.pool, id).await?))
 }
 
 async fn generar_corte(State(e): State<AppState>, u: Usuario) -> AppResult<(StatusCode, Json<CorteReserva>)> {

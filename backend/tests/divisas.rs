@@ -447,6 +447,7 @@ async fn el_corte_compromete_los_dolares_y_la_prueba_del_cliente_los_incluye(poo
         ruta: p.ruta.clone(),
         posiciones: vec![],
         divisas: p.divisas.iter().map(|x| SolicitudDivisa { hoja: x.hoja.clone(), ruta: x.ruta.clone() }).collect(),
+        oro: None,
     };
     let r = reserva::verificar_prueba(&pool, &solicitud).await.unwrap();
     assert!(r.valida && r.divisas.len() == 1 && r.divisas[0].valida, "{r:?}");
