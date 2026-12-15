@@ -847,6 +847,8 @@ jobs:
             expect: "tests/db/0034_verificacion_clabe.sql: todas las pruebas pasaron (ROLLBACK)"
           - suite: 0035_stp_cep_rfc
             expect: "tests/db/0035_stp_cep_rfc.sql: todas las pruebas pasaron (ROLLBACK)"
+          - suite: 0036_fideicomiso_oro_y_b2b
+            expect: "tests/db/0036_fideicomiso_oro_y_b2b.sql: todas las pruebas pasaron (ROLLBACK)"
     services:
       postgres:
         image: postgres:16

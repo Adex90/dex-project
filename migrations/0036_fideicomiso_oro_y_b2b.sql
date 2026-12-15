@@ -326,11 +326,17 @@ RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-    v_reserva UUID := CASE TG_TABLE_NAME WHEN 'reserva_oro' THEN NEW.id ELSE NEW.reserva_oro_id END;
+    v_reserva UUID;
     v_saldo   NUMERIC(24, 8);
     v_folio   TEXT;
     v_barras  NUMERIC(24, 8);
 BEGIN
+    -- Cada rama nombra solo la columna de su tabla: PL/pgSQL resuelve NEW.x al evaluar.
+    IF TG_TABLE_NAME = 'reserva_oro' THEN
+        v_reserva := NEW.id;
+    ELSE
+        v_reserva := NEW.reserva_oro_id;
+    END IF;
     SELECT saldo_mg, folio_fideicomiso INTO v_saldo, v_folio FROM ifpe.reserva_oro WHERE id = v_reserva;
     SELECT coalesce(sum(peso_fino_mg), 0) INTO v_barras
       FROM ifpe.lingotes_fideicomiso WHERE reserva_oro_id = v_reserva AND estado = 'EN_CUSTODIA';
@@ -999,7 +1005,7 @@ BEGIN
        AND t.creado_en < ifpe.fin_dia_cdmx(v_fin - 1);
     RETURN QUERY SELECT (v_fin - p_periodo)::integer, v_tar.id, coalesce(v_tar.tasa_anual_pb, 0),
                         round(v_suma / (v_fin - p_periodo), 8),
-                        div(v_suma * coalesce(v_tar.tasa_anual_pb, 0) * 1000, 3650000) / 1000;
+                        round(div(v_suma * coalesce(v_tar.tasa_anual_pb, 0) * 1000, 3650000) / 1000, 3);
 END
 $$;
 
@@ -3420,6 +3426,9 @@ CREATE POLICY solo_del_cliente ON ifpe.transferencias_oro AS RESTRICTIVE FOR ALL
 
 ALTER TABLE ifpe.transacciones_oro ENABLE ROW LEVEL SECURITY;
 CREATE POLICY por_privilegios ON ifpe.transacciones_oro USING (true) WITH CHECK (true);
+-- El depósito y el retiro de lingotes son de la consola de operación (el dueño del esquema), nunca de la API.
+CREATE POLICY tx_oro_sin_fisicos ON ifpe.transacciones_oro AS RESTRICTIVE FOR INSERT TO sc_oro
+    WITH CHECK (tipo NOT IN ('DEPOSITO_ORO', 'RETIRO_ORO'));
 CREATE POLICY solo_del_cliente ON ifpe.transacciones_oro AS RESTRICTIVE FOR ALL TO sc_cliente
     USING (cuenta_origen_id IN (SELECT o.id FROM ifpe.cuentas_oro o WHERE o.cliente_id = nucleo.cliente_actual())
            OR cuenta_destino_id IN (SELECT o.id FROM ifpe.cuentas_oro o WHERE o.cliente_id = nucleo.cliente_actual()))
