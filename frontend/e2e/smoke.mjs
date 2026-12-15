@@ -82,7 +82,21 @@
  * its spread, 1,000 MXN to dollars from the Account page and 20 USD back from
  * the Vault, each exact to the cent against the test's own arithmetic, the
  * receipts, Max, the sheet on a phone, both conversions in the activity, and
- * the client's USD leaf verified by the browser in a new reserve cut.
+ * the client's USD leaf verified by the browser in a new reserve cut. Then
+ * allocated gold (migration 0036): the Vault's gold card and its custody fee,
+ * 1,000 MXN of gold bought and 100 mg sold at the live quote, exact to the
+ * microgram and the cent against the test's own arithmetic, the allocation
+ * following live, 100 MXN paid by SPEI with gold to a linked account behind
+ * "Confirm it's you" (the gold sold rounded up to the microgram, the cost
+ * basis released at the weighted average and the result, the tracking key),
+ * the gold leaf and the custody trust's bars verified by the browser in a new
+ * cut (the list of bars rehashed by the test too), and the year's gold in the
+ * Tax Center and its reconciled CSV. Last, Business Treasury (persona moral):
+ * a company signs up on a device of its own and files its record naming the
+ * client as legal representative, who accepts from their own sign-in; the
+ * KYC desk verifies it (in SQL, as the operations console's role would), the
+ * company's dashboard unlocks, and its Treasury invites an external auditor
+ * and withdraws the invitation, each behind "Confirm it's you".
  * The theme is dark only ("Sovereign Gold"); the passes still differ in the
  * browser's preferred color scheme, which must not change it.
  */
@@ -94,10 +108,17 @@ import { isDeepStrictEqual } from "node:util";
 
 // Node >= 22.18 strips TypeScript types, so the app's own (framework-free)
 // KYC library builds an identity that passes every frontend and backend check.
-import { curpCheckDigit, sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
+import {
+  curpCheckDigit,
+  rfcCheckDigit,
+  sampleIdentity,
+  SAMPLE_IDENTITY_SPACE,
+  todayInMexicoCity,
+} from "../src/lib/kyc.ts";
 // And exact decimals, to read the documents' figures as the screens do.
 import {
   addUnits,
+  divRoundHalfEven,
   formatAmount,
   formatMoney,
   formatMoneyExact,
@@ -118,6 +139,9 @@ import { SOVEREIGN_YIELD_PCT, accrued, formatTruncated, monthWindow } from "../s
 import { formatPlanDate, formatPlanDay } from "../src/lib/savings-plans.ts";
 // And the order history's plain-English reasons, to read a rejected order's row.
 import { rejectReasonText } from "../src/lib/order-history.ts";
+// And the allocated gold's grams and the linked accounts' labels, as the Vault writes them.
+import { formatGrams } from "../src/lib/gold.ts";
+import { accountLabel } from "../src/lib/linked-accounts.ts";
 
 // createRequire honors NODE_PATH (ESM imports do not), so a global install works.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -1941,6 +1965,646 @@ try {
       );
       await shot(page, "reserve-usd");
       await openTab(page, "Account");
+
+      // ---------------------------------------------------------------------
+      // Allocated gold (migration 0036): the Vault's gold card, a buy and a
+      // sale at the live quote, each exact to the microgram and the cent
+      // against the test's own arithmetic, the receipts and the balances it
+      // pushes; pesos paid by SPEI with gold behind "Confirm it's you" (the
+      // gold it sells rounded up to the microgram, the cost basis it releases
+      // at the weighted average and the result, the tracking key); the
+      // client's gold leaf and the custody trust's bars in a new reserve cut,
+      // verified by the browser (the inventory rehashed here too); and the
+      // gold in the Tax Center and its CSV.
+      // ---------------------------------------------------------------------
+      await openTab(page, "Vault");
+      const goldCard = page.getByTestId("gold-card");
+      await goldCard.getByTestId("gold-fee").waitFor();
+      // Prices in steps of 0.0001 a gram (rateSteps reads them), pesos in cents, gold in micrograms.
+      const showMg = (ug) => `${formatAmount(ug * 100_000n, 3)} mg`;
+      const mgText = (ug) => `${ug / 1_000n}.${String(ug % 1_000n).padStart(3, "0")}`;
+      const showPrice = (steps) => formatMoney(steps * 10_000n, 4);
+      // Pesos at 10^-10 (what cents x 10^8 and micrograms x price steps both are) to 10^-8 and then to the
+      // cent, as the drawers show a spread's cost.
+      const showCost = (tenTen) => `${formatMoney(divRoundHalfEven(tenTen, 100n))} MXN`;
+      const goldTerms = await asFxClient("/api/v1/ifpe/oro/cuenta");
+      const feeLabel = `${(goldTerms.custody_fee.annual_bps / 100).toFixed(2)}% a year`;
+      check(
+        goldTerms.account_id === null &&
+          toUnits(goldTerms.balance_mg) === 0n &&
+          (await goldCard.getByTestId("gold-grams").innerText()) === "0.000 g" &&
+          (await goldCard.getByTestId("gold-mg").innerText()) === "0.000 mg" &&
+          (await goldCard.getByTestId("gold-value-mxn").innerText()) === "$0.00" &&
+          (await goldCard.getByTestId("gold-buy").isEnabled()) &&
+          (await goldCard.getByTestId("gold-sell").isDisabled()) &&
+          (await goldCard.getByTestId("gold-pay").isDisabled()) &&
+          (await goldCard.getByTestId("gold-fee").innerText()) === feeLabel &&
+          (await goldCard.getByTestId("gold-price").innerText()) ===
+            `Mid ${showPrice(rateSteps(goldTerms.price.mid))} / g · buy ${showPrice(rateSteps(goldTerms.price.ask))} · sell ${showPrice(rateSteps(goldTerms.price.bid))}`,
+        `the Vault's gold card: no gold yet (Sell and Pay wait for some), its price per gram and the custody fee in force (${feeLabel})`,
+      );
+      const goldMxnBefore = toUnits((await asFxClient("/api/v1/vault")).balance.available_cash);
+
+      // The quote: what a gram costs (ask) and brings (bid), the mid, and how long it holds.
+      await goldCard.getByTestId("gold-buy").click();
+      const goldDrawer = page.getByTestId("gold-trade-drawer");
+      const goldQuotePanel = goldDrawer.getByTestId("gold-quote");
+      await goldQuotePanel.waitFor();
+      const goldQuote = await asFxClient("/api/v1/ifpe/oro/cotizacion");
+      const goldMid = rateSteps(goldQuote.mid);
+      const goldSpreadBps = BigInt(goldQuote.spread_bps);
+      const goldAsk = (goldMid * (10_000n + goldSpreadBps) + 9_999n) / 10_000n;
+      const goldBid = (goldMid * (10_000n - goldSpreadBps)) / 10_000n;
+      const goldDirection = () =>
+        goldDrawer.locator("[data-testid=gold-direction][aria-pressed=true]").getAttribute("data-direction");
+      check(
+        goldQuote.pair === "XAU/MXN" &&
+          rateSteps(goldQuote.ask) === goldAsk &&
+          rateSteps(goldQuote.bid) === goldBid &&
+          (await goldQuotePanel.getByTestId("gold-ask").innerText()) === showPrice(goldAsk) &&
+          (await goldQuotePanel.getByTestId("gold-mid").innerText()) === showPrice(goldMid) &&
+          (await goldQuotePanel.getByTestId("gold-bid").innerText()) === showPrice(goldBid) &&
+          /^\d+s$/.test(await goldQuotePanel.getByTestId("gold-quote-left").innerText()) &&
+          (await goldDrawer.getAttribute("data-step")) === "trade" &&
+          (await goldDirection()) === "MXN_TO_GOLD",
+        `the live gold quote: ${showPrice(goldAsk)} to buy a gram, ${showPrice(goldBid)} to sell one, mid ${showPrice(goldMid)} (${goldSpreadBps} bps a side), and how long it holds`,
+      );
+
+      // 1,000 pesos of gold: the milligrams rounded down to the microgram, the spread's cost against the mid.
+      const goldAmount = goldDrawer.getByTestId("gold-amount");
+      const goldConfirm = goldDrawer.getByTestId("gold-confirm");
+      await goldAmount.fill("99999999");
+      await goldDrawer.getByTestId("gold-amount-error").filter({ hasText: "more than your available MXN" }).waitFor();
+      check(await goldConfirm.isDisabled(), "more pesos than available buy no gold: refused before anything is sent");
+      await goldAmount.fill("1000");
+      const ugBought = (100_000n * 100_000_000n) / goldAsk;
+      const goldBuyCost = 100_000n * 100_000_000n - ugBought * goldMid;
+      await goldDrawer.getByTestId("gold-credit").filter({ hasText: "mg" }).waitFor();
+      check(
+        (await goldDrawer.getByTestId("gold-credit").innerText()) === showMg(ugBought) &&
+          (await goldDrawer.getByTestId("gold-spread-cost").innerText()) === showCost(goldBuyCost) &&
+          (await goldConfirm.isEnabled()),
+        `1,000.00 MXN buys ${showMg(ugBought)} of fine gold at ${showPrice(goldAsk)} a gram, rounded down to the microgram; the spread costs ${showCost(goldBuyCost)} against the mid`,
+      );
+      await shot(page, "gold-buy-drawer", { fullPage: false });
+      await goldConfirm.click();
+      const goldReceipt = goldDrawer.getByTestId("gold-receipt");
+      await goldReceipt.waitFor();
+      check(
+        (await goldDrawer.getAttribute("data-step")) === "done" &&
+          (await goldReceipt.getByTestId("gold-receipt-mg").innerText()) === `+${showMg(ugBought)}` &&
+          (await goldReceipt.getByTestId("gold-receipt-mxn").innerText()) === "−$1,000.00 MXN" &&
+          (await goldReceipt.getByTestId("gold-receipt-balance").innerText()) === showMg(ugBought),
+        "the receipt at once: the gold allocated, the pesos paid and the gold held now",
+      );
+      // The gold at the mid, rounded down to the cent, as the vault values it.
+      const goldValueCents = (ug) => (ug * goldMid) / 100_000_000n;
+      const vaultWithGold = (await asFxClient("/api/v1/vault")).balance;
+      check(
+        toUnits(vaultWithGold.gold_mg) === ugBought * 100_000n &&
+          toUnits(vaultWithGold.gold_mxn) === goldValueCents(ugBought) * 1_000_000n &&
+          rateSteps(vaultWithGold.gold_price_per_gram) === goldMid &&
+          toUnits(vaultWithGold.available_cash) === goldMxnBefore - 100_000n * 1_000_000n,
+        `the vault holds ${showMg(ugBought)} of gold, worth ${formatMoney(vaultWithGold.gold_mxn)} MXN at the mid, and 1,000.00 MXN less cash`,
+      );
+      await goldDrawer.getByTestId("gold-done").click();
+      await goldDrawer.waitFor({ state: "detached" });
+      await goldCard.getByTestId("gold-mg").filter({ hasText: showMg(ugBought) }).waitFor();
+      const usdOfGold =
+        (toUnits(vaultWithGold.gold_mxn) * 10_000n) / rateSteps(vaultWithGold.usd_mxn_rate) / 1_000_000n;
+      check(
+        (await goldCard.getByTestId("gold-grams").innerText()) === formatGrams(mgText(ugBought)) &&
+          (await goldCard.getByTestId("gold-value-mxn").innerText()) === formatMoney(vaultWithGold.gold_mxn) &&
+          (await goldCard.getByTestId("gold-value-usd").innerText()) === formatMoney(usdOfGold * 1_000_000n) &&
+          (await goldCard.getByTestId("gold-sell").isEnabled()) &&
+          (await goldCard.getByTestId("gold-pay").isEnabled()),
+        `the gold card follows live: ${formatGrams(mgText(ugBought))}, ${formatMoney(vaultWithGold.gold_mxn)} MXN and about ${formatMoney(usdOfGold * 1_000_000n)} USD at the mid rates`,
+      );
+      const goldSplit = await expectedAllocation(fxToken);
+      await allocationShows(page, goldSplit);
+      const goldShare = goldSplit.parts.find(([key]) => key === "gold");
+      check(
+        goldShare !== undefined && goldSplit.bar.reduce((sum, share) => sum + share, 0) === 10_000,
+        `the Vault's allocation gives the gold its own part, exactly: ${goldShare?.[1]}`,
+      );
+      await shot(page, "gold-card");
+
+      // 100 mg back to pesos at the bid, rounded down to the cent. Max would sell every microgram.
+      await goldCard.getByTestId("gold-sell").click();
+      await goldQuotePanel.waitFor();
+      await goldDrawer.getByTestId("gold-max").click();
+      check(
+        (await goldDirection()) === "GOLD_TO_MXN" && (await goldAmount.inputValue()) === mgText(ugBought),
+        `Sell gold opens selling, and Max fills all of it (${mgText(ugBought)} mg)`,
+      );
+      await goldAmount.fill("100");
+      const ugSold = 100_000n;
+      const centsFromSale = (ugSold * goldBid) / 100_000_000n;
+      const goldSellCost = ugSold * goldMid - centsFromSale * 100_000_000n;
+      await goldDrawer.getByTestId("gold-credit").filter({ hasText: "MXN" }).waitFor();
+      check(
+        (await goldDrawer.getByTestId("gold-credit").innerText()) ===
+          `${formatMoney(centsFromSale * 1_000_000n)} MXN` &&
+          (await goldDrawer.getByTestId("gold-spread-cost").innerText()) === showCost(goldSellCost),
+        `100.000 mg bring ${formatMoney(centsFromSale * 1_000_000n)} MXN at ${showPrice(goldBid)} a gram, rounded down to the cent; the spread costs ${showCost(goldSellCost)}`,
+      );
+      await goldConfirm.click();
+      await goldReceipt.waitFor();
+      const ugAfterSale = ugBought - ugSold;
+      check(
+        (await goldReceipt.getByTestId("gold-receipt-mg").innerText()) === `−${showMg(ugSold)}` &&
+          (await goldReceipt.getByTestId("gold-receipt-mxn").innerText()) ===
+            `+${formatMoney(centsFromSale * 1_000_000n)} MXN` &&
+          (await goldReceipt.getByTestId("gold-receipt-balance").innerText()) === showMg(ugAfterSale),
+        `the sale's receipt: 100.000 mg sold, ${formatMoney(centsFromSale * 1_000_000n)} MXN in, ${showMg(ugAfterSale)} left`,
+      );
+      await goldDrawer.getByTestId("gold-done").click();
+      await goldDrawer.waitFor({ state: "detached" });
+      await goldCard.getByTestId("gold-mg").filter({ hasText: showMg(ugAfterSale) }).waitFor();
+
+      // Pay 100 pesos by SPEI with gold, to the client's own linked account: one operation sells the least
+      // gold that yields them at the bid (rounded up to the microgram), records the disposition at the
+      // weighted-average cost and sends the transfer, after "Confirm it's you".
+      const goldLinked = (await asFxClient("/api/v1/wealth/linked-accounts")).accounts;
+      await goldCard.getByTestId("gold-pay").click();
+      const payDrawer = page.getByTestId("gold-pay-drawer");
+      await payDrawer.getByTestId("gold-quote").waitFor();
+      const payDestinations = payDrawer.getByTestId("gold-pay-destinations");
+      const payRadios = payDestinations.locator("input[type=radio]");
+      check(
+        goldLinked.length >= 1 &&
+          (await payRadios.count()) === goldLinked.length + 1 &&
+          (await payRadios.first().isChecked()) &&
+          flat(await payDestinations.innerText()).startsWith(`${accountLabel(goldLinked[0])} Your account`),
+        `Pay with gold offers the client's ${goldLinked.length} linked account(s), ${accountLabel(goldLinked[0])} first and chosen, and someone else's CLABE`,
+      );
+      const payAmount = payDrawer.getByTestId("gold-pay-amount");
+      await payAmount.fill("100000");
+      await payDrawer.getByTestId("gold-pay-not-enough").waitFor();
+      check(
+        (await payDrawer.getByTestId("gold-pay-not-enough").innerText()).endsWith(`you hold ${showMg(ugAfterSale)}.`) &&
+          (await payDrawer.getByTestId("gold-pay-confirm").isDisabled()),
+        "more pesos than the gold yields are refused before anything is sent, saying how much gold it holds",
+      );
+      await payAmount.fill("100");
+      const payCents = 10_000n;
+      const ugToPay = (payCents * 100_000_000n + goldBid - 1n) / goldBid;
+      const payProceeds = (ugToPay * goldBid) / 100_000_000n;
+      const paySpreadCost = ugToPay * goldMid - payProceeds * 100_000_000n;
+      // The weighted-average cost: 1,000.00 for all the gold bought; each disposition releases its share of
+      // the cost still held, exact to 10^-8 and rounded half away from zero, as the tax lots book it.
+      const roundedShare = (cost, part, whole) => (2n * cost * part + whole) / (2n * whole);
+      const goldCost = 100_000n * 1_000_000n;
+      const releasedBySale = roundedShare(goldCost, ugSold, ugBought);
+      const releasedByPayment = roundedShare(goldCost - releasedBySale, ugToPay, ugAfterSale);
+      const paymentResult = payProceeds * 1_000_000n - releasedByPayment;
+      const showResult = (units) =>
+        units === 0n ? formatMoney(0n) : units > 0n ? `+${formatMoney(units)}` : `−${formatMoney(-units)}`;
+      const payPreview = payDrawer.getByTestId("gold-pay-preview");
+      await payPreview.waitFor();
+      check(
+        (await payPreview.getByTestId("gold-pay-mg").innerText()) === showMg(ugToPay) &&
+          (await payPreview.getByTestId("gold-pay-spread").innerText()) === showCost(paySpreadCost) &&
+          (await payPreview.getByTestId("gold-pay-excess").count()) === (payProceeds > payCents ? 1 : 0) &&
+          (await payPreview.getByTestId("gold-pay-basis").innerText()) === `${formatMoney(releasedByPayment)} MXN` &&
+          (await payPreview.getByTestId("gold-pay-gain").innerText()) === showResult(paymentResult) &&
+          (await payDrawer.getByTestId("gold-pay-confirm").innerText()) === "Pay $100.00 with gold",
+        `paying 100.00 MXN sells ${showMg(ugToPay)} at the bid (rounded up to the microgram), releases ${formatMoney(releasedByPayment)} of cost basis and books ${showResult(paymentResult)} for the SAT`,
+      );
+      await shot(page, "gold-pay-drawer", { fullPage: false });
+      closeStepUpWindow();
+      expectFailure("/api/v1/wealth/gold/pay-spei");
+      await payDrawer.getByTestId("gold-pay-confirm").click();
+      const payCheck = page.getByTestId("step-up-modal");
+      await payCheck.getByTestId("step-up-password").waitFor();
+      const payWaiting = flat(await payCheck.getByTestId("step-up-action").innerText());
+      check(
+        payWaiting.includes("Pay $100.00 with gold") &&
+          payWaiting.includes(`To ${accountLabel(goldLinked[0])}, by SPEI · sells ${showMg(ugToPay)}`) &&
+          (await payDrawer.isVisible()),
+        `Pay first asks to confirm it's you, naming the payment, the account and the gold it sells (${payWaiting})`,
+      );
+      await payCheck.getByTestId("step-up-password").fill(password);
+      await payCheck.getByTestId("step-up-submit").click();
+      await payCheck.waitFor({ state: "detached" });
+      const payReceipt = payDrawer.getByTestId("gold-pay-receipt");
+      await payReceipt.waitFor();
+      const goldPayment = sql(
+        `SELECT o.clave_rastreo || '|' || o.monto || '|' || o.beneficiario_clabe || '|' || o.cuenta_vinculada_id || '|' || c.monto_mg || '|' || p.excedente_mxn
+           FROM ifpe.pagos_oro_spei p
+           JOIN ifpe.spei_outbound o ON o.id = p.spei_outbound_id
+           JOIN ifpe.conversiones_oro c ON c.id = p.conversion_oro_id
+           JOIN kyc.clientes k ON k.id = p.cliente_id
+          WHERE k.email = '${email}'`,
+      )
+        .trim()
+        .split("|");
+      const [payTracking, payMonto, payClabe, payLinkedId, payMg, payExcess] = goldPayment;
+      const ugAfterPayment = ugAfterSale - ugToPay;
+      check(
+        (await payDrawer.getAttribute("data-step")) === "done" &&
+          (await payReceipt.getByTestId("gold-pay-receipt-amount").innerText()) === "$100.00 MXN" &&
+          (await payReceipt.getByTestId("gold-pay-tracking").innerText()).trim() === payTracking &&
+          (await payReceipt.getByTestId("gold-pay-receipt-mg").innerText()) === showMg(ugToPay) &&
+          toUnits(payMonto) === payCents * 1_000_000n &&
+          payClabe.endsWith(goldLinked[0].clabe_last4) &&
+          payLinkedId === goldLinked[0].id &&
+          toUnits(payMg) === ugToPay * 100_000n &&
+          toUnits(payExcess) === (payProceeds - payCents) * 1_000_000n,
+        `the receipt: 100.00 MXN sent by SPEI (${payTracking}) to the linked account, the gold sold exactly as shown`,
+      );
+      await payDrawer.getByTestId("gold-pay-done").click();
+      await payDrawer.waitFor({ state: "detached" });
+      await goldCard.getByTestId("gold-mg").filter({ hasText: showMg(ugAfterPayment) }).waitFor();
+      const vaultAfterGold = (await asFxClient("/api/v1/vault")).balance;
+      check(
+        toUnits(vaultAfterGold.gold_mg) === ugAfterPayment * 100_000n &&
+          toUnits(vaultAfterGold.available_cash) ===
+            goldMxnBefore - 100_000n * 1_000_000n + centsFromSale * 1_000_000n + (payProceeds - payCents) * 1_000_000n,
+        `the vault after the payment: ${showMg(ugAfterPayment)} of gold, and the pesos it sent never touched the cash`,
+      );
+
+      // The gold in the Proof of Reserve: a new cut has a gold tree whose reserve in trust equals what clients
+      // hold and is covered by the trust's numbered bars. The test rehashes the published list of bars itself;
+      // the browser verifies the client's gold leaf and the same list.
+      const goldCut = await freshCut(`e2e-${runId}-gold@example.mx`, password);
+      const goldTree = goldCut.oro;
+      const goldInventory = await (await fetch(`${API}/api/v1/reserva/cortes/${goldCut.id}/lingotes`)).json();
+      const field = (value) => `${Buffer.byteLength(value, "utf8")}:${value}`;
+      const fixed = (value, scale) => {
+        const [whole, frac = ""] = String(value).split(".");
+        return `${whole}.${frac.padEnd(scale, "0").slice(0, scale)}`;
+      };
+      const inventoryHash = (bars) =>
+        createHash("sha256")
+          .update(
+            [
+              "SC-POR-v1:lingotes",
+              String(bars.length),
+              ...bars.flatMap((b) => [
+                b.institucion_fiduciaria,
+                b.folio_fideicomiso,
+                b.refinador,
+                b.numero_serie,
+                fixed(b.ley, 1),
+                fixed(b.peso_fino_mg, 8),
+                b.es_demostracion ? "DEMOSTRACION" : "CUSTODIA",
+              ]),
+            ]
+              .map(field)
+              .join("|"),
+            "utf8",
+          )
+          .digest("hex");
+      const barsWeight = goldInventory.lingotes.reduce((sum, b) => sum + toUnits(b.peso_fino_mg), 0n);
+      check(
+        goldTree !== null &&
+          goldTree !== undefined &&
+          goldTree.total_reserva_mg === goldTree.total_pasivo_mg &&
+          toUnits(goldTree.total_pasivo_mg) >= ugAfterPayment * 100_000n &&
+          toUnits(goldTree.total_lingotes_mg) >= toUnits(goldTree.total_reserva_mg) &&
+          goldTree.num_hojas >= 1 &&
+          goldInventory.corte_id === goldCut.id &&
+          goldInventory.num_lingotes === goldInventory.lingotes.length &&
+          goldInventory.lingotes.length === goldTree.num_lingotes &&
+          barsWeight === toUnits(goldTree.total_lingotes_mg) &&
+          inventoryHash(goldInventory.lingotes) === goldTree.hash_inventario &&
+          goldInventory.hash_inventario === goldTree.hash_inventario,
+        `the new cut has a gold tree: ${goldTree?.num_hojas} leaves, ${goldTree?.total_pasivo_mg} mg owed, the same in trust, under ${goldTree?.num_lingotes} bars of ${goldTree?.total_lingotes_mg} mg whose published list hashes to the cut's inventory hash`,
+      );
+      await openTab(page, "Reserve");
+      const auditorGold = page.getByTestId("auditor-gold");
+      await auditorGold.waitFor();
+      check(
+        (await auditorGold.innerText()).includes(`Gold: ${showMg(ugAfterPayment)} at the snapshot`),
+        `the leaf auditor shows this client's ${showMg(ugAfterPayment)} of gold at the snapshot`,
+      );
+      await page.getByTestId("verify-inclusion").click();
+      await page.getByTestId("proof-verdict").and(page.locator("[data-status=verified]")).waitFor({ timeout: 15_000 });
+      await page.getByTestId("trace-tab").and(page.locator('[data-key="gold"]')).click();
+      await page.getByTestId("match-seal").and(page.locator("[data-status=match]")).waitFor();
+      check(
+        (await page.getByTestId("computed-root").innerText()).trim() === goldTree.merkle_root,
+        "the browser hashes the gold leaf up to the published gold root",
+      );
+      const goldCustody = page.getByTestId("gold-custody");
+      await goldCustody.and(page.locator("[data-status=verified]")).waitFor({ timeout: 15_000 });
+      const trusts = goldCustody.getByTestId("gold-trust");
+      const barSerials = await goldCustody
+        .getByTestId("gold-bar")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-serial")));
+      check(
+        (await goldCustody.getByTestId("gold-inventory-verdict").getAttribute("data-status")) === "verified" &&
+          (await trusts.count()) === goldInventory.fideicomisos.length &&
+          (await trusts.first().getAttribute("data-folio")) === goldInventory.fideicomisos[0].folio_fideicomiso &&
+          JSON.stringify(barSerials) ===
+            JSON.stringify(goldInventory.lingotes.slice(0, 50).map((b) => b.numero_serie)) &&
+          (await goldCustody.getByText("Demo trust", { exact: true }).count()) ===
+            (goldInventory.lingotes.some((b) => b.es_demostracion) ? 1 : 0),
+        `the browser checks the list of bars against the cut: ${goldInventory.fideicomisos.length} trust (folio ${goldInventory.fideicomisos[0]?.folio_fideicomiso}), ${barSerials.length} numbered bars listed, demo bars called so`,
+      );
+      await shot(page, "reserve-gold");
+
+      // The Tax Center: the year's gold from its tax lots (the purchase, the sale and the payment, at the
+      // weighted-average cost the test worked out), and the CSV's gold rows reconciled before it is saved.
+      await openTab(page, "Taxes");
+      const goldTaxes = (await asFxClient("/api/v1/wealth/impuestos")).summary.gold;
+      const goldProceeds = (centsFromSale + payProceeds) * 1_000_000n;
+      const goldBasis = releasedBySale + releasedByPayment;
+      const goldNet = goldProceeds - goldBasis;
+      const ugHeld = ugAfterPayment;
+      check(
+        goldTaxes.method === "weighted_average" &&
+          goldTaxes.acquisitions === 1 &&
+          toUnits(goldTaxes.acquired_mg) === ugBought * 100_000n &&
+          toUnits(goldTaxes.acquisition_cost) === goldCost &&
+          goldTaxes.dispositions === 2 &&
+          toUnits(goldTaxes.disposed_mg) === (ugSold + ugToPay) * 100_000n &&
+          toUnits(goldTaxes.proceeds) === goldProceeds &&
+          toUnits(goldTaxes.cost_basis) === goldBasis &&
+          toUnits(goldTaxes.net_result) === goldNet &&
+          JSON.stringify(goldTaxes.by_reason.map((line) => line.reason)) ===
+            JSON.stringify(["purchase", "sale", "spei_payment"]) &&
+          toUnits(goldTaxes.by_reason[2].cost_basis) === releasedByPayment &&
+          toUnits(goldTaxes.holding_mg) === ugHeld * 100_000n &&
+          toUnits(goldTaxes.holding_cost) === goldCost - goldBasis,
+        `the year's gold for the SAT: 1 purchase, 2 dispositions (the sale and the SPEI payment) bringing ${formatMoney(goldProceeds)} against ${formatMoneyExact(goldBasis)} of cost released, ${showMg(ugHeld)} carried at ${formatMoneyExact(goldCost - goldBasis)}`,
+      );
+      const goldSection = page.getByTestId("tax-gold");
+      await goldSection.getByTestId("tax-gold-reason").nth(2).waitFor();
+      const goldNetText =
+        goldNet === 0n
+          ? formatMoney(0n)
+          : `${goldNet < 0n ? "−" : "+"}${formatMoney(goldNet < 0n ? -goldNet : goldNet)}`;
+      check(
+        (await goldSection.getByTestId("tax-gold-proceeds").innerText()).includes(formatMoney(goldProceeds)) &&
+          (await goldSection.getByTestId("tax-gold-cost-basis").innerText()).includes(formatMoney(goldBasis)) &&
+          (await goldSection.getByTestId("tax-gold-net").innerText()).includes(goldNetText) &&
+          JSON.stringify(
+            await goldSection
+              .getByTestId("tax-gold-reason")
+              .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-reason"))),
+          ) === JSON.stringify(["purchase", "sale", "spei_payment"]) &&
+          flat(await goldSection.getByTestId("tax-gold-holding").innerText()).includes(
+            `${formatGrams(mgText(ugHeld))} at a cost of ${formatMoney(goldCost - goldBasis)}`,
+          ),
+        `the Tax Center shows the gold: ${formatMoney(goldProceeds)} from 2 dispositions, ${formatMoney(goldBasis)} of cost basis, ${goldNetText} net, each movement and the ${formatGrams(mgText(ugHeld))} carried into next year`,
+      );
+      await shot(page, "taxes-gold");
+      // The CSV: the purchase and both dispositions on their movements in pesos, reconciled before it is saved.
+      const [goldCsvFile] = await Promise.all([page.waitForEvent("download"), page.getByTestId("tax-csv").click()]);
+      await page.getByTestId("tax-csv-verified").filter({ hasText: "in gold" }).waitFor();
+      const goldCsvPath = `${OUT}/gold-${goldCsvFile.suggestedFilename()}`;
+      await goldCsvFile.saveAs(goldCsvPath);
+      const csvColumn = (name) => CSV_HEADER.indexOf(name);
+      const goldCsvRows = parseCsv(readFileSync(goldCsvPath, "utf8"))
+        .slice(1)
+        .filter((row) => row[csvColumn("type")].startsWith("gold_"));
+      const goldBuyRows = goldCsvRows.filter((row) => row[csvColumn("type")] === "gold_buy");
+      const goldSellRows = goldCsvRows
+        .filter((row) => row[csvColumn("type")] === "gold_sell")
+        .map((row) => ({
+          amount: toUnits(row[csvColumn("amount")]),
+          grams: toUnits(row[csvColumn("quantity")]),
+          cost: toUnits(row[csvColumn("cost_basis")]),
+          result: toUnits(row[csvColumn("realized_result")]),
+        }))
+        .sort((a, b) => (a.grams < b.grams ? -1 : 1));
+      const csvSale = { cents: centsFromSale, ug: ugSold, released: releasedBySale };
+      const csvPayment = { cents: payProceeds, ug: ugToPay, released: releasedByPayment };
+      const expectedSells = [csvSale, csvPayment].sort((a, b) => (a.ug < b.ug ? -1 : 1));
+      check(
+        (await page.getByTestId("tax-csv-verified").innerText()).includes("(3 in gold)") &&
+          goldCsvRows.length === 3 &&
+          goldCsvRows.every(
+            (row) => row[csvColumn("ticker")] === "XAU" && /^XAU-\d{8}$/.test(row[csvColumn("reference")]),
+          ) &&
+          goldBuyRows.length === 1 &&
+          toUnits(goldBuyRows[0][csvColumn("amount")]) === -goldCost &&
+          toUnits(goldBuyRows[0][csvColumn("quantity")]) === ugBought * 100n &&
+          goldSellRows.length === 2 &&
+          goldSellRows.every(
+            (row, i) =>
+              row.amount === expectedSells[i].cents * 1_000_000n &&
+              row.grams === expectedSells[i].ug * 100n &&
+              row.cost === expectedSells[i].released &&
+              row.result === expectedSells[i].cents * 1_000_000n - expectedSells[i].released,
+          ),
+        "the CSV reconciles its 3 gold rows before it is saved: the purchase and both dispositions in grams, with the cost released and the result of each",
+      );
+      await openTab(page, "Account");
+
+      // ---------------------------------------------------------------------
+      // Business Treasury (persona moral, migration 0036): a company signs up
+      // on a device of its own and files its record (acta constitutiva, folio
+      // mercantil, power of attorney) naming this verified client as its
+      // legal representative; the client accepts from their own account (the
+      // dashboard's notice, then Treasury); the KYC desk verifies the record
+      // and the company's dashboard unlocks; its Treasury lists the
+      // representative, and it invites a registered individual as external
+      // auditor and withdraws the invitation, each behind "Confirm it's you".
+      // ---------------------------------------------------------------------
+      const devicePage = async (label) => {
+        const other = await context.newPage();
+        other.on("console", (m) => {
+          if (m.type() === "error")
+            errors.push(`[${colorScheme}:${label}] ${m.text()} (${m.location().url || "no url"})`);
+        });
+        other.on("pageerror", (e) => errors.push(`[${colorScheme}:${label}] ${e.message}`));
+        return other;
+      };
+      const companyPage = await devicePage("company");
+      const companyEmail = `e2e-${runId}-company@example.mx`;
+      const razonSocial = "Tesorería Soberana Austral, S.A. de C.V.";
+      // A company's RFC: 3 letters, its incorporation date (2015-03-02), a homoclave of this run and the check digit.
+      const rfcBase = `TSA150302${(runId % 1296).toString(36).toUpperCase().padStart(2, "0")}`;
+      const companyRfc = `${rfcBase}${rfcCheckDigit(rfcBase)}`;
+      await companyPage.goto(`${BASE}/auth/register`);
+      await companyPage.getByTestId("register-holder-type").getByText("Business Treasury").click();
+      await companyPage.locator("#rfc").waitFor();
+      check(
+        (await companyPage.locator("label[for=nombre]").innerText()).includes("Razón social") &&
+          (await companyPage.locator("#paterno").count()) === 0,
+        "sign-up offers Business Treasury (persona moral): the razón social and the company's RFC, no surnames",
+      );
+      await companyPage.fill("#nombre", razonSocial);
+      await companyPage.fill("#rfc", companyRfc);
+      await companyPage.fill("#email", companyEmail);
+      await companyPage.fill("#password", password);
+      await companyPage.fill("#confirm", password);
+      await companyPage.click("button[type=submit]");
+      await companyPage.waitForURL("**/dashboard/verify");
+      const companyVerification = companyPage.getByTestId("company-verification");
+      await companyVerification.and(companyPage.locator("[data-stage=file]")).waitFor();
+      check(
+        (await companyPage.locator("#company-rfc").inputValue()) === companyRfc &&
+          (await companyPage.locator("#company-name").inputValue()) === razonSocial &&
+          (await companyPage.getByTestId("onboarding-step-1").count()) === 0,
+        "a company lands on its record, not on the identity wizard: the razón social and RFC it signed up with",
+      );
+      await companyPage.fill("#company-incorporated", "2015-03-02");
+      await companyPage.fill("#company-deed", "45678");
+      await companyPage.fill("#company-notary-number", "151");
+      await companyPage.fill("#company-notary", "Lic. Ana Notaria Pública");
+      await companyPage.fill("#company-notary-state", "Ciudad de México");
+      await companyPage.fill("#company-folio", "N-2015045678");
+      await companyPage.fill("#company-representative", email);
+      await companyPage.fill("#company-power-deed", "45678/2");
+      await companyPage.fill("#company-power-date", "2016-01-10");
+      await companyPage.getByTestId("company-submit").click();
+      await companyVerification.and(companyPage.locator("[data-stage=representative]")).waitFor();
+      const companyStatus = companyPage.getByTestId("company-status");
+      check(
+        (await companyPage.locator("#company-status-title").innerText()) === "Waiting for your legal representative" &&
+          flat(await companyPage.getByTestId("company-status-body").innerText()).includes(`We asked ${email}`) &&
+          (await companyPage.getByTestId("company-record-rfc").innerText()) === companyRfc,
+        "the record is filed: it waits for the legal representative, named by the email of their own account",
+      );
+      await shot(companyPage, "company-record-filed");
+
+      // The representative accepts from their own account: a notice on their dashboard leads to Treasury.
+      const representativePage = await devicePage("representative");
+      await representativePage.goto(`${BASE}/auth/login`);
+      await representativePage.fill("#email", email);
+      await representativePage.fill("#password", password);
+      await representativePage.click("button[type=submit]");
+      await representativePage.waitForURL("**/dashboard");
+      const invitationNotice = representativePage.getByTestId("treasury-invitations-notice");
+      await invitationNotice.waitFor();
+      check(
+        flat(await invitationNotice.innerText()).includes(`${razonSocial} named you its legal representative.`),
+        "the representative's dashboard says the company named them its legal representative",
+      );
+      await invitationNotice.getByRole("link", { name: "Review" }).click();
+      await representativePage.waitForURL("**/dashboard/treasury");
+      const invitation = representativePage
+        .getByTestId("company-invitation")
+        .and(representativePage.locator(`[data-rfc="${companyRfc}"]`));
+      await invitation.waitFor();
+      check(
+        flat(await invitation.innerText()).includes(razonSocial) &&
+          // Case-blind: the badge is set in capitals by CSS, which innerText reports.
+          /legal representative/i.test(await invitation.innerText()) &&
+          (await invitation.getByTestId("company-invitation-accept").isEnabled()),
+        "Treasury lists the invitation, as legal representative, ready to accept (the client's identity is verified)",
+      );
+      await invitation.getByTestId("company-invitation-accept").click();
+      const activeRole = representativePage.getByTestId("company-active-role").filter({ hasText: razonSocial });
+      await activeRole.waitFor();
+      check(
+        (await representativePage.getByTestId("company-invitation").count()) === 0 &&
+          /legal representative/i.test(await activeRole.innerText()),
+        "accepted: the role moves to Your roles, as legal representative",
+      );
+      await shot(representativePage, "treasury-representative");
+      await representativePage.close();
+
+      // The company sees the answer; the KYC desk reviews the record. The operations console verifies it as
+      // the KYC desk's role, naming the operator for the staff trail; the test does the same in SQL, so that
+      // it does not enroll the operator's authenticator (e2e/aml.mjs drives the console).
+      await companyStatus.getByRole("button", { name: "Check now" }).click();
+      await companyVerification.and(companyPage.locator("[data-stage=review]")).waitFor();
+      check(
+        (await companyPage.locator("#company-status-title").innerText()) === "Our KYC desk is reviewing your record",
+        "the company sees the representative's acceptance: the record is with the KYC desk",
+      );
+      const companyId = sql(`SELECT id FROM kyc.clientes WHERE email = '${companyEmail}'`).trim();
+      sql(
+        `SELECT set_config('sc.operador_id', c.cliente_id::text, true) FROM kyc.credenciales c JOIN kyc.clientes k ON k.id = c.cliente_id WHERE c.rol = 'OPERADOR' AND k.email = 'operador@synthetic.mx'; SET ROLE sc_kyc_verificador; UPDATE kyc.empresas_perfil SET estado = 'VERIFICADA' WHERE cliente_id = '${companyId}'`,
+      );
+      await companyStatus.getByRole("button", { name: "Check now" }).click();
+      await companyVerification.and(companyPage.locator("[data-stage=verified]")).waitFor();
+      await companyPage.getByTestId("kyc-header-badge").and(companyPage.locator("[data-status=VERIFICADO]")).waitFor();
+      check(
+        (await companyPage.locator("#company-status-title").innerText()) === "Your company is verified",
+        "verified by the KYC desk: the company's dashboard unlocks without a reload",
+      );
+
+      // Treasury: the representative's role, and an invitation sent and withdrawn, each behind the check.
+      await openTab(companyPage, "Treasury");
+      const companyToken = await pageToken(companyPage);
+      const asCompany = async (path) =>
+        (await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${companyToken}` } })).json();
+      const closeCompanyStepUp = () =>
+        sql(`UPDATE kyc.sesiones SET step_up_valido_hasta = NULL WHERE id = '${sidOf(companyToken)}'`);
+      const treasuryCompany = companyPage.getByTestId("treasury-company");
+      await treasuryCompany.waitFor();
+      const representativeRow = companyPage
+        .getByTestId("treasury-role")
+        .and(companyPage.locator(`[data-email="${email}"]`));
+      await representativeRow.waitFor();
+      check(
+        (await treasuryCompany.getAttribute("data-status")) === "VERIFICADA" &&
+          flat(await treasuryCompany.innerText()).includes(companyRfc) &&
+          (await representativeRow.getAttribute("data-status")) === "ACTIVO" &&
+          /legal representative/i.test(await representativeRow.innerText()) &&
+          (await representativeRow.getByTestId("treasury-revoke").count()) === 0,
+        "the company's Treasury: verified, with its legal representative active (not revocable from here)",
+      );
+      const auditorEmail = `e2e-${runId}-auditor@example.mx`;
+      check((await apiRegister(auditorEmail, password)) === 201, "an individual registers through the API");
+      const invite = companyPage.getByTestId("treasury-invite");
+      await invite.locator("#treasury-email").fill(auditorEmail);
+      await invite.locator("input[name=treasury-role][value=AUDITOR_EXTERNO]").check();
+      closeCompanyStepUp();
+      expectFailure("/api/v1/empresa/usuarios");
+      await invite.getByTestId("treasury-invite-submit").click();
+      const inviteCheck = companyPage.getByTestId("step-up-modal");
+      await inviteCheck.getByTestId("step-up-password").waitFor();
+      const inviteWaiting = flat(await inviteCheck.getByTestId("step-up-action").innerText());
+      check(
+        inviteWaiting.includes(`Invite ${auditorEmail} as External auditor`) &&
+          inviteWaiting.includes("They accept the role from their own account"),
+        `Send invitation first asks to confirm it's you, naming the person and the role (${inviteWaiting})`,
+      );
+      await inviteCheck.getByTestId("step-up-password").fill(password);
+      await inviteCheck.getByTestId("step-up-submit").click();
+      await inviteCheck.waitFor({ state: "detached" });
+      const auditorRow = companyPage
+        .getByTestId("treasury-role")
+        .and(companyPage.locator(`[data-email="${auditorEmail}"]`));
+      await auditorRow.waitFor();
+      const auditorRole = (await asCompany("/api/v1/empresa/usuarios")).usuarios.find(
+        (u) => u.persona.email === auditorEmail,
+      );
+      check(
+        (await auditorRow.getAttribute("data-status")) === "PENDIENTE" &&
+          flat(await auditorRow.innerText()).includes("External auditor") &&
+          auditorRole?.rol === "AUDITOR_EXTERNO" &&
+          auditorRole.estado === "PENDIENTE" &&
+          !auditorRole.es_representante,
+        "the invitation waits for the auditor's answer, listed as Invited",
+      );
+      await shot(companyPage, "treasury-company");
+      await auditorRow.getByTestId("treasury-revoke").click();
+      closeCompanyStepUp();
+      expectFailure(`/api/v1/empresa/usuarios/${auditorRole.id}/revocar`);
+      await auditorRow.getByTestId("treasury-revoke-confirm").click();
+      const revokeCheck = companyPage.getByTestId("step-up-modal");
+      await revokeCheck.getByTestId("step-up-password").waitFor();
+      const revokeWaiting = flat(await revokeCheck.getByTestId("step-up-action").innerText());
+      check(
+        revokeWaiting.includes(`Revoke ${auditorEmail}'s role`) && revokeWaiting.includes("External auditor"),
+        `withdrawing it asks to confirm it's you too (${revokeWaiting})`,
+      );
+      await revokeCheck.getByTestId("step-up-password").fill(password);
+      await revokeCheck.getByTestId("step-up-submit").click();
+      await revokeCheck.waitFor({ state: "detached" });
+      await auditorRow.waitFor({ state: "detached" });
+      const rolesAfter = (await asCompany("/api/v1/empresa/usuarios")).usuarios;
+      const roleHistory = companyPage.getByTestId("role-history");
+      await roleHistory.locator("summary").click();
+      const revokedRow = roleHistory.locator("li").filter({ hasText: auditorEmail });
+      await revokedRow.waitFor();
+      check(
+        rolesAfter.find((u) => u.id === auditorRole.id)?.estado === "REVOCADO" &&
+          rolesAfter.find((u) => u.persona.email === email)?.estado === "ACTIVO" &&
+          (await companyPage.getByTestId("treasury-role").count()) === 1 &&
+          flat(await roleHistory.locator("summary").innerText()) === "History (1)" &&
+          /revoked/i.test(await revokedRow.innerText()),
+        "withdrawn: the invitation leaves the current roles for the history, and the representative's stays",
+      );
+      await companyPage.close();
 
       // A new Proof of Reserve cut still rebuilds every balance from the
       // ledger, the orders' legs included: a new account's first proof makes
