@@ -19,6 +19,9 @@
 //!   operación o uno del oráculo más viejo que su antigüedad máxima.
 //! - **Convertir** ([`conversion`]): pesos o dólares a oro y de vuelta, con
 //!   el diferencial a la vista y exactamente el importe que el cliente vio.
+//!   Una cotización vigente se ejecuta aunque el oráculo se atrase después de
+//!   emitirla, pero no con el precio fuera de operación (el interruptor de
+//!   operación detiene también las ya emitidas).
 //! - **Transferir** ([`transferencias`]): oro entre clientes de la bóveda,
 //!   sin comisión y al instante, con verificación reforzada.
 //! - **La cuenta, sus movimientos y lo que la bóveda muestra**: el oro en
@@ -414,6 +417,15 @@ pub(crate) async fn cotizacion_vigente(
         return Err(AppError::conflicto("ORO_COTIZACION_VENCIDA", "la cotización venció; pide una nueva"));
     }
     if cotizacion.fuente != "ORACULO" && !config.modo_demo {
+        return Err(no_disponible());
+    }
+    // Una cotización vigente se respeta aunque el oráculo se atrase (su precio
+    // era fresco al emitirse), pero no con el precio fuera de operación: ese es
+    // el interruptor de operación y detiene también las ya emitidas.
+    let operable: Option<bool> = sqlx::query_scalar("SELECT operable FROM ifpe.precios_oro WHERE metal = 'XAU'")
+        .fetch_optional(&mut **tx)
+        .await?;
+    if operable != Some(true) {
         return Err(no_disponible());
     }
     Ok(cotizacion)
