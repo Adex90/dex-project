@@ -41,6 +41,7 @@ import type {
   DetalleAlertaAml,
   EnvioVerificacion,
   EstadoReservaVista,
+  InventarioCorte,
   IsoDateTime,
   ListaAlertasAml,
   ListaCongelamientosAml,
@@ -603,6 +604,10 @@ export const api = {
   /** Public copy of a published cut, fetched without credentials. */
   publicCut: (id: string) => request<CorteReserva>(`/api/v1/reserva/cortes/${encodeURIComponent(id)}`),
 
+  /** The bars in custody that back a cut's gold, by trust, fetched without credentials (0036). */
+  cutBars: (id: string, signal?: AbortSignal) =>
+    request<InventarioCorte>(`/api/v1/reserva/cortes/${encodeURIComponent(id)}/lingotes`, { signal }),
+
   /** The latest published cut (public): its roots, totals and anchors. */
   latestCut: (signal?: AbortSignal) => request<CorteReserva>("/api/v1/reserva/cortes/ultimo", { signal }),
 
@@ -619,6 +624,8 @@ export const api = {
           : {}),
         // Likewise the dollars (migration 0030).
         ...(proof.divisas?.length ? { divisas: proof.divisas.map((d) => ({ hoja: d.hoja, ruta: d.ruta })) } : {}),
+        // And the gold (migration 0036).
+        ...(proof.oro ? { oro: { hoja: proof.oro.hoja, ruta: proof.oro.ruta } } : {}),
       },
     }),
 

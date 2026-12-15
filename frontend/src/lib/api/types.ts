@@ -302,6 +302,27 @@ export interface DivisaCorte {
   hash_ledger: string;
 }
 
+/**
+ * The gold tree of a cut (0036): the milligrams owed to clients, the reserve
+ * held in trust that backs them (the database requires them equal), the bars
+ * in custody behind that reserve (their number, fine weight and the hash of
+ * their published list) and the anchor of the gold ledger.
+ */
+export interface OroCorte {
+  /** "XAU". */
+  metal: string;
+  merkle_root: string;
+  num_hojas: number;
+  total_pasivo_mg: Decimal;
+  total_reserva_mg: Decimal;
+  num_lingotes: number;
+  total_lingotes_mg: Decimal;
+  /** SHA-256 of the published list of bars (`SC-POR-v1:lingotes`). */
+  hash_inventario: string;
+  secuencia_ledger: number;
+  hash_ledger: string;
+}
+
 export interface CorteReserva {
   id: Uuid;
   merkle_root: string;
@@ -319,6 +340,8 @@ export interface CorteReserva {
   activos?: ActivoCorte[];
   /** One tree per currency (0030): empty on older cuts, absent before 0030. */
   divisas?: DivisaCorte[];
+  /** The allocated gold's tree (0036): null on older cuts, absent before 0036. */
+  oro?: OroCorte | null;
 }
 
 export type LadoMerkle = "IZQUIERDA" | "DERECHA";
@@ -352,6 +375,14 @@ export interface PruebaDivisa {
   valida: boolean;
 }
 
+/** The gold balance's proof in the gold tree of the cut (0036): milligrams, 8 decimals. */
+export interface PruebaOro {
+  indice: number;
+  hoja: { cuenta_id: Uuid; saldo_mg: Decimal; sal: string; hash: string | null };
+  ruta: PasoRuta[];
+  valida: boolean;
+}
+
 export interface PruebaReserva {
   corte: CorteReserva;
   indice: number;
@@ -367,6 +398,10 @@ export interface PruebaReserva {
   saldo_actual: Decimal;
   /** The account's dollars now (absent before 0030). */
   saldo_actual_usd?: Decimal;
+  /** The account's gold in the gold tree, if it held any at the cut (absent before 0036). */
+  oro?: PruebaOro | null;
+  /** The account's gold now, in milligrams (absent before 0036). */
+  saldo_actual_oro_mg?: Decimal;
 }
 
 export interface ResultadoVerificacionPrueba {
@@ -384,6 +419,73 @@ export interface ResultadoVerificacionPrueba {
     raiz_publicada: string | null;
     total_publicado: Decimal | null;
   }[];
+  /** The gold balance's check, when the request carried one (0036). */
+  oro?: {
+    valida: boolean;
+    raiz_calculada: string;
+    /** Milligrams. */
+    suma_calculada: Decimal;
+    raiz_publicada: string | null;
+    total_publicado_mg: Decimal | null;
+  } | null;
+}
+
+/** A fiduciary's attestation (0036): what the trust held at a date and the SHA-256 of the signed document, kept outside the database. */
+export interface ConstanciaFiduciaria {
+  fecha_constancia: IsoDate;
+  num_lingotes: number;
+  peso_fino_total_mg: Decimal;
+  /** The inventory hash it attests to, when the fiduciary states one. */
+  hash_inventario: string | null;
+  documento_sha256: string;
+  referencia_documento: string;
+  registrada_en: IsoDateTime;
+}
+
+/** A custody trust in a cut's inventory (0036). */
+export interface FideicomisoCorte {
+  institucion_fiduciaria: string;
+  folio_fideicomiso: string;
+  /** "ADMINISTRACION_Y_CUSTODIA". */
+  tipo_contrato: string;
+  irrevocable: boolean;
+  /** Its bars do not exist (demo mode). */
+  es_demostracion: boolean;
+  num_lingotes: number;
+  lingotes_mg: Decimal;
+  /** The hash of its own bars, in the inventory's format. */
+  hash_inventario: string;
+  /** The fiduciary's latest attestation dated up to the cut, if any. */
+  constancia: ConstanciaFiduciaria | null;
+  /** The server's comparison with that attestation; null without one. */
+  constancia_coincide: boolean | null;
+}
+
+/** A bar in custody at a cut, as published: never its place in the vault (0036). */
+export interface LingoteCorteVista {
+  /** Its place in the canonical order (folio, refiner, serial number, byte by byte), from 0. */
+  indice: number;
+  institucion_fiduciaria: string;
+  folio_fideicomiso: string;
+  refinador: string;
+  numero_serie: string;
+  /** "999.9". */
+  ley: Decimal;
+  peso_fino_mg: Decimal;
+  es_demostracion: boolean;
+}
+
+/** `GET /api/v1/reserva/cortes/{id}/lingotes` (public, 0036): the bars that back a cut's gold, by trust. */
+export interface InventarioCorte {
+  corte_id: Uuid;
+  creado_en: IsoDateTime;
+  hash_inventario: string;
+  num_lingotes: number;
+  total_lingotes_mg: Decimal;
+  total_pasivo_mg: Decimal;
+  total_reserva_mg: Decimal;
+  fideicomisos: FideicomisoCorte[];
+  lingotes: LingoteCorteVista[];
 }
 
 // -----------------------------------------------------------------------------

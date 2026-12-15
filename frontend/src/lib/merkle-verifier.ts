@@ -1,7 +1,7 @@
 /**
  * Client-side verification of Proof-of-Reserve inclusion proofs.
  *
- * Re-implements, independently of the bank, the Merkle sum trees defined in
+ * Re-implements, independently of the custodian, the Merkle sum trees defined in
  * backend/src/crypto/merkle.rs ("SHA-256 merkle-sum v1"):
  *
  *   cash leaf     = SHA256("SC-POR-v1:hoja" 0x00 || account_id[16] || balance_u128_be[16] || salt[32])
@@ -9,15 +9,17 @@
  *                          || quantity_u128_be[16] || salt[32])
  *   currency leaf = SHA256("SC-POR-v1:divisa" 0x00 || currency || 0x00 || account_id[16]
  *                          || balance_u128_be[16] || salt[32])
+ *   gold leaf     = SHA256("SC-POR-v1:oro" 0x00 || account_id[16] || milligrams_u128_be[16] || salt[32])
  *   node          = SHA256("SC-POR-v1:nodo" 0x01 || L.hash[32] || L.sum_be[16] || R.hash[32] || R.sum_be[16])
  *
  * Amounts are integers in units of 10^-8 (pesos for cash, the asset's unit for
- * a position). Each node commits to the sums of BOTH children, so the custodian
+ * a position, milligrams of fine gold for gold). Each node commits to the sums of BOTH children, so the custodian
  * cannot hide liabilities by under-reporting a sibling's sum: any change breaks
  * the hash chain up to the published root. Cash and each asset have their own
  * tree (migration 0018); a position leaf carries its ticker, so it cannot be
  * moved to another asset's tree or pass for a cash leaf. Each currency
- * (migration 0030: the dollars) has its tree too, under its own domain.
+ * (migration 0030: the dollars) has its tree too, under its own domain, and so
+ * does the allocated gold held in trust (migration 0036).
  *
  * Deterministic and dependency-free: hashing uses the browser's WebCrypto when
  * available and falls back to a pure-JS SHA-256 (WebCrypto is only exposed in
@@ -46,6 +48,16 @@ export interface ProofCurrencyLeaf {
   cuenta_id: string;
   /** Balance in that currency at the cut, 8-decimal string. */
   saldo: string;
+  /** 32-byte salt, hex. */
+  sal: string;
+  hash?: string | null;
+}
+
+/** A balance in the gold tree (migration 0036): fine gold, in milligrams. */
+export interface ProofGoldLeaf {
+  cuenta_id: string;
+  /** Milligrams at the cut, 8-decimal string. */
+  saldo_mg: string;
   /** 32-byte salt, hex. */
   sal: string;
   hash?: string | null;
@@ -92,7 +104,7 @@ export interface PathShape {
 export interface VerificationResult {
   leafHash: string;
   leafSum: string;
-  /** The leaf hash we computed matches the one the bank sent (null if it sent none). */
+  /** The leaf hash we computed matches the one the server sent (null if it sent none). */
   leafHashMatches: boolean | null;
   /** The path turns where the leaf's position says it must (null without a shape). */
   shapeMatches: boolean | null;
@@ -116,6 +128,7 @@ const encoder = new TextEncoder();
 const LEAF_DOMAIN = concat(encoder.encode("SC-POR-v1:hoja"), new Uint8Array([0x00]));
 const POSITION_DOMAIN = concat(encoder.encode("SC-POR-v1:posicion"), new Uint8Array([0x00]));
 const CURRENCY_DOMAIN = concat(encoder.encode("SC-POR-v1:divisa"), new Uint8Array([0x00]));
+const GOLD_DOMAIN = concat(encoder.encode("SC-POR-v1:oro"), new Uint8Array([0x00]));
 const NODE_DOMAIN = concat(encoder.encode("SC-POR-v1:nodo"), new Uint8Array([0x01]));
 const TICKER_RE = /^[A-Z][A-Z0-9]{0,11}$/;
 
@@ -310,6 +323,12 @@ export async function hashCurrencyLeaf(leaf: ProofCurrencyLeaf, engine?: Engine)
   return { hash: await sha256(preimage, engine), sum };
 }
 
+export async function hashGoldLeaf(leaf: ProofGoldLeaf, engine?: Engine): Promise<SumNode> {
+  const sum = proofUnits(leaf.saldo_mg, "gold balance");
+  const preimage = concat(GOLD_DOMAIN, uuidToBytes(leaf.cuenta_id), u128ToBytes(sum), hexToBytes(leaf.sal, 32));
+  return { hash: await sha256(preimage, engine), sum };
+}
+
 export async function combine(left: SumNode, right: SumNode, engine?: Engine): Promise<SumNode> {
   const sum = left.sum + right.sum;
   if (sum >= U128_LIMIT) throw new Error("sum overflows u128");
@@ -436,4 +455,17 @@ export async function verifyCurrencyInclusion(
   const engine = options.engine ?? defaultEngine();
   const node = await hashCurrencyLeaf(leaf, engine);
   return climb(node, leaf.hash, path, publishedRoot, publishedTotal, { ...options, engine });
+}
+
+/** The same for the gold balance, against the published root and the milligrams owed in the gold tree. */
+export async function verifyGoldInclusion(
+  leaf: ProofGoldLeaf,
+  path: ProofStep[],
+  publishedRoot: string,
+  publishedTotalMg: string,
+  options: VerifyOptions = {},
+): Promise<VerificationResult> {
+  const engine = options.engine ?? defaultEngine();
+  const node = await hashGoldLeaf(leaf, engine);
+  return climb(node, leaf.hash, path, publishedRoot, publishedTotalMg, { ...options, engine });
 }

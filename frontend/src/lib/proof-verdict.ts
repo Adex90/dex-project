@@ -19,7 +19,10 @@
  * Positions (migration 0018) are judged one by one, each against its asset's
  * root, and so is each currency balance (migration 0030: the dollars) against
  * its currency's root, whose custody must also cover what is owed in it; the
- * audit passes only if the cash, every position and every currency pass.
+ * audit passes only if the cash, every position and every currency pass. The
+ * gold (migration 0036) is judged the same way against the gold tree's root,
+ * and the snapshot's gold must be backed: the reserve held in trust covers the
+ * milligrams owed, and the bars in custody weigh at least that reserve.
  */
 import { compareAmounts } from "./decimal.ts";
 
@@ -32,6 +35,8 @@ export type VerdictIssue =
   | "RESERVE_SHORT"
   | "ASSET_ROOT_MISSING"
   | "CURRENCY_ROOT_MISSING"
+  | "GOLD_ROOT_MISSING"
+  | "GOLD_BACKING_SHORT"
   | "PUBLIC_CUT_MISMATCH"
   | "PUBLIC_CUT_UNAVAILABLE";
 
@@ -53,6 +58,20 @@ export interface CurrencyAnchor {
   hash_ledger: string;
 }
 
+/** The gold tree of a cut (0036): its root, the milligrams owed, the reserve in trust, the bars and the gold ledger anchor. */
+export interface GoldAnchor {
+  metal: string;
+  merkle_root: string;
+  num_hojas: number;
+  total_pasivo_mg: string;
+  total_reserva_mg: string;
+  num_lingotes: number;
+  total_lingotes_mg: string;
+  hash_inventario: string;
+  secuencia_ledger: number;
+  hash_ledger: string;
+}
+
 export interface CutAnchor {
   id: string;
   merkle_root: string;
@@ -67,6 +86,8 @@ export interface CutAnchor {
   activos?: AssetAnchor[];
   /** One tree per currency (0030); absent or empty before. */
   divisas?: CurrencyAnchor[];
+  /** The gold tree (0036); absent or null before. */
+  oro?: GoldAnchor | null;
 }
 
 /** What the browser computed for one tree. */
@@ -90,11 +111,18 @@ export interface CurrencyInput {
   local: LocalCheck;
 }
 
+export interface GoldInput {
+  cuenta_id: string;
+  local: LocalCheck;
+}
+
 export interface VerdictInput {
   local: LocalCheck;
   proof: { hoja: { cuenta_id: string }; corte: CutAnchor };
   positions?: PositionInput[];
   currencies?: CurrencyInput[];
+  /** The gold balance's check, when the proof carries one (0036). */
+  gold?: GoldInput | null;
   /** The logged-in customer's IFPE account id, from their own dashboard. */
   accountId: string | null;
   /** The same cut fetched from the public, unauthenticated endpoint. */
@@ -113,12 +141,19 @@ export interface CurrencyVerdict {
   issues: VerdictIssue[];
 }
 
+export interface GoldVerdict {
+  ok: boolean;
+  issues: VerdictIssue[];
+}
+
 export interface Verdict {
   ok: boolean;
   /** The cash leaf and the cut as a whole. */
   issues: VerdictIssue[];
   positions: PositionVerdict[];
   currencies: CurrencyVerdict[];
+  /** Null when the proof carries no gold. */
+  gold: GoldVerdict | null;
 }
 
 function sameAssets(a: AssetAnchor[] = [], b: AssetAnchor[] = []): boolean {
@@ -152,6 +187,30 @@ function sameCurrencies(a: CurrencyAnchor[] = [], b: CurrencyAnchor[] = []): boo
   });
 }
 
+function sameGold(a: GoldAnchor | null = null, b: GoldAnchor | null = null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.metal === b.metal &&
+    a.merkle_root === b.merkle_root &&
+    a.num_hojas === b.num_hojas &&
+    compareAmounts(a.total_pasivo_mg, b.total_pasivo_mg) === 0 &&
+    compareAmounts(a.total_reserva_mg, b.total_reserva_mg) === 0 &&
+    a.num_lingotes === b.num_lingotes &&
+    compareAmounts(a.total_lingotes_mg, b.total_lingotes_mg) === 0 &&
+    a.hash_inventario === b.hash_inventario &&
+    a.secuencia_ledger === b.secuencia_ledger &&
+    a.hash_ledger === b.hash_ledger
+  );
+}
+
+/** The gold in trust covers what is owed, and the bars in custody weigh at least that reserve. */
+export function goldBacked(oro: GoldAnchor): boolean {
+  return (
+    compareAmounts(oro.total_reserva_mg, oro.total_pasivo_mg) >= 0 &&
+    compareAmounts(oro.total_lingotes_mg, oro.total_reserva_mg) >= 0
+  );
+}
+
 function sameCut(a: CutAnchor, b: CutAnchor): boolean {
   return (
     a.id === b.id &&
@@ -164,7 +223,8 @@ function sameCut(a: CutAnchor, b: CutAnchor): boolean {
     (a.secuencia_mercado ?? null) === (b.secuencia_mercado ?? null) &&
     (a.hash_mercado ?? null) === (b.hash_mercado ?? null) &&
     sameAssets(a.activos, b.activos) &&
-    sameCurrencies(a.divisas, b.divisas)
+    sameCurrencies(a.divisas, b.divisas) &&
+    sameGold(a.oro, b.oro)
   );
 }
 
@@ -183,6 +243,7 @@ export function proofVerdict({
   proof,
   positions = [],
   currencies = [],
+  gold = null,
   accountId,
   publicCut,
 }: VerdictInput): Verdict {
@@ -190,6 +251,7 @@ export function proofVerdict({
   const shortCurrency = (proof.corte.divisas ?? []).some((d) => compareAmounts(d.total_reserva, d.total_pasivo) < 0);
   if (compareAmounts(proof.corte.total_reserva, proof.corte.total_pasivo) < 0 || shortCurrency)
     issues.push("RESERVE_SHORT");
+  if (proof.corte.oro && !goldBacked(proof.corte.oro)) issues.push("GOLD_BACKING_SHORT");
   if (!publicCut) issues.push("PUBLIC_CUT_UNAVAILABLE");
   else if (!sameCut(proof.corte, publicCut)) issues.push("PUBLIC_CUT_MISMATCH");
 
@@ -205,11 +267,24 @@ export function proofVerdict({
     if (!currencyRoots.has(c.moneda)) found.push("CURRENCY_ROOT_MISSING");
     return { moneda: c.moneda, ok: c.local.valid && found.length === 0, issues: found };
   });
+  const perGold = gold
+    ? (() => {
+        const found = treeIssues(gold.local, gold.cuenta_id, accountId);
+        if (!proof.corte.oro) found.push("GOLD_ROOT_MISSING");
+        return { ok: gold.local.valid && found.length === 0, issues: found };
+      })()
+    : null;
   return {
-    ok: local.valid && issues.length === 0 && perPosition.every((p) => p.ok) && perCurrency.every((c) => c.ok),
+    ok:
+      local.valid &&
+      issues.length === 0 &&
+      perPosition.every((p) => p.ok) &&
+      perCurrency.every((c) => c.ok) &&
+      (perGold?.ok ?? true),
     issues,
     positions: perPosition,
     currencies: perCurrency,
+    gold: perGold,
   };
 }
 
@@ -217,12 +292,15 @@ export function proofVerdict({
 export const ISSUE_MESSAGES: Record<VerdictIssue, string> = {
   ROOT_MISMATCH: "The computed root does not match the published root.",
   TOTAL_MISMATCH: "The tree's total does not match the published total.",
-  LEAF_HASH_MISMATCH: "Your leaf does not hash to the value the bank sent.",
+  LEAF_HASH_MISMATCH: "Your leaf does not hash to the value our server sent.",
   PATH_SHAPE_MISMATCH: "The path's left and right turns do not match your leaf's position in the tree.",
   WRONG_ACCOUNT: "The proof is for a different account than yours.",
   RESERVE_SHORT: "The published cash in custody (pesos or dollars) is less than what is owed in it.",
   ASSET_ROOT_MISSING: "The snapshot publishes no root for this asset.",
   CURRENCY_ROOT_MISSING: "The snapshot publishes no root for this currency.",
+  GOLD_ROOT_MISSING: "The snapshot publishes no root for gold.",
+  GOLD_BACKING_SHORT:
+    "The gold published as held in trust, or the bars backing it, weigh less than the gold owed to clients.",
   PUBLIC_CUT_MISMATCH: "The snapshot in your proof differs from the public copy of it.",
   PUBLIC_CUT_UNAVAILABLE: "The public copy of this snapshot could not be fetched, so the root cannot be confirmed.",
 };

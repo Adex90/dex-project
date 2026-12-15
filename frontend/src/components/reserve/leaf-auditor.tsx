@@ -6,6 +6,7 @@ import { HashText, Money } from "@/components/ui/data";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import type { PruebaReserva, ResultadoVerificacionPrueba } from "@/lib/api/types";
 import { compareAmounts } from "@/lib/decimal";
+import { formatMg } from "@/lib/gold";
 import type { Engine, VerificationResult } from "@/lib/merkle-verifier";
 import { ISSUE_MESSAGES, type Verdict } from "@/lib/proof-verdict";
 import { formatUnits, includedBalances, positionRows } from "@/lib/solvency";
@@ -28,8 +29,8 @@ export interface AuditOutcome {
 
 /**
  * The customer's own leaf: its hash, the balances it commits to (cash, line
- * by line, and each asset position in its own tree), and the gold button that
- * checks it all in the browser. Funds on hold appear with the neutral copy
+ * by line, each asset position in its own tree, the dollars and the allocated
+ * gold in theirs), and the gold button that checks it all in the browser. Funds on hold appear with the neutral copy
  * every client screen uses.
  */
 export function LeafAuditor({
@@ -224,7 +225,11 @@ function Leaf({
           Included balances · asset positions
         </h4>
         {rows.length === 0 ? (
-          <p className="text-xs text-muted">No asset positions: nothing else in this snapshot is yours.</p>
+          <p className="text-xs text-muted">
+            {proof.divisas?.length || proof.oro
+              ? "No asset positions."
+              : "No asset positions: nothing else in this snapshot is yours."}
+          </p>
         ) : (
           // Rows that stack on a phone and line up as columns from sm up.
           <ul className="divide-y divide-border border border-border">
@@ -285,6 +290,19 @@ function Leaf({
             . A leaf in the USD tree, under the same account, backed by the dollars in custody.
           </p>
         ) : null}
+        {proof.oro ? (
+          <p className="border-t border-border pt-3 text-xs leading-relaxed text-ink-2" data-testid="auditor-gold">
+            Gold: {formatMg(proof.oro.hoja.saldo_mg)} at the snapshot
+            {proof.saldo_actual_oro_mg !== undefined ? <> · {formatMg(proof.saldo_actual_oro_mg)} now</> : null}. A leaf
+            in the gold tree, under the same account, backed by bars held in trust.{" "}
+            <a
+              href="#gold"
+              className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+            >
+              See the bars
+            </a>
+          </p>
+        ) : null}
       </section>
     </div>
   );
@@ -318,6 +336,7 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
   const failedCurrencies = verdict.currencies.filter((c) => !c.ok);
   const count = proof.posiciones?.length ?? 0;
   const dollars = (proof.divisas ?? []).find((d) => d.hoja.moneda === "USD") ?? null;
+  const gold = proof.oro ?? null;
   return (
     <div className="space-y-3" aria-live="polite">
       <div
@@ -345,13 +364,14 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
                   , your <Money value={dollars.hoja.saldo} /> USD
                 </>
               ) : null}
+              {gold ? <>, your {formatMg(gold.hoja.saldo_mg)} of gold</> : null}
               {count > 0
                 ? ` and your ${count === 1 ? "position" : `${count} positions`} hash up to the roots`
-                : dollars
+                : dollars || gold
                   ? " hash up to the roots"
                   : " hashes up to the root"}{" "}
               Synthetic Capital published, identical to its public copy, and all balances together equal the cash held
-              in custody.
+              in custody{gold ? " and the gold held in trust" : ""}.
             </p>
           ) : (
             <>
@@ -373,6 +393,9 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
                     </li>
                   )),
                 )}
+                {verdict.gold && !verdict.gold.ok
+                  ? verdict.gold.issues.map((issue) => <li key={`gold-${issue}`}>Gold: {ISSUE_MESSAGES[issue]}</li>)
+                  : null}
               </ul>
               <p className="text-ink-2">Download the proof and contact Synthetic Capital.</p>
             </>

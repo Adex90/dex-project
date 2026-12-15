@@ -283,7 +283,7 @@ const MESSAGES: Record<string, string> = {
   TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES:
     "Payments to other people's accounts are not available. Withdrawals go to a bank account in your name.",
   SPEI_NO_DISPONIBLE:
-    "Bank transfers out aren't available right now. Nothing was sent; your money stays in your vault.",
+    "SPEI transfers out aren't available right now. Nothing was sent; your money stays in your vault.",
   // Allocated gold (migration 0036).
   ORO_NO_DISPONIBLE: "Gold isn't trading right now. Nothing changed; your gold stays in custody.",
   ORO_COTIZACION_VENCIDA: "That gold price expired. Get a new price and confirm again; nothing changed.",
