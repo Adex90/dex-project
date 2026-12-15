@@ -1504,7 +1504,7 @@ fn posicion_de_fila(p: &HojaPosicionCorte) -> AppResult<HojaPosicion> {
 }
 
 // -----------------------------------------------------------------------------
-// Pruebas de inclusión (formato JSON, verificable fuera del banco)
+// Pruebas de inclusión (formato JSON, verificable fuera de la institución)
 // -----------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

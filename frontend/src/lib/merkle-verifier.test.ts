@@ -171,7 +171,7 @@ test("tampering is detected", async () => {
   // Right root and total, but a path that does not fit the leaf's claimed position.
   const shape = await verifyInclusion(leaves[0]!, path, ROOT, TOTAL, { shape: { index: 1, leafCount: 3 } });
   assert.ok(shape.rootMatches && shape.totalMatches && shape.shapeMatches === false && !shape.valid);
-  // The bank's own leaf hash is compared too.
+  // The custodian's own leaf hash is compared too.
   const sent = await verifyInclusion({ ...leaves[0]!, hash: "00".repeat(32) }, path, ROOT, TOTAL);
   assert.equal(sent.leafHashMatches, false);
 });

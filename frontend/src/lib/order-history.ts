@@ -170,7 +170,7 @@ const REASONS: Readonly<Record<string, string>> = {
   POSICION_INSUFICIENTE: "Not enough units to sell when it triggered.",
   KYC_NO_VERIFICADO: "Your identity verification was pending when it triggered.",
 };
-const QUIET_REASON = "The bank could not fill it when it triggered. Nothing was charged.";
+const QUIET_REASON = "It could not be filled when it triggered. Nothing was charged.";
 
 export function rejectReasonText(code: string | null): string {
   return code !== null && Object.hasOwn(REASONS, code) ? REASONS[code]! : QUIET_REASON;

@@ -166,7 +166,7 @@ export function Navigation({ items = DASHBOARD_NAV }: { items?: readonly NavItem
         )}
       >
         <div className="flex h-16 shrink-0 items-center border-b border-border px-5">
-          <Brand href="/dashboard" />
+          <Brand href="/dashboard" tagline />
         </div>
         <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-5">
           <p className="px-3 pb-3 text-[10px] font-semibold tracking-[0.24em] text-muted uppercase">Menu</p>

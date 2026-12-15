@@ -171,7 +171,7 @@ test("log entries in words", () => {
     describeEvent(event("SESIONES_REVOCADAS", { device: "Chrome on macOS", detail: 2 })).title,
     "Signed out all other devices",
   );
-  // No session and no device behind it: the bank signed every device out.
+  // No session and no device behind it: the server signed every device out.
   assert.deepEqual(describeEvent(event("SESIONES_REVOCADAS", { detail: 1 })), {
     title: "Signed out on every device",
     detail: "1 session ended",
@@ -258,7 +258,7 @@ test("log entries in words", () => {
     detail: "Ending in 0000",
     tone: "accent",
   });
-  // No session and no device: the bank unlinked it.
+  // No session and no device: the server unlinked it.
   assert.deepEqual(describeEvent(event("CUENTA_VINCULADA_RETIRADA", { detail: 1234 })), {
     title: "Bank account unlinked by the bank",
     detail: "Ending in 1234",

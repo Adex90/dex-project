@@ -350,8 +350,8 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
                 : dollars
                   ? " hash up to the roots"
                   : " hashes up to the root"}{" "}
-              the bank published, identical to its public copy, and all balances together equal the cash held in
-              custody.
+              Synthetic Capital published, identical to its public copy, and all balances together equal the cash held
+              in custody.
             </p>
           ) : (
             <>
@@ -374,7 +374,7 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
                   )),
                 )}
               </ul>
-              <p className="text-ink-2">Download the proof and contact the bank.</p>
+              <p className="text-ink-2">Download the proof and contact Synthetic Capital.</p>
             </>
           )}
         </div>

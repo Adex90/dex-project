@@ -8,7 +8,7 @@ import type { EstadoReservaVista } from "@/lib/api/types";
 import { formatMoney } from "@/lib/decimal";
 import { Skeleton } from "./ui/primitives";
 
-/** Public, live view of the bank's reserve: liabilities vs. custody. */
+/** Public, live view of the vault's reserve: liabilities vs. custody. */
 export function ReserveTicker() {
   const [status, setStatus] = useState<EstadoReservaVista | null>(null);
   const [failed, setFailed] = useState(false);

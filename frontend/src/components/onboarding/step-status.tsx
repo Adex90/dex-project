@@ -278,7 +278,7 @@ export function StepStatus({
                   label="Identity (your INE matches your details)"
                   detail={simulatedNote}
                 />
-                {/* The bank does not disclose the exact similarity score; the
+                {/* The vault does not disclose the exact similarity score; the
                     overall result above already says whether the face matched. */}
                 {score !== null && last.umbral_aplicado !== null ? (
                   <CheckRow

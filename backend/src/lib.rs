@@ -1,4 +1,5 @@
-//! Synthetic Capital — banca con reserva del 100% (modelo rothbardiano).
+//! Synthetic Capital — bóveda de custodia patrimonial y tesorería con reserva
+//! del 100% (modelo rothbardiano).
 //!
 //! Capas:
 //! - [`db`]: transacciones con rol de PostgreSQL por operación (`SET LOCAL ROLE`).

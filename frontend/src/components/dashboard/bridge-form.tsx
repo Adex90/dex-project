@@ -30,7 +30,7 @@ export function BridgeForm({
   token: string;
   /** Not ready to submit (e.g. the account summary is still loading). */
   disabled?: boolean;
-  /** Identity not verified yet: investments are refused by the bank (and its database). */
+  /** Identity not verified yet: investments are refused by the vault (and its database). */
   kycLocked?: boolean;
   onInvested: () => Promise<void>;
 }) {

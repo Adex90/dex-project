@@ -1162,7 +1162,7 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => string][] = [
     (m) => `Liveness check failed: ${PROVIDER_REASONS[m[1] ?? ""] ?? m[1]}.`,
   ],
   [/^credencial no válida: (.*)$/s, (m) => `The credential is not valid: ${PROVIDER_REASONS[m[1] ?? ""] ?? m[1]}.`],
-  // The bank never discloses the similarity score or the threshold (the API
+  // The vault never discloses the similarity score or the threshold (the API
   // nulls score_similitud / umbral_aplicado), so these findings, which carry
   // both numbers, get fixed copy without them.
   [/^similitud facial \S+ por debajo del mínimo aceptable \S+$/, () => FACE_NO_MATCH],

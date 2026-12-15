@@ -4,7 +4,7 @@
 //! retenido). Cada nodo guarda `(hash, suma)`; la suma de la raíz es el
 //! pasivo total con clientes, que la base de datos obliga a ser igual a la
 //! reserva líquida en custodia. Un cliente que recibe su prueba de inclusión
-//! puede comprobar, sin confiar en el banco, que:
+//! puede comprobar, sin confiar en la institución, que:
 //!
 //! 1. su saldo está incluido en la raíz publicada, y
 //! 2. ningún nodo del camino tiene suma negativa ni inconsistente (las sumas
@@ -413,7 +413,7 @@ mod pruebas {
 
     #[test]
     fn detecta_suma_de_hermano_reducida() {
-        // El banco no puede "esconder" pasivo bajando la suma de un hermano:
+        // La institución no puede "esconder" pasivo bajando la suma de un hermano:
         // la suma entra en el hash del padre.
         let hs = hojas(8);
         let a = ArbolSuma::construir(&hs).unwrap();

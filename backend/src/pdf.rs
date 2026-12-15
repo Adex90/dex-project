@@ -24,6 +24,10 @@ const CUERPO_ARRIBA: f32 = ALTO - 70.0;
 const CUERPO_ABAJO: f32 = 64.0;
 /// El espacio a cada lado del texto de una celda.
 const RELLENO: f32 = 4.0;
+/// La marca y lo que es, en el encabezado de cada página: una bóveda de
+/// custodia patrimonial y tesorería, nunca un "banco" (LIC art. 105).
+pub const MARCA: &str = "SYNTHETIC CAPITAL";
+pub const DESCRIPTOR: &str = "CUSTODY VAULT & TREASURY";
 
 /// Las cuatro fuentes estándar que se usan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -327,8 +331,12 @@ impl Documento {
         self.actual.set_fill_gray(0.0);
         self.actual.set_stroke_gray(0.0);
         let y = ALTO - 40.0;
-        self.texto(MARGEN, y, Fuente::Negrita, 9.0, "SYNTHETIC CAPITAL");
-        let encabezado = recortar(&self.encabezado, Fuente::Normal, 8.0, DERECHA - MARGEN - 120.0);
+        self.texto(MARGEN, y, Fuente::Negrita, 9.0, MARCA);
+        // Lo que es (LIC art. 105: ni "banco" ni "banca"), junto a la marca.
+        let x = MARGEN + ancho(MARCA, Fuente::Negrita, 9.0) + 8.0;
+        self.texto(x, y, Fuente::Normal, 6.5, DESCRIPTOR);
+        let libre = DERECHA - x - ancho(DESCRIPTOR, Fuente::Normal, 6.5) - 16.0;
+        let encabezado = recortar(&self.encabezado, Fuente::Normal, 8.0, libre);
         self.texto_derecha(DERECHA, y, Fuente::Normal, 8.0, &encabezado);
         self.linea(MARGEN, DERECHA, y - 7.0, 1.0);
     }
@@ -758,5 +766,7 @@ mod pruebas {
         assert!(textos.iter().any(|t| t == "Page 1 of 3"), "120 filas no caben en una página: {textos:?}");
         assert!(textos.iter().any(|t| t == "Page 3 of 3"));
         assert_eq!(textos.iter().filter(|t| *t == "SYNTHETIC CAPITAL").count(), 3, "encabezado en cada página");
+        assert_eq!(textos.iter().filter(|t| *t == DESCRIPTOR).count(), 3, "con lo que es, en cada página");
+        assert!(!textos.iter().any(|t| t.to_lowercase().contains("bank")), "{textos:?}");
     }
 }

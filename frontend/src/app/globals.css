@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
 /*
- * "Sovereign Gold": the Synthetic Capital identity, an Austrian-school bank.
+ * "Sovereign Gold": the Synthetic Capital identity, an Austrian-school custody
+ * vault and treasury (Bóveda de Custodia Patrimonial y Tesorería).
  *
  * One dark theme: a deep black ground, charcoal surfaces, and one brand color,
  * Synthetic Capital Yellow, for everything the brand owns: primary actions,
@@ -10,9 +11,10 @@
  * (and for verified and failed states), orange for warnings, so nothing
  * competes with the yellow.
  *
- * Contrast (WCAG 2.2): the yellow is 10.9:1 on black and 9.8:1 on charcoal,
- * and black text on the yellow is 10.9:1; muted text is 7.4:1 on charcoal;
- * the strong border (inputs, outlined buttons) is 3.3:1.
+ * Contrast (WCAG 2.2): the yellow is 10.9:1 on black and 9.2:1 on charcoal
+ * (#18181b), and black text on the yellow is 10.9:1; muted text is 7.0:1 on
+ * charcoal; the strong border (inputs, outlined buttons) is 3.7:1 on charcoal
+ * and 3.1:1 on the hover step.
  */
 
 /* The app is always dark: `dark:` utilities always apply. */
@@ -28,9 +30,9 @@
   --color-synthetic-yellow: #eab308;
   --color-synthetic-yellow-hover: #facc15;
   --color-synthetic-yellow-pressed: #ca8a04;
-  --color-charcoal: #121212;
-  --color-charcoal-raised: #1b1b1b;
-  --color-charcoal-hover: #262626;
+  --color-charcoal: #18181b;
+  --color-charcoal-raised: #1f1f23;
+  --color-charcoal-hover: #27272a;
 }
 
 /*
@@ -59,8 +61,8 @@
   --surface-2: var(--color-charcoal-raised);
   /* A raised surface under the pointer, as the yellow has its hover step. */
   --surface-hover: var(--color-charcoal-hover);
-  --border: #262626;
-  --border-strong: #666666;
+  --border: #2c2c30;
+  --border-strong: #737373;
 
   /* Text. */
   --ink: #fafafa;

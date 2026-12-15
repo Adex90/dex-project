@@ -1,3 +1,4 @@
+import { BRAND_DESCRIPTOR } from "@/components/brand";
 import { Hash, Row, Rows, Section, type Variant } from "@/components/documents/document-body";
 import { Money } from "@/components/ui/data";
 import { isZero } from "@/lib/decimal";
@@ -28,6 +29,7 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
       <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-synthetic-yellow pb-4">
         <div className="min-w-0 space-y-1">
           <p className="text-[11px] font-bold tracking-[0.3em] text-synthetic-yellow uppercase">Synthetic Capital</p>
+          <p className="text-[10px] tracking-[0.16em] text-muted uppercase">{BRAND_DESCRIPTOR}</p>
           <h3 className="text-xl font-semibold tracking-tight text-ink">Constancia de Retenciones</h3>
           <p className="text-xs text-muted">Annual withholding and income summary · Preview</p>
         </div>

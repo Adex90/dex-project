@@ -51,7 +51,8 @@ pub struct ArchivoPdf {
 pub const CABECERA_RESUMEN: &str = "x-document-digest";
 
 const NOTA_PIE: &str =
-    "Synthetic Capital - derived from hash-chained ledgers; cash held 1:1 in reserve (Proof of Reserve).";
+    "Synthetic Capital, Bóveda de Custodia Patrimonial y Tesorería - derived from hash-chained ledgers; cash held \
+     1:1 in reserve (Proof of Reserve).";
 
 /// El resumen SHA-256 de un documento: el de su JSON tal como lo sirve la API.
 pub fn resumen_de<T: Serialize>(documento: &T) -> AppResult<String> {

@@ -118,7 +118,7 @@ export default function VaultPage() {
         </div>
 
         <div className="min-w-0 xl:col-start-3 xl:row-start-1">
-          {/* Until the client is known, nothing invites a deposit the bank might return. */}
+          {/* Until the client is known, nothing invites a deposit the vault might return. */}
           {!account || !client ? (
             <SpeiDepositCardSkeleton className="h-full" />
           ) : kycLocked ? (

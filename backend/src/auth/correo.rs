@@ -117,7 +117,8 @@ impl CorreoSaliente {
              The link works once and expires in {MINUTOS_VIGENCIA} minutes. Resetting your password signs you out \
              on every device; two-step verification stays on.\n\n\
              If you didn't ask for this, you can ignore this email: your password hasn't changed.\n\n\
-             Synthetic Capital\n"
+             Synthetic Capital\n\
+             Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería)\n"
         );
         let e = escapar_html(&enlace);
         let html = format!(
@@ -133,7 +134,9 @@ impl CorreoSaliente {
              <p>If the button doesn't work, copy this link into your browser:<br>\
              <span style=\"word-break:break-all\">{e}</span></p>\
              <p>If you didn't ask for this, you can ignore this email: your password hasn't changed.</p>\
-             <p>Synthetic Capital</p></body></html>\n"
+             <p>Synthetic Capital<br>\
+             <span style=\"color:#6b7280\">Custody Vault &amp; Treasury (Bóveda de Custodia Patrimonial y \
+             Tesorería)</span></p></body></html>\n"
         );
         Self { id: Uuid::new_v4(), cliente_id, para: para.to_owned(), asunto, enlace, texto, html }
     }

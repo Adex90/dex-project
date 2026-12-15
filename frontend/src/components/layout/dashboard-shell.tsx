@@ -70,7 +70,7 @@ export interface DashboardContextValue {
   token: string;
   /** The account holder, once the summary has loaded. */
   client: Cliente | null;
-  /** Identity not verified yet: the bank (and its database) refuses money movements. */
+  /** Identity not verified yet: the vault (and its database) refuses money movements. */
   kycLocked: boolean;
   /** Reloads the summary, the ledger and the vault, e.g. after a deposit or an investment. */
   refresh: () => Promise<void>;

@@ -72,7 +72,7 @@ import type { DecimalString } from "@/types/vault";
  * - The receipt follows the answer: a fill (a market order, or a limit
  *   already reachable, which fills at once), an order waiting for its price
  *   (what it waits for and what it holds; it is listed in the Vault's Open
- *   orders), an order the bank could not fill, or a savings plan created
+ *   orders), an order that could not be filled, or a savings plan created
  *   (its first purchase, made or skipped, and its next dates; it is listed
  *   in the Vault's Savings plans).
  * - A native <dialog> opened as a modal: focus stays inside, the page behind
@@ -775,7 +775,7 @@ function OrderReceiptView({
             Order not filled
           </p>
           <p className="mt-1 text-sm text-muted">
-            {(notFilled.reject_reason ? messageForCode(notFilled.reject_reason) : undefined) ?? "The bank could not fill it."}
+            {(notFilled.reject_reason ? messageForCode(notFilled.reject_reason) : undefined) ?? "It could not be filled."}
           </p>
           <dl className="mt-6 space-y-2.5 border-y border-border py-4 text-left text-sm">
             <SummaryRow label="Amount" value={formatMoney(notFilled.amount)} />

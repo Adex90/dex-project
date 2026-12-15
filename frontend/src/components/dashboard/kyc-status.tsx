@@ -46,7 +46,7 @@ export function isKycLocked(client: Pick<Cliente, "estatus_kyc"> | null | undefi
 /**
  * The API refused an operation because the client's own identity is not
  * verified. (A recipient that cannot receive comes back as the generic
- * DESTINO_NO_ACREDITABLE: the bank does not disclose another client's KYC or
+ * DESTINO_NO_ACREDITABLE: the vault does not disclose another client's KYC or
  * compliance status.)
  */
 export function kycBlockCode(error: unknown): "KYC_NO_VERIFICADO" | null {
@@ -113,7 +113,7 @@ interface BannerCopy {
 
 /** Why movements are locked at all (shown with the pending copy). */
 const REGULATORY_REASON =
-  "Mexican anti-money-laundering rules require a bank to identify its customers before moving their money.";
+  "Mexican anti-money-laundering rules require us to identify our clients before moving their money.";
 
 function bannerCopy(status: Exclude<EstatusKyc, "VERIFICADO">, tipo: TipoPersona): BannerCopy {
   switch (status) {

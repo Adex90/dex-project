@@ -230,7 +230,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
     } catch (error) {
       if (id === run.current) {
         setVerifyError(
-          `This proof cannot be verified: ${error instanceof Error ? error.message : "it is malformed"}. Download it and contact the bank.`,
+          `This proof cannot be verified: ${error instanceof Error ? error.message : "it is malformed"}. Download it and contact Synthetic Capital.`,
         );
       }
     } finally {

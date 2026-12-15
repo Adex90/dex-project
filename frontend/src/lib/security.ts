@@ -247,7 +247,7 @@ export function describeEvent(event: SecurityEvent): EventDescription {
     case "SESION_REVOCADA":
       return { title: "Device signed out", detail: event.device, tone: "accent" };
     case "SESIONES_REVOCADAS":
-      // Without a session behind it, the bank signed every device out.
+      // Without a session behind it, the server signed every device out.
       return event.fromThisSession || event.device
         ? {
             title: "Signed out all other devices",
@@ -304,7 +304,7 @@ export function describeEvent(event: SecurityEvent): EventDescription {
     case "CLABE_VERIFICACION_RECHAZADA":
       return { title: "Bank account not linked", detail: clabeEnding(event.detail), tone: "warning" };
     case "CUENTA_VINCULADA_RETIRADA":
-      // Without a session behind it, the bank unlinked it.
+      // Without a session behind it, the server unlinked it.
       return event.fromThisSession || event.device
         ? { title: "Bank account unlinked", detail: clabeEnding(event.detail), tone: "accent" }
         : { title: "Bank account unlinked by the bank", detail: clabeEnding(event.detail), tone: "warning" };

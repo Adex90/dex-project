@@ -6,12 +6,12 @@
  * dishonest server from fooling the customer:
  *
  * 1. **The leaf is this customer's.** The account id is hashed into every
- *    leaf. Without comparing it to the logged-in account, a bank that left
+ *    leaf. Without comparing it to the logged-in account, a custodian that left
  *    this customer out could show them another customer's genuine leaf with
  *    the same balance.
  * 2. **The roots are the public ones.** The cut in the authenticated proof,
  *    its asset roots included, must match the copy anyone can fetch without
- *    logging in (`GET /reserva/cortes/{id}`). Otherwise the bank could build a
+ *    logging in (`GET /reserva/cortes/{id}`). Otherwise the custodian could build a
  *    private tree and root just for this customer.
  * 3. **The path has the leaf's shape.** Its left and right turns are the ones
  *    the leaf's index dictates in a tree of the published size.
@@ -223,7 +223,6 @@ export const ISSUE_MESSAGES: Record<VerdictIssue, string> = {
   RESERVE_SHORT: "The published cash in custody (pesos or dollars) is less than what is owed in it.",
   ASSET_ROOT_MISSING: "The snapshot publishes no root for this asset.",
   CURRENCY_ROOT_MISSING: "The snapshot publishes no root for this currency.",
-  PUBLIC_CUT_MISMATCH: "The snapshot in your proof differs from the bank's public copy of it.",
-  PUBLIC_CUT_UNAVAILABLE:
-    "The bank's public copy of this snapshot could not be fetched, so the root cannot be confirmed.",
+  PUBLIC_CUT_MISMATCH: "The snapshot in your proof differs from the public copy of it.",
+  PUBLIC_CUT_UNAVAILABLE: "The public copy of this snapshot could not be fetched, so the root cannot be confirmed.",
 };

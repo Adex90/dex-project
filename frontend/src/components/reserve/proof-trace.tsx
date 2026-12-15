@@ -15,7 +15,7 @@ export interface Trace {
   label: string;
   kind: "cash" | "position" | "currency";
   result: VerificationResult;
-  /** The root the bank published for this tree, from its public copy when it could be fetched. */
+  /** The root Synthetic Capital published for this tree, from its public copy when it could be fetched. */
   publishedRoot: string | null;
   /** The computed root is the public one and every check on this tree passed. */
   match: boolean;
@@ -25,7 +25,7 @@ export interface Trace {
  * The hash chain from the customer's leaf to the published root, one level at
  * a time: at each level the two children (in hashing order, with their sums)
  * and the node their SHA-256 produces. It ends on the cryptographic seal: the
- * root computed here against the root the bank published.
+ * root computed here against the root Synthetic Capital published.
  */
 export function ProofTrace({
   traces,

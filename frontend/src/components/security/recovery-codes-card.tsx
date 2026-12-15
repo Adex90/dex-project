@@ -15,7 +15,7 @@ import type { RecoveryCodes, RecoveryStatus } from "@/types/passkeys";
  * when the client cannot reach their passkey or authenticator app.
  *
  * - Generating them asks to confirm it's you first (step-up). The codes show
- *   here once, with Copy and Download; the bank keeps only a hash of each, so
+ *   here once, with Copy and Download; the server keeps only a hash of each, so
  *   once this panel is closed nobody can show them again.
  * - A new set replaces the last one: its unused codes stop working. That asks
  *   once before going ahead.

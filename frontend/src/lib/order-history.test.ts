@@ -158,7 +158,7 @@ test("each row in words: the kind, the price, the money, when", () => {
 test("why it was rejected: what a client can act on, otherwise nothing about why", () => {
   assert.equal(rejectReasonText("SALDO_INSUFICIENTE"), "Not enough available cash when it triggered.");
   assert.equal(rejectReasonText("KYC_NO_VERIFICADO"), "Your identity verification was pending when it triggered.");
-  const quiet = "The bank could not fill it when it triggered. Nothing was charged.";
+  const quiet = "It could not be filled when it triggered. Nothing was charged.";
   for (const code of ["OPERACION_NO_DISPONIBLE", "CUENTA_CONGELADA", "CLIENTE_EN_LISTA_BLOQUEADAS", "toString", null]) {
     assert.equal(rejectReasonText(code), quiet, String(code));
   }

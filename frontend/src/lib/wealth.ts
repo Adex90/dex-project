@@ -1,5 +1,5 @@
 /**
- * Wealth and banking previews for the Account tab: the Sovereign Yield
+ * Wealth and treasury previews for the Account tab: the Sovereign Yield
  * counter (components/wealth/cash-yield-section.tsx) and the card's saveback
  * tracker (components/wealth/card-management.tsx). Neither product is live:
  * there is no yield payout and no card issuer yet, so these figures are
@@ -8,7 +8,7 @@
  * - Licensing: the Ley Fintech bars an IFPE from paying interest on e-money
  *   balances (docs/FRONTEND_ROADMAP.md, "Licensing scope"). Paying this
  *   yield needs a structure the licence allows before anything is paid.
- * - The month is the bank's: Mexico City time, UTC−6 all year (no daylight
+ * - The month is the vault's: Mexico City time, UTC−6 all year (no daylight
  *   saving since 2022), as `todayInMexicoCity` in lib/kyc.ts.
  * - Exact: money in BigInt units of 10^-8 (lib/decimal.ts), rounded down,
  *   so a counter never shows more than the simulation has accrued. Interest

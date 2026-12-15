@@ -197,7 +197,7 @@ export async function requestFile(
  * refunded), so they are translated from the server message.
  */
 const MESSAGES: Record<string, string> = {
-  RED: "Cannot reach the bank's servers. Check your connection and try again.",
+  RED: "Cannot reach Synthetic Capital's servers. Check your connection and try again.",
   NO_AUTENTICADO: "Your session has expired. Please sign in again.",
   CREDENCIALES_INVALIDAS: "Incorrect email or password.",
   BLOQUEADO: "Too many failed attempts. Your access is temporarily locked; try again in 15 minutes.",
@@ -287,7 +287,7 @@ const MESSAGES: Record<string, string> = {
   // Linking a bank account by a 1-cent transfer (migration 0034).
   VINCULACION_NO_DISPONIBLE:
     "Linking a new bank account isn't available right now. Nothing was sent; your linked accounts still work.",
-  CLABE_PROPIA: "That CLABE belongs to a Synthetic Capital account. Link an account you hold at another bank.",
+  CLABE_PROPIA: "That CLABE belongs to a Synthetic Capital account. Link an account you hold at a bank.",
   CUENTA_YA_VINCULADA: "That bank account is already linked.",
   CUENTA_NO_DISPONIBLE: "That bank account can't be linked. Check the CLABE, or link another account in your name.",
   LIMITE_CUENTAS_VINCULADAS:

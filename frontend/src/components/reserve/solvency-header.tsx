@@ -10,9 +10,9 @@ import { writeToClipboard } from "@/lib/clipboard";
 import { barShare, formatUnits, reserveRatioPct } from "@/lib/solvency";
 
 /**
- * The bank's public commitment, before any login matters: the latest
+ * The vault's public commitment, before any login matters: the latest
  * snapshot's reserve root, when it was taken, and the reserve ratio, custody
- * over what the bank owes its clients. The same snapshot is public at
+ * over what the vault owes its clients. The same snapshot is public at
  * `GET /api/v1/reserva/cortes/{id}`, with its anchors in the cash and market
  * ledgers and one root per asset clients hold.
  */

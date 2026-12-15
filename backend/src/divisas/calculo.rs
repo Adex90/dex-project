@@ -3,7 +3,7 @@
 //!
 //! - tasas a 4 decimales (la convención del USD/MXN): venta (ask) =
 //!   ⌈media·(1 + d)⌉ y compra (bid) = ⌊media·(1 − d)⌋, d en puntos base: el
-//!   redondeo siempre a favor del banco y nunca más de 0.0001 MXN por dólar;
+//!   redondeo siempre a favor de la institución y nunca más de 0.0001 MXN por dólar;
 //! - importes en centavos: el cliente da lo que vende y recibe lo que compra
 //!   redondeado hacia abajo al centavo, sin residuos que no se puedan mover:
 //!   de pesos a dólares, `usd = ⌊mxn / venta⌋`; de dólares a pesos,
@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn tasas_al_cuarto_decimal_a_favor_del_banco() {
+    fn tasas_al_cuarto_decimal_a_favor_de_la_institucion() {
         // Los mismos casos que tests/db/0030_divisas_usd.sql.
         assert_eq!(
             usd_mxn(),

@@ -12,7 +12,7 @@
  *   node          = SHA256("SC-POR-v1:nodo" 0x01 || L.hash[32] || L.sum_be[16] || R.hash[32] || R.sum_be[16])
  *
  * Amounts are integers in units of 10^-8 (pesos for cash, the asset's unit for
- * a position). Each node commits to the sums of BOTH children, so the bank
+ * a position). Each node commits to the sums of BOTH children, so the custodian
  * cannot hide liabilities by under-reporting a sibling's sum: any change breaks
  * the hash chain up to the published root. Cash and each asset have their own
  * tree (migration 0018); a position leaf carries its ticker, so it cannot be
@@ -398,7 +398,7 @@ async function climb(
 
 /**
  * Recomputes the cash root from the leaf and its path, step by step, and
- * compares it with the root and the total liabilities the bank published.
+ * compares it with the root and the total liabilities the custodian published.
  * With `shape`, the path's turns must also be those of the leaf's position.
  */
 export async function verifyInclusion(

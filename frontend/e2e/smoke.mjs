@@ -621,7 +621,7 @@ try {
       });
       expectFailure("/api/v1/market/order");
       await checkout.getByTestId("order-confirm").click();
-      await checkout.getByRole("alert").filter({ hasText: "Cannot reach the bank's servers" }).waitFor();
+      await checkout.getByRole("alert").filter({ hasText: "Cannot reach Synthetic Capital's servers" }).waitFor();
       await checkout.getByTestId("order-confirm").click();
       const receipt = checkout.getByTestId("order-receipt");
       await receipt.waitFor();
@@ -1445,7 +1445,7 @@ try {
       await linkPanel.getByTestId("link-error").waitFor();
       check(
         (await linkPanel.getByTestId("link-error").innerText()) ===
-          "That CLABE belongs to a Synthetic Capital account. Link an account you hold at another bank." &&
+          "That CLABE belongs to a Synthetic Capital account. Link an account you hold at a bank." &&
           (await asLinkClient("/api/v1/wealth/linked-accounts")).limits.attempts_left === 5,
         "the vault's own CLABE is refused once confirmed, and the refusal costs no verification",
       );
@@ -1969,6 +1969,17 @@ try {
     await page.getByText("Reserve ratio").waitFor();
     await shot(page, "landing");
     check(await page.getByText("100%").first().isVisible(), "landing shows the live 100% reserve ratio");
+    // LIC art. 105: only a credit institution may call itself a bank. The
+    // landing and its metadata say what this is: a custody vault and treasury.
+    const landingText = await page.locator("body").innerText();
+    const description = (await page.locator('meta[name="description"]').getAttribute("content")) ?? "";
+    check(
+      !/\b(bank|banking|banco|banca)\b/i.test(`${landingText}\n${description}`) &&
+        landingText.includes("Custody Vault & Treasury".toUpperCase()) &&
+        landingText.includes("Bóveda de Custodia Patrimonial y Tesorería") &&
+        description.includes("Custody Vault & Treasury"),
+      "the landing and its metadata present a custody vault and treasury, never a bank",
+    );
 
     // Protected route redirects to login.
     await page.goto(`${BASE}/dashboard`);
