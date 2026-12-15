@@ -33,7 +33,9 @@ const UNREADABLE_PDF = "The PDF could not be read. Please try again.";
  *   the gold Certify / Renew flow (w8ben-dialog.tsx).
  * - Realized gains & withholding (tax-summary.tsx) for the selected fiscal
  *   year: gross sales, cost basis, net result, fixed-term interest, ISR
- *   withheld and an ISR preview from the year's published rates.
+ *   withheld and an ISR preview from the year's published rates, and the
+ *   allocated gold from its tax lots (what entered and left the vault, the
+ *   weighted-average cost each disposition released and its result).
  * - Certificates & export (tax-export-panel.tsx): the accounting CSV,
  *   reconciled with the summary before it is saved, and the Constancia de
  *   Retenciones preview, printed like the Document Inbox's documents or

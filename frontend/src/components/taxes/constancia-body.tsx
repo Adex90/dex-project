@@ -3,15 +3,18 @@ import { Hash, Row, Rows, Section, type Variant } from "@/components/documents/d
 import { Money } from "@/components/ui/data";
 import { isZero } from "@/lib/decimal";
 import { documentDate } from "@/lib/documents";
-import { constanciaFigures, countryName, formatRate } from "@/lib/taxes";
+import { formatGrams } from "@/lib/gold";
+import { GOLD_REASON_LABELS, constanciaFigures, countryName, formatRate, goldLines } from "@/lib/taxes";
 import type { TaxCenter } from "@/types/taxes";
 
 /*
  * The Constancia de Retenciones, as a preview the client can print: the
  * year's interest, the ISR the SOFOM withheld when it paid it (exact to
  * 10^-8, as its ledger books it) and the net received, the result of selling
- * listed shares and the other results that go to the annual return, from the
- * server's summary. The server's PDF carries the same figures per contract.
+ * listed shares, the other results that go to the annual return and the
+ * allocated gold disposed of (its proceeds, the weighted-average cost it
+ * released and the nominal result), from the server's summary. The server's
+ * PDF carries the same figures per contract and per disposition.
  *
  * It is not a CFDI: the real constancia is issued with the SAT's fiscal stamp
  * once the year closes, and it reports real interest, which needs the INPC.
@@ -20,6 +23,7 @@ import type { TaxCenter } from "@/types/taxes";
 
 export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCenter; variant?: Variant }) {
   const { profile, summary } = center;
+  const { gold } = summary;
   const figures = constanciaFigures(summary);
   const estimate = summary.isr.estimated;
   const rates = summary.isr.rates;
@@ -112,6 +116,56 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
             />
           </Row>
         </Rows>
+      </Section>
+
+      <Section title="Allocated gold · Enajenación de oro" testId="constancia-gold">
+        {gold.dispositions === 0 ? (
+          <p className="text-sm text-ink-2">No allocated gold was disposed of in {summary.year}.</p>
+        ) : (
+          <Rows>
+            {goldLines(gold, "disposition").map((line) => (
+              <Row key={line.reason} label={`${GOLD_REASON_LABELS[line.reason]} (${line.count})`} sub>
+                <Money value={line.amount} />
+              </Row>
+            ))}
+            <Row label="Proceeds">
+              <span data-testid="constancia-gold-proceeds">
+                <Money value={gold.proceeds} />
+              </span>
+            </Row>
+            <Row label="Cost basis released (weighted average)">
+              <span data-testid="constancia-gold-cost-basis">
+                <Money value={gold.cost_basis} decimals="exact" />
+              </span>
+            </Row>
+            <Row label="Gains">
+              <Money value={gold.gains} decimals="exact" />
+            </Row>
+            <Row label="Losses">
+              <Money value={gold.losses} decimals="exact" />
+            </Row>
+            <Row label="Net result (nominal)" strong>
+              <span data-testid="constancia-gold-net">
+                <Money
+                  value={gold.net_result.replace(/^-/, "")}
+                  sign={gold.net_result.startsWith("-") ? "-" : undefined}
+                  decimals="exact"
+                />
+              </span>
+            </Row>
+          </Rows>
+        )}
+        <Rows>
+          <Row label="Gold held at period end">
+            <span data-testid="constancia-gold-holding">
+              {formatGrams(gold.holding_mg)} · cost <Money value={gold.holding_cost} />
+            </span>
+          </Row>
+        </Rows>
+        <p className="text-[11px] text-muted">
+          Nominal figures from the gold tax lots: the cost is not adjusted for inflation (INPC). A transfer sent and the
+          custody fee paid in gold are valued at the reference (mid) price.
+        </p>
       </Section>
 
       <Section title="Estimated ISR · not withheld" testId="constancia-estimate">

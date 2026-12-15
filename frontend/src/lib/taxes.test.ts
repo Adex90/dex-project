@@ -5,6 +5,10 @@ import { test } from "node:test";
 import {
   ASSET_CLASS_LABELS,
   CSV_HEADER,
+  GOLD_EVENT_LABELS,
+  GOLD_REASON_BASIS,
+  GOLD_REASON_EVENTS,
+  GOLD_REASON_LABELS,
   W8BEN_BLOCK_MESSAGES,
   W8BEN_STATUS_LABELS,
   certificationRequest,
@@ -13,6 +17,8 @@ import {
   exportFileName,
   formatRate,
   formatTaxDate,
+  goldLines,
+  hasGold,
   normalizeSignature,
   parseCsv,
   parseTaxCenter,
@@ -67,6 +73,69 @@ const W8BEN = {
   us_dividend_rate_treaty: "10.00",
   us_dividend_rate_statutory: "30.00",
   us_dividend_basis: "Tratado México–EUA, art. 10(2); IRC §871(a) y §1441",
+};
+
+// Weighted-average lots: bought 423.414 mg for $1,000 and received 100 mg ($235 at the mid), then sold 200 mg,
+// paid $100 by SPEI with 42.768 mg, paid the custody fee with 0.5 mg, sent 50 mg and withdrew 10 mg.
+const GOLD_LINE = (reason: string, event: string, mg: string, amount: string, cost: string, net: string) => ({
+  reason,
+  event,
+  count: 1,
+  mg,
+  amount,
+  cost_basis: cost,
+  net_result: net,
+});
+const ZERO = "0.00000000";
+const GOLD = {
+  treatment: "annual_return",
+  method: "weighted_average",
+  acquisitions: 2,
+  acquired_mg: "523.414",
+  acquisition_cost: "1235.00000000",
+  dispositions: 4,
+  disposed_mg: "293.268",
+  proceeds: "708.67000000",
+  cost_basis: "691.96846091",
+  gains: "18.09821671",
+  losses: "1.39667762",
+  net_result: "16.70153909",
+  outflows: 1,
+  outflow_mg: "10.000",
+  outflow_cost: "23.59508916",
+  by_reason: [
+    GOLD_LINE("purchase", "acquisition", "423.414", "1000.00000000", ZERO, ZERO),
+    GOLD_LINE("transfer_in", "acquisition", "100.000", "235.00000000", ZERO, ZERO),
+    GOLD_LINE("sale", "disposition", "200.000", "490.00000000", "471.90178329", "18.09821671"),
+    GOLD_LINE("spei_payment", "disposition", "42.768", "100.00000000", "100.91147734", "-0.91147734"),
+    GOLD_LINE("custody_fee", "disposition", "0.500", "1.17000000", "1.17975446", "-0.00975446"),
+    GOLD_LINE("transfer_out", "disposition", "50.000", "117.50000000", "117.97544582", "-0.47544582"),
+    GOLD_LINE("physical_withdrawal", "outflow", "10.000", ZERO, "23.59508916", ZERO),
+  ],
+  holding_mg: "220.146",
+  holding_cost: "519.43644993",
+  average_cost_per_gram: "2359.51000000",
+};
+/** A year without gold. */
+const NO_GOLD = {
+  ...GOLD,
+  acquisitions: 0,
+  acquired_mg: "0.000",
+  acquisition_cost: ZERO,
+  dispositions: 0,
+  disposed_mg: "0.000",
+  proceeds: ZERO,
+  cost_basis: ZERO,
+  gains: ZERO,
+  losses: ZERO,
+  net_result: ZERO,
+  outflows: 0,
+  outflow_mg: "0.000",
+  outflow_cost: ZERO,
+  by_reason: [],
+  holding_mg: "0.000",
+  holding_cost: ZERO,
+  average_cost_per_gram: ZERO,
 };
 
 const SUMMARY = {
@@ -136,6 +205,7 @@ const SUMMARY = {
     not_estimated_reason: null,
     annual_return_result: "-150.00000000",
   },
+  gold: GOLD,
   reference: H("c"),
 };
 
@@ -204,6 +274,65 @@ test("the Tax Center's answer, validated whole", () => {
   assert.ok(parseW8benState(W8BEN), "what a certification answers");
 });
 
+test("allocated gold: its lines add up to its totals", () => {
+  const gold = parseTaxCenter(CENTER)!.summary.gold;
+  assert.equal(gold.by_reason.length, 7);
+  assert.deepEqual(
+    goldLines(gold, "disposition").map((l) => l.reason),
+    ["sale", "spei_payment", "custody_fee", "transfer_out"],
+  );
+  assert.deepEqual(
+    goldLines(gold, "acquisition").map((l) => l.reason),
+    ["purchase", "transfer_in"],
+  );
+  assert.ok(hasGold(gold));
+  assert.deepEqual(
+    Object.entries(GOLD_REASON_EVENTS)
+      .filter(([, event]) => event === "disposition")
+      .map(([reason]) => reason),
+    ["sale", "spei_payment", "custody_fee", "transfer_out"],
+    "an enajenación: a sale, a SPEI payment, the custody fee in gold or a transfer sent",
+  );
+  const none = parseTaxCenter({ ...CENTER, summary: { ...SUMMARY, gold: NO_GOLD } })!.summary.gold;
+  assert.ok(!hasGold(none), "a year without gold");
+  assert.ok(hasGold({ ...none, holding_mg: "1.000" }), "gold held from an earlier year");
+
+  const lines = GOLD.by_reason;
+  const withLine = (i: number, change: Record<string, unknown>) => ({
+    ...GOLD,
+    by_reason: lines.map((l, j) => (j === i ? { ...l, ...change } : l)),
+  });
+  for (const [why, gold] of [
+    ["no gold at all", undefined],
+    ["another treatment", { ...GOLD, treatment: "listed_shares" }],
+    ["another method", { ...GOLD, method: "fifo" }],
+    ["a count that does not add up", { ...GOLD, acquisitions: 3 }],
+    ["grams that do not add up", { ...GOLD, disposed_mg: "293.269" }],
+    ["a cost that does not add up", { ...GOLD, acquisition_cost: "1235.01000000" }],
+    [
+      "proceeds that do not add up",
+      { ...GOLD, proceeds: "708.68000000", net_result: "16.71153909", gains: "18.10821671" },
+    ],
+    ["an outflow cost that does not add up", { ...GOLD, outflow_cost: "23.59508917" }],
+    ["a net result that is not proceeds less cost", { ...GOLD, net_result: "16.70153910" }],
+    ["gains less losses that is not the net result", { ...GOLD, gains: "18.09821672" }],
+    ["a cost without gold", { ...NO_GOLD, holding_cost: "1.00000000" }],
+    ["an average cost without gold", { ...NO_GOLD, average_cost_per_gram: "2350.00000000" }],
+    ["a reason in the wrong kind", withLine(0, { event: "disposition" })],
+    ["an unknown reason", withLine(1, { reason: "gift" })],
+    ["a disposition whose result is not its value less its cost", withLine(2, { net_result: "18.09821670" })],
+    ["an acquisition that releases cost", withLine(0, { cost_basis: "1.00000000" })],
+    ["an outflow with proceeds", withLine(6, { amount: "1.00000000" })],
+    ["a line without gold", withLine(4, { mg: "0.000" })],
+    ["a line of no lots", withLine(4, { count: 0 })],
+    ["reasons out of order", { ...GOLD, by_reason: [lines[1], lines[0], ...lines.slice(2)] }],
+    ["a reason twice", { ...GOLD, by_reason: [...lines, lines[6]] }],
+    ["negative grams", { ...GOLD, holding_mg: "-1.000" }],
+  ] as const) {
+    assert.equal(parseTaxCenter({ ...CENTER, summary: { ...SUMMARY, gold } }), null, why);
+  }
+});
+
 test("rates, countries and treatments in words", () => {
   assert.equal(formatRate("0.9000"), "0.90%");
   assert.equal(formatRate("0.5000"), "0.50%");
@@ -254,6 +383,55 @@ const ROW = (cells: Record<string, string>) => CSV_HEADER.map((c) => cells[c] ??
 const quote = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const csv = (rows: string[][]) => rows.map((r) => r.map(quote).join(",")).join("\r\n") + "\r\n";
 const BASE = { ledger_hash: H("d"), date: "2026-11-23T16:24:05-06:00" };
+// Allocated gold, as the server writes it: a purchase and a sale (a SPEI payment too) on their movement in pesos;
+// the rest without pesos, the custody fee paid in gold with its value as the commission.
+const GOLD_ROW = (type: string, cells: Record<string, string>) =>
+  ROW({
+    ...BASE,
+    type,
+    ticker: "XAU",
+    asset_name: "Allocated gold, 999.9 (trust)",
+    asset_class: "commodity",
+    amount: "0.00",
+    commission: "0.00",
+    ...cells,
+  });
+const GOLD_ROWS = [
+  GOLD_ROW("gold_buy", { reference: "XAU-00000001", quantity: "0.423414", price: "2361.75", amount: "-1000.00" }),
+  GOLD_ROW("gold_transfer_in", { reference: "XAU-00000002", quantity: "0.10", price: "2350.00" }),
+  GOLD_ROW("gold_sell", {
+    reference: "XAU-00000003",
+    quantity: "0.20",
+    price: "2450.00",
+    amount: "490.00",
+    cost_basis: "471.90178329",
+    realized_result: "18.09821671",
+  }),
+  GOLD_ROW("gold_sell", {
+    reference: "XAU-00000004",
+    quantity: "0.042768",
+    price: "2338.25",
+    amount: "100.00",
+    cost_basis: "100.91147734",
+    realized_result: "-0.91147734",
+  }),
+  GOLD_ROW("gold_custody_fee", {
+    reference: "XAU-00000005",
+    quantity: "0.0005",
+    price: "2350.00",
+    commission: "1.17",
+    cost_basis: "1.17975446",
+    realized_result: "-0.00975446",
+  }),
+  GOLD_ROW("gold_transfer_out", {
+    reference: "XAU-00000006",
+    quantity: "0.05",
+    price: "2350.00",
+    cost_basis: "117.97544582",
+    realized_result: "-0.47544582",
+  }),
+  GOLD_ROW("gold_withdrawal", { reference: "XAU-00000007", quantity: "0.01", cost_basis: "23.59508916" }),
+];
 const EXPORT_ROWS = [
   [...CSV_HEADER],
   ROW({ ...BASE, type: "deposit", amount: "30000.00", balance: "30000.00", ledger_sequence: "1" }),
@@ -301,13 +479,14 @@ const EXPORT_ROWS = [
     isr_withheld: "3.45205479",
   }),
   ROW({ ...BASE, type: "to_fixed_term", reference: "MUTUO-2", amount: "-2000.00" }),
+  ...GOLD_ROWS,
 ];
 
 test("the export is reconciled with the summary before it is saved", () => {
   const summary = parseTaxCenter(CENTER)!.summary;
   const text = csv(EXPORT_ROWS);
   assert.ok(text.includes('"Synthetic Tesla, 1 share"'));
-  assert.deepEqual(verifyExport(text, summary), { ok: true, rows: 8 });
+  assert.deepEqual(verifyExport(text, summary), { ok: true, rows: 15, goldRows: 7 });
 
   const changed = (i: number, cells: Record<string, string>) =>
     csv(EXPORT_ROWS.map((r, j) => (j === i ? CSV_HEADER.map((c, k) => cells[c] ?? r[k]!) : r)));
@@ -326,6 +505,28 @@ test("the export is reconciled with the summary before it is saved", () => {
   assert.match(problem(changed(1, { amount: "1,000" })) ?? "", /not a number/);
   assert.match(problem(csv([["date", "kind"], ...EXPORT_ROWS.slice(1)])) ?? "", /columns/);
   assert.match(problem(text.slice(0, -2)) ?? "", /not valid CSV/);
+
+  // Allocated gold: rows 9 to 15.
+  const withoutGold = csv(EXPORT_ROWS.slice(0, 9));
+  assert.match(problem(withoutGold) ?? "", /gold movements/);
+  const noGold = parseTaxCenter({ ...CENTER, summary: { ...SUMMARY, gold: NO_GOLD } })!.summary;
+  assert.deepEqual(verifyExport(withoutGold, noGold), { ok: true, rows: 8, goldRows: 0 });
+  assert.match(problem(changed(15, { type: "gold_deposit" })) ?? "", /gold movements/);
+  assert.match(problem(changed(9, { quantity: "0.423415" })) ?? "", /gold quantities/);
+  assert.match(problem(changed(13, { quantity: "0.0006" })) ?? "", /gold quantities/);
+  assert.match(problem(changed(9, { quantity: "" })) ?? "", /without its quantity/);
+  assert.match(problem(changed(9, { quantity: "0,42" })) ?? "", /not a number/);
+  assert.match(problem(changed(9, { amount: "-1000.01" })) ?? "", /gold purchases or sales/);
+  assert.match(problem(changed(12, { amount: "100.01" })) ?? "", /gold purchases or sales/);
+  assert.match(problem(changed(13, { commission: "1.18" })) ?? "", /gold purchases or sales/);
+  assert.match(problem(changed(14, { cost_basis: "117.97544583" })) ?? "", /gold cost basis or result/);
+  assert.match(problem(changed(11, { realized_result: "18.09821672" })) ?? "", /gold cost basis or result/);
+  assert.match(problem(changed(15, { cost_basis: "23.59508917" })) ?? "", /gold cost basis or result/);
+  assert.match(problem(changed(15, { realized_result: "1.00" })) ?? "", /gold cost basis or result/);
+  assert.match(problem(changed(10, { cost_basis: "1.00" })) ?? "", /gold cost basis or result/);
+  assert.match(problem(changed(11, { type: "gold_gift" })) ?? "", /unknown kind/);
+  // A gold sale is not a market trade: its result is not the market's.
+  assert.match(problem(changed(11, { type: "market_sell" })) ?? "", /trades/);
 });
 
 test("the Constancia de Retenciones preview reads the summary", () => {
@@ -355,6 +556,9 @@ test("no tax wording would tip off a client under review", () => {
     ...Object.values(ASSET_CLASS_LABELS),
     treatmentLabel("annual_return", null),
     treatmentLabel("listed_shares", null),
+    ...Object.values(GOLD_REASON_LABELS),
+    ...Object.values(GOLD_REASON_BASIS),
+    ...Object.values(GOLD_EVENT_LABELS),
   ]) {
     assert.doesNotMatch(words, TIP_OFF, words);
   }

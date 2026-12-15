@@ -7,7 +7,9 @@
  * - Every figure is the server's, an exact decimal string: nothing here
  *   computes tax. The export's checks add exact units (BigInt), never floats.
  * - Network data is validated before anything renders it; a malformed
- *   payload is rejected whole.
+ *   payload is rejected whole. The allocated gold's lines must add up to its
+ *   totals, and the export must match them: quantities to the microgram,
+ *   pesos to the unit.
  * - No wording here may tip off a client under review.
  *
  * Pure functions with relative `.ts` imports, so `node --test` runs them.
@@ -19,6 +21,10 @@ import type {
   AssetClass,
   AssetTaxLine,
   FixedTermTaxSummary,
+  GoldTaxEvent,
+  GoldTaxReason,
+  GoldTaxReasonLine,
+  GoldTaxSummary,
   IsrEstimate,
   IsrSummary,
   MarketTaxSummary,
@@ -42,6 +48,17 @@ const STATUSES: readonly W8benStatus[] = ["active", "expired", "outdated", "pend
 const BLOCKS: readonly W8benBlock[] = ["identity_unverified", "business", "us_person", "non_resident", "missing_data"];
 const CLASSES: readonly AssetClass[] = ["equity", "fund", "commodity", "fixed_income"];
 const TREATMENTS: readonly TaxTreatment[] = ["listed_shares", "annual_return"];
+/** In the server's order: acquisitions, dispositions, then what left without one. */
+const GOLD_REASONS: readonly GoldTaxReason[] = [
+  "purchase",
+  "transfer_in",
+  "physical_deposit",
+  "sale",
+  "spei_payment",
+  "custody_fee",
+  "transfer_out",
+  "physical_withdrawal",
+];
 const MAX_YEARS = 200;
 const MAX_HISTORY = 500;
 const MAX_ASSETS = 500;
@@ -373,15 +390,158 @@ function parseIsr(v: unknown): IsrSummary | null {
   };
 }
 
+/** What each reason of a gold lot is. */
+export const GOLD_REASON_EVENTS: Record<GoldTaxReason, GoldTaxEvent> = {
+  purchase: "acquisition",
+  transfer_in: "acquisition",
+  physical_deposit: "acquisition",
+  sale: "disposition",
+  spei_payment: "disposition",
+  custody_fee: "disposition",
+  transfer_out: "disposition",
+  physical_withdrawal: "outflow",
+};
+
+function parseGoldLine(v: unknown): GoldTaxReasonLine | null {
+  if (
+    !isRecord(v) ||
+    !isOneOf(GOLD_REASONS, v.reason) ||
+    v.event !== GOLD_REASON_EVENTS[v.reason] ||
+    !isCount(v.count) ||
+    v.count < 1 ||
+    !isNonNegative(v.mg) ||
+    toUnits(v.mg) === 0n ||
+    !isNonNegative(v.amount) ||
+    !isNonNegative(v.cost_basis) ||
+    !isDecimalString(v.net_result)
+  ) {
+    return null;
+  }
+  const event = GOLD_REASON_EVENTS[v.reason];
+  const amount = toUnits(v.amount);
+  const cost = toUnits(v.cost_basis);
+  const net = toUnits(v.net_result);
+  // An acquisition releases no cost; a disposition's result is its value less that cost; an outflow has neither.
+  const coherent =
+    event === "acquisition"
+      ? cost === 0n && net === 0n
+      : event === "disposition"
+        ? net === amount - cost
+        : amount === 0n && net === 0n;
+  if (!coherent) return null;
+  return {
+    reason: v.reason,
+    event,
+    count: v.count,
+    mg: v.mg,
+    amount: v.amount,
+    cost_basis: v.cost_basis,
+    net_result: v.net_result,
+  };
+}
+
+type GoldTotals = { count: number; mg: bigint; amount: bigint; cost: bigint; result: bigint };
+
+const noGold = (): GoldTotals => ({ count: 0, mg: 0n, amount: 0n, cost: 0n, result: 0n });
+
+function parseGold(v: unknown): GoldTaxSummary | null {
+  if (
+    !isRecord(v) ||
+    v.treatment !== "annual_return" ||
+    v.method !== "weighted_average" ||
+    !Array.isArray(v.by_reason) ||
+    v.by_reason.length > GOLD_REASONS.length ||
+    !isCount(v.acquisitions) ||
+    !isNonNegative(v.acquired_mg) ||
+    !isNonNegative(v.acquisition_cost) ||
+    !isCount(v.dispositions) ||
+    !isNonNegative(v.disposed_mg) ||
+    !isNonNegative(v.proceeds) ||
+    !isNonNegative(v.cost_basis) ||
+    !isNonNegative(v.gains) ||
+    !isNonNegative(v.losses) ||
+    !isDecimalString(v.net_result) ||
+    !isCount(v.outflows) ||
+    !isNonNegative(v.outflow_mg) ||
+    !isNonNegative(v.outflow_cost) ||
+    !isNonNegative(v.holding_mg) ||
+    !isNonNegative(v.holding_cost) ||
+    !isNonNegative(v.average_cost_per_gram)
+  ) {
+    return null;
+  }
+  const net = toUnits(v.net_result);
+  if (net !== toUnits(v.proceeds) - toUnits(v.cost_basis) || net !== toUnits(v.gains) - toUnits(v.losses)) return null;
+  // The last milligram takes the rest of the cost with it.
+  const empty = toUnits(v.holding_mg) === 0n;
+  if (empty && (toUnits(v.holding_cost) !== 0n || toUnits(v.average_cost_per_gram) !== 0n)) return null;
+  const lines: GoldTaxReasonLine[] = [];
+  const totals: Record<GoldTaxEvent, GoldTotals> = { acquisition: noGold(), disposition: noGold(), outflow: noGold() };
+  for (const raw of v.by_reason) {
+    const line = parseGoldLine(raw);
+    if (!line) return null;
+    // Each reason once, in the server's order.
+    const previous = lines[lines.length - 1];
+    if (previous && GOLD_REASONS.indexOf(line.reason) <= GOLD_REASONS.indexOf(previous.reason)) return null;
+    lines.push(line);
+    const t = totals[line.event];
+    t.count += line.count;
+    t.mg += toUnits(line.mg);
+    t.amount += toUnits(line.amount);
+    t.cost += toUnits(line.cost_basis);
+    t.result += toUnits(line.net_result);
+  }
+  // The lines add up to the totals.
+  const { acquisition: a, disposition: d, outflow: o } = totals;
+  if (
+    a.count !== v.acquisitions ||
+    a.mg !== toUnits(v.acquired_mg) ||
+    a.amount !== toUnits(v.acquisition_cost) ||
+    d.count !== v.dispositions ||
+    d.mg !== toUnits(v.disposed_mg) ||
+    d.amount !== toUnits(v.proceeds) ||
+    d.cost !== toUnits(v.cost_basis) ||
+    d.result !== net ||
+    o.count !== v.outflows ||
+    o.mg !== toUnits(v.outflow_mg) ||
+    o.cost !== toUnits(v.outflow_cost)
+  ) {
+    return null;
+  }
+  return {
+    treatment: "annual_return",
+    method: "weighted_average",
+    acquisitions: v.acquisitions,
+    acquired_mg: v.acquired_mg,
+    acquisition_cost: v.acquisition_cost,
+    dispositions: v.dispositions,
+    disposed_mg: v.disposed_mg,
+    proceeds: v.proceeds,
+    cost_basis: v.cost_basis,
+    gains: v.gains,
+    losses: v.losses,
+    net_result: v.net_result,
+    outflows: v.outflows,
+    outflow_mg: v.outflow_mg,
+    outflow_cost: v.outflow_cost,
+    by_reason: lines,
+    holding_mg: v.holding_mg,
+    holding_cost: v.holding_cost,
+    average_cost_per_gram: v.average_cost_per_gram,
+  };
+}
+
 function parseSummary(v: unknown): TaxYearSummary | null {
   if (!isRecord(v)) return null;
   const market = parseMarket(v.market);
   const fixedTerm = parseFixedTerm(v.fixed_term);
   const isr = parseIsr(v.isr);
+  const gold = parseGold(v.gold);
   if (
     !market ||
     !fixedTerm ||
     !isr ||
+    !gold ||
     !isYear(v.year) ||
     typeof v.in_progress !== "boolean" ||
     !isTimestamp(v.period_start) ||
@@ -401,6 +561,7 @@ function parseSummary(v: unknown): TaxYearSummary | null {
     market,
     fixed_term: fixedTerm,
     isr,
+    gold,
     reference: v.reference,
   };
 }
@@ -447,6 +608,46 @@ export const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
   commodity: "Commodity",
   fixed_income: "Fixed income",
 };
+
+/** Why gold entered or left the vault, in the words the Tax Center uses. */
+export const GOLD_REASON_LABELS: Record<GoldTaxReason, string> = {
+  purchase: "Bought with pesos",
+  transfer_in: "Transfers received",
+  physical_deposit: "Physical deposits",
+  sale: "Sold for pesos",
+  spei_payment: "SPEI payments with gold",
+  custody_fee: "Custody fee paid in gold",
+  transfer_out: "Transfers sent",
+  physical_withdrawal: "Physical withdrawals",
+};
+
+/** How each reason is valued: what was paid or received, or the reference (mid) price of the moment. */
+export const GOLD_REASON_BASIS: Record<GoldTaxReason, string> = {
+  purchase: "Agreed price",
+  transfer_in: "Reference value",
+  physical_deposit: "Reference value",
+  sale: "Agreed price",
+  spei_payment: "Agreed price",
+  custody_fee: "Reference value",
+  transfer_out: "Reference value",
+  physical_withdrawal: "At its cost",
+};
+
+export const GOLD_EVENT_LABELS: Record<GoldTaxEvent, string> = {
+  acquisition: "Acquisition",
+  disposition: "Disposition (enajenación)",
+  outflow: "Withdrawn, no disposition",
+};
+
+/** The year's gold lines of one kind, in the server's order. */
+export function goldLines(gold: GoldTaxSummary, event: GoldTaxEvent): GoldTaxReasonLine[] {
+  return gold.by_reason.filter((l) => l.event === event);
+}
+
+/** Whether the year moved any gold, or ended with some. */
+export function hasGold(gold: GoldTaxSummary): boolean {
+  return gold.by_reason.length > 0 || toUnits(gold.holding_mg) > 0n;
+}
 
 /** The country of a code, as the W-8BEN and the profile show it. */
 export function countryName(code: string): string {
@@ -532,6 +733,21 @@ export const CSV_HEADER = [
   "ledger_hash",
 ] as const;
 
+/**
+ * The export's gold rows, by what their lot is. A purchase and a sale (a SPEI
+ * payment with gold too) go on their movement in pesos; the rest move no
+ * pesos and carry the gold ledger's sequence and hash.
+ */
+const GOLD_ROW_EVENTS: Readonly<Record<string, GoldTaxEvent>> = {
+  gold_buy: "acquisition",
+  gold_transfer_in: "acquisition",
+  gold_deposit: "acquisition",
+  gold_sell: "disposition",
+  gold_custody_fee: "disposition",
+  gold_transfer_out: "disposition",
+  gold_withdrawal: "outflow",
+};
+
 const ROW_TYPES = [
   "deposit",
   "withdrawal",
@@ -543,6 +759,7 @@ const ROW_TYPES = [
   "market_sell",
   "fx_to_usd",
   "fx_to_mxn",
+  ...Object.keys(GOLD_ROW_EVENTS),
 ];
 
 /** "synthetic-capital-taxes-2026.csv". */
@@ -598,7 +815,8 @@ export function parseCsv(text: string): string[][] | null {
   return quoted ? null : rows;
 }
 
-export type ExportCheck = { ok: true; rows: number } | { ok: false; problem: string };
+/** `goldRows`: how many of the rows are allocated gold's. */
+export type ExportCheck = { ok: true; rows: number; goldRows: number } | { ok: false; problem: string };
 
 function units(value: string): bigint | null {
   if (value === "") return 0n;
@@ -609,7 +827,10 @@ function units(value: string): bigint | null {
  * Reconciles the export with the year's summary before it is saved: the same
  * columns, rows of that year only, and the same number of trades, gross
  * purchases and sales, realized result, interest and ISR withheld, to the
- * unit (10^-8).
+ * unit (10^-8). Allocated gold too: its movements of each kind, their grams
+ * to the microgram, what was paid and received for it in pesos, the custody
+ * fee paid in gold, the cost its dispositions and withdrawals released and
+ * their result.
  */
 export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck {
   const fail = (problem: string): ExportCheck => ({ ok: false, problem });
@@ -624,6 +845,11 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
   let result = 0n;
   let interest = 0n;
   let withheld = 0n;
+  const gold: Record<GoldTaxEvent, GoldTotals> = { acquisition: noGold(), disposition: noGold(), outflow: noGold() };
+  let goldRows = 0;
+  let goldBought = 0n;
+  let goldSold = 0n;
+  let goldFee = 0n;
   for (const row of rows.slice(1)) {
     if (row.length !== CSV_HEADER.length) return fail("A row of the export has the wrong number of columns.");
     const type = row[col("type")]!;
@@ -650,6 +876,24 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
       interest += paid;
       withheld += isr;
     }
+    const event = GOLD_ROW_EVENTS[type];
+    if (event) {
+      const grams = units(row[col("quantity")]!);
+      const cost = units(row[col("cost_basis")]!);
+      const commission = units(row[col("commission")]!);
+      if (grams === null || cost === null || commission === null)
+        return fail("The export has a figure that is not a number.");
+      if (grams <= 0n) return fail("The export has a gold movement without its quantity.");
+      goldRows += 1;
+      const g = gold[event];
+      g.count += 1;
+      g.mg += grams * 1000n;
+      g.cost += cost;
+      g.result += realized;
+      if (type === "gold_buy") goldBought -= amount;
+      else if (type === "gold_sell") goldSold += amount;
+      else if (type === "gold_custody_fee") goldFee += commission;
+    }
   }
   const m = summary.market;
   if (buys !== m.buys || sells !== m.sells) return fail("The export's trades do not match the summary.");
@@ -663,7 +907,41 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
   if (withheld !== toUnits(summary.isr.withheld)) {
     return fail("The export's ISR withheld does not match the summary.");
   }
-  return { ok: true, rows: rows.length - 1 };
+  const s = summary.gold;
+  const valueOf = (...reasons: GoldTaxReason[]) =>
+    s.by_reason.filter((l) => reasons.includes(l.reason)).reduce((sum, l) => sum + toUnits(l.amount), 0n);
+  if (
+    gold.acquisition.count !== s.acquisitions ||
+    gold.disposition.count !== s.dispositions ||
+    gold.outflow.count !== s.outflows
+  ) {
+    return fail("The export's gold movements do not match the summary.");
+  }
+  if (
+    gold.acquisition.mg !== toUnits(s.acquired_mg) ||
+    gold.disposition.mg !== toUnits(s.disposed_mg) ||
+    gold.outflow.mg !== toUnits(s.outflow_mg)
+  ) {
+    return fail("The export's gold quantities do not match the summary.");
+  }
+  if (
+    goldBought !== valueOf("purchase") ||
+    goldSold !== valueOf("sale", "spei_payment") ||
+    goldFee !== valueOf("custody_fee")
+  ) {
+    return fail("The export's gold purchases or sales do not match the summary.");
+  }
+  if (
+    gold.disposition.cost !== toUnits(s.cost_basis) ||
+    gold.disposition.result !== toUnits(s.net_result) ||
+    gold.outflow.cost !== toUnits(s.outflow_cost) ||
+    gold.outflow.result !== 0n ||
+    gold.acquisition.cost !== 0n ||
+    gold.acquisition.result !== 0n
+  ) {
+    return fail("The export's gold cost basis or result does not match the summary.");
+  }
+  return { ok: true, rows: rows.length - 1, goldRows };
 }
 
 // ---------------------------------------------------------------------------
