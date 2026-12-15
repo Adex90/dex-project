@@ -3815,6 +3815,11 @@ fn fuente_intercepta_toda_salida() {
         // Cada compra de un plan de ahorro (0023), en su fecha; crear el plan
         // no mueve dinero.
         ("mercado/planes.rs", 1),
+        // La compra de oro asignado con pesos (0036) y la compra de dólares
+        // con los pesos de una venta de oro; la venta de oro no se evalúa.
+        ("oro/conversion.rs", 2),
+        // Una transferencia de oro: el envío y la recepción (0036).
+        ("oro/transferencias.rs", 2),
         ("sofom/credito.rs", 2),
         ("sofom/puente.rs", 1),
         ("spei/inbound.rs", 1),

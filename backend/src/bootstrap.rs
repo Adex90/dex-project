@@ -3,7 +3,8 @@
 //! Se ejecutan con el usuario dueño del esquema (sin `SET ROLE`) porque crean
 //! infraestructura que ningún rol transaccional puede crear: cuentas de
 //! reserva en custodia, caja de la SOFOM, el operador inicial y (solo en
-//! MODO_DEMO) los oficiales de cumplimiento. Ninguna mueve saldos: las cuentas
+//! MODO_DEMO) los oficiales de cumplimiento y un fideicomiso de oro con sus
+//! lingotes, ambos marcados de demostración. Ninguna mueve saldos: las cuentas
 //! nacen en cero. `synthetic-capital migrar` además aprovisiona el login de la
 //! aplicación ([`asegurar_login_aplicacion`]).
 
@@ -88,6 +89,9 @@ pub async fn asegurar_infraestructura(pool: &PgPool, cfg: &Config) -> AppResult<
     .bind(&cfg.caja_cuenta)
     .execute(pool)
     .await?;
+    if cfg.modo_demo {
+        asegurar_oro_de_demostracion(pool).await?;
+    }
     // El proveedor simulado solo se admite en demostración (0007).
     sqlx::query("UPDATE kyc.parametros SET permite_proveedor_simulado = $1 WHERE id")
         .bind(cfg.modo_demo)
@@ -108,6 +112,52 @@ pub async fn asegurar_infraestructura(pool: &PgPool, cfg: &Config) -> AppResult<
         .execute(pool)
         .await?;
     }
+    Ok(())
+}
+
+/// La fiduciaria del fideicomiso de demostración (MODO_DEMO).
+pub const FIDUCIARIA_DEMO: &str = "Fiduciaria de demostración";
+/// El folio de su contrato.
+pub const FOLIO_FIDEICOMISO_DEMO: &str = "DEMO-FID-0001";
+/// Sus lingotes: barras de un kilo de ley 999.9, 999.9 g de oro fino cada una.
+const LINGOTES_DEMO: u32 = 5;
+const PESO_FINO_DEMO_MG: &str = "999900";
+
+/// Un fideicomiso de oro con lingotes, ambos de demostración (0036): sin
+/// lingotes no hay oro libre que comprar. La base de datos los marca
+/// (`es_demostracion`) y el backend los ignora fuera de MODO_DEMO. En
+/// producción, la fiduciaria, el folio del contrato y cada lingote los da de
+/// alta operación como dueño del esquema (DEPLOYMENT.md). Idempotente: no
+/// repite el fideicomiso ni un número de serie, y no agrega lingotes a un
+/// fideicomiso inactivo.
+async fn asegurar_oro_de_demostracion(pool: &PgPool) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO ifpe.reserva_oro (institucion_fiduciaria, folio_fideicomiso, es_demostracion) \
+         VALUES ($1, $2, TRUE) ON CONFLICT (institucion_fiduciaria, folio_fideicomiso) DO NOTHING",
+    )
+    .bind(FIDUCIARIA_DEMO)
+    .bind(FOLIO_FIDEICOMISO_DEMO)
+    .execute(&mut *tx)
+    .await?;
+    for n in 1..=LINGOTES_DEMO {
+        sqlx::query(
+            "INSERT INTO ifpe.lingotes_fideicomiso (reserva_oro_id, institucion_fiduciaria, folio_fideicomiso, \
+                    numero_serie, refinador, peso_fino_mg, ubicacion_boveda, es_demostracion) \
+             SELECT id, institucion_fiduciaria, folio_fideicomiso, $3, 'Refinadora de demostración', $4::numeric, \
+                    'Bóveda de demostración, anaquel 1', TRUE \
+               FROM ifpe.reserva_oro \
+              WHERE institucion_fiduciaria = $1 AND folio_fideicomiso = $2 AND es_demostracion AND activa \
+             ON CONFLICT (refinador, numero_serie) DO NOTHING",
+        )
+        .bind(FIDUCIARIA_DEMO)
+        .bind(FOLIO_FIDEICOMISO_DEMO)
+        .bind(format!("DEMO-KB-{n:04}"))
+        .bind(PESO_FINO_DEMO_MG)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

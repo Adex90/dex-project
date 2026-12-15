@@ -9,7 +9,8 @@
 //! precio y si fue de mercado, límite, stop o de un plan de ahorro) o el
 //! contrato a plazo fijo (folio, plazo, tasa, vencimiento, principal,
 //! interés e ISR retenido al vencimiento, LISR art. 54; migración 0033: el
-//! monto que entra es principal + interés − ISR). `?category=` la limita a
+//! monto que entra es principal + interés − ISR) o la conversión (dólares,
+//! 0030; oro asignado en miligramos y su precio por gramo, 0036). `?category=` la limita a
 //! `DEPOSITS`, `WITHDRAWALS`, `TRADES` o
 //! `YIELD`. La página y los totales por categoría salen de la misma foto
 //! (REPEATABLE READ): lo que suman los totales es lo que la lista recorre.
@@ -124,6 +125,12 @@ pub enum Clase {
     /// Dólares convertidos a pesos: entra el monto en pesos.
     #[serde(rename = "FX_TO_MXN")]
     CambioAMxn,
+    /// Pesos convertidos a oro asignado (migración 0036): sale el monto en pesos.
+    #[serde(rename = "GOLD_BUY")]
+    CambioAOro,
+    /// Oro asignado convertido a pesos (también para pagar un SPEI): entra el monto en pesos.
+    #[serde(rename = "GOLD_SELL")]
+    CambioDeOro,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -215,6 +222,14 @@ pub struct Movimiento {
     /// La tasa aplicada, MXN por dólar (4 decimales).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fx_rate: Option<Decimal>,
+    // Conversión de oro asignado (0036)
+    /// Los miligramos de oro fino comprados o vendidos, al µg.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gold_mg: Option<Decimal>,
+    /// El precio aplicado, MXN por gramo de oro fino (4 decimales).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gold_price_per_gram: Option<Decimal>,
+    /// La conversión de dólares o de oro.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversion_id: Option<Uuid>,
 }
@@ -315,6 +330,8 @@ impl Fila {
             "VENCIMIENTO_PLAZO" => Clase::VencimientoPlazo,
             "CAMBIO_A_USD" => Clase::CambioAUsd,
             "CAMBIO_A_MXN" => Clase::CambioAMxn,
+            "CAMBIO_A_ORO" => Clase::CambioAOro,
+            "CAMBIO_DE_ORO" => Clase::CambioDeOro,
             otro => return Err(desconocido("tipo", otro)),
         };
         let direction = match self.sentido.as_str() {
@@ -329,6 +346,23 @@ impl Fila {
             Some("STOP") => Some(TipoOrden::Stop),
             Some("PLAN") => Some(TipoOrden::Plan),
             Some(otro) => return Err(desconocido("tipo de orden", otro)),
+        };
+        // La vista nombra el oro con la divisa XAU, en miligramos y MXN por
+        // gramo; la API no lo mezcla con los dólares (una onza troy no es un
+        // miligramo).
+        let cuatro = |t: Decimal| {
+            let mut t = t.round_dp(4);
+            t.rescale(4);
+            t
+        };
+        let es_oro = self.divisa.as_deref() == Some("XAU");
+        if es_oro != matches!(kind, Clase::CambioAOro | Clase::CambioDeOro) {
+            return Err(desconocido("divisa", self.divisa.as_deref().unwrap_or("ninguna")));
+        }
+        let (fx_currency, fx_amount, fx_rate, gold_mg, gold_price_per_gram) = if es_oro {
+            (None, None, None, self.monto_divisa.map(dinero::con_escala), self.tasa_cambio.map(cuatro))
+        } else {
+            (self.divisa, self.monto_divisa.map(dinero::con_escala), self.tasa_cambio.map(cuatro), None, None)
         };
         Ok(Movimiento {
             id: self.id,
@@ -356,13 +390,11 @@ impl Fila {
             principal: self.principal.map(dinero::con_escala),
             interest: self.interes.map(dinero::con_escala),
             isr_withheld: self.isr.map(dinero::con_escala),
-            fx_currency: self.divisa,
-            fx_amount: self.monto_divisa.map(dinero::con_escala),
-            fx_rate: self.tasa_cambio.map(|t| {
-                let mut t = t.round_dp(4);
-                t.rescale(4);
-                t
-            }),
+            fx_currency,
+            fx_amount,
+            fx_rate,
+            gold_mg,
+            gold_price_per_gram,
             conversion_id: self.conversion_id,
         })
     }
@@ -555,6 +587,27 @@ mod pruebas {
     }
 
     #[test]
+    fn una_compra_de_oro_en_miligramos_y_precio_por_gramo_no_en_divisas() {
+        let mut f = fila("OPERACIONES", "CAMBIO_A_ORO", "SALIDA");
+        f.monto = d("2361.75");
+        f.divisa = Some("XAU".into());
+        f.monto_divisa = Some(d("1000"));
+        f.tasa_cambio = Some(d("2361.75000000"));
+        f.conversion_id = Some(Uuid::nil());
+        let v = serde_json::to_value(f.movimiento().unwrap()).unwrap();
+        assert_eq!((v["category"].as_str(), v["kind"].as_str()), (Some("TRADES"), Some("GOLD_BUY")));
+        assert_eq!(v["amount"], "2361.75000000");
+        assert_eq!(v["gold_mg"], "1000.00000000");
+        assert_eq!(v["gold_price_per_gram"], "2361.7500");
+        assert!(v.get("fx_currency").is_none() && v.get("fx_amount").is_none() && v.get("fx_rate").is_none(), "{v}");
+        // Una compra de oro sin su oro, o un oro en una conversión de dólares, no se inventa.
+        assert!(fila("OPERACIONES", "CAMBIO_A_ORO", "SALIDA").movimiento().is_err());
+        let mut mal = fila("OPERACIONES", "CAMBIO_A_USD", "SALIDA");
+        mal.divisa = Some("XAU".into());
+        assert!(mal.movimiento().is_err());
+    }
+
+    #[test]
     fn cada_tipo_de_la_vista_y_ninguno_inventado() {
         for (c, t, s, cat, clase) in [
             ("DEPOSITOS", "DEPOSITO", "ENTRADA", "DEPOSITS", "DEPOSIT"),
@@ -568,8 +621,14 @@ mod pruebas {
             ("RENDIMIENTO", "VENCIMIENTO_PLAZO", "ENTRADA", "YIELD", "FIXED_TERM_MATURITY"),
             ("OPERACIONES", "CAMBIO_A_USD", "SALIDA", "TRADES", "FX_TO_USD"),
             ("OPERACIONES", "CAMBIO_A_MXN", "ENTRADA", "TRADES", "FX_TO_MXN"),
+            ("OPERACIONES", "CAMBIO_A_ORO", "SALIDA", "TRADES", "GOLD_BUY"),
+            ("OPERACIONES", "CAMBIO_DE_ORO", "ENTRADA", "TRADES", "GOLD_SELL"),
         ] {
-            let v = serde_json::to_value(fila(c, t, s).movimiento().unwrap()).unwrap();
+            let mut f = fila(c, t, s);
+            if t.ends_with("_ORO") {
+                f.divisa = Some("XAU".into());
+            }
+            let v = serde_json::to_value(f.movimiento().unwrap()).unwrap();
             assert_eq!((v["category"].as_str(), v["kind"].as_str()), (Some(cat), Some(clase)), "{t}");
         }
         assert!(fila("RETENCIONES", "RETENCION", "SALIDA").movimiento().is_err());

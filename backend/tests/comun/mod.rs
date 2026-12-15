@@ -557,6 +557,35 @@ pub async fn verificar_invariantes(pool: &PgPool) {
     let mut conexion = pool.acquire().await.unwrap();
     let sin_ledger = reserva::saldos_sin_ledger(&mut conexion).await.unwrap();
     assert_eq!(sin_ledger, 0, "el corte de reserva no reproduce desde el ledger {sin_ledger} saldos");
+    // Oro asignado (0036): reserva del 100% en miligramos por tres caminos,
+    // cada fideicomiso respaldado por sus lingotes en custodia y el último
+    // lote fiscal de cada cliente con el saldo de su cuenta.
+    let (pasivo_oro, activo_oro, cuentas_oro, fideicomisos): (Decimal, Decimal, Decimal, Decimal) = sqlx::query_as(
+        "SELECT pasivo_clientes_mg, activo_reserva_mg, \
+                (SELECT coalesce(sum(saldo_mg), 0) FROM ifpe.cuentas_oro), \
+                (SELECT coalesce(sum(saldo_mg), 0) FROM ifpe.reserva_oro) \
+           FROM ifpe.estado_reserva_oro WHERE metal = 'XAU'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(pasivo_oro, activo_oro, "pasivo en oro != reserva en oro");
+    assert_eq!(pasivo_oro, cuentas_oro, "estado_reserva_oro.pasivo no cuadra con las cuentas en oro");
+    assert_eq!(activo_oro, fideicomisos, "estado_reserva_oro.activo no cuadra con los fideicomisos");
+    let (sin_lingotes, sin_lotes): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ifpe.reserva_oro r \
+                  WHERE r.saldo_mg > (SELECT coalesce(sum(l.peso_fino_mg), 0) FROM ifpe.lingotes_fideicomiso l \
+                                       WHERE l.reserva_oro_id = r.id AND l.estado = 'EN_CUSTODIA')), \
+                (SELECT count(*) FROM ifpe.cuentas_oro o \
+                  WHERE o.saldo_mg <> coalesce((SELECT l.saldo_mg_despues FROM kyc.lotes_fiscales_oro l \
+                                                 WHERE l.cliente_id = o.cliente_id \
+                                                 ORDER BY l.secuencia DESC LIMIT 1), 0))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(sin_lingotes, 0, "hay fideicomisos con más oro de clientes que lingotes en custodia");
+    assert_eq!(sin_lotes, 0, "hay cuentas en oro cuyo saldo no es el de su último lote fiscal");
     // Lo comprometido es exactamente lo de las órdenes pendientes (0015).
     let (efectivo, compras, titulos, ventas): (Decimal, Decimal, Decimal, Decimal) = sqlx::query_as(
         "SELECT (SELECT coalesce(sum(saldo_comprometido), 0) FROM ifpe.cuentas), \
@@ -598,6 +627,8 @@ pub async fn verificar_invariantes(pool: &PgPool) {
     // Mercado: cadena, posiciones reproducidas y cada orden con su movimiento IFPE.
     let mercado = hash::verificar_cadena_mercado(pool).await.unwrap();
     assert!(mercado.valido, "cadena del mercado inválida: {mercado:?}");
+    let oro = hash::verificar_cadena_oro(pool).await.unwrap();
+    assert!(oro.valido, "cadena del oro inválida: {oro:?}");
 }
 
 /// Crea `n` cuentas IFPE vacías directamente (como dueño del esquema), sin

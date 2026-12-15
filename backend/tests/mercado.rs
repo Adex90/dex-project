@@ -347,6 +347,9 @@ async fn compra_y_venta_por_la_api(pool: PgPool) {
             "usd_cash": "0.00000000",
             "usd_cash_mxn": "0.00000000",
             "usd_mxn_rate": "18.4500",
+            "gold_mg": "0.000",
+            "gold_mxn": "0.00000000",
+            "gold_price_per_gram": "2350.0000",
         })
     );
     assert_eq!(

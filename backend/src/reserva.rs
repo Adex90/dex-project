@@ -221,20 +221,24 @@ async fn bloqueante<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send +
 ///
 /// Cada tipo de movimiento se nombra con su efecto, como en
 /// `ifpe.fn_aplicar_tx_a_sombras`: abonan al cliente y a la reserva DEPOSITO,
-/// RETORNO_DE_SOFOM, VENTA_MERCADO y VENTA_DIVISAS; cargan a ambos RETIRO,
-/// TRASPASO_A_SOFOM, COMPRA_MERCADO (0013) y COMPRA_DIVISAS (0030); los
-/// dólares se reproducen igual, de su propio ledger: COMPRA_DIVISAS abona a la
-/// cuenta en dólares y a su custodia, VENTA_DIVISAS les carga. TRANSFERENCIA mueve entre cuentas, las retenciones
-/// entre el disponible y el bloqueado de una, y COMPROMISO_ORDEN /
-/// LIBERACION_ORDEN (0015) entre su disponible y su comprometido. Un tipo que
-/// no esté aquí no mueve nada en la reproducción, y el saldo que sí movió
-/// aparece como descuadre.
+/// RETORNO_DE_SOFOM, VENTA_MERCADO, VENTA_DIVISAS y VENTA_ORO; cargan a ambos
+/// RETIRO, TRASPASO_A_SOFOM, COMPRA_MERCADO (0013), COMPRA_DIVISAS (0030) y
+/// COMPRA_ORO (0036). TRANSFERENCIA mueve entre cuentas, las retenciones entre
+/// el disponible y el bloqueado de una, y COMPROMISO_ORDEN / LIBERACION_ORDEN
+/// (0015) entre su disponible y su comprometido. Los dólares se reproducen
+/// igual, de su propio ledger: COMPRA_DIVISAS abona a la cuenta en dólares y a
+/// su custodia, VENTA_DIVISAS les carga. El oro también, de su ledger en
+/// miligramos (`ifpe.fn_aplicar_tx_oro_a_sombras`): el destino de un
+/// movimiento recibe, su origen entrega, y el fideicomiso que nombra sube con
+/// lo que entra a una cuenta y baja con lo que sale de ella. Un tipo que no
+/// esté aquí no mueve nada en la reproducción, y el saldo que sí movió aparece
+/// como descuadre.
 const SQL_SALDOS_SIN_LEDGER: &str = "\
     WITH mov AS ( \
         SELECT cuenta_destino_id AS id, monto AS d, 0::numeric AS b, 0::numeric AS k FROM ifpe.transacciones \
-         WHERE tipo IN ('DEPOSITO', 'RETORNO_DE_SOFOM', 'VENTA_MERCADO', 'VENTA_DIVISAS', 'TRANSFERENCIA') \
+         WHERE tipo IN ('DEPOSITO', 'RETORNO_DE_SOFOM', 'VENTA_MERCADO', 'VENTA_DIVISAS', 'VENTA_ORO', 'TRANSFERENCIA') \
         UNION ALL SELECT cuenta_origen_id, -monto, 0, 0 FROM ifpe.transacciones \
-         WHERE tipo IN ('RETIRO', 'TRASPASO_A_SOFOM', 'COMPRA_MERCADO', 'COMPRA_DIVISAS', 'TRANSFERENCIA') \
+         WHERE tipo IN ('RETIRO', 'TRASPASO_A_SOFOM', 'COMPRA_MERCADO', 'COMPRA_DIVISAS', 'COMPRA_ORO', 'TRANSFERENCIA') \
         UNION ALL SELECT cuenta_origen_id, -monto, monto, 0 FROM ifpe.transacciones WHERE tipo = 'RETENCION' \
         UNION ALL SELECT cuenta_origen_id, monto, -monto, 0 FROM ifpe.transacciones WHERE tipo = 'LIBERACION_RETENCION' \
         UNION ALL SELECT cuenta_origen_id, -monto, 0, monto FROM ifpe.transacciones WHERE tipo = 'COMPROMISO_ORDEN' \
@@ -242,8 +246,9 @@ const SQL_SALDOS_SIN_LEDGER: &str = "\
     ), cuentas AS (SELECT id, sum(d) AS d, sum(b) AS b, sum(k) AS k FROM mov GROUP BY id), \
     reservas AS ( \
         SELECT reserva_id AS id, \
-               sum(CASE WHEN tipo IN ('DEPOSITO', 'RETORNO_DE_SOFOM', 'VENTA_MERCADO', 'VENTA_DIVISAS') THEN monto \
-                        WHEN tipo IN ('RETIRO', 'TRASPASO_A_SOFOM', 'COMPRA_MERCADO', 'COMPRA_DIVISAS') THEN -monto END) AS s \
+               sum(CASE WHEN tipo IN ('DEPOSITO', 'RETORNO_DE_SOFOM', 'VENTA_MERCADO', 'VENTA_DIVISAS', 'VENTA_ORO') THEN monto \
+                        WHEN tipo IN ('RETIRO', 'TRASPASO_A_SOFOM', 'COMPRA_MERCADO', 'COMPRA_DIVISAS', 'COMPRA_ORO') \
+                        THEN -monto END) AS s \
           FROM ifpe.transacciones WHERE reserva_id IS NOT NULL GROUP BY reserva_id \
     ), \
     usd AS ( \
@@ -251,7 +256,17 @@ const SQL_SALDOS_SIN_LEDGER: &str = "\
                CASE tipo WHEN 'COMPRA_DIVISAS' THEN monto ELSE -monto END AS d FROM ifpe.transacciones_divisas \
     ), \
     cuentas_usd AS (SELECT id, sum(d) AS d FROM usd GROUP BY id), \
-    reservas_usd AS (SELECT reserva_id AS id, sum(d) AS s FROM usd GROUP BY reserva_id) \
+    reservas_usd AS (SELECT reserva_id AS id, sum(d) AS s FROM usd GROUP BY reserva_id), \
+    oro AS ( \
+        SELECT cuenta_destino_id AS id, monto_mg AS d FROM ifpe.transacciones_oro WHERE cuenta_destino_id IS NOT NULL \
+        UNION ALL SELECT cuenta_origen_id, -monto_mg FROM ifpe.transacciones_oro WHERE cuenta_origen_id IS NOT NULL \
+    ), \
+    oro_cuentas AS (SELECT id, sum(d) AS d FROM oro GROUP BY id), \
+    oro_reservas AS ( \
+        SELECT reserva_oro_id AS id, \
+               sum(CASE WHEN cuenta_destino_id IS NOT NULL THEN monto_mg ELSE -monto_mg END) AS s \
+          FROM ifpe.transacciones_oro WHERE reserva_oro_id IS NOT NULL GROUP BY reserva_oro_id \
+    ) \
     SELECT (SELECT count(*) FROM ifpe.cuentas c FULL JOIN cuentas r ON r.id = c.id \
              WHERE coalesce(c.saldo_disponible, 0) <> coalesce(r.d, 0) \
                 OR coalesce(c.saldo_bloqueado, 0) <> coalesce(r.b, 0) \
@@ -261,13 +276,18 @@ const SQL_SALDOS_SIN_LEDGER: &str = "\
          + (SELECT count(*) FROM ifpe.cuentas_divisas c FULL JOIN cuentas_usd r ON r.id = c.id \
              WHERE coalesce(c.saldo_disponible, 0) <> coalesce(r.d, 0)) \
          + (SELECT count(*) FROM ifpe.reserva_divisas c FULL JOIN reservas_usd r ON r.id = c.id \
-             WHERE coalesce(c.saldo, 0) <> coalesce(r.s, 0))";
+             WHERE coalesce(c.saldo, 0) <> coalesce(r.s, 0)) \
+         + (SELECT count(*) FROM ifpe.cuentas_oro c FULL JOIN oro_cuentas r ON r.id = c.id \
+             WHERE coalesce(c.saldo_mg, 0) <> coalesce(r.d, 0)) \
+         + (SELECT count(*) FROM ifpe.reserva_oro c FULL JOIN oro_reservas r ON r.id = c.id \
+             WHERE coalesce(c.saldo_mg, 0) <> coalesce(r.s, 0))";
 
-/// Cuántos saldos vivos (cuentas IFPE y reservas en custodia) no justifica la
-/// reproducción del ledger; 0 si todos cuadran. El corte la exige en su misma
-/// foto. Las pruebas de integración la exigen después de cada camino del
-/// dinero (`verificar_invariantes`): un tipo de movimiento que esta consulta no
-/// conozca falla allí, y no en el primer corte que lo encuentre.
+/// Cuántos saldos vivos (cuentas IFPE, en dólares y en oro, y sus reservas en
+/// custodia) no justifica la reproducción de sus ledgers; 0 si todos cuadran.
+/// El corte la exige en su misma foto. Las pruebas de integración la exigen
+/// después de cada camino del dinero (`verificar_invariantes`): un tipo de
+/// movimiento que esta consulta no conozca falla allí, y no en el primer corte
+/// que lo encuentre.
 pub async fn saldos_sin_ledger(conexion: &mut PgConnection) -> AppResult<i64> {
     Ok(sqlx::query_scalar(SQL_SALDOS_SIN_LEDGER).fetch_one(conexion).await?)
 }

@@ -275,6 +275,8 @@ fn descripcion(tipo: TipoAsiento, ticker: Option<&str>) -> String {
         TipoAsiento::MarketSell => format!("Sell {}", ticker.unwrap_or("")),
         TipoAsiento::FxToUsd => "Pesos to dollars".to_owned(),
         TipoAsiento::FxToMxn => "Dollars to pesos".to_owned(),
+        TipoAsiento::GoldBuy => "Pesos to allocated gold".to_owned(),
+        TipoAsiento::GoldSell => "Allocated gold to pesos".to_owned(),
     }
 }
 
