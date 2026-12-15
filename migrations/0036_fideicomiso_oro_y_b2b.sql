@@ -2969,7 +2969,7 @@ CREATE TABLE kyc.empresas_perfil (
                                          CHECK (estado IN ('EN_REVISION', 'VERIFICADA', 'RECHAZADA')),
     motivo_rechazo           TEXT        CHECK (motivo_rechazo IS NULL OR (length(btrim(motivo_rechazo)) BETWEEN 1 AND 500
                                                                            AND motivo_rechazo !~ '[\x00-\x09\x0b-\x1f]')),
-    -- La credencial de quien dictaminó (cumplimiento).
+    -- La credencial del operador de la mesa de KYC que dictaminó.
     revisado_por             UUID,
     revisado_en              TIMESTAMPTZ,
     enviado_en               TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -3070,7 +3070,7 @@ BEGIN
     END IF;
     IF OLD.estado = 'VERIFICADA' THEN
         RAISE EXCEPTION 'SC_EMPRESA_INVALIDA: un expediente verificado no cambia (un cambio de representante o de datos '
-                        'se tramita con cumplimiento)' USING ERRCODE = 'check_violation';
+                        'se tramita con la mesa de KYC)' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.estado = 'EN_REVISION' THEN
         -- Captura en revisión o corrección de un expediente rechazado: vuelve a la
@@ -3262,7 +3262,7 @@ BEGIN
         RAISE EXCEPTION 'SC_EMPRESA_INVALIDA: los papeles los revoca la empresa' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.es_representante AND e.estado = 'VERIFICADA' THEN
-        RAISE EXCEPTION 'SC_EMPRESA_INVALIDA: el cambio de representante legal se tramita con cumplimiento'
+        RAISE EXCEPTION 'SC_EMPRESA_INVALIDA: el cambio de representante legal se tramita con la mesa de KYC'
             USING ERRCODE = 'check_violation';
     END IF;
     NEW.revocado_en := clock_timestamp();

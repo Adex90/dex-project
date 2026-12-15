@@ -403,6 +403,17 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
         } else if restriccion.starts_with("ux_aclaraciones_activa") {
             // Dos aclaraciones del mismo movimiento a la vez: gana una (0025).
             AppError::conflicto("ACLARACION_ACTIVA", "ese SPEI ya tiene una aclaración activa")
+        } else if restriccion.starts_with("ux_usuarios_empresa_vigente") {
+            // Dos papeles vigentes para la misma persona a la vez: gana uno (0036).
+            crate::kyc::empresa::papel_vigente()
+        } else if restriccion.starts_with("empresas_perfil_pkey")
+            || restriccion.starts_with("ux_usuarios_empresa_representante")
+        {
+            // Dos envíos del primer expediente a la vez: gana uno (0036).
+            AppError::conflicto(
+                "EMPRESA_CONCURRENTE",
+                "otra sesión envió el expediente de la empresa al mismo tiempo; vuelve a cargarlo",
+            )
         } else if restriccion.starts_with("ux_beneficiarios") {
             AppError::negocio("BENEFICIARIO_DUPLICADO", "un beneficiario aparece dos veces")
         } else if restriccion.starts_with("ux_perfiles") {

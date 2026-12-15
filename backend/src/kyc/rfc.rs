@@ -1,5 +1,7 @@
-//! RFC de persona física (SAT): 4 letras + fecha AAMMDD + homoclave de 2
-//! caracteres + dígito verificador (módulo 11).
+//! RFC (SAT). De persona física: 4 letras + fecha de nacimiento AAMMDD +
+//! homoclave de 2 caracteres + dígito verificador (módulo 11). De persona
+//! moral (0036): 3 letras + fecha de constitución AAMMDD + homoclave + dígito
+//! verificador.
 
 use chrono::NaiveDate;
 
@@ -17,6 +19,10 @@ pub enum ErrorRfc {
     DigitoVerificador,
     #[error("el RFC genérico no identifica a una persona")]
     Generico,
+    #[error("el RFC de persona moral tiene 12 caracteres")]
+    LongitudMoral,
+    #[error("el RFC de persona moral no tiene la estructura oficial (3 letras, fecha AAMMDD y homoclave)")]
+    EstructuraMoral,
 }
 
 const ALFABETO: &str = "0123456789ABCDEFGHIJKLMN&OPQRSTUVWXYZ Ñ";
@@ -60,10 +66,7 @@ pub fn validar_persona_fisica(entrada: &str) -> Result<String, ErrorRfc> {
     if !estructura {
         return Err(ErrorRfc::Estructura);
     }
-    let digito = |i: usize| c[i].to_digit(10).expect("dígito");
-    let (aa, mm, dd) = (digito(4) * 10 + digito(5), digito(6) * 10 + digito(7), digito(8) * 10 + digito(9));
-    let existe = [1900, 2000].iter().any(|s| NaiveDate::from_ymd_opt(*s + aa as i32, mm, dd).is_some());
-    if !existe {
+    if fechas(&c[4..10]).is_empty() {
         return Err(ErrorRfc::Fecha);
     }
     let base: String = c[..12].iter().collect();
@@ -71,6 +74,48 @@ pub fn validar_persona_fisica(entrada: &str) -> Result<String, ErrorRfc> {
         return Err(ErrorRfc::DigitoVerificador);
     }
     Ok(rfc)
+}
+
+/// Valida un RFC de persona moral (0036) y lo devuelve en mayúsculas: 3
+/// letras de la razón social, la fecha de constitución AAMMDD, la homoclave y
+/// el dígito verificador (el de las 11 primeras posiciones).
+pub fn validar_persona_moral(entrada: &str) -> Result<String, ErrorRfc> {
+    let rfc = entrada.trim().to_uppercase();
+    let c: Vec<char> = rfc.chars().collect();
+    if c.len() != 12 {
+        return Err(ErrorRfc::LongitudMoral);
+    }
+    let estructura = c[..3].iter().all(|ch| ch.is_ascii_uppercase() || *ch == 'Ñ' || *ch == '&')
+        && c[3..9].iter().all(char::is_ascii_digit)
+        && c[9..11].iter().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit())
+        && (c[11].is_ascii_digit() || c[11] == 'A');
+    if !estructura {
+        return Err(ErrorRfc::EstructuraMoral);
+    }
+    if fechas(&c[3..9]).is_empty() {
+        return Err(ErrorRfc::Fecha);
+    }
+    let base: String = c[..11].iter().collect();
+    if digito_verificador(&base) != Some(c[11]) {
+        return Err(ErrorRfc::DigitoVerificador);
+    }
+    Ok(rfc)
+}
+
+/// Las fechas que pueden ser AAMMDD (del siglo XX o del XXI).
+fn fechas(aammdd: &[char]) -> Vec<NaiveDate> {
+    let n: Vec<u32> = aammdd.iter().filter_map(|ch| ch.to_digit(10)).collect();
+    if n.len() != 6 {
+        return Vec::new();
+    }
+    let (aa, mm, dd) = (n[0] * 10 + n[1], n[2] * 10 + n[3], n[4] * 10 + n[5]);
+    [1900, 2000].iter().filter_map(|s| NaiveDate::from_ymd_opt(*s + aa as i32, mm, dd)).collect()
+}
+
+/// La fecha del RFC de una persona moral es su fecha de constitución.
+pub fn coincide_con_la_constitucion(rfc_moral: &str, fecha_constitucion: NaiveDate) -> bool {
+    let c: Vec<char> = rfc_moral.chars().collect();
+    c.len() == 12 && fechas(&c[3..9]).contains(&fecha_constitucion)
 }
 
 /// Cruce con la CURP: la fecha es la misma (error si no); las letras casi
@@ -124,6 +169,19 @@ mod pruebas {
         assert_eq!(validar_persona_fisica("GODE561331GR8"), Err(ErrorRfc::Fecha));
         assert_eq!(validar_persona_fisica("GOD1561231GR8"), Err(ErrorRfc::Estructura));
         assert_eq!(validar_persona_fisica("XEXX010101000"), Err(ErrorRfc::Generico));
+    }
+
+    #[test]
+    fn valida_persona_moral() {
+        assert_eq!(validar_persona_moral(" sat970701nn3 ").unwrap(), "SAT970701NN3");
+        assert_eq!(validar_persona_moral("PME380607P35").unwrap(), "PME380607P35");
+        assert_eq!(validar_persona_moral("SAT970701NN4"), Err(ErrorRfc::DigitoVerificador));
+        assert_eq!(validar_persona_moral("GODE561231GR8"), Err(ErrorRfc::LongitudMoral));
+        assert_eq!(validar_persona_moral("SAT971301NN3"), Err(ErrorRfc::Fecha));
+        assert_eq!(validar_persona_moral("SA1970701NN3"), Err(ErrorRfc::EstructuraMoral));
+        assert!(coincide_con_la_constitucion("SAT970701NN3", NaiveDate::from_ymd_opt(1997, 7, 1).unwrap()));
+        assert!(!coincide_con_la_constitucion("SAT970701NN3", NaiveDate::from_ymd_opt(1997, 7, 2).unwrap()));
+        assert!(!coincide_con_la_constitucion("GODE561231GR8", NaiveDate::from_ymd_opt(1956, 12, 31).unwrap()));
     }
 
     #[test]

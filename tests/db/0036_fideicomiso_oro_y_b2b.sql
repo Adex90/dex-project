@@ -1472,7 +1472,7 @@ SELECT pg_temp.debe_fallar('uno rechazado no se acepta después', ARRAY[
   'SC_EMPRESA_INVALIDA');
 SELECT pg_temp.debe_fallar('los papeles los revoca la empresa', pg_temp.responder('Ana', 'REVOCADO', revoca => 'Rosa'),
   'SC_EMPRESA_INVALIDA');
-SELECT pg_temp.debe_fallar('el representante de una empresa verificada no se revoca aquí (cumplimiento)',
+SELECT pg_temp.debe_fallar('el representante de una empresa verificada no se revoca aquí (mesa de KYC)',
   pg_temp.responder('Rosa', 'REVOCADO', revoca => 'Dorado'), 'SC_EMPRESA_INVALIDA');
 SELECT pg_temp.debe_pasar('Dorado revoca el papel de Ana', pg_temp.responder('Ana', 'REVOCADO', revoca => 'Dorado'));
 SELECT pg_temp.exigir('Ana ya no tiene papel; queda la historia', (

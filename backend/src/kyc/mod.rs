@@ -15,11 +15,15 @@
 //!    vida -> proveedor biométrico -> [`verificacion::procesar`] (resultado
 //!    firmado) -> VERIFICADO, revisión humana, reintento o RECHAZADO.
 //! 3. [`dictamen::dictaminar`]: decisión del oficial de cumplimiento.
+//!
+//! Una persona moral (0036) no pasa por la biometría: captura el expediente
+//! de su empresa y lo dictamina la mesa de KYC ([`empresa`]).
 
 pub mod beneficiarios;
 pub mod biometria;
 pub mod curp;
 pub mod dictamen;
+pub mod empresa;
 pub mod expediente;
 pub mod ine;
 pub mod perfil_inversionista;
@@ -87,22 +91,17 @@ fn exigir_longitud(campo: &str, v: Option<&str>, max: usize) -> AppResult<()> {
     Ok(())
 }
 
-/// Mismas reglas que los CHECK de `kyc.clientes`. Se validan antes de
-/// calcular Argon2: una entrada inválida responde 400 sin costo de CPU (antes
-/// llegaba a la base de datos y respondía 500).
-fn rfc_valido(rfc: &str) -> bool {
-    // ^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$
-    let c: Vec<char> = rfc.chars().collect();
-    let letras = match c.len() {
-        12 => 3,
-        13 => 4,
-        _ => return false,
-    };
-    let (prefijo, resto) = c.split_at(letras);
-    prefijo.iter().all(|ch| ch.is_ascii_uppercase() || *ch == 'Ñ' || *ch == '&')
-        && resto[..6].iter().all(char::is_ascii_digit)
-        && resto[6..].iter().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit())
-        && rfc::digito_verificador(&c[..c.len() - 1].iter().collect::<String>()) == c.last().copied()
+/// El RFC de la cuenta: de 13 posiciones si es persona física, de 12 si es
+/// moral (0036), con su fecha y su dígito verificador. Cumple los CHECK de
+/// `kyc.clientes` y se valida antes de calcular Argon2: una entrada inválida
+/// responde 400 sin costo de CPU (antes llegaba a la base de datos y respondía
+/// 500).
+fn rfc_de(tipo: TipoPersona, rfc: &str) -> AppResult<String> {
+    match tipo {
+        TipoPersona::Fisica => rfc::validar_persona_fisica(rfc),
+        TipoPersona::Moral => rfc::validar_persona_moral(rfc),
+    }
+    .map_err(|e| AppError::validacion(e.to_string()))
 }
 
 fn email_valido(email: &str) -> bool {
@@ -136,7 +135,7 @@ pub async fn registrar(pool: &PgPool, clabe_prefijo: &str, d: DatosRegistro) -> 
     let apellido_paterno = texto_opcional(d.apellido_paterno);
     let apellido_materno = texto_opcional(d.apellido_materno);
     let curp = texto_opcional(d.curp).map(|s| s.to_uppercase());
-    let rfc = texto_opcional(d.rfc).map(|s| s.to_uppercase());
+    let rfc = texto_opcional(d.rfc).map(|r| rfc_de(d.tipo_persona, &r)).transpose()?;
     let telefono = texto_opcional(d.telefono);
     let actividad = texto_opcional(d.actividad_economica);
     for (campo, valor) in [
@@ -153,10 +152,8 @@ pub async fn registrar(pool: &PgPool, clabe_prefijo: &str, d: DatosRegistro) -> 
     if d.tipo_persona == TipoPersona::Moral && curp.is_some() {
         return Err(AppError::validacion("una persona moral no tiene CURP"));
     }
-    if rfc.as_deref().is_some_and(|r| !rfc_valido(r)) {
-        return Err(AppError::validacion(
-            "RFC inválido (12 o 13 caracteres: letras, fecha AAMMDD, homoclave y dígito verificador)",
-        ));
+    if d.tipo_persona == TipoPersona::Moral && (apellido_paterno.is_some() || apellido_materno.is_some()) {
+        return Err(AppError::validacion("una persona moral no lleva apellidos: su nombre es la razón social"));
     }
     if let Some(c) = curp.as_deref() {
         curp::Curp::parse(c).map_err(|e| AppError::validacion(e.to_string()))?;
@@ -373,11 +370,18 @@ mod pruebas {
 
     #[test]
     fn identidades_como_los_check_de_la_base() {
-        assert!(rfc_valido("GODE561231GR8"));
-        assert!(rfc_valido(&rfc::construir_desde_curp("LOOA531113HTCPBN07", "AB")));
-        assert!(!rfc_valido("GODE561231GR9"));
-        assert!(!rfc_valido("ABCDEFGHIJKLMNOPQ"));
-        assert!(!rfc_valido("GODE5612311GR8"));
+        let fisica = |r: &str| rfc_de(TipoPersona::Fisica, r).is_ok();
+        let moral = |r: &str| rfc_de(TipoPersona::Moral, r).is_ok();
+        assert!(fisica("GODE561231GR8"));
+        assert!(fisica(&rfc::construir_desde_curp("LOOA531113HTCPBN07", "AB")));
+        assert!(!fisica("GODE561231GR9"));
+        assert!(!fisica("ABCDEFGHIJKLMNOPQ"));
+        assert!(!fisica("GODE5612311GR8"));
+        // 0036: cada tipo de persona con su RFC.
+        assert!(!fisica("SAT970701NN3"));
+        assert!(moral("SAT970701NN3"));
+        assert!(!moral("GODE561231GR8"));
+        assert_eq!(rfc_de(TipoPersona::Moral, " sat970701nn3 ").unwrap(), "SAT970701NN3");
         assert!(curp::Curp::parse("LOOA531113HTCPBN07").is_ok());
         assert!(curp::Curp::parse("GODE561231HDFRRN09XXXXX").is_err());
         assert!(curp::Curp::parse("GODE561231ZDFRRN09").is_err());

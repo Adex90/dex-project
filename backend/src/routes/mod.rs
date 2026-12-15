@@ -71,11 +71,20 @@
 //! | POST | `/api/v1/kyc/perfil` | cliente: datos personales y domicilio |
 //! | POST | `/api/v1/kyc/verificar` | cliente: INE + selfie (hasta 12 MB) |
 //! | POST | `/api/v1/kyc/webhook` | proveedor biométrico (firma HMAC `X-Kyc-Firma`) |
+//! | GET  | `/api/v1/kyc/empresa` | persona moral: el expediente de su empresa, su estado y su representante legal (0036) |
+//! | POST | `/api/v1/kyc/empresa` | persona moral: captura (201) o corrige (200) su expediente; vuelve a la fila de revisión |
+//! | GET  | `/api/v1/empresa/usuarios` | cliente: los papeles de su empresa (persona moral) o los suyos en empresas (persona física) |
+//! | POST | `/api/v1/empresa/usuarios` | persona moral verificada, con verificación reforzada: otorga un papel de tesorería a una persona física registrada |
+//! | POST | `/api/v1/empresa/usuarios/{id}/aceptar`, `/rechazar` | persona física: responde a un papel pendiente (aceptar exige su KYC) |
+//! | POST | `/api/v1/empresa/usuarios/{id}/revocar` | persona moral, con verificación reforzada: revoca un papel (no el del representante legal) |
 //! | POST | `/api/v1/operaciones/depositos` | operador (SPEI entrante) |
 //! | POST | `/api/v1/operaciones/retenciones` | operador |
 //! | GET  | `/api/v1/operaciones/kyc/pendientes` | operador |
 //! | GET  | `/api/v1/operaciones/kyc/{cliente_id}` | operador: el expediente para el dictamen (identidad, declaraciones, resultados del proveedor, historial; sin PLD) |
 //! | POST | `/api/v1/operaciones/kyc/{cliente_id}` | operador |
+//! | GET  | `/api/v1/operaciones/kyc/empresas/pendientes` | operador: expedientes de empresa en revisión (0036) |
+//! | GET  | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operador: el expediente de la empresa, su representante legal y sus papeles |
+//! | POST | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operador: VERIFICADA o RECHAZADA (con motivo), sobre el envío revisado |
 //! | GET/POST | `/api/v1/operaciones/creditos` | operador |
 //! | POST | `/api/v1/operaciones/creditos/{id}/pagos` | operador |
 //! | POST | `/api/v1/operaciones/capital` | operador |
@@ -118,6 +127,7 @@ mod aml;
 mod auth;
 mod boveda;
 mod divisas;
+mod empresa;
 mod extraccion;
 mod ifpe;
 mod kyc;
@@ -181,7 +191,8 @@ pub fn router(estado: AppState) -> Router {
         .merge(mercado::rutas())
         .merge(patrimonio::rutas())
         .merge(divisas::rutas())
-        .merge(oro::rutas());
+        .merge(oro::rutas())
+        .merge(empresa::rutas());
     let api = limites::aplicar(api, &por_ip.api)
         .merge(limites::aplicar(spei::webhooks().merge(kyc::webhooks()), &por_ip.webhook));
 
