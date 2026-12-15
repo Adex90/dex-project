@@ -11,7 +11,11 @@
 //! y la comisión mensual de custodia que cobra la tarea periódica (una vez por
 //! mes cerrado, en oro, con su lote fiscal; en espera mientras la bóveda está
 //! congelada o el precio no se ofrece; condonada en lo que el saldo no
-//! alcanza). Las reglas de la base de datos están en
+//! alcanza) y el pago SPEI con oro (la vista previa con su enajenación, la
+//! venta exacta, el lote fiscal, el RETIRO y la orden SPEI en una sola
+//! transacción, con verificación reforzada; a una cuenta vinculada o, con el
+//! interruptor, a un tercero; la idempotencia, los rechazos sin escrituras y
+//! un cliente congelado). Las reglas de la base de datos están en
 //! tests/db/0036_fideicomiso_oro_y_b2b.sql.
 
 mod comun;
@@ -1606,5 +1610,396 @@ async fn si_el_saldo_no_alcanza_se_cobra_lo_que_hay_y_el_resto_se_condona(pool: 
         let otra = custodia::cobrar(&pool, &cfg, MesPendiente { cuenta_oro_id: cuenta, periodo: hace_uno }).await;
         assert_eq!(otra.unwrap(), Cobro::YaCobrado);
     }
+    verificar_invariantes(&pool).await;
+}
+
+// -----------------------------------------------------------------------------
+// Pago SPEI con oro
+// -----------------------------------------------------------------------------
+
+const PAGAR: &str = "/api/v1/wealth/gold/pay-spei";
+const PREVIA: &str = "/api/v1/wealth/gold/pay-spei/preview";
+/// Cuentas de otros bancos (con su dígito verificador).
+const EXTERNA: &str = "012180001234567899";
+const PROVEEDOR: &str = "002010077777777771";
+
+impl Api {
+    async fn pagar(&self, token: &str, cuerpo: Value) -> (StatusCode, Value) {
+        self.llamar("POST", PAGAR, Some(token), Some(cuerpo)).await
+    }
+
+    async fn vista_previa(&self, token: &str, q: &Value, amount: &str) -> (StatusCode, Value) {
+        let ruta = format!("{PREVIA}?quote_id={}&amount={amount}", q["quote_id"].as_str().unwrap());
+        self.llamar("GET", &ruta, Some(token), None).await
+    }
+}
+
+/// Un pago de `amount` pesos que vende `expected_mg` de oro, a `destino`
+/// (`linked_account_id` o `beneficiary`).
+fn pago(q: &Value, amount: &str, expected_mg: &str, destino: Value, key: &str) -> Value {
+    let mut p = json!({
+        "quote_id": q["quote_id"],
+        "amount": amount,
+        "expected_gold_mg": expected_mg,
+        "idempotency_key": format!("oro-pago-{key}"),
+    });
+    for (k, v) in destino.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    p
+}
+
+/// `(ventas PAGO_SPEI, órdenes SPEI, pagos con oro)` del cliente.
+async fn pagos_con_oro(pool: &PgPool, cliente: Uuid) -> (i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ifpe.conversiones_oro WHERE cliente_id = $1 AND motivo = 'PAGO_SPEI'), \
+                (SELECT count(*) FROM ifpe.spei_outbound WHERE cliente_id = $1), \
+                (SELECT count(*) FROM ifpe.pagos_oro_spei WHERE cliente_id = $1)",
+    )
+    .bind(cliente)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn paga_por_spei_con_el_oro_exacto_y_registra_su_enajenacion(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "20000").await;
+    let token = api.token(ana.cliente.id).await;
+    let q = api.cotizacion(&token).await;
+    api.convertido(&token, conversion(&q, "MXN_TO_GOLD", "10000.00", "4234.148", "p0")).await;
+    let vinculada = vincular(&pool, ana.cliente.id, EXTERNA).await.unwrap();
+
+    // El oro sube: la media a 2 500.00 y la compra (bid) a 2 487.50.
+    sqlx::query("UPDATE ifpe.precios_oro SET precio_gramo = 2500.0000, precio_en = now() WHERE metal = 'XAU'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let q = api.cotizacion(&token).await;
+
+    // La vista previa: ⌈1 000.00 / 2.4875⌉ µg = 402.011 mg dan 1 000.00 (el µg de más vale menos de un
+    // centavo); liberan 10 000 × 402.011 / 4 234.148 = 949.44957049 de costo: 50.55042951 de ganancia
+    // nominal. No escribe nada.
+    let (s, previa) = api.vista_previa(&token, &q, "1000.00").await;
+    assert_eq!(s, StatusCode::OK, "{previa}");
+    assert_eq!(
+        previa,
+        json!({
+            "quote_id": q["quote_id"],
+            "expires_at": q["expires_at"],
+            "amount": "1000.00000000",
+            "gold": {
+                "quote_id": q["quote_id"],
+                "side": "sell",
+                "price_per_gram": "2487.5000",
+                "mid_per_gram": "2500.0000",
+                "spread_bps": 50,
+                "spread_cost_mxn": "5.02750000",
+                "mxn": "1000.00000000",
+                "mg": "402.011",
+            },
+            "excess_mxn": "0.00000000",
+            "balance_mg": "4234.148",
+            "balance_after_mg": "3832.137",
+            "disposition": {
+                "gold_mg": "402.011",
+                "proceeds_mxn": "1000.00000000",
+                "cost_basis_mxn": "949.44957049",
+                "gain_mxn": "50.55042951",
+                "average_cost_per_gram": "2361.75000000",
+                "method": "weighted_average",
+            },
+        })
+    );
+    assert_eq!(pagos_con_oro(&pool, ana.cliente.id).await, (0, 0, 0));
+
+    // Sin la verificación reforzada, 403: el oro y el dinero salen de la bóveda.
+    let cuerpo = pago(&q, "1000.00", "402.011", json!({ "linked_account_id": vinculada }), "p1");
+    let (s, r) = api.pagar(&token, cuerpo.clone()).await;
+    assert_eq!((s, codigo(&r)), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO".into()), "{r}");
+
+    // Con ella: la venta exacta, la enajenación que la vista previa anunció y la orden SPEI en proceso.
+    let reforzado = api.token_reforzado(ana.cliente.id).await;
+    let (s, r) = api.pagar(&reforzado, cuerpo.clone()).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    assert_eq!((&r["amount"], &r["excess_mxn"]), (&json!("1000.00000000"), &json!("0.00000000")));
+    assert_eq!((&r["gold"], &r["disposition"]), (&previa["gold"], &previa["disposition"]));
+    let t = &r["transfer"];
+    let (rastreo, nombre, banco, estado): (String, String, String, String) = sqlx::query_as(
+        "SELECT clave_rastreo, beneficiario_nombre, banco_receptor, estado FROM ifpe.spei_outbound WHERE id = $1::uuid",
+    )
+    .bind(t["id"].as_str().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(estado, "PENDIENTE");
+    assert_eq!(
+        t,
+        &json!({
+            "id": t["id"],
+            "status": "processing",
+            "tracking_key": rastreo,
+            "amount": "1000.00000000",
+            "beneficiary_name": nombre,
+            "beneficiary_clabe": EXTERNA,
+            "bank": banco,
+            "concept": "RETIRO A CUENTA PROPIA",
+            "numeric_reference": 1,
+            "linked_account_id": vinculada,
+            "requested_at": t["requested_at"],
+        })
+    );
+    // La bóveda: 10 000 + 1 000 de la venta - 1 000 del envío; el oro, 4 234.148 - 402.011.
+    assert_eq!(r["balances"], json!({ "mxn_available": "10000.00000000", "gold_mg": "3832.137" }));
+    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("10000"));
+    assert_eq!(saldo_oro(&pool, ana.cliente.id).await, d("3832.137"));
+
+    // Los movimientos: la venta y el RETIRO en el ledger MXN, en orden; la salida del oro en el suyo.
+    let mut movimientos = Vec::new();
+    for m in r["ledger"]["mxn"].as_array().unwrap() {
+        let (tipo, monto, hash): (String, Decimal, String) =
+            sqlx::query_as("SELECT tipo, monto, tx_hash FROM ifpe.transacciones WHERE secuencia = $1")
+                .bind(m["sequence"].as_i64().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(m["hash"], json!(hash));
+        movimientos.push((tipo, monto));
+    }
+    assert_eq!(movimientos, [("VENTA_ORO".to_owned(), d("1000")), ("RETIRO".to_owned(), d("1000"))]);
+    assert_eq!(r["ledger"]["gold"]["sequence"], 2);
+    let m = api.get(&token, MOVIMIENTOS).await;
+    assert_eq!(
+        (&m[0]["type"], &m[0]["amount_mg"], &m[0]["spei_payment"]),
+        (&json!("VENTA_ORO"), &json!("402.011"), &json!(true)),
+        "{m}"
+    );
+
+    // En la base de datos: la venta con motivo PAGO_SPEI, la orden y el pago que las une.
+    let (motivo, orden, monto_pago, excedente): (String, Uuid, Decimal, Decimal) = sqlx::query_as(
+        "SELECT cv.motivo, p.spei_outbound_id, p.monto_pago, p.excedente_mxn FROM ifpe.pagos_oro_spei p \
+           JOIN ifpe.conversiones_oro cv ON cv.id = p.conversion_oro_id WHERE p.id = $1::uuid",
+    )
+    .bind(r["payment_id"].as_str().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((motivo.as_str(), monto_pago, excedente), ("PAGO_SPEI", d("1000"), d("0")));
+    assert_eq!(json!(orden), t["id"]);
+    // El lote fiscal: una enajenación a precio pactado con el costo promedio que liberó.
+    assert_eq!(
+        lotes(&pool, ana.cliente.id).await.pop().unwrap(),
+        (
+            "ENAJENACION".to_owned(),
+            "PAGO_SPEI".to_owned(),
+            d("402.011"),
+            Some(d("1000")),
+            Some(d("949.44957049")),
+            Some(d("50.55042951")),
+            d("3832.137"),
+            d("9050.55042951")
+        )
+    );
+    let base: String = sqlx::query_scalar(
+        "SELECT base_importe FROM kyc.lotes_fiscales_oro WHERE cliente_id = $1 ORDER BY secuencia DESC LIMIT 1",
+    )
+    .bind(ana.cliente.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(base, "PRECIO_PACTADO");
+    // PLD evaluó el envío (SPEI_ENVIADO), no la venta.
+    let canales: Vec<String> = evaluaciones_de(&pool, ana.cliente.id).await.into_iter().map(|e| e.0).collect();
+    assert_eq!(canales.iter().filter(|c| *c == "SPEI_ENVIADO").count(), 1, "{canales:?}");
+    assert_eq!(canales.iter().filter(|c| c.contains("ORO")).count(), 1, "{canales:?}");
+    // El rastreador de envíos lo muestra como cualquier otro.
+    let envios = api.get(&token, "/api/v1/wealth/spei/transfers").await;
+    assert!(envios.to_string().contains(&rastreo), "{envios}");
+
+    // La misma clave: 200 con el mismo pago; otro pago con ella, 409; la cotización ya se usó.
+    let (s, otra) = api.pagar(&reforzado, cuerpo.clone()).await;
+    assert_eq!((s, &otra), (StatusCode::OK, &r));
+    let mut distinto = cuerpo.clone();
+    distinto["amount"] = json!("999.00");
+    let (s, v) = api.pagar(&reforzado, distinto).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::CONFLICT, "CLAVE_IDEMPOTENCIA_REUTILIZADA".into()), "{v}");
+    let (s, v) =
+        api.pagar(&reforzado, pago(&q, "1000.00", "402.011", json!({ "linked_account_id": vinculada }), "p2")).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::CONFLICT, "ORO_COTIZACION_USADA".into()), "{v}");
+    // La clave de otra operación (la compra del principio) tampoco sirve.
+    let q = api.cotizacion(&token).await;
+    let mut reusada = pago(&q, "100.00", "40.202", json!({ "linked_account_id": vinculada }), "x");
+    reusada["idempotency_key"] = json!("oro-prueba-p0");
+    let (s, v) = api.pagar(&reforzado, reusada).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::CONFLICT, "CLAVE_IDEMPOTENCIA_REUTILIZADA".into()), "{v}");
+    assert_eq!(pagos_con_oro(&pool, ana.cliente.id).await, (1, 1, 1));
+
+    // Ledgers íntegros, saldos justificados, reserva en oro al 100 % y respaldada por lingotes.
+    assert!(hash::verificar_cadena_oro(&pool).await.unwrap().valido);
+    assert!(hash::verificar_cadena_ifpe(&pool).await.unwrap().valido);
+    verificar_invariantes(&pool).await;
+    assert_eq!(fideicomisos(&pool).await, [("DEMO-FID-0001".to_owned(), true, d("3832.137"))]);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn con_terceros_paga_al_proveedor_con_su_nombre(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let mut con_terceros = cfg.clone();
+    con_terceros.spei.transferencias_terceros = true;
+    let api = Api::nueva(&pool, con_terceros);
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "20000").await;
+    let token = api.token_reforzado(ana.cliente.id).await;
+    let q = api.cotizacion(&token).await;
+    api.convertido(&token, conversion(&q, "MXN_TO_GOLD", "10000.00", "4234.148", "t0")).await;
+
+    // 2 500.00 a la compra de 2 338.25: 1 069.176 mg; liberan 2 525.12666066 de costo (pérdida nominal).
+    let q = api.cotizacion(&token).await;
+    let tercero = json!({
+        "beneficiary": { "clabe": PROVEEDOR, "name": "Proveedora del Centro", "rfc_curp": "pce010101ab1" },
+        "concept": "Factura 1234",
+        "numeric_reference": 1234,
+    });
+    let (s, r) = api.pagar(&token, pago(&q, "2500.00", "1069.176", tercero.clone(), "t1")).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    assert_eq!(
+        (&r["transfer"]["beneficiary_clabe"], &r["transfer"]["linked_account_id"], &r["transfer"]["numeric_reference"]),
+        (&json!(PROVEEDOR), &json!(null), &json!(1234))
+    );
+    let (nombre, rfc, concepto): (String, Option<String>, String) = sqlx::query_as(
+        "SELECT beneficiario_nombre, beneficiario_rfc_curp, concepto FROM ifpe.spei_outbound WHERE id = $1::uuid",
+    )
+    .bind(r["transfer"]["id"].as_str().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((&r["transfer"]["beneficiary_name"], &r["transfer"]["concept"]), (&json!(nombre), &json!(concepto)));
+    assert_eq!(rfc.as_deref(), Some("PCE010101AB1"));
+    assert_eq!(
+        (&r["disposition"]["cost_basis_mxn"], &r["disposition"]["gain_mxn"], &r["gold"]["spread_cost_mxn"]),
+        (&json!("2525.12666066"), &json!("-25.12666066"), &json!("12.56360000"))
+    );
+    assert_eq!(r["balances"], json!({ "mxn_available": "10000.00000000", "gold_mg": "3164.972" }));
+
+    // A una CLABE de la bóveda no: el oro se transfiere sin SPEI (y sin comisión).
+    let q = api.cotizacion(&token).await;
+    let propia = json!({ "beneficiary": { "clabe": beto.cuenta_ifpe.clabe, "name": "Beto" } });
+    let (s, v) = api.pagar(&token, pago(&q, "100.00", "42.768", propia, "t2")).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "CLABE_PROPIA".into()), "{v}");
+    assert_eq!(pagos_con_oro(&pool, ana.cliente.id).await, (1, 1, 1));
+    verificar_invariantes(&pool).await;
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn lo_que_no_paga_con_oro(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let token = api.token_reforzado(ana.cliente.id).await;
+    let q = api.cotizacion(&token).await;
+    api.convertido(&token, conversion(&q, "MXN_TO_GOLD", "1000.00", "423.414", "n0")).await;
+    let vinculada = vincular(&pool, ana.cliente.id, EXTERNA).await.unwrap();
+    let de_beto = vincular(&pool, beto.cliente.id, PROVEEDOR).await.unwrap();
+    let a_la_vinculada = json!({ "linked_account_id": vinculada });
+    let q = api.cotizacion(&token).await;
+
+    let casos = [
+        // El oro que el cliente vio no es el que se vende: 100.00 venden 42.768 mg.
+        (pago(&q, "100.00", "42.767", a_la_vinculada.clone(), "n1"), StatusCode::CONFLICT, "ORO_IMPORTE_DISTINTO"),
+        // 1 000.00 venden 427.671 mg y tiene 423.414.
+        (
+            pago(&q, "1000.00", "427.671", a_la_vinculada.clone(), "n2"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "SALDO_INSUFICIENTE",
+        ),
+        // A un tercero, sin SPEI_TRANSFERENCIAS_TERCEROS.
+        (
+            pago(&q, "100.00", "42.768", json!({ "beneficiary": { "clabe": PROVEEDOR, "name": "Proveedor" } }), "n3"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES",
+        ),
+        // La cuenta vinculada de otro cliente no existe para Ana.
+        (
+            pago(&q, "100.00", "42.768", json!({ "linked_account_id": de_beto }), "n4"),
+            StatusCode::NOT_FOUND,
+            "NO_ENCONTRADO",
+        ),
+        // Ni los dos destinos ni ninguno; centavos y µg como máximo; campos conocidos.
+        (
+            pago(
+                &q,
+                "100.00",
+                "42.768",
+                json!({ "linked_account_id": vinculada, "beneficiary": { "clabe": PROVEEDOR, "name": "Proveedor" } }),
+                "n5",
+            ),
+            StatusCode::BAD_REQUEST,
+            "VALIDACION",
+        ),
+        (pago(&q, "100.00", "42.768", json!({}), "n6"), StatusCode::BAD_REQUEST, "VALIDACION"),
+        (pago(&q, "100.001", "42.768", a_la_vinculada.clone(), "n7"), StatusCode::BAD_REQUEST, "VALIDACION"),
+        (pago(&q, "100.00", "42.7681", a_la_vinculada.clone(), "n8"), StatusCode::BAD_REQUEST, "VALIDACION"),
+        (
+            pago(&q, "100.00", "42.768", json!({ "linked_account_id": vinculada, "fee": "0" }), "n9"),
+            StatusCode::BAD_REQUEST,
+            "VALIDACION",
+        ),
+    ];
+    for (cuerpo, status, error) in casos {
+        let (s, v) = api.pagar(&token, cuerpo.clone()).await;
+        assert_eq!((s, codigo(&v).as_str()), (status, error), "{cuerpo} -> {v}");
+    }
+    // La vista previa avisa lo mismo antes: sin oro suficiente, 422; una cotización ajena, 404.
+    let (s, v) = api.vista_previa(&token, &q, "1000.00").await;
+    assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "SALDO_INSUFICIENTE".into()), "{v}");
+    let t_beto = api.token(beto.cliente.id).await;
+    let (s, v) = api.vista_previa(&t_beto, &q, "100.00").await;
+    assert_eq!((s, codigo(&v)), (StatusCode::NOT_FOUND, "NO_ENCONTRADO".into()), "{v}");
+    // Una cotización vencida no paga.
+    vencer_cotizacion(&pool, q["quote_id"].as_str().unwrap()).await;
+    let (s, v) = api.pagar(&token, pago(&q, "100.00", "42.768", a_la_vinculada.clone(), "n10")).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::CONFLICT, "ORO_COTIZACION_VENCIDA".into()), "{v}");
+
+    // Nada se escribió: ni venta, ni orden, ni pago, ni lote; el oro, intacto.
+    assert_eq!(pagos_con_oro(&pool, ana.cliente.id).await, (0, 0, 0));
+    assert_eq!(saldo_oro(&pool, ana.cliente.id).await, d("423.414"));
+    assert_eq!(lotes(&pool, ana.cliente.id).await.len(), 1);
+    verificar_invariantes(&pool).await;
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn un_cliente_congelado_no_paga_con_oro(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let token = api.token(ana.cliente.id).await;
+    let q = api.cotizacion(&token).await;
+    api.convertido(&token, conversion(&q, "MXN_TO_GOLD", "1000.00", "423.414", "f0")).await;
+    let vinculada = vincular(&pool, ana.cliente.id, EXTERNA).await.unwrap();
+
+    congelar_por_estructuracion(&pool, &cfg, ana.cuenta_ifpe.id).await;
+    let reforzado = api.token_reforzado(ana.cliente.id).await;
+    // La vista previa no mueve nada: sigue permitida, sin una palabra del congelamiento.
+    let q = api.cotizacion(&reforzado).await;
+    let (s, previa) = api.vista_previa(&reforzado, &q, "100.00").await;
+    assert_eq!(s, StatusCode::OK, "{previa}");
+    sin_aviso(&previa);
+    // Pagar: el error constante; PLD registró el envío intentado como bloqueado.
+    let (s, v) =
+        api.pagar(&reforzado, pago(&q, "100.00", "42.768", json!({ "linked_account_id": vinculada }), "f1")).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "OPERACION_NO_DISPONIBLE".into()), "{v}");
+    sin_aviso(&v);
+    let evaluaciones = evaluaciones_de(&pool, ana.cliente.id).await;
+    assert!(evaluaciones.iter().any(|e| e.0 == "SPEI_ENVIADO" && e.1 == "BLOQUEADA"), "{evaluaciones:?}");
+    // Ni la venta ni la orden: el oro sigue en su cuenta.
+    assert_eq!(pagos_con_oro(&pool, ana.cliente.id).await, (0, 0, 0));
+    assert_eq!(saldo_oro(&pool, ana.cliente.id).await, d("423.414"));
     verificar_invariantes(&pool).await;
 }

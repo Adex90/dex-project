@@ -434,10 +434,7 @@ async fn transferir(
 ) -> AppResult<(StatusCode, Json<ResultadoOrden>)> {
     u.exigir_cliente()?;
     if !e.config.spei.transferencias_terceros {
-        return Err(AppError::negocio(
-            "TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES",
-            "los pagos SPEI a terceros no están disponibles; tu dinero sale solo a una cuenta vinculada a tu nombre",
-        ));
+        return Err(outbound::terceros_no_disponibles());
     }
     super::exigir_spei(&e)?;
     // El dinero sale de la cuenta: verificación reforzada (0022).

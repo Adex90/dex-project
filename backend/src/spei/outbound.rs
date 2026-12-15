@@ -70,12 +70,15 @@ use super::{
     texto_spei, validar_monto_spei,
 };
 use crate::{
-    aml::{self, Canal, Contraparte, Decision, Operacion},
+    aml::{self, Canal, Contraparte, Decision, Dictamen, Operacion},
     config::{ConfigAml, ConfigSpei},
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
     ledger,
-    models::{ifpe::TransaccionIfpe, EstadoCuenta},
+    models::{
+        ifpe::{CuentaIfpe, TransaccionIfpe},
+        EstadoCuenta,
+    },
     pld,
 };
 
@@ -203,13 +206,15 @@ pub struct ResultadoOrden {
     pub idempotente: bool,
 }
 
-struct SolicitudValida {
-    clabe: Clabe,
-    nombre: Option<String>,
-    rfc: Option<String>,
-    monto: Decimal,
-    concepto: String,
-    referencia: i32,
+/// Una solicitud con su forma ya revisada (CLABE, monto, textos SPEI).
+pub(crate) struct SolicitudValida {
+    pub(crate) clabe: Clabe,
+    /// `None`: retiro a una cuenta propia.
+    pub(crate) nombre: Option<String>,
+    pub(crate) rfc: Option<String>,
+    pub(crate) monto: Decimal,
+    pub(crate) concepto: String,
+    pub(crate) referencia: i32,
 }
 
 fn rfc_curp(valor: Option<&str>, campo: &str) -> AppResult<Option<String>> {
@@ -226,7 +231,7 @@ fn rfc_curp(valor: Option<&str>, campo: &str) -> AppResult<Option<String>> {
     }
 }
 
-fn validar(s: &SolicitudSpei) -> AppResult<SolicitudValida> {
+pub(crate) fn validar(s: &SolicitudSpei) -> AppResult<SolicitudValida> {
     let clabe = Clabe::parse(s.clabe_destino.trim())
         .map_err(|e| AppError::validacion(format!("CLABE destino inválida: {e}")))?;
     let monto = validar_monto_spei(s.monto)?;
@@ -244,7 +249,7 @@ fn validar(s: &SolicitudSpei) -> AppResult<SolicitudValida> {
 }
 
 /// Datos del cliente como ordenante (nombre apto para SPEI y RFC/CURP).
-struct Ordenante {
+pub(crate) struct Ordenante {
     nombre: String,
     rfc_curp: Option<String>,
 }
@@ -300,28 +305,11 @@ async fn solicitar_tx(
     let mut tx = db::begin(pool, Rol::Ifpe).await?;
     let cuenta_id = ledger::id_cuenta_ifpe_de_cliente(&mut tx, s.cliente_id).await?;
     let cuenta = ledger::bloquear_cuenta_ifpe(&mut tx, cuenta_id).await?;
-    let ord = ordenante(&mut tx, s.cliente_id).await?;
-    let (nombre, rfc) = match &v.nombre {
-        Some(n) => (n.clone(), v.rfc.clone()),
-        // Retiro a cuenta propia: el beneficiario es el mismo cliente.
-        None => (ord.nombre.clone(), v.rfc.clone().or_else(|| ord.rfc_curp.clone())),
-    };
+    let envio = preparar_envio(&mut tx, s.cliente_id, v).await?;
 
     // Idempotencia (después de bloquear: la segunda petición ve la primera).
-    let previa: Option<SpeiOutbound> = sqlx::query_as("SELECT * FROM ifpe.spei_outbound WHERE clave_idempotencia = $1")
-        .bind(&s.clave_idempotencia)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if let Some(previa) = previa {
-        if previa.cuenta_id != cuenta.id
-            || previa.beneficiario_clabe != v.clabe.as_str()
-            || previa.monto != v.monto
-            || previa.beneficiario_nombre != nombre
-            || previa.beneficiario_rfc_curp != rfc
-            || previa.concepto != v.concepto
-            || previa.referencia_numerica != v.referencia
-            || s.cuenta_vinculada_id.is_some_and(|id| previa.cuenta_vinculada_id != Some(id))
-        {
+    if let Some(previa) = orden_por_clave(&mut tx, &s.clave_idempotencia).await? {
+        if !es_la_misma(&previa, &cuenta, v, &envio, s.cuenta_vinculada_id) {
             return Err(AppError::conflicto(
                 "CLAVE_IDEMPOTENCIA_REUTILIZADA",
                 "la clave de idempotencia ya se usó para una transferencia distinta",
@@ -332,16 +320,7 @@ async fn solicitar_tx(
         return Ok(ResultadoOrden { orden: previa, transaccion, idempotente: true });
     }
 
-    let propia: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ifpe.clabes_asignadas WHERE clabe = $1)")
-        .bind(v.clabe.as_str())
-        .fetch_one(&mut *tx)
-        .await?;
-    if propia {
-        return Err(AppError::negocio(
-            "CLABE_PROPIA",
-            "la CLABE destino es de Synthetic Capital: usa una transferencia interna (sin costo ni espera)",
-        ));
-    }
+    exigir_clabe_externa(&mut tx, &v.clabe).await?;
     let perfil = pld::cargar_perfil(&mut tx, cuenta.cliente_id).await?;
     perfil.exigir_operable()?;
     ledger::exigir_debitable_salvo_aml(&cuenta)?;
@@ -351,43 +330,146 @@ async fn solicitar_tx(
     // consecutivo de rastreo y de la orden): un BLOQUEAR confirma sin RETIRO
     // ni orden.
     let retiro_id = Uuid::new_v4();
-    let d = aml::evaluar(
-        &mut tx,
-        &Operacion {
-            cliente_id: cuenta.cliente_id,
-            canal: Canal::SpeiEnviado,
-            monto: v.monto,
-            transaccion_id: retiro_id,
-            clave: &s.clave_idempotencia,
-            contraparte: Contraparte {
-                nombre: Some(nombre.clone()),
-                cuenta: Some(v.clabe.as_str().into()),
-                rfc_curp: rfc.clone(),
-                cliente_id: None,
-            },
-        },
-    )
-    .await?;
+    let d = evaluar_envio(&mut tx, cuenta.cliente_id, v, &envio, retiro_id, &s.clave_idempotencia).await?;
     if d.decision == Decision::Bloquear {
         return aml::confirmar_bloqueo(tx, &d).await;
     }
     // Lista blanca, después de PLD (ver el encabezado del módulo).
-    let vinculada = match v.nombre {
-        Some(_) => None,
-        None => Some(cuenta_vinculada(&mut tx, s.cliente_id, v.clabe.as_str(), s.cuenta_vinculada_id).await?),
-    };
-    let reserva = ledger::bloquear_reserva(&mut tx).await?;
+    let vinculada = lista_blanca(&mut tx, s.cliente_id, v, s.cuenta_vinculada_id).await?;
+    let (orden, t) =
+        registrar_orden(&mut tx, cfg, &cuenta, v, &envio, vinculada, retiro_id, &s.clave_idempotencia).await?;
+    tx.commit().await?;
+    tracing::info!(rastreo = %orden.clave_rastreo, monto = %orden.monto, banco = %orden.banco_receptor, "orden SPEI registrada");
+    Ok(ResultadoOrden { orden, transaccion: t, idempotente: false })
+}
 
-    // Pasivo y reserva bajan juntos: el dinero queda comprometido en la orden.
+/// El ordenante y el beneficiario de una orden: el tercero de la solicitud o,
+/// en un retiro a cuenta propia, el mismo cliente (con su RFC o CURP si la
+/// solicitud no trae otro).
+pub(crate) struct Envio {
+    pub(crate) ordenante: Ordenante,
+    pub(crate) nombre: String,
+    pub(crate) rfc: Option<String>,
+}
+
+pub(crate) async fn preparar_envio(tx: &mut Tx, cliente_id: Uuid, v: &SolicitudValida) -> AppResult<Envio> {
+    let ordenante = ordenante(tx, cliente_id).await?;
+    let (nombre, rfc) = match &v.nombre {
+        Some(n) => (n.clone(), v.rfc.clone()),
+        // Retiro a cuenta propia: el beneficiario es el mismo cliente.
+        None => (ordenante.nombre.clone(), v.rfc.clone().or_else(|| ordenante.rfc_curp.clone())),
+    };
+    Ok(Envio { ordenante, nombre, rfc })
+}
+
+/// La orden de una clave de idempotencia, si ya existe.
+pub(crate) async fn orden_por_clave(tx: &mut Tx, clave: &str) -> AppResult<Option<SpeiOutbound>> {
+    Ok(sqlx::query_as("SELECT * FROM ifpe.spei_outbound WHERE clave_idempotencia = $1")
+        .bind(clave)
+        .fetch_optional(&mut **tx)
+        .await?)
+}
+
+/// Una clave repetida describe exactamente la misma orden.
+pub(crate) fn es_la_misma(
+    previa: &SpeiOutbound,
+    cuenta: &CuentaIfpe,
+    v: &SolicitudValida,
+    envio: &Envio,
+    cuenta_vinculada_id: Option<Uuid>,
+) -> bool {
+    previa.cuenta_id == cuenta.id
+        && previa.beneficiario_clabe == v.clabe.as_str()
+        && previa.monto == v.monto
+        && previa.beneficiario_nombre == envio.nombre
+        && previa.beneficiario_rfc_curp == envio.rfc
+        && previa.concepto == v.concepto
+        && previa.referencia_numerica == v.referencia
+        && cuenta_vinculada_id.map_or(true, |id| previa.cuenta_vinculada_id == Some(id))
+}
+
+/// Una CLABE de la institución no sale por SPEI: es una transferencia interna.
+pub(crate) async fn exigir_clabe_externa(tx: &mut Tx, clabe: &Clabe) -> AppResult<()> {
+    let propia: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ifpe.clabes_asignadas WHERE clabe = $1)")
+        .bind(clabe.as_str())
+        .fetch_one(&mut **tx)
+        .await?;
+    if propia {
+        return Err(AppError::negocio(
+            "CLABE_PROPIA",
+            "la CLABE destino es de Synthetic Capital: usa una transferencia interna (sin costo ni espera)",
+        ));
+    }
+    Ok(())
+}
+
+/// PLD del envío (canal SPEI_ENVIADO, rol `sc_ifpe`), ligado al RETIRO que lo hará.
+pub(crate) async fn evaluar_envio(
+    tx: &mut Tx,
+    cliente_id: Uuid,
+    v: &SolicitudValida,
+    envio: &Envio,
+    retiro_id: Uuid,
+    clave: &str,
+) -> AppResult<Dictamen> {
+    aml::evaluar(
+        tx,
+        &Operacion {
+            cliente_id,
+            canal: Canal::SpeiEnviado,
+            monto: v.monto,
+            transaccion_id: retiro_id,
+            clave,
+            contraparte: Contraparte {
+                nombre: Some(envio.nombre.clone()),
+                cuenta: Some(v.clabe.as_str().into()),
+                rfc_curp: envio.rfc.clone(),
+                cliente_id: None,
+            },
+        },
+    )
+    .await
+}
+
+/// La lista blanca: un retiro a cuenta propia solo va a una cuenta vinculada
+/// activa a nombre del cliente (su id); un pago a un tercero no lleva.
+pub(crate) async fn lista_blanca(
+    tx: &mut Tx,
+    cliente_id: Uuid,
+    v: &SolicitudValida,
+    cuenta_vinculada_id: Option<Uuid>,
+) -> AppResult<Option<Uuid>> {
+    match v.nombre {
+        Some(_) => Ok(None),
+        None => Ok(Some(cuenta_vinculada(tx, cliente_id, v.clabe.as_str(), cuenta_vinculada_id).await?)),
+    }
+}
+
+/// El RETIRO y la orden PENDIENTE, ya decidido el envío (PLD y lista blanca):
+/// el pasivo y la reserva bajan juntos y el dinero queda comprometido en la
+/// orden, con una clave de rastreo única para siempre. Rol `sc_ifpe`, con la
+/// bóveda del cliente ya bloqueada.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn registrar_orden(
+    tx: &mut Tx,
+    cfg: &ConfigSpei,
+    cuenta: &CuentaIfpe,
+    v: &SolicitudValida,
+    envio: &Envio,
+    vinculada: Option<Uuid>,
+    retiro_id: Uuid,
+    clave: &str,
+) -> AppResult<(SpeiOutbound, TransaccionIfpe)> {
+    let reserva = ledger::bloquear_reserva(tx).await?;
     let t = ledger::cargar_efectivo(
-        &mut tx,
+        tx,
         retiro_id,
         cuenta.id,
         reserva.id,
         v.monto,
         Some(&v.concepto),
         Some(v.clabe.as_str()),
-        &s.clave_idempotencia,
+        clave,
     )
     .await?;
     // Clave de rastreo única para siempre: <prefijo><AAAAMMDD><consecutivo>.
@@ -396,7 +478,7 @@ async fn solicitar_tx(
          FROM (SELECT (now() AT TIME ZONE 'America/Mexico_City')::date AS f) d",
     )
     .bind(&cfg.prefijo_rastreo)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     let orden: SpeiOutbound = sqlx::query_as(
         "INSERT INTO ifpe.spei_outbound \
@@ -405,28 +487,26 @@ async fn solicitar_tx(
           beneficiario_rfc_curp, monto, concepto, referencia_numerica, tx_retiro_id, cuenta_vinculada_id) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *",
     )
-    .bind(s.cliente_id)
+    .bind(cuenta.cliente_id)
     .bind(cuenta.id)
-    .bind(&s.clave_idempotencia)
+    .bind(clave)
     .bind(&clave_rastreo)
     .bind(fecha_solicitud)
-    .bind(&ord.nombre)
+    .bind(&envio.ordenante.nombre)
     .bind(&cuenta.clabe)
-    .bind(&ord.rfc_curp)
+    .bind(&envio.ordenante.rfc_curp)
     .bind(v.clabe.banco())
     .bind(v.clabe.as_str())
-    .bind(&nombre)
-    .bind(&rfc)
+    .bind(&envio.nombre)
+    .bind(&envio.rfc)
     .bind(v.monto)
     .bind(&v.concepto)
     .bind(v.referencia)
     .bind(t.id)
     .bind(vinculada)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
-    tx.commit().await?;
-    tracing::info!(rastreo = %orden.clave_rastreo, monto = %orden.monto, banco = %orden.banco_receptor, "orden SPEI registrada");
-    Ok(ResultadoOrden { orden, transaccion: t, idempotente: false })
+    Ok((orden, t))
 }
 
 /// La cuenta vinculada activa del cliente con esa CLABE (y ese id, si se
@@ -456,7 +536,16 @@ pub fn cuenta_no_vinculada() -> AppError {
     )
 }
 
-async fn transaccion(tx: &mut Tx, id: Uuid) -> AppResult<TransaccionIfpe> {
+/// Los pagos a terceros están apagados (`SPEI_TRANSFERENCIAS_TERCEROS`): la
+/// misma respuesta para todos, antes de tocar dinero o PLD.
+pub fn terceros_no_disponibles() -> AppError {
+    AppError::negocio(
+        "TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES",
+        "los pagos SPEI a terceros no están disponibles; tu dinero sale solo a una cuenta vinculada a tu nombre",
+    )
+}
+
+pub(crate) async fn transaccion(tx: &mut Tx, id: Uuid) -> AppResult<TransaccionIfpe> {
     Ok(sqlx::query_as("SELECT * FROM ifpe.transacciones WHERE id = $1").bind(id).fetch_one(&mut **tx).await?)
 }
 

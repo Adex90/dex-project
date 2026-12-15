@@ -28,6 +28,9 @@
 //!   miligramos y su valor a la media, al centavo hacia abajo.
 //! - **La comisión de custodia** ([`custodia`]): almacenaje y seguro, en oro,
 //!   al cerrar cada mes, por la tarea periódica.
+//! - **Pagar por SPEI con oro** ([`pago_spei`]): se vende el oro exacto para
+//!   pagar y la orden SPEI sale en la misma transacción, con la enajenación
+//!   en los lotes fiscales del cliente.
 //!
 //! Candados (se suman al orden global de [`crate::ledger`]): todo camino del
 //! oro bloquea primero la bóveda MXN de cada cliente que toca (1 del orden
@@ -45,6 +48,7 @@
 pub mod calculo;
 pub mod conversion;
 pub mod custodia;
+pub mod pago_spei;
 pub mod transferencias;
 
 use axum::http::StatusCode;

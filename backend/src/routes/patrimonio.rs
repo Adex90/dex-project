@@ -23,6 +23,7 @@ use crate::{
     error::{AppError, AppResult},
     kyc::beneficiarios::Autor,
     notificaciones::{self, Categoria, Lectura, Notificaciones, SolicitudLectura},
+    oro::pago_spei::{self, DestinoPago, ReciboPagoOro, SolicitudPagoOro, VistaPreviaPagoOro},
     patrimonio::{
         self,
         aclaraciones::{self, Aclaraciones, Motivo, SolicitudAclaracion, VistaAclaracion},
@@ -45,6 +46,8 @@ pub fn rutas() -> Router<AppState> {
         .route("/wealth/linked-accounts/link", post(vincular_cuenta))
         .route("/wealth/linked-accounts/{id}/retire", post(retirar_cuenta_vinculada))
         .route("/wealth/withdraw", post(retirar))
+        .route("/wealth/gold/pay-spei", post(pagar_con_oro))
+        .route("/wealth/gold/pay-spei/preview", get(vista_previa_pago_con_oro))
         .route("/wealth/documentos", get(listar_documentos))
         .route("/wealth/documentos/{id}", get(ver_documento))
         .route("/wealth/documentos/{id}/pdf", get(descargar_documento))
@@ -399,4 +402,93 @@ async fn retirar(
     };
     let r = patrimonio::retirar(&e.pool, &e.config, &solicitud).await?;
     Ok((status_de(r.idempotente), Json(r.recibo)))
+}
+
+/// El tercero de un pago con oro (`GoldSpeiBeneficiary`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BeneficiarioPagoHttp {
+    clabe: String,
+    name: String,
+    #[serde(default)]
+    rfc_curp: Option<String>,
+}
+
+/// `GoldSpeiPaymentRequest`: a una cuenta vinculada (`linked_account_id`) o a
+/// un tercero (`beneficiary`), uno solo. Campos desconocidos: 400.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolicitudPagoOroHttp {
+    quote_id: Uuid,
+    /// MXN con a lo más 2 decimales: lo que recibe el destino.
+    #[serde(with = "rust_decimal::serde::str")]
+    amount: Decimal,
+    /// El oro que el cliente vio que se vende (mg, a lo más 3 decimales).
+    #[serde(with = "rust_decimal::serde::str")]
+    expected_gold_mg: Decimal,
+    #[serde(default)]
+    linked_account_id: Option<Uuid>,
+    #[serde(default)]
+    beneficiary: Option<BeneficiarioPagoHttp>,
+    #[serde(default)]
+    concept: Option<String>,
+    #[serde(default)]
+    numeric_reference: Option<i32>,
+    idempotency_key: String,
+}
+
+/// Paga pesos por SPEI con oro asignado: en una transacción vende el oro
+/// exacto a la compra (con su diferencial), registra la enajenación en los
+/// lotes fiscales, abona los pesos y deja la orden SPEI en proceso. 201 con
+/// el recibo (`GoldSpeiPaymentReceipt`); 200 si repite la clave del mismo pago.
+async fn pagar_con_oro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Json(s): Json<SolicitudPagoOroHttp>,
+) -> AppResult<(StatusCode, Json<ReciboPagoOro>)> {
+    u.exigir_cliente()?;
+    let destino = match (s.linked_account_id, s.beneficiary) {
+        (Some(id), None) => DestinoPago::Vinculada(id),
+        (None, Some(b)) => DestinoPago::Tercero { clabe: b.clabe, nombre: b.name, rfc_curp: b.rfc_curp },
+        _ => {
+            return Err(AppError::validacion(
+                "indica a dónde va el pago: una cuenta vinculada (linked_account_id) o un beneficiario, no los dos",
+            ))
+        }
+    };
+    super::exigir_spei(&e)?;
+    // El oro y el dinero salen de la bóveda: verificación reforzada (0022).
+    u.exigir_step_up()?;
+    let solicitud = SolicitudPagoOro {
+        cliente_id: u.cliente_id,
+        cotizacion_id: s.quote_id,
+        monto: s.amount,
+        esperado_mg: s.expected_gold_mg,
+        destino,
+        concepto: s.concept,
+        referencia_numerica: s.numeric_reference,
+        clave_idempotencia: u.clave(&s.idempotency_key)?,
+    };
+    let r = pago_spei::pagar(&e.pool, &e.config, &solicitud).await?;
+    Ok((status_de(r.idempotente), Json(r.recibo)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsultaPagoOro {
+    quote_id: Uuid,
+    #[serde(with = "rust_decimal::serde::str")]
+    amount: Decimal,
+}
+
+/// Lo que haría el pago con esta cotización (`GoldSpeiPaymentPreview`): el
+/// oro que se vende, su diferencial y la enajenación (contraprestación, costo
+/// promedio liberado y ganancia o pérdida nominal). No escribe nada.
+async fn vista_previa_pago_con_oro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(q): Query<ConsultaPagoOro>,
+) -> AppResult<Json<VistaPreviaPagoOro>> {
+    u.exigir_cliente()?;
+    Ok(Json(pago_spei::vista_previa(&e.pool, &e.config, u.cliente_id, q.quote_id, q.amount).await?))
 }
