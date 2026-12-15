@@ -8,6 +8,7 @@ import type { StepUpCredential } from "@/types/step-up";
 import type { W8benCertification } from "@/types/taxes";
 import type { CalendarScope } from "@/types/calendar";
 import type { FxConvertRequest } from "@/types/fx";
+import type { GoldConvertRequest, GoldPaymentRequest } from "@/types/gold";
 import { ACTIVITY_PAGE } from "@/lib/activity";
 import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
 import type { ActivityFilter } from "@/types/activity";
@@ -381,6 +382,47 @@ export const api = {
    */
   fxConvert: (token: string, body: FxConvertRequest) =>
     request<unknown>("/api/v1/wealth/fx/convert", { method: "POST", token, body }),
+
+  /**
+   * Allocated gold (migration 0036): the client's gold, its value, its price
+   * and the custody fee in force. Untyped on purpose: `parseGoldAccount`
+   * validates it.
+   */
+  goldAccount: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/ifpe/oro/cuenta", { token, signal }),
+
+  /** A gold price held for the client for a short while. `parseGoldQuote` validates it. */
+  goldQuote: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/ifpe/oro/cotizacion", { token, signal }),
+
+  /**
+   * Buys or sells gold at a quote: 201 with the receipt, 200 when the
+   * idempotency key repeats the same trade. It runs only if the backend's
+   * credit is exactly `expected_credit`. `parseGoldReceipt` validates it.
+   */
+  goldConvert: (token: string, body: GoldConvertRequest) =>
+    request<unknown>("/api/v1/ifpe/oro/convertir", { method: "POST", token, body }),
+
+  /**
+   * What paying `amount` pesos by SPEI with gold would do at this quote: the
+   * gold sold and the disposition it would record for the SAT.
+   * `parseGoldPaymentPreview` validates it.
+   */
+  goldPaymentPreview: (token: string, quoteId: string, amount: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/gold/pay-spei/preview", {
+      token,
+      signal,
+      query: { quote_id: quoteId, amount },
+    }),
+
+  /**
+   * Pays pesos by SPEI with gold, in one transaction: sells exactly the gold
+   * the preview showed, records its disposition and sends the transfer.
+   * Asks to confirm it's you first (step-up). `parseGoldPaymentReceipt`
+   * validates the receipt.
+   */
+  goldPay: (token: string, body: GoldPaymentRequest) =>
+    request<unknown>("/api/v1/wealth/gold/pay-spei", { method: "POST", token, body }),
 
   /**
    * The corporate events calendar (migration 0031): the market's dividends,

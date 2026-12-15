@@ -21,6 +21,9 @@ function balance(total: string, cash = "0.00"): VaultBalance {
     usd_cash: "0",
     usd_cash_mxn: "0",
     usd_mxn_rate: "18.4500",
+    gold_mg: "0.000",
+    gold_mxn: "0.00",
+    gold_price_per_gram: "2350.0000",
   };
 }
 

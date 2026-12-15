@@ -284,6 +284,12 @@ const MESSAGES: Record<string, string> = {
     "Payments to other people's accounts are not available. Withdrawals go to a bank account in your name.",
   SPEI_NO_DISPONIBLE:
     "Bank transfers out aren't available right now. Nothing was sent; your money stays in your vault.",
+  // Allocated gold (migration 0036).
+  ORO_NO_DISPONIBLE: "Gold isn't trading right now. Nothing changed; your gold stays in custody.",
+  ORO_COTIZACION_VENCIDA: "That gold price expired. Get a new price and confirm again; nothing changed.",
+  ORO_COTIZACION_USADA: "That gold price was already used. Get a new price and confirm again; nothing changed.",
+  ORO_IMPORTE_DISTINTO: "The figures changed with the price. Review the new ones and confirm again; nothing changed.",
+  ORO_SIN_EXISTENCIAS: "There isn't enough unallocated gold in custody for this purchase. Try a smaller amount.",
   // Linking a bank account by a 1-cent transfer (migration 0034).
   VINCULACION_NO_DISPONIBLE:
     "Linking a new bank account isn't available right now. Nothing was sent; your linked accounts still work.",

@@ -1,0 +1,365 @@
+"use client";
+
+import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2 } from "lucide-react";
+
+import { useDashboard } from "@/components/layout/dashboard-shell";
+import { cx } from "@/components/ui/primitives";
+import {
+  FIELD_LABEL,
+  FormMessage,
+  GoldDialog,
+  GoldQuotePanel,
+  PRIMARY,
+  Row,
+  useQuoteRounds,
+} from "@/components/wealth/gold-parts";
+import { ApiError } from "@/lib/api/client";
+import { api, newIdempotencyKey } from "@/lib/api/endpoints";
+import { formatMoney } from "@/lib/decimal";
+import {
+  GOLD_NEEDS_NEW_QUOTE,
+  formatGoldPrice,
+  formatGrams,
+  formatMg,
+  formatPesos,
+  goldConvertRequest,
+  maxAmount,
+  parseGoldQuote,
+  parseGoldReceipt,
+  previewGoldTrade,
+} from "@/lib/gold";
+import { EXPIRED_LOGIN_PATH } from "@/lib/session";
+import { useAuthStore } from "@/store/auth";
+import { useVaultStore } from "@/store/vault";
+import type { GoldConvertRequest, GoldDirection, GoldQuote, GoldReceipt } from "@/types/gold";
+
+/*
+ * Gold Trade Drawer: buying allocated gold with pesos, or selling it for
+ * pesos (migration 0036), at a quote held for seconds.
+ *
+ * - The live quote: what a gram costs (ask), what it yields (bid), the mid
+ *   and the spread per side, with a countdown; the next quote is read as it
+ *   runs out.
+ * - Buying takes pesos and gives milligrams; selling takes milligrams (to the
+ *   microgram) and gives pesos. The exact figures, the price applied and the
+ *   spread cost against the mid are computed here with the backend's integer
+ *   arithmetic (lib/gold.ts); the request carries the credit shown, and the
+ *   backend trades only if its own figure is exactly that.
+ * - One idempotency key per attempt (the same quote, direction and amount
+ *   keep it): a lost answer can never trade twice. An expired or spent
+ *   quote, or a moved figure, reads a new quote and asks again.
+ * - The receipt: what left and arrived, the price, the spread cost and the
+ *   balances now. The vault's socket brings the new balance to the page.
+ */
+
+export interface GoldTradeDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  /** Available pesos and gold (milligrams). */
+  balances: { mxn: string; goldMg: string };
+  loadQuote: (signal: AbortSignal) => Promise<GoldQuote>;
+  onTrade: (request: GoldConvertRequest) => Promise<GoldReceipt>;
+  initialDirection?: GoldDirection;
+}
+
+export function GoldTradeDrawer({ open, ...rest }: GoldTradeDrawerProps) {
+  return open ? <TradeDialog {...rest} /> : null;
+}
+
+const DIRECTION_LABEL: Record<GoldDirection, string> = { MXN_TO_GOLD: "Buy gold", GOLD_TO_MXN: "Sell gold" };
+
+function TradeDialog({
+  onClose,
+  balances,
+  loadQuote,
+  onTrade,
+  initialDirection = "MXN_TO_GOLD",
+}: Omit<GoldTradeDrawerProps, "open">) {
+  const amountRef = useRef<HTMLInputElement>(null);
+  const attempt = useRef<{ signature: string; key: string } | null>(null);
+  const amountId = useId();
+  const hintId = useId();
+  const [direction, setDirection] = useState<GoldDirection>(initialDirection);
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<GoldReceipt | null>(null);
+  const rounds = useQuoteRounds(loadQuote, { paused: receipt !== null, busy });
+  const { quote, left } = rounds;
+
+  const buying = direction === "MXN_TO_GOLD";
+  const available = buying ? balances.mxn : balances.goldMg;
+  const preview = quote && amount.trim() !== "" ? previewGoldTrade(direction, amount, quote, available) : null;
+  const ready = Boolean(quote && preview?.ok && left > 0 && !busy);
+
+  function choose(d: GoldDirection) {
+    if (busy || d === direction) return;
+    setDirection(d);
+    setAmount("");
+    setError(null);
+    setNotice(null);
+    amountRef.current?.focus();
+  }
+
+  function fillMax() {
+    if (busy) return;
+    // Whole cents of the available pesos (rounded down), or all the gold, to the microgram.
+    setAmount(maxAmount(direction, available));
+    setError(null);
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!quote || !preview?.ok || busy) return;
+    const body = goldConvertRequest(preview.preview, amount, quote.quote_id, "");
+    // The same trade retried keeps its key; another quote, direction or amount is a new one.
+    const signature = JSON.stringify([body.quote_id, body.direction, body.amount, body.expected_credit]);
+    if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setReceipt(await onTrade({ ...body, idempotency_key: attempt.current.key }));
+    } catch (cause) {
+      if (cause instanceof ApiError && GOLD_NEEDS_NEW_QUOTE.has(cause.code)) {
+        setNotice("The price moved. Review the new figures and confirm again.");
+        rounds.next();
+      } else {
+        setError(cause);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <GoldDialog
+      eyebrow="Allocated gold · 999.9"
+      title={receipt ? (receipt.direction === "MXN_TO_GOLD" ? "Gold bought" : "Gold sold") : "Buy or sell gold"}
+      busy={busy}
+      onClose={onClose}
+      initialFocus={amountRef}
+      testId="gold-trade-drawer"
+      step={receipt ? "done" : "trade"}
+    >
+      {(close) =>
+        receipt ? (
+          <TradeReceipt receipt={receipt} onDone={close} />
+        ) : (
+          <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 py-5">
+            <div
+              className="grid grid-cols-2 gap-px border border-border bg-border"
+              role="group"
+              aria-label="Buy or sell"
+            >
+              {(["MXN_TO_GOLD", "GOLD_TO_MXN"] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={direction === d}
+                  disabled={busy}
+                  onClick={() => choose(d)}
+                  data-testid="gold-direction"
+                  data-direction={d}
+                  className={cx(
+                    "h-10 text-xs font-semibold tracking-[0.14em] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none",
+                    direction === d ? "bg-synthetic-yellow text-black" : "bg-surface text-ink-2 hover:text-ink",
+                  )}
+                >
+                  {DIRECTION_LABEL[d]}
+                </button>
+              ))}
+            </div>
+
+            <GoldQuotePanel {...rounds} onRetry={rounds.next} emphasis={buying ? "ask" : "bid"} />
+
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor={amountId} className={FIELD_LABEL}>
+                  {buying ? "You pay (MXN)" : "You sell (milligrams)"}
+                </label>
+                <button
+                  type="button"
+                  onClick={fillMax}
+                  disabled={busy}
+                  className="text-[11px] font-semibold tracking-wide text-synthetic-yellow uppercase underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+                  data-testid="gold-max"
+                >
+                  Max
+                </button>
+              </div>
+              <div className="mt-2 flex items-center border border-border-strong bg-bg focus-within:border-synthetic-yellow">
+                {buying ? (
+                  <span aria-hidden className="pl-3 font-mono text-lg text-synthetic-yellow">
+                    $
+                  </span>
+                ) : null}
+                <input
+                  ref={amountRef}
+                  id={amountId}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={amount}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setAmount(event.target.value.replace(/[^\d.]/g, ""));
+                    setError(null);
+                    setNotice(null);
+                  }}
+                  aria-describedby={hintId}
+                  aria-invalid={preview !== null && !preview.ok}
+                  className="h-14 min-w-0 flex-1 bg-transparent px-3 font-mono text-3xl font-semibold tabular-nums outline-none"
+                  placeholder={buying ? "0.00" : "0.000"}
+                  data-testid="gold-amount"
+                />
+                <span className="pr-3 text-sm font-medium tracking-[0.12em] text-muted">{buying ? "MXN" : "mg"}</span>
+              </div>
+              <p id={hintId} className="mt-1.5 text-xs text-muted tabular-nums">
+                {preview && !preview.ok ? (
+                  <span className="text-danger" data-testid="gold-amount-error">
+                    {preview.error}
+                  </span>
+                ) : buying ? (
+                  <>Available: {formatMoney(available)} MXN</>
+                ) : (
+                  <>
+                    Your gold: {formatMg(available)} ({formatGrams(available)})
+                  </>
+                )}
+              </p>
+            </div>
+
+            {preview?.ok ? (
+              <dl className="divide-y divide-border border border-border" data-testid="gold-preview">
+                <Row
+                  label={buying ? "You receive" : "You receive (MXN)"}
+                  value={buying ? formatMg(preview.preview.mg) : `${formatMoney(preview.preview.mxn)} MXN`}
+                  strong
+                  testId="gold-credit"
+                />
+                {buying ? <Row label="In grams" value={formatGrams(preview.preview.mg)} /> : null}
+                <Row
+                  label={buying ? "Price (ask)" : "Price (bid)"}
+                  value={`${formatGoldPrice(preview.preview.price)} / g`}
+                />
+                <Row
+                  label="Spread cost vs. mid"
+                  value={`${formatMoney(preview.preview.spread_cost_mxn)} MXN`}
+                  testId="gold-spread-cost"
+                />
+              </dl>
+            ) : null}
+
+            <FormMessage notice={notice} error={error} />
+
+            <button type="submit" disabled={!ready} className={PRIMARY} data-testid="gold-confirm">
+              {busy ? "Confirming…" : buying ? "Buy gold" : "Sell gold"}
+            </button>
+            <p className="text-center text-[11px] leading-relaxed text-muted">
+              {buying
+                ? "Bought gold is allocated metal in the custody trust's segregated bars; every bar is listed with the reserve proof."
+                : "A sale is a disposition for the SAT: its gain or loss at the weighted-average cost shows in your Tax Center."}
+            </p>
+          </form>
+        )
+      }
+    </GoldDialog>
+  );
+}
+
+function TradeReceipt({ receipt, onDone }: { receipt: GoldReceipt; onDone: () => void }): ReactNode {
+  const buying = receipt.direction === "MXN_TO_GOLD";
+  const { gold } = receipt;
+  return (
+    <div className="space-y-4 px-5 py-5" data-testid="gold-receipt">
+      <p className="flex items-center gap-2 text-sm text-verified">
+        <CheckCircle2 className="size-4" aria-hidden /> {buying ? "Allocated to your vault" : "Paid into your vault"}
+      </p>
+      <dl className="divide-y divide-border border border-border">
+        <Row label="Gold" value={`${buying ? "+" : "−"}${formatMg(gold.mg)}`} strong testId="gold-receipt-mg" />
+        <Row label="Pesos" value={`${buying ? "−" : "+"}${formatMoney(gold.mxn)} MXN`} testId="gold-receipt-mxn" />
+        <Row label="Price" value={`${formatGoldPrice(gold.price_per_gram)} / g`} />
+        <Row label="Mid" value={`${formatGoldPrice(gold.mid_per_gram)} / g`} />
+        <Row label="Spread cost" value={`${formatPesos(gold.spread_cost_mxn)} MXN`} />
+        <Row label="Gold now" value={formatMg(receipt.balances.gold_mg)} testId="gold-receipt-balance" />
+        <Row label="Available MXN now" value={`${formatMoney(receipt.balances.mxn_available)} MXN`} />
+      </dl>
+      <button type="button" onClick={onDone} className={PRIMARY} data-testid="gold-done">
+        Done
+      </button>
+    </div>
+  );
+}
+
+const UNREADABLE_QUOTE = "The gold price could not be read. Please try again.";
+const UNREADABLE_RECEIPT =
+  "The trade went through, but its receipt could not be read. Check your balances before trying again: retrying this same trade cannot run it twice.";
+
+/** The drawer, wired to the API and the vault store: `open("MXN_TO_GOLD")` shows it. */
+export function useGoldTrade(): { open: (direction?: GoldDirection) => void; drawer: ReactNode } {
+  const router = useRouter();
+  const { token, refresh } = useDashboard();
+  const balance = useVaultStore((s) => s.balance);
+  const [state, setState] = useState<{ open: boolean; direction: GoldDirection }>({
+    open: false,
+    direction: "MXN_TO_GOLD",
+  });
+
+  const endSession = useCallback(() => {
+    useAuthStore.getState().expire();
+    router.replace(EXPIRED_LOGIN_PATH);
+  }, [router]);
+
+  const loadQuote = useCallback(
+    async (signal: AbortSignal): Promise<GoldQuote> => {
+      try {
+        const q = parseGoldQuote(await api.goldQuote(token, signal));
+        if (!q) throw new Error(UNREADABLE_QUOTE);
+        return q;
+      } catch (error) {
+        if (error instanceof ApiError && error.isUnauthorized) endSession();
+        throw error;
+      }
+    },
+    [token, endSession],
+  );
+
+  const trade = useCallback(
+    async (request: GoldConvertRequest): Promise<GoldReceipt> => {
+      let body: unknown;
+      try {
+        body = await api.goldConvert(token, request);
+      } catch (error) {
+        if (error instanceof ApiError && error.isUnauthorized) endSession();
+        throw error;
+      }
+      // A 2xx means it traded: never claim a failure that may be false.
+      const receipt = parseGoldReceipt(body);
+      if (!receipt || receipt.gold.quote_id !== request.quote_id || receipt.direction !== request.direction) {
+        throw new Error(UNREADABLE_RECEIPT);
+      }
+      void refresh();
+      return receipt;
+    },
+    [token, endSession, refresh],
+  );
+
+  const open = useCallback((direction: GoldDirection = "MXN_TO_GOLD") => setState({ open: true, direction }), []);
+
+  const drawer = (
+    <GoldTradeDrawer
+      // A fresh drawer each opening.
+      key={state.open ? `open-${state.direction}` : "closed"}
+      open={state.open && balance !== null}
+      onClose={() => setState((s) => ({ ...s, open: false }))}
+      balances={{ mxn: balance?.available_cash ?? "0", goldMg: balance?.gold_mg ?? "0" }}
+      loadQuote={loadQuote}
+      onTrade={trade}
+      initialDirection={state.direction}
+    />
+  );
+  return { open, drawer };
+}

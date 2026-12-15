@@ -156,6 +156,11 @@ export function parseVaultBalance(value: unknown): VaultBalance | null {
   const usd_cash_mxn = nonNegativeOrZero(value.usd_cash_mxn);
   const rate = value.usd_mxn_rate;
   const usd_mxn_rate = rate === undefined || rate === null ? null : isPositive(rate) ? rate : undefined;
+  // Allocated gold (migration 0036): absent from an older backend.
+  const gold_mg = nonNegativeOrZero(value.gold_mg);
+  const gold_mxn = nonNegativeOrZero(value.gold_mxn);
+  const price = value.gold_price_per_gram;
+  const gold_price_per_gram = price === undefined || price === null ? null : isPositive(price) ? price : undefined;
   if (
     !isDecimalString(total_mxn) ||
     !isDecimalString(available_cash) ||
@@ -164,7 +169,10 @@ export function parseVaultBalance(value: unknown): VaultBalance | null {
     !isDecimalString(unrealized_pnl_percentage) ||
     usd_cash === null ||
     usd_cash_mxn === null ||
-    usd_mxn_rate === undefined
+    usd_mxn_rate === undefined ||
+    gold_mg === null ||
+    gold_mxn === null ||
+    gold_price_per_gram === undefined
   ) {
     return null;
   }
@@ -177,6 +185,9 @@ export function parseVaultBalance(value: unknown): VaultBalance | null {
     usd_cash,
     usd_cash_mxn,
     usd_mxn_rate,
+    gold_mg,
+    gold_mxn,
+    gold_price_per_gram,
   };
 }
 
