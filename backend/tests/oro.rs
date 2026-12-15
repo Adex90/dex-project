@@ -20,9 +20,13 @@
 
 mod comun;
 
-use axum::http::StatusCode;
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
 use chrono::{Days, NaiveDate};
 use comun::*;
+use http_body_util::BodyExt;
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -36,6 +40,7 @@ use synthetic_capital::{
     reserva::{self, SolicitudOro, SolicitudVerificacion},
     routes, AppState,
 };
+use tower::ServiceExt;
 use uuid::Uuid;
 
 const COTIZAR: &str = "/api/v1/ifpe/oro/cotizacion";
@@ -1624,6 +1629,19 @@ const EXTERNA: &str = "012180001234567899";
 const PROVEEDOR: &str = "002010077777777771";
 
 impl Api {
+    /// El cuerpo de un GET que no es JSON (el CSV, el PDF).
+    async fn bytes(&self, token: &str, ruta: &str) -> Vec<u8> {
+        let req = Request::builder()
+            .method("GET")
+            .uri(ruta)
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = self.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{ruta}");
+        resp.into_body().collect().await.unwrap().to_bytes().to_vec()
+    }
+
     async fn pagar(&self, token: &str, cuerpo: Value) -> (StatusCode, Value) {
         self.llamar("POST", PAGAR, Some(token), Some(cuerpo)).await
     }
@@ -2002,4 +2020,105 @@ async fn un_cliente_congelado_no_paga_con_oro(pool: PgPool) {
     assert_eq!(pagos_con_oro(&pool, ana.cliente.id).await, (0, 0, 0));
     assert_eq!(saldo_oro(&pool, ana.cliente.id).await, d("423.414"));
     verificar_invariantes(&pool).await;
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn el_centro_fiscal_muestra_la_enajenacion_del_pago_con_oro(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "20000").await;
+    let token = api.token_reforzado(ana.cliente.id).await;
+    let q = api.cotizacion(&token).await;
+    api.convertido(&token, conversion(&q, "MXN_TO_GOLD", "10000.00", "4234.148", "s0")).await;
+    let vinculada = vincular(&pool, ana.cliente.id, EXTERNA).await.unwrap();
+    sqlx::query("UPDATE ifpe.precios_oro SET precio_gramo = 2500.0000, precio_en = now() WHERE metal = 'XAU'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let q = api.cotizacion(&token).await;
+    let (s, r) =
+        api.pagar(&token, pago(&q, "1000.00", "402.011", json!({ "linked_account_id": vinculada }), "s1")).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+
+    // El resumen del ejercicio: la compra (adquisición) y el pago (enajenación) con su costo promedio.
+    let centro = api.get(&token, "/api/v1/wealth/impuestos").await;
+    let g = &centro["summary"]["gold"];
+    assert_eq!(
+        (&g["treatment"], &g["method"], &g["acquisitions"], &g["acquired_mg"], &g["acquisition_cost"]),
+        (&json!("annual_return"), &json!("weighted_average"), &json!(1), &json!("4234.148"), &json!("10000.00000000"))
+    );
+    assert_eq!(
+        (&g["dispositions"], &g["disposed_mg"], &g["proceeds"], &g["cost_basis"]),
+        (&json!(1), &json!("402.011"), &json!("1000.00000000"), &json!("949.44957049"))
+    );
+    assert_eq!(
+        (&g["gains"], &g["losses"], &g["net_result"], &g["outflows"]),
+        (&json!("50.55042951"), &json!("0.00000000"), &json!("50.55042951"), &json!(0))
+    );
+    let razones: Vec<(&str, &str)> = g["by_reason"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["reason"].as_str().unwrap(), m["event"].as_str().unwrap()))
+        .collect();
+    assert_eq!(razones, [("purchase", "acquisition"), ("spei_payment", "disposition")]);
+    assert_eq!(
+        (&g["holding_mg"], &g["holding_cost"], &g["average_cost_per_gram"]),
+        (&json!("3832.137"), &json!("9050.55042951"), &json!("2361.75000000"))
+    );
+    assert_eq!(centro["summary"]["reference"].as_str().map(str::len), Some(64));
+
+    // La exportación contable: la venta lleva su lote y la sigue el envío SPEI.
+    let csv = String::from_utf8(api.bytes(&token, "/api/v1/wealth/impuestos/export.csv").await).unwrap();
+    let filas: Vec<Vec<String>> = csv
+        .split("\r\n")
+        .skip(1)
+        .filter(|f| !f.is_empty())
+        .map(|f| f.replace("\"Allocated gold, 999.9 (trust)\"", "ORO").split(',').map(str::to_owned).collect())
+        .collect();
+    let i = filas.iter().position(|f| f[1] == "gold_sell").unwrap_or_else(|| panic!("{csv}"));
+    let venta = &filas[i];
+    assert_eq!(
+        venta[2..12],
+        [
+            "XAU-00000002",
+            "XAU",
+            "ORO",
+            "commodity",
+            "0.402011",
+            "2487.50",
+            "1000.00",
+            "0.00",
+            "949.44957049",
+            "50.55042951"
+        ]
+    );
+    assert_eq!((filas[i + 1][1].as_str(), filas[i + 1][8].as_str()), ("withdrawal", "-1000.00"));
+    let compra = filas.iter().find(|f| f[1] == "gold_buy").unwrap();
+    assert_eq!(compra[6..12], ["4.234148", "2361.75", "-10000.00", "0.00", "", ""]);
+
+    // La constancia: la enajenación, a su precio pactado; y en el PDF.
+    let c = api.get(&token, "/api/v1/wealth/impuestos/constancia").await;
+    assert_eq!(c["version"], "SC-CONSTANCIA-v2");
+    assert_eq!(
+        c["gold"]["dispositions"],
+        json!([{
+            "date": c["gold"]["dispositions"][0]["date"],
+            "reason": "spei_payment",
+            "mg": "402.011",
+            "basis": "agreed_price",
+            "price_per_gram": "2487.5000",
+            "proceeds": "1000.00000000",
+            "cost_basis": "949.44957049",
+            "result": "50.55042951",
+            "gold_ledger_sequence": 2,
+        }])
+    );
+    assert_eq!((&c["gold"]["net_result"], &c["gold"]["holding_mg"]), (&json!("50.55042951"), &json!("3832.137")));
+    let pdf = api.bytes(&token, "/api/v1/wealth/impuestos/constancia.pdf").await;
+    let texto = synthetic_capital::pdf::textos(&pdf).join("\n");
+    for esperado in ["ALLOCATED GOLD", "SPEI payment", "402.011", "949.44957049", "+50.55042951", "3,832.137 mg"] {
+        assert!(texto.contains(esperado), "la constancia dice «{esperado}»: {texto}");
+    }
 }

@@ -501,6 +501,8 @@ mod pruebas {
     fn el_score_se_lee_del_texto_exacto() {
         let mut v = serde_json::to_value(resultado(Some(d("0.93")))).unwrap();
         v["comparacion_facial"]["score"] = serde_json::json!(0.93);
+        // Una hora fija: la de ahora puede llevar "0.93" en sus segundos.
+        v["emitido_en"] = serde_json::json!("2026-10-13T12:00:00Z");
         let texto = serde_json::to_string(&v).unwrap().replace("0.93", "0.8499999999999998");
         let r: ResultadoProveedor = serde_json::from_str(&texto).unwrap();
         assert_eq!(r.comparacion_facial.score, Some(d("0.8499999999999998")));

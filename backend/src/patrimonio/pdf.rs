@@ -499,6 +499,8 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
     d.seccion("Other results for the annual return (MXN)");
     d.campo("Commodities and fixed income (net)", &con_signo(c.other_annual_result), Fuente::Mono);
 
+    oro_constancia(&mut d, c);
+
     d.seccion("Estimated ISR · not withheld (MXN)");
     match (&c.estimated, &c.rates) {
         (Some(e), Some(r)) => {
@@ -519,7 +521,7 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
     }
 
     d.seccion("References");
-    d.campo("Tax summary reference (SHA-256, SC-FISCAL-v2)", &c.summary_reference, Fuente::Mono);
+    d.campo("Tax summary reference (SHA-256, SC-FISCAL-v3)", &c.summary_reference, Fuente::Mono);
     d.parrafo(
         "This document is not a CFDI: the constancia with the SAT's fiscal stamp is issued once the year closes, \
          and it reports real interest with the INPC. The estimate is a preview, not the determination of the tax.",
@@ -529,6 +531,70 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
     sello(&mut d, &c.reserve_seal);
     resumen_del_documento(&mut d, resumen, &format!("GET /api/v1/wealth/impuestos/constancia?year={}", c.year));
     d.terminar(&id_de(resumen))
+}
+
+/// La razón de una enajenación de oro, para leerla.
+fn razon_oro(razon: &str) -> &'static str {
+    match razon {
+        "sale" => "Sale",
+        "spei_payment" => "SPEI payment",
+        "custody_fee" => "Custody fee in kind",
+        "transfer_out" => "Transfer sent",
+        _ => "Other",
+    }
+}
+
+/// Las enajenaciones de oro asignado del ejercicio: cada una con su
+/// contraprestación, el costo promedio que liberó y su resultado nominal.
+fn oro_constancia(d: &mut pdf::Documento, c: &Constancia) {
+    let g = &c.gold;
+    d.seccion("Allocated gold · enajenacion de oro (MXN)");
+    if g.dispositions.is_empty() {
+        d.parrafo(&format!("No allocated gold was disposed of in {}.", c.year), 8.0);
+    } else {
+        let filas: Vec<Vec<String>> = g
+            .dispositions
+            .iter()
+            .map(|e| {
+                vec![
+                    fecha(e.date),
+                    razon_oro(e.reason).to_owned(),
+                    cantidad(e.mg),
+                    pesos(e.price_per_gram),
+                    pesos(e.proceeds),
+                    pesos(e.cost_basis),
+                    con_signo(e.result),
+                ]
+            })
+            .collect();
+        d.tabla(
+            &[
+                Columna::mono("Date", 0.11),
+                Columna::texto("Disposition", 0.17),
+                Columna::cifra("Gold (mg)", 0.12),
+                Columna::cifra("Price / g", 0.13),
+                Columna::cifra("Proceeds", 0.15),
+                Columna::cifra("Cost basis", 0.16),
+                Columna::cifra("Result", 0.16),
+            ],
+            &filas,
+        );
+    }
+    d.campo("Proceeds", &pesos(g.proceeds), Fuente::Mono);
+    d.campo("Cost basis released (weighted average)", &pesos(g.cost_basis), Fuente::Mono);
+    d.campo("Gains", &pesos(g.gains), Fuente::Mono);
+    d.campo("Losses", &pesos(g.losses), Fuente::Mono);
+    d.campo_total("Net result (nominal)", &con_signo(g.net_result));
+    d.campo(
+        "Gold held at period end",
+        &format!("{} mg · cost {}", cantidad(g.holding_mg), pesos(g.holding_cost)),
+        Fuente::Mono,
+    );
+    d.parrafo(
+        "Nominal figures from the gold tax lots: the cost is not adjusted for inflation (INPC). A transfer sent and \
+         the custody fee paid in gold are valued at the reference (mid) price.",
+        7.5,
+    );
 }
 
 /// `GET /api/v1/wealth/impuestos/constancia.pdf?year=`.
