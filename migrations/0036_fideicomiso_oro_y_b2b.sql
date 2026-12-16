@@ -3110,6 +3110,12 @@ BEGIN
     END IF;
     NEW.revisado_por := v_operador;
     NEW.revisado_en  := clock_timestamp();
+    -- El motivo de un rechazo lo lee la empresa: la regla de las notas para el
+    -- cliente (0025, completa en 0033), como el de una persona física (0032).
+    IF NEW.estado = 'RECHAZADA' AND NOT ifpe.nota_neutral(NEW.motivo_rechazo) THEN
+        RAISE EXCEPTION 'SC_KYC_MOTIVO: el motivo del rechazo del expediente de empresa % lo lee la empresa y no puede '
+                        'nombrar la prevención de lavado de dinero', NEW.cliente_id;
+    END IF;
     IF NEW.estado = 'VERIFICADA' THEN
         NEW.motivo_rechazo := NULL;
         IF NOT EXISTS (SELECT 1 FROM kyc.usuarios_empresa u

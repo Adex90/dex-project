@@ -1399,6 +1399,10 @@ SELECT pg_temp.debe_fallar('un operador no dictamina el expediente de la empresa
 SELECT pg_temp.debe_fallar('verificada sin que el representante acepte', pg_temp.dictaminar('VERIFICADA'),
   'SC_EMPRESA_INVALIDA');
 SELECT pg_temp.debe_fallar('rechazada sin motivo', pg_temp.dictaminar('RECHAZADA'), 'ck_empresas_perfil_dictamen');
+SELECT pg_temp.debe_fallar('el motivo lo lee la empresa: no nombra la prevención de lavado (0032)',
+  pg_temp.dictaminar('RECHAZADA', 'Rechazado por una alerta PLD'), 'SC_KYC_MOTIVO');
+SELECT pg_temp.debe_fallar('ni en inglés, con otra grafía', pg_temp.dictaminar('RECHAZADA', 'Compliance review pending'),
+  'SC_KYC_MOTIVO');
 SELECT pg_temp.debe_fallar('el dictamen no cambia los datos del expediente',
   pg_temp.dictaminar('RECHAZADA', 'Revisión', rol => NULL, extra => $q$, razon_social = 'Otra, S.A.'$q$), 'SC_EMPRESA_INVALIDA');
 SELECT pg_temp.debe_pasar('la mesa de KYC rechaza el expediente: el acta no es legible',

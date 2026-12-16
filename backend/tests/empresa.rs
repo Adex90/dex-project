@@ -406,6 +406,14 @@ async fn la_empresa_se_da_de_alta_y_la_mesa_de_kyc_la_verifica(pool: PgPool) {
         .await;
     assert_eq!((s, c.as_str()), (StatusCode::CONFLICT, "KYC_DICTAMEN_DESACTUALIZADO"));
 
+    // El motivo lo lee la empresa: la base de datos rechaza el que nombra la
+    // prevención de lavado de dinero, como el de una persona física (0032).
+    for motivo in ["Rechazado por una alerta PLD", "Compliance review pending"] {
+        let (s, v) = api.dictaminar(&op, id, "RECHAZADA", Some(motivo)).await;
+        assert_eq!((s, &v["error"]["codigo"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("KYC_MOTIVO")), "{v}");
+    }
+    assert_eq!(api.get(t, EXPEDIENTE).await["expediente"]["estado"], "EN_REVISION");
+
     // La mesa rechaza con su motivo; la empresa lo ve y corrige.
     let motivo = "El folio mercantil no corresponde a la razón social; adjunta el correcto.";
     let (s, v) = api.dictaminar(&op, id, "RECHAZADA", Some(motivo)).await;
