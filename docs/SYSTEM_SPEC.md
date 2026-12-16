@@ -1,19 +1,19 @@
 # Synthetic Capital: Technical Specification
 
-**Scope.** This is a read-only audit of branch `claude/wonderful-newton-jo2uqk` at `2d3f465`, the head of [Adex90/dex-project#45](https://github.com/Adex90/dex-project/pull/45), dated 2026-12-09.
+**Scope.** This document describes `main` as of `2eaf1d2` (2026-12-16), the merge of [Adex90/dex-project#48](https://github.com/Adex90/dex-project/pull/48). That merge brought milestones 1 and 2 (migrations `0035`–`0036`) from branch `feat/prod-stp-and-gold-vault` into `main`. The document began as a read-only audit of branch `claude/wonderful-newton-jo2uqk` at `2d3f465`, the head of [Adex90/dex-project#45](https://github.com/Adex90/dex-project/pull/45), dated 2026-12-09 and since merged. The two revisions below record what the milestones changed; "this branch" in them and in §5.4 means `feat/prod-stp-and-gold-vault`.
 
-**CI.** All 50 check runs on `2d3f465` pass:
-- 49 GitHub Actions checks: 44 from `ci.yml`, including `CI result`, and 5 from `security.yml`, including `Security result`;
+**CI.** All 52 check runs on `90d6250`, the head of PR #48, passed before the merge:
+- 51 GitHub Actions checks: 46 from `ci.yml`, including `CI result`, and 5 from `security.yml`, including `Security result`;
 - Vercel's check run, and the Vercel commit status.
 
-The PR is mergeable (`clean`), has no reviews or review comments, and is not merged.
+PR #48 was mergeable (`clean`) and had no reviews or review comments; it was merged on 2026-12-16 with a merge commit. On the pipeline's first run, on `debbfa1`, the frontend image failed its `npm audit` stage: a new advisory against `semver` 7.8.5 (GHSA-rfgr-cjwv-66j6), which `main` had too. `90d6250` moved it to 7.8.6. PR #45's audit had found all 50 check runs on `2d3f465` passing.
 
 **Revision (2026-12-14), branch `feat/prod-stp-and-gold-vault`.** This branch adds three things:
 - migration `0035` (the RFC or CURP on the CEP);
 - the production STP gateway;
 - the transactional email provider.
 
-They close launch blockers 1 and 57 and residual risk 58. The sections that describe them were updated: §1.1, §1.2, §2 (recounted on a database migrated through `0035`), §3.2, §5.3, §5.4 (this branch's test counts) and §6. The CI paragraph above still describes the audit of PR #45.
+They close launch blockers 1 and 57 and residual risk 58. The sections that describe them were updated: §1.1, §1.2, §2 (recounted on a database migrated through `0035`), §3.2, §5.3, §5.4 (this branch's test counts) and §6.
 
 **Revision (2026-12-15), same branch: milestone 2.** The branch then adds:
 - migration `0036`: allocated gold held by an irrevocable administration and custody trust (*fideicomiso*) outside the balance sheet, the monthly custody (AUC) fee, the SAT cost-basis lots of the gold, the gold Proof of Reserve, and the persona moral (Business Treasury) model;
