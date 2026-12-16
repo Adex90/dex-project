@@ -1,14 +1,18 @@
 # Synthetic Capital
 
-A 100%-reserve commercial bank (Rothbardian model) for Mexico. Fractional
+A 100%-reserve custody vault and treasury for Mexico (*Bóveda de Custodia
+Patrimonial y Tesorería*; the Rothbardian warehouse model). Fractional
 reserve is impossible by construction: the rules are enforced by PostgreSQL
 (triggers, CHECK constraints and per-role privileges) and checked again by
-the Rust backend.
+the Rust backend. It is not a credit institution, and nothing the platform
+shows calls it a bank: the Ley de Instituciones de Crédito (art. 105) keeps
+"banco" and similar words for authorized institutions.
 
 | Entity | What it does | Rule enforced in the database |
 |---|---|---|
 | **IFPE** (sight vault) | Deposits, withdrawals, transfers | Client liabilities == liquid reserve in custody, checked at every COMMIT (`SC_RESERVA_100`). This money is never lent. |
 | **SOFOM** (credit) | Fixed-term mutuum contracts and loans | A loan is disbursed only if 100% funded by mutuums maturing **on or after** the loan (`SC_CALCE_PLAZOS`, `SC_FONDEO_INCOMPLETO`). No early withdrawal. |
+| **Allocated gold** (in a *fideicomiso*, off balance sheet; migration `0036`) | Milligrams of fine gold bought, sold, sent between clients and paid out as MXN by SPEI | Client milligrams == the gold reserve (`SC_RESERVA_ORO_100`), and each trust's reserve <= its numbered bars in custody (`SC_LINGOTES_RESPALDO_100`), at every COMMIT. |
 | **Isolation** | | Separate `ifpe` / `sofom` schemas and roles; every transaction runs under `SET LOCAL ROLE`. The bridge role cannot touch loans. |
 
 Further rules enforced in the database (migration `0003`):
@@ -42,7 +46,8 @@ Integrity checks (migration `0004` and the backend):
   leaf's index dictates, and that the cut, asset roots included, matches the
   public, unauthenticated copy (`GET /reserva/cortes/{id}`). Asset positions
   have their own trees in the same cut (migration `0018`, "Proof of Reserve:
-  positions and the Solvency Explorer").
+  positions and the Solvency Explorer"), and so do the dollars (`0030`) and
+  the allocated gold, with the list of the trust's numbered bars (`0036`).
 
 ## SPEI (interbank transfers, migrations `0005` and `0008`)
 
@@ -1406,7 +1411,7 @@ labels use floating point.
 ## Account: Sovereign Yield and the debit card (previews)
 
 The Account tab (`frontend/src/app/dashboard/account/page.tsx`) holds the
-liquidity and banking tools around the IFPE account. Two of them are previews,
+liquidity and treasury tools around the IFPE account. Two of them are previews,
 labelled as such on screen: no yield is paid and no card is issued yet, and
 nothing they show is sent to the backend.
 
@@ -1981,8 +1986,15 @@ every read, in one snapshot, from the hash-chained ledgers:
   gain on equities and funds (LISR art. 129); commodities and fixed income
   are reported, not estimated, because they are added to the annual return.
   It is a preview, not a tax determination.
+- **Allocated gold** (`kyc.lotes_fiscales_oro`, since `0036`): the year's
+  acquisitions and dispositions from the gold's tax lots, by reason
+  (purchase, transfer in, physical deposit, sale, SPEI payment, custody fee,
+  transfer out, physical withdrawal): the proceeds, the weighted-average cost
+  released, the nominal gains and losses, and the gold held at the end of
+  the period with its cost. No inflation adjustment and no estimate.
 - **Reference**: the SHA-256 of the summary (`SC-FISCAL-v2` since `0033`:
-  the withheld ISR and the net interest are in it).
+  the withheld ISR and the net interest are in it; `SC-FISCAL-v3` since
+  `0036`: the gold).
 
 **W-8BEN.** `POST /api/v1/wealth/impuestos/w8ben` takes the three Part III
 statements (beneficial owner, not a US person, resident of Mexico for the
@@ -2009,18 +2021,28 @@ balance-changing movement of the year with its date (Mexico City), kind,
 reference, asset, quantity, price, amount, commission, cost basis,
 realized result, interest, the ISR withheld from it (`isr_withheld`, since
 `0033`: 17 columns), running balance and its sequence and hash in the cash
-ledger. Holds and order commitments are internal and not listed.
+ledger. Holds and order commitments are internal and not listed. Since
+`0036`, gold purchases and sales (SPEI payments included) are `gold_buy` and
+`gold_sell` rows on their peso movement, with the ticker `XAU`, the grams,
+the price per gram, the cost basis and the result (reference
+`XAU-<gold ledger sequence>`); gold movements that move no pesos (transfers,
+the custody fee) are listed with a zero amount and their gold ledger
+sequence and hash.
 
 **Constancia de Retenciones.** `GET /api/v1/wealth/impuestos/constancia?year=`
-(JSON, `SC-CONSTANCIA-v1`) and `GET /api/v1/wealth/impuestos/constancia.pdf?year=`
-(the server's PDF): the year's interest per contract, the ISR withheld at
-payment and the net, with the summary's reference. Not a CFDI.
+(JSON, `SC-CONSTANCIA-v1`; `SC-CONSTANCIA-v2` since `0036`) and
+`GET /api/v1/wealth/impuestos/constancia.pdf?year=` (the server's PDF): the
+year's interest per contract, the ISR withheld at payment and the net, the
+gold dispositions with their basis (agreed price or reference value), totals
+and the gold held at the end of the year, with the summary's reference. Not
+a CFDI.
 
 **The Taxes page** (`/dashboard/taxes`, `frontend/src/components/taxes/`):
 fiscal status with the W-8BEN and its gold Certify / Renew flow; realized
 gains and withholding for the selected year (the ISR withheld exact, with
-the net interest); and the export, which the page reconciles with a fresh
-summary before saving it (the ISR withheld included), plus the Constancia
+the net interest, and an Allocated gold section since `0036`); and the
+export, which the page reconciles with a fresh summary before saving it (the
+ISR withheld and the gold rows included), plus the Constancia
 de Retenciones preview, printable or saved as the server's PDF (Download
 PDF), not a CFDI.
 
@@ -2679,6 +2701,210 @@ CSV, the Constancia and both PDFs, read back) and `aml.mjs` (a frozen
 client's statement PDF and Constancia without a tipping-off word, and the
 database refusing each of the new words).
 
+## Allocated gold in a fideicomiso (migration `0036`)
+
+The client keeps physical gold beside their pesos and dollars: milligrams of
+fine gold (999.9) backed by numbered bars that an irrevocable administration
+and custody trust (*fideicomiso de administración y custodia*) holds outside
+the institution's balance sheet. The clients' gold is a warehouse receipt,
+never lent: the database refuses any COMMIT in which it is not fully backed.
+
+- **The trust and its bars.** `ifpe.reserva_oro`: one row per trust, with its
+  fiduciary institution (`institucion_fiduciaria`) and contract folio
+  (`folio_fideicomiso`), and the gold it holds for clients (`saldo_mg`).
+  `ifpe.lingotes_fideicomiso`: each bar's serial number, refiner, fineness
+  (999.9), fine weight in milligrams (`NUMERIC(18,8)`), trust, vault location
+  (never published) and status (`EN_CUSTODIA` or `RETIRADO`; a withdrawn bar
+  never comes back). Trusts and bars are never deleted, and their identity
+  never changes (`SC_FIDEICOMISO_INMUTABLE`, `SC_LINGOTE_INMUTABLE`). The
+  fiduciary's attestations go to `ifpe.constancias_fideicomiso`. Only the
+  schema owner registers trusts, bars and physical deposits or withdrawals;
+  `MODO_DEMO` bootstraps a demo trust (`DEMO-FID-0001`, five demo kilobars),
+  never used outside demo mode.
+- **Two solvency invariants, at COMMIT.** `SC_RESERVA_ORO_100`: the clients'
+  milligrams equal the gold reserve (`ifpe.estado_reserva_oro`).
+  `SC_LINGOTES_RESPALDO_100`: each trust's reserve is at most the fine weight
+  of its bars `EN_CUSTODIA`. What exceeds it is the institution's own gold in
+  the trust, never client money. The allocation is pooled: each client's
+  milligrams are an undivided share of the trust's identified bars, not a
+  bar per client.
+- **Accounts and ledger.** `ifpe.cuentas_oro`: one per client, tied to their
+  MXN vault, in milligrams with 3 decimals (1 µg). `ifpe.transacciones_oro`:
+  immutable and chained by SHA-256 with its own head (`SC-ORO-v1`), with
+  shadow balances checked at COMMIT. `DEPOSITO_ORO` and `COMPRA_ORO` credit
+  the client and the trust; `RETIRO_ORO`, `VENTA_ORO` and
+  `COMISION_CUSTODIA_AUC` debit both; `TRANSFERENCIA_ORO` moves between two
+  clients. A client whose funds are on hold cannot debit gold (the constant
+  `OPERACION_NO_DISPONIBLE`, with no notice); receiving still works.
+- **One role.** `sc_oro` alone quotes, converts, transfers and charges the
+  fee. In the IFPE it writes only `saldo_disponible`, the MXN reserve and its
+  two movement types `COMPRA_ORO` and `VENTA_ORO`; it never writes a physical
+  deposit or withdrawal (`tx_oro_sin_fisicos`).
+- **The price.** `ifpe.precios_oro`: pesos per gram of fine gold (4
+  decimals), the spread per side in basis points, how long a quote holds,
+  the source and an `operable` switch. It is seeded `SIMULADO` (2,350.0000,
+  50 bps, 30 seconds), offered only under `MODO_DEMO` (503
+  `ORO_NO_DISPONIBLE` otherwise) until an oracle writes `ORACULO` prices; an
+  oracle price older than its maximum age is not offered. Setting `operable`
+  to false is the operator's halt: it also stops quotes already issued.
+- **Exact arithmetic.** ask = ⌈mid·(1 + d)⌉ and bid = ⌊mid·(1 − d)⌋ to 4
+  decimals. Buying with pesos: mg = ⌊mxn · 10⁶ / ask⌋ / 1000, to the
+  microgram, down. Selling: mxn = ⌊mg · bid / 1000⌋, to the cent, down. The
+  spread cost against the mid is exact (`NUMERIC(24,10)`). The backend
+  (`oro/calculo.rs`) and the browser (`lib/gold.ts`, BigInt) repeat the
+  database's figures, and a conversion runs only if the credit the client saw
+  (`expected_credit`) is exactly the result. With dollars, the USD leg is a
+  regular FX conversion (as `sc_divisas`) in the same transaction, and both
+  spreads are shown.
+- **Free transfers between clients.** `ifpe.transferencias_oro`: milligrams
+  to another client's vault, identified by its CLABE, with no fee, behind
+  step-up. Both parties need a verified KYC (`SC_KYC_REQUERIDO`). For AML the
+  transfer is valued at the mid price (entity `ORO`, channels `ORO_ENVIADO`
+  and `ORO_RECIBIDO`), and both sides are evaluated and covered at COMMIT.
+- **Paying MXN by SPEI with gold.** `POST /api/v1/wealth/gold/pay-spei`
+  (step-up) sells exactly the gold the amount needs, in one transaction:
+  mg = ⌈M · 10⁶ / bid⌉ / 1000 for M pesos, so the proceeds reach M and the
+  cent of excess, if any, stays in the vault; the sale's tax lot; the
+  withdrawal; and the SPEI order (`ifpe.pagos_oro_spei` ties them; a sale
+  for a payment without its order fails at COMMIT). The AML check of the
+  outbound transfer runs before any write. It pays a linked account in the
+  client's name, or, with `SPEI_TRANSFERENCIAS_TERCEROS=true`, a third
+  party's CLABE. `GET /api/v1/wealth/gold/pay-spei/preview` shows the same
+  figures and the SAT disposition without writing.
+- **The custody fee (AUC).** `ifpe.tarifas_custodia`: basis points a year
+  (40, that is 0.40%, seeded; immutable versions with their start date), a
+  commercial parameter. `ifpe.cobros_custodia_oro`: at the close of each
+  Mexico City month, each gold account pays the rate in force when the month
+  began on each day's closing balance (Actual/365). The database computes it
+  from the ledger (`ifpe.comision_custodia_oro`) and accepts no other amount;
+  the worker (`CUSTODIA_ORO_INTERVALO_SEG`, 1 hour by default, 0 off) charges
+  it in gold, valued at the mid. When the balance no longer covers it, what
+  is left is charged and the rest waived; a vault on hold or closed, or a
+  price that is not offered, leaves the month for a later pass. Each month's
+  charge is recorded, even at zero.
+- **SAT cost-basis lots.** `kyc.lotes_fiscales_oro`, written only by
+  triggers: each acquisition (purchase, transfer in at the reference value,
+  physical deposit) and each outflow with the weighted-average cost
+  (`costo_promedio`). Each disposition (sale, SPEI payment, custody fee)
+  releases `round(cost · mg / held, 8)` of cost (all of it when everything
+  goes) and records the nominal gain or loss (`enajenacion`); a transfer out
+  or a physical withdrawal releases cost with no gain. At COMMIT the lots add
+  up to the gold account (`SC_LOTES_INCOHERENTES`). No inflation adjustment,
+  no withholding and no rate is assumed.
+- **Proof of Reserve.** Every cut commits the gold accounts in a sum tree of
+  their own: leaf = SHA256("SC-POR-v1:oro" ‖ 0x00 ‖ account ‖ milligrams as
+  u128 big-endian in 10⁻⁸ mg ‖ salt), keyed by the client's vault, with the
+  liabilities, the reserve, the number and weight of the bars, the gold
+  ledger's anchor and the inventory hash: SHA-256 over
+  `SC-POR-v1:lingotes`, the number of bars and, for each bar in canonical
+  order, its fiduciary, trust folio, refiner, serial number, fineness (one
+  decimal), fine milligrams (eight decimals) and `CUSTODIA` (or
+  `DEMOSTRACION`); each field is its UTF-8 length, a colon and the value,
+  joined with `|`. `GET /api/v1/reserva/cortes/{id}/lingotes` publishes that
+  list per trust, with the fiduciary's latest attestation, and never a vault
+  location. The Reserve tab rehashes it in the browser and verifies the
+  client's gold leaf up to the gold root (`lib/gold-reserve.ts`,
+  `lib/merkle-verifier.ts`).
+- **Value in the vault.** The vault (and the WebSocket's snapshots) adds
+  `gold_mg`, `gold_mxn` (the gold at the mid, rounded down to the cent, part
+  of the total) and `gold_price_per_gram`. A gold-only change is pushed as a
+  snapshot at the same `seq`.
+- **The Vault.** The allocated gold card (`components/vault/allocated-gold-card.tsx`)
+  shows the grams and milligrams, their value in pesos and dollars, the price
+  and the custody fee; Buy and Sell open the trade drawer
+  (`components/wealth/gold-trade-drawer.tsx`), and **Pay MXN via SPEI using
+  gold** the payment drawer (`gold-pay-drawer.tsx`), with the live spread,
+  the gold sold, the excess and the SAT preview (proceeds, weighted-average
+  cost basis, nominal gain or loss) before the step-up.
+- **The API.** `GET /api/v1/ifpe/oro/cuenta` (balance, value, fineness,
+  price, custody fee), `GET /api/v1/ifpe/oro/movimientos?limit=&before=`,
+  `GET /api/v1/ifpe/oro/cotizacion` (`GoldQuote`), `POST
+  /api/v1/ifpe/oro/convertir` with `quote_id`, `fx_quote_id` (only with
+  dollars), `direction` (`MXN_TO_GOLD`, `GOLD_TO_MXN`, `USD_TO_GOLD`,
+  `GOLD_TO_USD`), `amount` (what is sold: 2 decimals for money, 3 for
+  milligrams), `expected_credit` and `idempotency_key` (201, or 200 for a
+  repeated key), `POST /api/v1/ifpe/oro/transferencias` with
+  `destination_clabe`, `amount_mg`, `concept` and `idempotency_key`,
+  `POST /api/v1/wealth/gold/pay-spei` with `quote_id`, `amount`,
+  `expected_gold_mg`, `linked_account_id` or `beneficiary`, `concept`,
+  `numeric_reference` and `idempotency_key`, and `GET
+  /api/v1/auditoria/ledger/oro` (operator or auditor). Errors: 409
+  `ORO_COTIZACION_VENCIDA`, `ORO_COTIZACION_USADA`, `ORO_IMPORTE_DISTINTO`,
+  `CLAVE_IDEMPOTENCIA_REUTILIZADA`; 422 `SALDO_INSUFICIENTE`,
+  `MONTO_INSUFICIENTE`, `ORO_SIN_EXISTENCIAS` (no free bars for a purchase),
+  `DESTINO_NO_ACREDITABLE`, `KYC_NO_VERIFICADO`; 503 `ORO_NO_DISPONIBLE`.
+- **Tax Center.** The summary (`SC-FISCAL-v3`), the accounting CSV and the
+  Constancia (`SC-CONSTANCIA-v2`) include the gold (see "Tax Center").
+- **Limits.** One trust per operation: a purchase goes to the first trust
+  with free bars, a sale comes from the first with enough gold, so with
+  several trusts a sale larger than any one of them is refused (503) even
+  when the sum covers it. No physical delivery yet. The price is simulated
+  until an oracle is integrated (`DEPLOYMENT.md` §12, items 61–66).
+
+Tests: `tests/db/0036_fideicomiso_oro_y_b2b.sql` (270 checks: the price and
+quotes, the trusts and bars, both invariants, the chain with a pinned
+vector, conversions, transfers with AML on both sides, pay-with-gold, the
+fee against a day-by-day reference, the lots, the cut with pinned leaf and
+inventory vectors, the batch monitor, the persona moral), `backend/tests/oro.rs`,
+unit tests in `oro/calculo.rs`, `lib/gold.test.ts`, `lib/gold-reserve.test.ts`,
+and the smoke (a purchase, a sale and a payment to the cent, the receipts,
+the gold leaf and the bars in a new cut, the Tax Center and its CSV).
+
+## Business Treasury: personas morales (migration `0036`)
+
+A company (*persona moral*) has its own vault, email and sign-in, like an
+individual. `kyc.clientes.tipo_persona` (`FISICA | MORAL`) has existed since
+`0001` (a CURP only for a persona física); `0036` adds the company's record
+and its treasury roles.
+
+- **Sign-up.** `/auth/register` offers Individual (*persona física*) or
+  Business Treasury (*persona moral*): a company gives its razón social and
+  its 12-character RFC, checked for structure, date and check digit
+  (`rfc::validar_persona_moral`; an individual's RFC has 13), and has no
+  surnames.
+- **The company record** (`kyc.empresas_perfil`, `GET|POST /api/v1/kyc/empresa`):
+  the RFC, razón social and incorporation date, the acta constitutiva (deed
+  number, notary and the notary's number, state), the folio mercantil, and
+  the legal representative: a registered persona física, named by the email
+  of their own account, with their power of attorney (deed and date). 201
+  the first time, 200 for a correction (which goes back to the queue) or an
+  identical resend; a verified record no longer changes. An RFC whose date
+  differs from the incorporation date only warns. A company goes through no
+  biometrics: `/dashboard/verify` shows its record and follows it in three
+  stages (filed, the representative's answer, the KYC desk's review).
+- **The legal representative** receives the `ADMIN_TESORERIA` role as
+  representative, pending; they accept it (with a verified KYC) or decline
+  it from their own dashboard (`/dashboard/treasury`).
+- **The KYC desk's verdict** (`GET /api/v1/operaciones/kyc/empresas/pendientes`,
+  `GET|POST /api/v1/operaciones/kyc/empresas/{cliente_id}`, operators with
+  two-step verification): `VERIFICADA`, or `RECHAZADA` with a reason the
+  company reads (so it passes `ifpe.nota_neutral`, like an individual's),
+  on the submission the operator reviewed (`enviado_en`; a newer one answers
+  409 `KYC_DICTAMEN_DESACTUALIZADO`). Verifying needs the representative's
+  acceptance and verified KYC; the company's account then becomes
+  `VERIFICADO` with its razón social, RFC and acta, and operates while its
+  representative can operate. No operator rules on their own company.
+- **Treasury roles** (`kyc.usuarios_empresa`, `GET|POST
+  /api/v1/empresa/usuarios`, `POST /api/v1/empresa/usuarios/{id}/aceptar`,
+  `/rechazar`, `/revocar`): once verified, the company invites registered
+  individuals as `ADMIN_TESORERIA` (treasury admin), `OPERADOR_PAGOS`
+  (payments operator) or `AUDITOR_EXTERNO` (external auditor), behind
+  step-up; each person accepts or declines from their own session; the
+  company revokes, behind step-up, but never the legal representative's role
+  here. RLS: a company reads its record and roles; a person, the companies
+  where they hold or are offered a role; an admin or external auditor, their
+  company's roles.
+- **What a role does today.** It records the delegation. Nobody acts for the
+  company from their own sign-in yet: the company operates with its own
+  credentials (`DEPLOYMENT.md` §12, item 67).
+
+Tests: the 0036 suite, `backend/tests/empresa.rs` (registration, the record,
+the representative, a rejection and its correction, a verified company that
+receives a SPEI and buys gold, roles with step-up, no compliance wording in
+client responses), `lib/company.test.ts`, and the smoke (a company signs
+up, files its record, the main client accepts as representative, the desk
+verifies it, and Treasury invites and revokes an external auditor).
+
 ## Layout
 
 ```
@@ -2686,19 +2912,21 @@ migrations/   SQL schema (sqlx-cli); 0001 approved and immutable
 backend/      Rust: axum + sqlx + tokio
   src/db.rs              role-scoped transactions (the only place that calls begin())
   src/ledger/            IFPE engine + SHA-256 hash-chain verifier
-  src/crypto/merkle.rs   Merkle sum trees (Proof of Reserve: cash and asset positions)
-  src/reserva.rs         reserve cuts and per-client inclusion proofs
+  src/crypto/merkle.rs   Merkle sum trees (Proof of Reserve: cash, asset positions, dollars and gold)
+  src/reserva.rs         reserve cuts, the bars in custody and per-client inclusion proofs
+  src/oro/               allocated gold: arithmetic, conversions, transfers, paying by SPEI, the custody fee
   src/sofom/             IFPE -> mutuum bridge, maturity liquidation with ISR withholding (isr.rs), loans
   src/patrimonio/        wealth: linked accounts, SPEI transfers and clarifications, activity, documents,
                          the Tax Center and their PDFs (pdf.rs)
   src/pdf.rs             server PDFs: a minimal layout on pdf-writer (pure Rust, deterministic)
-  src/kyc/               onboarding: CURP/RFC/INE/MRZ validation, biometric provider, verdicts
+  src/kyc/               onboarding: CURP/RFC/INE/MRZ validation, biometric provider, verdicts,
+                         the company record and treasury roles (empresa.rs)
   src/spei/              CLABE, signed SPEI webhooks, outbound dispatcher, gateway
   src/boveda/            Sovereign Vault: snapshot, LISTEN/NOTIFY fan-out, WebSocket
   src/routes/            HTTP API (/api/v1)
-frontend/     Next.js app: the client dashboard (tabs Vault, Discover, Account, Invest, Reserve) with identity verification,
-              the compliance console (/admin/aml) and the operations console (/admin/operaciones);
-              "Sovereign Gold" theme tokens in src/app/globals.css
+frontend/     Next.js app: the client dashboard (tabs Vault, Discover, Account, Invest, Reserve) with identity verification
+              and, for a company, Business Treasury; the compliance console (/admin/aml) and the operations console
+              (/admin/operaciones); "Sovereign Gold" theme tokens in src/app/globals.css
 tests/db/     SQL invariant tests for the schema
 terraform/    AWS reference architecture (VPC, RDS, ECS Fargate, ALB + WAF)
 nginx/        TLS edge for the single-host deployment
@@ -2741,8 +2969,12 @@ psql "$EMPTY_DATABASE_URL" -f tests/db/0015_ordenes_avanzadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0016_cuentas_vinculadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0017_kyc_declaraciones.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0018_reserva_posiciones.sql
+# ... one suite per migration that has one, through 0036 (31 in all, each on its own empty
+# database; the CI matrix `sql-suites` in .github/workflows/ci.yml lists them):
+psql "$EMPTY_DATABASE_URL" -f tests/db/0036_fideicomiso_oro_y_b2b.sql
 cd frontend && npm test && npm run build
 FRONTEND_URL=http://localhost:3000 node e2e/smoke.mjs   # needs backend (MODO_DEMO=true) + next start
+# (the smoke also trades, pays with and verifies the demo trust's gold, and onboards a persona moral)
 # AML/PLD and operations consoles against the real stack (structuring -> freeze -> four-eyes unfreeze, roles,
 # an operator's KYC/PEP decisions and SPEI clarifications, no tipping off):
 cd frontend && e2e/aml-stack.sh start && node e2e/aml.mjs; e2e/aml-stack.sh stop
@@ -2799,7 +3031,7 @@ The backend uses two database identities:
 | Identity | Variable | Used by |
 |---|---|---|
 | Schema owner (needs `CREATEROLE` the first time; on RDS, the master user) | `DATABASE_URL_PROPIETARIO` | only the one-shot `synthetic-capital migrar` |
-| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente`, `sc_mercado` and `sc_divisas` | `DATABASE_URL` | the long-running service |
+| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente`, `sc_mercado`, `sc_divisas` and `sc_oro` | `DATABASE_URL` | the long-running service |
 
 The owner can disable triggers; the app login has no privileges of its own and
 acts only through `SET LOCAL ROLE` to one `sc_*` role per transaction. By
@@ -2830,7 +3062,7 @@ it then does the following in one transaction:
   `LOGIN NOINHERIT`, setting the password as a SCRAM-SHA-256 verifier
   (PBKDF2-HMAC-SHA-256, 4096 iterations, random 16-byte salt) computed by the
   backend, so the plaintext never reaches the server or its logs;
-- grants the twelve `sc_*` roles above (`WITH INHERIT FALSE, SET TRUE` on
+- grants the thirteen `sc_*` roles above (`WITH INHERIT FALSE, SET TRUE` on
   PostgreSQL 16+, where inheritance is set per grant), never `sc_auditor_pld`;
 - checks the result, and rolls everything back if the login is the owner, a
   member of the owner, a superuser, has `CREATEROLE`, `CREATEDB`,
@@ -2859,6 +3091,8 @@ GRANT sc_auth, sc_cliente TO sc_app WITH INHERIT FALSE, SET TRUE;
 GRANT sc_mercado TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Pesos and dollars: USD/MXN quotes and conversions (0030).
 GRANT sc_divisas TO sc_app WITH INHERIT FALSE, SET TRUE;
+-- Allocated gold: quotes, conversions, transfers and the custody fee (0036).
+GRANT sc_oro TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Optional: an external job that re-verifies the whole AML audit log
 -- (SELECT * FROM aml.verificar_bitacora(1)) and can do nothing else.
 CREATE ROLE audit_job LOGIN PASSWORD '...';
@@ -2944,8 +3178,14 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET, POST | `/api/v1/kyc/investor-profile` | client: the investor profile (current version, history, the chain check, guidance by asset class); POST answers the five questions (201 a new version, 200 the same answers; verified clients) |
 | GET, POST | `/api/v1/kyc/beneficiarios` | client: the legal beneficiaries on record, their versions and the chain check; POST saves the whole designation on top of `version_base` (201; 409 if another session saved first; 403 `STEP_UP_REQUERIDO` without a step-up window) |
 | POST | `/api/v1/kyc/webhook` | biometric provider (HMAC signature `X-Kyc-Firma`) |
+| GET, POST | `/api/v1/kyc/empresa` | company (persona moral): its record (RFC, razón social, acta constitutiva, folio mercantil, legal representative); POST captures it (201) or corrects it (200), and a correction goes back to the KYC desk |
+| GET, POST | `/api/v1/empresa/usuarios` | a company: its record's state and its treasury roles; POST invites a registered individual as `ADMIN_TESORERIA`, `OPERADOR_PAGOS` or `AUDITOR_EXTERNO` (step-up window; verified companies). An individual: its invitations and roles |
+| POST | `/api/v1/empresa/usuarios/{id}/aceptar`, `/rechazar` | the invited individual, from their own session (accepting needs a verified KYC) |
+| POST | `/api/v1/empresa/usuarios/{id}/revocar` | the company, with a step-up window: revokes a role (never the legal representative's) |
 | GET | `/api/v1/operaciones/kyc/pendientes` | operator: files awaiting human review |
 | GET | `/api/v1/operaciones/kyc/{cliente_id}` | operator: the file for the decision (declared identity, declarations, provider results, thresholds, history); no compliance determination |
+| GET | `/api/v1/operaciones/kyc/empresas/pendientes`, `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: company records awaiting the KYC desk, and one case (the record, the representative and their KYC, the roles, warnings) |
+| POST | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: `VERIFICADA` or `RECHAZADA` with a reason the company reads (422 `KYC_MOTIVO` if it is not neutral), on the submission reviewed (409 `KYC_DICTAMEN_DESACTUALIZADO`); verifying needs the representative's acceptance and KYC |
 | POST | `/api/v1/operaciones/kyc/{cliente_id}` | operator: verify (the submission reviewed: 409 `KYC_DICTAMEN_DESACTUALIZADO` if another came) / reject (with a reason the client reads: 422 `KYC_MOTIVO` if it is not neutral) / reopen, risk level (not lowered while the client is under AML review); answers the client projection, without risk fields; an empty dictamen is 400 |
 | GET | `/api/v1/tablero` | client: vault + investment + live reserve |
 | GET | `/api/v1/vault` | client: Sovereign Vault snapshot (balance, reserve proof, holdings) |
@@ -2978,21 +3218,28 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/wealth/activity?category=&limit=&cursor=` | client: every money movement of its vault, newest first, with its SPEI, order or contract, and the totals by category of the same snapshot |
 | GET | `/api/v1/wealth/fx/quote` | client: a USD/MXN quote of its own: the mid, bid and ask, the spread per side and when it expires (`FxQuote`); moves no money |
 | POST | `/api/v1/wealth/fx/convert` | client, verified: pesos to dollars or back at that quote, to the cent, only for the credit it saw (201 `FxReceipt` with both ledger entries; 200 for a repeated key) |
+| GET | `/api/v1/wealth/gold/pay-spei/preview?quote_id=&amount=` | client: what paying that amount with gold would sell, the excess left in pesos, and the SAT disposition (proceeds, weighted-average cost basis, nominal result); writes nothing |
+| POST | `/api/v1/wealth/gold/pay-spei` | client with a step-up window: pays MXN by SPEI with allocated gold, in one transaction (the sale, its tax lot, the withdrawal and the SPEI order) to a linked account, or a third party when `SPEI_TRANSFERENCIAS_TERCEROS=true` (201 `GoldSpeiPaymentReceipt`; 200 for a repeated key) |
 | GET | `/api/v1/wealth/notifications?category=&limit=&cursor=` | client: its notifications of the last 90 days, newest first, with the unread counts of the same snapshot |
 | POST | `/api/v1/wealth/notifications/read` | client: marks one notification (`{"id": …}`) or all (`{}`) as read; answers with the updated counts |
 | GET | `/api/v1/ifpe/cuenta`, `/api/v1/ifpe/movimientos` | client |
 | POST | `/api/v1/ifpe/transferencias` | client with a step-up window: internal transfer |
 | POST | `/api/v1/ifpe/retiros` | client with a step-up window: withdrawal to own external CLABE (an outgoing SPEI), which must be a linked account |
 | POST | `/api/v1/ifpe/depositos/simulados` | client with verified KYC, `MODO_DEMO` only |
+| GET | `/api/v1/ifpe/oro/cuenta`, `/api/v1/ifpe/oro/movimientos?limit=&before=` | client: its allocated gold (milligrams, value at the mid, fineness, price, custody fee) and its gold ledger entries |
+| GET | `/api/v1/ifpe/oro/cotizacion` | client: a gold quote of its own (`GoldQuote`: mid, bid, ask per gram, spread, expiry); moves nothing; 503 `ORO_NO_DISPONIBLE` for a simulated price outside `MODO_DEMO` |
+| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw (201 `GoldReceipt`; 200 for a repeated key) |
+| POST | `/api/v1/ifpe/oro/transferencias` | client with a step-up window: gold milligrams to another client's vault (by its CLABE), with no fee |
 | GET | `/api/v1/sofom/tasas` | public: terms and rates |
 | GET | `/api/v1/sofom/posicion` | client |
 | POST | `/api/v1/sofom/mutuos` | client: **IFPE -> SOFOM bridge** (the receipt projects the ISR at maturity and the net interest) |
 | POST | `/api/v1/sofom/mutuos/{id}/liquidar` | owning client or operator (on maturity): the vault receives principal + interest − the ISR withheld (422 `ISR_TASA_NO_PUBLICADA` while a year of the term has no rate) |
 | GET | `/api/v1/reserva/estado`, `/api/v1/reserva/cortes/ultimo` | public |
-| GET | `/api/v1/reserva/cortes?antes=&limite=`, `/api/v1/reserva/cortes/{id}` | public: history of published anchors (root, totals, ledger and market anchors, asset roots) |
-| GET | `/api/v1/reserva/prueba` | client: inclusion proofs for their account: the cash leaf with its breakdown, each open position in its asset's tree, and its dollars in the USD tree |
-| POST | `/api/v1/reserva/verificar` | public: verify a proof, positions and dollar balances included, against the published roots |
-| GET | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas}` | operator / auditor |
+| GET | `/api/v1/reserva/cortes?antes=&limite=`, `/api/v1/reserva/cortes/{id}` | public: history of published anchors (root, totals, ledger and market anchors, asset roots, the gold tree) |
+| GET | `/api/v1/reserva/cortes/{id}/lingotes` | public: the bars in custody at that cut, by trust (serial, refiner, fineness, fine weight, folio; no vault location), the inventory hash and each fiduciary's latest attestation |
+| GET | `/api/v1/reserva/prueba` | client: inclusion proofs for their account: the cash leaf with its breakdown, each open position in its asset's tree, its dollars in the USD tree and its gold in the gold tree |
+| POST | `/api/v1/reserva/verificar` | public: verify a proof, positions, dollar and gold balances included, against the published roots |
+| GET | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas,oro}` | operator / auditor |
 | POST | `/api/v1/operaciones/depositos` | operator: manual entry of an incoming SPEI (5-digit `banco_emisor`, `fecha_operacion`, `clave_rastreo`); same path and same identity as the webhook, so a payment entered by hand and notified by the provider is credited once |
 | POST | `/api/v1/operaciones/creditos`, `.../{id}/pagos`, `.../{id}/castigo` | operator: loans, collections, write-offs (losses absorbed by SOFOM capital) |
 | GET | `/api/v1/operaciones/isr` | operator: the ISR withheld from mutuum interest, paid to the SAT and still owed, by month |
@@ -3014,8 +3261,9 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 
 Full table in `backend/src/routes/mod.rs`.
 
-**Roles.** `CLIENTE` (own account), `OPERADOR` (back office: SPEI entries,
-holds, KYC review, loans, SPEI clarifications; the operations console;
+**Roles.** `CLIENTE` (own account; a persona física or a persona moral),
+`OPERADOR` (back office: SPEI entries, holds, KYC review, company records,
+loans, SPEI clarifications; the operations console;
 **no AML access**), `AUDITOR` (Proof of Reserve and
 ledger audit; read-only on `/api/v1/aml`) and `CUMPLIMIENTO` (compliance
 officer: the AML/PLD console under `/api/v1/aml`). Unfreezing a client,
