@@ -89,4 +89,5 @@ let bad = 0;
   const s = await scan("zkdeco_oracle", "build/zkdeco_oracle/zkdeco_oracle", inp); bad += s.real + s.unconstrained;
 }
 console.log(`\nnon-benign single-wire freedoms or unconstrained wires: ${bad}`);
-process.exit(0);
+// A gate (CI runs it): any such wire is a candidate soundness bug until it is explained and classified above.
+process.exit(bad === 0 ? 0 : 1);

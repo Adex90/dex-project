@@ -42,11 +42,19 @@ npm ci
 CIRCOM=/path/to/circom npm run compile          # needs circom >= 2.1.9; `node scripts/compile.mjs <name>` for one target
 npm test                                        # joinsplit, zkdeco and batch (N=4) witness suites
 npm run scan                                    # exact under-constraint scan of the compiled circuits
+CIRCOM=/path/to/circom scripts/mutate-batch.sh  # batch_swap mutation tests (about a minute)
 PTAU_POWER=15 node scripts/setup-dev.mjs joinsplit zkdeco_oracle batch_swap_n4   # DEV ONLY keys
 node scripts/gen-fixtures.mjs                    # JoinSplit + oracle fixtures
 node scripts/gen-golden.mjs                      # golden vectors for the Go Automator
 AUTOMATOR_BIN=… node scripts/gen-batch-fixtures.mjs   # end-to-end batch: JS users + Go Automator + real proofs
 ```
+
+CI (`.github/workflows/ci.yml`, job `circuits`) runs all of it but the setup and the generators on every pull request
+and push to `main`. It uses circom 2.1.9 pinned by SHA-256 and compiles every target. It requires the witness generators
+committed beside the provers (`frontend/public/zk/`, `oracle/zk/`, `bots/automator/zk/`) to equal this source's compile
+output byte for byte, so a circuit change must come with new artifacts, keys, verifiers and fixtures. Then it runs the
+witness suites, the scan and the mutation tests. The scan exits 1 on any freedom it does not classify as benign, and
+the mutation script exits 1 if a mutation survives, no longer applies or does not compile.
 
 ## ⚠ Trusted setup
 `setup-dev.mjs` is a **single-party local setup**: whoever ran it holds the toxic waste and can forge

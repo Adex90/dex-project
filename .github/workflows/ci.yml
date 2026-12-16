@@ -79,6 +79,12 @@ env:
   FOUNDRY_VERSION: v1.7.1
   FORGE_STD_VERSION: v1.9.4
   FORGE_STD_SRC_SHA256: 6796bb6e13e5fe07ebc0f8f3e31f92c7d96cf226a428cd9e381cbf0ede15b14d
+  # circom for the circuits job: the GitHub release binary, SHA-256 of the file. iden3 publishes no checksums; this
+  # binary and a build from the v2.1.9 tag (commit 2eaaa6dface934356972b34cab64b25d382e59de) compile every circuit
+  # to byte-identical r1cs, sym and wasm files, and the wasm files equal the witness generators committed beside the
+  # provers (the job re-checks that last part on every run).
+  CIRCOM_VERSION: v2.1.9
+  CIRCOM_SHA256: e5575829252d763b7818049df9de2ef9304df834697de77fa63ce7babc23c967
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -779,6 +785,212 @@ jobs:
         run: go test -count=1 ./...
 
   # ---------------------------------------------------------------------------
+  # The StrawberrySwap wallet (strawberryswap/frontend) on its own: the manifest that pins the proving artifacts into
+  # the bundle (it must be what scripts/prepare-zk.mjs derives from public/zk/), typecheck, the UI unit tests, the ZK
+  # engine against the circuits' and the Automator's golden vectors, and real Groth16 proofs from the browser engine
+  # with the committed join-split key, each verified against its verification key.
+  swap-wallet:
+    name: Swap wallet (artifact manifest, typecheck, unit tests, ZK engine, real proofs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: strawberryswap/frontend
+    env:
+      # Missing proving artifacts fail prepare:zk and test:zk:proofs instead of being skipped.
+      REQUIRE_ZK: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: strawberryswap/frontend/package-lock.json
+
+      - name: Install dependencies
+        id: deps
+        run: npm ci --no-audit --no-fund
+
+      # Each check below needs only the dependencies, so one failure does not hide the others' results.
+      - name: The committed manifest pins public/zk/ (scripts/prepare-zk.mjs)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: |
+          npm run prepare:zk
+          if ! git diff --exit-code -- src/zk/manifest.generated.json; then
+            echo "::error::src/zk/manifest.generated.json does not pin the files in public/zk/: run npm run prepare:zk and commit it"
+            exit 1
+          fi
+
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run typecheck
+
+      - name: Unit tests (test:unit)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run test:unit
+
+      - name: ZK engine against the golden vectors (test:zk)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run test:zk
+
+      - name: Real proofs with the committed join-split key (test:zk:proofs)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run test:zk:proofs
+
+  # ---------------------------------------------------------------------------
+  # The circuits (strawberryswap/circuits, circom): every target compiles; the witness generators committed beside
+  # the provers are byte for byte what this source compiles to, so a circuit change cannot ship without new
+  # artifacts (and keys, verifiers and fixtures with them); the adversarial witness suites; the exact single-wire
+  # under-constraint scan; and the batch circuit's mutation tests, every one of which must be caught.
+  circuits:
+    name: Circuits (circom; compile, artifact drift, witness tests, under-constraint scan, mutations)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: strawberryswap/circuits
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: strawberryswap/circuits/package-lock.json
+
+      - name: Install circom ${{ env.CIRCOM_VERSION }}
+        run: |
+          bin="${RUNNER_TEMP}/bin"
+          mkdir -p "${bin}"
+          cd "${RUNNER_TEMP}"
+          curl -fsSL --retry 3 -o circom-linux-amd64 "https://github.com/iden3/circom/releases/download/${CIRCOM_VERSION}/circom-linux-amd64"
+          echo "${CIRCOM_SHA256}  circom-linux-amd64" | sha256sum --check --strict -
+          install -m 0755 circom-linux-amd64 "${bin}/circom"
+          echo "${bin}" >> "$GITHUB_PATH"
+          "${bin}/circom" --version
+
+      - name: npm ci (circomlib, snarkjs)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Compile every target (joinsplit, zkdeco_oracle, batch_swap N = 2, 4, 8, 16)
+        id: compile
+        run: node scripts/compile.mjs
+
+      # The checks below each need only the compiled circuits: one failure does not hide the others.
+      - name: The committed witness generators are what this source compiles to
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          status=0
+          while read -r built committed; do
+            if cmp -s "${built}" "${committed}"; then
+              echo "ok  ${committed}"
+            else
+              echo "::error::${committed} is not what circuits/ compiles to (${built}): regenerate the artifacts, keys, verifiers and fixtures together"
+              status=1
+            fi
+          done <<'EOF'
+          build/joinsplit/joinsplit_js/joinsplit.wasm ../frontend/public/zk/joinsplit.wasm
+          build/zkdeco_oracle/zkdeco_oracle_js/zkdeco_oracle.wasm ../oracle/zk/zkdeco_oracle.wasm
+          build/batch_swap_n4/main_n4_js/main_n4.wasm ../bots/automator/zk/main_n4.wasm
+          EOF
+          exit "${status}"
+
+      - name: Witness tests (joinsplit, zkdeco_oracle, batch_swap N = 4)
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: npm test
+
+      - name: Under-constraint scan (exact, single wire, over the compiled R1CS)
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: npm run scan
+
+      - name: Mutation tests (batch_swap; every mutation must be caught)
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: scripts/mutate-batch.sh
+
+  # ---------------------------------------------------------------------------
+  # StrawberrySwap in a real browser (strawberryswap/e2e/run.mjs): anvil with the real contracts
+  # (script/DeployLocal.s.sol: DarkPool with Poseidon and the dev-key Groth16 verifiers), the static site in Chromium
+  # with a mock EIP-1193 wallet, and the Go Automator proving with its committed batch key. The browser proves a deposit
+  # and a swap intent in its Web Worker, the Automator proves and settles the batch, and the wallet recovers the output
+  # note and withdraws it. Then every request the page made is checked: three local hosts only, one intent opening to
+  # the relay and nothing else, and the key-derivation signature never left the page.
+  swap-e2e:
+    name: StrawberrySwap end to end (anvil, Go Automator, Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Foundry ${{ env.FOUNDRY_VERSION }}
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - name: Fetch forge-std ${{ env.FORGE_STD_VERSION }} and check its source tree
+        working-directory: strawberryswap/contracts
+        run: |
+          git clone --quiet --depth 1 --branch "$FORGE_STD_VERSION" https://github.com/foundry-rs/forge-std.git lib/forge-std
+          got=$(cd lib/forge-std && find src -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
+          if [ "$got" != "$FORGE_STD_SRC_SHA256" ]; then
+            echo "::error::forge-std $FORGE_STD_VERSION src/ tree is $got, expected $FORGE_STD_SRC_SHA256"
+            exit 1
+          fi
+
+      # Installs solc 0.8.26 and compiles: the e2e's own deployment script then runs offline.
+      - name: forge build
+        working-directory: strawberryswap/contracts
+        run: forge build
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: strawberryswap/bots/automator/go.mod
+          cache-dependency-path: strawberryswap/bots/automator/go.sum
+
+      - name: Build the Automator
+        working-directory: strawberryswap/bots/automator
+        run: |
+          go build -o "${RUNNER_TEMP}/automator" ./cmd/automator
+          echo "AUTOMATOR_BIN=${RUNNER_TEMP}/automator" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            strawberryswap/frontend/package-lock.json
+            strawberryswap/circuits/package-lock.json
+            .github/e2e-tools/package-lock.json
+
+      - name: npm ci (the site)
+        working-directory: strawberryswap/frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: npm ci (circuits; snarkjs for the Automator's prover)
+        working-directory: strawberryswap/circuits
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install Playwright (pinned in .github/e2e-tools) and Chromium
+        # e2e/run.mjs loads "playwright" with createRequire, which honours NODE_PATH (the same setup as the e2e job).
+        run: |
+          tools="${GITHUB_WORKSPACE}/.github/e2e-tools"
+          npm ci --prefix "${tools}" --no-audit --no-fund
+          echo "NODE_PATH=${tools}/node_modules" >> "$GITHUB_ENV"
+          "${tools}/node_modules/.bin/playwright" --version
+          "${tools}/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: End to end (deposit, private swap settled by the Automator, withdrawal, privacy checks)
+        working-directory: strawberryswap
+        timeout-minutes: 15
+        run: node e2e/run.mjs
+
+  # ---------------------------------------------------------------------------
   sql-suites:
     name: SQL suite ${{ matrix.suite }}
     runs-on: ubuntu-24.04
@@ -1331,11 +1543,11 @@ jobs:
           "${bin}/shellcheck" --version
           "${bin}/actionlint" -version
 
-      - name: ShellCheck (scripts/*.sh, frontend/e2e/*.sh, StrawberrySwap's ops and deployment scripts)
+      - name: ShellCheck (scripts/*.sh, frontend/e2e/*.sh, StrawberrySwap's ops, deployment and circuit scripts)
         if: ${{ !cancelled() && steps.linters.outcome == 'success' }}
         run: |
           shopt -s nullglob
-          files=(scripts/*.sh frontend/e2e/*.sh strawberryswap/ops/*/*.sh strawberryswap/contracts/script/*.sh)
+          files=(scripts/*.sh frontend/e2e/*.sh strawberryswap/ops/*/*.sh strawberryswap/contracts/script/*.sh strawberryswap/circuits/scripts/*.sh)
           if [ "${#files[@]}" -eq 0 ]; then
             echo "::warning::no shell scripts found"
             exit 0
@@ -1355,7 +1567,7 @@ jobs:
   ci-ok:
     name: CI result
     if: ${{ always() }}
-    needs: [frontend, backend, contracts, testnet-release, soak-harness, hft-engine, threshold-signer, oracle, system-e2e, automator, sql-suites, e2e, docker, iac-and-scripts]
+    needs: [frontend, backend, contracts, testnet-release, soak-harness, hft-engine, threshold-signer, oracle, system-e2e, automator, swap-wallet, circuits, swap-e2e, sql-suites, e2e, docker, iac-and-scripts]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

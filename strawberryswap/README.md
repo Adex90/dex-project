@@ -162,9 +162,11 @@ gas at N=4, dominated by on-chain Merkle insertions (SNARK verification is 297k)
 | 27 | `docs/CLIENT_SIDE_PROVING.md` | — |
 
 ```bash
-cd frontend && npm ci && npm run test:zk && npm run test:zk:proofs   # needs circuits/build (see circuits/README)
+cd frontend && npm ci && npm run test:zk && npm run test:zk:proofs   # real proofs with the committed dev keys (public/zk)
 cd e2e && AUTOMATOR_BIN=… SOLC=… node run.mjs                         # full stack, real browser
 ```
+CI runs both on every pull request and push to `main` (`.github/workflows/ci.yml`: jobs `swap-wallet` and `swap-e2e`),
+with the circuits' own suites (job `circuits`; see `circuits/README.md`).
 
 ## Phase 8 — adversarial audit and remediation
 

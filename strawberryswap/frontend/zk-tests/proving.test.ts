@@ -1,5 +1,8 @@
 // REAL proofs: the browser engine drives snarkjs with the actual joinsplit wasm/zkey and every proof is verified
-// against the actual verification key. Skipped (loudly) if the circuit artifacts have not been built.
+// against the actual verification key. The artifacts come from the same place as the site's (scripts/prepare-zk.mjs):
+// a fresh build in circuits/build/joinsplit (`npm run compile && npm run setup:dev` in circuits/) if there is one,
+// else the ones committed in public/zk/, which match the testnet's join-split verifier. Skipped (loudly) if neither,
+// unless REQUIRE_ZK is set (CI), which makes missing artifacts a failure instead.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { after, test } from "node:test";
@@ -12,12 +15,22 @@ import { buildJoinSplitWitness } from "../src/zk/joinsplit";
 import { makeNote, swapOutputCommitment } from "../src/zk/notes";
 import { NoteTree } from "../src/zk/tree";
 
-const dir = new URL("../../circuits/build/joinsplit/", import.meta.url);
-const wasm = new URL("joinsplit_js/joinsplit.wasm", dir).pathname;
-const zkey = new URL("joinsplit.zkey", dir).pathname;
-const vkeyPath = new URL("joinsplit.vkey.json", dir).pathname;
-const have = existsSync(wasm) && existsSync(zkey) && existsSync(vkeyPath);
-if (!have) console.warn("SKIPPED: circuits/build/joinsplit artifacts missing (run `npm run compile && npm run setup:dev` in circuits/)");
+const artifacts = (dir: URL, wasmPath: string) => ({
+  wasm: new URL(wasmPath, dir).pathname,
+  zkey: new URL("joinsplit.zkey", dir).pathname,
+  vkeyPath: new URL("joinsplit.vkey.json", dir).pathname,
+});
+const complete = (a: ReturnType<typeof artifacts>) => existsSync(a.wasm) && existsSync(a.zkey) && existsSync(a.vkeyPath);
+const built = artifacts(new URL("../../circuits/build/joinsplit/", import.meta.url), "joinsplit_js/joinsplit.wasm");
+const committed = artifacts(new URL("../public/zk/", import.meta.url), "joinsplit.wasm");
+const chosen = complete(built) ? built : complete(committed) ? committed : null;
+const have = chosen !== null;
+const { wasm, zkey, vkeyPath } = chosen ?? built;
+if (!have) {
+  const msg = "no join-split artifacts in circuits/build/joinsplit or public/zk (run `npm run compile && npm run setup:dev` in circuits/)";
+  if (process.env.REQUIRE_ZK) throw new Error(msg);
+  console.warn(`SKIPPED: ${msg}`);
+}
 
 class NodeProver implements Groth16Prover {
   readonly verified: { pub: string[]; ok: boolean }[] = [];
