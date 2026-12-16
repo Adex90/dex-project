@@ -1,0 +1,6 @@
+# Proving artifacts are pinned byte for byte: by SHA-256 in frontend/src/zk/manifest.generated.json (compiled into the
+# site's bundle) and in the SHA256SUMS files, and by the dev verifiers they match. Line-ending conversion on checkout
+# (core.autocrlf) would change the JSON files' bytes and break those pins, so these paths are never converted.
+frontend/public/zk/** -text
+bots/automator/zk/** -text
+oracle/zk/** -text

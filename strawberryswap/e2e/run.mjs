@@ -5,7 +5,10 @@
 //                                                   ◄─ output note recovered, withdrawn ─
 //
 // Needs: anvil/forge/cast, solc 0.8.26 (set SOLC), the Go binary (AUTOMATOR_BIN), Node + playwright (PLAYWRIGHT_MODULE),
-// and the circuit artifacts built in circuits/build (joinsplit + batch_swap_n4 dev keys).
+// and snarkjs in circuits/node_modules. The proving artifacts are the committed dev keys, which match the verifiers
+// script/DeployLocal.s.sol deploys: the batch prover's in bots/automator/zk (override with BATCH_WASM and BATCH_ZKEY,
+// e.g. circuits/build/batch_swap_n4 after a fresh setup, with its verifier), the browser's join-split key in
+// frontend/public/zk (scripts/prepare-zk.mjs prefers circuits/build/joinsplit when that holds a complete set).
 import { spawn, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -87,7 +90,7 @@ async function main() {
     listen: "127.0.0.1:8787", rpcUrl: RPC, signerUrl: "http://127.0.0.1:8788", chainId: 31337, pool: addr.POOL, deployBlock: Number(startBlock),
     batchSize: 4, minSwaps: 1, intervalSeconds: 15, jitterSeconds: 0, gasLimit: 6_000_000,
     snarkjs: join(root, "circuits/node_modules/.bin/snarkjs"),
-    wasm: join(root, "circuits/build/batch_swap_n4/main_n4_js/main_n4.wasm"), zkey: join(root, "circuits/build/batch_swap_n4/batch_swap_n4.zkey"),
+    wasm: env.BATCH_WASM ?? join(root, "bots/automator/zk/main_n4.wasm"), zkey: env.BATCH_ZKEY ?? join(root, "bots/automator/zk/batch_swap_n4.zkey"),
     proverTmpDir: "/tmp", devAllowDirectEgress: true, // no Tor in CI; production refuses to start without it
   };
   mkdirSync(join(here, "build"), { recursive: true });
