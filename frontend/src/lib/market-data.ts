@@ -32,7 +32,7 @@ import type { DecimalString, Holding } from "../types/vault.ts";
 const TICKER_RE = /^[A-Z][A-Z0-9]{0,11}$/;
 /** A year of history is about 600 points; anything far beyond that is not a quote. */
 const MAX_HISTORY = 5_000;
-/** Far more assets than the bank lists; anything beyond that is not a catalog. */
+/** Far more assets than the vault lists; anything beyond that is not a catalog. */
 const MAX_CATALOG = 1_000;
 const SIDES: readonly OrderSide[] = ["buy", "sell"];
 const SOURCES = ["simulated", "oracle"] as const;

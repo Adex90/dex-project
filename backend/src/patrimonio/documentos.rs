@@ -227,6 +227,10 @@ pub enum TipoAsiento {
     FxToUsd,
     /// Dólares convertidos a pesos.
     FxToMxn,
+    /// Pesos convertidos a oro asignado (migración 0036).
+    GoldBuy,
+    /// Oro asignado convertido a pesos (también el que paga un SPEI).
+    GoldSell,
 }
 
 impl TipoAsiento {
@@ -243,6 +247,8 @@ impl TipoAsiento {
             TipoAsiento::MarketSell => "market_sell",
             TipoAsiento::FxToUsd => "fx_to_usd",
             TipoAsiento::FxToMxn => "fx_to_mxn",
+            TipoAsiento::GoldBuy => "gold_buy",
+            TipoAsiento::GoldSell => "gold_sell",
         }
     }
 }
@@ -262,6 +268,8 @@ pub(crate) fn asiento(m: &Movimiento, cuenta: Uuid) -> Option<(TipoAsiento, Deci
         "VENTA_MERCADO" => Some((TipoAsiento::MarketSell, m.monto)),
         "COMPRA_DIVISAS" => Some((TipoAsiento::FxToUsd, -m.monto)),
         "VENTA_DIVISAS" => Some((TipoAsiento::FxToMxn, m.monto)),
+        "COMPRA_ORO" => Some((TipoAsiento::GoldBuy, -m.monto)),
+        "VENTA_ORO" => Some((TipoAsiento::GoldSell, m.monto)),
         _ => None,
     }
 }
@@ -923,6 +931,15 @@ mod pruebas {
         assert_eq!(
             efecto(mov("VENTA_DIVISAS", "367.89", None, Some(yo))),
             Some((TipoAsiento::FxToMxn, "367.89".into()))
+        );
+        // Oro asignado (0036): los pesos que salen o entran.
+        assert_eq!(
+            efecto(mov("COMPRA_ORO", "2361.75", Some(yo), None)),
+            Some((TipoAsiento::GoldBuy, "-2361.75".into()))
+        );
+        assert_eq!(
+            efecto(mov("VENTA_ORO", "1169.12", None, Some(yo))),
+            Some((TipoAsiento::GoldSell, "1169.12".into()))
         );
         for interno in ["RETENCION", "LIBERACION_RETENCION", "COMPROMISO_ORDEN", "LIBERACION_ORDEN"] {
             assert_eq!(efecto(mov(interno, "10", Some(yo), Some(yo))), None, "{interno}");

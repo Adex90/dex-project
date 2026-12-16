@@ -245,7 +245,7 @@ export function passkeyErrorMessage(error: unknown): string | null {
     case "InvalidStateError":
       return "This device already has a passkey for your account.";
     case "SecurityError":
-      return "Passkeys are not available at this address. Open the bank from its usual address and try again.";
+      return "Passkeys are not available at this address. Open Synthetic Capital from its usual address and try again.";
     case "NotSupportedError":
       return "This device cannot create a passkey with the protections we require (a fingerprint, face or PIN).";
     default:

@@ -19,10 +19,18 @@ path = "src/main.rs"
 axum = { version = "0.8", features = ["macros", "ws"] }
 # Servidor HTTP/1.1 propio (en vez de axum::serve) para fijar tiempos máximos
 # de cabeceras, tope de conexiones y apagado con plazo.
-hyper = { version = "1", features = ["server", "http1"] }
+hyper = { version = "1", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
+http-body-util = "0.1"
+bytes = "1"
 tower-http = { version = "0.6", features = ["cors", "trace", "timeout"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "net"] }
+# Cliente HTTPS saliente (src/https.rs: STP con mTLS y el proveedor de correo):
+# rustls con ring (ni OpenSSL ni aws-lc) y las raíces de Mozilla en el binario
+# (la imagen distroless no trae almacén de certificados).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "1"
 
 # Base de datos
 sqlx = { version = "0.8", default-features = false, features = [
@@ -66,6 +74,12 @@ pdf-writer = "0.15"
 ring = "0.17"
 # Secretos descifrados que se borran de la memoria al soltarlos.
 zeroize = "1"
+# La llave privada de STP: PKCS#8 cifrado (PBES2: PBKDF2 con AES o 3DES, como
+# la entrega STP). Se descifra al arrancar; ring firma con ella. sha1-insecure:
+# las llaves de STP (y las exportadas de un .p12) derivan la clave con
+# PBKDF2-HMAC-SHA1; las colisiones de SHA-1 no afectan a HMAC ni a PBKDF2, y
+# sha1 ya está en el árbol (WebSocket).
+pkcs8 = { version = "0.10", features = ["encryption", "3des", "sha1-insecure", "pem", "std"] }
 
 # Serialización y utilidades
 serde = { version = "1", features = ["derive"] }
@@ -88,7 +102,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
-http-body-util = "0.1"
 # Cliente WebSocket de las pruebas de la bóveda (la misma versión que usa axum).
 tokio-tungstenite = "0.29"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }

@@ -31,7 +31,7 @@ const UNREADABLE_RECEIPT =
 const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
 
 /*
- * Account: the wealth and banking dashboard, around the IFPE sight account.
+ * Account: the wealth and treasury dashboard, around the IFPE sight account.
  *
  * - Cash & Yield (components/wealth/cash-yield-section.tsx): the uninvested
  *   cash and the Sovereign Yield counter, live. A preview: nothing is paid.

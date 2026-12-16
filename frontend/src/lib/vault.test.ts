@@ -29,6 +29,9 @@ function snapshot(): VaultSnapshot {
       usd_cash: "0",
       usd_cash_mxn: "0",
       usd_mxn_rate: "18.4500",
+      gold_mg: "0.000",
+      gold_mxn: "0.00",
+      gold_price_per_gram: "2350.0000",
     },
     reserve_proof: { status: "verified", zk_root_hash: ROOT },
     holdings: [
@@ -189,6 +192,28 @@ test("dollars (0030): absent means none and no rate, present must be sound", () 
     null,
   );
   for (const mal of [{ usd_cash: "-1" }, { usd_cash_mxn: 5 }, { usd_mxn_rate: "0" }, { usd_mxn_rate: "rate" }]) {
+    assert.equal(
+      parseVaultSnapshot({ ...snapshot(), balance: { ...snapshot().balance, ...mal } }),
+      null,
+      JSON.stringify(mal),
+    );
+  }
+});
+
+test("gold (0036): absent means none and no price, present must be sound", () => {
+  // A backend before 0036 sends no gold.
+  const antiguo: Record<string, unknown> = { ...snapshot(), balance: { ...snapshot().balance } };
+  for (const k of ["gold_mg", "gold_mxn", "gold_price_per_gram"]) delete (antiguo.balance as Record<string, unknown>)[k];
+  assert.deepEqual(parseVaultSnapshot(antiguo)?.balance, {
+    ...snapshot().balance,
+    gold_mg: "0",
+    gold_mxn: "0",
+    gold_price_per_gram: null,
+  });
+  // 423.414 mg at 2350 MXN a gram are 995.02 MXN, rounded down.
+  const con = { ...snapshot(), balance: { ...snapshot().balance, gold_mg: "423.414", gold_mxn: "995.02" } };
+  assert.deepEqual(parseVaultSnapshot(con), con);
+  for (const mal of [{ gold_mg: "-1" }, { gold_mxn: 5 }, { gold_price_per_gram: "0" }, { gold_price_per_gram: "x" }]) {
     assert.equal(
       parseVaultSnapshot({ ...snapshot(), balance: { ...snapshot().balance, ...mal } }),
       null,

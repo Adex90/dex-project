@@ -237,6 +237,9 @@ async fn una_compra_limite_compromete_su_efectivo_y_espera(pool: PgPool) {
             "usd_cash": "0.00000000",
             "usd_cash_mxn": "0.00000000",
             "usd_mxn_rate": "18.4500",
+            "gold_mg": "0.000",
+            "gold_mxn": "0.00000000",
+            "gold_price_per_gram": "2350.0000",
         })
     );
     // La lista de pendientes la trae tal cual.

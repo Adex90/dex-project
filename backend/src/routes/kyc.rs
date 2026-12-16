@@ -10,6 +10,8 @@
 //! | POST | `/kyc/beneficiarios` | cliente verificado, con verificación reforzada (0022): guarda una versión nueva, completa (0020) |
 //! | GET  | `/kyc/investor-profile` | cliente: perfil de inversionista vigente, historial, cadena comprobada y guía por clase de activo (0029) |
 //! | POST | `/kyc/investor-profile` | cliente verificado: responde el cuestionario; 201 con una versión nueva, 200 si son las mismas respuestas |
+//! | GET  | `/kyc/empresa` | persona moral: el expediente de su empresa (0036), su estado y su representante legal |
+//! | POST | `/kyc/empresa` | persona moral: captura (201) o corrige (200) el expediente; vuelve a la fila de revisión de la mesa de KYC |
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -28,6 +30,7 @@ use crate::{
         self,
         beneficiarios::{self, Autor, SolicitudDesignacion, VistaBeneficiarios},
         biometria,
+        empresa::{self, DatosEmpresa, VistaEmpresa},
         expediente::{self, DatosGuardados, DatosPersonales, OrigenEnvio, SolicitudVerificacion, VistaExpediente},
         perfil_inversionista::{self, Respuestas, VistaPerfil},
         verificacion::{self, ResultadoVerificacion},
@@ -61,6 +64,7 @@ pub fn rutas(limites: &Limitadores) -> Router<AppState> {
         .route("/kyc/perfil", post(guardar_perfil))
         .route("/kyc/beneficiarios", get(ver_beneficiarios).post(designar_beneficiarios))
         .route("/kyc/investor-profile", get(ver_perfil_inversionista).post(responder_perfil_inversionista))
+        .route("/kyc/empresa", get(ver_empresa).post(guardar_empresa))
         .merge(limites::aplicar(verificar, &limites.kyc))
 }
 
@@ -118,6 +122,23 @@ async fn responder_perfil_inversionista(
     let autor = Autor { sesion_id: Some(u.sesion_id), ip: origen.ip, dispositivo: Some(&origen.dispositivo) };
     let r = perfil_inversionista::responder(&e.pool, u.cliente_id, &respuestas, &autor).await?;
     Ok((if r.nueva { StatusCode::CREATED } else { StatusCode::OK }, Json(r.vista)))
+}
+
+/// El expediente de la empresa de la sesión (persona moral, 0036).
+async fn ver_empresa(State(e): State<AppState>, u: Usuario) -> AppResult<Json<VistaEmpresa>> {
+    u.exigir_cliente()?;
+    Ok(Json(empresa::ver(&e.pool, u.cliente_id).await?))
+}
+
+/// Captura (201) o corrige (200) el expediente de la empresa de la sesión.
+async fn guardar_empresa(
+    State(e): State<AppState>,
+    u: Usuario,
+    Json(d): Json<DatosEmpresa>,
+) -> AppResult<(StatusCode, Json<VistaEmpresa>)> {
+    u.exigir_cliente()?;
+    let r = empresa::guardar(&e.pool, u.cliente_id, &d, spei::hoy_cdmx()).await?;
+    Ok((if r.creado { StatusCode::CREATED } else { StatusCode::OK }, Json(r.vista)))
 }
 
 async fn guardar_perfil(

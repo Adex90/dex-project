@@ -15,6 +15,7 @@ import {
   combine,
   expectedPathSides,
   hashCurrencyLeaf,
+  hashGoldLeaf,
   hashLeaf,
   hashPositionLeaf,
   isTicker,
@@ -22,6 +23,7 @@ import {
   sha256Js,
   verifyInclusion,
   verifyCurrencyInclusion,
+  verifyGoldInclusion,
   verifyPositionInclusion,
   type ProofLeaf,
   type ProofPositionLeaf,
@@ -171,7 +173,7 @@ test("tampering is detected", async () => {
   // Right root and total, but a path that does not fit the leaf's claimed position.
   const shape = await verifyInclusion(leaves[0]!, path, ROOT, TOTAL, { shape: { index: 1, leafCount: 3 } });
   assert.ok(shape.rootMatches && shape.totalMatches && shape.shapeMatches === false && !shape.valid);
-  // The bank's own leaf hash is compared too.
+  // The custodian's own leaf hash is compared too.
   const sent = await verifyInclusion({ ...leaves[0]!, hash: "00".repeat(32) }, path, ROOT, TOTAL);
   assert.equal(sent.leafHashMatches, false);
 });
@@ -249,4 +251,35 @@ test("a USD balance hashes to the reference vector (the same in Rust and SQL), i
     "34.03",
   );
   assert.ok(!bad.valid);
+});
+
+test("a gold balance hashes to the reference vector (the same in Rust and SQL), in its own domain", async () => {
+  // tests/db/0036_fideicomiso_oro_y_b2b.sql and backend/src/crypto/merkle.rs check the same bytes: 6,072.329 mg.
+  const LEAF = "13788f034626b2561a2cb69eb584ecdfa76b7f453e1d14dd3d146bec9af1471b";
+  const leaf = { cuenta_id: "1a000000-0000-0000-0000-00000000001a", saldo_mg: "6072.32900000", sal: "07".repeat(32) };
+  for (const engine of ["webcrypto", "js"] as const) {
+    const node = await hashGoldLeaf(leaf, engine);
+    assert.equal(bytesToHex(node.hash), LEAF, engine);
+    assert.equal(node.sum, 607_232_900_000n);
+  }
+  // Neither a cash leaf nor a USD leaf with the same numbers.
+  const cash = await hashLeaf({ cuenta_id: leaf.cuenta_id, saldo: leaf.saldo_mg, sal: leaf.sal });
+  const usd = await hashCurrencyLeaf({ moneda: "USD", cuenta_id: leaf.cuenta_id, saldo: leaf.saldo_mg, sal: leaf.sal });
+  assert.notEqual(bytesToHex(cash.hash), LEAF);
+  assert.notEqual(bytesToHex(usd.hash), LEAF);
+  // A tree of two: the other leaf (0x22 x16, 10^-8 mg, salt 0x01 x32) on the right. Root computed independently.
+  const OTHER = "d63435408aba263c8cfc5d3103240461b3d22db50b5123b3c7450d795fc95802";
+  const ROOT = "4f20f3ffc803a1e64440d1909eef9101ec867b062a6df5274b1f7f3d29356241";
+  const path: ProofStep[] = [{ lado: "DERECHA", hash: OTHER, suma: "0.00000001" }];
+  const shape = { index: 0, leafCount: 2 };
+  const ok = await verifyGoldInclusion({ ...leaf, hash: LEAF }, path, ROOT, "6072.32900001", { shape });
+  assert.ok(ok.valid && ok.leafHashMatches === true && ok.shapeMatches === true);
+  assert.equal(ok.rootSum, "6072.32900001");
+  // A microgram more, or the sibling on the wrong side, and it fails.
+  assert.ok(!(await verifyGoldInclusion({ ...leaf, saldo_mg: "6072.33" }, path, ROOT, "6072.32900001")).valid);
+  const flipped = await verifyGoldInclusion(leaf, [{ ...path[0]!, lado: "IZQUIERDA" }], ROOT, "6072.32900001", {
+    shape,
+  });
+  assert.ok(!flipped.valid && flipped.shapeMatches === false);
+  await assert.rejects(hashGoldLeaf({ ...leaf, saldo_mg: "-1" }), /negative/);
 });

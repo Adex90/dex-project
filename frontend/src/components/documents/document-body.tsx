@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { Clock, ShieldCheck } from "lucide-react";
 
+import { BRAND_DESCRIPTOR } from "@/components/brand";
 import { HashText, Money, truncateHash } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { compareAmounts, formatMoney, isZero } from "@/lib/decimal";
@@ -27,7 +28,7 @@ import type { AccountStatement, FinancialDocument, ReserveSeal, TradeConfirmatio
  *   in full so the paper can be checked against the ledgers by hand.
  *
  * Every figure is the server's, formatted exactly (BigInt decimals): nothing
- * here computes money. The words are a bank's paperwork only: funds on hold
+ * here computes money. The words are a custodian's paperwork only: funds on hold
  * appear in the statement's closing breakdown with the neutral copy.
  */
 
@@ -58,6 +59,7 @@ function Letterhead({ doc }: { doc: FinancialDocument }) {
     <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-synthetic-yellow pb-4">
       <div className="min-w-0 space-y-1">
         <p className="text-[11px] font-bold tracking-[0.3em] text-synthetic-yellow uppercase">Synthetic Capital</p>
+        <p className="text-[10px] tracking-[0.16em] text-muted uppercase">{BRAND_DESCRIPTOR}</p>
         <h3 className="text-xl font-semibold tracking-tight text-ink">
           {confirmation ? "Trade confirmation" : "Account statement"}
         </h3>

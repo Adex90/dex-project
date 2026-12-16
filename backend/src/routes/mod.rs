@@ -35,7 +35,7 @@
 //! | POST | `/api/v1/reserva/verificar` | público |
 //! | GET  | `/api/v1/reserva/prueba` | cliente |
 //! | POST | `/api/v1/reserva/cortes` | operador / auditor |
-//! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas}` | operador / auditor |
+//! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas,oro}` | operador / auditor |
 //! | GET  | `/api/v1/market/assets` | cualquier sesión: el catálogo que hoy se cotiza y se opera |
 //! | GET  | `/api/v1/market/quote/{ticker}` | cualquier sesión: el activo y su historial de precios |
 //! | POST | `/api/v1/market/order` | cliente: orden de mercado (ejecutada al precio vigente), límite o stop (pendiente, con su efectivo o sus títulos comprometidos), o plan de ahorro (`savings_plan`: la misma compra cada semana, quincena o mes; la primera en seguida) |
@@ -62,15 +62,29 @@
 //! | POST | `/api/v1/wealth/spei/disputes` | cliente con KYC verificado: abre una aclaración sobre un SPEI suyo (una activa por SPEI) |
 //! | GET  | `/api/v1/wealth/fx/quote` | cliente: su cotización del USD/MXN (media, compra, venta, diferencial y vigencia); no mueve dinero |
 //! | POST | `/api/v1/wealth/fx/convert` | cliente con KYC verificado: pesos a dólares o de regreso, al centavo, con la cotización y solo por el abono que vio |
+//! | GET  | `/api/v1/ifpe/oro/cuenta` | cliente: su oro asignado en miligramos, su valor a la media, el precio y la comisión de custodia (0036) |
+//! | GET  | `/api/v1/ifpe/oro/movimientos?limit=&before=` | cliente: los movimientos de su cuenta en oro, del más reciente al más viejo |
+//! | GET  | `/api/v1/ifpe/oro/cotizacion` | cliente: su cotización del oro (media, compra, venta por gramo, diferencial y vigencia); no mueve nada |
+//! | POST | `/api/v1/ifpe/oro/convertir` | cliente con KYC verificado: pesos o dólares a oro y de regreso, al µg o al centavo, con la cotización y solo por el abono que vio |
+//! | POST | `/api/v1/ifpe/oro/transferencias` | cliente con verificación reforzada: oro a otro cliente de la bóveda por su CLABE, sin comisión |
 //! | GET  | `/api/v1/kyc/expediente` | cliente: estado, intentos, bloqueo y último resultado |
 //! | POST | `/api/v1/kyc/perfil` | cliente: datos personales y domicilio |
 //! | POST | `/api/v1/kyc/verificar` | cliente: INE + selfie (hasta 12 MB) |
 //! | POST | `/api/v1/kyc/webhook` | proveedor biométrico (firma HMAC `X-Kyc-Firma`) |
+//! | GET  | `/api/v1/kyc/empresa` | persona moral: el expediente de su empresa, su estado y su representante legal (0036) |
+//! | POST | `/api/v1/kyc/empresa` | persona moral: captura (201) o corrige (200) su expediente; vuelve a la fila de revisión |
+//! | GET  | `/api/v1/empresa/usuarios` | cliente: los papeles de su empresa (persona moral) o los suyos en empresas (persona física) |
+//! | POST | `/api/v1/empresa/usuarios` | persona moral verificada, con verificación reforzada: otorga un papel de tesorería a una persona física registrada |
+//! | POST | `/api/v1/empresa/usuarios/{id}/aceptar`, `/rechazar` | persona física: responde a un papel pendiente (aceptar exige su KYC) |
+//! | POST | `/api/v1/empresa/usuarios/{id}/revocar` | persona moral, con verificación reforzada: revoca un papel (no el del representante legal) |
 //! | POST | `/api/v1/operaciones/depositos` | operador (SPEI entrante) |
 //! | POST | `/api/v1/operaciones/retenciones` | operador |
 //! | GET  | `/api/v1/operaciones/kyc/pendientes` | operador |
 //! | GET  | `/api/v1/operaciones/kyc/{cliente_id}` | operador: el expediente para el dictamen (identidad, declaraciones, resultados del proveedor, historial; sin PLD) |
 //! | POST | `/api/v1/operaciones/kyc/{cliente_id}` | operador |
+//! | GET  | `/api/v1/operaciones/kyc/empresas/pendientes` | operador: expedientes de empresa en revisión (0036) |
+//! | GET  | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operador: el expediente de la empresa, su representante legal y sus papeles |
+//! | POST | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operador: VERIFICADA o RECHAZADA (con motivo), sobre el envío revisado |
 //! | GET/POST | `/api/v1/operaciones/creditos` | operador |
 //! | POST | `/api/v1/operaciones/creditos/{id}/pagos` | operador |
 //! | POST | `/api/v1/operaciones/capital` | operador |
@@ -113,12 +127,14 @@ mod aml;
 mod auth;
 mod boveda;
 mod divisas;
+mod empresa;
 mod extraccion;
 mod ifpe;
 mod kyc;
 pub mod limites;
 mod mercado;
 mod operaciones;
+mod oro;
 mod patrimonio;
 mod reserva;
 mod sofom;
@@ -174,7 +190,9 @@ pub fn router(estado: AppState) -> Router {
         .merge(boveda::rutas())
         .merge(mercado::rutas())
         .merge(patrimonio::rutas())
-        .merge(divisas::rutas());
+        .merge(divisas::rutas())
+        .merge(oro::rutas())
+        .merge(empresa::rutas());
     let api = limites::aplicar(api, &por_ip.api)
         .merge(limites::aplicar(spei::webhooks().merge(kyc::webhooks()), &por_ip.webhook));
 
@@ -236,6 +254,21 @@ async fn salud(State(e): State<AppState>) -> (StatusCode, Json<serde_json::Value
 /// (`synthetic-capital salud vivo`).
 async fn vivo() -> Json<serde_json::Value> {
     Json(json!({ "estado": "ok" }))
+}
+
+/// Sin participante liquidador (fuera de `MODO_DEMO` y sin `STP_*`, ver
+/// `AppState::nuevo`) ningún SPEI sale: 503 `SPEI_NO_DISPONIBLE` antes de
+/// tocar dinero, PLD o la verificación reforzada. La misma respuesta para
+/// todos los clientes.
+pub(crate) fn exigir_spei(e: &AppState) -> Result<(), AppError> {
+    if e.pasarela.operativa() {
+        return Ok(());
+    }
+    Err(AppError::peticion(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "SPEI_NO_DISPONIBLE",
+        "los envíos SPEI no están disponibles por ahora; tu dinero sigue en tu bóveda",
+    ))
 }
 
 /// 201 si la operación es nueva, 200 si es una repetición idempotente.

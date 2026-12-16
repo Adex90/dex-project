@@ -22,10 +22,10 @@
 import { fromUnits, toUnits } from "./decimal.ts";
 import type { DecimalString, Holding, VaultBalance } from "../types/vault.ts";
 
-export type AllocationKind = "cash" | "usd" | "holding" | "fixed_term" | "other";
+export type AllocationKind = "cash" | "usd" | "gold" | "holding" | "fixed_term" | "other";
 
 export interface AllocationPart {
-  /** Unique within the allocation: "cash", "usd", the ticker, "fixed-term" or "other". */
+  /** Unique within the allocation: "cash", "usd", "gold", the ticker, "fixed-term" or "other". */
   key: string;
   kind: AllocationKind;
   /** "Cash", "STSLA", "Fixed term", "Other". */
@@ -61,7 +61,9 @@ type Draft = Omit<AllocationPart, "value" | "basisPoints"> & { units: bigint };
 export function allocation(balance: VaultBalance, holdings: readonly Holding[], maxParts = MAX_PARTS): Allocation {
   const invested = toUnits(balance.invested_assets);
   const usd = positive(toUnits(balance.usd_cash_mxn));
-  const cash = positive(toUnits(balance.total_mxn) - invested - usd);
+  // Allocated gold (0036) at the mid price: its own part, never cash.
+  const gold = positive(toUnits(balance.gold_mxn));
+  const cash = positive(toUnits(balance.total_mxn) - invested - usd - gold);
   const held = holdings
     .map((holding) => ({ holding, units: toUnits(holding.total_value) }))
     .filter(({ units }) => units > 0n);
@@ -87,7 +89,7 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
   }
   investments.sort((a, b) => (a.units === b.units ? a.label.localeCompare(b.label) : a.units > b.units ? -1 : 1));
 
-  const room = Math.max(2, maxParts - 1 - (usd > 0n ? 1 : 0));
+  const room = Math.max(2, maxParts - 1 - (usd > 0n ? 1 : 0) - (gold > 0n ? 1 : 0));
   let shown = investments;
   if (investments.length > room) {
     const folded = investments.slice(room - 1);
@@ -119,6 +121,18 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
       : []),
     ...(usd > 0n
       ? [{ key: "usd", kind: "usd" as const, label: "USD", detail: "Dollars at the mid rate", units: usd, tickers: [] }]
+      : []),
+    ...(gold > 0n
+      ? [
+          {
+            key: "gold",
+            kind: "gold" as const,
+            label: "Gold",
+            detail: "Allocated gold at the mid price",
+            units: gold,
+            tickers: [],
+          },
+        ]
       : []),
     ...shown,
   ];
@@ -168,13 +182,22 @@ export function formatShare(basisPoints: number, value?: DecimalString): string 
   return `${Math.floor(basisPoints / 100)}.${String(basisPoints % 100).padStart(2, "0")}%`;
 }
 
-/** What makes up the vault's cash: available, held for open orders, and on hold (whatever else the total has). */
+/**
+ * What makes up the vault's cash: available, held for open orders, and on
+ * hold (whatever else the total has once the investments, the dollars and
+ * the gold are taken out).
+ */
 export function cashBreakdown(balance: VaultBalance): {
   available: DecimalString;
   held: DecimalString;
   onHold: DecimalString;
 } {
-  const cash = positive(toUnits(balance.total_mxn) - toUnits(balance.invested_assets));
+  const cash = positive(
+    toUnits(balance.total_mxn) -
+      toUnits(balance.invested_assets) -
+      toUnits(balance.usd_cash_mxn) -
+      toUnits(balance.gold_mxn),
+  );
   const available = toUnits(balance.available_cash);
   const held = toUnits(balance.held_cash);
   return {

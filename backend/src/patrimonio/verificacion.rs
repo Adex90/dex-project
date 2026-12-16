@@ -15,22 +15,27 @@
 //!    producción, la simulada con `MODO_DEMO`) y se consulta hasta que se
 //!    liquida, se devuelve o se cancela.
 //! 3. **El titular** ([`aplicar`]): liquidado, el banco receptor informa el
-//!    titular de la cuenta, el beneficiario del CEP de Banxico
-//!    ([`Pasarela::titular_cep`], o los webhooks firmados del proveedor:
-//!    `/spei/webhook/estado` con `nombreBeneficiario` y `/spei/webhook/cep`).
-//!    Si es el cliente (`ifpe.titular_coincide`: la regla de 0016, sin
-//!    acentos, mayúsculas, signos ni espacios repetidos, con el corte de SPEI
-//!    a 40 caracteres), la verificación pasa a VERIFICADA y la base de datos
-//!    vincula la cuenta en la misma transacción; si no, RECHAZADA_TITULAR. Un
-//!    centavo que no sale, que el banco devuelve o cuyo CEP no aparece en
-//!    `SPEI_VERIFICACION_ESPERA_HORAS`: FALLIDA.
+//!    titular de la cuenta, el beneficiario del CEP de Banxico, y a veces su
+//!    RFC o CURP ([`Pasarela::titular_cep`], o los webhooks firmados del
+//!    proveedor: `/spei/webhook/estado` y `/spei/webhook/cep` con
+//!    `nombreBeneficiario` y `rfcCurpBeneficiario`). Es el cliente si coincide
+//!    el nombre (`ifpe.titular_coincide`: la regla de 0016, sin acentos,
+//!    mayúsculas, signos ni espacios repetidos, con el corte de SPEI a 40
+//!    caracteres) y, si el banco lo informa, el RFC o CURP de su expediente
+//!    ([`rfc_curp_coincide`], 0035: un homónimo exacto no pasa). Entonces la
+//!    verificación pasa a VERIFICADA y la base de datos vincula la cuenta en
+//!    la misma transacción; si no, RECHAZADA_TITULAR. Un centavo que no sale,
+//!    que el banco devuelve o cuyo CEP no aparece en
+//!    `SPEI_VERIFICACION_ESPERA_HORAS`, o un RFC o CURP que no se puede
+//!    comparar: FALLIDA.
 //! 4. **La baja** ([`retirar_cuenta`], `POST /wealth/linked-accounts/{id}/retire`):
 //!    con Step-Up y definitiva; los retiros ya en camino siguen.
 //!
 //! Cada paso queda en la bitácora de seguridad del cliente y sube la versión
 //! de su bóveda (triggers de 0034): el WebSocket avisa y la pantalla cambia.
-//! El cliente ve el estado de sus verificaciones, nunca el nombre que informó
-//! el banco: el centavo no es una consulta del titular de una CLABE.
+//! El cliente ve el estado de sus verificaciones, nunca el nombre ni el RFC o
+//! CURP que informó el banco: el centavo no es una consulta del titular de una
+//! CLABE. Tampoco van a los logs.
 
 use std::net::IpAddr;
 
@@ -54,7 +59,7 @@ use crate::{
     spei::{
         clabe::Clabe,
         outbound::{con_limite, Despacho},
-        pasarela::{ConsultaOrden, EstadoProveedor, OrdenPasarela, Pasarela, Registro},
+        pasarela::{ConsultaOrden, EstadoProveedor, OrdenPasarela, Pasarela, Registro, TitularCep},
         DIAS_FECHA_OPERACION_FUTURA,
     },
 };
@@ -85,6 +90,100 @@ const RECHAZOS_DE_ALTA: [&str; 6] = [
     "DUPLICADO",
 ];
 
+// -----------------------------------------------------------------------------
+// El RFC o CURP del titular (0035)
+// -----------------------------------------------------------------------------
+
+/// RFC genéricos del SAT (público en general y extranjeros): no identifican a
+/// nadie, así que no deciden; decide el nombre.
+pub const RFC_GENERICOS: [&str; 2] = ["XAXX010101000", "XEXX010101000"];
+
+/// Motivo de la FALLIDA cuando el banco informa un RFC o CURP que no tiene el
+/// formato de ninguno de los dos.
+pub const MOTIVO_RFC_CURP_INVALIDO: &str = "el banco informó un RFC o CURP del titular con formato inválido";
+
+/// Motivo de la FALLIDA cuando la regla de Rust y la de la base de datos no
+/// dan lo mismo (no debería pasar; nada se decide con una de las dos).
+pub const MOTIVO_RFC_CURP_DIVERGENTE: &str = "no se pudo comparar el RFC o CURP que informó el banco";
+
+/// Lo que el banco informó como RFC o CURP no tiene el formato de un RFC (con
+/// o sin homoclave) ni de una CURP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RfcCurpInvalido;
+
+/// El RFC o CURP que informa el banco (`rfcCurpBeneficiario` del CEP),
+/// normalizado como lo guarda la base de datos: sin espacios ni guiones y en
+/// mayúsculas. Vacío o "ND" (no disponible, el valor por omisión de STP):
+/// `Ok(None)`, el banco no lo informó. Lo que no tiene el formato del CHECK de
+/// `rfc_curp_devuelto` (0035): `Err`.
+pub fn normalizar_rfc_curp(dato: Option<&str>) -> Result<Option<String>, RfcCurpInvalido> {
+    let Some(dato) = dato else {
+        return Ok(None);
+    };
+    let limpio: String =
+        dato.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_uppercase).collect();
+    if limpio.is_empty() || limpio == "ND" {
+        Ok(None)
+    } else if es_rfc(&limpio) || es_curp(&limpio) {
+        Ok(Some(limpio))
+    } else {
+        Err(RfcCurpInvalido)
+    }
+}
+
+/// `^[A-ZÑ&]{3,4}[0-9]{6}([A-Z0-9]{3})?$`: 3 letras (persona moral) o 4
+/// (física), la fecha, y la homoclave si la trae.
+fn es_rfc(dato: &str) -> bool {
+    let c: Vec<char> = dato.chars().collect();
+    let letras = match c.len() {
+        9 | 12 => 3,
+        10 | 13 => 4,
+        _ => return false,
+    };
+    c[..letras].iter().all(|x| x.is_ascii_uppercase() || matches!(x, 'Ñ' | '&'))
+        && c[letras..letras + 6].iter().all(char::is_ascii_digit)
+        && c[letras + 6..].iter().all(|x| x.is_ascii_uppercase() || x.is_ascii_digit())
+}
+
+/// `^[A-Z]{4}[0-9]{6}[HMX][A-Z]{5}[A-Z0-9][0-9]$` (el CHECK de
+/// `kyc.clientes.curp`).
+fn es_curp(dato: &str) -> bool {
+    let c: Vec<char> = dato.chars().collect();
+    c.len() == 18
+        && c[..4].iter().all(char::is_ascii_uppercase)
+        && c[4..10].iter().all(char::is_ascii_digit)
+        && matches!(c[10], 'H' | 'M' | 'X')
+        && c[11..16].iter().all(char::is_ascii_uppercase)
+        && (c[16].is_ascii_uppercase() || c[16].is_ascii_digit())
+        && c[17].is_ascii_digit()
+}
+
+/// El RFC o CURP que informó el banco (ya normalizado) es el del expediente
+/// KYC del cliente. La regla de `ifpe.rfc_curp_coincide` (0035), que
+/// [`aplicar`] compara con esta antes de decidir:
+/// - sin dato, o un RFC genérico ([`RFC_GENERICOS`]): no decide (`true`);
+/// - de 18 caracteres: la CURP del cliente;
+/// - de 12 o 13: su RFC;
+/// - de 9 o 10 (un RFC sin homoclave): el inicio de su RFC, que tiene
+///   exactamente 3 caracteres más;
+/// - cualquier otra cosa, o un dato que el expediente no tiene: `false`
+///   (falla cerrado).
+pub fn rfc_curp_coincide(devuelto: Option<&str>, rfc: Option<&str>, curp: Option<&str>) -> bool {
+    let Some(devuelto) = devuelto else {
+        return true;
+    };
+    if RFC_GENERICOS.contains(&devuelto) {
+        return true;
+    }
+    let rfc = rfc.unwrap_or_default();
+    match devuelto.chars().count() {
+        18 => curp == Some(devuelto),
+        12 | 13 => rfc == devuelto,
+        n @ (9 | 10) => rfc.chars().count() == n + 3 && rfc.starts_with(devuelto),
+        _ => false,
+    }
+}
+
 /// Registro de `ifpe.verificaciones_clabe` (sin la IP ni el dispositivo de
 /// quien la pidió).
 #[derive(Debug, Clone, FromRow)]
@@ -114,6 +213,9 @@ pub struct VerificacionClabe {
     pub causa_devolucion: Option<i16>,
     /// El titular según el banco receptor (CEP). Nunca sale hacia el cliente.
     pub titular_devuelto: Option<String>,
+    /// Su RFC o CURP según el banco (0035), normalizado; `None` si no lo
+    /// informó. Nunca sale hacia el cliente.
+    pub rfc_curp_devuelto: Option<String>,
     pub motivo_falla: Option<String>,
     pub sesion_id: Uuid,
     pub creado_en: DateTime<Utc>,
@@ -177,10 +279,12 @@ impl VerificacionClabe {
 // -----------------------------------------------------------------------------
 
 /// ¿Se pueden vincular cuentas? Con la cuenta operativa configurada y un
-/// proveedor que liquida de verdad: fuera de `MODO_DEMO`, la pasarela
-/// simulada no verifica (la base de datos también rechaza su VERIFICADA).
+/// proveedor que liquida de verdad: sin participante liquidador
+/// ([`Pasarela::operativa`]) no sale el centavo, y fuera de `MODO_DEMO` la
+/// pasarela simulada no verifica (la base de datos también rechaza su
+/// VERIFICADA).
 pub fn disponible(config: &Config, pasarela: &dyn Pasarela) -> bool {
-    config.spei.verificacion.is_some() && (config.modo_demo || pasarela.nombre() != "simulada")
+    config.spei.verificacion.is_some() && pasarela.operativa() && (config.modo_demo || pasarela.nombre() != "simulada")
 }
 
 fn no_disponible() -> AppError {
@@ -557,8 +661,9 @@ pub enum Evento {
     Aceptada { id_proveedor: Option<String>, fecha_operacion: Option<NaiveDate> },
     /// Sigue en proceso: se vuelve a consultar.
     EnProceso { fecha_operacion: Option<NaiveDate> },
-    /// Liquidado; con el titular del CEP si ya se conoce.
-    Liquidada { fecha_operacion: Option<NaiveDate>, titular: Option<String> },
+    /// Liquidado; con el titular del CEP (y su RFC o CURP, si el banco lo
+    /// informa) si ya se conoce.
+    Liquidada { fecha_operacion: Option<NaiveDate>, titular: Option<TitularCep> },
     /// No salió, o el banco lo devolvió: la verificación falla.
     Fallida { causa: Option<i16>, motivo: String },
     /// Resultado desconocido o error transitorio: se reintenta más tarde,
@@ -598,7 +703,7 @@ async fn aplicar_tx(pool: &PgPool, cfg: &ConfigSpei, id: Uuid, evento: &Evento) 
             enviada(&mut tx, cfg, &v, id_proveedor.as_deref(), *fecha_operacion).await?
         }
         Evento::EnProceso { .. } if v.vencida(cfg, ahora) => {
-            fallar(&mut tx, &v, None, "el centavo no se liquidó en el plazo", None).await?
+            fallar(&mut tx, &v, None, "el centavo no se liquidó en el plazo", None, None).await?
         }
         // Un reenvío que el proveedor ya tenía: salió.
         Evento::EnProceso { fecha_operacion } if v.estado == "PENDIENTE_ENVIO" => {
@@ -615,8 +720,17 @@ async fn aplicar_tx(pool: &PgPool, cfg: &ConfigSpei, id: Uuid, evento: &Evento) 
             } else {
                 v.clone()
             };
-            match titular.as_deref().map(limpiar_titular).filter(|t| !t.is_empty()) {
-                Some(t) => decidir(&mut tx, &salida, &t, *fecha_operacion).await?,
+            let nombre = titular.as_ref().map(|t| limpiar_titular(&t.nombre)).filter(|t| !t.is_empty());
+            match nombre {
+                Some(nombre) => match normalizar_rfc_curp(titular.as_ref().and_then(|t| t.rfc_curp.as_deref())) {
+                    Ok(rfc_curp) => decidir(&mut tx, &salida, &nombre, rfc_curp.as_deref(), *fecha_operacion).await?,
+                    // No se puede comparar: falla cerrado, con el nombre como
+                    // evidencia (el dato inválido no se guarda ni se registra).
+                    Err(RfcCurpInvalido) => {
+                        tracing::warn!(rastreo = %salida.clave_rastreo, "{MOTIVO_RFC_CURP_INVALIDO}");
+                        fallar(&mut tx, &salida, None, MOTIVO_RFC_CURP_INVALIDO, Some(&nombre), None).await?
+                    }
+                },
                 // El centavo llegó (queda la liquidación como evidencia para la
                 // conciliación), pero sin el CEP en el plazo.
                 None if salida.vencida(cfg, ahora) => {
@@ -627,6 +741,7 @@ async fn aplicar_tx(pool: &PgPool, cfg: &ConfigSpei, id: Uuid, evento: &Evento) 
                         None,
                         "el banco no informó el titular de la cuenta (CEP) en el plazo",
                         None,
+                        None,
                     )
                     .await?
                 }
@@ -634,12 +749,19 @@ async fn aplicar_tx(pool: &PgPool, cfg: &ConfigSpei, id: Uuid, evento: &Evento) 
                 None => liquidada(&mut tx, cfg, &salida, *fecha_operacion).await?,
             }
         }
-        Evento::Fallida { causa, motivo } => fallar(&mut tx, &v, *causa, motivo, None).await?,
+        Evento::Fallida { causa, motivo } => fallar(&mut tx, &v, *causa, motivo, None, None).await?,
         Evento::Reintentar { error } => {
             let agotada = v.estado == "PENDIENTE_ENVIO" && v.intentos_envio >= cfg.max_intentos;
             if agotada || v.vencida(cfg, ahora) {
-                fallar(&mut tx, &v, None, &format!("no se pudo confirmar el centavo con el proveedor: {error}"), None)
-                    .await?
+                fallar(
+                    &mut tx,
+                    &v,
+                    None,
+                    &format!("no se pudo confirmar el centavo con el proveedor: {error}"),
+                    None,
+                    None,
+                )
+                .await?
             } else {
                 let espera = cfg.espera_incierto_seg.max(cfg.consulta_intervalo_seg);
                 reprogramar(&mut tx, &v, None, Some(error), espera).await?
@@ -733,30 +855,52 @@ async fn reprogramar(
     .await?)
 }
 
-/// El titular del CEP decide: el cliente, VERIFICADA (y la base de datos
-/// vincula la cuenta); otro, RECHAZADA_TITULAR. La comparación es la de la
-/// base de datos (`ifpe.titular_coincide`), la misma que exige su trigger.
+/// El titular del CEP decide: el cliente (su nombre y, si el banco lo
+/// informa, su RFC o CURP), VERIFICADA (y la base de datos vincula la
+/// cuenta); otro, RECHAZADA_TITULAR. El nombre se compara con la regla de la
+/// base de datos (`ifpe.titular_coincide`), la que exige su trigger; el RFC o
+/// CURP, con la de Rust y la de la base de datos (`ifpe.rfc_curp_coincide`):
+/// si no dan lo mismo, FALLIDA.
 async fn decidir(
     tx: &mut Tx,
     v: &VerificacionClabe,
     titular: &str,
+    rfc_curp: Option<&str>,
     fecha_operacion: Option<NaiveDate>,
 ) -> AppResult<VerificacionClabe> {
-    let coincide: bool = sqlx::query_scalar(
-        "SELECT ifpe.titular_coincide($1, concat_ws(' ', c.nombre, c.apellido_paterno, c.apellido_materno)) \
-           FROM kyc.clientes c WHERE c.id = $2",
+    let (nombre_coincide, rfc, curp, rfc_curp_en_bd): (bool, Option<String>, Option<String>, bool) = sqlx::query_as(
+        "SELECT ifpe.titular_coincide($1, concat_ws(' ', c.nombre, c.apellido_paterno, c.apellido_materno)), \
+                    c.rfc, c.curp, ifpe.rfc_curp_coincide($3, c.rfc, c.curp) \
+               FROM kyc.clientes c WHERE c.id = $2",
     )
     .bind(titular)
     .bind(v.cliente_id)
+    .bind(rfc_curp)
     .fetch_one(&mut **tx)
     .await?;
-    if !coincide {
-        return terminar(tx, v, "RECHAZADA_TITULAR", titular, fecha_operacion).await;
+    let rfc_curp_en_rust = rfc_curp_coincide(rfc_curp, rfc.as_deref(), curp.as_deref());
+    if rfc_curp_en_rust != rfc_curp_en_bd {
+        tracing::error!(
+            rastreo = %v.clave_rastreo,
+            rust = rfc_curp_en_rust,
+            base_de_datos = rfc_curp_en_bd,
+            "la regla del RFC o CURP de Rust y la de la base de datos no coinciden; la verificación falla"
+        );
+        return fallar(tx, v, None, MOTIVO_RFC_CURP_DIVERGENTE, Some(titular), rfc_curp).await;
+    }
+    if !(nombre_coincide && rfc_curp_en_rust) {
+        if nombre_coincide {
+            tracing::warn!(
+                rastreo = %v.clave_rastreo,
+                "homónimo: el titular tiene el nombre del cliente, pero el banco informó otro RFC o CURP"
+            );
+        }
+        return terminar(tx, v, "RECHAZADA_TITULAR", titular, rfc_curp, fecha_operacion).await;
     }
     // La alta de la cuenta puede rechazarse aunque el titular sea el cliente:
     // entonces la verificación falla, con el titular como evidencia.
     sqlx::query("SAVEPOINT vincular_cuenta").execute(&mut **tx).await?;
-    match terminar(tx, v, "VERIFICADA", titular, fecha_operacion).await {
+    match terminar(tx, v, "VERIFICADA", titular, rfc_curp, fecha_operacion).await {
         Ok(r) => {
             sqlx::query("RELEASE SAVEPOINT vincular_cuenta").execute(&mut **tx).await?;
             Ok(r)
@@ -765,7 +909,7 @@ async fn decidir(
             sqlx::query("ROLLBACK TO SAVEPOINT vincular_cuenta").execute(&mut **tx).await?;
             tracing::warn!(rastreo = %v.clave_rastreo, codigo = e.codigo(), "el titular es el cliente, pero la cuenta no se pudo vincular");
             let motivo = format!("el titular es el cliente, pero la cuenta no se pudo vincular ({})", e.codigo());
-            fallar(tx, v, None, &motivo, Some(titular)).await
+            fallar(tx, v, None, &motivo, Some(titular), rfc_curp).await
         }
         Err(e) => Err(e),
     }
@@ -776,34 +920,40 @@ async fn terminar(
     v: &VerificacionClabe,
     estado: &str,
     titular: &str,
+    rfc_curp: Option<&str>,
     fecha_operacion: Option<NaiveDate>,
 ) -> AppResult<VerificacionClabe> {
     Ok(sqlx::query_as(
         "UPDATE ifpe.verificaciones_clabe \
-            SET estado = $2, titular_devuelto = $3, fecha_operacion = coalesce(fecha_operacion, $4), \
-                ultimo_error = NULL \
+            SET estado = $2, titular_devuelto = $3, rfc_curp_devuelto = $5, \
+                fecha_operacion = coalesce(fecha_operacion, $4), ultimo_error = NULL \
           WHERE id = $1 RETURNING *",
     )
     .bind(v.id)
     .bind(estado)
     .bind(titular)
     .bind(fecha_operacion)
+    .bind(rfc_curp)
     .fetch_one(&mut **tx)
     .await?)
 }
 
+/// FALLIDA. Con el titular (y su RFC o CURP) como evidencia si el banco lo
+/// informó; se guarda solo si el centavo salió (ENVIADA), como exige 0034.
 async fn fallar(
     tx: &mut Tx,
     v: &VerificacionClabe,
     causa: Option<i16>,
     motivo: &str,
     titular: Option<&str>,
+    rfc_curp: Option<&str>,
 ) -> AppResult<VerificacionClabe> {
     let motivo = recortar(motivo.trim(), 200);
     Ok(sqlx::query_as(
         "UPDATE ifpe.verificaciones_clabe \
             SET estado = 'FALLIDA', motivo_falla = $2, causa_devolucion = coalesce(causa_devolucion, $3), \
                 titular_devuelto = CASE WHEN estado = 'ENVIADA' THEN coalesce($4, titular_devuelto) END, \
+                rfc_curp_devuelto = CASE WHEN estado = 'ENVIADA' AND $4::text IS NOT NULL THEN $5 END, \
                 ultimo_error = NULL \
           WHERE id = $1 RETURNING *",
     )
@@ -811,6 +961,7 @@ async fn fallar(
     .bind(if motivo.is_empty() { "sin motivo informado".to_owned() } else { motivo })
     .bind(causa.filter(|c| (1..=99).contains(c)))
     .bind(titular)
+    .bind(rfc_curp)
     .fetch_one(&mut **tx)
     .await?)
 }
@@ -986,6 +1137,97 @@ pub async fn buscar_por_id_proveedor(pool: &PgPool, id_proveedor: &str) -> AppRe
 mod pruebas {
     use super::*;
 
+    /// (lo que informó el banco, RFC del expediente, CURP del expediente,
+    /// coincide).
+    type VectorRfcCurp = (Option<&'static str>, Option<&'static str>, Option<&'static str>, bool);
+
+    const ANA_RFC: Option<&str> = Some("PUAN800101AB1");
+    const ANA_CURP: Option<&str> = Some("PUAN800101MDFRBN09");
+    const MORAL: Option<&str> = Some("ABC010203XY4");
+
+    /// Los 21 vectores de tests/db/0035_stp_cep_rfc.sql, en el mismo orden.
+    const VECTORES_RFC_CURP: [VectorRfcCurp; 21] = [
+        (None, ANA_RFC, ANA_CURP, true),
+        (Some("XAXX010101000"), ANA_RFC, ANA_CURP, true),
+        (Some("XEXX010101000"), ANA_RFC, ANA_CURP, true),
+        (Some("PUAN800101MDFRBN09"), ANA_RFC, ANA_CURP, true),
+        (Some("PUAN800101HDFRBN01"), ANA_RFC, ANA_CURP, false),
+        (Some("PUAN920315MJCRBN02"), ANA_RFC, ANA_CURP, false),
+        (Some("PUAN800101AB1"), ANA_RFC, ANA_CURP, true),
+        (Some("PUAN800101XY9"), ANA_RFC, ANA_CURP, false),
+        (Some("PUAN800101"), ANA_RFC, ANA_CURP, true),
+        (Some("PUAN920315"), ANA_RFC, ANA_CURP, false),
+        (Some("PUAN800101AB1"), None, ANA_CURP, false),
+        (Some("PUAN800101MDFRBN09"), ANA_RFC, None, false),
+        (Some("PUAN800101"), None, None, false),
+        (None, None, None, true),
+        (Some("XAXX010101000"), None, None, true),
+        (Some("ABC010203XY4"), MORAL, None, true),
+        (Some("ABC010203"), MORAL, None, true),
+        (Some("ABC010203XY5"), MORAL, None, false),
+        (Some("ABC010203X"), MORAL, None, false),
+        (Some("PUAN800101A"), ANA_RFC, ANA_CURP, false),
+        (Some("PUAN800101MDFRBN0"), ANA_RFC, ANA_CURP, false),
+    ];
+
+    #[test]
+    fn el_rfc_o_curp_coincide_como_en_la_base_de_datos() {
+        for (i, (devuelto, rfc, curp, esperado)) in VECTORES_RFC_CURP.into_iter().enumerate() {
+            assert_eq!(rfc_curp_coincide(devuelto, rfc, curp), esperado, "vector {}", i + 1);
+        }
+        // Un homónimo: el mismo nombre no basta si el banco informa otro RFC.
+        assert!(!rfc_curp_coincide(Some("PUAN800101XY9"), ANA_RFC, ANA_CURP));
+        // Un RFC sin homoclave solo es el inicio de un RFC con homoclave.
+        assert!(!rfc_curp_coincide(Some("PUAN800101"), Some("PUAN800101"), None));
+        assert!(!rfc_curp_coincide(Some("ABC010203"), Some("ABC010203XY4Z"), None));
+        // La Ñ cuenta como un carácter, como char_length en la base de datos.
+        assert!(rfc_curp_coincide(Some("NUÑE800101AB1"), Some("NUÑE800101AB1"), None));
+        assert!(rfc_curp_coincide(Some("NUÑE800101"), Some("NUÑE800101AB1"), None));
+        assert!(!rfc_curp_coincide(Some("NUÑE80010"), Some("NUÑE800101AB1"), None));
+    }
+
+    #[test]
+    fn el_rfc_o_curp_del_cep_se_normaliza_o_se_rechaza() {
+        let ok = |d: &str| normalizar_rfc_curp(Some(d));
+        // Sin dato: el banco no lo informó.
+        assert_eq!(normalizar_rfc_curp(None), Ok(None));
+        for nada in ["", "   ", "ND", "nd", " n-d "] {
+            assert_eq!(ok(nada), Ok(None), "{nada:?}");
+        }
+        // Mayúsculas, sin espacios ni guiones.
+        assert_eq!(ok(" puan-800101-ab1 "), Ok(Some("PUAN800101AB1".into())));
+        assert_eq!(ok("puan800101mdfrbn09"), Ok(Some("PUAN800101MDFRBN09".into())));
+        assert_eq!(ok("nuñe800101ab1"), Ok(Some("NUÑE800101AB1".into())));
+        assert_eq!(ok("A&B010203XY4"), Ok(Some("A&B010203XY4".into())));
+        for valido in
+            ["ABC010203", "PUAN800101", "ABC010203XY4", "PUAN800101AB1", "XAXX010101000", "PUAN800101XDFRBNA0"]
+        {
+            assert_eq!(ok(valido), Ok(Some(valido.into())), "{valido}");
+        }
+        // Lo que no es RFC ni CURP: el CHECK de la columna lo rechazaría.
+        for invalido in [
+            "N/D",
+            "NA",
+            "PUAN800101A",
+            "PUAN800101AB",
+            "PUAN800101MDFRBN0",
+            "PUAN800101MDFRBN09X",
+            "PUAN80010AAB1",
+            "P1AN800101AB1",
+            "PUAN800101AB!",
+            "PUAN800101ZDFRBN09",
+            "PUAÑ800101MDFRBN09",
+            "PUAN800101MDFRBN0A",
+            "ÉUAN800101AB1",
+            "PUAN８00101AB1",
+            "PUAN800101AB1PUAN800101AB1",
+        ] {
+            assert_eq!(ok(invalido), Err(RfcCurpInvalido), "{invalido}");
+        }
+        // Lo que se acepta cabe en la columna (VARCHAR(18)).
+        assert!(ok("PUAN800101MDFRBN09").unwrap().unwrap().chars().count() <= 18);
+    }
+
     #[test]
     fn el_titular_se_limpia_y_cabe_en_la_base_de_datos() {
         assert_eq!(limpiar_titular("  Ana   Prueba \n"), "Ana Prueba");
@@ -1065,6 +1307,7 @@ mod pruebas {
             ultimo_error: None,
             causa_devolucion: None,
             titular_devuelto: None,
+            rfc_curp_devuelto: None,
             motivo_falla: None,
             sesion_id: Uuid::nil(),
             creado_en: ahora,

@@ -88,6 +88,14 @@ locals {
     var.enable_previous_mfa_key ? {
       MFA_CLAVE_CIFRADO_ANTERIOR = "MFA_CLAVE_CIFRADO_ANTERIOR: previous TOTP encryption key, decrypts during a rotation"
     } : {},
+    var.enable_stp ? {
+      STP_LLAVE_PRIVADA_PEM  = "STP_LLAVE_PRIVADA_PEM: the company's STP signing key (encrypted PKCS#8 PEM, RSA 2048-4096)"
+      STP_CLAVE_PRIVADA_PASS = "STP_CLAVE_PRIVADA_PASS: passphrase of the STP signing key"
+      STP_CERTIFICADO_PEM    = "STP_CERTIFICADO_PEM: certificate of the STP signing key (PEM), also the mTLS client certificate"
+    } : {},
+    var.enable_email_provider ? {
+      CORREO_API_KEY = "CORREO_API_KEY: API key of the transactional email provider"
+    } : {},
   )
 }
 

@@ -73,7 +73,7 @@ const TRACK_LINK =
   "inline-flex h-6 items-center gap-1 border border-synthetic-yellow/40 px-1.5 text-[10px] font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none";
 
 /**
- * Your entries in the bank's append-only, SHA-256-chained IFPE ledger. A SPEI
+ * Your entries in the vault's append-only, SHA-256-chained IFPE ledger. A SPEI
  * movement (a deposit, a withdrawal, the refund of one that came back) links
  * to its transfer on the Transfers page: its settlement steps, tracking key
  * and Banxico CEP.

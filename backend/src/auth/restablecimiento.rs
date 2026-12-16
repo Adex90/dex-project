@@ -3,8 +3,10 @@
 //! - `solicitar` responde igual exista o no el email (no revela cuentas). Si
 //!   existe, genera un token de 256 bits y guarda **solo su hash** SHA-256 con
 //!   un vencimiento de [`MINUTOS_VIGENCIA`]; el token viaja únicamente en el
-//!   correo (simulado, ver [`super::correo`]). Un nuevo pedido antes de
-//!   [`SEGUNDOS_ESPERA`] no genera otro correo.
+//!   correo ([`super::correo`]), que sale en una tarea aparte: la respuesta no
+//!   espera al proveedor. Un nuevo pedido antes de [`SEGUNDOS_ESPERA`] no
+//!   genera otro correo. Sin proveedor de correo (fuera de MODO_DEMO sin
+//!   `CORREO_*`), 503 `CORREO_NO_DISPONIBLE` antes de buscar la cuenta.
 //! - El enlace lleva el token en el fragmento (`#token=`): el navegador no lo
 //!   envía al servidor, así no queda en bitácoras de acceso ni en `Referer`.
 //! - `confirmar` comprueba primero el token (barato) y solo entonces calcula
@@ -14,6 +16,7 @@
 //!   filas en `kyc.sesiones`). El segundo factor sigue activo: el siguiente
 //!   inicio de sesión vuelve a pedir el código.
 
+use axum::http::StatusCode;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -39,6 +42,14 @@ fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
+fn correo_no_disponible() -> AppError {
+    AppError::peticion(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "CORREO_NO_DISPONIBLE",
+        "restablecer la contraseña por correo no está disponible por ahora; escribe a soporte",
+    )
+}
+
 fn token_invalido() -> AppError {
     AppError::negocio(
         "TOKEN_RESTABLECIMIENTO_INVALIDO",
@@ -47,8 +58,12 @@ fn token_invalido() -> AppError {
 }
 
 /// Pide un enlace de restablecimiento para `email`. Siempre `Ok` si el email
-/// tiene forma de email (exista o no la cuenta).
+/// tiene forma de email (exista o no la cuenta) y hay proveedor de correo.
 pub async fn solicitar(estado: &AppState, email: &str, origen: &Origen) -> AppResult<()> {
+    // Antes de buscar la cuenta: la respuesta no depende del email.
+    if !estado.correo.operativo() {
+        return Err(correo_no_disponible());
+    }
     let email = email.trim().to_lowercase();
     if email.is_empty() || email.len() > 254 || !email.contains('@') {
         return Err(AppError::validacion("email inválido"));

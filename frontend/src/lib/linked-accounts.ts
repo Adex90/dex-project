@@ -3,7 +3,7 @@
  * item 16): validating what the API answers, and the words the screens use.
  *
  * - An account is linked only in the client's own name. Linking sends 1 cent
- *   (MXN 0.01, from the bank's own operating account: the client's balance
+ *   (MXN 0.01, from Synthetic Capital's own operating account: the client's balance
  *   does not move) to the CLABE by SPEI; the receiving bank reports who holds
  *   the account (the CEP, Banxico's electronic payment receipt), and the
  *   database links it only when that holder is the client's verified name.

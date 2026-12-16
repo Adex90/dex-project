@@ -2,6 +2,7 @@ import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Minus, type LucideIcon } 
 
 import { cx } from "@/components/ui/primitives";
 import { formatMoney, isZero } from "@/lib/decimal";
+import { formatGrams } from "@/lib/gold";
 import { moneyParts, shortHash, signedPercent, type Trend } from "@/lib/vault";
 import type { DecimalString, ReserveProof, ReserveProofStatus, VaultBalance } from "@/types/vault";
 
@@ -19,7 +20,8 @@ import type { DecimalString, ReserveProof, ReserveProofStatus, VaultBalance } fr
  *
  * The dollars (migration 0030) sit beside the pesos and the investments, with
  * their value in pesos at the mid rate; `onConvert` adds the "Convert MXN /
- * USD" action (the page owns the drawer).
+ * USD" action (the page owns the drawer). The allocated gold (migration
+ * 0036) closes the row, in grams with its value in pesos at the mid price.
  */
 
 export interface SovereignBalanceProps {
@@ -87,7 +89,7 @@ export function SovereignBalance({
       </p>
 
       {/* Hairline grid: a 1 px gap over the border color draws the dividers. */}
-      <dl className="mt-7 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-border sm:grid-cols-3">
+      <dl className="mt-7 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-border sm:grid-cols-4">
         <BalanceStat label="Cash" value={balance.available_cash} />
         <BalanceStat label="Invested" value={balance.invested_assets} />
         <BalanceStat
@@ -96,7 +98,13 @@ export function SovereignBalance({
           suffix="USD"
           hint={isZero(balance.usd_cash) ? "No dollars yet" : `≈ ${formatMoney(balance.usd_cash_mxn)} MXN`}
           testId="vault-usd"
-          className="col-span-2 sm:col-span-1"
+        />
+        <BalanceStat
+          label="Gold"
+          value={balance.gold_mg}
+          display={formatGrams(balance.gold_mg)}
+          hint={isZero(balance.gold_mg) ? "No gold yet" : `≈ ${formatMoney(balance.gold_mxn)} MXN`}
+          testId="vault-gold"
         />
       </dl>
       {onConvert ? (
@@ -195,6 +203,7 @@ function ReserveBadge({ status }: { status: ReserveProofStatus }) {
 function BalanceStat({
   label,
   value,
+  display,
   suffix,
   hint,
   testId,
@@ -202,6 +211,8 @@ function BalanceStat({
 }: {
   label: string;
   value: DecimalString;
+  /** The figure as shown, when it is not money ("0.423414 g"). */
+  display?: string;
   suffix?: string;
   hint?: string;
   testId?: string;
@@ -211,7 +222,7 @@ function BalanceStat({
     <div className={cx("bg-surface-2 px-4 py-3.5", className)} data-testid={testId}>
       <dt className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">{label}</dt>
       <dd className="mt-1.5 text-lg font-medium tracking-tight text-ink tabular-nums">
-        {formatMoney(value)}
+        {display ?? formatMoney(value)}
         {suffix ? <span className="ml-1 text-xs font-normal text-muted">{suffix}</span> : null}
       </dd>
       {hint ? <dd className="mt-0.5 text-[11px] text-muted tabular-nums">{hint}</dd> : null}

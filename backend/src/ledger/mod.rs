@@ -35,11 +35,18 @@
 //! 3. reserva en custodia (`ifpe.reserva_custodia`);
 //!    (conversión de divisas, 0030: después, la cuenta en dólares del
 //!    cliente y la custodia en dólares, que solo toman las conversiones);
+//!    (oro, 0036: después de todo lo anterior, las cuentas en oro por id
+//!    ascendente y luego los fideicomisos, de uno en uno en el orden
+//!    `(creado_en, id)` y solo hacia adelante. Todo camino del oro empieza por
+//!    1, la bóveda en pesos de cada cliente que toca; una transferencia de oro
+//!    no toca la reserva en pesos. El lote fiscal del oro vuelve a tomar la
+//!    cuenta en oro que la operación ya bloqueó);
 //! 4. cuenta SOFOM;
 //! 5. caja de la SOFOM;
 //! 6. contrato o crédito;
-//! 7. [`estado_reserva`, cabeza IFPE, cabeza SOFOM], que toman los triggers.
-//!    La bitácora PLD no tiene cabeza (se sella por lotes).
+//! 7. [`estado_reserva`, `estado_reserva_oro`, cabezas IFPE, del oro y SOFOM],
+//!    que toman los triggers. La bitácora PLD no tiene cabeza (se sella por
+//!    lotes).
 //!
 //! Toda escritura PLD de un camino del dinero ocurre bajo 1–2. La única
 //! posterior a 3–7 es la retención (`aml.aplicar_retencion`), que toca la

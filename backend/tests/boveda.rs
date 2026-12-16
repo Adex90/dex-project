@@ -358,6 +358,10 @@ async fn la_boveda_por_rest(pool: PgPool) {
                 "usd_cash": "0.00000000",
                 "usd_cash_mxn": "0.00000000",
                 "usd_mxn_rate": "18.4500",
+                // Sin oro (0036): cero miligramos, y la media por gramo.
+                "gold_mg": "0.000",
+                "gold_mxn": "0.00000000",
+                "gold_price_per_gram": "2350.0000",
             },
             // Ningún corte publicado todavía.
             "reserve_proof": { "status": "pending", "zk_root_hash": RAIZ_SIN_CORTE },
@@ -393,6 +397,9 @@ async fn la_boveda_por_rest(pool: PgPool) {
             "usd_cash": "0.00000000",
             "usd_cash_mxn": "0.00000000",
             "usd_mxn_rate": "18.4500",
+            "gold_mg": "0.000",
+            "gold_mxn": "0.00000000",
+            "gold_price_per_gram": "2350.0000",
         })
     );
     assert_eq!(v["reserve_proof"], json!({ "status": "verified", "zk_root_hash": corte.merkle_root }));
@@ -919,6 +926,9 @@ async fn una_orden_de_mercado_llega_por_el_socket(pool: PgPool) {
             "usd_cash": "0.00000000",
             "usd_cash_mxn": "0.00000000",
             "usd_mxn_rate": "18.4500",
+            "gold_mg": "0.000",
+            "gold_mxn": "0.00000000",
+            "gold_price_per_gram": "2350.0000",
         })
     );
     assert_eq!(
@@ -1029,5 +1039,92 @@ async fn las_ordenes_pendientes_llegan_por_el_socket(pool: PgPool) {
         (&json!("0.48110000"), &json!("0.00000000"))
     );
     nada_mas(&mut ws, Duration::from_millis(300)).await;
+    oyente.abort();
+}
+
+/// El oro asignado (0036): comprarlo mueve pesos y oro, y llega en una sola
+/// foto con la versión siguiente; transferirlo no mueve pesos y aun así llega,
+/// a las dos bóvedas, con su oro nuevo y la misma versión de pesos.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_oro_llega_por_el_socket_aunque_no_mueva_pesos(pool: PgPool) {
+    use synthetic_capital::oro::{
+        self,
+        conversion::{self, Direccion, SolicitudConversionOro},
+        transferencias::{self, TransferenciaOro},
+    };
+    let cfg = preparar(&pool).await;
+    let srv = arrancar(AppState::nuevo(pool.clone(), cfg.clone())).await;
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let mut ws = abrir(srv.dir, &token_cliente(&srv.estado, ana.cliente.id).await).await.unwrap();
+    let mut ws_beto = abrir(srv.dir, &token_cliente(&srv.estado, beto.cliente.id).await).await.unwrap();
+    let foto = recibir(&mut ws).await;
+    assert_eq!((foto["seq"].as_i64(), &foto["vault"]["balance"]["gold_mg"]), (Some(1), &json!("0.000")), "{foto}");
+    let seq_beto = recibir(&mut ws_beto).await["seq"].as_i64().unwrap();
+    let oyente = tokio::spawn(central::escuchar(srv.estado.boveda.clone()));
+    recibir(&mut ws).await;
+    recibir(&mut ws_beto).await;
+
+    // Comprar oro: una sola foto (dos avisos, pesos y oro, de la misma transacción).
+    let q = oro::cotizar(&pool, &cfg, ana.cliente.id).await.unwrap();
+    conversion::convertir(
+        &pool,
+        &cfg,
+        &SolicitudConversionOro {
+            cliente_id: ana.cliente.id,
+            cotizacion_id: q.id,
+            cotizacion_divisas_id: None,
+            direccion: Direccion::MxnAOro,
+            monto: d("1000.00"),
+            esperado: d("423.414"),
+            clave_idempotencia: clave(),
+        },
+    )
+    .await
+    .unwrap();
+    let m = recibir(&mut ws).await;
+    assert_eq!((m["type"].as_str(), m["seq"].as_i64()), (Some("vault.snapshot"), Some(2)), "{m}");
+    assert_eq!(
+        (&m["vault"]["balance"]["gold_mg"], &m["vault"]["balance"]["gold_mxn"]),
+        (&json!("423.414"), &json!("995.02000000"))
+    );
+    assert_eq!(m["vault"]["balance"]["available_cash"], "4000.00000000");
+    nada_mas(&mut ws, Duration::from_millis(300)).await;
+
+    // Transferir oro: sin pesos de por medio, el oro nuevo llega a las dos bóvedas.
+    transferencias::transferir(
+        &pool,
+        &cfg,
+        &TransferenciaOro {
+            cliente_origen_id: ana.cliente.id,
+            clabe_destino: beto.cuenta_ifpe.clabe.clone(),
+            monto_mg: d("23.414"),
+            concepto: None,
+            clave_idempotencia: clave(),
+        },
+    )
+    .await
+    .unwrap();
+    let m = recibir(&mut ws).await;
+    assert_eq!((m["type"].as_str(), m["seq"].as_i64()), (Some("vault.snapshot"), Some(2)), "{m}");
+    assert_eq!(
+        (&m["vault"]["balance"]["gold_mg"], &m["vault"]["balance"]["gold_mxn"]),
+        (&json!("400.000"), &json!("940.00000000"))
+    );
+    let m = recibir(&mut ws_beto).await;
+    assert_eq!((m["type"].as_str(), m["seq"].as_i64()), (Some("vault.snapshot"), Some(seq_beto)), "{m}");
+    // 23.414 mg a 2 350 por gramo: 55.0229, al centavo hacia abajo.
+    assert_eq!(
+        (&m["vault"]["balance"]["gold_mg"], &m["vault"]["balance"]["gold_mxn"]),
+        (&json!("23.414"), &json!("55.02000000"))
+    );
+    nada_mas(&mut ws, Duration::from_millis(300)).await;
+    nada_mas(&mut ws_beto, Duration::from_millis(100)).await;
+
+    // Una resincronización trae lo mismo: la foto más reciente, con su oro.
+    pedir_resync(&mut ws).await;
+    let m = recibir(&mut ws).await;
+    assert_eq!((m["seq"].as_i64(), &m["vault"]["balance"]["gold_mg"]), (Some(2), &json!("400.000")), "{m}");
     oyente.abort();
 }

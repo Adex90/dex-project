@@ -63,6 +63,7 @@ async fn corte_y_pruebas_para_todos_los_clientes(pool: PgPool) {
             ruta: p.ruta.clone(),
             posiciones: vec![],
             divisas: vec![],
+            oro: None,
         };
         assert!(reserva::verificar_prueba(&pool, &solicitud).await.unwrap().valida);
         let mut falsa = solicitud.clone();
@@ -380,6 +381,34 @@ async fn publicar_corte_falso(
         .execute(&mut *tx)
         .await?;
     }
+    // Desde 0036, con lingotes en custodia, también el árbol del oro (vacío:
+    // estas pruebas no mueven oro) y la lista de lingotes, como el backend.
+    sqlx::query(
+        "INSERT INTO ifpe.cortes_reserva_oro (corte_id, merkle_root, num_hojas, total_pasivo_mg, total_reserva_mg, \
+                                              num_lingotes, total_lingotes_mg, hash_inventario, secuencia_ledger, \
+                                              hash_ledger) \
+         SELECT $1, encode(sha256(convert_to('SC-POR-v1:vacio', 'UTF8')), 'hex'), 0, 0, 0, \
+                (SELECT count(*) FROM ifpe.lingotes_fideicomiso WHERE estado = 'EN_CUSTODIA'), \
+                (SELECT coalesce(sum(peso_fino_mg), 0) FROM ifpe.lingotes_fideicomiso WHERE estado = 'EN_CUSTODIA'), \
+                ifpe.hash_inventario_lingotes(), l.ultima_secuencia, l.ultimo_hash \
+           FROM ifpe.ledger_oro_cabeza l",
+    )
+    .bind(corte)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO ifpe.cortes_reserva_lingotes_oro (corte_id, indice, lingote_id, reserva_oro_id, institucion_fiduciaria, \
+                                                       folio_fideicomiso, refinador, numero_serie, ley, peso_fino_mg, \
+                                                       es_demostracion) \
+         SELECT $1, row_number() OVER (ORDER BY folio_fideicomiso COLLATE \"C\", refinador COLLATE \"C\", \
+                                                numero_serie COLLATE \"C\") - 1, \
+                id, reserva_oro_id, institucion_fiduciaria, folio_fideicomiso, refinador, numero_serie, ley, peso_fino_mg, \
+                es_demostracion \
+           FROM ifpe.lingotes_fideicomiso WHERE estado = 'EN_CUSTODIA'",
+    )
+    .bind(corte)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await
 }
 
@@ -432,6 +461,7 @@ async fn verificacion_publica_rechaza_montos_no_canonicos(pool: PgPool) {
         ruta: p.ruta.clone(),
         posiciones: vec![],
         divisas: vec![],
+        oro: None,
     };
     assert!(reserva::verificar_prueba(&pool, &base).await.unwrap().valida);
 
@@ -594,6 +624,7 @@ async fn las_posiciones_entran_en_el_corte(pool: PgPool) {
             .map(|x| SolicitudPosicion { hoja: x.hoja.clone(), ruta: x.ruta.clone() })
             .collect(),
         divisas: vec![],
+        oro: None,
     };
     let r = reserva::verificar_prueba(&pool, &solicitud).await.unwrap();
     assert!(r.valida && r.posiciones.len() == 2 && r.posiciones.iter().all(|x| x.valida), "{r:?}");

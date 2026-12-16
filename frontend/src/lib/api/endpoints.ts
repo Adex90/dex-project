@@ -8,6 +8,7 @@ import type { StepUpCredential } from "@/types/step-up";
 import type { W8benCertification } from "@/types/taxes";
 import type { CalendarScope } from "@/types/calendar";
 import type { FxConvertRequest } from "@/types/fx";
+import type { GoldConvertRequest, GoldPaymentRequest } from "@/types/gold";
 import { ACTIVITY_PAGE } from "@/lib/activity";
 import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
 import type { ActivityFilter } from "@/types/activity";
@@ -32,6 +33,7 @@ import type {
   CongelamientoManualAml,
   CongelarClienteInput,
   CorteReserva,
+  DatosEmpresaInput,
   DatosGuardados,
   DatosPersonalesInput,
   DecisionInput,
@@ -40,6 +42,7 @@ import type {
   DetalleAlertaAml,
   EnvioVerificacion,
   EstadoReservaVista,
+  InventarioCorte,
   IsoDateTime,
   ListaAlertasAml,
   ListaCongelamientosAml,
@@ -48,6 +51,8 @@ import type {
   ListaRelevantesAml,
   ListaSolicitudesAml,
   Movimiento,
+  PapelEnEmpresa,
+  PapelPropio,
   PlazoTasa,
   PropuestaCreadaAml,
   PropuestaInput,
@@ -67,12 +72,15 @@ import type {
   RevisionClienteAml,
   SolicitudCreadaAml,
   SolicitudLevantamientoInput,
+  SolicitudPapel,
   SolicitudVerificacion,
   Tablero,
   TransaccionIfpe,
   Uuid,
   VerificacionBitacoraAml,
+  VistaEmpresa,
   VistaExpediente,
+  VistaUsuarios,
 } from "./types";
 
 const AML = "/api/v1/aml";
@@ -383,6 +391,47 @@ export const api = {
     request<unknown>("/api/v1/wealth/fx/convert", { method: "POST", token, body }),
 
   /**
+   * Allocated gold (migration 0036): the client's gold, its value, its price
+   * and the custody fee in force. Untyped on purpose: `parseGoldAccount`
+   * validates it.
+   */
+  goldAccount: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/ifpe/oro/cuenta", { token, signal }),
+
+  /** A gold price held for the client for a short while. `parseGoldQuote` validates it. */
+  goldQuote: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/ifpe/oro/cotizacion", { token, signal }),
+
+  /**
+   * Buys or sells gold at a quote: 201 with the receipt, 200 when the
+   * idempotency key repeats the same trade. It runs only if the backend's
+   * credit is exactly `expected_credit`. `parseGoldReceipt` validates it.
+   */
+  goldConvert: (token: string, body: GoldConvertRequest) =>
+    request<unknown>("/api/v1/ifpe/oro/convertir", { method: "POST", token, body }),
+
+  /**
+   * What paying `amount` pesos by SPEI with gold would do at this quote: the
+   * gold sold and the disposition it would record for the SAT.
+   * `parseGoldPaymentPreview` validates it.
+   */
+  goldPaymentPreview: (token: string, quoteId: string, amount: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/gold/pay-spei/preview", {
+      token,
+      signal,
+      query: { quote_id: quoteId, amount },
+    }),
+
+  /**
+   * Pays pesos by SPEI with gold, in one transaction: sells exactly the gold
+   * the preview showed, records its disposition and sends the transfer.
+   * Asks to confirm it's you first (step-up). `parseGoldPaymentReceipt`
+   * validates the receipt.
+   */
+  goldPay: (token: string, body: GoldPaymentRequest) =>
+    request<unknown>("/api/v1/wealth/gold/pay-spei", { method: "POST", token, body }),
+
+  /**
    * The corporate events calendar (migration 0031): the market's dividends,
    * quarterly reports, maturities and coupons, and the client's own
    * fixed-term maturities. Untyped on purpose: `parseCalendar` validates it.
@@ -561,6 +610,10 @@ export const api = {
   /** Public copy of a published cut, fetched without credentials. */
   publicCut: (id: string) => request<CorteReserva>(`/api/v1/reserva/cortes/${encodeURIComponent(id)}`),
 
+  /** The bars in custody that back a cut's gold, by trust, fetched without credentials (0036). */
+  cutBars: (id: string, signal?: AbortSignal) =>
+    request<InventarioCorte>(`/api/v1/reserva/cortes/${encodeURIComponent(id)}/lingotes`, { signal }),
+
   /** The latest published cut (public): its roots, totals and anchors. */
   latestCut: (signal?: AbortSignal) => request<CorteReserva>("/api/v1/reserva/cortes/ultimo", { signal }),
 
@@ -577,6 +630,8 @@ export const api = {
           : {}),
         // Likewise the dollars (migration 0030).
         ...(proof.divisas?.length ? { divisas: proof.divisas.map((d) => ({ hoja: d.hoja, ruta: d.ruta })) } : {}),
+        // And the gold (migration 0036).
+        ...(proof.oro ? { oro: { hoja: proof.oro.hoja, ruta: proof.oro.ruta } } : {}),
       },
     }),
 
@@ -597,6 +652,36 @@ export const api = {
    */
   kycVerify: (token: string, body: SolicitudVerificacion, signal?: AbortSignal) =>
     request<EnvioVerificacion>("/api/v1/kyc/verificar", { method: "POST", token, body, signal }),
+
+  /** A company's record (persona moral, migration 0036): its state and its legal representative's answer. */
+  companyFile: (token: string, signal?: AbortSignal) =>
+    request<VistaEmpresa>("/api/v1/kyc/empresa", { token, signal }),
+
+  /** Files (201) or corrects (200) the company's record: either way it goes (back) to the KYC desk. */
+  companySave: (token: string, body: DatosEmpresaInput) =>
+    request<VistaEmpresa>("/api/v1/kyc/empresa", { method: "POST", token, body }),
+
+  /** A company's treasury roles (its own session), or an individual's roles in companies, invitations included. */
+  treasuryRoles: (token: string, signal?: AbortSignal) =>
+    request<VistaUsuarios>("/api/v1/empresa/usuarios", { token, signal }),
+
+  /**
+   * A verified company offers a role to a registered individual, who accepts it from their own session
+   * (201; 200 with the same role if they already had it). Needs a fresh check (step-up).
+   */
+  grantTreasuryRole: (token: string, body: SolicitudPapel) =>
+    request<PapelEnEmpresa>("/api/v1/empresa/usuarios", { method: "POST", token, body }),
+
+  /** The company revokes a pending or accepted role (not its legal representative's). Needs a fresh check. */
+  revokeTreasuryRole: (token: string, id: Uuid) =>
+    request<PapelEnEmpresa>(`/api/v1/empresa/usuarios/${encodeURIComponent(id)}/revocar`, { method: "POST", token }),
+
+  /** The individual accepts (needs their verified identity) or declines a pending role. */
+  answerTreasuryRole: (token: string, id: Uuid, accept: boolean) =>
+    request<PapelPropio>(
+      `/api/v1/empresa/usuarios/${encodeURIComponent(id)}/${accept ? "aceptar" : "rechazar"}`,
+      { method: "POST", token },
+    ),
 
   /** Legal beneficiaries: the current designation and its history. Validate with `parseBeneficiaries`. */
   beneficiaries: (token: string, signal?: AbortSignal) =>

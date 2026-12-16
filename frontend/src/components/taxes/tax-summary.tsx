@@ -5,8 +5,17 @@ import { Money } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { formatMoney, formatMoneyExact, isZero } from "@/lib/decimal";
 import { documentDate } from "@/lib/documents";
-import { ASSET_CLASS_LABELS, formatRate, treatmentLabel } from "@/lib/taxes";
-import type { TaxYearSummary } from "@/types/taxes";
+import { formatGrams } from "@/lib/gold";
+import {
+  ASSET_CLASS_LABELS,
+  GOLD_EVENT_LABELS,
+  GOLD_REASON_BASIS,
+  GOLD_REASON_LABELS,
+  formatRate,
+  hasGold,
+  treatmentLabel,
+} from "@/lib/taxes";
+import type { GoldTaxSummary, TaxYearSummary } from "@/types/taxes";
 
 /*
  * Realized gains and withholding for one fiscal year (the Mexico City
@@ -15,6 +24,11 @@ import type { TaxYearSummary } from "@/types/taxes";
  * the net result, fixed-term interest in the year it was paid, the ISR the
  * SOFOM withheld on it when it paid it (LISR art. 54, exact to 10^-8), and an
  * ISR preview from the year's published rates for what is not withheld.
+ *
+ * Allocated gold (GoldTaxSection) comes from its tax lots: what entered and
+ * left the vault in the year, by reason, the weighted-average cost each
+ * disposition (enajenación) released and its nominal result, and the gold
+ * held at the end of the period with its cost.
  */
 
 export function TaxSummary({
@@ -197,11 +211,153 @@ export function TaxSummary({
         <p className="border-t border-border px-4 py-4 text-sm text-muted sm:px-5">No sales in {summary.year}.</p>
       )}
 
+      <GoldTaxSection gold={summary.gold} year={summary.year} loading={loading} />
+
       <p className="border-t border-border px-4 py-3 text-[11px] leading-relaxed text-muted sm:px-5">
         An estimate from the year&apos;s published rates, not a tax determination. Your annual return and the Constancia
         de Retenciones issued for the year determine the tax.
       </p>
     </section>
+  );
+}
+
+/**
+ * Allocated gold in the year, from its tax lots: purchases, sales and SPEI
+ * payments at their agreed price; transfers, physical deposits and the
+ * custody fee paid in gold at the reference (mid) price of the moment. Each
+ * disposition releases the weighted-average cost of the grams it takes,
+ * exact to 10^-8 as the database books it. Its result is reported for the
+ * annual return, like a commodity's: nothing is estimated on it here.
+ */
+function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: number; loading: boolean }) {
+  const held = !isZero(gold.holding_mg);
+  return (
+    <div className="border-t border-border" data-testid="tax-gold" aria-labelledby="tax-gold-title">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pt-4 sm:px-5">
+        <p id="tax-gold-title" className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">
+          Allocated gold
+        </p>
+        <p className="text-[11px] text-muted">Weighted-average cost · nominal pesos</p>
+      </div>
+      {hasGold(gold) ? (
+        <>
+          <dl
+            className={cx(
+              "mt-3 grid grid-cols-1 gap-px border-y border-border bg-border sm:grid-cols-3",
+              loading && "opacity-60",
+            )}
+            aria-busy={loading}
+          >
+            <Tile
+              label="Gold disposed of"
+              hint={`${gold.dispositions} disposition${gold.dispositions === 1 ? "" : "s"} · ${formatGrams(gold.disposed_mg)}`}
+              testId="tax-gold-proceeds"
+            >
+              <Money value={gold.proceeds} />
+            </Tile>
+            <Tile label="Cost basis" hint="Weighted-average cost released" testId="tax-gold-cost-basis">
+              <Money value={gold.cost_basis} />
+            </Tile>
+            <Tile
+              label="Net result"
+              hint={`Gains ${formatMoney(gold.gains)} · losses ${formatMoney(gold.losses)}`}
+              testId="tax-gold-net"
+            >
+              <PnL value={gold.net_result} />
+            </Tile>
+          </dl>
+          {gold.by_reason.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-xs" data-testid="tax-gold-reasons">
+                <thead>
+                  <tr className="border-b border-border text-[10px] tracking-[0.12em] text-muted uppercase">
+                    <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
+                      Movement
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">
+                      Gold
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">
+                      Value
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">
+                      Cost basis
+                    </th>
+                    <th scope="col" className="px-4 py-2 text-right font-semibold sm:px-5">
+                      Result
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {gold.by_reason.map((line) => (
+                    <tr
+                      key={line.reason}
+                      className="border-b border-border/60 align-top last:border-b-0"
+                      data-testid="tax-gold-reason"
+                      data-reason={line.reason}
+                    >
+                      <td className="px-4 py-2.5 sm:px-5">
+                        <span className="font-semibold text-ink">{GOLD_REASON_LABELS[line.reason]}</span>
+                        <span className="block text-[11px] text-muted">
+                          {line.count} · {GOLD_EVENT_LABELS[line.event]} · {GOLD_REASON_BASIS[line.reason]}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2.5 text-right whitespace-nowrap text-ink-2 tabular-nums">
+                        {formatGrams(line.mg)}
+                      </td>
+                      <td className="px-2 py-2.5 text-right whitespace-nowrap">
+                        {line.event === "outflow" ? (
+                          <span className="text-muted">—</span>
+                        ) : (
+                          <Money value={line.amount} />
+                        )}
+                      </td>
+                      <td className="px-2 py-2.5 text-right whitespace-nowrap">
+                        {line.event === "acquisition" ? (
+                          <span className="text-muted">—</span>
+                        ) : (
+                          <Money value={line.cost_basis} />
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap sm:px-5">
+                        {line.event === "disposition" ? (
+                          <PnL value={line.net_result} />
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="px-4 pt-3 text-sm text-muted sm:px-5">No gold entered or left your vault in {year}.</p>
+          )}
+          <p className="border-t border-border px-4 py-3 text-xs text-ink-2 sm:px-5" data-testid="tax-gold-holding">
+            {held ? (
+              <>
+                Held at the end of the period:{" "}
+                <span className="font-semibold text-ink tabular-nums">{formatGrams(gold.holding_mg)}</span> at a cost of{" "}
+                <Money value={gold.holding_cost} />, {formatMoney(gold.average_cost_per_gram)} a gram on average,
+                carried into the next year.
+              </>
+            ) : (
+              "No gold held at the end of the period."
+            )}
+          </p>
+        </>
+      ) : (
+        <p className="px-4 pt-2 pb-4 text-sm text-muted sm:px-5" data-testid="tax-gold-empty">
+          No allocated gold in {year}.
+        </p>
+      )}
+      <p className="px-4 pb-4 text-xs text-muted sm:px-5">
+        Its net result is reported for your annual return, like a commodity&apos;s: no ISR is withheld on it here and it
+        is not estimated. Transfers, physical deposits and the custody fee paid in gold are valued at the reference
+        (mid) price; the cost is nominal, not adjusted for inflation (INPC).
+      </p>
+    </div>
   );
 }
 

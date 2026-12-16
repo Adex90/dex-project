@@ -46,7 +46,7 @@ export function isKycLocked(client: Pick<Cliente, "estatus_kyc"> | null | undefi
 /**
  * The API refused an operation because the client's own identity is not
  * verified. (A recipient that cannot receive comes back as the generic
- * DESTINO_NO_ACREDITABLE: the bank does not disclose another client's KYC or
+ * DESTINO_NO_ACREDITABLE: the vault does not disclose another client's KYC or
  * compliance status.)
  */
 export function kycBlockCode(error: unknown): "KYC_NO_VERIFICADO" | null {
@@ -113,7 +113,7 @@ interface BannerCopy {
 
 /** Why movements are locked at all (shown with the pending copy). */
 const REGULATORY_REASON =
-  "Mexican anti-money-laundering rules require a bank to identify its customers before moving their money.";
+  "Mexican anti-money-laundering rules require us to identify our clients before moving their money.";
 
 function bannerCopy(status: Exclude<EstatusKyc, "VERIFICADO">, tipo: TipoPersona): BannerCopy {
   switch (status) {
@@ -123,9 +123,9 @@ function bannerCopy(status: Exclude<EstatusKyc, "VERIFICADO">, tipo: TipoPersona
           tone: "warning",
           title: "Verify your company to unlock your account",
           body:
-            "Deposits, transfers and fixed-term investments are locked until your company is verified. " +
-            `${REGULATORY_REASON} Companies are verified at a branch with their legal representative and incorporation documents; to arrange it, contact our compliance team:`,
-          cta: "How company verification works",
+            "Deposits, transfers and fixed-term investments are locked until our KYC desk verifies your company's record. " +
+            `${REGULATORY_REASON} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account.`,
+          cta: "Verify your company",
         };
       }
       return {
@@ -241,7 +241,7 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
 
   if (status === "VERIFICADO") return null;
   const copy = bannerCopy(status, client.tipo_persona);
-  const contact = status === "RECHAZADO" || status === "SUSPENDIDO" || (status === "PENDIENTE" && client.tipo_persona === "MORAL");
+  const contact = status === "RECHAZADO" || status === "SUSPENDIDO";
   const tone = BANNER_TONES[copy.tone];
   const Icon = STATUS[status].icon;
   // A file fetched before the status changed would describe the old state.
@@ -281,7 +281,10 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
               ))}
             </div>
           ) : null}
-          <ul className="flex flex-wrap gap-1.5 pt-1" aria-label="Locked until your identity is verified">
+          <ul
+            className="flex flex-wrap gap-1.5 pt-1"
+            aria-label={client.tipo_persona === "MORAL" ? "Locked until your company is verified" : "Locked until your identity is verified"}
+          >
             {["Deposits", "Transfers", "Fixed-term investments"].map((feature) => (
               <li key={feature}>
                 <Badge tone="neutral" icon={<Lock className="size-3" aria-hidden />}>

@@ -1,20 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Landmark, Layers } from "lucide-react";
+import { Check, Copy, Gem, Layers, Vault } from "lucide-react";
 
 import { HashText, Money, formatDateTime } from "@/components/ui/data";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
-import type { ActivoCorte, CorteReserva } from "@/lib/api/types";
+import type { ActivoCorte, CorteReserva, OroCorte } from "@/lib/api/types";
 import { writeToClipboard } from "@/lib/clipboard";
+import { formatGrams } from "@/lib/gold";
 import { barShare, formatUnits, reserveRatioPct } from "@/lib/solvency";
 
 /**
- * The bank's public commitment, before any login matters: the latest
+ * The vault's public commitment, before any login matters: the latest
  * snapshot's reserve root, when it was taken, and the reserve ratio, custody
- * over what the bank owes its clients. The same snapshot is public at
+ * over what the vault owes its clients. The same snapshot is public at
  * `GET /api/v1/reserva/cortes/{id}`, with its anchors in the cash and market
- * ledgers and one root per asset clients hold.
+ * ledgers, one root per asset clients hold and, from migration 0036, the
+ * allocated gold's root with the bars in trust that back it.
  */
 export function SolvencyHeader({
   cut,
@@ -132,6 +134,8 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
         </div>
       </dl>
 
+      {cut.oro ? <GoldRoot oro={cut.oro} /> : null}
+
       {cut.activos?.length ? <AssetRoots activos={cut.activos} /> : null}
     </>
   );
@@ -141,7 +145,7 @@ function Bar({ label, testId, amount, share }: { label: string; testId: string; 
   return (
     <div className="space-y-2">
       <dt className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-muted uppercase">
-        <Landmark className="size-3.5 text-synthetic-yellow" aria-hidden />
+        <Vault className="size-3.5 text-synthetic-yellow" aria-hidden />
         {label}
       </dt>
       <dd className="space-y-2">
@@ -167,6 +171,72 @@ function Anchor({ label, sequence, hash }: { label: string; sequence: number | n
         ) : (
           <span className="text-muted">Not anchored (older snapshot)</span>
         )}
+      </dd>
+    </div>
+  );
+}
+
+/** The allocated gold in the snapshot (0036): what is owed, what the trust holds for clients, the bars behind it. */
+function GoldRoot({ oro }: { oro: OroCorte }) {
+  const ratio = reserveRatioPct(oro.total_reserva_mg, oro.total_pasivo_mg);
+  return (
+    <section aria-labelledby="gold-root-title" className="space-y-3" data-testid="gold-root">
+      <div className="space-y-1">
+        <h3 id="gold-root-title" className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <Gem className="size-4 text-synthetic-yellow" aria-hidden />
+          Allocated gold
+        </h3>
+        <p className="max-w-3xl text-xs leading-relaxed text-muted">
+          The gold clients hold has its own tree, in milligrams of fine gold, committed in the same snapshot together
+          with the list of the numbered bars that back it. The bars belong to an irrevocable custody trust
+          (fideicomiso), outside our balance sheet, and must weigh at least the gold held for clients.
+        </p>
+      </div>
+      <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
+        <GoldStat label="Owed to clients" value={formatGrams(oro.total_pasivo_mg)} testId="gold-owed" />
+        <GoldStat
+          label="Held in trust for clients"
+          value={`${formatGrams(oro.total_reserva_mg)}${ratio === null ? "" : ` · ${ratio}%`}`}
+          testId="gold-held"
+        />
+        <GoldStat
+          label="Bars in custody"
+          value={`${oro.num_lingotes.toLocaleString("en-US")} · ${formatGrams(oro.total_lingotes_mg)}`}
+          testId="gold-bars"
+        />
+      </dl>
+      <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
+        <div className="min-w-0 bg-surface-2 px-4 py-3">
+          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Gold root</dt>
+          <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
+            <HashText value={oro.merkle_root} head={8} tail={4} label="gold root" />
+            <span className="shrink-0 tabular-nums">· {oro.num_hojas.toLocaleString("en-US")} leaves</span>
+          </dd>
+        </div>
+        <div className="min-w-0 bg-surface-2 px-4 py-3">
+          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Bar inventory hash</dt>
+          <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
+            <HashText value={oro.hash_inventario} head={8} tail={4} label="bar inventory hash" />
+            <a
+              href="#gold"
+              className="shrink-0 font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+            >
+              Inspect the bars
+            </a>
+          </dd>
+        </div>
+        <Anchor label="Gold ledger anchor" sequence={oro.secuencia_ledger} hash={oro.hash_ledger} />
+      </dl>
+    </section>
+  );
+}
+
+function GoldStat({ label, value, testId }: { label: string; value: string; testId: string }) {
+  return (
+    <div className="bg-surface-2 px-4 py-3">
+      <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{label}</dt>
+      <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid={testId}>
+        {value}
       </dd>
     </div>
   );

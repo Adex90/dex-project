@@ -102,7 +102,7 @@ export function SpeiDepositCard({ clabe, bankName, className }: SpeiDepositCardP
       </div>
 
       <dl className="mt-5 flex items-baseline justify-between gap-4 text-sm">
-        <dt className="text-muted">Bank</dt>
+        <dt className="text-muted">Institution</dt>
         <dd className="text-right font-medium text-ink" data-testid="spei-bank">
           {bankName}
         </dd>

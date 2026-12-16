@@ -302,6 +302,27 @@ export interface DivisaCorte {
   hash_ledger: string;
 }
 
+/**
+ * The gold tree of a cut (0036): the milligrams owed to clients, the reserve
+ * held in trust that backs them (the database requires them equal), the bars
+ * in custody behind that reserve (their number, fine weight and the hash of
+ * their published list) and the anchor of the gold ledger.
+ */
+export interface OroCorte {
+  /** "XAU". */
+  metal: string;
+  merkle_root: string;
+  num_hojas: number;
+  total_pasivo_mg: Decimal;
+  total_reserva_mg: Decimal;
+  num_lingotes: number;
+  total_lingotes_mg: Decimal;
+  /** SHA-256 of the published list of bars (`SC-POR-v1:lingotes`). */
+  hash_inventario: string;
+  secuencia_ledger: number;
+  hash_ledger: string;
+}
+
 export interface CorteReserva {
   id: Uuid;
   merkle_root: string;
@@ -319,6 +340,8 @@ export interface CorteReserva {
   activos?: ActivoCorte[];
   /** One tree per currency (0030): empty on older cuts, absent before 0030. */
   divisas?: DivisaCorte[];
+  /** The allocated gold's tree (0036): null on older cuts, absent before 0036. */
+  oro?: OroCorte | null;
 }
 
 export type LadoMerkle = "IZQUIERDA" | "DERECHA";
@@ -352,6 +375,14 @@ export interface PruebaDivisa {
   valida: boolean;
 }
 
+/** The gold balance's proof in the gold tree of the cut (0036): milligrams, 8 decimals. */
+export interface PruebaOro {
+  indice: number;
+  hoja: { cuenta_id: Uuid; saldo_mg: Decimal; sal: string; hash: string | null };
+  ruta: PasoRuta[];
+  valida: boolean;
+}
+
 export interface PruebaReserva {
   corte: CorteReserva;
   indice: number;
@@ -367,6 +398,10 @@ export interface PruebaReserva {
   saldo_actual: Decimal;
   /** The account's dollars now (absent before 0030). */
   saldo_actual_usd?: Decimal;
+  /** The account's gold in the gold tree, if it held any at the cut (absent before 0036). */
+  oro?: PruebaOro | null;
+  /** The account's gold now, in milligrams (absent before 0036). */
+  saldo_actual_oro_mg?: Decimal;
 }
 
 export interface ResultadoVerificacionPrueba {
@@ -384,6 +419,73 @@ export interface ResultadoVerificacionPrueba {
     raiz_publicada: string | null;
     total_publicado: Decimal | null;
   }[];
+  /** The gold balance's check, when the request carried one (0036). */
+  oro?: {
+    valida: boolean;
+    raiz_calculada: string;
+    /** Milligrams. */
+    suma_calculada: Decimal;
+    raiz_publicada: string | null;
+    total_publicado_mg: Decimal | null;
+  } | null;
+}
+
+/** A fiduciary's attestation (0036): what the trust held at a date and the SHA-256 of the signed document, kept outside the database. */
+export interface ConstanciaFiduciaria {
+  fecha_constancia: IsoDate;
+  num_lingotes: number;
+  peso_fino_total_mg: Decimal;
+  /** The inventory hash it attests to, when the fiduciary states one. */
+  hash_inventario: string | null;
+  documento_sha256: string;
+  referencia_documento: string;
+  registrada_en: IsoDateTime;
+}
+
+/** A custody trust in a cut's inventory (0036). */
+export interface FideicomisoCorte {
+  institucion_fiduciaria: string;
+  folio_fideicomiso: string;
+  /** "ADMINISTRACION_Y_CUSTODIA". */
+  tipo_contrato: string;
+  irrevocable: boolean;
+  /** Its bars do not exist (demo mode). */
+  es_demostracion: boolean;
+  num_lingotes: number;
+  lingotes_mg: Decimal;
+  /** The hash of its own bars, in the inventory's format. */
+  hash_inventario: string;
+  /** The fiduciary's latest attestation dated up to the cut, if any. */
+  constancia: ConstanciaFiduciaria | null;
+  /** The server's comparison with that attestation; null without one. */
+  constancia_coincide: boolean | null;
+}
+
+/** A bar in custody at a cut, as published: never its place in the vault (0036). */
+export interface LingoteCorteVista {
+  /** Its place in the canonical order (folio, refiner, serial number, byte by byte), from 0. */
+  indice: number;
+  institucion_fiduciaria: string;
+  folio_fideicomiso: string;
+  refinador: string;
+  numero_serie: string;
+  /** "999.9". */
+  ley: Decimal;
+  peso_fino_mg: Decimal;
+  es_demostracion: boolean;
+}
+
+/** `GET /api/v1/reserva/cortes/{id}/lingotes` (public, 0036): the bars that back a cut's gold, by trust. */
+export interface InventarioCorte {
+  corte_id: Uuid;
+  creado_en: IsoDateTime;
+  hash_inventario: string;
+  num_lingotes: number;
+  total_lingotes_mg: Decimal;
+  total_pasivo_mg: Decimal;
+  total_reserva_mg: Decimal;
+  fideicomisos: FideicomisoCorte[];
+  lingotes: LingoteCorteVista[];
 }
 
 // -----------------------------------------------------------------------------
@@ -605,6 +707,126 @@ export interface EnvioVerificacion {
   estado_kyc: EstadoKyc;
   intentos: number;
   resultado: ResultadoVerificacion | null;
+}
+
+// -----------------------------------------------------------------------------
+// Companies (personas morales, migration 0036): the company's record at
+// /kyc/empresa (backend/src/kyc/empresa.rs) and its treasury roles at
+// /empresa/usuarios (backend/src/routes/empresa.rs). Dates are "YYYY-MM-DD";
+// `advertencias` and `motivo_rechazo` are Spanish (src/lib/company.ts).
+// -----------------------------------------------------------------------------
+
+/** The KYC desk's verdict on a company's record. */
+export type EstadoEmpresa = "EN_REVISION" | "VERIFICADA" | "RECHAZADA";
+/** A person's role in a company's treasury. */
+export type RolEmpresa = "ADMIN_TESORERIA" | "OPERADOR_PAGOS" | "AUDITOR_EXTERNO";
+/** PENDIENTE until the person answers; REVOCADO by the company. */
+export type EstadoPapel = "PENDIENTE" | "ACTIVO" | "RECHAZADO" | "REVOCADO";
+
+/** Body of POST /kyc/empresa (unknown fields are rejected). */
+export interface DatosEmpresaInput {
+  /** 12 characters: 3 letters, incorporation date YYMMDD, homoclave and check digit. */
+  rfc: string;
+  razon_social: string;
+  fecha_constitucion: string;
+  acta: {
+    numero_escritura: string;
+    /** The notary (or commercial notary) who certified the deed. */
+    fedatario_nombre: string;
+    fedatario_numero: string;
+    /** The notary's state. */
+    entidad: string;
+  };
+  /** Electronic commercial folio of the Registro Público de Comercio. */
+  folio_mercantil: string;
+  representante: {
+    /** The email of the representative's own individual account. */
+    email: string;
+    poder_numero_escritura: string;
+    poder_fecha: string;
+  };
+}
+
+/** The company's record, as filed. */
+export interface ExpedienteEmpresa {
+  rfc: string;
+  razon_social: string;
+  fecha_constitucion: string;
+  acta: DatosEmpresaInput["acta"];
+  folio_mercantil: string;
+  representante: {
+    email: string;
+    /** Their name, once they accepted. */
+    nombre: string | null;
+    poder_numero_escritura: string;
+    poder_fecha: string;
+    /** Their answer to the representative's role; null without one. */
+    aceptacion: EstadoPapel | null;
+  };
+  estado: EstadoEmpresa;
+  /** Why a RECHAZADA record was not approved (Spanish). */
+  motivo_rechazo: string | null;
+  enviado_en: IsoDateTime;
+  revisado_en: IsoDateTime | null;
+}
+
+/** GET and POST /kyc/empresa (201 the first time, 200 after). */
+export interface VistaEmpresa {
+  cliente_id: Uuid;
+  /** The company account's status: PENDIENTE until the KYC desk verifies the record. */
+  estatus_cuenta: EstatusKyc;
+  /** null until the company files its record. */
+  expediente: ExpedienteEmpresa | null;
+  /** Non-blocking notes on the record (Spanish), reviewed by the KYC desk. */
+  advertencias: string[];
+}
+
+/** Body of POST /empresa/usuarios: the person, by the email of their individual account. */
+export interface SolicitudPapel {
+  email: string;
+  rol: RolEmpresa;
+}
+
+export interface EmpresaResumen {
+  cliente_id: Uuid;
+  razon_social: string;
+  rfc: string;
+  estado: EstadoEmpresa;
+}
+
+/** A role, as the company sees it (with its history). */
+export interface PapelEnEmpresa {
+  id: Uuid;
+  persona: { email: string; nombre: string | null };
+  rol: RolEmpresa;
+  es_representante: boolean;
+  estado: EstadoPapel;
+  otorgado_en: IsoDateTime;
+  respondido_en: IsoDateTime | null;
+  revocado_en: IsoDateTime | null;
+}
+
+/** A role, as the person who holds it (or was offered it) sees it. */
+export interface PapelPropio {
+  id: Uuid;
+  empresa: EmpresaResumen;
+  rol: RolEmpresa;
+  es_representante: boolean;
+  estado: EstadoPapel;
+  otorgado_en: IsoDateTime;
+  respondido_en: IsoDateTime | null;
+  revocado_en: IsoDateTime | null;
+}
+
+/**
+ * GET /empresa/usuarios: a company's session gets its summary and every role
+ * (`usuarios`); an individual's session gets its roles in companies,
+ * invitations included (`papeles`).
+ */
+export interface VistaUsuarios {
+  empresa: EmpresaResumen | null;
+  usuarios: PapelEnEmpresa[];
+  papeles: PapelPropio[];
 }
 
 // -----------------------------------------------------------------------------

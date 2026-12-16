@@ -24,9 +24,10 @@ export type DecimalString = string;
 export interface VaultBalance {
   /**
    * Net worth: cash (available, held for open orders and on hold) plus
-   * `invested_assets` and the dollars at the mid rate (`usd_cash_mxn`). With
-   * funds on hold, `available_cash` + `held_cash` + `invested_assets` +
-   * `usd_cash_mxn` is less than the total.
+   * `invested_assets`, the dollars at the mid rate (`usd_cash_mxn`) and the
+   * gold at the mid price (`gold_mxn`). With funds on hold, `available_cash` +
+   * `held_cash` + `invested_assets` + `usd_cash_mxn` + `gold_mxn` is less
+   * than the total.
    */
   total_mxn: DecimalString;
   /** Settled cash, free to withdraw or invest right now. */
@@ -47,6 +48,15 @@ export interface VaultBalance {
   usd_cash_mxn: DecimalString;
   /** The USD/MXN mid rate they are valued at (MXN per dollar); null without a rate. */
   usd_mxn_rate: DecimalString | null;
+  /**
+   * Allocated gold (migration 0036): fine gold held in the custody trust, in
+   * milligrams to the microgram. "0" from a backend that predates it.
+   */
+  gold_mg: DecimalString;
+  /** That gold in pesos at the mid price, rounded down to the cent: part of `total_mxn`. */
+  gold_mxn: DecimalString;
+  /** The mid price it is valued at, in pesos per gram; null without a price. */
+  gold_price_per_gram: DecimalString | null;
 }
 
 /**

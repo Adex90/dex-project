@@ -1,7 +1,7 @@
 //! Interceptor en línea de los caminos del dinero.
 //!
-//! Es el único código Rust que llama a `ifpe.aml_evaluar`, `ifpe.aml_retener`,
-//! `ifpe.aml_cliente_congelado`, `sofom.aml_evaluar` y
+//! Es el único código Rust que llama a `ifpe.aml_evaluar`, `ifpe.aml_evaluar_oro`,
+//! `ifpe.aml_retener`, `ifpe.aml_cliente_congelado`, `sofom.aml_evaluar` y
 //! `sofom.aml_bloquear_cliente` (lo comprueba un escaneo del código fuente).
 //! Las envolturas son SECURITY DEFINER en los esquemas transaccionales: los
 //! roles `sc_ifpe`, `sc_spei`, `sc_puente` y `sc_sofom` no tienen USAGE sobre
@@ -54,6 +54,11 @@ pub async fn evaluar(tx: &mut Tx, op: &Operacion<'_>) -> AppResult<Dictamen> {
             "SELECT evaluacion_id, decision, puntaje, nivel, monto_retener \
              FROM sofom.aml_evaluar($1, $2, $3, $4, $5, $6, $7)"
         }
+        // Las transferencias de oro (0036): solo sc_oro, en sus dos canales.
+        Entidad::Oro => {
+            "SELECT evaluacion_id, decision, puntaje, nivel, monto_retener \
+             FROM ifpe.aml_evaluar_oro($1, $2, $3, $4, $5, $6, $7)"
+        }
     };
     let contraparte = serde_json::to_value(&op.contraparte).map_err(anyhow::Error::from)?;
     let d: Dictamen = sqlx::query_as(sql)
@@ -75,10 +80,12 @@ pub async fn evaluar(tx: &mut Tx, op: &Operacion<'_>) -> AppResult<Dictamen> {
             op.canal.as_str()
         )));
     }
-    if entidad == Entidad::Sofom && d.decision == Decision::Retener {
+    // Ni la SOFOM ni el oro retienen: la retención es de la bóveda MXN.
+    if entidad != Entidad::Ifpe && d.decision == Decision::Retener {
         return Err(AppError::Integridad(format!(
-            "evaluación {}: la SOFOM ({}) no retiene",
+            "evaluación {}: la entidad {} ({}) no retiene",
             d.evaluacion_id,
+            entidad.as_str(),
             op.canal.as_str()
         )));
     }

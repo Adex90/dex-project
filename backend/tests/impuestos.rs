@@ -342,7 +342,7 @@ async fn el_resumen_del_ejercicio_sale_de_los_ledgers(pool: PgPool) {
     assert_eq!(st, StatusCode::OK, "{c}");
     assert_eq!(
         (&c["kind"], &c["version"], &c["year"], &c["in_progress"]),
-        (&json!("tax_certificate"), &json!("SC-CONSTANCIA-v1"), &json!(ejercicio()), &json!(true))
+        (&json!("tax_certificate"), &json!("SC-CONSTANCIA-v2"), &json!(ejercicio()), &json!(true))
     );
     assert_eq!(
         (dec(&c["interest_paid"]), dec(&c["isr_withheld"]), dec(&c["interest_net"])),

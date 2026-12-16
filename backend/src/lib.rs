@@ -1,4 +1,5 @@
-//! Synthetic Capital — banca con reserva del 100% (modelo rothbardiano).
+//! Synthetic Capital — bóveda de custodia patrimonial y tesorería con reserva
+//! del 100% (modelo rothbardiano).
 //!
 //! Capas:
 //! - [`db`]: transacciones con rol de PostgreSQL por operación (`SET LOCAL ROLE`).
@@ -14,6 +15,7 @@
 //!   los hechos que ya están registrados; nada de PLD).
 //! - [`pdf`]: PDF institucionales de los documentos del cliente, escritos en
 //!   el servidor (Rust puro, deterministas).
+//! - [`https`]: cliente HTTPS saliente (STP y el proveedor de correo), con mTLS.
 //! - [`routes`]: API HTTP (Axum).
 //! - [`cli`]: comandos del binario (servir, migrar, salud).
 //!
@@ -32,11 +34,13 @@ pub mod db;
 pub mod dinero;
 pub mod divisas;
 pub mod error;
+pub mod https;
 pub mod kyc;
 pub mod ledger;
 pub mod mercado;
 pub mod models;
 pub mod notificaciones;
+pub mod oro;
 pub mod patrimonio;
 pub mod pdf;
 pub mod pld;

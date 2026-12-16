@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { GoldCustody } from "@/components/reserve/gold-custody";
 import { LeafAuditor, type AuditOutcome, type ProofLoad } from "@/components/reserve/leaf-auditor";
 import { ProofTrace, type Trace } from "@/components/reserve/proof-trace";
 import { SolvencyHeader } from "@/components/reserve/solvency-header";
@@ -12,6 +13,7 @@ import type { CorteReserva, PruebaReserva, ResultadoVerificacionPrueba } from "@
 import {
   defaultEngine,
   verifyCurrencyInclusion,
+  verifyGoldInclusion,
   verifyInclusion,
   verifyPositionInclusion,
 } from "@/lib/merkle-verifier";
@@ -32,9 +34,12 @@ function isAbort(error: unknown): boolean {
  * customer's own leaf and the browser-side audit of it.
  *
  * "Verify My Inclusion" always fetches a fresh proof, recomputes every hash
- * locally (cash tree and one tree per asset position), and judges it against
- * the snapshot's public copy fetched without credentials. The server's own
- * check is shown as a second opinion only.
+ * locally (cash tree, one tree per asset position, the dollars' tree and the
+ * gold's), and judges it against the snapshot's public copy fetched without
+ * credentials. The server's own check is shown as a second opinion only.
+ *
+ * Below, for everyone: the bars that back the gold (migration 0036), whose
+ * public list the browser rehashes against the snapshot.
  */
 export function SolvencyExplorer({ token, accountId }: { token: string; accountId: string | null }) {
   const router = useRouter();
@@ -132,7 +137,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
       const proof = await loadProof();
       if (!proof || id !== run.current) return;
       const engine = defaultEngine();
-      const [cash, positions, currencies, publicCut] = await Promise.all([
+      const [cash, positions, currencies, gold, publicCut] = await Promise.all([
         verifyInclusion(proof.hoja, proof.ruta, proof.corte.merkle_root, proof.corte.total_pasivo, {
           engine,
           shape: { index: proof.indice, leafCount: proof.corte.num_hojas },
@@ -164,6 +169,19 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
             return { moneda: d.hoja.moneda, cuenta_id: d.hoja.cuenta_id, result };
           }),
         ),
+        // The gold balance (0036), against the gold tree.
+        proof.oro
+          ? verifyGoldInclusion(
+              proof.oro.hoja,
+              proof.oro.ruta,
+              proof.corte.oro?.merkle_root ?? "",
+              proof.corte.oro?.total_pasivo_mg ?? "0",
+              {
+                engine,
+                shape: proof.corte.oro ? { index: proof.oro.indice, leafCount: proof.corte.oro.num_hojas } : undefined,
+              },
+            )
+          : Promise.resolve(null),
         // The public copy, fetched without credentials. A failure leaves the
         // verdict negative instead of trusting the proof's own copy.
         api.publicCut(proof.corte.id).catch(() => null),
@@ -174,6 +192,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
         proof,
         positions: positions.map(({ ticker, cuenta_id, result }) => ({ ticker, cuenta_id, local: result })),
         currencies: currencies.map(({ moneda, cuenta_id, result }) => ({ moneda, cuenta_id, local: result })),
+        gold: gold && proof.oro ? { cuenta_id: proof.oro.hoja.cuenta_id, local: gold } : null,
         accountId,
         publicCut,
       });
@@ -218,6 +237,18 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
             ((publicCut ?? proof.corte).divisas ?? []).find((d) => d.moneda === c.moneda)?.merkle_root ?? null,
           match: (verdict.currencies[i]?.ok ?? false) && !publicIssue,
         })),
+        ...(gold
+          ? [
+              {
+                key: "gold",
+                label: "Gold",
+                kind: "gold" as const,
+                result: gold,
+                publishedRoot: (publicCut ?? proof.corte).oro?.merkle_root ?? null,
+                match: (verdict.gold?.ok ?? false) && !publicIssue,
+              },
+            ]
+          : []),
       ]);
       setSelected("cash");
       reveal(cash.steps.length + 2);
@@ -230,7 +261,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
     } catch (error) {
       if (id === run.current) {
         setVerifyError(
-          `This proof cannot be verified: ${error instanceof Error ? error.message : "it is malformed"}. Download it and contact the bank.`,
+          `This proof cannot be verified: ${error instanceof Error ? error.message : "it is malformed"}. Download it and contact Synthetic Capital.`,
         );
       }
     } finally {
@@ -261,6 +292,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
         />
         <ProofTrace traces={traces} selected={selected} onSelect={select} revealed={revealed} />
       </div>
+      <GoldCustody cut={cut} />
     </div>
   );
 }

@@ -10,12 +10,12 @@ import { formatUnits } from "@/lib/solvency";
 
 /** One tree's path, as the browser recomputed it. */
 export interface Trace {
-  /** "cash", the asset's ticker, or the currency (0030). */
+  /** "cash", the asset's ticker, the currency (0030), or "gold" (0036). */
   key: string;
   label: string;
-  kind: "cash" | "position" | "currency";
+  kind: "cash" | "position" | "currency" | "gold";
   result: VerificationResult;
-  /** The root the bank published for this tree, from its public copy when it could be fetched. */
+  /** The root Synthetic Capital published for this tree, from its public copy when it could be fetched. */
   publishedRoot: string | null;
   /** The computed root is the public one and every check on this tree passed. */
   match: boolean;
@@ -25,7 +25,7 @@ export interface Trace {
  * The hash chain from the customer's leaf to the published root, one level at
  * a time: at each level the two children (in hashing order, with their sums)
  * and the node their SHA-256 produces. It ends on the cryptographic seal: the
- * root computed here against the root the bank published.
+ * root computed here against the root Synthetic Capital published.
  */
 export function ProofTrace({
   traces,
@@ -106,10 +106,12 @@ function Tabs({ traces, selected, onSelect }: { traces: Trace[]; selected: strin
 }
 
 function Amount({ kind, value }: { kind: Trace["kind"]; value: string }) {
-  return kind === "cash" || kind === "currency" ? (
-    <Money value={value} />
-  ) : (
-    <span className="font-mono tabular-nums">{formatUnits(value)}</span>
+  if (kind === "cash" || kind === "currency") return <Money value={value} />;
+  return (
+    <span className="font-mono tabular-nums">
+      {formatUnits(value)}
+      {kind === "gold" ? " mg" : ""}
+    </span>
   );
 }
 
@@ -118,10 +120,20 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
   const steps = result.steps;
   return (
     <div id="trace-chain" role="tabpanel" aria-label={`${trace.label} path`} className="space-y-0">
-      <ol aria-label={`Hash chain from your ${kind === "cash" ? "cash" : trace.label} leaf to the root`}>
+      <ol
+        aria-label={`Hash chain from your ${kind === "cash" || kind === "gold" ? kind : trace.label} leaf to the root`}
+      >
         <Node visible={revealed >= 1} last={false}>
           <div className="border-2 border-synthetic-yellow bg-synthetic-yellow/[0.05] p-3" data-testid="trace-leaf">
-            <NodeHeader title={kind === "cash" ? "Leaf · your cash" : `Leaf · your ${trace.label}`}>
+            <NodeHeader
+              title={
+                kind === "cash"
+                  ? "Leaf · your cash"
+                  : kind === "gold"
+                    ? "Leaf · your gold"
+                    : `Leaf · your ${trace.label}`
+              }
+            >
               Σ <Amount kind={kind} value={result.leafSum} />
             </NodeHeader>
             <p className="mt-1 font-mono text-[11px] leading-relaxed break-all text-ink">{result.leafHash}</p>
@@ -131,7 +143,9 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
                 ? "“SC-POR-v1:hoja”"
                 : kind === "currency"
                   ? "“SC-POR-v1:divisa” and the currency"
-                  : "“SC-POR-v1:posicion” and the ticker"}
+                  : kind === "gold"
+                    ? "“SC-POR-v1:oro”"
+                    : "“SC-POR-v1:posicion” and the ticker"}
               , your account id, the amount and your salt
             </p>
           </div>
@@ -228,7 +242,7 @@ function Seal({ trace }: { trace: Trace }) {
         </p>
         <p className="mt-2 text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">Published root</p>
         <p className="mt-1 font-mono text-[11px] break-all text-ink-2" data-testid="published-root">
-          {trace.publishedRoot ?? "None published for this asset"}
+          {trace.publishedRoot ?? "None published for this tree"}
         </p>
       </div>
       <div

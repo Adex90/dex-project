@@ -1,9 +1,12 @@
-//! Interfaz con el participante liquidador (STP) y una pasarela simulada.
+//! Interfaz con el participante liquidador, una pasarela simulada y la que
+//! falla cerrado.
 //!
-//! El cliente real de STP (registro de órdenes firmadas con RSA sobre la
-//! "cadena original", consulta de estado y catálogo de instituciones para la
-//! clave de participante de 5 dígitos del banco receptor) se conecta
-//! implementando [`Pasarela`].
+//! El cliente real es [`super::stp::PasarelaStp`] (órdenes firmadas con RSA
+//! sobre la "cadena original", consulta de estado y la clave de participante
+//! del banco receptor). `AppState::nuevo` elige: STP si `STP_*` está completo;
+//! si no, la [`PasarelaSimulada`] con `MODO_DEMO`; si no,
+//! [`PasarelaNoConfigurada`] (no es [`Pasarela::operativa`]: retirar y
+//! vincular cuentas responden 503 y el despachador no corre).
 //!
 //! Supuestos que el despachador NO hace sobre el proveedor:
 //! - que reenviar una orden sea idempotente: un reenvío con la misma clave de
@@ -17,9 +20,10 @@
 //! La [`PasarelaSimulada`] reproduce esos casos y lleva el saldo de la cuenta
 //! en el custodio para comprobar la conciliación.
 //!
-//! Verificación de CLABE (0034): el centavo sale de una cuenta operativa de la
-//! institución y, ya liquidado, [`Pasarela::titular_cep`] da el titular de la
-//! cuenta según el banco receptor (el beneficiario del CEP de Banxico). En la
+//! Verificación de CLABE (0034, 0035): el centavo sale de una cuenta operativa
+//! de la institución y, ya liquidado, [`Pasarela::titular_cep`] da el titular
+//! de la cuenta según el banco receptor (el beneficiario del CEP de Banxico),
+//! con su RFC o CURP si el banco lo informa ([`TitularCep`]). En la
 //! simulación, los centavos mueven el saldo operativo, nunca el del custodio,
 //! y el resultado lo decide la CLABE (ver [`PasarelaSimulada::titular_demo`]).
 
@@ -117,18 +121,85 @@ pub enum ErrorPasarela {
 pub trait Pasarela: Send + Sync {
     fn nombre(&self) -> &'static str;
 
+    /// ¿Mueve dinero? `false` solo sin participante liquidador
+    /// ([`PasarelaNoConfigurada`]): no se aceptan retiros ni verificaciones.
+    fn operativa(&self) -> bool {
+        true
+    }
+
     fn registrar<'a>(&'a self, orden: &'a OrdenPasarela) -> Futuro<'a, Result<Registro, ErrorPasarela>>;
 
     fn consultar<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<EstadoProveedor, ErrorPasarela>>;
 
     /// El titular de la cuenta beneficiaria de una orden liquidada según su
-    /// banco: el nombre del beneficiario en el CEP de Banxico (lo informa el
-    /// participante receptor al liquidar). `Ok(None)`: aún no hay CEP, o la
-    /// orden no está liquidada. Por omisión, `None`: un proveedor sin CEP no
-    /// verifica cuentas (la verificación espera su plazo y falla).
-    fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<String>, ErrorPasarela>> {
+    /// banco: el beneficiario del CEP de Banxico (lo informa el participante
+    /// receptor al liquidar), con su RFC o CURP si lo informa. `Ok(None)`: aún
+    /// no hay CEP, o la orden no está liquidada. Por omisión, `None`: un
+    /// proveedor sin CEP no verifica cuentas (la verificación espera su plazo y
+    /// falla).
+    fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<TitularCep>, ErrorPasarela>> {
         let _ = consulta;
         Box::pin(async { Ok(None) })
+    }
+}
+
+/// El beneficiario de una orden liquidada según el CEP de Banxico: el nombre
+/// del titular de la cuenta que tiene su banco y, si el banco lo informa, su
+/// RFC o CURP, tal como llegan (la verificación los normaliza; un RFC o CURP
+/// con formato inválido no verifica nada). Son datos personales: no se
+/// registran en los logs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TitularCep {
+    pub nombre: String,
+    pub rfc_curp: Option<String>,
+}
+
+impl TitularCep {
+    /// Un CEP que no informa el RFC ni la CURP del titular.
+    pub fn solo_nombre(nombre: impl Into<String>) -> Self {
+        Self { nombre: nombre.into(), rfc_curp: None }
+    }
+}
+
+/// Sin el nombre ni el RFC o CURP: un `{:?}` en un log no los expone.
+impl std::fmt::Debug for TitularCep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TitularCep")
+            .field("nombre", &"<omitido>")
+            .field("rfc_curp", &self.rfc_curp.as_ref().map(|_| "<omitido>"))
+            .finish()
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Sin participante liquidador
+// -----------------------------------------------------------------------------
+
+/// Sin `STP_*` y fuera de `MODO_DEMO`: falla cerrado. No es
+/// [`Pasarela::operativa`], así que nada llega a llamarla; si algo la llama,
+/// la petición "no llegó al proveedor" (nada pudo registrarse).
+#[derive(Debug, Default)]
+pub struct PasarelaNoConfigurada;
+
+const SIN_PROVEEDOR: &str = "no hay participante liquidador configurado (STP_*)";
+
+impl Pasarela for PasarelaNoConfigurada {
+    fn nombre(&self) -> &'static str {
+        "no_configurada"
+    }
+
+    fn operativa(&self) -> bool {
+        false
+    }
+
+    fn registrar<'a>(&'a self, orden: &'a OrdenPasarela) -> Futuro<'a, Result<Registro, ErrorPasarela>> {
+        let _ = orden;
+        Box::pin(async { Err(ErrorPasarela::NoRecibida(SIN_PROVEEDOR.into())) })
+    }
+
+    fn consultar<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<EstadoProveedor, ErrorPasarela>> {
+        let _ = consulta;
+        Box::pin(async { Err(ErrorPasarela::NoRecibida(SIN_PROVEEDOR.into())) })
     }
 }
 
@@ -158,8 +229,9 @@ pub enum Comportamiento {
     /// (conexión rechazada): nada se registra.
     SinConexionAlRegistrar { veces: u32 },
     /// El CEP de una orden liquidada nombra a este titular (el que tiene el
-    /// banco receptor), en lugar del de la regla de demostración.
-    TitularCep { nombre: String },
+    /// banco receptor), con este RFC o CURP, en lugar del de la regla de
+    /// demostración.
+    TitularCep { nombre: String, rfc_curp: Option<String> },
     /// Las primeras `veces` consultas del CEP de una orden liquidada aún no
     /// lo encuentran.
     SinCep { veces: u32 },
@@ -168,6 +240,11 @@ pub enum Comportamiento {
 /// El titular que da el CEP de un centavo a una cuenta cuyos últimos cuatro
 /// dígitos de cuenta son 9999 (demostración: un titular que no es el cliente).
 pub const TITULAR_DEMO_DISTINTO: &str = "TITULAR DISTINTO DE PRUEBA";
+
+/// El RFC que da el CEP de un centavo a una cuenta cuyos últimos cuatro
+/// dígitos de cuenta son 8888 (demostración: un homónimo, con el nombre del
+/// cliente y otro RFC).
+pub const RFC_DEMO_HOMONIMO: &str = "HOMO000101AAA";
 
 #[derive(Debug, Clone)]
 enum EstadoSimulado {
@@ -312,19 +389,26 @@ impl PasarelaSimulada {
     /// El titular que informa el banco receptor en la simulación: el
     /// programado ([`Comportamiento::TitularCep`]) o, si no hay, la regla de
     /// demostración sobre los últimos cuatro dígitos de la cuenta: 9999, un
-    /// titular que no es el cliente ([`TITULAR_DEMO_DISTINTO`]); 0000, ninguno
-    /// (la cuenta no existe); cualquier otra, el nombre con que se ordenó.
-    pub fn titular_demo(reglas: &[Comportamiento], orden: &OrdenPasarela) -> Option<String> {
-        if let Some(nombre) = reglas.iter().find_map(|r| match r {
-            Comportamiento::TitularCep { nombre } => Some(nombre.clone()),
+    /// titular que no es el cliente ([`TITULAR_DEMO_DISTINTO`]); 8888, un
+    /// homónimo (el nombre con que se ordenó y otro RFC,
+    /// [`RFC_DEMO_HOMONIMO`]); 0000, ninguno (la cuenta no existe); cualquier
+    /// otra, el nombre con que se ordenó, sin RFC ni CURP (el centavo no los
+    /// envía, así que la simulación no los conoce).
+    pub fn titular_demo(reglas: &[Comportamiento], orden: &OrdenPasarela) -> Option<TitularCep> {
+        if let Some(titular) = reglas.iter().find_map(|r| match r {
+            Comportamiento::TitularCep { nombre, rfc_curp } => {
+                Some(TitularCep { nombre: nombre.clone(), rfc_curp: rfc_curp.clone() })
+            }
             _ => None,
         }) {
-            return Some(nombre);
+            return Some(titular);
         }
+        let nombre = orden.beneficiario_nombre.to_uppercase();
         match cuenta_final(&orden.beneficiario_clabe) {
             Some("0000") => None,
-            Some("9999") => Some(TITULAR_DEMO_DISTINTO.to_owned()),
-            _ => Some(orden.beneficiario_nombre.to_uppercase()),
+            Some("9999") => Some(TitularCep::solo_nombre(TITULAR_DEMO_DISTINTO)),
+            Some("8888") => Some(TitularCep { nombre, rfc_curp: Some(RFC_DEMO_HOMONIMO.to_owned()) }),
+            _ => Some(TitularCep::solo_nombre(nombre)),
         }
     }
 
@@ -529,7 +613,7 @@ impl PasarelaSimulada {
 }
 
 impl PasarelaSimulada {
-    fn titular_cep_sync(&self, consulta: &ConsultaOrden) -> Result<Option<String>, ErrorPasarela> {
+    fn titular_cep_sync(&self, consulta: &ConsultaOrden) -> Result<Option<TitularCep>, ErrorPasarela> {
         let mut guardia = self.sim();
         let s = &mut *guardia;
         let clave = consulta.clave_rastreo.clone();
@@ -566,7 +650,7 @@ impl Pasarela for PasarelaSimulada {
         "simulada"
     }
 
-    fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<String>, ErrorPasarela>> {
+    fn titular_cep<'a>(&'a self, consulta: &'a ConsultaOrden) -> Futuro<'a, Result<Option<TitularCep>, ErrorPasarela>> {
         Box::pin(async move { self.titular_cep_sync(consulta) })
     }
 
@@ -674,7 +758,7 @@ mod pruebas {
         p.registrar(&o).await.unwrap();
         assert_eq!(p.titular_cep(&consulta("SCV1")).await.unwrap(), None, "sin liquidar no hay CEP");
         assert!(matches!(p.consultar(&consulta("SCV1")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
-        assert_eq!(p.titular_cep(&consulta("SCV1")).await.unwrap().as_deref(), Some("ANA PRUEBA"));
+        assert_eq!(p.titular_cep(&consulta("SCV1")).await.unwrap(), Some(TitularCep::solo_nombre("ANA PRUEBA")));
         assert_eq!(p.saldo_custodio(), Decimal::new(1_000, 0), "el custodio no cambia");
         assert_eq!(p.saldo_operativo(), Decimal::new(-1, 2));
 
@@ -682,7 +766,19 @@ mod pruebas {
         let o = centavo("012180000000099990", "SCV2");
         p.registrar(&o).await.unwrap();
         p.consultar(&consulta("SCV2")).await.unwrap();
-        assert_eq!(p.titular_cep(&consulta("SCV2")).await.unwrap().as_deref(), Some(TITULAR_DEMO_DISTINTO));
+        assert_eq!(
+            p.titular_cep(&consulta("SCV2")).await.unwrap(),
+            Some(TitularCep::solo_nombre(TITULAR_DEMO_DISTINTO))
+        );
+
+        // 8888: un homónimo, con el nombre del cliente y otro RFC.
+        let o = centavo("012180000000088888", "SCV5");
+        p.registrar(&o).await.unwrap();
+        p.consultar(&consulta("SCV5")).await.unwrap();
+        assert_eq!(
+            p.titular_cep(&consulta("SCV5")).await.unwrap(),
+            Some(TitularCep { nombre: "ANA PRUEBA".into(), rfc_curp: Some(RFC_DEMO_HOMONIMO.into()) })
+        );
 
         // 0000: la cuenta no existe; el banco devuelve el centavo y no hay titular.
         let o = centavo("012180000000000002", "SCV3");
@@ -690,16 +786,22 @@ mod pruebas {
         assert!(matches!(p.consultar(&consulta("SCV3")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
         assert_eq!(p.titular_cep(&consulta("SCV3")).await.unwrap(), None);
         assert!(matches!(p.consultar(&consulta("SCV3")).await.unwrap(), EstadoProveedor::Devuelta { causa: 1, .. }));
-        assert_eq!(p.saldo_operativo(), Decimal::new(-2, 2), "el centavo devuelto regresa");
+        assert_eq!(p.saldo_operativo(), Decimal::new(-3, 2), "el centavo devuelto regresa");
 
         // Lo programado manda, y el CEP puede tardar.
         let o = centavo("002010077777777771", "SCV4");
-        p.programar(&o.beneficiario_clabe, Comportamiento::TitularCep { nombre: "JUAN PEREZ".into() });
+        p.programar(
+            &o.beneficiario_clabe,
+            Comportamiento::TitularCep { nombre: "JUAN PEREZ".into(), rfc_curp: Some("PEXJ800101AB1".into()) },
+        );
         p.programar(&o.beneficiario_clabe, Comportamiento::SinCep { veces: 1 });
         p.registrar(&o).await.unwrap();
         p.consultar(&consulta("SCV4")).await.unwrap();
         assert_eq!(p.titular_cep(&consulta("SCV4")).await.unwrap(), None);
-        assert_eq!(p.titular_cep(&consulta("SCV4")).await.unwrap().as_deref(), Some("JUAN PEREZ"));
+        assert_eq!(
+            p.titular_cep(&consulta("SCV4")).await.unwrap(),
+            Some(TitularCep { nombre: "JUAN PEREZ".into(), rfc_curp: Some("PEXJ800101AB1".into()) })
+        );
         assert_eq!(p.llamadas_cep("SCV4"), 2);
 
         // Un retiro (del custodio) a una cuenta 0000 no sigue la regla del centavo.
@@ -708,6 +810,17 @@ mod pruebas {
         assert!(matches!(p.consultar(&consulta("SC9")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
         assert!(matches!(p.consultar(&consulta("SC9")).await.unwrap(), EstadoProveedor::Liquidada { .. }));
         assert_eq!(p.saldo_custodio(), Decimal::new(900, 0));
+    }
+
+    #[tokio::test]
+    async fn sin_participante_liquidador_nada_sale() {
+        let p = PasarelaNoConfigurada;
+        assert!(!p.operativa());
+        assert!(PasarelaSimulada::default().operativa());
+        let o = orden("012180001234567899", "SC1");
+        assert!(matches!(p.registrar(&o).await, Err(ErrorPasarela::NoRecibida(_))));
+        assert!(matches!(p.consultar(&consulta("SC1")).await, Err(ErrorPasarela::NoRecibida(_))));
+        assert_eq!(p.titular_cep(&consulta("SC1")).await.unwrap(), None);
     }
 
     #[test]

@@ -362,7 +362,8 @@ async fn exigir_persona_fisica(tx: &mut Tx, cliente_id: Uuid) -> AppResult<()> {
         None => Err(AppError::no_encontrado("cliente no encontrado")),
         Some(TipoPersona::Moral) => Err(AppError::negocio(
             "KYC_SOLO_PERSONA_FISICA",
-            "la identificación biométrica remota es para personas físicas; las personas morales se dan de alta en sucursal",
+            "la identificación biométrica remota es para personas físicas; una persona moral se verifica con el \
+             expediente de su empresa",
         )),
         Some(TipoPersona::Fisica) => Ok(()),
     }

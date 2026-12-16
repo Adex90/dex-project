@@ -7,7 +7,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "Synthetic Capital", template: "%s · Synthetic Capital" },
   description:
-    "A 100% reserve bank. Every peso in your vault is held in custody, and you can verify it cryptographically.",
+    "Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería). Every peso and every gram of gold in your vault is held 1:1 in custody, and you can verify it cryptographically.",
 };
 
 export const viewport: Viewport = {

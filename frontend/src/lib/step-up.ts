@@ -244,6 +244,15 @@ export function withdrawalCheck(amount: string, account: string): StepUpRequest 
   };
 }
 
+/** The check before paying with gold: "Pay $1,000.00 with gold", "To BBVA ••0019, by SPEI · sells 427.671 mg". */
+export function goldPaymentCheck(amount: string, destination: string, goldMg: string): StepUpRequest {
+  return {
+    action: `Pay ${formatMoney(amount)} with gold`,
+    detail: `To ${destination}, by SPEI · sells ${goldMg}`,
+    cancelled: "Not confirmed: no gold was sold and nothing was sent.",
+  };
+}
+
 /** The check before linking a bank account: "Link Banorte •••• 0071", confirmed by a 1-cent transfer. */
 export function linkAccountCheck(account: string): StepUpRequest {
   return {

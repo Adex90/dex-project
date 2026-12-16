@@ -124,7 +124,7 @@ pub struct Cotizacion {
 }
 
 impl Cotizacion {
-    fn tasas(&self) -> Tasas {
+    pub(crate) fn tasas(&self) -> Tasas {
         Tasas {
             media: self.tasa_media,
             compra: self.tasa_compra,
@@ -209,7 +209,7 @@ fn fuente_api(fuente: &str) -> &'static str {
 }
 
 /// Una tasa a sus 4 decimales (MXN por dólar).
-fn tasa_api(t: Decimal) -> Decimal {
+pub(crate) fn tasa_api(t: Decimal) -> Decimal {
     let mut t = t.round_dp(4);
     t.rescale(4);
     t
@@ -329,7 +329,7 @@ fn clave_reutilizada() -> AppError {
     )
 }
 
-fn rechazo(r: Rechazo) -> AppError {
+pub(crate) fn rechazo(r: Rechazo) -> AppError {
     match r {
         Rechazo::ImporteInvalido => {
             AppError::validacion("el monto debe ser positivo y con 2 decimales como máximo (centavos)")
@@ -452,27 +452,7 @@ async fn convertir_tx(
 
     // 3. Reglas: KYC, la cotización y el importe que el cliente vio.
     pld::cargar_perfil(&mut tx, s.cliente_id).await?.exigir_operable()?;
-    let cotizacion: Cotizacion =
-        sqlx::query_as::<_, Cotizacion>("SELECT * FROM ifpe.cotizaciones_divisas WHERE id = $1")
-            .bind(s.cotizacion_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .filter(|q| q.cliente_id == s.cliente_id)
-            .ok_or_else(|| AppError::no_encontrado("la cotización no existe"))?;
-    let usada: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ifpe.conversiones_divisas WHERE cotizacion_id = $1)")
-            .bind(cotizacion.id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if usada {
-        return Err(AppError::conflicto("FX_COTIZACION_USADA", "esa cotización ya se usó; pide una nueva"));
-    }
-    if cotizacion.vence_en <= Utc::now() {
-        return Err(AppError::conflicto("FX_COTIZACION_VENCIDA", "la cotización venció; pide una nueva"));
-    }
-    if cotizacion.fuente != "ORACULO" && !config.modo_demo {
-        return Err(no_disponible());
-    }
+    let cotizacion = cotizacion_vigente(&mut tx, config, s.cliente_id, s.cotizacion_id).await?;
     let importes = calculo::importes(s.sentido, monto, &cotizacion.tasas()).map_err(rechazo)?;
     if importes.abono(s.sentido) != esperado {
         return Err(AppError::conflicto(
@@ -548,18 +528,82 @@ async fn convertir_tx(
     Ok(ResultadoConversion { recibo, idempotente: false })
 }
 
-struct Escritura<'a> {
-    id: Uuid,
-    tx_ifpe_id: Uuid,
+/// La cotización con la que el cliente convierte: suya, sin usar, vigente y,
+/// fuera de MODO_DEMO, del oráculo. También la usa el tramo en dólares de una
+/// conversión entre dólares y oro ([`crate::oro`]).
+pub(crate) async fn cotizacion_vigente(
+    tx: &mut Tx,
+    config: &Config,
     cliente_id: Uuid,
-    cuenta_ifpe_id: Uuid,
-    cotizacion: &'a Cotizacion,
-    sentido: Sentido,
-    importes: Importes,
-    clave: &'a str,
+    cotizacion_id: Uuid,
+) -> AppResult<Cotizacion> {
+    let cotizacion: Cotizacion =
+        sqlx::query_as::<_, Cotizacion>("SELECT * FROM ifpe.cotizaciones_divisas WHERE id = $1")
+            .bind(cotizacion_id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .filter(|q| q.cliente_id == cliente_id)
+            .ok_or_else(|| AppError::no_encontrado("la cotización no existe"))?;
+    let usada: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ifpe.conversiones_divisas WHERE cotizacion_id = $1)")
+            .bind(cotizacion.id)
+            .fetch_one(&mut **tx)
+            .await?;
+    if usada {
+        return Err(AppError::conflicto("FX_COTIZACION_USADA", "esa cotización ya se usó; pide una nueva"));
+    }
+    if cotizacion.vence_en <= Utc::now() {
+        return Err(AppError::conflicto("FX_COTIZACION_VENCIDA", "la cotización venció; pide una nueva"));
+    }
+    if cotizacion.fuente != "ORACULO" && !config.modo_demo {
+        return Err(no_disponible());
+    }
+    Ok(cotizacion)
 }
 
-async fn escribir(tx: &mut Tx, e: Escritura<'_>) -> AppResult<Conversion> {
+/// Lo que escribe una conversión ya decidida (PLD incluido). La escribe
+/// [`convertir`] y el tramo en dólares de una conversión entre dólares y oro.
+pub(crate) struct Escritura<'a> {
+    pub id: Uuid,
+    pub tx_ifpe_id: Uuid,
+    pub cliente_id: Uuid,
+    pub cuenta_ifpe_id: Uuid,
+    pub cotizacion: &'a Cotizacion,
+    pub sentido: Sentido,
+    pub importes: Importes,
+    pub clave: &'a str,
+}
+
+/// La cuenta en dólares del cliente (abierta la primera vez) y la custodia en
+/// dólares, bloqueadas en el orden global (después de la reserva en pesos):
+/// una conversión de oro a dólares las toma antes que las del oro.
+pub(crate) async fn bloquear_dolares(tx: &mut Tx, cliente_id: Uuid, cuenta_ifpe_id: Uuid) -> AppResult<(Uuid, Uuid)> {
+    sqlx::query(
+        "INSERT INTO ifpe.cuentas_divisas (id, cliente_id, cuenta_ifpe_id) VALUES ($1, $2, $3) \
+         ON CONFLICT (cliente_id, moneda) DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(cliente_id)
+    .bind(cuenta_ifpe_id)
+    .execute(&mut **tx)
+    .await?;
+    let cuenta_usd: Uuid = sqlx::query_scalar(
+        "SELECT id FROM ifpe.cuentas_divisas WHERE cliente_id = $1 AND moneda = 'USD' FOR NO KEY UPDATE",
+    )
+    .bind(cliente_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let custodia: Uuid = sqlx::query_scalar(
+        "SELECT id FROM ifpe.reserva_divisas WHERE activa AND moneda = 'USD' ORDER BY creado_en, id LIMIT 1 \
+         FOR NO KEY UPDATE",
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::Interno(anyhow::anyhow!("no hay custodia en dólares activa")))?;
+    Ok((cuenta_usd, custodia))
+}
+
+pub(crate) async fn escribir(tx: &mut Tx, e: Escritura<'_>) -> AppResult<Conversion> {
     let compra = e.sentido == Sentido::MxnAUsd;
     let (mxn, usd) = (e.importes.mxn, e.importes.usd);
 
@@ -595,28 +639,7 @@ async fn escribir(tx: &mut Tx, e: Escritura<'_>) -> AppResult<Conversion> {
     .await?;
 
     // Dólares: la cuenta del cliente (la primera vez se abre), la custodia y su movimiento.
-    sqlx::query(
-        "INSERT INTO ifpe.cuentas_divisas (id, cliente_id, cuenta_ifpe_id) VALUES ($1, $2, $3) \
-         ON CONFLICT (cliente_id, moneda) DO NOTHING",
-    )
-    .bind(Uuid::new_v4())
-    .bind(e.cliente_id)
-    .bind(e.cuenta_ifpe_id)
-    .execute(&mut **tx)
-    .await?;
-    let cuenta_usd: Uuid = sqlx::query_scalar(
-        "SELECT id FROM ifpe.cuentas_divisas WHERE cliente_id = $1 AND moneda = 'USD' FOR NO KEY UPDATE",
-    )
-    .bind(e.cliente_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    let custodia: Uuid = sqlx::query_scalar(
-        "SELECT id FROM ifpe.reserva_divisas WHERE activa AND moneda = 'USD' ORDER BY creado_en, id LIMIT 1 \
-         FOR NO KEY UPDATE",
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(|| AppError::Interno(anyhow::anyhow!("no hay custodia en dólares activa")))?;
+    let (cuenta_usd, custodia) = bloquear_dolares(tx, e.cliente_id, e.cuenta_ifpe_id).await?;
     let signo_usd = if compra { usd } else { -usd };
     sqlx::query("UPDATE ifpe.cuentas_divisas SET saldo_disponible = saldo_disponible + $1 WHERE id = $2")
         .bind(signo_usd)
@@ -677,7 +700,7 @@ async fn escribir(tx: &mut Tx, e: Escritura<'_>) -> AppResult<Conversion> {
     .await?)
 }
 
-async fn conversion_por_clave(tx: &mut Tx, clave: &str) -> AppResult<Option<Conversion>> {
+pub(crate) async fn conversion_por_clave(tx: &mut Tx, clave: &str) -> AppResult<Option<Conversion>> {
     Ok(sqlx::query_as("SELECT * FROM ifpe.conversiones_divisas WHERE clave_idempotencia = $1")
         .bind(clave)
         .fetch_optional(&mut **tx)

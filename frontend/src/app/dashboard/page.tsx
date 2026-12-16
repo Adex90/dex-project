@@ -16,7 +16,10 @@ import { PortfolioAnalytics, PortfolioAnalyticsSkeleton } from "@/components/vau
 import { PortfolioChart } from "@/components/vault/portfolio-chart";
 import { SovereignBalance, SovereignBalanceSkeleton } from "@/components/vault/sovereign-balance";
 import { SpeiDepositCard, SpeiDepositCardSkeleton } from "@/components/vault/spei-deposit-card";
+import { AllocatedGoldCard, useGoldAccount } from "@/components/vault/allocated-gold-card";
 import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
+import { useGoldPayment } from "@/components/wealth/gold-pay-drawer";
+import { useGoldTrade } from "@/components/wealth/gold-trade-drawer";
 import { describeError } from "@/lib/api/client";
 import { addUnits } from "@/lib/decimal";
 import { ordersPath } from "@/lib/order-history";
@@ -40,11 +43,16 @@ import { useVaultStore } from "@/store/vault";
  * the assets the client follows and does not hold
  * (components/markets/watchlist-section.tsx), absent when there are none.
  *
- * Layout: one column on phones (balance, allocation, trend, deposit, open
- * orders, savings plans, assets, watchlist); from xl, the balance (two
- * thirds) beside the deposit card, both the same height, then the allocation,
- * the trend, the open orders, the savings plans, the assets and the
- * watchlist across the full width.
+ * Allocated gold (migration 0036) follows the balance
+ * (components/vault/allocated-gold-card.tsx): grams and milligrams, their
+ * value in pesos and dollars, the custody terms, and the drawers to buy or
+ * sell it and to pay pesos by SPEI with it.
+ *
+ * Layout: one column on phones (balance, gold, allocation, trend, deposit,
+ * open orders, savings plans, assets, watchlist); from xl, the balance (two
+ * thirds) beside the deposit card, both the same height, then the gold, the
+ * allocation, the trend, the open orders, the savings plans, the assets and
+ * the watchlist across the full width.
  */
 export default function VaultPage() {
   const { token, client, kycLocked, refresh } = useDashboard();
@@ -59,6 +67,10 @@ export default function VaultPage() {
   const lastUpdated = useDashboardStore((s) => s.lastUpdated);
   // Pesos <-> dollars (roadmap item 6): the drawer lives here, the action in the balance card.
   const fx = useFxConverter();
+  // Allocated gold (0036): buying and selling it, and paying pesos by SPEI with it.
+  const goldTrade = useGoldTrade();
+  const goldPayment = useGoldPayment();
+  const goldAccount = useGoldAccount(token, balance?.gold_mg ?? null);
 
   // The cash balance and its movements come from the same refresh, so the
   // history rebuilt backwards from that balance is exact.
@@ -101,10 +113,25 @@ export default function VaultPage() {
         </div>
 
         <div className="min-w-0 xl:col-span-3 xl:row-start-2">
-          {loaded ? <PortfolioAnalytics balance={balance} holdings={holdings} /> : <PortfolioAnalyticsSkeleton />}
+          {loaded ? (
+            <AllocatedGoldCard
+              balance={balance}
+              account={goldAccount}
+              locked={kycLocked}
+              onBuy={() => goldTrade.open("MXN_TO_GOLD")}
+              onSell={() => goldTrade.open("GOLD_TO_MXN")}
+              onPay={goldPayment.open}
+            />
+          ) : (
+            <div className="h-64 border border-border bg-surface motion-safe:animate-pulse" aria-hidden />
+          )}
         </div>
 
         <div className="min-w-0 xl:col-span-3 xl:row-start-3">
+          {loaded ? <PortfolioAnalytics balance={balance} holdings={holdings} /> : <PortfolioAnalyticsSkeleton />}
+        </div>
+
+        <div className="min-w-0 xl:col-span-3 xl:row-start-4">
           {history ? (
             <PortfolioChart
               points={history}
@@ -118,7 +145,7 @@ export default function VaultPage() {
         </div>
 
         <div className="min-w-0 xl:col-start-3 xl:row-start-1">
-          {/* Until the client is known, nothing invites a deposit the bank might return. */}
+          {/* Until the client is known, nothing invites a deposit the vault might return. */}
           {!account || !client ? (
             <SpeiDepositCardSkeleton className="h-full" />
           ) : kycLocked ? (
@@ -151,6 +178,8 @@ export default function VaultPage() {
         <WatchlistSection className="min-w-0 xl:col-span-3" />
       </div>
       {fx.drawer}
+      {goldTrade.drawer}
+      {goldPayment.drawer}
     </div>
   );
 }

@@ -197,7 +197,7 @@ export async function requestFile(
  * refunded), so they are translated from the server message.
  */
 const MESSAGES: Record<string, string> = {
-  RED: "Cannot reach the bank's servers. Check your connection and try again.",
+  RED: "Cannot reach Synthetic Capital's servers. Check your connection and try again.",
   NO_AUTENTICADO: "Your session has expired. Please sign in again.",
   CREDENCIALES_INVALIDAS: "Incorrect email or password.",
   BLOQUEADO: "Too many failed attempts. Your access is temporarily locked; try again in 15 minutes.",
@@ -207,6 +207,7 @@ const MESSAGES: Record<string, string> = {
   MFA_YA_ACTIVO: "Two-step verification is already turned on for this account.",
   MFA_SIN_CONFIGURAR: "Set up your authenticator app first.",
   TOKEN_RESTABLECIMIENTO_INVALIDO: "This reset link is invalid or has expired. Please request a new one.",
+  CORREO_NO_DISPONIBLE: "Resetting your password by email isn't available right now. Please contact support.",
   // Security Center: changing the password from a signed-in session.
   CONTRASENA_ACTUAL_INCORRECTA: "Your current password is not correct.",
   CONTRASENA_REPETIDA: "Choose a new password that is different from your current one.",
@@ -281,10 +282,18 @@ const MESSAGES: Record<string, string> = {
   CUENTA_NO_VINCULADA: "Withdrawals go only to a bank account linked in your name. Nothing was sent.",
   TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES:
     "Payments to other people's accounts are not available. Withdrawals go to a bank account in your name.",
+  SPEI_NO_DISPONIBLE:
+    "SPEI transfers out aren't available right now. Nothing was sent; your money stays in your vault.",
+  // Allocated gold (migration 0036).
+  ORO_NO_DISPONIBLE: "Gold isn't trading right now. Nothing changed; your gold stays in custody.",
+  ORO_COTIZACION_VENCIDA: "That gold price expired. Get a new price and confirm again; nothing changed.",
+  ORO_COTIZACION_USADA: "That gold price was already used. Get a new price and confirm again; nothing changed.",
+  ORO_IMPORTE_DISTINTO: "The figures changed with the price. Review the new ones and confirm again; nothing changed.",
+  ORO_SIN_EXISTENCIAS: "There isn't enough unallocated gold in custody for this purchase. Try a smaller amount.",
   // Linking a bank account by a 1-cent transfer (migration 0034).
   VINCULACION_NO_DISPONIBLE:
     "Linking a new bank account isn't available right now. Nothing was sent; your linked accounts still work.",
-  CLABE_PROPIA: "That CLABE belongs to a Synthetic Capital account. Link an account you hold at another bank.",
+  CLABE_PROPIA: "That CLABE belongs to a Synthetic Capital account. Link an account you hold at a bank.",
   CUENTA_YA_VINCULADA: "That bank account is already linked.",
   CUENTA_NO_DISPONIBLE: "That bank account can't be linked. Check the CLABE, or link another account in your name.",
   LIMITE_CUENTAS_VINCULADAS:

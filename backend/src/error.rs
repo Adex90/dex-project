@@ -269,6 +269,16 @@ fn es_invariante(codigo: &str) -> bool {
             | "LOTE_INCOMPLETO"
             | "LOTE_CERRADO"
             | "CODIGO_USADO"
+            // Oro en fideicomiso (0036): el backend escribe cada conversión,
+            // transferencia y cobro con sus movimientos, sus lotes fiscales y
+            // la reserva de su fideicomiso respaldada por lingotes.
+            | "ORO_INCOHERENTE"
+            | "ORO_SIN_EXPLICACION"
+            | "LOTES_INCOHERENTES"
+            | "RESERVA_ORO_100"
+            | "LINGOTES_RESPALDO_100"
+            | "LINGOTE_INVALIDO"
+            | "CUSTODIA_INVALIDA"
     ) || codigo.ends_with("_INMUTABLE")
 }
 
@@ -296,7 +306,7 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
         let (codigo, detalle) = resto.split_once(':').unwrap_or((resto, ""));
         let detalle = detalle.trim();
         let detalle = if detalle.is_empty() { mensaje } else { detalle };
-        if codigo == "MERCADO_PRECIO_CAMBIO" || codigo == "AVISO_NO_ALCANZADO" {
+        if codigo == "MERCADO_PRECIO_CAMBIO" || codigo == "AVISO_NO_ALCANZADO" || codigo == "ORO_PRECIO_CAMBIO" {
             // El precio cambió entre la cotización y la orden (o entre que el
             // motor eligió una alerta y la disparó): la operación completa se
             // repite con el precio nuevo.
@@ -327,6 +337,9 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             "ACLARACION_AJENA" => return Some(AppError::no_encontrado("el SPEI no existe")),
             // La cotización venció entre que se pidió y la conversión (0030): se pide otra.
             "FX_COTIZACION_VENCIDA" => return Some(AppError::conflicto(codigo, detalle)),
+            // Lo mismo con el oro (0036); y el precio del oro que dejó de cotizar.
+            "ORO_COTIZACION_VENCIDA" => return Some(AppError::conflicto(codigo, detalle)),
+            "ORO_NO_DISPONIBLE" => return Some(crate::oro::no_disponible()),
             // La orden de un retiro no va a una cuenta vinculada activa del
             // cliente (0016), o va a una de demostración fuera de MODO_DEMO
             // (0034): para el cliente, la de siempre.
@@ -353,6 +366,10 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             AppError::negocio("RESERVA_INSUFICIENTE", "la reserva en custodia no cubre esta operación")
         } else if restriccion.contains("reserva_divisas_saldo") {
             AppError::negocio("RESERVA_INSUFICIENTE", "la custodia en dólares no cubre esta operación")
+        } else if restriccion.contains("reserva_oro_saldo") {
+            AppError::negocio("RESERVA_INSUFICIENTE", "la reserva en oro del fideicomiso no cubre esta operación")
+        } else if restriccion.contains("cuentas_oro_saldo") {
+            AppError::negocio("SALDO_INSUFICIENTE", "saldo en oro insuficiente")
         } else if restriccion.contains("saldo_disponible")
             || restriccion.contains("saldo_bloqueado")
             || restriccion.contains("cuentas_divisas_saldo")
@@ -365,6 +382,9 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
         "23505" => Some(if restriccion.starts_with("ux_ifpe_conversiones_cotizacion") {
             // Dos conversiones con la misma cotización: gana una (0030).
             AppError::conflicto("FX_COTIZACION_USADA", "esa cotización ya se usó; pide una nueva")
+        } else if restriccion.starts_with("ux_ifpe_conversiones_oro_cotizacion") {
+            // Lo mismo con el oro (0036).
+            AppError::conflicto("ORO_COTIZACION_USADA", "esa cotización ya se usó; pide una nueva")
         } else if restriccion.starts_with("ux_credenciales_webauthn") {
             // Un autenticador que ya registró esa misma llave (0027).
             AppError::conflicto("PASSKEY_YA_REGISTRADA", "esa llave de acceso ya está registrada")
@@ -383,6 +403,17 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
         } else if restriccion.starts_with("ux_aclaraciones_activa") {
             // Dos aclaraciones del mismo movimiento a la vez: gana una (0025).
             AppError::conflicto("ACLARACION_ACTIVA", "ese SPEI ya tiene una aclaración activa")
+        } else if restriccion.starts_with("ux_usuarios_empresa_vigente") {
+            // Dos papeles vigentes para la misma persona a la vez: gana uno (0036).
+            crate::kyc::empresa::papel_vigente()
+        } else if restriccion.starts_with("empresas_perfil_pkey")
+            || restriccion.starts_with("ux_usuarios_empresa_representante")
+        {
+            // Dos envíos del primer expediente a la vez: gana uno (0036).
+            AppError::conflicto(
+                "EMPRESA_CONCURRENTE",
+                "otra sesión envió el expediente de la empresa al mismo tiempo; vuelve a cargarlo",
+            )
         } else if restriccion.starts_with("ux_beneficiarios") {
             AppError::negocio("BENEFICIARIO_DUPLICADO", "un beneficiario aparece dos veces")
         } else if restriccion.starts_with("ux_perfiles") {
@@ -533,6 +564,34 @@ mod pruebas {
             assert_eq!(e.status(), StatusCode::INTERNAL_SERVER_ERROR);
             assert!(e.to_string().contains(mensaje.split(':').next().unwrap()));
         }
+    }
+
+    #[test]
+    fn el_oro_reintenta_un_precio_que_cambio_y_traduce_sus_reglas() {
+        // 0036: el precio medio cambió entre la evaluación PLD y la transferencia.
+        let e = traducir_error_bd("40001", "SC_ORO_PRECIO_CAMBIO: el precio del oro cambió", "").unwrap();
+        assert!(matches!(e, AppError::Reintentable));
+        let e = traducir_error_bd("23514", "SC_ORO_COTIZACION_VENCIDA: la cotización x venció", "").unwrap();
+        assert_eq!((e.codigo(), e.status()), ("ORO_COTIZACION_VENCIDA", StatusCode::CONFLICT));
+        let e = traducir_error_bd("23514", "SC_ORO_NO_DISPONIBLE: el precio del oro no se cotiza", "").unwrap();
+        assert_eq!((e.codigo(), e.status()), ("ORO_NO_DISPONIBLE", StatusCode::SERVICE_UNAVAILABLE));
+        for mensaje in [
+            "SC_ORO_INCOHERENTE: la conversión x no aplica los precios de la cotización y",
+            "SC_ORO_SIN_EXPLICACION: el movimiento x no tiene su conversión",
+            "SC_LOTES_INCOHERENTES: el movimiento x tiene 0 lotes fiscales",
+            "SC_RESERVA_ORO_100: pasivo con clientes en oro (1 mg) <> reserva en oro (0 mg).",
+            "SC_LINGOTES_RESPALDO_100: la reserva del fideicomiso F-1 excede sus lingotes",
+            "SC_FIDEICOMISO_INMUTABLE: la fiduciaria no cambia",
+        ] {
+            let e = traducir_error_bd("P0001", mensaje, "").unwrap();
+            assert_eq!(e.codigo(), "INTEGRIDAD", "{mensaje}");
+        }
+        let e = traducir_error_bd("23505", "duplicate key", "ux_ifpe_conversiones_oro_cotizacion").unwrap();
+        assert_eq!((e.codigo(), e.status()), ("ORO_COTIZACION_USADA", StatusCode::CONFLICT));
+        let e = traducir_error_bd("23514", "violates check", "ck_ifpe_cuentas_oro_saldo").unwrap();
+        assert_eq!(e.codigo(), "SALDO_INSUFICIENTE");
+        let e = traducir_error_bd("23514", "violates check", "ck_ifpe_reserva_oro_saldo").unwrap();
+        assert_eq!(e.codigo(), "RESERVA_INSUFICIENTE");
     }
 
     #[test]

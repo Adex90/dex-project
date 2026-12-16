@@ -29,6 +29,16 @@
 //!     declaración anual; se informa, no se estima.
 //!
 //!   Es una estimación para el cliente, no la determinación del impuesto.
+//! - **Oro asignado** (`kyc.lotes_fiscales_oro`, migración 0036): las
+//!   entradas y salidas de oro del ejercicio por sus lotes fiscales, con el
+//!   costo promedio ponderado que lleva la base de datos (exacto a 10^-8):
+//!   las adquisiciones (compras a su precio; transferencias recibidas y
+//!   depósitos físicos a su valor de referencia), las enajenaciones (ventas y
+//!   pagos SPEI con oro a su precio pactado; transferencias enviadas y la
+//!   comisión de custodia en especie a su valor de referencia) con el costo
+//!   que liberaron y su resultado nominal, y las salidas sin enajenación
+//!   (retiros físicos) con su costo. Sin actualización por inflación ni
+//!   estimación: como el de las materias primas, su resultado se informa.
 //!
 //! **W-8BEN.** Cada certificación es una versión inmutable y encadenada
 //! (`SC-W8BEN-v1`) cuya Parte I copia la base de datos del expediente. El
@@ -41,7 +51,13 @@
 //! que cambia el saldo, con su operación (activo, cantidad, precio, costo y
 //! resultado) o su interés, el saldo después y su secuencia y hash en el
 //! ledger IFPE. Las retenciones y los compromisos de órdenes son internos: no
-//! se listan, como en los estados de cuenta (sin aviso al cliente).
+//! se listan, como en los estados de cuenta (sin aviso al cliente). Una
+//! compra o venta de oro lleva su lote (gramos, precio por gramo, costo
+//! liberado y resultado; su referencia `XAU-` es su movimiento en el ledger
+//! del oro); lo del oro que no mueve pesos (transferencias, comisión de
+//! custodia, depósitos y retiros físicos) va en su lugar en el tiempo, sin
+//! importe, con el saldo de ese momento y su secuencia y hash en el ledger
+//! del oro.
 
 use std::collections::HashMap;
 
@@ -59,6 +75,7 @@ use crate::{
     error::{AppError, AppResult},
     kyc::beneficiarios::Autor,
     ledger::hash::{sha256_hex, GENESIS},
+    oro::{mg_api, precio_api},
     sofom::isr::{self, dias_por_anio},
 };
 
@@ -67,8 +84,9 @@ const DESFASE_CDMX_HORAS: i64 = 6;
 /// El primer ejercicio que se puede consultar.
 pub const PRIMER_EJERCICIO: i32 = 2000;
 const VERSION_W8BEN: &str = "SC-W8BEN-v1";
-/// v2 (0033): el ISR retenido de cada mutuo y el interés neto.
-const VERSION_RESUMEN: &str = "SC-FISCAL-v2";
+/// v2 (0033): el ISR retenido de cada mutuo y el interés neto. v3 (0036): el
+/// oro asignado por sus lotes fiscales.
+const VERSION_RESUMEN: &str = "SC-FISCAL-v3";
 const FIRMA_MAXIMA: usize = 200;
 
 /// Las columnas de la exportación contable, en orden.
@@ -194,6 +212,39 @@ struct Parametros {
     fundamento_dividendos_eua: String,
 }
 
+/// Un lote fiscal del oro (`kyc.lotes_fiscales_oro`) con su movimiento en el
+/// ledger del oro y, si fue una conversión, su movimiento en pesos.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct LoteOro {
+    evento: String,
+    motivo: String,
+    cantidad_mg: Decimal,
+    importe_mxn: Option<Decimal>,
+    precio_referencia: Option<Decimal>,
+    costo_liberado: Option<Decimal>,
+    ganancia: Option<Decimal>,
+    saldo_mg_despues: Decimal,
+    costo_total_despues: Decimal,
+    /// El de su movimiento en el ledger del oro (`clock_timestamp()`).
+    creado_en: DateTime<Utc>,
+    secuencia_oro: i64,
+    hash_oro: String,
+    /// La COMPRA_ORO o VENTA_ORO de su conversión en el ledger IFPE.
+    secuencia_mxn: Option<i64>,
+    /// El precio pactado por gramo de su conversión.
+    precio: Option<Decimal>,
+}
+
+const CONSULTA_LOTES_ORO: &str =
+    "SELECT l.evento, l.motivo, l.cantidad_mg, l.importe_mxn, l.precio_referencia, l.costo_liberado, l.ganancia, \
+            l.saldo_mg_despues, l.costo_total_despues, t.creado_en, t.secuencia AS secuencia_oro, \
+            t.tx_hash::text AS hash_oro, m.secuencia AS secuencia_mxn, cv.precio \
+       FROM kyc.lotes_fiscales_oro l \
+       JOIN ifpe.transacciones_oro t ON t.id = l.tx_oro_id \
+       LEFT JOIN ifpe.conversiones_oro cv ON cv.tx_oro_id = l.tx_oro_id AND cv.cliente_id = l.cliente_id \
+       LEFT JOIN ifpe.transacciones m ON m.id = cv.tx_ifpe_id \
+      WHERE l.cliente_id = $1 ORDER BY l.secuencia";
+
 /// Todo lo del cliente, en una sola foto.
 struct Datos {
     cliente_id: Uuid,
@@ -202,6 +253,7 @@ struct Datos {
     movimientos: Vec<Movimiento>,
     ordenes: Vec<Orden>,
     mutuos: Vec<Mutuo>,
+    lotes_oro: Vec<LoteOro>,
     formularios: Vec<FilaW8ben>,
     parametros: Vec<Parametros>,
 }
@@ -257,6 +309,7 @@ async fn leer(pool: &PgPool, cliente_id: Uuid) -> AppResult<Datos> {
     .bind(cliente_id)
     .fetch_all(&mut *tx)
     .await?;
+    let lotes_oro: Vec<LoteOro> = sqlx::query_as(CONSULTA_LOTES_ORO).bind(cliente_id).fetch_all(&mut *tx).await?;
     let formularios = leer_formularios(&mut tx, cliente_id).await?;
     let parametros: Vec<Parametros> = sqlx::query_as(
         "SELECT ejercicio, tasa_retencion_intereses, fundamento_intereses, tasa_ganancia_acciones, \
@@ -267,7 +320,7 @@ async fn leer(pool: &PgPool, cliente_id: Uuid) -> AppResult<Datos> {
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Datos { cliente_id, perfil, cuenta, movimientos, ordenes, mutuos, formularios, parametros })
+    Ok(Datos { cliente_id, perfil, cuenta, movimientos, ordenes, mutuos, lotes_oro, formularios, parametros })
 }
 
 async fn leer_formularios(tx: &mut sqlx::PgConnection, cliente_id: Uuid) -> AppResult<Vec<FilaW8ben>> {
@@ -501,6 +554,77 @@ pub struct Isr {
     pub annual_return_result: Decimal,
 }
 
+/// Lo del oro por motivo (`GoldTaxReasonLine`).
+#[derive(Debug, Clone, Serialize)]
+pub struct PorMotivoOro {
+    /// "purchase", "transfer_in", "physical_deposit", "sale", "spei_payment",
+    /// "custody_fee", "transfer_out" o "physical_withdrawal".
+    pub reason: &'static str,
+    /// "acquisition", "disposition" (enajenación) u "outflow" (salida sin enajenación).
+    pub event: &'static str,
+    pub count: i64,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub mg: Decimal,
+    /// El costo de las adquisiciones o la contraprestación de las
+    /// enajenaciones (su precio pactado o su valor de referencia); cero en las
+    /// salidas sin enajenación.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
+    /// El costo promedio que liberaron las salidas.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cost_basis: Decimal,
+    /// `amount - cost_basis` de las enajenaciones.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub net_result: Decimal,
+}
+
+/// `GoldTaxSummary`: el oro asignado del ejercicio por sus lotes fiscales
+/// (costo promedio ponderado), en pesos nominales.
+#[derive(Debug, Clone, Serialize)]
+pub struct Oro {
+    /// "annual_return": su resultado se informa, como el de las materias primas; no se estima.
+    pub treatment: &'static str,
+    /// "weighted_average".
+    pub method: &'static str,
+    pub acquisitions: i64,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub acquired_mg: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub acquisition_cost: Decimal,
+    pub dispositions: i64,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub disposed_mg: Decimal,
+    /// La contraprestación de las enajenaciones.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub proceeds: Decimal,
+    /// El costo promedio que liberaron.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cost_basis: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub gains: Decimal,
+    /// En positivo.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub losses: Decimal,
+    /// `proceeds - cost_basis`.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub net_result: Decimal,
+    /// Salidas sin enajenación (retiros físicos): su costo sale sin resultado.
+    pub outflows: i64,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub outflow_mg: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub outflow_cost: Decimal,
+    pub by_reason: Vec<PorMotivoOro>,
+    /// El oro al cierre del periodo y su costo, que pasa al siguiente ejercicio.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub holding_mg: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub holding_cost: Decimal,
+    /// El costo promedio por gramo al cierre, al centavo (cero sin oro).
+    #[serde(with = "rust_decimal::serde::str")]
+    pub average_cost_per_gram: Decimal,
+}
+
 /// `TaxYearSummary`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ResumenFiscal {
@@ -513,7 +637,8 @@ pub struct ResumenFiscal {
     pub market: Mercado,
     pub fixed_term: PlazoFijo,
     pub isr: Isr,
-    /// SHA-256 del resumen (`SC-FISCAL-v2`).
+    pub gold: Oro,
+    /// SHA-256 del resumen (`SC-FISCAL-v3`).
     pub reference: String,
 }
 
@@ -744,6 +869,150 @@ fn retencion_mutuo(m: &Mutuo, parametros: &[Parametros]) -> Option<Decimal> {
     Some(centavos(isr::retencion_por_tramos(m.principal, &tramos, m.interes_pagado)))
 }
 
+/// Los motivos de los lotes del oro, en el orden en que se muestran: `(motivo,
+/// razón en la API, tipo en la exportación contable)`. Una compra, una venta y
+/// un pago SPEI van en su movimiento en pesos (`gold_buy`, `gold_sell`).
+const MOTIVOS_ORO: [(&str, &str, &str); 8] = [
+    ("COMPRA", "purchase", "gold_buy"),
+    ("TRANSFERENCIA_RECIBIDA", "transfer_in", "gold_transfer_in"),
+    ("DEPOSITO_FISICO", "physical_deposit", "gold_deposit"),
+    ("VENTA", "sale", "gold_sell"),
+    ("PAGO_SPEI", "spei_payment", "gold_sell"),
+    ("COMISION_CUSTODIA", "custody_fee", "gold_custody_fee"),
+    ("TRANSFERENCIA_ENVIADA", "transfer_out", "gold_transfer_out"),
+    ("RETIRO_FISICO", "physical_withdrawal", "gold_withdrawal"),
+];
+
+/// `(razón en la API, tipo en la exportación)` de un motivo.
+fn motivo_oro(motivo: &str) -> (&'static str, &'static str) {
+    MOTIVOS_ORO.iter().find(|m| m.0 == motivo).map_or(("other", "gold_other"), |m| (m.1, m.2))
+}
+
+fn evento_oro(evento: &str) -> &'static str {
+    match evento {
+        "ADQUISICION" => "acquisition",
+        "ENAJENACION" => "disposition",
+        _ => "outflow",
+    }
+}
+
+/// El costo promedio por gramo, al centavo (cero sin oro).
+fn costo_por_gramo(costo: Decimal, mg: Decimal) -> Decimal {
+    if mg.is_zero() {
+        return dinero::con_escala(Decimal::ZERO);
+    }
+    dinero::con_escala(centavos(costo * Decimal::from(1000) / mg))
+}
+
+/// El oro del ejercicio por sus lotes: los del periodo y, al corte, el saldo
+/// y su costo (el último lote antes del corte).
+fn resumen_oro(lotes: &[LoteOro], en_periodo: impl Fn(DateTime<Utc>) -> bool, corte: DateTime<Utc>) -> Oro {
+    let cero = Decimal::ZERO;
+    let mut o = Oro {
+        treatment: "annual_return",
+        method: "weighted_average",
+        acquisitions: 0,
+        acquired_mg: cero,
+        acquisition_cost: cero,
+        dispositions: 0,
+        disposed_mg: cero,
+        proceeds: cero,
+        cost_basis: cero,
+        gains: cero,
+        losses: cero,
+        net_result: cero,
+        outflows: 0,
+        outflow_mg: cero,
+        outflow_cost: cero,
+        by_reason: Vec::new(),
+        holding_mg: cero,
+        holding_cost: cero,
+        average_cost_per_gram: cero,
+    };
+    let mut por_motivo: Vec<PorMotivoOro> = Vec::new();
+    for l in lotes.iter().filter(|l| en_periodo(l.creado_en)) {
+        let evento = evento_oro(&l.evento);
+        let importe = l.importe_mxn.unwrap_or_default();
+        let costo = l.costo_liberado.unwrap_or_default();
+        let resultado = l.ganancia.unwrap_or_default();
+        match evento {
+            "acquisition" => {
+                o.acquisitions += 1;
+                o.acquired_mg += l.cantidad_mg;
+                o.acquisition_cost += importe;
+            }
+            "disposition" => {
+                o.dispositions += 1;
+                o.disposed_mg += l.cantidad_mg;
+                o.proceeds += importe;
+                o.cost_basis += costo;
+                if resultado > cero {
+                    o.gains += resultado;
+                } else {
+                    o.losses -= resultado;
+                }
+            }
+            _ => {
+                o.outflows += 1;
+                o.outflow_mg += l.cantidad_mg;
+                o.outflow_cost += costo;
+            }
+        }
+        let razon = motivo_oro(&l.motivo).0;
+        let i = match por_motivo.iter().position(|m| m.reason == razon) {
+            Some(i) => i,
+            None => {
+                por_motivo.push(PorMotivoOro {
+                    reason: razon,
+                    event: evento,
+                    count: 0,
+                    mg: cero,
+                    amount: cero,
+                    cost_basis: cero,
+                    net_result: cero,
+                });
+                por_motivo.len() - 1
+            }
+        };
+        let linea = &mut por_motivo[i];
+        linea.count += 1;
+        linea.mg += l.cantidad_mg;
+        linea.amount += importe;
+        linea.cost_basis += costo;
+        linea.net_result += resultado;
+    }
+    o.net_result = o.proceeds - o.cost_basis;
+    por_motivo.sort_by_key(|m| MOTIVOS_ORO.iter().position(|x| x.1 == m.reason));
+    for m in &mut por_motivo {
+        m.mg = mg_api(m.mg);
+        m.amount = dinero::con_escala(m.amount);
+        m.cost_basis = dinero::con_escala(m.cost_basis);
+        m.net_result = dinero::con_escala(m.net_result);
+    }
+    o.by_reason = por_motivo;
+    if let Some(l) = lotes.iter().rev().find(|l| l.creado_en < corte) {
+        o.holding_mg = l.saldo_mg_despues;
+        o.holding_cost = l.costo_total_despues;
+    }
+    o.average_cost_per_gram = costo_por_gramo(o.holding_cost, o.holding_mg);
+    for mg in [&mut o.acquired_mg, &mut o.disposed_mg, &mut o.outflow_mg, &mut o.holding_mg] {
+        *mg = mg_api(*mg);
+    }
+    for mxn in [
+        &mut o.acquisition_cost,
+        &mut o.proceeds,
+        &mut o.cost_basis,
+        &mut o.gains,
+        &mut o.losses,
+        &mut o.net_result,
+        &mut o.outflow_cost,
+        &mut o.holding_cost,
+    ] {
+        *mxn = dinero::con_escala(*mxn);
+    }
+    o
+}
+
 fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
     let (inicio, fin) = limites(anio);
     let en_curso = ahora < fin;
@@ -891,6 +1160,8 @@ fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
         annual_return_result: neto_acumulable,
     };
 
+    let oro = resumen_oro(&datos.lotes_oro, en_periodo, corte);
+
     let fin_periodo = if en_curso { ahora } else { fin - Duration::microseconds(1) };
     let mut r = ResumenFiscal {
         year: anio,
@@ -900,13 +1171,14 @@ fn resumen(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> ResumenFiscal {
         market: mercado,
         fixed_term: plazo,
         isr,
+        gold: oro,
         reference: String::new(),
     };
     r.reference = sha256_hex(payload_resumen(datos.cliente_id, &r).as_bytes());
     r
 }
 
-/// `SC-FISCAL-v2`: todas las cifras del resumen, en orden.
+/// `SC-FISCAL-v3`: todas las cifras del resumen, en orden.
 fn payload_resumen(cliente_id: Uuid, r: &ResumenFiscal) -> String {
     let d = |v: Decimal| v.normalize().to_string();
     let mut p = String::new();
@@ -941,6 +1213,27 @@ fn payload_resumen(cliente_id: Uuid, r: &ResumenFiscal) -> String {
         None => campo(&mut p, None),
     }
     campo(&mut p, Some(&d(r.isr.annual_return_result)));
+    let o = &r.gold;
+    for v in [&o.acquisitions.to_string(), &d(o.acquired_mg), &d(o.acquisition_cost)] {
+        campo(&mut p, Some(v));
+    }
+    for v in [&o.dispositions.to_string(), &d(o.disposed_mg), &d(o.proceeds), &d(o.cost_basis)] {
+        campo(&mut p, Some(v));
+    }
+    for v in [d(o.gains), d(o.losses), d(o.net_result)] {
+        campo(&mut p, Some(&v));
+    }
+    for v in [&o.outflows.to_string(), &d(o.outflow_mg), &d(o.outflow_cost)] {
+        campo(&mut p, Some(v));
+    }
+    for m in &o.by_reason {
+        for v in [m.reason, &m.count.to_string(), &d(m.mg), &d(m.amount), &d(m.cost_basis), &d(m.net_result)] {
+            campo(&mut p, Some(v));
+        }
+    }
+    for v in [d(o.holding_mg), d(o.holding_cost)] {
+        campo(&mut p, Some(&v));
+    }
     p
 }
 
@@ -953,6 +1246,7 @@ fn ejercicios(datos: &Datos, actual: i32) -> Vec<i32> {
         .chain(datos.ordenes.iter().map(|o| ejercicio_de(o.creado_en)))
         .chain(datos.mutuos.iter().map(|m| ejercicio_de(m.creado_en)))
         .chain(datos.mutuos.iter().filter_map(|m| m.pagado_en.map(ejercicio_de)))
+        .chain(datos.lotes_oro.iter().map(|l| ejercicio_de(l.creado_en)))
         .filter(|a| (PRIMER_EJERCICIO..=actual).contains(a))
         .collect();
     anios.push(actual);
@@ -992,7 +1286,8 @@ pub async fn consultar(
 // La constancia de retenciones del ejercicio (`TaxCertificate`)
 // -----------------------------------------------------------------------------
 
-const VERSION_CONSTANCIA: &str = "SC-CONSTANCIA-v1";
+/// v2 (0036): las enajenaciones de oro asignado.
+const VERSION_CONSTANCIA: &str = "SC-CONSTANCIA-v2";
 
 /// `TaxWithholdingSlice`: los días de un plazo en un ejercicio y su tasa.
 #[derive(Debug, Clone, Serialize)]
@@ -1027,6 +1322,55 @@ pub struct ContratoConstancia {
     pub ledger_sequence: Option<i64>,
 }
 
+/// `TaxCertificateGoldDisposition`: una enajenación de oro del ejercicio.
+#[derive(Debug, Clone, Serialize)]
+pub struct EnajenacionOroConstancia {
+    pub date: DateTime<Utc>,
+    /// "sale", "spei_payment", "custody_fee" o "transfer_out".
+    pub reason: &'static str,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub mg: Decimal,
+    /// "agreed_price" (lo que se cobró) o "reference_value" (el precio medio:
+    /// una transferencia o la comisión de custodia en especie).
+    pub basis: &'static str,
+    /// MXN por gramo: el precio pactado o el de referencia.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub price_per_gram: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub proceeds: Decimal,
+    /// El costo promedio que liberó (exacto a 10^-8).
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cost_basis: Decimal,
+    /// `proceeds - cost_basis`, nominal.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub result: Decimal,
+    /// Su movimiento en el ledger del oro.
+    pub gold_ledger_sequence: i64,
+}
+
+/// `TaxCertificateGold`: las enajenaciones de oro asignado del ejercicio
+/// (costo promedio ponderado, en pesos nominales) y el oro al cierre.
+#[derive(Debug, Clone, Serialize)]
+pub struct OroConstancia {
+    /// "weighted_average".
+    pub method: &'static str,
+    pub dispositions: Vec<EnajenacionOroConstancia>,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub proceeds: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cost_basis: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub gains: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub losses: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub net_result: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub holding_mg: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub holding_cost: Decimal,
+}
+
 /// `TaxCertificate`: `GET /api/v1/wealth/impuestos/constancia?year=`. Lo que
 /// imprime la constancia (y su PDF), del mismo resumen del ejercicio, con el
 /// detalle de cada mutuo pagado y el sello de reserva que cubre el periodo.
@@ -1056,9 +1400,11 @@ pub struct Constancia {
     /// Materias primas y renta fija: se acumulan en la declaración anual.
     #[serde(with = "rust_decimal::serde::str")]
     pub other_annual_result: Decimal,
+    /// El oro asignado: sus enajenaciones del ejercicio.
+    pub gold: OroConstancia,
     pub estimated: Option<Estimacion>,
     pub rates: Option<Tasas>,
-    /// La referencia del resumen del ejercicio (`SC-FISCAL-v2`).
+    /// La referencia del resumen del ejercicio (`SC-FISCAL-v3`).
     pub summary_reference: String,
     pub reserve_seal: SelloReserva,
 }
@@ -1118,6 +1464,37 @@ fn constancia_sin_sello(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> (Cons
             })
         })
         .collect();
+    let enajenaciones: Vec<EnajenacionOroConstancia> = datos
+        .lotes_oro
+        .iter()
+        .filter(|l| l.evento == "ENAJENACION" && en_periodo(l.creado_en))
+        .map(|l| {
+            let referencia = l.precio_referencia.is_some();
+            EnajenacionOroConstancia {
+                date: l.creado_en,
+                reason: motivo_oro(&l.motivo).0,
+                mg: mg_api(l.cantidad_mg),
+                basis: if referencia { "reference_value" } else { "agreed_price" },
+                price_per_gram: precio_api(l.precio_referencia.or(l.precio).unwrap_or_default()),
+                proceeds: dinero::con_escala(l.importe_mxn.unwrap_or_default()),
+                cost_basis: dinero::con_escala(l.costo_liberado.unwrap_or_default()),
+                result: dinero::con_escala(l.ganancia.unwrap_or_default()),
+                gold_ledger_sequence: l.secuencia_oro,
+            }
+        })
+        .collect();
+    let g = &resumen.gold;
+    let oro = OroConstancia {
+        method: g.method,
+        dispositions: enajenaciones,
+        proceeds: g.proceeds,
+        cost_basis: g.cost_basis,
+        gains: g.gains,
+        losses: g.losses,
+        net_result: g.net_result,
+        holding_mg: g.holding_mg,
+        holding_cost: g.holding_cost,
+    };
     let neto_acciones: Decimal =
         resumen.market.by_asset.iter().filter(|a| a.treatment == "listed_shares").map(|a| a.net_result).sum();
     let secuencia_ifpe = datos.movimientos.iter().filter(|m| m.creado_en < fin).map(|m| m.secuencia).max().unwrap_or(0);
@@ -1139,6 +1516,7 @@ fn constancia_sin_sello(datos: &Datos, anio: i32, ahora: DateTime<Utc>) -> (Cons
         listed_shares_gain: neto_acciones.max(Decimal::ZERO),
         listed_shares_loss: (-neto_acciones).max(Decimal::ZERO),
         other_annual_result: resumen.isr.annual_return_result,
+        gold: oro,
         estimated: resumen.isr.estimated.clone(),
         rates: resumen.isr.rates.clone(),
         summary_reference: resumen.reference.clone(),
@@ -1278,12 +1656,68 @@ pub async fn exportar_csv(
     Ok((format!("synthetic-capital-taxes-{anio}.csv"), csv(&datos, anio)))
 }
 
+/// Lo de un lote del oro en la exportación: `(activo, clase, gramos, precio
+/// por gramo, costo liberado, resultado)`. El costo y el resultado, solo de las
+/// salidas y de las enajenaciones.
+fn columnas_oro(l: &LoteOro) -> [String; 6] {
+    let gramos = l.cantidad_mg / Decimal::from(1000);
+    let precio = l.precio.or(l.precio_referencia);
+    [
+        "Allocated gold, 999.9 (trust)".to_owned(),
+        "commodity".to_owned(),
+        decimal_csv(gramos),
+        precio.map(decimal_csv).unwrap_or_default(),
+        l.costo_liberado.map(decimal_csv).unwrap_or_default(),
+        l.ganancia.map(decimal_csv).unwrap_or_default(),
+    ]
+}
+
+/// La fila de un lote del oro que no mueve pesos: sin importe, con el saldo en
+/// pesos de ese momento y su movimiento en el ledger del oro. La comisión de
+/// custodia en especie lleva su valor en `commission`.
+fn fila_oro(l: &LoteOro, saldo: Decimal) -> [String; 17] {
+    let [activo, clase, gramos, precio, costo, resultado] = columnas_oro(l);
+    let comision = match l.motivo.as_str() {
+        "COMISION_CUSTODIA" => decimal_csv(l.importe_mxn.unwrap_or_default()),
+        _ => decimal_csv(Decimal::ZERO),
+    };
+    [
+        fecha_csv(l.creado_en),
+        motivo_oro(&l.motivo).1.to_owned(),
+        format!("XAU-{:08}", l.secuencia_oro),
+        "XAU".to_owned(),
+        activo,
+        clase,
+        gramos,
+        precio,
+        decimal_csv(Decimal::ZERO),
+        comision,
+        costo,
+        resultado,
+        String::new(),
+        String::new(),
+        decimal_csv(saldo),
+        l.secuencia_oro.to_string(),
+        l.hash_oro.clone(),
+    ]
+}
+
+fn agregar_fila(out: &mut String, fila: &[String]) {
+    out.push_str(&fila.iter().map(|v| campo_csv(v)).collect::<Vec<_>>().join(","));
+    out.push_str("\r\n");
+}
+
 fn csv(datos: &Datos, anio: i32) -> String {
     let (inicio, fin) = limites(anio);
+    let en_periodo = |t: DateTime<Utc>| t >= inicio && t < fin;
     let ordenes: HashMap<Uuid, &Orden> = datos.ordenes.iter().map(|o| (o.id, o)).collect();
     let pagos: HashMap<i64, &Mutuo> = datos.mutuos.iter().filter_map(|m| m.secuencia_pago.map(|s| (s, m))).collect();
     let aportaciones: HashMap<i64, &Mutuo> =
         datos.mutuos.iter().filter_map(|m| m.secuencia_aportacion.map(|s| (s, m))).collect();
+    // Los lotes de las conversiones van en su movimiento en pesos; los demás, en su lugar en el tiempo.
+    let conversiones_oro: HashMap<i64, &LoteOro> =
+        datos.lotes_oro.iter().filter_map(|l| l.secuencia_mxn.map(|s| (s, l))).collect();
+    let mut solo_oro = datos.lotes_oro.iter().filter(|l| l.secuencia_mxn.is_none()).peekable();
 
     let mut out = String::new();
     out.push_str(&ENCABEZADO_CSV.join(","));
@@ -1293,6 +1727,11 @@ fn csv(datos: &Datos, anio: i32) -> String {
     };
     let mut saldo = Decimal::ZERO;
     for m in &datos.movimientos {
+        while let Some(l) = solo_oro.next_if(|l| l.creado_en < m.creado_en) {
+            if en_periodo(l.creado_en) {
+                agregar_fila(&mut out, &fila_oro(l, saldo));
+            }
+        }
         let Some((tipo, efecto)) = asiento(m, cuenta) else {
             continue;
         };
@@ -1309,6 +1748,34 @@ fn csv(datos: &Datos, anio: i32) -> String {
             TipoAsiento::ToFixedTerm => aportaciones.get(&m.secuencia),
             _ => None,
         };
+        let oro = conversiones_oro
+            .get(&m.secuencia)
+            .copied()
+            .filter(|_| matches!(tipo, TipoAsiento::GoldBuy | TipoAsiento::GoldSell));
+        if let Some(l) = oro {
+            let [activo, clase, gramos, precio, costo, resultado] = columnas_oro(l);
+            let fila = [
+                fecha_csv(m.creado_en),
+                tipo.como_texto().to_owned(),
+                format!("XAU-{:08}", l.secuencia_oro),
+                "XAU".to_owned(),
+                activo,
+                clase,
+                gramos,
+                precio,
+                decimal_csv(efecto),
+                decimal_csv(Decimal::ZERO),
+                costo,
+                resultado,
+                String::new(),
+                String::new(),
+                decimal_csv(saldo),
+                m.secuencia.to_string(),
+                m.tx_hash.clone(),
+            ];
+            agregar_fila(&mut out, &fila);
+            continue;
+        }
         let referencia = match (orden, mutuo) {
             (Some(o), _) => format!("CO-{:08}", o.secuencia),
             (None, Some(c)) => format!("MUTUO-{}", c.folio),
@@ -1341,8 +1808,10 @@ fn csv(datos: &Datos, anio: i32) -> String {
             m.secuencia.to_string(),
             m.tx_hash.clone(),
         ];
-        out.push_str(&fila.iter().map(|v| campo_csv(v)).collect::<Vec<_>>().join(","));
-        out.push_str("\r\n");
+        agregar_fila(&mut out, &fila);
+    }
+    for l in solo_oro.filter(|l| en_periodo(l.creado_en)) {
+        agregar_fila(&mut out, &fila_oro(l, saldo));
     }
     out
 }
@@ -1488,6 +1957,7 @@ mod pruebas {
             movimientos: Vec::new(),
             ordenes: Vec::new(),
             mutuos: Vec::new(),
+            lotes_oro: Vec::new(),
             formularios,
             parametros: vec![parametros(2026, "0.90")],
         }
@@ -1528,6 +1998,352 @@ mod pruebas {
         let mut sin_rfc = perfil();
         sin_rfc.rfc = None;
         assert_eq!(bloqueo(&sin_rfc), Some("missing_data"));
+    }
+
+    /// Un lote del oro y lo que dejó `(saldo, costo)`; la ganancia, de la enajenación.
+    #[allow(clippy::too_many_arguments)]
+    fn lote(
+        evento: &str,
+        motivo: &str,
+        mg: &str,
+        importe: Option<&str>,
+        costo: Option<&str>,
+        despues: (&str, &str),
+        t: &str,
+        secuencia_oro: i64,
+    ) -> LoteOro {
+        let (importe, costo) = (importe.map(d), costo.map(d));
+        LoteOro {
+            evento: evento.into(),
+            motivo: motivo.into(),
+            cantidad_mg: d(mg),
+            importe_mxn: importe,
+            precio_referencia: None,
+            costo_liberado: costo,
+            ganancia: match (evento, importe, costo) {
+                ("ENAJENACION", Some(i), Some(c)) => Some(i - c),
+                _ => None,
+            },
+            saldo_mg_despues: d(despues.0),
+            costo_total_despues: d(despues.1),
+            creado_en: t.parse().unwrap(),
+            secuencia_oro,
+            hash_oro: format!("{secuencia_oro:064x}"),
+            secuencia_mxn: None,
+            precio: None,
+        }
+    }
+
+    /// La compra de 2025 (su COMPRA_ORO es el movimiento 2); en 2026 un pago
+    /// SPEI (su VENTA_ORO es el 3), una transferencia enviada y la comisión de
+    /// custodia (enajenaciones a su valor de referencia), una transferencia
+    /// recibida y un retiro físico (salida sin enajenación); y una venta en 2027.
+    fn lotes_de_un_anio() -> Vec<LoteOro> {
+        let t = |s: &str| format!("{s}T18:00:00Z");
+        let mut compra =
+            lote("ADQUISICION", "COMPRA", "4234.148", Some("10000"), None, ("4234.148", "10000"), &t("2025-12-10"), 1);
+        compra.secuencia_mxn = Some(2);
+        compra.precio = Some(d("2361.75"));
+        let mut pago = lote(
+            "ENAJENACION",
+            "PAGO_SPEI",
+            "402.011",
+            Some("1000"),
+            Some("949.44957049"),
+            ("3832.137", "9050.55042951"),
+            &t("2026-02-01"),
+            2,
+        );
+        pago.secuencia_mxn = Some(3);
+        pago.precio = Some(d("2487.5"));
+        let mut enviada = lote(
+            "ENAJENACION",
+            "TRANSFERENCIA_ENVIADA",
+            "100",
+            Some("240.00"),
+            Some("236.17502270"),
+            ("3732.137", "8814.37540681"),
+            &t("2026-03-01"),
+            3,
+        );
+        enviada.precio_referencia = Some(d("2400"));
+        let mut comision = lote(
+            "ENAJENACION",
+            "COMISION_CUSTODIA",
+            "1.234",
+            Some("2.89"),
+            Some("2.91439978"),
+            ("3730.903", "8811.46100703"),
+            &t("2026-04-01"),
+            4,
+        );
+        comision.precio_referencia = Some(d("2350"));
+        let mut recibida = lote(
+            "ADQUISICION",
+            "TRANSFERENCIA_RECIBIDA",
+            "50",
+            Some("125.00"),
+            None,
+            ("3780.903", "8936.46100703"),
+            &t("2026-05-01"),
+            5,
+        );
+        recibida.precio_referencia = Some(d("2500"));
+        let retiro = lote(
+            "SALIDA_SIN_ENAJENACION",
+            "RETIRO_FISICO",
+            "1000",
+            None,
+            Some("2363.57849091"),
+            ("2780.903", "6572.88251612"),
+            &t("2026-06-01"),
+            6,
+        );
+        let mut venta = lote(
+            "ENAJENACION",
+            "VENTA",
+            "780.903",
+            Some("1900"),
+            Some("1845.72553429"),
+            ("2000", "4727.15698183"),
+            &t("2027-01-05"),
+            7,
+        );
+        venta.secuencia_mxn = Some(6);
+        venta.precio = Some(d("2433.07"));
+        vec![compra, pago, enviada, comision, recibida, retiro, venta]
+    }
+
+    #[test]
+    fn el_oro_del_ejercicio_sale_de_sus_lotes() {
+        let (inicio, fin) = limites(2026);
+        let o = resumen_oro(&lotes_de_un_anio(), |t| t >= inicio && t < fin, fin);
+        assert_eq!((o.treatment, o.method), ("annual_return", "weighted_average"));
+        assert_eq!(
+            (o.acquisitions, o.acquired_mg.to_string(), o.acquisition_cost.to_string()),
+            (1, "50.000".to_owned(), "125.00000000".to_owned())
+        );
+        // El pago SPEI, la transferencia enviada y la comisión: 1 000 + 240 + 2.89 de
+        // contraprestación y 949.44957049 + 236.17502270 + 2.91439978 de costo.
+        assert_eq!((o.dispositions, o.disposed_mg.to_string()), (3, "503.245".to_owned()));
+        assert_eq!((o.proceeds, o.cost_basis, o.net_result), (d("1242.89"), d("1188.53899297"), d("54.35100703")));
+        assert_eq!((o.gains, o.losses), (d("54.37540681"), d("0.02439978")));
+        assert_eq!((o.outflows, o.outflow_mg, o.outflow_cost), (1, d("1000"), d("2363.57849091")));
+        let razones: Vec<(&str, &str, i64, String)> =
+            o.by_reason.iter().map(|m| (m.reason, m.event, m.count, m.net_result.to_string())).collect();
+        assert_eq!(
+            razones,
+            [
+                ("transfer_in", "acquisition", 1, "0.00000000".to_owned()),
+                ("spei_payment", "disposition", 1, "50.55042951".to_owned()),
+                ("custody_fee", "disposition", 1, "-0.02439978".to_owned()),
+                ("transfer_out", "disposition", 1, "3.82497730".to_owned()),
+                ("physical_withdrawal", "outflow", 1, "0.00000000".to_owned()),
+            ]
+        );
+        // Al cierre: el saldo y el costo del último lote del año (la venta de 2027 no cuenta).
+        assert_eq!(
+            (o.holding_mg.to_string(), o.holding_cost, o.average_cost_per_gram.to_string()),
+            ("2780.903".to_owned(), d("6572.88251612"), "2363.58000000".to_owned())
+        );
+        // A mitad del año, solo lo que ya pasó.
+        let corte: DateTime<Utc> = "2026-03-15T00:00:00Z".parse().unwrap();
+        let o = resumen_oro(&lotes_de_un_anio(), |t| t >= inicio && t < corte, corte);
+        assert_eq!((o.dispositions, o.holding_mg), (2, d("3732.137")));
+        // Sin oro, ceros.
+        let o = resumen_oro(&[], |_| true, fin);
+        assert_eq!((o.holding_mg.to_string(), o.average_cost_per_gram), ("0.000".to_owned(), Decimal::ZERO));
+    }
+
+    #[test]
+    fn la_exportacion_lleva_el_oro_en_su_lugar() {
+        let cuenta = Uuid::from_u128(7);
+        let movimiento = |secuencia: i64, tipo: &str, monto: &str, t: &str| Movimiento {
+            secuencia,
+            tipo: tipo.into(),
+            monto: d(monto),
+            cuenta_destino_id: None,
+            referencia_externa: None,
+            ref_movimiento_espejo: None,
+            tx_hash: format!("{secuencia:064x}"),
+            creado_en: t.parse().unwrap(),
+        };
+        let mut x = datos(perfil(), vec![]);
+        x.cuenta = Some(cuenta);
+        x.movimientos = vec![
+            movimiento(1, "DEPOSITO", "20000", "2025-12-01T18:00:00Z"),
+            movimiento(2, "COMPRA_ORO", "10000", "2025-12-10T18:00:00Z"),
+            movimiento(3, "VENTA_ORO", "1000", "2026-02-01T18:00:00Z"),
+            movimiento(4, "RETIRO", "1000", "2026-02-01T18:00:01Z"),
+            movimiento(5, "DEPOSITO", "500", "2026-07-01T18:00:00Z"),
+        ];
+        x.lotes_oro = lotes_de_un_anio();
+        let h = |n: i64| format!("{n:064x}");
+        let oro = "Allocated gold, 999.9 (trust)";
+        let esperado: Vec<[String; 17]> = [
+            [
+                "2026-02-01T12:00:00-06:00",
+                "gold_sell",
+                "XAU-00000002",
+                "XAU",
+                oro,
+                "commodity",
+                "0.402011",
+                "2487.50",
+                "1000.00",
+                "0.00",
+                "949.44957049",
+                "50.55042951",
+                "",
+                "",
+                "11000.00",
+                "3",
+                &h(3),
+            ],
+            [
+                "2026-02-01T12:00:01-06:00",
+                "withdrawal",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "-1000.00",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "10000.00",
+                "4",
+                &h(4),
+            ],
+            [
+                "2026-03-01T12:00:00-06:00",
+                "gold_transfer_out",
+                "XAU-00000003",
+                "XAU",
+                oro,
+                "commodity",
+                "0.10",
+                "2400.00",
+                "0.00",
+                "0.00",
+                "236.1750227",
+                "3.8249773",
+                "",
+                "",
+                "10000.00",
+                "3",
+                &h(3),
+            ],
+            [
+                "2026-04-01T12:00:00-06:00",
+                "gold_custody_fee",
+                "XAU-00000004",
+                "XAU",
+                oro,
+                "commodity",
+                "0.001234",
+                "2350.00",
+                "0.00",
+                "2.89",
+                "2.91439978",
+                "-0.02439978",
+                "",
+                "",
+                "10000.00",
+                "4",
+                &h(4),
+            ],
+            [
+                "2026-05-01T12:00:00-06:00",
+                "gold_transfer_in",
+                "XAU-00000005",
+                "XAU",
+                oro,
+                "commodity",
+                "0.05",
+                "2500.00",
+                "0.00",
+                "0.00",
+                "",
+                "",
+                "",
+                "",
+                "10000.00",
+                "5",
+                &h(5),
+            ],
+            [
+                "2026-06-01T12:00:00-06:00",
+                "gold_withdrawal",
+                "XAU-00000006",
+                "XAU",
+                oro,
+                "commodity",
+                "1.00",
+                "",
+                "0.00",
+                "0.00",
+                "2363.57849091",
+                "",
+                "",
+                "",
+                "10000.00",
+                "6",
+                &h(6),
+            ],
+            [
+                "2026-07-01T12:00:00-06:00",
+                "deposit",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "500.00",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "10500.00",
+                "5",
+                &h(5),
+            ],
+        ]
+        .into_iter()
+        .map(|f| f.map(|v| v.to_owned()))
+        .collect();
+        let filas: Vec<String> =
+            csv(&x, 2026).split("\r\n").skip(1).filter(|f| !f.is_empty()).map(str::to_owned).collect();
+        let esperado: Vec<String> =
+            esperado.iter().map(|f| f.iter().map(|v| campo_csv(v)).collect::<Vec<_>>().join(",")).collect();
+        assert_eq!(filas, esperado);
+        // La constancia: las tres enajenaciones del año, con su base y su precio.
+        let ahora: DateTime<Utc> = "2027-02-01T00:00:00Z".parse().unwrap();
+        let (c, _, _) = constancia_sin_sello(&x, 2026, ahora);
+        let e: Vec<(&str, &str, String, String)> = c
+            .gold
+            .dispositions
+            .iter()
+            .map(|e| (e.reason, e.basis, e.price_per_gram.to_string(), e.result.to_string()))
+            .collect();
+        assert_eq!(
+            e,
+            [
+                ("spei_payment", "agreed_price", "2487.5000".to_owned(), "50.55042951".to_owned()),
+                ("transfer_out", "reference_value", "2400.0000".to_owned(), "3.82497730".to_owned()),
+                ("custody_fee", "reference_value", "2350.0000".to_owned(), "-0.02439978".to_owned()),
+            ]
+        );
+        assert_eq!(
+            (c.version, c.gold.net_result, c.gold.holding_mg),
+            ("SC-CONSTANCIA-v2", d("54.35100703"), d("2780.903"))
+        );
     }
 
     #[test]

@@ -16,6 +16,9 @@ function balance(overrides: Partial<VaultBalance> = {}): VaultBalance {
     usd_cash: "0.00000000",
     usd_cash_mxn: "0.00000000",
     usd_mxn_rate: "18.4500",
+    gold_mg: "0.000",
+    gold_mxn: "0.00",
+    gold_price_per_gram: "2350.0000",
     ...overrides,
   };
 }
@@ -75,6 +78,29 @@ test("allocation: cash includes what is held for orders and on hold; fixed term 
     held: "1250.00000000",
     onHold: "500.00000000",
   });
+});
+
+test("dollars and gold are their own parts, and never funds on hold", () => {
+  // 40,000 cash, 60,000 invested, 996.85 in dollars and 995.02 in gold.
+  const vault = balance({
+    total_mxn: "101991.87000000",
+    usd_cash: "54.03000000",
+    usd_cash_mxn: "996.85000000",
+    gold_mg: "423.414",
+    gold_mxn: "995.02",
+  });
+  const result = allocation(vault, [holding("STSLA", "60000.00000000")]);
+  assert.deepEqual(
+    result.parts.map((p) => [p.key, p.value]),
+    [
+      ["cash", "40000.00000000"],
+      ["usd", "996.85000000"],
+      ["gold", "995.02000000"],
+      ["STSLA", "60000.00000000"],
+    ],
+  );
+  assert.equal(result.total, "101991.87000000");
+  assert.deepEqual(cashBreakdown(vault), { available: "40000.00000000", held: "0.00000000", onHold: "0.00000000" });
 });
 
 test("allocation: shares that do not divide evenly still add up to 10,000 basis points", () => {

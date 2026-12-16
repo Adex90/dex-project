@@ -1,7 +1,8 @@
 /**
  * The Tax Center (roadmap item 26): `GET /api/v1/wealth/impuestos`, the
  * W-8BEN certification and the accounting export. English names, like the
- * rest of `/wealth`; `lib/taxes.ts` validates them.
+ * rest of `/wealth`; `lib/taxes.ts` validates them. Allocated gold (migration
+ * 0036) comes from its tax lots (`kyc.lotes_fiscales_oro`).
  */
 
 import type { DecimalString } from "./vault.ts";
@@ -150,6 +151,75 @@ export interface IsrSummary {
   annual_return_result: DecimalString;
 }
 
+/** Why gold entered or left the vault, as its tax lot records it. */
+export type GoldTaxReason =
+  | "purchase"
+  | "transfer_in"
+  | "physical_deposit"
+  | "sale"
+  | "spei_payment"
+  | "custody_fee"
+  | "transfer_out"
+  | "physical_withdrawal";
+
+/**
+ * "acquisition"; "disposition" (enajenación): a sale, a SPEI payment, the
+ * custody fee paid in gold or a transfer sent; "outflow": gold that left
+ * without a disposition (a physical withdrawal), at its cost.
+ */
+export type GoldTaxEvent = "acquisition" | "disposition" | "outflow";
+
+/** The year's gold lots of one reason. */
+export interface GoldTaxReasonLine {
+  reason: GoldTaxReason;
+  event: GoldTaxEvent;
+  count: number;
+  /** Milligrams of fine gold, to the microgram. */
+  mg: DecimalString;
+  /**
+   * The cost of the acquisitions or the proceeds of the dispositions: the
+   * agreed price, or the reference (mid) value of a transfer, a physical
+   * deposit or the custody fee paid in gold. Zero for outflows.
+   */
+  amount: DecimalString;
+  /** The average cost released by what left (zero for acquisitions). */
+  cost_basis: DecimalString;
+  /** amount − cost_basis, for dispositions (zero otherwise). */
+  net_result: DecimalString;
+}
+
+/** Allocated gold in the year, by its tax lots: weighted-average cost, nominal pesos. */
+export interface GoldTaxSummary {
+  /** Its result is reported for the annual return, like a commodity's; it is not estimated. */
+  treatment: "annual_return";
+  method: "weighted_average";
+  acquisitions: number;
+  acquired_mg: DecimalString;
+  acquisition_cost: DecimalString;
+  dispositions: number;
+  disposed_mg: DecimalString;
+  /** What the dispositions were worth (agreed price or reference value). */
+  proceeds: DecimalString;
+  /** The average cost they released. */
+  cost_basis: DecimalString;
+  gains: DecimalString;
+  /** Positive. */
+  losses: DecimalString;
+  /** proceeds − cost_basis. */
+  net_result: DecimalString;
+  /** Gold that left without a disposition (physical withdrawals): its cost leaves with no result. */
+  outflows: number;
+  outflow_mg: DecimalString;
+  outflow_cost: DecimalString;
+  /** In a fixed order: acquisitions, then dispositions, then outflows. */
+  by_reason: GoldTaxReasonLine[];
+  /** The gold held at the end of the period and its cost, carried into the next year. */
+  holding_mg: DecimalString;
+  holding_cost: DecimalString;
+  /** Average cost per gram at the end of the period, to the cent (zero without gold). */
+  average_cost_per_gram: DecimalString;
+}
+
 export interface TaxYearSummary {
   year: number;
   /** The year in progress: its figures change until it closes. */
@@ -160,7 +230,8 @@ export interface TaxYearSummary {
   market: MarketTaxSummary;
   fixed_term: FixedTermTaxSummary;
   isr: IsrSummary;
-  /** SHA-256 of the summary (SC-FISCAL-v2). */
+  gold: GoldTaxSummary;
+  /** SHA-256 of the summary (SC-FISCAL-v3). */
   reference: string;
 }
 

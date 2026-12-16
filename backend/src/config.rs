@@ -4,12 +4,23 @@
 //! Kubernetes): con `NOMBRE_FILE`, el valor se lee de ese archivo y no pasa
 //! por el entorno del proceso (ver `var`).
 
-use std::{env, fmt, io::Read, net::SocketAddr, str::FromStr};
+use std::{env, fmt, io::Read, net::SocketAddr, str::FromStr, sync::Arc};
 
 use anyhow::{bail, Context};
 use rust_decimal::Decimal;
 
-use crate::{crypto::cifrado::Clave, db::Rol};
+use zeroize::Zeroizing;
+
+use crate::{
+    auth::correo::{validar_remitente, ConfigCorreo, LlaveApi},
+    crypto::cifrado::Clave,
+    db::Rol,
+    https::{ClienteHttps, Limites, UrlHttps},
+    spei::{
+        participantes,
+        stp::{validar_empresa, ConfigStp, CredencialesStp},
+    },
+};
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -52,6 +63,9 @@ pub struct Config {
     /// Periodicidad del motor de disparo de órdenes límite y stop, del
     /// programador de planes de ahorro y de las alertas de precio (0 = desactivado).
     pub mercado_disparo_intervalo_seg: u64,
+    /// Periodicidad del cobro de la comisión de custodia del oro de los meses
+    /// cerrados (0036; 0 = desactivado).
+    pub custodia_oro_intervalo_seg: u64,
     pub reserva_institucion: String,
     pub reserva_cuenta: String,
     /// La custodia de los dólares de los clientes (migración 0030).
@@ -64,6 +78,9 @@ pub struct Config {
     pub http: LimitesHttp,
     pub spei: ConfigSpei,
     pub kyc: ConfigKyc,
+    /// El proveedor de correo transaccional (`CORREO_*`, [`config_correo`]):
+    /// sin él, el correo es el simulado con MODO_DEMO o ninguno (503).
+    pub correo: Option<ConfigCorreo>,
 }
 
 /// Segundo factor: claves AES-256-GCM de los secretos TOTP (fuera de la base
@@ -258,6 +275,10 @@ pub struct ConfigSpei {
     /// informe el titular (CEP); después la verificación falla
     /// (`SPEI_VERIFICACION_ESPERA_HORAS`, 1 a 240).
     pub verificacion_espera_horas: u64,
+    /// STP, el participante liquidador de producción (`STP_*`, [`config_stp`]).
+    /// Sin él y fuera de MODO_DEMO no hay pasarela: retirar y vincular cuentas
+    /// responden 503 (state.rs).
+    pub stp: Option<ConfigStp>,
 }
 
 /// La cuenta operativa que envía el centavo de verificación (ordenante).
@@ -326,6 +347,154 @@ fn cuenta_verificacion(
     Ok(Some(CuentaVerificacion { clabe, nombre, rfc }))
 }
 
+/// `CORREO_*`: el proveedor de correo transaccional, todo junto o nada:
+/// `CORREO_API_URL` (el recurso de envío, https), `CORREO_API_KEY` (en
+/// producción con `_FILE`) y `CORREO_REMITENTE`. Falla al arrancar, nunca en el
+/// primer correo: si falta alguna, si choca con MODO_DEMO, si un valor no es
+/// válido, o si el enlace del correo no sería https (`FRONTEND_ORIGIN`).
+fn config_correo(
+    leer: impl Fn(&str) -> anyhow::Result<Option<String>>,
+    modo_demo: bool,
+    frontend_origin: &str,
+) -> anyhow::Result<Option<ConfigCorreo>> {
+    let url = leer("CORREO_API_URL")?;
+    let llave = leer("CORREO_API_KEY")?.map(Zeroizing::new);
+    let remitente = leer("CORREO_REMITENTE")?;
+    if url.is_none() && llave.is_none() && remitente.is_none() {
+        return Ok(None);
+    }
+    if modo_demo {
+        bail!("CORREO_* no va con MODO_DEMO=true: la demostración usa el correo simulado y no escribe a nadie");
+    }
+    let faltan: Vec<&str> = [
+        ("CORREO_API_URL", url.is_none()),
+        ("CORREO_API_KEY_FILE", llave.is_none()),
+        ("CORREO_REMITENTE", remitente.is_none()),
+    ]
+    .into_iter()
+    .filter(|(_, falta)| *falta)
+    .map(|(nombre, _)| nombre)
+    .collect();
+    let (Some(url), Some(llave), Some(remitente), true) = (url, llave, remitente, faltan.is_empty()) else {
+        bail!("CORREO_* va completo o no va: falta {}", faltan.join(", "));
+    };
+    if !frontend_origin.trim().get(..8).is_some_and(|esquema| esquema.eq_ignore_ascii_case("https://")) {
+        bail!(
+            "con CORREO_*, FRONTEND_ORIGIN debe ser https://: el enlace del correo lleva el token de restablecimiento"
+        );
+    }
+    Ok(Some(ConfigCorreo {
+        url: UrlHttps::nueva("CORREO_API_URL", &url)?,
+        llave_api: LlaveApi::nueva("CORREO_API_KEY", &llave)?,
+        remitente: validar_remitente(&remitente)?,
+    }))
+}
+
+/// Los secretos HMAC de los webhooks SPEI: el vigente (`SPEI_WEBHOOK_SECRETO`
+/// o su otro nombre, `STP_WEBHOOK_SECRETO`; no los dos) y, durante una
+/// rotación, `SPEI_WEBHOOK_SECRETO_ANTERIOR`. Con STP el vigente es
+/// obligatorio: sin él ningún SPEI recibido ni estado de una orden se confirma.
+fn secretos_webhook_spei(
+    leer: impl Fn(&str) -> anyhow::Result<Option<String>>,
+    con_stp: bool,
+) -> anyhow::Result<Vec<String>> {
+    let vigente = match (leer("SPEI_WEBHOOK_SECRETO")?, leer("STP_WEBHOOK_SECRETO")?) {
+        (Some(_), Some(_)) => bail!(
+            "SPEI_WEBHOOK_SECRETO y STP_WEBHOOK_SECRETO son el mismo secreto (el HMAC de los webhooks SPEI): define \
+             solo uno"
+        ),
+        (Some(s), None) => Some(("SPEI_WEBHOOK_SECRETO", s)),
+        (None, Some(s)) => Some(("STP_WEBHOOK_SECRETO", s)),
+        (None, None) => None,
+    };
+    if con_stp && vigente.is_none() {
+        bail!(
+            "con STP_*, los webhooks SPEI necesitan su secreto HMAC (STP_WEBHOOK_SECRETO_FILE o \
+             SPEI_WEBHOOK_SECRETO_FILE): sin él no se confirma ningún SPEI recibido"
+        );
+    }
+    let anterior = leer("SPEI_WEBHOOK_SECRETO_ANTERIOR")?.map(|s| ("SPEI_WEBHOOK_SECRETO_ANTERIOR", s));
+    let mut secretos = Vec::new();
+    for (nombre, s) in vigente.into_iter().chain(anterior) {
+        validar_secreto(nombre, &s)?;
+        secretos.push(s);
+    }
+    Ok(secretos)
+}
+
+/// `STP_*`: el participante liquidador de producción, todo junto o nada.
+/// `STP_URL_BASE`, `STP_EMPRESA` y las credenciales (`STP_LLAVE_PRIVADA_PEM`,
+/// `STP_CERTIFICADO_PEM` y `STP_CLAVE_PRIVADA_PASS`, en producción con
+/// `_FILE`); `STP_URL_CONSULTA` es opcional (por omisión, `STP_URL_BASE`).
+/// Falla al arrancar, nunca en el primer retiro: si falta alguna, si choca con
+/// MODO_DEMO, si una URL no es https, si la llave no se descifra o no es la
+/// del certificado, o si las CLABE de los clientes o la cuenta operativa del
+/// centavo no son de STP.
+fn config_stp(
+    leer: impl Fn(&str) -> anyhow::Result<Option<String>>,
+    modo_demo: bool,
+    clabe_prefijo: &str,
+    verificacion: Option<&CuentaVerificacion>,
+) -> anyhow::Result<Option<ConfigStp>> {
+    let url_base = leer("STP_URL_BASE")?;
+    let url_consulta = leer("STP_URL_CONSULTA")?;
+    let empresa = leer("STP_EMPRESA")?;
+    let llave = leer("STP_LLAVE_PRIVADA_PEM")?.map(Zeroizing::new);
+    let certificado = leer("STP_CERTIFICADO_PEM")?;
+    let clave = leer("STP_CLAVE_PRIVADA_PASS")?.map(Zeroizing::new);
+    let ninguna = url_base.is_none()
+        && url_consulta.is_none()
+        && empresa.is_none()
+        && llave.is_none()
+        && certificado.is_none()
+        && clave.is_none();
+    if ninguna {
+        return Ok(None);
+    }
+    if modo_demo {
+        bail!("STP_* no va con MODO_DEMO=true: la demostración usa la pasarela simulada y nunca mueve dinero real");
+    }
+    let faltan: Vec<&str> = [
+        ("STP_URL_BASE", url_base.is_none()),
+        ("STP_EMPRESA", empresa.is_none()),
+        ("STP_LLAVE_PRIVADA_PEM_FILE", llave.is_none()),
+        ("STP_CERTIFICADO_PEM_FILE", certificado.is_none()),
+        ("STP_CLAVE_PRIVADA_PASS_FILE", clave.is_none()),
+    ]
+    .into_iter()
+    .filter(|(_, falta)| *falta)
+    .map(|(nombre, _)| nombre)
+    .collect();
+    let (Some(url_base), Some(empresa), Some(llave), Some(certificado), Some(clave), true) =
+        (url_base, empresa, llave, certificado, clave, faltan.is_empty())
+    else {
+        bail!("STP_* va completo o no va: falta {}", faltan.join(", "));
+    };
+    let url_base = UrlHttps::nueva("STP_URL_BASE", &url_base)?;
+    let url_consulta = match url_consulta {
+        Some(u) => UrlHttps::nueva("STP_URL_CONSULTA", &u)?,
+        None => url_base.clone(),
+    };
+    let empresa = validar_empresa(&empresa)?;
+    let credenciales = Arc::new(CredencialesStp::cargar(&llave, &clave, &certificado)?);
+    // El cliente TLS con el certificado de la empresa (mTLS) también se arma al arrancar.
+    ClienteHttps::nuevo(Some(credenciales.identidad_tls()), Limites::default())
+        .context("no se pudo preparar el cliente TLS de STP con su certificado")?;
+    // Las CLABE de los clientes las asigna STP y el centavo sale de una
+    // cuenta de la institución en STP: las dos empiezan con 646.
+    let de_stp = |clabe: &str| clabe.get(..3).and_then(participantes::participante) == Some(participantes::STP);
+    if !de_stp(clabe_prefijo) {
+        bail!("con STP_*, CLABE_PREFIJO debe ser de STP (646...): las CLABE de los clientes las asigna STP");
+    }
+    if verificacion.is_some_and(|c| !de_stp(&c.clabe)) {
+        bail!(
+            "con STP_*, SPEI_VERIFICACION_CLABE debe ser una cuenta de la institución en STP (646...): de ella sale \
+             el centavo que verifica una CLABE"
+        );
+    }
+    Ok(Some(ConfigStp { url_base, url_consulta, empresa, credenciales }))
+}
+
 impl Default for ConfigSpei {
     fn default() -> Self {
         Self {
@@ -347,6 +516,7 @@ impl Default for ConfigSpei {
             transferencias_terceros: false,
             verificacion: None,
             verificacion_espera_horas: 48,
+            stp: None,
         }
     }
 }
@@ -662,6 +832,35 @@ impl Config {
         }
         let database_url_propietario = var("DATABASE_URL_PROPIETARIO")?;
         let frontend_origin = var("FRONTEND_ORIGIN")?.unwrap_or_else(|| "http://localhost:3000".into());
+        let correo = match uso {
+            Uso::Servidor => config_correo(var, modo_demo, &frontend_origin)?,
+            // `migrar` no envía correos.
+            Uso::Migracion => None,
+        };
+        if uso == Uso::Servidor && correo.is_none() && !modo_demo {
+            tracing::warn!(
+                "sin CORREO_*: pedir un enlace para restablecer la contraseña responde 503 CORREO_NO_DISPONIBLE \
+                 hasta configurar el proveedor de correo"
+            );
+        }
+        let stp = match uso {
+            Uso::Servidor => config_stp(var, modo_demo, &clabe_prefijo, verificacion.as_ref())?,
+            // `migrar` no habla con STP.
+            Uso::Migracion => None,
+        };
+        if uso == Uso::Servidor && !modo_demo {
+            match (&stp, &verificacion) {
+                (None, _) => tracing::warn!(
+                    "sin STP_*: no hay participante liquidador; retirar, transferir y vincular cuentas responden 503 \
+                     hasta configurarlo"
+                ),
+                (Some(_), None) => tracing::warn!(
+                    "STP_* sin SPEI_VERIFICACION_*: vincular cuentas responde 503 hasta configurar la cuenta operativa \
+                     del centavo"
+                ),
+                (Some(_), Some(_)) => {}
+            }
+        }
         let database_url = match (var("DATABASE_URL")?, uso) {
             (Some(url), _) => url,
             (None, Uso::Migracion) => {
@@ -721,6 +920,7 @@ impl Config {
             corte_min_intervalo_seg: var_o("CORTE_MIN_INTERVALO_SEG", 60)?,
             liquidacion_intervalo_seg: var_o("LIQUIDACION_INTERVALO_SEG", 3600)?,
             mercado_disparo_intervalo_seg: var_o("MERCADO_DISPARO_INTERVALO_SEG", 5)?,
+            custodia_oro_intervalo_seg: var_o("CUSTODIA_ORO_INTERVALO_SEG", 3600)?,
             reserva_institucion: var("RESERVA_INSTITUCION")?.unwrap_or_else(|| "Banco de México".into()),
             reserva_cuenta: var("RESERVA_CUENTA")?.unwrap_or_else(|| "SC-IFPE-RESERVA-001".into()),
             reserva_usd_institucion: var("RESERVA_USD_INSTITUCION")?.unwrap_or_else(|| "Banco Custodio USD".into()),
@@ -731,13 +931,7 @@ impl Config {
             operador_password: var("BOOTSTRAP_OPERADOR_PASSWORD")?,
             spei: {
                 let d = ConfigSpei::default();
-                let mut webhook_secretos = Vec::new();
-                for nombre in ["SPEI_WEBHOOK_SECRETO", "SPEI_WEBHOOK_SECRETO_ANTERIOR"] {
-                    if let Some(s) = var(nombre)? {
-                        validar_secreto(nombre, &s)?;
-                        webhook_secretos.push(s);
-                    }
-                }
+                let webhook_secretos = secretos_webhook_spei(var, stp.is_some())?;
                 let prefijo_rastreo = var("SPEI_PREFIJO_RASTREO")?.unwrap_or(d.prefijo_rastreo).to_ascii_uppercase();
                 if prefijo_rastreo.is_empty()
                     || prefijo_rastreo.len() > 8
@@ -777,6 +971,7 @@ impl Config {
                     verificacion,
                     verificacion_espera_horas: var_o("SPEI_VERIFICACION_ESPERA_HORAS", d.verificacion_espera_horas)?
                         .clamp(1, 240),
+                    stp,
                 }
             },
             http: {
@@ -830,6 +1025,7 @@ impl Config {
                         .map_err(|e| anyhow::anyhow!("KYC_MAX_INTENTOS inválida: {e}"))?,
                 }
             },
+            correo,
         })
     }
 
@@ -859,6 +1055,7 @@ impl Config {
             corte_min_intervalo_seg: 0,
             liquidacion_intervalo_seg: 0,
             mercado_disparo_intervalo_seg: 0,
+            custodia_oro_intervalo_seg: 0,
             reserva_institucion: "Banco de México".into(),
             reserva_cuenta: "SC-IFPE-RESERVA-001".into(),
             reserva_usd_institucion: "Banco Custodio USD".into(),
@@ -887,6 +1084,8 @@ impl Config {
                 score_revision: None,
                 max_intentos: None,
             },
+            // MODO_DEMO: el correo simulado.
+            correo: None,
         }
     }
 }
@@ -896,8 +1095,8 @@ mod pruebas {
     use std::{collections::HashMap, path::PathBuf};
 
     use super::{
-        cuenta_verificacion, validar_secreto_jwt, valor, ConfigWebauthn, CuentaVerificacion, Cuota, LoginAplicacion,
-        CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
+        config_correo, config_stp, cuenta_verificacion, secretos_webhook_spei, validar_secreto_jwt, valor,
+        ConfigWebauthn, CuentaVerificacion, Cuota, LoginAplicacion, CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
     };
 
     #[test]
@@ -1100,5 +1299,195 @@ mod pruebas {
                 "{clabe:?} {nombre:?} {rfc:?} {prefijo}"
             );
         }
+    }
+
+    const LLAVE_CORREO: &str = "llave-de-pruebas-K7q2Wm9xT4vB8nR3";
+
+    fn correo(
+        pares: &[(&str, &str)],
+        demo: bool,
+        frontend: &str,
+    ) -> anyhow::Result<Option<crate::auth::correo::ConfigCorreo>> {
+        let env = entorno(pares);
+        config_correo(|n| valor(n, &env), demo, frontend)
+    }
+
+    #[test]
+    fn correo_completo_activa_el_proveedor_http() {
+        let llave = Archivo::nuevo(format!("{LLAVE_CORREO}\n").as_bytes());
+        let ruta = llave.ruta();
+        let base = [
+            ("CORREO_API_URL", "https://api.resend.com/emails"),
+            ("CORREO_API_KEY_FILE", ruta.as_str()),
+            ("CORREO_REMITENTE", "Synthetic Capital <no-reply@mail.example.mx>"),
+        ];
+        assert!(correo(&[], false, "https://app.example.mx").unwrap().is_none(), "sin CORREO_*, ninguno");
+        assert!(correo(&[], true, "http://localhost:3000").unwrap().is_none());
+        let c = correo(&base, false, "https://app.example.mx").unwrap().unwrap();
+        assert_eq!(c.url.to_string(), "https://api.resend.com/emails");
+        assert_eq!(c.remitente, "Synthetic Capital <no-reply@mail.example.mx>");
+        let depurado = format!("{c:?}");
+        assert!(!depurado.contains(LLAVE_CORREO) && depurado.contains("<oculta>"), "{depurado}");
+        // También directa (fuera de producción) y con el origen en mayúsculas.
+        let directa = [base[0], ("CORREO_API_KEY", LLAVE_CORREO), base[2]];
+        assert!(correo(&directa, false, "HTTPS://App.Example.mx").unwrap().is_some());
+    }
+
+    #[test]
+    fn correo_incompleto_o_incoherente_no_arranca() {
+        let base = [
+            ("CORREO_API_URL", "https://api.resend.com/emails"),
+            ("CORREO_API_KEY", LLAVE_CORREO),
+            ("CORREO_REMITENTE", "no-reply@mail.example.mx"),
+        ];
+        let error = |pares: &[(&str, &str)], demo: bool, frontend: &str| {
+            format!("{:#}", correo(pares, demo, frontend).unwrap_err())
+        };
+        let e = error(&base[..1], false, "https://app.example.mx");
+        assert!(e.contains("CORREO_API_KEY_FILE") && e.contains("CORREO_REMITENTE"), "{e}");
+        assert!(error(&base[1..], false, "https://app.example.mx").contains("falta CORREO_API_URL"));
+        assert!(error(&base, true, "https://app.example.mx").contains("MODO_DEMO"));
+        assert!(error(&base, false, "http://localhost:3000").contains("FRONTEND_ORIGIN"));
+        let mut http = base;
+        http[0].1 = "http://api.resend.com/emails";
+        assert!(error(&http, false, "https://app.example.mx").contains("CORREO_API_URL"));
+        let mut corta = base;
+        corta[1].1 = "corta";
+        let e = error(&corta, false, "https://app.example.mx");
+        assert!(e.contains("CORREO_API_KEY") && !e.contains("corta"), "{e}");
+        let mut remitente = base;
+        remitente[2].1 = "no-reply@mail.example.mx\r\nBcc: otro@example.mx";
+        assert!(error(&remitente, false, "https://app.example.mx").contains("CORREO_REMITENTE"));
+        let con_las_dos = [base[0], base[1], ("CORREO_API_KEY_FILE", "/run/secrets/correo"), base[2]];
+        assert!(error(&con_las_dos, false, "https://app.example.mx").contains("usa solo una"));
+    }
+
+    struct ArchivosStp {
+        llave: Archivo,
+        certificado: Archivo,
+        clave: Archivo,
+        otra_clave: Archivo,
+        otro_certificado: Archivo,
+    }
+
+    fn archivos_stp() -> ArchivosStp {
+        use crate::spei::stp::fixtures::*;
+        ArchivosStp {
+            llave: Archivo::nuevo(llave_pem(LLAVE_3DES).as_bytes()),
+            certificado: Archivo::nuevo(certificado_pem(CERTIFICADO).as_bytes()),
+            clave: Archivo::nuevo(format!("{CLAVE}\n").as_bytes()),
+            otra_clave: Archivo::nuevo(b"clave-equivocada-87654321\n"),
+            otro_certificado: Archivo::nuevo(certificado_pem(OTRO_CERTIFICADO).as_bytes()),
+        }
+    }
+
+    /// Prefijo de las CLABE de los clientes en STP (banco 646, plaza 180).
+    const PREFIJO_STP: &str = "6461801570";
+
+    fn stp(
+        pares: &[(&str, &str)],
+        demo: bool,
+        prefijo: &str,
+        verificacion: Option<&CuentaVerificacion>,
+    ) -> anyhow::Result<Option<crate::spei::stp::ConfigStp>> {
+        let env = entorno(pares);
+        config_stp(|n| valor(n, &env), demo, prefijo, verificacion)
+    }
+
+    #[test]
+    fn stp_completo_activa_el_participante_liquidador() {
+        let a = archivos_stp();
+        let (llave, certificado, clave) = (a.llave.ruta(), a.certificado.ruta(), a.clave.ruta());
+        let base = [
+            ("STP_URL_BASE", "https://demo.stpmex.com:7024"),
+            ("STP_EMPRESA", " TAMIZI "),
+            ("STP_LLAVE_PRIVADA_PEM_FILE", llave.as_str()),
+            ("STP_CERTIFICADO_PEM_FILE", certificado.as_str()),
+            ("STP_CLAVE_PRIVADA_PASS_FILE", clave.as_str()),
+        ];
+        assert!(stp(&[], false, PREFIJO_STP, None).unwrap().is_none(), "sin STP_*, ninguno");
+        assert!(stp(&[], true, "999180", None).unwrap().is_none(), "MODO_DEMO sin STP_*");
+        let c = stp(&base, false, PREFIJO_STP, Some(&CuentaVerificacion::demo())).unwrap().unwrap();
+        assert_eq!(c.empresa, "TAMIZI");
+        assert_eq!(c.url_base.to_string(), "https://demo.stpmex.com:7024");
+        assert_eq!(c.url_consulta, c.url_base, "la consulta, por omisión en la misma URL");
+        assert_eq!(c.credenciales.bits(), 2048);
+        let depurado = format!("{c:?}");
+        assert!(!depurado.contains(crate::spei::stp::fixtures::CLAVE) && depurado.contains("<oculta>"), "{depurado}");
+        let mut con_consulta = base.to_vec();
+        con_consulta.push(("STP_URL_CONSULTA", "https://efws-dev.stpmex.com"));
+        let c = stp(&con_consulta, false, PREFIJO_STP, None).unwrap().unwrap();
+        assert_eq!(c.url_consulta.to_string(), "https://efws-dev.stpmex.com");
+    }
+
+    #[test]
+    fn stp_incompleto_o_incoherente_no_arranca() {
+        let a = archivos_stp();
+        let (llave, certificado, clave) = (a.llave.ruta(), a.certificado.ruta(), a.clave.ruta());
+        let (otra_clave, otro_certificado) = (a.otra_clave.ruta(), a.otro_certificado.ruta());
+        let base = [
+            ("STP_URL_BASE", "https://prod.stpmex.com"),
+            ("STP_EMPRESA", "TAMIZI"),
+            ("STP_LLAVE_PRIVADA_PEM_FILE", llave.as_str()),
+            ("STP_CERTIFICADO_PEM_FILE", certificado.as_str()),
+            ("STP_CLAVE_PRIVADA_PASS_FILE", clave.as_str()),
+        ];
+        let error = |pares: &[(&str, &str)], demo: bool, prefijo: &str, v: Option<&CuentaVerificacion>| {
+            format!("{:#}", stp(pares, demo, prefijo, v).unwrap_err())
+        };
+        // Todo junto o nada, y el error nombra lo que falta.
+        let e = error(&base[..2], false, PREFIJO_STP, None);
+        assert!(e.contains("STP_LLAVE_PRIVADA_PEM_FILE") && e.contains("STP_CLAVE_PRIVADA_PASS_FILE"), "{e}");
+        let e = error(&[("STP_URL_CONSULTA", "https://efws-dev.stpmex.com")], false, PREFIJO_STP, None);
+        assert!(e.contains("falta STP_URL_BASE"), "{e}");
+        // Nunca con MODO_DEMO.
+        assert!(error(&base, true, PREFIJO_STP, None).contains("MODO_DEMO"));
+        // Solo https.
+        let mut http = base;
+        http[0].1 = "http://prod.stpmex.com";
+        assert!(error(&http, false, PREFIJO_STP, None).contains("STP_URL_BASE"));
+        let mut empresa = base;
+        empresa[1].1 = "TAM|IZI";
+        assert!(error(&empresa, false, PREFIJO_STP, None).contains("STP_EMPRESA"));
+        // Credenciales: la contraseña equivocada no descifra y no aparece en el error.
+        let mut mala_clave = base;
+        mala_clave[4].1 = otra_clave.as_str();
+        let e = error(&mala_clave, false, PREFIJO_STP, None);
+        assert!(e.contains("STP_CLAVE_PRIVADA_PASS") && !e.contains("clave-equivocada"), "{e}");
+        let mut otro = base;
+        otro[3].1 = otro_certificado.as_str();
+        assert!(error(&otro, false, PREFIJO_STP, None).contains("no es el certificado"));
+        // Las CLABE de los clientes y la cuenta operativa son de STP (646).
+        assert!(error(&base, false, "999180", None).contains("CLABE_PREFIJO"));
+        let ajena = CuentaVerificacion { clabe: "012180001234567899".into(), ..CuentaVerificacion::demo() };
+        assert!(error(&base, false, PREFIJO_STP, Some(&ajena)).contains("SPEI_VERIFICACION_CLABE"));
+        // Un archivo que no existe nombra la variable y la ruta.
+        let mut sin_archivo = base;
+        sin_archivo[2].1 = "/no/existe/llave.pem";
+        assert!(error(&sin_archivo, false, PREFIJO_STP, None).contains("STP_LLAVE_PRIVADA_PEM_FILE"));
+    }
+
+    #[test]
+    fn el_secreto_de_los_webhooks_spei_tiene_dos_nombres() {
+        const S1: &str = "7f3a9c2e8b1d4f6a0c5e9b2d7a1f3c8e4b6d0a9f2c7e1b5d";
+        const S2: &str = "c4e8a2f6b0d9e3a7f1c5b8d2e6a0f4c9b3d7e1a5f8c2b6d0";
+        let secretos = |pares: &[(&str, &str)], con_stp: bool| {
+            let env = entorno(pares);
+            secretos_webhook_spei(|n| valor(n, &env), con_stp)
+        };
+        assert!(secretos(&[], false).unwrap().is_empty(), "sin STP, puede faltar (los webhooks responden 503)");
+        assert_eq!(secretos(&[("SPEI_WEBHOOK_SECRETO", S1)], true).unwrap(), [S1]);
+        assert_eq!(secretos(&[("STP_WEBHOOK_SECRETO", S1)], true).unwrap(), [S1]);
+        assert_eq!(
+            secretos(&[("STP_WEBHOOK_SECRETO", S1), ("SPEI_WEBHOOK_SECRETO_ANTERIOR", S2)], true).unwrap(),
+            [S1, S2],
+            "el vigente primero"
+        );
+        let e = secretos(&[("SPEI_WEBHOOK_SECRETO", S1), ("STP_WEBHOOK_SECRETO", S2)], false).unwrap_err();
+        assert!(e.to_string().contains("solo uno"), "{e}");
+        let e = secretos(&[], true).unwrap_err();
+        assert!(e.to_string().contains("STP_WEBHOOK_SECRETO_FILE"), "{e}");
+        let e = secretos(&[("STP_WEBHOOK_SECRETO", "corto")], true).unwrap_err();
+        assert!(e.to_string().contains("STP_WEBHOOK_SECRETO"), "{e}");
     }
 }

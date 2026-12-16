@@ -5,7 +5,12 @@
 //! - [`firma`]: firma HMAC-SHA256 de los webhooks del proveedor.
 //! - [`inbound`]: SPEI recibidos (webhook y captura manual del operador).
 //! - [`outbound`]: órdenes de envío, despachador y reversos.
-//! - [`pasarela`]: interfaz con el proveedor y una implementación simulada.
+//! - [`pasarela`]: interfaz con el proveedor, la pasarela simulada (solo
+//!   `MODO_DEMO`) y la que falla cerrado sin proveedor.
+//! - [`participantes`]: catálogo de participantes SPEI (banco de la CLABE a
+//!   clave de participante de 5 dígitos).
+//! - [`stp`]: STP, el participante liquidador de producción (registraOrden y
+//!   consultaOrden firmadas con RSA, mTLS).
 //!
 //! Todo SPEI mueve exclusivamente la bóveda IFPE y su reserva en custodia; la
 //! SOFOM no participa (migración `0005_spei_integration.sql`). Las reglas que
@@ -17,7 +22,9 @@ pub mod clabe;
 pub mod firma;
 pub mod inbound;
 pub mod outbound;
+pub mod participantes;
 pub mod pasarela;
+pub mod stp;
 
 use chrono::NaiveDate;
 

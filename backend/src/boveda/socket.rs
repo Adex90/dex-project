@@ -2,7 +2,9 @@
 //!
 //! 1. Foto completa (`vault.snapshot`) con la versión leída.
 //! 2. Después, cada cambio con versión mayor que la última enviada; una
-//!    versión vieja o repetida no se envía.
+//!    versión vieja o repetida no se envía. La versión es la de la cuenta
+//!    (`seq`) y, después, la del oro del cliente (0036): una transferencia de
+//!    oro no cambia `seq` y llega como una foto con la misma `seq`.
 //! 3. Foto completa otra vez cuando el navegador pide `{"type": "resync"}`
 //!    (como mucho una por segundo: [`Tiempos::resync_minimo`]),
 //!    cuando se publica un corte de reserva (misma versión, prueba nueva),
@@ -105,12 +107,18 @@ async fn enviar_aviso(socket: &mut WebSocket, aviso: &AvisoNotificaciones) -> Re
 /// la prueba de reserva, sin volver a la base de datos.
 struct Enviado {
     seq: i64,
+    /// La versión del oro de la foto enviada ([`Lectura::version_oro`]).
+    version_oro: i64,
     boveda: Boveda,
 }
 
 impl Enviado {
-    fn aplicar(&mut self, mensaje: &Mensaje) {
-        self.seq = mensaje.seq();
+    fn version(&self) -> (i64, i64) {
+        (self.seq, self.version_oro)
+    }
+
+    fn aplicar(&mut self, mensaje: &Mensaje, version: (i64, i64)) {
+        (self.seq, self.version_oro) = version;
         match mensaje {
             Mensaje::Instantanea { boveda, .. } => self.boveda = boveda.clone(),
             Mensaje::Spei { saldo, .. } => self.boveda.saldo = saldo.clone(),
@@ -135,10 +143,11 @@ async fn resincronizar(
     enviado: &mut Enviado,
 ) -> Result<(), axum::Error> {
     match leer(suscripcion).await {
-        Ok(lectura) if lectura.seq >= enviado.seq => {
+        Ok(lectura) if lectura.version() >= enviado.version() => {
+            let version = lectura.version();
             let foto = Mensaje::Instantanea { seq: lectura.seq, boveda: lectura.boveda };
             enviar(socket, &foto).await?;
-            enviado.aplicar(&foto);
+            enviado.aplicar(&foto, version);
         }
         Ok(_) => {}
         Err(e) => {
@@ -156,7 +165,7 @@ async fn conversar(
     claims: &Claims,
 ) -> Result<Option<CloseFrame>, axum::Error> {
     let mut enviado = match leer(suscripcion).await {
-        Ok(lectura) => Enviado { seq: lectura.seq, boveda: lectura.boveda },
+        Ok(lectura) => Enviado { seq: lectura.seq, version_oro: lectura.version_oro, boveda: lectura.boveda },
         Err(e) => {
             tracing::warn!(cliente_id = %suscripcion.cliente_id, error = %e.detalle(), "no se pudo leer la bóveda");
             return Ok(Some(cierre(close_code::ERROR, "no se pudo leer la bóveda")));
@@ -180,10 +189,11 @@ async fn conversar(
     loop {
         tokio::select! {
             evento = suscripcion.recibir() => match evento {
-                Ok(Evento::Cambio(mensaje)) => {
-                    if mensaje.seq() > enviado.seq {
-                        enviar(socket, &mensaje).await?;
-                        enviado.aplicar(&mensaje);
+                Ok(Evento::Cambio(cambio)) => {
+                    // Más nuevo en la cuenta o, con la misma `seq`, en el oro.
+                    if cambio.version > enviado.version() {
+                        enviar(socket, &cambio.mensaje).await?;
+                        enviado.aplicar(&cambio.mensaje, cambio.version);
                     }
                 }
                 Ok(Evento::Notificaciones(aviso)) => {

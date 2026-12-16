@@ -27,7 +27,7 @@ export function VaultCard({
   account: CuentaIfpe | null;
   reserve: EstadoReservaVista | null;
   token: string;
-  /** Identity not verified yet: deposits are refused by the bank (and its database). */
+  /** Identity not verified yet: deposits are refused by the vault (and its database). */
   kycLocked?: boolean;
   onChanged: () => Promise<void>;
 }) {
@@ -110,7 +110,7 @@ export function VaultCard({
         {reserve ? (
           <div className="mt-auto space-y-1.5 border-t border-border pt-4 text-xs text-muted">
             <p className="flex justify-between gap-2">
-              <span>Bank-wide client deposits</span>
+              <span>All clients&apos; deposits</span>
               <span className="font-medium text-ink-2 tabular-nums">{formatMoney(reserve.pasivo_clientes)}</span>
             </p>
             <p className="flex justify-between gap-2">

@@ -17,7 +17,11 @@ use super::status_de;
 use crate::{
     auth::Usuario,
     error::{AppError, AppResult},
-    kyc::{self, DictamenKyc},
+    kyc::{
+        self,
+        empresa::{self, CasoEmpresa, DictamenEmpresa, EmpresaEnRevision},
+        DictamenKyc,
+    },
     ledger::{self, Movimiento},
     models::{
         kyc::ClienteVista,
@@ -52,6 +56,8 @@ pub fn rutas() -> Router<AppState> {
         .route("/operaciones/retenciones", post(retencion))
         .route("/operaciones/kyc/pendientes", get(kyc_pendientes))
         .route("/operaciones/kyc/{cliente_id}", get(caso_kyc).post(dictamen_kyc))
+        .route("/operaciones/kyc/empresas/pendientes", get(empresas_pendientes))
+        .route("/operaciones/kyc/empresas/{cliente_id}", get(caso_empresa).post(dictamen_empresa))
         .route("/operaciones/creditos", get(listar_creditos).post(originar_credito))
         .route("/operaciones/creditos/{id}/pagos", post(pagar_credito))
         .route("/operaciones/creditos/{id}/castigo", post(castigar_credito))
@@ -231,6 +237,37 @@ async fn caso_kyc(
 ) -> AppResult<Json<kyc::dictamen::CasoKyc>> {
     u.exigir_operador()?;
     Ok(Json(kyc::dictamen::caso(&e.pool, cliente_id).await?))
+}
+
+/// La fila de revisión de los expedientes de empresa (0036).
+async fn empresas_pendientes(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(f): Query<FiltroPendientes>,
+) -> AppResult<Json<Vec<EmpresaEnRevision>>> {
+    u.exigir_operador()?;
+    Ok(Json(empresa::pendientes(&e.pool, f.limite.unwrap_or(100)).await?))
+}
+
+/// El expediente de una empresa, su representante legal y sus papeles.
+async fn caso_empresa(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(cliente_id): Path<Uuid>,
+) -> AppResult<Json<CasoEmpresa>> {
+    u.exigir_operador()?;
+    Ok(Json(empresa::caso(&e.pool, cliente_id).await?))
+}
+
+/// VERIFICADA o RECHAZADA (con motivo), sobre el envío que el operador revisó.
+async fn dictamen_empresa(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(cliente_id): Path<Uuid>,
+    Json(d): Json<DictamenEmpresa>,
+) -> AppResult<Json<CasoEmpresa>> {
+    u.exigir_operador()?;
+    Ok(Json(empresa::dictaminar(&e.pool, u.cliente_id, cliente_id, &d).await?))
 }
 
 #[derive(Deserialize)]

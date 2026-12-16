@@ -17,17 +17,32 @@ use crate::{
     dinero, divisas,
     error::{AppError, AppResult},
     mercado::calculo,
+    oro,
 };
 
 /// La raíz que se informa mientras no se ha publicado ningún corte.
 pub const RAIZ_SIN_CORTE: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
-/// La bóveda del cliente con la versión de la cuenta que la produjo.
+/// La bóveda del cliente con la versión de la cuenta que la produjo y la de
+/// su oro.
 #[derive(Debug, Clone)]
 pub struct Lectura {
     pub boveda: Boveda,
     pub seq: i64,
+    /// La versión del oro del cliente ([`oro::OroDeBoveda`]): una transferencia
+    /// de oro o una comisión de custodia no mueven pesos, así que no cambian
+    /// `seq`. Una foto más reciente trae `(seq, version_oro)` mayor o igual en
+    /// las dos.
+    pub version_oro: i64,
     pub cuenta_id: Uuid,
+}
+
+impl Lectura {
+    /// El orden de las fotos de un mismo cliente: primero la versión de la
+    /// cuenta, luego la de su oro.
+    pub fn version(&self) -> (i64, i64) {
+        (self.seq, self.version_oro)
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -83,11 +98,17 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
     .await?;
     // Los dólares (0030) y la media con que se valoran, en la misma foto.
     let (dolares, tasa_usd) = divisas::dolares_del_cliente(&mut tx, cliente_id).await?;
+    // El oro (0036), su media y su versión, en la misma foto.
+    let oro = oro::oro_del_cliente(&mut tx, cliente_id).await?;
     tx.commit().await?;
 
     let cuenta = cuenta.ok_or_else(|| AppError::NoEncontrado("la bóveda del cliente".into()))?;
     let tasa_usd = tasa_usd.map(|(media, _)| media);
     let dolares_en_pesos = tasa_usd.map_or(Decimal::ZERO, |media| dolares * media);
+    let oro_en_pesos = match oro.media {
+        Some(media) => oro::calculo::valor_a_la_media(oro.mg, media).map_err(oro::rechazo)?,
+        None => Decimal::ZERO,
+    };
     let prueba_reserva = prueba_reserva(pool).await?;
     let posiciones: Vec<Posicion> = filas
         .iter()
@@ -118,7 +139,12 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
     // El efectivo comprometido en órdenes pendientes sigue siendo del cliente.
     let saldo = SaldoBoveda {
         total: dinero::con_escala(
-            cuenta.saldo_disponible + cuenta.saldo_comprometido + cuenta.saldo_bloqueado + invertido + dolares_en_pesos,
+            cuenta.saldo_disponible
+                + cuenta.saldo_comprometido
+                + cuenta.saldo_bloqueado
+                + invertido
+                + dolares_en_pesos
+                + oro_en_pesos,
         ),
         disponible: dinero::con_escala(cuenta.saldo_disponible),
         comprometido: dinero::con_escala(cuenta.saldo_comprometido),
@@ -127,6 +153,9 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
         dolares: dinero::con_escala(dolares),
         dolares_en_pesos: dinero::con_escala(dolares_en_pesos),
         tasa_usd,
+        oro_mg: oro::mg_api(oro.mg),
+        oro_en_pesos: dinero::con_escala(oro_en_pesos),
+        precio_oro: oro.media,
     };
     Ok(Lectura {
         boveda: Boveda {
@@ -138,6 +167,7 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
             posiciones,
         },
         seq: cuenta.seq,
+        version_oro: oro.version,
         cuenta_id: cuenta.id,
     })
 }
@@ -152,10 +182,11 @@ pub async fn prueba_reserva(pool: &PgPool) -> AppResult<PruebaReserva> {
     )
     .fetch_optional(&mut *tx)
     .await?;
-    // En pesos y en cada divisa (0030): toda custodia cubre lo que debe.
+    // En pesos, en cada divisa (0030) y en oro (0036): toda custodia cubre lo que debe.
     let reserva_100: bool = sqlx::query_scalar(
         "SELECT (SELECT pasivo_clientes = activo_reserva FROM ifpe.estado_reserva) \
-            AND coalesce((SELECT bool_and(pasivo_clientes = activo_reserva) FROM ifpe.estado_reserva_divisas), TRUE)",
+            AND coalesce((SELECT bool_and(pasivo_clientes = activo_reserva) FROM ifpe.estado_reserva_divisas), TRUE) \
+            AND coalesce((SELECT pasivo_clientes_mg = activo_reserva_mg FROM ifpe.estado_reserva_oro), TRUE)",
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -219,14 +250,34 @@ pub async fn transferencia_de(
     }))
 }
 
+/// Un mensaje para los sockets del cliente con la versión de la foto que lo
+/// produjo (`(seq, version_oro)`, que no viaja al navegador): el socket solo
+/// envía lo que es más nuevo que lo último que envió.
+#[derive(Debug, Clone)]
+pub struct Cambio {
+    pub mensaje: Mensaje,
+    pub version: (i64, i64),
+}
+
 /// El mensaje para un cambio de versión: `spei.transfer` si lo causó un SPEI,
 /// `vault.snapshot` si no. Lleva la versión que se leyó, que puede ser mayor
 /// que la del aviso si otra transacción confirmó entretanto: los valores
 /// siempre corresponden a la versión que dice.
-pub async fn mensaje_por_cambio(pool: &PgPool, config: &Config, cliente_id: Uuid, xact: &str) -> AppResult<Mensaje> {
+pub async fn mensaje_por_cambio(pool: &PgPool, config: &Config, cliente_id: Uuid, xact: &str) -> AppResult<Cambio> {
     let lectura = leer(pool, config, cliente_id).await?;
-    Ok(match transferencia_de(pool, cliente_id, lectura.cuenta_id, xact).await? {
+    let version = lectura.version();
+    let mensaje = match transferencia_de(pool, cliente_id, lectura.cuenta_id, xact).await? {
         Some(transferencia) => Mensaje::Spei { seq: lectura.seq, transferencia, saldo: lectura.boveda.saldo },
         None => Mensaje::Instantanea { seq: lectura.seq, boveda: lectura.boveda },
-    })
+    };
+    Ok(Cambio { mensaje, version })
+}
+
+/// El oro del cliente cambió sin mover sus pesos (una transferencia de oro o
+/// una comisión de custodia) o con ellos (una conversión): una foto completa,
+/// con la versión que se leyó.
+pub async fn foto_por_oro(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult<Cambio> {
+    let lectura = leer(pool, config, cliente_id).await?;
+    let version = lectura.version();
+    Ok(Cambio { mensaje: Mensaje::Instantanea { seq: lectura.seq, boveda: lectura.boveda }, version })
 }
