@@ -273,6 +273,9 @@ func (s *Service) Tick(ctx context.Context) error {
 		if e.state != Queued {
 			continue
 		}
+		if e.in.NotBefore > 0 && head.Timestamp < e.in.NotBefore {
+			continue
+		}
 		t, idx, ok := s.locateLocked(e.in.Commitment())
 		if !ok {
 			continue

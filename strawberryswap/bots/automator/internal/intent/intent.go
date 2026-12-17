@@ -26,13 +26,14 @@ var (
 // Intent is what a user hands the Automator: the OPENING of an intent note they already created on-chain with a
 // JoinSplit. It contains no private key — the Automator can neither spend the note elsewhere nor redirect it.
 type Intent struct {
-	Dir          int      `json:"dir"`          // asset sold into the pool: 0 = token0, 1 = token1
-	Value        *big.Int `json:"value"`        // amount sold
-	DestPubKey   *big.Int `json:"destPubKey"`   // receives the payout
-	RefundPubKey *big.Int `json:"refundPubKey"` // receives the refund after the deadline
-	DestBlinding *big.Int `json:"destBlinding"` // blinding of the output note; also the key sealing the result
-	MinOut       *big.Int `json:"minOut"`       // slippage bound
-	Deadline     uint64   `json:"deadline"`     // unix seconds
+	Dir          int      `json:"dir"`                 // asset sold into the pool: 0 = token0, 1 = token1
+	Value        *big.Int `json:"value"`               // amount sold
+	DestPubKey   *big.Int `json:"destPubKey"`          // receives the payout
+	RefundPubKey *big.Int `json:"refundPubKey"`        // receives the refund after the deadline
+	DestBlinding *big.Int `json:"destBlinding"`        // blinding of the output note; also the key sealing the result
+	MinOut       *big.Int `json:"minOut"`              // slippage bound
+	Deadline     uint64   `json:"deadline"`            // unix seconds
+	NotBefore    uint64   `json:"notBefore,omitempty"` // optional TWAP tranche release timestamp
 }
 
 var ErrInvalid = errors.New("invalid intent")
@@ -101,6 +102,7 @@ func (i *Intent) UnmarshalJSON(b []byte) error {
 		DestBlinding string `json:"destBlinding"`
 		MinOut       string `json:"minOut"`
 		Deadline     uint64 `json:"deadline"`
+		NotBefore    uint64 `json:"notBefore,omitempty"`
 	}
 	dec := json.NewDecoder(bytesReader(b))
 	dec.DisallowUnknownFields()
@@ -115,7 +117,7 @@ func (i *Intent) UnmarshalJSON(b []byte) error {
 		return v, nil
 	}
 	var err error
-	i.Dir, i.Deadline = raw.Dir, raw.Deadline
+	i.Dir, i.Deadline, i.NotBefore = raw.Dir, raw.Deadline, raw.NotBefore
 	if i.Value, err = parse(raw.Value); err != nil {
 		return err
 	}

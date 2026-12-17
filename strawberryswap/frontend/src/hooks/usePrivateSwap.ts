@@ -38,6 +38,21 @@ export interface SwapRequest {
   validitySec: number;
 }
 
+export interface LimitRequest {
+  dir: 0 | 1;
+  amount: bigint;
+  minOut: bigint;
+  validitySec: number;
+}
+
+export interface TwapRequest {
+  dir: 0 | 1;
+  totalAmount: bigint;
+  slices: number;
+  intervalSec: number;
+  slippageBps: bigint;
+}
+
 /**
  * Orchestrates the three private operations. Every proof is generated in the prover worker; this hook only moves
  * public bundles between the worker, the user's wallet (transactions) and the Automator (intent opening).
@@ -213,6 +228,96 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     [begin, end, freshState, guard, postOpening, requireReady, step, w],
   );
 
+  const limit = useCallback(
+    (req: LimitRequest) =>
+      guard(async () => {
+        const { wc, poolAddr: pa, account: acct } = requireReady();
+        const base = config.automatorUrl;
+        if (!base) throw new Error("no Automator is configured in this build");
+        const info = await step("Checking the Automator (batch key, parameters)", async () => {
+          validateAutomatorUrl(base);
+          return fetchInfo(base);
+        });
+        if (req.validitySec < info.epochSeconds * 2) {
+          const id = begin("Validity window");
+          end(id, "error", `must be at least two epochs (${info.epochSeconds * 2} s)`);
+          throw new Error("validity too short");
+        }
+        await freshState();
+        const client = await w.prover.ensureReady();
+        const head = await chainHead();
+        const deadline = head.timestamp + BigInt(req.validitySec);
+
+        const bundle = await step("Generating limit order ZK proof (in your browser)", () =>
+          client.call("proveIntent", { dir: req.dir, amount: req.amount, minOut: req.minOut, deadline }),
+        );
+        try {
+          await step("Sending transferNote (creates shielded limit intent)", async () => {
+            const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "transferNote", args: [bundle.assetId, toJoinSplitArg(bundle.js)] });
+            await publicClient.waitForTransactionReceipt({ hash: h });
+          });
+        } catch (e) {
+          await client.call("release", { commitment: bundle.spentCommitment });
+          throw e;
+        }
+        await step("Recovering limit intent from chain events", async () => void (await w.sync()));
+        await step("Queueing limit order in Automator", () => postOpening(base, bundle.intentCommitment, bundle.opening));
+      }),
+    [begin, end, freshState, guard, postOpening, requireReady, step, w],
+  );
+
+  const twap = useCallback(
+    (req: TwapRequest) =>
+      guard(async () => {
+        const { wc, poolAddr: pa, account: acct } = requireReady();
+        const base = config.automatorUrl;
+        if (!base) throw new Error("no Automator is configured in this build");
+        const slices = Math.max(2, Math.min(12, Math.floor(req.slices)));
+        const info = await step("Checking the Automator (batch key, parameters)", async () => {
+          validateAutomatorUrl(base);
+          return fetchInfo(base);
+        });
+        await freshState();
+        const client = await w.prover.ensureReady();
+        const head = await chainHead();
+        const baseTs = head.timestamp;
+        const stepSec = Math.max(req.intervalSec, info.epochSeconds);
+        const baseSlice = req.totalAmount / BigInt(slices);
+        if (baseSlice <= 0n) throw new Error("slice amount too small");
+
+        let allocated = 0n;
+        for (let k = 0; k < slices; k++) {
+          const piece = k === slices - 1 ? req.totalAmount - allocated : baseSlice;
+          allocated += piece;
+          const tag = `TWAP ${k + 1}/${slices}`;
+          const quote = await step(`${tag}: quoting slice`, () =>
+            publicClient.readContract({ address: pa, abi: darkPoolAbi, functionName: "getAmountOut", args: [piece, req.dir === 0] }),
+          );
+          const minOut = (quote * (10_000n - req.slippageBps)) / 10_000n;
+          const releaseOffset = k * stepSec;
+          const deadline = baseTs + BigInt(releaseOffset + Math.max(stepSec * 2, info.epochSeconds * 3));
+          const notBefore = k === 0 ? undefined : Number(baseTs) + releaseOffset;
+
+          const bundle = await step(`${tag}: generating ZK proof`, () =>
+            client.call("proveIntent", { dir: req.dir, amount: piece, minOut, deadline }),
+          );
+          try {
+            await step(`${tag}: sending transferNote`, async () => {
+              const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "transferNote", args: [bundle.assetId, toJoinSplitArg(bundle.js)] });
+              await publicClient.waitForTransactionReceipt({ hash: h });
+            });
+          } catch (e) {
+            await client.call("release", { commitment: bundle.spentCommitment });
+            throw e;
+          }
+          await step(`${tag}: syncing note tree`, async () => void (await w.sync()));
+          const opening = notBefore !== undefined ? { ...bundle.opening, notBefore } : bundle.opening;
+          await step(`${tag}: scheduling slice with Automator`, () => postOpening(base, bundle.intentCommitment, opening));
+        }
+      }),
+    [freshState, guard, postOpening, requireReady, step, w],
+  );
+
   /** Resubmit intents that exist on-chain but were never (successfully) handed to the Automator. */
   const resubmit = useCallback(
     () =>
@@ -333,7 +438,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     return () => clearInterval(t);
   }, [tracked, w.phase, qKey]);
 
-  return { steps, busy, tracked, deposit, swap, withdraw, resubmit, clearSteps: () => setSteps([]) };
+  return { steps, busy, tracked, deposit, swap, limit, twap, withdraw, resubmit, clearSteps: () => setSteps([]) };
 }
 
 export type PrivateSwap = ReturnType<typeof usePrivateSwap>;

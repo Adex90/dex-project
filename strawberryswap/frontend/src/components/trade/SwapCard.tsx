@@ -9,32 +9,24 @@ import { compareToOracle, edgePct, signedEdgePct } from "@/lib/oracleCheck";
 import { proofsAvailable, zkeyBytes } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
-import { IconClock, IconFlip, IconSettings, IconShield, IconStocks, IconZap } from "@/components/ui/icons";
+import { IconFlip, IconSettings, IconShield, IconZap } from "@/components/ui/icons";
 import { Card, Notice, Row, Segmented, Skeleton, StatusDot, TabPanel, Tag, TokenSelect } from "@/components/ui/primitives";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 import { useGlider, usePresence } from "@/hooks/useMotion";
 import { pulse } from "@/lib/motion";
 
 const SLIPPAGE_PRESETS = [10, 50, 100] as const;
+const LIMIT_EXPIRY_PRESETS = [
+  { label: "1h", sec: 3600 },
+  { label: "6h", sec: 21600 },
+  { label: "24h", sec: 86400 },
+  { label: "7d", sec: 604800 },
+] as const;
+const TWAP_SLICE_PRESETS = [2, 3, 4, 6, 8] as const;
+const TWAP_INTERVAL_PRESETS = [5, 15, 30, 60] as const;
+const WAD = 10n ** 18n;
 
 type OrderType = "swap" | "twap" | "limit";
-
-function ComingSoon({ icon, title, body, onBack }: { icon: React.ReactNode; title: string; body: string; onBack: () => void }) {
-  const { t } = useSettings();
-  return (
-    <div className="card-inset flex flex-col items-center gap-3 py-8 text-center">
-      <span className="icon-tile h-11 w-11">{icon}</span>
-      <div className="flex flex-col items-center gap-1.5">
-        <h3 className="text-base font-semibold">{title}</h3>
-        <Tag>{t("common.notInBuild")}</Tag>
-      </div>
-      <p className="max-w-sm text-sm text-lavender">{body}</p>
-      <button type="button" className="btn-secondary mt-1" onClick={onBack}>
-        {t("swap.backToSwap")}
-      </button>
-    </div>
-  );
-}
 
 export function SwapCard({ className = "" }: { className?: string }) {
   const { wallet, pool, shielded: w, swapper } = useApp();
@@ -46,8 +38,8 @@ export function SwapCard({ className = "" }: { className?: string }) {
 
   const orderTypes: readonly { value: OrderType; label: string; soon: boolean; subtitle: string }[] = [
     { value: "swap", label: t("swap.swap"), soon: false, subtitle: t("swap.swapSub") },
-    { value: "twap", label: "TWAP", soon: true, subtitle: t("swap.twapSub") },
-    { value: "limit", label: "Limit", soon: true, subtitle: t("swap.limitSub") },
+    { value: "twap", label: "TWAP", soon: false, subtitle: t("swap.twapSub") },
+    { value: "limit", label: "Limit", soon: false, subtitle: t("swap.limitSub") },
   ];
 
   const [dir, setDir] = useState<0 | 1>(0);
@@ -64,6 +56,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
     sellRow.current?.animate?.([{ opacity: 0.35, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], timing);
     buyRow.current?.animate?.([{ opacity: 0.35, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }], timing);
   }, [dir]);
+
   const [slippage, setSlippage] = useState("50");
   const [minutes, setMinutes] = useState("30");
   const [showSettings, setShowSettings] = useState(false);
@@ -75,6 +68,14 @@ export function SwapCard({ className = "" }: { className?: string }) {
   useGlider(presetHost, presetGlider, [slippage, settingsPanel.mounted]);
   const [orderType, setOrderType] = useState<OrderType>("swap");
   const [answered, setAnswered] = useState<{ key: string; amount: bigint | undefined; dir: 0 | 1 }>();
+
+  // Limit order state
+  const [limitPrice, setLimitPrice] = useState("");
+  const [limitExpirySec, setLimitExpirySec] = useState<number>(86400);
+
+  // TWAP order state
+  const [twapSlices, setTwapSlices] = useState<number>(4);
+  const [twapIntervalMin, setTwapIntervalMin] = useState<number>(15);
 
   const swapAmt = parseAmount(amount);
   const slipBps = BigInt(Math.min(Math.max(Number.parseInt(slippage, 10) || 0, 0), 1000));
@@ -99,18 +100,46 @@ export function SwapCard({ className = "" }: { className?: string }) {
   ];
   const minOut = swapAmt && pool.quote !== undefined ? (pool.quote * (10_000n - slipBps)) / 10_000n : undefined;
 
+  // Limit computations (limitPrice is token1 per token0, 1e18-scaled)
+  const limitPriceWad = parseAmount(limitPrice);
+  const limitOut =
+    swapAmt && limitPriceWad && limitPriceWad > 0n
+      ? dir === 0
+        ? (swapAmt * limitPriceWad) / WAD
+        : (swapAmt * WAD) / limitPriceWad
+      : undefined;
+
+  const applySpotOffset = (bpsDelta: bigint) => {
+    if (!ps?.spot) return;
+    const adjusted = (ps.spot * (10_000n + bpsDelta)) / 10_000n;
+    const formatted = Number(formatUnits(adjusted, 18)).toFixed(6).replace(/\.?0+$/, "");
+    setLimitPrice(formatted);
+  };
+
+  // TWAP computations
+  const twapSliceAmt = swapAmt ? swapAmt / BigInt(twapSlices) : undefined;
+  const twapSliceQuote = pool.quote !== undefined ? pool.quote / BigInt(twapSlices) : undefined;
+  const twapSliceMinOut = twapSliceQuote !== undefined ? (twapSliceQuote * (10_000n - slipBps)) / 10_000n : undefined;
+  const twapTotalDurationMin = (twapSlices - 1) * twapIntervalMin;
+
   const oracle = ps?.oracle;
   const quoted = swapAmt && answered?.amount && answered.dir === dir ? answered.amount : undefined;
   const check = quoted && pool.quote !== undefined && oracle?.fresh ? compareToOracle(dir, quoted, pool.quote, oracle.price) : undefined;
   const deadlineMin = Math.round(validity / 60);
   let oracleNote: React.ReactNode = null;
-  if (swapAmt && oracle && !oracle.fresh) {
-    oracleNote =
-      oracle.updatedAt === 0
-        ? t("swap.oracleUnpublished", { min: String(deadlineMin) })
-        : t("swap.oracleStale", { age: duration(oracle.age), maxAge: String(oracle.maxAge), min: String(deadlineMin) });
-  } else if (check?.leaks) {
-    oracleNote = t("swap.oracleLeak", { edge: edgePct(check), min: String(deadlineMin) });
+  if (orderType === "swap") {
+    if (swapAmt && oracle && !oracle.fresh) {
+      oracleNote =
+        oracle.updatedAt === 0
+          ? t("swap.oracleUnpublished", { min: String(deadlineMin) })
+          : t("swap.oracleStale", { age: duration(oracle.age), maxAge: String(oracle.maxAge), min: String(deadlineMin) });
+    } else if (check?.leaks) {
+      oracleNote = t("swap.oracleLeak", { edge: edgePct(check), min: String(deadlineMin) });
+    }
+  } else if (orderType === "limit" && swapAmt && limitOut && limitOut > 0n) {
+    oracleNote = t("swap.limitInfo");
+  } else if (orderType === "twap" && swapAmt && twapSliceAmt && twapSliceAmt > 0n) {
+    oracleNote = t("swap.twapNote", { slices: String(twapSlices), interval: `${twapIntervalMin} ${t("swap.min")}` });
   }
 
   type Cta = { label: string; onClick?: () => void; disabled?: boolean; isSwap?: boolean };
@@ -127,7 +156,34 @@ export function SwapCard({ className = "" }: { className?: string }) {
   else if (!swapAmt) cta = { label: t("common.enterAmount"), disabled: true };
   else if (swapAmt > balances[dir]) cta = { label: t("swap.ctaInsufficient", { sym: sym(dir) }), disabled: true };
   else if (!config.automatorUrl) cta = { label: t("swap.ctaNoRelay"), disabled: true };
-  else cta = { label: t("swap.ctaSubmit"), isSwap: true, onClick: () => void swapper.swap({ dir, amount: swapAmt, slippageBps: slipBps, validitySec: validity }) };
+  else if (orderType === "limit") {
+    if (!limitOut || limitOut <= 0n) cta = { label: t("swap.invalidLimitPrice"), disabled: true };
+    else {
+      cta = {
+        label: t("swap.ctaLimit"),
+        isSwap: true,
+        onClick: () => void swapper.limit({ dir, amount: swapAmt, minOut: limitOut, validitySec: limitExpirySec }),
+      };
+    }
+  } else if (orderType === "twap") {
+    if (!twapSliceAmt || twapSliceAmt <= 0n) cta = { label: t("common.enterValidAmount"), disabled: true };
+    else {
+      cta = {
+        label: t("swap.ctaTwap", { slices: String(twapSlices) }),
+        isSwap: true,
+        onClick: () =>
+          void swapper.twap({
+            dir,
+            totalAmount: swapAmt,
+            slices: twapSlices,
+            intervalSec: twapIntervalMin * 60,
+            slippageBps: slipBps,
+          }),
+      };
+    }
+  } else {
+    cta = { label: t("swap.ctaSubmit"), isSwap: true, onClick: () => void swapper.swap({ dir, amount: swapAmt, slippageBps: slipBps, validitySec: validity }) };
+  }
 
   return (
     <Card className={className} aria-labelledby="swap-title">
@@ -168,8 +224,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
       </header>
       <p className="mb-4 px-1 text-sm text-lavender">{orderTypes.find((o) => o.value === orderType)?.subtitle}</p>
 
-      <TabPanel idPrefix="order" value="swap" active={orderType === "swap"}>
-      {settingsPanel.mounted ? (
+      {orderType === "swap" && settingsPanel.mounted ? (
         <div id="swap-settings" data-state={settingsPanel.state} className="reveal card-inset mb-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold">{t("swap.maxSlippage")}</span>
@@ -210,6 +265,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
         </div>
       ) : null}
 
+      {/* Shared Sell / Flip / Receive inputs across Swap, Limit and TWAP */}
       <div className="relative">
         <div className="input-well">
           <div className="mb-2 flex items-center justify-between text-sm">
@@ -219,7 +275,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
               {unlocked && !w.wallet ? (
                 <Skeleton className="inline-block h-4 w-16 align-middle" />
               ) : (
-                <span className="num text-lavender">{unlocked ? fmt(balances[dir]) : "—"}</span>
+                <span className="num text-lavender">{unlocked ? fmt(balances[dir]) : "-"}</span>
               )}
               {unlocked && balances[dir] > 0n ? (
                 <button
@@ -258,12 +314,16 @@ export function SwapCard({ className = "" }: { className?: string }) {
         <div className="card-inset">
           <div className="mb-2 flex items-center justify-between text-sm">
             <span className="font-semibold text-lavender">{t("swap.youReceive")}</span>
-            <span className="text-haze">{t("swap.indicativeQuote")}</span>
+            <span className="text-haze">{orderType === "limit" ? t("swap.limitPrice") : t("swap.indicativeQuote")}</span>
           </div>
           <div ref={buyRow} className="flex items-center gap-3">
             <TokenSelect value={other} options={tokenOptions} onChange={(v) => setDir(v === 0 ? 1 : 0)} ariaLabel={t("swap.assetBuy")} />
             <div className="flex h-9 min-w-0 flex-1 items-center justify-end">
-              {quoting ? (
+              {orderType === "limit" ? (
+                <output aria-label={t("swap.indicativeOut")} className="num block truncate text-right text-2xl font-medium text-ink animate-fade-in">
+                  {limitOut !== undefined ? fmt(limitOut) : <span className="text-haze">0.0</span>}
+                </output>
+              ) : quoting ? (
                 <Skeleton className="h-7 w-32" />
               ) : (
                 <output aria-label={t("swap.indicativeOut")} className="num block truncate text-right text-2xl font-medium text-ink animate-fade-in">
@@ -275,6 +335,113 @@ export function SwapCard({ className = "" }: { className?: string }) {
         </div>
       </div>
 
+      {/* Mode-specific controls: Limit */}
+      <TabPanel idPrefix="order" value="limit" active={orderType === "limit"}>
+        <div className="card-inset mt-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-semibold">
+              {t("swap.limitPrice")} ({ps?.symbol1 ?? sym(1)} / {ps?.symbol0 ?? sym(0)})
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button type="button" className="btn-ghost !px-2 !py-1 text-xs" onClick={() => applySpotOffset(0n)} disabled={!ps?.spot}>
+                {t("swap.useSpot")}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost !px-2 !py-1 text-xs"
+                onClick={() => applySpotOffset(dir === 0 ? 100n : -100n)}
+                disabled={!ps?.spot}
+              >
+                {dir === 0 ? "+1%" : "-1%"}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost !px-2 !py-1 text-xs"
+                onClick={() => applySpotOffset(dir === 0 ? 250n : -250n)}
+                disabled={!ps?.spot}
+              >
+                {dir === 0 ? "+2.5%" : "-2.5%"}
+              </button>
+              <input
+                className="field-sm !w-28 text-right"
+                inputMode="decimal"
+                placeholder={ps ? fmt(ps.spot, 18, 4) : "0.0"}
+                value={limitPrice}
+                onChange={(e) => setLimitPrice(e.target.value)}
+                aria-label={t("swap.limitPrice")}
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-semibold">{t("swap.expiry")}</span>
+            <div className="flex items-center gap-1.5">
+              {LIMIT_EXPIRY_PRESETS.map((p) => (
+                <button
+                  key={p.sec}
+                  type="button"
+                  onClick={() => setLimitExpirySec(p.sec)}
+                  className={`tab num !px-2.5 !py-1 ${limitExpirySec === p.sec ? "tab-on" : "tab-off"}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </TabPanel>
+
+      {/* Mode-specific controls: TWAP */}
+      <TabPanel idPrefix="order" value="twap" active={orderType === "twap"}>
+        <div className="card-inset mt-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-semibold">{t("swap.twapSlices")}</span>
+            <div className="flex items-center gap-1.5">
+              {TWAP_SLICE_PRESETS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setTwapSlices(n)}
+                  className={`tab num !px-2.5 !py-1 ${twapSlices === n ? "tab-on" : "tab-off"}`}
+                >
+                  {n}×
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-semibold">{t("swap.twapInterval")}</span>
+            <div className="flex items-center gap-1.5">
+              {TWAP_INTERVAL_PRESETS.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setTwapIntervalMin(m)}
+                  className={`tab num !px-2.5 !py-1 ${twapIntervalMin === m ? "tab-on" : "tab-off"}`}
+                >
+                  {m} {t("swap.min")}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-semibold">{t("swap.maxSlippage")}</span>
+            <div className="flex items-center gap-1.5">
+              {SLIPPAGE_PRESETS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setSlippage(String(p))}
+                  className={`tab num !px-2.5 !py-1 ${slippage === String(p) ? "tab-on" : "tab-off"}`}
+                >
+                  {p / 100}%
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </TabPanel>
+
+      {/* Pricing & execution details */}
       <div className="mt-3 px-1">
         <Row label={t("swap.rate")}>
           {ps ? (
@@ -282,7 +449,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
           ) : poolLoading ? (
             <Skeleton className="ml-auto h-4 w-36" />
           ) : (
-            "—"
+            "-"
           )}
         </Row>
         <Row label={t("swap.oraclePrice")}>
@@ -295,56 +462,74 @@ export function SwapCard({ className = "" }: { className?: string }) {
           ) : poolLoading ? (
             <Skeleton className="ml-auto h-4 w-36" />
           ) : (
-            "—"
+            "-"
           )}
         </Row>
-        <Row label={<span title={t("swap.execTip")}>{t("swap.execVsOracle")}</span>}>
-          {(swapAmt && poolLoading) || (quoting && oracle?.fresh) ? (
-            <Skeleton className="ml-auto h-4 w-14" />
-          ) : check ? (
-            <span className={check.leaks ? "text-blush" : ""}>{signedEdgePct(check)}</span>
-          ) : (
-            "—"
-          )}
-        </Row>
-        <Row label={t("swap.minReceived")}>
-          <span className="num">{minOut !== undefined ? `${fmt(minOut)} ${sym(other)}` : "—"}</span>
-        </Row>
-        <Row label={t("swap.slippageAndValid")}>
-          <span className={slipBps > 100n ? "text-blush" : ""}>{bpsToPct(slipBps)} · {Math.round(validity / 60)} {t("swap.min")}</span>
-        </Row>
-      </div>
-      </TabPanel>
 
-      <TabPanel idPrefix="order" value="twap" active={orderType === "twap"}>
-        <ComingSoon icon={<IconClock />} title={t("swap.twapTitle")} body={t("swap.twapBody")} onBack={() => setOrderType("swap")} />
-      </TabPanel>
-      <TabPanel idPrefix="order" value="limit" active={orderType === "limit"}>
-        <ComingSoon icon={<IconStocks />} title={t("swap.limitTitle")} body={t("swap.limitBody")} onBack={() => setOrderType("swap")} />
-      </TabPanel>
+        {orderType === "swap" ? (
+          <>
+            <Row label={<span title={t("swap.execTip")}>{t("swap.execVsOracle")}</span>}>
+              {(swapAmt && poolLoading) || (quoting && oracle?.fresh) ? (
+                <Skeleton className="ml-auto h-4 w-14" />
+              ) : check ? (
+                <span className={check.leaks ? "text-blush" : ""}>{signedEdgePct(check)}</span>
+              ) : (
+                "-"
+              )}
+            </Row>
+            <Row label={t("swap.minReceived")}>
+              <span className="num">{minOut !== undefined ? `${fmt(minOut)} ${sym(other)}` : "-"}</span>
+            </Row>
+            <Row label={t("swap.slippageAndValid")}>
+              <span className={slipBps > 100n ? "text-blush" : ""}>{bpsToPct(slipBps)} · {Math.round(validity / 60)} {t("swap.min")}</span>
+            </Row>
+          </>
+        ) : null}
+
+        {orderType === "limit" ? (
+          <>
+            <Row label={t("swap.minReceived")}>
+              <span className="num">{limitOut !== undefined && limitOut > 0n ? `${fmt(limitOut)} ${sym(other)}` : "-"}</span>
+            </Row>
+            <Row label={t("swap.expiry")}>
+              <span className="num">{LIMIT_EXPIRY_PRESETS.find((p) => p.sec === limitExpirySec)?.label ?? `${Math.round(limitExpirySec / 60)} min`}</span>
+            </Row>
+          </>
+        ) : null}
+
+        {orderType === "twap" ? (
+          <>
+            <Row label={t("swap.twapPerSlice")}>
+              <span className="num">{twapSliceAmt && twapSliceAmt > 0n ? `${fmt(twapSliceAmt)} ${sym(dir)}` : "-"}</span>
+            </Row>
+            <Row label={t("swap.twapMinSlice")}>
+              <span className="num">{twapSliceMinOut && twapSliceMinOut > 0n ? `${fmt(twapSliceMinOut)} ${sym(other)}` : "-"}</span>
+            </Row>
+            <Row label={t("swap.twapDuration")}>
+              <span className="num">{twapSlices} × {twapIntervalMin} {t("swap.min")} ({twapTotalDurationMin} {t("swap.min")})</span>
+            </Row>
+          </>
+        ) : null}
+      </div>
 
       <ZkStatus />
 
-      {orderType === "swap" ? (
-        <>
-          {oracleNote ? (
-            <div id="swap-oracle-note" className="mt-4">
-              <Notice tone="warn">{oracleNote}</Notice>
-            </div>
-          ) : null}
-          <button
-            type="button"
-            className="btn-primary mt-4 w-full rounded-xl py-3.5 text-base"
-            onClick={cta.onClick}
-            disabled={cta.disabled || !cta.onClick}
-            aria-describedby={oracleNote ? "swap-oracle-note" : undefined}
-          >
-            {cta.isSwap ? <IconZap className="h-5 w-5" /> : null}
-            {cta.label}
-          </button>
-          <p className="mt-3 text-center text-xs leading-relaxed text-haze">{t("swap.footerNote")}</p>
-        </>
+      {oracleNote ? (
+        <div id="swap-oracle-note" className="mt-4">
+          <Notice tone="warn">{oracleNote}</Notice>
+        </div>
       ) : null}
+      <button
+        type="button"
+        className="btn-primary mt-4 w-full rounded-xl py-3.5 text-base"
+        onClick={cta.onClick}
+        disabled={cta.disabled || !cta.onClick}
+        aria-describedby={oracleNote ? "swap-oracle-note" : undefined}
+      >
+        {cta.isSwap ? <IconZap className="h-5 w-5" /> : null}
+        {cta.label}
+      </button>
+      <p className="mt-3 text-center text-xs leading-relaxed text-haze">{t("swap.footerNote")}</p>
     </Card>
   );
 }
@@ -353,7 +538,7 @@ function ZkStatus() {
   const { shielded: w, swapper } = useApp();
   const { t } = useSettings();
   const status = w.prover.status;
-  const proving = swapper.busy && swapper.steps.some((s) => s.state === "active" && s.label.startsWith("Generating"));
+  const proving = swapper.busy && swapper.steps.some((s) => s.state === "active" && s.label.toLowerCase().includes("proof"));
   const elapsed = useElapsed(proving);
   const pct = status.phase === "loading" && status.total > 1 ? Math.min(100, Math.round((status.loaded / status.total) * 100)) : 0;
   const last = swapper.steps.at(-1);
@@ -413,9 +598,9 @@ function ZkStatus() {
             {swapper.steps.map((s) => (
               <li key={s.id} className="flex items-baseline justify-between gap-3 text-sm">
                 <span className={s.state === "error" ? "text-berry-soft" : s.state === "done" ? "text-mint" : "text-ink"}>
-                  {s.state === "done" ? "✓" : s.state === "error" ? "✗" : "…"} {s.label}
+                  {s.state === "done" ? "✓" : s.state === "error" ? "X" : "..."} {s.label}
                 </span>
-                <span className="num shrink-0 text-xs text-haze">{s.state === "active" && s.label.startsWith("Generating") ? `${elapsed} s` : s.detail ?? ""}</span>
+                <span className="num shrink-0 text-xs text-haze">{s.state === "active" && s.label.toLowerCase().includes("proof") ? `${elapsed} s` : s.detail ?? ""}</span>
               </li>
             ))}
           </ol>
