@@ -10,3 +10,7 @@ infra/terraform/**/.terraform/
 !*.tfvars.example
 .env*
 __pycache__/
+
+*.env
+!*.env.example
+frontend/node_modules

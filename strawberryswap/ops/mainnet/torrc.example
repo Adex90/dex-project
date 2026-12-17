@@ -1,0 +1,7 @@
+HiddenServiceDir /var/lib/tor/strawberryswap_42161/
+HiddenServiceVersion 3
+HiddenServicePort 80 127.0.0.1:8421
+
+HiddenServiceDir /var/lib/tor/strawberryswap_1/
+HiddenServiceVersion 3
+HiddenServicePort 80 127.0.0.1:8422
