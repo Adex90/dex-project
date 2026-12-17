@@ -34,10 +34,40 @@ test("an Arbitrum Sepolia manifest makes a testnet build on the public RPC", () 
   assert.match(text, /\nNEXT_PUBLIC_CHAIN_NAME=Arbitrum Sepolia\n/);
 });
 
-test("never a build for another chain, or without the dev-key flag", () => {
-  assert.throws(() => envFromManifest({ ...manifest(), chainId: 42161 }), /not a testnet/);
-  assert.throws(() => envFromManifest({ ...manifest(), chainId: 1 }), /not a testnet/);
-  assert.throws(() => envFromManifest({ ...manifest(), devKeyVerifiers: false }), /devKeyVerifiers/);
+test("never a build for an unsupported chain, or with a mismatched dev-key flag", () => {
+  assert.throws(() => envFromManifest({ ...manifest(), chainId: 10 }), /unsupported chain/);
+  assert.throws(() => envFromManifest({ ...manifest(), chainId: 42161, devKeyVerifiers: true }), /mainnet requires devKeyVerifiers === false/);
+  assert.throws(() => envFromManifest({ ...manifest(), chainId: 1, devKeyVerifiers: true }), /mainnet requires devKeyVerifiers === false/);
+  assert.throws(() => envFromManifest({ ...manifest(), devKeyVerifiers: false }), /testnet requires devKeyVerifiers === true/);
+});
+
+test("a mainnet manifest builds with mainnet flags and token0/token1", () => {
+  const m = {
+    ...manifest(),
+    network: "arbitrum-one",
+    chainId: 42161,
+    devKeyVerifiers: false,
+    contracts: {
+      pool: "0x1111111111111111111111111111111111111111",
+      token0: "0x3333333333333333333333333333333333333333",
+      token1: "0x4444444444444444444444444444444444444444",
+    },
+  };
+  const env = Object.fromEntries(envFromManifest(m));
+  assert.equal(env.NEXT_PUBLIC_CHAIN_ID, "42161");
+  assert.equal(env.NEXT_PUBLIC_CHAIN_NAME, "Arbitrum One");
+  assert.equal(env.NEXT_PUBLIC_RPC_URL, "https://arb1.arbitrum.io/rpc");
+  assert.equal(env.NEXT_PUBLIC_TESTNET, "0");
+  assert.equal(env.NEXT_PUBLIC_EXPLORER_URL, "https://arbiscan.io");
+  assert.equal(env.NEXT_PUBLIC_DISCLOSURE_ADDRESS, "");
+  assert.equal(env.NEXT_PUBLIC_TWETH_ADDRESS, "0x3333333333333333333333333333333333333333");
+  assert.equal(env.NEXT_PUBLIC_TUSD_ADDRESS, "0x4444444444444444444444444444444444444444");
+  const eth = Object.fromEntries(envFromManifest({ ...m, network: "ethereum", chainId: 1 }));
+  assert.equal(eth.NEXT_PUBLIC_CHAIN_ID, "1");
+  assert.equal(eth.NEXT_PUBLIC_CHAIN_NAME, "Ethereum Mainnet");
+  assert.equal(eth.NEXT_PUBLIC_RPC_URL, "https://eth.llamarpc.com");
+  assert.equal(eth.NEXT_PUBLIC_TESTNET, "0");
+  assert.equal(eth.NEXT_PUBLIC_EXPLORER_URL, "https://etherscan.io");
 });
 
 test("the RPC URL ships in the bundle: https, no credentials, nothing to expand", () => {
