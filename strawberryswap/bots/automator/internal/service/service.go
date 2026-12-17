@@ -56,7 +56,9 @@ type Config struct {
 	// trades fewer wasted proofs for fewer settled intents.
 	ValueMarginBps int64
 	// TreeDepth of the local note-tree mirror; must equal NoteTree.DEPTH (tests use smaller trees).
-	TreeDepth int
+	TreeDepth      int
+	RelayerAddress string
+	MinRelayFee    *big.Int
 }
 
 func (c *Config) defaults() {
@@ -126,14 +128,16 @@ func boolU(b bool) uint64 {
 
 // Info is public, non-identifying configuration clients need to build intent notes.
 type Info struct {
-	BatchSize    int    `json:"batchSize"`
-	MinSwaps     int    `json:"minSwaps"`
-	EpochSeconds int    `json:"epochSeconds"`
-	BatchPubKey  string `json:"batchPubKey"`
+	BatchSize      int    `json:"batchSize"`
+	MinSwaps       int    `json:"minSwaps"`
+	EpochSeconds   int    `json:"epochSeconds"`
+	BatchPubKey    string `json:"batchPubKey"`
+	RelayerAddress string `json:"relayerAddress,omitempty"`
+	Assets         []int  `json:"assets,omitempty"`
 }
 
 func (s *Service) Info() Info {
-	return Info{BatchSize: s.cfg.N, MinSwaps: s.cfg.MinSwaps, EpochSeconds: int(s.cfg.Interval.Seconds()), BatchPubKey: intent.BatchPubKey.String()}
+	return Info{BatchSize: s.cfg.N, MinSwaps: s.cfg.MinSwaps, EpochSeconds: int(s.cfg.Interval.Seconds()), BatchPubKey: intent.BatchPubKey.String(), RelayerAddress: s.cfg.RelayerAddress, Assets: []int{0, 1, 2}}
 }
 
 // Submit validates an intent and queues it. It is idempotent: re-submitting the same intent returns the same
