@@ -17,8 +17,8 @@ const root = join(here, "..");
 const src = process.env.ZK_SRC ?? join(root, "../circuits/build/joinsplit");
 const files = {
   wasm: [join(src, "joinsplit_js/joinsplit.wasm"), "zk/joinsplit.wasm"],
-  zkey: [join(src, "joinsplit.zkey"), "zk/joinsplit.zkey"],
-  vkey: [join(src, "joinsplit.vkey.json"), "zk/joinsplit.vkey.json"],
+  zkey: [join(src, process.env.ZK_PRODUCTION_KEYS ? "joinsplit.prod.zkey" : "joinsplit.zkey"), "zk/joinsplit.zkey"],
+  vkey: [join(src, process.env.ZK_PRODUCTION_KEYS ? "joinsplit.prod.vkey.json" : "joinsplit.vkey.json"), "zk/joinsplit.vkey.json"],
 };
 const manifestPath = join(root, "src/zk/manifest.generated.json");
 

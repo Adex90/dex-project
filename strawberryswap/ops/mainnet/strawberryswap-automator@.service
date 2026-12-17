@@ -1,0 +1,21 @@
+[Unit]
+Description=StrawberrySwap Encrypted Automator (Chain %i)
+After=network-online.target tor.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=strawberryswap
+Group=strawberryswap
+EnvironmentFile=/etc/strawberryswap/%i.env
+WorkingDirectory=/opt/strawberryswap/bots/automator
+ExecStart=/opt/strawberryswap/bin/automator
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/strawberryswap
+
+[Install]
+WantedBy=multi-user.target

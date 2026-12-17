@@ -12,8 +12,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const CHAINS = {
-  421614: { name: "Arbitrum Sepolia", rpc: "https://sepolia-rollup.arbitrum.io/rpc", explorer: "https://sepolia.arbiscan.io" },
-  31337: { name: "Anvil", rpc: "http://127.0.0.1:8545", explorer: "" },
+  1: { name: "Ethereum Mainnet", rpc: "https://eth.llamarpc.com", explorer: "https://etherscan.io", testnet: false },
+  42161: { name: "Arbitrum One", rpc: "https://arb1.arbitrum.io/rpc", explorer: "https://arbiscan.io", testnet: false },
+  421614: { name: "Arbitrum Sepolia", rpc: "https://sepolia-rollup.arbitrum.io/rpc", explorer: "https://sepolia.arbiscan.io", testnet: true },
+  31337: { name: "Anvil", rpc: "http://127.0.0.1:8545", explorer: "", testnet: true },
 };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -37,8 +39,9 @@ function url(value, flag, { httpsOnly }) {
 export function envFromManifest(manifest, { rpcUrl, automatorUrl } = {}) {
   const chainId = Number(manifest.chainId);
   const chain = CHAINS[chainId];
-  if (!chain) throw new Error(`manifest: chain ${manifest.chainId} is not a testnet this script builds for (421614, 31337)`);
-  if (manifest.devKeyVerifiers !== true) throw new Error("manifest: devKeyVerifiers must be true (a testnet deployment of DeployTestnet.s.sol)");
+  if (!chain) throw new Error(`manifest: unsupported chain ${manifest.chainId}`);
+  if (chain.testnet && manifest.devKeyVerifiers !== true) throw new Error("manifest: testnet requires devKeyVerifiers === true");
+  if (!chain.testnet && manifest.devKeyVerifiers !== false) throw new Error("manifest: mainnet requires devKeyVerifiers === false");
   const deployBlock = Number(manifest.deployBlock);
   if (!Number.isSafeInteger(deployBlock) || deployBlock < 0) throw new Error("manifest: deployBlock is not a block number");
   const live = chainId !== 31337;
@@ -51,11 +54,11 @@ export function envFromManifest(manifest, { rpcUrl, automatorUrl } = {}) {
     ["NEXT_PUBLIC_AUTOMATOR_URL", automatorUrl ? url(automatorUrl, "--automator-url", { httpsOnly: false }) : ""],
     ["NEXT_PUBLIC_DEPLOY_BLOCK", String(deployBlock)],
     ["NEXT_PUBLIC_LOG_CHUNK", "2000"],
-    ["NEXT_PUBLIC_TESTNET", "1"],
+    ["NEXT_PUBLIC_TESTNET", chain.testnet ? "1" : "0"],
     ["NEXT_PUBLIC_EXPLORER_URL", chain.explorer],
-    ["NEXT_PUBLIC_DISCLOSURE_ADDRESS", address(manifest, "disclosure")],
-    ["NEXT_PUBLIC_TWETH_ADDRESS", address(manifest, "tWETH")],
-    ["NEXT_PUBLIC_TUSD_ADDRESS", address(manifest, "tUSD")],
+    ["NEXT_PUBLIC_DISCLOSURE_ADDRESS", chain.testnet ? address(manifest, "disclosure") : ""],
+    ["NEXT_PUBLIC_TWETH_ADDRESS", address(manifest, chain.testnet ? "tWETH" : "token0")],
+    ["NEXT_PUBLIC_TUSD_ADDRESS", address(manifest, chain.testnet ? "tUSD" : "token1")],
   ];
 }
 

@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Script, console2} from "forge-std/Script.sol";
+import {DarkPool} from "../src/dex/DarkPool.sol";
+import {SearcherExecutor, IDarkPoolSearcher} from "../src/periphery/SearcherExecutor.sol";
+import {ZkDecoOracle, IGroth16Verifier5} from "../src/oracle/ZkDecoOracle.sol";
+import {ZkPriceFeed} from "../src/oracle/ZkPriceFeed.sol";
+import {IZKDecoOracle} from "../src/interfaces/IZKDecoOracle.sol";
+import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
+import {IZKVerifier} from "../src/interfaces/IZKVerifier.sol";
+import {IPoseidonHasher} from "../src/interfaces/IPoseidonHasher.sol";
+import {IZKOracle} from "../src/interfaces/IZKOracle.sol";
+import {ITreasury} from "../src/interfaces/ITreasury.sol";
+import {PoseidonHasherAdapter, IPoseidonT3, JoinSplitVerifierAdapter, IGroth16Verifier9} from "../src/verifiers/Groth16Adapters.sol";
+import {GenericGroth16Adapter} from "../src/verifiers/GenericGroth16Adapter.sol";
+import {Treasury} from "../src/testnet/Treasury.sol";
+import {Berrycoin} from "../src/tokens/Berrycoin.sol";
+import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
+
+contract DeployMainnet is Script {
+    bytes32 internal constant POSEIDON_1_2 = 0x115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a;
+
+    struct Config {
+        address deployer; address treasuryAdmin; address operator; address notary; address relayer; address automator;
+        address token0; address token1; address token2; address joinSplitGroth16; address batchGroth16; address oracleVerifier;
+        uint256 batchSize; bytes32 providerId; bytes32 queryCommitment;
+        uint256 virtual0; uint256 virtual1; uint64 feedMaxDelay; uint256 feedMinPrice; uint256 feedMaxPrice;
+        string manifest;
+    }
+
+    struct Deployed {
+        address poseidon; address hasher; address jsVer; address bVer;
+        address reg; address feed; address treasury; address token2; address pool; address executor;
+    }
+
+    function config() public view returns (Config memory c) {
+        c.deployer = vm.envOr("DEPLOYER", msg.sender);
+        c.treasuryAdmin = vm.envAddress("TREASURY_ADMIN");
+        c.operator = vm.envAddress("OPERATOR_ADDRESS");
+        c.notary = vm.envAddress("NOTARY_ADDRESS");
+        c.relayer = vm.envOr("RELAYER_ADDRESS", address(0));
+        c.automator = vm.envOr("AUTOMATOR_ADDRESS", address(0));
+        c.token0 = vm.envAddress("TOKEN0_ADDRESS");
+        c.token1 = vm.envAddress("TOKEN1_ADDRESS");
+        c.token2 = vm.envOr("TOKEN2_ADDRESS", address(0));
+        c.joinSplitGroth16 = vm.envAddress("JOINSPLIT_GROTH16");
+        c.batchGroth16 = vm.envAddress("BATCH_GROTH16");
+        c.oracleVerifier = vm.envAddress("ORACLE_VERIFIER");
+        c.batchSize = vm.envOr("BATCH_SIZE", uint256(4));
+        c.providerId = vm.envBytes32("PROVIDER_ID");
+        c.queryCommitment = vm.envBytes32("QUERY_COMMITMENT");
+        c.virtual0 = vm.envUint("VIRTUAL0");
+        c.virtual1 = vm.envUint("VIRTUAL1");
+        c.feedMaxDelay = uint64(vm.envOr("FEED_MAX_DELAY", uint256(30)));
+        c.feedMinPrice = vm.envUint("FEED_MIN_PRICE");
+        c.feedMaxPrice = vm.envUint("FEED_MAX_PRICE");
+        c.manifest = vm.envOr("MANIFEST", string.concat("deployments/", vm.toString(block.chainid), ".json"));
+    }
+
+    function run() external returns (Deployed memory d) {
+        require(block.chainid == 42_161 || block.chainid == 1, "mainnet only (1 or 42161)");
+        Config memory c = config();
+        _validate(c);
+        vm.startBroadcast(c.deployer);
+        _deployVerifiers(c, d);
+        _deployCore(c, d);
+        vm.stopBroadcast();
+        _writeManifest(c, d);
+        console2.log("MAINNET DEPLOYED pool", d.pool);
+    }
+
+    function _validate(Config memory c) internal view {
+        require(c.treasuryAdmin != address(0) && c.operator != address(0) && c.notary != address(0), "missing roles");
+        address[6] memory keys = [c.deployer, c.treasuryAdmin, c.operator, c.notary, c.relayer, c.automator];
+        for (uint256 i; i < 6; ++i) {
+            for (uint256 j = i + 1; j < 6; ++j) require(keys[j] == address(0) || keys[i] != keys[j], "duplicate role key");
+        }
+        require(c.token0 < c.token1 && c.token0.code.length > 0 && c.token1.code.length > 0, "invalid tokens");
+        require(IERC20Min(c.token0).decimals() == 18 && IERC20Min(c.token1).decimals() == 18, "18 decimals required");
+        if (c.token2 != address(0)) {
+            require(c.token2 != c.token0 && c.token2 != c.token1 && c.token2.code.length > 0, "invalid token2");
+            require(IERC20Min(c.token2).decimals() == 18, "token2 18 decimals required");
+        }
+        require(c.joinSplitGroth16.code.length > 0 && c.batchGroth16.code.length > 0 && c.oracleVerifier.code.length > 0, "missing verifier");
+        require(c.batchSize >= 4 && c.batchSize <= 64, "invalid batchSize");
+    }
+
+    function _deployVerifiers(Config memory c, Deployed memory d) internal {
+        bytes memory code = PoseidonT3Code.CODE;
+        address p;
+        assembly { p := create(0, add(code, 0x20), mload(code)) }
+        require(p != address(0), "poseidon deploy failed");
+        d.poseidon = p;
+        d.hasher = address(new PoseidonHasherAdapter(IPoseidonT3(p)));
+        require(IPoseidonHasher(d.hasher).poseidon(bytes32(uint256(1)), bytes32(uint256(2))) == POSEIDON_1_2, "bad poseidon");
+        d.jsVer = address(new JoinSplitVerifierAdapter(IGroth16Verifier9(c.joinSplitGroth16), 600_000));
+        d.bVer = address(new GenericGroth16Adapter(c.batchGroth16, 8 + 2 * c.batchSize, 1_200_000));
+    }
+
+    function _deployCore(Config memory c, Deployed memory d) internal {
+        bytes32[] memory provs = new bytes32[](1); provs[0] = c.providerId;
+        address[] memory nots = new address[](1); nots[0] = c.notary;
+        d.reg = address(new ZkDecoOracle(IGroth16Verifier5(c.oracleVerifier), 600_000, provs, nots));
+        d.feed = address(new ZkPriceFeed(ZkPriceFeed.Config(IZKDecoOracle(d.reg), c.providerId, c.queryCommitment, c.feedMaxDelay, c.feedMinPrice, c.feedMaxPrice)));
+        d.treasury = address(new Treasury(c.treasuryAdmin));
+        d.token2 = c.token2 != address(0)
+            ? c.token2
+            : address(new Berrycoin(c.treasuryAdmin, IZKVerifier(d.jsVer), IPoseidonHasher(d.hasher)));
+        d.pool = address(new DarkPool(IERC20Min(c.token0), IERC20Min(c.token1), IERC20Min(d.token2), c.virtual0, c.virtual1, IZKVerifier(d.jsVer), IZKVerifier(d.bVer), IPoseidonHasher(d.hasher), IZKOracle(d.feed), ITreasury(d.treasury), c.batchSize));
+        d.executor = address(new SearcherExecutor(c.operator, IDarkPoolSearcher(d.pool)));
+    }
+
+    function _writeManifest(Config memory c, Deployed memory d) internal {
+        string memory k = "contracts";
+        vm.serializeAddress(k, "token0", c.token0);
+        vm.serializeAddress(k, "token1", c.token1);
+        vm.serializeAddress(k, "token2", d.token2);
+        vm.serializeAddress(k, "poseidon", d.poseidon);
+        vm.serializeAddress(k, "hasher", d.hasher);
+        vm.serializeAddress(k, "joinSplitGroth16", c.joinSplitGroth16);
+        vm.serializeAddress(k, "joinSplitVerifier", d.jsVer);
+        vm.serializeAddress(k, "batchGroth16", c.batchGroth16);
+        vm.serializeAddress(k, "batchVerifier", d.bVer);
+        vm.serializeAddress(k, "oracleVerifier", c.oracleVerifier);
+        vm.serializeAddress(k, "notaryRegistry", d.reg);
+        vm.serializeAddress(k, "feed", d.feed);
+        vm.serializeAddress(k, "treasury", d.treasury);
+        vm.serializeAddress(k, "pool", d.pool);
+        string memory cs = vm.serializeAddress(k, "executor", d.executor);
+        string memory r = "root";
+        vm.serializeUint(r, "chainId", block.chainid);
+        vm.serializeUint(r, "deployBlock", block.number);
+        vm.serializeBool(r, "devKeyVerifiers", false);
+        vm.writeJson(vm.serializeString(r, "contracts", cs), c.manifest);
+    }
+}
