@@ -19,7 +19,7 @@ contract UpgradeDarkPoolSepolia is Script {
         MockERC20 t0 = MockERC20(0x39AbF276A5036482BB6aBc7E491fD3a60fbd4d9A);
         MockERC20 t1 = MockERC20(0x9d52c13014887735ca398dE2D37f0B5A4BDE941c);
         DarkPool pool = new DarkPool(
-            IERC20Min(address(t0)), IERC20Min(address(t1)), 2_000_000e18, 4_000_000e18,
+            IERC20Min(address(t0)), IERC20Min(address(t1)), IERC20Min(address(new MockERC20("BERRY"))), 2_000_000e18, 4_000_000e18,
             IZKVerifier(0xDAAa3d3d3efCF0C21DDceFD4804c03B31B9E5c1e), batch,
             IPoseidonHasher(0x0aAc17df2dd0A17ECe78656570a8Da59dE4f05EB),
             IZKOracle(0xac887C69f5FA28D495aDCF8858554f04F13803AA),

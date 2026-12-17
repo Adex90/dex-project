@@ -45,7 +45,7 @@ abstract contract SecurityBase is Test {
 
     function _pool(MockERC20 x, MockERC20 y, uint256 v0, uint256 v1) internal returns (DarkPool) {
         return new DarkPool(
-            IERC20Min(address(x)), IERC20Min(address(y)), v0, v1,
+            IERC20Min(address(x)), IERC20Min(address(y)), IERC20Min(address(new MockERC20("BERRY"))), v0, v1,
             IZKVerifier(address(acceptAll)), IZKVerifier(address(acceptAll)), IPoseidonHasher(address(hasher)),
             IZKOracle(address(oracle)), ITreasury(address(treasury)), N
         );

@@ -79,6 +79,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
     IERC20Min public immutable token0;
     IERC20Min public immutable token1; // quote asset: Treasury is paid in token1
+    IERC20Min public immutable token2; // private-only asset (Berrycoin)
     IZKVerifier public immutable batchVerifier;
     /// @notice Slot count N of the deployed `batch_swap` circuit (verifier key). Padding slots carry zeros.
     uint256 public immutable batchSize;
@@ -92,6 +93,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     uint128 public reserve1;
     uint128 public custody0; // value backing users' shielded notes (NOT part of the curve)
     uint128 public custody1;
+    uint128 public custody2;
     uint256 public totalShares;
     mapping(address => uint256) public shares;
     uint256 public refShares; // [audit C-2]: totalShares right after the first deposit
@@ -125,6 +127,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     event LiquidityRemoved(address indexed from, address indexed to, uint256 amount0, uint256 amount1);
     event NoteDeposited(uint256 indexed assetId, uint256 amount);
     event NoteWithdrawn(uint256 indexed assetId, address indexed to, uint256 amount);
+    event RelayerFeePaid(uint256 indexed assetId, address indexed relayer, uint256 fee);
     event Rebalanced(address indexed searcher, uint256 harvest, uint256 treasuryPaid, uint256 priceBefore);
 
     error BadTokenOrder();
@@ -142,10 +145,14 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     error StaleBatchClock();
     error ValueLeak(); // [audit C-1]
     error StaleState(); // [audit H-5]
+    error UnauthorizedRelayer();
+    bytes32 public constant TRANSFER_EXT_TAG = keccak256("STRAWBERRY_TRANSFER_V1");
+    bytes32 public constant WITHDRAW_EXT_TAG = keccak256("STRAWBERRY_WITHDRAW_V1");
 
     constructor(
         IERC20Min token0_,
         IERC20Min token1_,
+        IERC20Min token2_,
         uint256 virtual0_,
         uint256 virtual1_,
         IZKVerifier joinSplitVerifier_,
@@ -157,7 +164,9 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     ) NoteTree(joinSplitVerifier_, hasher_) {
         if (batchSize_ == 0 || batchSize_ > MAX_BATCH_SIZE) revert BadBatch();
         if (address(token0_) >= address(token1_)) revert BadTokenOrder();
-        if (token0_.decimals() != 18 || token1_.decimals() != 18) revert BadDecimals();
+        if (address(token2_) == address(0)) revert ZeroAddress();
+        if (address(token2_) == address(token0_) || address(token2_) == address(token1_)) revert BadAsset();
+        if (token0_.decimals() != 18 || token1_.decimals() != 18 || token2_.decimals() != 18) revert BadDecimals();
         if (virtual0_ == 0 || virtual1_ == 0 || virtual0_ > MAX_RESERVE || virtual1_ > MAX_RESERVE) {
             revert ReserveOverflow();
         }
@@ -166,6 +175,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         }
         token0 = token0_;
         token1 = token1_;
+        token2 = token2_;
         _v0 = virtual0_;
         _v1 = virtual1_;
         batchVerifier = batchVerifier_;
@@ -287,16 +297,34 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
     // ================================================================== shielded note ledger (ZK-ERC1155)
     /// @notice public -> note. Revealed amount; creates private balance of `assetId` (0 or 1).
+    function _token(uint256 assetId) private view returns (IERC20Min) {
+        if (assetId == 0) return token0;
+        if (assetId == 1) return token1;
+        if (assetId == 2) return token2;
+        revert BadAsset();
+    }
+
+    function _addCustody(uint256 assetId, uint256 amount) private {
+        if (assetId == 0) custody0 += uint128(amount);
+        else if (assetId == 1) custody1 += uint128(amount);
+        else if (assetId == 2) custody2 += uint128(amount);
+        else revert BadAsset();
+    }
+
+    function _subCustody(uint256 assetId, uint256 amount) private {
+        if (assetId == 0) custody0 -= uint128(amount);
+        else if (assetId == 1) custody1 -= uint128(amount);
+        else if (assetId == 2) custody2 -= uint128(amount);
+        else revert BadAsset();
+    }
+
     function depositNote(uint256 assetId, uint256 amount, JoinSplit calldata js) external nonReentrant {
-        if (assetId > 1) revert BadAsset();
+        if (assetId > 2) revert BadAsset();
         if (amount == 0) revert InsufficientInput();
         bytes32 ext = _toField(abi.encode(msg.sender, js.encryptedNotes[0], js.encryptedNotes[1]));
         _applyJoinSplit(js, amount, 0, ext, assetId);
-
-        if (assetId == 0) custody0 += uint128(amount);
-        else custody1 += uint128(amount);
-
-        (assetId == 0 ? token0 : token1).safeTransferFrom(msg.sender, address(this), amount);
+        _addCustody(assetId, amount);
+        _token(assetId).safeTransferFrom(msg.sender, address(this), amount);
         _checkBalances();
         emit NoteDeposited(assetId, amount);
     }
@@ -306,23 +334,73 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         external
         nonReentrant
     {
-        if (assetId > 1) revert BadAsset();
+        if (assetId > 2) revert BadAsset();
         if (amount == 0 || recipient == address(0)) revert InsufficientInput();
         bytes32 ext = _toField(abi.encode(recipient, js.encryptedNotes[0], js.encryptedNotes[1]));
         _applyJoinSplit(js, 0, amount, ext, assetId);
-
-        if (assetId == 0) custody0 -= uint128(amount); // underflow => revert: custody back-stop (I4)
-        else custody1 -= uint128(amount);
-
-        (assetId == 0 ? token0 : token1).safeTransfer(recipient, amount);
+        _subCustody(assetId, amount);
+        _token(assetId).safeTransfer(recipient, amount);
         _checkBalances();
         emit NoteWithdrawn(assetId, recipient, amount);
     }
 
     /// @notice Private shielded transfer inside the pool (no public leg).
     function transferNote(uint256 assetId, JoinSplit calldata js) external nonReentrant {
-        if (assetId > 1) revert BadAsset();
+        if (assetId > 2) revert BadAsset();
         _applyJoinSplit(js, 0, 0, _toField(abi.encode(js.encryptedNotes[0], js.encryptedNotes[1])), assetId);
+    }
+
+    function transferNoteRelayed(
+        uint256 assetId,
+        address relayer,
+        uint256 relayerFee,
+        JoinSplit calldata js
+    ) external nonReentrant {
+        if (assetId > 2) revert BadAsset();
+        if (relayerFee > type(uint128).max) revert InsufficientInput();
+        if (relayerFee > 0 && relayer == address(0)) revert InsufficientInput();
+        if (relayer != address(0) && msg.sender != relayer) revert UnauthorizedRelayer();
+        bytes32 ext = _toField(abi.encode(
+            TRANSFER_EXT_TAG, block.chainid, address(this), assetId,
+            relayer, relayerFee, js.encryptedNotes[0], js.encryptedNotes[1]
+        ));
+        _applyJoinSplit(js, 0, relayerFee, ext, assetId);
+        if (relayerFee > 0) {
+            _subCustody(assetId, relayerFee);
+            _token(assetId).safeTransfer(relayer, relayerFee);
+            _checkBalances();
+            emit RelayerFeePaid(assetId, relayer, relayerFee);
+        }
+    }
+
+    function withdrawNoteRelayed(
+        uint256 assetId,
+        uint256 amount,
+        address recipient,
+        address relayer,
+        uint256 relayerFee,
+        JoinSplit calldata js
+    ) external nonReentrant {
+        if (assetId > 2) revert BadAsset();
+        if (amount == 0 || amount > type(uint128).max || recipient == address(0)) revert InsufficientInput();
+        if (relayerFee > amount) revert InsufficientInput();
+        if (relayerFee > 0 && relayer == address(0)) revert InsufficientInput();
+        if (relayer != address(0) && msg.sender != relayer) revert UnauthorizedRelayer();
+        bytes32 ext = _toField(abi.encode(
+            WITHDRAW_EXT_TAG, block.chainid, address(this), assetId,
+            recipient, relayer, relayerFee, js.encryptedNotes[0], js.encryptedNotes[1]
+        ));
+        _applyJoinSplit(js, 0, amount, ext, assetId);
+        _subCustody(assetId, amount);
+        uint256 netAmount = amount - relayerFee;
+        IERC20Min token = _token(assetId);
+        if (netAmount > 0) token.safeTransfer(recipient, netAmount);
+        if (relayerFee > 0) {
+            token.safeTransfer(relayer, relayerFee);
+            emit RelayerFeePaid(assetId, relayer, relayerFee);
+        }
+        _checkBalances();
+        emit NoteWithdrawn(assetId, recipient, netAmount);
     }
 
     // ================================================================== private batch settlement
@@ -533,6 +611,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         if (
             token0.balanceOf(address(this)) < uint256(reserve0) + custody0
                 || token1.balanceOf(address(this)) < uint256(reserve1) + custody1
+            || token2.balanceOf(address(this)) < uint256(custody2)
         ) revert BalanceMismatch();
     }
 }

@@ -57,7 +57,7 @@ contract ZkPriceFeedIntegrationTest is Test {
         treasury = new MockTreasury();
         pool = new DarkPool(
             IERC20Min(address(token0)),
-            IERC20Min(address(token1)),
+            IERC20Min(address(token1)), IERC20Min(address(new MockERC20("BERRY"))),
             1_000e18, // virtual reserves: the pool starts at 3500 token1 per token0
             3_500_000e18,
             IZKVerifier(address(new MockVerifier(true))),
