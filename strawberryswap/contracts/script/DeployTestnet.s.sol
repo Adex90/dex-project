@@ -20,6 +20,7 @@ import {
 } from "../src/verifiers/Groth16Adapters.sol";
 import {GenericGroth16Adapter} from "../src/verifiers/GenericGroth16Adapter.sol";
 import {TestToken} from "../src/testnet/TestToken.sol";
+import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 import {Treasury} from "../src/testnet/Treasury.sol";
 import {TestnetDisclosure} from "../src/testnet/TestnetDisclosure.sol";
 // DEV-KEY verifiers (single-party setup): testnet only, named in TestnetDisclosure and the frontend's banner.
@@ -40,6 +41,7 @@ struct Deployed {
     uint256 price;
     address tWETH;
     address tUSD;
+    address berry;
     address poseidon;
     address hasher;
     address joinSplitGroth16;
@@ -306,10 +308,11 @@ contract DeployTestnet is TestnetChecks {
         );
         Treasury treasury = new Treasury(c.deployer);
         d.treasury = address(treasury);
+        d.berry = address(new Berrycoin(c.deployer, IZKVerifier(d.joinSplitVerifier), IPoseidonHasher(d.hasher)));
         d.pool = address(
             new DarkPool(
                 IERC20Min(d.tWETH),
-                IERC20Min(d.tUSD),
+                IERC20Min(d.tUSD), IERC20Min(d.berry),
                 c.virtualWeth,
                 c.virtualWeth * c.price / 1e18,
                 IZKVerifier(d.joinSplitVerifier),

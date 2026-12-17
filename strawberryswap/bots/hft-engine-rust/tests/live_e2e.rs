@@ -98,6 +98,7 @@ sol! {
         constructor(
             address token0_,
             address token1_,
+            address token2_,
             uint256 virtual0_,
             uint256 virtual1_,
             address joinSplitVerifier_,
@@ -446,10 +447,21 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         .concat(),
     )
     .await;
+    let berry = deploy(
+        &provider,
+        deployer,
+        [
+            bytecode("Mocks.sol", "MockERC20"),
+            MockERC20::constructorCall { n: "BERRY".into() }.abi_encode(),
+        ]
+        .concat(),
+    )
+    .await;
     // The pool at the starting price: 1000 WETH and 3,456,780 tUSD, real and virtual alike.
     let args = DarkPool::constructorCall {
         token0_: weth,
         token1_: tusd,
+        token2_: berry,
         virtual0_: wad(1_000),
         virtual1_: wad(3_456_780),
         joinSplitVerifier_: join_split,

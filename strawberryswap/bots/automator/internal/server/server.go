@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,11 +14,13 @@ import (
 )
 
 const maxBody = 2 << 10 // an intent is ~400 bytes
+const maxRelayBody = 32 << 10
 
 type Backend interface {
 	Submit(*intent.Intent) (string, error)
 	Status(string) (service.Status, bool)
 	Info() service.Info
+	Relay(context.Context, *service.RelayRequest) (string, error)
 }
 
 // New returns the API handler. `maxInflight` bounds concurrent requests (the only abuse control that does not need
@@ -68,6 +71,42 @@ func New(b Backend, maxInflight int) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, st)
+	})
+	mux.HandleFunc("POST /v1/relay", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		default:
+			writeErr(w, http.StatusServiceUnavailable, "busy")
+			return
+		}
+		if ct := r.Header.Get("Content-Type"); ct != "application/json" {
+			writeErr(w, http.StatusUnsupportedMediaType, "content-type must be application/json")
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRelayBody))
+		if err != nil {
+			writeErr(w, http.StatusRequestEntityTooLarge, "body too large")
+			return
+		}
+		var req service.RelayRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			writeErr(w, http.StatusBadRequest, "malformed relay request")
+			return
+		}
+		txHash, err := b.Relay(r.Context(), &req)
+		switch {
+		case err == nil:
+			writeJSON(w, http.StatusAccepted, map[string]string{"txHash": txHash})
+		case errors.Is(err, service.ErrRelayDisabled):
+			writeErr(w, http.StatusServiceUnavailable, "relay disabled")
+		case errors.Is(err, service.ErrBadRelay):
+			writeErr(w, http.StatusBadRequest, "invalid relay request")
+		case errors.Is(err, service.ErrNullifierSpent):
+			writeErr(w, http.StatusConflict, "nullifier already spent")
+		default:
+			writeErr(w, http.StatusInternalServerError, "internal error")
+		}
 	})
 	mux.HandleFunc("GET /v1/info", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, b.Info()) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,12 @@ func (f *fakeBackend) Status(r string) (service.Status, bool) {
 	return service.Status{}, false
 }
 func (f *fakeBackend) Info() service.Info { return service.Info{BatchSize: 4} }
+func (f *fakeBackend) Relay(context.Context, *service.RelayRequest) (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
+	return "0xabc", nil
+}
 
 const good = `{"dir":0,"value":"1000","destPubKey":"11","refundPubKey":"22","destBlinding":"33","minOut":"5","deadline":1800000000}`
 
@@ -113,6 +120,9 @@ func (b blockingBackend) Submit(*intent.Intent) (string, error) {
 }
 func (b blockingBackend) Status(string) (service.Status, bool) { return service.Status{}, false }
 func (b blockingBackend) Info() service.Info                   { return service.Info{} }
+func (b blockingBackend) Relay(context.Context, *service.RelayRequest) (string, error) {
+	return "", nil
+}
 
 func TestCORSPreflightAndHeadersWithoutCredentials(t *testing.T) {
 	h := New(&fakeBackend{}, 4)

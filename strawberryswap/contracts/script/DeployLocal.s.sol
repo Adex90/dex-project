@@ -35,7 +35,7 @@ contract DeployLocal is Script {
         IPoseidonHasher hasher = new PoseidonHasherAdapter(IPoseidonT3(poseidon));
 
         DarkPool pool = new DarkPool(
-            IERC20Min(address(t0)), IERC20Min(address(t1)), 2_000_000e18, 4_000_000e18, joinSplit, batch, hasher,
+            IERC20Min(address(t0)), IERC20Min(address(t1)), IERC20Min(address(new MockERC20("BERRY"))), 2_000_000e18, 4_000_000e18, joinSplit, batch, hasher,
             IZKOracle(address(new DevLiveOracle(2e18))), ITreasury(address(new MockTreasury())), 4
         );
 

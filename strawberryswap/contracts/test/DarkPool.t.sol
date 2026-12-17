@@ -354,7 +354,7 @@ contract DarkPoolTest is DarkPoolBase {
         ExpectingVerifier ev = new ExpectingVerifier();
         // fresh pool wired to the layout-checking verifier, batch size 4
         DarkPool p = new DarkPool(
-            pool.token0(), pool.token1(), V0, V1, joinSplitV, ev, IPoseidonHasher(address(hasher)), oracle, treasury, 4
+            pool.token0(), pool.token1(), pool.token2(), V0, V1, joinSplitV, ev, IPoseidonHasher(address(hasher)), oracle, treasury, 4
         );
         token0.mint(lp, 1e24);
         token1.mint(lp, 2e24);

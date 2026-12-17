@@ -43,7 +43,7 @@ contract EngineLensTest is Test {
         (t0, t1) = address(a) < address(b) ? (a, b) : (b, a);
         pool = new DarkPool(
             IERC20Min(address(t0)),
-            IERC20Min(address(t1)),
+            IERC20Min(address(t1)), IERC20Min(address(new MockERC20("BERRY"))),
             2_000_000e18,
             4_000_000e18,
             IZKVerifier(address(new MockVerifier(true))),
@@ -107,7 +107,7 @@ contract EngineLensTest is Test {
         MockOracle empty = new MockOracle();
         DarkPool fresh = new DarkPool(
             IERC20Min(address(t0)),
-            IERC20Min(address(t1)),
+            IERC20Min(address(t1)), IERC20Min(address(new MockERC20("BERRY"))),
             2_000_000e18,
             4_000_000e18,
             IZKVerifier(address(new MockVerifier(true))),

@@ -39,7 +39,7 @@ contract RealProofRegressionTest is Test {
         oracle = new MockOracle();
         treasury = new MockTreasury();
         pool = new DarkPool(
-            IERC20Min(address(token0)), IERC20Min(address(token1)), F.V0, F.V1,
+            IERC20Min(address(token0)), IERC20Min(address(token1)), IERC20Min(address(new MockERC20("BERRY"))), F.V0, F.V1,
             new JoinSplitVerifierAdapter(IGroth16Verifier9(address(new JoinSplitGroth16Verifier())), 600_000),
             new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 16, 900_000),
             IPoseidonHasher(address(new PoseidonHasherAdapter(IPoseidonT3(poseidon)))),

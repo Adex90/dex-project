@@ -51,7 +51,7 @@ contract BatchSwapE2ETest is Test {
 
         pool = new DarkPool(
             IERC20Min(address(token0)),
-            IERC20Min(address(token1)),
+            IERC20Min(address(token1)), IERC20Min(address(new MockERC20("BERRY"))),
             F.V0,
             F.V1,
             joinSplit,

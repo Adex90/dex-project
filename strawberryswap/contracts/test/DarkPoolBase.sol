@@ -44,7 +44,7 @@ abstract contract DarkPoolBase is Test {
         hasher = new MockHasher();
         pool = new DarkPool(
             IERC20Min(address(token0)),
-            IERC20Min(address(token1)),
+            IERC20Min(address(token1)), IERC20Min(address(new MockERC20("BERRY"))),
             V0,
             V1,
             IZKVerifier(address(joinSplitV)),
