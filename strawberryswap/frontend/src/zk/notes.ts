@@ -79,6 +79,7 @@ export interface IntentOpening {
   destBlinding: string;
   minOut: string;
   deadline: number;
+  notBefore?: number;
 }
 
 export function toOpening(t: IntentTerms): IntentOpening {
