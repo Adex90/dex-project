@@ -59,6 +59,8 @@ type Config struct {
 	TreeDepth      int
 	RelayerAddress string
 	MinRelayFee    *big.Int
+	StateFile      string
+	StateKey       []byte
 }
 
 func (c *Config) defaults() {
@@ -115,8 +117,12 @@ const minResync = 15 * time.Second
 
 func New(cfg Config, ch chain.Chain, prv prover.Prover, log *slog.Logger) *Service {
 	cfg.defaults()
-	return &Service{cfg: cfg, ch: ch, prv: prv, log: log, tree: notetree.New(cfg.TreeDepth),
+	s := &Service{cfg: cfg, ch: ch, prv: prv, log: log, tree: notetree.New(cfg.TreeDepth),
 		scanned: cfg.DeployBlock - boolU(cfg.DeployBlock > 0), entries: map[string]*entry{}, receipts: map[string]string{}}
+	if err := s.loadStateLocked(); err != nil && log != nil {
+		log.Warn("could not restore state", "err", err.Error())
+	}
+	return s
 }
 
 func boolU(b bool) uint64 {
@@ -179,6 +185,9 @@ func (s *Service) Submit(in *intent.Intent) (string, error) {
 	receipt := hex.EncodeToString(rb[:])
 	s.entries[key] = &entry{in: in, state: Queued}
 	s.receipts[receipt] = key
+	if err := s.saveStateLocked(); err != nil && s.log != nil {
+		s.log.Warn("could not persist state", "err", err.Error())
+	}
 	return receipt, nil
 }
 
@@ -356,6 +365,9 @@ func (s *Service) Tick(ctx context.Context) error {
 		if e := s.entries[sl.Cand.Intent.Commitment().String()]; e != nil {
 			e.state, e.tx, e.outCommit, e.isRefund = Inflight, tx, outs[i].Commitment, sl.Mode == batcher.Refund
 		}
+	}
+	if err := s.saveStateLocked(); err != nil && s.log != nil {
+		s.log.Warn("could not persist state", "err", err.Error())
 	}
 	s.mu.Unlock()
 	// counters only: no sizes, no identifiers (privacy.bannedKeys would drop them anyway)
