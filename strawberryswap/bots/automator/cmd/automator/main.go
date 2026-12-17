@@ -91,6 +91,7 @@ type fileConfig struct {
 	ValueMarginBps int64  `json:"valueMarginBps"`
 	RelayerAddress string `json:"relayerAddress"`
 	MinRelayFee    string `json:"minRelayFee"`
+	StateFile      string `json:"stateFile"`
 	// Development escape hatches: each one is a deliberate privacy downgrade and is named accordingly.
 	DevAllowClearnetListen bool `json:"devAllowClearnetListen"`
 	DevAllowDirectEgress   bool `json:"devAllowDirectEgress"`
@@ -180,10 +181,20 @@ func serve(args []string) error {
 			os.Exit(1)
 		}
 	}
+	stateKey, err := service.ParseStateKey(os.Getenv("AUTOMATOR_STATE_KEY"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "automator: invalid AUTOMATOR_STATE_KEY: %v\n", err)
+		os.Exit(1)
+	}
+	if c.StateFile != "" && len(stateKey) != 32 {
+		fmt.Fprintln(os.Stderr, "automator: stateFile requires AUTOMATOR_STATE_KEY (64 hex characters)")
+		os.Exit(1)
+	}
 	svc := service.New(service.Config{
 		N: c.N, MinSwaps: c.MinSwaps, Interval: time.Duration(c.IntervalSec) * time.Second, Jitter: time.Duration(c.JitterSec) * time.Second,
 		DeployBlock: c.DeployBlock, ValueMarginBps: c.ValueMarginBps,
 		RelayerAddress: c.RelayerAddress, MinRelayFee: minRelayFee,
+		StateFile: c.StateFile, StateKey: stateKey,
 	}, rpc, prv, log)
 
 	srv := privacy.NewServer(server.New(svc, 64), log)
