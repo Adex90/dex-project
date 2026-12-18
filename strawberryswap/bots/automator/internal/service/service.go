@@ -381,6 +381,7 @@ func (s *Service) Tick(ctx context.Context) error {
 // reconcileLocked moves inflight intents to settled/refunded once their output note appears in the tree, marks
 // intents consumed by someone else as dropped, and prunes old finished entries.
 func (s *Service) reconcileLocked(ctx context.Context) {
+	changed := false
 	for k, e := range s.entries {
 		switch e.state {
 		case Inflight:
@@ -389,11 +390,13 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 				if e.isRefund {
 					e.state = Refunded
 				}
+				changed = true
 			}
 		case Queued:
 			if _, idx, ok := s.locateLocked(e.in.Commitment()); ok {
 				if spent, err := s.ch.Spent(ctx, e.in.Nullifier(idx)); err == nil && spent {
 					e.state, e.doneEpoch = Dropped, s.epoch
+					changed = true
 				}
 			}
 		case Settled, Refunded, Dropped:
@@ -404,7 +407,13 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 						delete(s.receipts, r)
 					}
 				}
+				changed = true
 			}
+		}
+	}
+	if changed {
+		if err := s.saveStateLocked(); err != nil && s.log != nil {
+			s.log.Warn("could not persist state", "err", err.Error())
 		}
 	}
 }

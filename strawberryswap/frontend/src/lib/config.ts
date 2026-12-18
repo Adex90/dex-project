@@ -24,6 +24,7 @@ const env = {
   disclosure: process.env.NEXT_PUBLIC_DISCLOSURE_ADDRESS,
   tWETH: process.env.NEXT_PUBLIC_TWETH_ADDRESS,
   tUSD: process.env.NEXT_PUBLIC_TUSD_ADDRESS,
+  berry: process.env.NEXT_PUBLIC_BERRY_ADDRESS,
 };
 
 /** Arbitrum Sepolia and anvil: the chains whose deployments use the dev-key verifiers (contracts/script/DeployTestnet.s.sol). */
@@ -68,6 +69,8 @@ export const config = {
   explorerUrl: httpsUrl(env.explorer),
   /** contracts/src/testnet/TestnetDisclosure.sol: the same disclosure, on chain, with every address of the deployment. */
   disclosure: addr(env.disclosure),
+  /** Berrycoin (contracts/src/tokens/Berrycoin.sol) address when deployed alongside the pool. */
+  berry: addr(env.berry),
   /** The faucet tokens (contracts/src/testnet/TestToken.sol): `faucet()` pays 1 tWETH or 5,000 tUSD a day per address. */
   faucets: { tWETH: addr(env.tWETH), tUSD: addr(env.tUSD) },
 } as const;
