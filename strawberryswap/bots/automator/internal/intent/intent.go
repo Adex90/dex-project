@@ -91,6 +91,36 @@ func (i *Intent) RefundOutputCommitment() *big.Int {
 	return field.MustHash(big.NewInt(int64(i.Dir)), i.Value, i.RefundPubKey, i.DestBlinding)
 }
 
+// MarshalJSON writes big integers as decimal strings so values round-trip cleanly through UnmarshalJSON without
+// losing precision above 2^53.
+func (i Intent) MarshalJSON() ([]byte, error) {
+	str := func(v *big.Int) string {
+		if v == nil {
+			return ""
+		}
+		return v.String()
+	}
+	return json.Marshal(struct {
+		Dir          int    `json:"dir"`
+		Value        string `json:"value"`
+		DestPubKey   string `json:"destPubKey"`
+		RefundPubKey string `json:"refundPubKey"`
+		DestBlinding string `json:"destBlinding"`
+		MinOut       string `json:"minOut"`
+		Deadline     uint64 `json:"deadline"`
+		NotBefore    uint64 `json:"notBefore,omitempty"`
+	}{
+		Dir:          i.Dir,
+		Value:        str(i.Value),
+		DestPubKey:   str(i.DestPubKey),
+		RefundPubKey: str(i.RefundPubKey),
+		DestBlinding: str(i.DestBlinding),
+		MinOut:       str(i.MinOut),
+		Deadline:     i.Deadline,
+		NotBefore:    i.NotBefore,
+	})
+}
+
 // UnmarshalJSON accepts decimal strings or 0x-hex strings for the big integers (JSON numbers are rejected: they
 // silently lose precision above 2^53).
 func (i *Intent) UnmarshalJSON(b []byte) error {

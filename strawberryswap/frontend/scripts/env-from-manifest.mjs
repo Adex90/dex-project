@@ -59,6 +59,7 @@ export function envFromManifest(manifest, { rpcUrl, automatorUrl } = {}) {
     ["NEXT_PUBLIC_DISCLOSURE_ADDRESS", chain.testnet ? address(manifest, "disclosure") : ""],
     ["NEXT_PUBLIC_TWETH_ADDRESS", address(manifest, chain.testnet ? "tWETH" : "token0")],
     ["NEXT_PUBLIC_TUSD_ADDRESS", address(manifest, chain.testnet ? "tUSD" : "token1")],
+    ["NEXT_PUBLIC_BERRY_ADDRESS", manifest.contracts?.token2 !== undefined && manifest.contracts?.token2 !== "" ? address(manifest, "token2") : ""],
   ];
 }
 

@@ -50,7 +50,8 @@ async function loadBank(bankAddress: Address, account: Address | undefined, pool
   const rawAddrs: Address[] = [];
   if (pool?.token0) rawAddrs.push(pool.token0);
   if (pool?.token1) rawAddrs.push(pool.token1);
-  rawAddrs.push(BERRYCOIN_TESTNET);
+  const berryAddr = config.berry ?? (config.testnet ? BERRYCOIN_TESTNET : undefined);
+  if (berryAddr) rawAddrs.push(berryAddr);
 
   const uniqueAddrs: Address[] = [];
   const seen = new Set<string>();
