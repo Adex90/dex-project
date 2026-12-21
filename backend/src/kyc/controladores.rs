@@ -376,19 +376,19 @@ pub async fn registrar(
     .await?;
     if curp_repetida || documento_repetido {
         return Err(AppError::conflicto(
-            "BENEFICIARIO_DUPLICADO",
+            "BENEFICIARIO_CONTROLADOR_DUPLICADO",
             "esa persona ya está registrada como beneficiario controlador vigente (misma CURP o mismo documento)",
         ));
     }
     if cuantos >= MAXIMO_VIGENTES {
         return Err(AppError::negocio(
-            "BENEFICIARIOS_MAXIMO",
+            "BENEFICIARIOS_CONTROLADORES_MAXIMO",
             format!("una empresa registra hasta {MAXIMO_VIGENTES} beneficiarios controladores vigentes"),
         ));
     }
     if suma + d.porcentaje_participacion > Decimal::ONE_HUNDRED {
         return Err(AppError::negocio(
-            "BENEFICIARIOS_PORCENTAJE",
+            "BENEFICIARIOS_CONTROLADORES_PORCENTAJE",
             format!(
                 "la participación declarada sumaría {} % (máximo 100.00 %); da de baja antes a quien ya no participa",
                 (suma + d.porcentaje_participacion).round_dp(2)
@@ -455,13 +455,13 @@ pub async fn dar_de_baja(
     .ok_or_else(|| AppError::no_encontrado("beneficiario controlador no encontrado"))?;
     if dado_de_baja {
         return Err(AppError::conflicto(
-            "BENEFICIARIO_DADO_DE_BAJA",
+            "BENEFICIARIO_CONTROLADOR_DADO_DE_BAJA",
             "ese beneficiario controlador ya está dado de baja",
         ));
     }
     if estado == EstadoEmpresa::Verificada && vigentes <= 1 {
         return Err(AppError::negocio(
-            "BENEFICIARIOS_REQUERIDOS",
+            "BENEFICIARIOS_CONTROLADORES_REQUERIDOS",
             "una empresa verificada conserva al menos un beneficiario controlador: registra el nuevo antes de dar de \
              baja al anterior",
         ));

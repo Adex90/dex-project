@@ -518,14 +518,14 @@ BEGIN
     NEW.registrado_en := clock_timestamp();
     SELECT * INTO v FROM kyc.beneficiarios_vigentes(NEW.empresa_id);
     IF v.suma + NEW.porcentaje_participacion > 100 THEN
-        RAISE EXCEPTION 'SC_BENEFICIARIOS_PORCENTAJE: la participación declarada sumaría % %% (máximo 100.00 %%)',
+        RAISE EXCEPTION 'SC_BENEFICIARIOS_CONTROLADORES_PORCENTAJE: la participación declarada sumaría % %% (máximo 100.00 %%)',
             v.suma + NEW.porcentaje_participacion USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.curp IS NOT NULL AND EXISTS (
         SELECT 1 FROM kyc.beneficiarios_controladores b
          WHERE b.empresa_id = NEW.empresa_id AND b.curp = NEW.curp
            AND NOT EXISTS (SELECT 1 FROM kyc.bajas_beneficiarios_controladores x WHERE x.beneficiario_id = b.id)) THEN
-        RAISE EXCEPTION 'SC_BENEFICIARIO_DUPLICADO: esa CURP ya está registrada como beneficiario controlador vigente'
+        RAISE EXCEPTION 'SC_BENEFICIARIO_CONTROLADOR_DUPLICADO: esa CURP ya está registrada como beneficiario controlador vigente'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -558,7 +558,7 @@ BEGIN
     NEW.registrado_en := clock_timestamp();
     SELECT * INTO v FROM kyc.beneficiarios_vigentes(NEW.empresa_id);
     IF v_estado = 'VERIFICADA' AND v.cuantos <= 1 THEN
-        RAISE EXCEPTION 'SC_BENEFICIARIOS_REQUERIDOS: una empresa verificada conserva al menos un beneficiario controlador '
+        RAISE EXCEPTION 'SC_BENEFICIARIOS_CONTROLADORES_REQUERIDOS: una empresa verificada conserva al menos un beneficiario controlador '
                         '(registra el nuevo antes de dar de baja al anterior)' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -584,11 +584,11 @@ DECLARE
 BEGIN
     SELECT * INTO v FROM kyc.beneficiarios_vigentes(NEW.cliente_id);
     IF v.cuantos = 0 THEN
-        RAISE EXCEPTION 'SC_BENEFICIARIOS_REQUERIDOS: la empresa no tiene beneficiarios controladores registrados'
+        RAISE EXCEPTION 'SC_BENEFICIARIOS_CONTROLADORES_REQUERIDOS: la empresa no tiene beneficiarios controladores registrados'
             USING ERRCODE = 'check_violation';
     END IF;
     IF v.suma > 100 THEN
-        RAISE EXCEPTION 'SC_BENEFICIARIOS_PORCENTAJE: la participación declarada suma % %% (máximo 100.00 %%)', v.suma
+        RAISE EXCEPTION 'SC_BENEFICIARIOS_CONTROLADORES_PORCENTAJE: la participación declarada suma % %% (máximo 100.00 %%)', v.suma
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;

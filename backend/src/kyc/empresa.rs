@@ -1371,12 +1371,12 @@ pub async fn dictaminar(
         .await?;
         if vigentes == 0 {
             return Err(AppError::negocio(
-                "BENEFICIARIOS_REQUERIDOS",
+                "BENEFICIARIOS_CONTROLADORES_REQUERIDOS",
                 "la empresa aún no registra a sus beneficiarios controladores",
             ));
         }
         if suma > Decimal::ONE_HUNDRED {
-            return Err(AppError::negocio("BENEFICIARIOS_PORCENTAJE", "la participación declarada suma más de 100 %"));
+            return Err(AppError::negocio("BENEFICIARIOS_CONTROLADORES_PORCENTAJE", "la participación declarada suma más de 100 %"));
         }
     }
     sqlx::query("UPDATE kyc.empresas_perfil SET estado = $2, motivo_rechazo = $3 WHERE cliente_id = $1")

@@ -463,7 +463,7 @@ async fn la_empresa_se_da_de_alta_y_la_mesa_de_kyc_la_verifica(pool: PgPool) {
     let (s, v) = api.dictaminar(&op, id, "VERIFICADA", None).await;
     assert_eq!(
         (s, &v["error"]["codigo"]),
-        (StatusCode::UNPROCESSABLE_ENTITY, &json!("BENEFICIARIOS_REQUERIDOS")),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("BENEFICIARIOS_CONTROLADORES_REQUERIDOS")),
         "{v}"
     );
     let pendientes = api.get(&op, &format!("{MESA}/pendientes")).await;
@@ -830,10 +830,10 @@ async fn la_empresa_declara_a_sus_beneficiarios_controladores(pool: PgPool) {
         "{r}"
     );
     let (s, c) = api.rechazo(&e.token, "POST", BENEFICIARIOS, Some(socia.clone())).await;
-    assert_eq!((s, c.as_str()), (StatusCode::CONFLICT, "BENEFICIARIO_DUPLICADO"));
+    assert_eq!((s, c.as_str()), (StatusCode::CONFLICT, "BENEFICIARIO_CONTROLADOR_DUPLICADO"));
     let (s, c) =
         api.rechazo(&e.token, "POST", BENEFICIARIOS, Some(beneficiario("John Prueba Partner", None, "40.01"))).await;
-    assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "BENEFICIARIOS_PORCENTAJE"));
+    assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "BENEFICIARIOS_CONTROLADORES_PORCENTAJE"));
     let partner = api.declarar(&e.token, beneficiario("John Prueba Partner", None, "40")).await;
     let mut consejero = beneficiario("Víctor Prueba Consejero", Some(curp("PUCV750505HDFRNC0")), "0");
     consejero["mecanismo_control"] = json!("DESIGNACION_ADMINISTRACION");
@@ -851,7 +851,7 @@ async fn la_empresa_declara_a_sus_beneficiarios_controladores(pool: PgPool) {
     let (s, b) = api.post(&e.token, &baja(&consejero), json!({ "motivo": "Dejó el consejo de administración" })).await;
     assert_eq!((s, &b["baja"]["motivo"]), (StatusCode::OK, &json!("Dejó el consejo de administración")), "{b}");
     let (s, c) = api.rechazo(&e.token, "POST", &baja(&consejero), Some(json!({ "motivo": "Otra vez" }))).await;
-    assert_eq!((s, c.as_str()), (StatusCode::CONFLICT, "BENEFICIARIO_DADO_DE_BAJA"));
+    assert_eq!((s, c.as_str()), (StatusCode::CONFLICT, "BENEFICIARIO_CONTROLADOR_DADO_DE_BAJA"));
     let otra_empresa = api.registrar_empresa("finanzas@plata.mx", None).await;
     let (s, v) = api
         .post(&otra_empresa.token, EXPEDIENTE, expediente(&rfc_moral("PLA200115XY"), "2020-01-15", &rosa.email))
@@ -872,7 +872,7 @@ async fn la_empresa_declara_a_sus_beneficiarios_controladores(pool: PgPool) {
     let (s, c) = api
         .rechazo(&e.token, "POST", &baja(&json!({ "id": socia_id })), Some(json!({ "motivo": "Vendió todo" })))
         .await;
-    assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "BENEFICIARIOS_REQUERIDOS"));
+    assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "BENEFICIARIOS_CONTROLADORES_REQUERIDOS"));
     let v = api.get(&e.token, BENEFICIARIOS).await;
     assert_eq!((v["vigentes"].as_array().map(Vec::len), v["bajas"].as_array().map(Vec::len)), (Some(1), Some(2)));
 

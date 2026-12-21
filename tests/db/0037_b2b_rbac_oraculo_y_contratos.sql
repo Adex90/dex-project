@@ -457,7 +457,7 @@ SELECT pg_temp.debe_pasar('Dorado envía su expediente', pg_temp.expediente());
 SELECT pg_temp.debe_pasar('Rosa acepta la representación (ADMIN_TESORERIA)',
   pg_temp.otorgar('Rosa', 'ADMIN_TESORERIA', TRUE) || pg_temp.responder('Rosa', 'ACTIVO'));
 SELECT pg_temp.debe_fallar('sin beneficiarios controladores, la empresa no se verifica', pg_temp.dictaminar('VERIFICADA'),
-  'SC_BENEFICIARIOS_REQUERIDOS');
+  'SC_BENEFICIARIOS_CONTROLADORES_REQUERIDOS');
 SELECT pg_temp.exigir('Dorado sigue en revisión y su cuenta sin verificar', (
   SELECT estado = 'EN_REVISION' FROM kyc.empresas_perfil WHERE cliente_id = pg_temp.cli('Dorado'))
   AND (SELECT estatus_kyc = 'PENDIENTE' FROM kyc.clientes WHERE id = pg_temp.cli('Dorado')));
@@ -477,7 +477,7 @@ SELECT pg_temp.debe_fallar('por propiedad, con 0 %',
   'ck_beneficiarios_controladores_propiedad');
 SELECT pg_temp.debe_fallar('más de 100 % de una sola persona',
   pg_temp.beneficiario('b1000000-0000-0000-0000-000000000001', 'Rosa Prueba Socia', 150, 'PURR800101MDFRSS09'),
-  'SC_BENEFICIARIOS_PORCENTAJE');
+  'SC_BENEFICIARIOS_CONTROLADORES_PORCENTAJE');
 SELECT pg_temp.debe_fallar('una participación negativa',
   pg_temp.beneficiario('b1000000-0000-0000-0000-000000000001', 'Rosa Prueba Socia', -5, 'PURR800101MDFRSS09',
                        mecanismo => 'DERECHOS_DE_VOTO'), 'beneficiarios_controladores_porcentaje_participacion_check');
@@ -508,10 +508,10 @@ SELECT pg_temp.exigir('quedó a nombre de la empresa, con su sesión y la hora d
   AND NOT EXISTS (SELECT 1 FROM kyc.operaciones_empresa));
 SELECT pg_temp.debe_fallar('la misma CURP dos veces',
   pg_temp.beneficiario('b1000000-0000-0000-0000-000000000002', 'Rosa Prueba Socia', 10, 'PURR800101MDFRSS09'),
-  'SC_BENEFICIARIO_DUPLICADO');
+  'SC_BENEFICIARIO_CONTROLADOR_DUPLICADO');
 SELECT pg_temp.debe_fallar('una participación que sumaría 105 %',
   pg_temp.beneficiario('b1000000-0000-0000-0000-000000000002', 'Víctor Prueba Socio', 45, 'PUVV750505HDFRCC01'),
-  'SC_BENEFICIARIOS_PORCENTAJE');
+  'SC_BENEFICIARIOS_CONTROLADORES_PORCENTAJE');
 SELECT pg_temp.debe_pasar('un socio extranjero (40 %, pasaporte, sin CURP) y un consejero sin participación',
   pg_temp.beneficiario('b1000000-0000-0000-0000-000000000002', 'John Prueba Partner', 40, NULL, nacionalidad => 'US',
                        documento => 'PASAPORTE')
@@ -658,7 +658,7 @@ SELECT pg_temp.exigir('quedó a nombre de Rosa, y en la bitácora', (
 SELECT pg_temp.debe_pasar('verificada, Dorado da de baja a dos de sus tres beneficiarios vigentes',
   pg_temp.baja('b1000000-0000-0000-0000-000000000002') || pg_temp.como('Rosa', pg_temp.baja('b1000000-0000-0000-0000-000000000004', 'Rosa')));
 SELECT pg_temp.debe_fallar('pero no al último: una empresa verificada conserva al menos uno',
-  pg_temp.baja('b1000000-0000-0000-0000-000000000001'), 'SC_BENEFICIARIOS_REQUERIDOS');
+  pg_temp.baja('b1000000-0000-0000-0000-000000000001'), 'SC_BENEFICIARIOS_CONTROLADORES_REQUERIDOS');
 
 -- -----------------------------------------------------------------------------
 -- 6. Contratos legales y sus aceptaciones
