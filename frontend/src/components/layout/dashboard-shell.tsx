@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
+import { ActingForBanner } from "@/components/company/acting-for-banner";
 import { TreasuryInvitations } from "@/components/company/treasury-invitations";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { KycBanner, isKycLocked } from "@/components/dashboard/kyc-status";
@@ -17,6 +18,7 @@ import { useIdleSignOut } from "@/hooks/use-idle-sign-out";
 import { useSession } from "@/hooks/use-session";
 import { useVaultData } from "@/hooks/use-vault-data";
 import { useVaultSocket } from "@/hooks/use-vault-socket";
+import { actingFor } from "@/lib/acting-for";
 import { describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { Cliente } from "@/lib/api/types";
@@ -92,11 +94,16 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const { token, logout } = useSession();
   const { refresh: refreshDashboard } = useDashboardData(token);
   const { refresh: refreshVault } = useVaultData(token);
+  // Acting for a company (lib/acting-for.ts): the vault's WebSocket cannot
+  // carry X-Empresa-Id and would stream the person's own vault, so the
+  // company's vault refreshes by request instead.
+  const personId = useAuthStore((s) => s.clientId);
+  const acting = actingFor(personId);
   const endSession = useCallback(() => {
     useAuthStore.getState().expire();
     router.replace(EXPIRED_LOGIN_PATH);
   }, [router]);
-  useVaultSocket(token, {
+  useVaultSocket(acting ? null : token, {
     onAdvance: () => void refreshDashboard(),
     onSessionEnded: endSession,
   });
@@ -137,7 +144,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const error = useDashboardStore((s) => s.error);
   const lastUpdated = useDashboardStore((s) => s.lastUpdated);
   // A company's session adds its Treasury to the navigation.
-  const nav = navFor(summary?.cliente.tipo_persona);
+  const nav = navFor(summary?.cliente.tipo_persona, acting !== null);
   const origin = useNavOrigin(nav);
 
   // Sign-out unmounts the dashboard: the next person in this tab starts from
@@ -223,10 +230,13 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             {error && summary ? (
               <Alert tone="warning">Showing the last data received. {describeError(error)}</Alert>
             ) : null}
-            {client && kycLocked && !verifying ? <KycBanner client={client} token={context.token} /> : null}
+            {acting ? <ActingForBanner token={context.token} acting={acting} /> : null}
+            {client && kycLocked && !verifying && !acting ? <KycBanner client={client} token={context.token} /> : null}
             {client ? <PriceTargetNotices key={client.id} clientId={client.id} /> : null}
             {/* Its own key: siblings keyed alike (the notices above) would be duplicated or dropped. */}
-            {client && !company ? <TreasuryInvitations key={`invitations:${client.id}`} token={context.token} /> : null}
+            {client && !company && !acting ? (
+              <TreasuryInvitations key={`invitations:${client.id}`} token={context.token} />
+            ) : null}
             {accountLinks ? <AccountLinks items={nav} /> : null}
             {children}
           </main>

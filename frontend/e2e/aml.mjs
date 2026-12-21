@@ -1576,6 +1576,20 @@ try {
     `client B reads the neutral reason (${fileB.body?.estado_kyc}: ${fileB.body?.motivo_rechazo})`,
   );
 
+  // The corporate KYC queue (personas morales, migrations 0036 and 0037): its own tab, with what the desk
+  // needs to verify a company (the representative's acceptance and its beneficial owners).
+  await op.getByTestId("ops-tab-empresas").click();
+  await op.waitForURL(/tab=empresas/, { timeout: 10_000 }).catch(() => undefined);
+  const companyQueue = op.getByTestId("ops-company-queue");
+  await companyQueue.waitFor({ timeout: 15_000 });
+  const companyRows = await companyQueue.getByTestId("ops-company-row").count();
+  const companyEmpty = await companyQueue.getByTestId("ops-company-empty").count();
+  check(
+    companyRows + companyEmpty > 0 && [...(await companyQueue.innerText()).matchAll(TIP_OFF)].length === 0,
+    `the console has its corporate KYC queue (${companyRows} record(s) in review)`,
+  );
+  await shot(op, "ops-company-queue");
+
   // The SPEI desk: the clarification the frozen client opened in phase 3 reads as anyone's.
   const frozenKey = state.frozenClarification?.tracking_key;
   await op.getByTestId("ops-tab-aclaraciones").click();

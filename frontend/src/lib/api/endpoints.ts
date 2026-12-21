@@ -51,8 +51,20 @@ import type {
   ListaRelevantesAml,
   ListaSolicitudesAml,
   Movimiento,
+  AceptacionContrato,
+  BeneficiarioControlador,
+  CasoEmpresa,
+  CodigoContrato,
+  ContratoLegal,
+  DictamenEmpresaInput,
+  EmpresaEnRevision,
+  OperacionDelegada,
   PapelEnEmpresa,
   PapelPropio,
+  SignedAgreement,
+  SolicitudBeneficiarioControlador,
+  VistaActuacion,
+  VistaBeneficiariosControladores,
   PlazoTasa,
   PropuestaCreadaAml,
   PropuestaInput,
@@ -683,6 +695,52 @@ export const api = {
       { method: "POST", token },
     ),
 
+  /** Acting for a company (X-Empresa-Id, lib/acting-for.ts): the company, the person's role and limits. */
+  companyActing: (token: string, signal?: AbortSignal) =>
+    request<VistaActuacion>("/api/v1/empresa/actuacion", { token, signal }),
+
+  /** What each person did for the company from their own sign-in, newest first. */
+  companyOperations: (token: string, signal?: AbortSignal) =>
+    request<OperacionDelegada[]>("/api/v1/empresa/operaciones", { token, signal, query: { limite: 100 } }),
+
+  /** A company's beneficial owners (migration 0037), current and removed. */
+  beneficialOwners: (token: string, signal?: AbortSignal) =>
+    request<VistaBeneficiariosControladores>("/api/v1/kyc/empresa/beneficiarios-controladores", { token, signal }),
+
+  /** Registers one (201). The company's sign-in or its treasury admin's; needs a fresh check (step-up). */
+  addBeneficialOwner: (token: string, body: SolicitudBeneficiarioControlador) =>
+    request<BeneficiarioControlador>("/api/v1/kyc/empresa/beneficiarios-controladores", { method: "POST", token, body }),
+
+  /** Removes one, with the reason (nothing is deleted: the removal is recorded). Needs a fresh check. */
+  removeBeneficialOwner: (token: string, id: Uuid, motivo: string) =>
+    request<BeneficiarioControlador>(
+      `/api/v1/kyc/empresa/beneficiarios-controladores/${encodeURIComponent(id)}/baja`,
+      { method: "POST", token, body: { motivo } },
+    ),
+
+  /** The version in force of each legal agreement, in full (public). */
+  legalContracts: (signal?: AbortSignal) => request<ContratoLegal[]>("/api/v1/legal/contratos", { signal }),
+
+  /** Accepts the version in force, echoing its version and SHA-256 (409 if the text changed). Needs a fresh check. */
+  acceptContract: (token: string, codigo: CodigoContrato, version: string, hash: string) =>
+    request<AceptacionContrato>(`/api/v1/legal/contratos/${encodeURIComponent(codigo)}/aceptar`, {
+      method: "POST",
+      token,
+      body: { version, hash_contenido: hash },
+    }),
+
+  /** The agreements the client accepted, newest first. */
+  signedAgreements: (token: string, signal?: AbortSignal) =>
+    request<SignedAgreement[]>("/api/v1/wealth/contratos", { token, signal }),
+
+  /** A signed agreement as a PDF, sealed with the SHA-256 of its JSON (X-Document-Digest). */
+  signedAgreementPdf: (token: string, id: Uuid, signal?: AbortSignal) =>
+    requestFile(`/api/v1/wealth/contratos/${encodeURIComponent(id)}/pdf`, {
+      token,
+      signal,
+      accept: "application/pdf",
+    }),
+
   /** Legal beneficiaries: the current designation and its history. Validate with `parseBeneficiaries`. */
   beneficiaries: (token: string, signal?: AbortSignal) =>
     request<unknown>("/api/v1/kyc/beneficiarios", { token, signal }),
@@ -843,6 +901,18 @@ export const api = {
   /** Approves (with the onboarding risk tier) or rejects (with a reason the client reads) a file. */
   opsKycDecide: (token: string, clienteId: Uuid, body: DictamenKycInput) =>
     request<unknown>(`${OPS}/kyc/${encodeURIComponent(clienteId)}`, { method: "POST", token, body }),
+
+  /** Company records in review (personas morales, migration 0036), oldest submission first. */
+  opsCompanyQueue: (token: string, signal?: AbortSignal) =>
+    request<EmpresaEnRevision[]>(`${OPS}/kyc/empresas/pendientes`, { token, signal }),
+
+  /** One company record: deed, representative, roles and beneficial owners. */
+  opsCompanyCase: (token: string, clienteId: Uuid, signal?: AbortSignal) =>
+    request<CasoEmpresa>(`${OPS}/kyc/empresas/${encodeURIComponent(clienteId)}`, { token, signal }),
+
+  /** Verifies or rejects (with a reason the company reads) the submission the operator reviewed. */
+  opsCompanyDecide: (token: string, clienteId: Uuid, body: DictamenEmpresaInput) =>
+    request<CasoEmpresa>(`${OPS}/kyc/empresas/${encodeURIComponent(clienteId)}`, { method: "POST", token, body }),
 
   /** Active SPEI clarifications, oldest first. */
   opsClarifications: (token: string, signal?: AbortSignal) =>

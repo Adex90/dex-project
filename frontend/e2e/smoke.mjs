@@ -2462,6 +2462,36 @@ try {
       );
       await shot(companyPage, "company-record-filed");
 
+      // Migration 0037: the KYC desk verifies a company with at least one beneficial owner. The company
+      // declares its own on the same page, behind "Confirm it's you".
+      const owners = companyPage.getByTestId("beneficial-owners");
+      await owners.getByTestId("beneficial-owners-empty").waitFor();
+      await owners.getByTestId("beneficial-owner-add").click();
+      const ownerCurpBase = "PUSM800101MDFRCC0";
+      await companyPage.fill("#ubo-nombre", "Socia Mayoritaria Prueba");
+      await companyPage.fill("#ubo-curp", `${ownerCurpBase}${curpCheckDigit(ownerCurpBase)}`);
+      await companyPage.fill("#ubo-porcentaje", "100");
+      await companyPage.fill("#ubo-numero", "IDMEX-E2E-1");
+      expectFailure("/api/v1/kyc/empresa/beneficiarios-controladores");
+      await owners.getByTestId("beneficial-owner-submit").click();
+      const ownerCheck = companyPage.getByTestId("step-up-modal");
+      await ownerCheck.getByTestId("step-up-password").waitFor();
+      check(
+        flat(await ownerCheck.getByTestId("step-up-action").innerText()).includes(
+          "Register Socia Mayoritaria Prueba as a beneficial owner",
+        ),
+        "declaring a beneficial owner first asks to confirm it's you, naming the person",
+      );
+      await ownerCheck.getByTestId("step-up-password").fill(password);
+      await ownerCheck.getByTestId("step-up-submit").click();
+      await ownerCheck.waitFor({ state: "detached" });
+      await owners.getByTestId("beneficial-owner").waitFor();
+      check(
+        flat(await owners.getByTestId("beneficial-owners-total").innerText()) === "100.00% declared" &&
+          flat(await owners.getByTestId("beneficial-owner").innerText()).includes("Socia Mayoritaria Prueba"),
+        "the beneficial owner is registered: 100.00% declared",
+      );
+
       // The representative accepts from their own account: a notice on their dashboard leads to Treasury.
       const representativePage = await devicePage("representative");
       await representativePage.goto(`${BASE}/auth/login`);
@@ -2604,7 +2634,78 @@ try {
           /revoked/i.test(await revokedRow.innerText()),
         "withdrawn: the invitation leaves the current roles for the history, and the representative's stays",
       );
+      // The company's Treasury also lists its beneficial owners and its delegated activity (none yet).
+      check(
+        (await companyPage.getByTestId("beneficial-owners").getByTestId("beneficial-owner").count()) === 1 &&
+          (await companyPage.getByTestId("delegated-activity").count()) === 1,
+        "the company's Treasury shows its beneficial owners and its delegated activity",
+      );
       await companyPage.close();
+
+      // Migration 0037: the legal representative (a treasury admin) acts for the company from their own
+      // sign-in: "Operate as this company" opens the company's vault with a banner naming the company and
+      // the role; on Agreements, they accept the account agreement for the company (behind the check) and
+      // download the signed copy; "Back to my own vault" ends it.
+      const actingPage = await devicePage("acting");
+      await actingPage.goto(`${BASE}/auth/login`);
+      await actingPage.fill("#email", email);
+      await actingPage.fill("#password", password);
+      await actingPage.click("button[type=submit]");
+      await actingPage.waitForURL("**/dashboard");
+      await actingPage.goto(`${BASE}/dashboard/treasury`);
+      const actRole = actingPage.getByTestId("company-active-role").filter({ hasText: razonSocial });
+      await actRole.waitFor();
+      check(
+        (await actRole.getByTestId("role-badge").getAttribute("data-role")) === "ADMIN_TESORERIA",
+        "the representative's role shows its badge: Treasury admin",
+      );
+      await actRole.getByTestId("company-act-as").click();
+      await actingPage.waitForURL("**/dashboard");
+      const banner = actingPage.getByTestId("acting-for-banner");
+      await banner.and(actingPage.locator("[data-role=ADMIN_TESORERIA]")).waitFor();
+      check(
+        flat(await banner.innerText()).includes(`Acting for ${razonSocial}`) &&
+          flat(await banner.innerText()).includes("Everything: payments, conversions, roles"),
+        "acting for the company: the banner names it and what the treasury admin's role allows",
+      );
+      await shot(actingPage, "acting-for-company");
+      await actingPage.goto(`${BASE}/dashboard/agreements`);
+      const accountAgreement = actingPage.getByTestId("agreement").and(actingPage.locator("[data-code=IFPE_CUENTA]"));
+      await accountAgreement.waitFor();
+      await accountAgreement.getByTestId("contract-text").locator("summary").click();
+      await accountAgreement.getByTestId("contract-digest-ok").waitFor();
+      check(
+        flat(await accountAgreement.getByTestId("contract-full-text").innerText()).includes("NO ES UN CONTRATO"),
+        "the agreement's full text shows, checked against its SHA-256 in the browser",
+      );
+      await accountAgreement.getByTestId("agreement-read-IFPE_CUENTA").check();
+      expectFailure("/api/v1/legal/contratos/IFPE_CUENTA/aceptar");
+      await accountAgreement.getByTestId("agreement-accept-IFPE_CUENTA").click();
+      const acceptCheck = actingPage.getByTestId("step-up-modal");
+      await acceptCheck.getByTestId("step-up-password").waitFor();
+      await acceptCheck.getByTestId("step-up-password").fill(password);
+      await acceptCheck.getByTestId("step-up-submit").click();
+      await acceptCheck.waitFor({ state: "detached" });
+      await accountAgreement.and(actingPage.locator("[data-status=accepted]")).waitFor();
+      const [signedPdf] = await Promise.all([
+        actingPage.waitForEvent("download"),
+        actingPage.getByTestId("agreement-pdf-IFPE_CUENTA").click(),
+      ]);
+      const companySigned = await (
+        await fetch(`${API}/api/v1/wealth/contratos`, { headers: { authorization: `Bearer ${companyToken}` } })
+      ).json();
+      check(
+        signedPdf.suggestedFilename().startsWith("AC-IFPE_CUENTA-") &&
+          companySigned[0]?.code === "IFPE_CUENTA" &&
+          companySigned[0]?.accepted_by?.kind === "TREASURY_ADMIN" &&
+          companySigned[0]?.accepted_by?.email === email,
+        `the company's agreement is accepted by its treasury admin, with a signed PDF (${signedPdf.suggestedFilename()})`,
+      );
+      await actingPage.getByTestId("acting-for-stop").click();
+      await actingPage.waitForURL("**/dashboard/treasury");
+      await actingPage.getByTestId("company-active-role").first().waitFor();
+      check((await actingPage.getByTestId("acting-for-banner").count()) === 0, "back to their own vault: no banner");
+      await actingPage.close();
 
       // A new Proof of Reserve cut still rebuilds every balance from the
       // ledger, the orders' legs included: a new account's first proof makes

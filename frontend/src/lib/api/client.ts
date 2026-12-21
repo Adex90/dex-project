@@ -1,3 +1,4 @@
+import { companyHeaderFor } from "../acting-for";
 import { GENERIC_UNAVAILABLE_MESSAGE } from "../aml";
 import { API_URL } from "../config";
 import { kycMessageInEnglish } from "../kyc";
@@ -62,6 +63,15 @@ function apiError(status: number, body: ApiErrorBody): ApiError {
   return new ApiError(status, body.error.codigo, body.error.mensaje, remaining);
 }
 
+/**
+ * Acting for a company (lib/acting-for.ts): `X-Empresa-Id` on the calls the
+ * backend allows on the company's behalf, and on no other.
+ */
+function withCompany(headers: Record<string, string>, method: string, path: string): void {
+  const company = companyHeaderFor(method, path);
+  if (company) headers["X-Empresa-Id"] = company;
+}
+
 /** Typed fetch wrapper for the Rust API. Never caches: balances must be live. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, token, signal, query } = options;
@@ -72,6 +82,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
+  withCompany(headers, method, path);
 
   let response: Response;
   try {
@@ -118,6 +129,7 @@ export async function requestText(
   }
   const headers: Record<string, string> = { Accept: "text/csv, application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
+  withCompany(headers, "GET", path);
   let response: Response;
   try {
     response = await fetch(url, { headers, signal, cache: "no-store" });
@@ -164,6 +176,7 @@ export async function requestFile(
   }
   const headers: Record<string, string> = { Accept: `${accept}, application/json` };
   if (token) headers.Authorization = `Bearer ${token}`;
+  withCompany(headers, "GET", path);
   let response: Response;
   try {
     response = await fetch(url, { headers, signal, cache: "no-store" });
@@ -254,6 +267,18 @@ const MESSAGES: Record<string, string> = {
   NO_ENCONTRADO: "That was not found: it may no longer exist.",
   METODO_NO_PERMITIDO: "That operation is not supported here.",
   PRUEBA_PENDIENTE: "Your account will be included in the next reserve snapshot. Please try again in a minute.",
+  ROL_EMPRESA_INSUFICIENTE: "Your treasury role for this company does not allow this action.",
+  LIMITE_PAPEL_EXCEDIDO: "This exceeds your payment limits for this company (per operation or for today).",
+  EMPRESA_SIN_EXPEDIENTE: "File the company's record first; then register its beneficial owners.",
+  BENEFICIARIO_CONTROLADOR_DUPLICADO:
+    "That person is already registered as a current beneficial owner (same CURP or ID document).",
+  BENEFICIARIOS_CONTROLADORES_PORCENTAJE:
+    "The declared ownership would exceed 100%. Remove whoever no longer takes part first.",
+  BENEFICIARIOS_CONTROLADORES_REQUERIDOS:
+    "The company needs at least one current beneficial owner: register the new one before removing the last.",
+  BENEFICIARIOS_CONTROLADORES_MAXIMO: "A company registers up to 50 current beneficial owners.",
+  BENEFICIARIO_CONTROLADOR_DADO_DE_BAJA: "That beneficial owner was already removed.",
+  CONTRATO_DESACTUALIZADO: "This agreement's text changed since you opened it. Reload it and read it again.",
   CORTE_EN_CURSO: "A reserve snapshot is being generated right now. Please try again in a moment.",
   SPEI_DUPLICADO: "That SPEI transfer was already credited.",
   LIQUIDEZ_MUTUOS: "The credit division cannot complete this right now without additional capital.",

@@ -1,0 +1,71 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+
+import { ContractText } from "@/components/legal/contract-text";
+import { describeError } from "@/lib/api/client";
+import { api } from "@/lib/api/endpoints";
+import type { CodigoContrato, ContratoLegal } from "@/lib/api/types";
+import { AGREEMENTS_PATH, CONTRACT_ORDER } from "@/lib/legal";
+
+/*
+ * The full texts of the agreements in force (GET /legal/contratos, public), on
+ * the registration page and the review step of onboarding. Accepting each
+ * version, with a fresh check and a signed PDF copy, happens on
+ * /dashboard/agreements once signed in.
+ */
+export function PublishedAgreements({
+  codes,
+  title = "The full texts",
+  signedIn = false,
+}: {
+  /** Only these, in this order; all of them when absent. */
+  codes?: readonly CodigoContrato[];
+  title?: string;
+  signedIn?: boolean;
+}) {
+  const [contracts, setContracts] = useState<ContratoLegal[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .legalContracts(controller.signal)
+      .then(setContracts)
+      .catch((e: unknown) => {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        setError(describeError(e));
+      });
+    return () => controller.abort();
+  }, []);
+
+  const order = codes ?? CONTRACT_ORDER;
+  const shown = (contracts ?? [])
+    .filter((c) => order.includes(c.codigo))
+    .sort((a, b) => order.indexOf(a.codigo) - order.indexOf(b.codigo));
+
+  if (error) return <p className="text-xs text-muted">The full texts could not be loaded right now: {error}</p>;
+  if (!contracts || shown.length === 0) return null;
+  return (
+    <section className="space-y-2" data-testid="published-agreements">
+      <h3 className="text-xs font-semibold tracking-[0.12em] text-muted uppercase">{title}</h3>
+      {shown.map((c) => (
+        <ContractText key={c.id} contract={c} />
+      ))}
+      <p className="text-xs text-muted">
+        {signedIn ? (
+          <>
+            Accept each version and download your signed copy in{" "}
+            <Link href={AGREEMENTS_PATH} className="font-medium text-accent underline underline-offset-2">
+              Agreements
+            </Link>
+            .
+          </>
+        ) : (
+          "Once signed in, you accept each version in Agreements and download your signed copy as a PDF."
+        )}
+      </p>
+    </section>
+  );
+}

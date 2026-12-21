@@ -503,9 +503,48 @@ export const ROLE_LABELS: Readonly<Record<RolEmpresa, string>> = {
 
 export const ROLE_DESCRIPTIONS: Readonly<Record<RolEmpresa, string>> = {
   ADMIN_TESORERIA: "Runs the company's treasury and who takes part in it.",
-  OPERADOR_PAGOS: "Prepares and sends the company's payments.",
+  OPERADOR_PAGOS: "Sends the company's payments and conversions, within their limits.",
   AUDITOR_EXTERNO: "Reviews balances, statements and the ledger; moves nothing.",
 };
+
+/** What each role may do when acting for the company from their own sign-in (migration 0037). */
+export const ROLE_RESTRICTIONS: Readonly<Record<RolEmpresa, string>> = {
+  ADMIN_TESORERIA: "Everything: payments, conversions, roles, beneficial owners and agreements.",
+  OPERADOR_PAGOS: "Payments and conversions within their limits; no changes to users or beneficial owners.",
+  AUDITOR_EXTERNO: "Read only: the vault, Proof of Reserve and the Tax Center.",
+};
+
+/** "MXN 1000.00 per operation · MXN 1500.00 per day", for a payments operator. */
+export function limitsText(role: { limite_operacion: string | null; limite_diario: string | null }): string | null {
+  if (!role.limite_operacion || !role.limite_diario) return null;
+  return `MXN ${role.limite_operacion} per operation · MXN ${role.limite_diario} per day`;
+}
+
+/** The delegated activity log (GET /empresa/operaciones), in plain words. */
+const ACTIONS: Readonly<Record<string, string>> = {
+  MXN_TRANSFERENCIA: "Transfer",
+  MXN_RETENCION: "SPEI payment",
+  MXN_RETIRO: "Withdrawal",
+  MXN_DEPOSITO: "Deposit",
+  MXN_COMPRA_ORO: "Gold purchase (pesos out)",
+  ORO_COMPRA_ORO: "Gold purchase (gold in)",
+  ORO_VENTA_ORO: "Gold sale",
+  MXN_VENTA_ORO: "Gold sale (pesos in)",
+  ORO_TRANSFERENCIA_ORO: "Gold transfer",
+  MXN_COMPRA_DIVISAS: "Dollar purchase (pesos out)",
+  USD_COMPRA_DIVISAS: "Dollar purchase (dollars in)",
+  USD_VENTA_DIVISAS: "Dollar sale",
+  MXN_VENTA_DIVISAS: "Dollar sale (pesos in)",
+  PAPEL_OTORGADO: "Role granted",
+  PAPEL_REVOCADO: "Role revoked",
+  BENEFICIARIO_ALTA: "Beneficial owner registered",
+  BENEFICIARIO_BAJA: "Beneficial owner removed",
+  CONTRATO_ACEPTADO: "Agreement accepted",
+};
+
+export function actionLabel(accion: string): string {
+  return ACTIONS[accion] ?? accion;
+}
 
 export const ROLE_STATE_LABELS: Readonly<Record<EstadoPapel, string>> = {
   PENDIENTE: "Invited",
@@ -535,11 +574,23 @@ export interface GrantCheck {
   input: SolicitudPapel | null;
 }
 
-/** An invitation before it is sent: a valid email, not the company's own, nobody's current role twice. */
+const PESOS = /^[0-9]{1,9}(\.[0-9]{1,2})?$/;
+
+function centsOf(value: string): number {
+  const [whole, fraction = ""] = value.split(".");
+  return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+}
+
+/**
+ * An invitation before it is sent: a valid email, not the company's own,
+ * nobody's current role twice and, for a payments operator (migration 0037),
+ * their limits in pesos: per operation and per day, the first no larger.
+ */
 export function checkGrant(
   email: string,
   rol: RolEmpresa | null,
   context: { ownEmail?: string | null; roles: readonly PapelEnEmpresa[] },
+  limits: { perOperation: string; perDay: string } = { perOperation: "", perDay: "" },
 ): GrantCheck {
   const normalized = normalizeEmail(email);
   if (!normalized) return { error: M.email, input: null };
@@ -561,7 +612,19 @@ export function checkGrant(
       input: null,
     };
   }
-  return { error: null, input: { email: normalized, rol } };
+  if (rol !== "OPERADOR_PAGOS") return { error: null, input: { email: normalized, rol } };
+  const perOperation = limits.perOperation.trim().replace(/,/g, "");
+  const perDay = limits.perDay.trim().replace(/,/g, "");
+  if (!PESOS.test(perOperation) || !PESOS.test(perDay) || centsOf(perOperation) === 0 || centsOf(perDay) === 0) {
+    return {
+      error: "Set the payments operator's limits in pesos: per operation and per day, above zero, with up to two decimals.",
+      input: null,
+    };
+  }
+  if (centsOf(perOperation) > centsOf(perDay)) {
+    return { error: "The limit per operation cannot exceed the daily limit.", input: null };
+  }
+  return { error: null, input: { email: normalized, rol, limite_operacion: perOperation, limite_diario: perDay } };
 }
 
 /** The roles' answers, by the backend's message (PAPEL_RESPONDIDO). */

@@ -78,6 +78,8 @@ function role(overrides: Partial<PapelEnEmpresa> = {}): PapelEnEmpresa {
     rol: "OPERADOR_PAGOS",
     es_representante: false,
     estado: "PENDIENTE",
+    limite_operacion: "1000.00",
+    limite_diario: "5000.00",
     otorgado_en: "2026-12-02T10:00:00Z",
     respondido_en: null,
     revocado_en: null,
@@ -312,8 +314,21 @@ test("invitations: a valid email, not the company's own, and nobody's current ro
     "ana@example.mx already has this role (active).",
   );
   assert.match(checkGrant("ana@example.mx", "AUDITOR_EXTERNO", { roles }).error ?? "", /Revoke it before/);
-  // A revoked role is history: the person can be invited again.
-  assert.equal(checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }).error, null);
+  // A revoked role is history: the person can be invited again; a payments operator goes with their limits.
+  const limits = { perOperation: "1,000", perDay: "5000.50" };
+  assert.deepEqual(checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }, limits), {
+    error: null,
+    input: { email: "old@example.mx", rol: "OPERADOR_PAGOS", limite_operacion: "1000", limite_diario: "5000.50" },
+  });
+  assert.match(checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }).error ?? "", /limits in pesos/);
+  assert.match(
+    checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }, { perOperation: "6000", perDay: "5000" }).error ?? "",
+    /cannot exceed/,
+  );
+  assert.match(
+    checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }, { perOperation: "1.001", perDay: "5000" }).error ?? "",
+    /two decimals/,
+  );
 
   const { current, past } = splitRoles(roles);
   assert.deepEqual(

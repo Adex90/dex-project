@@ -18,6 +18,7 @@ import {
   Users,
   Vault,
   type LucideIcon,
+  FileSignature,
 } from "lucide-react";
 import { create } from "zustand";
 
@@ -27,6 +28,7 @@ import { ACTIVITY_PATH } from "@/lib/activity";
 import type { TipoPersona } from "@/lib/api/types";
 import { BENEFICIARIES_PATH } from "@/lib/beneficiaries";
 import { CALENDAR_PATH } from "@/lib/calendar";
+import { AGREEMENTS_PATH } from "@/lib/legal";
 import { TREASURY_PATH } from "@/lib/company";
 import { INVESTOR_PROFILE_PATH } from "@/lib/investor-profile";
 import { NOTIFICATIONS_PATH } from "@/lib/notifications";
@@ -87,6 +89,7 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
   { href: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck },
   { href: TRANSFERS_PATH, label: "Transfers", icon: ArrowLeftRight, settings: true },
   { href: DOCUMENTS_PATH, label: "Documents", icon: FileText, settings: true },
+  { href: AGREEMENTS_PATH, label: "Agreements", icon: FileSignature, settings: true },
   { href: TAXES_PATH, label: "Taxes", icon: Receipt, settings: true },
   { href: BENEFICIARIES_PATH, label: "Beneficiaries", icon: Users, settings: true },
   { href: INVESTOR_PROFILE_PATH, label: "Investor profile", icon: Gauge, settings: true },
@@ -101,8 +104,17 @@ const COMPANY_NAV: readonly NavItem[] = DASHBOARD_NAV.flatMap((item) =>
   item.href === TRANSFERS_PATH ? [item, TREASURY] : [item],
 );
 
+/**
+ * Acting for a company (lib/acting-for.ts): its vault, money, reserve,
+ * documents, agreements, taxes and treasury, and the person's own security.
+ * The markets, the beneficiaries and the investor profile are the person's.
+ */
+const ACTING_HIDDEN: readonly string[] = ["/dashboard/discover", "/dashboard/invest", BENEFICIARIES_PATH, INVESTOR_PROFILE_PATH, NOTIFICATIONS_PATH];
+const ACTING_NAV: readonly NavItem[] = COMPANY_NAV.filter((item) => !ACTING_HIDDEN.includes(item.href));
+
 /** The destinations of a session: a company's adds its Treasury. The same arrays every time. */
-export function navFor(tipo: TipoPersona | null | undefined): readonly NavItem[] {
+export function navFor(tipo: TipoPersona | null | undefined, acting = false): readonly NavItem[] {
+  if (acting) return ACTING_NAV;
   return tipo === "MORAL" ? COMPANY_NAV : DASHBOARD_NAV;
 }
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Clock } from "lucide-react";
 
+import { BeneficialOwners } from "@/components/company/beneficial-owners";
 import { CompanyVerification } from "@/components/company/company-verification";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { acceptanceFor } from "@/components/onboarding/agreements";
@@ -387,6 +388,8 @@ export default function VerifyPage() {
       <div className="mx-auto max-w-3xl space-y-6" data-testid="verify-page">
         {header}
         <CompanyVerification token={token} client={client} onVerified={() => void refresh()} onUnauthorized={expire} />
+        {/* Migration 0037: the desk verifies the company with at least one beneficial owner. */}
+        <BeneficialOwners token={token} canEdit onUnauthorized={expire} />
       </div>
     );
   }

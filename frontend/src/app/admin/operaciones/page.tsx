@@ -7,6 +7,8 @@ import { RefreshCw } from "lucide-react";
 import { useNow } from "@/components/admin/aml/parts";
 import { ClarificationDrawer } from "@/components/admin/ops/clarification-drawer";
 import { ClarificationsDesk } from "@/components/admin/ops/clarifications-desk";
+import { CompanyCaseDrawer } from "@/components/admin/ops/company-case-drawer";
+import { CompanyQueue } from "@/components/admin/ops/company-queue";
 import { KycCaseDrawer } from "@/components/admin/ops/kyc-case-drawer";
 import { KycQueue } from "@/components/admin/ops/kyc-queue";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
@@ -17,15 +19,16 @@ import type { Uuid } from "@/lib/api/types";
 import { formatMexicoCity } from "@/lib/aml";
 import { deskSummary } from "@/lib/operations";
 
-type OpsTab = "kyc" | "aclaraciones";
+type OpsTab = "kyc" | "empresas" | "aclaraciones";
 
 const TABS: { id: OpsTab; label: string }[] = [
   { id: "kyc", label: "KYC & PEP reviews" },
+  { id: "empresas", label: "Corporate KYC (Personas Morales)" },
   { id: "aclaraciones", label: "SPEI clarifications" },
 ];
 
 function parseTab(value: string | null): OpsTab {
-  return value === "aclaraciones" ? "aclaraciones" : "kyc";
+  return value === "aclaraciones" || value === "empresas" ? value : "kyc";
 }
 
 /** How long a page-level confirmation stays on screen. */
@@ -132,9 +135,11 @@ function Tile({
 
 /**
  * The operations console (/admin/operaciones): the KYC review queue (files the
- * provider sent to human review, with the client's PEP declaration) and the
- * SPEI clarifications desk (45-day answers). The tab and the open record live
- * in the URL (`?tab=&expediente=&aclaracion=`) so any view is deep-linkable.
+ * provider sent to human review, with the client's PEP declaration), the
+ * corporate KYC queue (company records with their deed, legal representative
+ * and beneficial owners) and the SPEI clarifications desk (45-day answers).
+ * The tab and the open record live in the URL
+ * (`?tab=&expediente=&empresa=&aclaracion=`) so any view is deep-linkable.
  * Operators never see the compliance determination here: no risk level set by
  * compliance, no alerts, no restrictions.
  */
@@ -151,6 +156,7 @@ function OperationsConsole() {
   const tab = parseTab(params.get("tab"));
   const expediente = params.get("expediente");
   const aclaracion = params.get("aclaracion");
+  const empresa = params.get("empresa");
 
   useEffect(() => {
     if (!notice) return;
@@ -172,8 +178,9 @@ function OperationsConsole() {
   );
 
   const selectTab = (t: OpsTab) => updateQuery({ tab: t === "kyc" ? null : t });
-  const openFile = (id: Uuid) => updateQuery({ expediente: id, aclaracion: null });
-  const openClarification = (id: Uuid) => updateQuery({ aclaracion: id, expediente: null });
+  const openFile = (id: Uuid) => updateQuery({ expediente: id, aclaracion: null, empresa: null });
+  const openClarification = (id: Uuid) => updateQuery({ aclaracion: id, expediente: null, empresa: null });
+  const openCompany = (id: Uuid) => updateQuery({ empresa: id, expediente: null, aclaracion: null });
 
   const summary = useMemo(
     () => (queues.clarifications ? deskSummary(queues.clarifications, now) : null),
@@ -182,14 +189,16 @@ function OperationsConsole() {
   const pepCount = queues.kyc ? queues.kyc.filter((r) => r.declara_pep === true).length : null;
 
   if (!token) return null;
-  const nothingLoaded = queues.kyc === null && queues.clarifications === null;
+  const nothingLoaded = queues.kyc === null && queues.clarifications === null && queues.companies === null;
 
   return (
     <main className="mx-auto max-w-[96rem] space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-ink">Operations</h1>
-          <p className="text-xs text-muted">KYC reviews and SPEI clarifications. Times are Mexico City.</p>
+          <p className="text-xs text-muted">
+            KYC reviews of individuals and companies, and SPEI clarifications. Times are Mexico City.
+          </p>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted">
           {queues.lastUpdated ? (
@@ -204,9 +213,10 @@ function OperationsConsole() {
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" aria-label="Queues at a glance">
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" aria-label="Queues at a glance">
         <Tile label="Files in review" value={queues.kyc?.length ?? null} testId="ops-stat-kyc" />
         <Tile label="Declared PEP" value={pepCount} tone="warning" testId="ops-stat-pep" />
+        <Tile label="Company records" value={queues.companies?.length ?? null} testId="ops-stat-companies" />
         <Tile label="Clarifications open" value={summary?.open ?? null} testId="ops-stat-open" />
         <Tile label="In review" value={summary?.inReview ?? null} testId="ops-stat-in-review" />
         <Tile label="Due within 7 days" value={summary?.dueSoon ?? null} tone="warning" testId="ops-stat-due-soon" />
@@ -234,10 +244,17 @@ function OperationsConsole() {
         <TabList
           tab={tab}
           onSelect={selectTab}
-          badges={{ kyc: queues.kyc?.length, aclaraciones: summary ? summary.open + summary.inReview : undefined }}
+          badges={{
+            kyc: queues.kyc?.length,
+            empresas: queues.companies?.length,
+            aclaraciones: summary ? summary.open + summary.inReview : undefined,
+          }}
         />
         <TabPanel id="kyc" tab={tab}>
           <KycQueue rows={queues.kyc} selectedId={expediente} onOpen={openFile} now={now} />
+        </TabPanel>
+        <TabPanel id="empresas" tab={tab}>
+          <CompanyQueue rows={queues.companies} selectedId={empresa} onOpen={openCompany} now={now} />
         </TabPanel>
         <TabPanel id="aclaraciones" tab={tab}>
           <ClarificationsDesk
@@ -259,6 +276,21 @@ function OperationsConsole() {
             setNotice(message);
             refresh();
             updateQuery({ expediente: null });
+          }}
+          onQueueStale={refresh}
+        />
+      ) : null}
+
+      {empresa ? (
+        <CompanyCaseDrawer
+          key={empresa}
+          clienteId={empresa}
+          token={token}
+          onClose={() => updateQuery({ empresa: null })}
+          onDecided={(message) => {
+            setNotice(message);
+            refresh();
+            updateQuery({ empresa: null });
           }}
           onQueueStale={refresh}
         />
