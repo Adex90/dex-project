@@ -116,7 +116,10 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
 | A passkey or recovery code belongs to one client, is registered and removed only from that client's own session after a fresh step-up, and a cloned passkey is refused | Same code on both: the backend verifies every WebAuthn ceremony (challenge spent once, allowed origin, our RP ID, user verification, the signature with `ring`, the signature counter) and the database repeats what it can (migration `0027`): registration, revocation and code generation only by a `CLIENTE` from a live session with an open step-up window; a use must advance the counter unless the authenticator never counts; nothing but a use and one revocation ever changes, nothing is deleted; exactly 8 hashed codes per set, each used once while its set is current. Triggers write each registration, revocation, generation and use to the append-only security log, and `sc_auth` cannot write those events without the change. Clients and auditors never read keys, credential ids or hashes | Same | `tests/llaves.rs`, `tests/db/0027_llaves_acceso_recuperacion.sql`, smoke and AML e2e (Appendix C) |
 | A conversion between pesos and dollars credits exactly what the client was quoted and saw, and never breaks the 100 % reserve in either currency | Same code on both: one transaction under `sc_divisas`, the client's vault locked first. The database fixes every quote's bid and ask from the mid and the spread, accepts one conversion per quote (the client's own, unexpired) and checks both amounts to the cent against it; the backend converts only the credit the client saw (`expected_credit`). The dollar ledger is hash-chained and immutable, every dollar balance must replay from it, and at COMMIT Σ dollars = dollar custody and Σ pesos = peso reserve; every reserve cut commits the dollar tree once a dollar has moved. Buying dollars is an AML channel with the freeze guard, and a frozen client cannot sell. A simulated rate converts only with `MODO_DEMO` | Same | `tests/divisas.rs`, `tests/db/0030_divisas_usd.sql` |
 | A client's allocated gold is always backed by identified bars in the trust's custody, and a conversion credits exactly what the client saw | Same code on both: one transaction under `sc_oro`, the client's vault locked first, then their gold account, then the trust (migration `0036`). The database fixes every quote's bid and ask from the mid and the spread, accepts one conversion per quote (the client's own, unexpired) and checks the milligrams and the cents against it; the backend converts only the credit the client saw. The gold ledger is hash-chained and immutable, every gold balance must replay from it, and at COMMIT Σ clients' gold = gold reserve (`SC_RESERVA_ORO_100`) and each trust's reserve ≤ the fine weight of its bars in custody (`SC_LINGOTES_RESPALDO_100`). Trusts and bars are immutable, a bar that backs clients' gold cannot be taken out, and every reserve cut commits the gold tree and the list of bars once gold has moved or a bar is in custody. Buying gold is an AML channel with the freeze guard, a transfer between clients is evaluated and covered on both sides, and a frozen client cannot debit gold. Physical deposits and withdrawals are the schema owner's only. A simulated price quotes only with `MODO_DEMO`, and demo trusts are ignored without it | Same | `tests/oro.rs`, `tests/db/0036_fideicomiso_oro_y_b2b.sql` |
-| A company operates only once an operator verified its record, and only while its legal representative can operate | Same code on both: a persona moral goes through no biometrics. Its record (`kyc.empresas_perfil`) is verified only by an `OPERADOR` (as `sc_kyc_verificador`, with their id), on the submission reviewed, never their own company's, and only with the representative's acceptance and verified KYC; a verified record never changes, and a rejection reason that names AML is refused (migration `0036`). `kyc.puede_operar` lets the company operate only while its record is verified and its representative can operate. Treasury roles are granted and revoked by the company behind step-up, accepted by each person (with a verified KYC), and read under RLS | Same | `tests/empresa.rs`, `tests/db/0036_fideicomiso_oro_y_b2b.sql` |
+| A company operates only once an operator verified its record, and only while its legal representative can operate | Same code on both: a persona moral goes through no biometrics. Its record (`kyc.empresas_perfil`) is verified only by an `OPERADOR` (as `sc_kyc_verificador`, with their id), on the submission reviewed, never their own company's, and only with the representative's acceptance and verified KYC; a verified record never changes, and a rejection reason that names AML is refused (migration `0036`). `kyc.puede_operar` lets the company operate only while its record is verified and its representative can operate. Treasury roles are granted and revoked by the company behind step-up, accepted by each person (with a verified KYC), and read under RLS. Since `0037` a record becomes verified only with at least one current beneficial owner and at most 100.00 % declared, and a verified company keeps at least one | Same | `tests/empresa.rs`, `tests/db/0036_fideicomiso_oro_y_b2b.sql`, `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql` |
+| A person acting for a company does only what their role allows, within their limits, and every write is attributed to them | Same code on both: the route layer admits `X-Empresa-Id` only on the routes used for a company, each with what it needs (read, operate, administer), and only for a person with an active role in that company who can operate; read routes run in read-only transactions. With the person set in `sc.actor_empresa`, the database checks the role on every movement of the three ledgers and every administrative write, counts a payments operator's limits per operation and per Mexico City day, and records each write in `kyc.operaciones_empresa` (migration `0037`). The browser sends the header on every signed-in call but the person's own session, so anything else is refused, never made as the person | Same | `tests/empresa.rs`, `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql`, `src/lib/acting-for.test.ts`, smoke e2e (Appendix C) |
+| Gold and the dollar quote only on a fresh, coherent market price | Same code on both: outside `MODO_DEMO` a simulated price never quotes. The oracle's observations are checked in Rust and again in the database (fresh, at most 5 s in the future, newer than the last, XAU/MXN within 0.5 % of XAU/USD × USD/MXN, no jump of more than 10 % against a price in force), written only by `sc_oraculo`, and a price older than its maximum age stops quoting (migration `0037`, §10.13) | Same | `tests/oraculo.rs`, `tests/https.rs`, `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql` |
+| A client accepts only the full published text of an agreement's version, and keeps a sealed copy | Same code on both: each version is immutable, with the SHA-256 the database computes over its text; an acceptance must carry that digest, from a session with an open step-up window, once per version, and is immutable with its IP and browser; demonstration texts are refused outside `MODO_DEMO`; the signed PDF is deterministic and sealed with the SHA-256 of its record (migration `0037`, §10.14) | Same | `tests/contratos.rs`, `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql`, smoke e2e |
 | Least-privilege database identities | Service holds only `sc_app` (NOINHERIT, no owner rights); owner credentials only in the migrate task and with DBAs holding the `dba-tunnel` policy | Same, plus the schema owner is **not** a superuser (`deploy/postgres/10-schema-owner.sh`); the `postgres` superuser is break-glass only | `pg_authid` query in Appendix C |
 | Containers non-root, read-only, least capability, resource-limited | uid 65532, read-only rootfs, `drop ALL`, task CPU/memory | uid 65532 / 70 / 101, `read_only`, `cap_drop: ALL`, `no-new-privileges`, CPU/memory/PID limits | `docker inspect` in Appendix C |
 | No secret in code, images, environment or state the operator does not control | Secrets Manager (CMK); RDS manages and rotates the owner password; Terraform state is CMK-encrypted | Docker secrets files (0400, owned by the reading uid); services read them through `NAME_FILE` | No secret value in `docker inspect` or image history (Appendix C) |
@@ -164,7 +167,13 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
       fiduciary institution, its contract folio, and the fiduciary's inventory of
       bars and attestation schedule;
     - the vault operator that holds the bars, and the insurer that covers them;
-    - a feed of the XAU/MXN price, written as `ORACULO` (risk 61).
+    - the price relay below.
+  - **Price relay (§10.13), before gold or dollars are offered:** a market data provider
+    for XAU/USD, USD/MXN and XAU/MXN (a liquidity provider or a published fixing), and
+    the institution's relay that answers the oracle's contract over HTTPS with an API
+    key; its address ranges (for egress).
+- **Agreements (§10.14):** legal's full texts of the account, gold trust, market and
+  mutuum agreements and the privacy notice, each with its version and effective date.
 - **Institution data:**
   - **CLABE prefix:** bank code and plaza, plus up to 4 digits.
   - **Accounts:** the reserve custody account (IFPE, 100% reserve), the SOFOM cash
@@ -234,7 +243,7 @@ guarantee the same bytes.
 - **CI result** (`ci.yml`) covers:
   - **Code checks:** lint, typecheck and unit tests (frontend); rustfmt, clippy
     `-D warnings` and every test (backend).
-  - **Database and browser tests:** the thirty-one SQL invariant suites, and the
+  - **Database and browser tests:** the thirty-two SQL invariant suites, and the
     Playwright e2e runs (smoke and AML).
   - **Images:** hadolint, then the build. Each build includes a dependency audit
     stage that fails it on a known vulnerability: `cargo audit` (RustSec), and
@@ -585,16 +594,17 @@ sudo scripts/generate-secrets.sh --env-file deploy/compose.env
   `secrets/` (and never next to the database backups).
 - **Re-runs:** existing files are kept, and their permissions are restored.
 - **Provider credentials are not generated.** The script creates `stp_private_key`,
-  `stp_private_key_passphrase`, `stp_certificate` and `email_api_key` empty, and an
-  empty file means "not configured". Fill them from the provider's material, keeping
-  the owner and the mode, and set their variables in `deploy/compose.env` too
-  (§10.9, §10.10):
+  `stp_private_key_passphrase`, `stp_certificate`, `email_api_key` and
+  `price_oracle_api_key` empty, and an empty file means "not configured". Fill them
+  from the provider's material, keeping the owner and the mode, and set their
+  variables in `deploy/compose.env` too (§10.9, §10.10, §10.13):
   ```bash
   sudo install -m 0400 -o 65532 -g 65532 <encrypted PKCS#8 key> secrets/stp_private_key
   sudo install -m 0400 -o 65532 -g 65532 <its certificate> secrets/stp_certificate
   # the passphrase and the API key, without leaving them in the shell history:
   read -rs VALOR && printf '%s' "$VALOR" | sudo install -m 0400 -o 65532 -g 65532 /dev/stdin secrets/stp_private_key_passphrase; unset VALOR
   read -rs VALOR && printf '%s' "$VALOR" | sudo install -m 0400 -o 65532 -g 65532 /dev/stdin secrets/email_api_key; unset VALOR
+  read -rs VALOR && printf '%s' "$VALOR" | sudo install -m 0400 -o 65532 -g 65532 /dev/stdin secrets/price_oracle_api_key; unset VALOR
   ```
   Then delete the copies you installed from.
 - **Upgrading** from a release without these files: run the script again before
@@ -718,8 +728,8 @@ $C up -d --wait                     # migrate re-sets the sc_app password; then 
 ### 5.11 Egress to providers
 
 The backend's `egress` network is internal by default, so the backend has no internet
-access. STP (§10.9) and the email provider (§10.10) need outbound HTTPS, and so may
-the biometric provider. Open only their API ranges:
+access. STP (§10.9), the email provider (§10.10) and the price relay (§10.13) need
+outbound HTTPS, and so may the biometric provider. Open only their API ranges:
 
 1. **Name the bridge and open the network.** In `deploy/compose.env`:
    ```bash
@@ -732,6 +742,7 @@ the biometric provider. Open only their API ranges:
    sudo iptables -I DOCKER-USER -i sc-egress -j REJECT
    sudo iptables -I DOCKER-USER -i sc-egress -p tcp --dport 443 -d 203.0.113.0/24 -j RETURN   # STP
    sudo iptables -I DOCKER-USER -i sc-egress -p tcp --dport 443 -d 192.0.2.0/24 -j RETURN     # email provider
+   sudo iptables -I DOCKER-USER -i sc-egress -p tcp --dport 443 -d "$RELAY_CIDR" -j RETURN    # price relay (its range)
    sudo iptables -I DOCKER-USER -i sc-egress -p tcp --dport 443 -d 198.51.100.0/24 -j RETURN  # biometric provider
    ```
    - **STP's test environment** listens on port 7024 (`demo.stpmex.com:7024`, §10.9):
@@ -747,9 +758,10 @@ the biometric provider. Open only their API ranges:
    sudo docker compose --env-file deploy/compose.env down
    sudo docker compose --env-file deploy/compose.env up -d --wait
    ```
-4. **Verify.** The backend starts with `STP_*` and `CORREO_*` (it builds the TLS
-   clients at startup), a test withdrawal reaches STP (§10.9), and a reset email
-   arrives (§10.10). Any other destination is refused.
+4. **Verify.** The backend starts with `STP_*`, `CORREO_*` and `ORACULO_*` (it builds
+   the TLS clients at startup), a test withdrawal reaches STP (§10.9), a reset email
+   arrives (§10.10), and `ifpe.precios_oro` reads source `ORACULO` with a fresh time
+   (§10.13). Any other destination is refused.
 5. **Tell the provider your source address.** That is the host's public address, which
    providers put on their allowlist.
 
@@ -1258,6 +1270,137 @@ changes:
   the company records: they are immutable evidence of what clients hold, what
   backs it and who verified a company, and the reserve cuts reference them.
 
+### 6.5 Migration `0037`: acting for a company by role, beneficial owners, the price oracle and the agreements
+
+It closes launch blocker 23 and risk 61 in code, closes the rate feed of risk 53 in
+code, and closes part of risks 67 and 68 (§12). What it changes:
+
+- **The role `sc_oraculo`** and `ifpe.observaciones_oraculo`, the oracle's
+  observations: XAU/USD, USD/MXN and XAU/MXN with the time they were observed.
+  - The database checks each one: not older than the price's maximum age, at most
+    5 s in the future, newer than the last, XAU/MXN within 0.5 % of
+    XAU/USD × USD/MXN, and no jump of more than 10 % against a price still in force.
+  - It derives the price per gram (XAU/MXN ÷ 31.1034768, to 4 decimals) and the mid
+    rate, and writes both to `ifpe.precios_oro` and `ifpe.tasas_cambio` with source
+    `ORACULO`.
+  - `sc_oraculo` can only insert observations. The spread, the quotes' validity,
+    the maximum age and `operable` stay the schema owner's. Observations are
+    immutable.
+- **Acting for a company** (README, "Business Treasury"):
+  - `kyc.actor_empresa()` reads the person the backend sets in `sc.actor_empresa`,
+    next to `sc.cliente_actual` (the company);
+  - with a person set, BEFORE INSERT triggers on the three ledgers
+    (`ifpe.transacciones`, `ifpe.transacciones_divisas`, `ifpe.transacciones_oro`)
+    call `kyc.autorizar_por_papel`. A movement needs `ADMIN_TESORERIA` or
+    `OPERADOR_PAGOS`. A debit counts against an operator's limits, per operation
+    and per Mexico City day: a database transaction counts its largest debit once,
+    gold at the reference price and dollars at the mid;
+  - the treasury roles, the beneficial owners and accepting an agreement for the
+    company need `ADMIN_TESORERIA`; `AUDITOR_EXTERNO` writes nothing;
+  - `kyc.usuarios_empresa` gains `limite_operacion_mxn` and `limite_diario_mxn`,
+    a payments operator's limits: set when the role is granted, never changed, NULL
+    for the other roles;
+  - `kyc.operaciones_empresa` (immutable) records every such write: who, with which
+    role, what, for how much and in which transaction.
+- **Beneficial owners** (*beneficiarios controladores*):
+  `kyc.beneficiarios_controladores` and `kyc.bajas_beneficiarios_controladores`,
+  append-only (a removal is a row with its reason).
+  - Each records the full name, CURP (required for Mexican nationals), RFC,
+    nationality, direct or indirect ownership (`NUMERIC(5,2)`), control mechanism
+    and identity document.
+  - The current ownership never adds up to more than 100.00. A company cannot
+    become `VERIFICADA` without at least one
+    (`SC_BENEFICIARIOS_CONTROLADORES_REQUERIDOS`), and a verified one cannot remove
+    its last.
+  - They are registered by the company's own session or its `ADMIN_TESORERIA`, with
+    the step-up window open, and read under RLS.
+- **The agreements:**
+  - `kyc.contratos_legales` holds the full text of each version of `IFPE_CUENTA`,
+    `FIDEICOMISO_ORO`, `BROKER_MERCADO`, `SOFOM_MUTUO` and `AVISO_PRIVACIDAD`, with
+    the SHA-256 the database computes over its UTF-8 and the time it takes effect;
+  - `kyc.aceptaciones_contratos` holds each acceptance: the client, who accepted
+    (the client, or the company's treasury admin), the version, the digest accepted
+    (it must be that version's), the IP, the browser and the step-up session;
+  - both are immutable. A demonstration text is accepted only while the simulated
+    provider is allowed (`kyc.parametros.permite_proveedor_simulado`: `MODO_DEMO`).
+- **Nothing is rewritten:** the two limit columns are nullable, the new tables start
+  empty, and nothing needs a backfill. RLS covers the four tables a client reads.
+
+**Before the release.**
+
+- **Companies verified before `0037`** keep their state, but have no beneficial
+  owners: the rule applies when a record becomes verified. List them, and ask each to
+  declare its owners in Treasury (as the schema owner):
+  ```sql
+  SELECT e.cliente_id, e.razon_social
+    FROM kyc.empresas_perfil e
+   WHERE e.estado = 'VERIFICADA' AND (SELECT cuantos FROM kyc.beneficiarios_vigentes(e.cliente_id)) = 0;
+  ```
+- **Payments operators granted before `0037`** have no limits, so they cannot move
+  money for the company. The company revokes the role and grants it again with
+  limits:
+  ```sql
+  SELECT empresa_id, usuario_id
+    FROM kyc.usuarios_empresa
+   WHERE rol = 'OPERADOR_PAGOS' AND estado IN ('PENDIENTE', 'ACTIVO') AND limite_operacion_mxn IS NULL;
+  ```
+- **The agreements stay empty in production** until legal's texts are published
+  (§10.14). Outside `MODO_DEMO` the backend seeds none, and `/dashboard/agreements`
+  says no text is published yet.
+- **The price oracle can come later** (§10.13). Without `ORACULO_*`, outside
+  `MODO_DEMO`, gold and the dollar do not quote (503), as before.
+- **Single host:** run `scripts/generate-secrets.sh` again before `up`. It creates
+  the new `price_oracle_api_key` empty, and compose refuses to start without the file.
+
+**Apply** as in §6, step 4: migrate, then the backend, then the frontend.
+
+- `sc_oraculo` reaches the app login through `migrar`, which grants every `sc_*`
+  role (§6). A login provisioned by hand needs
+  `GRANT sc_oraculo TO sc_app WITH INHERIT FALSE, SET TRUE`; the service logs an
+  error at startup when its login lacks any of the fourteen roles.
+- **An old backend on a migrated database keeps working.** It never sets
+  `sc.actor_empresa`, so the new triggers let its writes through, and it never
+  writes the new tables. It has no route to declare beneficial owners, so its KYC
+  desk cannot verify a company (422 `BENEFICIARIOS_CONTROLADORES_REQUERIDOS`).
+  Verify companies only with the new backend.
+- **Deploy the backend before the frontend.** The new frontend needs `/legal/*`,
+  `/empresa/actuacion` and the beneficial owners' routes.
+- **Roll back in the opposite order:** the frontend first. An old backend ignores
+  `X-Empresa-Id`, so a page acting for a company would act on the person's own
+  vault. A tab still acting for a company stops by itself when its role check
+  answers 404.
+
+**Verify** (besides step 5):
+
+- with the oracle configured (as the schema owner):
+  ```sql
+  SELECT fuente, precio_gramo, precio_en FROM ifpe.precios_oro;                 -- ORACULO, a recent time
+  SELECT fuente, tasa_media, tasa_en FROM ifpe.tasas_cambio WHERE moneda = 'USD'; -- ORACULO, a recent time
+  SELECT count(*), max(observado_en) FROM ifpe.observaciones_oraculo;            -- growing
+  ```
+- `GET /api/v1/legal/contratos` answers `[]` until legal publishes, then each
+  version in force with its `hash_contenido`. In production
+  `SELECT count(*) FROM kyc.contratos_legales WHERE es_demostracion` answers 0;
+- for a company, `GET /api/v1/kyc/empresa/beneficiarios-controladores` lists its
+  owners, and a member's `GET /api/v1/empresa/actuacion` with `X-Empresa-Id` answers
+  their role and permissions;
+- on staging with `MODO_DEMO`, the smoke run's Business Treasury block (a beneficial
+  owner, acting for the company, an agreement accepted with its PDF) and the AML
+  run's Corporate KYC tab pass (Appendix C).
+
+**Rollback.**
+
+- **Fix forward** with a new migration: the normal path.
+- **The binary alone** can go back to the previous image, with the frontend first
+  (above). The old backend ignores the new tables, the limits and `X-Empresa-Id`.
+  Nobody can act for a company, declare a beneficial owner or accept an agreement
+  until the new image returns. Without the oracle's worker, gold and the dollar stop
+  quoting once the last price is older than its maximum age.
+- **Never** drop the observations, the delegated operations, the beneficial owners,
+  their removals, the agreements or their acceptances. They are immutable evidence:
+  the price history, who acted for a company, the identification of its owners, and
+  what each client accepted.
+
 ---
 
 ## 7. DNS and TLS
@@ -1301,6 +1444,7 @@ changes:
 | Bootstrap operator password | Secrets Manager | `bootstrap_operador_password` | migrate (first creation only) | hand over; the operator enrolls two-step verification at first sign-in and changes the password with the reset flow |
 | STP signing key, its passphrase and certificate (`STP_LLAVE_PRIVADA_PEM`, `STP_CLAVE_PRIVADA_PASS`, `STP_CERTIFICADO_PEM`) | Secrets Manager, with `enable_stp` | `stp_private_key`, `stp_private_key_passphrase`, `stp_certificate` (filled by hand, §5.4) | backend | with STP, before the certificate expires, or at once if exposed (§10.9) |
 | Email provider API key (`CORREO_API_KEY`) | Secrets Manager, with `enable_email_provider` | `email_api_key` (filled by hand, §5.4) | backend | yearly, or at once if exposed (§10.10) |
+| Price relay API key (`ORACULO_PRECIOS_API_KEY`) | Secrets Manager, with `enable_price_oracle` | `price_oracle_api_key` (filled by hand, §5.4) | backend | yearly, or at once if exposed (§10.13) |
 
 **Never** put a secret in `deploy/compose.env`, `terraform.tfvars`, a CI variable, a
 ticket or chat. On AWS, populate secrets as in §4 step 5.
@@ -1359,12 +1503,11 @@ link).
 - [ ] Every secret generated fresh for production. Nothing reused from staging.
 - [ ] External penetration test of the deployed environment, with findings closed or
       accepted.
-- [ ] **Launch blockers in §12 resolved or formally accepted**: the agreements' full
-      texts and a signed copy (item 23). Before the market trades for real, also the
-      custody attestations (item 25), and before allocated gold is offered, the price
-      and the trust (items 61 and 62). Items 1 (email) and 57 (STP) are closed in
-      code: the next three items put them in service. Item 25 is closed in code for
-      the gold.
+- [ ] **Launch blockers in §12 resolved or formally accepted.** Before the market
+      trades for real, the custody attestations (item 25); before allocated gold is
+      offered, the trust (item 62). Items 1 (email), 23 (the agreements), 57 (STP)
+      and 61 (the gold price) are closed in code: the items below put them in
+      service. Item 25 is closed in code for the gold.
 - [ ] STP certified on its test environment (§10.9: the five steps, evidence
       attached), then configured with the production credentials. The backend log
       shows `pasarela=stp operativa=true`, and an employee's withdrawal settled.
@@ -1374,6 +1517,17 @@ link).
 - [ ] Transactional email configured (§10.10): sending domain verified (SPF, DKIM,
       DMARC), and a reset requested for a staff test account arrived with an
       `https://` link that worked once.
+- [ ] The agreements published (§10.14): legal delivered the full text of each
+      version in force (account, gold trust, market, mutuum, privacy notice), the
+      schema owner published them with their effective dates,
+      `GET /api/v1/legal/contratos` lists them with their SHA-256, and a staff test
+      account accepted one and opened its signed PDF. No demonstration text:
+      `SELECT count(*) FROM kyc.contratos_legales WHERE es_demostracion` answers 0.
+- [ ] The price oracle in service before gold or dollars are offered (§10.13): the
+      relay running with its market data provider under contract, `ORACULO_*`
+      configured, `ifpe.precios_oro` and `ifpe.tasas_cambio` at source `ORACULO`
+      with a fresh time, the alert on the `ALERTA: sin precio fresco del oráculo`
+      ERROR line, and a relay outage rehearsed (quotes answer 503, then resume).
 - [ ] DBA access: the bastion is `Online` in Systems Manager, and the `dba-tunnel` policy
       is attached only to the named DBAs (ticket with a second approver).
 - [ ] Every staff account enrolled two-step verification: one `MFA_ACTIVADO` row per staff
@@ -1400,17 +1554,19 @@ link).
       these wait: legal's review of the product and the trust (item 62) and of the
       precious metals rules (item 69); the trust signed and registered with its
       bars, matching the fiduciary's inventory and its first attestation; the
-      vault operator and the insurer contracted; the XAU/MXN feed writing
-      `ORACULO` prices; the custody fee approved and disclosed in the contract
+      vault operator and the insurer contracted; the price oracle in service
+      (§10.13); the custody fee approved and disclosed in the contract
       (item 66); `CUSTODIA_ORO_INTERVALO_SEG` set and the alert on its ERROR line;
       the halt (`operable = false`) rehearsed; the daily checks in the treasury's
       runbook; tax counsel's opinion on the gold's lots (item 65).
 - [ ] No demo data in production: `SELECT count(*) FROM ifpe.reserva_oro WHERE
       es_demostracion` answers 0.
-- [ ] Business Treasury ready (§10.12): the KYC desk trained on company records
-      (the documents to check, the neutral rejection reasons) and compliance's
-      procedure for beneficial owners and a change of representative (items 67 and
-      68).
+- [ ] Business Treasury ready (§10.12): the KYC desk trained on the console's
+      Corporate KYC tab (the documents to check, the beneficial owners against the
+      deed, the neutral rejection reasons); compliance's procedure for a change of
+      representative and for four-eyes on payments (items 67 and 68); companies
+      verified before `0037` have declared their beneficial owners, and payments
+      operators granted before it hold limits again (§6.5).
 - [ ] Legal reviewed the platform's name and wording against LIC art. 105: a
       custody vault and treasury, never a bank, and no other reserved term (item 70).
 - [ ] Provider contracts signed. Webhook keys exchanged through the agreed channel.
@@ -2054,11 +2210,12 @@ following to operations.
   - Nothing to configure and nothing to schedule. The operator accounts are
     those of §10.3: they land on the console when they sign in.
 
-### 10.7 Operations console (KYC/PEP decisions and SPEI clarifications)
+### 10.7 Operations console (KYC/PEP decisions, company records and SPEI clarifications)
 
 `/admin/operaciones` (README "Operations console") is where `OPERADOR` users work
-the two queues that need a person: the KYC files in review (a declared PEP, or a
-provider result that asks for a human) and the clients' SPEI clarifications.
+the three queues that need a person: the KYC files in review (a declared PEP, or a
+provider result that asks for a human), the company records (*personas morales*)
+and the clients' SPEI clarifications.
 Operators see no AML data there or anywhere: a file or a clarification of a client
 under compliance review reads like any other.
 
@@ -2078,6 +2235,15 @@ under compliance review reads like any other.
     client can submit again while attempts remain.
   - If the client submitted again while the file was open, the decision is
     refused (409 `KYC_DICTAMEN_DESACTUALIZADO`) and the console reloads the file.
+- **Corporate KYC (*Personas Morales*).** The second tab lists the company records
+  under review, oldest first, with the representative's acceptance and the number of
+  beneficial owners.
+  - A case shows the razón social, the moral RFC, the acta constitutiva and the folio
+    mercantil, the representative and their power of attorney, the treasury roles
+    and the beneficial owners.
+  - Verifying needs the representative's acceptance and at least one beneficial
+    owner. A request for corrections is a reason the company reads, under the same
+    vocabulary rule as the KYC reason. §10.12 has the procedure.
 - **SPEI clarifications, against 45 days.** The desk counts each case from its
   opening (LTOSF art. 23 bounds the time to answer); the tiles show those due
   within 7 days and those overdue. Start the review (`EN_REVISION`) when work
@@ -2419,17 +2585,11 @@ not hold.
    120 s), the maximum age of an oracle price (10 to 3600 s, 300 by default), the
    source and `operable`.
    - **It is seeded `SIMULADO`,** which the backend quotes only with `MODO_DEMO`.
-   - **Going live needs an oracle** (risk 61): a feed of the XAU/MXN price (§2.2)
-     that writes the row with source `ORACULO` and a fresh time:
-     ```sql
-     UPDATE ifpe.precios_oro
-        SET precio_gramo = <pesos a gram, 4 decimals>, precio_en = now(), fuente = 'ORACULO'
-      WHERE metal = 'XAU';
-     ```
-     Only the schema owner can write it today: the feed needs a role of its own,
-     limited to this row, when it is built. An `ORACULO` price older than
-     `antiguedad_maxima_seg` stops quoting by itself (503 `ORO_NO_DISPONIBLE`) until
-     the next write.
+   - **Going live needs the price oracle** (§10.13). It writes the row with source
+     `ORACULO` and the observation's time, through `sc_oraculo`, every few seconds.
+     An `ORACULO` price older than the lower of `antiguedad_maxima_seg` and
+     `ORACULO_MAX_ANTIGUEDAD_SEG` stops quoting by itself (503 `ORO_NO_DISPONIBLE`)
+     until the next observation is accepted.
    - **The halt.** `UPDATE ifpe.precios_oro SET operable = false WHERE metal = 'XAU';`
      stops every quote at once, those already issued included, and the custody fee
      waits. `operable = true` reopens it.
@@ -2472,29 +2632,41 @@ not hold.
    `GET /api/v1/auditoria/ledger/oro` (an operator or an auditor) re-verifies the gold
    ledger's chain.
 
-### 10.12 Business Treasury: company records
+### 10.12 Business Treasury: company records, beneficial owners and acting for a company
 
 A company (*persona moral*) signs up like an individual and files its record from
 `/dashboard/verify` (README, "Business Treasury"). It goes through no biometrics: an
 operator of the KYC desk reviews the record against the company's documents and rules
-on it. The desk works through the API, with the operator's token: the operations
-console has no screen for it yet (risk 68).
+on it in the console's **Corporate KYC (*Personas Morales*)** tab (§10.7).
 
-- **The queue.** `GET /api/v1/operaciones/kyc/empresas/pendientes` (an `OPERADOR`
-  with two-step verification) lists the records under review, oldest submission
-  first. `GET /api/v1/operaciones/kyc/empresas/{cliente_id}` shows one: the RFC,
-  razón social and incorporation date; the acta constitutiva (deed number, notary
-  and their number, state) and the folio mercantil; the legal representative, with
-  their KYC state and power of attorney (deed and date); the roles; and `enviado_en`.
-- **Before verifying,** the desk follows compliance's procedure: the deed and the
-  folio mercantil, the company's RFC, the representative's powers, and the beneficial
-  owners. The record does not capture the beneficial owners or the documents yet:
-  keep them in the company's file (risk 68).
-- **The verdict.** `POST /api/v1/operaciones/kyc/empresas/{cliente_id}` with
-  `estado` (`VERIFICADA` or `RECHAZADA`), `motivo` (required to reject) and the
-  `enviado_en` reviewed. The database enforces:
+- **The queue.** The tab lists the records under review, oldest submission first
+  (`GET /api/v1/operaciones/kyc/empresas/pendientes`, an `OPERADOR` with two-step
+  verification). A case (`GET /api/v1/operaciones/kyc/empresas/{cliente_id}`) shows:
+  - the RFC, razón social and incorporation date;
+  - the acta constitutiva (deed number, notary and their number, state) and the folio
+    mercantil;
+  - the legal representative, with their KYC state and power of attorney (deed and
+    date);
+  - the roles, the beneficial owners (current and removed) and `enviado_en`.
+- **Beneficial owners** (*beneficiarios controladores*, migration `0037`). The company
+  declares them on `/dashboard/verify` once its record is filed, or in Treasury; its
+  `ADMIN_TESORERIA` can too, acting for it.
+  - Each owner has a full name, a CURP (required for Mexican nationals), an RFC, a
+    nationality, a direct or indirect ownership, a control mechanism (ownership,
+    voting rights, appointing the management, or another one described), and an
+    identity document's type and number.
+  - Registering and removing ask to confirm it's you (step-up). A removal keeps the
+    row and records its reason.
+  - The current ownership adds up to at most 100.00 %. Compare the owners with the
+    deed and compliance's procedure before verifying.
+- **The verdict:** Verify, or Ask for corrections with a reason (in the API,
+  `POST /api/v1/operaciones/kyc/empresas/{cliente_id}` with `estado` `VERIFICADA` or
+  `RECHAZADA`, `motivo` to reject, and the `enviado_en` reviewed). The database
+  enforces:
   - verifying needs the representative's acceptance and verified KYC
     (`SC_EMPRESA_INVALIDA`, `SC_KYC_REQUERIDO`);
+  - and at least one current beneficial owner, with at most 100.00 % declared (422
+    `BENEFICIARIOS_CONTROLADORES_REQUERIDOS`, `BENEFICIARIOS_CONTROLADORES_PORCENTAJE`);
   - a submission newer than the one reviewed answers 409
     `KYC_DICTAMEN_DESACTUALIZADO`: review it again;
   - no operator rules on their own company (`SC_KYC_AUTODICTAMEN`);
@@ -2505,12 +2677,132 @@ console has no screen for it yet (risk 68).
 - **After verification.** The company's account becomes `VERIFICADO` with its razón
   social, RFC and acta, and operates while its representative can
   (`kyc.puede_operar`): if the representative's KYC is no longer verified, or they
-  are blocked, the company stops too.
-- **Changes after verification.** A verified record no longer changes, for any role.
-  A new legal representative or new company data has no route yet (risk 68).
-- **Treasury roles record a delegation only** (risk 67). Nobody acts for the company
-  from their own sign-in: the company operates with its own credentials, and who
-  holds them is the company's control.
+  are blocked, the company stops too. A verified company keeps at least one
+  beneficial owner: it registers the new one before removing the last.
+- **Treasury roles.** The company, or its `ADMIN_TESORERIA`, invites a registered
+  individual to a role behind step-up, and each person accepts from their own
+  account. A payments operator's limits (per operation and per Mexico City day, in
+  pesos) are set with the role and never change: to change them, revoke the role and
+  grant it again.
+- **Acting for the company.** A person with an active role chooses *Operate as this
+  company* in Treasury. Their tab then works on the company's vault from their own
+  sign-in, under a banner that names the company and the role:
+  - `ADMIN_TESORERIA`: everything for the company: payments, conversions, roles,
+    beneficial owners and agreements;
+  - `OPERADOR_PAGOS`: payments and conversions within their limits; never roles,
+    owners or agreements;
+  - `AUDITOR_EXTERNO`: reading only (the vault, the movements, the reserve, the
+    documents, the agreements, the Tax Center), in read-only transactions;
+  - anything else for the company answers 403 `ROL_EMPRESA_INSUFICIENTE`, and a debit
+    over a limit 422 `LIMITE_PAPEL_EXCEDIDO`. The database enforces the same on every
+    ledger movement and administrative write.
+  - The person's own step-up, sessions and second factor apply. The markets, the SOFOM
+    and the person's own pages are not offered while acting; the vault refreshes by
+    request (its live channel is the person's).
+  - Every write made this way is in `kyc.operaciones_empresa` (who, the role, what,
+    the amount, the transaction). The company's Treasury lists it as delegated
+    activity.
+- **Not yet** (risks 67 and 68): no four-eyes approval of a payment, no document
+  uploads (the deed, the power of attorney and each owner's identity document are
+  typed references), and no route to change the representative or the company data
+  after verification.
+
+### 10.13 Price oracle: gold and the dollar
+
+Outside `MODO_DEMO`, gold (§10.11) and the dollar (migration `0030`) quote only on an
+`ORACULO` price younger than its maximum age. The backend's oracle
+(`OraculoPreciosHttp`, `backend/src/oraculo.rs`) polls the institution's **price
+relay**: a service of the institution that takes the market data provider's feed and
+answers this contract. The contract is the platform's own, not any provider's format:
+
+```text
+GET <ORACULO_PRECIOS_URL>
+Authorization: Bearer <the relay's API key>
+Accept: application/json
+
+200 {"source": "relevo-1",
+     "observed_at": "2026-12-16T17:00:00Z",
+     "quotes": {"XAU/USD": "2650.1250", "USD/MXN": "18.4512", "XAU/MXN": "48897.79"}}
+```
+
+- **The answer.** XAU/USD and XAU/MXN are per troy ounce of fine gold, and USD/MXN is
+  pesos per dollar. Each is a decimal string, with no sign or exponent and at most 8
+  decimals. `observed_at` is RFC 3339; `source` is optional (a label for the log). At
+  most 16 KiB.
+- **Configuration:** `ORACULO_PRECIOS_URL` (https), `ORACULO_PRECIOS_API_KEY_FILE`, and
+  `ORACULO_MAX_ANTIGUEDAD_SEG` (10 to 3600 s, 120 by default).
+  - All or nothing, never with `MODO_DEMO`; the backend checks it at startup.
+  - Single host: `deploy/compose.env` and `secrets/price_oracle_api_key` (§5.4), and
+    the relay's range in the egress rules (§5.11).
+  - AWS: `enable_price_oracle`, with `ORACULO_PRECIOS_URL` in `app_environment`, and
+    the relay's range in `backend_egress_cidrs` (`terraform/README.md`).
+- **What happens.**
+  - Every `ORACULO_MAX_ANTIGUEDAD_SEG ÷ 4` seconds (5 to 60), each backend task asks
+    for an observation. It checks it: positive, coherent within 0.5 %, at most 5 s in
+    the future, and not older than the maximum age. Then it writes it as `sc_oraculo`
+    to `ifpe.observaciones_oraculo`.
+  - The database checks it again: newer than the last one, and no jump of more than
+    10 % against a price still in force. It derives the price per gram and the mid
+    rate and applies them to `ifpe.precios_oro` and `ifpe.tasas_cambio` (source
+    `ORACULO`). Two tasks that read the same observation publish it once.
+  - Each quote needs a price younger than the lower of `ORACULO_MAX_ANTIGUEDAD_SEG`
+    and the database's `antiguedad_maxima_seg`.
+- **Alerts** (log target `oraculo`; the log never carries the key or the relay's
+  body):
+  - `ALERTA: sin precio fresco del oráculo; …` at ERROR, repeated every 10 minutes
+    while gold or the dollar have no fresh price: quotes answer 503
+    (`ORO_NO_DISPONIBLE`, `FX_NO_DISPONIBLE`) until the next accepted observation.
+    Page on it.
+  - `la base de datos rechazó la observación del oráculo` (WARN, with its code, such
+    as `ORACULO_VENCIDO`, `ORACULO_INCOHERENTE` or `ORACULO_SALTO`) and
+    `no se obtuvo una observación del oráculo` (WARN): the relay's answers are refused
+    or it cannot be reached. The ERROR follows once the price is too old.
+  - `el precio del oráculo volvió a estar fresco` (INFO), when it recovers.
+- **A real jump of more than 10 %** is refused while the previous price is still in
+  force (`ORACULO_SALTO`). Quotes then stop when that price expires, and the next fresh
+  observation is accepted. To stop quoting at once, set `operable = false` in
+  `ifpe.precios_oro` (§10.11) or `ifpe.tasas_cambio`.
+- **History.** `ifpe.observaciones_oraculo` keeps every accepted observation
+  (immutable; `sc_auditor` reads it).
+
+### 10.14 Agreements: versions, acceptance and the signed copy
+
+Each agreement's full text is an immutable version in `kyc.contratos_legales` (§6.5):
+`IFPE_CUENTA` (the account), `FIDEICOMISO_ORO` (the gold trust), `BROKER_MERCADO` (the
+market), `SOFOM_MUTUO` (the mutuum) and `AVISO_PRIVACIDAD` (the privacy notice).
+
+- **Publishing.** Legal delivers the text, and the schema owner publishes it through
+  the DBA path, with a ticket and a second approver (as in §10.3). From a UTF-8 file,
+  in `psql`:
+  ```sql
+  \set texto `cat IFPE_CUENTA-2027-01.txt`
+  INSERT INTO kyc.contratos_legales (codigo, version, titulo, texto, vigente_desde, es_demostracion)
+  VALUES ('IFPE_CUENTA', '2027-01', '<the agreement''s title>', :'texto', '2027-01-01 06:00+00', false)
+  RETURNING id, hash_contenido;
+  ```
+  - The version is `YYYY-MM`, with an optional `.N`, unique per agreement. The text is
+    100 to 200,000 characters, with no control character but tab and newline.
+  - The database computes `hash_contenido`, the SHA-256 of the UTF-8 text, and refuses
+    a stated one that differs (`SC_CONTRATO_INVALIDO`). Attach it to the ticket.
+  - A new version must take effect after the previous one. The version in force is the
+    latest whose `vigente_desde` has passed.
+  - Never set `es_demostracion` in production: `MODO_DEMO` seeds the demonstration
+    texts, which say they are not binding and are accepted only there.
+- **What clients see.** `GET /api/v1/legal/contratos` (public) lists the versions in
+  force with their text and digest. `/dashboard/agreements` shows each one in full,
+  checks the text against its digest in the browser, and accepts it behind step-up.
+  The registration page and the onboarding review show the same full texts and point
+  to it.
+- **An acceptance** records the client, who accepted (the client, or for a company its
+  `ADMIN_TESORERIA` acting for it), the version, the digest accepted, the IP, the
+  browser and the step-up session. It happens once per client and version and is
+  immutable. A version that changed while the client read it answers 409
+  `CONTRATO_DESACTUALIZADO`.
+- **The signed copy** (`GET /api/v1/wealth/contratos/{id}/pdf`) is a deterministic PDF
+  of the text and the acceptance, with the text's SHA-256. `X-Document-Digest` carries
+  the SHA-256 of the record it draws (`GET /api/v1/wealth/contratos/{id}`).
+- **Not yet** (risk 72): a client who has not accepted a new version keeps operating.
+  Announce a new version to clients as their contract requires.
 
 ---
 
@@ -2536,7 +2828,8 @@ aid for the compliance team and the auditors, not a certification.
 | Client suitability (investor profile) | investment services: the client's profile before recommending or offering investments | 5.31, 5.33 | CC2.3, PI1.1 | `kyc.perfiles_inversionista`: answers only from the client, score and tier computed by the database (`SC-PERFIL-v1`), immutable hash-chained versions with session, IP and device, each in the security log; the methodology awaits compliance sign-off (risk 51) | `tests/db/0029_perfil_inversionista_actividad.sql`; `backend/tests/perfil_inversionista.rs`; `kyc.verificar_perfiles` |
 | Client funds in US dollars | e-money funds held in full (100 % reserve); an IFPE's foreign-currency operations (Banco de México); AML monitoring of the new channel | 5.31, 5.33 | PI1.2, PI1.3 | dollar accounts, custody and hash-chained ledger under `sc_divisas`; Σ dollars = custody at every COMMIT; quotes fixed by the database, converted only for the credit shown, to the cent; a dollar tree in every reserve cut; buying dollars is the AML channel `COMPRA_DIVISAS`; closed in production until a live rate, and the authorization is pending (risk 53) | `tests/db/0030_divisas_usd.sql`; `backend/tests/divisas.rs`; the reserve cuts and `/api/v1/auditoria/ledger/divisas` |
 | Client gold in custody (allocated, migration `0036`) | to be determined by legal: whether the institution may offer it, and a trust that keeps the bars outside its estate (risk 62); AML monitoring of the new channel; the precious-metals rules of the LFPIORPI to be analyzed (risk 69) | 5.31, 5.33 | PI1.2, PI1.3 | gold accounts, trusts, bars and a hash-chained ledger under `sc_oro`; Σ clients' gold = reserve, and each trust's reserve ≤ its bars in custody, at every COMMIT; each reserve cut commits the gold in its own tree and publishes the bars with an inventory hash the browser recomputes, beside the fiduciary's latest attestation; buying gold is the AML channel `COMPRA_ORO`, a transfer between clients the entity `ORO` on both sides; closed in production until a live price and a signed trust (risks 61, 62) | `tests/db/0036_fideicomiso_oro_y_b2b.sql`; `backend/tests/oro.rs`; the reserve cuts, `/api/v1/reserva/cortes/{id}/lingotes` and `/api/v1/auditoria/ledger/oro`; §10.11 |
-| Companies (personas morales) and their legal representative (migration `0036`) | identification of a legal entity, its representative and its beneficial owners (AML/CFT provisions); no tipping off | 5.3, 5.15, 8.15 | CC5.1, CC6.1 | the company record (RFC, razón social, acta constitutiva, folio mercantil, the representative with their own verified KYC and power of attorney); a verdict by an `OPERADOR` with two-step verification, on the submission reviewed and never on their own company, kept with its operator; a rejection reason the database refuses if it names AML; the beneficial owners are not captured yet (risk 68) | `tests/db/0036_fideicomiso_oro_y_b2b.sql`; `backend/tests/empresa.rs`; §10.12 |
+| Companies (personas morales), their legal representative, their beneficial owners and the people who act for them (migrations `0036` and `0037`) | identification of a legal entity, its representative and its beneficial owners (AML/CFT provisions); no tipping off | 5.3, 5.15, 8.15 | CC5.1, CC6.1, CC6.3 | the company record (RFC, razón social, acta constitutiva, folio mercantil, the representative with their own verified KYC and power of attorney); the beneficial owners with their CURP, ownership, control mechanism and identity document, append-only, at most 100 % declared and at least one to verify; a verdict in the console's Corporate KYC tab by an `OPERADOR` with two-step verification, on the submission reviewed and never on their own company, kept with its operator; a rejection reason the database refuses if it names AML; each person acting for the company limited to their role, every write recorded with the person and the role (`kyc.operaciones_empresa`); documents are typed references, not uploads (risk 68) | `tests/db/0036_fideicomiso_oro_y_b2b.sql`; `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql`; `backend/tests/empresa.rs`; §10.12 |
+| Agreements with clients and the privacy notice (migration `0037`) | the contract's terms disclosed and accepted (fintech provisions); the privacy notice (LFPDPPP) | 5.31, 5.34 | CC2.3, P2.1 | the full text of each version, immutable, with the SHA-256 the database computes; each acceptance with its digest, step-up session, IP and browser, immutable; a deterministic signed PDF sealed with the SHA-256 of its record; demonstration texts refused outside `MODO_DEMO`; operating does not yet require the version in force (risk 72) | `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql`; `backend/tests/contratos.rs`; §10.14 |
 
 The AML/CFT controls themselves (risk matrix, monitoring, UIF reports, four-eyes) are
 documented in `README.md`, "AML/CFT monitoring". The compliance team owns the mapping
@@ -2570,7 +2863,7 @@ to the specific provisions.
 | 20 | The backend's per-IP limits count in each process | with N tasks behind the ALB, an address can make up to N times the quota | the WAF's rate-based rules are global per IP; nginx counts once on a single host | a shared store (for example ElastiCache) if exact global limits are needed in the backend |
 | 21 | RLS keys on a transaction-local setting that the backend writes | SQL injection inside a client transaction could rewrite `sc.cliente_actual` | every query is parameterized (sqlx binds); `sc_cliente` only reads; the policies stop wrong-id and missing-`WHERE` bugs | none planned: per-client database roles do not scale |
 | 22 | Dependency audit exceptions: RUSTSEC-2023-0071 (`rsa`, no fixed version) and RUSTSEC-2026-0459 (`libsqlite3-sys` 0.30.1, fixed in 0.39.0 only with sqlx 0.9); six moderate npm findings in lint tooling (minimatch, GHSA-g3hv-75wg-m249) | none: `rsa` and `libsqlite3-sys` are in Cargo.lock only through sqlx's unused MySQL and SQLite drivers, and the npm findings are in dev-only tooling (below the gate's threshold) | the backend build fails if `rsa` or `libsqlite3-sys` enters the build graph; dev tooling never reaches an image | move to sqlx 0.9, which retires both Rust exceptions (the SQLite one expires on 2027-02-10 at the latest); take the eslint update Dependabot proposes; the `picomatch` exception (GHSA-fc5q-39xc-vjpf) was removed on 2026-11-23, when npm stopped reporting it |
-| 23 | The onboarding agreements are shown as summaries: the full legal texts are not served, and the client gets no signed copy | a client accepts a summary of the account and custody agreement | the version accepted and the time are recorded with the submission's IP and browser; the full privacy notice is available on request (compliance address) | publish the full texts under their version, and a downloadable signed copy (legal, frontend) — **launch blocker** |
+| 23 | **Closed in code by the versioned agreements (migration `0037`, §10.14).** The onboarding agreements were shown as summaries: the full legal texts were not served, and the client got no signed copy | none left in code. Until legal's texts are published, outside `MODO_DEMO` no agreement is listed, and none can be accepted | each version's full text is immutable, with the SHA-256 the database computes; the client reads it in full (the browser checks it against its digest) and accepts it behind step-up, with the IP, the browser and the session recorded; the signed copy is a deterministic PDF sealed with the SHA-256 of its record; demonstration texts are refused outside `MODO_DEMO`; the KYC submission still records the onboarding acceptance (version, time, IP and browser) | legal delivers the full text of each agreement and of the privacy notice, and the schema owner publishes them before launch (§9, §10.14) (legal, operations) |
 | 24 | Clients verified before migration `0017` have no declarations on file (occupation, source of funds, PEP) | their KYC file lacks answers that newer clients give | the AML engine still applies its risk matrix, and an operator can raise a client's risk level | collect the declarations from those clients (compliance, frontend) |
 | 25 | Asset positions are committed in the reserve cut, but no custody attestation of the underlying assets is published. **Closed in code for the allocated gold (migration `0036`)** | a client can prove that their position is included and counted, not that the asset behind it is held | the market trades only with `MODO_DEMO` (simulated prices); each asset root publishes the units owed to clients, and the Reserve tab says inclusion, not backing. The gold is attested: each cut commits the gold accounts in their own tree with the trusts' reserve, and publishes per trust the bars in custody (serial number, refiner, fineness, fine weight, trust folio; never the location) with an inventory hash the browser recomputes, beside the fiduciary's latest attestation; the database keeps the clients' gold within those bars at every COMMIT | publish a custodian attestation per asset and compare it with each root's total before the market trades for real (treasury, backend) — **blocker for live trading**. Gold: sign the trust, register its real bars and each attestation (items 61 and 62, §10.11) |
 | 26 | `kyc.sesiones` keeps every session ever opened (rows are never deleted: they are the audit trail of each sign-in) | the table grows by one row per sign-in | small rows, indexed by client and time; per-request checks read by primary key | a retention policy (for example monthly partitions archived after the legal retention period) once volumes justify it (database, compliance) |
@@ -2600,7 +2893,7 @@ to the specific provisions.
 | 50 | The investor profile gates nothing yet (margin and options, modules 5 and 29, do not exist), so saving it needs no step-up check | when the gates arrive, someone holding a client's open session could change the profile to unlock products | every version is immutable, chained and in the security log with its session, IP and device; the Notification Center announces each one at once in every open tab; only a verified client answers, with their own session; the score and the tier are computed by the database, never sent | require the step-up check (migration `0022`) before saving as soon as the profile gates a product, and a yearly reminder to review it (backend, frontend) |
 | 51 | The suitability methodology `SC-PERFIL-v1` (five questions, fixed points and caps, three tiers) is the engineering team's: compliance has not approved it, and the guidance by asset class is a fixed table | the profile may not meet the documented methodology the CNBV expects of investment services, or may classify differently than compliance would | the methodology is versioned in every row and in every hash; it is one SQL function and one Rust function tested against each other over all 1,024 answer sets; the page never presents the guidance as advice on a specific security | compliance review and sign-off of the questions, points, caps and guidance; a change ships as `SC-PERFIL-v2` beside the old versions (compliance, backend) |
 | 52 | The activity's totals aggregate the client's whole ledger on every request (the page itself seeks by sequence) | read cost grows with an account's history | pages of at most 200 movements through the ledger's (account, sequence) indexes; the totals come from the same snapshot as the page | per-client running totals kept with the ledger, or cached per snapshot (backend, database) |
-| 53 | **Dollar custody and conversion (migration `0030`) run on a simulated rate and have no regulatory sign-off.** An IFPE's operations in foreign currency need Banco de México's authorization and its rules for them; the dollars can only be converted back to pesos (no dollar deposit or withdrawal) | offering it in production without that standing would be a regulatory breach; a stale or wrong rate would price clients unfairly | outside `MODO_DEMO` a simulated rate never quotes (503), so production converts nothing; an oracle rate older than its maximum age stops quoting and `operable` closes it at once; the database fixes every quote's bid and ask from the mid and the spread, converts only the credit the client saw, and keeps Σ dollars = custody at every COMMIT, in the reserve cut and in its own chained ledger; buying dollars is evaluated by AML before any write | legal review and Banco de México's authorization for foreign-currency operations, then a rate feed (Banxico FIX or a liquidity provider) writing `ifpe.tasas_cambio`, daily reconciliation of the dollar custody, and limits per client if the authorization sets them (compliance, operations, backend) |
+| 53 | **The rate feed is closed in code by the price oracle (`OraculoPreciosHttp`, migration `0037`, §10.13); the regulatory sign-off is not.** Dollar custody and conversion (migration `0030`) have no regulatory sign-off. An IFPE's operations in foreign currency need Banco de México's authorization and its rules for them; the dollars can only be converted back to pesos (no dollar deposit or withdrawal) | offering it in production without that standing would be a regulatory breach; a stale or wrong rate would price clients unfairly | outside `MODO_DEMO` a simulated rate never quotes (503); the oracle writes USD/MXN as `ORACULO` through `sc_oraculo` alone, checked in Rust and again in the database (fresh, coherent with the gold quotes within 0.5 %, no jump of more than 10 %); a rate older than its maximum age stops quoting, and `operable` closes it at once; the database fixes every quote's bid and ask from the mid and the spread, converts only the credit the client saw, and keeps Σ dollars = custody at every COMMIT, in the reserve cut and in its own chained ledger; buying dollars is evaluated by AML before any write | legal review and Banco de México's authorization for foreign-currency operations; the relay's market data provider under contract (Banxico FIX or a liquidity provider); daily reconciliation of the dollar custody, and limits per client if the authorization sets them (compliance, operations, treasury) |
 | 54 | The corporate calendar's market events are a catalog the operations team keeps by hand; the seed is sample dates relative to the migration (two quarters at most) and outside `MODO_DEMO` only assets with a real price show | an outdated catalog shows a client no upcoming date, or a date the issuer has moved | every issuer date says Confirmed or Estimated; the clients' own fixed-term maturities are projected from their contracts and never go stale; the table is read-only for every application role | an issuer and Banxico feed (auction calendar, earnings dates, dividends and coupons with record and ex-dates) behind the oracle (operations, backend) |
 | 55 | Conversions are not in the Tax Center: the gain or loss on dollars held (Mexican tax on foreign-exchange gains) is neither computed nor exported | a client's annual return or constancia misses the FX result of their conversions | every conversion keeps the exact rate, the mid and the spread cost, immutable and chained, so the computation can be added from the record | FX gain and loss per conversion (average cost of the dollars held) in the Tax Center and its CSV export, after tax review (tax, backend) |
 | 56 | **Closed by migration `0033`.** The database's rule for the texts a client reads (`ifpe.nota_neutral`) missed words the console refused | none left: the database and the console refuse the same words | the rule now has the console's whole list (laundering, illicit funds, terrorism, sanctions, OFAC and the blocked persons list, monitoring, restrictions, in Spanish and English) for clarification notes and operators' KYC reasons; before enforcing it, the migration audited the texts clients already read (zero failing in every database here; on production it stops and names them, §6.1) and re-checks every stored note; the console uses one list, the database's (`TIPPING_OFF_TERMS`, `frontend/src/lib/operations.ts`) | add a word to both together: a migration and the console (backend, compliance) |
@@ -2608,16 +2901,18 @@ to the specific provisions.
 | 58 | **Closed by migration `0035`** where the bank reports the beneficiary's RFC or CURP. The bank's confirmation compared names only, so a CLABE held by someone with exactly the client's name linked | a namesake still links when the receiving bank reports no RFC or CURP (`ND`), or only a generic SAT RFC; a bank that reports the holder differently (abbreviated, a surname missing) fails the match, and the client cannot link that account | a reported RFC or CURP must be the client's (CURP, RFC, or RFC without homoclave), in the database and in the backend, which must agree; otherwise `RECHAZADA_TITULAR` (a namesake) or `FALLIDA` (a malformed value, quarantined); plus the name rule, the CLABE active for no other client, at most 5 verifications a day in the security log, and withdrawals only after the client's own step-up (§6.3) | ask STP which banks report the RFC or CURP on the CEP; a reviewed path for a holder that differs only in format (compliance, backend) |
 | 59 | The operating account that pays the cents is outside the client ledger: its balance, the participant's fees and the returned cents are reconciled by the treasury, not by the database | an empty account makes every verification fail; a cent nobody reconciles goes unnoticed | one row per cent in `ifpe.verificaciones_clabe` (tracking key, date, result) to reconcile against the participant's statement; at most 5 cents per client a day; a returned cent comes back to the account (§6.2) | an alert on the account's balance and a monthly reconciliation in the treasury's routine (treasury) |
 | 60 | STP's notifications and each cent's CEP reach the backend through a relay the institution runs: STP does not sign its notifications with HMAC, and `consultaOrden` documents no CEP | while the relay is down, deposits are not credited and cents are not verified; the relay holds the webhook secret; it translates STP's notifications into this backend's contract (§10.9), which no STP document fixes: `causaDevolucion`, for one, is not in STP's SDK, so it is accepted as a number or as numeric text | outbound orders are followed by `consultaOrden` without the relay; every webhook is signed, time-limited, idempotent and allowlisted; a verification without its CEP fails after `SPEI_VERIFICACION_ESPERA_HORAS` and the client tries again; a malformed notification is quarantined (§10.9) | build the relay with STP's notification contract, certify it with the gateway, alert on its lag, and reconcile deposits daily against STP's statement (operations, backend) |
-| 61 | **Allocated gold (migration `0036`) runs on a simulated price: no XAU/MXN feed is integrated** | offering it with a stale or wrong price would price clients unfairly | outside `MODO_DEMO` a simulated price never quotes (503 `ORO_NO_DISPONIBLE`), so production converts nothing; an `ORACULO` price older than its maximum age stops quoting; `operable` halts it at once, quotes already issued included; the database fixes every quote's bid and ask from the mid and the spread, and converts only the credit the client saw, to the microgram and the cent | a feed (a liquidity provider or a published fixing) writing `ORACULO` prices through a role of its own, limited to `ifpe.precios_oro`, with an alert on its freshness (backend, treasury) — **blocker for offering gold** |
+| 61 | **Closed in code by the price oracle (`OraculoPreciosHttp`, role `sc_oraculo`, migration `0037`, §10.13).** Allocated gold (migration `0036`) ran on a simulated price: no XAU/MXN feed was integrated | none left in code. Until the relay is in service, outside `MODO_DEMO` gold does not quote (503 `ORO_NO_DISPONIBLE`) | the oracle polls the institution's relay over HTTPS with an API key, checks each observation in Rust and again in the database (fresh, at most 5 s in the future, newer than the last, the three quotes coherent within 0.5 %, no jump of more than 10 % against a price in force) and writes it through `sc_oraculo`, which can insert observations and nothing else; the database derives the price per gram; a price older than its maximum age stops quoting, `operable` halts it at once, and an ERROR alert repeats while no fresh price arrives; the observations are an immutable history | before gold is offered: the relay in service with its market data provider under contract (a liquidity provider or a published fixing), `ORACULO_*` configured and the alert paged (§9) (operations, treasury) |
 | 62 | Trusts, bars and the fiduciary's attestations are registered by the schema owner through the DBA path, with no console screen; the only trust today is the demo one (`MODO_DEMO`), whose bars do not exist; neither the product nor its structure has had a legal review | without a signed trust there is no real backing, yet the Vault's gold card already describes the trust; a mistyped bar or attestation stays in the record (rows cannot be edited; a bar can only be taken out) | every row is checked (format, fineness, weight, one serial per refiner) and immutable; the database keeps the clients' gold within the bars in custody at every COMMIT and refuses to take out a bar that backs it; each cut publishes the bars and the inventory hash; demo trusts are ignored outside `MODO_DEMO` and marked `DEMOSTRACION` in the inventory; §10.11 asks for a ticket and a second approver | a legal review (whether the institution may offer allocated gold, and a trust that keeps the bars outside its balance sheet and estate), the signed trust, a console screen with four-eyes for bars and attestations, and a reconciliation with the fiduciary's inventory at each attestation (legal, treasury, backend, frontend) — **blocker for offering gold** |
 | 63 | An operation uses one trust: a purchase goes to the first active trust with free gold, a sale or a fee comes from the first with enough of its clients' gold | with several trusts, a sale larger than any one trust's clients' gold is refused (503 `ORO_NO_DISPONIBLE`) even when the sum covers it | one trust is expected at launch; the refusal moves nothing and is logged (`ningún fideicomiso tiene el oro de la operación`) | split an operation across trusts, or rebalance the clients' gold between trusts with the fiduciary (backend, treasury) |
 | 64 | No physical delivery: neither the API nor a console deposits or redeems bars for a client; the ledger's `DEPOSITO_ORO` and `RETIRO_ORO` are reserved to the schema owner and have no AML evaluation | a client can sell their gold or transfer it to another client, but cannot take the metal | the API's role cannot write them (`tx_oro_sin_fisicos`), and §10.11 forbids using them for clients | design delivery with the vault operator: minimum weights, fees, logistics, the withdrawal's KYC and AML evaluation, and its tax lot (product, compliance, backend) |
 | 65 | The gold's tax lots give the nominal result only: the weighted-average cost and the gain or loss of each disposition, with no inflation adjustment (INPC), no withholding and no CFDI | a client's annual return may need figures the platform does not compute; if the law requires the institution to withhold on, or report, an individual's disposition, it is not done | triggers write the lots from the ledger, and they add up to each gold account at COMMIT; the Tax Center, the CSV and the Constancia show the nominal figures and say they are not a tax determination | tax counsel's opinion on the gold's treatment (the real gain with the INPC, and any withholding, report or CFDI the institution owes), then compute it (tax, backend) |
 | 66 | The custody fee (40 bp a year, Actual/365 on each day's closing balance, charged monthly in gold) is a commercial parameter; a vault that cannot be debited waits, and what the balance no longer covers is waived | a frozen vault's months are charged when it is released; waived fees are revenue lost | the database computes each month from the ledger and accepts no other amount; every month is recorded, even at zero, with the rate, the fee, what was charged and what was waived; a new rate is a new version from the first day of a month | the business approves the rate and its disclosure in the contract; a report of waived fees for the treasury (business, backend) |
-| 67 | Treasury roles (`ADMIN_TESORERIA`, `OPERADOR_PAGOS`, `AUDITOR_EXTERNO`) record a delegation that each person accepts, but nobody acts for a company from their own sign-in | a company shares one set of credentials among the people who operate it, and the platform cannot tell which of them acted | the company's sign-in has its own two-step verification, passkeys and step-up; every role granted, accepted, declined or revoked is kept with who and when; the legal representative's role cannot be revoked from the company's session | acting-for sessions: the person's own sign-in on the company's vault, with the role's permissions and limits and four-eyes for payments (backend, frontend, compliance) |
-| 68 | The company record has no beneficial owners and no documents (the deed and the power of attorney are typed, not uploaded); the KYC desk rules through the API, with no console screen; a verified record cannot change, so a new legal representative or new company data has no route | the beneficial owners the AML provisions ask for are kept outside the platform; a change of representative needs a process the platform lacks | the record is validated (a 12-character RFC with its check digit, dates, deed numbers); a verdict needs the representative's acceptance and verified KYC, keeps its operator, and never comes from the company's own operator; the rejection reason passes `ifpe.nota_neutral` | beneficial owners and document uploads in the record, a console screen for the desk, and a route to change the representative or the data with a new review (compliance, backend, frontend) |
+| 67 | **Partly closed by acting for a company (migration `0037`).** A person with a role acts for the company from their own sign-in, with the role's permissions and a payments operator's limits, but a payment needs no second person | one person can still move money up to their limits alone; the company's own sign-in keeps every right; while acting, opening a SPEI clarification or marking notifications as read is refused (403) | the route layer admits only the routes used for a company, per role, and only for an active role in a company that can operate; read-only roles run read-only transactions; the database checks the role on every ledger movement and administrative write, counts the limits per operation and per Mexico City day, and records each write with its person and role in `kyc.operaciones_empresa`; the company's sign-in has its own two-step verification, passkeys and step-up | four-eyes for payments above a threshold the company sets, a way to restrict the company's own sign-in once its roles are in place, and clarifications opened while acting, with the person recorded (backend, frontend, compliance) |
+| 68 | **Partly closed by the beneficial owners and the console's Corporate KYC tab (migration `0037`).** The record has no documents (the deed, the power of attorney and each owner's identity document are typed references, not uploads), and a verified record cannot change, so a new legal representative or new company data has no route | the desk checks the documents outside the platform; a change of representative needs a process the platform lacks | the record is validated (a 12-character RFC with its check digit, dates, deed numbers); the beneficial owners are captured with their CURP, ownership, control mechanism and identity document, append-only, at most 100 % declared, with at least one to verify and to stay verified; the desk works in the console, where a verdict needs the representative's acceptance and verified KYC and a beneficial owner, keeps its operator, and never comes from the company's own operator; the rejection reason passes `ifpe.nota_neutral`; companies verified before `0037` declare their owners afterwards (§6.5) | document uploads in the record, and a route to change the representative or the data with a new review (compliance, backend, frontend) |
 | 69 | The AML engine screens gold as pesos: a purchase is the `COMPRA_ORO` channel, a transfer between clients `ORO_ENVIADO` and `ORO_RECIBIDO` (entity `ORO`), valued at the mid | the rules for precious metals under the LFPIORPI, and any threshold or notice they set, are not applied | gold enters the structuring bands, the rapid pass-through (R11), the circular flows (R25) and the batch monitor like pesos; both sides of a transfer are evaluated and covered at COMMIT; a frozen client cannot debit gold | compliance's analysis of the LFPIORPI and the IFPE provisions for gold, then their rules and thresholds in the engine (compliance, backend) |
 | 70 | The rebrand removed "bank" from the client-facing texts, the metadata and the PDFs, but LIC art. 105 also reserves other terms (such as *crédito*, *ahorro* or *fiduciario*), and their equivalents in any language, to authorized institutions, with exceptions | a name or text that uses a reserved term without authorization could breach the law | the platform calls itself a custody vault and treasury (*Bóveda de Custodia Patrimonial y Tesorería*); the smoke test checks the landing and its metadata, and a PDF test each page, for that descriptor and no bank wording; references to the client's own bank stay | legal review of the name, the domain, the texts and the PDFs against the article and its exceptions before launch (legal, frontend) |
+| 71 | The price relay is the institution's component and is not in this repository: the oracle defines its contract (§10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider, build the relay with a second source to compare against, and monitor it (operations, treasury, backend) |
+| 72 | Accepting the agreements in force is recorded, but operating does not require it: a client who has not accepted a new version keeps operating | a client could operate under a version they did not accept | the KYC submission still records the onboarding acceptance; each new acceptance is immutable, with its digest, session, IP and browser; the Agreements page shows each version to accept | legal decides which agreements gate which operations, and the backend enforces it (legal, backend) |
 
 ---
 
@@ -2641,6 +2936,10 @@ to the specific provisions.
   `STP_WEBHOOK_SECRETO_FILE`), explained in §10.9 (`enable_stp` on AWS).
 - **Transactional email:** `CORREO_API_URL`, `CORREO_API_KEY_FILE` and
   `CORREO_REMITENTE`, explained in §10.10 (`enable_email_provider` on AWS).
+- **The price oracle (gold and the dollar):** `ORACULO_PRECIOS_URL`,
+  `ORACULO_PRECIOS_API_KEY_FILE` and `ORACULO_MAX_ANTIGUEDAD_SEG`, explained in §10.13
+  (`enable_price_oracle` on AWS, `deploy/compose.env` and
+  `secrets/price_oracle_api_key` on a single host).
 - **Allocated gold's custody fee:** `CUSTODIA_ORO_INTERVALO_SEG`, the seconds between
   the worker's passes (3600 by default; 0 turns it off), explained in §10.11
   (`app_environment` on AWS, `deploy/compose.env` on a single host). The price, the
@@ -3868,6 +4167,85 @@ frontend's gold, reserve, verification and treasury screens; branch
 
   The stack runs with `MODO_DEMO`, so it exercises the simulated price and the demo
   trust; `tests/oro.rs` covers the production rules.
+
+**Acting for a company by role, beneficial owners, the price oracle and the agreements**
+(migration `0037`, `backend/src/oraculo.rs`, `backend/src/routes/actuacion.rs`,
+`backend/src/kyc/controladores.rs`, `backend/src/kyc/contratos.rs`, the console's Corporate
+KYC tab and the verify, treasury and agreements pages; branch
+`feat/b2b-rbac-oracle-contracts`, milestone 3):
+
+- **Database:** every SQL suite passes on its own fresh database with all migrations
+  (32 suites), the new `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql` (126 assertions)
+  included. Its seven sections cover:
+  - the oracle: a fresh observation applied as `ORACULO`, with the price per gram
+    derived; observations from the future, stale, repeated, older than the last,
+    incoherent or jumping more than 10 % refused; quotes on a stale price refused;
+    the history immutable; `sc_oraculo` unable to write a price directly or read a
+    client;
+  - the beneficial owners: no verification without one; a Mexican national without a
+    CURP, more than 100 %, a duplicate CURP and a registrant without their step-up
+    session refused; removals recorded, and the last one of a verified company kept;
+  - the limits: only on `OPERADOR_PAGOS`, consistent, and never changed;
+  - acting for the company: the auditor, a person without a role and an operator
+    without limits move nothing; an operator within their limit per operation and per
+    day, an admin without limits; credits need a role too; the gold and dollar ledgers
+    guarded the same way; every write in `kyc.operaciones_empresa`, immutable;
+  - the administrator's writes: only an admin grants and revokes roles, registers and
+    removes beneficial owners and accepts an agreement for the company, from their own
+    session;
+  - the agreements: the SHA-256 computed by the database, versions in order, published
+    only by the schema owner and immutable; an acceptance only of the version in force,
+    with its digest and a step-up session, once; demonstration texts refused without the
+    simulated provider;
+  - RLS on the four client tables, and the application login's membership of
+    `sc_oraculo`.
+- **Backend:** rustfmt and clippy `--all-targets -D warnings` clean. 735 tests passed, 0
+  failed (718 before): 328 unit tests in `src/` and 407 integration tests in 42 binaries.
+  New:
+  - `tests/oraculo.rs` (2 tests): outside `MODO_DEMO`, simulated prices do not quote;
+    the relay's observation published (the gram and the dollar derived), a repeat from
+    another task not duplicated, a price older than `ORACULO_MAX_ANTIGUEDAD_SEG` not
+    quoted while the dollar still is, the next observation restoring it; a relay that
+    fails or lies writes nothing, and the jump guard holds;
+  - `tests/contratos.rs` (2 tests): the five texts with their SHA-256, the acceptance
+    behind step-up (only the version in force, with its digest), the signed agreements,
+    the PDF's identical bytes and seal, another client's agreement not found; outside
+    `MODO_DEMO`, the demonstration texts neither listed nor accepted, and a text the
+    schema owner publishes accepted;
+  - `tests/empresa.rs` (5 tests): the beneficial owners, and each role acting for the
+    company with its own permissions: every read route served to the auditor in
+    read-only transactions, gold counted against an operator's limits, the delegated
+    log, an agreement accepted by the admin;
+  - `tests/https.rs`: the oracle adapter against a local TLS server (a GET with the
+    Bearer key and no body, and a relay answering 503).
+  - `cargo audit` (cargo-audit 0.22.2 with `backend/.cargo/audit.toml`): 323 crates
+    against 1,673 advisories, nothing beyond the two exceptions; the same allowed
+    warning (`chrono`, RUSTSEC-2026-0543).
+- **Frontend:** lint and typecheck clean, 576 unit tests passed (564 before), among them
+  `lib/acting-for` (its route table compared with the Rust file, and the header on every
+  signed-in call but the person's own session), `lib/beneficial-owners` and `lib/legal`;
+  `next build` succeeded, `/dashboard/agreements` included.
+- **Infrastructure:** `terraform fmt` and `validate` (1.16.7, with the lock file's
+  providers) pass with `enable_price_oracle`; `docker compose config` renders the
+  `ORACULO_*` settings and the `price_oracle_api_key` secret.
+- **End to end** (`aml-stack.sh`, fresh databases; Playwright 1.63.0 here, where CI pins
+  1.56.1): `smoke.mjs` 576 checks, then `aml.mjs` 216 checks on a stack of its own,
+  passed with only the deliberate refusals in the console. New:
+  - smoke: the company declares its beneficial owner behind step-up before the desk
+    verifies it; Treasury shows the owners and the delegated activity; the
+    representative operates as the company under its banner, reads an agreement's full
+    text checked against its SHA-256 in the browser, accepts it behind step-up and
+    downloads the signed PDF; every one of that tab's 26 API calls carries
+    `X-Empresa-Id` but the person's own session and the public texts;
+  - AML: a company filed through the API (its beneficial owner refused without step-up,
+    then registered) appears in the console's Corporate KYC tab with its razón social,
+    RFC and owners; its case shows the deed, the folio mercantil and the owner, with no
+    AML wording; the operator verifies it, and the company's record and account read
+    verified.
+
+  The stack runs with `MODO_DEMO`, so the agreements are the demonstration texts and the
+  prices are simulated; `tests/oraculo.rs` and `tests/contratos.rs` cover the production
+  rules.
 
 **SPEI tracker and clarifications** (migrations `0025` and `0026`,
 `/api/v1/wealth/spei/transfers`, `/api/v1/wealth/spei/disputes`, the SPEI
