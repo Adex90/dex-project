@@ -143,6 +143,27 @@ enum Modo {
     EscrituraInstantanea,
 }
 
+/// Una persona que actúa por una persona moral en esta petición (0037,
+/// `routes::actuacion`): cada transacción que se abre dentro de su alcance
+/// lleva a la persona en `sc.actor_empresa` (la base de datos exige con ella
+/// su papel y sus límites en cada escritura) y, en una ruta de solo lectura,
+/// es READ ONLY.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Actuacion {
+    pub persona_id: Uuid,
+    pub solo_lectura: bool,
+}
+
+tokio::task_local! {
+    /// El alcance de [`Actuacion`]: lo abre la capa de la ruta alrededor del handler.
+    pub static ACTUACION: Actuacion;
+}
+
+/// La actuación en curso en esta tarea, si la hay.
+pub fn actuacion() -> Option<Actuacion> {
+    ACTUACION.try_with(|a| *a).ok()
+}
+
 /// Transacción READ COMMITTED de lectura/escritura con el rol indicado.
 pub async fn begin(pool: &PgPool, rol: Rol) -> Result<Tx, sqlx::Error> {
     begin_con(pool, rol, Modo::Escritura).await
@@ -203,18 +224,28 @@ pub async fn begin_instantanea(pool: &PgPool, rol: Rol) -> Result<Tx, sqlx::Erro
 }
 
 async fn begin_con(pool: &PgPool, rol: Rol, modo: Modo) -> Result<Tx, sqlx::Error> {
+    let actuacion = actuacion();
+    let solo_lectura = actuacion.is_some_and(|a| a.solo_lectura);
     let mut tx = pool.begin().await?;
     // SET TRANSACTION debe preceder a cualquier consulta de la transacción.
-    let caracteristicas = match modo {
-        Modo::Escritura => None,
-        Modo::Lectura => Some("SET TRANSACTION READ ONLY"),
-        Modo::LecturaInstantanea => Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"),
-        Modo::EscrituraInstantanea => Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"),
+    let caracteristicas = match (modo, solo_lectura) {
+        (Modo::Escritura, false) => None,
+        (Modo::Escritura, true) | (Modo::Lectura, _) => Some("SET TRANSACTION READ ONLY"),
+        (Modo::LecturaInstantanea, _) | (Modo::EscrituraInstantanea, true) => {
+            Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        }
+        (Modo::EscrituraInstantanea, false) => Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"),
     };
     if let Some(sql) = caracteristicas {
         (&mut *tx).execute(sql).await?;
     }
     (&mut *tx).execute(rol.set_local()).await?;
+    if let Some(a) = actuacion {
+        sqlx::query("SELECT set_config('sc.actor_empresa', $1, true)")
+            .bind(a.persona_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+    }
     Ok(tx)
 }
 

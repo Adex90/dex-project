@@ -123,6 +123,7 @@
 //! | GET  | `/api/v1/aml/relevantes` | cumplimiento / auditor: registro trimestral de operaciones relevantes |
 //! | GET  | `/api/v1/aml/bitacora/verificacion` | cumplimiento / auditor: verifica hashes y sellos de la bitácora PLD |
 
+pub mod actuacion;
 mod aml;
 mod auth;
 mod boveda;
@@ -131,6 +132,7 @@ mod empresa;
 mod extraccion;
 mod ifpe;
 mod kyc;
+mod legal;
 pub mod limites;
 mod mercado;
 mod operaciones;
@@ -165,7 +167,8 @@ pub fn router(estado: AppState) -> Router {
         Ok(origen) => CorsLayer::new()
             .allow_origin(origen)
             .allow_methods([Method::GET, Method::POST])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            // X-Empresa-Id: actuar por una persona moral (0037, `actuacion`).
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, actuacion::CABECERA])
             // Las descargas (CSV y PDF): el nombre del archivo y el resumen
             // SHA-256 del documento que dibuja el PDF.
             .expose_headers([
@@ -192,7 +195,11 @@ pub fn router(estado: AppState) -> Router {
         .merge(patrimonio::rutas())
         .merge(divisas::rutas())
         .merge(oro::rutas())
-        .merge(empresa::rutas());
+        .merge(empresa::rutas())
+        .merge(legal::rutas())
+        // Actuar por una persona moral (0037): con `X-Empresa-Id`, solo las
+        // rutas de su lista, con el papel de la persona en la empresa.
+        .route_layer(middleware::from_fn_with_state(estado.clone(), actuacion::capa));
     let api = limites::aplicar(api, &por_ip.api)
         .merge(limites::aplicar(spei::webhooks().merge(kyc::webhooks()), &por_ip.webhook));
 

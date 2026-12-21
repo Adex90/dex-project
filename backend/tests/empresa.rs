@@ -19,6 +19,7 @@ use synthetic_capital::{bootstrap, config::Config, kyc::rfc, models::kyc::RolUsu
 use uuid::Uuid;
 
 const EXPEDIENTE: &str = "/api/v1/kyc/empresa";
+const BENEFICIARIOS: &str = "/api/v1/kyc/empresa/beneficiarios-controladores";
 const USUARIOS: &str = "/api/v1/empresa/usuarios";
 const MESA: &str = "/api/v1/operaciones/kyc/empresas";
 const PALABRAS_VEDADAS: [&str; 11] = [
@@ -145,8 +146,17 @@ impl Api {
         self.post(op, &format!("{MESA}/{empresa}"), d).await
     }
 
+    /// La empresa declara a un beneficiario controlador (con verificación reforzada).
+    async fn declarar(&self, token: &str, cuerpo: Value) -> Value {
+        verificar_de_nuevo(&self.app, token).await;
+        let (s, v) = self.post(token, BENEFICIARIOS, cuerpo).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        v
+    }
+
     /// Una empresa verificada por el camino completo: registro, expediente con
-    /// `representante` (persona física verificada), aceptación y dictamen.
+    /// `representante` (persona física verificada), aceptación, su beneficiario
+    /// controlador (0037) y dictamen.
     async fn empresa_verificada(&self, op: &str, email: &str, rfc: &str, constitucion: &str, rep: &Rep) -> Empresa {
         let e = self.registrar_empresa(email, None).await;
         let (s, v) = self.post(&e.token, EXPEDIENTE, expediente(rfc, constitucion, &rep.email)).await;
@@ -154,6 +164,9 @@ impl Api {
         let papel = self.papel_en(&rep.token, e.id).await;
         let (s, v) = self.responder(&rep.token, &papel, "aceptar").await;
         assert_eq!(s, StatusCode::OK, "{v}");
+        // Desde otra sesión de la empresa: la suya sigue sin verificación reforzada.
+        let otra = self.token(e.id).await;
+        self.declarar(&otra, beneficiario("Socia Mayoritaria Prueba", Some(curp("PUSM800101MDFRCC0")), "100")).await;
         let (s, v) = self.dictaminar(op, e.id, "VERIFICADA", None).await;
         assert_eq!(s, StatusCode::OK, "{v}");
         e
@@ -183,6 +196,27 @@ async fn persona(api: &Api, pool: &PgPool, cfg: &Config, nombre: &str) -> Rep {
 
 fn rfc_moral(base: &str) -> String {
     format!("{base}{}", rfc::digito_verificador(base).unwrap())
+}
+
+/// Una CURP con su dígito verificador.
+fn curp(base: &str) -> String {
+    format!("{base}{}", synthetic_capital::kyc::curp::digito_verificador(base).unwrap())
+}
+
+/// Un beneficiario controlador por propiedad: mexicano con su CURP o, sin
+/// ella, extranjero con pasaporte.
+fn beneficiario(nombre: &str, curp: Option<String>, porcentaje: &str) -> Value {
+    let mexicano = curp.is_some();
+    json!({
+        "nombre_completo": nombre,
+        "curp": curp,
+        "nacionalidad": if mexicano { "MX" } else { "US" },
+        "tipo_participacion": "DIRECTA",
+        "porcentaje_participacion": porcentaje,
+        "mecanismo_control": "PROPIEDAD",
+        "documento_tipo": if mexicano { "INE" } else { "PASAPORTE" },
+        "documento_numero": format!("DOC-{}", nombre.len() * 7919),
+    })
 }
 
 fn expediente(rfc: &str, constitucion: &str, representante: &str) -> Value {
@@ -425,6 +459,27 @@ async fn la_empresa_se_da_de_alta_y_la_mesa_de_kyc_la_verifica(pool: PgPool) {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!((&v["expediente"]["estado"], &v["expediente"]["motivo_rechazo"]), (&json!("EN_REVISION"), &Value::Null));
 
+    // Sin beneficiarios controladores, la mesa no verifica (0037); la empresa los declara.
+    let (s, v) = api.dictaminar(&op, id, "VERIFICADA", None).await;
+    assert_eq!(
+        (s, &v["error"]["codigo"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("BENEFICIARIOS_REQUERIDOS")),
+        "{v}"
+    );
+    let pendientes = api.get(&op, &format!("{MESA}/pendientes")).await;
+    assert_eq!(pendientes[0]["beneficiarios_vigentes"], 0, "{pendientes}");
+    api.declarar(t, beneficiario("Rosa Prueba Socia", Some(curp("PUSR800101MDFRCS0")), "60")).await;
+    api.declarar(t, beneficiario("John Prueba Partner", None, "40")).await;
+    let caso = api.get(&op, &format!("{MESA}/{id}")).await;
+    assert_eq!(
+        (
+            caso["beneficiarios_controladores"]["vigentes"].as_array().map(Vec::len),
+            &caso["beneficiarios_controladores"]["participacion_vigente"]
+        ),
+        (Some(2), &json!("100.00")),
+        "{caso}"
+    );
+
     // Verificada: la cuenta de la empresa queda VERIFICADO con su identidad comprobada.
     let (s, v) = api.dictaminar(&op, id, "VERIFICADA", None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -503,12 +558,25 @@ async fn la_empresa_delega_su_tesoreria(pool: PgPool) {
     assert_eq!(s, StatusCode::CREATED, "{v}");
     verificar_de_nuevo(&api.app, &pendiente.token).await;
     let (s, c) = api
-        .rechazo(&pendiente.token, "POST", USUARIOS, Some(json!({ "email": ana.email, "rol": "OPERADOR_PAGOS" })))
+        .rechazo(
+            &pendiente.token,
+            "POST",
+            USUARIOS,
+            Some(json!({ "email": ana.email, "rol": "OPERADOR_PAGOS", "limite_operacion": "100", "limite_diario": "100" })),
+        )
         .await;
     assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "EMPRESA_NO_VERIFICADA"));
 
     let e = api.empresa_verificada(&op, "tesoreria@dorado.mx", &rfc_moral("DCO150302AB"), "2015-03-02", &rosa).await;
-    let otorgar = |email: &str, rol: &str| json!({ "email": email, "rol": rol });
+    // Un OPERADOR_PAGOS lleva sus límites (0037).
+    let otorgar = |email: &str, rol: &str| {
+        let mut v = json!({ "email": email, "rol": rol });
+        if rol == "OPERADOR_PAGOS" {
+            v["limite_operacion"] = json!("50000.00");
+            v["limite_diario"] = json!("100000.00");
+        }
+        v
+    };
 
     // Delegar pide verificación reforzada (0022), antes de tocar nada.
     let (s, c) = api.rechazo(&e.token, "POST", USUARIOS, Some(otorgar(&ana.email, "OPERADOR_PAGOS"))).await;
@@ -703,5 +771,374 @@ async fn el_representante_legal_de_la_empresa(pool: PgPool) {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["advertencias"].as_array().unwrap().len(), 1, "{v}");
 
+    api.sin_avisos();
+}
+
+// -----------------------------------------------------------------------------
+// 0037: beneficiarios controladores y actuar por la empresa
+// -----------------------------------------------------------------------------
+
+/// Los beneficiarios controladores de la empresa: con verificación reforzada,
+/// CURP para los mexicanos, la participación vigente en 100 % o menos, sin
+/// repetir a nadie; solo altas y bajas; verificada, la empresa conserva al
+/// menos uno. Una persona física no tiene beneficiarios controladores.
+#[sqlx::test(migrations = "../migrations")]
+async fn la_empresa_declara_a_sus_beneficiarios_controladores(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let op = api.operador(&pool).await;
+    let rosa = persona(&api, &pool, &cfg, "Rosa").await;
+    let e = api.registrar_empresa("tesoreria@dorado.mx", None).await;
+
+    // Antes del expediente, no hay a quién declarar.
+    verificar_de_nuevo(&api.app, &e.token).await;
+    let socia = beneficiario("Rosa Prueba Socia", Some(curp("PUSR800101MDFRCS0")), "60");
+    let (s, c) = api.rechazo(&e.token, "POST", BENEFICIARIOS, Some(socia.clone())).await;
+    assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "EMPRESA_SIN_EXPEDIENTE"));
+    let (s, v) = api.post(&e.token, EXPEDIENTE, expediente(&rfc_moral("DCO150302AB"), "2015-03-02", &rosa.email)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+
+    // Declarar pide verificación reforzada (la de una sesión nueva no está abierta).
+    let otra = api.token(e.id).await;
+    let (s, c) = api.rechazo(&otra, "POST", BENEFICIARIOS, Some(socia.clone())).await;
+    assert_eq!((s, c.as_str()), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO"));
+
+    // Lo que la tabla no admite, antes de tocar nada.
+    let mut sin_curp = socia.clone();
+    sin_curp["curp"] = Value::Null;
+    let mut curp_mala = socia.clone();
+    curp_mala["curp"] = json!("PUSR800101MDFRCS01");
+    let mut propiedad_cero = socia.clone();
+    propiedad_cero["porcentaje_participacion"] = json!("0");
+    let mut otro_sin_describir = socia.clone();
+    otro_sin_describir["mecanismo_control"] = json!("OTRO");
+    for (caso, cuerpo) in [
+        ("mexicana sin CURP", sin_curp),
+        ("CURP con otro dígito", curp_mala),
+        ("propiedad en cero", propiedad_cero),
+        ("otro mecanismo sin describir", otro_sin_describir),
+    ] {
+        let (s, v) = api.post(&e.token, BENEFICIARIOS, cuerpo).await;
+        assert_eq!((s, &v["error"]["codigo"]), (StatusCode::BAD_REQUEST, &json!("VALIDACION")), "{caso}: {v}");
+        assert!(!v.to_string().contains("PUSR800101"), "el error no repite la CURP: {v}");
+    }
+
+    let r = api.declarar(&e.token, socia.clone()).await;
+    assert_eq!(
+        (&r["porcentaje_participacion"], &r["registrado_por"]["tipo"], &r["baja"]),
+        (&json!("60.00"), &json!("EMPRESA"), &Value::Null),
+        "{r}"
+    );
+    let (s, c) = api.rechazo(&e.token, "POST", BENEFICIARIOS, Some(socia.clone())).await;
+    assert_eq!((s, c.as_str()), (StatusCode::CONFLICT, "BENEFICIARIO_DUPLICADO"));
+    let (s, c) =
+        api.rechazo(&e.token, "POST", BENEFICIARIOS, Some(beneficiario("John Prueba Partner", None, "40.01"))).await;
+    assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "BENEFICIARIOS_PORCENTAJE"));
+    let partner = api.declarar(&e.token, beneficiario("John Prueba Partner", None, "40")).await;
+    let mut consejero = beneficiario("Víctor Prueba Consejero", Some(curp("PUCV750505HDFRNC0")), "0");
+    consejero["mecanismo_control"] = json!("DESIGNACION_ADMINISTRACION");
+    let consejero = api.declarar(&e.token, consejero).await;
+
+    let v = api.get(&e.token, BENEFICIARIOS).await;
+    assert_eq!(
+        (v["vigentes"].as_array().map(Vec::len), &v["participacion_vigente"], &v["estado_empresa"]),
+        (Some(3), &json!("100.00"), &json!("EN_REVISION")),
+        "{v}"
+    );
+
+    // Una baja, con su motivo; dos veces, no; un beneficiario de otra empresa no existe.
+    let baja = |b: &Value| format!("{BENEFICIARIOS}/{}/baja", b["id"].as_str().unwrap());
+    let (s, b) = api.post(&e.token, &baja(&consejero), json!({ "motivo": "Dejó el consejo de administración" })).await;
+    assert_eq!((s, &b["baja"]["motivo"]), (StatusCode::OK, &json!("Dejó el consejo de administración")), "{b}");
+    let (s, c) = api.rechazo(&e.token, "POST", &baja(&consejero), Some(json!({ "motivo": "Otra vez" }))).await;
+    assert_eq!((s, c.as_str()), (StatusCode::CONFLICT, "BENEFICIARIO_DADO_DE_BAJA"));
+    let otra_empresa = api.registrar_empresa("finanzas@plata.mx", None).await;
+    let (s, v) = api
+        .post(&otra_empresa.token, EXPEDIENTE, expediente(&rfc_moral("PLA200115XY"), "2020-01-15", &rosa.email))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    verificar_de_nuevo(&api.app, &otra_empresa.token).await;
+    let (s, _) = api.rechazo(&otra_empresa.token, "POST", &baja(&partner), Some(json!({ "motivo": "Ajeno" }))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Verificada (con su representante y sus beneficiarios), conserva al menos uno.
+    let papel = api.papel_en(&rosa.token, e.id).await;
+    assert_eq!(api.responder(&rosa.token, &papel, "aceptar").await.0, StatusCode::OK);
+    let (s, v) = api.dictaminar(&op, e.id, "VERIFICADA", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let socia_id = r["id"].clone();
+    let (s, _) = api.post(&e.token, &baja(&partner), json!({ "motivo": "Vendió su participación" })).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, c) = api
+        .rechazo(&e.token, "POST", &baja(&json!({ "id": socia_id })), Some(json!({ "motivo": "Vendió todo" })))
+        .await;
+    assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "BENEFICIARIOS_REQUERIDOS"));
+    let v = api.get(&e.token, BENEFICIARIOS).await;
+    assert_eq!((v["vigentes"].as_array().map(Vec::len), v["bajas"].as_array().map(Vec::len)), (Some(1), Some(2)));
+
+    // Una persona física no tiene beneficiarios controladores.
+    let (s, c) = api.rechazo(&rosa.token, "GET", BENEFICIARIOS, None).await;
+    assert_eq!((s, c.as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "EMPRESA_SOLO_PERSONA_MORAL"));
+
+    // Nada de esto va a la bitácora de la aplicación con la CURP.
+    api.sin_avisos();
+}
+
+/// Con su propia sesión y `X-Empresa-Id`, cada persona opera la bóveda de la
+/// empresa con lo que su papel permite: el ADMIN_TESORERIA todo (papeles y
+/// beneficiarios incluidos), el OPERADOR_PAGOS pagos y conversiones dentro de
+/// sus límites por operación y por día (el oro también cuenta), el
+/// AUDITOR_EXTERNO solo lee; sin papel, nada; lo personal nunca se usa a nombre
+/// de la empresa; todo queda en la bitácora de la empresa.
+#[sqlx::test(migrations = "../migrations")]
+async fn cada_papel_actua_por_la_empresa_con_lo_suyo(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let op = api.operador(&pool).await;
+    let rosa = persona(&api, &pool, &cfg, "Rosa").await;
+    let ana = persona(&api, &pool, &cfg, "Ana").await;
+    let beto = persona(&api, &pool, &cfg, "Beto").await;
+    let dani = persona(&api, &pool, &cfg, "Dani").await;
+    let destino = cliente(&pool, &cfg, "Ernesto").await;
+    let e = api.empresa_verificada(&op, "tesoreria@dorado.mx", &rfc_moral("DCO150302AB"), "2015-03-02", &rosa).await;
+    depositar(&pool, &cfg, e.cuenta_id, "100000").await;
+    let empresa = e.id.to_string();
+    let por = |token: &str, metodo: &str, ruta: &str, cuerpo: Option<Value>| {
+        let (app, empresa) = (api.app.clone(), empresa.clone());
+        let (token, metodo, ruta) = (token.to_owned(), metodo.to_owned(), ruta.to_owned());
+        async move { llamar_por_empresa(&app, &metodo, &ruta, &token, &empresa, cuerpo).await }
+    };
+    let codigo = |v: &Value| v["error"]["codigo"].as_str().unwrap_or_default().to_owned();
+    let pago = |monto: &str, clave: &str| json!({ "clabe_destino": destino.cuenta_ifpe.clabe, "monto": monto, "clave_idempotencia": format!("pago-empresa-{clave}") });
+
+    // Los límites van con un OPERADOR_PAGOS, bien formados.
+    verificar_de_nuevo(&api.app, &e.token).await;
+    for cuerpo in [
+        json!({ "email": ana.email, "rol": "OPERADOR_PAGOS" }),
+        json!({ "email": ana.email, "rol": "OPERADOR_PAGOS", "limite_operacion": "2000", "limite_diario": "1500" }),
+        json!({ "email": ana.email, "rol": "OPERADOR_PAGOS", "limite_operacion": "0", "limite_diario": "1500" }),
+        json!({ "email": ana.email, "rol": "OPERADOR_PAGOS", "limite_operacion": "1.001", "limite_diario": "1500" }),
+        json!({ "email": beto.email, "rol": "AUDITOR_EXTERNO", "limite_operacion": "1", "limite_diario": "1" }),
+    ] {
+        let (s, c) = api.rechazo(&e.token, "POST", USUARIOS, Some(cuerpo.clone())).await;
+        assert_eq!((s, c.as_str()), (StatusCode::BAD_REQUEST, "VALIDACION"), "{cuerpo}");
+    }
+    let operador =
+        json!({ "email": ana.email, "rol": "OPERADOR_PAGOS", "limite_operacion": "1000", "limite_diario": "1500" });
+    let (s, a) = api.post(&e.token, USUARIOS, operador.clone()).await;
+    assert_eq!(
+        (s, &a["limite_operacion"], &a["limite_diario"]),
+        (StatusCode::CREATED, &json!("1000.00"), &json!("1500.00")),
+        "{a}"
+    );
+    let mut otros_limites = operador.clone();
+    otros_limites["limite_diario"] = json!("9000");
+    let (s, c) = api.rechazo(&e.token, "POST", USUARIOS, Some(otros_limites)).await;
+    assert_eq!((s, c.as_str()), (StatusCode::CONFLICT, "PAPEL_VIGENTE"), "otros límites: se revoca y se otorga otro");
+    let (s, _) = api.post(&e.token, USUARIOS, json!({ "email": beto.email, "rol": "AUDITOR_EXTERNO" })).await;
+    assert_eq!(s, StatusCode::CREATED);
+    for p in [&ana, &beto] {
+        let papel = api.papel_en(&p.token, e.id).await;
+        assert_eq!(api.responder(&p.token, &papel, "aceptar").await.0, StatusCode::OK);
+    }
+
+    // Sin papel, nada; una cabecera que no es un id, tampoco.
+    let (s, v) = por(&dani.token, "GET", "/api/v1/ifpe/cuenta", None).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE".into()), "{v}");
+    let (s, v) = llamar_por_empresa(&api.app, "GET", "/api/v1/ifpe/cuenta", &dani.token, "no-es-un-id", None).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::BAD_REQUEST, "VALIDACION".into()), "{v}");
+
+    // El AUDITOR_EXTERNO lee la bóveda, el centro fiscal, el expediente y los papeles de la empresa...
+    let (s, cuenta) = por(&beto.token, "GET", "/api/v1/ifpe/cuenta", None).await;
+    assert_eq!((s, &cuenta["id"]), (StatusCode::OK, &json!(e.cuenta_id.to_string())), "{cuenta}");
+    for ruta in [
+        "/api/v1/ifpe/movimientos",
+        "/api/v1/wealth/impuestos",
+        "/api/v1/kyc/empresa",
+        "/api/v1/empresa/usuarios",
+        "/api/v1/vault",
+    ] {
+        let (s, v) = por(&beto.token, "GET", ruta, None).await;
+        assert_eq!(s, StatusCode::OK, "{ruta}: {v}");
+    }
+    let (s, a) = por(&beto.token, "GET", "/api/v1/empresa/actuacion", None).await;
+    assert_eq!(
+        (s, &a["rol"], &a["permisos"]),
+        (
+            StatusCode::OK,
+            &json!("AUDITOR_EXTERNO"),
+            &json!({ "lectura": true, "operacion": false, "administracion": false })
+        ),
+        "{a}"
+    );
+    // Cada ruta de lectura de la lista le sirve (sus transacciones son de solo lectura), aunque la
+    // empresa aún no tenga cuenta en oro ni movimientos.
+    use synthetic_capital::{kyc::empresa::Permiso, routes::actuacion::RUTAS};
+    for (metodo, ruta, permiso) in RUTAS {
+        if *metodo != "GET" || *permiso != Permiso::Lectura || ruta.contains('{') {
+            continue;
+        }
+        let (s, v) = por(&beto.token, "GET", &format!("/api/v1{ruta}"), None).await;
+        assert_ne!(codigo(&v), "ROL_EMPRESA_INSUFICIENTE", "GET {ruta}: {v}");
+        // La prueba de reserva de una cuenta que aún no entra a un corte llega en el siguiente.
+        assert!(
+            s.is_success() || s == StatusCode::NOT_FOUND || codigo(&v) == "PRUEBA_PENDIENTE",
+            "GET {ruta}: {s} {v}"
+        );
+    }
+    // ...y nada más: ni cotizar (escribe una cotización), ni pagar, ni delegar.
+    verificar_de_nuevo(&api.app, &beto.token).await;
+    for (metodo, ruta, cuerpo) in [
+        ("GET", "/api/v1/ifpe/oro/cotizacion", None),
+        ("GET", "/api/v1/wealth/fx/quote", None),
+        ("POST", "/api/v1/ifpe/transferencias", Some(pago("10", "auditor"))),
+        ("POST", USUARIOS, Some(json!({ "email": dani.email, "rol": "AUDITOR_EXTERNO" }))),
+        ("POST", BENEFICIARIOS, Some(beneficiario("Nadie Prueba", None, "1"))),
+    ] {
+        let (s, v) = por(&beto.token, metodo, ruta, cuerpo).await;
+        assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE".into()), "{metodo} {ruta}: {v}");
+    }
+    // Lo personal nunca va a nombre de la empresa (ni con un papel).
+    for (metodo, ruta) in [
+        ("GET", "/api/v1/kyc/expediente"),
+        ("POST", "/api/v1/wealth/linked-accounts/link"),
+        ("POST", "/api/v1/auth/step-up"),
+        ("GET", "/api/v1/kyc/beneficiarios"),
+    ] {
+        let (s, v) = por(&rosa.token, metodo, ruta, Some(json!({}))).await;
+        assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE".into()), "{metodo} {ruta}: {v}");
+    }
+
+    // El OPERADOR_PAGOS paga desde la bóveda de la empresa, con su verificación reforzada...
+    let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("800", "a1"))).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO".into()), "{v}");
+    verificar_de_nuevo(&api.app, &ana.token).await;
+    let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("800", "a1"))).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let primero = v["transaccion"]["id"].clone();
+    let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("800", "a1"))).await;
+    assert_eq!((s, &v["transaccion"]["id"]), (StatusCode::OK, &primero), "la misma clave no paga dos veces: {v}");
+    // ...hasta su límite por operación...
+    let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("1000.01", "a2"))).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "LIMITE_PAPEL_EXCEDIDO".into()), "{v}");
+    // ...el oro cuenta en su día (600 pesos de oro)...
+    let (s, q) = por(&ana.token, "GET", "/api/v1/ifpe/oro/cotizacion", None).await;
+    assert_eq!(s, StatusCode::OK, "{q}");
+    let ask: rust_decimal::Decimal = q["ask"].as_str().unwrap().parse().unwrap();
+    let mg = (d("600") * d("1000000") / ask).floor() / d("1000");
+    let conversion = json!({
+        "quote_id": q["quote_id"], "direction": "MXN_TO_GOLD", "amount": "600.00",
+        "expected_credit": format!("{mg:.3}"), "idempotency_key": "oro-empresa-a3",
+    });
+    let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/oro/convertir", Some(conversion)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // ...y su límite diario: 800 + 600 + 200 excede 1 500; 100, no.
+    let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("200", "a4"))).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "LIMITE_PAPEL_EXCEDIDO".into()), "{v}");
+    let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("100", "a5"))).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, a) = por(&ana.token, "GET", "/api/v1/empresa/actuacion", None).await;
+    assert_eq!(
+        (s, &a["rol"], &a["usado_hoy"], &a["disponible_hoy"], &a["permisos"]["administracion"]),
+        (StatusCode::OK, &json!("OPERADOR_PAGOS"), &json!("1500.00"), &json!("0.00"), &json!(false)),
+        "{a}"
+    );
+    // No delega ni declara beneficiarios.
+    let (s, v) =
+        por(&ana.token, "POST", USUARIOS, Some(json!({ "email": dani.email, "rol": "AUDITOR_EXTERNO" }))).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE".into()), "{v}");
+    assert_eq!(saldo_ifpe(&pool, destino.cuenta_ifpe.id).await.0, d("900"));
+
+    // El ADMIN_TESORERIA, sin límites, también delega y declara beneficiarios por la empresa.
+    verificar_de_nuevo(&api.app, &rosa.token).await;
+    let (s, v) = por(&rosa.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("5000", "r1"))).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, d_papel) =
+        por(&rosa.token, "POST", USUARIOS, Some(json!({ "email": dani.email, "rol": "AUDITOR_EXTERNO" }))).await;
+    assert_eq!(s, StatusCode::CREATED, "{d_papel}");
+    let revocar = format!("{USUARIOS}/{}/revocar", d_papel["id"].as_str().unwrap());
+    let (s, v) = por(&rosa.token, "POST", &revocar, None).await;
+    assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("REVOCADO")), "{v}");
+    let (s, b) = por(&rosa.token, "POST", BENEFICIARIOS, Some(beneficiario("Nueva Prueba Socia", None, "0.00"))).await;
+    // Por propiedad con 0 % no; por derechos de voto, sí.
+    assert_eq!((s, codigo(&b)), (StatusCode::BAD_REQUEST, "VALIDACION".into()), "{b}");
+    let mut voto = beneficiario("Nueva Prueba Socia", None, "0");
+    voto["mecanismo_control"] = json!("DERECHOS_DE_VOTO");
+    let (s, b) = por(&rosa.token, "POST", BENEFICIARIOS, Some(voto)).await;
+    assert_eq!(
+        (s, &b["registrado_por"]),
+        (StatusCode::CREATED, &json!({ "tipo": "PERSONA", "email": rosa.email })),
+        "{b}"
+    );
+
+    // La bitácora de la empresa: quién, con qué papel, qué y por cuánto.
+    let bitacora = api.get(&e.token, "/api/v1/empresa/operaciones").await;
+    let filas: Vec<(String, String, Value)> = bitacora
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .map(|o| {
+            (
+                o["persona_email"].as_str().unwrap().to_owned(),
+                o["accion"].as_str().unwrap().to_owned(),
+                o["monto_mxn"].clone(),
+            )
+        })
+        .collect();
+    let monto = |m: &str| json!(m);
+    assert_eq!(
+        filas,
+        vec![
+            (ana.email.clone(), "MXN_TRANSFERENCIA".into(), monto("800.00")),
+            (ana.email.clone(), "MXN_COMPRA_ORO".into(), monto("600.00")),
+            (ana.email.clone(), "ORO_COMPRA_ORO".into(), Value::Null),
+            (ana.email.clone(), "MXN_TRANSFERENCIA".into(), monto("100.00")),
+            (rosa.email.clone(), "MXN_TRANSFERENCIA".into(), monto("5000.00")),
+            (rosa.email.clone(), "PAPEL_OTORGADO".into(), Value::Null),
+            (rosa.email.clone(), "PAPEL_REVOCADO".into(), Value::Null),
+            (rosa.email.clone(), "BENEFICIARIO_ALTA".into(), Value::Null),
+        ],
+        "{bitacora}"
+    );
+    // El AUDITOR_EXTERNO la lee también; la propia empresa no "actúa" por sí misma.
+    let (s, v) = por(&beto.token, "GET", "/api/v1/empresa/operaciones", None).await;
+    assert_eq!((s, v.as_array().map(Vec::len)), (StatusCode::OK, Some(8)), "{v}");
+    let (s, v) = llamar_json(&api.app, "GET", "/api/v1/empresa/actuacion", Some(&e.token), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+
+    // Un contrato a nombre de la empresa lo acepta su ADMIN_TESORERIA, desde su sesión.
+    let (_, contratos) = llamar_json(&api.app, "GET", "/api/v1/legal/contratos", None, None).await;
+    let ifpe = contratos.as_array().unwrap().iter().find(|c| c["codigo"] == "IFPE_CUENTA").unwrap().clone();
+    let aceptar = json!({ "version": ifpe["version"], "hash_contenido": ifpe["hash_contenido"] });
+    let ruta = "/api/v1/legal/contratos/IFPE_CUENTA/aceptar";
+    let (s, v) = por(&ana.token, "POST", ruta, Some(aceptar.clone())).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE".into()), "{v}");
+    let (s, v) = por(&rosa.token, "POST", ruta, Some(aceptar)).await;
+    assert_eq!((s, &v["aceptado_por"]), (StatusCode::CREATED, &json!(rosa.id.to_string())), "{v}");
+    let firmados = api.get(&e.token, "/api/v1/wealth/contratos").await;
+    assert_eq!(
+        (&firmados[0]["code"], &firmados[0]["accepted_by"]),
+        (&json!("IFPE_CUENTA"), &json!({ "kind": "TREASURY_ADMIN", "email": rosa.email })),
+        "{firmados}"
+    );
+
+    // Revocado, el papel deja de servir en la siguiente petición.
+    let usuarios = api.get(&e.token, USUARIOS).await;
+    let papel_beto = usuarios["usuarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["persona"]["email"] == json!(beto.email))
+        .unwrap()
+        .clone();
+    verificar_de_nuevo(&api.app, &e.token).await;
+    let (s, _) =
+        api.post(&e.token, &format!("{USUARIOS}/{}/revocar", papel_beto["id"].as_str().unwrap()), json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, v) = por(&beto.token, "GET", "/api/v1/ifpe/cuenta", None).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE".into()), "{v}");
+
+    verificar_invariantes(&pool).await;
     api.sin_avisos();
 }

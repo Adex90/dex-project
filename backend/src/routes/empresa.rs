@@ -9,24 +9,65 @@
 //! | POST | `/empresa/usuarios/{id}/aceptar` | persona física: acepta un papel pendiente (exige su KYC verificado) |
 //! | POST | `/empresa/usuarios/{id}/rechazar` | persona física: rechaza un papel pendiente |
 //! | POST | `/empresa/usuarios/{id}/revocar` | persona moral, con verificación reforzada: revoca un papel pendiente o aceptado (no el del representante legal) |
+//! | GET  | `/empresa/actuacion` | quien actúa por una persona moral (`X-Empresa-Id`, 0037): la empresa, su papel, lo que le permite y sus límites con lo usado hoy |
+//! | GET  | `/empresa/operaciones` | persona moral (o quien actúa por ella): la bitácora de lo que cada persona hizo por la empresa desde su propia sesión |
+//!
+//! Con `X-Empresa-Id` ([`super::actuacion`]), el ADMIN_TESORERIA de la empresa
+//! otorga y revoca papeles por ella (la base de datos lo exige y lo deja en la
+//! bitácora); un OPERADOR_PAGOS lleva sus límites (`limite_operacion`,
+//! `limite_diario`, en pesos).
 
-use axum::{extract::State, http::StatusCode, routing::post, Router};
+use axum::{
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+    Router,
+};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
     auth::Usuario,
-    error::AppResult,
-    kyc::empresa::{self, PapelEnEmpresa, PapelPropio, SolicitudPapel, VistaUsuarios},
-    routes::extraccion::{Json, Path},
+    error::{AppError, AppResult},
+    kyc::empresa::{
+        self, OperacionDelegada, PapelEnEmpresa, PapelPropio, SolicitudPapel, VistaActuacion, VistaUsuarios,
+    },
+    routes::extraccion::{Json, Path, Query},
     state::AppState,
 };
 
 pub fn rutas() -> Router<AppState> {
     Router::new()
-        .route("/empresa/usuarios", axum::routing::get(ver).post(otorgar))
+        .route("/empresa/usuarios", get(ver).post(otorgar))
+        .route("/empresa/actuacion", get(actuacion))
+        .route("/empresa/operaciones", get(operaciones))
         .route("/empresa/usuarios/{id}/aceptar", post(aceptar))
         .route("/empresa/usuarios/{id}/rechazar", post(rechazar))
         .route("/empresa/usuarios/{id}/revocar", post(revocar))
+}
+
+/// La empresa por la que actúa la persona, con su papel y sus límites (0037).
+async fn actuacion(State(e): State<AppState>, u: Usuario) -> AppResult<Json<VistaActuacion>> {
+    u.exigir_cliente()?;
+    let a = u.actuando.ok_or_else(|| {
+        AppError::no_encontrado("no actúas por una empresa: envía X-Empresa-Id con el id de la empresa")
+    })?;
+    Ok(Json(empresa::actuacion(&e.pool, u.cliente_id, a.persona_id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Limite {
+    limite: Option<i64>,
+}
+
+async fn operaciones(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(p): Query<Limite>,
+) -> AppResult<Json<Vec<OperacionDelegada>>> {
+    u.exigir_cliente()?;
+    Ok(Json(empresa::operaciones(&e.pool, u.cliente_id, p.limite.unwrap_or(100)).await?))
 }
 
 async fn ver(State(e): State<AppState>, u: Usuario) -> AppResult<Json<VistaUsuarios>> {

@@ -53,6 +53,11 @@ pub enum AppError {
     /// `POST /auth/step-up`.
     #[error("esta operación pide verificar de nuevo tu identidad: el código de tu app autenticadora o tu contraseña")]
     StepUpRequerido,
+    /// Actuar por una persona moral (0037): el papel de la persona en la
+    /// tesorería de la empresa no permite esta ruta u operación (o no tiene uno
+    /// activo). Antes de tocar nada; la base de datos lo repite.
+    #[error("tu papel en la tesorería de la empresa no permite esta operación")]
+    RolEmpresaInsuficiente,
     /// Credencial rechazada en una verificación que cuenta en el cupo de
     /// intentos del inicio de sesión; dice cuántos quedan antes del bloqueo.
     #[error("{mensaje}")]
@@ -133,6 +138,7 @@ impl AppError {
             Self::PasskeyRechazada => "PASSKEY_RECHAZADA",
             Self::CodigoRecuperacionInvalido => "CODIGO_RECUPERACION_INVALIDO",
             Self::StepUpRequerido => "STEP_UP_REQUERIDO",
+            Self::RolEmpresaInsuficiente => "ROL_EMPRESA_INSUFICIENTE",
             Self::CredencialRechazada { codigo, .. } => codigo,
             Self::NoEncontrado(_) => "NO_ENCONTRADO",
             Self::Validacion(_) => "VALIDACION",
@@ -155,7 +161,9 @@ impl AppError {
             | Self::DesafioVencido
             | Self::PasskeyRechazada
             | Self::CodigoRecuperacionInvalido => StatusCode::UNAUTHORIZED,
-            Self::Prohibido | Self::MfaRequerido | Self::StepUpRequerido => StatusCode::FORBIDDEN,
+            Self::Prohibido | Self::MfaRequerido | Self::StepUpRequerido | Self::RolEmpresaInsuficiente => {
+                StatusCode::FORBIDDEN
+            }
             Self::NoEncontrado(_) => StatusCode::NOT_FOUND,
             Self::Validacion(_) => StatusCode::BAD_REQUEST,
             Self::Negocio { .. } | Self::CredencialRechazada { .. } | Self::OperacionNoDisponible => {
@@ -323,6 +331,8 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             "AML_NO_AUTORIZADO" => return Some(AppError::Prohibido),
             // La designación de beneficiarios exige la ventana de su sesión (0022).
             "STEP_UP_REQUERIDO" => return Some(AppError::StepUpRequerido),
+            // El papel de quien actúa por la empresa no alcanza (0037).
+            "ROL_EMPRESA_INSUFICIENTE" => return Some(AppError::RolEmpresaInsuficiente),
             "AML_NO_ENCONTRADO" => return Some(AppError::no_encontrado(detalle)),
             // Otra petición (o el motor de disparo) cerró la orden primero.
             "ORDEN_NO_PENDIENTE" => return Some(AppError::conflicto("ORDEN_NO_PENDIENTE", detalle)),
@@ -358,6 +368,9 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
         return Some(AppError::negocio(codigo, detalle));
     }
     match codigo_sql {
+        // read_only_sql_transaction: quien actúa por la empresa con un papel o
+        // una ruta de solo lectura intentó escribir (0037).
+        "25006" if crate::db::actuacion().is_some() => Some(AppError::RolEmpresaInsuficiente),
         // check_violation
         "23514" => Some(if restriccion.contains("caja_saldo") {
             AppError::negocio(

@@ -12,6 +12,9 @@
 //! | POST | `/kyc/investor-profile` | cliente verificado: responde el cuestionario; 201 con una versión nueva, 200 si son las mismas respuestas |
 //! | GET  | `/kyc/empresa` | persona moral: el expediente de su empresa (0036), su estado y su representante legal |
 //! | POST | `/kyc/empresa` | persona moral: captura (201) o corrige (200) el expediente; vuelve a la fila de revisión de la mesa de KYC |
+//! | GET  | `/kyc/empresa/beneficiarios-controladores` | persona moral (o quien actúa por ella, 0037): sus beneficiarios controladores, vigentes y dados de baja |
+//! | POST | `/kyc/empresa/beneficiarios-controladores` | persona moral o su ADMIN_TESORERIA, con verificación reforzada: registra uno (201) |
+//! | POST | `/kyc/empresa/beneficiarios-controladores/{id}/baja` | lo mismo: lo da de baja con su motivo |
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -22,6 +25,7 @@ use axum::{
 use std::convert::Infallible;
 
 use tower::limit::ConcurrencyLimitLayer;
+use uuid::Uuid;
 
 use crate::{
     auth::{sesiones::Origen, Usuario},
@@ -30,6 +34,10 @@ use crate::{
         self,
         beneficiarios::{self, Autor, SolicitudDesignacion, VistaBeneficiarios},
         biometria,
+        controladores::{
+            self, BeneficiarioControlador, SolicitudBaja, SolicitudBeneficiario,
+            VistaBeneficiarios as VistaControladores,
+        },
         empresa::{self, DatosEmpresa, VistaEmpresa},
         expediente::{self, DatosGuardados, DatosPersonales, OrigenEnvio, SolicitudVerificacion, VistaExpediente},
         perfil_inversionista::{self, Respuestas, VistaPerfil},
@@ -37,7 +45,7 @@ use crate::{
         EnvioVerificacion,
     },
     routes::{
-        extraccion::{Cuerpo, IpCliente, Json},
+        extraccion::{Cuerpo, IpCliente, Json, Path},
         limites::{self, Limitadores},
     },
     spei,
@@ -65,6 +73,8 @@ pub fn rutas(limites: &Limitadores) -> Router<AppState> {
         .route("/kyc/beneficiarios", get(ver_beneficiarios).post(designar_beneficiarios))
         .route("/kyc/investor-profile", get(ver_perfil_inversionista).post(responder_perfil_inversionista))
         .route("/kyc/empresa", get(ver_empresa).post(guardar_empresa))
+        .route("/kyc/empresa/beneficiarios-controladores", get(ver_controladores).post(registrar_controlador))
+        .route("/kyc/empresa/beneficiarios-controladores/{id}/baja", post(baja_controlador))
         .merge(limites::aplicar(verificar, &limites.kyc))
 }
 
@@ -128,6 +138,34 @@ async fn responder_perfil_inversionista(
 async fn ver_empresa(State(e): State<AppState>, u: Usuario) -> AppResult<Json<VistaEmpresa>> {
     u.exigir_cliente()?;
     Ok(Json(empresa::ver(&e.pool, u.cliente_id).await?))
+}
+
+/// Los beneficiarios controladores de la empresa (0037).
+async fn ver_controladores(State(e): State<AppState>, u: Usuario) -> AppResult<Json<VistaControladores>> {
+    u.exigir_cliente()?;
+    Ok(Json(controladores::ver(&e.pool, u.cliente_id).await?))
+}
+
+/// Registrar uno pide verificación reforzada (la base de datos la repite con la sesión).
+async fn registrar_controlador(
+    State(e): State<AppState>,
+    u: Usuario,
+    Json(s): Json<SolicitudBeneficiario>,
+) -> AppResult<(StatusCode, Json<BeneficiarioControlador>)> {
+    u.exigir_cliente()?;
+    u.exigir_step_up()?;
+    Ok((StatusCode::CREATED, Json(controladores::registrar(&e.pool, u.cliente_id, u.sesion_id, &s).await?)))
+}
+
+async fn baja_controlador(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(s): Json<SolicitudBaja>,
+) -> AppResult<Json<BeneficiarioControlador>> {
+    u.exigir_cliente()?;
+    u.exigir_step_up()?;
+    Ok(Json(controladores::dar_de_baja(&e.pool, u.cliente_id, u.sesion_id, id, &s).await?))
 }
 
 /// Captura (201) o corrige (200) el expediente de la empresa de la sesión.

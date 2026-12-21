@@ -3,8 +3,9 @@
 //! Se ejecutan con el usuario dueño del esquema (sin `SET ROLE`) porque crean
 //! infraestructura que ningún rol transaccional puede crear: cuentas de
 //! reserva en custodia, caja de la SOFOM, el operador inicial y (solo en
-//! MODO_DEMO) los oficiales de cumplimiento y un fideicomiso de oro con sus
-//! lingotes, ambos marcados de demostración. Ninguna mueve saldos: las cuentas
+//! MODO_DEMO) los oficiales de cumplimiento, un fideicomiso de oro con sus
+//! lingotes y los textos de los contratos (0037), todos marcados de
+//! demostración. Ninguna mueve saldos: las cuentas
 //! nacen en cero. `synthetic-capital migrar` además aprovisiona el login de la
 //! aplicación ([`asegurar_login_aplicacion`]).
 
@@ -91,6 +92,8 @@ pub async fn asegurar_infraestructura(pool: &PgPool, cfg: &Config) -> AppResult<
     .await?;
     if cfg.modo_demo {
         asegurar_oro_de_demostracion(pool).await?;
+        // Los textos de demostración de los contratos (0037), marcados como tales.
+        crate::kyc::contratos::asegurar_demostracion(pool).await?;
     }
     // El proveedor simulado solo se admite en demostración (0007).
     sqlx::query("UPDATE kyc.parametros SET permite_proveedor_simulado = $1 WHERE id")

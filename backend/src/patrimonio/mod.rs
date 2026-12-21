@@ -60,7 +60,9 @@ pub async fn cuentas_vinculadas(
     pasarela: &dyn Pasarela,
     cliente_id: Uuid,
 ) -> AppResult<CuentasVinculadas> {
-    if config.modo_demo {
+    // La de demostración la crea la propia empresa (o el cliente) al consultar
+    // sus cuentas; quien actúa por una empresa solo lee (0037).
+    if config.modo_demo && crate::db::actuacion().is_none() {
         vinculadas::asegurar_demo(pool, cliente_id).await?;
     }
     let cuentas = vinculadas::activas(pool, cliente_id).await?;

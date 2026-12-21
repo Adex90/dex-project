@@ -21,6 +21,8 @@
 
 pub mod beneficiarios;
 pub mod biometria;
+pub mod contratos;
+pub mod controladores;
 pub mod curp;
 pub mod dictamen;
 pub mod empresa;
