@@ -33,7 +33,19 @@ use crate::{
     state::AppState,
 };
 
+/// Una persona física que opera la bóveda de una persona moral desde su propia
+/// sesión (0037, `routes::actuacion`): quién es y su papel en la empresa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Actuacion {
+    pub persona_id: Uuid,
+    pub rol: crate::kyc::empresa::RolEmpresa,
+}
+
 /// Usuario autenticado (extraído del header `Authorization: Bearer <jwt>`).
+///
+/// Actuando por una persona moral (`X-Empresa-Id`, 0037), `cliente_id` es la
+/// empresa y [`Usuario::actuando`] dice quién actúa y con qué papel; la sesión,
+/// su segundo factor y su verificación reforzada son los de la persona.
 #[derive(Debug, Clone, Copy)]
 pub struct Usuario {
     pub cliente_id: Uuid,
@@ -46,6 +58,8 @@ pub struct Usuario {
     /// Fin de la ventana de verificación reforzada de la sesión ([`step_up`],
     /// migración 0022), si seguía abierta al validar la petición.
     pub step_up_hasta: Option<DateTime<Utc>>,
+    /// La persona que actúa por la empresa `cliente_id` (0037), si es el caso.
+    pub actuando: Option<Actuacion>,
 }
 
 impl Usuario {
@@ -106,8 +120,15 @@ impl Usuario {
         }
     }
 
+    /// Quien está detrás de la petición: la persona que actúa por la empresa o
+    /// el propio cliente.
+    pub fn persona_id(&self) -> Uuid {
+        self.actuando.map_or(self.cliente_id, |a| a.persona_id)
+    }
+
     /// Acota una clave de idempotencia al usuario, para que nadie pueda
-    /// colisionar (ni sondear) las claves de otro.
+    /// colisionar (ni sondear) las claves de otro. Quien actúa por una empresa
+    /// tiene las suyas dentro de las de la empresa.
     pub fn clave(&self, clave: &str) -> AppResult<String> {
         validar_clave_idempotencia(clave)?;
         let prefijo = match self.rol {
@@ -116,7 +137,10 @@ impl Usuario {
             RolUsuario::Auditor => "aud",
             RolUsuario::Cumplimiento => "cum",
         };
-        Ok(format!("{prefijo}:{}:{clave}", self.cliente_id))
+        Ok(match self.actuando {
+            Some(a) => format!("{prefijo}:{}:{}:{clave}", self.cliente_id, a.persona_id),
+            None => format!("{prefijo}:{}:{clave}", self.cliente_id),
+        })
     }
 }
 
@@ -260,7 +284,14 @@ async fn validar_contra_bd(pool: &PgPool, claims: &jwt::Claims, uso: Uso) -> App
     if uso == Uso::Peticion && fila.tocar {
         sesiones::tocar(pool, sesion_id).await;
     }
-    Ok(Usuario { cliente_id: claims.sub, rol: fila.rol, mfa, sesion_id, step_up_hasta: fila.step_up_hasta })
+    Ok(Usuario {
+        cliente_id: claims.sub,
+        rol: fila.rol,
+        mfa,
+        sesion_id,
+        step_up_hasta: fila.step_up_hasta,
+        actuando: None,
+    })
 }
 
 /// Quien inscribe su segundo factor (`/auth/mfa/setup`, `/auth/mfa/enable`):

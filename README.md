@@ -2360,8 +2360,8 @@ an instant, with the rate in view and the spread stated before they confirm
   dollars, the account, the custody and their ledger.
 - **The rate.** `ifpe.tasas_cambio`: the mid-market rate (MXN per dollar),
   the spread per side in basis points, how long a quote holds, and the source
-  (`SIMULADO` until the oracle, like market prices; seeded at 18.4500, 30 bps,
-  30 seconds). A simulated rate quotes only under `MODO_DEMO` (503
+  (`SIMULADO` until the price oracle writes it as `ORACULO`, see "Price
+  oracle"; seeded at 18.4500, 30 bps, 30 seconds). A simulated rate quotes only under `MODO_DEMO` (503
   `FX_NO_DISPONIBLE` otherwise); an oracle rate older than its maximum age
   does not quote.
 - **Quotes fixed by the database.** `ifpe.cotizaciones_divisas`: whoever
@@ -2477,10 +2477,11 @@ database, the filter, the asset's dates, a phone) and AML e2e.
 
 ## Operations console (migration `0032`)
 
-The back office's two human queues in a staff console of their own,
+The back office's human queues in a staff console of their own,
 `/admin/operaciones`: the KYC files a person must decide (a declared PEP, a
-provider result that asks for review) and the clients' SPEI clarifications
-(LTOSF art. 23). It works through the operator routes that already moved
+provider result that asks for review), the company records (*personas
+morales*, since `0037`; see "Business Treasury") and the clients' SPEI
+clarifications (LTOSF art. 23). It works through the operator routes that already moved
 them, plus two reads. Operators have no AML access, and nothing here shows
 a compliance determination.
 
@@ -2523,6 +2524,14 @@ a compliance determination.
     a PEP, compliance, a freeze, an alert, a suspicion, an investigation, a
     risk, a hold or an unusual operation (422 `KYC_MOTIVO`). Rejections
     without an operator (the provider's fixed texts) are unchanged.
+- **Corporate KYC (*Personas Morales*)** (`?tab=empresas`, since `0037`): the
+  company records under review, oldest first, each with its representative's
+  acceptance and its beneficial owners counted; a case (`?empresa=<id>`)
+  shows the razón social, the moral RFC, the acta constitutiva, the folio
+  mercantil, the representative, the treasury roles and the beneficial
+  owners, and the operator verifies it or asks for corrections with a
+  neutral reason (`ifpe.nota_neutral`). Verify stays off until the
+  representative accepted and one beneficial owner is declared.
 - **SPEI clarifications** (`?tab=aclaraciones`):
   - `GET /api/v1/operaciones/spei/aclaraciones`: the active ones, oldest
     first, now with the transfer's amount and direction, the client's name
@@ -2555,11 +2564,11 @@ a compliance determination.
   text. Neutral templates per
   outcome start a text. A frozen client's clarification reads like anyone's.
 - **The UI** (`frontend/src/app/admin/operaciones`,
-  `frontend/src/components/admin/ops/`), Sovereign Gold: six tiles (files in
-  review, declared PEP, clarifications open, in review, due within 7 days,
-  overdue); both queues polled every 30 s (paused while the tab is hidden,
-  backing off after an error) with search and filters; a drawer per case,
-  linkable (`?expediente=`, `?aclaracion=`). The KYC drawer opens with the
+  `frontend/src/components/admin/ops/`), Sovereign Gold: seven tiles (files in
+  review, declared PEP, company records, clarifications open, in review, due
+  within 7 days, overdue); the three queues polled every 30 s (paused while the
+  tab is hidden, backing off after an error) with search and filters; a drawer
+  per case, linkable (`?expediente=`, `?empresa=`, `?aclaracion=`). The KYC drawer opens with the
   PEP declaration, then the provider's similarity against both thresholds,
   each check (with what the INE read next to what was declared), the
   identity, the declarations and the history. The clarification drawer
@@ -2744,8 +2753,9 @@ never lent: the database refuses any COMMIT in which it is not fully backed.
   decimals), the spread per side in basis points, how long a quote holds,
   the source and an `operable` switch. It is seeded `SIMULADO` (2,350.0000,
   50 bps, 30 seconds), offered only under `MODO_DEMO` (503
-  `ORO_NO_DISPONIBLE` otherwise) until an oracle writes `ORACULO` prices; an
-  oracle price older than its maximum age is not offered. Setting `operable`
+  `ORO_NO_DISPONIBLE` otherwise) until the price oracle writes `ORACULO`
+  prices (see "Price oracle"); an oracle price older than its maximum age is
+  not offered. Setting `operable`
   to false is the operator's halt: it also stops quotes already issued.
 - **Exact arithmetic.** ask = ⌈mid·(1 + d)⌉ and bid = ⌊mid·(1 − d)⌋ to 4
   decimals. Buying with pesos: mg = ⌊mxn · 10⁶ / ask⌋ / 1000, to the
@@ -2838,8 +2848,9 @@ never lent: the database refuses any COMMIT in which it is not fully backed.
 - **Limits.** One trust per operation: a purchase goes to the first trust
   with free bars, a sale comes from the first with enough gold, so with
   several trusts a sale larger than any one of them is refused (503) even
-  when the sum covers it. No physical delivery yet. The price is simulated
-  until an oracle is integrated (`DEPLOYMENT.md` §12, items 61–66).
+  when the sum covers it. No physical delivery yet. Outside `MODO_DEMO` the
+  price comes only from the price oracle (`DEPLOYMENT.md` §10.13; §12, items
+  62–66 and 71).
 
 Tests: `tests/db/0036_fideicomiso_oro_y_b2b.sql` (270 checks: the price and
 quotes, the trusts and bars, both invariants, the chain with a pinned
@@ -2850,7 +2861,7 @@ unit tests in `oro/calculo.rs`, `lib/gold.test.ts`, `lib/gold-reserve.test.ts`,
 and the smoke (a purchase, a sale and a payment to the cent, the receipts,
 the gold leaf and the bars in a new cut, the Tax Center and its CSV).
 
-## Business Treasury: personas morales (migration `0036`)
+## Business Treasury: personas morales (migrations `0036` and `0037`)
 
 A company (*persona moral*) has its own vault, email and sign-in, like an
 individual. `kyc.clientes.tipo_persona` (`FISICA | MORAL`) has existed since
@@ -2883,7 +2894,23 @@ and its treasury roles.
   409 `KYC_DICTAMEN_DESACTUALIZADO`). Verifying needs the representative's
   acceptance and verified KYC; the company's account then becomes
   `VERIFICADO` with its razón social, RFC and acta, and operates while its
-  representative can operate. No operator rules on their own company.
+  representative can operate. No operator rules on their own company. Since
+  `0037` verifying also needs at least one current beneficial owner and at
+  most 100.00 % declared (422 `BENEFICIARIOS_CONTROLADORES_REQUERIDOS`,
+  `BENEFICIARIOS_CONTROLADORES_PORCENTAJE`), and the desk works in the
+  console's Corporate KYC tab (see "Operations console").
+- **Beneficial owners** (*beneficiarios controladores*, LFPIORPI; `0037`):
+  `kyc.beneficiarios_controladores`, `GET|POST
+  /api/v1/kyc/empresa/beneficiarios-controladores` and `POST
+  .../{id}/baja`. The company declares them on `/dashboard/verify` once its
+  record is filed, or in Treasury, behind step-up: full name, CURP
+  (required for Mexican nationals), RFC, nationality, direct or indirect
+  ownership (`NUMERIC(5,2)`), the control mechanism (ownership, voting
+  rights, appointing the management, or another one described) and an
+  identity document. Rows are only added: a removal is a row of its own,
+  with its reason. The current ownership never adds up to more than
+  100.00 %, and a verified company keeps at least one. The database records
+  who registered each one and from which session.
 - **Treasury roles** (`kyc.usuarios_empresa`, `GET|POST
   /api/v1/empresa/usuarios`, `POST /api/v1/empresa/usuarios/{id}/aceptar`,
   `/rechazar`, `/revocar`): once verified, the company invites registered
@@ -2894,16 +2921,119 @@ and its treasury roles.
   here. RLS: a company reads its record and roles; a person, the companies
   where they hold or are offered a role; an admin or external auditor, their
   company's roles.
-- **What a role does today.** It records the delegation. Nobody acts for the
-  company from their own sign-in yet: the company operates with its own
-  credentials (`DEPLOYMENT.md` §12, item 67).
+- **Acting for the company** (`0037`). A person with an active role chooses
+  *Operate as this company* in Treasury, and their tab then sends
+  `X-Empresa-Id: <company id>` on every signed-in call but their own session
+  (`/yo`, `/auth/*`). The backend's route layer (`routes/actuacion.rs`)
+  admits the header only on the routes used for a company, each with what it
+  needs, and only for a person with an `ACTIVO` role in that company who can
+  operate; the handler then works on the company's account with the person's
+  session, second factor and step-up. Anything else for a company is 403
+  `ROL_EMPRESA_INSUFICIENTE`, never done as the person.
+  - `ADMIN_TESORERIA`: everything: payments, conversions, roles, beneficial
+    owners and agreements.
+  - `OPERADOR_PAGOS`: payments and conversions within the limits set when
+    the role is granted (`limite_operacion_mxn`, `limite_diario_mxn`, per
+    Mexico City day; 422 `LIMITE_PAPEL_EXCEDIDO`). Without limits it moves
+    no money, so roles granted before `0037` are granted again.
+  - `AUDITOR_EXTERNO`: reading only (the vault, the movements, the reserve,
+    the documents, the agreements, the Tax Center), in read-only
+    transactions.
+  - The database repeats it: with the person in `sc.actor_empresa`, a
+    trigger on each of the three ledgers checks the role and the limits, and
+    every write lands in `kyc.operaciones_empresa` (`GET
+    /api/v1/empresa/operaciones`: who, the role, what, the amount).
+  - `GET /api/v1/empresa/actuacion` gives the banner: the company, the role,
+    what it allows, and an operator's limits and what is left today. The
+    markets, the SOFOM and the person's own pages are not offered while
+    acting, and the vault refreshes by request (its WebSocket is the
+    person's). A backend without the route (404) ends acting at once.
+  - Still open: four-eyes for payments (`DEPLOYMENT.md` §12, item 67).
 
-Tests: the 0036 suite, `backend/tests/empresa.rs` (registration, the record,
-the representative, a rejection and its correction, a verified company that
-receives a SPEI and buys gold, roles with step-up, no compliance wording in
-client responses), `lib/company.test.ts`, and the smoke (a company signs
-up, files its record, the main client accepts as representative, the desk
-verifies it, and Treasury invites and revokes an external auditor).
+Tests: the 0036 and 0037 suites, `backend/tests/empresa.rs` (registration,
+the record, the representative, a rejection and its correction, a verified
+company that receives a SPEI and buys gold, roles with step-up, the
+beneficial owners, each role acting for the company with its own
+permissions and limits, every read route read-only for the auditor, no
+compliance wording in client responses), `lib/company.test.ts`,
+`lib/acting-for.test.ts` (the route table read from the Rust file),
+`lib/beneficial-owners.test.ts`, the smoke (a company signs up, files its
+record and declares its beneficial owner, the main client accepts as
+representative, the desk verifies it, Treasury invites and revokes an
+external auditor, and the representative acts for the company, accepts an
+agreement and downloads its signed PDF, every call of that tab carrying the
+header) and the AML run (the desk verifies a company from the Corporate KYC
+tab).
+
+## Price oracle: gold and the dollar (migration `0037`)
+
+Outside `MODO_DEMO`, gold and the dollar quote only on a fresh market price.
+`OraculoPreciosHttp` (`backend/src/oraculo.rs`, over `https.rs`: hyper and
+rustls) polls the institution's price relay with this contract of the
+platform's own (not any provider's format):
+
+```text
+GET <ORACULO_PRECIOS_URL>          Authorization: Bearer <ORACULO_PRECIOS_API_KEY>
+200 {"source": "relevo-1", "observed_at": "2026-12-16T17:00:00Z",
+     "quotes": {"XAU/USD": "2650.1250", "USD/MXN": "18.4512", "XAU/MXN": "48897.79"}}
+```
+
+- **Configuration.** `ORACULO_PRECIOS_URL` (https), `ORACULO_PRECIOS_API_KEY_FILE`
+  and `ORACULO_MAX_ANTIGUEDAD_SEG` (10 to 3600 s, 120 by default): all or
+  nothing, never with `MODO_DEMO`, checked at startup. Without them, outside
+  `MODO_DEMO`, gold and dollar quotes answer 503 (`ORO_NO_DISPONIBLE`,
+  `FX_NO_DISPONIBLE`).
+- **Twice checked.** Every `max ÷ 4` seconds (5 to 60) each task fetches an
+  observation and checks it: positive, XAU/MXN within 0.5 % of
+  XAU/USD × USD/MXN, at most 5 s in the future, not older than the maximum
+  age. It writes it as `sc_oraculo`, whose only right is to insert into
+  `ifpe.observaciones_oraculo`. The database checks it again (also newer than
+  the last, and no jump of more than 10 % against a price still in force),
+  derives the price per gram (XAU/MXN ÷ 31.1034768, to 4 decimals) and the
+  mid rate, and writes both with source `ORACULO`. Two tasks publish the same
+  observation once.
+- **Fail closed.** A quote needs a price younger than the lower of
+  `ORACULO_MAX_ANTIGUEDAD_SEG` and the database's maximum age; `operable`
+  still halts either at once. While no fresh price arrives the worker logs
+  `ALERTA: sin precio fresco del oráculo` at ERROR every 10 minutes. The key
+  and the relay's body are never logged.
+
+Tests: the 0037 suite (the checks, the derived price, the jump guard,
+`sc_oraculo`'s privileges), `backend/tests/oraculo.rs` (publication and
+repeats, freshness and the 503s, a relay that fails or lies and writes
+nothing, the jump guard), `backend/tests/https.rs` (the adapter against a
+local TLS server: a GET with the Bearer key, no body, and a relay answering
+503) and the configuration's unit tests.
+
+## Agreements: full versioned texts and signed copies (migration `0037`)
+
+- **The texts.** `kyc.contratos_legales`: the full text of each version of
+  `IFPE_CUENTA`, `FIDEICOMISO_ORO`, `BROKER_MERCADO`, `SOFOM_MUTUO` and
+  `AVISO_PRIVACIDAD`, with the SHA-256 the database computes over its UTF-8
+  (`hash_contenido`) and the time it takes effect; immutable, published by
+  the schema owner (`DEPLOYMENT.md` §10.14). `GET /api/v1/legal/contratos`
+  (public) lists the versions in force. With `MODO_DEMO` the bootstrap seeds
+  demonstration texts that say they are not binding, which the database
+  accepts only while the simulated provider is allowed.
+- **Accepting.** `POST /api/v1/legal/contratos/{codigo}/aceptar` with the
+  version and its SHA-256, behind step-up: 201 the first time, 200 again, 409
+  `CONTRATO_DESACTUALIZADO` if the version in force changed.
+  `kyc.aceptaciones_contratos` keeps the client, who accepted (for a company,
+  its treasury admin acting for it), the digest, the IP, the browser and the
+  step-up session, immutable.
+- **The signed copy.** `GET /api/v1/wealth/contratos` lists what the client
+  accepted, `.../{id}` one with its full text, and `.../{id}/pdf` a
+  deterministic PDF (`pdf-writer`) with the text's SHA-256, sealed in
+  `X-Document-Digest` with the SHA-256 of that record.
+- **The pages.** `/dashboard/agreements` shows each text in full, checks it
+  against its digest in the browser (Web Crypto), accepts it and downloads
+  the PDF; the registration page and the onboarding review show the same
+  texts. Operating does not require the latest version yet (`DEPLOYMENT.md`
+  §12, item 72).
+
+Tests: the 0037 suite, `backend/tests/contratos.rs` (publication, the
+acceptance and its refusals, the demonstration rule outside `MODO_DEMO`,
+the PDF and its seal), `lib/legal.test.ts` and the smoke.
 
 ## Layout
 
@@ -2969,14 +3099,16 @@ psql "$EMPTY_DATABASE_URL" -f tests/db/0015_ordenes_avanzadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0016_cuentas_vinculadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0017_kyc_declaraciones.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0018_reserva_posiciones.sql
-# ... one suite per migration that has one, through 0036 (31 in all, each on its own empty
+# ... one suite per migration that has one, through 0037 (32 in all, each on its own empty
 # database; the CI matrix `sql-suites` in .github/workflows/ci.yml lists them):
 psql "$EMPTY_DATABASE_URL" -f tests/db/0036_fideicomiso_oro_y_b2b.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0037_b2b_rbac_oraculo_y_contratos.sql
 cd frontend && npm test && npm run build
 FRONTEND_URL=http://localhost:3000 node e2e/smoke.mjs   # needs backend (MODO_DEMO=true) + next start
-# (the smoke also trades, pays with and verifies the demo trust's gold, and onboards a persona moral)
+# (the smoke also trades, pays with and verifies the demo trust's gold, onboards a persona moral with its
+# beneficial owner, acts for it as its treasury admin and accepts an agreement with its signed PDF)
 # AML/PLD and operations consoles against the real stack (structuring -> freeze -> four-eyes unfreeze, roles,
-# an operator's KYC/PEP decisions and SPEI clarifications, no tipping off):
+# an operator's KYC/PEP decisions, company records and SPEI clarifications, no tipping off):
 cd frontend && e2e/aml-stack.sh start && node e2e/aml.mjs; e2e/aml-stack.sh stop
 ```
 
@@ -3031,7 +3163,7 @@ The backend uses two database identities:
 | Identity | Variable | Used by |
 |---|---|---|
 | Schema owner (needs `CREATEROLE` the first time; on RDS, the master user) | `DATABASE_URL_PROPIETARIO` | only the one-shot `synthetic-capital migrar` |
-| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente`, `sc_mercado`, `sc_divisas` and `sc_oro` | `DATABASE_URL` | the long-running service |
+| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente`, `sc_mercado`, `sc_divisas`, `sc_oro` and `sc_oraculo` | `DATABASE_URL` | the long-running service |
 
 The owner can disable triggers; the app login has no privileges of its own and
 acts only through `SET LOCAL ROLE` to one `sc_*` role per transaction. By
@@ -3062,7 +3194,7 @@ it then does the following in one transaction:
   `LOGIN NOINHERIT`, setting the password as a SCRAM-SHA-256 verifier
   (PBKDF2-HMAC-SHA-256, 4096 iterations, random 16-byte salt) computed by the
   backend, so the plaintext never reaches the server or its logs;
-- grants the thirteen `sc_*` roles above (`WITH INHERIT FALSE, SET TRUE` on
+- grants the fourteen `sc_*` roles above (`WITH INHERIT FALSE, SET TRUE` on
   PostgreSQL 16+, where inheritance is set per grant), never `sc_auditor_pld`;
 - checks the result, and rolls everything back if the login is the owner, a
   member of the owner, a superuser, has `CREATEROLE`, `CREATEDB`,
@@ -3093,6 +3225,8 @@ GRANT sc_mercado TO sc_app WITH INHERIT FALSE, SET TRUE;
 GRANT sc_divisas TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Allocated gold: quotes, conversions, transfers and the custody fee (0036).
 GRANT sc_oro TO sc_app WITH INHERIT FALSE, SET TRUE;
+-- The price oracle: it only inserts observations of gold and the dollar (0037).
+GRANT sc_oraculo TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Optional: an external job that re-verifies the whole AML audit log
 -- (SELECT * FROM aml.verificar_bitacora(1)) and can do nothing else.
 CREATE ROLE audit_job LOGIN PASSWORD '...';
@@ -3182,9 +3316,16 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET, POST | `/api/v1/empresa/usuarios` | a company: its record's state and its treasury roles; POST invites a registered individual as `ADMIN_TESORERIA`, `OPERADOR_PAGOS` or `AUDITOR_EXTERNO` (step-up window; verified companies). An individual: its invitations and roles |
 | POST | `/api/v1/empresa/usuarios/{id}/aceptar`, `/rechazar` | the invited individual, from their own session (accepting needs a verified KYC) |
 | POST | `/api/v1/empresa/usuarios/{id}/revocar` | the company, with a step-up window: revokes a role (never the legal representative's) |
+| GET, POST | `/api/v1/kyc/empresa/beneficiarios-controladores` | a company, or its treasury admin acting for it: its beneficial owners (current and removed) and the ownership declared; POST registers one (201; step-up window; 422 `BENEFICIARIOS_CONTROLADORES_PORCENTAJE` above 100 %) |
+| POST | `/api/v1/kyc/empresa/beneficiarios-controladores/{id}/baja` | the same, with a step-up window: removes one with its reason (a verified company keeps at least one) |
+| GET | `/api/v1/empresa/actuacion` | a person acting for a company (`X-Empresa-Id`): the company, their role, what it allows, a payments operator's limits and what is left today |
+| GET | `/api/v1/empresa/operaciones` | a company: what each person did for it from their own sign-in (who, the role, the action, the amount) |
+| GET | `/api/v1/legal/contratos` | public: the agreements' versions in force, with their full text and SHA-256 |
+| POST | `/api/v1/legal/contratos/{codigo}/aceptar` | client, or a company's treasury admin acting for it, with a step-up window: accepts the version in force with its SHA-256 (201; 200 again; 409 `CONTRATO_DESACTUALIZADO`) |
+| GET | `/api/v1/wealth/contratos`, `/api/v1/wealth/contratos/{id}`, `/api/v1/wealth/contratos/{id}/pdf` | client: the agreements it accepted, one with its full text, and its signed PDF (`X-Document-Digest`) |
 | GET | `/api/v1/operaciones/kyc/pendientes` | operator: files awaiting human review |
 | GET | `/api/v1/operaciones/kyc/{cliente_id}` | operator: the file for the decision (declared identity, declarations, provider results, thresholds, history); no compliance determination |
-| GET | `/api/v1/operaciones/kyc/empresas/pendientes`, `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: company records awaiting the KYC desk, and one case (the record, the representative and their KYC, the roles, warnings) |
+| GET | `/api/v1/operaciones/kyc/empresas/pendientes`, `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: company records awaiting the KYC desk, and one case (the record, the representative and their KYC, the roles, the beneficial owners, warnings) |
 | POST | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: `VERIFICADA` or `RECHAZADA` with a reason the company reads (422 `KYC_MOTIVO` if it is not neutral), on the submission reviewed (409 `KYC_DICTAMEN_DESACTUALIZADO`); verifying needs the representative's acceptance and KYC |
 | POST | `/api/v1/operaciones/kyc/{cliente_id}` | operator: verify (the submission reviewed: 409 `KYC_DICTAMEN_DESACTUALIZADO` if another came) / reject (with a reason the client reads: 422 `KYC_MOTIVO` if it is not neutral) / reopen, risk level (not lowered while the client is under AML review); answers the client projection, without risk fields; an empty dictamen is 400 |
 | GET | `/api/v1/tablero` | client: vault + investment + live reserve |

@@ -1433,6 +1433,13 @@ SELECT pg_temp.exigir('Rosa ya es ADMIN_TESORERIA de Dorado', (
   AND kyc.rol_en_empresa(pg_temp.cli('Dorado'), pg_temp.cli('Rosa')) = 'ADMIN_TESORERIA');
 SELECT pg_temp.debe_fallar('el dictamen es sobre el envío tal como llegó', pg_temp.dictaminar('VERIFICADA', rol => NULL,
   extra => ', enviado_en = now()'), 'SC_EMPRESA_INVALIDA');
+-- 0037: una persona moral se verifica con al menos un beneficiario controlador.
+SELECT pg_temp.debe_pasar('Dorado declara a su beneficiario controlador (0037)', ARRAY[
+  format($q$INSERT INTO kyc.beneficiarios_controladores (empresa_id, nombre_completo, curp, nacionalidad, tipo_participacion,
+                                                         porcentaje_participacion, mecanismo_control, documento_tipo,
+                                                         documento_numero)
+            VALUES (%L, 'Rosa Prueba', 'PURR800101MDFRSS09', 'MX', 'DIRECTA', 60.00, 'PROPIEDAD', 'INE', 'IDMEX1234567')$q$,
+         pg_temp.cli('Dorado'))]);
 SELECT pg_temp.debe_pasar('la mesa de KYC verifica el expediente', pg_temp.dictaminar('VERIFICADA'));
 SELECT pg_temp.exigir('la cuenta de Dorado queda VERIFICADO con su razón social, su RFC y su acta (la biometría no aplica)', (
   SELECT c.estatus_kyc = 'VERIFICADO' AND c.nombre = 'Dorado Comercial, S.A. de C.V.' AND c.rfc = 'DCO150302AB1'

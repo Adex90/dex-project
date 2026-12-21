@@ -3,28 +3,41 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { CompanyRoles, TreasuryUsers } from "@/components/company/treasury";
+import { BeneficialOwners } from "@/components/company/beneficial-owners";
+import { CompanyRoles, DelegatedActivity, TreasuryUsers } from "@/components/company/treasury";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { Alert, Button, Skeleton } from "@/components/ui/primitives";
+import { actingFor, startActingFor } from "@/lib/acting-for";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
-import type { VistaUsuarios } from "@/lib/api/types";
+import type { OperacionDelegada, PapelPropio, VistaActuacion, VistaUsuarios } from "@/lib/api/types";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 
 /*
- * Treasury (migration 0036), GET /empresa/usuarios: for a company's session,
- * the people it authorizes in its treasury (components/company/treasury.tsx,
- * `TreasuryUsers`); for an individual's, the invitations and roles it has in
- * companies (`CompanyRoles`). A company reaches it from the navigation; an
- * individual from the notice of a waiting invitation.
+ * Treasury (migrations 0036 and 0037), GET /empresa/usuarios:
+ *
+ * - a company's session: the people it authorizes in its treasury, each with
+ *   their role's badge and a payments operator's limits (`TreasuryUsers`), its
+ *   beneficial owners (`BeneficialOwners`) and the log of what each person did
+ *   for it from their own sign-in (`DelegatedActivity`);
+ * - an individual acting for a company (lib/acting-for.ts): the same views of
+ *   that company, editable only with the treasury admin's role;
+ * - an individual's own session: the invitations and roles they have in
+ *   companies, with "Operate as this company" for an active one
+ *   (`CompanyRoles`).
  */
 export default function TreasuryPage() {
   const router = useRouter();
   const { token, client, kycLocked } = useDashboard();
+  const personId = useAuthStore((s) => s.clientId);
+  const acting = actingFor(personId);
   const [view, setView] = useState<VistaUsuarios | null>(null);
+  const [role, setRole] = useState<VistaActuacion | null>(null);
+  const [operations, setOperations] = useState<OperacionDelegada[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const company = client?.tipo_persona === "MORAL" || acting !== null;
 
   const endSession = useCallback(() => {
     useAuthStore.getState().expire();
@@ -34,7 +47,10 @@ export default function TreasuryPage() {
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        setView(await api.treasuryRoles(token, signal));
+        const roles = await api.treasuryRoles(token, signal);
+        setView(roles);
+        if (acting) setRole(await api.companyActing(token, signal));
+        if (company && roles.empresa) setOperations(await api.companyOperations(token, signal));
         setLoadError(null);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -45,7 +61,7 @@ export default function TreasuryPage() {
         setLoadError(describeError(error));
       }
     },
-    [token, endSession],
+    [token, endSession, acting, company],
   );
 
   useEffect(() => {
@@ -65,7 +81,14 @@ export default function TreasuryPage() {
 
   const reload = useCallback(() => load(), [load]);
 
-  if (!view || !client) {
+  const actAs = (papel: PapelPropio) => {
+    if (!personId) return;
+    startActingFor({ personId, companyId: papel.empresa.cliente_id, companyName: papel.empresa.razon_social });
+    // Every store loads the company's data from scratch.
+    window.location.assign("/dashboard");
+  };
+
+  if (!view || !client || (acting && !role)) {
     return (
       <div className="space-y-6" data-testid="treasury-page">
         {loadError ? (
@@ -86,11 +109,26 @@ export default function TreasuryPage() {
     );
   }
 
+  const canAdminister = acting ? (role?.permisos.administracion ?? false) : true;
+
   return (
     <div className="space-y-6" data-testid="treasury-page">
       {loadError ? <Alert tone="warning">Could not refresh your treasury: {loadError}</Alert> : null}
-      {client.tipo_persona === "MORAL" ? (
-        <TreasuryUsers token={token} client={client} view={view} onChange={reload} onUnauthorized={endSession} />
+      {company ? (
+        <>
+          <TreasuryUsers
+            token={token}
+            client={client}
+            view={view}
+            onChange={reload}
+            onUnauthorized={endSession}
+            canAdminister={canAdminister}
+          />
+          {view.empresa ? (
+            <BeneficialOwners token={token} canEdit={canAdminister} onUnauthorized={endSession} />
+          ) : null}
+          {view.empresa ? <DelegatedActivity operations={operations} /> : null}
+        </>
       ) : (
         <CompanyRoles
           token={token}
@@ -99,6 +137,7 @@ export default function TreasuryPage() {
           view={view}
           onChange={reload}
           onUnauthorized={endSession}
+          onActAs={actAs}
         />
       )}
     </div>

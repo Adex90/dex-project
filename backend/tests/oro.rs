@@ -1474,6 +1474,7 @@ async fn oficial_de_cumplimiento(pool: &PgPool, nombre: &str) -> Usuario {
         mfa: true,
         sesion_id: Uuid::new_v4(),
         step_up_hasta: None,
+        actuando: None,
     }
 }
 

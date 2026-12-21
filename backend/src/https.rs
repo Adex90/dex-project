@@ -1,5 +1,5 @@
-//! Cliente HTTPS saliente: el participante liquidador (STP) y el proveedor de
-//! correo transaccional.
+//! Cliente HTTPS saliente: el participante liquidador (STP), el proveedor de
+//! correo transaccional y el oráculo de precios.
 //!
 //! hyper (HTTP/1.1, una conexión por petición con `Connection: close`) sobre
 //! tokio-rustls: TLS 1.2 o 1.3 con ring (ni OpenSSL ni aws-lc), las raíces de
@@ -46,6 +46,7 @@ use rustls::{
 };
 use tokio::net::TcpStream;
 use tokio_rustls::{client::TlsStream, TlsConnector};
+use zeroize::Zeroizing;
 
 pub type FuturoHttps<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -54,6 +55,7 @@ pub const AGENTE: &str = concat!("synthetic-capital/", env!("CARGO_PKG_VERSION")
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Metodo {
+    Get,
     Post,
     Put,
 }
@@ -61,9 +63,48 @@ pub enum Metodo {
 impl Metodo {
     fn hyper(self) -> Method {
         match self {
+            Metodo::Get => Method::GET,
             Metodo::Post => Method::POST,
             Metodo::Put => Method::PUT,
         }
+    }
+}
+
+/// La llave de un servicio HTTPS (`Authorization: Bearer`): el proveedor de
+/// correo y el relevo del oráculo de precios. Su `Debug` no la muestra.
+#[derive(Clone)]
+pub struct LlaveApi(Arc<Zeroizing<String>>);
+
+impl fmt::Debug for LlaveApi {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LlaveApi(<oculta>)")
+    }
+}
+
+impl LlaveApi {
+    /// De 20 a 1024 caracteres ASCII visibles (va en una cabecera HTTP), con
+    /// variedad, y no un valor de ejemplo. `variable` nombra la configuración
+    /// en los errores, que nunca repiten el valor.
+    pub fn nueva(variable: &str, valor: &str) -> anyhow::Result<Self> {
+        let valor = valor.trim();
+        if !(20..=1024).contains(&valor.len()) || !valor.bytes().all(|b| b.is_ascii_graphic()) {
+            bail!(
+                "{variable} debe tener de 20 a 1024 caracteres ASCII visibles, sin espacios (la llave del proveedor)"
+            );
+        }
+        let minusculas = valor.to_ascii_lowercase();
+        if ["change-me", "changeme", "cambiame", "example", "xxxxxxxx"].iter().any(|p| minusculas.contains(p)) {
+            bail!("{variable} parece un valor de ejemplo: usa la llave que emite el proveedor");
+        }
+        if valor.bytes().collect::<std::collections::HashSet<_>>().len() < 10 {
+            bail!("{variable} tiene muy poca variedad de caracteres para ser una llave del proveedor");
+        }
+        Ok(Self(Arc::new(Zeroizing::new(valor.to_owned()))))
+    }
+
+    /// El valor de la cabecera `Authorization`.
+    pub fn portador(&self) -> String {
+        format!("Bearer {}", self.0.as_str())
     }
 }
 
@@ -175,6 +216,16 @@ impl Peticion {
             destino,
             cabeceras: vec![("content-type", "application/json".into()), ("accept", "application/json".into())],
             cuerpo,
+        }
+    }
+
+    /// Una lectura (`GET`) que acepta JSON, sin cuerpo.
+    pub fn get(destino: Destino) -> Self {
+        Self {
+            metodo: Metodo::Get,
+            destino,
+            cabeceras: vec![("accept", "application/json".into())],
+            cuerpo: Vec::new(),
         }
     }
 
@@ -523,7 +574,7 @@ mod pruebas {
     async fn el_transporte_en_memoria_guarda_lo_recibido() {
         let t = TransporteEnMemoria::nuevo(|p| match p.metodo {
             Metodo::Post => Ok(Respuesta::json(201, &serde_json::json!({ "ok": true }))),
-            Metodo::Put => Err(ErrorHttps::NoEnviada("sin conexión".into())),
+            Metodo::Put | Metodo::Get => Err(ErrorHttps::NoEnviada("sin conexión".into())),
         });
         let destino = UrlHttps::nueva("X", "https://x.mx").unwrap().destino("/a");
         let r = t.enviar(Peticion::json(Metodo::Post, destino.clone(), b"1".to_vec())).await.unwrap();

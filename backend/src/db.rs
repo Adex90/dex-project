@@ -65,13 +65,17 @@ pub enum Rol {
     /// sus cuentas, la reserva de cada fideicomiso y su ledger. Nunca los
     /// lingotes ni los movimientos físicos (son del dueño del esquema).
     Oro,
+    /// Oráculo de precios (migración 0037): solo publica observaciones de
+    /// mercado (`ifpe.observaciones_oraculo`); la base de datos deriva y aplica
+    /// el precio del oro y el tipo de cambio. Nada más.
+    Oraculo,
 }
 
 impl Rol {
     /// Todos los roles transaccionales: el login de la aplicación es miembro
     /// de cada uno (sin heredar sus privilegios) y actúa con `SET LOCAL ROLE`.
     /// `sc_auditor_pld` no está: es para un verificador externo de la bitácora PLD.
-    pub const TODOS: [Rol; 13] = [
+    pub const TODOS: [Rol; 14] = [
         Rol::Ifpe,
         Rol::Sofom,
         Rol::Puente,
@@ -85,6 +89,7 @@ impl Rol {
         Rol::Mercado,
         Rol::Divisas,
         Rol::Oro,
+        Rol::Oraculo,
     ];
 
     pub const fn nombre(self) -> &'static str {
@@ -102,6 +107,7 @@ impl Rol {
             Rol::Mercado => "sc_mercado",
             Rol::Divisas => "sc_divisas",
             Rol::Oro => "sc_oro",
+            Rol::Oraculo => "sc_oraculo",
         }
     }
 
@@ -122,6 +128,7 @@ impl Rol {
             Rol::Mercado => "SET LOCAL ROLE sc_mercado",
             Rol::Divisas => "SET LOCAL ROLE sc_divisas",
             Rol::Oro => "SET LOCAL ROLE sc_oro",
+            Rol::Oraculo => "SET LOCAL ROLE sc_oraculo",
         }
     }
 }
@@ -134,6 +141,27 @@ enum Modo {
     LecturaInstantanea,
     /// REPEATABLE READ con escritura (p. ej. registrar un corte de reserva).
     EscrituraInstantanea,
+}
+
+/// Una persona que actúa por una persona moral en esta petición (0037,
+/// `routes::actuacion`): cada transacción que se abre dentro de su alcance
+/// lleva a la persona en `sc.actor_empresa` (la base de datos exige con ella
+/// su papel y sus límites en cada escritura) y, en una ruta de solo lectura,
+/// es READ ONLY.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Actuacion {
+    pub persona_id: Uuid,
+    pub solo_lectura: bool,
+}
+
+tokio::task_local! {
+    /// El alcance de [`Actuacion`]: lo abre la capa de la ruta alrededor del handler.
+    pub static ACTUACION: Actuacion;
+}
+
+/// La actuación en curso en esta tarea, si la hay.
+pub fn actuacion() -> Option<Actuacion> {
+    ACTUACION.try_with(|a| *a).ok()
 }
 
 /// Transacción READ COMMITTED de lectura/escritura con el rol indicado.
@@ -196,18 +224,28 @@ pub async fn begin_instantanea(pool: &PgPool, rol: Rol) -> Result<Tx, sqlx::Erro
 }
 
 async fn begin_con(pool: &PgPool, rol: Rol, modo: Modo) -> Result<Tx, sqlx::Error> {
+    let actuacion = actuacion();
+    let solo_lectura = actuacion.is_some_and(|a| a.solo_lectura);
     let mut tx = pool.begin().await?;
     // SET TRANSACTION debe preceder a cualquier consulta de la transacción.
-    let caracteristicas = match modo {
-        Modo::Escritura => None,
-        Modo::Lectura => Some("SET TRANSACTION READ ONLY"),
-        Modo::LecturaInstantanea => Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"),
-        Modo::EscrituraInstantanea => Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"),
+    let caracteristicas = match (modo, solo_lectura) {
+        (Modo::Escritura, false) => None,
+        (Modo::Escritura, true) | (Modo::Lectura, _) => Some("SET TRANSACTION READ ONLY"),
+        (Modo::LecturaInstantanea, _) | (Modo::EscrituraInstantanea, true) => {
+            Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        }
+        (Modo::EscrituraInstantanea, false) => Some("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"),
     };
     if let Some(sql) = caracteristicas {
         (&mut *tx).execute(sql).await?;
     }
     (&mut *tx).execute(rol.set_local()).await?;
+    if let Some(a) = actuacion {
+        sqlx::query("SELECT set_config('sc.actor_empresa', $1, true)")
+            .bind(a.persona_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+    }
     Ok(tx)
 }
 

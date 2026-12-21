@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import type { EmpresaEnRevision } from "@/lib/api/types";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { AclaracionEnCola, ExpedienteEnRevision } from "@/types/operations";
@@ -19,6 +20,8 @@ export interface OpsQueues {
   kyc: ExpedienteEnRevision[] | null;
   /** Open and in-review SPEI clarifications, oldest first; null until the first answer. */
   clarifications: AclaracionEnCola[] | null;
+  /** Company records in review (personas morales), oldest submission first; null until the first answer. */
+  companies: EmpresaEnRevision[] | null;
   /** Date.now() of the last load where both queues answered. */
   lastUpdated: number | null;
   loading: boolean;
@@ -33,7 +36,7 @@ function isAbort(error: unknown): boolean {
 }
 
 /**
- * The two queues of the operations console, loaded together and reloaded
+ * The three queues of the operations console, loaded together and reloaded
  * every OPS_POLL_MS (doubling up to two minutes while the API fails; paused
  * while the tab is hidden). A refused session (401, or a staff session
  * without two-step verification) ends it and goes to the sign-in page.
@@ -42,6 +45,7 @@ export function useOpsQueues(token: string | null): OpsQueues {
   const router = useRouter();
   const [kyc, setKyc] = useState<ExpedienteEnRevision[] | null>(null);
   const [clarifications, setClarifications] = useState<AclaracionEnCola[] | null>(null);
+  const [companies, setCompanies] = useState<EmpresaEnRevision[] | null>(null);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -73,16 +77,18 @@ export function useOpsQueues(token: string | null): OpsQueues {
       const current = new AbortController();
       controller = current;
       setLoading(true);
-      const [files, cases] = await Promise.allSettled([
+      const [files, cases, records] = await Promise.allSettled([
         api.opsKycQueue(auth, current.signal),
         api.opsClarifications(auth, current.signal),
+        api.opsCompanyQueue(auth, current.signal),
       ]);
       // A newer load (or the unmount) took over.
       if (!alive || controller !== current) return;
       controller = null;
       if (files.status === "fulfilled") setKyc(files.value);
       if (cases.status === "fulfilled") setClarifications(cases.value);
-      const failure = [files, cases].find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (records.status === "fulfilled") setCompanies(records.value);
+      const failure = [files, cases, records].find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failure && !isAbort(failure.reason)) {
         if (failure.reason instanceof ApiError && failure.reason.isUnauthorized) {
           alive = false;
@@ -120,5 +126,5 @@ export function useOpsQueues(token: string | null): OpsQueues {
 
   const refresh = useCallback(() => refreshRef.current(), []);
 
-  return { kyc, clarifications, lastUpdated, loading, error, refresh };
+  return { kyc, clarifications, companies, lastUpdated, loading, error, refresh };
 }

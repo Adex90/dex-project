@@ -38,9 +38,10 @@
 # used when the migrate job first creates those accounts.
 #
 # Credentials a provider issues are never generated or replaced: stp_private_key,
-# stp_private_key_passphrase, stp_certificate (the SPEI participant, STP) and
-# email_api_key (transactional email). A missing one is created empty, which the
-# backend reads as "not configured"; fill it in as DEPLOYMENT.md §5.4 shows.
+# stp_private_key_passphrase, stp_certificate (the SPEI participant, STP),
+# email_api_key (transactional email) and price_oracle_api_key (the price relay). A
+# missing one is created empty, which the backend reads as "not configured"; fill it in
+# as DEPLOYMENT.md §5.4 shows.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -241,7 +242,7 @@ db_password() {
 # Provider credentials (DEPLOYMENT.md §5.4): never generated or replaced. Compose needs
 # every secret's file to exist, so a missing one is created empty ("not configured").
 # Checked before anything is generated, so a bad one stops the run with nothing changed.
-provided=(stp_private_key stp_private_key_passphrase stp_certificate email_api_key)
+provided=(stp_private_key stp_private_key_passphrase stp_certificate email_api_key price_oracle_api_key)
 for name in "${provided[@]}"; do
   if [[ -L "$dir/$name" || ( -e "$dir/$name" && ! -f "$dir/$name" ) ]]; then
     die "$dir/$name must be a regular file (not a link or a directory)"

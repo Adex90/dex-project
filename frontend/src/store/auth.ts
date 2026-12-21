@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { stopActingFor } from "@/lib/acting-for";
 import { api } from "@/lib/api/endpoints";
 import type { ConfiguracionMfa, RegistroInput, RegistroRespuesta, ResultadoLogin, Rol, Sesion } from "@/lib/api/types";
 import { isSessionUsable } from "@/lib/session";
@@ -80,7 +81,9 @@ function sessionOf(result: ResultadoLogin): Sesion {
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => {
-      const start = (session: Sesion, email: string) =>
+      const start = (session: Sesion, email: string) => {
+        // A new sign-in starts as the person: acting for a company is chosen again.
+        stopActingFor();
         set({
           token: session.token,
           expiresAt: session.expira_en,
@@ -92,6 +95,7 @@ export const useAuthStore = create<AuthState>()(
           locked: false,
           pending: null,
         });
+      };
       /** Token for the enrollment endpoints: the pending enrollment, or the current session. */
       const enrollmentToken = (): string => {
         const { pending, token } = get();
@@ -181,16 +185,24 @@ export const useAuthStore = create<AuthState>()(
 
         logout: () => {
           const token = get().token;
+          stopActingFor();
           set({ ...EMPTY, expired: false, idle: false, locked: false, pending: null });
           endOnServer(token);
         },
-        expire: () => set({ ...EMPTY, expired: true, idle: false, locked: false, pending: null }),
+        expire: () => {
+          stopActingFor();
+          set({ ...EMPTY, expired: true, idle: false, locked: false, pending: null });
+        },
         expireIdle: () => {
           const token = get().token;
+          stopActingFor();
           set({ ...EMPTY, expired: true, idle: true, locked: false, pending: null });
           endOnServer(token);
         },
-        expireLocked: () => set({ ...EMPTY, expired: true, idle: false, locked: true, pending: null }),
+        expireLocked: () => {
+          stopActingFor();
+          set({ ...EMPTY, expired: true, idle: false, locked: true, pending: null });
+        },
       };
     },
     {

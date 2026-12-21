@@ -25,12 +25,13 @@ backend_egress_cidrs = [
   "198.51.100.0/24", # biometric provider API (placeholder)
 ]
 
-# The production SPEI participant (DEPLOYMENT.md §10.9) and transactional email
-# (§10.10). Each flag creates its secrets empty: populate them before the deployment
-# that uses them (terraform/README.md, "Secrets"). Their non-secret settings go in
-# app_environment below.
+# The production SPEI participant (DEPLOYMENT.md §10.9), transactional email (§10.10)
+# and the price oracle for gold and the dollar (§10.13). Each flag creates its secrets
+# empty: populate them before the deployment that uses them (terraform/README.md,
+# "Secrets"). Their non-secret settings go in app_environment below.
 # enable_stp            = true
 # enable_email_provider = true
+# enable_price_oracle   = true
 
 # Provider webhook source addresses (WAF allowlists). Empty = no allowlist.
 spei_webhook_allowed_cidrs = ["203.0.113.0/24"]
@@ -60,6 +61,9 @@ app_environment = {
   # With enable_email_provider:
   # CORREO_API_URL   = "https://api.resend.com/emails"
   # CORREO_REMITENTE = "Synthetic Capital <no-reply@mail.bank.example.mx>"
+  # With enable_price_oracle (the institution's price relay, https only):
+  # ORACULO_PRECIOS_URL        = "https://precios.example.mx/v1/observacion"
+  # ORACULO_MAX_ANTIGUEDAD_SEG = "120"
   # KYC_SCORE_MINIMO   = "0.85"
   # KYC_SCORE_REVISION = "0.70"
   # KYC_MAX_INTENTOS   = "3"

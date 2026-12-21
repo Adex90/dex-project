@@ -587,10 +587,10 @@ variable "app_environment" {
 
   validation {
     # Secrets go to Secrets Manager, never into tfvars or task definition environments
-    # (the STP key, its passphrase and certificate, and CORREO_API_KEY: enable_stp and
-    # enable_email_provider).
-    condition     = alltrue([for k in keys(var.app_environment) : !can(regex("(SECRET|PASSWORD|TOKEN|DATABASE_URL|_FILE$|^PG|^STP_(LLAVE|CLAVE|CERTIFICADO)_|^CORREO_API_KEY$)", k))])
-    error_message = "app_environment must not contain secrets (STP_LLAVE_PRIVADA_PEM, STP_CLAVE_PRIVADA_PASS, STP_CERTIFICADO_PEM and CORREO_API_KEY included), database URLs, *_FILE indirections or libpq PG* variables."
+    # (the STP key, its passphrase and certificate, CORREO_API_KEY and
+    # ORACULO_PRECIOS_API_KEY: enable_stp, enable_email_provider and enable_price_oracle).
+    condition     = alltrue([for k in keys(var.app_environment) : !can(regex("(SECRET|PASSWORD|TOKEN|DATABASE_URL|_FILE$|^PG|^STP_(LLAVE|CLAVE|CERTIFICADO)_|^CORREO_API_KEY$|^ORACULO_PRECIOS_API_KEY$)", k))])
+    error_message = "app_environment must not contain secrets (STP_LLAVE_PRIVADA_PEM, STP_CLAVE_PRIVADA_PASS, STP_CERTIFICADO_PEM, CORREO_API_KEY and ORACULO_PRECIOS_API_KEY included), database URLs, *_FILE indirections or libpq PG* variables."
   }
 
   validation {
@@ -659,8 +659,24 @@ variable "enable_email_provider" {
   }
 }
 
+variable "enable_price_oracle" {
+  description = "The price oracle for gold and the dollar (DEPLOYMENT.md §10.13): inject ORACULO_PRECIOS_API_KEY into the backend (secret created empty; populate it before the next deployment), with ORACULO_PRECIOS_URL (and optionally ORACULO_MAX_ANTIGUEDAD_SEG) in app_environment. Off: gold and dollar quotes answer 503."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = var.enable_price_oracle == contains(keys(var.app_environment), "ORACULO_PRECIOS_URL")
+    error_message = "enable_price_oracle and ORACULO_PRECIOS_URL in app_environment go together: the backend refuses to start with part of ORACULO_*."
+  }
+
+  validation {
+    condition     = var.enable_price_oracle || !anytrue([for k in keys(var.app_environment) : startswith(k, "ORACULO_")])
+    error_message = "ORACULO_* settings in app_environment need enable_price_oracle = true: the backend refuses to start with part of ORACULO_*."
+  }
+}
+
 variable "backend_egress_cidrs" {
-  description = "IPv4 CIDR blocks the backend may reach on 443 through the NAT gateways: the API ranges of STP, the email provider and the KYC provider. Empty by default (deny): without enable_stp and enable_email_provider the backend makes no outbound calls, and a compromised task cannot reach the internet. [\"0.0.0.0/0\"] opens all of it, an explicit risk decision. AWS APIs go through VPC endpoints and are not affected."
+  description = "IPv4 CIDR blocks the backend may reach on 443 through the NAT gateways: the API ranges of STP, the email provider, the price relay and the KYC provider. Empty by default (deny): without enable_stp, enable_email_provider and enable_price_oracle the backend makes no outbound calls, and a compromised task cannot reach the internet. [\"0.0.0.0/0\"] opens all of it, an explicit risk decision. AWS APIs go through VPC endpoints and are not affected."
   type        = list(string)
   default     = []
 

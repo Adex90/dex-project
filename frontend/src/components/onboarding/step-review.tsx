@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { FileSignature, Loader2, Pencil, ShieldCheck } from "lucide-react";
 
+import { PublishedAgreements } from "@/components/legal/published-agreements";
 import { Alert, Button, cx } from "@/components/ui/primitives";
 import type { Declaraciones, DocumentoContrato, VistaExpediente } from "@/lib/api/types";
 import { COMPLIANCE_EMAIL } from "@/lib/config";
@@ -186,6 +187,8 @@ export function StepReview({
             );
           })}
         </ul>
+        {/* Migration 0037: the account agreement and the privacy notice, in full and versioned. */}
+        <PublishedAgreements codes={["IFPE_CUENTA", "AVISO_PRIVACIDAD"]} signedIn />
         <p className="flex items-start gap-2 text-xs leading-relaxed text-muted">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-synthetic-yellow" aria-hidden />
           <span>

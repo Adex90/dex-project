@@ -27,19 +27,27 @@
 //!    desde su propia sesión ([`responder`]); la empresa los revoca
 //!    ([`revocar`]). Dejar un papel aceptado es una revocación de la empresa.
 //!
+//! 5. 0037: con un papel ACTIVO, la persona opera la bóveda de la empresa
+//!    desde su propia sesión (`X-Empresa-Id`, `routes::actuacion`):
+//!    ADMIN_TESORERIA todo (también los papeles, los beneficiarios
+//!    controladores y los contratos), OPERADOR_PAGOS conversiones y pagos
+//!    dentro de sus límites por operación y por día ([`SolicitudPapel`]),
+//!    AUDITOR_EXTERNO solo lectura. [`papel_para_actuar`], [`actuacion`] y
+//!    [`operaciones`] (la bitácora de lo que cada persona hizo por la
+//!    empresa).
+//!
 //! La base de datos repite cada regla (`kyc.fn_empresa_coherente`,
-//! `kyc.fn_usuario_empresa_coherente`, `kyc.puede_operar`); este módulo
-//! responde antes y con un error claro. Los papeles quedan en la historia y
-//! dan visibilidad (RLS); operar a nombre de la empresa desde la sesión de una
-//! de sus personas (y no desde la sesión de la empresa) queda fuera de este
-//! alcance.
+//! `kyc.fn_usuario_empresa_coherente`, `kyc.puede_operar`,
+//! `kyc.autorizar_por_papel`); este módulo responde antes y con un error
+//! claro. Los papeles quedan en la historia y dan visibilidad (RLS).
 
 use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{email_valido, rfc, texto};
+use super::{controladores, email_valido, rfc, texto};
 use crate::{
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
@@ -65,6 +73,27 @@ pub enum RolEmpresa {
     AdminTesoreria,
     OperadorPagos,
     AuditorExterno,
+}
+
+/// Lo que una ruta pide a quien actúa por la empresa (0037).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Permiso {
+    /// Leer la bóveda, el centro fiscal, la reserva y los documentos.
+    Lectura,
+    /// Cotizar, convertir y pagar (dentro de los límites de un OPERADOR_PAGOS).
+    Operacion,
+    /// Los papeles, los beneficiarios controladores y los contratos de la empresa.
+    Administracion,
+}
+
+impl RolEmpresa {
+    pub fn permite(self, p: Permiso) -> bool {
+        match self {
+            RolEmpresa::AdminTesoreria => true,
+            RolEmpresa::OperadorPagos => p != Permiso::Administracion,
+            RolEmpresa::AuditorExterno => p == Permiso::Lectura,
+        }
+    }
 }
 
 /// `kyc.usuarios_empresa.estado`: PENDIENTE de la respuesta de la persona,
@@ -247,7 +276,7 @@ async fn tipo_de(tx: &mut Tx, cliente_id: Uuid) -> AppResult<(TipoPersona, Estat
         .ok_or_else(|| AppError::no_encontrado("cliente no encontrado"))
 }
 
-async fn exigir_persona_moral(tx: &mut Tx, cliente_id: Uuid) -> AppResult<EstatusKyc> {
+pub(crate) async fn exigir_persona_moral(tx: &mut Tx, cliente_id: Uuid) -> AppResult<EstatusKyc> {
     match tipo_de(tx, cliente_id).await? {
         (TipoPersona::Moral, estatus) => Ok(estatus),
         (TipoPersona::Fisica, _) => Err(solo_persona_moral()),
@@ -568,12 +597,45 @@ pub async fn ver(pool: &PgPool, empresa_id: Uuid) -> AppResult<VistaEmpresa> {
 // Papeles
 // -----------------------------------------------------------------------------
 
-/// `POST /empresa/usuarios`: la persona (por el correo de su cuenta) y su papel.
+/// `POST /empresa/usuarios`: la persona (por el correo de su cuenta), su papel
+/// y, para un OPERADOR_PAGOS (0037), sus límites en pesos: lo más que saca de la
+/// empresa una operación y un día (hora de la Ciudad de México). No cambian:
+/// se revoca el papel y se otorga otro.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SolicitudPapel {
     pub email: String,
     pub rol: RolEmpresa,
+    #[serde(default, with = "rust_decimal::serde::str_option")]
+    pub limite_operacion: Option<Decimal>,
+    #[serde(default, with = "rust_decimal::serde::str_option")]
+    pub limite_diario: Option<Decimal>,
+}
+
+/// Los límites de un papel: solo y siempre los de un OPERADOR_PAGOS.
+fn limites(s: &SolicitudPapel) -> AppResult<(Option<Decimal>, Option<Decimal>)> {
+    let maximo = Decimal::new(99_999_999_999, 2);
+    let valido = |d: Decimal| d > Decimal::ZERO && d.normalize().scale() <= 2 && d <= maximo;
+    match (s.rol, s.limite_operacion, s.limite_diario) {
+        (RolEmpresa::OperadorPagos, Some(op), Some(dia)) => {
+            if !valido(op) || !valido(dia) {
+                return Err(AppError::validacion(
+                    "los límites van en pesos: mayores que cero, con hasta dos decimales y hasta 999,999,999.99",
+                ));
+            }
+            if op > dia {
+                return Err(AppError::validacion("limite_operacion no puede exceder limite_diario"));
+            }
+            Ok((Some(op.round_dp(2)), Some(dia.round_dp(2))))
+        }
+        (RolEmpresa::OperadorPagos, _, _) => {
+            Err(AppError::validacion("un OPERADOR_PAGOS lleva sus límites: limite_operacion y limite_diario, en pesos"))
+        }
+        (_, None, None) => Ok((None, None)),
+        _ => Err(AppError::validacion(
+            "solo un OPERADOR_PAGOS lleva límites (ADMIN_TESORERIA no tiene; AUDITOR_EXTERNO no opera)",
+        )),
+    }
 }
 
 /// La empresa, para quien tiene (o tuvo) un papel en ella.
@@ -601,6 +663,11 @@ pub struct PapelEnEmpresa {
     pub rol: RolEmpresa,
     pub es_representante: bool,
     pub estado: EstadoPapel,
+    /// Solo OPERADOR_PAGOS (0037): por operación y por día, en pesos.
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub limite_operacion: Option<Decimal>,
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub limite_diario: Option<Decimal>,
     pub otorgado_en: DateTime<Utc>,
     pub respondido_en: Option<DateTime<Utc>>,
     pub revocado_en: Option<DateTime<Utc>>,
@@ -614,6 +681,10 @@ pub struct PapelPropio {
     pub rol: RolEmpresa,
     pub es_representante: bool,
     pub estado: EstadoPapel,
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub limite_operacion: Option<Decimal>,
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub limite_diario: Option<Decimal>,
     pub otorgado_en: DateTime<Utc>,
     pub respondido_en: Option<DateTime<Utc>>,
     pub revocado_en: Option<DateTime<Utc>>,
@@ -637,6 +708,8 @@ struct FilaPapel {
     rol: RolEmpresa,
     es_representante: bool,
     estado: EstadoPapel,
+    limite_operacion_mxn: Option<Decimal>,
+    limite_diario_mxn: Option<Decimal>,
     otorgado_en: DateTime<Utc>,
     respondido_en: Option<DateTime<Utc>>,
     revocado_en: Option<DateTime<Utc>>,
@@ -648,7 +721,8 @@ struct FilaPapel {
     estado_empresa: EstadoEmpresa,
 }
 
-const CONSULTA_PAPELES: &str = "SELECT u.id, u.rol, u.es_representante, u.estado, u.otorgado_en, u.respondido_en, \
+const CONSULTA_PAPELES: &str = "SELECT u.id, u.rol, u.es_representante, u.estado, u.limite_operacion_mxn, \
+            u.limite_diario_mxn, u.otorgado_en, u.respondido_en, \
             u.revocado_en, p.email, concat_ws(' ', p.nombre, p.apellido_paterno, p.apellido_materno) AS nombre, \
             u.empresa_id, e.razon_social, e.rfc::text AS rfc, e.estado AS estado_empresa \
        FROM kyc.usuarios_empresa u \
@@ -664,6 +738,8 @@ impl FilaPapel {
             rol: self.rol,
             es_representante: self.es_representante,
             estado: self.estado,
+            limite_operacion: self.limite_operacion_mxn,
+            limite_diario: self.limite_diario_mxn,
             otorgado_en: self.otorgado_en,
             respondido_en: self.respondido_en,
             revocado_en: self.revocado_en,
@@ -682,6 +758,8 @@ impl FilaPapel {
             rol: self.rol,
             es_representante: self.es_representante,
             estado: self.estado,
+            limite_operacion: self.limite_operacion_mxn,
+            limite_diario: self.limite_diario_mxn,
             otorgado_en: self.otorgado_en,
             respondido_en: self.respondido_en,
             revocado_en: self.revocado_en,
@@ -739,6 +817,16 @@ pub async fn usuarios(pool: &PgPool, cliente_id: Uuid) -> AppResult<VistaUsuario
     Ok(vista)
 }
 
+/// El papel vigente de una persona en la empresa, al otorgar otro.
+#[derive(sqlx::FromRow)]
+struct PapelVigente {
+    id: Uuid,
+    rol: RolEmpresa,
+    es_representante: bool,
+    limite_operacion_mxn: Option<Decimal>,
+    limite_diario_mxn: Option<Decimal>,
+}
+
 /// Resultado de [`otorgar`].
 #[derive(Debug, Clone)]
 pub struct Otorgado {
@@ -752,6 +840,7 @@ pub struct Otorgado {
 /// vigente; otro papel vigente para la misma persona se revoca antes.
 pub async fn otorgar(pool: &PgPool, empresa_id: Uuid, s: &SolicitudPapel) -> AppResult<Otorgado> {
     let email = email_de("email", &s.email)?;
+    let (limite_operacion, limite_diario) = limites(s)?;
     let mut tx = db::begin(pool, Rol::Kyc).await?;
     exigir_persona_moral(&mut tx, empresa_id).await?;
     let estado: Option<EstadoEmpresa> =
@@ -769,8 +858,8 @@ pub async fn otorgar(pool: &PgPool, empresa_id: Uuid, s: &SolicitudPapel) -> App
         return Err(AppError::OperacionNoDisponible);
     }
     let usuario = persona_fisica(&mut tx, &email).await?.ok_or_else(|| persona_invalida("la persona"))?;
-    let vigente: Option<(Uuid, RolEmpresa, bool)> = sqlx::query_as(
-        "SELECT id, rol, es_representante FROM kyc.usuarios_empresa \
+    let vigente: Option<PapelVigente> = sqlx::query_as(
+        "SELECT id, rol, es_representante, limite_operacion_mxn, limite_diario_mxn FROM kyc.usuarios_empresa \
           WHERE empresa_id = $1 AND usuario_id = $2 AND estado IN ('PENDIENTE', 'ACTIVO') FOR UPDATE",
     )
     .bind(empresa_id)
@@ -778,16 +867,25 @@ pub async fn otorgar(pool: &PgPool, empresa_id: Uuid, s: &SolicitudPapel) -> App
     .fetch_optional(&mut *tx)
     .await?;
     let (id, creado) = match vigente {
-        Some((id, rol, false)) if rol == s.rol => (id, false),
+        Some(v)
+            if v.rol == s.rol
+                && !v.es_representante
+                && (v.limite_operacion_mxn, v.limite_diario_mxn) == (limite_operacion, limite_diario) =>
+        {
+            (v.id, false)
+        }
         Some(_) => return Err(papel_vigente()),
         None => {
             let id: Uuid = sqlx::query_scalar(
-                "INSERT INTO kyc.usuarios_empresa (empresa_id, usuario_id, rol, otorgado_por) \
-                 VALUES ($1, $2, $3, $1) RETURNING id",
+                "INSERT INTO kyc.usuarios_empresa (empresa_id, usuario_id, rol, otorgado_por, limite_operacion_mxn, \
+                        limite_diario_mxn) \
+                 VALUES ($1, $2, $3, $1, $4, $5) RETURNING id",
             )
             .bind(empresa_id)
             .bind(usuario)
             .bind(s.rol)
+            .bind(limite_operacion)
+            .bind(limite_diario)
             .fetch_one(&mut *tx)
             .await?;
             (id, true)
@@ -804,8 +902,162 @@ pub async fn otorgar(pool: &PgPool, empresa_id: Uuid, s: &SolicitudPapel) -> App
 pub(crate) fn papel_vigente() -> AppError {
     AppError::conflicto(
         "PAPEL_VIGENTE",
-        "esa persona ya tiene un papel vigente en la empresa; revócalo antes de otorgarle otro",
+        "esa persona ya tiene un papel vigente en la empresa (otro papel u otros límites); revócalo antes de otorgarle \
+         otro",
     )
+}
+
+// -----------------------------------------------------------------------------
+// Actuar por la empresa (0037)
+// -----------------------------------------------------------------------------
+
+/// El papel ACTIVO con el que una persona actúa por la empresa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PapelActivo {
+    pub id: Uuid,
+    pub rol: RolEmpresa,
+}
+
+/// El papel ACTIVO de `persona_id` en la persona moral `empresa_id`, si la
+/// persona está en condiciones de operar (su KYC). Lo lee la capa de las rutas
+/// antes de abrir el alcance de la actuación.
+pub async fn papel_para_actuar(pool: &PgPool, empresa_id: Uuid, persona_id: Uuid) -> AppResult<Option<PapelActivo>> {
+    let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
+    let papel: Option<(Uuid, RolEmpresa)> = sqlx::query_as(
+        "SELECT u.id, u.rol FROM kyc.usuarios_empresa u JOIN kyc.clientes c ON c.id = u.empresa_id \
+          WHERE u.empresa_id = $1 AND u.usuario_id = $2 AND u.estado = 'ACTIVO' AND c.tipo_persona = 'MORAL' \
+            AND kyc.puede_operar($2)",
+    )
+    .bind(empresa_id)
+    .bind(persona_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(papel.map(|(id, rol)| PapelActivo { id, rol }))
+}
+
+/// Lo que permite el papel de quien actúa.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Permisos {
+    pub lectura: bool,
+    pub operacion: bool,
+    pub administracion: bool,
+}
+
+/// `GET /empresa/actuacion`: la empresa por la que actúa la persona, su papel,
+/// lo que le permite y, si es OPERADOR_PAGOS, sus límites y lo usado hoy.
+#[derive(Debug, Clone, Serialize)]
+pub struct VistaActuacion {
+    pub empresa: EmpresaResumen,
+    pub papel_id: Uuid,
+    pub rol: RolEmpresa,
+    pub permisos: Permisos,
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub limite_operacion: Option<Decimal>,
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub limite_diario: Option<Decimal>,
+    /// Lo que ya sacó hoy de la empresa (hora de la Ciudad de México): el cargo
+    /// mayor de cada operación.
+    #[serde(with = "rust_decimal::serde::str")]
+    pub usado_hoy: Decimal,
+    /// Lo que le queda hoy, si tiene límite diario.
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub disponible_hoy: Option<Decimal>,
+}
+
+pub async fn actuacion(pool: &PgPool, empresa_id: Uuid, persona_id: Uuid) -> AppResult<VistaActuacion> {
+    let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
+    #[derive(sqlx::FromRow)]
+    struct Fila {
+        id: Uuid,
+        rol: RolEmpresa,
+        limite_operacion_mxn: Option<Decimal>,
+        limite_diario_mxn: Option<Decimal>,
+        razon_social: String,
+        rfc: String,
+        estado: EstadoEmpresa,
+    }
+    let fila: Option<Fila> = sqlx::query_as(
+        "SELECT u.id, u.rol, u.limite_operacion_mxn, u.limite_diario_mxn, e.razon_social, e.rfc::text AS rfc, \
+                e.estado \
+           FROM kyc.usuarios_empresa u JOIN kyc.empresas_perfil e ON e.cliente_id = u.empresa_id \
+          WHERE u.empresa_id = $1 AND u.usuario_id = $2 AND u.estado = 'ACTIVO'",
+    )
+    .bind(empresa_id)
+    .bind(persona_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Fila {
+        id: papel_id,
+        rol,
+        limite_operacion_mxn: limite_operacion,
+        limite_diario_mxn: limite_diario,
+        razon_social,
+        rfc,
+        estado,
+    } = fila.ok_or(AppError::RolEmpresaInsuficiente)?;
+    let usado_hoy: Decimal = sqlx::query_scalar(
+        "SELECT coalesce(sum(m), 0) FROM (\
+             SELECT max(o.monto_mxn) AS m FROM kyc.operaciones_empresa o \
+              WHERE o.empresa_id = $1 AND o.usuario_id = $2 \
+                AND o.creado_en >= ifpe.fin_dia_cdmx(ifpe.dia_cdmx(clock_timestamp()) - 1) \
+              GROUP BY o.txid) x",
+    )
+    .bind(empresa_id)
+    .bind(persona_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(VistaActuacion {
+        empresa: EmpresaResumen { cliente_id: empresa_id, razon_social, rfc, estado },
+        papel_id,
+        rol,
+        permisos: Permisos {
+            lectura: rol.permite(Permiso::Lectura),
+            operacion: rol.permite(Permiso::Operacion),
+            administracion: rol.permite(Permiso::Administracion),
+        },
+        limite_operacion,
+        limite_diario,
+        usado_hoy: usado_hoy.round_dp(2),
+        disponible_hoy: limite_diario.map(|l| (l - usado_hoy).max(Decimal::ZERO).round_dp(2)),
+    })
+}
+
+/// Lo que una persona hizo por la empresa desde su propia sesión.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct OperacionDelegada {
+    pub id: i64,
+    pub persona_email: String,
+    pub persona_nombre: String,
+    pub rol: RolEmpresa,
+    /// P. ej. MXN_TRANSFERENCIA, ORO_VENTA_ORO, PAPEL_OTORGADO, BENEFICIARIO_ALTA, CONTRATO_ACEPTADO.
+    pub accion: String,
+    pub referencia_id: Option<Uuid>,
+    /// Lo que la escritura sacó de la empresa, valuado en pesos.
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub monto_mxn: Option<Decimal>,
+    pub creado_en: DateTime<Utc>,
+}
+
+/// `GET /empresa/operaciones`: la bitácora de la empresa, lo más reciente primero.
+pub async fn operaciones(pool: &PgPool, empresa_id: Uuid, limite: i64) -> AppResult<Vec<OperacionDelegada>> {
+    let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
+    exigir_persona_moral(&mut tx, empresa_id).await?;
+    let filas = sqlx::query_as(
+        "SELECT o.id, p.email AS persona_email, \
+                concat_ws(' ', p.nombre, p.apellido_paterno, p.apellido_materno) AS persona_nombre, o.rol, o.accion, \
+                o.referencia_id, o.monto_mxn, o.creado_en \
+           FROM kyc.operaciones_empresa o JOIN kyc.clientes p ON p.id = o.usuario_id \
+          WHERE o.empresa_id = $1 \
+          ORDER BY o.id DESC LIMIT $2",
+    )
+    .bind(empresa_id)
+    .bind(limite.clamp(1, 500))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(filas)
 }
 
 /// La persona `usuario_id` acepta (`aceptar`) o rechaza un papel pendiente
@@ -908,6 +1160,8 @@ pub struct EmpresaEnRevision {
     pub enviado_en: DateTime<Utc>,
     /// El representante legal ya aceptó la representación (sin eso no se verifica).
     pub representante_acepto: bool,
+    /// Sus beneficiarios controladores vigentes (sin uno no se verifica, 0037).
+    pub beneficiarios_vigentes: i64,
 }
 
 /// La fila de revisión, del envío más antiguo al más reciente.
@@ -917,7 +1171,11 @@ pub async fn pendientes(pool: &PgPool, limite: i64) -> AppResult<Vec<EmpresaEnRe
         "SELECT e.cliente_id, e.razon_social, e.rfc::text AS rfc, e.enviado_en, \
                 EXISTS (SELECT 1 FROM kyc.usuarios_empresa u \
                          WHERE u.empresa_id = e.cliente_id AND u.usuario_id = e.representante_cliente_id \
-                           AND u.es_representante AND u.estado = 'ACTIVO') AS representante_acepto \
+                           AND u.es_representante AND u.estado = 'ACTIVO') AS representante_acepto, \
+                (SELECT count(*) FROM kyc.beneficiarios_controladores b \
+                  WHERE b.empresa_id = e.cliente_id \
+                    AND NOT EXISTS (SELECT 1 FROM kyc.bajas_beneficiarios_controladores x \
+                                     WHERE x.beneficiario_id = b.id)) AS beneficiarios_vigentes \
            FROM kyc.empresas_perfil e \
           WHERE e.estado = 'EN_REVISION' \
           ORDER BY e.enviado_en, e.cliente_id \
@@ -956,6 +1214,8 @@ pub struct CasoEmpresa {
     pub revisado_por: Option<Uuid>,
     /// Todos los papeles de la empresa, con su historia.
     pub usuarios: Vec<PapelEnEmpresa>,
+    /// Sus beneficiarios controladores, vigentes y dados de baja (0037).
+    pub beneficiarios_controladores: controladores::VistaBeneficiarios,
     pub advertencias: Vec<String>,
 }
 
@@ -969,6 +1229,7 @@ async fn caso_tx(tx: &mut Tx, empresa_id: Uuid) -> AppResult<CasoEmpresa> {
             .fetch_one(&mut **tx)
             .await?;
     let usuarios = papeles_de_empresa(tx, empresa_id).await?.into_iter().map(|f| f.en_empresa(true)).collect();
+    let beneficiarios_controladores = controladores::de_empresa(tx, empresa_id).await?;
     Ok(CasoEmpresa {
         cliente_id: empresa_id,
         email,
@@ -985,6 +1246,7 @@ async fn caso_tx(tx: &mut Tx, empresa_id: Uuid) -> AppResult<CasoEmpresa> {
         },
         revisado_por: fila.revisado_por,
         usuarios,
+        beneficiarios_controladores,
         advertencias: advertencias(&fila.datos.rfc, fila.datos.fecha_constitucion),
     })
 }
@@ -1096,6 +1358,27 @@ pub async fn dictaminar(
             return Err(AppError::negocio(
                 "EMPRESA_NO_VERIFICABLE",
                 "la cuenta de la empresa no está en condiciones de verificarse",
+            ));
+        }
+        // 0037: al menos un beneficiario controlador vigente, con la participación en 100 % o menos.
+        let (vigentes, suma): (i64, Decimal) = sqlx::query_as(
+            "SELECT count(*), coalesce(sum(b.porcentaje_participacion), 0) FROM kyc.beneficiarios_controladores b \
+              WHERE b.empresa_id = $1 \
+                AND NOT EXISTS (SELECT 1 FROM kyc.bajas_beneficiarios_controladores x WHERE x.beneficiario_id = b.id)",
+        )
+        .bind(empresa_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if vigentes == 0 {
+            return Err(AppError::negocio(
+                "BENEFICIARIOS_CONTROLADORES_REQUERIDOS",
+                "la empresa aún no registra a sus beneficiarios controladores",
+            ));
+        }
+        if suma > Decimal::ONE_HUNDRED {
+            return Err(AppError::negocio(
+                "BENEFICIARIOS_CONTROLADORES_PORCENTAJE",
+                "la participación declarada suma más de 100 %",
             ));
         }
     }

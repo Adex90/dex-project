@@ -12,10 +12,11 @@ use rust_decimal::Decimal;
 use zeroize::Zeroizing;
 
 use crate::{
-    auth::correo::{validar_remitente, ConfigCorreo, LlaveApi},
+    auth::correo::{validar_remitente, ConfigCorreo},
     crypto::cifrado::Clave,
     db::Rol,
-    https::{ClienteHttps, Limites, UrlHttps},
+    https::{ClienteHttps, Limites, LlaveApi, UrlHttps},
+    oraculo::ConfigOraculo,
     spei::{
         participantes,
         stp::{validar_empresa, ConfigStp, CredencialesStp},
@@ -81,6 +82,10 @@ pub struct Config {
     /// El proveedor de correo transaccional (`CORREO_*`, [`config_correo`]):
     /// sin él, el correo es el simulado con MODO_DEMO o ninguno (503).
     pub correo: Option<ConfigCorreo>,
+    /// El relevo del oráculo de precios (`ORACULO_*`, [`config_oraculo`], 0037):
+    /// sin él, el oro y el tipo de cambio son simulados y solo cotizan con
+    /// MODO_DEMO (fuera de él, 503).
+    pub oraculo: Option<ConfigOraculo>,
 }
 
 /// Segundo factor: claves AES-256-GCM de los secretos TOTP (fuera de la base
@@ -387,6 +392,43 @@ fn config_correo(
         url: UrlHttps::nueva("CORREO_API_URL", &url)?,
         llave_api: LlaveApi::nueva("CORREO_API_KEY", &llave)?,
         remitente: validar_remitente(&remitente)?,
+    }))
+}
+
+/// `ORACULO_PRECIOS_URL` y `ORACULO_PRECIOS_API_KEY` (o `_FILE`) van juntos;
+/// `ORACULO_MAX_ANTIGUEDAD_SEG` (de 10 a 3600, 120 por omisión) solo con ellos.
+/// No van con MODO_DEMO: la demostración cotiza con los precios simulados.
+fn config_oraculo(
+    leer: impl Fn(&str) -> anyhow::Result<Option<String>>,
+    modo_demo: bool,
+) -> anyhow::Result<Option<ConfigOraculo>> {
+    let url = leer("ORACULO_PRECIOS_URL")?;
+    let llave = leer("ORACULO_PRECIOS_API_KEY")?.map(Zeroizing::new);
+    let maxima = leer("ORACULO_MAX_ANTIGUEDAD_SEG")?;
+    if url.is_none() && llave.is_none() && maxima.is_none() {
+        return Ok(None);
+    }
+    if modo_demo {
+        bail!("ORACULO_* no va con MODO_DEMO=true: la demostración cotiza con los precios simulados");
+    }
+    let faltan: Vec<&str> = [("ORACULO_PRECIOS_URL", url.is_none()), ("ORACULO_PRECIOS_API_KEY_FILE", llave.is_none())]
+        .into_iter()
+        .filter(|(_, falta)| *falta)
+        .map(|(nombre, _)| nombre)
+        .collect();
+    let (Some(url), Some(llave), true) = (url, llave, faltan.is_empty()) else {
+        bail!("ORACULO_* va completo o no va: falta {}", faltan.join(", "));
+    };
+    let max_antiguedad_seg = match maxima {
+        None => crate::oraculo::MAX_ANTIGUEDAD_PREDETERMINADA,
+        Some(v) => v.trim().parse::<u32>().ok().filter(|s| (10..=3600).contains(s)).with_context(|| {
+            format!("ORACULO_MAX_ANTIGUEDAD_SEG debe ser un entero de 10 a 3600 segundos (es {v:?})")
+        })?,
+    };
+    Ok(Some(ConfigOraculo {
+        url: UrlHttps::nueva("ORACULO_PRECIOS_URL", &url)?,
+        llave_api: LlaveApi::nueva("ORACULO_PRECIOS_API_KEY", &llave)?,
+        max_antiguedad_seg,
     }))
 }
 
@@ -843,6 +885,17 @@ impl Config {
                  hasta configurar el proveedor de correo"
             );
         }
+        let oraculo = match uso {
+            Uso::Servidor => config_oraculo(var, modo_demo)?,
+            // `migrar` no cotiza.
+            Uso::Migracion => None,
+        };
+        if uso == Uso::Servidor && oraculo.is_none() && !modo_demo {
+            tracing::warn!(
+                "sin ORACULO_*: el oro y el tipo de cambio son simulados y no cotizan fuera de MODO_DEMO (503 \
+                 ORO_NO_DISPONIBLE y FX_NO_DISPONIBLE) hasta configurar el relevo de precios"
+            );
+        }
         let stp = match uso {
             Uso::Servidor => config_stp(var, modo_demo, &clabe_prefijo, verificacion.as_ref())?,
             // `migrar` no habla con STP.
@@ -1026,6 +1079,7 @@ impl Config {
                 }
             },
             correo,
+            oraculo,
         })
     }
 
@@ -1086,6 +1140,8 @@ impl Config {
             },
             // MODO_DEMO: el correo simulado.
             correo: None,
+            // MODO_DEMO: los precios simulados.
+            oraculo: None,
         }
     }
 }
@@ -1095,8 +1151,8 @@ mod pruebas {
     use std::{collections::HashMap, path::PathBuf};
 
     use super::{
-        config_correo, config_stp, cuenta_verificacion, secretos_webhook_spei, validar_secreto_jwt, valor,
-        ConfigWebauthn, CuentaVerificacion, Cuota, LoginAplicacion, CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
+        config_correo, config_oraculo, config_stp, cuenta_verificacion, secretos_webhook_spei, validar_secreto_jwt,
+        valor, ConfigWebauthn, CuentaVerificacion, Cuota, LoginAplicacion, CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
     };
 
     #[test]
@@ -1360,6 +1416,43 @@ mod pruebas {
         assert!(error(&remitente, false, "https://app.example.mx").contains("CORREO_REMITENTE"));
         let con_las_dos = [base[0], base[1], ("CORREO_API_KEY_FILE", "/run/secrets/correo"), base[2]];
         assert!(error(&con_las_dos, false, "https://app.example.mx").contains("usa solo una"));
+    }
+
+    fn oraculo(pares: &[(&str, &str)], demo: bool) -> anyhow::Result<Option<crate::oraculo::ConfigOraculo>> {
+        let env = entorno(pares);
+        config_oraculo(|n| valor(n, &env), demo)
+    }
+
+    #[test]
+    fn oraculo_completo_o_nada_y_nunca_con_modo_demo() {
+        let llave = Archivo::nuevo(format!("{LLAVE_CORREO}\n").as_bytes());
+        let ruta = llave.ruta();
+        let base = [
+            ("ORACULO_PRECIOS_URL", "https://precios.example.mx/v1/actual"),
+            ("ORACULO_PRECIOS_API_KEY_FILE", ruta.as_str()),
+        ];
+        assert!(oraculo(&[], false).unwrap().is_none(), "sin ORACULO_*, ninguno");
+        assert!(oraculo(&[], true).unwrap().is_none());
+        let o = oraculo(&base, false).unwrap().unwrap();
+        assert_eq!(o.url.to_string(), "https://precios.example.mx/v1/actual");
+        assert_eq!(o.max_antiguedad_seg, 120);
+        assert!(!format!("{o:?}").contains(LLAVE_CORREO));
+        let con_maxima = [base[0], base[1], ("ORACULO_MAX_ANTIGUEDAD_SEG", "60")];
+        assert_eq!(oraculo(&con_maxima, false).unwrap().unwrap().max_antiguedad_seg, 60);
+        let error = |pares: &[(&str, &str)], demo: bool| format!("{:#}", oraculo(pares, demo).unwrap_err());
+        assert!(error(&base, true).contains("MODO_DEMO"));
+        assert!(error(&base[..1], false).contains("falta ORACULO_PRECIOS_API_KEY_FILE"));
+        assert!(error(&base[1..], false).contains("falta ORACULO_PRECIOS_URL"));
+        assert!(error(&[("ORACULO_MAX_ANTIGUEDAD_SEG", "60")], false).contains("ORACULO_PRECIOS_URL"));
+        for mala in ["5", "3601", "-1", "dos minutos"] {
+            let pares = [base[0], base[1], ("ORACULO_MAX_ANTIGUEDAD_SEG", mala)];
+            assert!(error(&pares, false).contains("ORACULO_MAX_ANTIGUEDAD_SEG"), "{mala}");
+        }
+        let http = [("ORACULO_PRECIOS_URL", "http://precios.example.mx"), base[1]];
+        assert!(error(&http, false).contains("ORACULO_PRECIOS_URL"));
+        let corta = [base[0], ("ORACULO_PRECIOS_API_KEY", "corta")];
+        let e = error(&corta, false);
+        assert!(e.contains("ORACULO_PRECIOS_API_KEY") && !e.contains("corta"), "{e}");
     }
 
     struct ArchivosStp {

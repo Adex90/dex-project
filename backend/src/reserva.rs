@@ -1739,6 +1739,20 @@ pub async fn prueba_de_cliente(
             return Err(pendiente());
         }
     }
+    // Quien actúa por una empresa solo lee (0037): el corte se publica en una
+    // tarea aparte, fuera de su alcance, y la prueba llega en la siguiente consulta.
+    if crate::db::actuacion().is_some_and(|a| a.solo_lectura) {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            match generar_corte(&pool).await {
+                Ok(_) | Err(AppError::Conflicto { .. }) => {}
+                Err(e) => {
+                    tracing::warn!(codigo = e.codigo(), error = %e.detalle(), "no se publicó el corte de reserva")
+                }
+            }
+        });
+        return Err(pendiente());
+    }
     match generar_corte(pool).await {
         Ok(_) => {}
         Err(AppError::Conflicto { codigo, .. }) if codigo == "CORTE_EN_CURSO" => return Err(pendiente()),

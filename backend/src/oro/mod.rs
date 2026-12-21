@@ -337,8 +337,10 @@ fn exigir_ofrecido(p: &PrecioOro, config: &Config) -> AppResult<()> {
 
 fn ofrecido(p: &PrecioOro, config: &Config) -> bool {
     let simulado = p.fuente != "ORACULO";
-    let viejo =
-        !simulado && Utc::now().signed_duration_since(p.precio_en).num_seconds() > i64::from(p.antiguedad_maxima_seg);
+    // 0037: la menor de la antigüedad máxima de la base de datos y la de ORACULO_*.
+    let viejo = !simulado
+        && Utc::now().signed_duration_since(p.precio_en).num_seconds()
+            > crate::oraculo::antiguedad_maxima(p.antiguedad_maxima_seg, config);
     p.operable && (!simulado || config.modo_demo) && !viejo
 }
 

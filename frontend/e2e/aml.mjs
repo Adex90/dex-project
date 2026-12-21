@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 
 // Node >= 22.18 strips TypeScript types: the app's own KYC library builds a
 // valid identity for each run, as in smoke.mjs.
-import { sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
+import { curpCheckDigit, rfcCheckDigit, sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
 // And its exact decimals, to check that the activity ledger adds up to the vault.
 import { toUnits } from "../src/lib/decimal.ts";
 import { pdfText } from "./pdf-text.mjs";
@@ -1574,6 +1574,106 @@ try {
       fileB.body?.motivo_rechazo === reasonText &&
       [...reasonText.matchAll(TIP_OFF)].length === 0,
     `client B reads the neutral reason (${fileB.body?.estado_kyc}: ${fileB.body?.motivo_rechazo})`,
+  );
+
+  // The corporate KYC queue (personas morales, migrations 0036 and 0037). A company files its record through the
+  // API, its legal representative (a verified client) accepts, and it declares one beneficial owner behind the
+  // check; the desk then verifies it from the console's own tab.
+  const representative = await apiOnboard(op, runId + 6, `e2e-rep-${runId}@example.mx`);
+  const companyName = "Comercializadora Áurea Boreal, S.A. de C.V.";
+  const companyRfcBase = `CAB150302${(runId % 1296).toString(36).toUpperCase().padStart(2, "0")}`;
+  const companyRfc = `${companyRfcBase}${rfcCheckDigit(companyRfcBase)}`;
+  const companyReg = await apiCall("POST", "/api/v1/auth/registro", {
+    body: { tipo_persona: "MORAL", nombre: companyName, rfc: companyRfc, email: `e2e-company-${runId}@example.mx`, password: client.password },
+  });
+  if (companyReg.status !== 201) throw new Error(`company registro: ${companyReg.status} ${JSON.stringify(companyReg.body)}`);
+  const companyToken = companyReg.body.sesion.token;
+  const companyId = companyReg.body.sesion.cliente_id;
+  const filed = await apiCall("POST", "/api/v1/kyc/empresa", {
+    token: companyToken,
+    body: {
+      rfc: companyRfc,
+      razon_social: companyName,
+      fecha_constitucion: "2015-03-02",
+      acta: { numero_escritura: "45678", fedatario_nombre: "Lic. Ana Notaria Pública", fedatario_numero: "151", entidad: "Ciudad de México" },
+      folio_mercantil: "N-2015045678",
+      representante: { email: representative.email, poder_numero_escritura: "45678/2", poder_fecha: "2016-01-10" },
+    },
+  });
+  if (filed.status >= 300) throw new Error(`company record: ${filed.status} ${JSON.stringify(filed.body)}`);
+  const invitation = (await apiCall("GET", "/api/v1/empresa/usuarios", { token: representative.token })).body?.papeles?.find(
+    (p) => p.empresa.cliente_id === companyId && p.estado === "PENDIENTE",
+  );
+  const accepted = await apiCall("POST", `/api/v1/empresa/usuarios/${invitation?.id}/aceptar`, { token: representative.token });
+  const ownerCurpBase = "BORS850101MDFRCC0";
+  const ownerBody = {
+    nombre_completo: "Socia Mayoritaria Boreal",
+    curp: `${ownerCurpBase}${curpCheckDigit(ownerCurpBase)}`,
+    rfc: null,
+    nacionalidad: "MX",
+    tipo_participacion: "DIRECTA",
+    porcentaje_participacion: "100.00",
+    mecanismo_control: "PROPIEDAD",
+    descripcion_control: null,
+    documento_tipo: "INE",
+    documento_numero: "IDMEX-E2E-2",
+  };
+  const ownerUnconfirmed = await apiCall("POST", "/api/v1/kyc/empresa/beneficiarios-controladores", { token: companyToken, body: ownerBody });
+  await apiCall("POST", "/api/v1/auth/step-up", { token: companyToken, body: { password: client.password } });
+  const owner = await apiCall("POST", "/api/v1/kyc/empresa/beneficiarios-controladores", { token: companyToken, body: ownerBody });
+  check(
+    accepted.status === 200 &&
+      ownerUnconfirmed.status === 403 &&
+      ownerUnconfirmed.body?.error?.codigo === "STEP_UP_REQUERIDO" &&
+      owner.status === 201,
+    `a company in review: the representative accepted, and its beneficial owner registered only after the check (${ownerUnconfirmed.status}, then ${owner.status})`,
+  );
+
+  await op.getByTestId("ops-tab-empresas").click();
+  await op.waitForURL(/tab=empresas/, { timeout: 10_000 }).catch(() => undefined);
+  const companyQueue = op.getByTestId("ops-company-queue");
+  await companyQueue.waitFor({ timeout: 15_000 });
+  // The queues loaded with the page, before the company filed: the operator refreshes them.
+  await withResponse(
+    op,
+    (r) => r.request().method() === "GET" && r.url().includes("/api/v1/operaciones/kyc/empresas/pendientes"),
+    () => op.getByTestId("ops-refresh").click(),
+  );
+  const companyRow = companyQueue.getByTestId("ops-company-row").and(op.locator(`[data-id="${companyId}"]`));
+  await companyRow.waitFor({ timeout: 15_000 });
+  const companyRowText = await companyRow.innerText();
+  check(
+    companyRowText.includes(companyName) &&
+      companyRowText.includes(companyRfc) &&
+      companyRowText.includes("Beneficial owners: 1") &&
+      [...(await companyQueue.innerText()).matchAll(TIP_OFF)].length === 0,
+    "the console's Corporate KYC tab lists the company in review: its razón social, its RFC and its beneficial owners",
+  );
+  await shot(op, "ops-company-queue");
+  await companyRow.click();
+  const companyCase = op.getByTestId("ops-company-case");
+  await companyCase.getByTestId("ops-company-owner").first().waitFor({ timeout: 15_000 });
+  const companyCaseText = await companyCase.innerText();
+  check(
+    companyCaseText.includes(companyRfc) &&
+      companyCaseText.includes("45678") &&
+      companyCaseText.includes("N-2015045678") &&
+      (await companyCase.getByTestId("ops-company-owner").innerText()).includes("Socia Mayoritaria Boreal") &&
+      [...companyCaseText.matchAll(TIP_OFF)].length === 0,
+    "the company's case shows its RFC, its deed, its folio mercantil and its beneficial owner, with no AML wording",
+  );
+  await shot(op, "ops-company-case");
+  await op.getByTestId("ops-company-verify").click();
+  await withResponse(
+    op,
+    (r) => r.request().method() === "POST" && r.url().endsWith(`/api/v1/operaciones/kyc/empresas/${companyId}`),
+    () => op.getByTestId("ops-company-verify-confirm-button").click(),
+  );
+  await companyCase.waitFor({ state: "detached", timeout: 15_000 });
+  const verifiedCompany = await apiCall("GET", "/api/v1/kyc/empresa", { token: companyToken });
+  check(
+    verifiedCompany.body?.expediente?.estado === "VERIFICADA" && verifiedCompany.body?.estatus_cuenta === "VERIFICADO",
+    "verified from the console: the company's record and account are verified",
   );
 
   // The SPEI desk: the clarification the frozen client opened in phase 3 reads as anyone's.

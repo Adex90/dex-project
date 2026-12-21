@@ -781,10 +781,17 @@ export interface VistaEmpresa {
   advertencias: string[];
 }
 
-/** Body of POST /empresa/usuarios: the person, by the email of their individual account. */
+/**
+ * Body of POST /empresa/usuarios: the person, by the email of their individual
+ * account, and for a payments operator (migration 0037) their limits in pesos,
+ * per operation and per day (decimal strings). They never change: the company
+ * revokes the role and grants another.
+ */
 export interface SolicitudPapel {
   email: string;
   rol: RolEmpresa;
+  limite_operacion?: string;
+  limite_diario?: string;
 }
 
 export interface EmpresaResumen {
@@ -801,6 +808,9 @@ export interface PapelEnEmpresa {
   rol: RolEmpresa;
   es_representante: boolean;
   estado: EstadoPapel;
+  /** A payments operator's limits in pesos (decimal strings); null for the other roles. */
+  limite_operacion: string | null;
+  limite_diario: string | null;
   otorgado_en: IsoDateTime;
   respondido_en: IsoDateTime | null;
   revocado_en: IsoDateTime | null;
@@ -813,6 +823,8 @@ export interface PapelPropio {
   rol: RolEmpresa;
   es_representante: boolean;
   estado: EstadoPapel;
+  limite_operacion: string | null;
+  limite_diario: string | null;
   otorgado_en: IsoDateTime;
   respondido_en: IsoDateTime | null;
   revocado_en: IsoDateTime | null;
@@ -827,6 +839,170 @@ export interface VistaUsuarios {
   empresa: EmpresaResumen | null;
   usuarios: PapelEnEmpresa[];
   papeles: PapelPropio[];
+}
+
+// -----------------------------------------------------------------------------
+// Migration 0037: acting for a company, beneficial owners, the KYC desk's
+// company queue and versioned legal agreements. Spanish JSON, like the rest of
+// /kyc/empresa and /empresa; /wealth/contratos is in English.
+// -----------------------------------------------------------------------------
+
+/** What someone acting for a company may do (read, operate, administer). */
+export interface PermisosEmpresa {
+  lectura: boolean;
+  operacion: boolean;
+  administracion: boolean;
+}
+
+/** GET /empresa/actuacion (with X-Empresa-Id): the company, the person's role, its permissions and limits. */
+export interface VistaActuacion {
+  empresa: EmpresaResumen;
+  papel_id: Uuid;
+  rol: RolEmpresa;
+  permisos: PermisosEmpresa;
+  limite_operacion: string | null;
+  limite_diario: string | null;
+  /** What the person already moved out of the company today (Mexico City day). */
+  usado_hoy: string;
+  disponible_hoy: string | null;
+}
+
+/** GET /empresa/operaciones: what each person did for the company from their own sign-in. */
+export interface OperacionDelegada {
+  id: number;
+  persona_email: string;
+  persona_nombre: string;
+  rol: RolEmpresa;
+  /** E.g. MXN_TRANSFERENCIA, ORO_VENTA_ORO, PAPEL_OTORGADO, BENEFICIARIO_ALTA, CONTRATO_ACEPTADO. */
+  accion: string;
+  referencia_id: Uuid | null;
+  /** What it moved out of the company, valued in pesos; null when it moved nothing out. */
+  monto_mxn: string | null;
+  creado_en: IsoDateTime;
+}
+
+export type TipoParticipacion = "DIRECTA" | "INDIRECTA";
+export type MecanismoControl = "PROPIEDAD" | "DERECHOS_DE_VOTO" | "DESIGNACION_ADMINISTRACION" | "OTRO";
+export type DocumentoIdentidad = "INE" | "PASAPORTE" | "CEDULA_PROFESIONAL" | "TARJETA_RESIDENCIA" | "OTRO";
+
+/** Body of POST /kyc/empresa/beneficiarios-controladores. */
+export interface SolicitudBeneficiarioControlador {
+  nombre_completo: string;
+  /** Required for Mexican nationals. */
+  curp: string | null;
+  rfc: string | null;
+  /** ISO 3166-1 alpha-2. */
+  nacionalidad: string;
+  tipo_participacion: TipoParticipacion;
+  /** Decimal string, 0.00 to 100.00. */
+  porcentaje_participacion: string;
+  mecanismo_control: MecanismoControl;
+  descripcion_control: string | null;
+  documento_tipo: DocumentoIdentidad;
+  documento_numero: string;
+}
+
+/** Who registered (or removed) a beneficial owner. */
+export interface RegistranteBeneficiario {
+  /** EMPRESA (its own sign-in), PERSONA (someone acting for it) or MESA (our KYC desk). */
+  tipo: "EMPRESA" | "PERSONA" | "MESA";
+  email: string | null;
+}
+
+export interface BeneficiarioControlador extends SolicitudBeneficiarioControlador {
+  id: Uuid;
+  registrado_por: RegistranteBeneficiario;
+  registrado_en: IsoDateTime;
+  baja: { motivo: string; registrado_por: RegistranteBeneficiario; registrado_en: IsoDateTime } | null;
+}
+
+/** GET /kyc/empresa/beneficiarios-controladores. */
+export interface VistaBeneficiariosControladores {
+  empresa_id: Uuid;
+  /** null until the company files its record. */
+  estado_empresa: EstadoEmpresa | null;
+  /** The ownership the current ones add up to ("100.00" at most). */
+  participacion_vigente: string;
+  vigentes: BeneficiarioControlador[];
+  bajas: BeneficiarioControlador[];
+}
+
+/** The KYC desk's queue of company records (GET /operaciones/kyc/empresas/pendientes). */
+export interface EmpresaEnRevision {
+  cliente_id: Uuid;
+  razon_social: string;
+  rfc: string;
+  enviado_en: IsoDateTime;
+  representante_acepto: boolean;
+  beneficiarios_vigentes: number;
+}
+
+/** One company record for the KYC desk's verdict. */
+export interface CasoEmpresa {
+  cliente_id: Uuid;
+  email: string;
+  estatus_cuenta: EstatusKyc;
+  expediente: ExpedienteEmpresa;
+  representante: {
+    cliente_id: Uuid;
+    nombre: string;
+    email: string;
+    rfc: string | null;
+    estatus_kyc: EstatusKyc;
+    identidad_verificada: boolean;
+    aceptacion: EstadoPapel | null;
+  };
+  revisado_por: Uuid | null;
+  usuarios: PapelEnEmpresa[];
+  beneficiarios_controladores: VistaBeneficiariosControladores;
+  advertencias: string[];
+}
+
+/** POST /operaciones/kyc/empresas/{id}: on the submission the operator reviewed. */
+export interface DictamenEmpresaInput {
+  estado: "VERIFICADA" | "RECHAZADA";
+  motivo?: string;
+  enviado_en: IsoDateTime;
+}
+
+export type CodigoContrato = "IFPE_CUENTA" | "FIDEICOMISO_ORO" | "BROKER_MERCADO" | "SOFOM_MUTUO" | "AVISO_PRIVACIDAD";
+
+/** GET /legal/contratos: the version in force of each agreement, in full. */
+export interface ContratoLegal {
+  id: Uuid;
+  codigo: CodigoContrato;
+  version: string;
+  titulo: string;
+  texto: string;
+  /** SHA-256 of the text in UTF-8, hex. */
+  hash_contenido: string;
+  vigente_desde: IsoDateTime;
+  /** A demonstration text with no legal effect (demo mode only). */
+  es_demostracion: boolean;
+}
+
+/** POST /legal/contratos/{codigo}/aceptar (201 new, 200 already accepted). */
+export interface AceptacionContrato {
+  id: Uuid;
+  contrato_id: Uuid;
+  codigo: CodigoContrato;
+  version: string;
+  hash_contenido: string;
+  aceptado_en: IsoDateTime;
+  aceptado_por: Uuid;
+}
+
+/** GET /wealth/contratos: an accepted agreement. */
+export interface SignedAgreement {
+  id: Uuid;
+  code: CodigoContrato;
+  version: string;
+  title: string;
+  content_sha256: string;
+  effective_from: IsoDateTime;
+  demo: boolean;
+  accepted_at: IsoDateTime;
+  accepted_by: { kind: "CLIENT" | "TREASURY_ADMIN"; email: string | null };
 }
 
 // -----------------------------------------------------------------------------

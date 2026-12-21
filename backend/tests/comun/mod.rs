@@ -953,11 +953,38 @@ pub async fn llamar_json(
     token: Option<&str>,
     cuerpo: Option<serde_json::Value>,
 ) -> (axum::http::StatusCode, serde_json::Value) {
+    llamar_json_con(app, metodo, ruta, token, &[], cuerpo).await
+}
+
+/// [`llamar_json`] actuando por la persona moral `empresa` (`X-Empresa-Id`, 0037).
+pub async fn llamar_por_empresa(
+    app: &axum::Router,
+    metodo: &str,
+    ruta: &str,
+    token: &str,
+    empresa: &str,
+    cuerpo: Option<serde_json::Value>,
+) -> (axum::http::StatusCode, serde_json::Value) {
+    llamar_json_con(app, metodo, ruta, Some(token), &[("x-empresa-id", empresa)], cuerpo).await
+}
+
+/// Petición JSON al router con cabeceras extra.
+pub async fn llamar_json_con(
+    app: &axum::Router,
+    metodo: &str,
+    ruta: &str,
+    token: Option<&str>,
+    cabeceras: &[(&str, &str)],
+    cuerpo: Option<serde_json::Value>,
+) -> (axum::http::StatusCode, serde_json::Value) {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
     let mut req = axum::http::Request::builder().method(metodo).uri(ruta);
     if let Some(t) = token {
         req = req.header("authorization", format!("Bearer {t}"));
+    }
+    for (nombre, valor) in cabeceras {
+        req = req.header(*nombre, *valor);
     }
     let body = match cuerpo {
         Some(v) => {

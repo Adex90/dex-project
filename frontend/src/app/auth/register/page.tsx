@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, UserPlus } from "lucide-react";
 
+import { PublishedAgreements } from "@/components/legal/published-agreements";
 import { formatDate } from "@/components/ui/data";
 import { Alert, Button, Field, Input, cx, fieldDescribedBy } from "@/components/ui/primitives";
 import { ONBOARDING_PATH, useClientHomeRedirect } from "@/hooks/use-client-home";
@@ -403,6 +404,9 @@ export default function RegisterPage() {
         </a>
         .
       </p>
+
+      {/* Migration 0037: the full, versioned texts, with their SHA-256. */}
+      <PublishedAgreements title="Our agreements, in full" />
 
       <p className="text-center text-sm text-muted">
         Already a client?{" "}

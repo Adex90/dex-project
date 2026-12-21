@@ -39,7 +39,6 @@ use anyhow::bail;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 use super::restablecimiento::MINUTOS_VIGENCIA;
 use crate::https::{ClienteHttps, Destino, ErrorHttps, Limites, Metodo, Peticion, Transporte, UrlHttps};
@@ -276,41 +275,8 @@ impl ProveedorCorreo for CorreoNoConfigurado {
     }
 }
 
-/// La llave de la API del proveedor (`CORREO_API_KEY_FILE`). Su `Debug` no la
-/// muestra y su memoria se borra al soltarla.
-#[derive(Clone)]
-pub struct LlaveApi(Arc<Zeroizing<String>>);
-
-impl fmt::Debug for LlaveApi {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("LlaveApi(<oculta>)")
-    }
-}
-
-impl LlaveApi {
-    /// De 20 a 1024 caracteres ASCII visibles (va en una cabecera HTTP), con
-    /// variedad, y no un valor de ejemplo.
-    pub fn nueva(variable: &str, valor: &str) -> anyhow::Result<Self> {
-        let valor = valor.trim();
-        if !(20..=1024).contains(&valor.len()) || !valor.bytes().all(|b| b.is_ascii_graphic()) {
-            bail!(
-                "{variable} debe tener de 20 a 1024 caracteres ASCII visibles, sin espacios (la llave del proveedor)"
-            );
-        }
-        let minusculas = valor.to_ascii_lowercase();
-        if ["change-me", "changeme", "cambiame", "example", "xxxxxxxx"].iter().any(|p| minusculas.contains(p)) {
-            bail!("{variable} parece un valor de ejemplo: usa la llave que emite el proveedor de correo");
-        }
-        if valor.bytes().collect::<std::collections::HashSet<_>>().len() < 10 {
-            bail!("{variable} tiene muy poca variedad de caracteres para ser una llave del proveedor");
-        }
-        Ok(Self(Arc::new(Zeroizing::new(valor.to_owned()))))
-    }
-
-    fn valor(&self) -> &str {
-        self.0.as_str()
-    }
-}
+/// La llave de la API del proveedor (`CORREO_API_KEY_FILE`): la de [`crate::https`].
+pub use crate::https::LlaveApi;
 
 /// `correo@dominio` o `Nombre <correo@dominio>`: el remitente
 /// (`CORREO_REMITENTE`), de un dominio verificado ante el proveedor.
@@ -484,7 +450,7 @@ impl EnvioHttp {
             "html": correo.html,
         });
         Peticion::json(Metodo::Post, self.destino.clone(), cuerpo.to_string().into_bytes())
-            .con_cabecera("authorization", format!("Bearer {}", self.llave_api.valor()))
+            .con_cabecera("authorization", self.llave_api.portador())
             .con_cabecera("idempotency-key", format!("correo-{}", correo.id))
     }
 

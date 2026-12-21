@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Check, History, Lock, MailPlus, UserRoundCheck, UserRoundX, Users } from "lucide-react";
+import { Building2, Check, History, ListChecks, Lock, MailPlus, UserRoundCheck, UserRoundX, Users } from "lucide-react";
 
 import { useStepUp } from "@/components/security/step-up-provider";
 import { formatDateTime } from "@/components/ui/data";
@@ -10,14 +10,25 @@ import { Alert, Badge, Button, Input, cx, type Tone } from "@/components/ui/prim
 import { ONBOARDING_PATH } from "@/hooks/use-client-home";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
-import type { Cliente, EstadoPapel, PapelEnEmpresa, PapelPropio, RolEmpresa, VistaUsuarios } from "@/lib/api/types";
+import type {
+  Cliente,
+  EstadoPapel,
+  OperacionDelegada,
+  PapelEnEmpresa,
+  PapelPropio,
+  RolEmpresa,
+  VistaUsuarios,
+} from "@/lib/api/types";
 import {
   COMPANY_STATE_LABELS,
   ROLES,
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
+  ROLE_RESTRICTIONS,
   ROLE_STATE_LABELS,
+  actionLabel,
   checkGrant,
+  limitsText,
   grantCheck,
   revokeCheck,
   roleHolder,
@@ -38,9 +49,13 @@ import {
  *   them, with Accept (their identity verified first) and Decline, and the
  *   roles they hold or held.
  *
- * A role records whom the company authorizes and in what capacity. For now
- * the company's own sign-in operates its vault: a role does not yet let a
- * person act for the company from their own sign-in, and both views say so.
+ * Since migration 0037 an active role lets the person act for the company
+ * from their own sign-in ("Operate as this company", lib/acting-for.ts), with
+ * what the role allows: a treasury admin everything, a payments operator
+ * payments and conversions within the limits set when the role was granted, an
+ * external auditor reading only. The backend and the database enforce it on
+ * every request; these views show each role's badge and what it may do, and
+ * the company's log of what each person did for it (`DelegatedActivity`).
  */
 
 const STATE_TONES: Readonly<Record<EstadoPapel, Tone>> = {
@@ -51,7 +66,24 @@ const STATE_TONES: Readonly<Record<EstadoPapel, Tone>> = {
 };
 
 const ROLE_SCOPE =
-  "For now your company's own sign-in operates its vault: a role records whom you authorize and in what capacity, and does not yet let that person act for the company from their own sign-in.";
+  "Each person acts for your company from their own sign-in, with what their role allows: a treasury admin everything, a payments operator payments and conversions within the limits you set here, an external auditor reading only.";
+
+const ROLE_TONES: Readonly<Record<RolEmpresa, Tone>> = {
+  ADMIN_TESORERIA: "accent",
+  OPERADOR_PAGOS: "info",
+  AUDITOR_EXTERNO: "neutral",
+};
+
+/** A treasury role's badge, with what it allows as its title. */
+export function RoleBadge({ rol }: { rol: RolEmpresa }) {
+  return (
+    <span title={ROLE_RESTRICTIONS[rol]} data-testid="role-badge" data-role={rol}>
+      <Badge tone={ROLE_TONES[rol]} className="uppercase tracking-[0.08em]">
+        {ROLE_LABELS[rol]}
+      </Badge>
+    </span>
+  );
+}
 
 function RoleState({ estado }: { estado: EstadoPapel }) {
   return (
@@ -108,6 +140,7 @@ export function TreasuryUsers({
   view,
   onChange,
   onUnauthorized,
+  canAdminister = true,
 }: {
   token: string;
   client: Cliente;
@@ -115,10 +148,14 @@ export function TreasuryUsers({
   /** Reloads the roles after a change. */
   onChange: () => Promise<void>;
   onUnauthorized: () => void;
+  /** The company's own sign-in, or its treasury admin acting for it; otherwise the list is read only. */
+  canAdminister?: boolean;
 }) {
   const guard = useStepUp();
   const [email, setEmail] = useState("");
   const [rol, setRol] = useState<RolEmpresa | null>(null);
+  const [perOperation, setPerOperation] = useState("");
+  const [perDay, setPerDay] = useState("");
   const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
   const [grantError, setGrantError] = useState<string | null>(null);
@@ -130,7 +167,7 @@ export function TreasuryUsers({
   const company = view.empresa;
   const verified = company?.estado === "VERIFICADA";
   const { current, past } = splitRoles(view.usuarios);
-  const grant = checkGrant(email, rol, { ownEmail: client.email, roles: view.usuarios });
+  const grant = checkGrant(email, rol, { ownEmail: client.email, roles: view.usuarios }, { perOperation, perDay });
 
   const invite = async (event: FormEvent) => {
     event.preventDefault();
@@ -144,6 +181,8 @@ export function TreasuryUsers({
       await guard(() => api.grantTreasuryRole(token, input), grantCheck(input.email, input.rol));
       setEmail("");
       setRol(null);
+      setPerOperation("");
+      setPerDay("");
       setTried(false);
       setNotice(
         `Invitation sent: ${input.email} accepts the role of ${ROLE_LABELS[input.rol]} from their own account. Let them know it is waiting for them.`,
@@ -263,17 +302,21 @@ export function TreasuryUsers({
                     <div className="min-w-0 space-y-1">
                       <p className="truncate text-sm font-semibold text-ink">{roleHolder(role)}</p>
                       {role.persona.nombre ? <p className="truncate text-xs text-muted">{role.persona.email}</p> : null}
-                      <p className="text-xs text-ink-2">
-                        {ROLE_LABELS[role.rol]} · {ROLE_DESCRIPTIONS[role.rol]}
-                      </p>
+                      <p className="text-xs text-ink-2">{ROLE_RESTRICTIONS[role.rol]}</p>
+                      {limitsText(role) ? (
+                        <p className="text-xs text-ink-2 tabular-nums" data-testid="treasury-role-limits">
+                          Limits: {limitsText(role)}
+                        </p>
+                      ) : null}
                       <p className="text-[11px] text-muted">{roleDates(role)}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <RoleBadge rol={role.rol} />
                       {role.es_representante ? <RepresentativeBadge /> : null}
                       <RoleState estado={role.estado} />
                     </div>
                   </div>
-                  {role.es_representante ? (
+                  {!canAdminister ? null : role.es_representante ? (
                     <p className="text-xs text-muted">
                       Your legal representative&apos;s role changes with your company&apos;s record before it is
                       verified, and through our KYC desk after.
@@ -327,6 +370,7 @@ export function TreasuryUsers({
           />
         </section>
 
+        {canAdminister ? (
         <section
           aria-labelledby="treasury-invite-title"
           className="min-w-0 border border-border bg-surface"
@@ -391,6 +435,31 @@ export function TreasuryUsers({
                 </label>
               ))}
             </fieldset>
+            {rol === "OPERADOR_PAGOS" ? (
+              <fieldset className="grid grid-cols-2 gap-3" disabled={!verified} data-testid="treasury-limits">
+                <legend className="col-span-2 mb-1 text-xs font-medium text-ink-2">Payment limits (MXN)</legend>
+                <div className="space-y-1.5">
+                  <label htmlFor="treasury-limit-operation" className="block text-xs text-muted">
+                    Per operation
+                  </label>
+                  <Input
+                    id="treasury-limit-operation"
+                    inputMode="decimal"
+                    value={perOperation}
+                    onChange={(e) => setPerOperation(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="treasury-limit-day" className="block text-xs text-muted">
+                    Per day
+                  </label>
+                  <Input id="treasury-limit-day" inputMode="decimal" value={perDay} onChange={(e) => setPerDay(e.target.value)} />
+                </div>
+                <p className="col-span-2 text-xs text-muted">
+                  They never change: to set others, revoke the role and invite them again.
+                </p>
+              </fieldset>
+            ) : null}
             {shownError || grantError ? <Alert tone="error">{grantError ?? shownError}</Alert> : null}
             <Button
               type="submit"
@@ -405,8 +474,48 @@ export function TreasuryUsers({
             <p className="text-xs leading-relaxed text-muted">{ROLE_SCOPE}</p>
           </form>
         </section>
+        ) : (
+          <p className="border border-border bg-surface px-4 py-5 text-xs leading-relaxed text-muted sm:px-5" data-testid="treasury-read-only">
+            Your role does not change who takes part in this treasury: only the company or its treasury admin
+            invites and revokes.
+          </p>
+        )}
       </div>
     </div>
+  );
+}
+
+/** What each person did for the company from their own sign-in (GET /empresa/operaciones). */
+export function DelegatedActivity({ operations }: { operations: readonly OperacionDelegada[] }) {
+  return (
+    <section aria-labelledby="delegated-activity-title" className="border border-border bg-surface" data-testid="delegated-activity">
+      <SectionHeader
+        icon={<ListChecks className="size-4" aria-hidden />}
+        title="Delegated activity"
+        id="delegated-activity-title"
+        aside={<span className="text-xs text-muted tabular-nums">{operations.length} recent</span>}
+      />
+      {operations.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">No one has acted for the company yet.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {operations.map((o) => (
+            <li key={o.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm sm:px-5" data-testid="delegated-operation">
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-medium text-ink">{actionLabel(o.accion)}</p>
+                <p className="truncate text-xs text-muted">
+                  {o.persona_nombre || o.persona_email} · {formatDateTime(o.creado_en)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {o.monto_mxn ? <span className="text-xs text-ink-2 tabular-nums">MXN {o.monto_mxn}</span> : null}
+                <RoleBadge rol={o.rol} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -421,6 +530,7 @@ export function CompanyRoles({
   view,
   onChange,
   onUnauthorized,
+  onActAs,
 }: {
   token: string;
   client: Cliente;
@@ -429,6 +539,8 @@ export function CompanyRoles({
   view: VistaUsuarios;
   onChange: () => Promise<void>;
   onUnauthorized: () => void;
+  /** Starts acting for the company of an active role (lib/acting-for.ts). */
+  onActAs: (role: PapelPropio) => void;
 }) {
   const [busy, setBusy] = useState<{ id: string; accept: boolean } | null>(null);
   const [declining, setDeclining] = useState<string | null>(null);
@@ -601,20 +713,28 @@ export function CompanyRoles({
               >
                 <div className="min-w-0 space-y-1">
                   <p className="truncate text-sm font-semibold text-ink">{role.empresa.razon_social}</p>
-                  <p className="text-xs text-ink-2">{ROLE_LABELS[role.rol]}</p>
+                  <p className="text-xs text-ink-2">{ROLE_RESTRICTIONS[role.rol]}</p>
+                  {limitsText(role) ? <p className="text-xs text-ink-2 tabular-nums">Limits: {limitsText(role)}</p> : null}
                   <p className="text-[11px] text-muted">{roleDates(role)}</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {role.es_representante ? <RepresentativeBadge /> : null}
-                  <RoleState estado={role.estado} />
+                <div className="flex flex-col items-end gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <RoleBadge rol={role.rol} />
+                    {role.es_representante ? <RepresentativeBadge /> : null}
+                    <RoleState estado={role.estado} />
+                  </div>
+                  <Button type="button" size="sm" onClick={() => onActAs(role)} data-testid="company-act-as">
+                    <Building2 className="size-4" aria-hidden />
+                    Operate as this company
+                  </Button>
                 </div>
               </li>
             ))}
           </ul>
         )}
         <p className="border-t border-border px-4 py-3 text-xs leading-relaxed text-muted sm:px-5">
-          A role records that the company authorizes you, and in what capacity. Acting for a company from your own
-          sign-in is not available yet. To leave a role, ask the company to revoke it.
+          With an active role you act for the company from your own sign-in: its vault, with what your role allows,
+          and every action recorded in the company&apos;s log. To leave a role, ask the company to revoke it.
         </p>
         <RoleHistory
           roles={past.map((r) => ({

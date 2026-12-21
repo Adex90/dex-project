@@ -356,8 +356,10 @@ fn validar_importe(monto: Decimal) -> AppResult<Decimal> {
 /// ¿Se ofrece hoy esta tasa? Real (o MODO_DEMO), en operación y fresca.
 fn exigir_ofrecida(t: &TasaCambio, config: &Config) -> AppResult<()> {
     let simulada = t.fuente != "ORACULO";
-    let vieja =
-        !simulada && Utc::now().signed_duration_since(t.tasa_en).num_seconds() > i64::from(t.antiguedad_maxima_seg);
+    // 0037: la menor de la antigüedad máxima de la base de datos y la de ORACULO_*.
+    let vieja = !simulada
+        && Utc::now().signed_duration_since(t.tasa_en).num_seconds()
+            > crate::oraculo::antiguedad_maxima(t.antiguedad_maxima_seg, config);
     if !t.operable || (simulada && !config.modo_demo) || vieja {
         return Err(no_disponible());
     }
