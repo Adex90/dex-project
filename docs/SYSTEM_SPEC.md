@@ -1,12 +1,16 @@
 # Synthetic Capital: Technical Specification
 
-**Scope.** This document describes `main` as of `2eaf1d2` (2026-12-16), the merge of [Adex90/dex-project#48](https://github.com/Adex90/dex-project/pull/48). That merge brought milestones 1 and 2 (migrations `0035`–`0036`) from branch `feat/prod-stp-and-gold-vault` into `main`. The document began as a read-only audit of branch `claude/wonderful-newton-jo2uqk` at `2d3f465`, the head of [Adex90/dex-project#45](https://github.com/Adex90/dex-project/pull/45), dated 2026-12-09 and since merged. The two revisions below record what the milestones changed; "this branch" in them and in §5.4 means `feat/prod-stp-and-gold-vault`.
+**Scope.** This document describes `main` as of `5063e1e` (2026-12-21), the merge of [Adex90/dex-project#57](https://github.com/Adex90/dex-project/pull/57). That merge brought milestone 3 (migration `0037`) from branch `feat/b2b-rbac-oracle-contracts` into `main`. Milestones 1 and 2 (migrations `0035`–`0036`) had come earlier from branch `feat/prod-stp-and-gold-vault`, with the merge of [Adex90/dex-project#48](https://github.com/Adex90/dex-project/pull/48) (`2eaf1d2`, 2026-12-16). The document began as a read-only audit of branch `claude/wonderful-newton-jo2uqk` at `2d3f465`, the head of [Adex90/dex-project#45](https://github.com/Adex90/dex-project/pull/45), dated 2026-12-09 and since merged. The three revisions below record what the milestones changed. "This branch" means `feat/prod-stp-and-gold-vault` in the first two, and `feat/b2b-rbac-oracle-contracts` in the third and in §5.4.
 
-**CI.** All 52 check runs on `90d6250`, the head of PR #48, passed before the merge:
-- 51 GitHub Actions checks: 46 from `ci.yml`, including `CI result`, and 5 from `security.yml`, including `Security result`;
+**CI.** All 56 check runs on `927dbc9`, the head of PR #57, passed before the merge:
+- 55 GitHub Actions checks: 50 from `ci.yml`, including `CI result`, and 5 from `security.yml`, including `Security result`;
 - Vercel's check run, and the Vercel commit status.
 
-PR #48 was mergeable (`clean`) and had no reviews or review comments; it was merged on 2026-12-16 with a merge commit. On the pipeline's first run, on `debbfa1`, the frontend image failed its `npm audit` stage: a new advisory against `semver` 7.8.5 (GHSA-rfgr-cjwv-66j6), which `main` had too. `90d6250` moved it to 7.8.6. PR #45's audit had found all 50 check runs on `2d3f465` passing.
+PR #57 was mergeable (`clean`) and had no reviews or review comments; it was merged on 2026-12-21 with a merge commit.
+
+On the pipeline's first attempt, the end-to-end job's smoke timed out waiting for a client-side navigation: the Documents link, after 170 checks. `main` had failed the same job the same way on `ec07385` (2026-12-18), although the bank's code was unchanged since its last green run. The job's single re-run passed (smoke 576/576, AML 216/216). The cause of that intermittent stall is not known yet.
+
+PR #48's 52 check runs on `90d6250` had all passed before its merge. Its first run, on `debbfa1`, had failed the frontend image's `npm audit` stage on a new advisory against `semver` 7.8.5 (GHSA-rfgr-cjwv-66j6), and `90d6250` moved it to 7.8.6. PR #45's audit had found all 50 check runs on `2d3f465` passing.
 
 **Revision (2026-12-14), branch `feat/prod-stp-and-gold-vault`.** This branch adds three things:
 - migration `0035` (the RFC or CURP on the CEP);
