@@ -96,6 +96,9 @@ locals {
     var.enable_email_provider ? {
       CORREO_API_KEY = "CORREO_API_KEY: API key of the transactional email provider"
     } : {},
+    var.enable_price_oracle ? {
+      ORACULO_PRECIOS_API_KEY = "ORACULO_PRECIOS_API_KEY: API key of the price relay (gold and the dollar)"
+    } : {},
   )
 }
 
