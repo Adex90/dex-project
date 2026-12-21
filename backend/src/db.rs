@@ -65,13 +65,17 @@ pub enum Rol {
     /// sus cuentas, la reserva de cada fideicomiso y su ledger. Nunca los
     /// lingotes ni los movimientos físicos (son del dueño del esquema).
     Oro,
+    /// Oráculo de precios (migración 0037): solo publica observaciones de
+    /// mercado (`ifpe.observaciones_oraculo`); la base de datos deriva y aplica
+    /// el precio del oro y el tipo de cambio. Nada más.
+    Oraculo,
 }
 
 impl Rol {
     /// Todos los roles transaccionales: el login de la aplicación es miembro
     /// de cada uno (sin heredar sus privilegios) y actúa con `SET LOCAL ROLE`.
     /// `sc_auditor_pld` no está: es para un verificador externo de la bitácora PLD.
-    pub const TODOS: [Rol; 13] = [
+    pub const TODOS: [Rol; 14] = [
         Rol::Ifpe,
         Rol::Sofom,
         Rol::Puente,
@@ -85,6 +89,7 @@ impl Rol {
         Rol::Mercado,
         Rol::Divisas,
         Rol::Oro,
+        Rol::Oraculo,
     ];
 
     pub const fn nombre(self) -> &'static str {
@@ -102,6 +107,7 @@ impl Rol {
             Rol::Mercado => "sc_mercado",
             Rol::Divisas => "sc_divisas",
             Rol::Oro => "sc_oro",
+            Rol::Oraculo => "sc_oraculo",
         }
     }
 
@@ -122,6 +128,7 @@ impl Rol {
             Rol::Mercado => "SET LOCAL ROLE sc_mercado",
             Rol::Divisas => "SET LOCAL ROLE sc_divisas",
             Rol::Oro => "SET LOCAL ROLE sc_oro",
+            Rol::Oraculo => "SET LOCAL ROLE sc_oraculo",
         }
     }
 }

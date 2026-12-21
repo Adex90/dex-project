@@ -340,6 +340,8 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             // Lo mismo con el oro (0036); y el precio del oro que dejó de cotizar.
             "ORO_COTIZACION_VENCIDA" => return Some(AppError::conflicto(codigo, detalle)),
             "ORO_NO_DISPONIBLE" => return Some(crate::oro::no_disponible()),
+            // Otra réplica del backend ya publicó esa observación del oráculo (0037).
+            "ORACULO_REPETIDO" => return Some(AppError::conflicto(codigo, detalle)),
             // La orden de un retiro no va a una cuenta vinculada activa del
             // cliente (0016), o va a una de demostración fuera de MODO_DEMO
             // (0034): para el cliente, la de siempre.

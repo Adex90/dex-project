@@ -40,6 +40,7 @@ pub mod ledger;
 pub mod mercado;
 pub mod models;
 pub mod notificaciones;
+pub mod oraculo;
 pub mod oro;
 pub mod patrimonio;
 pub mod pdf;

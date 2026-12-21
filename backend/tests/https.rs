@@ -505,3 +505,57 @@ async fn sin_firma_valida_stp_no_registra_nada() {
     assert!(matches!(&r, Err(ErrorPasarela::Transitorio(e)) if e.contains("estado 2")), "{r:?}");
     assert_eq!(s.recibidas().len(), 2);
 }
+
+// -----------------------------------------------------------------------------
+// El oráculo de precios (0037)
+// -----------------------------------------------------------------------------
+
+/// El relevo de precios por HTTPS: GET a su recurso con la llave, sin cuerpo;
+/// la observación vuelve validada. Un relevo en mantenimiento no publica nada.
+#[tokio::test]
+async fn el_oraculo_de_precios_por_https() {
+    use synthetic_capital::{
+        https::LlaveApi,
+        oraculo::{ConfigOraculo, ErrorOraculo, OraculoPreciosHttp},
+    };
+    let observado = chrono::Utc::now() - chrono::Duration::seconds(1);
+    let cuerpo = serde_json::to_vec(&json!({
+        "source": "relevo-tls",
+        "observed_at": observado.to_rfc3339(),
+        "quotes": { "XAU/USD": "2650.1250", "USD/MXN": "18.4512", "XAU/MXN": "48897.79" },
+    }))
+    .unwrap();
+    let s = servidor_con(
+        false,
+        Arc::new(move |r: &Recibida| {
+            if r.ruta == "/v1/actual" {
+                Contestacion::Json(200, cuerpo.clone())
+            } else {
+                Contestacion::Json(503, br#"{"error":"mantenimiento"}"#.to_vec())
+            }
+        }),
+    )
+    .await;
+    let config = |recurso: &str| ConfigOraculo {
+        url: UrlHttps::nueva("ORACULO_PRECIOS_URL", &format!("https://127.0.0.1:{}{recurso}", s.direccion.port()))
+            .unwrap(),
+        llave_api: LlaveApi::nueva("ORACULO_PRECIOS_API_KEY", "llave-de-pruebas-oraculo-Q8w3Ej5rT1yU7iO2").unwrap(),
+        max_antiguedad_seg: 120,
+    };
+    let o = OraculoPreciosHttp::con_transporte(&config("/v1/actual"), Arc::new(cliente(None, Limites::default())));
+    let observacion = o.observar().await.unwrap();
+    assert_eq!(observacion.fuente, "relevo-tls");
+    assert_eq!(observacion.xau_mxn, "48897.79".parse::<Decimal>().unwrap());
+    let r = &s.recibidas()[0];
+    assert_eq!((r.metodo.as_str(), r.ruta.as_str()), ("GET", "/v1/actual"));
+    assert_eq!(
+        r.cabeceras.get("authorization").map(String::as_str),
+        Some("Bearer llave-de-pruebas-oraculo-Q8w3Ej5rT1yU7iO2")
+    );
+    assert_eq!(r.cabeceras.get("accept").map(String::as_str), Some("application/json"));
+    assert_eq!(r.cabeceras.get("user-agent").map(String::as_str), Some(AGENTE));
+    assert!(r.cuerpo.is_empty());
+    let mantenimiento =
+        OraculoPreciosHttp::con_transporte(&config("/v1/otro"), Arc::new(cliente(None, Limites::default())));
+    assert_eq!(mantenimiento.observar().await.unwrap_err(), ErrorOraculo::Estado(503));
+}

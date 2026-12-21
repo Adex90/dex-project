@@ -15,10 +15,12 @@
 //!   precio vigente alcanzó se disparan.
 //! - Comisión de custodia del oro ([`oro::custodia`]): almacenaje y seguro de
 //!   los meses cerrados, cobrada en oro.
+//! - Oráculo de precios ([`oraculo::vigilar`], con `ORACULO_*`): el oro y el
+//!   dólar de mercado, y la alerta de frescura.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
-use crate::{aml, mercado, oro, patrimonio, reserva, sofom, spei, state::AppState};
+use crate::{aml, mercado, oraculo, oro, patrimonio, reserva, sofom, spei, state::AppState};
 
 pub fn lanzar(estado: AppState) {
     let (corte_seg, liquidacion_seg) = (estado.config.corte_intervalo_seg, estado.config.liquidacion_intervalo_seg);
@@ -157,6 +159,24 @@ pub fn lanzar(estado: AppState) {
                 }
             }
         });
+    }
+    // El oráculo de precios (0037): una observación por intervalo y la alerta de frescura.
+    if let Some(config) = &estado.config.oraculo {
+        match oraculo::OraculoPreciosHttp::nuevo(config) {
+            Ok(o) => {
+                tracing::info!(
+                    target: "oraculo",
+                    relevo = %config.url,
+                    intervalo_seg = config.intervalo().as_secs(),
+                    max_antiguedad_seg = config.max_antiguedad_seg,
+                    "oráculo de precios"
+                );
+                tokio::spawn(oraculo::vigilar(Arc::new(o), estado.pool.clone()));
+            }
+            Err(e) => {
+                tracing::error!(target: "oraculo", error = %e, "no se pudo armar el cliente del oráculo de precios")
+            }
+        }
     }
     let custodia_seg = estado.config.custodia_oro_intervalo_seg;
     if custodia_seg > 0 {
