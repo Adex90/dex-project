@@ -1,13 +1,16 @@
 # Security group matrix (stateful; anything not listed is denied):
 #
 #   alb       in : 443, 80 from alb_ingress_cidrs (80 only redirects to 443)
-#             out: backend 8080, frontend 3000
-#   backend   in : 8080 from alb
+#             out: backend 8080, frontend 3000, stp_relay 8081
+#   backend   in : 8080 from alb and stp_relay
 #             out: proxy 5432; VPC endpoints 443; S3 (ECR layers) 443; backend_egress_cidrs 443
 #   frontend  in : 3000 from alb
 #             out: VPC endpoints 443; S3 (ECR layers) 443
 #   migrate   in : none
 #             out: db 5432; VPC endpoints 443; S3 (ECR layers) 443
+#   stp_relay (stp_relay.tf, only with enable_stp_relay)
+#             in : 8081 from alb
+#             out: backend 8080; VPC endpoints 443; S3 (ECR layers) 443
 #   dba_bastion (bastion.tf, only with dba_bastion_enabled)
 #             in : none (Session Manager uses the agent's outbound channel)
 #             out: db 5432; VPC endpoints 443
@@ -15,7 +18,7 @@
 #             out: db 5432
 #   db        in : 5432 from db_proxy, migrate and dba_bastion only
 #             out: none
-#   endpoints in : 443 from backend, frontend, migrate, dba_bastion
+#   endpoints in : 443 from backend, frontend, migrate, stp_relay, dba_bastion
 #             out: none
 #
 # A security group created by Terraform starts without the default allow-all egress rule.
@@ -207,11 +210,14 @@ resource "aws_vpc_security_group_egress_rule" "migrate_to_db" {
 # -----------------------------------------------------------------------------------------
 
 locals {
-  task_security_groups = {
-    backend  = aws_security_group.backend.id
-    frontend = aws_security_group.frontend.id
-    migrate  = aws_security_group.migrate.id
-  }
+  task_security_groups = merge(
+    {
+      backend  = aws_security_group.backend.id
+      frontend = aws_security_group.frontend.id
+      migrate  = aws_security_group.migrate.id
+    },
+    { for k, g in aws_security_group.stp_relay : k => g.id },
+  )
 }
 
 resource "aws_vpc_security_group_egress_rule" "tasks_to_endpoints" {

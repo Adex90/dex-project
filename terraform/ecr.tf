@@ -3,7 +3,7 @@
 # with the ECR CMK.
 
 resource "aws_ecr_repository" "this" {
-  for_each = toset(["backend", "frontend"])
+  for_each = toset(concat(["backend", "frontend"], keys(local.stp_relay)))
 
   name                 = "${local.name}/${each.key}"
   image_tag_mutability = "IMMUTABLE"

@@ -33,6 +33,13 @@ backend_egress_cidrs = [
 # enable_email_provider = true
 # enable_price_oracle   = true
 
+# The relay that signs STP's notifications (DEPLOYMENT.md §10.15; stp_relay.tf). STP then
+# calls https://<domain_name>/stp/webhook/{inbound,estado,cep}, and nobody outside needs
+# /api/v1/spei/webhook/*: put an address of yours in spei_webhook_allowed_cidrs.
+# enable_stp_relay        = true
+# stp_relay_image_tag     = "4a97a96"          # built from stp-relay/
+# stp_relay_allowed_cidrs = ["203.0.113.0/24"] # STP's source addresses (ask STP)
+
 # Provider webhook source addresses (WAF allowlists). Empty = no allowlist.
 spei_webhook_allowed_cidrs = ["203.0.113.0/24"]
 kyc_webhook_allowed_cidrs  = ["198.51.100.0/24"]
@@ -88,6 +95,7 @@ tags = {
 # Start with no tasks; raise to >= 2 after images, secrets and migrations are in place.
 # backend_min_tasks  = 0
 # frontend_min_tasks = 0
+# stp_relay_tasks    = 0
 
 # --- Sizing (defaults shown) ------------------------------------------------------------
 # db_instance_class          = "db.m7g.large"

@@ -1,6 +1,7 @@
 # Vulnerability audit of the dependency lockfiles (backend/Cargo.lock,
-# frontend/package-lock.json, .github/e2e-tools/package-lock.json) and of the
-# third-party images the docker compose deployment runs (PostgreSQL, nginx).
+# stp-relay/Cargo.lock, frontend/package-lock.json,
+# .github/e2e-tools/package-lock.json) and of the third-party images the docker
+# compose deployment runs (PostgreSQL, nginx).
 #
 # Runs on every PR and push to main, so a new dependency with a known critical
 # vulnerability fails, and every Monday, so advisories published after a change

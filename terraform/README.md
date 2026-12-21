@@ -7,6 +7,7 @@ step-by-step runbook lives in DEPLOYMENT.md.
 ```
 internet -> WAF -> ALB (public subnets, TLS 1.3, HTTP -> HTTPS)
                     |- /api/*, /salud -> backend  (ECS Fargate, app subnets, :8080)
+                    |- /stp/webhook/* -> STP relay (:8081) -> backend  (only with enable_stp_relay)
                     `- everything else -> frontend (ECS Fargate, app subnets, :3000)
 backend  -> RDS Proxy (TLS) -> RDS PostgreSQL 16 Multi-AZ   (data subnets: no route out)
 migrate  -> RDS instance directly, as the schema owner      (one-off ECS task)
@@ -25,6 +26,7 @@ DBA      -> Session Manager port forwarding -> bastion (app subnet, no inbound) 
 | `secrets.tf` | Secrets Manager secrets (see "Secrets") |
 | `rds.tf` | parameter group, Multi-AZ instance, RDS Proxy |
 | `ecr.tf`, `ecs.tf` | repositories; cluster, task definitions (backend, frontend, migrate), services, autoscaling |
+| `stp_relay.tf` | optional STP webhook relay: service, target group, security group, the backend's private name (see "STP webhook relay") |
 | `alb.tf`, `waf.tf` | load balancer, certificate, DNS; web ACL |
 | `bastion.tf` | DBA access path: Session Manager-only bastion, its security group rules, the `dba-tunnel` IAM policy (see "DBA access") |
 | `outputs.tf` | endpoints, secret ARNs, the migrate `run-task` command, `dba_tunnel` |
@@ -39,14 +41,16 @@ Recommended: `availability_zones` (pin them), `acm_certificate_arn` or `route53_
 (`CLABE_PREFIJO`, `RESERVA_*`, `CAJA_*`, ...), `bootstrap_operator_email`, `tags`.
 For production: `enable_stp` (the SPEI participant), `enable_email_provider` (password
 resets) and `enable_price_oracle` (gold and dollar prices), with their settings in
-`app_environment` (Secrets, below).
+`app_environment` (Secrets, below); `enable_stp_relay` (STP's notifications), with
+`stp_relay_image_tag` and `stp_relay_allowed_cidrs`.
 See `terraform.tfvars.example`. No secret is ever a variable.
 
 ## Deploying (summary)
 
 1. Account baseline and state bucket in place (below). `cp backend.hcl.example backend.hcl`,
    edit, `terraform init -backend-config=backend.hcl`.
-2. First apply with `-var backend_min_tasks=0 -var frontend_min_tasks=0`. Image tags must
+2. First apply with `-var backend_min_tasks=0 -var frontend_min_tasks=0` (and
+   `-var stp_relay_tasks=0` with `enable_stp_relay`). Image tags must
    be set; the images need not exist yet. Without `route53_zone_id`, first run
    `terraform apply -target=aws_acm_certificate.this`, create the records from
    `terraform output acm_validation_records` at the DNS provider, then apply (it waits
@@ -58,8 +62,8 @@ See `terraform.tfvars.example`. No secret is ever a variable.
    then `aws ecs wait tasks-stopped --cluster <cluster> --tasks "$TASK"`; the exit code
    (`aws ecs describe-tasks ... --query 'tasks[0].containers[0].exitCode'`) must be 0.
    Logs: `/ecs/<project>-<env>/migrate`.
-6. Apply again without the `*_min_tasks=0` overrides; autoscaling raises the services to
-   their minimum.
+6. Apply again without the `*_min_tasks=0` and `stp_relay_tasks=0` overrides; autoscaling
+   raises the backend and the frontend to their minimum.
 7. Attach `dba_tunnel_policy_arn` to the DBAs (and nobody else), hand them
    `terraform output -json dba_tunnel`, and create the first compliance officers through
    `scripts/db-tunnel.sh` (DEPLOYMENT.md §4.1).
@@ -110,7 +114,9 @@ below):
 
 Rotation. `JWT_SECRET`: put a new value, `aws ecs update-service --force-new-deployment`
 (open sessions end). Webhook keys: enable `*_ANTERIOR`, copy the current key there, put
-the new key, redeploy, hand it to the provider, then disable `*_ANTERIOR`. The `sc_app`
+the new key, redeploy, hand it to the provider, then disable `*_ANTERIOR`. The STP relay
+signs with `SPEI_WEBHOOK_SECRETO` too: once the backend has the new key, force a new
+deployment of `stp-relay`, and only then disable `*_ANTERIOR`. The `sc_app`
 password: `terraform apply -replace=random_password.db_app`, run the migrate task at once
 (it sets the new SCRAM verifier), then force a new backend deployment; until the
 redeploy, old tasks cannot open new connections through the proxy, so do it in a quiet
@@ -209,6 +215,32 @@ the runbook; `scripts/db-tunnel.sh` opens the tunnel.
   over 64 KiB is blocked except on the KYC path, which is capped at 14,000,000 bytes.
   Optional source allowlists for the provider webhooks. Logs redact `authorization`,
   `cookie` and the webhook signature headers; WAF never logs bodies.
+
+## STP webhook relay
+
+`stp_relay.tf` (off by default) runs the service of `stp-relay/`, which signs STP's
+notifications and forwards them to the backend (DEPLOYMENT.md §10.15: what it checks, how it
+answers and what to agree with STP). STP reaches it at `https://<domain_name>/stp/webhook/`
+(output `stp_webhook_urls`).
+
+- **Who gets in.** `stp_relay_allowed_cidrs`: the WAF blocks every other address on that
+  path, and the relay checks again. STP's addresses skip the rest of the web ACL, because a
+  managed rule that takes a payment's free text for an attack would block the notice of money
+  already settled on every retry.
+- **What it reaches.** The backend on 8080, by its private name `backend.<name>.internal`
+  (Cloud Map, one A record per healthy task), and the AWS endpoints. Not the database, the
+  proxy or the internet. Its execution role reads `SPEI_WEBHOOK_SECRETO` and nothing else.
+- **Turning it on** in a running deployment, in two applies:
+  1. `enable_stp_relay = true`, `stp_relay_allowed_cidrs`, `stp_relay_image_tag` (the image
+     need not exist yet) and `stp_relay_tasks = 0`. It creates the repository, and the backend
+     service gets its private name with a rolling deployment.
+  2. Push the image to `ecr_repository_urls["stp-relay"]` (`docker build stp-relay`), then
+     apply without `stp_relay_tasks = 0`.
+- **Closing the backend's own path.** With the relay nobody outside calls
+  `/api/v1/spei/webhook/*`. `spei_webhook_allowed_cidrs` set to an address of yours (an
+  `egress_public_ips` /32) makes the WAF answer 403 to everyone else.
+- **Turning it off** destroys its repository and log group: empty the repository first, and
+  `log_group_deletion_protection` keeps the logs.
 
 ## Containers
 

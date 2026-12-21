@@ -35,10 +35,18 @@ output "ecs_cluster_name" {
 
 output "ecs_service_names" {
   description = "ECS service names."
-  value = {
-    backend  = aws_ecs_service.backend.name
-    frontend = aws_ecs_service.frontend.name
-  }
+  value = merge(
+    {
+      backend  = aws_ecs_service.backend.name
+      frontend = aws_ecs_service.frontend.name
+    },
+    { for k, s in aws_ecs_service.stp_relay : k => s.name },
+  )
+}
+
+output "stp_webhook_urls" {
+  description = "URLs to register at STP for its notifications (STP relay). Empty when enable_stp_relay is false."
+  value       = { for k in ["inbound", "estado", "cep"] : k => "${local.public_url}${local.stp_relay_prefix}${k}" if var.enable_stp_relay }
 }
 
 output "migrate_task_definition_arn" {
@@ -170,6 +178,7 @@ output "security_group_ids" {
   description = "Security group IDs."
   value = {
     alb         = aws_security_group.alb.id
+    stp_relay   = one([for g in aws_security_group.stp_relay : g.id])
     backend     = aws_security_group.backend.id
     frontend    = aws_security_group.frontend.id
     migrate     = aws_security_group.migrate.id

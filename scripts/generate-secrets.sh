@@ -17,6 +17,8 @@
 #                      spei, kyc  webhook HMAC secrets. The replaced value moves to
 #                                 *_previous, which the backend keeps accepting
 #                                 (SPEI/KYC_WEBHOOK_SECRETO_ANTERIOR) until --clear-previous.
+#                                 spei is also the key the STP relay signs with: recreate
+#                                 the backend first, then stp-relay.
 #                      mfa        AES-256-GCM key of the staff's TOTP secrets. The old key
 #                                 moves to mfa_encryption_key_previous; recreate migrate (it
 #                                 re-encrypts every TOTP secret) and the backend, and only
@@ -33,15 +35,16 @@
 #
 # Production (as root): every file is mode 0400 and owned by the uid that reads it
 # inside its container: 70 (postgres) for postgres_password and db_owner_password,
-# 65532 (backend, migrate) for the rest. The directory is 0700. Re-running the script
+# 65532 (backend, migrate, stp-relay) for the rest. The directory is 0700. Re-running the script
 # restores those permissions on the files it keeps. The bootstrap passwords are only
 # used when the migrate job first creates those accounts.
 #
-# Credentials a provider issues are never generated or replaced: stp_private_key,
+# Credentials issued elsewhere are never generated or replaced: stp_private_key,
 # stp_private_key_passphrase, stp_certificate (the SPEI participant, STP),
-# email_api_key (transactional email) and price_oracle_api_key (the price relay). A
-# missing one is created empty, which the backend reads as "not configured"; fill it in
-# as DEPLOYMENT.md §5.4 shows.
+# email_api_key (transactional email), price_oracle_api_key (the price relay), and
+# stp_relay_tls_certificate, stp_relay_tls_key, stp_relay_client_ca (only for
+# deploy/compose.stp-mtls.yml). A missing one is created empty, which the services read as
+# "not configured"; fill it in as DEPLOYMENT.md §5.4 shows.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -242,7 +245,8 @@ db_password() {
 # Provider credentials (DEPLOYMENT.md §5.4): never generated or replaced. Compose needs
 # every secret's file to exist, so a missing one is created empty ("not configured").
 # Checked before anything is generated, so a bad one stops the run with nothing changed.
-provided=(stp_private_key stp_private_key_passphrase stp_certificate email_api_key price_oracle_api_key)
+provided=(stp_private_key stp_private_key_passphrase stp_certificate email_api_key price_oracle_api_key
+          stp_relay_tls_certificate stp_relay_tls_key stp_relay_client_ca)
 for name in "${provided[@]}"; do
   if [[ -L "$dir/$name" || ( -e "$dir/$name" && ! -f "$dir/$name" ) ]]; then
     die "$dir/$name must be a regular file (not a link or a directory)"
@@ -326,6 +330,9 @@ fi
 if [[ -n "${rotating[jwt]:-}${rotating[spei]:-}${rotating[kyc]:-}" ]]; then
   info "apply the new secrets with: $compose up -d --force-recreate backend"
 fi
+if [[ -n "${rotating[spei]:-}" ]]; then
+  info "then, if you run the STP relay (the backend must know the new secret first): $compose up -d --force-recreate stp-relay"
+fi
 if [[ -n "${rotating[mfa]:-}" ]]; then
   info "MFA key rotated. Run: $compose up -d --force-recreate migrate backend (migrate re-encrypts the TOTP secrets); check its log says so, then: $0 --clear-previous mfa and recreate the backend"
 fi
@@ -334,7 +341,7 @@ for key in spei kyc; do
   if [[ -n "${rotating[$key]:-}" ]]; then webhooks+="${webhooks:+,}$key"; fi
 done
 if [[ -n "$webhooks" ]]; then
-  info "give the provider its new webhook secret; once it signs with it, run $0 --clear-previous $webhooks and recreate the backend"
+  info "give every signer its new webhook secret (for spei, the relay you just recreated); once it signs with it, run $0 --clear-previous $webhooks and recreate the backend"
 fi
 if [[ -n "${clearing[spei]:-}${clearing[kyc]:-}${clearing[mfa]:-}" ]]; then
   info "previous secret cleared: $compose up -d --force-recreate backend"

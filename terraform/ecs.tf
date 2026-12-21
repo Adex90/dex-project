@@ -1,8 +1,9 @@
 # ECS on Fargate: backend and frontend services behind the ALB, plus the one-off migrate
 # task definition (run by hand or by CI with `aws ecs run-task`; see the
-# migrate_run_task_command output).
+# migrate_run_task_command output). The optional STP relay service is in stp_relay.tf; its
+# execution role is here.
 #
-# Container hardening, all three containers:
+# Container hardening, every container:
 #   readonlyRootFilesystem, user 65532:65532, capabilities drop ALL, initProcessEnabled
 #   (tini as PID 1: signals forwarded, zombies reaped), no privileged mode, awsvpc
 #   networking in private subnets without public IPs, CPU/memory fixed per task.
@@ -65,11 +66,14 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
 }
 
 locals {
-  ecs_components = {
-    backend  = { repository = "backend" }
-    frontend = { repository = "frontend" }
-    migrate  = { repository = "backend" }
-  }
+  ecs_components = merge(
+    {
+      backend  = { repository = "backend" }
+      frontend = { repository = "frontend" }
+      migrate  = { repository = "backend" }
+    },
+    { for k in keys(local.stp_relay) : k => { repository = k } },
+  )
 
   # Secrets each execution role may read (and nothing else).
   ecs_secret_arns = {
@@ -84,6 +88,7 @@ locals {
       # Only during a rotation of the TOTP encryption key: migrate re-encrypts.
       [for k in local.migrate_mfa_keys : aws_secretsmanager_secret.backend[k].arn],
     )
+    stp-relay = [aws_secretsmanager_secret.backend["SPEI_WEBHOOK_SECRETO"].arn]
   }
 }
 
@@ -408,6 +413,14 @@ resource "aws_ecs_service" "backend" {
     target_group_arn = aws_lb_target_group.backend.arn
     container_name   = "backend"
     container_port   = 8080
+  }
+
+  # The private name the STP relay calls. ECS applies the change with a rolling deployment.
+  dynamic "service_registries" {
+    for_each = aws_service_discovery_service.backend
+    content {
+      registry_arn = service_registries.value.arn
+    }
   }
 
   tags = { Name = "${local.name}-backend", Component = "backend" }

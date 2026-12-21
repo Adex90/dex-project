@@ -3,6 +3,8 @@
 # Rule order (lower priority number first):
 #    0-1  provider webhook IP allowlists (only when the CIDR lists are set)
 #    2    /_next/image (Next.js image optimizer, unused by the app) answers 404
+#    3-4  the STP relay's path (only with enable_stp_relay): STP's addresses pass, every
+#         other one is blocked
 #   10    AWS IP reputation list
 #   11    AWS anonymous IP list (Tor/anonymising proxies blocked, hosting providers counted)
 #   20-23 rate limits per client IP: auth, KYC upload, webhooks, rest of the API
@@ -97,6 +99,18 @@ resource "aws_wafv2_ip_set" "kyc_webhook" {
   addresses          = var.kyc_webhook_allowed_cidrs
 
   tags = { Name = "${local.name}-kyc-webhook", Component = "edge" }
+}
+
+resource "aws_wafv2_ip_set" "stp_relay" {
+  for_each = local.stp_relay
+
+  name               = "${local.name}-stp-relay"
+  description        = "STP source addresses, for the webhook relay"
+  scope              = "REGIONAL"
+  ip_address_version = "IPV4"
+  addresses          = var.stp_relay_allowed_cidrs
+
+  tags = { Name = "${local.name}-stp-relay", Component = "edge" }
 }
 
 resource "aws_wafv2_web_acl" "this" {
@@ -263,6 +277,89 @@ resource "aws_wafv2_web_acl" "this" {
       cloudwatch_metrics_enabled = true
       metric_name                = "${local.name}-next-image-optimizer"
       sampled_requests_enabled   = true
+    }
+  }
+
+  # --- 3-4: STP webhook relay ----------------------------------------------------------------
+  # STP's addresses skip the rest of the web ACL: a managed rule that takes a payment's free
+  # text for an attack would block the notice of money already settled, on every retry. The
+  # relay checks the address again, limits rate and size itself, and has no database.
+
+  dynamic "rule" {
+    for_each = aws_wafv2_ip_set.stp_relay
+    content {
+      name     = "stp-relay-from-stp"
+      priority = 3
+
+      action {
+        allow {}
+      }
+
+      statement {
+        and_statement {
+          statement {
+            byte_match_statement {
+              positional_constraint = "STARTS_WITH"
+              search_string         = local.stp_relay_prefix
+              field_to_match {
+                uri_path {}
+              }
+              text_transformation {
+                priority = 0
+                type     = "NONE"
+              }
+            }
+          }
+          statement {
+            ip_set_reference_statement {
+              arn = rule.value.arn
+            }
+          }
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${local.name}-stp-relay-from-stp"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = local.stp_relay
+    content {
+      name     = "stp-relay-allowlist"
+      priority = 4
+
+      action {
+        block {
+          custom_response {
+            response_code            = local.waf_responses.prohibido.status
+            custom_response_body_key = "prohibido"
+          }
+        }
+      }
+
+      statement {
+        byte_match_statement {
+          positional_constraint = "STARTS_WITH"
+          search_string         = local.stp_relay_prefix
+          field_to_match {
+            uri_path {}
+          }
+          text_transformation {
+            priority = 0
+            type     = "NONE"
+          }
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${local.name}-stp-relay-allowlist"
+        sampled_requests_enabled   = true
+      }
     }
   }
 

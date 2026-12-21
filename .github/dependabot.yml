@@ -30,8 +30,11 @@ updates:
       github-actions:
         patterns: ["*"]
 
+  # The STP relay has its own lockfile, with a subset of the backend's crates.
   - package-ecosystem: cargo
-    directory: /backend
+    directories:
+      - /backend
+      - /stp-relay
     schedule:
       interval: weekly
       day: monday
@@ -77,6 +80,7 @@ updates:
     directories:
       - /backend
       - /frontend
+      - /stp-relay
     schedule:
       interval: weekly
       day: monday

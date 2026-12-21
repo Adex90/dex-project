@@ -263,7 +263,7 @@ variable "waf_large_body_paths" {
 }
 
 variable "spei_webhook_allowed_cidrs" {
-  description = "Source IPv4 CIDR blocks of the SPEI provider. Non-empty: /api/v1/spei/webhook/* is blocked for every other source. Empty: no allowlist (HMAC signatures still apply)."
+  description = "Source IPv4 CIDR blocks that call the backend's SPEI webhook from outside. Non-empty: /api/v1/spei/webhook/* is blocked for every other source. Empty: no allowlist (HMAC signatures still apply). With enable_stp_relay nobody outside calls it (STP's addresses go in stp_relay_allowed_cidrs): any address of yours, such as an egress_public_ips /32, closes it."
   type        = list(string)
   default     = []
 
@@ -328,6 +328,22 @@ variable "migrate_image_tag" {
   validation {
     condition     = var.migrate_image_tag == null || (can(regex("^(sha256:[a-f0-9]{64}|[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$", coalesce(var.migrate_image_tag, "x"))) && var.migrate_image_tag != "latest")
     error_message = "migrate_image_tag must be null, an image tag other than 'latest', or a sha256:<64 hex> digest."
+  }
+}
+
+variable "stp_relay_image_tag" {
+  description = "STP relay image tag or digest (see backend_image_tag), built from stp-relay/. Required with enable_stp_relay."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.stp_relay_image_tag == null || (can(regex("^(sha256:[a-f0-9]{64}|[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})$", coalesce(var.stp_relay_image_tag, "x"))) && var.stp_relay_image_tag != "latest")
+    error_message = "stp_relay_image_tag must be null, an image tag other than 'latest', or a sha256:<64 hex> digest."
+  }
+
+  validation {
+    condition     = !var.enable_stp_relay || var.stp_relay_image_tag != null
+    error_message = "enable_stp_relay needs stp_relay_image_tag."
   }
 }
 
@@ -449,6 +465,17 @@ variable "frontend_max_tasks" {
   validation {
     condition     = var.frontend_max_tasks >= 1 && var.frontend_max_tasks <= 50 && var.frontend_max_tasks >= var.frontend_min_tasks
     error_message = "frontend_max_tasks must be 1-50 and at least frontend_min_tasks."
+  }
+}
+
+variable "stp_relay_tasks" {
+  description = "STP relay tasks (with enable_stp_relay). 0 for the first apply, before its image exists; at least 2 in production (one per zone)."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.stp_relay_tasks >= 0 && var.stp_relay_tasks <= 10
+    error_message = "stp_relay_tasks must be between 0 and 10."
   }
 }
 
@@ -640,6 +667,28 @@ variable "enable_stp" {
   validation {
     condition     = var.enable_stp || !anytrue([for k in keys(var.app_environment) : startswith(k, "STP_")])
     error_message = "STP_* settings in app_environment need enable_stp = true: the backend refuses to start with part of STP_*."
+  }
+}
+
+variable "enable_stp_relay" {
+  description = "The relay that receives STP's notifications (stp_relay.tf, DEPLOYMENT.md §10.15): STP does not sign them and the backend takes only signed ones. It serves https://<domain_name>/stp/webhook/{inbound,estado,cep} for stp_relay_allowed_cidrs, signs with SPEI_WEBHOOK_SECRETO and calls the backend inside the VPC. Off: no relay, and that path goes to the frontend (404)."
+  type        = bool
+  default     = false
+}
+
+variable "stp_relay_allowed_cidrs" {
+  description = "IPv4 CIDR blocks STP sends its notifications from (ask STP). Required with enable_stp_relay: the WAF blocks every other source and the relay checks them again. A block larger than a /8, 0.0.0.0/0 included, is refused."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.stp_relay_allowed_cidrs : can(cidrnetmask(c)) && try(tonumber(split("/", c)[1]) >= 8, false)])
+    error_message = "stp_relay_allowed_cidrs must contain IPv4 CIDR blocks of /8 or smaller."
+  }
+
+  validation {
+    condition     = var.enable_stp_relay == (length(var.stp_relay_allowed_cidrs) > 0)
+    error_message = "enable_stp_relay and stp_relay_allowed_cidrs go together: the relay does not start without STP's addresses."
   }
 }
 

@@ -8,6 +8,7 @@
 #
 # Routing (same origin, so the frontend is built with NEXT_PUBLIC_API_URL=https://<host>):
 #   /api/*, /salud  -> backend:8080 (axum)
+#   /stp/webhook/*  -> stp-relay-edge:8081 (stp-relay/, opt-in: DEPLOYMENT.md §10.15)
 #   everything else -> frontend:3000 (Next.js)
 
 # Fail fast: rendered without PUBLIC_HOST, this line still reads ${PUBLIC_HOST}, which
@@ -70,6 +71,7 @@ map $upstream_http_cache_control $api_cache_control {
 map $uri $edge_cache_control {
     default "";
     ~^/api/ $api_cache_control;
+    ~^/stp/ $api_cache_control;
     /salud  $api_cache_control;
 }
 
@@ -249,6 +251,22 @@ server {
             limit_req zone=webhook burst=200 nodelay;
             proxy_pass http://backend;
         }
+    }
+
+    # ---- STP webhook relay (stp-relay/, DEPLOYMENT.md §10.15) ---------------------
+    # STP's notifications. The relay admits only STP's addresses, going by the
+    # X-Forwarded-For that snippets/proxy.conf sets to the address nginx saw, then signs
+    # them and calls the backend. The address is looked up per request (a variable): the
+    # service is optional, and an upstream block would log a failed lookup every 2 s
+    # without it. While it is not running STP gets 503 and retries.
+    location /stp/webhook/ {
+        limit_req zone=webhook burst=200 nodelay;
+        error_page 413 @api_413;
+        error_page 429 @api_429;
+        error_page 502 503 =503 @api_no_disponible;
+        error_page 504 @api_504;
+        set $stp_relay http://stp-relay-edge:8081;
+        proxy_pass $stp_relay;
     }
 
     # Errors nginx itself produces on API paths, in the backend's JSON shape and with codes

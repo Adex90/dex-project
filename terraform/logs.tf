@@ -2,7 +2,7 @@
 # groups are created here first, so AWS does not create them unencrypted and unbounded.
 
 resource "aws_cloudwatch_log_group" "ecs" {
-  for_each = toset(["backend", "frontend", "migrate"])
+  for_each = toset(concat(["backend", "frontend", "migrate"], keys(local.stp_relay)))
 
   name                        = "/ecs/${local.name}/${each.key}"
   retention_in_days           = var.log_retention_days
