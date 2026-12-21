@@ -45,11 +45,17 @@ function errorMessage(error: unknown): string {
 export function BeneficialOwners({
   token,
   canEdit,
+  recordStage,
   onUnauthorized,
 }: {
   token: string;
   /** The company's own sign-in, or its treasury admin acting for it. */
   canEdit: boolean;
+  /**
+   * On the verify page, where the company's record stands: the list reloads when it changes, so
+   * filing the record opens the form here without a page reload.
+   */
+  recordStage?: string | null;
   onUnauthorized: () => void;
 }) {
   const guard = useStepUp();
@@ -86,7 +92,7 @@ export function BeneficialOwners({
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [load, recordStage]);
 
   if (!view) {
     return loadError ? (

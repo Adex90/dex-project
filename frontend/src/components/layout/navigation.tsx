@@ -57,8 +57,8 @@ import { TRANSFERS_PATH } from "@/lib/transfers";
  * (opened from the Vault and from the Account page) and the Corporate
  * calendar (opened from Discover and from each asset) work the same way.
  *
- * Account pages (Transfers, Documents, Taxes, Beneficiaries, Investor
- * profile, Security, Notifications) sit in the sidebar's own
+ * Account pages (Transfers, Documents, Agreements, Taxes, Beneficiaries,
+ * Investor profile, Security, Notifications) sit in the sidebar's own
  * "Account" group. On phones the tab bar keeps its five tabs: the Account tab
  * and each account page carry a strip of links to them (`AccountLinks`), and
  * the header's lock opens Security while its bell opens the notifications.

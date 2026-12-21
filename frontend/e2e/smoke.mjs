@@ -1279,7 +1279,7 @@ try {
         "the security log lists the clarification's steps, newest first",
       );
 
-      // On a phone: Transfers gold in the account pages' strip (seven links, two by two), the list fits,
+      // On a phone: Transfers gold in the account pages' strip (eight links, two by two), the list fits,
       // and the inspector is a sheet along the bottom.
       await mainNav(page).getByRole("link", { name: "Transfers", exact: true }).click();
       await page.waitForURL("**/dashboard/transfers");
@@ -1297,6 +1297,7 @@ try {
           JSON.stringify([
             "Transfers",
             "Documents",
+            "Agreements",
             "Taxes",
             "Beneficiaries",
             "Investor profile",
@@ -1308,12 +1309,11 @@ try {
           lastBox !== null &&
           securityBox !== null &&
           profileBox !== null &&
-          Math.abs(profileBox.y - securityBox.y) <= 2 &&
-          Math.abs(profileBox.width + securityBox.width - (stripBox.width - 1)) <= 2 &&
-          lastBox.y > securityBox.y + 2 &&
-          Math.abs(lastBox.width - (stripBox.width - 2)) <= 2 &&
+          securityBox.y > profileBox.y + 2 &&
+          Math.abs(lastBox.y - securityBox.y) <= 2 &&
+          Math.abs(securityBox.width + lastBox.width - (stripBox.width - 1)) <= 2 &&
           (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-        "on a phone the account pages' strip has Transfers gold, Investor profile beside Security, and Notifications alone across the last row; the list fits",
+        "on a phone the account pages' strip has Transfers gold and four full rows, Security beside Notifications on the last; the list fits",
       );
       await shot(page, "transfers-phone");
       await withdrawalListed.click();
@@ -2635,6 +2635,8 @@ try {
         "withdrawn: the invitation leaves the current roles for the history, and the representative's stays",
       );
       // The company's Treasury also lists its beneficial owners and its delegated activity (none yet).
+      await companyPage.getByTestId("beneficial-owners").getByTestId("beneficial-owner").first().waitFor();
+      await companyPage.getByTestId("delegated-activity").waitFor();
       check(
         (await companyPage.getByTestId("beneficial-owners").getByTestId("beneficial-owner").count()) === 1 &&
           (await companyPage.getByTestId("delegated-activity").count()) === 1,
@@ -4006,13 +4008,14 @@ try {
         JSON.stringify([
           "Transfers",
           "Documents",
+          "Agreements",
           "Taxes",
           "Beneficiaries",
           "Investor profile",
           "Security",
           "Notifications",
         ]),
-      "the sidebar's Account group lists Transfers, Documents, Taxes, Beneficiaries, Investor profile, Security and Notifications",
+      "the sidebar's Account group lists Transfers, Documents, Agreements, Taxes, Beneficiaries, Investor profile, Security and Notifications",
     );
     const docRows = page.getByTestId("document-row");
     await docRows.nth(inbox.documents.length - 1).waitFor();
@@ -4248,6 +4251,7 @@ try {
         JSON.stringify([
           "Transfers",
           "Documents",
+          "Agreements",
           "Taxes",
           "Beneficiaries",
           "Investor profile",

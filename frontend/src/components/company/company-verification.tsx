@@ -88,12 +88,15 @@ export function CompanyVerification({
   token,
   client,
   onVerified,
+  onStageChange,
   onUnauthorized,
 }: {
   token: string;
   client: Cliente | null;
   /** The record was verified while this page was open: the dashboard reloads its summary. */
   onVerified: () => void;
+  /** Where the record stands, each time it changes (filed, accepted, ruled on): what depends on it reloads. */
+  onStageChange?: (stage: CompanyStage | null) => void;
   onUnauthorized: () => void;
 }) {
   const [view, setView] = useState<VistaEmpresa | null>(null);
@@ -155,6 +158,10 @@ export function CompanyVerification({
   }, [client, view]);
 
   const stage = view ? companyStage(view) : null;
+
+  useEffect(() => {
+    onStageChange?.(stage);
+  }, [stage, onStageChange]);
 
   // Verified while open: the dashboard reloads its summary once, which unlocks the vault everywhere.
   useEffect(() => {

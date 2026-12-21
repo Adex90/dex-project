@@ -43,6 +43,7 @@ import { Alert, Button, Skeleton } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { DocumentoContrato, ResultadoVerificacion, SolicitudVerificacion, VistaExpediente } from "@/lib/api/types";
+import type { CompanyStage } from "@/lib/company";
 import { parseCurp, todayInMexicoCity } from "@/lib/kyc";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
@@ -106,6 +107,8 @@ function outcomeUnknown(error: unknown): boolean {
 export default function VerifyPage() {
   const router = useRouter();
   const { token, client, refresh } = useDashboard();
+  // A company's record (persona moral): its beneficial owners reload when it is filed or ruled on.
+  const [companyStage, setCompanyStage] = useState<CompanyStage | null>(null);
   const [file, setFile] = useState<VistaExpediente | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState<View>(1);
@@ -387,9 +390,15 @@ export default function VerifyPage() {
     return (
       <div className="mx-auto max-w-3xl space-y-6" data-testid="verify-page">
         {header}
-        <CompanyVerification token={token} client={client} onVerified={() => void refresh()} onUnauthorized={expire} />
+        <CompanyVerification
+          token={token}
+          client={client}
+          onVerified={() => void refresh()}
+          onStageChange={setCompanyStage}
+          onUnauthorized={expire}
+        />
         {/* Migration 0037: the desk verifies the company with at least one beneficial owner. */}
-        <BeneficialOwners token={token} canEdit onUnauthorized={expire} />
+        <BeneficialOwners token={token} canEdit recordStage={companyStage} onUnauthorized={expire} />
       </div>
     );
   }
