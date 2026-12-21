@@ -168,9 +168,10 @@ export function BeneficialOwners({
         eyebrow="Beneficiarios controladores"
         title="Beneficial owners"
         action={
-          <Badge tone={view.vigentes.length > 0 ? "verified" : "warning"} data-testid="beneficial-owners-total">
-            {view.participacion_vigente}% declared
-          </Badge>
+          // Badge renders no extra props: the test id goes on a wrapper.
+          <span data-testid="beneficial-owners-total">
+            <Badge tone={view.vigentes.length > 0 ? "verified" : "warning"}>{view.participacion_vigente}% declared</Badge>
+          </span>
         }
       />
       <div className="space-y-4 px-5 py-4 text-sm">

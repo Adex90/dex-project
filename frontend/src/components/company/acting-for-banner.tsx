@@ -16,6 +16,10 @@ import { ROLE_RESTRICTIONS, TREASURY_PATH } from "@/lib/company";
  * (lib/acting-for.ts): whose vault this is, the person's role and what it
  * allows, a payments operator's limits and what is left today, and the way
  * back to their own vault. A role revoked meanwhile shows here at once.
+ *
+ * A backend that does not know the route (404: one older than migration 0037,
+ * after a rollback) would ignore X-Empresa-Id and act on the person's own
+ * vault: the tab stops acting for the company at once.
  */
 export function ActingForBanner({ token, acting }: { token: string; acting: ActingFor }) {
   const [view, setView] = useState<VistaActuacion | null>(null);
@@ -31,6 +35,11 @@ export function ActingForBanner({ token, acting }: { token: string; acting: Acti
       })
       .catch((e: unknown) => {
         if (e instanceof DOMException && e.name === "AbortError") return;
+        if (e instanceof ApiError && e.status === 404) {
+          stopActingFor();
+          window.location.assign(TREASURY_PATH);
+          return;
+        }
         setError(e instanceof ApiError && e.code === "ROL_EMPRESA_INSUFICIENTE"
           ? "Your role in this company is no longer active."
           : describeError(e));
