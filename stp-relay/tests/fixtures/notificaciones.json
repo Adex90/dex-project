@@ -1,0 +1,302 @@
+[
+  {
+    "nombre": "SPEI recibido, con números donde STP los manda",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"fechaOperacion\":@HOY@,\"institucionOrdenante\":40012,\"institucionBeneficiaria\":90646,\"claveRastreo\":\"RELAY0001\",\"monto\":1500.10,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "confirmar",
+      "estado": "ABONADO"
+    }
+  },
+  {
+    "nombre": "el mismo, repetido: ya estaba abonado",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"fechaOperacion\":@HOY@,\"institucionOrdenante\":40012,\"institucionBeneficiaria\":90646,\"claveRastreo\":\"RELAY0001\",\"monto\":1500.10,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "confirmar",
+      "idempotente": true
+    }
+  },
+  {
+    "nombre": "SPEI recibido, con textos en vez de números",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":\"2456306\",\"fechaOperacion\":\"@HOY@\",\"institucionOrdenante\":\"40012\",\"institucionBeneficiaria\":90646,\"claveRastreo\":\"relay0002\",\"monto\":\"250.50\",\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "confirmar",
+      "estado": "ABONADO"
+    }
+  },
+  {
+    "nombre": "ceros de más en el monto y campos que el contrato no conoce",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"fechaOperacion\":@HOY@,\"institucionOrdenante\":40012,\"institucionBeneficiaria\":90646,\"claveRastreo\":\"RELAY0003\",\"monto\":0.070000,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1,\"campoDesconocido\":{\"a\":[1,2.5e10]}}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "confirmar",
+      "estado": "ABONADO"
+    }
+  },
+  {
+    "nombre": "una CLABE que no es de la institución",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"fechaOperacion\":@HOY@,\"institucionOrdenante\":40012,\"institucionBeneficiaria\":90646,\"claveRastreo\":\"RELAY0004\",\"monto\":1500.10,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE_AJENA@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "devolver",
+      "id": 1,
+      "estado": "DEVUELTO"
+    }
+  },
+  {
+    "nombre": "sin fecha de operación",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"institucionOrdenante\":40012,\"institucionBeneficiaria\":90646,\"claveRastreo\":\"RELAY0005\",\"monto\":1500.10,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "discrepancia": "fechaOperacion",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "devolver",
+      "id": 14,
+      "estado": "CUARENTENA"
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "código de banco (3 dígitos) en vez de clave de participante",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"fechaOperacion\":@HOY@,\"institucionOrdenante\":\"012\",\"institucionBeneficiaria\":90646,\"claveRastreo\":\"RELAY0006\",\"monto\":1500.10,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "discrepancia": "institucionOrdenante",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "devolver",
+      "id": 14,
+      "estado": "CUARENTENA"
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "clave de rastreo numérica",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"fechaOperacion\":@HOY@,\"institucionOrdenante\":40012,\"institucionBeneficiaria\":90646,\"claveRastreo\":7,\"monto\":1500.10,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "discrepancia": "claveRastreo",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "devolver",
+      "id": 14,
+      "estado": "CUARENTENA"
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "monto con milésimas: no se redondea",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"fechaOperacion\":@HOY@,\"institucionOrdenante\":40012,\"institucionBeneficiaria\":90646,\"claveRastreo\":\"RELAY0007\",\"monto\":10.005,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "discrepancia": "monto",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "devolver",
+      "id": 14,
+      "estado": "CUARENTENA"
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "monto en notación científica: no se interpreta",
+    "ruta": "inbound",
+    "cuerpo": "{\"id\":2456305,\"fechaOperacion\":@HOY@,\"institucionOrdenante\":40012,\"institucionBeneficiaria\":90646,\"claveRastreo\":\"RELAY0008\",\"monto\":1e3,\"nombreOrdenante\":\"JOSE PEÑA LOPEZ\",\"cuentaOrdenante\":\"012180001234567895\",\"rfcCurpOrdenante\":\"ND\",\"cuentaBeneficiario\":\"@CLABE@\",\"conceptoPago\":\"Renta de diciembre\",\"referenciaNumerica\":1234567,\"tipoPago\":1}",
+    "discrepancia": "monto",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "devolver",
+      "id": 14,
+      "estado": "CUARENTENA"
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "lo que no es JSON se guarda como evidencia",
+    "ruta": "inbound",
+    "cuerpo": "claveRastreo=RELAY0009&monto=10",
+    "discrepancia": "(cuerpo)",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "devolver",
+      "id": 14,
+      "estado": "CUARENTENA"
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "XD: STP no dice qué pasó, la orden sigue en proceso",
+    "ruta": "estado",
+    "cuerpo": "{\"id\":1,\"claveRastreo\":\"@ORDEN@\",\"estado\":\"XD\"}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "recibido",
+      "cambio": false
+    }
+  },
+  {
+    "nombre": "un estado intermedio, en minúsculas",
+    "ruta": "estado",
+    "cuerpo": "{\"claveRastreo\":\"@ORDEN@\",\"estado\":\" tl \",\"causaDevolucion\":null}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "recibido",
+      "cambio": false
+    }
+  },
+  {
+    "nombre": "un estado que no es de STP",
+    "ruta": "estado",
+    "cuerpo": "{\"claveRastreo\":\"@ORDEN@\",\"estado\":\"LIQ\"}",
+    "discrepancia": "estado",
+    "http": 400,
+    "respuesta": {
+      "error": {
+        "codigo": "VALIDACION"
+      }
+    }
+  },
+  {
+    "nombre": "sin estado",
+    "ruta": "estado",
+    "cuerpo": "{\"claveRastreo\":\"@ORDEN@\"}",
+    "discrepancia": "estado",
+    "http": 400,
+    "respuesta": {
+      "error": {
+        "codigo": "VALIDACION"
+      }
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "sin clave de rastreo ni id",
+    "ruta": "estado",
+    "cuerpo": "{\"estado\":\"LQ\"}",
+    "discrepancia": "claveRastreo",
+    "http": 400,
+    "respuesta": {
+      "error": {
+        "codigo": "VALIDACION"
+      }
+    }
+  },
+  {
+    "nombre": "causa de devolución que no es un número",
+    "ruta": "estado",
+    "cuerpo": "{\"claveRastreo\":\"@ORDEN@\",\"estado\":\"D\",\"causaDevolucion\":\"X\"}",
+    "discrepancia": "causaDevolucion",
+    "http": 400,
+    "respuesta": {
+      "error": {
+        "codigo": "VALIDACION"
+      }
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "una orden que no existe",
+    "ruta": "estado",
+    "cuerpo": "{\"id\":999999999,\"estado\":\"LQ\"}",
+    "http": 404,
+    "respuesta": {
+      "error": {
+        "codigo": "NO_ENCONTRADO"
+      }
+    }
+  },
+  {
+    "nombre": "LQ con campos que el contrato no conoce",
+    "ruta": "estado",
+    "cuerpo": "{\"claveRastreo\":\"@ORDEN@\",\"fechaOperacion\":@HOY@,\"estado\":\"LQ\",\"causaDevolucion\":0,\"campoDesconocido\":\"1766275200000\"}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "recibido",
+      "estado": "LIQUIDADA",
+      "cambio": true
+    }
+  },
+  {
+    "nombre": "la misma liquidación, con palabra",
+    "ruta": "estado",
+    "cuerpo": "{\"claveRastreo\":\"@ORDEN@\",\"estado\":\"Exito\",\"causaDevolucion\":\"\"}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "recibido",
+      "estado": "LIQUIDADA",
+      "cambio": false
+    }
+  },
+  {
+    "nombre": "D: el banco receptor la devolvió",
+    "ruta": "estado",
+    "cuerpo": "{\"claveRastreo\":\"@ORDEN@\",\"estado\":\"D\",\"causaDevolucion\":\"14\"}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "recibido",
+      "estado": "DEVUELTA",
+      "cambio": true
+    }
+  },
+  {
+    "nombre": "CEP sin titular",
+    "ruta": "cep",
+    "cuerpo": "{\"claveRastreo\":\"@CENTAVO@\"}",
+    "discrepancia": "nombreBeneficiario",
+    "http": 400,
+    "respuesta": {
+      "error": {
+        "codigo": "VALIDACION"
+      }
+    },
+    "cuarentena": true
+  },
+  {
+    "nombre": "CEP de otro monto: no decide nada",
+    "ruta": "cep",
+    "cuerpo": "{\"claveRastreo\":\"@CENTAVO@\",\"nombreBeneficiario\":\"@TITULAR@\",\"monto\":0.10}",
+    "http": 422,
+    "respuesta": {
+      "error": {
+        "codigo": "CEP_INCONSISTENTE"
+      }
+    }
+  },
+  {
+    "nombre": "LQ del centavo, sin el titular: falta el CEP",
+    "ruta": "estado",
+    "cuerpo": "{\"claveRastreo\":\"@CENTAVO@\",\"estado\":\"LQ\"}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "recibido",
+      "estado": "ENVIADA",
+      "cambio": true
+    }
+  },
+  {
+    "nombre": "CEP con el titular y sin RFC (ND)",
+    "ruta": "cep",
+    "cuerpo": "{\"claveRastreo\":\"@CENTAVO@\",\"nombreBeneficiario\":\"@TITULAR@\",\"rfcCurpBeneficiario\":\"ND\",\"cuentaBeneficiario\":\"@CLABE_CENTAVO@\",\"fechaOperacion\":\"@HOY@\",\"monto\":0.01}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "recibido",
+      "estado": "VERIFICADA",
+      "cambio": true
+    }
+  },
+  {
+    "nombre": "el mismo CEP, repetido",
+    "ruta": "cep",
+    "cuerpo": "{\"claveRastreo\":\"@CENTAVO@\",\"nombreBeneficiario\":\"@TITULAR@\"}",
+    "http": 200,
+    "respuesta": {
+      "mensaje": "recibido",
+      "estado": "VERIFICADA",
+      "cambio": false
+    }
+  }
+]

@@ -1,0 +1,61 @@
+[package]
+name = "synthetic-capital-stp-relay"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Synthetic Capital — relay que autentica el origen de las notificaciones de STP y las firma (X-Spei-Firma) para el backend. Sin base de datos."
+publish = false
+
+[lib]
+name = "stp_relay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "stp-relay"
+path = "src/main.rs"
+
+# Todo lo que está aquí ya estaba en backend/Cargo.lock, y ninguna dependencia
+# habla con una base de datos: tests/relay/aislamiento.rs lo comprueba en cada corrida.
+[dependencies]
+# HTTP/1.1: el servidor que recibe a STP y el cliente que reenvía al backend.
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "net"] }
+# TLS con ring (ni OpenSSL ni aws-lc): el TLS o mTLS que termina en el relay y el
+# `https://` hacia el backend. Sin "logging": rustls no escribe en la bitácora.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+# La firma HMAC-SHA256 de X-Spei-Firma, igual a la de backend/src/spei/firma.rs.
+ring = "0.17"
+# Límite de peticiones (GCRA).
+governor = { version = "0.10", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+# raw_value: el contrato se revisa sobre el texto JSON exacto; ningún monto pasa por f64.
+serde_json = { version = "1", features = ["raw_value"] }
+thiserror = "2"
+anyhow = "1"
+# El secreto y las llaves leídas de sus archivos se borran de la memoria.
+zeroize = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "fmt", "std"] }
+
+[dev-dependencies]
+# backend/src/spei/firma.rs, incluido tal cual en tests/relay/comun.rs: lo que el relay
+# firma lo verifica el código de producción.
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+# PEM armado en memoria: el repositorio no guarda llaves en PEM.
+base64 = "0.22"
+# Leer y escribir a mano en un socket (el STP simulado).
+tokio = { version = "1", features = ["io-util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

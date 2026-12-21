@@ -1,0 +1,9 @@
+# Build context = stp-relay/ (docker build stp-relay). Only what `cargo build` needs: the
+# integration tests read backend/ and run in CI, not in the image.
+target
+tests
+
+# Docker and tooling metadata.
+Dockerfile
+.dockerignore
+rustfmt.toml

@@ -1,0 +1,12 @@
+# cargo audit: Cargo.lock against the RustSec advisory database, with the policy of
+# backend/.cargo/audit.toml (its header explains it) and none of its exceptions: those
+# come from sqlx's optional drivers, and the relay does not depend on sqlx. The `audit`
+# stage of stp-relay/Dockerfile runs it on every image build. Locally, from stp-relay/:
+# cargo audit
+
+[advisories]
+ignore = []
+
+[output]
+deny = ["unsound", "yanked"]
+quiet = false

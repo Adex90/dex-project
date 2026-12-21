@@ -1,5 +1,6 @@
 .env
 backend/target/
+stp-relay/target/
 frontend/node_modules/
 frontend/.next/
 .claude/
