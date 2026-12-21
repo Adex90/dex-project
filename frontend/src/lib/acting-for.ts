@@ -2,14 +2,17 @@
  * Acting for a company (persona moral, migration 0037).
  *
  * A person with an active role in a company's treasury uses the company's
- * vault from their own sign-in: the API client adds `X-Empresa-Id: <company
- * id>` to the calls the backend allows on a company's behalf
- * (backend/src/routes/actuacion.rs, `RUTAS`, mirrored in `COMPANY_ROUTES`)
- * and to no other. The person's own pages (their KYC, security, sessions,
- * linked accounts, markets) keep working as the person. What each role may do
- * is the backend's call: a treasury admin everything, a payments operator
- * payments and conversions within their limits, an external auditor reading
- * only; anything else answers 403 ROL_EMPRESA_INSUFICIENTE.
+ * vault from their own sign-in: while this tab acts for a company, the API
+ * client adds `X-Empresa-Id: <company id>` to every signed-in call except the
+ * person's own session (`/yo` and `/auth/*`: sign-out, step-up, sessions,
+ * passkeys, two-step verification, the security log). It fails closed: a call
+ * the backend does not make for a company (the markets, the SOFOM, the
+ * person's KYC or beneficiaries) answers 403 ROL_EMPRESA_INSUFICIENTE instead
+ * of reading or moving the person's own vault. `COMPANY_ROUTES` mirrors the
+ * backend's table (backend/src/routes/actuacion.rs, `RUTAS`), for the pages
+ * to know what a role allows. What each role may do is the backend's call: a
+ * treasury admin everything, a payments operator payments and conversions
+ * within their limits, an external auditor reading only.
  *
  * The choice lives in this tab's sessionStorage, tied to the person who
  * signed in; signing in or out clears it, and switching reloads the
@@ -43,9 +46,11 @@ export const COMPANY_ROUTES: readonly (readonly [method: "GET" | "POST", route: 
   ["POST", "/wealth/gold/pay-spei", "operate"],
   ["GET", "/wealth/spei/transfers", "read"],
   ["GET", "/wealth/spei/transfers/{id}", "read"],
+  ["GET", "/wealth/spei/disputes", "read"],
   ["GET", "/wealth/activity", "read"],
   ["GET", "/wealth/notifications", "read"],
   ["GET", "/vault", "read"],
+  ["GET", "/tablero", "read"],
   ["GET", "/wealth/documentos", "read"],
   ["GET", "/wealth/documentos/{id}", "read"],
   ["GET", "/wealth/documentos/{id}/pdf", "read"],
@@ -155,11 +160,21 @@ export function stopActingFor(): void {
   storage()?.removeItem(KEY);
 }
 
-/** The `X-Empresa-Id` header for a call, when this tab acts for a company and the call is made for it. */
-export function companyHeaderFor(method: string, path: string): string | null {
+/** The person's own session, never made for a company: `/yo` and `/auth/*`. */
+export function personOwnCall(path: string): boolean {
+  const route = (path.startsWith(PREFIX) ? path.slice(PREFIX.length) : path).split(/[?#]/)[0] ?? "";
+  return route === "/yo" || route === "/auth" || route.startsWith("/auth/");
+}
+
+/**
+ * The `X-Empresa-Id` header for a signed-in call while this tab acts for a
+ * company: every one but the person's own session. A call with no session
+ * (the public agreement texts, the rates) never carries it.
+ */
+export function companyHeaderFor(method: string, path: string, signedIn = true): string | null {
   const current = actingFor();
-  if (!current) return null;
-  return companyPermission(method, path) ? current.companyId : null;
+  if (!current || !signedIn || personOwnCall(path)) return null;
+  return current.companyId;
 }
 
 /** The limits of a payments operator, as the banner shows them. */

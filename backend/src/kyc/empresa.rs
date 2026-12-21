@@ -1376,7 +1376,10 @@ pub async fn dictaminar(
             ));
         }
         if suma > Decimal::ONE_HUNDRED {
-            return Err(AppError::negocio("BENEFICIARIOS_CONTROLADORES_PORCENTAJE", "la participación declarada suma más de 100 %"));
+            return Err(AppError::negocio(
+                "BENEFICIARIOS_CONTROLADORES_PORCENTAJE",
+                "la participación declarada suma más de 100 %",
+            ));
         }
     }
     sqlx::query("UPDATE kyc.empresas_perfil SET estado = $2, motivo_rechazo = $3 WHERE cliente_id = $1")

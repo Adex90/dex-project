@@ -2599,7 +2599,8 @@ try {
       );
       check(
         (await auditorRow.getAttribute("data-status")) === "PENDIENTE" &&
-          flat(await auditorRow.innerText()).includes("External auditor") &&
+          // Case-blind: the role badge is set in capitals by CSS, which innerText reports.
+          /external auditor/i.test(await auditorRow.innerText()) &&
           auditorRole?.rol === "AUDITOR_EXTERNO" &&
           auditorRole.estado === "PENDIENTE" &&
           !auditorRole.es_representante,
@@ -2649,6 +2650,21 @@ try {
       // the role; on Agreements, they accept the account agreement for the company (behind the check) and
       // download the signed copy; "Back to my own vault" ends it.
       const actingPage = await devicePage("acting");
+      // While the tab acts for the company, every signed-in API call carries X-Empresa-Id but the person's own
+      // session (/yo, /auth/*): a call the backend does not make for a company is refused, never made as the
+      // person (CORS preflights carry no headers of their own).
+      const actingCalls = [];
+      let recordingActing = false;
+      actingPage.on("request", (r) => {
+        const url = new URL(r.url());
+        if (!recordingActing || r.method() === "OPTIONS" || !r.url().startsWith(`${API}/api/v1/`)) return;
+        const headers = r.headers();
+        actingCalls.push({
+          route: url.pathname.slice("/api/v1".length),
+          company: headers["x-empresa-id"] ?? null,
+          signedIn: Boolean(headers.authorization),
+        });
+      });
       await actingPage.goto(`${BASE}/auth/login`);
       await actingPage.fill("#email", email);
       await actingPage.fill("#password", password);
@@ -2661,6 +2677,7 @@ try {
         (await actRole.getByTestId("role-badge").getAttribute("data-role")) === "ADMIN_TESORERIA",
         "the representative's role shows its badge: Treasury admin",
       );
+      recordingActing = true;
       await actRole.getByTestId("company-act-as").click();
       await actingPage.waitForURL("**/dashboard");
       const banner = actingPage.getByTestId("acting-for-banner");
@@ -2702,6 +2719,18 @@ try {
           companySigned[0]?.accepted_by?.kind === "TREASURY_ADMIN" &&
           companySigned[0]?.accepted_by?.email === email,
         `the company's agreement is accepted by its treasury admin, with a signed PDF (${signedPdf.suggestedFilename()})`,
+      );
+      recordingActing = false;
+      const ownSession = (route) => route === "/yo" || route.startsWith("/auth/");
+      const wrongHeader = actingCalls.filter(
+        (c) => c.company !== (c.signedIn && !ownSession(c.route) ? companyId : null),
+      );
+      check(
+        actingCalls.some((c) => c.route === "/tablero" && c.company === companyId) &&
+          actingCalls.some((c) => c.route === "/legal/contratos/IFPE_CUENTA/aceptar" && c.company === companyId) &&
+          actingCalls.some((c) => c.route === "/legal/contratos" && !c.signedIn && c.company === null) &&
+          wrongHeader.length === 0,
+        `acting for the company, each of the tab's ${actingCalls.length} API calls carries X-Empresa-Id except the person's own session and the public texts${wrongHeader.length ? `: ${JSON.stringify(wrongHeader.slice(0, 3))}` : ""}`,
       );
       await actingPage.getByTestId("acting-for-stop").click();
       await actingPage.waitForURL("**/dashboard/treasury");

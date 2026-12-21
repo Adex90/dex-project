@@ -55,7 +55,7 @@ import { useVaultStore } from "@/store/vault";
  * the watchlist across the full width.
  */
 export default function VaultPage() {
-  const { token, client, kycLocked, refresh } = useDashboard();
+  const { token, client, kycLocked, refresh, acting } = useDashboard();
   const balance = useVaultStore((s) => s.balance);
   const reserveProof = useVaultStore((s) => s.reserveProof);
   const holdings = useVaultStore((s) => s.holdings);
@@ -156,8 +156,11 @@ export default function VaultPage() {
         </div>
 
         {/* Each its own grid item, or nothing: no empty row (and no extra gap) without orders or plans. */}
-        <OpenOrdersList token={token} historyHref={ordersPath("history")} className="min-w-0 xl:col-span-3" />
-        <SavingsPlansList token={token} className="min-w-0 xl:col-span-3" />
+        {/* The markets are the person's own: a company's vault has no orders, plans or watchlist. */}
+        {acting ? null : (
+          <OpenOrdersList token={token} historyHref={ordersPath("history")} className="min-w-0 xl:col-span-3" />
+        )}
+        {acting ? null : <SavingsPlansList token={token} className="min-w-0 xl:col-span-3" />}
 
         <div className="min-w-0 xl:col-span-3">
           {loaded ? (
@@ -175,7 +178,7 @@ export default function VaultPage() {
           )}
         </div>
 
-        <WatchlistSection className="min-w-0 xl:col-span-3" />
+        {acting ? null : <WatchlistSection className="min-w-0 xl:col-span-3" />}
       </div>
       {fx.drawer}
       {goldTrade.drawer}

@@ -64,11 +64,12 @@ function apiError(status: number, body: ApiErrorBody): ApiError {
 }
 
 /**
- * Acting for a company (lib/acting-for.ts): `X-Empresa-Id` on the calls the
- * backend allows on the company's behalf, and on no other.
+ * Acting for a company (lib/acting-for.ts): `X-Empresa-Id` on every signed-in
+ * call but the person's own session, so that a call the backend does not make
+ * for a company is refused (403) rather than made on the person's vault.
  */
-function withCompany(headers: Record<string, string>, method: string, path: string): void {
-  const company = companyHeaderFor(method, path);
+function withCompany(headers: Record<string, string>, method: string, path: string, token?: string | null): void {
+  const company = companyHeaderFor(method, path, Boolean(token));
   if (company) headers["X-Empresa-Id"] = company;
 }
 
@@ -82,7 +83,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
-  withCompany(headers, method, path);
+  withCompany(headers, method, path, token);
 
   let response: Response;
   try {
@@ -129,7 +130,7 @@ export async function requestText(
   }
   const headers: Record<string, string> = { Accept: "text/csv, application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
-  withCompany(headers, "GET", path);
+  withCompany(headers, "GET", path, token);
   let response: Response;
   try {
     response = await fetch(url, { headers, signal, cache: "no-store" });
@@ -176,7 +177,7 @@ export async function requestFile(
   }
   const headers: Record<string, string> = { Accept: `${accept}, application/json` };
   if (token) headers.Authorization = `Bearer ${token}`;
-  withCompany(headers, "GET", path);
+  withCompany(headers, "GET", path, token);
   let response: Response;
   try {
     response = await fetch(url, { headers, signal, cache: "no-store" });

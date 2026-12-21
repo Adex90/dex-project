@@ -75,9 +75,12 @@ pub const RUTAS: &[(&str, &str, Permiso)] = &[
     ("POST", "/wealth/gold/pay-spei", Permiso::Operacion),
     ("GET", "/wealth/spei/transfers", Permiso::Lectura),
     ("GET", "/wealth/spei/transfers/{id}", Permiso::Lectura),
+    ("GET", "/wealth/spei/disputes", Permiso::Lectura),
     ("GET", "/wealth/activity", Permiso::Lectura),
     ("GET", "/wealth/notifications", Permiso::Lectura),
     ("GET", "/vault", Permiso::Lectura),
+    // El resumen del tablero (su perfil, su bóveda y la reserva): el de la empresa.
+    ("GET", "/tablero", Permiso::Lectura),
     // Documentos y centro fiscal.
     ("GET", "/wealth/documentos", Permiso::Lectura),
     ("GET", "/wealth/documentos/{id}", Permiso::Lectura),

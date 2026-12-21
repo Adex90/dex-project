@@ -7,6 +7,7 @@ import {
   actingFor,
   companyHeaderFor,
   companyPermission,
+  personOwnCall,
   limitsLabel,
   parseActingFor,
   roleAllows,
@@ -79,7 +80,16 @@ test("acting for a company lives in this tab, for the person who chose it", () =
     assert.deepEqual(actingFor(PERSON), { personId: PERSON, companyId: COMPANY, companyName: "Dorado Comercial, S.A. de C.V." });
     assert.equal(actingFor("b0000000-0000-4000-8000-00000000000b"), null, "someone else signed in");
     assert.equal(companyHeaderFor("GET", "/api/v1/ifpe/cuenta"), COMPANY);
+    // Fail closed: a call never made for a company still carries the header, and the backend refuses it
+    // (403) instead of reading or moving the person's own vault.
+    assert.equal(companyHeaderFor("POST", "/api/v1/market/orders"), COMPANY);
+    assert.equal(companyHeaderFor("GET", "/api/v1/kyc/beneficiarios"), COMPANY);
+    // The person's own session never does; nor does a call with no session.
     assert.equal(companyHeaderFor("POST", "/api/v1/auth/step-up"), null);
+    assert.equal(companyHeaderFor("GET", "/api/v1/auth/sessions?limite=5"), null);
+    assert.equal(companyHeaderFor("GET", "/api/v1/yo"), null);
+    assert.equal(companyHeaderFor("GET", "/api/v1/legal/contratos", false), null);
+    assert.equal(personOwnCall("/api/v1/authority"), false, "only /auth and what is under it");
     stopActingFor();
     assert.equal(actingFor(), null);
   } finally {
