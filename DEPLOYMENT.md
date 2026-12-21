@@ -42,6 +42,7 @@ Contents:
 ```
 internet -> WAF -> ALB (public subnets, TLS 1.3 only, HTTP -> HTTPS)
                     |- /api/*, /salud -> backend   (ECS Fargate, app subnets, :8080)
+                    |- /stp/webhook/* -> STP relay -> backend  (optional, §10.15)
                     `- everything else -> frontend  (ECS Fargate, app subnets, :3000)
 backend -> RDS Proxy (TLS) -> RDS PostgreSQL 16, Multi-AZ   (data subnets, no route out)
 migrate (one-off ECS task) -> RDS instance directly, as the schema owner
@@ -68,7 +69,8 @@ DBA -> Session Manager port forwarding -> bastion (app subnet, no inbound) -> RD
 ```
 internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
               web network (internal):    nginx -> frontend:3000
-              api network (internal):    nginx -> backend:8080
+              api network (internal):    nginx, stp-relay -> backend:8080
+              stp network (internal):    nginx -> stp-relay:8081 (optional, §10.15)
               data network (internal):   backend, migrate -> db:5432
               egress network (internal by default): backend -> provider APIs (§5.11)
 ```
@@ -120,6 +122,7 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
 | A person acting for a company does only what their role allows, within their limits, and every write is attributed to them | Same code on both: the route layer admits `X-Empresa-Id` only on the routes used for a company, each with what it needs (read, operate, administer), and only for a person with an active role in that company who can operate; read routes run in read-only transactions. With the person set in `sc.actor_empresa`, the database checks the role on every movement of the three ledgers and every administrative write, counts a payments operator's limits per operation and per Mexico City day, and records each write in `kyc.operaciones_empresa` (migration `0037`). The browser sends the header on every signed-in call but the person's own session, so anything else is refused, never made as the person | Same | `tests/empresa.rs`, `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql`, `src/lib/acting-for.test.ts`, smoke e2e (Appendix C) |
 | Gold and the dollar quote only on a fresh, coherent market price | Same code on both: outside `MODO_DEMO` a simulated price never quotes. The oracle's observations are checked in Rust and again in the database (fresh, at most 5 s in the future, newer than the last, XAU/MXN within 0.5 % of XAU/USD × USD/MXN, no jump of more than 10 % against a price in force), written only by `sc_oraculo`, and a price older than its maximum age stops quoting (migration `0037`, §10.13) | Same | `tests/oraculo.rs`, `tests/https.rs`, `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql` |
 | A client accepts only the full published text of an agreement's version, and keeps a sealed copy | Same code on both: each version is immutable, with the SHA-256 the database computes over its text; an acceptance must carry that digest, from a session with an open step-up window, once per version, and is immutable with its IP and browser; demonstration texts are refused outside `MODO_DEMO`; the signed PDF is deterministic and sealed with the SHA-256 of its record (migration `0037`, §10.14) | Same | `tests/contratos.rs`, `tests/db/0037_b2b_rbac_oraculo_y_contratos.sql`, smoke e2e |
+| Only a notification that came from STP's addresses is signed for it, and STP hears "received" only when the backend confirmed it | The optional relay (`stp-relay/`, §10.15) has no database, no state and no crate the backend lacks. It does not start without STP's addresses or with a wildcard, reads `X-Forwarded-For` only from the ALB's subnets, signs the exact bytes received, turns a missing or unexpected answer into a 5xx, and logs no personal data. The WAF blocks every other address on its path; its security group reaches the backend and the AWS endpoints only | Same service behind nginx on its own internal network, or with mTLS at the relay (`deploy/compose.stp-mtls.yml`) | `stp-relay/tests/relay/`, `backend/tests/relay_stp.rs`, `terraform/tests/stp_relay.tftest.hcl` |
 | Least-privilege database identities | Service holds only `sc_app` (NOINHERIT, no owner rights); owner credentials only in the migrate task and with DBAs holding the `dba-tunnel` policy | Same, plus the schema owner is **not** a superuser (`deploy/postgres/10-schema-owner.sh`); the `postgres` superuser is break-glass only | `pg_authid` query in Appendix C |
 | Containers non-root, read-only, least capability, resource-limited | uid 65532, read-only rootfs, `drop ALL`, task CPU/memory | uid 65532 / 70 / 101, `read_only`, `cap_drop: ALL`, `no-new-privileges`, CPU/memory/PID limits | `docker inspect` in Appendix C |
 | No secret in code, images, environment or state the operator does not control | Secrets Manager (CMK); RDS manages and rotates the owner password; Terraform state is CMK-encrypted | Docker secrets files (0400, owned by the reading uid); services read them through `NAME_FILE` | No secret value in `docker inspect` or image history (Appendix C) |
@@ -153,11 +156,11 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
     - the company registered at STP (`STP_EMPRESA`), and its signing key and
       certificate;
     - the API host names and their addresses (for egress), and the source ranges of
-      its notifications (for the relay's allowlist);
-    - a relay that forwards STP's notifications to the backend signed with HMAC,
-      with the CEP of each settled cent: the beneficiary's name and, when the bank
-      reports it, their RFC or CURP. That is how clients link their bank accounts
-      (§6.2, §6.3).
+      its notifications (for the relay's allowlist, §10.15);
+    - how it notifies, confirmed in writing: the questions at the end of §10.15;
+    - the CEP of each settled cent, from STP or from a service that asks Banxico for
+      it: the beneficiary's name and, when the bank reports it, their RFC or CURP.
+      That is how clients link their bank accounts (§6.2, §6.3).
   - **Biometric KYC provider:** its API address ranges (for egress), its webhook
     source ranges (for the allowlist) and the webhook HMAC procedure.
   - **Transactional email provider (§10.10):** an account, an API key, and a sending
@@ -213,6 +216,7 @@ Apply these before the first production release:
 |---|---|---|---|
 | backend | `backend/Dockerfile` (repo root: migrations are embedded) | `gcr.io/distroless/cc-debian13:nonroot` | 65532 |
 | frontend | `frontend/Dockerfile` (`frontend/`) | `gcr.io/distroless/nodejs22-debian13:nonroot` | 65532 |
+| STP relay (optional, §10.15) | `stp-relay/Dockerfile` (`stp-relay/`) | `gcr.io/distroless/cc-debian13:nonroot` | 65532 |
 
 - **Tags are immutable.** Use the git SHA, and never `latest`. ECR repositories reject
   overwriting a tag.
@@ -221,7 +225,7 @@ Apply these before the first production release:
 - **One frontend image per public origin.** `NEXT_PUBLIC_*` values are compiled into
   the browser bundle, so the frontend image is built once per origin. The build refuses
   a missing, relative or whitespace-containing `NEXT_PUBLIC_API_URL`.
-- **Labels.** Both images carry OCI labels (`org.opencontainers.image.revision`, base
+- **Labels.** The images carry OCI labels (`org.opencontainers.image.revision`, base
   name).
 
 ```bash
@@ -231,6 +235,7 @@ docker build --build-arg REVISION="$REV" \
   --build-arg NEXT_PUBLIC_API_URL=https://bank.example.mx \
   --build-arg NEXT_PUBLIC_COMPLIANCE_EMAIL=compliance@bank.example.mx \
   -t <registry>/synthetic-capital-frontend:"$REV" frontend/
+docker build --build-arg REVISION="$REV" -t <registry>/synthetic-capital-stp-relay:"$REV" stp-relay/   # §10.15
 ```
 
 Behind a TLS-intercepting proxy, add `--secret id=extra_ca,src=<ca.pem>`. The CA is used
@@ -242,7 +247,7 @@ guarantee the same bytes.
 
 - **CI result** (`ci.yml`) covers:
   - **Code checks:** lint, typecheck and unit tests (frontend); rustfmt, clippy
-    `-D warnings` and every test (backend).
+    `-D warnings` and every test (backend and STP relay).
   - **Database and browser tests:** the thirty-two SQL invariant suites, and the
     Playwright e2e runs (smoke and AML).
   - **Images:** hadolint, then the build. Each build includes a dependency audit
@@ -251,15 +256,15 @@ guarantee the same bytes.
     or worse anywhere, less the dated dev-tooling exceptions in
     `frontend/audit-exceptions.json`).
     The Trivy scan fails on any fixable CRITICAL finding and reports HIGH.
-  - **Infrastructure and scripts:** Terraform fmt, validate and tflint; Trivy
+  - **Infrastructure and scripts:** Terraform fmt, validate, test and tflint; Trivy
     misconfiguration and secret scans; ShellCheck; actionlint.
 - **Security result** (`security.yml`, also weekly): Trivy on the lockfiles and on the
   third-party images pinned in `docker-compose*.yml`.
 
 Exceptions live only in `.github/trivyignore.yaml` (Trivy) and
-`backend/.cargo/audit.toml` (cargo audit). Each has a statement, an approver and an
-expiry date. npm has no exception file: a finding is fixed or the package is pinned
-through `overrides`.
+`backend/.cargo/audit.toml` (cargo audit; the relay's has none). Each has a statement,
+an approver and an expiry date. npm has no exception file: a finding is fixed or the
+package is pinned through `overrides`.
 
 ---
 
@@ -594,10 +599,11 @@ sudo scripts/generate-secrets.sh --env-file deploy/compose.env
   `secrets/` (and never next to the database backups).
 - **Re-runs:** existing files are kept, and their permissions are restored.
 - **Provider credentials are not generated.** The script creates `stp_private_key`,
-  `stp_private_key_passphrase`, `stp_certificate`, `email_api_key` and
-  `price_oracle_api_key` empty, and an empty file means "not configured". Fill them
-  from the provider's material, keeping the owner and the mode, and set their
-  variables in `deploy/compose.env` too (§10.9, §10.10, §10.13):
+  `stp_private_key_passphrase`, `stp_certificate`, `email_api_key`,
+  `price_oracle_api_key` and the relay's `stp_relay_tls_certificate`,
+  `stp_relay_tls_key` and `stp_relay_client_ca` empty, and an empty file means "not
+  configured". Fill them from the provider's material, keeping the owner and the mode,
+  and set their variables in `deploy/compose.env` too (§10.9, §10.10, §10.13, §10.15):
   ```bash
   sudo install -m 0400 -o 65532 -g 65532 <encrypted PKCS#8 key> secrets/stp_private_key
   sudo install -m 0400 -o 65532 -g 65532 <its certificate> secrets/stp_certificate
@@ -648,8 +654,8 @@ This starts the stack in order:
 3. **backend, frontend, nginx.** The backend starts only after migrate succeeded.
 
 On a fresh volume this takes about 12 s. To run prebuilt images instead of building,
-set `BACKEND_IMAGE` and `FRONTEND_IMAGE` (by digest) in `deploy/compose.env` and drop
-`--build`.
+set `BACKEND_IMAGE` and `FRONTEND_IMAGE` (and `STP_RELAY_IMAGE`, with the relay) by
+digest in `deploy/compose.env` and drop `--build`.
 
 ### 5.7 Verify
 
@@ -721,7 +727,7 @@ $C up -d --wait                     # migrate re-sets the sc_app password; then 
   - `/salud` not 200;
   - container restarts;
   - fail2ban bans;
-  - `ERROR` lines from the backend;
+  - `ERROR` lines from the backend and the STP relay (§10.15);
   - certificate expiry under 20 days;
   - backup job failures.
 
@@ -1001,7 +1007,7 @@ participant, never a client's:
   - the gateway (`Pasarela::titular_cep`; STP's does not, §10.9);
   - signed webhooks: `/spei/webhook/estado` with `nombreBeneficiario`, or
     `/spei/webhook/cep`, with `SPEI_WEBHOOK_SECRETO` and the webhook allowlist as
-    for the other SPEI webhooks (§2.2). With STP, your relay posts them (§10.9).
+    for the other SPEI webhooks (§2.2). With STP, they come through the relay (§10.15).
 
   Without it, every verification fails after `SPEI_VERIFICACION_ESPERA_HORAS`.
 - **When linking turns on.** `linking_available` needs the operating account **and**
@@ -1113,7 +1119,7 @@ What it changes:
 
 **Before the release.** Nothing to audit: existing verifications and accounts keep a
 NULL value, which decides nothing, and the ones in flight end under the new rule.
-Ask the participant, or your relay, whether the CEP carries `rfcCurpBeneficiario`.
+Ask whoever supplies the CEP (§10.15) whether it carries `rfcCurpBeneficiario`.
 Without it, verification stays by name alone, as before.
 
 **Apply** as in §6, step 4: migrate, then the backend.
@@ -1439,11 +1445,12 @@ code, and closes part of risks 67 and 68 (§12). What it changes:
 | PostgreSQL superuser | — (RDS has none) | `postgres_password` | nobody (break-glass) | after any break-glass use; on staff change |
 | `sc_app` password | `db-app/credentials`, `backend/DATABASE_URL` | `db_app_password`, `database_url` | backend; migrate sets it | 90 days |
 | `JWT_SECRET` | Secrets Manager | `jwt_secret` | backend | 90 days (signs every session out) |
-| SPEI / KYC webhook HMAC keys | Secrets Manager (+ `*_ANTERIOR`) | `*_webhook_secret` (+ `*_previous`) | backend; shared with the provider | per contract, at least yearly |
+| SPEI / KYC webhook HMAC keys | Secrets Manager (+ `*_ANTERIOR`) | `*_webhook_secret` (+ `*_previous`) | backend, and the STP relay the SPEI one (§10.15); the KYC one is shared with the provider | per contract, at least yearly |
 | `MFA_CLAVE_CIFRADO` (encrypts the staff's TOTP secrets) | Secrets Manager (+ `MFA_CLAVE_CIFRADO_ANTERIOR` during a rotation) | `mfa_encryption_key` (+ `_previous`) | backend; migrate during a rotation | yearly, or at once if exposed |
 | Bootstrap operator password | Secrets Manager | `bootstrap_operador_password` | migrate (first creation only) | hand over; the operator enrolls two-step verification at first sign-in and changes the password with the reset flow |
 | STP signing key, its passphrase and certificate (`STP_LLAVE_PRIVADA_PEM`, `STP_CLAVE_PRIVADA_PASS`, `STP_CERTIFICADO_PEM`) | Secrets Manager, with `enable_stp` | `stp_private_key`, `stp_private_key_passphrase`, `stp_certificate` (filled by hand, §5.4) | backend | with STP, before the certificate expires, or at once if exposed (§10.9) |
 | Email provider API key (`CORREO_API_KEY`) | Secrets Manager, with `enable_email_provider` | `email_api_key` (filled by hand, §5.4) | backend | yearly, or at once if exposed (§10.10) |
+| The STP relay's certificate and key, and STP's client CA | — (TLS ends at the ALB) | `stp_relay_tls_certificate`, `stp_relay_tls_key`, `stp_relay_client_ca` (filled by hand, only with mTLS at the relay) | stp-relay | before the certificate expires (§10.15) |
 | Price relay API key (`ORACULO_PRECIOS_API_KEY`) | Secrets Manager, with `enable_price_oracle` | `price_oracle_api_key` (filled by hand, §5.4) | backend | yearly, or at once if exposed (§10.13) |
 
 **Never** put a secret in `deploy/compose.env`, `terraform.tfvars`, a CI variable, a
@@ -1455,7 +1462,7 @@ ticket or chat. On AWS, populate secrets as in §4 step 5.
 |---|---|---|
 | JWT | `sudo scripts/generate-secrets.sh --rotate jwt` | `docker compose ... up -d --force-recreate backend` |
 | sc_app | `--rotate app` | in a quiet window: `up -d --force-recreate migrate backend` (migrate sets the new SCRAM verifier) |
-| Webhook keys | `--rotate spei` (or `kyc`) | recreate the backend, then hand the new key to the provider. The old key moves to `*_previous` and stays accepted. Once the provider signs with the new key: `--clear-previous spei` and recreate the backend |
+| Webhook keys | `--rotate spei` (or `kyc`) | recreate the backend, then hand the new key to the provider. The old key moves to `*_previous` and stays accepted. Once the provider signs with the new key: `--clear-previous spei` and recreate the backend. With the STP relay, `spei` has no provider to wait for: recreate `stp-relay` after the backend, then clear (§10.15) |
 | Schema owner | `--rotate owner` | nothing else: the script sets the new password in the running cluster first, then rewrites the files |
 | Superuser | `--rotate superuser` | as above |
 | MFA key | `--rotate mfa` | `up -d --force-recreate migrate backend`: migrate re-encrypts every TOTP secret with the new key (its log says how many) while the backend accepts both. Only then `--clear-previous mfa` and recreate the backend. Clearing earlier locks out staff |
@@ -1511,9 +1518,13 @@ link).
 - [ ] STP certified on its test environment (§10.9: the five steps, evidence
       attached), then configured with the production credentials. The backend log
       shows `pasarela=stp operativa=true`, and an employee's withdrawal settled.
-- [ ] The relay forwards STP's notifications signed, with each cent's CEP (the name,
-      and the RFC or CURP when the bank reports it), and the webhook secret is the
-      same at both ends.
+- [ ] STP's notifications arrive through the relay (§10.15): every question of its
+      table answered by STP in writing; a deposit, a change of state and a cent's CEP
+      (the name, and the RFC or CURP when the bank reports it) received on STP's test
+      environment without a `no coincide con el contrato` line; an address that is not
+      STP's refused; the backend's own webhook path closed; the alerts paged; and the
+      backend stopped for a few minutes to see STP retry.
+- [ ] Deposits reconciled every day against STP's statement, with an owner.
 - [ ] Transactional email configured (§10.10): sending domain verified (SPF, DKIM,
       DMARC), and a reset requested for a staff test account arrived with an
       `https://` link that worked once.
@@ -1547,7 +1558,7 @@ link).
       payments to the SAT agreed with the tax advisor.
 - [ ] Linking bank accounts ready (§6.2, §6.3): the operating account set
       (`SPEI_VERIFICACION_*`, an STP CLABE) and funded, with the treasury's
-      reconciliation against `ifpe.verificaciones_clabe`; the relay reports each
+      reconciliation against `ifpe.verificaciones_clabe`; the relay delivers each
       cent's CEP holder; `linking_available` is `true`, and a test link from an
       employee's own account linked it while another person's account was refused.
 - [ ] Allocated gold, if offered at launch (§10.11); otherwise it stays closed and
@@ -2411,9 +2422,9 @@ A code outside the catalog is an error, never a refund.
 
 **Notifications and the CEP (the relay).** STP does not sign its notifications with
 HMAC, and the CEP (Banxico's electronic payment receipt, with the beneficiary the
-receiving bank reports) is not in `consultaOrden`'s documented answer. A relay of
-yours receives STP's notifications (from STP's addresses only) and forwards each one
-to the backend:
+receiving bank reports) is not in `consultaOrden`'s documented answer. The relay in
+`stp-relay/` receives STP's notifications, from STP's addresses only, signs each one
+and forwards it to the backend (§10.15). The backend's contract:
 
 - **Signature.** `X-Spei-Firma: t=<unix time>,v1=<hex>`, where
   `v1 = HMAC-SHA256(secret, "<t>.<raw body>")` and `t` is within
@@ -2434,9 +2445,10 @@ to the backend:
   - `cuentaBeneficiario` and `monto` are optional; when sent, they must be the
     cent's (422 `CEP_INCONSISTENTE`).
 
-Every notification is idempotent: the same one again changes nothing. The relay
-fetches the CEP once the cent is settled and posts it; without it, the verification
-fails after `SPEI_VERIFICACION_ESPERA_HORAS` and the client tries again. An
+Every notification is idempotent: the same one again changes nothing. The CEP has to
+arrive once the cent is settled: the relay delivers it but does not fetch it, so agree
+who supplies it (§10.15). Without it, the verification fails after
+`SPEI_VERIFICACION_ESPERA_HORAS` and the client tries again. An
 `rfcCurpBeneficiario` that is neither an RFC nor a CURP fails the verification and
 leaves the notification in `ifpe.spei_cuarentena`, its value omitted from the reason
 (§6.3).
@@ -2451,10 +2463,12 @@ open (443 only), so certify from a single-host staging (§5, §5.11):
 2. From a test client: a withdrawal and a transfer that settle, one returned by the
    receiving bank (its refund), and one STP rejects (refunded, with the neutral
    reason).
-3. A link: the cent settles, the relay posts its CEP, and the account is linked. A
-   cent to an account of another holder ends in `RECHAZADA_TITULAR`.
-4. The webhooks: one with a bad signature is refused (401), and repeating one
-   changes nothing.
+3. A link: the cent settles, its CEP arrives, and the account is linked. A cent to an
+   account of another holder ends in `RECHAZADA_TITULAR`.
+4. The notifications, through the relay (§10.15): each kind arrives and is applied, one
+   from another address is refused (403), repeating one changes nothing, and the relay's
+   log has no `no coincide con el contrato` line. One sent straight to the backend with a
+   bad signature is refused (401).
 5. Reconcile the test day: each order in STP's portal matches one in
    `ifpe.spei_outbound` or `ifpe.verificaciones_clabe`, and none was sent twice.
 
@@ -2804,6 +2818,178 @@ market), `SOFOM_MUTUO` (the mutuum) and `AVISO_PRIVACIDAD` (the privacy notice).
 - **Not yet** (risk 72): a client who has not accepted a new version keeps operating.
   Announce a new version to clients as their contract requires.
 
+### 10.15 STP's notifications: the webhook relay
+
+STP does not sign its notifications, and the backend takes only signed ones (§10.9). The
+relay (`stp-relay/`, its own Rust crate and image) closes that gap: it admits STP's
+addresses alone, signs each notification with the webhook secret and forwards it. It is
+optional, and off by default on both topologies.
+
+```
+STP -> TLS edge (nginx, or WAF and ALB)  POST /stp/webhook/{inbound,estado,cep}
+    -> stp-relay :8081                   checks the origin, signs the exact bytes
+    -> backend :8080, private network    POST /api/v1/spei/webhook/{inbound,estado,cep}
+```
+
+**What it is.** One process without a database, without state and with one secret. Its
+tests refuse a database driver and any crate the backend does not already use. The
+backend is unchanged: same routes, same signature check, same privileges.
+
+**What it can do if compromised.** It holds the webhook secret, so whoever controls it
+can sign a deposit that does not exist. Protect its host and its secret like the
+backend's, and reconcile deposits every day against STP's statement (§9).
+
+**What it does with a notification:**
+
+1. **Origin.** It drops, without an answer, a connection that comes neither from STP's
+   addresses nor from a proxy of ours. Behind that proxy it reads `X-Forwarded-For`
+   from right to left, skipping its own proxies, and answers 403 unless the first
+   other address is STP's.
+2. **Shape.** `POST` with `Content-Type: application/json`, at most 64 KiB, the headers
+   and the body each within 10 seconds, at most 3000 a minute.
+3. **Signature.** `X-Spei-Firma`, computed over the bytes exactly as they arrived. The
+   relay never rewrites a field, an amount or a code: `1500.10` reaches the backend as
+   `1500.10`. No header of STP's goes through.
+4. **Answer.** It waits for the backend and passes on what it says (below). It does not
+   retry and stores nothing. If STP hangs up first, the notification still reaches the
+   backend.
+
+A notification whose fields do not match the backend's contract is signed and forwarded
+too: the backend decides, and quarantines what it cannot read. The relay only names the
+first field that differs in its log, never its value.
+
+**What STP gets back:**
+
+| Answer | When |
+|---|---|
+| 200, with the backend's body | the backend applied it, already had it, or kept it for review. A deposit's `mensaje` is `confirmar`, or `devolver` with the return cause in `id`; the other two say `recibido`. The relay never makes up a 200 |
+| 400, 404, 409, 422, with the backend's error | the backend refused its content (§10.9): sent again as it is, it will be refused again |
+| 400 `CUERPO_VACIO` or `CUERPO_INCOMPLETO`, 404 `RUTA_INEXISTENTE`, 405, 408, 413, 415 | the relay refused its shape (step 2) |
+| 403 `ORIGEN_NO_PERMITIDO` | the address is not on the list |
+| 429 or 503 `REINTENTAR`, with `Retry-After` | too many at once |
+| 502 `SERVICIO_NO_DISPONIBLE`, 504 `TIEMPO_AGOTADO`, and the backend's own 5xx | nobody confirmed it: the backend is down or slow, or the relay and the backend do not match (another secret, another address). STP should send it again; the backend is idempotent |
+
+**Variables.** Each one also accepts `NAME_FILE`; an invalid value stops the start-up
+and the error names the variable, never a secret.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `STP_RELAY_ALLOWED_CIDRS` | required | STP's addresses: IPs or CIDR blocks, separated by commas. `0.0.0.0/0`, `::/0` and any block larger than a /8 (IPv4) or a /16 (IPv6) are refused. It may be empty only with `MODO_DEMO=true`, and then only private addresses are admitted |
+| `STP_RELAY_BACKEND_URL` | required | The backend's origin, without a path. `http://` only to a private address, a name without a domain, `.internal` or `.local`; anything else must be `https://` |
+| `SPEI_WEBHOOK_SECRETO_FILE` | required | The backend's current webhook secret, under the backend's rules (32 characters or more). The backend's other name for it, `STP_WEBHOOK_SECRETO`, is not read here |
+| `STP_RELAY_TRUSTED_PROXY_CIDRS` | empty | The proxies whose `X-Forwarded-For` is believed. Empty: the header is ignored and only the connection's address counts. It cannot overlap STP's addresses |
+| `STP_RELAY_TLS_CERT_FILE`, `STP_RELAY_TLS_KEY_FILE` | empty | TLS at the relay: the certificate chain and its unencrypted key. Both or neither |
+| `STP_RELAY_CLIENT_CA_FILE` | empty | mTLS: the CA that issues STP's client certificate. Needs the pair above |
+| `STP_RELAY_BACKEND_CA_FILE` | empty | A private CA for an `https://` backend. Without it, Mozilla's public roots |
+| `STP_RELAY_BIND_ADDR` | `0.0.0.0:8081` | Where it listens |
+| `STP_RELAY_HEALTH_ADDR` | `127.0.0.1:8082` | The port of its health probe, on the loopback only |
+| `STP_RELAY_MAX_CONNECTIONS` | `128` | Connections at once, and notifications on their way to the backend |
+| `STP_RELAY_RATE_PER_MINUTE`, `STP_RELAY_RATE_BURST` | `3000`, `200` | The rate limit for all of STP's addresses together: the backend's own, which counts every notification under the relay's address |
+| `STP_RELAY_HEADER_TIMEOUT_SECONDS` | `10` | To receive the headers; it also closes an idle connection. Behind a load balancer, keep it above the balancer's idle timeout |
+| `STP_RELAY_BACKEND_TIMEOUT_SECONDS` | `32` | For the backend's answer: above the backend's own limit of 30 s |
+| `STP_RELAY_LOG_LEVEL` | `info` | `error`, `warn`, `info` or `debug` |
+
+**Single host.**
+
+1. In `deploy/compose.env`:
+   ```bash
+   COMPOSE_PROFILES=stp-relay
+   STP_RELAY_ALLOWED_CIDRS=203.0.113.0/24,198.51.100.7   # STP's addresses (ask STP)
+   ```
+2. Keep fail2ban from banning STP after a burst over nginx's limits. In a file of your
+   own, because `hardening.sh` rewrites its own:
+   ```bash
+   printf '[sc-nginx-limit]\nignoreip = 127.0.0.1/8 ::1 203.0.113.0/24 198.51.100.7\n' \
+     | sudo tee /etc/fail2ban/jail.d/zz-stp.local
+   sudo fail2ban-client reload
+   ```
+3. Start it, and check it from the host and from an address that is not STP's:
+   ```bash
+   C="sudo docker compose --env-file deploy/compose.env"
+   $C up -d --build --wait
+   $C exec stp-relay /usr/local/bin/stp-relay salud    # ok: it runs and reaches the backend
+   curl -sS -X POST -H 'Content-Type: application/json' -d '{}' \
+     https://bank.example.mx/stp/webhook/estado        # 403 ORIGEN_NO_PERMITIDO
+   ```
+4. Give STP the three URLs: `https://bank.example.mx/stp/webhook/inbound` for deposits,
+   `.../estado` for changes in our orders and `.../cep` for the CEP.
+5. Close the backend's own path, which nobody outside needs now: `default 0;` in
+   `nginx/allowlist/spei-webhook.conf`, then `$C kill -s HUP nginx`.
+
+**Single host, with mTLS.** If STP presents a client certificate, the TLS session has to
+end at the relay, on a port of its own (8444; `STP_RELAY_PORT` changes it):
+
+1. Fill in `secrets/stp_relay_tls_certificate` and `secrets/stp_relay_tls_key` (what the
+   relay presents), and `secrets/stp_relay_client_ca`, as in §5.4. Use the exact CA that
+   issues STP's certificate: any other certificate of that CA would pass too, and only
+   the address list would stop it.
+2. Add `deploy/compose.stp-mtls.yml` to every compose command:
+   ```bash
+   sudo docker compose --env-file deploy/compose.env \
+     -f docker-compose.yml -f deploy/compose.stp-mtls.yml up -d --build --wait
+   ```
+3. Give STP `https://bank.example.mx:8444/stp/webhook/...`. The address list still
+   applies. Docker publishes the port past UFW (§5.2): to drop other addresses before
+   they reach the relay, add a rule to `DOCKER-USER`.
+4. The relay reads its certificate when it starts: recreate `stp-relay` after each
+   renewal. Without `stp_relay_client_ca` it serves plain TLS.
+
+**AWS.** `enable_stp_relay = true` with `stp_relay_allowed_cidrs` and
+`stp_relay_image_tag`, in two applies (`terraform/README.md`, "STP webhook relay"). The
+WAF blocks every other address on `/stp/webhook/*`, and the relay checks again. The ALB
+ends the TLS session there, so STP's client certificate, if it has one, is not checked:
+the address list is the control.
+
+**Rotating the webhook secret.** The backend must know the new secret before the relay
+signs with it:
+
+1. `sudo scripts/generate-secrets.sh --env-file deploy/compose.env --rotate spei`, then
+   recreate `backend`, which now accepts both.
+2. Recreate `stp-relay`, which signs with the new one.
+3. `--clear-previous spei`, and recreate `backend`.
+
+On AWS the same order applies, with `SPEI_WEBHOOK_SECRETO_ANTERIOR`.
+
+**Logs and alerts.** One line per notification, with its route, STP's state code, the
+HTTP status, the backend's result, the time and the size. Never the notification, an
+account, a name, an RFC or CURP, the secret or a signature, at any level. Alert on:
+
+- ERROR `sin respuesta` (the backend is down or slow), and ERROR `el backend rechazó la
+  firma` (the two hold different secrets, or their clocks differ): STP's notifications
+  are not getting in;
+- WARN `la notificación no coincide con el contrato`: STP's format differs, in the field
+  the line names;
+- WARN `notificación retenida` and `el backend rechazó la notificación`: someone must
+  look at `ifpe.spei_cuarentena`;
+- WARN `conexión rechazada` or `petición rechazada`: an address that is not on the list
+  (after the first ten, ten lines a minute with the count of the rest). If it is STP's,
+  add it;
+- WARN `TLS rechazado`, with mTLS: STP presented no certificate, or one of another CA;
+- a business hour without any `notificación entregada`.
+
+While the relay is down, STP gets 503 or 504 from the edge, deposits are not credited
+and cents are not verified. Our own orders are still followed with `consultaOrden`.
+
+**To confirm with STP before production.** STP publishes no format for its
+notifications: its official SDK (`stpmex` 3.15.1) covers the orders, their fields and
+the 34 state codes, and nothing about what STP sends. The table lists what this
+repository assumes. Nothing in it is taken from STP, so get each answer in writing and
+prove it on STP's test environment (§10.9).
+
+| Question | What is assumed here | If STP does otherwise |
+|---|---|---|
+| The fields of a deposit | `fechaOperacion`, `institucionOrdenante`, `claveRastreo`, `monto` and `cuentaBeneficiario`; optionally `nombreOrdenante`, `rfcCurpOrdenante`, `conceptoPago` and `claveRastreoDevolucion`. The SDK's orders use the same names, except `institucionOrdenante` and `claveRastreoDevolucion`, which it does not have | Without a required field the deposit is quarantined and answered `devolver`, so STP would send the money back: change `NotificacionAbono` and `stp-relay/src/contrato.rs` before opening |
+| The fields of a change in an order | `estado`, with `claveRastreo` or STP's `id`; optionally `fechaOperacion`, `causaDevolucion` (Banxico's cause, a number or numeric text; not in the SDK), `nombreBeneficiario` and `rfcCurpBeneficiario` | 400, and nothing changes: the orders are still followed with `consultaOrden` |
+| The values of `estado` | the SDK's 34 codes, or words such as `LIQUIDADA`, `DEVUELTA` and `CANCELADA`. `XD` stays in progress | An unknown one is refused (400), never read as a settlement or a refund |
+| One URL for each kind | three, one per route: the relay does not guess the kind from the content | A single URL needs a rule agreed with STP |
+| The answer STP expects | 200 with `{"mensaje":"confirmar"}` or `{"mensaje":"devolver","id":<cause>}` for a deposit, and `{"mensaje":"recibido"}` for the rest | STP might not send back a deposit we refuse: agree the words and the status |
+| Retries | STP sends again what did not get a 200, for as long as an outage lasts | What STP drops appears only in the daily reconciliation |
+| Its patience | at least 35 s. If STP hangs up earlier the notification is applied anyway, and its retry changes nothing | — |
+| `Content-Type` | `application/json`, with or without a charset | 415 |
+| Its source addresses | the ones in `STP_RELAY_ALLOWED_CIDRS` | Refused: ask to be told before they change |
+| A client certificate | none. If there is one, its CA goes in `STP_RELAY_CLIENT_CA_FILE` | — |
+| Who supplies the CEP | STP, in `estado` or in `cep`; or a service of the institution that asks Banxico for it and posts it to `/stp/webhook/cep` from an address on the list. The relay does not fetch it | No account can be linked (§6.2) |
+
 ---
 
 ## 11. Compliance mapping
@@ -2897,10 +3083,10 @@ to the specific provisions.
 | 54 | The corporate calendar's market events are a catalog the operations team keeps by hand; the seed is sample dates relative to the migration (two quarters at most) and outside `MODO_DEMO` only assets with a real price show | an outdated catalog shows a client no upcoming date, or a date the issuer has moved | every issuer date says Confirmed or Estimated; the clients' own fixed-term maturities are projected from their contracts and never go stale; the table is read-only for every application role | an issuer and Banxico feed (auction calendar, earnings dates, dividends and coupons with record and ex-dates) behind the oracle (operations, backend) |
 | 55 | Conversions are not in the Tax Center: the gain or loss on dollars held (Mexican tax on foreign-exchange gains) is neither computed nor exported | a client's annual return or constancia misses the FX result of their conversions | every conversion keeps the exact rate, the mid and the spread cost, immutable and chained, so the computation can be added from the record | FX gain and loss per conversion (average cost of the dollars held) in the Tax Center and its CSV export, after tax review (tax, backend) |
 | 56 | **Closed by migration `0033`.** The database's rule for the texts a client reads (`ifpe.nota_neutral`) missed words the console refused | none left: the database and the console refuse the same words | the rule now has the console's whole list (laundering, illicit funds, terrorism, sanctions, OFAC and the blocked persons list, monitoring, restrictions, in Spanish and English) for clarification notes and operators' KYC reasons; before enforcing it, the migration audited the texts clients already read (zero failing in every database here; on production it stops and names them, §6.1) and re-checks every stored note; the console uses one list, the database's (`TIPPING_OFF_TERMS`, `frontend/src/lib/operations.ts`) | add a word to both together: a migration and the console (backend, compliance) |
-| 57 | **Closed by the STP gateway (`backend/src/spei/stp.rs`).** The SPEI participant's client was not integrated: the backend shipped only the simulated gateway, which moves no money | until STP is certified and configured, withdrawals, SPEI transfers and linking answer 503 outside `MODO_DEMO`, before anything is written; the CEP comes through your relay (item 60) | `registraOrden` and `consultaOrden` as STP's official SDK specifies them (its cadena original reproduced byte for byte in the tests), signed with the company's RSA key over mutual TLS; only a validation error STP documents is refunded, anything else is queried before resending; the 34 states map conservatively; outside `MODO_DEMO` the simulated gateway never runs, and without STP nothing is sent (503 `SPEI_NO_DISPONIBLE`, `VINCULACION_NO_DISPONIBLE`); startup refuses an incomplete set, a key that does not match its certificate, and CLABEs that are not STP's (§10.9) | certify on STP's test environment, then configure production (§9); keep third-party payments off until the treasury approves them (`SPEI_TRANSFERENCIAS_TERCEROS=false`) (treasury, operations) |
+| 57 | **Closed by the STP gateway (`backend/src/spei/stp.rs`).** The SPEI participant's client was not integrated: the backend shipped only the simulated gateway, which moves no money | until STP is certified and configured, withdrawals, SPEI transfers and linking answer 503 outside `MODO_DEMO`, before anything is written; the CEP comes through the relay (item 60) | `registraOrden` and `consultaOrden` as STP's official SDK specifies them (its cadena original reproduced byte for byte in the tests), signed with the company's RSA key over mutual TLS; only a validation error STP documents is refunded, anything else is queried before resending; the 34 states map conservatively; outside `MODO_DEMO` the simulated gateway never runs, and without STP nothing is sent (503 `SPEI_NO_DISPONIBLE`, `VINCULACION_NO_DISPONIBLE`); startup refuses an incomplete set, a key that does not match its certificate, and CLABEs that are not STP's (§10.9) | certify on STP's test environment, then configure production (§9); keep third-party payments off until the treasury approves them (`SPEI_TRANSFERENCIAS_TERCEROS=false`) (treasury, operations) |
 | 58 | **Closed by migration `0035`** where the bank reports the beneficiary's RFC or CURP. The bank's confirmation compared names only, so a CLABE held by someone with exactly the client's name linked | a namesake still links when the receiving bank reports no RFC or CURP (`ND`), or only a generic SAT RFC; a bank that reports the holder differently (abbreviated, a surname missing) fails the match, and the client cannot link that account | a reported RFC or CURP must be the client's (CURP, RFC, or RFC without homoclave), in the database and in the backend, which must agree; otherwise `RECHAZADA_TITULAR` (a namesake) or `FALLIDA` (a malformed value, quarantined); plus the name rule, the CLABE active for no other client, at most 5 verifications a day in the security log, and withdrawals only after the client's own step-up (§6.3) | ask STP which banks report the RFC or CURP on the CEP; a reviewed path for a holder that differs only in format (compliance, backend) |
 | 59 | The operating account that pays the cents is outside the client ledger: its balance, the participant's fees and the returned cents are reconciled by the treasury, not by the database | an empty account makes every verification fail; a cent nobody reconciles goes unnoticed | one row per cent in `ifpe.verificaciones_clabe` (tracking key, date, result) to reconcile against the participant's statement; at most 5 cents per client a day; a returned cent comes back to the account (§6.2) | an alert on the account's balance and a monthly reconciliation in the treasury's routine (treasury) |
-| 60 | STP's notifications and each cent's CEP reach the backend through a relay the institution runs: STP does not sign its notifications with HMAC, and `consultaOrden` documents no CEP | while the relay is down, deposits are not credited and cents are not verified; the relay holds the webhook secret; it translates STP's notifications into this backend's contract (§10.9), which no STP document fixes: `causaDevolucion`, for one, is not in STP's SDK, so it is accepted as a number or as numeric text | outbound orders are followed by `consultaOrden` without the relay; every webhook is signed, time-limited, idempotent and allowlisted; a verification without its CEP fails after `SPEI_VERIFICACION_ESPERA_HORAS` and the client tries again; a malformed notification is quarantined (§10.9) | build the relay with STP's notification contract, certify it with the gateway, alert on its lag, and reconcile deposits daily against STP's statement (operations, backend) |
+| 60 | **Closed in code by the webhook relay (`stp-relay/`, §10.15).** STP does not sign its notifications with HMAC, and `consultaOrden` documents no CEP, so both reach the backend through a relay | none left in code for the signature. What STP sends is still unconfirmed: it publishes no format for its notifications, so the field names, the answer it expects and its retries are assumptions (the table at the end of §10.15), and `causaDevolucion`, for one, is not in its SDK. Nothing here fetches the CEP. While the relay is down, deposits are not credited and cents are not verified. The relay holds the webhook secret: whoever controls it can sign a deposit that does not exist | the relay has no database and no state, admits STP's addresses alone (refusing to start without them or with a wildcard), can require STP's client certificate, signs the exact bytes, and answers 200 only with the backend's confirmation; every webhook is signed, time-limited and idempotent; a notification that does not match the contract is logged by field name and quarantined by the backend, never read as a settlement; outbound orders are followed by `consultaOrden` without the relay; a verification without its CEP fails after `SPEI_VERIFICACION_ESPERA_HORAS` and the client tries again | get STP's answers and source addresses, certify the relay with the gateway on STP's test environment, agree who supplies the CEP, page on the relay's ERROR lines, and reconcile deposits daily against STP's statement (operations, backend) |
 | 61 | **Closed in code by the price oracle (`OraculoPreciosHttp`, role `sc_oraculo`, migration `0037`, §10.13).** Allocated gold (migration `0036`) ran on a simulated price: no XAU/MXN feed was integrated | none left in code. Until the relay is in service, outside `MODO_DEMO` gold does not quote (503 `ORO_NO_DISPONIBLE`) | the oracle polls the institution's relay over HTTPS with an API key, checks each observation in Rust and again in the database (fresh, at most 5 s in the future, newer than the last, the three quotes coherent within 0.5 %, no jump of more than 10 % against a price in force) and writes it through `sc_oraculo`, which can insert observations and nothing else; the database derives the price per gram; a price older than its maximum age stops quoting, `operable` halts it at once, and an ERROR alert repeats while no fresh price arrives; the observations are an immutable history | before gold is offered: the relay in service with its market data provider under contract (a liquidity provider or a published fixing), `ORACULO_*` configured and the alert paged (§9) (operations, treasury) |
 | 62 | Trusts, bars and the fiduciary's attestations are registered by the schema owner through the DBA path, with no console screen; the only trust today is the demo one (`MODO_DEMO`), whose bars do not exist; neither the product nor its structure has had a legal review | without a signed trust there is no real backing, yet the Vault's gold card already describes the trust; a mistyped bar or attestation stays in the record (rows cannot be edited; a bar can only be taken out) | every row is checked (format, fineness, weight, one serial per refiner) and immutable; the database keeps the clients' gold within the bars in custody at every COMMIT and refuses to take out a bar that backs it; each cut publishes the bars and the inventory hash; demo trusts are ignored outside `MODO_DEMO` and marked `DEMOSTRACION` in the inventory; §10.11 asks for a ticket and a second approver | a legal review (whether the institution may offer allocated gold, and a trust that keeps the bars outside its balance sheet and estate), the signed trust, a console screen with four-eyes for bars and attestations, and a reconciliation with the fiduciary's inventory at each attestation (legal, treasury, backend, frontend) — **blocker for offering gold** |
 | 63 | An operation uses one trust: a purchase goes to the first active trust with free gold, a sale or a fee comes from the first with enough of its clients' gold | with several trusts, a sale larger than any one trust's clients' gold is refused (503 `ORO_NO_DISPONIBLE`) even when the sum covers it | one trust is expected at launch; the refusal moves nothing and is logged (`ningún fideicomiso tiene el oro de la operación`) | split an operation across trusts, or rebalance the clients' gold between trusts with the fiduciary (backend, treasury) |
@@ -2934,6 +3120,9 @@ to the specific provisions.
   `STP_LLAVE_PRIVADA_PEM_FILE`, `STP_CLAVE_PRIVADA_PASS_FILE`,
   `STP_CERTIFICADO_PEM_FILE`, and the webhooks' `SPEI_WEBHOOK_SECRETO_FILE` (or
   `STP_WEBHOOK_SECRETO_FILE`), explained in §10.9 (`enable_stp` on AWS).
+- **STP's notifications (the relay):** `STP_RELAY_*` and `SPEI_WEBHOOK_SECRETO_FILE`,
+  explained in §10.15 (`enable_stp_relay` on AWS, `COMPOSE_PROFILES=stp-relay` on a
+  single host).
 - **Transactional email:** `CORREO_API_URL`, `CORREO_API_KEY_FILE` and
   `CORREO_REMITENTE`, explained in §10.10 (`enable_email_provider` on AWS).
 - **The price oracle (gold and the dollar):** `ORACULO_PRECIOS_URL`,
@@ -2953,7 +3142,7 @@ hand:
 
 | Pin | Where |
 |---|---|
-| Rust toolchain `1.97` | `ci.yml` (`RUST_TOOLCHAIN`); keep in step with the `rust:1.97.x` builder in `backend/Dockerfile` |
+| Rust toolchain `1.97` | `ci.yml` (`RUST_TOOLCHAIN`); keep in step with the `rust:1.97.x` builder in `backend/Dockerfile` and `stp-relay/Dockerfile` |
 | Node major `22` | `ci.yml` (`NODE_VERSION`); runtime `nodejs22` base |
 | Trivy, Terraform, tflint, hadolint, ShellCheck, actionlint versions and checksums | `ci.yml` / `security.yml` `env:` |
 | tflint AWS ruleset | `.github/linters/.tflint.hcl` |
