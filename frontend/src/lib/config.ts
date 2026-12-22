@@ -5,6 +5,12 @@ export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:808
 export const POLL_INTERVAL_MS = 15_000;
 
 /**
+ * The Sovereign Yield counter and the debit card are mocks: no yield is paid
+ * and no card is issued. They stay off the pages until there is a product.
+ */
+export const SHOW_MOCK_PRODUCTS: boolean = false;
+
+/**
  * The one channel customers are pointed to for compliance matters (rejected,
  * suspended or locked files, identity conflicts, privacy notice, ARCO rights
  * and withdrawing biometric consent). Configure with NEXT_PUBLIC_COMPLIANCE_EMAIL;
