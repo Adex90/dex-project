@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { X } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
-import { describeError } from "@/lib/api/client";
+import { ApiError, describeError } from "@/lib/api/client";
 import { formatSpread } from "@/lib/fx";
 import { formatGoldPrice, quoteSecondsLeft } from "@/lib/gold";
 import type { GoldQuote } from "@/types/gold";
@@ -172,6 +172,15 @@ export function GoldDialog({
   );
 }
 
+/**
+ * No quote to act on: none could be read, the last one ran out, or the server
+ * says gold is not on offer. Its figures are then neither shown nor traded.
+ */
+export function quoteUnusable({ quote, error, left }: QuoteRounds): boolean {
+  if (error === null) return false;
+  return !quote || left === 0 || (error instanceof ApiError && error.code === "ORO_NO_DISPONIBLE");
+}
+
 /** The live quote: mid, what the client pays (ask) and receives (bid) per gram, the spread and the countdown. */
 export function GoldQuotePanel({
   quote,
@@ -180,8 +189,7 @@ export function GoldQuotePanel({
   onRetry,
   emphasis = "both",
 }: QuoteRounds & { onRetry: () => void; emphasis?: "ask" | "bid" | "both" }) {
-  // No quote, or the last one ran out and the next could not be read.
-  if (error !== null && (!quote || left === 0)) {
+  if (quoteUnusable({ quote, error, left, next: onRetry })) {
     return (
       <div
         role="alert"

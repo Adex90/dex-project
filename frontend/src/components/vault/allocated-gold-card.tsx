@@ -7,7 +7,19 @@ import { ArrowDownToLine, ArrowUpFromLine, Gem, Send } from "lucide-react";
 import { cx } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
 import { formatMoney, isZero } from "@/lib/decimal";
-import { custodyFeeLabel, formatGoldPrice, formatGrams, formatMg, parseGoldAccount, usdEquivalent } from "@/lib/gold";
+import { POLL_INTERVAL_MS } from "@/lib/config";
+import { documentTime } from "@/lib/documents";
+import {
+  custodyFeeLabel,
+  formatGoldPrice,
+  formatGrams,
+  formatMg,
+  goldPriceState,
+  parseGoldAccount,
+  usdEquivalent,
+  withoutTrading,
+  type GoldPriceState,
+} from "@/lib/gold";
 import type { GoldAccount } from "@/types/gold";
 import type { VaultBalance } from "@/types/vault";
 
@@ -24,22 +36,45 @@ import type { VaultBalance } from "@/types/vault";
  * gold (components/wealth/gold-pay-drawer.tsx).
  */
 
-/** The gold account's terms, read again whenever the client's gold changes. */
-export function useGoldAccount(token: string, goldMg: string | null): GoldAccount | null {
+/** The gold account's terms, and what may be said about the price (lib/gold.ts). */
+export interface GoldAccountRead {
+  account: GoldAccount | null;
+  price: GoldPriceState;
+}
+
+/**
+ * Read when the dashboard opens, when the client's gold or the vault's price
+ * moves, and every POLL_INTERVAL_MS while the tab is visible: a price ages
+ * without anything moving. A read that fails turns trading off.
+ */
+export function useGoldAccount(token: string, goldMg: string | null, pricePerGram: string | null): GoldAccountRead {
   const [account, setAccount] = useState<GoldAccount | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") setRound((n) => n + 1);
+    }, POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (goldMg === null) return;
     const controller = new AbortController();
-    api.goldAccount(token, controller.signal).then(
-      (body) => {
-        if (!controller.signal.aborted) setAccount(parseGoldAccount(body));
-      },
-      // The card still shows the snapshot's figures; the terms simply wait for the next read.
-      () => undefined,
-    );
+    const fail = () => {
+      if (controller.signal.aborted) return;
+      setAccount(withoutTrading);
+      setFailed(true);
+    };
+    api.goldAccount(token, controller.signal).then((body) => {
+      const next = parseGoldAccount(body);
+      if (!next) return fail();
+      if (controller.signal.aborted) return;
+      setAccount(next);
+      setFailed(false);
+    }, fail);
     return () => controller.abort();
-  }, [token, goldMg]);
-  return account;
+  }, [token, goldMg, pricePerGram, round]);
+  return { account, price: account ? goldPriceState(account.price) : failed ? "none" : "loading" };
 }
 
 const ACTION =
@@ -47,7 +82,7 @@ const ACTION =
 
 export function AllocatedGoldCard({
   balance,
-  account,
+  gold,
   locked,
   onBuy,
   onSell,
@@ -55,7 +90,7 @@ export function AllocatedGoldCard({
   className,
 }: {
   balance: VaultBalance;
-  account: GoldAccount | null;
+  gold: GoldAccountRead;
   /** Identity not verified yet: nothing moves. */
   locked: boolean;
   onBuy: () => void;
@@ -64,11 +99,14 @@ export function AllocatedGoldCard({
   className?: string;
 }) {
   const none = isZero(balance.gold_mg);
-  const usd = usdEquivalent(balance.gold_mxn, balance.usd_mxn_rate);
+  const { account } = gold;
   const price = account?.price ?? null;
-  // Without the terms yet, the snapshot's price says whether gold is priced at all.
-  const tradable = price ? price.tradable : balance.gold_price_per_gram !== null;
+  // Only a price on offer moves anything: not while it is being read, not a last-known one.
+  const tradable = gold.price === "live";
   const disabled = locked || !tradable;
+  // No gold is worth zero whatever the price; some gold needs one to have a value.
+  const valued = none || gold.price === "live" || gold.price === "last-known";
+  const usd = valued && gold.price !== "last-known" ? usdEquivalent(balance.gold_mxn, balance.usd_mxn_rate) : null;
 
   return (
     <section
@@ -99,7 +137,7 @@ export function AllocatedGoldCard({
           <div className="bg-surface-2 px-3.5 py-2.5">
             <dt className="text-[10px] tracking-[0.16em] text-muted uppercase">Value · MXN</dt>
             <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid="gold-value-mxn">
-              {formatMoney(balance.gold_mxn)}
+              {valued ? formatMoney(balance.gold_mxn) : "—"}
             </dd>
           </div>
           <div className="bg-surface-2 px-3.5 py-2.5">
@@ -112,7 +150,11 @@ export function AllocatedGoldCard({
       </div>
 
       <p className="mt-4 text-xs text-muted tabular-nums" data-testid="gold-price">
-        {balance.gold_price_per_gram === null ? (
+        {gold.price === "loading" ? (
+          "Reading the gold price…"
+        ) : gold.price === "last-known" && price ? (
+          `Last price ${formatGoldPrice(price.mid)} / g, ${documentTime(price.price_as_of)}. Not for trading.`
+        ) : gold.price === "none" || balance.gold_price_per_gram === null ? (
           "No gold price right now."
         ) : (
           <>
@@ -162,7 +204,7 @@ export function AllocatedGoldCard({
           <Send className="size-3.5" aria-hidden /> Pay MXN via SPEI
         </button>
       </div>
-      {!locked && !tradable ? (
+      {!locked && (gold.price === "none" || gold.price === "last-known") ? (
         <p className="mt-2 text-xs text-muted" data-testid="gold-not-trading">
           Gold isn&apos;t trading right now. Your gold stays in custody.
         </p>

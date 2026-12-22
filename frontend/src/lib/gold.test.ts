@@ -24,6 +24,8 @@ import {
   speiTextProblem,
   unscaled,
   usdEquivalent,
+  goldPriceState,
+  withoutTrading,
 } from "./gold.ts";
 
 const QUOTE_ID = "6f1c1f9e-6a0e-4d3b-9a43-2d1b2f0d9b11";
@@ -342,4 +344,21 @@ test("gold, prices and gains as people read them", () => {
   // 995.02 MXN at 18.5054 MXN per dollar is 53.76... dollars, rounded down.
   assert.equal(usdEquivalent("995.02", "18.5054"), "53.76");
   assert.equal(usdEquivalent("995.02", null), null);
+});
+
+test("goldPriceState: only a price on offer is live, and a simulated one off offer is no price", () => {
+  const price = { mid: "2350.0000", bid: "2338.2500", ask: "2361.7500", spread_bps: 50, price_as_of: "2026-12-16T17:00:00Z" };
+  assert.equal(goldPriceState({ ...price, source: "simulated", tradable: true }), "live", "the demo");
+  assert.equal(goldPriceState({ ...price, source: "oracle", tradable: true }), "live");
+  assert.equal(goldPriceState({ ...price, source: "oracle", tradable: false }), "last-known");
+  assert.equal(goldPriceState({ ...price, source: "simulated", tradable: false }), "none");
+  assert.equal(goldPriceState(null), "none");
+});
+
+test("withoutTrading: a failed read keeps the terms and turns trading off", () => {
+  assert.equal(withoutTrading(null), null);
+  const account = {
+    price: { source: "oracle", tradable: true },
+  } as unknown as Parameters<typeof withoutTrading>[0];
+  assert.equal(withoutTrading(account)?.price?.tradable, false);
 });

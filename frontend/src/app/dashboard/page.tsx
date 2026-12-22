@@ -71,7 +71,7 @@ export default function VaultPage() {
   // Allocated gold (0036): buying and selling it, and paying pesos by SPEI with it.
   const goldTrade = useGoldTrade();
   const goldPayment = useGoldPayment();
-  const goldAccount = useGoldAccount(token, balance?.gold_mg ?? null);
+  const gold = useGoldAccount(token, balance?.gold_mg ?? null, balance?.gold_price_per_gram ?? null);
 
   // The cash balance and its movements come from the same refresh, so the
   // history rebuilt backwards from that balance is exact.
@@ -104,6 +104,7 @@ export default function VaultPage() {
             <SovereignBalance
               balance={balance}
               reserveProof={reserveProof}
+              goldPrice={gold.price}
               className="h-full"
               onConvert={MODULOS_PROTOTIPO ? () => fx.open() : undefined}
               convertLocked={kycLocked}
@@ -117,7 +118,7 @@ export default function VaultPage() {
           {loaded ? (
             <AllocatedGoldCard
               balance={balance}
-              account={goldAccount}
+              gold={gold}
               locked={kycLocked}
               onBuy={() => goldTrade.open("MXN_TO_GOLD")}
               onSell={() => goldTrade.open("GOLD_TO_MXN")}
@@ -129,7 +130,11 @@ export default function VaultPage() {
         </div>
 
         <div className="min-w-0 xl:col-span-3 xl:row-start-3">
-          {loaded ? <PortfolioAnalytics balance={balance} holdings={holdings} /> : <PortfolioAnalyticsSkeleton />}
+          {loaded ? <PortfolioAnalytics
+              balance={balance}
+              holdings={holdings}
+              goldAtLastPrice={gold.price === "last-known" || gold.price === "none"}
+            /> : <PortfolioAnalyticsSkeleton />}
         </div>
 
         <div className="min-w-0 xl:col-span-3 xl:row-start-4">

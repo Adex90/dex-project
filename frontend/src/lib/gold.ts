@@ -44,6 +44,28 @@ import {
 /** The most one operation moves: 999 999 999.99 MXN, or 999 999 999.999 mg. */
 const MAX_CENTS = 99_999_999_999n;
 const MAX_UG = 999_999_999_999n;
+/**
+ * What a screen may say about the gold price (GET /ifpe/oro/cuenta):
+ * - "live": on offer now; it can be shown and traded on.
+ * - "last-known": the oracle's last price, too old or halted. It may be shown
+ *   with its time, as what the gold was worth then; nothing trades on it.
+ * - "none": no price to show. A simulated price that is not on offer is not a
+ *   price (a new database holds one until the oracle writes the first).
+ * - "loading": not read yet.
+ */
+export type GoldPriceState = "live" | "last-known" | "none" | "loading";
+
+export function goldPriceState(price: GoldPrice | null): Exclude<GoldPriceState, "loading"> {
+  if (price === null) return "none";
+  if (price.tradable) return "live";
+  return price.source === "oracle" ? "last-known" : "none";
+}
+
+/** The account as last read, with trading off: its terms could not be read again. */
+export function withoutTrading(account: GoldAccount | null): GoldAccount | null {
+  return account?.price ? { ...account, price: { ...account.price, tradable: false } } : account;
+}
+
 /** 10^-8 units per cent, per microgram of a milligram figure, and per 10^-4 of a price. */
 const UNITS_PER_CENT = 1_000_000n;
 const UNITS_PER_PRICE_STEP = 10_000n;

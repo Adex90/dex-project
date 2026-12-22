@@ -11,6 +11,7 @@ import {
   FormMessage,
   GoldDialog,
   GoldQuotePanel,
+  quoteUnusable,
   PRIMARY,
   Row,
   useQuoteRounds,
@@ -88,7 +89,9 @@ function TradeDialog({
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<GoldReceipt | null>(null);
   const rounds = useQuoteRounds(loadQuote, { paused: receipt !== null, busy });
-  const { quote, left } = rounds;
+  // A quote that can no longer be acted on leaves no figures behind.
+  const quote = quoteUnusable(rounds) ? null : rounds.quote;
+  const { left } = rounds;
 
   const buying = direction === "MXN_TO_GOLD";
   const available = buying ? balances.mxn : balances.goldMg;
