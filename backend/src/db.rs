@@ -8,7 +8,7 @@
 //! al terminar la transacción, así que el rol nunca se filtra a otra petición
 //! que reutilice la conexión del pool.
 //!
-//! Este es el único módulo que llama a `pool.begin()` (lo comprueba una prueba).
+//! Este es el único módulo que abre transacciones (lo comprueba una prueba).
 
 use std::{future::Future, time::Duration};
 
@@ -226,7 +226,7 @@ pub async fn begin_instantanea(pool: &PgPool, rol: Rol) -> Result<Tx, sqlx::Erro
 async fn begin_con(pool: &PgPool, rol: Rol, modo: Modo) -> Result<Tx, sqlx::Error> {
     let actuacion = actuacion();
     let solo_lectura = actuacion.is_some_and(|a| a.solo_lectura);
-    let mut tx = pool.begin().await?;
+    let mut tx = abrir(pool).await?;
     // SET TRANSACTION debe preceder a cualquier consulta de la transacción.
     let caracteristicas = match (modo, solo_lectura) {
         (Modo::Escritura, false) => None,
@@ -265,7 +265,24 @@ pub async fn cambiar_rol(tx: &mut Tx, rol: Rol) -> Result<(), sqlx::Error> {
 /// infraestructura (cuentas de custodia, caja, operador inicial) y nunca
 /// mueven saldos. Ninguna ruta HTTP la usa.
 pub async fn begin_administrativa(pool: &PgPool) -> Result<Tx, sqlx::Error> {
-    pool.begin().await
+    abrir(pool).await
+}
+
+/// `BEGIN`, a salvo de cancelaciones.
+///
+/// Un handler se abandona en el `.await` en que esté cuando el cliente se
+/// desconecta o vence el tiempo de la petición. Si es el del `BEGIN`, sqlx 0.8
+/// no lo revierte, porque no da la transacción por abierta hasta recibir la
+/// respuesta, y la conexión vuelve al pool con ella abierta. La siguiente
+/// petición la hereda, con el `now()` de la abandonada, y PostgreSQL avisa
+/// «there is already a transaction in progress». Por eso el `BEGIN` va en su
+/// propia tarea, que termina aunque ya nadie la espere: la `Tx` se suelta ahí
+/// mismo y se revierte. (sqlx 0.9.1 ya lo corrige, pero pide Rust 1.94.)
+async fn abrir(pool: &PgPool) -> Result<Tx, sqlx::Error> {
+    // Esperar una conexión sí se puede cancelar: una petición abandonada deja su turno.
+    let conexion = pool.acquire().await?;
+    // La tarea solo falla si el runtime se está apagando.
+    tokio::spawn(Transaction::begin(conexion, None)).await.unwrap_or(Err(sqlx::Error::WorkerCrashed))
 }
 
 /// Pool con límites de seguridad por conexión: ninguna transacción puede
