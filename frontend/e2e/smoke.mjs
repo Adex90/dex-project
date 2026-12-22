@@ -15,9 +15,8 @@
  * First pass: landing -> sign-up -> KYC-locked dashboard -> the four-step
  * verification at /dashboard/verify (identity, INE photos and details,
  * liveness + declarations, review + agreements) -> VERIFICADO, unlocked
- * without a reload -> deposit, fixed-term investment, the Account tab's previews
- * (the Sovereign Yield counter, the debit card), a withdrawal to the linked
- * bank account, Proof of Reserve, ledger,
+ * without a reload -> deposit, fixed-term investment, the Account tab (no mocked
+ * yield or card), a withdrawal to the linked bank account, Proof of Reserve, ledger,
  * moving between the dashboard's tabs (Vault, Discover, Account, Invest,
  * Reserve), the Document Inbox (a trade confirmation per executed order and
  * the month's statement, reconciled with the ledgers; the zero-commission
@@ -133,8 +132,6 @@ import { CSV_HEADER, parseCsv } from "../src/lib/taxes.ts";
 import { pdfText } from "./pdf-text.mjs";
 // And the allocation's exact math, to know what the Vault must show for the figures the API gives.
 import { allocation, formatShare } from "../src/lib/allocation.ts";
-// And the Sovereign Yield preview's, to check the Account tab's live counter against it.
-import { SOVEREIGN_YIELD_PCT, accrued, formatTruncated, monthWindow } from "../src/lib/wealth.ts";
 // And the savings plans' calendar words, to read the dates a plan shows in Mexico City time.
 import { formatPlanDate, formatPlanDay } from "../src/lib/savings-plans.ts";
 // And the order history's plain-English reasons, to read a rejected order's row.
@@ -736,11 +733,10 @@ try {
       await page.getByTestId("portfolio-line").waitFor();
       await shot(page, "vault-mobile");
       await openTab(page, "Account");
-      await page.getByTestId("cash-yield-counter").waitFor();
-      await page.getByTestId("card-face").waitFor();
+      await page.getByTestId("withdraw-open").waitFor();
       check(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-        "on a phone the Account tab fits the width: the yield, the card and the account stack",
+        "on a phone the Account tab fits the width: the withdrawal and the account stack",
       );
       await shot(page, "account-mobile");
       // The Solvency Explorer on a fresh snapshot that holds this client's
@@ -3279,75 +3275,15 @@ try {
     await page.getByTestId("vault-available").filter({ hasText: "15,000.00" }).waitFor();
     check(true, "bridge moves 10,000 from the vault into a mutuum contract");
 
-    // Sovereign Yield: a preview, ticking up live on the 15,000.00 available. What it shows
-    // is the exact accrual (lib/wealth.ts) at the instant it is read, to within a second.
-    const reading = async () => Number((await page.getByTestId("cash-yield-counter").innerText()).replace(/[^\d.]/g, ""));
-    const expectedAt = (at) =>
-      Number(formatTruncated(accrued("15000.00", SOVEREIGN_YIELD_PCT, at - monthWindow(at).start), 6).replace(/,/g, ""));
-    const readFrom = Date.now();
-    const firstReading = await reading();
-    const readTo = Date.now();
-    await page.waitForTimeout(1_200);
-    const secondReading = await reading();
+    // The mocked yield and debit card are off (SHOW_MOCK_PRODUCTS, lib/config.ts): no yield, no
+    // card, and Withdraw beside the cash it can draw on.
+    await page.getByTestId("withdraw-available").filter({ hasText: "$15,000.00" }).waitFor();
     check(
-      /preview · 7\.25% a year/i.test(await page.getByTestId("cash-yield-preview").innerText()) &&
-        (await page.getByTestId("cash-yield-available").innerText()) === "$15,000.00" &&
-        (await page.getByTestId("cash-yield-per-day").innerText()) === "$3.02" &&
-        firstReading >= expectedAt(readFrom - 1_000) &&
-        firstReading <= expectedAt(readTo + 1_000) &&
-        secondReading > firstReading,
-      `Sovereign Yield, a preview at 7.25 %, ticks up live on the 15,000.00 available ($${firstReading} → $${secondReading}, $3.02 a day)`,
+      (await page.getByTestId("cash-yield").count()) === 0 &&
+        (await page.getByTestId("card-management").count()) === 0 &&
+        !/sovereign yield|saveback|7\.25%/i.test(await page.locator("main").innerText()),
+      "the Account tab shows no yield and no card, and offers Withdraw beside the 15,000.00 available",
     );
-
-    // The debit card, a preview: lock (kept across tabs), the PIN's place, settings, saveback.
-    const cardFace = page.getByTestId("card-face");
-    check(
-      /^[A-Z][A-Z .'-]+$/.test(await page.getByTestId("card-holder").innerText()) &&
-        (await page.getByTestId("card-number").innerText()).includes("•••• •••• •••• ••••"),
-      "the card carries the holder's name in capitals, and no number until it is issued",
-    );
-    await page.getByTestId("card-lock").click();
-    await cardFace.and(page.locator("[data-locked=true]")).waitFor();
-    check(
-      (await page.getByTestId("card-lock").getAttribute("aria-pressed")) === "true" &&
-        (await page.getByTestId("card-status").innerText()).startsWith("Locked"),
-      "Lock frosts the card over, keeps its button pressed and says payments are declined",
-    );
-    await openTab(page, "Vault");
-    await openTab(page, "Account");
-    await cardFace.and(page.locator("[data-locked=true]")).waitFor();
-    check(true, "the card is still locked back from another tab");
-    await page.getByTestId("card-lock").click();
-    await cardFace.and(page.locator("[data-locked=false]")).waitFor();
-    await page.getByTestId("card-pin").click();
-    const pinPanel = page.getByTestId("card-pin-panel");
-    await pinPanel.waitFor();
-    check(
-      (await page.getByTestId("card-pin").getAttribute("aria-expanded")) === "true" &&
-        (await pinPanel.innerText()).includes("No PIN yet"),
-      "Show PIN opens the PIN's place, which says the preview card has none yet",
-    );
-    await pinPanel.waitFor({ state: "detached", timeout: 12_000 });
-    check(
-      (await page.getByTestId("card-pin").getAttribute("aria-expanded")) === "false",
-      "the PIN's place closes by itself after 10 seconds",
-    );
-    await page.getByTestId("card-settings").click();
-    const abroad = page.getByTestId("card-use").and(page.locator("[data-use=abroad]"));
-    const abroadBefore = await abroad.getAttribute("aria-checked");
-    await abroad.click();
-    check(
-      (await page.getByTestId("card-use").count()) === 4 &&
-        abroadBefore === "false" &&
-        (await abroad.getAttribute("aria-checked")) === "true",
-      "Settings lists four uses as switches, and Payments abroad turns on",
-    );
-    check(
-      /^\$[\d,]+\.\d{2}$/.test(await page.getByTestId("saveback-earned").innerText()) &&
-        (await page.getByTestId("saveback").innerText()).includes("of $300.00"),
-      "the saveback tracker shows this month's simulated saveback toward its $300.00 cap",
-    );
-    await page.mouse.move(0, 0);
     await shot(page, "account-wealth-desktop");
 
     // Proof of Reserve: the Solvency Explorer, on a fresh snapshot that holds

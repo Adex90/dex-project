@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight } from "lucide-react";
 
-import { KycLockNote } from "@/components/dashboard/kyc-status";
 import { cx } from "@/components/ui/primitives";
+import { WithdrawAction } from "@/components/wealth/withdraw-section";
 import { formatAmount, formatMoney } from "@/lib/decimal";
 import {
   SOVEREIGN_YIELD_PCT,
@@ -84,37 +83,6 @@ export function CashYieldSection({ className, onWithdraw, withdrawLocked = false
       </header>
       {available === null ? <CounterSkeleton /> : <YieldCounter available={available} action={action} />}
     </section>
-  );
-}
-
-const WITHDRAW_BUTTON =
-  "inline-flex h-12 w-full items-center justify-center gap-2 bg-synthetic-yellow px-7 text-sm font-bold tracking-[0.2em] text-black uppercase transition-colors hover:bg-synthetic-yellow-hover active:bg-synthetic-yellow-pressed focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none @2xl:w-auto";
-
-/** The off-ramp's door: gold and square; disabled, but focusable, until the identity is verified. */
-function WithdrawAction({ onWithdraw, locked }: { onWithdraw: () => void; locked: boolean }) {
-  const noteId = useId();
-  if (locked) {
-    return (
-      <div className="space-y-2 @2xl:max-w-60">
-        <button
-          type="button"
-          aria-disabled="true"
-          aria-describedby={noteId}
-          className={cx(WITHDRAW_BUTTON, "cursor-not-allowed opacity-45 hover:bg-synthetic-yellow")}
-          data-testid="withdraw-locked"
-        >
-          <ArrowUpRight className="size-4" aria-hidden />
-          Withdraw
-        </button>
-        <KycLockNote id={noteId}>Withdrawals unlock once your identity is verified.</KycLockNote>
-      </div>
-    );
-  }
-  return (
-    <button type="button" onClick={onWithdraw} className={WITHDRAW_BUTTON} data-testid="withdraw-open">
-      <ArrowUpRight className="size-4" aria-hidden />
-      Withdraw
-    </button>
   );
 }
 

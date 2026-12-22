@@ -12,10 +12,12 @@ import { CashYieldSection } from "@/components/wealth/cash-yield-section";
 import { CurrencyBalances } from "@/components/wealth/currency-balances";
 import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
 import { LinkedAccountsSection } from "@/components/wealth/linked-accounts-section";
+import { WithdrawSection } from "@/components/wealth/withdraw-section";
 import { WithdrawalDrawer } from "@/components/wealth/withdrawal-drawer";
 import { useLinkedAccounts } from "@/hooks/use-linked-accounts";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import { SHOW_MOCK_PRODUCTS } from "@/lib/config";
 import { accountLabel, legalName } from "@/lib/linked-accounts";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { withdrawalCheck } from "@/lib/step-up";
@@ -33,9 +35,7 @@ const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
 /*
  * Account: the wealth and treasury dashboard, around the IFPE sight account.
  *
- * - Cash & Yield (components/wealth/cash-yield-section.tsx): the uninvested
- *   cash and the Sovereign Yield counter, live. A preview: nothing is paid.
- * - Withdraw, in the Cash & Yield section: the fiat off-ramp
+ * - Withdraw (components/wealth/withdraw-section.tsx): the fiat off-ramp
  *   (components/wealth/withdrawal-drawer.tsx), by SPEI to a linked bank
  *   account in the client's own name, from the available cash only. Money
  *   leaving needs a fresh "Confirm it's you" (step-up, roadmap item 22).
@@ -47,14 +47,15 @@ const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
  * - Currencies (components/wealth/currency-balances.tsx): the pesos and the
  *   dollars side by side, the USD/MXN mid rate, and "Convert MXN / USD"
  *   (components/wealth/fx-converter-drawer.tsx, roadmap item 6).
- * - The debit card (components/wealth/card-management.tsx): lock, PIN,
- *   settings and saveback. A preview: no card is issued yet.
+ * - Off (SHOW_MOCK_PRODUCTS, lib/config.ts): the Sovereign Yield counter
+ *   (cash-yield-section.tsx, which then holds Withdraw instead) and the debit
+ *   card (card-management.tsx). Both are mocks.
  * - The account itself (balance, CLABE, deposits) and its ledger, as before.
  *
- * Layout: one column on phones (yield, card, currencies, account, linked
- * accounts, ledger); from xl, the yield, the currencies, the account and the
- * linked accounts in two thirds, the card in the third beside them, and the
- * ledger across the full width (a wide table, 760 px at least).
+ * Layout: one column on phones (withdraw, currencies, account, linked
+ * accounts, ledger); from xl, the currencies, the account and the linked
+ * accounts in two thirds, withdraw in the third beside them, and the ledger
+ * across the full width (a wide table, 760 px at least).
  */
 export default function AccountPage() {
   const router = useRouter();
@@ -110,13 +111,23 @@ export default function AccountPage() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-3">
-        <CashYieldSection
-          className="min-w-0 xl:col-span-2"
-          onWithdraw={() => setWithdrawing(true)}
-          withdrawLocked={kycLocked}
-        />
-        {/* self-start: as tall as its content, not stretched beside the two sections it spans. */}
-        <CardManagement className="min-w-0 xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:self-start" />
+        {SHOW_MOCK_PRODUCTS ? (
+          <>
+            <CashYieldSection
+              className="min-w-0 xl:col-span-2"
+              onWithdraw={() => setWithdrawing(true)}
+              withdrawLocked={kycLocked}
+            />
+            {/* self-start: as tall as its content, not stretched beside the two sections it spans. */}
+            <CardManagement className="min-w-0 xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:self-start" />
+          </>
+        ) : (
+          <WithdrawSection
+            className="min-w-0 xl:col-start-3 xl:row-start-1 xl:self-start"
+            onWithdraw={() => setWithdrawing(true)}
+            locked={kycLocked}
+          />
+        )}
         <CurrencyBalances className="min-w-0 xl:col-span-2" onConvert={() => fx.open()} locked={kycLocked} />
         <div className="min-w-0 xl:col-span-2">
           <VaultCard
