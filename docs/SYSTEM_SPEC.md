@@ -2,6 +2,8 @@
 
 **Scope.** This document describes `main` as of `5063e1e` (2026-12-21), the merge of [Adex90/dex-project#57](https://github.com/Adex90/dex-project/pull/57). That merge brought milestone 3 (migration `0037`) from branch `feat/b2b-rbac-oracle-contracts` into `main`. Milestones 1 and 2 (migrations `0035`–`0036`) had come earlier from branch `feat/prod-stp-and-gold-vault`, with the merge of [Adex90/dex-project#48](https://github.com/Adex90/dex-project/pull/48) (`2eaf1d2`, 2026-12-16). The document began as a read-only audit of branch `claude/wonderful-newton-jo2uqk` at `2d3f465`, the head of [Adex90/dex-project#45](https://github.com/Adex90/dex-project/pull/45), dated 2026-12-09 and since merged. The three revisions below record what the milestones changed. "This branch" means `feat/prod-stp-and-gold-vault` in the first two, and `feat/b2b-rbac-oracle-contracts` in the third and in §5.4.
 
+**Freeze (2026-12-22).** Code is frozen at tag `freeze-boveda-8360044` (commit `8360044`, migrations `0001`–`0037`); the operational sequence that follows lives in [`PACTUM_ROADMAP.md`](PACTUM_ROADMAP.md).
+
 **CI.** All 56 check runs on `927dbc9`, the head of PR #57, passed before the merge:
 - 55 GitHub Actions checks: 50 from `ci.yml`, including `CI result`, and 5 from `security.yml`, including `Security result`;
 - Vercel's check run, and the Vercel commit status.
@@ -123,6 +125,27 @@ Nothing in the repository was changed for this document. The monorepo also hosts
    - Business rules answer 422. An invariant violation answers 500 `INTEGRIDAD` and is logged at ERROR.
    - Every money movement takes a `clave_idempotencia` of 8 to 64 characters: 201 for a new operation, 200 for a replay, 409 for the same key with different data.
    - Languages: client JSON in English, operator and compliance JSON in Spanish, identifiers and comments in Spanish. The exceptions are older: the KYC file and the beneficiaries (`/kyc/expediente`, `/kyc/perfil`, `/kyc/beneficiarios`) and `/reserva/*` answer in Spanish, and so do `/kyc/empresa` (its beneficial owners included), `/empresa/*` and `/legal/contratos`, which follow the KYC file; `/wealth/contratos` (the signed agreements) answers in English.
+
+### 1.3 Theoretical Synthesis and Three-Perimeter Separation (Strategic Decision)
+
+Decided on 2026-12-22; the sequence is in [`PACTUM_ROADMAP.md`](PACTUM_ROADMAP.md). This is strategic reasoning, not a legal conclusion and not a description of anything built.
+
+**Thiel–Rothbard synthesis.** Peter Thiel's *Zero to One* seeks a "creative monopoly". Murray Rothbard's *Man, Economy, and State* objects to monopoly pricing that rests on privilege granted by the state. The two are reconciled by reading the goal as temporary entrepreneurial profit from radical innovation (Ludwig von Mises, Israel Kirzner): earned by serving customers better, open to competitors, and lasting only while the advantage does.
+
+**The four moats in anarcho-capitalist terms:**
+
+1. **Proprietary technology (10x improvement):** competing providers of security and justice (Gustave de Molinari), alongside a verifiable full reserve.
+2. **Network effects:** spontaneous order and convergence on the most liquid standard (Carl Menger, Friedrich Hayek).
+3. **Economies of scale:** division of labor and actuarial mutualization of risk (Hans-Hermann Hoppe).
+4. **Brand and fiduciary capital:** built in the free market, without state backing.
+
+**Three separate perimeters.** Each has its own legal entity, brand, contracts and balance sheet.
+
+| Perimeter | Scope | Where it lives |
+|---|---|---|
+| **(a) Pactum Clearing** (non-custodial) | B2B commercial clearing with already-audited multisig tools. Designed to need no `SOFOM` or banking license, which counsel has yet to confirm | An **independent repository**, outside `main` and separate from `StrawberrySwap` |
+| **(b) 100 % `depositum` Warehouse** (recoverable core of `8360044`) | `ifpe.*_oro`, `SC-POR-v1`, `SC-POR-v1:oro`, `SC_RESERVA_ORO_100`, `SC_LINGOTES_RESPALDO_100`, `SC-ORO-v1`, `X-Document-Digest`, and `KYB` (`kyc.empresas_perfil`, `kyc.beneficiarios_controladores`). `STP`, `USD` and `pay-spei` are downgraded to a **future optional fiat gateway** | This repository, frozen until it is reactivated |
+| **(c) Quarantined `mutuum` compartment** | `sofom` / `SOFOM_MUTUO` and `mercado` | Kept strictly separate, outside the narrative, contracts and guarantees of pure deposit custody |
 
 ---
 

@@ -2914,6 +2914,38 @@ to the specific provisions.
 | 71 | The price relay is the institution's component and is not in this repository: the oracle defines its contract (§10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider, build the relay with a second source to compare against, and monitor it (operations, treasury, backend) |
 | 72 | Accepting the agreements in force is recorded, but operating does not require it: a client who has not accepted a new version keeps operating | a client could operate under a version they did not accept | the KYC submission still records the onboarding acceptance; each new acceptance is immutable, with its digest, session, IP and browser; the Agreements page shows each version to accept | legal decides which agreements gate which operations, and the backend enforces it (legal, backend) |
 
+### 12.1 Path B: what stays open to reactivate the `depositum` Warehouse
+
+On 2026-12-22 the code was frozen at tag `freeze-boveda-8360044` ([`docs/PACTUM_ROADMAP.md`](docs/PACTUM_ROADMAP.md)). The freeze closes nothing. Before the Warehouse operates again, these remain open:
+
+- **Risk 4:** no `pgaudit` for the data changes a DBA makes.
+- **Biometric KYC:** no provider is integrated (`ProveedorNoConfigurado`, so onboarding answers 503). It is an external prerequisite (§2.2), not a numbered row above.
+- **Risk 61:** closed in code by the price oracle, but no real gold price feed runs: the market data provider and relay are still to be chosen and built (**risk 71**).
+- **Risk 62:** no signed fiduciary trust, real bars or legal review.
+- **Risks 66 and 67:** the custody fee needs business approval and disclosure; a company payment needs no second person.
+- **Risk 69:** the precious-metals rules of the `LFPIORPI` are not analyzed or applied.
+- **Risk 70:** the legal review under art. 105 of the `LIC` is pending.
+
+Every other open row above, and the checklist in §9, still applies.
+
+**Milestone 4, postponed.** The pivot to Path B postponed it, and none of it is on `main`:
+
+- **Risk 60 (STP webhook relay):** code is committed on the unmerged branch `feat/m4-stp-relay-and-ci-hardening`; no pull request, not reviewed or run in CI. On `main` the risk stands as written.
+- **Intermittent E2E navigation hang** (`ec07385`, [PR #57](https://github.com/Adex90/dex-project/pull/57)) and the PostgreSQL warning **`there is already a transaction in progress`:** fixes are parked on the same branch as unverified work in progress.
+- **Hardening of `deploy-frontend.yml`** (OIDC, actions pinned by SHA): not done. The workflow on `main` still uses static AWS keys and `@v4` tags.
+
+### 12.2 Pre-code risks for Pactum Clearing (independent repository)
+
+These belong to a separate product in a separate repository. They are not residual risks of this code, so they are lettered `P1`–`P5` and are not part of the numbering above. Evaluate all five before writing the Pactum MVP.
+
+| Ref | Risk to evaluate |
+|---|---|
+| P1 | **Arbitrator collusion**, and the design of the arbitrators' own capital at risk (`stake`) |
+| P2 | **The physical oracle problem:** logistics inspection, documentary evidence, and shrinkage and loss tolerances |
+| P3 | **Enforceability of awards** under the 1958 New York Convention, and compatibility with Mexican law for real businesses |
+| P4 | **Tax treatment** (`CFDI`, `ISR`, `IVA`) of transactions cleared in a single non-fiat or asset-backed unit |
+| P5 | **No custom cryptography in the MVP:** only already-audited multisig tools; no custom `PSBT` / `Miniscript`, and no premature multi-asset migration `0038` |
+
 ---
 
 ## Appendix A. Configuration reference
