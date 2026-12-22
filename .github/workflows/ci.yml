@@ -1248,6 +1248,9 @@ jobs:
         env:
           # What aml-stack.sh would build with; the next step reuses this build.
           NEXT_PUBLIC_API_URL: http://localhost:8080
+          # The suites use the prototype modules' screens (src/lib/prototype.ts);
+          # the Route A step below builds without them.
+          NEXT_PUBLIC_MODULOS_PROTOTIPO: "true"
         run: npm run build
 
       - name: Install Playwright (pinned in .github/e2e-tools) and Chromium
@@ -1283,6 +1286,19 @@ jobs:
         working-directory: frontend
         timeout-minutes: 15
         run: node e2e/aml.mjs "${E2E_OUT}/aml"
+
+      - name: Route A, the default without the prototype modules (rebuild, restart, test)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        working-directory: frontend
+        timeout-minutes: 10
+        env:
+          MODULOS_PROTOTIPO: "false"
+        run: |
+          e2e/aml-stack.sh stop
+          # No NEXT_PUBLIC_MODULOS_PROTOTIPO here: what a build with nothing set does.
+          NEXT_PUBLIC_API_URL=http://localhost:8080 npm run build
+          SKIP_FRONTEND_BUILD=1 e2e/aml-stack.sh start
+          node e2e/ruta-a.mjs "${E2E_OUT}/ruta-a"
 
       - name: Stop the stack
         if: ${{ always() && steps.stack.outcome != 'skipped' }}

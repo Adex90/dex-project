@@ -15,6 +15,7 @@ import { W8benDialog } from "@/components/taxes/w8ben-dialog";
 import { Alert, Button, Skeleton } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { saveFile } from "@/lib/download";
 import { readPdf } from "@/lib/pdf";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
@@ -153,8 +154,8 @@ export default function TaxesPage() {
         <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Tax center</p>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">Your taxes, from the ledgers</h2>
         <p className="max-w-2xl text-sm text-muted">
-          Your fiscal status and W-8BEN, what you realized and earned this fiscal year, and the files your accountant
-          needs. Every figure comes from the same hash-chained ledgers as your statements.
+          Your fiscal status{MODULOS_PROTOTIPO ? " and W-8BEN" : ""}, what you realized and earned this fiscal year, and
+          the files your accountant needs. Every figure comes from the same hash-chained ledgers as your statements.
         </p>
       </div>
 
@@ -170,7 +171,12 @@ export default function TaxesPage() {
       {center ? (
         <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
           <div className="min-w-0 xl:col-start-3 xl:row-start-1">
-            <FiscalStatusCard profile={center.profile} w8ben={center.w8ben} onCertify={() => setCertifying(true)} />
+            <FiscalStatusCard
+              profile={center.profile}
+              w8ben={center.w8ben}
+              onCertify={() => setCertifying(true)}
+              showW8ben={MODULOS_PROTOTIPO}
+            />
           </div>
           <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-span-2 xl:row-start-1">
             <TaxSummary summary={center.summary} years={center.years} onYear={setYear} loading={loading} />
@@ -192,7 +198,7 @@ export default function TaxesPage() {
         </div>
       )}
 
-      {certifying && center ? (
+      {MODULOS_PROTOTIPO && certifying && center ? (
         <W8benDialog
           profile={center.profile}
           renewing={center.w8ben.status !== "pending"}

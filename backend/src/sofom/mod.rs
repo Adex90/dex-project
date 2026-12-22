@@ -85,7 +85,7 @@ pub(crate) async fn buscar_tx_por_clave(tx: &mut Tx, clave: &str) -> AppResult<O
 }
 
 /// Posición de inversión de un cliente.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct Posicion {
     pub cuenta: Option<CuentaSofom>,
     pub contratos: Vec<ContratoMutuo>,

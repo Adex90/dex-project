@@ -23,6 +23,7 @@ import { describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { Cliente } from "@/lib/api/types";
 import { TREASURY_PATH } from "@/lib/company";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { SECURITY_PATH, parseSecurityPreferences } from "@/lib/security";
 import { EXPIRED_LOGIN_PATH, IDLE_LOGIN_PATH, LOCKED_LOGIN_PATH } from "@/lib/session";
 import { useActivityStore } from "@/store/activity";
@@ -209,7 +210,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       <StepUpProvider token={context.token} onSessionEnded={endStepUpSession}>
         <Navigation items={nav} />
         {/* The watchlist and price alerts are the person's: never loaded for a company. */}
-        {acting ? null : <FollowingSync token={context.token} />}
+        {acting || !MODULOS_PROTOTIPO ? null : <FollowingSync token={context.token} />}
         <div className="lg:pl-60">
           <DashboardHeader
             title={title}
@@ -236,7 +237,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             ) : null}
             {acting ? <ActingForBanner token={context.token} acting={acting} /> : null}
             {client && kycLocked && !verifying && !acting ? <KycBanner client={client} token={context.token} /> : null}
-            {client && !acting ? <PriceTargetNotices key={client.id} clientId={client.id} /> : null}
+            {client && !acting && MODULOS_PROTOTIPO ? <PriceTargetNotices key={client.id} clientId={client.id} /> : null}
             {/* Its own key: siblings keyed alike (the notices above) would be duplicated or dropped. */}
             {client && !company && !acting ? (
               <TreasuryInvitations key={`invitations:${client.id}`} token={context.token} />

@@ -40,8 +40,9 @@ use crate::{
     state::AppState,
 };
 
-pub fn rutas() -> Router<AppState> {
-    Router::new()
+/// Con `prototipo` (`MODULOS_PROTOTIPO`), además el W-8BEN (valores de EE. UU.).
+pub fn rutas(prototipo: bool) -> Router<AppState> {
+    let rutas = Router::new()
         .route("/wealth/linked-accounts", get(cuentas_vinculadas))
         .route("/wealth/linked-accounts/link", post(vincular_cuenta))
         .route("/wealth/linked-accounts/{id}/retire", post(retirar_cuenta_vinculada))
@@ -52,7 +53,6 @@ pub fn rutas() -> Router<AppState> {
         .route("/wealth/documentos/{id}", get(ver_documento))
         .route("/wealth/documentos/{id}/pdf", get(descargar_documento))
         .route("/wealth/impuestos", get(ver_impuestos))
-        .route("/wealth/impuestos/w8ben", post(certificar_w8ben))
         .route("/wealth/impuestos/export.csv", get(exportar_impuestos))
         .route("/wealth/impuestos/constancia", get(ver_constancia))
         .route("/wealth/impuestos/constancia.pdf", get(descargar_constancia))
@@ -61,7 +61,11 @@ pub fn rutas() -> Router<AppState> {
         .route("/wealth/spei/disputes", get(aclaraciones_spei).post(abrir_aclaracion))
         .route("/wealth/activity", get(ver_actividad))
         .route("/wealth/notifications", get(notificaciones))
-        .route("/wealth/notifications/read", post(marcar_notificaciones))
+        .route("/wealth/notifications/read", post(marcar_notificaciones));
+    if !prototipo {
+        return rutas;
+    }
+    rutas.route("/wealth/impuestos/w8ben", post(certificar_w8ben))
 }
 
 /// `?category=&limit=&cursor=` del centro de notificaciones.

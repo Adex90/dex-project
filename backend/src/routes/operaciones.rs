@@ -44,8 +44,10 @@ use crate::{
     state::AppState,
 };
 
-pub fn rutas() -> Router<AppState> {
-    Router::new()
+/// Con `prototipo` (`MODULOS_PROTOTIPO`), además los créditos, el capital y el
+/// ISR de la SOFOM.
+pub fn rutas(prototipo: bool) -> Router<AppState> {
+    let rutas = Router::new()
         .route("/operaciones/spei/recibidos/{id}/correccion", post(corregir_spei))
         .route("/operaciones/spei/recibidos/{id}/anulacion", post(anular_spei))
         .route("/operaciones/spei/enviados/{id}/reembolso", post(reembolsar_spei_enviado))
@@ -58,10 +60,14 @@ pub fn rutas() -> Router<AppState> {
         .route("/operaciones/kyc/{cliente_id}", get(caso_kyc).post(dictamen_kyc))
         .route("/operaciones/kyc/empresas/pendientes", get(empresas_pendientes))
         .route("/operaciones/kyc/empresas/{cliente_id}", get(caso_empresa).post(dictamen_empresa))
+        .route("/operaciones/usuarios/{id}/revocar-sesiones", post(revocar_sesiones));
+    if !prototipo {
+        return rutas;
+    }
+    rutas
         .route("/operaciones/creditos", get(listar_creditos).post(originar_credito))
         .route("/operaciones/creditos/{id}/pagos", post(pagar_credito))
         .route("/operaciones/creditos/{id}/castigo", post(castigar_credito))
-        .route("/operaciones/usuarios/{id}/revocar-sesiones", post(revocar_sesiones))
         .route("/operaciones/capital", post(aportar_capital))
         .route("/operaciones/isr", get(cuenta_isr))
         .route("/operaciones/isr/enteros", post(enterar_isr))

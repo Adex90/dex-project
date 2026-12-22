@@ -23,7 +23,7 @@ use std::{sync::Arc, time::Duration};
 use crate::{aml, mercado, oraculo, oro, patrimonio, reserva, sofom, spei, state::AppState};
 
 pub fn lanzar(estado: AppState) {
-    let (corte_seg, liquidacion_seg) = (estado.config.corte_intervalo_seg, estado.config.liquidacion_intervalo_seg);
+    let (corte_seg, liquidacion_seg) = (estado.config.corte_intervalo_seg, estado.config.liquidacion_seg_activa());
     if corte_seg > 0 {
         let e = estado.clone();
         tokio::spawn(async move {
@@ -105,7 +105,7 @@ pub fn lanzar(estado: AppState) {
             }
         });
     }
-    let disparo_seg = estado.config.mercado_disparo_intervalo_seg;
+    let disparo_seg = estado.config.disparo_mercado_seg_activo();
     if disparo_seg > 0 {
         let e = estado.clone();
         tokio::spawn(async move {

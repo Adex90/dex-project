@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+import { PROTOTYPE_PATHS, prototypeEnabled } from "./src/lib/prototype";
+
+// Without the prototype modules (lib/prototype.ts) their pages lead to the Vault. Fixed at build time.
+const HIDDEN_PAGES = prototypeEnabled(process.env.NEXT_PUBLIC_MODULOS_PROTOTIPO) ? [] : PROTOTYPE_PATHS;
+
 const nextConfig: NextConfig = {
   // Container builds (frontend/Dockerfile) set NEXT_OUTPUT=standalone: .next/standalone
   // then holds a minimal server.js and only the node_modules it needs at runtime.
@@ -9,7 +14,11 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Identity verification moved into the dashboard (roadmap #18): old links still land on it.
   async redirects() {
-    return [{ source: "/auth/onboarding", destination: "/dashboard/verify", permanent: false }];
+    return [
+      { source: "/auth/onboarding", destination: "/dashboard/verify", permanent: false },
+      // Temporary: a browser must not remember it once the modules are on.
+      ...HIDDEN_PAGES.map((path) => ({ source: `${path}/:rest*`, destination: "/dashboard", permanent: false })),
+    ];
   },
   async headers() {
     return [

@@ -17,7 +17,7 @@ import { WithdrawalDrawer } from "@/components/wealth/withdrawal-drawer";
 import { useLinkedAccounts } from "@/hooks/use-linked-accounts";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
-import { SHOW_MOCK_PRODUCTS } from "@/lib/config";
+import { MODULOS_PROTOTIPO, SHOW_MOCK_PRODUCTS } from "@/lib/config";
 import { accountLabel, legalName } from "@/lib/linked-accounts";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { withdrawalCheck } from "@/lib/step-up";
@@ -46,7 +46,8 @@ const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
  *   the same store (hooks/use-linked-accounts.ts keeps it current).
  * - Currencies (components/wealth/currency-balances.tsx): the pesos and the
  *   dollars side by side, the USD/MXN mid rate, and "Convert MXN / USD"
- *   (components/wealth/fx-converter-drawer.tsx, roadmap item 6).
+ *   (components/wealth/fx-converter-drawer.tsx, roadmap item 6). Only with
+ *   the prototype modules (lib/prototype.ts).
  * - Off (SHOW_MOCK_PRODUCTS, lib/config.ts): the Sovereign Yield counter
  *   (cash-yield-section.tsx, which then holds Withdraw instead) and the debit
  *   card (card-management.tsx). Both are mocks.
@@ -128,7 +129,9 @@ export default function AccountPage() {
             locked={kycLocked}
           />
         )}
-        <CurrencyBalances className="min-w-0 xl:col-span-2" onConvert={() => fx.open()} locked={kycLocked} />
+        {MODULOS_PROTOTIPO ? (
+          <CurrencyBalances className="min-w-0 xl:col-span-2" onConvert={() => fx.open()} locked={kycLocked} />
+        ) : null}
         <div className="min-w-0 xl:col-span-2">
           <VaultCard
             account={summary?.boveda ?? null}
@@ -173,7 +176,7 @@ export default function AccountPage() {
         holderName={holderName}
         onConfirm={withdraw}
       />
-      {fx.drawer}
+      {MODULOS_PROTOTIPO ? fx.drawer : null}
     </div>
   );
 }

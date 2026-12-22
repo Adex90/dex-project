@@ -34,10 +34,13 @@ export function FiscalStatusCard({
   profile,
   w8ben,
   onCertify,
+  showW8ben,
 }: {
   profile: TaxProfile;
   w8ben: W8benState;
   onCertify: () => void;
+  /** The W-8BEN is for US securities: a prototype module. */
+  showW8ben: boolean;
 }) {
   const current = w8ben.current;
   const renew = w8ben.status !== "pending";
@@ -74,122 +77,124 @@ export function FiscalStatusCard({
         ))}
       </dl>
 
-      <div
-        className="space-y-4 border-t border-border px-4 py-4 sm:px-5"
-        data-testid="w8ben-panel"
-        data-status={w8ben.status}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <FileSignature className="size-4 text-synthetic-yellow" aria-hidden /> Form W-8BEN
-              <span
-                className={cx(
-                  "border px-1.5 py-px text-[10px] font-bold tracking-[0.14em] uppercase",
-                  STATUS_STYLE[w8ben.status],
-                )}
-                data-testid="w8ben-status"
-              >
-                {W8BEN_STATUS_LABELS[w8ben.status]}
+      {showW8ben ? (
+        <div
+          className="space-y-4 border-t border-border px-4 py-4 sm:px-5"
+          data-testid="w8ben-panel"
+          data-status={w8ben.status}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+                <FileSignature className="size-4 text-synthetic-yellow" aria-hidden /> Form W-8BEN
+                <span
+                  className={cx(
+                    "border px-1.5 py-px text-[10px] font-bold tracking-[0.14em] uppercase",
+                    STATUS_STYLE[w8ben.status],
+                  )}
+                  data-testid="w8ben-status"
+                >
+                  {W8BEN_STATUS_LABELS[w8ben.status]}
+                </span>
+              </p>
+              {current ? (
+                <p className="text-xs text-ink-2" data-testid="w8ben-validity">
+                  {w8ben.status === "expired" ? "Expired" : validThrough(current.valid_until)} · signed{" "}
+                  {documentTime(current.signed_at)} · version {current.version}
+                </p>
+              ) : (
+                <p className="text-xs text-ink-2">Not certified yet.</p>
+              )}
+            </div>
+            <Button
+              size="lg"
+              onClick={onCertify}
+              disabled={!w8ben.can_certify}
+              className="font-semibold"
+              data-testid="w8ben-certify"
+            >
+              <FileSignature className="size-4" aria-hidden /> {renew ? "Renew W-8BEN" : "Certify W-8BEN"}
+            </Button>
+          </div>
+
+          {w8ben.status === "outdated" ? (
+            <p className="flex items-start gap-2 border border-warning px-3 py-2 text-xs text-warning">
+              <AlertTriangle className="mt-px size-4 shrink-0" aria-hidden />
+              Your details changed since you signed. Certify again so the form matches your file.
+            </p>
+          ) : null}
+          {w8ben.blocked_reason ? (
+            <p className="text-xs text-ink-2" data-testid="w8ben-blocked">
+              {W8BEN_BLOCK_MESSAGES[w8ben.blocked_reason]}{" "}
+              {w8ben.blocked_reason === "identity_unverified" ? (
+                <Link href={ONBOARDING_PATH} className="font-semibold text-synthetic-yellow underline underline-offset-4">
+                  Verify your identity
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
+
+          <p className="text-sm text-ink-2">
+            For U.S.-linked synthetic equities such as STSLA: with an active W-8BEN, U.S.-source dividends and dividend
+            equivalents are withheld at the U.S.–Mexico treaty rate
+            {w8ben.us_dividend_rate_treaty ? ` of ${formatRate(w8ben.us_dividend_rate_treaty)}` : ""} instead of
+            {w8ben.us_dividend_rate_statutory
+              ? ` ${formatRate(w8ben.us_dividend_rate_statutory)}`
+              : " the statutory rate"}
+            .
+          </p>
+          {w8ben.us_dividend_rate ? (
+            <p className="text-sm">
+              <span className="text-muted">U.S. withholding on dividends today: </span>
+              <span className="font-semibold text-ink tabular-nums" data-testid="w8ben-us-rate">
+                {formatRate(w8ben.us_dividend_rate)}
               </span>
             </p>
-            {current ? (
-              <p className="text-xs text-ink-2" data-testid="w8ben-validity">
-                {w8ben.status === "expired" ? "Expired" : validThrough(current.valid_until)} · signed{" "}
-                {documentTime(current.signed_at)} · version {current.version}
-              </p>
-            ) : (
-              <p className="text-xs text-ink-2">Not certified yet.</p>
-            )}
-          </div>
-          <Button
-            size="lg"
-            onClick={onCertify}
-            disabled={!w8ben.can_certify}
-            className="font-semibold"
-            data-testid="w8ben-certify"
-          >
-            <FileSignature className="size-4" aria-hidden /> {renew ? "Renew W-8BEN" : "Certify W-8BEN"}
-          </Button>
-        </div>
+          ) : null}
 
-        {w8ben.status === "outdated" ? (
-          <p className="flex items-start gap-2 border border-warning px-3 py-2 text-xs text-warning">
-            <AlertTriangle className="mt-px size-4 shrink-0" aria-hidden />
-            Your details changed since you signed. Certify again so the form matches your file.
-          </p>
-        ) : null}
-        {w8ben.blocked_reason ? (
-          <p className="text-xs text-ink-2" data-testid="w8ben-blocked">
-            {W8BEN_BLOCK_MESSAGES[w8ben.blocked_reason]}{" "}
-            {w8ben.blocked_reason === "identity_unverified" ? (
-              <Link href={ONBOARDING_PATH} className="font-semibold text-synthetic-yellow underline underline-offset-4">
-                Verify your identity
-              </Link>
-            ) : null}
-          </p>
-        ) : null}
-
-        <p className="text-sm text-ink-2">
-          For U.S.-linked synthetic equities such as STSLA: with an active W-8BEN, U.S.-source dividends and dividend
-          equivalents are withheld at the U.S.–Mexico treaty rate
-          {w8ben.us_dividend_rate_treaty ? ` of ${formatRate(w8ben.us_dividend_rate_treaty)}` : ""} instead of
-          {w8ben.us_dividend_rate_statutory
-            ? ` ${formatRate(w8ben.us_dividend_rate_statutory)}`
-            : " the statutory rate"}
-          .
-        </p>
-        {w8ben.us_dividend_rate ? (
-          <p className="text-sm">
-            <span className="text-muted">U.S. withholding on dividends today: </span>
-            <span className="font-semibold text-ink tabular-nums" data-testid="w8ben-us-rate">
-              {formatRate(w8ben.us_dividend_rate)}
-            </span>
-          </p>
-        ) : null}
-
-        {w8ben.history.length > 0 ? (
-          <div className="space-y-2">
-            <p
-              className={cx(
-                "flex items-start gap-2 border px-3 py-2 text-xs",
-                w8ben.chain_verified ? "border-synthetic-yellow text-ink-2" : "border-warning text-warning",
-              )}
-              data-testid="w8ben-chain"
-              data-verified={w8ben.chain_verified}
-            >
-              {w8ben.chain_verified ? (
-                <ShieldCheck className="mt-px size-4 shrink-0 text-synthetic-yellow" aria-hidden />
-              ) : (
-                <AlertTriangle className="mt-px size-4 shrink-0" aria-hidden />
-              )}
-              {w8ben.chain_verified ? (
-                <span>
-                  <span className="font-semibold text-synthetic-yellow">Chain verified.</span> Every certification is
-                  kept, signed and linked to the one before.
-                </span>
-              ) : (
-                "The certification history could not be confirmed. Please contact support."
-              )}
-            </p>
-            <ol className="divide-y divide-border border border-border" data-testid="w8ben-history">
-              {w8ben.history.map((h) => (
-                <li
-                  key={h.version}
-                  className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-2"
-                >
-                  <span className="text-xs font-semibold text-ink">Version {h.version}</span>
-                  <span className="text-xs text-ink-2">{documentTime(h.signed_at)}</span>
-                  <span className="w-full truncate font-mono text-[11px] text-muted" title={h.hash}>
-                    {truncateHash(h.hash, 10, 6)}
-                    {h.device ? ` · ${h.device}` : ""} · valid through {formatTaxDate(h.valid_until)}
+          {w8ben.history.length > 0 ? (
+            <div className="space-y-2">
+              <p
+                className={cx(
+                  "flex items-start gap-2 border px-3 py-2 text-xs",
+                  w8ben.chain_verified ? "border-synthetic-yellow text-ink-2" : "border-warning text-warning",
+                )}
+                data-testid="w8ben-chain"
+                data-verified={w8ben.chain_verified}
+              >
+                {w8ben.chain_verified ? (
+                  <ShieldCheck className="mt-px size-4 shrink-0 text-synthetic-yellow" aria-hidden />
+                ) : (
+                  <AlertTriangle className="mt-px size-4 shrink-0" aria-hidden />
+                )}
+                {w8ben.chain_verified ? (
+                  <span>
+                    <span className="font-semibold text-synthetic-yellow">Chain verified.</span> Every certification is
+                    kept, signed and linked to the one before.
                   </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        ) : null}
-      </div>
+                ) : (
+                  "The certification history could not be confirmed. Please contact support."
+                )}
+              </p>
+              <ol className="divide-y divide-border border border-border" data-testid="w8ben-history">
+                {w8ben.history.map((h) => (
+                  <li
+                    key={h.version}
+                    className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-2"
+                  >
+                    <span className="text-xs font-semibold text-ink">Version {h.version}</span>
+                    <span className="text-xs text-ink-2">{documentTime(h.signed_at)}</span>
+                    <span className="w-full truncate font-mono text-[11px] text-muted" title={h.hash}>
+                      {truncateHash(h.hash, 10, 6)}
+                      {h.device ? ` · ${h.device}` : ""} · valid through {formatTaxDate(h.valid_until)}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
