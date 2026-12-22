@@ -166,7 +166,7 @@ function OptionSeriesRow({ sr, nowBig, windowSec, busy }: {
 }
 
 export function OptionsCard() {
-  const { options, ready, wallet } = useApp();
+  const { options, pool, ready, wallet } = useApp();
   const { t } = useSettings();
   const { openWallet } = useWalletModal();
   const sym = useSymbols();
@@ -181,8 +181,9 @@ export function OptionsCard() {
   const [recipientInput, setRecipientInput] = useState("");
 
   const s = options.state;
+  const { series } = options;
   const busy = options.tx.kind === "pending";
-  const loading = !s && !options.error;
+  const formError = options.error ?? (s ? undefined : pool.error); // the form's pair is the pool's
 
   const isCall = optType === "call";
   const uAmount = parseDec18(sizeInput);
@@ -194,8 +195,8 @@ export function OptionsCard() {
   const underlyingSym = s?.underlyingSymbol ?? sym(0);
   const quoteSym = s?.quoteSymbol ?? sym(1);
   const colSym = isCall ? underlyingSym : quoteSym;
-  const walletColBal = isCall ? (s?.myUnderlyingBalance ?? 0n) : (s?.myQuoteBalance ?? 0n);
-  const insufficient = !!(s && colRequired > 0n && colRequired > walletColBal);
+  const walletColBal = isCall ? s?.myUnderlyingBalance : s?.myQuoteBalance;
+  const insufficient = walletColBal !== undefined && colRequired > walletColBal;
 
   const recTrim = recipientInput.trim();
   const recValid = recTrim === "" || isAddress(recTrim);
@@ -219,12 +220,14 @@ export function OptionsCard() {
           right={s ? <Addr value={s.optionsAddress} className="text-xs text-lavender" /> : undefined}
         />
 
-        {loading ? (
-          <Loading label={t("options.loading")} className="space-y-3">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-44 w-full" />
-          </Loading>
-        ) : s ? (
+        {!s ? (
+          formError ? null : (
+            <Loading label={t("options.loadingForm")} className="space-y-3">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-44 w-full" />
+            </Loading>
+          )
+        ) : (
           <div className="space-y-3">
             <Segmented
               idPrefix="opt-type"
@@ -330,9 +333,9 @@ export function OptionsCard() {
                 <button
                   type="button"
                   className="btn-primary w-full rounded-xl"
-                  disabled={!ready || busy || !uAmount || !qAmount || !qty || insufficient || !recValid || !s.underlyingAddress || !s.quoteAddress}
+                  disabled={!ready || busy || !uAmount || !qAmount || !qty || walletColBal === undefined || insufficient || !recValid}
                   onClick={() => {
-                    if (!uAmount || !qAmount || !qty || !recValid || !s.underlyingAddress || !s.quoteAddress) return;
+                    if (!uAmount || !qAmount || !qty || !recValid) return;
                     const expiry = BigInt(Math.floor(Date.now() / 1000)) + BigInt(termDays) * 86_400n;
                     void options.writeOption(
                       {
@@ -360,9 +363,9 @@ export function OptionsCard() {
 
             <TxNote tx={options.tx} />
           </div>
-        ) : null}
+        )}
 
-        {options.error ? <Notice tone="err" className="mt-3">{options.error}</Notice> : null}
+        {formError ? <Notice tone="err" className="mt-3">{formError}</Notice> : null}
       </Card>
 
       <Card aria-labelledby="opt-list-title">
@@ -372,19 +375,23 @@ export function OptionsCard() {
           subtitle={t("options.positionsSub")}
         />
 
-        {loading ? (
-          <Loading label={t("options.loading")}>
-            <Skeleton className="h-24 w-full" />
-          </Loading>
-        ) : !s ? null : s.seriesList.length === 0 ? (
+        {!series ? (
+          options.seriesError ? null : (
+            <Loading label={t("options.loading")}>
+              <Skeleton className="h-24 w-full" />
+            </Loading>
+          )
+        ) : series.list.length === 0 ? (
           <p className="card-inset text-sm text-haze">{t("options.empty")}</p>
         ) : (
           <ul className="space-y-3">
-            {s.seriesList.map((sr) => (
-              <OptionSeriesRow key={sr.id.toString()} sr={sr} nowBig={nowBig} windowSec={s.exerciseWindow} busy={busy} />
+            {series.list.map((sr) => (
+              <OptionSeriesRow key={sr.id.toString()} sr={sr} nowBig={nowBig} windowSec={series.exerciseWindow} busy={busy} />
             ))}
           </ul>
         )}
+
+        {options.seriesError ? <Notice tone="err" className="mt-3">{options.seriesError}</Notice> : null}
       </Card>
     </div>
   );

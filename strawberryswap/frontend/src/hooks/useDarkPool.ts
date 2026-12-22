@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Address } from "viem";
-import { darkPoolAbi, erc20Abi, zkOracleAbi } from "@/lib/abi";
-import { publicClient } from "@/lib/clients";
+import { darkPoolAbi, zkOracleAbi } from "@/lib/abi";
+import { isAbsent, oncePerAddress, publicClient, symbolOf } from "@/lib/clients";
 import { config } from "@/lib/config";
 import { isFresh } from "@/lib/oracleCheck";
 import { usePolling } from "./usePolling";
@@ -17,11 +17,16 @@ export interface OracleReading {
   fresh: boolean; // DarkPool's _freshPrice() accepts it: batches that move value can settle
 }
 
+/** What a note can hold: 0 and 1 are the pool's pair; 2 is BERRY, which is held privately but never traded here. */
+export type AssetId = 0 | 1 | 2;
+
 export interface PoolState {
   token0: Address;
   token1: Address;
   symbol0: string;
   symbol1: string;
+  token2?: Address; // undefined on a pool deployed before it took BERRY
+  symbol2?: string;
   reserve0: bigint;
   reserve1: bigint;
   virtual0: bigint;
@@ -34,23 +39,27 @@ export interface PoolState {
   oracle: OracleReading | undefined; // undefined when it could not be read
 }
 
-/** A deployed pool's oracle and its acceptance bounds never change: read once per pool (again after a failed read). */
-const oracleMeta = new Map<Address, Promise<{ oracle: Address; maxAge: number; maxPrice: bigint }>>();
+/** The pool's oracle and the bounds it accepts a price within. */
+const poolOracle = oncePerAddress(async (pool) => {
+  const c = { address: pool, abi: darkPoolAbi } as const;
+  const [oracle, maxAge, maxPrice] = await Promise.all([
+    publicClient.readContract({ ...c, functionName: "oracle" }),
+    publicClient.readContract({ ...c, functionName: "MAX_ORACLE_AGE" }),
+    publicClient.readContract({ ...c, functionName: "MAX_PRICE" }),
+  ]);
+  return { oracle, maxAge: Number(maxAge), maxPrice };
+});
 
-function poolOracle(pool: Address) {
-  let m = oracleMeta.get(pool);
-  if (!m) {
-    const c = { address: pool, abi: darkPoolAbi } as const;
-    m = Promise.all([
-      publicClient.readContract({ ...c, functionName: "oracle" }),
-      publicClient.readContract({ ...c, functionName: "MAX_ORACLE_AGE" }),
-      publicClient.readContract({ ...c, functionName: "MAX_PRICE" }),
-    ]).then(([oracle, maxAge, maxPrice]) => ({ oracle, maxAge: Number(maxAge), maxPrice }));
-    oracleMeta.set(pool, m);
-    m.catch(() => oracleMeta.delete(pool));
+/** The pool's private-only asset. */
+const poolBerry = oncePerAddress(async (pool): Promise<Pick<PoolState, "token2" | "symbol2">> => {
+  try {
+    const token2 = await publicClient.readContract({ address: pool, abi: darkPoolAbi, functionName: "token2" });
+    return { token2, symbol2: await symbolOf(token2) };
+  } catch (e) {
+    if (isAbsent(e)) return {};
+    throw e;
   }
-  return m;
-}
+});
 
 /** latestVerifiedPrice(), aged against the chain's own clock (the latest block), not this device's. */
 async function loadOracle(pool: Address): Promise<OracleReading> {
@@ -66,6 +75,13 @@ async function loadOracle(pool: Address): Promise<OracleReading> {
 
 async function loadPool(pool: Address): Promise<PoolState> {
   const c = { address: pool, abi: darkPoolAbi } as const;
+  // The market state stands without these, so a failure is "unknown", not an error: extractableValue() reverts while the
+  // zk oracle is stale, the oracle may be unreadable, and so may whether the pool takes BERRY.
+  const optional = Promise.all([
+    publicClient.readContract({ ...c, functionName: "extractableValue" }).catch(() => undefined),
+    loadOracle(pool).catch(() => undefined),
+    poolBerry(pool).catch(() => undefined),
+  ]);
   const [token0, token1, reserve0, reserve1, virtual0, virtual1, spot, k, feeBps, extractionBps] = await Promise.all([
     publicClient.readContract({ ...c, functionName: "token0" }),
     publicClient.readContract({ ...c, functionName: "token1" }),
@@ -78,17 +94,9 @@ async function loadPool(pool: Address): Promise<PoolState> {
     publicClient.readContract({ ...c, functionName: "RETAIL_FEE_BPS" }),
     publicClient.readContract({ ...c, functionName: "EXTRACTION_BPS" }),
   ]);
-  const [symbol0, symbol1] = await Promise.all([
-    publicClient.readContract({ address: token0, abi: erc20Abi, functionName: "symbol" }),
-    publicClient.readContract({ address: token1, abi: erc20Abi, functionName: "symbol" }),
-  ]);
-  // extractableValue() reverts while the zk oracle is stale: treat as "unknown", not as an error. Likewise an oracle that
-  // cannot be read leaves the market state usable.
-  const [extractable, oracle] = await Promise.all([
-    publicClient.readContract({ ...c, functionName: "extractableValue" }).catch(() => undefined),
-    loadOracle(pool).catch(() => undefined),
-  ]);
-  return { token0, token1, symbol0, symbol1, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, feeBps, extractionBps, oracle };
+  const [symbol0, symbol1] = await Promise.all([symbolOf(token0), symbolOf(token1)]);
+  const [extractable, oracle, berry] = await optional;
+  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, feeBps, extractionBps, oracle };
 }
 
 /**

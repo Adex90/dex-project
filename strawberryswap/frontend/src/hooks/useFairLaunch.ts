@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
-import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, type Address, type Hex } from "viem";
+import { useCallback } from "react";
+import type { Address, Hex } from "viem";
 import { berrycoinAbi, erc20Abi, fairLaunchAbi } from "@/lib/abi";
-import { publicClient } from "@/lib/clients";
+import { isAbsent, publicClient } from "@/lib/clients";
 import { config } from "@/lib/config";
 import { claimOf, parseClaimList, provesAgainst, type Claim, type ClaimList } from "@/lib/fairlaunch";
 import { usePolling } from "./usePolling";
@@ -24,8 +24,6 @@ interface Launch {
 }
 
 export interface FairLaunchState extends Launch {
-  /** The account these figures are for. */
-  account: Address | undefined;
   /** The chain's clock: the timestamp of the polled block. */
   now: number;
   /** BERRY still held by the fair launch: unclaimed, and burned after the deadline. */
@@ -48,8 +46,7 @@ async function readLaunch(berry: Address): Promise<Launch | null> {
     address = await publicClient.readContract({ address: berry, abi: berrycoinAbi, functionName: "fairLaunch" });
   } catch (e) {
     // A token with no fairLaunch() (BERRY bridged from the chain it launched on) has nothing to claim here.
-    const absent = (x: unknown) => x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError;
-    if (e instanceof BaseError && e.walk(absent)) return null;
+    if (isAbsent(e)) return null;
     throw e;
   }
   const c = { address, abi: fairLaunchAbi } as const;
@@ -93,7 +90,7 @@ async function loadFairLaunch(berry: Address, account: Address | undefined): Pro
     account ? publicClient.readContract({ ...token, args: [account] }) : 0n,
     loadClaimList().catch(() => undefined),
   ]);
-  const base = { ...l, account, now: Number(block.timestamp), unclaimed, balance };
+  const base = { ...l, now: Number(block.timestamp), unclaimed, balance };
   if (!list) return { ...base, list: "unavailable", claim: undefined, claimed: false };
   const claim = account ? claimOf(list, account) : undefined;
   if (BigInt(list.root) !== BigInt(l.root) || (claim && !provesAgainst(claim, l.root))) {
@@ -111,12 +108,7 @@ async function loadFairLaunch(berry: Address, account: Address | undefined): Pro
  */
 export function useFairLaunch(account: Address | undefined) {
   const berry = config.berry;
-  const { data, error, refresh } = usePolling(() => loadFairLaunch(berry!, account), config.pollMs, !!berry);
-  useEffect(() => {
-    if (berry && account) void refresh();
-  }, [berry, account, refresh]);
-
-  const state = data && data.account !== account ? undefined : data;
+  const { data: state, error, refresh } = usePolling(() => loadFairLaunch(berry!, account), config.pollMs, !!berry, account);
   const { tx, run } = useTx(account, refresh);
 
   const claim = useCallback(

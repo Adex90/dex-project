@@ -1,14 +1,22 @@
 import { BATCH_PUBKEY } from "../zk/field";
 import type { IntentOpening } from "../zk/notes";
+import { decodeResponse, encapsulate, encodeRequest, REQUEST_TYPE, RESPONSE_TYPE, type RelayKey } from "./ohttp";
 
 /**
  * Transport to the Automator's intake API (bots/automator). Rules enforced HERE, in code:
+ *  - every request is encrypted to the relay's public key, which this build carries (lib/ohttp), and so is every answer:
+ *    what stands in front of the relay reads neither. There is no clear-text path, and no key is taken from the network;
  *  - https, or http ONLY for onion services (Tor already authenticates + encrypts them) and loopback (development);
  *  - no credentials, no referrer, no cache, no redirects, no custom headers: nothing that identifies the user beyond
- *    what the network layer itself reveals (use Tor Browser for .onion relays);
+ *    what the network layer itself reveals (use Tor Browser to hide that);
  *  - the body is only ever the intent OPENING — which contains no key — and is never logged;
- *  - responses are size-capped and strictly validated; a relay advertising a different batch key is refused.
+ *  - answers are size-capped and strictly validated; a relay advertising a different batch key is refused.
  */
+export interface Relay {
+  url: string;
+  key: RelayKey;
+}
+
 export interface AutomatorInfo {
   batchSize: number;
   minSwaps: number;
@@ -41,27 +49,30 @@ export function validateAutomatorUrl(raw: string): string {
   return `${u.protocol}//${u.host}`;
 }
 
-const MAX_BODY = 4096;
+const MAX_ANSWER = 8 * 1024;
 
-async function request(base: string, path: string, init: { method: "GET" | "POST"; body?: unknown }, timeoutMs = 30_000): Promise<{ status: number; json: unknown }> {
+async function request(relay: Relay, method: "GET" | "POST", path: string, body?: unknown, timeoutMs = 30_000): Promise<{ status: number; json: unknown }> {
+  const url = validateAutomatorUrl(relay.url);
+  const message = await encapsulate(relay.key, encodeRequest({ method, authority: new URL(url).host, path, json: body === undefined ? undefined : JSON.stringify(body) }));
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${validateAutomatorUrl(base)}${path}`, {
-      method: init.method,
-      headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    const res = await fetch(`${url}/v1/ohttp`, {
+      method: "POST", headers: { "Content-Type": REQUEST_TYPE }, body: message.sealed,
       credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", redirect: "error", mode: "cors", signal: ctl.signal,
     });
-    const text = await res.text();
-    if (text.length > MAX_BODY) throw new Error("Automator response too large");
+    // Only an answer the relay itself sealed counts: anything else is the proxy's, or says the relay has another key.
+    if (res.status !== 200 || res.headers.get("Content-Type") !== RESPONSE_TYPE) throw new Error(`the relay did not take the sealed request (${res.status}): it may be down, outdated or using another key than this site`);
+    const sealed = new Uint8Array(await res.arrayBuffer());
+    if (sealed.length > MAX_ANSWER) throw new Error("Automator response too large");
+    const answer = decodeResponse(await message.open(sealed));
     let json: unknown = undefined;
     try {
-      json = text ? JSON.parse(text) : undefined;
+      json = answer.body ? JSON.parse(answer.body) : undefined;
     } catch {
       throw new Error("Automator returned malformed JSON");
     }
-    return { status: res.status, json };
+    return { status: answer.status, json };
   } finally {
     clearTimeout(timer);
   }
@@ -69,8 +80,8 @@ async function request(base: string, path: string, init: { method: "GET" | "POST
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
-export async function fetchInfo(base: string): Promise<AutomatorInfo> {
-  const { status, json } = await request(base, "/v1/info", { method: "GET" });
+export async function fetchInfo(relay: Relay): Promise<AutomatorInfo> {
+  const { status, json } = await request(relay, "GET", "/v1/info");
   if (status !== 200 || !isRecord(json)) throw new Error(`Automator info failed (${status})`);
   const { batchSize, minSwaps, epochSeconds, batchPubKey } = json;
   if (typeof batchSize !== "number" || typeof minSwaps !== "number" || typeof epochSeconds !== "number" || typeof batchPubKey !== "string") throw new Error("Automator info malformed");
@@ -80,17 +91,17 @@ export async function fetchInfo(base: string): Promise<AutomatorInfo> {
   return { batchSize, minSwaps, epochSeconds, batchPubKey };
 }
 
-/** POST the intent opening. Throws NoteNotYetKnown on 404 so the caller can retry while the relay syncs the chain. */
-export async function submitIntent(base: string, opening: IntentOpening): Promise<string> {
-  const { status, json } = await request(base, "/v1/intents", { method: "POST", body: opening });
+/** Submits the intent opening. Throws NoteNotYetKnown on 404 so the caller can retry while the relay syncs the chain. */
+export async function submitIntent(relay: Relay, opening: IntentOpening): Promise<string> {
+  const { status, json } = await request(relay, "POST", "/v1/intents", opening);
   if (status === 404) throw new NoteNotYetKnown();
   if (status !== 202 || !isRecord(json) || typeof json.receipt !== "string" || !/^[0-9a-f]{32}$/.test(json.receipt)) throw new Error(`Automator rejected the intent (${status})`);
   return json.receipt;
 }
 
-export async function getIntentStatus(base: string, receipt: string): Promise<{ state: AutomatorIntentState; txHash?: string }> {
+export async function getIntentStatus(relay: Relay, receipt: string): Promise<{ state: AutomatorIntentState; txHash?: string }> {
   if (!/^[0-9a-f]{32}$/.test(receipt)) throw new Error("bad receipt");
-  const { status, json } = await request(base, `/v1/intents/${receipt}`, { method: "GET" });
+  const { status, json } = await request(relay, "GET", `/v1/intents/${receipt}`);
   if (status === 404) return { state: "dropped" };
   if (status !== 200 || !isRecord(json) || typeof json.state !== "string") throw new Error(`status failed (${status})`);
   const state = json.state as AutomatorIntentState;

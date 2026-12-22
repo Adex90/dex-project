@@ -3,17 +3,22 @@
 import { useState } from "react";
 import { fmt, parseAmount } from "@/lib/format";
 import { devKeys, proofsAvailable } from "@/zk/availability";
-import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
+import { useApp, useAssets, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
 import { IconInfo, IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
 import { Addr, Card, CardHeader, Loading, Notice, PHASE_TONE, Reveal, Row, Skeleton, StatusDot, SurfaceNote, TokenIcon, TokenSelect } from "@/components/ui/primitives";
+import type { AssetId } from "@/hooks/useDarkPool";
+
+/** BERRY's tile takes a row of its own under the pair's two. */
+const span = (a: AssetId) => (a === 2 ? "col-span-2" : "");
 
 export function WalletCard({ className = "" }: { className?: string }) {
   const { ready, shielded: w, swapper } = useApp();
   const { t } = useSettings();
   const sym = useSymbols();
+  const assets = useAssets();
   const balances = useShieldedBalances();
-  const [depAsset, setDepAsset] = useState<0 | 1>(0);
+  const [depAsset, setDepAsset] = useState<AssetId>(0);
   const [depAmount, setDepAmount] = useState("");
   const depAmt = parseAmount(depAmount);
 
@@ -22,7 +27,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
   const firstSync = unlocked && !w.wallet;
 
   return (
-    <Card className={className} aria-labelledby="wallet-title">
+    <Card className={className} aria-labelledby="wallet-title" id="shielded-wallet">
       <CardHeader
         icon={<IconShield />}
         title={<span id="wallet-title">{t("wallet.title")}</span>}
@@ -46,13 +51,14 @@ export function WalletCard({ className = "" }: { className?: string }) {
         <>
           {firstSync ? (
             <Loading label={t("wallet.scanning")} className="grid grid-cols-2 gap-3">
-              <Skeleton className="h-[5.25rem] w-full" />
-              <Skeleton className="h-[5.25rem] w-full" />
+              {assets.map((a) => (
+                <Skeleton key={a} className={`h-[5.25rem] w-full ${span(a)}`} />
+              ))}
             </Loading>
           ) : (
             <Reveal className="grid grid-cols-2 gap-3">
-              {([0, 1] as const).map((a) => (
-                <div key={a} className="card-inset min-w-0">
+              {assets.map((a) => (
+                <div key={a} className={`card-inset min-w-0 ${span(a)}`}>
                   <div className="flex items-center gap-2">
                     <TokenIcon symbol={sym(a)} size={22} />
                     <span className="eyebrow">{t("wallet.shieldedAsset", { sym: sym(a) })}</span>
@@ -94,11 +100,8 @@ export function WalletCard({ className = "" }: { className?: string }) {
             <div className="input-well flex items-center gap-3">
               <TokenSelect
                 value={depAsset}
-                options={[
-                  { value: 0 as const, symbol: sym(0) },
-                  { value: 1 as const, symbol: sym(1) },
-                ]}
-                onChange={(v) => setDepAsset(v)}
+                options={assets.map((a) => ({ value: a, symbol: sym(a) }))}
+                onChange={setDepAsset}
                 ariaLabel={t("wallet.depositAsset")}
               />
               <input className="field text-right" inputMode="decimal" placeholder="0.0" value={depAmount} onChange={(e) => setDepAmount(e.target.value)} aria-label={t("wallet.depositAmount")} />
@@ -107,6 +110,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
               <IconShield className="h-5 w-5" />
               {t("common.deposit")}
             </button>
+            {depAsset === 2 ? <p className="mt-2 text-xs text-lavender">{t("wallet.shieldBerry", { sym: sym(2) })}</p> : null}
             <p className="mt-2 text-xs text-haze">{t("wallet.shieldFoot")}</p>
           </div>
         </>

@@ -3,12 +3,13 @@
 // inlined into the public bundle at `next build`, so the site's IPFS CID commits to the exact chain and contracts it
 // talks to.
 //
-//   node scripts/env-from-manifest.mjs ../contracts/deployments/421614.json [--rpc-url URL] [--automator-url URL] \
-//        [--out .env.production.local]
+//   node scripts/env-from-manifest.mjs ../contracts/deployments/421614.json [--rpc-url URL] \
+//        [--automator-url URL --automator-pubkey HEX] [--out .env.production.local]
 //
 // A testnet manifest (Arbitrum Sepolia, anvil) is accepted only with the dev-key verifiers flagged, so its build always
 // shows the trusted-bootstrap banner; a mainnet one (Ethereum, Arbitrum One) only without them. The RPC URL ships in the
-// bundle: never pass a URL with an API key in it (the default is the chain's public endpoint).
+// bundle: never pass a URL with an API key in it (the default is the chain's public endpoint). The relay's URL and the
+// public key its requests are sealed to (`automator pubkey` prints it) go together: the wallet sends nothing in the clear.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -42,8 +43,16 @@ function url(value, flag, { httpsOnly }) {
   return value.replace(/\/$/, "");
 }
 
+/** The relay's URL and public key, or neither. The build checks the key itself (src/lib/config.ts). */
+function relay(automatorUrl, automatorPubkey) {
+  if (!automatorUrl !== !automatorPubkey) throw new Error("--automator-url and --automator-pubkey go together: without the relay's key the wallet sends it nothing");
+  if (!automatorUrl) return ["", ""];
+  if (!/^([0-9a-f]{2})+$/.test(automatorPubkey)) throw new Error("--automator-pubkey: not hex (print it with: automator pubkey)");
+  return [url(automatorUrl, "--automator-url", { httpsOnly: false }), automatorPubkey];
+}
+
 /** The NEXT_PUBLIC_* variables for `manifest` (parsed JSON), as ordered [name, value] pairs. */
-export function envFromManifest(manifest, { rpcUrl, automatorUrl } = {}) {
+export function envFromManifest(manifest, { rpcUrl, automatorUrl, automatorPubkey } = {}) {
   const chainId = Number(manifest.chainId);
   const chain = CHAINS[chainId];
   if (!chain) throw new Error(`manifest: unsupported chain ${manifest.chainId}`);
@@ -52,14 +61,16 @@ export function envFromManifest(manifest, { rpcUrl, automatorUrl } = {}) {
   const deployBlock = Number(manifest.deployBlock);
   if (!Number.isSafeInteger(deployBlock) || deployBlock < 0) throw new Error("manifest: deployBlock is not a block number");
   const live = chainId !== 31337;
+  const [relayUrl, relayKey] = relay(automatorUrl, automatorPubkey);
   return [
     ["NEXT_PUBLIC_CHAIN_ID", String(chainId)],
     ["NEXT_PUBLIC_CHAIN_NAME", chain.name],
     ["NEXT_PUBLIC_RPC_URL", url(rpcUrl ?? chain.rpc, "--rpc-url", { httpsOnly: live })],
     ["NEXT_PUBLIC_DARKPOOL_ADDRESS", address(manifest, "pool")],
-    ["NEXT_PUBLIC_AUTOMATOR_URL", automatorUrl ? url(automatorUrl, "--automator-url", { httpsOnly: false }) : ""],
+    ["NEXT_PUBLIC_AUTOMATOR_URL", relayUrl],
+    ["NEXT_PUBLIC_AUTOMATOR_PUBKEY", relayKey],
     ["NEXT_PUBLIC_DEPLOY_BLOCK", String(deployBlock)],
-    ["NEXT_PUBLIC_LOG_CHUNK", "2000"],
+    ["NEXT_PUBLIC_LOG_CHUNK", "50000"],
     ["NEXT_PUBLIC_TESTNET", chain.testnet ? "1" : "0"],
     ["NEXT_PUBLIC_EXPLORER_URL", chain.explorer],
     ["NEXT_PUBLIC_DISCLOSURE_ADDRESS", chain.testnet ? address(manifest, "disclosure") : ""],
@@ -80,15 +91,15 @@ function main(argv) {
   const positional = [];
   while (args.length) {
     const a = args.shift();
-    if (a === "--rpc-url" || a === "--automator-url" || a === "--out") {
+    if (["--rpc-url", "--automator-url", "--automator-pubkey", "--out"].includes(a)) {
       if (!args.length) throw new Error(`${a} needs a value`);
       flags[a] = args.shift();
     } else if (a.startsWith("--")) throw new Error(`unknown flag ${a}`);
     else positional.push(a);
   }
-  if (positional.length !== 1) throw new Error("usage: env-from-manifest.mjs <deployments/<chainId>.json> [--rpc-url URL] [--automator-url URL] [--out FILE]");
+  if (positional.length !== 1) throw new Error("usage: env-from-manifest.mjs <deployments/<chainId>.json> [--rpc-url URL] [--automator-url URL --automator-pubkey HEX] [--out FILE]");
   const manifest = JSON.parse(readFileSync(positional[0], "utf8"));
-  const text = render(envFromManifest(manifest, { rpcUrl: flags["--rpc-url"], automatorUrl: flags["--automator-url"] }), positional[0]);
+  const text = render(envFromManifest(manifest, { rpcUrl: flags["--rpc-url"], automatorUrl: flags["--automator-url"], automatorPubkey: flags["--automator-pubkey"] }), positional[0]);
   if (flags["--out"]) {
     writeFileSync(flags["--out"], text, { mode: 0o644 });
     console.error(`env-from-manifest: wrote ${flags["--out"]} (chain ${manifest.chainId}, pool ${manifest.contracts.pool})`);

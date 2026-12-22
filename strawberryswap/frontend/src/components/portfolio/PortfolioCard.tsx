@@ -4,7 +4,7 @@ import { useState } from "react";
 import { chain, config } from "@/lib/config";
 import { fmt, isUsdSymbol } from "@/lib/format";
 import { proofsAvailable } from "@/zk/availability";
-import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
+import { useApp, useAssets, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IntentRow, NoteRow } from "@/components/trade/OrdersCard";
 import { IconLock, IconPortfolio, IconWallet } from "@/components/ui/icons";
 import { Mascot } from "@/components/ui/Mascot";
@@ -18,9 +18,10 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <p className="card-inset text-center text-sm text-haze">{children}</p>;
 }
 
-function FiatTotal({ balances }: { balances: [bigint, bigint] }) {
+function FiatTotal({ balances }: { balances: readonly [bigint, bigint, bigint] }) {
   const { pool } = useApp();
   const { t } = useSettings();
+  const sym = useSymbols();
   const fiat = useFiat();
   const s = pool.state;
   let usd: number | undefined;
@@ -40,6 +41,7 @@ function FiatTotal({ balances }: { balances: [bigint, bigint] }) {
         {v.text ? <span className="num text-xl font-semibold text-ink">≈ {v.text}</span> : null}
         <span className="ml-2 text-xs text-haze">{v.note}</span>
       </span>
+      {v.text && balances[2] > 0n ? <span className="w-full text-right text-xs text-haze">{t("portfolio.notInTotal", { sym: sym(2) })}</span> : null}
     </div>
   );
 }
@@ -49,7 +51,9 @@ function ShieldedBalances() {
   const { t } = useSettings();
   const unavailable = !config.darkPool || !proofsAvailable;
   const sym = useSymbols();
+  const assets = useAssets();
   const balances = useShieldedBalances();
+  const columns = assets.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2";
   const reservedCount = (w.wallet?.notes ?? []).filter((n) => !n.spent && n.reserved).length;
   if (w.phase === "locked" || w.phase === "error") {
     return (
@@ -74,17 +78,18 @@ function ShieldedBalances() {
   }
   if (!w.wallet) {
     return (
-      <Loading label={t("wallet.scanning")} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-24 w-full" />
+      <Loading label={t("wallet.scanning")} className={`grid grid-cols-1 gap-3 ${columns}`}>
+        {assets.map((a) => (
+          <Skeleton key={a} className="h-24 w-full" />
+        ))}
       </Loading>
     );
   }
   return (
     <Reveal>
       <FiatTotal balances={balances} />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {([0, 1] as const).map((a) => (
+      <div className={`grid grid-cols-1 gap-3 ${columns}`}>
+      {assets.map((a) => (
         <div key={a} className="card-inset min-w-0">
           <div className="flex items-center gap-2">
             <TokenIcon symbol={sym(a)} size={28} />
@@ -107,16 +112,17 @@ function ShieldedBalances() {
 function OptionsPositions() {
   const { options } = useApp();
   const { t } = useSettings();
-  const s = options.state;
+  const { series } = options;
   if (!options.configured) return <Empty>{t("portfolio.optionsEmpty")}</Empty>;
-  if (!s) {
+  if (!series) {
+    if (options.seriesError) return <Notice tone="err">{options.seriesError}</Notice>;
     return (
       <Loading label={t("options.loading")}>
         <Skeleton className="h-20 w-full" />
       </Loading>
     );
   }
-  const held = s.seriesList.filter((sr) => sr.myLong > 0n || sr.myWritten > 0n);
+  const held = series.list.filter((sr) => sr.myLong > 0n || sr.myWritten > 0n);
   if (held.length === 0) return <Empty>{t("portfolio.optionsEmpty")}</Empty>;
 
   const totalLong = held.reduce((acc, sr) => acc + sr.myLong, 0n);

@@ -44,7 +44,7 @@ npm test                                        # joinsplit, zkdeco and batch (N
 npm run scan                                    # exact under-constraint scan of the compiled circuits
 CIRCOM=/path/to/circom scripts/mutate-batch.sh  # batch_swap mutation tests (about a minute)
 PTAU_POWER=15 node scripts/setup-dev.mjs joinsplit zkdeco_oracle batch_swap_n4   # DEV ONLY keys
-node scripts/gen-fixtures.mjs                    # JoinSplit + oracle fixtures
+node scripts/gen-fixtures.mjs                    # DarkPool's JoinSplit proofs + an oracle attestation (committed dev keys, or a fresh setup's)
 node scripts/gen-golden.mjs                      # golden vectors for the Go Automator
 AUTOMATOR_BIN=… node scripts/gen-batch-fixtures.mjs   # end-to-end batch: JS users + Go Automator + real proofs
 ```

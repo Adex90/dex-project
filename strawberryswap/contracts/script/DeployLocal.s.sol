@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {console2} from "forge-std/Script.sol";
 import {ClaimList} from "./ClaimList.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
+import {OptionsMarket} from "../src/derivatives/OptionsMarket.sol";
 import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
 import {IZKVerifier} from "../src/interfaces/IZKVerifier.sol";
 import {IPoseidonHasher} from "../src/interfaces/IPoseidonHasher.sol";
@@ -18,7 +19,7 @@ import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 
 /// @notice LOCAL DEVELOPMENT / E2E ONLY. Deploys a complete DarkPool (real Poseidon, real Groth16 verifiers built
 ///         from DEV keys, batch size 4) plus open-mint dev tokens, an always-fresh dev oracle at the seeded spot price
-///         (2.0), a mock treasury, seeds liquidity, and funds a user. Never run against a live network: the tokens are freely mintable and the keys are insecure.
+///         (2.0), a mock treasury and an OptionsMarket, seeds liquidity, and funds a user. Never run against a live network: the tokens are freely mintable and the keys are insecure.
 ///         BERRY, the pool's private-only asset, is the real Berrycoin with the testnet claim list's root, whose
 ///         allocations are anvil's dev accounts: the browser test claims the user's BERRY through the Portfolio.
 ///         The Poseidon contract's bytecode cannot be deployed with `new`, so e2e/run.mjs deploys it first and passes
@@ -47,6 +48,8 @@ contract DeployLocal is ClaimList {
             IZKOracle(address(new DevLiveOracle(2e18))), ITreasury(address(new MockTreasury())), 4
         );
 
+        OptionsMarket options = new OptionsMarket(joinSplit, hasher);
+
         t0.mint(msg.sender, 1_000_000e18);
         t1.mint(msg.sender, 2_000_000e18);
         t0.approve(address(pool), type(uint256).max);
@@ -61,5 +64,6 @@ contract DeployLocal is ClaimList {
         console2.log("ADDR_TOKEN0", address(t0));
         console2.log("ADDR_TOKEN1", address(t1));
         console2.log("ADDR_BERRY", address(berry));
+        console2.log("ADDR_OPTIONS", address(options));
     }
 }

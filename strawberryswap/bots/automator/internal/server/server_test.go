@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/hpke"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +11,7 @@ import (
 	"testing"
 
 	"strawberryswap/automator/internal/intent"
+	"strawberryswap/automator/internal/ohttp"
 	"strawberryswap/automator/internal/service"
 )
 
@@ -66,7 +69,7 @@ func TestIntentEndpoint(t *testing.T) {
 		{"internal error is not echoed", errors.New("db password is hunter2"), "application/json", good, 500},
 	}
 	for _, c := range cases {
-		rec := do(New(&fakeBackend{err: c.err}, 4), "POST", "/v1/intents", c.ct, c.body)
+		rec := do(api(&fakeBackend{err: c.err}, 4), "POST", "/v1/intents", c.ct, c.body)
 		if rec.Code != c.status {
 			t.Errorf("%s: status %d, want %d", c.name, rec.Code, c.status)
 		}
@@ -76,8 +79,8 @@ func TestIntentEndpoint(t *testing.T) {
 	}
 }
 
-func TestStatusInfoHealth(t *testing.T) {
-	h := New(&fakeBackend{}, 4)
+func TestStatusInfo(t *testing.T) {
+	h := api(&fakeBackend{}, 4)
 	if r := do(h, "GET", "/v1/intents/r1", "", ""); r.Code != 200 || !strings.Contains(r.Body.String(), "queued") {
 		t.Fatal("status")
 	}
@@ -87,18 +90,59 @@ func TestStatusInfoHealth(t *testing.T) {
 	if r := do(h, "GET", "/v1/info", "", ""); r.Code != 200 {
 		t.Fatal("info")
 	}
-	if r := do(h, "GET", "/healthz", "", ""); r.Code != 204 {
-		t.Fatal("health")
-	}
 	if r := do(h, "GET", "/v1/intents", "", ""); r.Code != 405 && r.Code != 404 {
 		t.Fatalf("GET on the submit path must not succeed (%d)", r.Code)
+	}
+}
+
+func gateway(t *testing.T) *ohttp.Gateway {
+	t.Helper()
+	gw, err := ohttp.ParseKey(strings.Repeat("11", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gw
+}
+
+// Seals a binary HTTP request with nothing but the published key configuration, as a wallet does.
+func seal(t *testing.T, keyConfig []byte, message string) string {
+	t.Helper()
+	pub, err := hpke.DHKEM(ecdh.P256()).NewPublicKey(keyConfig[3 : 3+65])
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := string(keyConfig[:3]) + string(keyConfig[len(keyConfig)-4:])
+	sealed, err := hpke.Seal(pub, hpke.HKDFSHA256(), hpke.AES128GCM(), []byte("message/bhttp request\x00"+header), []byte(message))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return header + string(sealed)
+}
+
+func TestOnlySealedRequestsAreServed(t *testing.T) {
+	gw := gateway(t)
+	h := New(&fakeBackend{}, gw, 4)
+	for _, clear := range [][3]string{{"POST", "/v1/intents", good}, {"GET", "/v1/intents/r1", ""}, {"POST", "/v1/relay", `{}`}, {"GET", "/v1/info", ""}} {
+		if r := do(h, clear[0], clear[1], "application/json", clear[2]); r.Code != http.StatusNotFound {
+			t.Errorf("%s %s in the clear: %d, want 404", clear[0], clear[1], r.Code)
+		}
+	}
+	if r := do(h, "POST", "/v1/ohttp", "application/json", good); r.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("a clear intent on the sealed path: %d", r.Code)
+	}
+	r := do(h, "POST", "/v1/ohttp", ohttp.RequestType, seal(t, gw.KeyConfig(), "\x00\x03GET\x05https\x00\x08/v1/info"))
+	if r.Code != http.StatusOK || r.Header().Get("Content-Type") != ohttp.ResponseType || strings.Contains(r.Body.String(), "batchSize") {
+		t.Errorf("a sealed request: %d %s", r.Code, r.Header())
+	}
+	if r := do(h, "GET", "/healthz", "", ""); r.Code != http.StatusNoContent {
+		t.Errorf("health: %d", r.Code)
 	}
 }
 
 func TestConcurrencyLimiterShedsLoad(t *testing.T) {
 	block := make(chan struct{})
 	entered := make(chan struct{}, 4)
-	h := New(blockingBackend{block, entered}, 1)
+	h := api(blockingBackend{block, entered}, 1)
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- do(h, "POST", "/v1/intents", "application/json", good) }()
 	<-entered // first request holds the only slot
@@ -125,8 +169,8 @@ func (b blockingBackend) Relay(context.Context, *service.RelayRequest) (string, 
 }
 
 func TestCORSPreflightAndHeadersWithoutCredentials(t *testing.T) {
-	h := New(&fakeBackend{}, 4)
-	pre := do(h, "OPTIONS", "/v1/intents", "", "")
+	h := New(&fakeBackend{}, gateway(t), 4)
+	pre := do(h, "OPTIONS", "/v1/ohttp", "", "")
 	if pre.Code != 204 {
 		t.Fatalf("preflight status %d", pre.Code)
 	}
@@ -135,7 +179,7 @@ func TestCORSPreflightAndHeadersWithoutCredentials(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}
 	}
-	post := do(h, "POST", "/v1/intents", "application/json", good)
+	post := do(h, "POST", "/v1/ohttp", ohttp.RequestType, "not sealed")
 	if post.Header().Get("Access-Control-Allow-Origin") != "*" {
 		t.Error("actual responses must carry the CORS header too")
 	}

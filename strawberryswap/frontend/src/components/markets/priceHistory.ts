@@ -5,6 +5,7 @@ import { parseAbiItem, type Address } from "viem";
 import { darkPoolAbi } from "@/lib/abi";
 import { publicClient } from "@/lib/clients";
 import { config } from "@/lib/config";
+import { scanLogs } from "@/lib/logs";
 import { useApp } from "@/components/AppState";
 
 /** One observation of the pool's spot price (token1 per token0) at a unix time in seconds. */
@@ -47,13 +48,9 @@ async function loadHistory(pool: Address): Promise<{ points: PricePoint[]; statu
   const windowStart = head > WINDOW_BLOCKS ? head - WINDOW_BLOCKS : 0n;
   const from = windowStart > config.deployBlock ? windowStart : config.deployBlock;
   const blocks = new Set<bigint>();
-  for (let hi = head; blocks.size < MAX_EVENTS; ) {
-    const lo = hi - config.logChunk + 1n > from ? hi - config.logChunk + 1n : from;
-    const logs = await publicClient.getLogs({ address: pool, event: SYNC, fromBlock: lo, toBlock: hi });
+  await scanLogs(pool, SYNC, from, head, (logs) => {
     for (const l of logs) if (l.blockNumber !== null) blocks.add(l.blockNumber);
-    if (lo <= from) break;
-    hi = lo - 1n;
-  }
+  });
   const picked = [...blocks].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(-MAX_EVENTS);
   const first = picked.at(0);
   if (first !== undefined && first > from) picked.unshift(from); // where the price stood when the window opens

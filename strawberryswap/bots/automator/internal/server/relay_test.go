@@ -10,7 +10,7 @@ import (
 )
 
 func TestRelayEndpoint(t *testing.T) {
-	ok := New(&fakeBackend{}, 4)
+	ok := api(&fakeBackend{}, 4)
 	if r := do(ok, "POST", "/v1/relay", "application/json", `{"kind":"transfer"}`); r.Code != http.StatusAccepted || !strings.Contains(r.Body.String(), "0xabc") {
 		t.Fatalf("ok: %d %s", r.Code, r.Body.String())
 	}
@@ -32,7 +32,7 @@ func TestRelayEndpoint(t *testing.T) {
 		{service.ErrNullifierSpent, http.StatusConflict},
 		{errors.New("boom"), http.StatusInternalServerError},
 	} {
-		if r := do(New(&fakeBackend{err: tc.err}, 4), "POST", "/v1/relay", "application/json", `{}`); r.Code != tc.code {
+		if r := do(api(&fakeBackend{err: tc.err}, 4), "POST", "/v1/relay", "application/json", `{}`); r.Code != tc.code {
 			t.Fatalf("%v: got %d want %d", tc.err, r.Code, tc.code)
 		}
 	}

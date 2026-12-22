@@ -133,6 +133,16 @@ test("withdraw binds the recipient and reserves the note; spent notes cannot be 
   assert.equal(eng.state().notes[0]?.spent, true);
 });
 
+test("a BERRY note (asset 2) pays for no swap and is withdrawn as BERRY", async () => {
+  const { eng, prover } = await funded(100n * U, 2n);
+  const note = eng.state().notes[0];
+  assert.deepEqual([note?.assetId, note?.value], [2n, 100n * U]);
+  for (const dir of [0, 1] as const) await assert.rejects(eng.proveIntent({ dir, amount: 1n, minOut: 0n, deadline: 1_900_000_000n }), /no single shielded note/);
+  const w = await eng.proveWithdraw({ commitment: note!.commitment, recipient: ALICE });
+  assert.deepEqual([w.assetId, w.amount], [2n, 100n * U]);
+  assert.deepEqual(prover.calls.map((c) => (c as { pub: bigint[] }).pub[8]), [2n, 2n], "both proofs are for asset 2");
+});
+
 test("lock() forgets everything", async () => {
   const { eng } = await funded();
   eng.lock();

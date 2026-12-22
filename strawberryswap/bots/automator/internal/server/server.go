@@ -1,5 +1,6 @@
 // Package server exposes the Automator's intake API. It is deliberately tiny and stateless-looking: no accounts,
-// no cookies, no per-client state, and — because it is only ever reached through an onion service — no client address.
+// no cookies, no per-client state and no client address (package privacy), and it takes sealed requests only, so that
+// what stands in front of it cannot read them (package ohttp).
 package server
 
 import (
@@ -10,6 +11,7 @@ import (
 	"net/http"
 
 	"strawberryswap/automator/internal/intent"
+	"strawberryswap/automator/internal/ohttp"
 	"strawberryswap/automator/internal/service"
 )
 
@@ -23,9 +25,18 @@ type Backend interface {
 	Relay(context.Context, *service.RelayRequest) (string, error)
 }
 
-// New returns the API handler. `maxInflight` bounds concurrent requests (the only abuse control that does not need
-// to know who the caller is); excess requests get 503 immediately.
-func New(b Backend, maxInflight int) http.Handler {
+// New returns the public handler: the API at one path, sealed to `gw`'s key, and a health check. A client that sends an
+// intent in the clear finds nothing here, so an old or misconfigured one stops instead of leaking.
+func New(b Backend, gw *ohttp.Gateway, maxInflight int) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/ohttp", gw.Handler(api(b, maxInflight)))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	return cors(mux)
+}
+
+// api serves the opened requests. `maxInflight` bounds concurrent submissions (the only abuse control that does not
+// need to know who the caller is); excess ones get 503 immediately.
+func api(b Backend, maxInflight int) http.Handler {
 	sem := make(chan struct{}, maxInflight)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/intents", func(w http.ResponseWriter, r *http.Request) {
@@ -109,8 +120,7 @@ func New(b Backend, maxInflight int) http.Handler {
 		}
 	})
 	mux.HandleFunc("GET /v1/info", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, b.Info()) })
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	return cors(mux)
+	return mux
 }
 
 // cors lets the static frontend (served from any origin: an IPFS gateway, an ENS name, localhost) call this API from
@@ -126,7 +136,7 @@ func cors(next http.Handler) http.Handler {
 		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		h.Set("Access-Control-Allow-Headers", "Content-Type")
 		h.Set("Access-Control-Max-Age", "600")
-		if r.Method == http.MethodOptions { // preflight for the JSON POST
+		if r.Method == http.MethodOptions { // preflight for the sealed POST
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

@@ -1,6 +1,7 @@
 // Command automator is the StrawberrySwap batch relayer.
 //
-//	automator serve          run the node (intake API on loopback/unix socket, epoch loop, Tor egress)
+//	automator serve          run the node (sealed intake API on loopback/unix socket, epoch loop, Tor egress)
+//	automator pubkey         print the public half of AUTOMATOR_OHTTP_KEY, which the site is built with
 //	automator batch-witness  build a batch + circuit witness from a state file (used by CI and fixtures)
 //	automator prove          prove a batch-witness output with the configured prover (same code path as `serve`)
 //	automator version
@@ -9,6 +10,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -25,6 +27,7 @@ import (
 	"strawberryswap/automator/internal/chain"
 	"strawberryswap/automator/internal/intent"
 	"strawberryswap/automator/internal/notetree"
+	"strawberryswap/automator/internal/ohttp"
 	"strawberryswap/automator/internal/privacy"
 	"strawberryswap/automator/internal/prover"
 	"strawberryswap/automator/internal/server"
@@ -41,6 +44,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = serve(os.Args[2:])
+	case "pubkey":
+		err = pubkey()
 	case "batch-witness":
 		err = batchWitness(os.Args[2:])
 	case "prove":
@@ -57,7 +62,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: automator serve|batch-witness|version  (use -h on a subcommand)")
+	fmt.Fprintln(os.Stderr, "usage: automator serve|pubkey|batch-witness|prove|version  (use -h on a subcommand)")
 	os.Exit(2)
 }
 
@@ -113,6 +118,11 @@ func serve(args []string) error {
 	}
 	if t := os.Getenv("AUTOMATOR_SIGNER_TOKEN"); t != "" {
 		c.SignerToken = t
+	}
+
+	gw, err := intakeKey()
+	if err != nil {
+		return err
 	}
 
 	log := privacy.NewLogger(os.Stderr, slog.LevelInfo)
@@ -197,7 +207,7 @@ func serve(args []string) error {
 		StateFile: c.StateFile, StateKey: stateKey,
 	}, rpc, prv, log)
 
-	srv := privacy.NewServer(server.New(svc, 64), log)
+	srv := privacy.NewServer(server.New(svc, gw, 64), log)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go svc.Run(ctx)
@@ -212,6 +222,25 @@ func serve(args []string) error {
 		return err
 	}
 	return nil // intents live in memory only and vanish here by design
+}
+
+// intakeKey reads the key wallets seal their requests to. There is no default: a relay with a key of its own making would
+// refuse every wallet built for the operator's.
+func intakeKey() (*ohttp.Gateway, error) {
+	gw, err := ohttp.ParseKey(os.Getenv("AUTOMATOR_OHTTP_KEY"))
+	if err != nil {
+		return nil, fmt.Errorf("AUTOMATOR_OHTTP_KEY: %w", err)
+	}
+	return gw, nil
+}
+
+func pubkey() error {
+	gw, err := intakeKey()
+	if err != nil {
+		return err
+	}
+	fmt.Println(hex.EncodeToString(gw.KeyConfig()))
+	return nil
 }
 
 func orDefaultU64(v, d uint64) uint64 {

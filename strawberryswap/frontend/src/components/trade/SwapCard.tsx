@@ -155,7 +155,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
   else if (swapper.busy) cta = { label: t("swap.ctaProving"), disabled: true };
   else if (!swapAmt) cta = { label: t("common.enterAmount"), disabled: true };
   else if (swapAmt > balances[dir]) cta = { label: t("swap.ctaInsufficient", { sym: sym(dir) }), disabled: true };
-  else if (!config.automatorUrl) cta = { label: t("swap.ctaNoRelay"), disabled: true };
+  else if (!config.relay) cta = { label: t(config.relayKeyMissing ? "swap.ctaRelayKeyMissing" : "swap.ctaNoRelay"), disabled: true };
   else if (orderType === "limit") {
     if (!limitOut || limitOut <= 0n) cta = { label: t("swap.invalidLimitPrice"), disabled: true };
     else {
@@ -223,6 +223,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
         </div>
       </header>
       <p className="mb-4 px-1 text-sm text-lavender">{orderTypes.find((o) => o.value === orderType)?.subtitle}</p>
+      {config.relayKeyMissing ? <Notice tone="warn" className="mb-4">{t("swap.relayKeyMissing")}</Notice> : null}
 
       {orderType === "swap" && settingsPanel.mounted ? (
         <div id="swap-settings" data-state={settingsPanel.state} className="reveal card-inset mb-4 space-y-3">

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, stdError} from "forge-std/Test.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
 import {NoteTree} from "../src/privacy/NoteTree.sol";
 import {Berrycoin} from "../src/tokens/Berrycoin.sol";
@@ -96,6 +96,27 @@ contract DarkPoolRelayAndBerryTest is Test {
         js = _js(); jsV.set(0, amount, _wExt(2, bob, rel, fee, js), 2);
         vm.prank(rel); pool.withdrawNoteRelayed(2, amount, bob, rel, fee, js);
         assertEq(berry.balanceOf(bob), amount - fee); assertEq(berry.balanceOf(rel), fee); assertEq(pool.custody2(), 0);
+    }
+    /// Were the proof system broken (this verifier accepts anything), the three calls that pay tokens out of notes would
+    /// still pay no more than the notes hold: not the liquidity providers' reserves, nor what somebody sent to the pool.
+    function testFuzz_aForgedProofPaysNoMoreThanTheNotesHold(uint256 id, uint256 held, uint256 extra, uint256 way) public {
+        id = bound(id, 0, 2); held = bound(held, 1, 50e18); extra = bound(extra, 1, 50e18); way = bound(way, 0, 2);
+        IERC20Min token = [IERC20Min(address(t0)), IERC20Min(address(t1)), IERC20Min(address(berry))][id];
+        NoteTree.JoinSplit memory js = _js();
+        vm.startPrank(alice);
+        pool.addLiquidity(50e18, 50e18, alice);
+        berry.transfer(address(pool), 50e18);
+        pool.depositNote(id, held, js);
+        vm.stopPrank();
+        js = _js();
+        assertGe(token.balanceOf(address(pool)), held + extra, "the pool does have the tokens");
+        vm.expectRevert(stdError.arithmeticError);
+        vm.prank(rel);
+        if (way == 0) pool.withdrawNote(id, held + extra, bob, js);
+        else if (way == 1) pool.withdrawNoteRelayed(id, held + extra, bob, rel, 0, js);
+        else pool.transferNoteRelayed(id, rel, held + extra, js);
+        pool.withdrawNote(id, held, bob, js);
+        assertEq(token.balanceOf(bob), held);
     }
     function test_constructorRejectsBadToken2() public {
         MockOracle o = new MockOracle(); MockTreasury tr = new MockTreasury();

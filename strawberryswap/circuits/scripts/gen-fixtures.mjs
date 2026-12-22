@@ -1,13 +1,16 @@
 // Generates the Foundry fixtures: REAL Groth16 proofs + verifiers (dev key) + the Poseidon contract bytecode.
 //   contracts/test/fixtures/PoseidonT3Code.sol        circomlibjs Poseidon(2) EVM bytecode
 //   contracts/test/fixtures/*Groth16Verifier.dev.sol  snarkjs verifiers for the DEV keys (testnet only, never mainnet)
-//   contracts/test/fixtures/Fixtures.sol              proofs for: shield -> transferZK -> unshield, oracle attestation
-// Everything is deterministic (fixed seeds) so regenerated fixtures diff cleanly.
+//   contracts/test/fixtures/Fixtures.sol              a proof for each note entry point of DarkPool, in BERRY, and an
+//                                                     oracle attestation
+// Keys: a fresh setup's (build/, from setup-dev.mjs), whose verifiers are then written too; without one, the committed dev
+// keys, which the committed verifiers match. Everything but the proofs' own randomness is deterministic (fixed seeds), so
+// regenerated fixtures diff cleanly.
 import * as snarkjs from "snarkjs";
 import { poseidonContract } from "circomlibjs";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { keccak256, toBytes, getAddress } from "viem";
-import { init, Tree, makeNote, dummyNote, buildInput, extDataHash, stringify, FIELD } from "../test/lib.mjs";
+import { init, Tree, makeNote, buildInput, extDataHash, extDataHashNoAddr, extDataHashRelayed, stringify, FIELD } from "../test/lib.mjs";
 
 const OUT = "../contracts/test/fixtures";
 mkdirSync(OUT, { recursive: true });
@@ -16,8 +19,19 @@ const det = (label) => BigInt(keccak256(toBytes(label))) % FIELD; // determinist
 const hex32 = (x) => "0x" + BigInt(x).toString(16).padStart(64, "0");
 const ALICE = getAddress("0x00000000000000000000000000000000000a11ce");
 const RECIPIENT = getAddress("0x0000000000000000000000000000000000000b0b");
-const ZERO_ADDR = "0x0000000000000000000000000000000000000000";
+const RELAYER = getAddress("0x0000000000000000000000000000000000000fee");
+// The relayed calls' proofs name the chain and the pool they are for: the test puts its DarkPool there.
+const CHAIN_ID = 31337n, POOL = getAddress("0x00000000000000000000000000000000da4c0001");
+const BERRY = 2n; // DarkPool's asset id of token2
 const UNIT = 10n ** 18n;
+
+const keys = (name, committed) => {
+  const fresh = `build/${name}/${name}`;
+  return existsSync(`${fresh}.zkey`)
+    ? { wasm: `build/${name}/${name}_js/${name}.wasm`, zkey: `${fresh}.zkey`, vkey: `${fresh}.vkey.json`, verifier: `${fresh}.Verifier.sol` }
+    : { wasm: `${committed}/${name}.wasm`, zkey: `${committed}/${name}.zkey`, vkey: `${committed}/${name}.vkey.json` };
+};
+const JOINSPLIT = keys("joinsplit", "../frontend/public/zk"), ORACLE = keys("zkdeco_oracle", "../oracle/zk");
 
 // ---------------------------------------------------------------- Poseidon bytecode
 writeFileSync(`${OUT}/PoseidonT3Code.sol`, `// SPDX-License-Identifier: MIT
@@ -32,19 +46,17 @@ library PoseidonT3Code {
 // ---------------------------------------------------------------- verifiers (rename, add DEV banner)
 // The banner also stands at the head of BatchSwapGroth16Verifier.dev.sol (gen-batch-fixtures.mjs): keep both in step.
 const DEV_BANNER = `// ⚠ DEV-ONLY VERIFICATION KEY — generated from a single-party local setup (scripts/setup-dev.mjs).\n// Anyone holding that setup's toxic waste can forge proofs. TESTNET ONLY: deployed solely by\n// contracts/script/DeployTestnet.s.sol (Arbitrum Sepolia, chain 421614, or anvil), whose on-chain\n// TestnetDisclosure names it. NEVER deploy to mainnet or anywhere value is at stake.\n`;
-for (const [name, cls] of [["joinsplit", "JoinSplitGroth16Verifier"], ["zkdeco_oracle", "OracleGroth16Verifier"]]) {
-  let src = readFileSync(`build/${name}/${name}.Verifier.sol`, "utf8").replace(/contract Groth16Verifier/, `contract ${cls}`);
+for (const [{ verifier }, cls] of [[JOINSPLIT, "JoinSplitGroth16Verifier"], [ORACLE, "OracleGroth16Verifier"]]) {
+  if (!verifier) continue;
+  let src = readFileSync(verifier, "utf8").replace(/contract Groth16Verifier/, `contract ${cls}`);
   src = DEV_BANNER + src;
   writeFileSync(`${OUT}/${cls}.dev.sol`, src);
 }
 
 // ---------------------------------------------------------------- proving helpers
-const JS_WASM = "build/joinsplit/joinsplit_js/joinsplit.wasm", JS_ZKEY = "build/joinsplit/joinsplit.zkey";
-const vkJS = JSON.parse(readFileSync("build/joinsplit/joinsplit.vkey.json", "utf8"));
-
-async function prove(input, wasm, zkey, vkey, expectedPublic) {
+async function prove(input, { wasm, zkey, vkey }, expectedPublic) {
   const { proof, publicSignals } = await snarkjs.groth16.fullProve(stringify(input), wasm, zkey);
-  if (!(await snarkjs.groth16.verify(vkey, publicSignals, proof))) throw new Error("local verification failed");
+  if (!(await snarkjs.groth16.verify(JSON.parse(readFileSync(vkey, "utf8")), publicSignals, proof))) throw new Error("local verification failed");
   if (publicSignals.length !== expectedPublic.length || publicSignals.some((s, i) => BigInt(s) !== BigInt(expectedPublic[i])))
     throw new Error(`public signal order mismatch:\n got ${publicSignals}\n exp ${expectedPublic}`);
   const cd = JSON.parse(`[${await snarkjs.groth16.exportSolidityCallData(proof, publicSignals)}]`);
@@ -53,35 +65,49 @@ async function prove(input, wasm, zkey, vkey, expectedPublic) {
   return "0x" + words.join(""); // == abi.encode(uint256[2], uint256[2][2], uint256[2])
 }
 
-// ---------------------------------------------------------------- JoinSplit: shield -> transferZK -> unshield
+// ---------------------------------------------------------------- JoinSplit: DarkPool's five note entry points, in order
 const tree = new Tree(h);
 const alice = { priv: det("alice.priv") }, bob = { priv: det("bob.priv") };
-const note = (label, owner, value) => makeNote(h, { value, privKey: owner.priv, blinding: det(label) });
+const note = (label, owner, value) => makeNote(h, { assetId: BERRY, value, privKey: owner.priv, blinding: det(label) });
 // dummy notes need a deterministic key too
-const dummy = (label) => makeNote(h, { value: 0n, privKey: det(label + ".k"), blinding: det(label + ".b") });
+const dummy = (label) => makeNote(h, { assetId: BERRY, value: 0n, privKey: det(label + ".k"), blinding: det(label + ".b") });
 const enc = (n) => "0x" + n.toString(16).padStart(4, "0");
 
 const fx = {};
-async function step(name, { caller, ins, outs, publicIn = 0n, publicOut = 0n, encs }) {
-  const ext = extDataHash(getAddress(caller), encs[0], encs[1]);
-  const input = buildInput(h, tree, { ins, outs, publicIn, publicOut, ext });
-  const pub = [input.root, ...input.nullifier, ...input.commitment, publicIn, publicOut, ext, 0n];
-  const proof = await prove(input, JS_WASM, JS_ZKEY, vkJS, pub);
+async function step(name, { ins, outs, publicIn = 0n, publicOut = 0n, encs, ext }) {
+  // A one-note spend pairs its input with a zero-value note, which needs a deterministic key as well.
+  const inputs = ins.map((i, k) => i ?? { note: dummy(`${name}.in${k}`) });
+  const input = buildInput(h, tree, { assetId: BERRY, ins: inputs, outs, publicIn, publicOut, ext });
+  const pub = [input.root, ...input.nullifier, ...input.commitment, publicIn, publicOut, ext, BERRY];
+  const proof = await prove(input, JOINSPLIT, pub);
   fx[name] = { proof, root: input.root, n0: input.nullifier[0], n1: input.nullifier[1], c0: input.commitment[0], c1: input.commitment[1], enc0: encs[0], enc1: encs[1], publicIn, publicOut };
   outs.forEach((o) => tree.insert(o.commitment)); // the contract inserts commitments[0], then [1]
   console.log(`  proved ${name}`);
 }
+const relayed = { chainId: CHAIN_ID, pool: POOL, assetId: BERRY, relayer: RELAYER, fee: UNIT };
 
+// depositNote: Alice puts in 100.
 const A = note("A", alice, 100n * UNIT);
-const D1 = dummy("D1");
-await step("shield", { caller: ALICE, ins: [null, null], outs: [A, D1], publicIn: 100n * UNIT, encs: [enc(0x1111), enc(0x2222)] });
+let encs = [enc(0x1111), enc(0x2222)];
+await step("deposit", { ins: [null, null], outs: [A, dummy("D1")], publicIn: 100n * UNIT, encs, ext: extDataHash(ALICE, ...encs) });
+// transferNote: she sends Bob 60 and keeps 40.
 const B = note("B", bob, 60n * UNIT), C = note("C", alice, 40n * UNIT);
-await step("transfer", { caller: ZERO_ADDR, ins: [{ note: A, index: 0 }, null], outs: [B, C], encs: [enc(0x3333), enc(0x4444)] });
-await step("unshield", { caller: RECIPIENT, ins: [{ note: B, index: 2 }, null], outs: [dummy("D2"), dummy("D3")], publicOut: 60n * UNIT, encs: [enc(0x5555), enc(0x6666)] });
+encs = [enc(0x3333), enc(0x4444)];
+await step("transfer", { ins: [{ note: A, index: 0 }, null], outs: [B, C], encs, ext: extDataHashNoAddr(...encs) });
+// transferNoteRelayed: 30 more to Bob, sent by a relayer that earns 1; she keeps 9.
+const D = note("D", bob, 30n * UNIT), E = note("E", alice, 9n * UNIT);
+encs = [enc(0x5555), enc(0x6666)];
+await step("transferRelayed", { ins: [{ note: C, index: 3 }, null], outs: [D, E], publicOut: relayed.fee, encs, ext: extDataHashRelayed(relayed, ...encs) });
+// withdrawNote: Bob takes out 50 of his 60.
+const F = note("F", bob, 10n * UNIT);
+encs = [enc(0x7777), enc(0x8888)];
+await step("withdraw", { ins: [{ note: B, index: 2 }, null], outs: [F, dummy("D2")], publicOut: 50n * UNIT, encs, ext: extDataHash(RECIPIENT, ...encs) });
+// withdrawNoteRelayed: he joins his 30 and his 10 to take out 35, of which the relayer earns 1; he keeps 5.
+const G = note("G", bob, 5n * UNIT);
+encs = [enc(0x9999), enc(0xaaaa)];
+await step("withdrawRelayed", { ins: [{ note: D, index: 4 }, { note: F, index: 6 }], outs: [G, dummy("D3")], publicOut: 35n * UNIT, encs, ext: extDataHashRelayed({ ...relayed, recipient: RECIPIENT }, ...encs) });
 
 // ---------------------------------------------------------------- zk-DECO oracle attestation
-const ORC_WASM = "build/zkdeco_oracle/zkdeco_oracle_js/zkdeco_oracle.wasm", ORC_ZKEY = "build/zkdeco_oracle/zkdeco_oracle.zkey";
-const vkOrc = JSON.parse(readFileSync("build/zkdeco_oracle/zkdeco_oracle.vkey.json", "utf8"));
 const BODY = '{"symbol":"XAUUSD","price":2345.678912,"ts":1767225600}';
 const body = [...Buffer.from(BODY, "latin1")]; while (body.length < 96) body.push(0);
 const pack = (arr) => arr.reduce((a, b, i) => a + (BigInt(b) << BigInt(8 * i)), 0n);
@@ -93,7 +119,7 @@ const oin = {
   body, symbol: sym, salt, offSymKey: BODY.indexOf('"symbol":"'), offPriceKey: BODY.indexOf('"price":'), offTsKey: BODY.indexOf('"ts":'),
   intLen: 4, fracLen: 6,
 };
-const oproof = await prove(oin, ORC_WASM, ORC_ZKEY, vkOrc, [oin.providerId, oin.queryCommitment, oin.price, oin.observedAt, oin.bodyCommitment]);
+const oproof = await prove(oin, ORACLE, [oin.providerId, oin.queryCommitment, oin.price, oin.observedAt, oin.bodyCommitment]);
 console.log("  proved oracle attestation");
 
 // ---------------------------------------------------------------- Fixtures.sol
@@ -118,14 +144,18 @@ pragma solidity ^0.8.24;
 library Fixtures {
     address internal constant ALICE = ${ALICE};
     address internal constant RECIPIENT = ${RECIPIENT};
+    address internal constant RELAYER = ${RELAYER};
+    uint256 internal constant RELAYER_FEE = ${relayed.fee};
+    // the pool and the chain that the relayed calls' proofs are for
+    address internal constant POOL = ${POOL};
+    uint256 internal constant CHAIN_ID = ${CHAIN_ID};
 
+    /// \`amount\` is what the proof makes public: paid in by a deposit, paid out (relayer's fee included) by the others.
     struct Case {
         bytes proof; bytes32 root; bytes32 n0; bytes32 n1; bytes32 c0; bytes32 c1; bytes enc0; bytes enc1; uint256 amount;
     }
 
-${caseSol("shield", fx.shield)}
-${caseSol("transfer", fx.transfer)}
-${caseSol("unshield", fx.unshield)}
+${Object.entries(fx).map(([name, c]) => caseSol(name, c)).join("\n")}
     // ---- zk-DECO oracle attestation for body: ${BODY}
     bytes32 internal constant ORACLE_PROVIDER_ID = ${hex32(oin.providerId)};
     bytes32 internal constant ORACLE_QUERY_COMMITMENT = ${hex32(oin.queryCommitment)};

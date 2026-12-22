@@ -152,7 +152,7 @@ Each service runs under systemd as its own user. The table names the manifest ad
 | `notary` | notary KMS key | `--provider-id <PROVIDER_ID>` |
 | `relayer` | none: its vault signs | `--feed <feed> --salt-file /etc/strawberryswap/relayer.salt --vault-socket …` |
 | `hft-engine` | none: its vault signs | `--rpc-url http://127.0.0.1:8547` (the failover proxy), `--feed <feed> --executor <executor> --chain-id 421614 --target-token0 20 --calibration /etc/strawberryswap/calibration.json --json --metrics-every 10 --log-txs` |
-| `automator` | none: its vault signs | `pool`, `vaultSocket`; proving keys from `bots/automator/zk/` |
+| `automator` | none: its vault signs. `AUTOMATOR_OHTTP_KEY` is what wallets seal their requests to (`bots/automator/deploy/README.md`) | `pool`, `vaultSocket`; proving keys from `bots/automator/zk/` |
 | `rpc_failover.py` | none (the provider URLs, mode 0600) | `--upstreams /etc/strawberryswap/rpc-upstreams --drills` |
 
 The batch proving key the automator uses is committed with its checksums, `bots/automator/zk/`. It matches the
@@ -162,7 +162,8 @@ deployed batch verifier.
 
 ```bash
 cd frontend
-node scripts/env-from-manifest.mjs ../contracts/deployments/421614.json --out .env.production.local
+node scripts/env-from-manifest.mjs ../contracts/deployments/421614.json --out .env.production.local \
+    --automator-url https://RELAY_HOST --automator-pubkey RELAY_PUBLIC_KEY
 NEXT_BUILD_ID=$(git rev-parse --short=12 HEAD) npm run build && npm run verify:static
 cd .. && ops/release/publish-ipfs.sh --manifest contracts/deployments/421614.json --site frontend/out \
     --version v0.5.0-testnet.1 --record releases/421614-v0.5.0-testnet.1.json
@@ -173,6 +174,8 @@ cd .. && ops/release/publish-ipfs.sh --manifest contracts/deployments/421614.jso
   * Arbitrum's public RPC (it ships in the bundle, so it must never be a URL with a key);
   * the pool;
   * the deployment block;
+  * the relay's URL and the public key its requests are sealed to, which `automator pubkey` prints on the relay (without
+    the two flags the site keeps private orders off);
   * the explorer;
   * the disclosure;
   * the faucets.

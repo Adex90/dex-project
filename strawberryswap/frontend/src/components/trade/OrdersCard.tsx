@@ -1,6 +1,7 @@
 "use client";
 
 import type { AutomatorIntentState } from "@/lib/automator";
+import { config } from "@/lib/config";
 import { mmss, nextCutoff, utcClock } from "@/lib/cutoff";
 import { fmt } from "@/lib/format";
 import type { IntentState, IntentView, OwnedNoteView } from "@/zk/engine";
@@ -152,7 +153,7 @@ export function OrdersCard({ className = "" }: { className?: string }) {
         subtitle={t("orders.subtitle")}
         right={
           intents.length > 0 ? (
-            <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" disabled={!canAct} onClick={() => void swapper.resubmit()}>
+            <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" disabled={!canAct || !config.relay} onClick={() => void swapper.resubmit()}>
               {t("orders.resubmit")}
             </button>
           ) : null

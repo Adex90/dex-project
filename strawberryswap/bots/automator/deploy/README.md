@@ -8,8 +8,9 @@
 | G3 | **Logs cannot leak** IPs / onion names / intent data, and timestamps are coarse | `privacy.NewLogger` (banned keys, pattern scrub, 15-min time truncation); `net/http` error log routed through it |
 | G4 | **Outbound** chain-RPC and signer traffic goes through Tor with per-destination circuits; no fallback path | `privacy.TorTransport` (`socks5h`, isolation ids); startup `CheckSOCKS`; systemd `IPAddressDeny=any` except loopback |
 | G5 | Intents live **in RAM only**; no core dumps / ptrace; witness scratch files on tmpfs and deleted | `privacy.Harden`, `LimitCORE=0`, prover `os.RemoveAll` |
+| G6 | What stands in front of the node (a reverse proxy, a CDN) **cannot read** a request or an answer, nor tell an order from a status poll by its size | `internal/ohttp`: Oblivious HTTP (RFC 9458), 1 KiB blocks, no clear-text route; wallets carry the public key in their build |
 
-Each is a tested property, not a recommendation (`go test ./internal/privacy/`).
+Each is a tested property, not a recommendation (`go test ./internal/privacy/ ./internal/ohttp/ ./internal/server/`).
 
 ## Install (Debian/Ubuntu sketch)
 ```bash
@@ -18,10 +19,16 @@ usermod -aG automator debian-tor                       # lets Tor connect to the
 install -m0755 automator /usr/local/bin/automator
 install -d -m0750 -o root -g automator /etc/automator && cp config.example.json /etc/automator/config.json
 install -m0600 /dev/null /etc/automator/secrets.env    # AUTOMATOR_SIGNER_TOKEN=…
+echo "AUTOMATOR_OHTTP_KEY=$(openssl rand -hex 32)" >> /etc/automator/secrets.env   # what wallets seal their requests to
 cp deploy/tor/torrc /etc/tor/torrc && cp deploy/systemd/automator.service /etc/systemd/system/
 systemctl restart tor && systemctl enable --now automator
 cat /var/lib/tor/automator/hostname                    # publish this .onion address to wallets
+(set -a; . /etc/automator/secrets.env; automator pubkey)   # the public key: build the site with it
 ```
+The site is built with that address and that public key (`frontend/scripts/env-from-manifest.mjs --automator-url …
+--automator-pubkey …`, or `NEXT_PUBLIC_AUTOMATOR_URL` and `NEXT_PUBLIC_AUTOMATOR_PUBKEY`). To change the key, change it on
+the node, restart, and rebuild the site: until it carries the new one, its orders stop before anything is spent.
+
 The signing key is NOT on this host. Either of two signers holds it:
 
 * **The automator vault (the testnet's).** `vaultSocket` points at `vaults/threshold-signer --role automator`. It runs
@@ -36,6 +43,19 @@ The signing key is NOT on this host. Either of two signers holds it:
 * **`signerUrl`, an MPC/TSS gateway** (ideally broadcasting through a private relay, so batches do not appear in the
   public mempool before inclusion). It is exclusive with `vaultSocket`.
 
+## Behind a CDN or a reverse proxy
+A relay that ordinary browsers reach needs a public HTTPS name, and whoever terminates that TLS sees every connection.
+Forward `POST /v1/ohttp` (with its `Content-Type`) and `GET /healthz`, cache nothing, and that is all it handles:
+
+* it sees 1,112 bytes in and 1,056 out for every request a wallet makes, and can read neither;
+* it cannot swap the relay's key, because the site carries it. If the same CDN also serves the site, whoever controls that
+  account can change the site itself: use a copy from elsewhere (IPFS, a local build) if that matters;
+* it does see the browser's address, when it asks and how often. An order follows its `transferNote`, which the user's
+  account sends in public, by seconds: that timing can tie an address to an account. Tor Browser hides the address.
+
+To check which relay is up: `POST /v1/ohttp` with `Content-Type: message/ohttp-req` and any body gives 400 here (not sealed
+to this key), 404 on a relay older than this protocol.
+
 ## Verify it yourself
 ```bash
 ss -ltnp | grep automator          # → nothing (no TCP listener); only the unix socket exists
@@ -49,6 +69,8 @@ sudo -u automator curl -m 5 https://example.com                          # → f
 * A **global passive adversary** correlating timing between a user's Tor traffic and on-chain batches could narrow an
   anonymity set: keep `intervalSeconds`/`jitterSeconds` large and `minSwaps` ≥ the anonymity set you promise.
 * The Automator **sees intent contents** (it must, to prove them). Choose an operator accordingly, or run your own.
+* The relay's key is long-lived: whoever obtains it can open the requests they recorded before. Changing it (above) limits
+  how far back that goes.
 * On-chain privacy leaks by arithmetic exist regardless of the network layer: the NET flow per asset is public, and a
   batch with one real swap would reveal its size (hence `minSwaps`).
 * The deposit and withdrawal edges (`depositNote`/`withdrawNote`) reveal their amounts and the calling address.

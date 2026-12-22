@@ -41,8 +41,9 @@ for k in ["PROVIDER_ID", "QUERY_COMMITMENT"]:
     if not b32_re.match(vals.get(k, "")):
         errors.append(f"{k}: invalid or missing bytes32")
 
-if not hex64_re.match(vals.get("AUTOMATOR_STATE_KEY", "")):
-    errors.append("AUTOMATOR_STATE_KEY: must be 64 hex chars")
+for k in ["AUTOMATOR_STATE_KEY", "AUTOMATOR_OHTTP_KEY"]:
+    if not hex64_re.match(vals.get(k, "")):
+        errors.append(f"{k}: must be 64 hex chars")
 
 dk = vals.get("DEPLOYER_PRIVATE_KEY", "")
 if not (b32_re.match(dk) or hex64_re.match(dk)):
