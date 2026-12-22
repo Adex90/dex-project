@@ -22,7 +22,7 @@ vulnerabilities:
     paths:
       - usr/local/bin/gosu
     # Go standard library v1.24.6 compiled into gosu 1.19, inside the official
-    # postgres:16.15-alpine image pinned in docker-compose.yml (security.yml scans it).
+    # postgres:16.16-alpine3.24 image pinned in docker-compose.yml (security.yml scans it).
     statement: >-
       gosu is only executed by the image's entrypoint when the container starts as
       root, to drop to the postgres user. docker-compose.yml starts the db container
