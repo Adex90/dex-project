@@ -79,7 +79,7 @@ zeroize = "1"
 # las llaves de STP (y las exportadas de un .p12) derivan la clave con
 # PBKDF2-HMAC-SHA1; las colisiones de SHA-1 no afectan a HMAC ni a PBKDF2, y
 # sha1 ya está en el árbol (WebSocket).
-pkcs8 = { version = "0.10", features = ["encryption", "3des", "sha1-insecure", "pem", "std"] }
+pkcs8 = { version = "0.11", features = ["encryption", "3des", "sha1-insecure", "pem", "std"] }
 
 # Serialización y utilidades
 serde = { version = "1", features = ["derive"] }
