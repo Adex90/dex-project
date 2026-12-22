@@ -111,7 +111,8 @@ async function main() {
   // blob:/data: are in-page (snarkjs spawns helper workers from blobs); only real network requests count
   page.on("request", (r) => { if (/^https?:/.test(r.url())) requests.push({ url: r.url(), method: r.method(), body: r.postData() ?? "" }); });
   page.on("response", (r) => { if (r.status() === 404) log("404:", r.url()); });
-  page.on("pageerror", (e) => log("PAGE ERROR:", e.message));
+  const pageErrors = new Set(); // checked at the end: an uncaught error breaks part of the page without stopping the flow
+  page.on("pageerror", (e) => { pageErrors.add(e.message); log("PAGE ERROR:", e.message); });
   page.on("console", (m) => { if (m.type() === "error") log("console.error:", m.text().slice(0, 200)); });
 
   await page.goto(`${SITE}/trade/`);
@@ -193,6 +194,7 @@ async function main() {
   }
   log(`privacy: ${requests.length} requests to 3 local hosts only; the relay got 1 intent opening (${posts.length} POST${posts.length > 1 ? "s, identical retries" : ""}) with the 7 opening fields; the signature never left the page`);
 
+  assert.deepEqual([...pageErrors], [], "the page threw errors");
   await browser.close();
   log("E2E PASSED");
 }

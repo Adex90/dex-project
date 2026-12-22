@@ -62,7 +62,7 @@ type Lib = typeof import("lightweight-charts");
  * A feed without a contract in this build renders an explicit state instead of a chart.
  */
 export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartFeed; className?: string }) {
-  const { t } = useSettings();
+  const { t, locale } = useSettings();
   const box = useRef<HTMLDivElement>(null);
   const well = useRef<HTMLDivElement>(null);
   const lib = useRef<Lib | undefined>(undefined);
@@ -123,6 +123,9 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
         },
         rightPriceScale: { borderColor: AXIS },
         timeScale: { borderColor: AXIS, timeVisible: true, secondsVisible: false },
+        // Not the library's default, navigator.language: a browser can report something that is not a language tag (CI's
+        // headless Chromium says "en-US@posix"), and then painting the time axis throws. The interface's language is set below.
+        localization: { locale: "en-US" },
       });
       setReady(true);
     });
@@ -136,11 +139,11 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
     };
   }, [live]);
 
-  // The axis and crosshair labels follow the feed's precision.
+  // The axis and crosshair labels follow the interface's language and the feed's precision.
   useEffect(() => {
     if (!ready || !chart.current) return;
-    chart.current.applyOptions({ localization: { priceFormatter: (p: number) => grouped(p, precision) } });
-  }, [ready, precision]);
+    chart.current.applyOptions({ localization: { locale, priceFormatter: (p: number) => grouped(p, precision) } });
+  }, [ready, precision, locale]);
 
   // 2. (re)create the series when the chart type changes
   useEffect(() => {
