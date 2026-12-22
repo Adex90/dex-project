@@ -5,6 +5,10 @@
  * stay: nothing fails, nothing asks for a module that is not there, and the
  * modules' pages lead to the Vault and their routes are not found.
  *
+ * Then the gold price goes stale and then away, under an open drawer: nothing
+ * trades on it and no screen shows a price or a value it cannot stand behind.
+ * The suite moves the price with psql, as smoke.mjs does (PG* and DB).
+ *
  * Needs the stack started and built without them:
  *
  *   MODULOS_PROTOTIPO=false e2e/aml-stack.sh start
@@ -12,6 +16,7 @@
  *
  * Playwright is loaded as in smoke.mjs.
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -97,6 +102,18 @@ async function verifiedClient(page, email, password) {
   return token;
 }
 
+/** Moves the stack's gold price as the owner of its database. */
+function setGoldPrice(assignments) {
+  const env = {
+    ...process.env,
+    PGHOST: process.env.PGHOST ?? "localhost",
+    PGUSER: process.env.PGUSER ?? "synthetic",
+    PGPASSWORD: process.env.PGPASSWORD ?? "synthetic",
+  };
+  const statement = `UPDATE ifpe.precios_oro SET ${assignments} WHERE metal = 'XAU'`;
+  execFileSync("psql", ["-d", process.env.DB ?? "sc_e2e_aml", "-v", "ON_ERROR_STOP=1", "-qc", statement], { env });
+}
+
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -173,6 +190,76 @@ try {
   }
   check(true, "the other pages of Route A open");
   check(problems.length === 0, `no failed call, no console error, no prototype call: ${JSON.stringify(problems)}`);
+
+  // The gold price goes stale, then away. While it is off, a quote answers 503 and nothing else fails.
+  watching = false;
+  const failures = [];
+  page.on("response", (r) => {
+    const quoteRefused = r.status() === 503 && r.url().endsWith("/ifpe/oro/cotizacion");
+    if (r.url().startsWith(API) && r.status() >= 400 && !quoteRefused) failures.push(`${r.status()} ${r.url()}`);
+  });
+  page.on("pageerror", (e) => failures.push(`page: ${e.message}`));
+
+  await visit("/dashboard", page.getByTestId("gold-card"));
+  const card = page.getByTestId("gold-card");
+  const text = (testId) => card.getByTestId(testId).innerText();
+  const disabled = async (...ids) => (await Promise.all(ids.map((id) => page.getByTestId(id).isDisabled()))).every(Boolean);
+  await page.getByTestId("gold-buy").click();
+  await page.getByTestId("gold-amount").fill("500.00");
+  await page.getByTestId("gold-confirm").click();
+  await page.getByRole("dialog").getByText("Gold bought").waitFor();
+  await page.keyboard.press("Escape");
+  await card.getByTestId("gold-value-mxn").filter({ hasNotText: /^(\$0\.00|—)$/ }).waitFor();
+  await page.getByTestId("gold-sell").and(page.locator(":enabled")).waitFor();
+  check(true, "gold bought at a live price");
+
+  // A drawer already open, with a quote and a figure typed, when the price goes stale.
+  await page.getByTestId("gold-buy").click();
+  await page.getByTestId("gold-quote").waitFor();
+  await page.getByTestId("gold-amount").fill("100.00");
+  await page.getByTestId("gold-preview").waitFor();
+  setGoldPrice("fuente = 'ORACULO', precio_en = now() - interval '1 hour'");
+  await page.getByTestId("gold-quote-error").waitFor({ timeout: 45_000 });
+  check(
+    (await count("gold-quote")) + (await count("gold-preview")) === 0 && (await disabled("gold-confirm")),
+    "once a new quote is refused, the open drawer shows no figures and cannot trade",
+  );
+  await page.screenshot({ path: join(OUT, "ruta-a-drawer-stale.png") });
+  await page.keyboard.press("Escape");
+
+  await card.getByTestId("gold-price").filter({ hasText: "Last price" }).waitFor({ timeout: 25_000 });
+  check(
+    (await text("gold-price")).includes("Not for trading") &&
+      (await text("gold-value-usd")) === "—" &&
+      (await disabled("gold-buy", "gold-sell", "gold-pay")) &&
+      (await count("vault-gold-price-note")) === 1,
+    "a stale price is named as the last one, with its time, and nothing trades on it",
+  );
+  await page.screenshot({ path: join(OUT, "ruta-a-vault-stale.png"), fullPage: true });
+
+  // Halted on a simulated price, as a database before the oracle's first price: no price at all.
+  setGoldPrice("fuente = 'SIMULADO', precio_en = now(), operable = false");
+  await card.getByTestId("gold-price").filter({ hasText: "No gold price right now." }).waitFor({ timeout: 25_000 });
+  check(
+    (await text("gold-value-mxn")) === "—" &&
+      (await disabled("gold-buy", "gold-sell", "gold-pay")) &&
+      !(await page.getByTestId("portfolio-analytics").innerText()).includes("mid price"),
+    "without a price the gold has no value on screen and nothing trades",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  check(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    "on a phone the Vault still fits the width",
+  );
+  await page.screenshot({ path: join(OUT, "ruta-a-vault-no-price-phone.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await visit("/dashboard/reserve", page.locator("main h1, main h2, main h3").first());
+
+  setGoldPrice("operable = true, precio_en = now()");
+  await visit("/dashboard", page.getByTestId("gold-card"));
+  await card.getByTestId("gold-price").filter({ hasText: "Mid " }).waitFor();
+  await page.getByTestId("gold-buy").and(page.locator(":enabled")).waitFor();
+  check(failures.length === 0, `trading returns with the price, and nothing else failed: ${JSON.stringify(failures)}`);
 
   // The modules' own pages lead to the Vault, and their routes are not found.
   watching = false;

@@ -31,6 +31,19 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: cargo
+    directory: /services/price-relay
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Mexico_City
+    cooldown:
+      default-days: 7
+    groups:
+      cargo-patch:
+        update-types: [patch]
+
+  - package-ecosystem: cargo
     directory: /backend
     schedule:
       interval: weekly

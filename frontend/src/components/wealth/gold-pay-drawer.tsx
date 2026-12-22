@@ -12,6 +12,7 @@ import {
   FormMessage,
   GoldDialog,
   GoldQuotePanel,
+  quoteUnusable,
   PRIMARY,
   Row,
   useQuoteRounds,
@@ -117,7 +118,9 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
   const [receipt, setReceipt] = useState<GoldPaymentReceipt | null>(null);
   const [server, setServer] = useState<PreviewState>({ state: "idle" });
   const rounds = useQuoteRounds(loadQuote, { paused: receipt !== null, busy });
-  const { quote, left } = rounds;
+  // A quote that can no longer be acted on leaves no figures behind.
+  const quote = quoteUnusable(rounds) ? null : rounds.quote;
+  const { left } = rounds;
 
   const destination: GoldPaymentDestination =
     linkedId === "other" ? { kind: "beneficiary", ...third } : { kind: "linked", linkedAccountId: linkedId };

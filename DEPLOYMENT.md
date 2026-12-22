@@ -2729,6 +2729,20 @@ Accept: application/json
   pesos per dollar. Each is a decimal string, with no sign or exponent and at most 8
   decimals. `observed_at` is RFC 3339; `source` is optional (a label for the log). At
   most 16 KiB.
+- **The relay (`services/price-relay/`).** Its own crate and binary. It serves
+  `GET /quotes` with `Authorization: Bearer`, derives XAU/MXN from XAU/USD and
+  USD/MXN with exact decimals, and answers 503 for a stale, future, out-of-order or
+  jumping reading (the database's 10 % rule, over its 300 s).
+  - **It has no market data provider yet.** The integration with the contracted one
+    implements its `PriceUpstream` trait; without it the binary does not start.
+  - `PRICE_RELAY_API_KEY_FILE` (the same key as `ORACULO_PRECIOS_API_KEY_FILE`),
+    `PRICE_RELAY_BIND` (`127.0.0.1:8090`), `PRICE_RELAY_TLS_CERT_FILE` and
+    `PRICE_RELAY_TLS_KEY_FILE`, `PRICE_RELAY_MAX_AGE_SECONDS` (120). Without TLS it
+    listens on the local machine only. The backend trusts public certificate
+    authorities alone, so its certificate must come from one.
+  - Development: built with `--features dev-mock`, `PRICE_RELAY_DEV_MOCK=true`
+    serves the prices given in `PRICE_RELAY_DEV_MOCK_XAU_USD` and `_USD_MXN`, on the
+    local machine only. No compose or Terraform service runs the relay yet.
 - **Configuration:** `ORACULO_PRECIOS_URL` (https), `ORACULO_PRECIOS_API_KEY_FILE`, and
   `ORACULO_MAX_ANTIGUEDAD_SEG` (10 to 3600 s, 120 by default).
   - All or nothing, never with `MODO_DEMO`; the backend checks it at startup.

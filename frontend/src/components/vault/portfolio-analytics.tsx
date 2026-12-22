@@ -39,6 +39,8 @@ export interface PortfolioAnalyticsProps {
   balance: VaultBalance;
   holdings: readonly Holding[];
   className?: string;
+  /** Gold is not on offer: its part is worth what the last stored price says. */
+  goldAtLastPrice?: boolean;
 }
 
 /** The parts' colors: gold for cash, then the zinc scale by place among the investments, lighter first. */
@@ -54,7 +56,7 @@ function swatchesFor(parts: readonly AllocationPart[]): string[] {
 
 const CARD = "border border-border bg-surface p-5 sm:p-6";
 
-export function PortfolioAnalytics({ balance, holdings, className }: PortfolioAnalyticsProps) {
+export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, className }: PortfolioAnalyticsProps) {
   const titleId = useId();
   const split = useMemo(() => allocation(balance, holdings), [balance, holdings]);
   const swatches = useMemo(() => swatchesFor(split.parts), [split.parts]);
@@ -138,7 +140,13 @@ export function PortfolioAnalytics({ balance, holdings, className }: PortfolioAn
                   key={part.key}
                   part={part}
                   swatch={swatches[i]!}
-                  detail={part.kind === "cash" ? cashDescription(balance) : part.detail}
+                  detail={
+                    part.kind === "cash"
+                      ? cashDescription(balance)
+                      : part.kind === "gold" && goldAtLastPrice
+                        ? "Allocated gold at its last stored price"
+                        : part.detail
+                  }
                   lit={hovered === part.key}
                   dim={hovered !== null && hovered !== part.key}
                   onHover={setHovered}

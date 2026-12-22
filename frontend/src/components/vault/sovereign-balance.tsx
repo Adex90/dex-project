@@ -3,7 +3,7 @@ import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Minus, type LucideIcon } 
 import { cx } from "@/components/ui/primitives";
 import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { formatMoney, isZero } from "@/lib/decimal";
-import { formatGrams } from "@/lib/gold";
+import { formatGrams, type GoldPriceState } from "@/lib/gold";
 import { moneyParts, shortHash, signedPercent, type Trend } from "@/lib/vault";
 import type { DecimalString, ReserveProof, ReserveProofStatus, VaultBalance } from "@/types/vault";
 
@@ -28,6 +28,8 @@ import type { DecimalString, ReserveProof, ReserveProofStatus, VaultBalance } fr
 export interface SovereignBalanceProps {
   balance: VaultBalance;
   reserveProof: ReserveProof;
+  /** What may be said about the gold price; its value in pesos depends on it. */
+  goldPrice: GoldPriceState;
   className?: string;
   /** Opens the currency converter; absent, no action is shown. */
   onConvert?: () => void;
@@ -42,9 +44,18 @@ const CARD =
   "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px " +
   "before:bg-gradient-to-r before:from-transparent before:via-synthetic-yellow/70 before:to-transparent";
 
+/** The gold's value in pesos, as far as the price allows saying it. */
+function goldHint(balance: VaultBalance, price: GoldPriceState): string {
+  if (isZero(balance.gold_mg)) return "No gold yet";
+  if (price === "live") return `≈ ${formatMoney(balance.gold_mxn)} MXN`;
+  if (price === "last-known") return `≈ ${formatMoney(balance.gold_mxn)} MXN at the last price`;
+  return price === "loading" ? "Reading the price…" : "No price right now";
+}
+
 export function SovereignBalance({
   balance,
   reserveProof,
+  goldPrice,
   className,
   onConvert,
   convertLocked = false,
@@ -89,6 +100,12 @@ export function SovereignBalance({
         <span className="font-normal text-muted">unrealized P&amp;L</span>
       </p>
 
+      {!isZero(balance.gold_mg) && (goldPrice === "last-known" || goldPrice === "none") ? (
+        <p className="mt-2 text-xs text-muted" data-testid="vault-gold-price-note">
+          The total counts your gold at its last stored price. Gold isn&apos;t trading right now.
+        </p>
+      ) : null}
+
       {/* Hairline grid: a 1 px gap over the border color draws the dividers. */}
       <dl
         className={cx(
@@ -111,8 +128,10 @@ export function SovereignBalance({
           label="Gold"
           value={balance.gold_mg}
           display={formatGrams(balance.gold_mg)}
-          hint={isZero(balance.gold_mg) ? "No gold yet" : `≈ ${formatMoney(balance.gold_mxn)} MXN`}
+          hint={goldHint(balance, goldPrice)}
           testId="vault-gold"
+          // Without the dollars, three cells: on two columns the gold takes the second row whole.
+          className={MODULOS_PROTOTIPO ? undefined : "col-span-2 sm:col-span-1"}
         />
       </dl>
       {onConvert ? (
