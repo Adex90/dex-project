@@ -14,7 +14,7 @@ interface IGroth16Verifier9 {
 
 /// @title JoinSplitVerifierAdapter
 /// @notice Connects a snarkjs Groth16 verifier for `circuits/joinsplit` to the generic `IZKVerifier` used by
-///         NoteTree (Berrycoin, OptionsMarket, DarkPool).
+///         NoteTree (DarkPool, OptionsMarket).
 ///
 /// Proof wire format: `abi.encode(uint256[2] a, uint256[2][2] b, uint256[2] c)` = exactly 256 bytes.
 /// Public inputs MUST be, in order: [root, nullifier0, nullifier1, commitment0, commitment1, publicIn,

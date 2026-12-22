@@ -86,7 +86,7 @@ not seen yet can still be traded with, inside `MAX_ORACLE_AGE`.
 | Rebalance must move toward the oracle | I3a | `test_flashRebalance_movingAwayFromOracleReverts` |
 | Pool fully backed (balance ≥ reserve + custody) | `_checkBalances` | `invariant_poolIsFullyBacked` |
 | A greedy batch (1 wei beyond the curve) is never accepted | I-K | `invariant_greedyBatchNeverAccepted` |
-| Proofs bound to caller / recipient / amount / ciphertext | `extDataHash` | `JoinSplitIntegrationTest.test_*Bound*`, `test_ciphertextSwapRejected` |
+| Proofs bound to caller / recipient / amount / asset / ciphertext, and relayed ones to relayer, fee, pool and chain | `extDataHash` | `JoinSplitIntegrationTest.test_*Bound*`, `test_directAndRelayedWithdrawalsAreNotInterchangeable`, `test_tamperedContentsRejected` (real proofs, on `DarkPool`) |
 | A forged proof cannot be replayed | nullifier set | `test_replayedProofReverts` |
 | A proof in flight survives 1023 later transactions | one root per transaction, `ROOT_HISTORY = 1024` | `test_H2_rootWindowIsExactly1024Transactions` |
 | No note is ever frozen by tree capacity | rollover; completed roots stay valid | `test_H3_fullTreeRollsOverAndOldNotesStaySpendable` |

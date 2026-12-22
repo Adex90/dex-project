@@ -5,7 +5,7 @@ import {IZKVerifier} from "../interfaces/IZKVerifier.sol";
 import {IPoseidonHasher} from "../interfaces/IPoseidonHasher.sol";
 
 /// @title NoteTree
-/// @notice Shared shielded-pool engine for ZK-ERC20 (Berrycoin) and ZK-ERC1155 (DarkPool note ledger).
+/// @notice Shared shielded-pool engine of DarkPool (its note ledger) and OptionsMarket (its shielded ERC-1155 domain).
 ///
 /// MODEL (UTXO "notes", Zcash-Sapling / Tornado-Nova family)
 ///   note       = (assetId, value, ownerPubKey, blinding)

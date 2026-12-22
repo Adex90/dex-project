@@ -100,3 +100,12 @@ export function extDataHashNoAddr(enc0, enc1) {
   const data = encodeAbiParameters(parseAbiParameters("bytes, bytes"), [enc0, enc1]);
   return BigInt(keccak256(data)) % FIELD;
 }
+
+// DarkPool's relayed calls also bind the chain, the pool, the asset, who relays and for what fee: withdrawNoteRelayed with
+// a `recipient`, transferNoteRelayed without one.
+export function extDataHashRelayed({ chainId, pool, assetId, recipient, relayer, fee }, enc0, enc1) {
+  const tag = keccak256(toBytes(recipient ? "STRAWBERRY_WITHDRAW_V1" : "STRAWBERRY_TRANSFER_V1"));
+  const types = `bytes32, uint256, address, uint256, ${recipient ? "address, " : ""}address, uint256, bytes, bytes`;
+  const data = encodeAbiParameters(parseAbiParameters(types), [tag, chainId, pool, assetId, ...(recipient ? [recipient] : []), relayer, fee, enc0, enc1]);
+  return BigInt(keccak256(data)) % FIELD;
+}
