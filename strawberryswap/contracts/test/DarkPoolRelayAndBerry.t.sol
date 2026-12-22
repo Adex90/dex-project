@@ -8,6 +8,7 @@ import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
 import {IZKVerifier} from "../src/interfaces/IZKVerifier.sol";
 import {MockERC20, MockHasher, MockOracle, MockTreasury, MockVerifier} from "./mocks/Mocks.sol";
+import {MerkleBuilder} from "./utils/MerkleBuilder.sol";
 
 contract StrictJS is IZKVerifier {
     uint256 eIn; uint256 eOut; uint256 eExt; uint256 eAsset; bool on;
@@ -28,7 +29,9 @@ contract DarkPoolRelayAndBerryTest is Test {
         MockERC20 a = new MockERC20("A"); MockERC20 b = new MockERC20("B");
         (t0, t1) = address(a) < address(b) ? (a, b) : (b, a);
         jsV = new StrictJS(); hasher = new MockHasher();
-        berry = new Berrycoin(alice, new MockVerifier(true), hasher);
+        // BERRY is the real Berrycoin: alice's comes from the fair launch, in which she holds the only allocation.
+        berry = new Berrycoin(MerkleBuilder.leaf(0, alice, 1_000e18));
+        berry.fairLaunch().claim(0, alice, 1_000e18, new bytes32[](0));
         pool = new DarkPool(t0, t1, IERC20Min(address(berry)), 1000e18, 1000e18, jsV, new MockVerifier(true), hasher, new MockOracle(), new MockTreasury(), 4);
         t0.mint(alice, 100e18); t1.mint(alice, 100e18);
         vm.startPrank(alice);

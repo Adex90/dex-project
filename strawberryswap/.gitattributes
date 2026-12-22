@@ -4,3 +4,6 @@
 frontend/public/zk/** -text
 bots/automator/zk/** -text
 oracle/zk/** -text
+# Fair-launch claim lists are compared byte for byte with their generator's output (npm run fairlaunch -- --check in
+# frontend/): converting their line endings on checkout would make a correct list look stale.
+contracts/fairlaunch/*.json -text

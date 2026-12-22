@@ -5,6 +5,11 @@ import {ReentrancyGuard} from "../utils/ReentrancyGuard.sol";
 import {SafeTransfer} from "../utils/SafeTransfer.sol";
 import {IERC20Min} from "../interfaces/IERC20Min.sol";
 
+// FROZEN. StrawberrySwap is now the dark pool, its 100%-reserve custody and BERRY's fair launch: no deployment
+// script deploys this contract and the frontend no longer offers it. The code stays as it is, for reference.
+// It has no test suite of its own; it still compiles with every build. Deploying it again would need its own review
+// and its own deployment script.
+
 /// @title IStrategyAdapter
 /// @notice Audited venue connector (DarkPool swap, OptionsMarket write/buy, SyntheticRWA pair, …) that
 ///         holds the fund's positions in a per-vault sub-account and reports their value.

@@ -6,6 +6,11 @@ import {SafeTransfer} from "../utils/SafeTransfer.sol";
 import {IERC20Min} from "../interfaces/IERC20Min.sol";
 import {IZKDecoOracle} from "../interfaces/IZKDecoOracle.sol";
 
+// FROZEN. StrawberrySwap is now the dark pool, its 100%-reserve custody and BERRY's fair launch: no deployment
+// script deploys this contract and the frontend no longer offers it. The code stays as it is, for reference.
+// Its tests (test/ZkDecoIntegration.t.sol) keep running. Deploying it again would need its own review and its own
+// deployment script.
+
 // =====================================================================================================
 //                                          SYNTHETIC RWA
 // =====================================================================================================

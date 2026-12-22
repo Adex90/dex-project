@@ -4,38 +4,70 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {Berrycoin} from "../src/tokens/Berrycoin.sol";
-import {NoteTree} from "../src/privacy/NoteTree.sol";
-import {MockVerifier, MockHasher} from "./mocks/Mocks.sol";
+import {FairLaunch} from "../src/tokens/FairLaunch.sol";
+import {MerkleBuilder} from "./utils/MerkleBuilder.sol";
 
-/// @dev Random-walk handler. The verifier ACCEPTS EVERY PROOF, so every call below behaves as if the
-///      attacker could forge proofs at will. Unshield amounts are drawn from [1, 2·MAX_SUPPLY] so most
-///      attempts are overdrafts that MUST revert.
+/// @dev Random-walk handler over the fair launch and the token: claims (genuine, repeated, redirected, inflated), public
+///      transfers and allowances, tokens sent back to FairLaunch, time passing, and the burn. Calls that must fail are
+///      counted when they succeed, so the invariants can say they never did.
 contract BerryHandler is Test {
-    uint256 constant FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
-    Berrycoin public berry;
-    address[] public actors;
-    uint256 public ghostShielded;
-    uint256 public overdraftSucceeded; // must remain 0
-    uint256 public nonce;
-    uint256 public shields;
-    uint256 public unshields;
-    uint256 public overdraftsBlocked;
+    address constant DEAD = 0x000000000000000000000000000000000000dEaD;
 
-    constructor(Berrycoin b, address[] memory a) {
+    Berrycoin public berry;
+    FairLaunch public launch;
+    address[] public actors; // actors[i] is allocation i's account
+    uint256[] public amounts;
+    bytes32[] internal tree;
+
+    uint256 public ghostClaimed; // paid by claims
+    uint256 public ghostBurned; // sent to DEAD by the burn
+    uint256 public ghostReturned; // sent back to FairLaunch by holders
+    mapping(uint256 => uint256) public paidCount; // per allocation: must stay <= 1
+    uint256 public forbiddenSucceeded; // must stay 0: a claim after the window, a forged claim, a burn during the window
+    uint256 public claims;
+    uint256 public burns;
+
+    constructor(Berrycoin b, address[] memory a, uint256[] memory m) {
         berry = b;
+        launch = b.fairLaunch();
         actors = a;
+        amounts = m;
+        tree = MerkleBuilder.leaves(a, m);
     }
 
     function _actor(uint256 s) internal view returns (address) {
         return actors[s % actors.length];
     }
 
-    function _js() internal returns (NoteTree.JoinSplit memory js) {
-        js.proof = hex"01";
-        js.root = berry.currentRoot();
-        js.nullifiers = [bytes32(uint256(keccak256(abi.encode("n", ++nonce))) % FIELD), bytes32(uint256(keccak256(abi.encode("n", ++nonce))) % FIELD)];
-        js.commitments = [bytes32(uint256(keccak256(abi.encode("c", ++nonce))) % FIELD), bytes32(uint256(keccak256(abi.encode("c", ++nonce))) % FIELD)];
-        js.encryptedNotes = [bytes(""), bytes("")];
+    /// A genuine claim of allocation `seed`, submitted by anyone: pays once, within the window.
+    function claim(uint256 seed, uint256 submitterSeed) external {
+        uint256 i = seed % actors.length;
+        bool open = block.timestamp < launch.claimDeadline();
+        bool fresh = !launch.isClaimed(i);
+        bytes32[] memory p = MerkleBuilder.proof(tree, i);
+        vm.prank(_actor(submitterSeed));
+        try launch.claim(i, actors[i], amounts[i], p) {
+            if (!open || !fresh) forbiddenSucceeded++;
+            ghostClaimed += amounts[i];
+            paidCount[i]++;
+            claims++;
+        } catch {}
+    }
+
+    /// A claim with one field changed (the account, the amount or the index): never pays.
+    function forgedClaim(uint256 seed, uint256 how, uint256 delta) external {
+        uint256 i = seed % actors.length;
+        address account = actors[i];
+        uint256 amount = amounts[i];
+        uint256 index = i;
+        delta = bound(delta, 1, type(uint128).max);
+        if (how % 3 == 0) account = address(uint160(account) ^ uint160(delta));
+        else if (how % 3 == 1) amount = amount + delta;
+        else index = i + delta;
+        bytes32[] memory p = MerkleBuilder.proof(tree, i);
+        try launch.claim(index, account, amount, p) {
+            forbiddenSucceeded++;
+        } catch {}
     }
 
     function transfer(uint256 fromSeed, uint256 toSeed, uint256 amt) external {
@@ -45,75 +77,91 @@ contract BerryHandler is Test {
         berry.transfer(_actor(toSeed), amt);
     }
 
-    function shield(uint256 seed, uint256 amt) external {
-        address a = _actor(seed);
-        uint256 bal = berry.balanceOf(a);
-        if (bal == 0) return;
-        amt = bound(amt, 1, bal);
-        vm.prank(a);
-        berry.shield(amt, _js());
-        ghostShielded += amt;
-        shields++;
+    function approveAndPull(uint256 ownerSeed, uint256 spenderSeed, uint256 allowed, uint256 amt) external {
+        address owner = _actor(ownerSeed);
+        address spender = _actor(spenderSeed);
+        allowed = bound(allowed, 0, berry.balanceOf(owner));
+        vm.prank(owner);
+        berry.approve(spender, allowed);
+        amt = bound(amt, 0, allowed);
+        vm.prank(spender);
+        berry.transferFrom(owner, spender, amt);
     }
 
-    function transferZK() external {
-        berry.transferZK(_js());
+    function returnToFairLaunch(uint256 seed, uint256 amt) external {
+        address from = _actor(seed);
+        amt = bound(amt, 0, berry.balanceOf(from));
+        vm.prank(from);
+        berry.transfer(address(launch), amt);
+        ghostReturned += amt;
     }
 
-    function unshield(uint256 seed, uint256 amt) external {
-        amt = bound(amt, 1, berry.MAX_SUPPLY() * 2);
-        uint256 before = berry.shieldedSupply();
-        address to = _actor(seed);
-        vm.prank(to);
-        try berry.unshield(amt, to, _js()) {
-            if (amt > before) overdraftSucceeded++;
-            ghostShielded -= amt;
-            unshields++;
-        } catch {
-            if (amt > before) overdraftsBlocked++;
-        }
+    function warp(uint256 secs) external {
+        vm.warp(block.timestamp + bound(secs, 0, 30 days));
+    }
+
+    function burn() external {
+        bool open = block.timestamp < launch.claimDeadline();
+        uint256 held = berry.balanceOf(address(launch));
+        try launch.burnUnclaimed() {
+            if (open) forbiddenSucceeded++;
+            ghostBurned += held;
+            burns++;
+        } catch {}
     }
 }
 
 contract BerrycoinInvariantTest is StdInvariant, Test {
+    address constant DEAD = 0x000000000000000000000000000000000000dEaD;
+
     Berrycoin berry;
+    FairLaunch launch;
     BerryHandler handler;
     address[] actors;
+    uint256[] amounts;
 
     function setUp() public {
-        MockVerifier verifier = new MockVerifier(true); // forged proofs accepted
-        MockHasher hasher = new MockHasher();
-        address genesis = address(0xBEEF);
-        berry = new Berrycoin(genesis, verifier, hasher);
-        actors.push(genesis);
-        actors.push(address(0xA11CE));
-        actors.push(address(0xB0B));
-        actors.push(address(0xCA401));
-        handler = new BerryHandler(berry, actors);
+        // Seven allocations (an odd number) worth 6,300,000 BERRY: the other 14,700,000 are never allocated.
+        for (uint256 i; i < 7; ++i) {
+            actors.push(address(uint160(0xA000 + i)));
+            amounts.push((i + 1) * 300_000e18);
+        }
+        berry = new Berrycoin(MerkleBuilder.root(MerkleBuilder.leaves(actors, amounts)));
+        launch = berry.fairLaunch();
+        handler = new BerryHandler(berry, actors, amounts);
         targetContract(address(handler));
     }
 
-    /// THE THEOREM: no sequence of calls — even with a verifier that accepts forged proofs — can make
-    /// the sum of public balances plus shielded value differ from MAX_SUPPLY.
+    /// THE THEOREM: whatever the sequence of calls, every token is in exactly one place, and the total never changes.
     function invariant_supplyConservation() public view {
-        uint256 sum;
+        uint256 sum = berry.balanceOf(address(launch)) + berry.balanceOf(DEAD);
         for (uint256 i; i < actors.length; ++i) sum += berry.balanceOf(actors[i]);
-        sum += berry.balanceOf(address(berry));
-        assertEq(sum + berry.shieldedSupply(), berry.MAX_SUPPLY());
-    }
-
-    function invariant_totalSupplyIsConstantAndCapped() public view {
+        assertEq(sum, berry.MAX_SUPPLY());
         assertEq(berry.totalSupply(), berry.MAX_SUPPLY());
-        assertLe(berry.shieldedSupply(), berry.MAX_SUPPLY());
     }
 
-    /// No unshield larger than what was shielded ever succeeded.
-    function invariant_noOverdraftEverSucceeds() public view {
-        assertEq(handler.overdraftSucceeded(), 0);
+    /// FairLaunch holds the supply, less what claims paid and the burn destroyed, plus what holders sent back.
+    function invariant_fairLaunchLedgerMatchesGhost() public view {
+        assertEq(
+            berry.balanceOf(address(launch)),
+            berry.MAX_SUPPLY() + handler.ghostReturned() - handler.ghostClaimed() - handler.ghostBurned()
+        );
+        assertEq(berry.balanceOf(DEAD), handler.ghostBurned(), "only the burn reaches the burn address");
     }
 
-    /// The contract's shielded counter equals the handler's independent bookkeeping.
-    function invariant_shieldedLedgerMatchesGhost() public view {
-        assertEq(berry.shieldedSupply(), handler.ghostShielded());
+    /// No allocation was ever paid twice, and the claims paid no more than was allocated.
+    function invariant_eachAllocationPaysAtMostOnce() public view {
+        uint256 allocated;
+        for (uint256 i; i < actors.length; ++i) {
+            assertLe(handler.paidCount(i), 1);
+            assertEq(launch.isClaimed(i), handler.paidCount(i) == 1);
+            allocated += amounts[i];
+        }
+        assertLe(handler.ghostClaimed(), allocated);
+    }
+
+    /// No claim after the window, no forged claim and no burn during the window ever succeeded.
+    function invariant_noForbiddenCallSucceeded() public view {
+        assertEq(handler.forbiddenSucceeded(), 0);
     }
 }

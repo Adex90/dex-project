@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Script, console2} from "forge-std/Script.sol";
+import {console2} from "forge-std/Script.sol";
+import {ClaimList} from "./ClaimList.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
 import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
 import {IZKVerifier} from "../src/interfaces/IZKVerifier.sol";
@@ -13,29 +14,33 @@ import {GenericGroth16Adapter} from "../src/verifiers/GenericGroth16Adapter.sol"
 import {JoinSplitGroth16Verifier} from "../test/fixtures/JoinSplitGroth16Verifier.dev.sol";
 import {BatchSwapGroth16Verifier} from "../test/fixtures/BatchSwapGroth16Verifier.dev.sol";
 import {MockERC20, DevLiveOracle, MockTreasury} from "../test/mocks/Mocks.sol";
+import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 
 /// @notice LOCAL DEVELOPMENT / E2E ONLY. Deploys a complete DarkPool (real Poseidon, real Groth16 verifiers built
 ///         from DEV keys, batch size 4) plus open-mint dev tokens, an always-fresh dev oracle at the seeded spot price
 ///         (2.0), a mock treasury, seeds liquidity, and funds a user. Never run against a live network: the tokens are freely mintable and the keys are insecure.
+///         BERRY, the pool's private-only asset, is the real Berrycoin with the testnet claim list's root, whose
+///         allocations are anvil's dev accounts: the browser test claims the user's BERRY through the Portfolio.
 ///         The Poseidon contract's bytecode cannot be deployed with `new`, so e2e/run.mjs deploys it first and passes
 ///         its address in $POSEIDON.
 /// Usage: POSEIDON=0x… USER=0x… forge script script/DeployLocal.s.sol --rpc-url … --private-key … --broadcast
-contract DeployLocal is Script {
+contract DeployLocal is ClaimList {
     function run() external {
         address poseidon = vm.envAddress("POSEIDON");
         address user = vm.envAddress("USER");
 
         vm.startBroadcast();
-        MockERC20 a = new MockERC20("BERRY");
-        MockERC20 b = new MockERC20("USDB");
+        MockERC20 a = new MockERC20("tWETH");
+        MockERC20 b = new MockERC20("tUSD");
         (MockERC20 t0, MockERC20 t1) = address(a) < address(b) ? (a, b) : (b, a); // the pool requires token0 < token1
 
         IZKVerifier joinSplit = new JoinSplitVerifierAdapter(IGroth16Verifier9(address(new JoinSplitGroth16Verifier())), 600_000);
         IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 16, 900_000); // 8 + 2*4 public inputs
         IPoseidonHasher hasher = new PoseidonHasherAdapter(IPoseidonT3(poseidon));
 
+        Berrycoin berry = new Berrycoin(claimListRoot(TESTNET_CLAIM_LIST));
         DarkPool pool = new DarkPool(
-            IERC20Min(address(t0)), IERC20Min(address(t1)), IERC20Min(address(new MockERC20("BERRY"))), 2_000_000e18, 4_000_000e18, joinSplit, batch, hasher,
+            IERC20Min(address(t0)), IERC20Min(address(t1)), berry, 2_000_000e18, 4_000_000e18, joinSplit, batch, hasher,
             IZKOracle(address(new DevLiveOracle(2e18))), ITreasury(address(new MockTreasury())), 4
         );
 
@@ -52,5 +57,6 @@ contract DeployLocal is Script {
         console2.log("ADDR_POOL", address(pool));
         console2.log("ADDR_TOKEN0", address(t0));
         console2.log("ADDR_TOKEN1", address(t1));
+        console2.log("ADDR_BERRY", address(berry));
     }
 }

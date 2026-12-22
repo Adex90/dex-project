@@ -14,7 +14,7 @@ node -e '
 
 if [ -n "$ENV_FILE" ]; then
   [ -f "$ENV_FILE" ] || { echo "PREFLIGHT FAIL: env file not found: $ENV_FILE"; exit 1; }
-  python3 - "$ENV_FILE" << 'PY'
+  python3 - "$ENV_FILE" "$ROOT/contracts" << 'PY'
 import pathlib, re, sys
 
 p = pathlib.Path(sys.argv[1])
@@ -55,6 +55,17 @@ if not pub_url.startswith("https://") or "REEMPLAZAR" in pub_url.upper():
 t0, t1 = vals.get("TOKEN0_ADDRESS", "").lower(), vals.get("TOKEN1_ADDRESS", "").lower()
 if addr_re.match(t0) and addr_re.match(t1) and not (t0 < t1):
     errors.append("TOKEN0_ADDRESS must be < TOKEN1_ADDRESS")
+
+# BERRY: an existing token, or a new Berrycoin with its fair-launch claim list (script/DeployMainnet.s.sol).
+t2, claims = vals.get("TOKEN2_ADDRESS", ""), vals.get("FAIRLAUNCH_LIST", "")
+if t2 and claims:
+    errors.append("TOKEN2_ADDRESS or FAIRLAUNCH_LIST, not both")
+elif t2 and not addr_re.match(t2):
+    errors.append("TOKEN2_ADDRESS: invalid address")
+elif not t2 and not claims:
+    errors.append("FAIRLAUNCH_LIST: missing (BERRY's claim list), or set TOKEN2_ADDRESS")
+elif claims and not (pathlib.Path(sys.argv[2]) / claims).is_file():
+    errors.append(f"FAIRLAUNCH_LIST: contracts/{claims} does not exist (npm run fairlaunch in frontend/)")
 
 if errors:
     print("PREFLIGHT FAIL (" + str(p) + "):")

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Script, console2} from "forge-std/Script.sol";
+import {console2} from "forge-std/Script.sol";
+import {ClaimList} from "./ClaimList.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
 import {SearcherExecutor, IDarkPoolSearcher} from "../src/periphery/SearcherExecutor.sol";
 import {ZkDecoOracle, IGroth16Verifier5} from "../src/oracle/ZkDecoOracle.sol";
@@ -18,12 +19,18 @@ import {Treasury} from "../src/testnet/Treasury.sol";
 import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 
-contract DeployMainnet is Script {
+/// @notice The pool on Arbitrum One or Ethereum, from the environment (ops/mainnet/*.env.example).
+///         BERRY, the pool's private-only asset (token2), is a new Berrycoin whose 21,000,000 BERRY all go to its
+///         FairLaunch: nobody, the treasury included, gets a share outside the claim list FAIRLAUNCH_LIST
+///         (`npm run fairlaunch -- --network mainnet` in frontend/). Or it is an existing token, TOKEN2_ADDRESS: BERRY
+///         launches on one chain only, so a pool on a second one takes the bridged token, not another 21,000,000.
+contract DeployMainnet is ClaimList {
     bytes32 internal constant POSEIDON_1_2 = 0x115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a;
 
     struct Config {
         address deployer; address treasuryAdmin; address operator; address notary; address relayer; address automator;
-        address token0; address token1; address token2; address joinSplitGroth16; address batchGroth16; address oracleVerifier;
+        address token0; address token1; address token2; bytes32 fairLaunchRoot;
+        address joinSplitGroth16; address batchGroth16; address oracleVerifier;
         uint256 batchSize; bytes32 providerId; bytes32 queryCommitment;
         uint256 virtual0; uint256 virtual1; uint64 feedMaxDelay; uint256 feedMinPrice; uint256 feedMaxPrice;
         string manifest;
@@ -31,7 +38,7 @@ contract DeployMainnet is Script {
 
     struct Deployed {
         address poseidon; address hasher; address jsVer; address bVer;
-        address reg; address feed; address treasury; address token2; address pool; address executor;
+        address reg; address feed; address treasury; address token2; address fairLaunch; address pool; address executor;
     }
 
     function config() public view returns (Config memory c) {
@@ -44,6 +51,8 @@ contract DeployMainnet is Script {
         c.token0 = vm.envAddress("TOKEN0_ADDRESS");
         c.token1 = vm.envAddress("TOKEN1_ADDRESS");
         c.token2 = vm.envOr("TOKEN2_ADDRESS", address(0));
+        string memory list = vm.envOr("FAIRLAUNCH_LIST", string(""));
+        if (bytes(list).length != 0) c.fairLaunchRoot = claimListRoot(list);
         c.joinSplitGroth16 = vm.envAddress("JOINSPLIT_GROTH16");
         c.batchGroth16 = vm.envAddress("BATCH_GROTH16");
         c.oracleVerifier = vm.envAddress("ORACLE_VERIFIER");
@@ -58,15 +67,19 @@ contract DeployMainnet is Script {
         c.manifest = vm.envOr("MANIFEST", string.concat("deployments/", vm.toString(block.chainid), ".json"));
     }
 
-    function run() external returns (Deployed memory d) {
+    function run() external returns (Deployed memory) {
+        return deploy(config());
+    }
+
+    /// @notice The deployment itself, from an explicit configuration (`run` reads it from the environment).
+    function deploy(Config memory c) public returns (Deployed memory d) {
         require(block.chainid == 42_161 || block.chainid == 1, "mainnet only (1 or 42161)");
-        Config memory c = config();
         _validate(c);
         vm.startBroadcast(c.deployer);
         _deployVerifiers(c, d);
         _deployCore(c, d);
         vm.stopBroadcast();
-        _writeManifest(c, d);
+        if (bytes(c.manifest).length != 0) _writeManifest(c, d);
         console2.log("MAINNET DEPLOYED pool", d.pool);
     }
 
@@ -81,6 +94,12 @@ contract DeployMainnet is Script {
         if (c.token2 != address(0)) {
             require(c.token2 != c.token0 && c.token2 != c.token1 && c.token2.code.length > 0, "invalid token2");
             require(IERC20Min(c.token2).decimals() == 18, "token2 18 decimals required");
+            require(c.fairLaunchRoot == bytes32(0), "TOKEN2_ADDRESS or FAIRLAUNCH_LIST, not both");
+        } else {
+            require(c.fairLaunchRoot != bytes32(0), "BERRY needs its claim list (FAIRLAUNCH_LIST)");
+            require(
+                c.fairLaunchRoot != claimListRoot(TESTNET_CLAIM_LIST), "the testnet claim list pays anvil's public accounts"
+            );
         }
         require(c.joinSplitGroth16.code.length > 0 && c.batchGroth16.code.length > 0 && c.oracleVerifier.code.length > 0, "missing verifier");
         require(c.batchSize >= 4 && c.batchSize <= 64, "invalid batchSize");
@@ -104,9 +123,12 @@ contract DeployMainnet is Script {
         d.reg = address(new ZkDecoOracle(IGroth16Verifier5(c.oracleVerifier), 600_000, provs, nots));
         d.feed = address(new ZkPriceFeed(ZkPriceFeed.Config(IZKDecoOracle(d.reg), c.providerId, c.queryCommitment, c.feedMaxDelay, c.feedMinPrice, c.feedMaxPrice)));
         d.treasury = address(new Treasury(c.treasuryAdmin));
-        d.token2 = c.token2 != address(0)
-            ? c.token2
-            : address(new Berrycoin(c.treasuryAdmin, IZKVerifier(d.jsVer), IPoseidonHasher(d.hasher)));
+        d.token2 = c.token2;
+        if (c.token2 == address(0)) {
+            Berrycoin berry = new Berrycoin(c.fairLaunchRoot);
+            d.token2 = address(berry);
+            d.fairLaunch = address(berry.fairLaunch());
+        }
         d.pool = address(new DarkPool(IERC20Min(c.token0), IERC20Min(c.token1), IERC20Min(d.token2), c.virtual0, c.virtual1, IZKVerifier(d.jsVer), IZKVerifier(d.bVer), IPoseidonHasher(d.hasher), IZKOracle(d.feed), ITreasury(d.treasury), c.batchSize));
         d.executor = address(new SearcherExecutor(c.operator, IDarkPoolSearcher(d.pool)));
     }
@@ -116,6 +138,7 @@ contract DeployMainnet is Script {
         vm.serializeAddress(k, "token0", c.token0);
         vm.serializeAddress(k, "token1", c.token1);
         vm.serializeAddress(k, "token2", d.token2);
+        if (d.fairLaunch != address(0)) vm.serializeAddress(k, "fairLaunch", d.fairLaunch);
         vm.serializeAddress(k, "poseidon", d.poseidon);
         vm.serializeAddress(k, "hasher", d.hasher);
         vm.serializeAddress(k, "joinSplitGroth16", c.joinSplitGroth16);
@@ -132,6 +155,7 @@ contract DeployMainnet is Script {
         vm.serializeUint(r, "chainId", block.chainid);
         vm.serializeUint(r, "deployBlock", block.number);
         vm.serializeBool(r, "devKeyVerifiers", false);
+        if (d.fairLaunch != address(0)) vm.serializeBytes32(r, "fairLaunchRoot", c.fairLaunchRoot);
         vm.writeJson(vm.serializeString(r, "contracts", cs), c.manifest);
     }
 }

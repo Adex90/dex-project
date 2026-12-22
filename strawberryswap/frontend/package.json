@@ -4,15 +4,16 @@
   "private": true,
   "description": "Static, IPFS-deployable trading UI for StrawberrySwap",
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/prepare-fairlaunch.mjs && next dev",
     "build": "next build",
     "typecheck": "tsc --noEmit",
     "verify:static": "node scripts/verify-static.mjs",
     "prepare:zk": "node scripts/prepare-zk.mjs",
-    "prebuild": "node scripts/prepare-zk.mjs",
+    "fairlaunch": "tsx scripts/fairlaunch.ts",
+    "prebuild": "node scripts/prepare-zk.mjs && node scripts/prepare-fairlaunch.mjs",
     "test:zk": "tsx --test zk-tests/golden.test.ts zk-tests/engine.test.ts zk-tests/automator.test.ts",
     "test:zk:proofs": "tsx --test zk-tests/proving.test.ts",
-    "test:unit": "tsx --test ui-tests/synthetic.test.ts ui-tests/relayQueue.test.ts ui-tests/orderUx.test.ts"
+    "test:unit": "tsx --test ui-tests/fairlaunch.test.ts ui-tests/relayQueue.test.ts ui-tests/orderUx.test.ts ui-tests/synthetic.test.ts"
   },
   "dependencies": {
     "lightweight-charts": "^5.2.1",

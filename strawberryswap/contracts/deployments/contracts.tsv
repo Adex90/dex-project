@@ -1,7 +1,8 @@
 # The contracts of a testnet deployment (script/DeployTestnet.s.sol): manifest key, source file, contract name.
 # script/verify-testnet.sh source-verifies each on the explorer; ops/release/publish-ipfs.sh publishes each one's
 # compiler artifact. Poseidon is not listed: circomlibjs generates its bytecode (no Solidity source), and
-# CheckTestnet checks the deployed hasher against circomlib's Poseidon(1, 2).
+# CheckTestnet checks the deployed hasher against circomlib's Poseidon(1, 2). fairLaunch is created by Berrycoin's
+# constructor, not by a transaction of its own: verify-testnet.sh gives its constructor arguments from the manifest.
 tWETH	src/testnet/TestToken.sol	TestToken
 tUSD	src/testnet/TestToken.sol	TestToken
 hasher	src/verifiers/Groth16Adapters.sol	PoseidonHasherAdapter
@@ -16,3 +17,6 @@ treasury	src/testnet/Treasury.sol	Treasury
 pool	src/dex/DarkPool.sol	DarkPool
 executor	src/periphery/SearcherExecutor.sol	SearcherExecutor
 disclosure	src/testnet/TestnetDisclosure.sol	TestnetDisclosure
+berrycoin	src/tokens/Berrycoin.sol	Berrycoin
+fairLaunch	src/tokens/FairLaunch.sol	FairLaunch
+optionsMarket	src/derivatives/OptionsMarket.sol	OptionsMarket
