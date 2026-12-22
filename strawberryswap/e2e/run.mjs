@@ -1,9 +1,10 @@
 // FULL-STACK END-TO-END (local): anvil + real contracts + static frontend in real Chromium + the Go Automator.
 //
 //   browser (snarkjs in a Web Worker, mock wallet) ── deposit ─► DarkPool ◄── Go Automator (batch proof) ── signer ─► anvil
-//                                                   ── intent ─►           ── POST opening ─►
+//                                                   ── intent ─►           ── opening, sealed to the relay's key ─►
 //                                                   ◄─ output note recovered, withdrawn ─
-//                                                   ── claim ─► FairLaunch ── BERRY ─► the user
+//                                                   ── claim ─► FairLaunch ── BERRY ─► the user ── deposit, withdraw ─► DarkPool
+//                                                   ── write ─► OptionsMarket
 //
 // Needs: anvil/forge/cast, solc 0.8.26 (set SOLC), the Go binary (AUTOMATOR_BIN), Node + playwright (PLAYWRIGHT_MODULE),
 // and snarkjs in circuits/node_modules. The proving artifacts are the committed dev keys, which match the verifiers
@@ -11,11 +12,13 @@
 // e.g. circuits/build/batch_swap_n4 after a fresh setup, with its verifier), the browser's join-split key in
 // frontend/public/zk (scripts/prepare-zk.mjs prefers circuits/build/joinsplit when that holds a complete set).
 import { spawn, execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { openRequest, relayPrivateKey } from "./ohttp-gateway.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -26,6 +29,7 @@ const PW = createRequire(import.meta.url)(env.PLAYWRIGHT_MODULE ?? "playwright")
 const PK0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"; // anvil #0 (deployer)
 const USER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"; // anvil #1 (the retail user)
 const RPC = "http://127.0.0.1:8545", SITE = "http://127.0.0.1:4173", RELAY = "http://127.0.0.1:8787";
+const RELAY_ENV = { ...env, AUTOMATOR_OHTTP_KEY: randomBytes(32).toString("hex") }; // the relay's private key; the site gets its public half
 const procs = [];
 const log = (...a) => console.log("[e2e]", ...a);
 const sh = (cmd, args, opts = {}) => {
@@ -69,18 +73,20 @@ async function main() {
   const forgeArgs = ["script", "script/DeployLocal.s.sol", "--rpc-url", RPC, "--private-key", PK0, "--broadcast", ...(SOLC ? ["--use", SOLC] : [])];
   const out = sh("forge", forgeArgs, { cwd: join(root, "contracts"), env: { ...env, POSEIDON: poseidon, USER, FOUNDRY_OFFLINE: "true" } });
   const addr = Object.fromEntries([...out.matchAll(/ADDR_(\w+)\s+(0x[0-9a-fA-F]{40})/g)].map((m) => [m[1], m[2]]));
-  assert.ok(addr.POOL && addr.TOKEN0 && addr.TOKEN1 && addr.BERRY, "deployment addresses not found");
+  assert.ok(addr.POOL && addr.TOKEN0 && addr.TOKEN1 && addr.BERRY && addr.OPTIONS, "deployment addresses not found");
   log("pool", addr.POOL);
   const sym = (t) => cast("call", t, "symbol()(string)", "--rpc-url", RPC).replaceAll('"', "");
   const [s0, s1] = [sym(addr.TOKEN0), sym(addr.TOKEN1)];
   const bal = (t, a) => BigInt(cast("call", t, "balanceOf(address)(uint256)", a, "--rpc-url", RPC).split(" ")[0]);
+  const U = 10n ** 18n;
 
   // ------------------------------------------------------------------------------------------ frontend (static export)
   log("building the static frontend …");
   sh("npm", ["run", "build"], {
     cwd: join(root, "frontend"),
     env: { ...env, NEXT_TELEMETRY_DISABLED: "1", REQUIRE_ZK: "1", NEXT_PUBLIC_CHAIN_ID: "31337", NEXT_PUBLIC_CHAIN_NAME: "Local", NEXT_PUBLIC_RPC_URL: RPC,
-      NEXT_PUBLIC_DARKPOOL_ADDRESS: addr.POOL, NEXT_PUBLIC_BERRY_ADDRESS: addr.BERRY, NEXT_PUBLIC_DEPLOY_BLOCK: startBlock, NEXT_PUBLIC_AUTOMATOR_URL: RELAY },
+      NEXT_PUBLIC_DARKPOOL_ADDRESS: addr.POOL, NEXT_PUBLIC_BERRY_ADDRESS: addr.BERRY, NEXT_PUBLIC_OPTIONS_ADDRESS: addr.OPTIONS, NEXT_PUBLIC_DEPLOY_BLOCK: startBlock,
+      NEXT_PUBLIC_AUTOMATOR_URL: RELAY, NEXT_PUBLIC_AUTOMATOR_PUBKEY: sh(AUTOMATOR_BIN, ["pubkey"], { env: RELAY_ENV }).trim() },
   });
   sh("npm", ["run", "verify:static"], { cwd: join(root, "frontend") });
   bg("site", "python3", ["-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", join(root, "frontend/out")]);
@@ -96,7 +102,7 @@ async function main() {
   };
   mkdirSync(join(here, "build"), { recursive: true });
   writeFileSync(join(here, "build/automator.json"), JSON.stringify(cfg));
-  const automator = bg("automator", AUTOMATOR_BIN, ["serve", "--config", join(here, "build/automator.json")]);
+  const automator = bg("automator", AUTOMATOR_BIN, ["serve", "--config", join(here, "build/automator.json")], { env: RELAY_ENV });
   await until("automator", async () => (await fetch(`${RELAY}/healthz`)).status === 204, 20_000);
   log("automator up");
 
@@ -109,43 +115,75 @@ async function main() {
   const page = await ctx.newPage();
   const requests = [];
   // blob:/data: are in-page (snarkjs spawns helper workers from blobs); only real network requests count
-  page.on("request", (r) => { if (/^https?:/.test(r.url())) requests.push({ url: r.url(), method: r.method(), body: r.postData() ?? "" }); });
+  page.on("request", (r) => { if (/^https?:/.test(r.url())) requests.push({ url: r.url(), method: r.method(), bytes: r.postDataBuffer() ?? Buffer.alloc(0) }); });
   page.on("response", (r) => { if (r.status() === 404) log("404:", r.url()); });
   const pageErrors = new Set(); // checked at the end: an uncaught error breaks part of the page without stopping the flow
   page.on("pageerror", (e) => { pageErrors.add(e.message); log("PAGE ERROR:", e.message); });
   page.on("console", (m) => { if (m.type() === "error") log("console.error:", m.text().slice(0, 200)); });
 
-  await page.goto(`${SITE}/trade/`);
+  // --- options: the form does not wait for the list of series, which comes from the chain's events (held back here)
+  let readEvents;
+  const held = new Promise((r) => { readEvents = r; });
+  const toRpc = (url) => url.href.startsWith(RPC);
+  await page.route(toRpc, async (route) => {
+    const q = (route.request().postData() ?? "").toLowerCase();
+    if (q.includes("eth_getlogs") && q.includes(addr.OPTIONS.toLowerCase())) await held;
+    await route.continue();
+  });
+  await page.goto(`${SITE}/options/`);
   await page.getByText("0x7099…79C8").waitFor({ timeout: 30_000 }); // the mock wallet is already authorised
+  await page.getByText(`Wallet ${s0}: 10,000`).waitFor({ timeout: 30_000 });
+  const write = page.getByRole("button", { name: "Write 5 CALL contract" }); // the form's defaults: 1 tWETH each
+  assert.ok(await write.isEnabled(), "the form is ready to use");
+  assert.equal(await page.getByText("Loading OptionsMarket series").count(), 1, "while the list is still loading");
+  readEvents();
+  await page.getByText("No option series created on-chain yet.", { exact: false }).waitFor({ timeout: 30_000 });
+  await page.unroute(toRpc);
+  await write.click();
+  const series = page.locator("li", { hasText: `${s0}/${s1}` });
+  await series.getByRole("button", { name: "Close 5 before expiry" }).waitFor({ timeout: 60_000 }); // offered to who wrote 5 and holds them
+  assert.equal(bal(addr.TOKEN0, addr.OPTIONS), 5n * U, "each contract is fully covered");
+  log(`wrote 5 calls, covered by 5 ${s0}; the new series is on the list`);
 
   // --- claim BERRY from the fair launch: the browser finds the account in the claim list and proves its allocation
   const nav = page.getByRole("navigation", { name: "Main" }).getByRole("link");
   assert.deepEqual(await nav.allInnerTexts(), ["Trade", "Options", "Portfolio"], "the frozen modules have no tab");
   await nav.filter({ hasText: "Portfolio" }).click();
-  const allocation = 25_000n * 10n ** 18n; // contracts/fairlaunch/allocations.testnet.json
+  const allocation = 25_000n * U; // contracts/fairlaunch/allocations.testnet.json
   assert.equal(bal(addr.BERRY, USER), 0n);
   await page.getByRole("button", { name: "Claim 25,000 BERRY" }).click({ timeout: 60_000 });
   await page.getByText("Claimed: 25,000 BERRY were paid to this address.").waitFor({ timeout: 60_000 });
   assert.equal(bal(addr.BERRY, USER), allocation, "the fair launch paid the allocation");
   assert.equal(await page.getByRole("button", { name: /^Claim / }).count(), 0, "an allocation is claimed once");
   log("claimed 25,000 BERRY from the fair launch");
-  await nav.filter({ hasText: "Trade" }).click();
+  await page.getByRole("link", { name: "Hold them privately" }).click(); // leads to the deposit form
+  await page.waitForURL(`${SITE}/trade/#shielded-wallet`);
+  await page.waitForFunction(() => {
+    const [card, header] = ["#shielded-wallet", "header"].map((q) => document.querySelector(q).getBoundingClientRect());
+    return card.top >= header.bottom && card.top < innerHeight; // in view, and not under the fixed header
+  });
 
   await page.getByRole("button", { name: "Unlock shielded wallet" }).click();
   log("unlocking (downloads + verifies ~11 MB of proving artifacts, then scans the chain) …");
   await page.getByText("local tree == on-chain root").waitFor({ timeout: 180_000 });
   log("wallet unlocked and in sync");
 
-  // --- deposit 1000 of token0 (real proof, generated in the worker)
-  // The token pickers are custom listboxes: open one, pick asset 0 (the first option).
-  await page.getByRole("button", { name: /^Deposit asset:/ }).click();
-  await page.getByRole("listbox", { name: "Deposit asset" }).getByRole("option").first().click();
-  await page.locator('input[aria-label="Deposit amount"]').fill("1000");
-  const t0 = Date.now();
-  await page.getByRole("button", { name: "Deposit", exact: true }).click();
-  await page.getByText("✓ Recovering the new note from chain events").waitFor({ timeout: 240_000 });
-  log(`deposit done in ${((Date.now() - t0) / 1000).toFixed(1)} s (incl. proof generation)`);
-  assert.equal(bal(addr.TOKEN0, USER), 9_000n * 10n ** 18n, "1000 token0 left the user's public balance");
+  // --- deposit 1000 of token0 and 1000 BERRY, which the pool keeps but does not trade (real proofs, generated in the worker)
+  const tile = (symbol) => page.locator("#shielded-wallet .card-inset", { hasText: `Shielded ${symbol}` });
+  let deposits = 0;
+  for (const [symbol, token] of [[s0, addr.TOKEN0], ["BERRY", addr.BERRY]]) {
+    const [mine, pools] = [bal(token, USER), bal(token, addr.POOL)];
+    // The token pickers are custom listboxes: open one and pick the token.
+    await page.getByRole("button", { name: /^Deposit asset:/ }).click();
+    await page.getByRole("listbox", { name: "Deposit asset" }).getByRole("option", { name: symbol, exact: true }).click();
+    await page.locator('input[aria-label="Deposit amount"]').fill("1000");
+    const t0 = Date.now();
+    await page.getByRole("button", { name: "Deposit", exact: true }).click();
+    await page.getByText("✓ Recovering the new note from chain events").nth(deposits++).waitFor({ timeout: 240_000 });
+    log(`deposited 1,000 ${symbol} in ${((Date.now() - t0) / 1000).toFixed(1)} s (incl. proof generation)`);
+    assert.deepEqual([mine - bal(token, USER), bal(token, addr.POOL) - pools], [1000n * U, 1000n * U], `1000 ${symbol} went from the user to the pool`);
+    await tile(symbol).getByText("1,000", { exact: true }).waitFor({ timeout: 10_000 });
+  }
 
   // --- private swap: sell 100 token0 at the curve price (the Automator batches it)
   await page.getByRole("button", { name: /^Asset to sell:/ }).click();
@@ -161,38 +199,58 @@ async function main() {
   await page.locator("li", { hasText: "→ ≥" }).getByText("settled", { exact: true }).waitFor({ timeout: 480_000 });
   log("intent settled; output note recovered by the wallet");
 
-  // --- withdraw the output note (token1)
-  const row = page.locator("li", { hasText: s1 }).filter({ has: page.getByRole("button", { name: "Withdraw" }) });
-  const before1 = bal(addr.TOKEN1, USER);
-  await row.getByRole("button", { name: "Withdraw" }).click();
-  await page.getByText("✓ Updating balances").last().waitFor({ timeout: 240_000 });
-  const gained = bal(addr.TOKEN1, USER) - before1;
+  // --- withdraw the output note (token1), then the BERRY: each returns what reached the user's public balance
+  let withdrawals = 0;
+  const withdraw = async (symbol, token) => {
+    const before = bal(token, USER);
+    await page.locator("li", { hasText: symbol }).getByRole("button", { name: "Withdraw" }).click();
+    await page.getByText("✓ Updating balances").nth(withdrawals++).waitFor({ timeout: 240_000 });
+    return bal(token, USER) - before;
+  };
+  const gained = await withdraw(s1, addr.TOKEN1);
   log(`withdrew ${Number(gained / 10n ** 15n) / 1000} ${s1} to the public balance`);
-  assert.ok(gained > 190n * 10n ** 18n && gained < 200n * 10n ** 18n, `payout ≈ 100 × price(≈2) minus nothing: got ${gained}`);
+  assert.ok(gained > 190n * U && gained < 200n * U, `payout ≈ 100 × price(≈2) minus nothing: got ${gained}`);
+  assert.equal(await withdraw("BERRY", addr.BERRY), 1000n * U, "the BERRY note was withdrawn whole");
+  assert.equal(bal(addr.BERRY, addr.POOL), 0n, "the pool keeps no BERRY of its own");
+  await tile("BERRY").getByText("0", { exact: true }).waitFor({ timeout: 10_000 });
+  log("withdrew the 1,000 BERRY");
 
   // ------------------------------------------------------------------------------------------ privacy assertions on everything the page sent
   const hosts = new Set(requests.map((r) => new URL(r.url).host));
   assert.deepEqual([...hosts].sort(), ["127.0.0.1:4173", "127.0.0.1:8545", "127.0.0.1:8787"], `the page talked to unexpected hosts: ${[...hosts]}`);
   // The claim list is fetched whole: neither the site nor the relay learns which account looked itself up.
   assert.equal(requests.filter((r) => r.url.startsWith(`${SITE}/fairlaunch/`)).length, 1, "the claim list was fetched once");
-  const account = USER.slice(2).toLowerCase();
-  assert.ok(!requests.some((r) => !r.url.startsWith(RPC) && `${r.url} ${r.body}`.toLowerCase().includes(account)), "the user's address reached the site or the relay");
+
+  // What a proxy in front of the relay sees: one path and one size, whether the page checks the relay, sends an order
+  // or asks how it is going. What only the relay's key opens follows.
   const relay = requests.filter((r) => r.url.startsWith(RELAY));
-  const posts = relay.filter((r) => r.method === "POST");
+  assert.deepEqual([...new Set(relay.map((r) => `${r.method} ${r.url} ${r.bytes.length}`))], [`POST ${RELAY}/v1/ohttp ${7 + 65 + 1024 + 16}`], "every request to the relay looks the same");
+  const key = relayPrivateKey(RELAY_ENV.AUTOMATOR_OHTTP_KEY);
+  const opened = relay.map((r) => openRequest(key, r.bytes).request);
+  for (const [i, r] of relay.entries()) r.body = JSON.stringify(opened[i]);
+  for (const r of requests) r.body ??= r.bytes.toString("utf8");
+  const asked = (what) => opened.filter((r) => `${r.method} ${r.path}`.match(what));
+  const [checks, posts, polls] = [asked(/^GET \/v1\/info$/), asked(/^POST \/v1\/intents$/), asked(/^GET \/v1\/intents\/[0-9a-f]{32}$/)];
+  assert.equal(checks.length + posts.length + polls.length, opened.length, "the page asked the relay for something else");
+  assert.ok(checks.length >= 1 && posts.length >= 1 && polls.length >= 1, "a check, the intent and its status");
   // A note created seconds ago can still be unknown to the relay (its on-demand resync runs at most every 15 s); the
   // wallet then re-sends the SAME opening every 5 s until it is accepted (usePrivateSwap.postOpening). The property is
   // therefore "one distinct opening, byte-identical on every attempt", not "one HTTP request".
-  assert.ok(posts.length >= 1, "the intent was transmitted");
   assert.equal(new Set(posts.map((p) => p.body)).size, 1, "exactly one intent opening was transmitted (retries re-send the same bytes)");
-  for (const p of posts) {
-    assert.deepEqual(Object.keys(JSON.parse(p.body)).sort(), ["deadline", "destBlinding", "destPubKey", "dir", "minOut", "refundPubKey", "value"], "the relay received only the intent opening");
+  assert.deepEqual(Object.keys(JSON.parse(posts[0].body)).sort(), ["deadline", "destBlinding", "destPubKey", "dir", "minOut", "refundPubKey", "value"], "the relay received only the intent opening");
+  for (const r of opened) {
+    assert.deepEqual([r.scheme, r.authority, r.fields, r.trailers], ["https", new URL(RELAY).host, r.body ? { "content-type": "application/json" } : {}, ""], "nothing else travels with a request");
+    assert.ok(r.padding.every((x) => x === 0), "the padding carries nothing");
   }
+
+  const account = USER.slice(2).toLowerCase();
+  assert.ok(!requests.some((r) => !r.url.startsWith(RPC) && `${r.url} ${r.body}`.toLowerCase().includes(account)), "the user's address reached the site or the relay");
   assert.ok(sigs.length >= 1, "the wallet signed the key-derivation message");
   for (const r of requests) {
     for (const s of sigs) assert.ok(!r.url.includes(s) && !r.body.includes(s), "the key-derivation signature leaked in a request");
     if (!r.url.startsWith(RPC)) assert.ok(!/inPrivKey|privKey|witness/i.test(r.body), `a witness/private field left the device in ${r.url}`);
   }
-  log(`privacy: ${requests.length} requests to 3 local hosts only; the relay got 1 intent opening (${posts.length} POST${posts.length > 1 ? "s, identical retries" : ""}) with the 7 opening fields; the signature never left the page`);
+  log(`privacy: ${requests.length} requests to 3 local hosts only; ${relay.length} sealed ones to the relay, all alike, with ${checks.length} checks, 1 intent opening (sent ${posts.length}x, 7 fields) and ${polls.length} status polls; the signature never left the page`);
 
   assert.deepEqual([...pageErrors], [], "the page threw errors");
   await browser.close();

@@ -86,7 +86,7 @@ strawberryswap/
 ├── frontend/                       # Next.js + TypeScript + Tailwind, `output: "export"` (static → IPFS)
 │   └── src/{app/{,trade},components,hooks,lib,styles}
 ├── bots/
-│   ├── automator/                  # Go relayer: intents → batch → proof → settleBatch; Tor-only metadata layer
+│   ├── automator/                  # Go relayer: sealed intents → batch → proof → settleBatch; Tor-only metadata layer
 │   ├── hft-engine-rust/            # A-S execution engine: 100 ms loop, curve planner, vault-signed txs, live chain (iteration 2)
 │   ├── searcher-rust/              # (reserved) production RPC / signer adapters
 │   └── inventory-cpp/              # Searcher core: LOB signals, Avellaneda–Stoikov, curve planner (C++20)
@@ -192,7 +192,7 @@ gas at N=4, dominated by on-chain Merkle insertions (SNARK verification is 297k)
 | 22 | `frontend/src/zk/` — in-browser crypto core: note/intent model, Poseidon tree, JoinSplit witness builder, stateful wallet `ZkEngine` | 9 wallet tests + 5 cross-language golden tests (vs Go + circuits); real-proof test (3 Groth16 proofs verify against the vkey) |
 | 23 | `prover.worker.ts` + typed `protocol.ts` / `client.ts` — Web Worker doing download, hash-verification, witness, proving; keys and notes never on the UI thread | static export builds clean; artifacts hash-pinned into the bundle |
 | 24 | Hooks `useProver`, `useShieldedWallet`, `usePrivateSwap`; `PrivateSwapPanel` (§ 3); legacy plaintext intent path removed | typechecks strictly |
-| 25 | `lib/automator.ts` — secure transport (URL policy, no credentials/referrer/redirects, batch-key check); Automator gains CORS | unit-tested; Go server tests |
+| 25 | `lib/automator.ts` — secure transport (URL policy, no credentials/referrer/redirects, batch-key check); Automator gains CORS. Every request is sealed to the relay's key (`lib/ohttp.ts`, `bots/automator/internal/ohttp`), so a CDN in front of it reads nothing | unit-tested, also against the RFCs' examples; Go server tests; e2e |
 | 26 | `e2e/run.mjs` — anvil + real contracts + static site in real Chromium (mock wallet) + the Go Automator, through to withdrawal | passes: browser proofs accepted on-chain; Automator settles; payout received |
 | 27 | `docs/CLIENT_SIDE_PROVING.md` | — |
 
@@ -237,8 +237,8 @@ Three screens, mobile first: Trade, Options and Portfolio.
 | Route | Screen |
 |---|---|
 | `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw); live pool stats; the market: the pool next to its price oracle, and the pool's chart |
-| `/options/` | European calls and puts on the pool's pair, 100 % collateral: write, exercise, claim. Says so when the build has no options address |
-| `/portfolio/` | Overview, Notes and History tabs over the shielded wallet, the swaps and the options; BERRY's fair launch: your allocation, the deadline and the claim |
+| `/options/` | European calls and puts on the pool's pair, 100 % collateral: write, exercise, claim. The form is ready before the list of series, which comes from the chain's events. Says so when the build has no options address |
+| `/portfolio/` | Overview, Notes and History tabs over the shielded wallet, the swaps and the options; BERRY's fair launch: your allocation, the deadline, the claim, and the way to hold what you claimed privately |
 
 * **Shared state.** The `(app)` layout calls the existing hooks once (`components/AppState.tsx`), so an unlocked wallet and an
   in-flight proof survive switching tabs; the sticky bottom navigation (desktop: header tabs) is client-side, and
@@ -307,7 +307,8 @@ Three screens, mobile first: Trade, Options and Portfolio.
     * routes fade and rise in 220 ms, and after a client-side navigation the page's cards follow one after another;
     * the ticker's marquee, the landing mascot's float, the swap flip's half turn and the breathing skeletons remain.
 * **Static and private.** Inter (with tabular digits) is bundled with the export (OFL-1.1), the mascot
-  and token icons are inline SVG: the export still talks only to the configured RPC and relay (`verify:static`, e2e).
+  and token icons are inline SVG: the export still talks only to the configured RPC and relay (`verify:static`, e2e),
+  and on Arbitrum Sepolia to a public backup node when that RPC fails.
 * **Accessible.** Text meets WCAG AA on every surface (labels on strawberry fills are plum-950, 5.7:1; white would be
   3.6:1), the token dropdown is a listbox driven by arrow keys, Home/End, Enter and Escape, tabs are ARIA tablists, and
   motion stops under `prefers-reduced-motion`. Skeletons are sized like the data they stand in for, so content fades in
@@ -430,8 +431,8 @@ cd oracle && cargo test     # needs `npm ci` in circuits/ (snarkjs); the anvil e
 ## Known limitations (read before Phase 2)
 
 1. **Privacy edges leak.** `shield`/`unshield`/`depositNote`/`withdrawNote` reveal their amount. BERRY starts public
-   (the claim list names each address and its amount) and turns private when it enters `DarkPool`; the site has no form
-   to deposit it yet.
+   (the claim list names each address and its amount) and turns private when it enters `DarkPool`. The web wallet
+   deposits and withdraws notes but cannot send one to somebody else yet.
 2. **Batch aggregates are public** (`in0,in1,out0,out1`). Small batches leak by subtraction; a minimum
    anonymity-set rule is needed.
 3. **Trusted setup / circuit soundness** are assumed. The contracts bound the damage (supply cap, custody
