@@ -107,16 +107,17 @@ function ShieldedBalances() {
 function OptionsPositions() {
   const { options } = useApp();
   const { t } = useSettings();
-  const s = options.state;
+  const { series } = options;
   if (!options.configured) return <Empty>{t("portfolio.optionsEmpty")}</Empty>;
-  if (!s) {
+  if (!series) {
+    if (options.seriesError) return <Notice tone="err">{options.seriesError}</Notice>;
     return (
       <Loading label={t("options.loading")}>
         <Skeleton className="h-20 w-full" />
       </Loading>
     );
   }
-  const held = s.seriesList.filter((sr) => sr.myLong > 0n || sr.myWritten > 0n);
+  const held = series.list.filter((sr) => sr.myLong > 0n || sr.myWritten > 0n);
   if (held.length === 0) return <Empty>{t("portfolio.optionsEmpty")}</Empty>;
 
   const totalLong = held.reduce((acc, sr) => acc + sr.myLong, 0n);

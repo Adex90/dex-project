@@ -1,7 +1,7 @@
 import { parseAbiItem, type Address, type Hex } from "viem";
 import { darkPoolAbi } from "./abi";
 import { publicClient } from "./clients";
-import { config } from "./config";
+import { scanLogs } from "./logs";
 import { bigintToHex32 } from "../zk/field";
 import type { JoinSplitCall, LeafEvent } from "../zk/engine";
 
@@ -17,40 +17,17 @@ export async function chainHead(): Promise<ChainHead> {
   return { number: b.number, timestamp: b.timestamp };
 }
 
-/** NoteInserted events in [from, to], oldest first, scanned in `logChunk`-block windows. */
-export async function fetchLeaves(pool: Address, from: bigint, to: bigint, onChunk?: (scannedTo: bigint) => void): Promise<LeafEvent[]> {
+/** NoteInserted events in [from, to], oldest first. */
+export async function fetchLeaves(pool: Address, from: bigint, to: bigint): Promise<LeafEvent[]> {
   const out: LeafEvent[] = [];
-  let cursor = from;
-  let step = config.logChunk > 0n ? config.logChunk : 50_000n;
-  while (cursor <= to) {
-    const end = cursor + step - 1n < to ? cursor + step - 1n : to;
-    let logs;
-    let attempt = 0;
-    while (true) {
-      try {
-        logs = await publicClient.getLogs({ address: pool, event: noteInserted, fromBlock: cursor, toBlock: end });
-        break;
-      } catch (err) {
-        if (step > 2_000n) {
-          step = step / 2n;
-          break;
-        }
-        if (attempt >= 4) throw err;
-        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
-        attempt += 1;
-      }
-    }
-    if (!logs) continue;
+  await scanLogs(pool, noteInserted, from, to, (logs) => {
     for (const l of logs) {
       const { leafIndex, commitment, encryptedNote } = l.args;
       if (leafIndex === undefined || commitment === undefined || encryptedNote === undefined) throw new Error("malformed NoteInserted log");
       if (l.blockNumber === null || l.logIndex === null) throw new Error("pending NoteInserted log");
       out.push({ index: Number(leafIndex), commitment: BigInt(commitment), encryptedNote, seq: (l.blockNumber << 32n) | BigInt(l.logIndex) });
     }
-    onChunk?.(end);
-    cursor = end + 1n;
-    if (cursor <= to) await new Promise((r) => setTimeout(r, 60));
-  }
+  });
   // CHAIN order, never leaf-index order: indices restart at 0 when the on-chain tree rolls over.
   return out.sort((a, b) => ((a.seq as bigint) < (b.seq as bigint) ? -1 : (a.seq as bigint) > (b.seq as bigint) ? 1 : 0));
 }

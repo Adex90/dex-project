@@ -13,6 +13,7 @@ export const erc20Abi = parseAbi([
 export const darkPoolAbi = parseAbi([
   "function token0() view returns (address)",
   "function token1() view returns (address)",
+  "function token2() view returns (address)",
   "function reserve0() view returns (uint128)",
   "function reserve1() view returns (uint128)",
   "function virtual0() view returns (uint256)",
@@ -56,11 +57,6 @@ export const fairLaunchAbi = parseAbi([
 export const optionsMarketAbi = parseAbi([
   "struct SeriesParams { address underlying; address quote; uint128 underlyingPerContract; uint128 quotePerContract; uint64 expiry; bool isCall; }",
   "function EXERCISE_WINDOW() view returns (uint64)",
-  "function seriesId(SeriesParams p) pure returns (uint256)",
-  "function series(uint256 id) view returns (address underlying, address quote, uint128 underlyingPerContract, uint128 quotePerContract, uint64 expiry, bool isCall, bool exists)",
-  "function written(uint256 id) view returns (uint256)",
-  "function exercised(uint256 id) view returns (uint256)",
-  "function totalSupply(uint256 id) view returns (uint256)",
   "function collateralHeld(uint256 id) view returns (uint256)",
   "function proceedsHeld(uint256 id) view returns (uint256)",
   "function writtenBy(uint256 id, address writer) view returns (uint256)",

@@ -70,7 +70,7 @@ export function envFromManifest(manifest, { rpcUrl, automatorUrl, automatorPubke
     ["NEXT_PUBLIC_AUTOMATOR_URL", relayUrl],
     ["NEXT_PUBLIC_AUTOMATOR_PUBKEY", relayKey],
     ["NEXT_PUBLIC_DEPLOY_BLOCK", String(deployBlock)],
-    ["NEXT_PUBLIC_LOG_CHUNK", "2000"],
+    ["NEXT_PUBLIC_LOG_CHUNK", "50000"],
     ["NEXT_PUBLIC_TESTNET", chain.testnet ? "1" : "0"],
     ["NEXT_PUBLIC_EXPLORER_URL", chain.explorer],
     ["NEXT_PUBLIC_DISCLOSURE_ADDRESS", chain.testnet ? address(manifest, "disclosure") : ""],
