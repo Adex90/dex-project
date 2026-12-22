@@ -70,7 +70,7 @@ x-bootstrap-env: &bootstrap-env
 services:
   db:
     <<: *hardening
-    image: docker.io/library/postgres:16.15-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+    image: docker.io/library/postgres:16.16-alpine3.24@sha256:42914b05f8e415ea80eb523e0e969468b03c9275dbe9de3fe7d465d2b0f3b7c9
     user: "70:70"
     environment:
       # Bootstrap superuser: break-glass administration only, used by no service.
@@ -285,7 +285,7 @@ services:
 
   nginx:
     <<: *hardening
-    image: docker.io/library/nginx:1.30.7-alpine@sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
+    image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
     user: "101:101"
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?set PUBLIC_HOST}
