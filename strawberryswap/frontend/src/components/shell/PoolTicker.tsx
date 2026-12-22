@@ -3,14 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "@/components/AppState";
 import { PAIR_FALLBACK } from "@/components/appStateContext";
-import { sinceStartPct } from "@/components/earn/VaultCard";
 import { useSettings } from "@/components/settings/Settings";
-import { IconFlame, IconPause, IconPlay } from "@/components/ui/icons";
+import { IconPause, IconPlay, IconZap } from "@/components/ui/icons";
 import { Flash } from "@/components/ui/motion";
 import { Skeleton, StatusDot, TokenIcon } from "@/components/ui/primitives";
-import { useNow, useReducedMotion } from "@/hooks/useUi";
+import { useReducedMotion } from "@/hooks/useUi";
 import { bpsToPct, fmt } from "@/lib/format";
-import { change24h, fmtIndex, indexPrice, SYNTH_MARKETS } from "@/lib/synthetic";
+import { signedEdgePct, spotGap } from "@/lib/oracleCheck";
 
 /** Marquee speed, px per second. */
 const SPEED = 36;
@@ -29,12 +28,11 @@ function Item({ icon, label, children }: { icon?: ReactNode; label: string; chil
 
 /** The ticker's items, rendered once per copy of the loop. */
 function Items() {
-  const { pool, vault } = useApp();
+  const { pool } = useApp();
   const { t } = useSettings();
-  const now = useNow(2_000);
   const ps = pool.state;
-  const vs = vault.state;
-  const vaultPct = vs ? sinceStartPct(vs.sharePrice) : undefined;
+  const oracle = ps?.oracle;
+  const gap = ps && oracle ? spotGap(ps.spot, oracle.price) : undefined;
   const pair = `${ps?.symbol0 ?? PAIR_FALLBACK.symbol0}/${ps?.symbol1 ?? PAIR_FALLBACK.symbol1}`;
 
   return (
@@ -62,60 +60,46 @@ function Items() {
         )}
       </Item>
       {ps ? (
-        <Item label={t("ticker.fee")}>
-          <span className="num text-lavender">{bpsToPct(ps.feeBps)}</span>
-        </Item>
-      ) : null}
-      {vault.configured ? (
-        <Item icon={vs ? <TokenIcon symbol={vs.symbol} size={18} /> : undefined} label={t("ticker.vault")}>
-          {vaultPct !== undefined ? (
-            <>
-              <span className={`num ${vaultPct > 0 ? "text-mint" : vaultPct < 0 ? "text-berry-soft" : "text-lavender"}`}>
-                {`${vaultPct > 0 ? "+" : ""}${vaultPct.toFixed(2)}%`}
-              </span>
-              <span className="text-haze">{t("ticker.sinceStart")}</span>
-            </>
-          ) : vault.error ? (
-            <span className="text-haze">—</span>
-          ) : (
-            <Skeleton className="h-4 w-24" />
-          )}
-        </Item>
-      ) : null}
-      {SYNTH_MARKETS.map((m) => {
-        const change = now === undefined ? undefined : change24h(m, now);
-        return (
-          <Item key={m.symbol} icon={<TokenIcon symbol={m.symbol} size={18} />} label={m.symbol}>
-            {now === undefined || change === undefined ? (
-              <Skeleton className="h-4 w-24" />
+        <>
+          <Item label={t("ticker.oracle")}>
+            {oracle && oracle.price > 0n ? (
+              <Flash value={Number(oracle.price) / 1e18} className="num text-ink">
+                {fmt(oracle.price, 18, 4)}
+              </Flash>
             ) : (
-              <>
-                <Flash value={indexPrice(m, now)} className="num text-ink">
-                  {fmtIndex(indexPrice(m, now))}
-                </Flash>
-                <span className={`num ${change >= 0 ? "text-mint" : "text-berry-soft"}`}>{`${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}</span>
-                <span className="text-[11px] text-haze" title="Simulated testnet oracle, not market data">
-                  {t("ticker.simulated")}
-                </span>
-              </>
+              <span className="text-haze">—</span>
             )}
+            {oracle ? <StatusDot tone={oracle.fresh ? "ok" : "warn"}>{t(oracle.fresh ? "ticker.fresh" : "ticker.stale")}</StatusDot> : null}
           </Item>
-        );
-      })}
+          {gap ? (
+            <Item label={t("ticker.gap")}>
+              <span className="num text-lavender">{signedEdgePct(gap)}</span>
+            </Item>
+          ) : null}
+          <Item label={t("ticker.reserves")}>
+            <span className="num text-lavender">
+              {fmt(ps.reserve0, 18, 0)} {ps.symbol0} · {fmt(ps.reserve1, 18, 0)} {ps.symbol1}
+            </span>
+          </Item>
+          <Item label={t("ticker.fee")}>
+            <span className="num text-lavender">{bpsToPct(ps.feeBps)}</span>
+          </Item>
+        </>
+      ) : null}
     </>
   );
 }
 
 /**
- * "HOT" ticker under the app header: a continuous marquee of the venue's figures. The pool and the vault come from the
- * chain through the shared app state; the synthetic markets come from the simulated testnet oracle and say so.
+ * The pool's ticker under the app header: a continuous marquee of its price, the oracle it is checked against, its
+ * reserves and its fee, all read from the chain through the shared app state.
  *
  * The strip is a real horizontal scroller with the items repeated end to end, so the loop has no gap, and it moves by
  * advancing its scroll position: touch, trackpad, shift + wheel and the arrow keys still scroll it by hand. The motion
  * eases to a stop under the pointer, while the strip has focus and for a moment after a manual scroll, and the pause
  * button stops it for good. With "reduce motion" set, it is a still strip that scrolls by hand only.
  */
-export function HotTicker() {
+export function PoolTicker() {
   const { t } = useSettings();
   const reduced = useReducedMotion();
   const [stopped, setStopped] = useState(false);
@@ -182,8 +166,8 @@ export function HotTicker() {
     <div className="border-b border-line bg-plum-950">
       <div className="mx-auto flex max-w-[90rem] items-center gap-3 py-2 pl-4 sm:pl-6 lg:pr-6">
         <span className="tag-strawberry shrink-0 py-1 text-[11px] font-semibold uppercase tracking-wider">
-          <IconFlame className="h-3.5 w-3.5" />
-          {t("ticker.hot")}
+          <IconZap className="h-3.5 w-3.5" />
+          {t("ticker.pool")}
         </span>
         {!reduced ? (
           <button

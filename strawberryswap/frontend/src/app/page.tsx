@@ -4,17 +4,17 @@ import Link from "next/link";
 import { SettingsMenu, useSettings } from "@/components/settings/Settings";
 import { SiteFooter } from "@/components/shell/Footer";
 import { TestnetBadge } from "@/components/shell/TestnetBanner";
-import { IconBank, IconShield, IconVault, IconZap } from "@/components/ui/icons";
+import { IconCheck, IconLock, IconShield, IconZap } from "@/components/ui/icons";
 import { Logo, Mascot } from "@/components/ui/Mascot";
 
 export default function Home() {
   const { t } = useSettings();
 
   const principles = [
-    { name: t("landing.p1Name"), scope: t("landing.p1Scope"), Icon: IconBank, text: t("landing.p1Text") },
-    { name: t("landing.p2Name"), scope: t("landing.p2Scope"), Icon: IconShield, text: t("landing.p2Text") },
+    { name: t("landing.p1Name"), scope: t("landing.p1Scope"), Icon: IconShield, text: t("landing.p1Text") },
+    { name: t("landing.p2Name"), scope: t("landing.p2Scope"), Icon: IconCheck, text: t("landing.p2Text") },
     { name: t("landing.p3Name"), scope: t("landing.p3Scope"), Icon: IconZap, text: t("landing.p3Text") },
-    { name: t("landing.p4Name"), scope: t("landing.p4Scope"), Icon: IconVault, text: t("landing.p4Text") },
+    { name: t("landing.p4Name"), scope: t("landing.p4Scope"), Icon: IconLock, text: t("landing.p4Text") },
   ] as const;
 
   const flow: [string, string][] = [
@@ -27,7 +27,7 @@ export default function Home() {
     <>
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
         <div className="flex items-center gap-2 sm:gap-3">
-          <Logo />
+          <Logo compact />
           <TestnetBadge />
         </div>
         <div className="flex items-center gap-2">
@@ -52,8 +52,8 @@ export default function Home() {
               <Link href="/trade/" className="btn-primary px-7 py-3.5 text-base no-underline">
                 {t("landing.ctaTrade")}
               </Link>
-              <Link href="/earn/" className="btn-secondary px-6 py-3.5 text-base no-underline">
-                {t("landing.ctaEarn")}
+              <Link href="/portfolio/#fair-launch" className="btn-secondary px-6 py-3.5 text-base no-underline">
+                {t("landing.ctaFairLaunch")}
               </Link>
             </div>
           </div>

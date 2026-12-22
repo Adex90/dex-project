@@ -10,10 +10,6 @@ const env = {
   chainName: process.env.NEXT_PUBLIC_CHAIN_NAME,
   rpcUrl: process.env.NEXT_PUBLIC_RPC_URL,
   darkPool: process.env.NEXT_PUBLIC_DARKPOOL_ADDRESS,
-  vault: process.env.NEXT_PUBLIC_VAULT_ADDRESS,
-  bank: process.env.NEXT_PUBLIC_BANK_ADDRESS,
-  syntheticRwa: process.env.NEXT_PUBLIC_SYNTHETIC_RWA_ADDRESS,
-  zkOracle: process.env.NEXT_PUBLIC_ZK_ORACLE_ADDRESS,
   optionsMarket: process.env.NEXT_PUBLIC_OPTIONS_ADDRESS,
   automator: process.env.NEXT_PUBLIC_AUTOMATOR_URL,
   deployBlock: process.env.NEXT_PUBLIC_DEPLOY_BLOCK,
@@ -49,11 +45,8 @@ export const chain = defineChain({
 export const config = {
   chain,
   darkPool: addr(env.darkPool),
-  vault: addr(env.vault),
-  bank: addr(env.bank),
-  syntheticRwa: addr(env.syntheticRwa),
-  zkOracle: addr(env.zkOracle),
-  optionsMarket: addr(env.optionsMarket) ?? (TEST_CHAINS.has(chain.id) || env.testnet === "1" ? "0x2545a3bf6b58ea581ba4a589110e8e4ce19d17a7" : undefined),
+  /** contracts/src/derivatives/OptionsMarket.sol */
+  optionsMarket: addr(env.optionsMarket),
   automatorUrl: env.automator && env.automator.length > 0 ? env.automator.replace(/\/$/, "") : undefined,
   /** First block to scan for NoteInserted (the pool's deployment block). */
   deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : (TEST_CHAINS.has(chain.id) || env.testnet === "1" ? "333958896" : "0")),
@@ -69,7 +62,7 @@ export const config = {
   explorerUrl: httpsUrl(env.explorer),
   /** contracts/src/testnet/TestnetDisclosure.sol: the same disclosure, on chain, with every address of the deployment. */
   disclosure: addr(env.disclosure),
-  /** Berrycoin (contracts/src/tokens/Berrycoin.sol) address when deployed alongside the pool. */
+  /** BERRY (contracts/src/tokens/Berrycoin.sol), the pool's private-only asset. Its fair launch is read from it. */
   berry: addr(env.berry),
   /** The faucet tokens (contracts/src/testnet/TestToken.sol): `faucet()` pays 1 tWETH or 5,000 tUSD a day per address. */
   faucets: { tWETH: addr(env.tWETH), tUSD: addr(env.tUSD) },

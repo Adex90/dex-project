@@ -30,9 +30,12 @@ contract DeployLocal is ClaimList {
         address user = vm.envAddress("USER");
 
         vm.startBroadcast();
-        MockERC20 a = new MockERC20("tWETH");
-        MockERC20 b = new MockERC20("tUSD");
-        (MockERC20 t0, MockERC20 t1) = address(a) < address(b) ? (a, b) : (b, a); // the pool requires token0 < token1
+        // The pool requires token0 < token1, and token0 is tWETH, as on the testnet: the lower address gets that name.
+        uint256 nonce = vm.getNonce(msg.sender);
+        bool inOrder = vm.computeCreateAddress(msg.sender, nonce) < vm.computeCreateAddress(msg.sender, nonce + 1);
+        MockERC20 a = new MockERC20(inOrder ? "tWETH" : "tUSD");
+        MockERC20 b = new MockERC20(inOrder ? "tUSD" : "tWETH");
+        (MockERC20 t0, MockERC20 t1) = inOrder ? (a, b) : (b, a);
 
         IZKVerifier joinSplit = new JoinSplitVerifierAdapter(IGroth16Verifier9(address(new JoinSplitGroth16Verifier())), 600_000);
         IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 16, 900_000); // 8 + 2*4 public inputs

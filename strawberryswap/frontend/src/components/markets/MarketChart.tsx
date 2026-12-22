@@ -32,15 +32,13 @@ const LINE = "#ff2e63";
 const FONT = "'Inter Tabular', Inter, system-ui, sans-serif";
 const VISIBLE_BARS = 60;
 
-/** A price series the chart can draw: the pool's on-chain history, or a simulated index. */
+/** A price series the chart can draw. */
 export interface ChartFeed {
   /** Identifies the series: a new id reloads the chart's data. */
   id: string;
   title: string;
   /** What the price is quoted in (under the title). */
   unit?: string;
-  /** Next to the title, e.g. a "Simulated" tag. */
-  badge?: ReactNode;
   configured: boolean;
   status: HistoryStatus;
   points: PricePoint[];
@@ -52,8 +50,6 @@ export interface ChartFeed {
   empty?: string;
   /** Where the figures come from: under the chart, before the TradingView credit. */
   source: ReactNode;
-  /** The exact 24 h change, when the feed knows it (a simulated index does); otherwise it is read off the points. */
-  change?: { pct: number; full: boolean };
 }
 
 const grouped = (p: number, d: number) => p.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -99,8 +95,7 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
   const bucket = TIMEFRAMES.find((x) => x.value === tf)?.sec ?? 900;
   const candles = useMemo(() => toCandles(series.points, bucket, Math.floor(Date.now() / 1000)), [series.points, bucket]);
   const lastPoint = series.points.at(-1);
-  const measured = useMemo(() => changeOver(series.points, 86_400, Math.floor(Date.now() / 1000)), [series.points]);
-  const change = series.change ?? measured;
+  const change = useMemo(() => changeOver(series.points, 86_400, Math.floor(Date.now() / 1000)), [series.points]);
 
   // 1. create the chart once (client only; the library is code-split and never runs during prerender)
   useEffect(() => {
@@ -141,7 +136,7 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
     };
   }, [live]);
 
-  // The axis and crosshair labels follow the feed's precision (a pool price has 6 decimals, an index 2).
+  // The axis and crosshair labels follow the feed's precision.
   useEffect(() => {
     if (!ready || !chart.current) return;
     chart.current.applyOptions({ localization: { priceFormatter: (p: number) => grouped(p, precision) } });
@@ -228,10 +223,7 @@ export function MarketChart({ feed: series, className = "mt-4" }: { feed: ChartF
     <div className={`card !p-4 sm:!p-5 ${className}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base font-semibold">{pair}</span>
-            {series.badge}
-          </div>
+          <span className="text-base font-semibold">{pair}</span>
           {live ? (
             <div className="flex min-h-8 flex-wrap items-baseline gap-2">
               {lastPoint ? (

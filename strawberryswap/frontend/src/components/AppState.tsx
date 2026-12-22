@@ -3,18 +3,16 @@
 import { useContext, useMemo, type ReactNode } from "react";
 import { AppStateContext, PAIR_FALLBACK } from "@/components/appStateContext";
 import { useDarkPool } from "@/hooks/useDarkPool";
+import { useFairLaunch } from "@/hooks/useFairLaunch";
+import { useOptionsMarket } from "@/hooks/useOptionsMarket";
 import { usePrivateSwap } from "@/hooks/usePrivateSwap";
 import { useShieldedWallet } from "@/hooks/useShieldedWallet";
-import { useSovereignBank } from "@/hooks/useSovereignBank";
-import { useStrategyVault } from "@/hooks/useStrategyVault";
-import { useOptionsMarket } from "@/hooks/useOptionsMarket";
-import { useSyntheticRwa } from "@/hooks/useSyntheticRwa";
 import { useWallet } from "@/hooks/useWallet";
 
 /**
- * Layout-level composition of the existing hooks (called exactly as the old /trade page and panels called them).
- * Living in the (app) layout, it stays mounted while the bottom navigation switches tabs, so an unlocked shielded wallet,
- * its synced notes and an in-flight proof survive moving between Trade, Stocks, Earn and Portfolio.
+ * Layout-level composition of the chain hooks. Living in the (app) layout, it stays mounted while the navigation switches
+ * tabs, so an unlocked shielded wallet, its synced notes, an in-flight proof and a claim waiting for its receipt survive
+ * moving between Trade, Options and Portfolio.
  */
 function useAppStateValue() {
   const wallet = useWallet();
@@ -22,11 +20,9 @@ function useAppStateValue() {
   const pool = useDarkPool();
   const shielded = useShieldedWallet(wallet.account);
   const swapper = usePrivateSwap(wallet.account, shielded, pool.state);
-  const vault = useStrategyVault(wallet.account);
-  const bank = useSovereignBank(wallet.account, pool.state);
-  const rwa = useSyntheticRwa(wallet.account, pool.state);
   const options = useOptionsMarket(wallet.account, pool.state);
-  return { wallet, ready, pool, shielded, swapper, vault, bank, rwa, options };
+  const fairLaunch = useFairLaunch(wallet.account);
+  return { wallet, ready, pool, shielded, swapper, options, fairLaunch };
 }
 
 export type AppState = ReturnType<typeof useAppStateValue>;

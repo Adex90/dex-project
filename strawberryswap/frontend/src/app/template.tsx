@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
-const APP_ROUTE = /^\/(trade|stocks|earn|portfolio)(\/|$)/;
+const APP_ROUTE = /^\/(trade|options|portfolio)(\/|$)/;
 
 /**
  * Route entrance for the pages outside the app shell (the landing page, Terms): a 220 ms fade-and-rise each time one

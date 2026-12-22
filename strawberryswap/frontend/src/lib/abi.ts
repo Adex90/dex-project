@@ -42,83 +42,15 @@ export const darkPoolAbi = parseAbi([
 /** contracts/src/interfaces/IZKOracle.sol: the price DarkPool checks every value-moving batch against. */
 export const zkOracleAbi = parseAbi(["function latestVerifiedPrice() view returns (uint256 price1e18, uint64 updatedAt)"]);
 
-export const vaultAbi = parseAbi([
-  "function asset() view returns (address)",
-  "function manager() view returns (address)",
-  "function managerDid() view returns (bytes32)",
-  "function totalAssets() view returns (uint256)",
-  "function totalShares() view returns (uint256)",
-  "function sharePrice() view returns (uint256)",
-  "function highWaterMark() view returns (uint256)",
-  "function pendingFee() view returns (uint256)",
-  "function sharesOf(address) view returns (uint256)",
-  "function PERFORMANCE_FEE_BPS() view returns (uint256)",
-  "function MAX_TRADE_BPS() view returns (uint256)",
-  "function MAX_TRADE_LOSS_BPS() view returns (uint256)",
-  "function deposit(uint256 assets, address to) returns (uint256 shares)",
-  "function redeem(uint256 shares, address to) returns (uint256 assets)",
-  "function settleFees()",
-  "event TradeExecuted(address indexed adapter, uint256 amountIn, uint256 navBefore, uint256 navAfter)",
-  "event FeeCrystallised(uint256 feeAssets, uint256 feeShares, uint256 newHighWaterMark, uint256 grossPrice)",
-]);
+/** contracts/src/tokens/Berrycoin.sol: a plain ERC-20 whose constructor minted the whole supply to its fair launch. */
+export const berrycoinAbi = parseAbi(["function fairLaunch() view returns (address)"]);
 
-export const sovereignBankAbi = parseAbi([
-  "function demand() view returns (address)",
-  "function time() view returns (address)",
-]);
-
-export const demandDepositsAbi = parseAbi([
-  "function balanceOf(address token, address account) view returns (uint256)",
-  "function totalDeposits(address token) view returns (uint256)",
-  "function deposit(address token, uint256 amount)",
-  "function withdraw(address token, uint256 amount, address to)",
-  "event Deposited(address indexed token, address indexed account, uint256 amount)",
-  "event Withdrawn(address indexed token, address indexed account, address to, uint256 amount)",
-]);
-
-export const timeDepositsAbi = parseAbi([
-  "function MIN_TERM() view returns (uint64)",
-  "function MAX_TERM() view returns (uint64)",
-  "function depositCount() view returns (uint256)",
-  "function heldInContract(address token) view returns (uint256)",
-  "function deposits(uint256 id) view returns (address owner, address token, address adapter, uint128 principal, uint64 maturity, bool closed, bytes32 handle)",
-  "function open(address token, uint256 amount, uint64 term, address adapter, bytes adapterData) returns (uint256 id)",
-  "function settle(uint256 id, address to)",
-  "event Opened(uint256 indexed id, address indexed owner, address token, uint256 amount, uint64 maturity, address adapter, bytes32 handle)",
-  "event Settled(uint256 indexed id, address indexed owner, address to, uint256 principal, uint256 paid)",
-]);
-
-export const syntheticRwaAbi = parseAbi([
-  "struct SeriesParams { address collateral; uint128 collateralPerContract; uint256 cap; uint64 expiry; bytes32 providerId; bytes32 queryCommitment; }",
-  "function oracle() view returns (address)",
-  "function SETTLE_WINDOW() view returns (uint64)",
-  "function FALLBACK_DELAY() view returns (uint64)",
-  "function seriesId(SeriesParams p) pure returns (bytes32)",
-  "function createSeries(SeriesParams p) returns (bytes32 id)",
-  "function series(bytes32 id) view returns (SeriesParams p, bool exists, bool settled, uint256 settlementPrice, uint64 settlementObservedAt)",
-  "function pairsOutstanding(bytes32 id) view returns (uint256)",
-  "function longSupply(bytes32 id) view returns (uint256)",
-  "function shortSupply(bytes32 id) view returns (uint256)",
-  "function longBalance(bytes32 id, address account) view returns (uint256)",
-  "function shortBalance(bytes32 id, address account) view returns (uint256)",
-  "function totalCollateral(address token) view returns (uint256)",
-  "function longPayoutPerContract(bytes32 id) view returns (uint256)",
-  "function mintPair(bytes32 id, uint256 qty, address longTo, address shortTo)",
-  "function redeemPair(bytes32 id, uint256 qty, address to)",
-  "function transferPosition(bytes32 id, bool isLong, address to, uint256 qty)",
-  "function redeemLong(bytes32 id, uint256 qty, address to)",
-  "function redeemShort(bytes32 id, uint256 qty, address to)",
-  "event SeriesCreated(bytes32 indexed id, address collateral, uint256 c, uint256 cap, uint64 expiry, bytes32 providerId, bytes32 queryCommitment)",
-  "event PairMinted(bytes32 indexed id, address indexed minter, address longTo, address shortTo, uint256 qty)",
-  "event PairRedeemed(bytes32 indexed id, address indexed holder, uint256 qty)",
-  "event Settled(bytes32 indexed id, uint256 price, uint64 observedAt)",
-  "event Redeemed(bytes32 indexed id, address indexed holder, bool isLong, uint256 qty, uint256 payout)",
-]);
-
-export const zkDecoOracleAbi = parseAbi([
-  "function notaryOf(bytes32 providerId) view returns (address)",
-  "function verifier() view returns (address)",
-  "function verifierGas() view returns (uint256)",
+/** contracts/src/tokens/FairLaunch.sol: pays the allocations of `merkleRoot` until `claimDeadline`, then burns the rest. */
+export const fairLaunchAbi = parseAbi([
+  "function merkleRoot() view returns (bytes32)",
+  "function claimDeadline() view returns (uint64)",
+  "function isClaimed(uint256 index) view returns (bool)",
+  "function claim(uint256 index, address account, uint256 amount, bytes32[] proof)",
 ]);
 
 export const optionsMarketAbi = parseAbi([
