@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Address, Hex } from "viem";
 import { darkPoolAbi, erc20Abi } from "@/lib/abi";
-import { fetchInfo, getIntentStatus, NoteNotYetKnown, submitIntent, validateAutomatorUrl, type AutomatorIntentState } from "@/lib/automator";
+import { fetchInfo, getIntentStatus, NoteNotYetKnown, submitIntent, type AutomatorIntentState, type Relay } from "@/lib/automator";
 import { getWalletClient, publicClient } from "@/lib/clients";
 import { chain, config } from "@/lib/config";
 import { errMsg } from "@/lib/format";
@@ -164,12 +164,12 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
   );
 
   const postOpening = useCallback(
-    async (base: string, commitment: bigint, opening: IntentOpening) => {
+    async (relay: Relay, commitment: bigint, opening: IntentOpening) => {
       // The Automator syncs the chain on demand (rate-limited), so a just-created note may be unknown for a moment.
       let lastErr: unknown;
       for (let i = 0; i < 12; i++) {
         try {
-          const receipt = await submitIntent(base, opening);
+          const receipt = await submitIntent(relay, opening);
           track(commitment, receipt, opening.deadline);
           return;
         } catch (e) {
@@ -187,13 +187,10 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     (req: SwapRequest) =>
       guard(async () => {
         const { wc, poolAddr: pa, account: acct } = requireReady();
-        const base = config.automatorUrl;
-        if (!base) throw new Error("no Automator is configured in this build");
+        const relay = config.relay;
+        if (!relay) throw new Error("no Automator is configured in this build");
         // 1. Before anything is spent: is this a relay that implements the rules our circuits implement?
-        const info = await step("Checking the Automator (batch key, parameters)", async () => {
-          validateAutomatorUrl(base);
-          return fetchInfo(base);
-        });
+        const info = await step("Checking the Automator (batch key, parameters)", () => fetchInfo(relay));
         if (req.validitySec < info.epochSeconds * 2) {
           const id = begin("Validity window");
           end(id, "error", `must be at least two epochs (${info.epochSeconds * 2} s) so the intent can be batched before it expires`);
@@ -223,7 +220,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
 
         // 4. Hand the Automator the OPENING only (terms, no key). If this fails the funds are NOT lost: the intent
         //    can be resubmitted, and after its deadline it can be refunded.
-        await step("Sending the intent to the Automator", () => postOpening(base, bundle.intentCommitment, bundle.opening));
+        await step("Sending the intent to the Automator", () => postOpening(relay, bundle.intentCommitment, bundle.opening));
       }),
     [begin, end, freshState, guard, postOpening, requireReady, step, w],
   );
@@ -232,12 +229,9 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     (req: LimitRequest) =>
       guard(async () => {
         const { wc, poolAddr: pa, account: acct } = requireReady();
-        const base = config.automatorUrl;
-        if (!base) throw new Error("no Automator is configured in this build");
-        const info = await step("Checking the Automator (batch key, parameters)", async () => {
-          validateAutomatorUrl(base);
-          return fetchInfo(base);
-        });
+        const relay = config.relay;
+        if (!relay) throw new Error("no Automator is configured in this build");
+        const info = await step("Checking the Automator (batch key, parameters)", () => fetchInfo(relay));
         if (req.validitySec < info.epochSeconds * 2) {
           const id = begin("Validity window");
           end(id, "error", `must be at least two epochs (${info.epochSeconds * 2} s)`);
@@ -261,7 +255,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
           throw e;
         }
         await step("Recovering limit intent from chain events", async () => void (await w.sync()));
-        await step("Queueing limit order in Automator", () => postOpening(base, bundle.intentCommitment, bundle.opening));
+        await step("Queueing limit order in Automator", () => postOpening(relay, bundle.intentCommitment, bundle.opening));
       }),
     [begin, end, freshState, guard, postOpening, requireReady, step, w],
   );
@@ -270,13 +264,10 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     (req: TwapRequest) =>
       guard(async () => {
         const { wc, poolAddr: pa, account: acct } = requireReady();
-        const base = config.automatorUrl;
-        if (!base) throw new Error("no Automator is configured in this build");
+        const relay = config.relay;
+        if (!relay) throw new Error("no Automator is configured in this build");
         const slices = Math.max(2, Math.min(12, Math.floor(req.slices)));
-        const info = await step("Checking the Automator (batch key, parameters)", async () => {
-          validateAutomatorUrl(base);
-          return fetchInfo(base);
-        });
+        const info = await step("Checking the Automator (batch key, parameters)", () => fetchInfo(relay));
         await freshState();
         const client = await w.prover.ensureReady();
         const head = await chainHead();
@@ -312,7 +303,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
           }
           await step(`${tag}: syncing note tree`, async () => void (await w.sync()));
           const opening = notBefore !== undefined ? { ...bundle.opening, notBefore } : bundle.opening;
-          await step(`${tag}: scheduling slice with Automator`, () => postOpening(base, bundle.intentCommitment, opening));
+          await step(`${tag}: scheduling slice with Automator`, () => postOpening(relay, bundle.intentCommitment, opening));
         }
       }),
     [freshState, guard, postOpening, requireReady, step, w],
@@ -322,11 +313,11 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
   const resubmit = useCallback(
     () =>
       guard(async () => {
-        const base = config.automatorUrl;
-        if (!base || !w.prover.client) throw new Error("no Automator configured");
+        const relay = config.relay;
+        if (!relay || !w.prover.client) throw new Error("no Automator configured");
         const list = await w.prover.client.call("pendingOpenings", {});
         const known = new Set(tracked.filter((t) => t.state !== "dropped").map((t) => t.commitment)); // dropped: the relay lost it
-        for (const p of list.filter((x) => !known.has(x.commitment))) await step("Resubmitting a pending intent", () => postOpening(base, p.commitment, p.opening));
+        for (const p of list.filter((x) => !known.has(x.commitment))) await step("Resubmitting a pending intent", () => postOpening(relay, p.commitment, p.opening));
       }),
     [guard, postOpening, step, tracked, w.prover.client],
   );
@@ -389,10 +380,10 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
   }, []);
 
   useEffect(() => {
-    const base = config.automatorUrl;
+    const relay = config.relay;
     const open = tracked.filter((t) => isOpenRelayState(t.state));
     // Only while the wallet is unlocked: the orders are shown, and a closed one is followed by a rescan, only then.
-    if (!base || open.length === 0 || w.phase !== "ready") return;
+    if (!relay || open.length === 0 || w.phase !== "ready") return;
     const t = setInterval(() => {
       if (polling.current) return;
       polling.current = true;
@@ -401,7 +392,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
           const replies = await Promise.all(
             open.map(async (x) => {
               try {
-                return { x, state: (await getIntentStatus(base, x.receipt)).state };
+                return { x, state: (await getIntentStatus(relay, x.receipt)).state };
               } catch {
                 return undefined;
               }

@@ -38,6 +38,9 @@ jobs:
         env:
           REQUIRE_ZK: "1"
           NEXT_PUBLIC_AUTOMATOR_URL: "https://d3eqtt7ix25roo.cloudfront.net"
+          # The relay's public key (`automator pubkey`), a repository variable. Every order is sealed to it, so CloudFront
+          # carries what it cannot read; while the variable is empty the site keeps private orders off.
+          NEXT_PUBLIC_AUTOMATOR_PUBKEY: ${{ vars.AUTOMATOR_PUBKEY }}
           NEXT_PUBLIC_CHAIN_ID: "421614"
           NEXT_PUBLIC_CHAIN_NAME: "Arbitrum Sepolia"
           NEXT_PUBLIC_DARKPOOL_ADDRESS: "0xFcECb3715B681721e464567b5C5e675488E2B1d6"

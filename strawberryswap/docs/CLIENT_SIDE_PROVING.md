@@ -11,7 +11,7 @@ states what runs where, what is guaranteed by code, what is only *argued*, and w
 │  useProver  ─ status/progress ◄────────────  artifact loader (fetch → SHA-256 → Cache) │
 │  useShieldedWallet ─ signature ───────────►  ZkEngine ── keys, notes, intents, tree   │
 │  usePrivateSwap ◄── public bundles ────────  witness builder → snarkjs Groth16 prover │
-│        │ txs (wallet)      │ intent OPENING                                           │
+│        │ txs (wallet)      │ intent OPENING, sealed to the relay's key                │
 └────────┼───────────────────┼─────────────────────────────────────────────────────────┘
          ▼                   ▼
      DarkPool           Automator (onion service)
@@ -33,13 +33,15 @@ states what runs where, what is guaranteed by code, what is only *argued*, and w
 | shielded private key | worker memory only; derived from a wallet signature | `engine.test.ts` (key absent from the opening); e2e: no request body contains the signature or any `privKey`/`witness` field |
 | note openings, blindings, balances | worker memory (`ZkEngine`) | same |
 | witness (all private circuit inputs) | built and consumed inside the worker | worker error messages strip long digit runs |
-| trade parameters until the intent is sent | worker | e2e: the relay receives exactly one POST with the 7 opening fields |
+| trade parameters until the intent is sent | worker | e2e: the relay receives exactly one opening, with its 7 fields |
+| those parameters, from whatever carries them to the relay | encrypted in the page to the relay's public key (§6) | `ohttp.test.ts` (the RFCs' examples), `automator.test.ts`; e2e: every request to the relay has the same path and size, and only the relay's key opens it |
 
 What *does* leave, by design: proofs and public inputs (in transactions), the self-encrypted ciphertexts, and the
 **intent opening** (terms: direction, amount, destination/refund *public* keys, `minOut`, deadline, output blinding).
 The opening is sent to the Automator because the Automator must prove it; it contains no key. The Automator can therefore
 see *this user's* intent (never their address — see `docs/` for the Tor layer), but cannot spend, redirect or keep the
-funds (`docs/BATCH_SETTLEMENT.md` §1).
+funds (`docs/BATCH_SETTLEMENT.md` §1). A CDN in front of the Automator is the other half: it sees the browser's address
+and when it asks, never the intent.
 
 ## 3. Integrity of the proving artifacts
 `scripts/prepare-zk.mjs` copies `joinsplit.wasm`, `joinsplit.zkey` and `joinsplit.vkey.json` into `public/zk/` and writes
@@ -68,21 +70,33 @@ identical — before any value is shielded.
 
 ## 5. The transaction flows
 * **Deposit** `approve → proof → depositNote`: public amount and caller are bound into the proof (`extDataHash`).
-* **Private swap** `check Automator → proof → transferNote → POST opening → poll`:
+* **Private swap** `check Automator → proof → transferNote → send opening → poll`, every request sealed (§6):
   1. `GET /v1/info` must report the batch key this app's circuits use; otherwise nothing is spent;
   2. the JoinSplit proof moves funds into an *intent note* owned by the unspendable batch key (+ change note);
-  3. only after the transaction is mined is the opening POSTed (retrying while the relay syncs the chain);
+  3. only after the transaction is mined is the opening sent (retrying while the relay syncs the chain);
   4. if step 3 fails the funds are **not lost**: the intent is recoverable from the chain and can be resubmitted, and after
      its deadline it can be refunded by any batch.
 * **Withdraw** `proof → withdrawNote`: the recipient is bound into the proof so a relayer cannot redirect it.
 A note used by an in-flight bundle is *reserved* (cannot be double-spent by a second click) and released if the
 transaction fails.
 
-## 6. Transport rules (`src/lib/automator.ts`, unit-tested)
-https, or http only for `.onion` and loopback; no credentials, referrer, cache or redirects; no custom headers; the body
-is only the opening; responses are size-capped and validated; a relay advertising a different batch key is refused.
-**Use Tor Browser for `.onion` relays.** A normal browser cannot resolve them, and an HTTPS page calling an `http://*.onion`
-URL is blocked as mixed content outside Tor Browser.
+## 6. Transport rules (`src/lib/automator.ts` and `src/lib/ohttp.ts`, unit-tested)
+**Every request is sealed.** It is encrypted in the page to the relay's public key with Oblivious HTTP (RFC 9458, over
+HPKE, RFC 9180) and Web Crypto alone, and the answer comes back encrypted to that request. Both are padded to 1 KiB, so
+a check, an order and a status poll look the same to whatever carries them, which is what ends TLS in front of the relay:
+the hosted site's relay is behind CloudFront. The relay's key is part of the build (`NEXT_PUBLIC_AUTOMATOR_PUBKEY`),
+like its URL. It is never fetched, because whoever carried it could swap it, and there is no clear-text fallback: a build
+that names a relay without its key keeps private orders off and says so.
+
+**What it does not hide.** The CDN still sees the browser's address, when it asks and how often, and an order follows its
+`transferNote` (sent in public from the user's account) by seconds, so that timing can tie an address to an account. Tor
+Browser hides the address. And a CDN that also serves the site could serve another one: a copy from IPFS or a local build
+does not depend on it.
+
+The rest: https, or http only for `.onion` and loopback; no credentials, referrer, cache or redirects; no custom headers;
+the content is only the opening; responses are size-capped and validated; a relay advertising a different batch key is
+refused. **Use Tor Browser for `.onion` relays.** A normal browser cannot resolve them, and an HTTPS page calling an
+`http://*.onion` URL is blocked as mixed content outside Tor Browser.
 
 ## 7. Measured (headless Chromium, local chain)
 First load: ≈11.5 MB of artifacts (then cached). Deposit proof + tx ≈ 10 s; intent proof + tx + relay hand-over ≈ 21 s;

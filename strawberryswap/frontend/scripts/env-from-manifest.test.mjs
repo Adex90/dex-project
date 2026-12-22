@@ -95,6 +95,19 @@ test("the RPC URL ships in the bundle: https, no credentials, nothing to expand"
   assert.equal(env.NEXT_PUBLIC_RPC_URL, "https://rpc.example/arb-sepolia");
 });
 
+test("the relay's URL and the key its requests are sealed to go together", () => {
+  const automatorPubkey = `2a001004${"ab".repeat(64)}000400010001`;
+  const env = Object.fromEntries(envFromManifest(manifest(), { automatorUrl: "https://relay.example/", automatorPubkey }));
+  assert.equal(env.NEXT_PUBLIC_AUTOMATOR_URL, "https://relay.example");
+  assert.equal(env.NEXT_PUBLIC_AUTOMATOR_PUBKEY, automatorPubkey);
+  const none = Object.fromEntries(envFromManifest(manifest()));
+  assert.equal(none.NEXT_PUBLIC_AUTOMATOR_URL, "");
+  assert.equal(none.NEXT_PUBLIC_AUTOMATOR_PUBKEY, "");
+  assert.throws(() => envFromManifest(manifest(), { automatorUrl: "https://relay.example" }), /go together/);
+  assert.throws(() => envFromManifest(manifest(), { automatorPubkey }), /go together/);
+  assert.throws(() => envFromManifest(manifest(), { automatorUrl: "https://relay.example", automatorPubkey: "$KEY" }), /not hex/);
+});
+
 test("addresses and the deploy block are checked", () => {
   const m = manifest();
   m.contracts.pool = "0x0000000000000000000000000000000000000000";

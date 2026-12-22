@@ -1,4 +1,5 @@
 import { defineChain, isAddress, type Address } from "viem";
+import { parseKeyConfig } from "./ohttp";
 
 /**
  * Build-time configuration. `NEXT_PUBLIC_*` values are inlined by Next during `next build`, so the
@@ -12,6 +13,7 @@ const env = {
   darkPool: process.env.NEXT_PUBLIC_DARKPOOL_ADDRESS,
   optionsMarket: process.env.NEXT_PUBLIC_OPTIONS_ADDRESS,
   automator: process.env.NEXT_PUBLIC_AUTOMATOR_URL,
+  automatorKey: process.env.NEXT_PUBLIC_AUTOMATOR_PUBKEY,
   deployBlock: process.env.NEXT_PUBLIC_DEPLOY_BLOCK,
   logChunk: process.env.NEXT_PUBLIC_LOG_CHUNK,
   // Testnet (scripts/env-from-manifest.mjs writes these from contracts/deployments/<chainId>.json).
@@ -35,6 +37,10 @@ function httpsUrl(v: string | undefined): string | undefined {
   return v && /^https:\/\/[^\s"'<>]+$/.test(v) ? v.replace(/\/$/, "") : undefined;
 }
 
+/** The relay's URL and the public key its requests are sealed to. A malformed key throws, so it fails the build. */
+const relayUrl = env.automator ? env.automator.replace(/\/$/, "") : undefined;
+const relayKey = env.automatorKey ? parseKeyConfig(env.automatorKey) : undefined;
+
 export const chain = defineChain({
   id: Number(env.chainId ?? 31337),
   name: env.chainName ?? "Local",
@@ -47,7 +53,10 @@ export const config = {
   darkPool: addr(env.darkPool),
   /** contracts/src/derivatives/OptionsMarket.sol */
   optionsMarket: addr(env.optionsMarket),
-  automatorUrl: env.automator && env.automator.length > 0 ? env.automator.replace(/\/$/, "") : undefined,
+  /** The Automator that private orders go to, only when its key is known too: nothing is ever sent to it in the clear. */
+  relay: relayUrl && relayKey ? { url: relayUrl, key: relayKey } : undefined,
+  /** This build names a relay but not its key: private orders are off, and the page says why. */
+  relayKeyMissing: !!relayUrl && !relayKey,
   /** First block to scan for NoteInserted (the pool's deployment block). */
   deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : (TEST_CHAINS.has(chain.id) || env.testnet === "1" ? "333958896" : "0")),
   /** Blocks per eth_getLogs request (public RPCs cap this). */
