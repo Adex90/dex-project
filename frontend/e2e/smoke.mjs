@@ -2663,11 +2663,18 @@ try {
       const actingPage = await devicePage("acting");
       // While the tab acts for the company, every signed-in API call carries X-Empresa-Id but the person's own
       // session (/yo, /auth/*): a call the backend does not make for a company is refused, never made as the
-      // person (CORS preflights carry no headers of their own).
+      // person (CORS preflights carry no headers of their own). It starts with the navigation that "Operate as
+      // this company" makes, not at the click: until then the tab is still the person's own, and the watchlist
+      // and the price alerts may reload at any moment without the header.
       const actingCalls = [];
+      let openingCompany = false;
       let recordingActing = false;
       actingPage.on("request", (r) => {
         const url = new URL(r.url());
+        if (openingCompany && r.isNavigationRequest() && url.pathname === "/dashboard") {
+          openingCompany = false;
+          recordingActing = true;
+        }
         if (!recordingActing || r.method() === "OPTIONS" || !r.url().startsWith(`${API}/api/v1/`)) return;
         const headers = r.headers();
         actingCalls.push({
@@ -2688,7 +2695,7 @@ try {
         (await actRole.getByTestId("role-badge").getAttribute("data-role")) === "ADMIN_TESORERIA",
         "the representative's role shows its badge: Treasury admin",
       );
-      recordingActing = true;
+      openingCompany = true;
       await actRole.getByTestId("company-act-as").click();
       await actingPage.waitForURL("**/dashboard");
       const banner = actingPage.getByTestId("acting-for-banner");
