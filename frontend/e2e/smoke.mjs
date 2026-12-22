@@ -1338,16 +1338,25 @@ try {
       await accountOption.waitFor();
       await withdrawContinue.click();
       await withdrawAmount.waitFor();
-      const sheet = await withdrawDrawer.boundingBox();
-      const key = await withdrawDrawer.getByRole("button", { name: "5", exact: true }).boundingBox();
+      // Measured until the sheet and the page behind it, just resized, have settled; a layout that
+      // never does fails with what was seen.
+      let fits = false;
+      let seen;
+      for (const deadline = Date.now() + 5_000; !fits && Date.now() < deadline; ) {
+        const sheet = await withdrawDrawer.boundingBox();
+        const key = await withdrawDrawer.getByRole("button", { name: "5", exact: true }).boundingBox();
+        seen = {
+          width: sheet?.width,
+          bottom: sheet && sheet.y + sheet.height,
+          key: key?.height,
+          overflow: await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        };
+        fits = Math.round(seen.width) === 390 && Math.abs(seen.bottom - 844) <= 1 && seen.key >= 56 && seen.overflow <= 0;
+        if (!fits) await page.waitForTimeout(100);
+      }
       check(
-        sheet !== null &&
-          Math.round(sheet.width) === 390 &&
-          Math.abs(sheet.y + sheet.height - 844) <= 1 &&
-          key !== null &&
-          key.height >= 56 &&
-          (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-        "on a phone Withdraw opens as a bottom sheet across the width, with numpad keys 56 px tall",
+        fits,
+        `on a phone Withdraw opens as a bottom sheet across the width, with numpad keys 56 px tall${fits ? "" : `: ${JSON.stringify(seen)}`}`,
       );
       await shot(page, "withdraw-amount-mobile", { fullPage: false });
       await page.keyboard.press("Escape");
@@ -2432,6 +2441,15 @@ try {
       await companyPage.waitForURL("**/dashboard/verify");
       const companyVerification = companyPage.getByTestId("company-verification");
       await companyVerification.and(companyPage.locator("[data-stage=file]")).waitFor();
+      // The form is there before the account's own details, which arrive with the dashboard's summary.
+      await companyPage
+        .waitForFunction(
+          ([rfc, name]) =>
+            document.querySelector("#company-rfc")?.value === rfc && document.querySelector("#company-name")?.value === name,
+          [companyRfc, razonSocial],
+          { timeout: 15_000 },
+        )
+        .catch(() => undefined); // The check below says what is missing.
       check(
         (await companyPage.locator("#company-rfc").inputValue()) === companyRfc &&
           (await companyPage.locator("#company-name").inputValue()) === razonSocial &&
