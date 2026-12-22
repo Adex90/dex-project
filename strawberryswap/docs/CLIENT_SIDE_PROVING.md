@@ -69,7 +69,8 @@ shielded under the first one. Unlock therefore asks for the signature twice and 
 identical — before any value is shielded.
 
 ## 5. The transaction flows
-* **Deposit** `approve → proof → depositNote`: public amount and caller are bound into the proof (`extDataHash`).
+* **Deposit** `approve → proof → depositNote`: public amount and caller are bound into the proof (`extDataHash`). The
+  pool's two tokens and BERRY, which it keeps privately but does not trade.
 * **Private swap** `check Automator → proof → transferNote → send opening → poll`, every request sealed (§6):
   1. `GET /v1/info` must report the batch key this app's circuits use; otherwise nothing is spent;
   2. the JoinSplit proof moves funds into an *intent note* owned by the unspendable batch key (+ change note);

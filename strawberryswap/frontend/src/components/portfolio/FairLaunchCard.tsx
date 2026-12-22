@@ -1,14 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { useApp } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
-import { IconWallet } from "@/components/ui/icons";
+import { IconShield, IconWallet } from "@/components/ui/icons";
 import { StatusNote } from "@/components/ui/motion";
 import { Card, CardHeader, Loading, Notice, PreLaunch, Skeleton, StatTile, StatusDot, TokenIcon } from "@/components/ui/primitives";
 import { TxNote } from "@/components/ui/TxNote";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 import type { FairLaunchState } from "@/hooks/useFairLaunch";
+import { config } from "@/lib/config";
 import { fmt, shortAddr } from "@/lib/format";
 
 /** Whole days while there are at least two, then hours, rounded up: "1 h left" until the very end. */
@@ -47,6 +49,19 @@ function Allocation({ s }: { s: FairLaunchState }) {
     <button type="button" className="btn-primary w-full" disabled={!ready || fairLaunch.tx.kind === "pending"} onClick={() => void fairLaunch.claim(label)}>
       {label}
     </button>
+  );
+}
+
+/** Once the account holds public BERRY that the pool takes: the way to the form that deposits it. */
+function Shield({ s }: { s: FairLaunchState }) {
+  const { pool } = useApp();
+  const { t } = useSettings();
+  if (s.balance === 0n || !config.berry || pool.state?.token2?.toLowerCase() !== config.berry.toLowerCase()) return null;
+  return (
+    <Link href="/trade/#shielded-wallet" className="btn-secondary mt-3 no-underline">
+      <IconShield className="h-5 w-5" />
+      {t("fair.shield")}
+    </Link>
   );
 }
 
@@ -100,6 +115,7 @@ export function FairLaunchCard({ className = "" }: { className?: string }) {
         </div>
         <div className="mt-4">
           <Allocation s={s} />
+          <Shield s={s} />
         </div>
         <TxNote tx={fairLaunch.tx} className="mt-3" />
         <p className="mt-3 px-1 text-xs text-haze">{t("fair.publicNote")}</p>

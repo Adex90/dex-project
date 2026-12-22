@@ -45,7 +45,7 @@ body {
 
 @layer components {
   /* ---- surfaces: solid, flat, 1px hairline (8 %; 14 % on hover/focus). No shadows. ----------------------------- */
-  .card { @apply relative rounded-2xl border border-line bg-plum-850 p-5 sm:p-6; }
+  .card { @apply relative scroll-mt-20 rounded-2xl border border-line bg-plum-850 p-5 sm:p-6; } /* a link to a card stops short of the fixed header */
   /* A well inside a card (input rows, status panels, list rows). */
   .card-inset { @apply rounded-xl border border-line bg-plum-900 p-4; }
   /* Interactive surface (a selectable card or row): only the hairline answers the pointer. */

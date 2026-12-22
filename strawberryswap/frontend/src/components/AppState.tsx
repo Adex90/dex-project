@@ -2,7 +2,7 @@
 
 import { useContext, useMemo, type ReactNode } from "react";
 import { AppStateContext, PAIR_FALLBACK } from "@/components/appStateContext";
-import { useDarkPool } from "@/hooks/useDarkPool";
+import { useDarkPool, type AssetId } from "@/hooks/useDarkPool";
 import { useFairLaunch } from "@/hooks/useFairLaunch";
 import { useOptionsMarket } from "@/hooks/useOptionsMarket";
 import { usePrivateSwap } from "@/hooks/usePrivateSwap";
@@ -38,26 +38,32 @@ export function useApp(): AppState {
   return s;
 }
 
-/** Spendable shielded balance per pool asset: unspent, unreserved notes of asset 0 and 1 (the old panel's sum). */
-export function useShieldedBalances(): [bigint, bigint] {
+const PAIR: readonly AssetId[] = [0, 1];
+const PAIR_AND_BERRY: readonly AssetId[] = [0, 1, 2];
+
+/** The assets this pool takes: its pair and, unless it was deployed before that, BERRY. */
+export function useAssets(): readonly AssetId[] {
+  const { pool } = useApp();
+  return pool.state?.token2 ? PAIR_AND_BERRY : PAIR;
+}
+
+/** Spendable shielded balance per asset: its unspent, unreserved notes. */
+export function useShieldedBalances(): readonly [bigint, bigint, bigint] {
   const { shielded } = useApp();
   return useMemo(() => {
-    const acc: [bigint, bigint] = [0n, 0n];
+    const acc: [bigint, bigint, bigint] = [0n, 0n, 0n];
     for (const n of shielded.wallet?.notes ?? []) {
-      if (!n.spent && !n.reserved && (n.assetId === 0n || n.assetId === 1n)) acc[Number(n.assetId) as 0 | 1] += n.value;
+      if (!n.spent && !n.reserved && n.assetId <= 2n) acc[Number(n.assetId) as AssetId] += n.value;
     }
     return acc;
   }, [shielded.wallet]);
 }
 
-/** Symbol of asset 0/1 of the pool: the on-chain symbol, else the pair's name (BERRY/USDB) until it loads. */
+/** Symbol of an asset: the on-chain symbol, else its usual name until that loads. */
 export function useSymbols() {
   const { pool } = useApp();
-  const ps = pool.state;
-  const sym = (a: bigint | 0 | 1): string => {
-    const zero = Number(a) === 0;
-    if (ps) return zero ? ps.symbol0 : ps.symbol1;
-    return zero ? PAIR_FALLBACK.symbol0 : PAIR_FALLBACK.symbol1;
+  return (a: bigint | AssetId): string => {
+    const key = `symbol${Number(a) as AssetId}` as const;
+    return pool.state?.[key] ?? PAIR_FALLBACK[key];
   };
-  return sym;
 }

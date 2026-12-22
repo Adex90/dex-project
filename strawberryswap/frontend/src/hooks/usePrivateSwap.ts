@@ -12,7 +12,7 @@ import { chainHead, toJoinSplitArg } from "@/lib/shielded";
 import { bigintToHex32 } from "@/zk/field";
 import type { IntentState } from "@/zk/engine";
 import type { IntentOpening } from "@/zk/notes";
-import type { PoolState } from "./useDarkPool";
+import type { AssetId, PoolState } from "./useDarkPool";
 import { useIsoLayoutEffect } from "./useMotion";
 import type { useShieldedWallet } from "./useShieldedWallet";
 
@@ -132,11 +132,12 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
 
   // -------------------------------------------------------------------------------- deposit
   const deposit = useCallback(
-    (assetId: 0 | 1, amount: bigint) =>
+    (assetId: AssetId, amount: bigint) =>
       guard(async () => {
         const { wc, poolAddr: pa, account: acct, pool: ps } = requireReady();
-        const token = assetId === 0 ? ps.token0 : ps.token1;
         await step("Approving the token", async () => {
+          const token = [ps.token0, ps.token1, ps.token2][assetId];
+          if (!token) throw new Error("this pool does not take that token");
           const allowance = await publicClient.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [acct, pa] });
           if (allowance >= amount) return;
           const h = await wc.writeContract({ account: acct, address: token, abi: erc20Abi, functionName: "approve", args: [pa, amount] });
