@@ -6,6 +6,7 @@ import { ArrowUpRight, ChartPie } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { allocation, cashBreakdown, formatShare, type AllocationPart } from "@/lib/allocation";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { formatMoney, isZero } from "@/lib/decimal";
 import { assetPath } from "@/lib/market-data";
 import type { Holding, VaultBalance } from "@/types/vault";
@@ -144,7 +145,7 @@ export function PortfolioAnalytics({ balance, holdings, className }: PortfolioAn
                 />
               ))}
             </ul>
-            {allCash ? (
+            {allCash && MODULOS_PROTOTIPO ? (
               <p className="mt-3 text-xs text-muted" data-testid="allocation-all-cash">
                 Everything is in cash.{" "}
                 <Link
@@ -285,7 +286,7 @@ function PartRow({
   const hover = { onPointerEnter: () => onHover(part.key), onPointerLeave: () => onHover(null) };
   return (
     <li data-testid="allocation-part" data-key={part.key} data-kind={part.kind}>
-      {part.kind === "holding" ? (
+      {part.kind === "holding" && MODULOS_PROTOTIPO ? (
         <Link
           href={assetPath(part.key)}
           className={cx(

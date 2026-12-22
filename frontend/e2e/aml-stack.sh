@@ -6,12 +6,16 @@
 #   e2e/aml-stack.sh start   # SKIP_FRONTEND_BUILD=1 reuses frontend/.next from the same commit
 #   e2e/aml-stack.sh stop    # kills both servers by PID and drops the database
 #
+# The prototype modules (lib/prototype.ts) are on: the suites use their screens.
+# MODULOS_PROTOTIPO=false starts it without them, for e2e/ruta-a.mjs.
+#
 # Needs PostgreSQL with a user that can create databases (PG* variables below)
 # and ports 8080 and 3000 free. PIDs and logs go to $AML_E2E_DIR.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 DIR="${AML_E2E_DIR:-${TMPDIR:-/tmp}/sc-aml-e2e}"
 DB="${DB:-sc_e2e_aml}"
+PROTOTIPO="${MODULOS_PROTOTIPO:-true}"
 export PGHOST="${PGHOST:-localhost}" PGUSER="${PGUSER:-synthetic}" PGPASSWORD="${PGPASSWORD:-synthetic}"
 mkdir -p "$DIR"
 
@@ -33,6 +37,7 @@ start() {
 DATABASE_URL=postgres://$PGUSER:$PGPASSWORD@$PGHOST:5432/$DB
 MIGRAR_AL_INICIO=true
 MODO_DEMO=true
+MODULOS_PROTOTIPO=$PROTOTIPO
 BIND_ADDR=127.0.0.1:8080
 FRONTEND_ORIGIN=http://localhost:3000
 CORTE_INTERVALO_SEG=0
@@ -69,7 +74,8 @@ ENV
     "UPDATE kyc.credenciales SET rol = 'AUDITOR' WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'auditor@synthetic.mx')"
 
   if [ "${SKIP_FRONTEND_BUILD:-0}" != 1 ]; then
-    ( cd "$REPO/frontend" && NEXT_PUBLIC_API_URL=http://localhost:8080 npm run build > "$DIR/frontend-build.log" 2>&1 )
+    ( cd "$REPO/frontend" && NEXT_PUBLIC_API_URL=http://localhost:8080 NEXT_PUBLIC_MODULOS_PROTOTIPO="$PROTOTIPO" \
+        npm run build > "$DIR/frontend-build.log" 2>&1 )
   fi
   ( cd "$REPO/frontend"; exec ./node_modules/.bin/next start --port 3000 ) > "$DIR/frontend.log" 2>&1 &
   echo $! > "$DIR/frontend.pid"

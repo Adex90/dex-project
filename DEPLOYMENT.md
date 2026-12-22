@@ -2976,6 +2976,13 @@ These belong to a separate product in a separate repository. They are not residu
   the worker's passes (3600 by default; 0 turns it off), explained in §10.11
   (`app_environment` on AWS, `deploy/compose.env` on a single host). The price, the
   trusts, the bars and the fee's rate are rows in the database, not variables.
+- **Prototype modules, outside Route A:** `MODULOS_PROTOTIPO` (backend) and
+  `NEXT_PUBLIC_MODULOS_PROTOTIPO` (frontend, read when it is built). Both are off by
+  default: with nothing set, fixed-term mutuum (SOFOM), the securities market,
+  dollars and the W-8BEN have no routes, pages or background tasks. `true` turns
+  them on, and only on both sides together. Turn them off only on a database with
+  no mutuum contracts, market positions or dollar balances: their holders would
+  have no way to take them out. `docker-compose.yml` passes neither.
 
 ## Appendix B. Version pins outside Dependabot
 

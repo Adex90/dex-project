@@ -45,6 +45,11 @@ pub struct Config {
     /// Habilita depósitos simulados por el propio cliente (solo con KYC
     /// verificado). Nunca en producción.
     pub modo_demo: bool,
+    /// `MODULOS_PROTOTIPO` (apagado por omisión): monta los módulos fuera de la
+    /// Ruta A (mutuos SOFOM, mercado de valores, dólares y el W-8BEN) y sus
+    /// tareas. Apagado, sus rutas no existen (404). Es solo para bases sin
+    /// mutuos, posiciones ni saldos en dólares: no habría cómo sacarlos.
+    pub modulos_prototipo: bool,
     pub migrar_al_inicio: bool,
     /// Tareas de arranque ([`crate::bootstrap::ejecutar`]) al iniciar el
     /// servidor. En producción las hace `synthetic-capital migrar` y el
@@ -958,6 +963,7 @@ impl Config {
                 var("WEBAUTHN_RP_NOMBRE")?.as_deref(),
             )?,
             modo_demo,
+            modulos_prototipo: var_o("MODULOS_PROTOTIPO", false)?,
             migrar_al_inicio: var_o("MIGRAR_AL_INICIO", true)?,
             arranque_al_inicio: var_o("ARRANQUE_AL_INICIO", true)?,
             clabe_prefijo,
@@ -1083,6 +1089,26 @@ impl Config {
         })
     }
 
+    /// Cada cuántos segundos corren las liquidaciones de mutuos; 0 (sin tarea)
+    /// con los módulos prototipo apagados.
+    pub fn liquidacion_seg_activa(&self) -> u64 {
+        if self.modulos_prototipo {
+            self.liquidacion_intervalo_seg
+        } else {
+            0
+        }
+    }
+
+    /// Lo mismo para el motor del mercado: órdenes pendientes, planes de ahorro
+    /// y alertas de precio.
+    pub fn disparo_mercado_seg_activo(&self) -> u64 {
+        if self.modulos_prototipo {
+            self.mercado_disparo_intervalo_seg
+        } else {
+            0
+        }
+    }
+
     /// Configuración para pruebas: sin tareas de fondo, migraciones ni arranque al inicio.
     pub fn para_pruebas(database_url: impl Into<String>) -> Self {
         Self {
@@ -1101,6 +1127,8 @@ impl Config {
                 origenes: vec!["http://localhost:3000".into()],
             },
             modo_demo: true,
+            // Las pruebas ejercen todos los módulos; tests/modulos.rs los apaga.
+            modulos_prototipo: true,
             migrar_al_inicio: false,
             arranque_al_inicio: false,
             clabe_prefijo: "999180".into(),

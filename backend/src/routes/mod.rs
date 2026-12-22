@@ -122,6 +122,10 @@
 //! | POST | `/api/v1/aml/propuestas/{id}/decision` | cumplimiento, distinto del proponente: aprueba o rechaza |
 //! | GET  | `/api/v1/aml/relevantes` | cumplimiento / auditor: registro trimestral de operaciones relevantes |
 //! | GET  | `/api/v1/aml/bitacora/verificacion` | cumplimiento / auditor: verifica hashes y sellos de la bitácora PLD |
+//!
+//! Los créditos, el capital y el ISR de la SOFOM, `/sofom/*`, `/market/*`,
+//! `/wealth/fx/*` y `/wealth/impuestos/w8ben` solo se montan con
+//! `MODULOS_PROTOTIPO` (apagado por omisión; `tests/modulos.rs`).
 
 pub mod actuacion;
 mod aml;
@@ -181,22 +185,25 @@ pub fn router(estado: AppState) -> Router {
     // Límites por IP (limites.rs): estricto para auth y kyc, general para el
     // resto de la API y aparte para los webhooks de los proveedores.
     let por_ip = Limitadores::nuevos(&estado.config.http);
-    let api = Router::new()
+    // Los módulos fuera de la Ruta A solo existen con MODULOS_PROTOTIPO.
+    let prototipo = estado.config.modulos_prototipo;
+    let mut api = Router::new()
         .merge(auth::rutas(&por_ip))
         .merge(ifpe::rutas())
         .merge(kyc::rutas(&por_ip))
-        .merge(sofom::rutas())
         .merge(reserva::rutas())
-        .merge(operaciones::rutas())
+        .merge(operaciones::rutas(prototipo))
         .merge(spei::rutas())
         .merge(aml::rutas(estado.clone()))
         .merge(boveda::rutas())
-        .merge(mercado::rutas())
-        .merge(patrimonio::rutas())
-        .merge(divisas::rutas())
+        .merge(patrimonio::rutas(prototipo))
         .merge(oro::rutas())
         .merge(empresa::rutas())
-        .merge(legal::rutas())
+        .merge(legal::rutas());
+    if prototipo {
+        api = api.merge(sofom::rutas()).merge(mercado::rutas()).merge(divisas::rutas());
+    }
+    let api = api
         // Actuar por una persona moral (0037): con `X-Empresa-Id`, solo las
         // rutas de su lista, con el papel de la persona en la empresa.
         .route_layer(middleware::from_fn_with_state(estado.clone(), actuacion::capa));

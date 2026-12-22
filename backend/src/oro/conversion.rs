@@ -272,6 +272,13 @@ pub async fn convertir(
     config: &Config,
     s: &SolicitudConversionOro,
 ) -> AppResult<ResultadoConversionOro> {
+    // Los dólares son de un módulo prototipo: sin él, ningún tramo en dólares.
+    if !config.modulos_prototipo && s.direccion.con_dolares() {
+        return Err(AppError::negocio(
+            "CONVERSION_CON_DOLARES_NO_DISPONIBLE",
+            "la conversión entre oro y dólares no está disponible",
+        ));
+    }
     validar(s)?;
     db::con_reintentos(|| convertir_tx(pool, config, s)).await
 }

@@ -454,7 +454,14 @@ async fn tablero(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Tabler
     let (cliente, boveda, inversion, reserva) = tokio::try_join!(
         kyc::perfil(&e.pool, u.cliente_id),
         ledger::cuenta_de_cliente(&e.pool, u.cliente_id),
-        sofom::posicion_de_cliente(&e.pool, u.cliente_id),
+        async {
+            // Sin los módulos prototipo no hay mutuos que leer: la posición va en cero.
+            if e.config.modulos_prototipo {
+                sofom::posicion_de_cliente(&e.pool, u.cliente_id).await
+            } else {
+                Ok(Posicion::default())
+            }
+        },
         reserva::estado_actual(&e.pool),
     )?;
     Ok(Json(Tablero { cliente: cliente.into(), boveda, inversion, reserva }))

@@ -21,6 +21,7 @@ import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
 import { useGoldPayment } from "@/components/wealth/gold-pay-drawer";
 import { useGoldTrade } from "@/components/wealth/gold-trade-drawer";
 import { describeError } from "@/lib/api/client";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { addUnits } from "@/lib/decimal";
 import { ordersPath } from "@/lib/order-history";
 import { cashBalanceHistory } from "@/lib/portfolio";
@@ -104,7 +105,7 @@ export default function VaultPage() {
               balance={balance}
               reserveProof={reserveProof}
               className="h-full"
-              onConvert={() => fx.open()}
+              onConvert={MODULOS_PROTOTIPO ? () => fx.open() : undefined}
               convertLocked={kycLocked}
             />
           ) : (
@@ -157,30 +158,37 @@ export default function VaultPage() {
 
         {/* Each its own grid item, or nothing: no empty row (and no extra gap) without orders or plans. */}
         {/* The markets are the person's own: a company's vault has no orders, plans or watchlist. */}
-        {acting ? null : (
+        {acting || !MODULOS_PROTOTIPO ? null : (
           <OpenOrdersList token={token} historyHref={ordersPath("history")} className="min-w-0 xl:col-span-3" />
         )}
-        {acting ? null : <SavingsPlansList token={token} className="min-w-0 xl:col-span-3" />}
+        {acting || !MODULOS_PROTOTIPO ? null : <SavingsPlansList token={token} className="min-w-0 xl:col-span-3" />}
 
-        <div className="min-w-0 xl:col-span-3">
-          {loaded ? (
-            <AssetList
-              holdings={holdings}
-              footer={
-                <>
-                  <OrderHistoryLink />
-                  <ActivityLink testId="vault-activity" />
-                </>
-              }
-            />
-          ) : (
-            <AssetListSkeleton />
-          )}
-        </div>
+        {/* The holdings are market positions. Without the markets, only the way to the activity stays. */}
+        {MODULOS_PROTOTIPO ? (
+          <div className="min-w-0 xl:col-span-3">
+            {loaded ? (
+              <AssetList
+                holdings={holdings}
+                footer={
+                  <>
+                    <OrderHistoryLink />
+                    <ActivityLink testId="vault-activity" />
+                  </>
+                }
+              />
+            ) : (
+              <AssetListSkeleton />
+            )}
+          </div>
+        ) : (
+          <div className="min-w-0 border border-border bg-surface xl:col-span-3">
+            <ActivityLink testId="vault-activity" />
+          </div>
+        )}
 
-        {acting ? null : <WatchlistSection className="min-w-0 xl:col-span-3" />}
+        {acting || !MODULOS_PROTOTIPO ? null : <WatchlistSection className="min-w-0 xl:col-span-3" />}
       </div>
-      {fx.drawer}
+      {MODULOS_PROTOTIPO ? fx.drawer : null}
       {goldTrade.drawer}
       {goldPayment.drawer}
     </div>

@@ -30,6 +30,8 @@ import { BENEFICIARIES_PATH } from "@/lib/beneficiaries";
 import { CALENDAR_PATH } from "@/lib/calendar";
 import { AGREEMENTS_PATH } from "@/lib/legal";
 import { TREASURY_PATH } from "@/lib/company";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
+import { isPrototypePath } from "@/lib/prototype";
 import { INVESTOR_PROFILE_PATH } from "@/lib/investor-profile";
 import { NOTIFICATIONS_PATH } from "@/lib/notifications";
 import { DOCUMENTS_PATH } from "@/lib/documents";
@@ -81,7 +83,7 @@ export interface NavItem {
 const HOME = "/dashboard";
 const VAULT: NavItem = { href: HOME, label: "Vault", icon: Vault, exact: true };
 
-export const DASHBOARD_NAV: readonly NavItem[] = [
+const EVERY_PAGE: readonly NavItem[] = [
   VAULT,
   { href: "/dashboard/discover", label: "Discover", icon: Search },
   { href: "/dashboard/account", label: "Account", icon: Landmark },
@@ -96,6 +98,11 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
   { href: SECURITY_PATH, label: "Security", icon: LockKeyhole, settings: true },
   { href: NOTIFICATIONS_PATH, label: "Notifications", icon: Bell, settings: true },
 ];
+
+/** The pages of this build: without the prototype modules, theirs are not offered. */
+export const DASHBOARD_NAV: readonly NavItem[] = EVERY_PAGE.filter(
+  (item) => MODULOS_PROTOTIPO || !isPrototypePath(item.href),
+);
 
 /** A company's treasury users (persona moral). */
 const TREASURY: NavItem = { href: TREASURY_PATH, label: "Treasury", icon: Building2, settings: true };

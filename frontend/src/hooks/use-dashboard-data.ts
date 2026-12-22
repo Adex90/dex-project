@@ -4,7 +4,7 @@ import { useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 import { ApiError } from "@/lib/api/client";
-import { POLL_INTERVAL_MS } from "@/lib/config";
+import { MODULOS_PROTOTIPO, POLL_INTERVAL_MS } from "@/lib/config";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import { useDashboardStore } from "@/store/dashboard";
@@ -34,7 +34,8 @@ export function useDashboardData(token: string | null) {
   useEffect(() => {
     if (!token) return;
     void refresh();
-    loadRates().catch(() => undefined);
+    // The fixed-term rates are the SOFOM's, a prototype module.
+    if (MODULOS_PROTOTIPO) loadRates().catch(() => undefined);
     const tick = () => {
       if (document.visibilityState === "visible") void refresh();
     };

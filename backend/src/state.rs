@@ -81,6 +81,7 @@ impl AppState {
             None => Correo::con_proveedor(Arc::new(CorreoNoConfigurado)),
         };
         tracing::info!(correo = correo.nombre(), operativo = correo.operativo(), "proveedor de correo");
+        tracing::info!(modulos_prototipo = config.modulos_prototipo, "módulos fuera de la Ruta A");
         let biometria: Arc<dyn ProveedorBiometrico> = if config.modo_demo {
             Arc::new(ProveedorSimulado::nuevo(config.kyc.webhook_secretos[0].as_bytes()))
         } else {

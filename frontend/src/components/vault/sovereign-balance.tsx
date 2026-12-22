@@ -1,6 +1,7 @@
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { formatMoney, isZero } from "@/lib/decimal";
 import { formatGrams } from "@/lib/gold";
 import { moneyParts, shortHash, signedPercent, type Trend } from "@/lib/vault";
@@ -89,16 +90,23 @@ export function SovereignBalance({
       </p>
 
       {/* Hairline grid: a 1 px gap over the border color draws the dividers. */}
-      <dl className="mt-7 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-border sm:grid-cols-4">
+      <dl
+        className={cx(
+          "mt-7 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border ring-1 ring-border",
+          MODULOS_PROTOTIPO ? "sm:grid-cols-4" : "sm:grid-cols-3",
+        )}
+      >
         <BalanceStat label="Cash" value={balance.available_cash} />
         <BalanceStat label="Invested" value={balance.invested_assets} />
-        <BalanceStat
-          label="USD"
-          value={balance.usd_cash}
-          suffix="USD"
-          hint={isZero(balance.usd_cash) ? "No dollars yet" : `≈ ${formatMoney(balance.usd_cash_mxn)} MXN`}
-          testId="vault-usd"
-        />
+        {MODULOS_PROTOTIPO ? (
+          <BalanceStat
+            label="USD"
+            value={balance.usd_cash}
+            suffix="USD"
+            hint={isZero(balance.usd_cash) ? "No dollars yet" : `≈ ${formatMoney(balance.usd_cash_mxn)} MXN`}
+            testId="vault-usd"
+          />
+        ) : null}
         <BalanceStat
           label="Gold"
           value={balance.gold_mg}
