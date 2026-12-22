@@ -30,7 +30,8 @@ phase delivered at the time; where they name a frozen module, this table wins.
 The list starts as `contracts/fairlaunch/allocations.<network>.json`. `npm run fairlaunch` (in `frontend/`) turns it into
 `contracts/fairlaunch/<network>.json`, with the root and every proof. The deployment reads the root from that file, and
 the site serves the same file, so CI fails when the two files disagree. The Portfolio downloads the whole list and looks
-the connected address up on the device: no request says who is asking.
+the connected address up on the device, so the site never learns who is asking. The RPC node does: it answers the balance
+reads.
 
 **The testnet list holds anvil's ten public development accounts**, whose keys everyone knows. Put real testers' addresses
 in it before deploying to Arbitrum Sepolia. There is no mainnet list yet, and the generator refuses those ten accounts for

@@ -12,7 +12,7 @@ import { useTx } from "./useTx";
 /**
  * The claim list this site serves (scripts/prepare-fairlaunch.mjs). The testnets share one; BERRY launches on one mainnet
  * only, so there is one for mainnet. The browser fetches all of it from this site's own origin and looks the account up
- * on the device: no request says which address is asking.
+ * on the device, so the site never learns which address is asking. (The RPC node does: it answers the balance reads.)
  */
 const LIST_URL = `/fairlaunch/${config.testnet ? "testnet" : "mainnet"}.json`;
 
