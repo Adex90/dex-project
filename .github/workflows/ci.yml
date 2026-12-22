@@ -53,8 +53,9 @@ env:
   # production runs distroless nodejs22.
   NODE_VERSION: "22"
   NEXT_TELEMETRY_DISABLED: "1"
-  # Playwright is pinned in .github/e2e-tools/package-lock.json (1.56.1, the
-  # version the e2e scripts are written and verified against).
+  # Playwright is pinned in .github/e2e-tools/package-lock.json (1.65.2).
+  # Not below 1.64: the Chromium of older ones can drop a request when
+  # page.unroute() switches interception off, and the next navigation hangs.
   # Scanner and linter pins (see the supply-chain note above).
   TRIVY_VERSION: v0.76.0
   TERRAFORM_VERSION: "1.16.7"
