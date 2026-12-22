@@ -2,10 +2,16 @@
 
 mod comun;
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    future::{poll_fn, Future},
+    path::Path,
+    task::Poll,
+    time::Duration,
+};
 
 use comun::*;
-use sqlx::PgPool;
+use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
 use synthetic_capital::db::{self, Rol};
 
 async fn ejecutar_como(pool: &PgPool, rol: Rol, sql: &str) -> Result<(), String> {
@@ -98,7 +104,7 @@ fn solo_db_abre_transacciones() {
                 recorrer(&ruta, hallazgos);
             } else if ruta.extension().is_some_and(|e| e == "rs") && !ruta.ends_with("db.rs") {
                 let codigo = fs::read_to_string(&ruta).unwrap();
-                if codigo.contains(".begin()") {
+                if [".begin()", ".begin_with(", "Transaction::begin"].iter().any(|apertura| codigo.contains(apertura)) {
                     hallazgos.push(ruta.display().to_string());
                 }
             }
@@ -109,12 +115,50 @@ fn solo_db_abre_transacciones() {
     assert!(hallazgos.is_empty(), "abren transacciones sin rol: {hallazgos:?}");
 }
 
+/// Cuando el cliente se desconecta (o vence el tiempo de la petición) su
+/// handler se abandona en el `.await` en que esté. Si estaba abriendo una
+/// transacción, la conexión no puede volver al pool con ella abierta: la
+/// siguiente petición la heredaría, con el `now()` de la abandonada, y
+/// PostgreSQL avisaría «there is already a transaction in progress».
+#[sqlx::test(migrations = "../migrations")]
+async fn cancelar_una_apertura_no_deja_la_transaccion_en_el_pool(pool: PgPool) {
+    // Una sola conexión: la que se abandona es la que se revisa después.
+    let una =
+        PgPoolOptions::new().max_connections(1).connect_with(pool.connect_options().as_ref().clone()).await.unwrap();
+    let mut sondeos = 0;
+    loop {
+        // Avanza la apertura `sondeos` pasos y la suelta: así cae, uno por uno, en cada `.await`.
+        sondeos += 1;
+        let mut apertura = Box::pin(db::begin(&una, Rol::Ifpe));
+        let mut abierta = false;
+        for _ in 0..sondeos {
+            abierta = poll_fn(|cx| Poll::Ready(apertura.as_mut().poll(cx).is_ready())).await;
+            if abierta {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        drop(apertura);
+
+        // SAVEPOINT solo se admite dentro de una transacción.
+        let error = una
+            .execute("SAVEPOINT heredada")
+            .await
+            .expect_err("la conexión volvió al pool con una transacción abierta");
+        let codigo = error.as_database_error().and_then(|e| e.code()).map(|c| c.into_owned());
+        assert_eq!(codigo.as_deref(), Some("25P01"), "tras {sondeos} sondeos: {error}");
+        if abierta {
+            break;
+        }
+    }
+    assert!(sondeos > 2, "la apertura no se abandonó en ningún punto intermedio ({sondeos} sondeos)");
+}
+
 /// Con `DATABASE_URL_PROPIETARIO`, la aplicación corre con un login que no es
 /// dueño del esquema: opera normalmente a través de los roles sc_*, pero no
 /// puede desactivar triggers ni escribir saldos por fuera de ellos.
 #[sqlx::test(migrations = "../migrations")]
 async fn usuario_sin_privilegios_opera_pero_no_altera(pool: PgPool) {
-    use sqlx::{postgres::PgPoolOptions, Executor};
     let cfg = preparar(&pool).await;
     let ana = cliente(&pool, &cfg, "Ana").await;
 

@@ -130,6 +130,8 @@ import {
 import { signedAmount, signedNet } from "../src/lib/activity.ts";
 // And the Tax Center's RFC 4180 parser, to read the accounting export it saves.
 import { CSV_HEADER, parseCsv } from "../src/lib/taxes.ts";
+import { inheritedTransactions } from "./backend-log.mjs";
+import { describePages, followRequests, requireSafeInterception } from "./browser.mjs";
 import { pdfText } from "./pdf-text.mjs";
 // And the allocation's exact math, to know what the Vault must show for the figures the API gives.
 import { allocation, formatShare } from "../src/lib/allocation.ts";
@@ -167,6 +169,12 @@ const errors = [];
 function check(condition, message) {
   if (!condition) throw new Error(`FAILED: ${message}`);
   console.log(`ok - ${message}`);
+}
+
+function checkTransactions(when) {
+  const inherited = inheritedTransactions();
+  if (inherited === null) console.log(`(transactions not checked ${when}: this is not aml-stack.sh's backend)`);
+  else check(inherited === 0, `no request inherited the open transaction of one the browser cut short ${when}`);
 }
 
 /**
@@ -480,6 +488,7 @@ const browser = await chromium.launch({
   args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
 });
 try {
+  requireSafeInterception(browser);
   for (const colorScheme of ["light", "dark"]) {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 1000 },
@@ -487,6 +496,7 @@ try {
       permissions: ["camera"],
     });
     const page = await context.newPage();
+    await followRequests(page, colorScheme);
     // The resource URL matters: "Failed to load resource" messages do not name it in their text.
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(`[${colorScheme}] ${m.text()} (${m.location().url || "no url"})`);
@@ -2406,6 +2416,7 @@ try {
       // ---------------------------------------------------------------------
       const devicePage = async (label) => {
         const other = await context.newPage();
+        await followRequests(other, `${colorScheme}:${label}`);
         other.on("console", (m) => {
           if (m.type() === "error")
             errors.push(`[${colorScheme}:${label}] ${m.text()} (${m.location().url || "no url"})`);
@@ -6388,6 +6399,7 @@ try {
     );
     await webauthn.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
     await webauthn.detach();
+    checkTransactions("through sign-ins, sessions, passkeys and recovery codes");
 
     // Two-step verification from Security, and the inactivity sign-out, on a
     // phone, for a client of its own. A clock the test can move: the timeout
@@ -6396,6 +6408,7 @@ try {
     check((await apiRegister(guarded, password)) === 201, "another client registers through the API");
     const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
     const phonePage = await phoneContext.newPage();
+    await followRequests(phonePage, `${colorScheme} phone`);
     // After the inactivity sign-out, a request already on its way may still meet the ended session (401).
     let idleSignedOut = false;
     phonePage.on("console", (m) => {
@@ -6499,7 +6512,13 @@ try {
     await page.waitForURL("**/auth/login");
     check(true, "sign out returns to login");
     await context.close();
+    checkTransactions("in the whole pass");
   }
+} catch (error) {
+  // Before the browser closes: a navigation that times out says nothing about what it was waiting for.
+  console.error(describePages());
+  if (errors.length) console.error(`Console errors until then:\n${errors.join("\n").replace(/\?[^\s)]*/g, "")}`);
+  throw error;
 } finally {
   await browser.close();
 }

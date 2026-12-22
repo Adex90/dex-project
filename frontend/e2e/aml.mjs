@@ -45,6 +45,8 @@ import { fileURLToPath } from "node:url";
 import { curpCheckDigit, rfcCheckDigit, sampleIdentity, SAMPLE_IDENTITY_SPACE, todayInMexicoCity } from "../src/lib/kyc.ts";
 // And its exact decimals, to check that the activity ledger adds up to the vault.
 import { toUnits } from "../src/lib/decimal.ts";
+import { inheritedTransactions } from "./backend-log.mjs";
+import { describePages, followRequests } from "./browser.mjs";
 import { pdfText } from "./pdf-text.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -262,6 +264,7 @@ async function newContext(label, options = {}) {
       if (m.type() === "error") consoleErrors.push({ label, step, text: m.text(), url: m.location().url || null });
     });
     page.on("pageerror", (e) => consoleErrors.push({ label, step, text: `pageerror: ${e.message}` }));
+    followRequests(page, label).catch(() => undefined); // The page may close first.
   });
   return ctx;
 }
@@ -2082,8 +2085,16 @@ try {
   }
   for (const [k, v] of Object.entries(probes)) check(v.status < 300, `probe ${k} answered ${v.status}`, v.status < 300 ? undefined : v.body);
   check(probes.bitacora.body?.valido === true, `audit log verification: ${JSON.stringify(probes.bitacora.body)}`);
+
+  // =========================================================================
+  phase("14-backend-log");
+  // =========================================================================
+  const inherited = inheritedTransactions();
+  if (inherited === null) console.log("(transactions not checked: this is not aml-stack.sh's backend)");
+  else check(inherited === 0, `${inherited} request(s) inherited the open transaction of one the browser cut short`);
 } catch (e) {
   check(false, `aborted: ${e.stack ?? e}`);
+  console.log(describePages());
 } finally {
   await new Promise((r) => setTimeout(r, 1000));
   await browser.close();
