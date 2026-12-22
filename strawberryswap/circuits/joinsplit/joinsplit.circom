@@ -7,7 +7,7 @@ include "circomlib/circuits/switcher.circom";
 
 /*
  * StrawberrySwap JoinSplit — the single circuit behind shield / transferZK / unshield
- * (Berrycoin, OptionsMarket) and depositNote / withdrawNote / transferNote (DarkPool).
+ * (OptionsMarket) and depositNote / withdrawNote / transferNote (DarkPool).
  *
  * NOTE MODEL (must match contracts/src/privacy/NoteTree.sol byte-for-byte)
  *     pubKey     = Poseidon(privKey)

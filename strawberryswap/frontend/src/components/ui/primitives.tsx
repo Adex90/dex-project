@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useGlider, usePresence } from "@/hooks/useMotion";
-import { shortAddr } from "@/lib/format";
+import { isUsdSymbol, shortAddr } from "@/lib/format";
 import { IconCheck, IconChevron, IconClock } from "./icons";
 import { StatusNote, Tooltip } from "./motion";
 
@@ -148,7 +148,7 @@ export const PHASE_TONE: Record<"locked" | "unlocking" | "syncing" | "ready" | "
 export type TagTone = "mint" | "blush" | "berry" | "strawberry" | "neutral";
 const TAG: Record<TagTone, string> = { mint: "tag-mint", blush: "tag-blush", berry: "tag-berry", strawberry: "tag-strawberry", neutral: "tag-neutral" };
 
-/** A list, order, vault or market state (settled, pending, queued, expired…): a soft rectangular tag, no border. */
+/** A list, order or market state (settled, pending, queued, expired…): a soft rectangular tag, no border. */
 export function Tag({ tone = "neutral", children, className = "", title }: { tone?: TagTone; children: ReactNode; className?: string; title?: string }) {
   return (
     <span className={`${TAG[tone]} ${className}`} title={title}>
@@ -289,7 +289,7 @@ function hash(s: string): number {
 export function TokenIcon({ symbol, size = 28 }: { symbol: string | undefined; size?: number }) {
   const s = (symbol ?? "?").toUpperCase();
   const isBerry = s.includes("BERRY");
-  const isUsd = s.startsWith("USD");
+  const isUsd = isUsdSymbol(s);
   const fill = isBerry ? "#ff2e63" : isUsd ? "#00c46a" : (PALETTE.at(hash(s) % PALETTE.length) ?? "#6b33ad");
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden focusable={false} className="shrink-0 rounded-full">

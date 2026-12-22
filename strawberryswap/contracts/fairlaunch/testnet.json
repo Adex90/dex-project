@@ -1,0 +1,115 @@
+{
+  "format": "strawberryswap.fairlaunch.v1",
+  "source": "allocations.testnet.json",
+  "root": "0x67f03342b5966eaa71d0fb0957bfea586e9e7b1b9f33abf931a5bc099087f239",
+  "total": "9436234567800000000000000",
+  "count": 10,
+  "claims": [
+    {
+      "index": 0,
+      "account": "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+      "amount": "2500000000000000000000000",
+      "proof": [
+        "0x2dcd9272a0f9c66ce0b71d1ec96c5f660bec77bab6ec443ccb098b1a577a4a90",
+        "0x304b78c859ad61804f73b12a53dd8d4bbbc1bedaecdd6590b44a10dd45f9f77a",
+        "0x3fbdce831ccb890143adea5e21c854f8ae530e5a2558a954ab57273512d96f43",
+        "0x1cc4dfc797dd9e5c48136a79bf2065ab3132ad3659609ef3f50e31886ceca717"
+      ]
+    },
+    {
+      "index": 1,
+      "account": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+      "amount": "250000000000000000000000",
+      "proof": [
+        "0x98d438199a41d5b2636e38685c2a6c86c8ba508883b6744aafb407c10d07a51d",
+        "0x304b78c859ad61804f73b12a53dd8d4bbbc1bedaecdd6590b44a10dd45f9f77a",
+        "0x3fbdce831ccb890143adea5e21c854f8ae530e5a2558a954ab57273512d96f43",
+        "0x1cc4dfc797dd9e5c48136a79bf2065ab3132ad3659609ef3f50e31886ceca717"
+      ]
+    },
+    {
+      "index": 2,
+      "account": "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
+      "amount": "5000000000000000000000000",
+      "proof": [
+        "0x24803dd964793e0d5dd7106ebc5406f139f5b9df53c38bc8c30698e0f7d2b8c2",
+        "0x6b225308702e953815c5f2e05dbe12ae80c286f87ab17a657de0fc99934f8e13",
+        "0x3fbdce831ccb890143adea5e21c854f8ae530e5a2558a954ab57273512d96f43",
+        "0x1cc4dfc797dd9e5c48136a79bf2065ab3132ad3659609ef3f50e31886ceca717"
+      ]
+    },
+    {
+      "index": 3,
+      "account": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      "amount": "50000000000000000000000",
+      "proof": [
+        "0x137655b738d0c757f10acf7128ff89f675fd668eef22064b6216181e797e9cc8",
+        "0x6b225308702e953815c5f2e05dbe12ae80c286f87ab17a657de0fc99934f8e13",
+        "0x3fbdce831ccb890143adea5e21c854f8ae530e5a2558a954ab57273512d96f43",
+        "0x1cc4dfc797dd9e5c48136a79bf2065ab3132ad3659609ef3f50e31886ceca717"
+      ]
+    },
+    {
+      "index": 4,
+      "account": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "amount": "25000000000000000000000",
+      "proof": [
+        "0x6c13880afc96ef87cc75c311bda3e5d676cd54f6ccc747bdb0e8a3a920b15f31",
+        "0xc9fa5d9ed028dc7907083eafde6c8a15336a4200028fcdecd4cecb41ab098d46",
+        "0x3f6eed6c694ac64a9add4e2fe178b7ab2496527b6174668f7df2bf07d7103244",
+        "0x1cc4dfc797dd9e5c48136a79bf2065ab3132ad3659609ef3f50e31886ceca717"
+      ]
+    },
+    {
+      "index": 5,
+      "account": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      "amount": "100000000000000000000000",
+      "proof": [
+        "0x3ce413fbac057e12e8dee697ff1b22a95d0e528ec51d795267601cf3548b50fd",
+        "0xc9fa5d9ed028dc7907083eafde6c8a15336a4200028fcdecd4cecb41ab098d46",
+        "0x3f6eed6c694ac64a9add4e2fe178b7ab2496527b6174668f7df2bf07d7103244",
+        "0x1cc4dfc797dd9e5c48136a79bf2065ab3132ad3659609ef3f50e31886ceca717"
+      ]
+    },
+    {
+      "index": 6,
+      "account": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      "amount": "1000000000000000000000000",
+      "proof": [
+        "0xddcabff0f06568e084a34029e2296fd51128b9f1aa2aee25ce61b5d0ee8a29f8",
+        "0xfc888faa405e54860f327fe5e3d879753bcf00ad8271199903119d8f0a14a67a",
+        "0x3f6eed6c694ac64a9add4e2fe178b7ab2496527b6174668f7df2bf07d7103244",
+        "0x1cc4dfc797dd9e5c48136a79bf2065ab3132ad3659609ef3f50e31886ceca717"
+      ]
+    },
+    {
+      "index": 7,
+      "account": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      "amount": "500000000000000000000000",
+      "proof": [
+        "0xb72001e298bc56188e1a6deab9c8f5a5d867325f7e91cb3c775bed922c339ac8",
+        "0xfc888faa405e54860f327fe5e3d879753bcf00ad8271199903119d8f0a14a67a",
+        "0x3f6eed6c694ac64a9add4e2fe178b7ab2496527b6174668f7df2bf07d7103244",
+        "0x1cc4dfc797dd9e5c48136a79bf2065ab3132ad3659609ef3f50e31886ceca717"
+      ]
+    },
+    {
+      "index": 8,
+      "account": "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720",
+      "amount": "1234567800000000000000",
+      "proof": [
+        "0xd645dd289bcf7b5c445f64f92e0c50a92d8935b7b559cc2fc6f54a69b03c4649",
+        "0x2fb4b3e1f094eebdc39c31eda0638b697fc6727672dda92770397c2bc162378a"
+      ]
+    },
+    {
+      "index": 9,
+      "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "amount": "10000000000000000000000",
+      "proof": [
+        "0x693805fabbaaa3aac5e354c0b4506b052fe793b0207d325cae01678b25aea50f",
+        "0x2fb4b3e1f094eebdc39c31eda0638b697fc6727672dda92770397c2bc162378a"
+      ]
+    }
+  ]
+}

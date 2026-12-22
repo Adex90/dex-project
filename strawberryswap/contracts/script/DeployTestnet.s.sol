@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Script, console2} from "forge-std/Script.sol";
+import {console2} from "forge-std/Script.sol";
+import {ClaimList} from "./ClaimList.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
 import {SearcherExecutor, IDarkPoolSearcher} from "../src/periphery/SearcherExecutor.sol";
 import {ZkDecoOracle, IGroth16Verifier5} from "../src/oracle/ZkDecoOracle.sol";
@@ -20,9 +21,11 @@ import {
 } from "../src/verifiers/Groth16Adapters.sol";
 import {GenericGroth16Adapter} from "../src/verifiers/GenericGroth16Adapter.sol";
 import {TestToken} from "../src/testnet/TestToken.sol";
-import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 import {Treasury} from "../src/testnet/Treasury.sol";
 import {TestnetDisclosure} from "../src/testnet/TestnetDisclosure.sol";
+import {Berrycoin} from "../src/tokens/Berrycoin.sol";
+import {FairLaunch} from "../src/tokens/FairLaunch.sol";
+import {OptionsMarket} from "../src/derivatives/OptionsMarket.sol";
 // DEV-KEY verifiers (single-party setup): testnet only, named in TestnetDisclosure and the frontend's banner.
 import {JoinSplitGroth16Verifier} from "../test/fixtures/JoinSplitGroth16Verifier.dev.sol";
 import {BatchSwapGroth16Verifier} from "../test/fixtures/BatchSwapGroth16Verifier.dev.sol";
@@ -41,7 +44,6 @@ struct Deployed {
     uint256 price;
     address tWETH;
     address tUSD;
-    address berry;
     address poseidon;
     address hasher;
     address joinSplitGroth16;
@@ -55,11 +57,15 @@ struct Deployed {
     address pool;
     address executor;
     address disclosure;
+    bytes32 fairLaunchRoot;
+    address berrycoin;
+    address fairLaunch;
+    address optionsMarket;
 }
 
 /// @notice The checks a deployment must pass, shared by DeployTestnet (right after deploying) and CheckTestnet (any
 ///         time later, from the manifest).
-abstract contract TestnetChecks is Script {
+abstract contract TestnetChecks is ClaimList {
     uint256 internal constant ARBITRUM_SEPOLIA = 421_614;
     uint256 internal constant ANVIL = 31_337;
     /// @dev The dev batch verifier is batch_swap with N = 4: 8 + 2·4 public inputs.
@@ -78,6 +84,7 @@ abstract contract TestnetChecks is Script {
         DarkPool pool = DarkPool(d.pool);
         require(d.tWETH < d.tUSD, "tWETH must be token0: the oracle prices token0 (ETH) in token1 (USD)");
         require(address(pool.token0()) == d.tWETH && address(pool.token1()) == d.tUSD, "the pool's tokens");
+        require(address(pool.token2()) == d.berrycoin, "the pool's private-only asset is BERRY");
         require(address(pool.oracle()) == d.feed, "the pool reads the feed");
         require(address(pool.treasury()) == d.treasury, "the pool pays the treasury");
         require(pool.batchSize() == BATCH_SIZE, "the pool's batch size is the dev batch verifier's");
@@ -109,6 +116,17 @@ abstract contract TestnetChecks is Script {
             "the disclosure names this deployment"
         );
         require(TestToken(d.tWETH).decimals() == 18 && TestToken(d.tUSD).decimals() == 18, "18-decimal tokens");
+
+        Berrycoin berry = Berrycoin(d.berrycoin);
+        require(address(berry.fairLaunch()) == d.fairLaunch, "Berrycoin's FairLaunch");
+        require(berry.totalSupply() == berry.MAX_SUPPLY(), "BERRY's fixed supply");
+        FairLaunch launch = FairLaunch(d.fairLaunch);
+        require(address(launch.token()) == d.berrycoin, "FairLaunch pays BERRY");
+        require(launch.merkleRoot() == d.fairLaunchRoot, "FairLaunch's root is the claim list's");
+        require(
+            address(OptionsMarket(d.optionsMarket).joinSplitVerifier()) == d.joinSplitVerifier,
+            "the options market's join-split verifier"
+        );
     }
 }
 
@@ -117,9 +135,14 @@ abstract contract TestnetChecks is Script {
 ///         * tWETH and tUSD: faucet-capped 18-decimal test tokens; tWETH is token0 (its address is the lower one).
 ///         * The DEV-key verifiers (join-split, batch, oracle) behind their production adapters, and Poseidon.
 ///         * ZkDecoOracle, the notary registry, with the notary's KMS address; ZkPriceFeed for ETHUSD.
-///         * A minimal Treasury; DarkPool at the starting price; SearcherExecutor bound to the operator's KMS address.
+///         * Berrycoin, which mints all 21,000,000 BERRY to its FairLaunch: the Merkle root comes from the claim list
+///           FAIRLAUNCH_LIST (default fairlaunch/testnet.json, built by `npm run fairlaunch` in frontend/).
+///         * A minimal Treasury; DarkPool at the starting price, with BERRY as its private-only asset (token2);
+///           SearcherExecutor bound to the operator's KMS address.
 ///         * TestnetDisclosure, the on-chain trusted-bootstrap notice.
+///         * OptionsMarket, on the same join-split verifier and Poseidon as the pool.
 ///         It seeds the pool's liquidity and the executor's inventory, checks every wiring, and writes the manifest.
+///         The bank, the strategy vault and the synthetic RWAs are frozen: no script deploys them.
 ///
 /// Inputs (environment): OPERATOR_ADDRESS, NOTARY_ADDRESS, PROVIDER_ID, QUERY_COMMITMENT, INITIAL_PRICE (tUSD per
 /// tWETH, 1e18-scaled) are required; the rest have defaults (see `config`). The deployer is DEPLOYER (default: the
@@ -144,6 +167,7 @@ contract DeployTestnet is TestnetChecks {
         uint256 feedMinPrice;
         uint256 feedMaxPrice;
         uint256 botGasWei;
+        bytes32 fairLaunchRoot;
         string manifest;
     }
 
@@ -175,6 +199,7 @@ contract DeployTestnet is TestnetChecks {
         c.feedMinPrice = vm.envOr("FEED_MIN_PRICE", uint256(100e18));
         c.feedMaxPrice = vm.envOr("FEED_MAX_PRICE", uint256(100_000e18));
         c.botGasWei = vm.envOr("BOT_GAS_WEI", uint256(0));
+        c.fairLaunchRoot = claimListRoot(vm.envOr("FAIRLAUNCH_LIST", TESTNET_CLAIM_LIST));
         c.manifest = vm.envOr("MANIFEST", string.concat("deployments/", vm.toString(block.chainid), ".json"));
     }
 
@@ -190,6 +215,7 @@ contract DeployTestnet is TestnetChecks {
         require(c.providerId != bytes32(0) && c.queryCommitment != bytes32(0), "PROVIDER_ID and QUERY_COMMITMENT");
         require(c.price >= c.feedMinPrice && c.price <= c.feedMaxPrice, "INITIAL_PRICE within the feed's bounds");
         require(c.liquidityWeth >= 1e18 && c.virtualWeth >= 1e18, "at least 1 tWETH of liquidity");
+        require(c.fairLaunchRoot != bytes32(0), "a fair-launch root (FAIRLAUNCH_LIST)");
     }
 
     function run() external returns (Deployed memory) {
@@ -212,7 +238,9 @@ contract DeployTestnet is TestnetChecks {
         vm.startBroadcast(c.deployer);
         deployTokens(c, d);
         deployVerifiers(d);
+        deployBerry(c, d);
         deployProtocol(c, d);
+        d.optionsMarket = address(new OptionsMarket(IZKVerifier(d.joinSplitVerifier), IPoseidonHasher(d.hasher)));
         seed(c, d);
         d.disclosure = address(
             new TestnetDisclosure(
@@ -234,6 +262,10 @@ contract DeployTestnet is TestnetChecks {
         vm.stopBroadcast();
 
         check(d);
+        require(
+            Berrycoin(d.berrycoin).balanceOf(d.fairLaunch) == Berrycoin(d.berrycoin).MAX_SUPPLY(),
+            "FairLaunch holds the entire supply"
+        );
         uint256 spot = DarkPool(d.pool).spotPrice();
         uint256 gap = spot > c.price ? spot - c.price : c.price - spot;
         require(gap <= c.price / 1e9, "the pool starts at INITIAL_PRICE");
@@ -242,6 +274,9 @@ contract DeployTestnet is TestnetChecks {
         console2.log("DEPLOYED executor", d.executor);
         console2.log("DEPLOYED feed", d.feed);
         console2.log("DEPLOYED disclosure", d.disclosure);
+        console2.log("DEPLOYED berrycoin", d.berrycoin);
+        console2.log("DEPLOYED fairLaunch", d.fairLaunch);
+        console2.log("DEPLOYED optionsMarket", d.optionsMarket);
     }
 
     /// @dev tWETH must be token0, so its address must be the lower one. The deployer's next two addresses are known
@@ -287,6 +322,14 @@ contract DeployTestnet is TestnetChecks {
         d.oracleVerifier = address(new OracleGroth16Verifier());
     }
 
+    /// @dev Before the pool, which takes BERRY as token2. The constructor deploys FairLaunch and mints it the supply.
+    function deployBerry(Config memory c, Deployed memory d) internal {
+        Berrycoin berry = new Berrycoin(c.fairLaunchRoot);
+        d.fairLaunchRoot = c.fairLaunchRoot;
+        d.berrycoin = address(berry);
+        d.fairLaunch = address(berry.fairLaunch());
+    }
+
     function deployProtocol(Config memory c, Deployed memory d) internal {
         bytes32[] memory providers = new bytes32[](1);
         providers[0] = c.providerId;
@@ -308,11 +351,11 @@ contract DeployTestnet is TestnetChecks {
         );
         Treasury treasury = new Treasury(c.deployer);
         d.treasury = address(treasury);
-        d.berry = address(new Berrycoin(c.deployer, IZKVerifier(d.joinSplitVerifier), IPoseidonHasher(d.hasher)));
         d.pool = address(
             new DarkPool(
                 IERC20Min(d.tWETH),
-                IERC20Min(d.tUSD), IERC20Min(d.berry),
+                IERC20Min(d.tUSD),
+                IERC20Min(d.berrycoin),
                 c.virtualWeth,
                 c.virtualWeth * c.price / 1e18,
                 IZKVerifier(d.joinSplitVerifier),
@@ -365,6 +408,9 @@ contract DeployTestnet is TestnetChecks {
         vm.serializeAddress(k, "treasury", d.treasury);
         vm.serializeAddress(k, "pool", d.pool);
         vm.serializeAddress(k, "executor", d.executor);
+        vm.serializeAddress(k, "berrycoin", d.berrycoin);
+        vm.serializeAddress(k, "fairLaunch", d.fairLaunch);
+        vm.serializeAddress(k, "optionsMarket", d.optionsMarket);
         string memory contracts = vm.serializeAddress(k, "disclosure", d.disclosure);
 
         string memory r = "root";
@@ -379,6 +425,7 @@ contract DeployTestnet is TestnetChecks {
         vm.serializeString(r, "initialPrice", vm.toString(d.price));
         vm.serializeUint(r, "batchSize", BATCH_SIZE);
         vm.serializeBool(r, "devKeyVerifiers", true);
+        vm.serializeBytes32(r, "fairLaunchRoot", d.fairLaunchRoot);
         string memory root = vm.serializeString(r, "contracts", contracts);
         vm.writeJson(root, path);
         console2.log("MANIFEST", path);
@@ -418,6 +465,10 @@ contract CheckTestnet is TestnetChecks {
         d.pool = vm.parseJsonAddress(json, ".contracts.pool");
         d.executor = vm.parseJsonAddress(json, ".contracts.executor");
         d.disclosure = vm.parseJsonAddress(json, ".contracts.disclosure");
+        d.fairLaunchRoot = vm.parseJsonBytes32(json, ".fairLaunchRoot");
+        d.berrycoin = vm.parseJsonAddress(json, ".contracts.berrycoin");
+        d.fairLaunch = vm.parseJsonAddress(json, ".contracts.fairLaunch");
+        d.optionsMarket = vm.parseJsonAddress(json, ".contracts.optionsMarket");
         check(d);
         console2.log("CHECKED", d.pool);
     }

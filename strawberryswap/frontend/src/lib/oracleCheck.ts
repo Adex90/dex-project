@@ -50,6 +50,15 @@ export function edgePct(c: Pick<OracleCheck, "edgeBps" | "sign">): string {
 /** The same, signed: "+0.12%" when the swap pays above the oracle, "−0.48%" below it. */
 export const signedEdgePct = (c: Pick<OracleCheck, "edgeBps" | "sign">): string => `${c.sign > 0 ? "+" : c.sign < 0 ? "−" : ""}${edgePct(c)}`;
 
+/** How far the pool's spot price stands from the oracle's (both token1 per token0): positive when the pool's is higher. */
+export function spotGap(spot: bigint, oraclePrice: bigint): Pick<OracleCheck, "edgeBps" | "sign"> | undefined {
+  if (spot <= 0n || oraclePrice <= 0n) return undefined;
+  return {
+    edgeBps: Number(((spot - oraclePrice) * 1_000_000n) / oraclePrice) / 100,
+    sign: spot > oraclePrice ? 1 : spot < oraclePrice ? -1 : 0,
+  };
+}
+
 /**
  * Whether DarkPool's _freshPrice() accepts a price at chain time `now`: positive, at most `maxPrice`, and at most
  * `maxAge` seconds old. Reads of the price and of the block can straddle a block, so an observation stamped after `now`

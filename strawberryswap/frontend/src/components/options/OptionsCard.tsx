@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { isAddress, parseUnits, type Address } from "viem";
-import { useApp } from "@/components/AppState";
+import { useApp, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
 import { IconClock, IconLock, IconStocks, IconWallet } from "@/components/ui/icons";
-import { CopyButton } from "@/components/ui/motion";
-import { Addr, Card, CardHeader, Loading, Notice, Row, Segmented, Skeleton, Tag } from "@/components/ui/primitives";
+import { Addr, Card, CardHeader, Loading, Notice, PreLaunch, Row, Segmented, Skeleton, Tag } from "@/components/ui/primitives";
+import { TxNote } from "@/components/ui/TxNote";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 import type { OnChainOptionSeries } from "@/hooks/useOptionsMarket";
 import { useSecond } from "@/hooks/useUi";
@@ -169,6 +169,7 @@ export function OptionsCard() {
   const { options, ready, wallet } = useApp();
   const { t } = useSettings();
   const { openWallet } = useWalletModal();
+  const sym = useSymbols();
   const now = useSecond();
   const nowBig = now !== undefined ? BigInt(now) : 0n;
 
@@ -181,7 +182,7 @@ export function OptionsCard() {
 
   const s = options.state;
   const busy = options.tx.kind === "pending";
-  const loading = options.configured && !s && !options.error;
+  const loading = !s && !options.error;
 
   const isCall = optType === "call";
   const uAmount = parseDec18(sizeInput);
@@ -190,7 +191,9 @@ export function OptionsCard() {
 
   const colUnit = isCall ? uAmount : qAmount;
   const colRequired = colUnit && qty ? colUnit * qty : 0n;
-  const colSym = isCall ? (s?.underlyingSymbol ?? "BERRY") : (s?.quoteSymbol ?? "USDB");
+  const underlyingSym = s?.underlyingSymbol ?? sym(0);
+  const quoteSym = s?.quoteSymbol ?? sym(1);
+  const colSym = isCall ? underlyingSym : quoteSym;
   const walletColBal = isCall ? (s?.myUnderlyingBalance ?? 0n) : (s?.myQuoteBalance ?? 0n);
   const insufficient = !!(s && colRequired > 0n && colRequired > walletColBal);
 
@@ -198,13 +201,21 @@ export function OptionsCard() {
   const recValid = recTrim === "" || isAddress(recTrim);
   const targetRecipient: Address | undefined = recTrim !== "" && isAddress(recTrim) ? recTrim : undefined;
 
+  if (!options.configured) {
+    return (
+      <Card>
+        <PreLaunch title={t("options.notHere")}>{t("options.notHereBody")}</PreLaunch>
+      </Card>
+    );
+  }
+
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[24rem_minmax(0,1fr)]">
       <Card aria-labelledby="opt-write-title">
         <CardHeader
           icon={<IconStocks />}
           title={<span id="opt-write-title">{t("options.writeTitle")}</span>}
-          subtitle={`${s?.underlyingSymbol ?? "BERRY"}/${s?.quoteSymbol ?? "USDB"}`}
+          subtitle={`${underlyingSym}/${quoteSym}`}
           right={s ? <Addr value={s.optionsAddress} className="text-xs text-lavender" /> : undefined}
         />
 
@@ -347,18 +358,7 @@ export function OptionsCard() {
               )}
             </div>
 
-            {options.tx.kind === "pending" ? (
-              <Notice tone="warn">{t("common.confirmWallet", { label: options.tx.label })}</Notice>
-            ) : null}
-            {options.tx.kind === "done" ? (
-              <Notice tone="ok">
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {t("common.txConfirmed", { label: options.tx.label })} · <Addr value={options.tx.hash} />
-                  <CopyButton value={options.tx.hash} label={t("common.copyTx")} iconOnly className="icon-btn h-6 w-6 text-zinc-400" />
-                </span>
-              </Notice>
-            ) : null}
-            {options.tx.kind === "error" ? <Notice tone="err">{options.tx.message}</Notice> : null}
+            <TxNote tx={options.tx} />
           </div>
         ) : null}
 
@@ -372,18 +372,16 @@ export function OptionsCard() {
           subtitle={t("options.positionsSub")}
         />
 
-        {(s?.seriesList.length ?? 0) === 0 ? (
+        {loading ? (
+          <Loading label={t("options.loading")}>
+            <Skeleton className="h-24 w-full" />
+          </Loading>
+        ) : !s ? null : s.seriesList.length === 0 ? (
           <p className="card-inset text-sm text-haze">{t("options.empty")}</p>
         ) : (
           <ul className="space-y-3">
-            {s!.seriesList.map((sr) => (
-              <OptionSeriesRow
-                key={sr.id.toString()}
-                sr={sr}
-                nowBig={nowBig}
-                windowSec={s!.exerciseWindow}
-                busy={busy}
-              />
+            {s.seriesList.map((sr) => (
+              <OptionSeriesRow key={sr.id.toString()} sr={sr} nowBig={nowBig} windowSec={s.exerciseWindow} busy={busy} />
             ))}
           </ul>
         )}

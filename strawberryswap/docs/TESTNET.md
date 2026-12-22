@@ -83,6 +83,19 @@ cargo run --release --bin query-commitment -- --salt-file ~/strawberryswap-relay
 
 ## 3. Deploy (`contracts/`)
 
+First, the BERRY claim list, from `strawberryswap/`. It cannot change after the deployment:
+
+```bash
+$EDITOR contracts/fairlaunch/allocations.testnet.json     # the testers' addresses, amounts in whole BERRY
+(cd frontend && npm ci && npm run fairlaunch)             # writes contracts/fairlaunch/testnet.json; commit both files
+```
+
+The committed list holds only anvil's ten development accounts. Their keys are public, so on Arbitrum Sepolia anyone can
+take those allocations. Testers can claim for 90 days from the deployment; after that, anyone can burn the rest with
+`cast send <fairLaunch> 'burnUnclaimed()'`.
+
+Then deploy, from `contracts/`:
+
 ```bash
 export OPERATOR_ADDRESS=0x… NOTARY_ADDRESS=0x… RELAYER_ADDRESS=0x… AUTOMATOR_ADDRESS=0x…   # step 1
 export PROVIDER_ID=0x… QUERY_COMMITMENT=0x…                                                  # step 2
@@ -110,7 +123,9 @@ The script deploys, in one broadcast:
 * `ZkDecoOracle`, with the notary's address.
 * `ZkPriceFeed`.
 * A minimal `Treasury`.
-* `DarkPool` at `INITIAL_PRICE`.
+* `Berrycoin`, whose constructor creates its `FairLaunch` with the claim list's root and mints the whole supply to it.
+* `DarkPool` at `INITIAL_PRICE`, with BERRY as its private-only asset.
+* `OptionsMarket`.
 * `SearcherExecutor`, bound to the operator's KMS address.
 * `TestnetDisclosure`.
 

@@ -8,7 +8,8 @@
 # * Etherscan's v2 API (one key for every chain) by default; VERIFIER=blockscout verifies on Arbitrum Sepolia's
 #   Blockscout instead (no key).
 # * Constructor arguments are recovered from each contract's creation transaction (--guess-constructor-args), read
-#   through ARBITRUM_SEPOLIA_RPC_URL; the URL is passed by its foundry.toml alias and never printed.
+#   through ARBITRUM_SEPOLIA_RPC_URL; the URL is passed by its foundry.toml alias and never printed. FairLaunch, which
+#   Berrycoin's constructor creates, takes its arguments from the manifest instead.
 # * The list of contracts is deployments/contracts.tsv. Poseidon has no Solidity source (circomlibjs bytecode):
 #   CheckTestnet checks it against Poseidon(1, 2) instead.
 set -euo pipefail
@@ -42,8 +43,15 @@ while IFS=$'\t' read -r key source name; do
     continue
   fi
   echo "verify-testnet: $key $address ($source:$name)"
+  args=(--guess-constructor-args)
+  if [ "$key" = fairLaunch ]; then
+    # Berrycoin's constructor creates it, so there is no creation transaction of its own to read the arguments from:
+    # they are (the token, the claim list's root), both in the manifest.
+    args=(--constructor-args "$(cast abi-encode 'constructor(address,bytes32)' \
+      "$(jq -r .contracts.berrycoin "$manifest")" "$(jq -r .fairLaunchRoot "$manifest")")")
+  fi
   if ! forge verify-contract --chain 421614 --rpc-url arbitrum_sepolia "${verifier[@]}" \
-    --guess-constructor-args --watch "$address" "$source:$name"; then
+    "${args[@]}" --watch "$address" "$source:$name"; then
     echo "verify-testnet: $key was NOT verified" >&2
     failed=1
   fi

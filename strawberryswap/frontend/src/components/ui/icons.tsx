@@ -22,9 +22,6 @@ export const IconTrade = (p: P) => (
 export const IconStocks = (p: P) => (
   <svg {...base(p)}><path d="M3 17l5.5-5.5 4 4L21 7" /><path d="M15 7h6v6" /></svg>
 );
-export const IconEarn = (p: P) => (
-  <svg {...base(p)}><ellipse cx="12" cy="6.5" rx="7" ry="3" /><path d="M5 6.5v5c0 1.66 3.13 3 7 3s7-1.34 7-3v-5" /><path d="M5 11.5v5c0 1.66 3.13 3 7 3s7-1.34 7-3v-5" /></svg>
-);
 export const IconPortfolio = (p: P) => (
   <svg {...base(p)}><path d="M21 12a9 9 0 1 1-9-9v9h9Z" /><path d="M15 3.5A9 9 0 0 1 20.5 9H15V3.5Z" /></svg>
 );
@@ -55,12 +52,6 @@ export const IconZap = (p: P) => (
 );
 export const IconRefresh = (p: P) => (
   <svg {...base(p)}><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v3h3M4 13a8 8 0 0 0 14.6 4.5M20 20v-3h-3" /></svg>
-);
-export const IconVault = (p: P) => (
-  <svg {...base(p)}><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><circle cx="12" cy="12" r="3.5" /><path d="M12 8.5V7M12 17v-1.5M15.5 12H17M7 12h1.5" /></svg>
-);
-export const IconBank = (p: P) => (
-  <svg {...base(p)}><path d="M3 9.5 12 4l9 5.5M5 10v7M9.5 10v7M14.5 10v7M19 10v7M3.5 20h17" /></svg>
 );
 export const IconClock = (p: P) => (
   <svg {...base(p)}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
@@ -94,13 +85,6 @@ export const IconCandles = (p: P) => (
 );
 export const IconLine = (p: P) => (
   <svg {...base(p)}><path d="M3 17l5-6 4 3 5-7 4 4" /></svg>
-);
-/** Filled flame (the ticker's HOT marker): the outer flame plus a lighter inner core. */
-export const IconFlame = (p: P) => (
-  <svg {...base({ ...p, fill: "currentColor", stroke: "none" })}>
-    <path d="M12 2.5c.6 3 4.8 5.6 4.8 10.6a4.8 4.8 0 0 1-9.6 0c0-2.4 1-4 2.4-5.4.3 1.8 1 2.8 2 3.3.1-3.3-.4-5.6.4-8.5z" />
-    <path d="M12 19.2a2.2 2.2 0 0 1-2.2-2.2c0-1.3 1-2.1 2.2-3.4 1.2 1.3 2.2 2.1 2.2 3.4a2.2 2.2 0 0 1-2.2 2.2z" fill="#ffd1e3" />
-  </svg>
 );
 export const IconArrowRight = (p: P) => (
   <svg {...base(p)}><path d="M5 12h14M13 6l6 6-6 6" /></svg>

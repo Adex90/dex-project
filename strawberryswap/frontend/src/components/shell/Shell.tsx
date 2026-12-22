@@ -6,7 +6,7 @@ import { useRef } from "react";
 import { chain } from "@/lib/config";
 import { useApp } from "@/components/AppState";
 import { SettingsMenu, useSettings } from "@/components/settings/Settings";
-import { IconEarn, IconLock, IconPortfolio, IconStocks, IconTrade, IconWallet } from "@/components/ui/icons";
+import { IconLock, IconPortfolio, IconTrade, IconWallet } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/Mascot";
 import { Tooltip } from "@/components/ui/motion";
 import { Addr } from "@/components/ui/primitives";
@@ -15,11 +15,9 @@ import { TestnetBadge } from "@/components/shell/TestnetBanner";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 
 const TABS = [
-  { href: "/trade/", label: "nav.trade", short: "nav.trade", Icon: IconTrade },
-  { href: "/stocks/", label: "nav.stocks", short: "nav.stocks.short", Icon: IconStocks },
-  { href: "/options/", label: "nav.options", short: "nav.options.short", Icon: IconLock },
-  { href: "/earn/", label: "nav.earn", short: "nav.earn.short", Icon: IconEarn },
-  { href: "/portfolio/", label: "nav.portfolio", short: "nav.portfolio", Icon: IconPortfolio },
+  { href: "/trade/", label: "nav.trade", Icon: IconTrade },
+  { href: "/options/", label: "nav.options", Icon: IconLock },
+  { href: "/portfolio/", label: "nav.portfolio", Icon: IconPortfolio },
 ] as const;
 
 function useActive() {
@@ -65,8 +63,8 @@ export function AppHeader() {
   useGlider(nav, glider, [path, t]);
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-plum-950">
-      {/* Wider than the page content (as on most trading venues), so the brand, the four tabs, the network, settings
-          and the wallet all fit on one line from 1024 px up without anything shrinking or clipping. */}
+      {/* Wider than the page content (as on most trading venues), so the brand, the tabs, the network, settings and
+          the wallet all fit on one line from 1024 px up without anything shrinking or clipping. */}
       <div className="mx-auto flex max-w-[90rem] items-center gap-2 px-4 py-2.5 sm:gap-3 sm:px-6">
         <Link href="/" aria-label="StrawberrySwap home" className="focus-ring shrink-0 rounded-lg">
           <Logo compact />
@@ -75,13 +73,12 @@ export function AppHeader() {
 
         <nav ref={nav} aria-label={t("nav.aria")} className="tabs glide-host ml-2 hidden shrink-0 lg:flex xl:ml-4">
           <span ref={glider} aria-hidden className="glider glider-strawberry" />
-          {TABS.map(({ href, label, short, Icon }) => {
+          {TABS.map(({ href, label, Icon }) => {
             const on = active(href);
             return (
               <Link key={href} href={href} aria-current={on ? "page" : undefined} className={`tab px-4 ${on ? "tab-on glide-on" : "tab-off"}`}>
                 <Icon className="h-4 w-4" />
-                <span className="2xl:hidden">{t(short)}</span>
-                <span className="hidden 2xl:inline">{t(label)}</span>
+                {t(label)}
               </Link>
             );
           })}
@@ -129,22 +126,21 @@ export function BottomNav() {
   return (
     <nav aria-label={t("nav.aria")} className="fixed inset-x-0 bottom-0 z-40 lg:hidden">
       <div className="pb-safe mx-auto max-w-md px-3">
-        <div ref={bar} className="glide-host relative mb-1 grid grid-cols-4 gap-1 rounded-2xl border border-line bg-plum-900 p-1.5">
+        <div ref={bar} className="glide-host relative mb-1 grid grid-cols-3 gap-1 rounded-2xl border border-line bg-plum-900 p-1.5">
           <span ref={glider} aria-hidden className="glider glider-strawberry !rounded-xl" />
-          {TABS.map(({ href, short, label, Icon }) => {
+          {TABS.map(({ href, label, Icon }) => {
             const on = active(href);
             return (
               <Link
                 key={href}
                 href={href}
-                aria-label={t(label)}
                 aria-current={on ? "page" : undefined}
                 className={`focus-ring flex flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-semibold transition-[background-color,color,box-shadow] duration-150 ${
                   on ? "glide-on bg-strawberry text-plum-950 shadow-cta" : "text-lavender hover:bg-white/[0.05] hover:text-ink"
                 }`}
               >
                 <Icon className="h-5 w-5" />
-                {t(short)}
+                {t(label)}
               </Link>
             );
           })}

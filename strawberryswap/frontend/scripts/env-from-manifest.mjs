@@ -1,13 +1,14 @@
-// The frontend's build configuration for a testnet deployment, from the manifest contracts/script/DeployTestnet.s.sol
-// wrote (contracts/deployments/<chainId>.json). Every value is inlined into the public bundle at `next build`, so the
-// site's IPFS CID commits to the exact chain and contracts it talks to.
+// The frontend's build configuration for a deployment, from the manifest its deploy script wrote
+// (contracts/deployments/<chainId>.json: script/DeployTestnet.s.sol or script/DeployMainnet.s.sol). Every value is
+// inlined into the public bundle at `next build`, so the site's IPFS CID commits to the exact chain and contracts it
+// talks to.
 //
 //   node scripts/env-from-manifest.mjs ../contracts/deployments/421614.json [--rpc-url URL] [--automator-url URL] \
 //        [--out .env.production.local]
 //
-// Only Arbitrum Sepolia (421614) and anvil (31337) manifests are accepted, and only with the dev-key verifiers
-// flagged: a testnet build always shows the trusted-bootstrap banner. The RPC URL ships in the bundle: never pass a
-// URL with an API key in it (the default is Arbitrum's public endpoint).
+// A testnet manifest (Arbitrum Sepolia, anvil) is accepted only with the dev-key verifiers flagged, so its build always
+// shows the trusted-bootstrap banner; a mainnet one (Ethereum, Arbitrum One) only without them. The RPC URL ships in the
+// bundle: never pass a URL with an API key in it (the default is the chain's public endpoint).
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -25,6 +26,12 @@ function address(manifest, key) {
   const value = manifest.contracts?.[key];
   if (typeof value !== "string" || !ADDRESS.test(value) || /^0x0{40}$/.test(value)) throw new Error(`manifest: contracts.${key} is not an address`);
   return value;
+}
+
+/** "" when the manifest has no such contract; present, it must be an address. */
+function optional(manifest, key) {
+  const value = manifest.contracts?.[key];
+  return value === undefined || value === "" ? "" : address(manifest, key);
 }
 
 function url(value, flag, { httpsOnly }) {
@@ -50,7 +57,6 @@ export function envFromManifest(manifest, { rpcUrl, automatorUrl } = {}) {
     ["NEXT_PUBLIC_CHAIN_NAME", chain.name],
     ["NEXT_PUBLIC_RPC_URL", url(rpcUrl ?? chain.rpc, "--rpc-url", { httpsOnly: live })],
     ["NEXT_PUBLIC_DARKPOOL_ADDRESS", address(manifest, "pool")],
-    ["NEXT_PUBLIC_VAULT_ADDRESS", ""],
     ["NEXT_PUBLIC_AUTOMATOR_URL", automatorUrl ? url(automatorUrl, "--automator-url", { httpsOnly: false }) : ""],
     ["NEXT_PUBLIC_DEPLOY_BLOCK", String(deployBlock)],
     ["NEXT_PUBLIC_LOG_CHUNK", "2000"],
@@ -59,7 +65,8 @@ export function envFromManifest(manifest, { rpcUrl, automatorUrl } = {}) {
     ["NEXT_PUBLIC_DISCLOSURE_ADDRESS", chain.testnet ? address(manifest, "disclosure") : ""],
     ["NEXT_PUBLIC_TWETH_ADDRESS", address(manifest, chain.testnet ? "tWETH" : "token0")],
     ["NEXT_PUBLIC_TUSD_ADDRESS", address(manifest, chain.testnet ? "tUSD" : "token1")],
-    ["NEXT_PUBLIC_BERRY_ADDRESS", manifest.contracts?.token2 !== undefined && manifest.contracts?.token2 !== "" ? address(manifest, "token2") : ""],
+    ["NEXT_PUBLIC_BERRY_ADDRESS", chain.testnet ? address(manifest, "berrycoin") : optional(manifest, "token2")],
+    ["NEXT_PUBLIC_OPTIONS_ADDRESS", chain.testnet ? address(manifest, "optionsMarket") : optional(manifest, "optionsMarket")],
   ];
 }
 

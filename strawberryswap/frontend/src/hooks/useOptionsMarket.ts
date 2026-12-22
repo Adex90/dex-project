@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import { encodeAbiParameters, keccak256, parseAbiItem, type Address } from "viem";
 import { erc20Abi, optionsMarketAbi } from "@/lib/abi";
-import { getWalletClient, publicClient } from "@/lib/clients";
+import { publicClient } from "@/lib/clients";
 import { config } from "@/lib/config";
-import { errMsg } from "@/lib/format";
 import type { PoolState } from "./useDarkPool";
 import { usePolling } from "./usePolling";
-import type { TxStatus } from "./useStrategyVault";
+import { useTx, type WalletClient } from "./useTx";
 
 const SERIES_CREATED_EVENT = parseAbiItem(
   "event SeriesCreated(uint256 indexed id, address underlying, address quote, uint256 u, uint256 q, uint64 expiry, bool isCall)",
@@ -76,7 +75,6 @@ export function useOptionsMarket(account: Address | undefined, pool: PoolState |
   const optAddr = config.optionsMarket;
   const knownIdsRef = useRef<Set<bigint>>(new Set());
   const scannedToRef = useRef<bigint | null>(null);
-  const [tx, setTx] = useState<TxStatus>({ kind: "idle" });
 
   const loadOptions = useCallback(async (): Promise<OptionsMarketState> => {
     if (!optAddr) throw new Error("OptionsMarket not configured");
@@ -209,25 +207,10 @@ export function useOptionsMarket(account: Address | undefined, pool: PoolState |
 
   const { data: state, error, refresh } = usePolling(loadOptions, config.pollMs, !!optAddr);
 
-  const run = useCallback(
-    async (label: string, send: (w: NonNullable<ReturnType<typeof getWalletClient>>, a: Address) => Promise<`0x${string}`>) => {
-      try {
-        const wallet = getWalletClient();
-        if (!wallet || !account || !optAddr) throw new Error("Connect a wallet first");
-        setTx({ kind: "pending", label });
-        const hash = await send(wallet, account);
-        await publicClient.waitForTransactionReceipt({ hash });
-        setTx({ kind: "done", label, hash });
-        await refresh();
-      } catch (e) {
-        setTx({ kind: "error", message: errMsg(e) });
-      }
-    },
-    [account, optAddr, refresh],
-  );
+  const { tx, setTx, run } = useTx(account, refresh);
 
   const ensureAllowance = async (
-    w: NonNullable<ReturnType<typeof getWalletClient>>,
+    w: WalletClient,
     owner: Address,
     token: Address,
     spender: Address,

@@ -10,6 +10,9 @@ import {Treasury} from "../../src/testnet/Treasury.sol";
 import {TestnetDisclosure} from "../../src/testnet/TestnetDisclosure.sol";
 import {IZKOracle} from "../../src/interfaces/IZKOracle.sol";
 import {IERC20Min} from "../../src/interfaces/IERC20Min.sol";
+import {Berrycoin} from "../../src/tokens/Berrycoin.sol";
+import {FairLaunch} from "../../src/tokens/FairLaunch.sol";
+import {OptionsMarket} from "../../src/derivatives/OptionsMarket.sol";
 
 contract TestTokenTest is Test {
     TestToken token;
@@ -144,6 +147,7 @@ contract DeployTestnetTest is Test {
         c.feedMinPrice = 100e18;
         c.feedMaxPrice = 100_000e18;
         c.botGasWei = 0.5 ether;
+        c.fairLaunchRoot = vm.parseJsonBytes32(vm.readFile("fairlaunch/testnet.json"), ".root");
     }
 
     function deploy() internal returns (Deployed memory) {
@@ -166,6 +170,32 @@ contract DeployTestnetTest is Test {
         assertEq(dev[0], d.joinSplitVerifier);
         assertEq(dev[2], d.oracleVerifier);
         assertGt(bytes(TestnetDisclosure(d.disclosure).DISCLOSURE()).length, 200);
+        // BERRY: the whole supply in its FairLaunch, with the committed claim list's root; options on the same verifier.
+        Berrycoin berry = Berrycoin(d.berrycoin);
+        assertEq(address(pool.token2()), d.berrycoin, "BERRY is the pool's private-only asset");
+        assertEq(address(berry.fairLaunch()), d.fairLaunch);
+        assertEq(berry.balanceOf(d.fairLaunch), berry.MAX_SUPPLY());
+        assertEq(FairLaunch(d.fairLaunch).merkleRoot(), cfg().fairLaunchRoot);
+        assertEq(FairLaunch(d.fairLaunch).claimDeadline(), block.timestamp + 90 days);
+        assertEq(address(OptionsMarket(d.optionsMarket).joinSplitVerifier()), d.joinSplitVerifier);
+    }
+
+    /// An allocation of the committed claim list is claimable from the deployed FairLaunch with the list's own proof.
+    function test_the_claim_list_pays_out_on_the_deployment() public {
+        Deployed memory d = deploy();
+        string memory list = vm.readFile("fairlaunch/testnet.json");
+        address account = vm.parseJsonAddress(list, ".claims[3].account");
+        uint256 amount = vm.parseJsonUint(list, ".claims[3].amount");
+        FairLaunch(d.fairLaunch).claim(3, account, amount, vm.parseJsonBytes32Array(list, ".claims[3].proof"));
+        assertEq(Berrycoin(d.berrycoin).balanceOf(account), amount);
+    }
+
+    function test_a_fair_launch_needs_a_root() public {
+        DeployTestnet script = new DeployTestnet();
+        DeployTestnet.Config memory c = cfg();
+        c.fairLaunchRoot = bytes32(0);
+        vm.expectRevert(bytes("a fair-launch root (FAIRLAUNCH_LIST)"));
+        script.deploy(c);
     }
 
     /// The pool trades and pays the real Treasury: the operator's rebalance toward a fresh oracle price is recorded.
@@ -229,6 +259,10 @@ contract DeployTestnetTest is Test {
         Deployed memory checked = new CheckTestnet().checkManifest(path);
         assertEq(checked.pool, d.pool);
         assertEq(checked.executor, d.executor);
+        assertEq(checked.berrycoin, d.berrycoin);
+        assertEq(checked.fairLaunch, d.fairLaunch);
+        assertEq(checked.optionsMarket, d.optionsMarket);
+        assertEq(checked.fairLaunchRoot, c.fairLaunchRoot);
         assertEq(vm.parseJsonUint(vm.readFile(path), ".batchSize"), 4);
         assertEq(vm.parseJsonBool(vm.readFile(path), ".devKeyVerifiers"), true);
         vm.removeFile(path);

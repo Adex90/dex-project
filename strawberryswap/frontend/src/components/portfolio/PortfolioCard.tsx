@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { chain, config } from "@/lib/config";
-import { fmt } from "@/lib/format";
+import { fmt, isUsdSymbol } from "@/lib/format";
 import { proofsAvailable } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { IntentRow, NoteRow } from "@/components/trade/OrdersCard";
@@ -12,8 +12,7 @@ import { Addr, Card, CardHeader, Loading, Notice, Reveal, Segmented, Skeleton, T
 import { useFiat, useSettings } from "@/components/settings/Settings";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 
-const WAD = 10n ** 18n;
-type Tab = "overview" | "liquidity" | "history";
+type Tab = "overview" | "notes" | "history";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className="card-inset text-center text-sm text-haze">{children}</p>;
@@ -30,8 +29,8 @@ function FiatTotal({ balances }: { balances: [bigint, bigint] }) {
     const b0 = Number(balances[0]) / 1e18;
     const b1 = Number(balances[1]) / 1e18;
     const spot = Number(s.spot) / 1e18;
-    if (s.symbol0.toUpperCase().startsWith("USD")) [usd, stable] = [b0 + b1 / spot, s.symbol0];
-    else if (s.symbol1.toUpperCase().startsWith("USD")) [usd, stable] = [b0 * spot + b1, s.symbol1];
+    if (isUsdSymbol(s.symbol0)) [usd, stable] = [b0 + b1 / spot, s.symbol0];
+    else if (isUsdSymbol(s.symbol1)) [usd, stable] = [b0 * spot + b1, s.symbol1];
   }
   const v = fiat(usd, stable);
   return (
@@ -101,117 +100,6 @@ function ShieldedBalances() {
           {reservedCount === 1 ? t("portfolio.reservedOne") : t("portfolio.reservedMany", { count: String(reservedCount) })}
         </p>
       ) : null}
-    </Reveal>
-  );
-}
-
-function VaultPosition() {
-  const { vault: v } = useApp();
-  const { t } = useSettings();
-  const s = v.state;
-  if (!v.configured) return <Empty>{t("portfolio.vaultPrelaunch")}</Empty>;
-  if (!s && v.error) return <Notice tone="err">{t("portfolio.vaultReadFailed", { err: v.error })}</Notice>;
-  if (!s) {
-    return (
-      <Loading label={t("portfolio.loadingVault")}>
-        <Skeleton className="h-20 w-full" />
-      </Loading>
-    );
-  }
-  const value = (s.myShares * s.sharePrice) / WAD;
-  const shareBps = s.totalShares > 0n ? (s.myShares * 10_000n) / s.totalShares : 0n;
-  return (
-    <Reveal className="card-inset grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
-      <div className="min-w-0">
-        <div className="eyebrow">{t("portfolio.vaultShares")}</div>
-        <div className="num truncate text-lg font-semibold">{fmt(s.myShares)}</div>
-      </div>
-      <div className="min-w-0">
-        <div className="eyebrow">{t("portfolio.valueApprox")}</div>
-        <div className="num truncate text-lg font-semibold">{fmt(value)} <span className="text-xs text-haze">{s.symbol}</span></div>
-      </div>
-      <div className="min-w-0">
-        <div className="eyebrow">{t("portfolio.ofFund")}</div>
-        <div className="num truncate text-lg font-semibold">{(Number(shareBps) / 100).toFixed(2)}%</div>
-      </div>
-    </Reveal>
-  );
-}
-
-function BankPositions() {
-  const { bank: b } = useApp();
-  const { t } = useSettings();
-  const s = b.state;
-  if (!b.configured) return <Empty>{t("portfolio.bankEmpty")}</Empty>;
-  if (!s) {
-    return (
-      <Loading label={t("bank.loading")}>
-        <Skeleton className="h-20 w-full" />
-      </Loading>
-    );
-  }
-  const activeDemand = s.tokens.filter((tk) => tk.demandBalance > 0n);
-  const activeTime = s.timeDeposits.filter((d) => !d.closed);
-  const totalTimePrincipal = activeTime.reduce((acc, d) => acc + d.principal, 0n);
-
-  if (activeDemand.length === 0 && activeTime.length === 0) {
-    return <Empty>{t("portfolio.bankEmpty")}</Empty>;
-  }
-
-  return (
-    <Reveal className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-      {activeDemand.map((tk) => (
-        <div key={tk.address} className="card-inset min-w-0">
-          <div className="eyebrow">{t("portfolio.bankDemand")} · {tk.symbol}</div>
-          <div className="num mt-1 truncate text-lg font-semibold text-mint">
-            {fmt(tk.demandBalance)} <span className="text-xs text-haze">{tk.symbol}</span>
-          </div>
-        </div>
-      ))}
-      <div className="card-inset min-w-0">
-        <div className="eyebrow">{t("portfolio.bankTimeActive")}</div>
-        <div className="num mt-1 text-lg font-semibold">{activeTime.length}</div>
-      </div>
-      <div className="card-inset min-w-0">
-        <div className="eyebrow">{t("portfolio.bankTimeLocked")}</div>
-        <div className="num mt-1 truncate text-lg font-semibold">{fmt(totalTimePrincipal)}</div>
-      </div>
-    </Reveal>
-  );
-}
-
-function SyntheticRwaPositions() {
-  const { rwa } = useApp();
-  const { t } = useSettings();
-  const s = rwa.state;
-  if (!rwa.configured) return <Empty>{t("portfolio.rwaEmpty")}</Empty>;
-  if (!s) {
-    return (
-      <Loading label={t("rwa.loading")}>
-        <Skeleton className="h-20 w-full" />
-      </Loading>
-    );
-  }
-  const held = s.seriesList.filter((sr) => sr.myLong > 0n || sr.myShort > 0n);
-  if (held.length === 0) return <Empty>{t("portfolio.rwaEmpty")}</Empty>;
-
-  const totalLong = held.reduce((acc, sr) => acc + sr.myLong, 0n);
-  const totalShort = held.reduce((acc, sr) => acc + sr.myShort, 0n);
-
-  return (
-    <Reveal className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-      <div className="card-inset min-w-0">
-        <div className="eyebrow">{t("portfolio.rwaActiveSeries")}</div>
-        <div className="num mt-1 text-lg font-semibold">{held.length}</div>
-      </div>
-      <div className="card-inset min-w-0">
-        <div className="eyebrow">{t("portfolio.rwaLongTotal")}</div>
-        <div className="num mt-1 text-lg font-semibold text-mint">{totalLong.toString()}</div>
-      </div>
-      <div className="card-inset min-w-0">
-        <div className="eyebrow">{t("portfolio.rwaShortTotal")}</div>
-        <div className="num mt-1 text-lg font-semibold text-strawberry">{totalShort.toString()}</div>
-      </div>
     </Reveal>
   );
 }
@@ -292,7 +180,7 @@ export function PortfolioCard() {
         onChange={setTab}
         options={[
           { value: "overview", label: t("portfolio.tabOverview") },
-          { value: "liquidity", label: t("portfolio.tabLiquidity") },
+          { value: "notes", label: t("portfolio.tabNotes") },
           { value: "history", label: t("portfolio.tabHistory") },
         ]}
         className="mb-5 w-full [&>button]:flex-1 sm:w-auto sm:[&>button]:flex-none"
@@ -305,55 +193,35 @@ export function PortfolioCard() {
             <ShieldedBalances />
           </section>
           <section>
-            <h3 className="eyebrow mb-2">{t("portfolio.strategyVault")}</h3>
-            <VaultPosition />
-          </section>
-          <section>
-            <h3 className="eyebrow mb-2">{t("portfolio.sovereignBank")}</h3>
-            <BankPositions />
-          </section>
-          <section>
-            <h3 className="eyebrow mb-2">{t("portfolio.syntheticRwa")}</h3>
-            <SyntheticRwaPositions />
-          </section>
-          <section>
             <h3 className="eyebrow mb-2">{t("portfolio.optionsMarket")}</h3>
             <OptionsPositions />
           </section>
         </div>
       </TabPanel>
 
-      <TabPanel idPrefix="pf" value="liquidity" active={tab === "liquidity"}>
-        <div className="space-y-5">
-          <section>
-            <h3 className="eyebrow mb-2">{t("portfolio.vaultLiquidity")}</h3>
-            <VaultPosition />
-          </section>
-          <section>
-            <h3 className="eyebrow mb-2">{t("portfolio.privateNotes")}</h3>
-            {w.phase === "locked" || w.phase === "error" ? (
-              <Empty>{t("portfolio.unlockNotes")}</Empty>
-            ) : !w.wallet ? (
-              <Loading label={t("portfolio.loadingNotes")} className="space-y-2">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </Loading>
-            ) : notes.length > 0 ? (
-              <ul className="space-y-2 animate-fade-in">
-                {notes.map((n) => (
-                  <NoteRow
-                    key={n.commitment.toString()}
-                    n={n}
-                    disabled={!canAct || n.reserved}
-                    onWithdraw={() => void swapper.withdraw(n.commitment)}
-                  />
-                ))}
-              </ul>
-            ) : (
-              <Empty>{t("portfolio.noNotes")}</Empty>
-            )}
-          </section>
-        </div>
+      <TabPanel idPrefix="pf" value="notes" active={tab === "notes"}>
+        <h3 className="eyebrow mb-2">{t("portfolio.privateNotes")}</h3>
+        {w.phase === "locked" || w.phase === "error" ? (
+          <Empty>{t("portfolio.unlockNotes")}</Empty>
+        ) : !w.wallet ? (
+          <Loading label={t("portfolio.loadingNotes")} className="space-y-2">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </Loading>
+        ) : notes.length > 0 ? (
+          <ul className="space-y-2 animate-fade-in">
+            {notes.map((n) => (
+              <NoteRow
+                key={n.commitment.toString()}
+                n={n}
+                disabled={!canAct || n.reserved}
+                onWithdraw={() => void swapper.withdraw(n.commitment)}
+              />
+            ))}
+          </ul>
+        ) : (
+          <Empty>{t("portfolio.noNotes")}</Empty>
+        )}
       </TabPanel>
 
       <TabPanel idPrefix="pf" value="history" active={tab === "history"}>

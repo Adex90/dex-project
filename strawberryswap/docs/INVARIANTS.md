@@ -6,24 +6,40 @@ invariants a short algebraic proof exists, so both are given here, and the Found
 
 ## I-SUPPLY  (Berrycoin)
 
-> At every point in time: `Σ publicBalance[a] + shieldedSupply == MAX_SUPPLY`, and `MAX_SUPPLY` is constant.
+> At every point in time: `Σ balanceOf[a] == MAX_SUPPLY == totalSupply`, and `MAX_SUPPLY` is constant.
 
 **Proof (induction over state transitions).**
-*Base:* the constructor sets `balanceOf[genesisHolder] = MAX_SUPPLY`, `shieldedSupply = 0`. There is no other
-write to `balanceOf` that creates value: no `mint`, no `burn`, no owner (checked by
-`test_noMintBurnOwnerOrUpgradeEntrypointsExist`).
-*Step:* each external function either
-1. `transfer/transferFrom` — moves `x` between two balances (`balance[from] -= x; balance[to] += x`): Σ unchanged;
-2. `shield(x)` — `balance[caller] -= x; shieldedSupply += x`: Σ + shielded unchanged;
-3. `unshield(x)` — requires `x <= shieldedSupply` **before and independently of** the proof check, then
-   `shieldedSupply -= x; balance[recipient] += x`: Σ + shielded unchanged;
-4. `transferZK` — touches only the Merkle tree and nullifier set, no balance: unchanged.
-Checked arithmetic (Solidity 0.8) rules out overflow/underflow. ∎
+*Base:* the constructor sets `balanceOf[fairLaunch] = MAX_SUPPLY` and writes no other balance.
+*Step:* the only other code that writes a balance is `_transfer(from, to, x)`, shared by `transfer` and `transferFrom`. It
+requires `balanceOf[from] >= x`, then takes `x` from one balance and adds it to another (or to the same one): Σ is
+unchanged. The addition is unchecked, but no balance can exceed Σ = 2.1·10²⁵ < 2²⁵⁶. There is no `mint`, no `burn`, no
+owner and no shielded domain (`test_noMintBurnOwnerUpgradeOrShieldedEntrypointsExist`). ∎
 
-**Consequence (A3).** The proof of step 3 never uses soundness of the SNARK. A verifier that accepts *every*
-proof can steal what is shielded, but cannot create a single wei: `unshield` can release at most `shieldedSupply`.
-Tested with an accept-all verifier (`BerrycoinInvariantTest`, 4 invariants × 256 runs × 64 calls, unshield
-amounts drawn from `[1, 2·MAX_SUPPLY]`) and `testFuzz_forgedUnshieldCannotInflateSupply`.
+**Consequence: no proof can create BERRY.** Private BERRY is a note in `DarkPool` (asset 2), and the token knows nothing of
+proofs. A verifier that accepted *every* proof could take the BERRY the pool holds, but no more: `custody2` is reduced
+with checked arithmetic, and `_checkBalances` requires the pool's BERRY to cover it.
+
+Tested by `BerrycoinInvariantTest` (random transfers, claims, forged claims, returns, burns and time jumps),
+`testFuzz_transfersConserveSupply` and `testFuzz_transferFromHonoursAllowance`.
+
+## I-LAUNCH  (FairLaunch)
+
+> Each allocation of the deployed list is paid at most once, only to the account it names, and only before
+> `claimDeadline`. From `claimDeadline` on, everything left can only go to `0x…dEaD`.
+
+**Proof.** `token`, `merkleRoot` and `claimDeadline` are immutable, there is no owner, and two functions move tokens.
+1. `claim` pays `amount` to `account` only if the leaf of `(index, account, amount)` proves against the root. A leaf is
+   the hash of a 32-byte hash and an inner node the hash of 64 bytes, so neither can pass for the other: under keccak256's
+   collision resistance, only the list's own entries prove. Bit `index` must be clear, and is set before the transfer, so
+   an entry is paid once.
+2. `burnUnclaimed` sends the whole balance to `BURN_ADDRESS`, a constant.
+
+`claim` requires `block.timestamp < claimDeadline` and `burnUnclaimed` the opposite, and timestamps never decrease: once a
+burn is possible, no claim is. ∎
+
+**Assumption.** The list gives each index and each account once, and its total is at most `MAX_SUPPLY`. Otherwise some
+claims could not be paid, though nothing could be minted. `frontend/scripts/fairlaunch.ts` refuses such a list, and
+`FairLaunchList.t.sol` claims every entry of the committed one on chain and then burns the rest.
 
 ## I-K  (DarkPool)
 
@@ -83,8 +99,13 @@ not seen yet can still be traded with, inside `MAX_ORACLE_AGE`.
 ## Mutation testing (do the tests actually fail when the code is wrong?)
 
 Each of these single-line mutations makes the suite fail (run and recorded during development):
-M1 delete the `amount > shieldedSupply` check · M2 round swap quotes **up** · M3 delete the `K' < K` check ·
-M4 lower `EXTRACTION_BPS` to 40 % · M5 remove the verifier gas cap.
+M1 delete the `amount > shieldedSupply` check (in Berrycoin's shielded domain, since removed) · M2 round swap quotes
+**up** · M3 delete the `K' < K` check · M4 lower `EXTRACTION_BPS` to 40 % · M5 remove the verifier gas cap.
+
+FairLaunch and Berrycoin, one line each, all 12 caught: allow a second claim · skip the proof · leave the index out of the
+leaf · keep every claimed bit in one word · pay the sender instead of the account · claim at the deadline · burn one
+second early · burn one second late · burn to the caller · a 91-day window · mint to the deployer · transfer one wei more
+than was sent.
 
 ## I-BATCH  (DarkPool.settleBatch + circuits/batch_swap)
 

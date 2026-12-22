@@ -22,6 +22,8 @@ for (const f of files.filter((f) => /\.(html|js|css)$/.test(f))) {
   if (m) problems.push(`${f}: references ${m[0]}`);
 }
 if (!existsSync(join(OUT, "trade", "index.html"))) problems.push("trade/index.html missing");
+// The Portfolio claims BERRY with the list this site serves itself (scripts/prepare-fairlaunch.mjs copies it in).
+if (!existsSync(join(OUT, "fairlaunch", "testnet.json"))) problems.push("fairlaunch/testnet.json missing: nobody could claim BERRY");
 // The browser bundle (incl. the prover worker) must not carry Node-only module loading.
 for (const f of files.filter((f) => f.includes("_next/static") && f.endsWith(".js"))) {
   const s = readFileSync(f, "utf8");

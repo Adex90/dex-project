@@ -1,15 +1,48 @@
 # StrawberrySwap
 
-DeFi SuperApp / institutional dark-pool broker. This directory is a self-contained monorepo that lives
-beside the unrelated `Synthetic Capital` code at the repo root (nothing outside `strawberryswap/` was
-touched).
+A no-KYC institutional dark pool with 100 %-reserve custody, covered options, and BERRY: a fixed supply handed out by
+one fair launch. This directory is a self-contained monorepo that lives beside the unrelated `Synthetic Capital` code at
+the repo root (nothing outside `strawberryswap/` was touched).
+
+## Scope
+
+| Module | Where it is |
+|---|---|
+| `DarkPool`: tWETH/tUSD, private batches, shielded notes (BERRY is its third, private-only asset) | testnet and mainnet deployments |
+| `Berrycoin` + `FairLaunch`: 21,000,000 BERRY minted once, claimable for 90 days, the rest burned | testnet and mainnet deployments |
+| `ZkDecoOracle`, `ZkPriceFeed`, `Treasury`, `SearcherExecutor`, and the bots | testnet and mainnet deployments |
+| `OptionsMarket`: European calls and puts, 100 % collateral | testnet deployment only |
+| `SovereignBank`, `StrategyVault`, `SyntheticRWA` | **frozen**: code and tests stay; no deployment script and no screen uses them |
+
+"Deployments" are `contracts/script/DeployTestnet.s.sol` and `DeployMainnet.s.sol`. The phase tables below record what each
+phase delivered at the time; where they name a frozen module, this table wins.
+
+### BERRY's fair launch
+
+`Berrycoin`'s constructor mints the whole supply to a `FairLaunch` contract that it creates, so no wallet ever holds it.
+`FairLaunch` has no owner and can do two things only:
+
+* **Pay a claim**, for 90 days: the amount a Merkle list fixed at deployment gives an address, once, to that address.
+  Anyone can send the transaction.
+* **Burn the rest**, after the 90 days: anyone can call `burnUnclaimed()`, which sends every BERRY still there to
+  `0x000000000000000000000000000000000000dEaD`. The site has no button for it.
+
+The list starts as `contracts/fairlaunch/allocations.<network>.json`. `npm run fairlaunch` (in `frontend/`) turns it into
+`contracts/fairlaunch/<network>.json`, with the root and every proof. The deployment reads the root from that file, and
+the site serves the same file, so CI fails when the two files disagree. The Portfolio downloads the whole list and looks
+the connected address up on the device, so the site never learns who is asking. The RPC node does: it answers the balance
+reads.
+
+**The testnet list holds anvil's ten public development accounts**, whose keys everyone knows. Put real testers' addresses
+in it before deploying to Arbitrum Sepolia. There is no mainnet list yet, and the generator refuses those ten accounts for
+any network but `testnet`.
 
 ## Phase 1 deliverables
 
 | # | Deliverable | Status |
 |---|---|---|
 | 1 | Monorepo architecture (tree below) | scaffolded, empty dirs hold `.gitkeep` |
-| 2 | `contracts/src/tokens/Berrycoin.sol` — ZK-ERC20 | written, compiles (solc 0.8.26, via-IR) |
+| 2 | `contracts/src/tokens/Berrycoin.sol` — ZK-ERC20 (now a plain ERC-20 and its fair launch; private BERRY lives in `DarkPool`) | written, compiles (solc 0.8.26, via-IR) |
 | 3 | `contracts/src/dex/DarkPool.sol` — AMM + `flashRebalance()` | written, compiles |
 | – | Shared: `privacy/NoteTree.sol`, `utils/*`, `interfaces/*` | written, compiles |
 
@@ -36,13 +69,14 @@ strawberryswap/
 │   │   │                           #   IFlashRebalancer, IERC20Min
 │   │   ├── privacy/NoteTree.sol    # incremental Poseidon Merkle tree + nullifiers + join-split gate
 │   │   ├── utils/                  # ReentrancyGuard, SafeTransfer, Math
-│   │   ├── tokens/Berrycoin.sol    # MODULE 1  ZK-ERC20, fixed genesis supply, no mint
+│   │   ├── tokens/                 # MODULE 1  Berrycoin (fixed supply, no mint) + FairLaunch (90-day claims, then burn)
 │   │   ├── dex/DarkPool.sol        # MODULE 2  adjusted x·y=k, batch settle, flashRebalance
-│   │   ├── banking/SovereignBank.sol   # MODULE 5  DemandDeposits | TimeDeposits | facade
-│   │   ├── funds/StrategyVault.sol     # MODULE 9  hedge-fund vault, HWM fee
+│   │   ├── banking/SovereignBank.sol   # MODULE 5  frozen: DemandDeposits | TimeDeposits | facade
+│   │   ├── funds/StrategyVault.sol     # MODULE 9  frozen: hedge-fund vault, HWM fee
 │   │   └── derivatives/
 │   │       ├── OptionsMarket.sol   # MODULE 3  ZK-ERC1155 options, total coverage, European exercise
-│   │       └── SyntheticRWA.sol    # MODULE 4  capped-index long/short pairs + IZKDecoOracle
+│   │       └── SyntheticRWA.sol    # MODULE 4  frozen: capped-index long/short pairs + IZKDecoOracle
+│   ├── fairlaunch/                 # BERRY's allocations per network, and the claim list built from them
 │   ├── test/                       # unit / fuzz / invariant / real-proof integration suites + mocks + fixtures
 │   └── script/                     # (Phase 2) deterministic deploy
 ├── circuits/                       # Circom 2.1.9 (+ test harness, dev setup, fixture generator)
@@ -71,16 +105,17 @@ strawberryswap/
 | Axiom | Where | Mechanism |
 |---|---|---|
 | Fixed supply, no mint | `Berrycoin` | `MAX_SUPPLY` constant credited only in the constructor; no mint/burn/owner/proxy |
-| Supply cannot be inflated even by a broken circuit | `Berrycoin.unshield` | `amount <= shieldedSupply` checked independently of the proof |
+| Nobody starts with BERRY | `FairLaunch` | receives the whole supply at genesis; pays a fixed Merkle list for 90 days, then only burns; no owner |
+| Supply cannot be inflated even by a broken circuit | `Berrycoin`, `DarkPool` | the token has no shielded domain; a forged proof can take at most the BERRY the pool holds (`custody2`) |
 | 100% backing | `DarkPool._checkBalances` | token balance ≥ reserve + note custody after every entrypoint |
 | 0% retail fee | `DarkPool.RETAIL_FEE_BPS = 0` | curve rounds in the pool's favour so K never decreases |
 | Gas subsidy via MEV | `DarkPool.flashRebalance` | searcher must pay ≥ 80% of harvested value to the Treasury in-tx |
 | No naked options | `OptionsMarket.mintOptionToken` | only mint path; pulls 100 % collateral, verified by balance delta; solvency check `balance >= liabilities` |
-| Demand money can never be lent | `DemandDeposits` | separate contract; only external calls are the custodied ERC-20's; no owner/approve/adapter hook (opcode-scanned: no DELEGATECALL/CALLCODE/SELFDESTRUCT/CREATE) |
-| Only time deposits earn yield | `TimeDeposits` | no early-withdrawal function; routing is per-deposit, exact amount, no standing allowance |
-| Manager cannot withdraw | `StrategyVault` | only `executeTrade` (immutable adapter allowlist, trade-size cap, per-trade NAV-loss cap); manager paid only in fee shares |
-| Fee only on new profit | `StrategyVault._crystallise` | per-share high-water mark; fee 0 at or below the mark |
-| Synthetics stay 100 % backed | `SyntheticRWA` | capped payoff: long + short payouts sum to exactly the locked collateral |
+| Demand money can never be lent | `DemandDeposits` (frozen) | separate contract; only external calls are the custodied ERC-20's; no owner/approve/adapter hook (opcode-scanned: no DELEGATECALL/CALLCODE/SELFDESTRUCT/CREATE) |
+| Only time deposits earn yield | `TimeDeposits` (frozen) | no early-withdrawal function; routing is per-deposit, exact amount, no standing allowance |
+| Manager cannot withdraw | `StrategyVault` (frozen) | only `executeTrade` (immutable adapter allowlist, trade-size cap, per-trade NAV-loss cap); manager paid only in fee shares |
+| Fee only on new profit | `StrategyVault._crystallise` (frozen) | per-share high-water mark; fee 0 at or below the mark |
+| Synthetics stay 100 % backed | `SyntheticRWA` (frozen) | capped payoff: long + short payouts sum to exactly the locked collateral |
 | Hidden amounts/parties | `NoteTree`, `settleBatch` | join-split + batch proofs, stealth-addressed ciphertexts |
 
 ## Phase 3 deliverables
@@ -105,7 +140,7 @@ strawberryswap/
 cd contracts && forge build
 
 # frontend: static export for IPFS (addresses are inlined at build time)
-cd frontend && npm ci && NEXT_PUBLIC_DARKPOOL_ADDRESS=0x… NEXT_PUBLIC_VAULT_ADDRESS=0x… npm run build && npm run verify:static
+cd frontend && npm ci && NEXT_PUBLIC_DARKPOOL_ADDRESS=0x… NEXT_PUBLIC_BERRY_ADDRESS=0x… npm run build && npm run verify:static
 #   ./out is the directory to `ipfs add -r`; serve from an origin root (ipfs://, <cid>.ipfs.<gw>, ENS/DNSLink)
 #   placeholders until launch: the footer links x.com, t.me and discord.gg /StrawberrySwap. Those handles are NOT
 #   verified as ours: set NEXT_PUBLIC_SOCIAL_X / _TELEGRAM / _DISCORD=https://… to the official URLs before any public deployment
@@ -197,41 +232,33 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
 
 ## Frontend — the app shell
 
-A mobile-first rebuild of the UI (presentation only: every hook, ABI, `lib/` and `zk/` file is byte-for-byte unchanged).
+Three screens, mobile first: Trade, Options and Portfolio.
 
 | Route | Screen |
 |---|---|
-| `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw); live pool stats; market trackers |
-| `/stocks/` | Synthetic markets (NVDA, AAPL, SPY, QQQ, XAU, WTI) behind All / Stocks / ETFs / Commodities filters, the selected market's chart, a synthetic position card (long or short with USDB collateral) and the open positions, on a simulated testnet oracle |
-| `/earn/` | Strategy vault list card (NAV, high-water mark, share price, deposit / redeem / settle); Sovereign Bank products behind a Demand / Time segmented control |
-| `/portfolio/` | Overview, Liquidity and History tabs over the shielded wallet and the vault position |
+| `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw); live pool stats; the market: the pool next to its price oracle, and the pool's chart |
+| `/options/` | European calls and puts on the pool's pair, 100 % collateral: write, exercise, claim. Says so when the build has no options address |
+| `/portfolio/` | Overview, Notes and History tabs over the shielded wallet, the swaps and the options; BERRY's fair launch: your allocation, the deadline and the claim |
 
 * **Shared state.** The `(app)` layout calls the existing hooks once (`components/AppState.tsx`), so an unlocked wallet and an
   in-flight proof survive switching tabs; the sticky bottom navigation (desktop: header tabs) is client-side, and
   the page keeps 96px of bottom padding while it shows, so no card ends underneath it. The header is wider than the
   page content, so the brand, the tabs, the network, settings and the wallet fit on one line from 1024 px up (checked in
   English and Spanish, with and without a wrong-network warning).
-* **HOT ticker** (`components/shell/HotTicker.tsx`). A continuous marquee: the items are repeated end to end so the loop
+* **Pool ticker** (`components/shell/PoolTicker.tsx`). The pool's price, the oracle's and the gap between them, the
+  reserves and the fee, in a continuous marquee: the items are repeated end to end so the loop
   has no gap, and the strip moves by advancing a real scroll position, so touch, trackpad, shift + wheel and the arrow keys
   still scroll it by hand. It eases to a stop under the pointer, while it has focus and for a moment after a manual
   scroll; a pause button stops it for good, and with "reduce motion" it does not move at all.
-* **No invented numbers on chain screens.** The pool, the vault, the wallet and the footer price come only from the chain.
-  The vault's green/red figure is its share price against the 1.00 start; the bank shows its contract terms but no
-  actions, because this build has no bank address.
-* **Synthetic markets on a simulated testnet oracle** (`lib/synthetic.ts`, `components/stocks/`). No contract in this
-  build prices stocks, ETFs or commodities, so their index is a deterministic simulation: a pure function of the market and
-  the time (bounded waves plus smooth noise), the same in every browser at the same moment, so history and live ticks
-  agree. Every such figure is tagged *simulated*, on Stocks & RWAs, in the Trade market strip and in the ticker. A
-  position is one side of a fully collateralised pair on a capped index: 1×, worth between 0 and twice its collateral (a
-  long caps at twice the entry index, where a short is worth nothing), 0.00 % retail fee. No synthetic-market contract
-  is deployed either, so execution is simulated: positions are kept in this browser per chain and account, and no funds
-  move. `npm run test:unit` checks the simulator's determinism, bounds and continuity and the payoff caps.
+* **No invented numbers.** Every figure comes from the chain: the pool, the oracle, the options, the wallet and the fair
+  launch. The Trade screen shows how old the oracle's price is and how far the pool stands from it, because a batch that
+  moves value is refused on a stale price. A contract the build has no address for is announced as such, never drawn
+  with sample data.
 * **Market chart** (`components/markets/`). TradingView-style candles or line, 1m to 1D, OHLC under the crosshair, built on
   [lightweight-charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0; loaded on demand, attribution shown).
   History is the pool's own `spotPrice()` read at every block that emitted `Sync` in the last ~50,000 blocks (exact on
   anvil and archive RPCs; a node without historical state falls back to live points), then a live point per 12 s poll.
-  The price only moves when reserves move, so a bucket without a change is a muted flat bar. The same chart draws a
-  synthetic market's simulated index (with its exact 24 h change) on Stocks & RWAs and in the Trade market strip.
+  The price only moves when reserves move, so a bucket without a change is a muted flat bar.
 * **Wallet sheet** (`components/wallet/`). Browser wallet (named via EIP-6963, inline icons only), the native Shielded Wallet
   (connect, then unlock with one signature), hardware signers through the browser wallet, and WalletConnect shown as not in
   this build: it would route through a third-party relay. Focus is trapped, Esc closes, phones get a bottom sheet.
@@ -254,30 +281,29 @@ A mobile-first rebuild of the UI (presentation only: every hook, ABI, `lib/` and
     token icons, step numbers and progress bars;
   * token pickers are a custom dropdown on the card surface, always listing the tokens' symbols (BERRY/USDB until the
     pool's own symbols load);
-  * standing disclosures that are not alerts (development proving keys, the simulated markets) are `SurfaceNote`s: a 3 %
-    white fill, a 6 % white hairline and muted neutral text;
+  * standing disclosures that are not alerts (development proving keys) are `SurfaceNote`s: a 3 % white fill, a 6 %
+    white hairline and muted neutral text;
   * loading data is a `Skeleton` shaped like it, a flat plum fill breathing between two card surfaces (no shimmer
-    gradient): ticker items, pool reserves and spot price, the chart, wallet balances and rows, private orders, the vault
-    and the portfolio never flash `0.0` or `—` while they load;
+    gradient): ticker items, pool reserves and spot price, the chart, wallet balances and rows, private orders, the fair
+    launch and the portfolio never flash `0.0` or `—` while they load;
   * motion (`lib/motion.ts`, `hooks/useMotion.ts`, `components/ui/motion.tsx`) makes every interaction answer, using
     `transform` and `opacity` only, and all of it stops under `prefers-reduced-motion`:
     * every control (button, link, tab, option) springs on press (scale 0.96; 0.985 for large surfaces such as market
       cards and list rows) and sends a flat ripple from the point of contact (its own text colour at 18 %, scale 0 to
       2.4, 380 ms). One document-level listener (`MotionRoot`) does it all, and keyboard activation gets it too. Neutral
       controls lift on hover with a 16 % hairline and a 5 % white veil;
-    * the active pill of every tab group and navigation (header, bottom bar, Swap / TWAP / Limit, Long / Short, Demand /
-      Time, Overview / Liquidity / History, chart type and timeframe, market filters, language and currency, slippage
-      presets) glides to the new tab (FLIP transform, 200 ms);
+    * the active pill of every tab group and navigation (header, bottom bar, Swap / TWAP / Limit, Call / Put, Overview /
+      Notes / History, chart type and timeframe, language and currency, slippage presets) glides to the new tab (FLIP
+      transform, 200 ms);
     * the wallet sheet, the settings panel, token dropdowns and disclosures animate both in and out. Backdrops fade in
       180 ms, and panels go from scale 0.96, 6 px low to rest in 200 ms on an out-quint. The dropdown chevron turns and
       its options arrive one after another. Address and info tooltips fade in with a 4 px rise;
     * inputs warm their well on focus; MAX and quick-amount presets pulse the value; copy buttons morph Copy to Check
       with a spring and cross-fade their label;
-    * confirmations are flat neutral notes with a 6 px emerald dot, animating in and out (the ones on Stocks & RWAs
-      dismiss themselves). Rows open and collapse as they join or leave Stocks' open positions and Trade's private
-      orders;
-    * live figures flash a 400 ms tint (mint up, red down) in the ticker, the market cards, the pool's spot price, the
-      chart, the footer price and the open positions. A chart cross-fades when its market or type changes;
+    * confirmations are flat neutral notes with a 6 px emerald dot, animating in and out. Rows open and collapse as they
+      join or leave Trade's private orders;
+    * live figures flash a 400 ms tint (mint up, red down) in the ticker, the market cards, the pool's spot price and the
+      chart. The chart cross-fades when its type changes;
     * routes fade and rise in 220 ms, and after a client-side navigation the page's cards follow one after another;
     * the ticker's marquee, the landing mascot's float, the swap flip's half turn and the breathing skeletons remain.
 * **Static and private.** Inter (with tabular digits) is bundled with the export (OFL-1.1), the mascot
@@ -403,8 +429,9 @@ cd oracle && cargo test     # needs `npm ci` in circuits/ (snarkjs); the anvil e
 
 ## Known limitations (read before Phase 2)
 
-1. **Privacy edges leak.** `shield`/`unshield`/`depositNote`/`withdrawNote` reveal their amount. Berrycoin ↔
-   DarkPool currently crosses through a public hop; a unified shielded pool is the Phase 2 fix.
+1. **Privacy edges leak.** `shield`/`unshield`/`depositNote`/`withdrawNote` reveal their amount. BERRY starts public
+   (the claim list names each address and its amount) and turns private when it enters `DarkPool`; the site has no form
+   to deposit it yet.
 2. **Batch aggregates are public** (`in0,in1,out0,out1`). Small batches leak by subtraction; a minimum
    anonymity-set rule is needed.
 3. **Trusted setup / circuit soundness** are assumed. The contracts bound the damage (supply cap, custody

@@ -2,7 +2,6 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
-import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 import {NoteTree} from "../src/privacy/NoteTree.sol";
 import {IZKVerifier} from "../src/interfaces/IZKVerifier.sol";
 import {IPoseidonHasher} from "../src/interfaces/IPoseidonHasher.sol";
@@ -10,15 +9,18 @@ import {JoinSplitVerifierAdapter, IGroth16Verifier9, PoseidonHasherAdapter, IPos
 import {JoinSplitGroth16Verifier} from "./fixtures/JoinSplitGroth16Verifier.dev.sol";
 import {PoseidonT3Code} from "./fixtures/PoseidonT3Code.sol";
 import {Fixtures} from "./fixtures/Fixtures.sol";
+import {JoinSplitHost} from "./mocks/JoinSplitHost.sol";
 
 /// @notice The "no mocks" suite: genuine Groth16 proofs, produced by circuits/joinsplit, verified on-chain by
 ///         the snarkjs verifier and a Poseidon tree whose bytecode comes from circomlibjs. Shows that
 ///           (1) circuit and contract agree on hashing, tree layout and public-input order;
 ///           (2) proofs are bound to caller / recipient / contents; replays and tampering fail;
 ///           (3) supply is conserved through a real shield → private transfer → unshield cycle.
+///         The host is test/mocks/JoinSplitHost.sol: NoteTree with the extDataHash encodings the fixtures were
+///         proved for (circuits/scripts/gen-fixtures.mjs).
 contract JoinSplitIntegrationTest is Test {
     uint256 constant GAS_CAP = 600_000;
-    Berrycoin berry;
+    JoinSplitHost host;
     address adapterAddr;
     address genesis = address(0xBEEF);
 
@@ -33,9 +35,9 @@ contract JoinSplitIntegrationTest is Test {
         JoinSplitGroth16Verifier raw = new JoinSplitGroth16Verifier();
         JoinSplitVerifierAdapter adapter = new JoinSplitVerifierAdapter(IGroth16Verifier9(address(raw)), GAS_CAP);
         adapterAddr = address(adapter);
-        berry = new Berrycoin(genesis, IZKVerifier(address(adapter)), IPoseidonHasher(address(hasher)));
+        host = new JoinSplitHost(genesis, IZKVerifier(address(adapter)), IPoseidonHasher(address(hasher)));
         vm.prank(genesis);
-        berry.transfer(Fixtures.ALICE, 1_000e18);
+        host.transfer(Fixtures.ALICE, 1_000e18);
     }
 
     function _js(Fixtures.Case memory c) internal pure returns (NoteTree.JoinSplit memory js) {
@@ -47,42 +49,42 @@ contract JoinSplitIntegrationTest is Test {
     }
 
     function _conserved() internal view {
-        uint256 sum = berry.balanceOf(genesis) + berry.balanceOf(Fixtures.ALICE) + berry.balanceOf(Fixtures.RECIPIENT)
-            + berry.balanceOf(address(this));
-        assertEq(sum + berry.shieldedSupply(), berry.MAX_SUPPLY());
+        uint256 sum = host.balanceOf(genesis) + host.balanceOf(Fixtures.ALICE) + host.balanceOf(Fixtures.RECIPIENT)
+            + host.balanceOf(address(this));
+        assertEq(sum + host.shieldedSupply(), host.MAX_SUPPLY());
     }
 
     function _shield() internal {
         Fixtures.Case memory s = Fixtures.shield();
         NoteTree.JoinSplit memory js = _js(s);
         vm.prank(Fixtures.ALICE);
-        berry.shield(s.amount, js);
+        host.shield(s.amount, js);
     }
 
     // ------------------------------------------------------------------ (1) the full cycle with real proofs
     function test_realProofs_shield_privateTransfer_unshield() public {
         // the empty-tree root computed in JS (circomlibjs Poseidon) is the root the shield proof was made for
-        assertTrue(berry.isKnownRoot(Fixtures.shield().root), "on-chain Poseidon tree != circuit tree");
+        assertTrue(host.isKnownRoot(Fixtures.shield().root), "on-chain Poseidon tree != circuit tree");
 
         _shield();
-        assertEq(berry.shieldedSupply(), 100e18);
-        assertEq(berry.balanceOf(Fixtures.ALICE), 900e18);
+        assertEq(host.shieldedSupply(), 100e18);
+        assertEq(host.balanceOf(Fixtures.ALICE), 900e18);
         _conserved();
 
         // after the shield's two insertions the root must equal the one the NEXT proof was built against
-        assertEq(berry.currentRoot(), Fixtures.transfer().root, "tree layout / Poseidon mismatch after insertions");
+        assertEq(host.currentRoot(), Fixtures.transfer().root, "tree layout / Poseidon mismatch after insertions");
 
         // private transfer Alice -> Bob (60) + change (40): relayed by anyone; moves no public value
-        berry.transferZK(_js(Fixtures.transfer()));
-        assertEq(berry.shieldedSupply(), 100e18);
-        assertEq(berry.currentRoot(), Fixtures.unshield().root);
+        host.transferZK(_js(Fixtures.transfer()));
+        assertEq(host.shieldedSupply(), 100e18);
+        assertEq(host.currentRoot(), Fixtures.unshield().root);
         _conserved();
 
         // Bob exits 60 to a fresh address
         Fixtures.Case memory u = Fixtures.unshield();
-        berry.unshield(u.amount, Fixtures.RECIPIENT, _js(u));
-        assertEq(berry.balanceOf(Fixtures.RECIPIENT), 60e18);
-        assertEq(berry.shieldedSupply(), 40e18, "Alice's 40 change note is still shielded");
+        host.unshield(u.amount, Fixtures.RECIPIENT, _js(u));
+        assertEq(host.balanceOf(Fixtures.RECIPIENT), 60e18);
+        assertEq(host.shieldedSupply(), 40e18, "Alice's 40 change note is still shielded");
         _conserved();
     }
 
@@ -93,7 +95,7 @@ contract JoinSplitIntegrationTest is Test {
         NoteTree.JoinSplit memory js = _js(s);
         vm.prank(Fixtures.ALICE);
         vm.expectRevert(NoteTree.NullifierReuse.selector);
-        berry.shield(s.amount, js);
+        host.shield(s.amount, js);
     }
 
     function test_shieldProofIsBoundToTheCaller() public {
@@ -102,27 +104,27 @@ contract JoinSplitIntegrationTest is Test {
         // a mempool observer copies Alice's proof and submits it as themselves: extDataHash differs
         vm.deal(address(this), 1 ether);
         vm.expectRevert(NoteTree.InvalidProof.selector);
-        berry.shield(s.amount, js);
+        host.shield(s.amount, js);
     }
 
     function test_unshieldProofIsBoundToTheRecipient() public {
         _shield();
-        berry.transferZK(_js(Fixtures.transfer()));
+        host.transferZK(_js(Fixtures.transfer()));
         Fixtures.Case memory u = Fixtures.unshield();
         NoteTree.JoinSplit memory js = _js(u);
         vm.expectRevert(NoteTree.InvalidProof.selector); // front-runner tries to redirect the funds
-        berry.unshield(u.amount, address(0xBAD), js);
+        host.unshield(u.amount, address(0xBAD), js);
     }
 
     function test_publicAmountIsBoundToTheProof() public {
         _shield();
-        berry.transferZK(_js(Fixtures.transfer()));
+        host.transferZK(_js(Fixtures.transfer()));
         Fixtures.Case memory u = Fixtures.unshield();
         NoteTree.JoinSplit memory js = _js(u);
         vm.expectRevert(NoteTree.InvalidProof.selector); // proof is for 60; claiming 61 must fail
-        berry.unshield(u.amount + 1, Fixtures.RECIPIENT, js);
+        host.unshield(u.amount + 1, Fixtures.RECIPIENT, js);
         vm.expectRevert(NoteTree.InvalidProof.selector); // and claiming less is just as invalid
-        berry.unshield(u.amount - 1, Fixtures.RECIPIENT, js);
+        host.unshield(u.amount - 1, Fixtures.RECIPIENT, js);
     }
 
     function test_shieldAmountIsBoundToTheProof() public {
@@ -130,7 +132,7 @@ contract JoinSplitIntegrationTest is Test {
         NoteTree.JoinSplit memory js = _js(s);
         vm.prank(Fixtures.ALICE);
         vm.expectRevert(NoteTree.InvalidProof.selector); // proven: 100. Claimed: 101 (inflation attempt)
-        berry.shield(s.amount + 1, js);
+        host.shield(s.amount + 1, js);
     }
 
     function test_tamperedOutputCommitmentRejected() public {
@@ -138,7 +140,7 @@ contract JoinSplitIntegrationTest is Test {
         NoteTree.JoinSplit memory js = _js(Fixtures.transfer());
         js.commitments[0] = bytes32(uint256(js.commitments[0]) + 1);
         vm.expectRevert(NoteTree.InvalidProof.selector);
-        berry.transferZK(js);
+        host.transferZK(js);
     }
 
     function test_tamperedNullifierRejected() public {
@@ -146,7 +148,7 @@ contract JoinSplitIntegrationTest is Test {
         NoteTree.JoinSplit memory js = _js(Fixtures.transfer());
         js.nullifiers[0] = bytes32(uint256(js.nullifiers[0]) + 1); // would let the same note be spent twice
         vm.expectRevert(NoteTree.InvalidProof.selector);
-        berry.transferZK(js);
+        host.transferZK(js);
     }
 
     function test_ciphertextSwapRejected() public {
@@ -154,12 +156,12 @@ contract JoinSplitIntegrationTest is Test {
         NoteTree.JoinSplit memory js = _js(Fixtures.transfer());
         js.encryptedNotes[0] = hex"dead"; // relayer swaps the ciphertext: bound through extDataHash
         vm.expectRevert(NoteTree.InvalidProof.selector);
-        berry.transferZK(js);
+        host.transferZK(js);
     }
 
     function test_proofCannotBeUsedBeforeItsRootExists() public {
         vm.expectRevert(NoteTree.UnknownRoot.selector);
-        berry.transferZK(_js(Fixtures.transfer()));
+        host.transferZK(_js(Fixtures.transfer()));
     }
 
     /// Flip any single bit of any byte of a genuine proof: it must stop verifying.
@@ -170,7 +172,7 @@ contract JoinSplitIntegrationTest is Test {
         js.proof[pos % js.proof.length] ^= bytes1(mask);
         vm.prank(Fixtures.ALICE);
         vm.expectRevert(); // InvalidProof (or a decoding failure inside the verifier): never success
-        berry.shield(s.amount, js);
+        host.shield(s.amount, js);
     }
 
     /// A malformed proof must not be able to burn more than the verifier gas cap, however much gas the caller
@@ -207,7 +209,7 @@ contract JoinSplitIntegrationTest is Test {
         js.proof = junk;
         vm.prank(Fixtures.ALICE);
         vm.expectRevert();
-        berry.shield(100e18, js);
+        host.shield(100e18, js);
     }
 
     function testFuzz_wrongLengthProofRejected(bytes calldata junk) public {
@@ -216,7 +218,7 @@ contract JoinSplitIntegrationTest is Test {
         js.proof = junk;
         vm.prank(Fixtures.ALICE);
         vm.expectRevert(NoteTree.InvalidProof.selector);
-        berry.shield(100e18, js);
+        host.shield(100e18, js);
     }
 
     /// The headline attack: an adversary with NO valid proof tries to unshield. Real verifier + supply cap.
@@ -225,20 +227,20 @@ contract JoinSplitIntegrationTest is Test {
         amount = bound(amount, 1, type(uint256).max);
         NoteTree.JoinSplit memory js = _js(Fixtures.unshield());
         js.nullifiers = [bytes32(uint256(seed) % 1e70), bytes32(uint256(seed) % 1e60)];
-        js.root = berry.currentRoot();
+        js.root = host.currentRoot();
         address attacker = address(0xBAD);
         vm.prank(attacker);
         vm.expectRevert(); // ShieldedSupplyExceeded for big amounts, InvalidProof otherwise
-        berry.unshield(amount, attacker, js);
-        assertEq(berry.balanceOf(attacker), 0);
-        assertEq(berry.shieldedSupply(), 100e18);
+        host.unshield(amount, attacker, js);
+        assertEq(host.balanceOf(attacker), 0);
+        assertEq(host.shieldedSupply(), 100e18);
         _conserved();
     }
 
     function test_unshieldWithNothingShieldedIsBlockedByTheSupplyCeiling() public {
         Fixtures.Case memory u = Fixtures.unshield();
         NoteTree.JoinSplit memory js = _js(u);
-        vm.expectRevert(Berrycoin.ShieldedSupplyExceeded.selector);
-        berry.unshield(u.amount, Fixtures.RECIPIENT, js);
+        vm.expectRevert(JoinSplitHost.ShieldedSupplyExceeded.selector);
+        host.unshield(u.amount, Fixtures.RECIPIENT, js);
     }
 }

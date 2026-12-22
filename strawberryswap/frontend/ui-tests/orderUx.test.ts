@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { followStep, FOLLOW_TRIES, type FollowMark } from "../src/lib/chainFollow";
 import { CUTOFF_SEC, mmss, nextCutoff, toCutoff, utcClock } from "../src/lib/cutoff";
 import { duration } from "../src/lib/format";
-import { compareToOracle, edgePct, isFresh, signedEdgePct } from "../src/lib/oracleCheck";
+import { compareToOracle, edgePct, isFresh, signedEdgePct, spotGap } from "../src/lib/oracleCheck";
 
 const WAD = 10n ** 18n;
 const utc = (h: number, m: number, s: number): number => Date.UTC(2026, 11, 8, h, m, s) / 1000;
@@ -126,6 +126,19 @@ test("nothing to compare: no amount, no quote or no price", () => {
   assert.equal(compareToOracle(1, WAD, WAD, 0n), undefined);
 });
 
+test("the pool's gap to the oracle: signed, in value, nothing without both prices", () => {
+  const gap = (spot: bigint, oracle: bigint) => {
+    const g = spotGap(spot, oracle);
+    return g && signedEdgePct(g);
+  };
+  assert.equal(gap((202n * WAD) / 100n, 2n * WAD), "+1.00%");
+  assert.equal(gap((199n * WAD) / 100n, 2n * WAD), "−0.50%");
+  assert.equal(gap(2n * WAD, 2n * WAD), "0.00%");
+  assert.equal(gap(2n * WAD + 1n, 2n * WAD), "+<0.01%", "a gap below the last digit still shows its side");
+  assert.equal(gap(2n * WAD, 0n), undefined, "no price published yet");
+  assert.equal(gap(0n, 2n * WAD), undefined);
+});
+
 test("freshness mirrors DarkPool._freshPrice", () => {
   const now = 1_800_000_000;
   const max = 10n ** 24n;
@@ -142,7 +155,7 @@ test("ages read in one rounded unit", () => {
   assert.equal(duration(45), "45 s");
   assert.equal(duration(240), "4 min");
   assert.equal(duration(3 * 3600), "3 h");
-  assert.equal(duration(5 * 86_400), "5 days");
+  assert.equal(duration(5 * 86_400), "5 d");
 });
 
 // ------------------------------------------------------------------------------------------ following the chain

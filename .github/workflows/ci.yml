@@ -363,6 +363,10 @@ jobs:
           node scripts/env-from-manifest.mjs ../contracts/deployments/31337.json --out .env.production.local
           NEXT_BUILD_ID="${GITHUB_SHA::12}" npm run build
           npm run verify:static
+          # The site serves the claim list whose root this deployment put on chain.
+          want=$(jq -r .fairLaunchRoot ../contracts/deployments/31337.json)
+          got=$(jq -r .root out/fairlaunch/testnet.json)
+          [ "$got" = "$want" ] || { echo "::error::the site's claim list has root $got, the deployment's is $want"; exit 1; }
           for page in out/index.html out/trade/index.html out/terms/index.html; do
             grep -q 'data-testid="testnet-banner"' "$page" || { echo "::error::$page has no testnet banner"; exit 1; }
             grep -q 'development keys from a single-party setup' "$page" || { echo "::error::$page does not disclose the dev keys"; exit 1; }
@@ -786,9 +790,10 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # The StrawberrySwap wallet (strawberryswap/frontend) on its own: the manifest that pins the proving artifacts into
-  # the bundle (it must be what scripts/prepare-zk.mjs derives from public/zk/), typecheck, the UI unit tests, the ZK
-  # engine against the circuits' and the Automator's golden vectors, and real Groth16 proofs from the browser engine
-  # with the committed join-split key, each verified against its verification key.
+  # the bundle (it must be what scripts/prepare-zk.mjs derives from public/zk/), BERRY's claim list (it must be what
+  # scripts/fairlaunch.ts derives from the allocations), typecheck, the UI unit tests, the ZK engine against the
+  # circuits' and the Automator's golden vectors, and real Groth16 proofs from the browser engine with the committed
+  # join-split key, each verified against its verification key.
   swap-wallet:
     name: Swap wallet (artifact manifest, typecheck, unit tests, ZK engine, real proofs)
     runs-on: ubuntu-24.04
@@ -823,6 +828,12 @@ jobs:
             echo "::error::src/zk/manifest.generated.json does not pin the files in public/zk/: run npm run prepare:zk and commit it"
             exit 1
           fi
+
+      # A deployment takes its Merkle root from this file and the site serves it to claimants: a list that does not match
+      # its allocations would pay the wrong people, for good.
+      - name: BERRY's claim list matches its allocations (scripts/fairlaunch.ts)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run fairlaunch -- --check
 
       - name: Typecheck
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}

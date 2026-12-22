@@ -3,6 +3,7 @@
 //   browser (snarkjs in a Web Worker, mock wallet) ── deposit ─► DarkPool ◄── Go Automator (batch proof) ── signer ─► anvil
 //                                                   ── intent ─►           ── POST opening ─►
 //                                                   ◄─ output note recovered, withdrawn ─
+//                                                   ── claim ─► FairLaunch ── BERRY ─► the user
 //
 // Needs: anvil/forge/cast, solc 0.8.26 (set SOLC), the Go binary (AUTOMATOR_BIN), Node + playwright (PLAYWRIGHT_MODULE),
 // and snarkjs in circuits/node_modules. The proving artifacts are the committed dev keys, which match the verifiers
@@ -68,7 +69,7 @@ async function main() {
   const forgeArgs = ["script", "script/DeployLocal.s.sol", "--rpc-url", RPC, "--private-key", PK0, "--broadcast", ...(SOLC ? ["--use", SOLC] : [])];
   const out = sh("forge", forgeArgs, { cwd: join(root, "contracts"), env: { ...env, POSEIDON: poseidon, USER, FOUNDRY_OFFLINE: "true" } });
   const addr = Object.fromEntries([...out.matchAll(/ADDR_(\w+)\s+(0x[0-9a-fA-F]{40})/g)].map((m) => [m[1], m[2]]));
-  assert.ok(addr.POOL && addr.TOKEN0 && addr.TOKEN1, "deployment addresses not found");
+  assert.ok(addr.POOL && addr.TOKEN0 && addr.TOKEN1 && addr.BERRY, "deployment addresses not found");
   log("pool", addr.POOL);
   const sym = (t) => cast("call", t, "symbol()(string)", "--rpc-url", RPC).replaceAll('"', "");
   const [s0, s1] = [sym(addr.TOKEN0), sym(addr.TOKEN1)];
@@ -79,7 +80,7 @@ async function main() {
   sh("npm", ["run", "build"], {
     cwd: join(root, "frontend"),
     env: { ...env, NEXT_TELEMETRY_DISABLED: "1", REQUIRE_ZK: "1", NEXT_PUBLIC_CHAIN_ID: "31337", NEXT_PUBLIC_CHAIN_NAME: "Local", NEXT_PUBLIC_RPC_URL: RPC,
-      NEXT_PUBLIC_DARKPOOL_ADDRESS: addr.POOL, NEXT_PUBLIC_DEPLOY_BLOCK: startBlock, NEXT_PUBLIC_AUTOMATOR_URL: RELAY },
+      NEXT_PUBLIC_DARKPOOL_ADDRESS: addr.POOL, NEXT_PUBLIC_BERRY_ADDRESS: addr.BERRY, NEXT_PUBLIC_DEPLOY_BLOCK: startBlock, NEXT_PUBLIC_AUTOMATOR_URL: RELAY },
   });
   sh("npm", ["run", "verify:static"], { cwd: join(root, "frontend") });
   bg("site", "python3", ["-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", join(root, "frontend/out")]);
@@ -110,11 +111,26 @@ async function main() {
   // blob:/data: are in-page (snarkjs spawns helper workers from blobs); only real network requests count
   page.on("request", (r) => { if (/^https?:/.test(r.url())) requests.push({ url: r.url(), method: r.method(), body: r.postData() ?? "" }); });
   page.on("response", (r) => { if (r.status() === 404) log("404:", r.url()); });
-  page.on("pageerror", (e) => log("PAGE ERROR:", e.message));
+  const pageErrors = new Set(); // checked at the end: an uncaught error breaks part of the page without stopping the flow
+  page.on("pageerror", (e) => { pageErrors.add(e.message); log("PAGE ERROR:", e.message); });
   page.on("console", (m) => { if (m.type() === "error") log("console.error:", m.text().slice(0, 200)); });
 
   await page.goto(`${SITE}/trade/`);
   await page.getByText("0x7099…79C8").waitFor({ timeout: 30_000 }); // the mock wallet is already authorised
+
+  // --- claim BERRY from the fair launch: the browser finds the account in the claim list and proves its allocation
+  const nav = page.getByRole("navigation", { name: "Main" }).getByRole("link");
+  assert.deepEqual(await nav.allInnerTexts(), ["Trade", "Options", "Portfolio"], "the frozen modules have no tab");
+  await nav.filter({ hasText: "Portfolio" }).click();
+  const allocation = 25_000n * 10n ** 18n; // contracts/fairlaunch/allocations.testnet.json
+  assert.equal(bal(addr.BERRY, USER), 0n);
+  await page.getByRole("button", { name: "Claim 25,000 BERRY" }).click({ timeout: 60_000 });
+  await page.getByText("Claimed: 25,000 BERRY were paid to this address.").waitFor({ timeout: 60_000 });
+  assert.equal(bal(addr.BERRY, USER), allocation, "the fair launch paid the allocation");
+  assert.equal(await page.getByRole("button", { name: /^Claim / }).count(), 0, "an allocation is claimed once");
+  log("claimed 25,000 BERRY from the fair launch");
+  await nav.filter({ hasText: "Trade" }).click();
+
   await page.getByRole("button", { name: "Unlock shielded wallet" }).click();
   log("unlocking (downloads + verifies ~11 MB of proving artifacts, then scans the chain) …");
   await page.getByText("local tree == on-chain root").waitFor({ timeout: 180_000 });
@@ -157,6 +173,10 @@ async function main() {
   // ------------------------------------------------------------------------------------------ privacy assertions on everything the page sent
   const hosts = new Set(requests.map((r) => new URL(r.url).host));
   assert.deepEqual([...hosts].sort(), ["127.0.0.1:4173", "127.0.0.1:8545", "127.0.0.1:8787"], `the page talked to unexpected hosts: ${[...hosts]}`);
+  // The claim list is fetched whole: neither the site nor the relay learns which account looked itself up.
+  assert.equal(requests.filter((r) => r.url.startsWith(`${SITE}/fairlaunch/`)).length, 1, "the claim list was fetched once");
+  const account = USER.slice(2).toLowerCase();
+  assert.ok(!requests.some((r) => !r.url.startsWith(RPC) && `${r.url} ${r.body}`.toLowerCase().includes(account)), "the user's address reached the site or the relay");
   const relay = requests.filter((r) => r.url.startsWith(RELAY));
   const posts = relay.filter((r) => r.method === "POST");
   // A note created seconds ago can still be unknown to the relay (its on-demand resync runs at most every 15 s); the
@@ -174,6 +194,7 @@ async function main() {
   }
   log(`privacy: ${requests.length} requests to 3 local hosts only; the relay got 1 intent opening (${posts.length} POST${posts.length > 1 ? "s, identical retries" : ""}) with the 7 opening fields; the signature never left the page`);
 
+  assert.deepEqual([...pageErrors], [], "the page threw errors");
   await browser.close();
   log("E2E PASSED");
 }

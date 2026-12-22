@@ -22,14 +22,17 @@ export function parseAmount(text: string, decimals = 18): bigint | undefined {
   }
 }
 
-/** A span of time in one rounded unit: "45 s", "4 min", "3 h", "2 days". */
+/** A span of time in one rounded unit, written the same in every language: "45 s", "4 min", "3 h", "2 d". */
 export function duration(sec: number): string {
   const s = Math.max(0, Math.round(sec));
   if (s < 90) return `${s} s`;
   if (s < 90 * 60) return `${Math.round(s / 60)} min`;
   if (s < 48 * 3600) return `${Math.round(s / 3600)} h`;
-  return `${Math.round(s / 86_400)} days`;
+  return `${Math.round(s / 86_400)} d`;
 }
+
+/** A USD stablecoin by its symbol: USDC, USDB…, or the testnet's faucet tUSD. */
+export const isUsdSymbol = (symbol: string): boolean => /^t?usd/i.test(symbol);
 
 export function bpsToPct(bps: bigint | undefined): string {
   if (bps === undefined) return "—";
