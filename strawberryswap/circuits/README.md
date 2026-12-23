@@ -48,7 +48,7 @@ no part. `poi/common.circom` explains why such a list holds more than commitment
 ```bash
 npm ci
 CIRCOM=/path/to/circom npm run compile          # needs circom >= 2.1.9; `node scripts/compile.mjs <name>` for one target
-npm test                                        # joinsplit, zkdeco, batch (N=4) and poi witness suites
+npm test                                        # witness suites, and what the deploy script asks of a ceremony
 node scripts/headroom.mjs                       # constraints, domain and rows left of every compiled circuit
 npm run scan                                    # exact under-constraint scan of the compiled circuits
 CIRCOM=/path/to/circom scripts/mutate-batch.sh  # batch_swap mutation tests (about three minutes on 4 cores)
@@ -61,18 +61,19 @@ AUTOMATOR_BIN=… node scripts/gen-batch-fixtures.mjs   # end-to-end batch: JS u
 ```
 
 CI (`.github/workflows/ci.yml`, job `circuits`) runs all of it but the setup, the generators, the poi mutations and the
-benchmark on every pull request and push to `main`. It uses circom 2.1.9 pinned by SHA-256 and compiles every target.
-It requires the witness generators committed beside the provers (`frontend/public/zk/`, `oracle/zk/`,
-`bots/automator/zk/`) to equal this source's compile output byte for byte, so a circuit change must come with new
-artifacts, keys, verifiers and fixtures. Then it runs the witness suites, the scan and the mutation tests. The scan exits 1 on any freedom it does not classify as benign, and
-the mutation script exits 1 if a mutation survives, no longer applies or does not compile.
+benchmark on every pull request and push to `main`. It uses circom 2.1.9 pinned by SHA-256 and compiles every target. It
+requires the witness generators committed beside the provers (`frontend/public/zk/`, `oracle/zk/`, `bots/automator/zk/`) to
+equal this source's compile output byte for byte, so a circuit change must come with new artifacts, keys, verifiers and
+fixtures. Then it runs the witness suites, the scan and the mutation tests. The scan exits 1 on any freedom it does not
+classify as benign, and the mutation script exits 1 if a mutation survives, no longer applies or does not compile.
 
 ## ⚠ Trusted setup
 `setup-dev.mjs` is a **single-party local setup**: whoever ran it holds the toxic waste and can forge
 proofs. The verifiers in `contracts/test/fixtures/` are generated from those keys and are test fixtures only.
 Production requires a public multi-party phase-2 ceremony on the public phase-1 ptau, and fresh verifiers:
 `docs/CEREMONY_C0_RUNBOOK.md`. `scripts/ceremony-phase2.mjs` runs it step by step, and anyone can check the result with
-`scripts/ceremony-check.mjs`: `transcript` for a finished ceremony, `release` for the keys that the contracts, the wallet, the
+`scripts/ceremony-check.mjs`: `transcript` for a finished ceremony, `record` for the file without which no verifier is
+deployed to mainnet, `release` for the keys that the contracts, the wallet, the
 relay and the oracle ship with (it fails today, as it should), and `rehearse` for a trial run with throwaway contributions.
 
 ## Not yet done (honest list)
