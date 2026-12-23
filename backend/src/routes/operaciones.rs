@@ -58,6 +58,7 @@ pub fn rutas(prototipo: bool) -> Router<AppState> {
         .route("/operaciones/depositos", post(deposito))
         .route("/operaciones/retenciones", post(retencion))
         .route("/operaciones/kyc/pendientes", get(kyc_pendientes))
+        .route("/operaciones/kyc/declaraciones-faltantes", get(declaraciones_faltantes))
         .route("/operaciones/kyc/{cliente_id}", get(caso_kyc).post(dictamen_kyc))
         .route("/operaciones/kyc/empresas/pendientes", get(empresas_pendientes))
         .route("/operaciones/kyc/empresas/{cliente_id}", get(caso_empresa).post(dictamen_empresa))
@@ -361,6 +362,25 @@ async fn kyc_pendientes(
 ) -> AppResult<Json<Vec<kyc::dictamen::PendienteRevision>>> {
     u.exigir_operador()?;
     Ok(Json(kyc::dictamen::pendientes(&e.pool, f.limite.unwrap_or(100)).await?))
+}
+
+/// `GET /operaciones/kyc/declaraciones-faltantes`.
+#[derive(Serialize)]
+struct DeclaracionesFaltantes {
+    total: i64,
+    clientes: Vec<kyc::expediente::SinDeclaraciones>,
+}
+
+/// Los clientes verificados antes de que se pidieran las declaraciones PLD
+/// (0017), para pedírselas. Solo lectura.
+async fn declaraciones_faltantes(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(f): Query<FiltroPendientes>,
+) -> AppResult<Json<DeclaracionesFaltantes>> {
+    u.exigir_operador()?;
+    let (clientes, total) = kyc::expediente::sin_declaraciones(&e.pool, f.limite.unwrap_or(100)).await?;
+    Ok(Json(DeclaracionesFaltantes { total, clientes }))
 }
 
 #[derive(Deserialize)]

@@ -26,6 +26,7 @@
 
 pub mod aclaraciones;
 pub mod actividad;
+pub mod deposito_faltante;
 pub mod documentos;
 pub mod impuestos;
 pub mod modelos;

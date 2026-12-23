@@ -1285,7 +1285,15 @@ pub async fn dictaminar(
     empresa_id: Uuid,
     d: &DictamenEmpresa,
 ) -> AppResult<CasoEmpresa> {
-    let motivo = d.motivo.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    // Lo lee la empresa: sin caracteres de control ni invisibles.
+    let motivo = d
+        .motivo
+        .as_deref()
+        .filter(|m| !m.trim().is_empty())
+        .map(|m| crate::texto::nota_para_cliente("el motivo", m, 1, 500))
+        .transpose()
+        .map_err(AppError::validacion)?;
+    let motivo = motivo.as_deref();
     match (d.estado, motivo) {
         (EstadoEmpresa::EnRevision, _) => {
             return Err(AppError::validacion("el dictamen es VERIFICADA o RECHAZADA"));
@@ -1298,14 +1306,11 @@ pub async fn dictaminar(
         }
         _ => {}
     }
-    if let Some(m) = motivo {
-        if m.chars().count() > 500 || m.chars().any(|c| c.is_control() && c != '\n') {
-            return Err(AppError::validacion("el motivo admite hasta 500 caracteres, sin caracteres de control"));
-        }
-    }
     if operador_id == empresa_id {
         return Err(autodictamen());
     }
+
+    super::dictamen::exigir_motivo_neutral(pool, motivo).await?;
 
     let mut tx = db::begin(pool, Rol::KycVerificador).await?;
     sqlx::query("SELECT set_config('sc.operador_id', $1, true)")

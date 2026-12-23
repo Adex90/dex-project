@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::expediente::{self, EstadoKyc, Expediente};
+use super::expediente::{self, EstadoDeclaraciones, EstadoKyc, Expediente};
 use crate::{
     db::{self, Rol},
     error::{AppError, AppResult},
@@ -56,6 +56,19 @@ pub struct DictamenKyc {
     pub nivel_cuenta: Option<i16>,
 }
 
+/// El motivo lo lee el cliente: ni disfrazado (acentos, ancho completo) nombra
+/// la prevención de lavado de dinero. La base de datos lo revisa tal cual.
+pub(super) async fn exigir_motivo_neutral(pool: &PgPool, motivo: Option<&str>) -> AppResult<()> {
+    let Some(motivo) = motivo else { return Ok(()) };
+    if crate::patrimonio::aclaraciones::es_nota_neutral(pool, motivo).await? {
+        return Ok(());
+    }
+    Err(AppError::negocio(
+        "KYC_MOTIVO",
+        "el motivo del rechazo lo lee el cliente y no puede nombrar la prevención de lavado de dinero",
+    ))
+}
+
 pub async fn dictaminar(
     pool: &PgPool,
     operador_id: Uuid,
@@ -72,10 +85,15 @@ pub async fn dictaminar(
     if d.estatus_kyc == Some(EstadoKyc::EnRevision) {
         return Err(AppError::validacion("un expediente pasa a revisión solo cuando el cliente lo envía"));
     }
-    let motivo = d.motivo.as_deref().map(str::trim).filter(|m| !m.is_empty());
-    if motivo.is_some_and(|m| m.chars().count() > 500) {
-        return Err(AppError::validacion("el motivo admite como máximo 500 caracteres"));
-    }
+    // Lo lee el cliente: sin caracteres de control ni invisibles.
+    let motivo = d
+        .motivo
+        .as_deref()
+        .filter(|m| !m.trim().is_empty())
+        .map(|m| crate::texto::nota_para_cliente("el motivo", m, 1, 500))
+        .transpose()
+        .map_err(AppError::validacion)?;
+    let motivo = motivo.as_deref();
     if d.estatus_kyc == Some(EstadoKyc::Rechazado) && motivo.is_none() {
         return Err(AppError::validacion("para rechazar un expediente indica el motivo"));
     }
@@ -85,6 +103,8 @@ pub async fn dictaminar(
     if operador_id == cliente_id {
         return Err(AppError::negocio("KYC_AUTODICTAMEN", "un operador no dictamina su propio expediente"));
     }
+
+    exigir_motivo_neutral(pool, motivo).await?;
 
     let mut tx = db::begin(pool, Rol::KycVerificador).await?;
     sqlx::query("SELECT set_config('sc.operador_id', $1, true)")
@@ -258,6 +278,8 @@ pub struct CasoKyc {
     pub umbrales: Umbrales,
     pub resultados: Vec<ResultadoBiometrico>,
     pub historial: Vec<PasoKyc>,
+    /// Si se verificó sin declarar ocupación, origen de recursos y PEP (antes de 0017).
+    pub declaraciones: EstadoDeclaraciones,
 }
 
 /// Resultados del proveedor que muestra un expediente, a lo más.
@@ -297,5 +319,16 @@ pub async fn caso(pool: &PgPool, cliente_id: Uuid) -> AppResult<CasoKyc> {
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(CasoKyc { expediente, email, tipo_persona, estatus_cliente, nivel_cuenta, umbrales, resultados, historial })
+    let declaraciones = EstadoDeclaraciones::de(&expediente, tipo_persona);
+    Ok(CasoKyc {
+        declaraciones,
+        expediente,
+        email,
+        tipo_persona,
+        estatus_cliente,
+        nivel_cuenta,
+        umbrales,
+        resultados,
+        historial,
+    })
 }

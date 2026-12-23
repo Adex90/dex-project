@@ -128,6 +128,22 @@ pub struct SpeiOutbound {
     pub registro_incierto_desde: Option<DateTime<Utc>>,
 }
 
+impl SpeiOutbound {
+    /// Lo que el CEP de esta orden debe decir ([`super::cep`]). Con la fecha de
+    /// operación confirmada, solo esa.
+    pub fn esperada_en_cep(&self) -> super::cep::OperacionEsperada<'_> {
+        let ultima =
+            super::hoy_cdmx().max(self.fecha_solicitud) + chrono::Days::new(super::DIAS_FECHA_OPERACION_FUTURA);
+        super::cep::OperacionEsperada {
+            clave_rastreo: &self.clave_rastreo,
+            cuenta_beneficiario: self.beneficiario_clabe.trim(),
+            monto: self.monto,
+            desde: self.fecha_operacion.unwrap_or(self.fecha_solicitud),
+            hasta: self.fecha_operacion.unwrap_or(ultima),
+        }
+    }
+}
+
 /// Fecha calendario de la Ciudad de México (UTC-6, como `hoy_cdmx`).
 fn fecha_cdmx(t: DateTime<Utc>) -> NaiveDate {
     (t - chrono::Duration::hours(6)).date_naive()
@@ -1140,7 +1156,7 @@ pub async fn reembolsar_revision(
     s: &SolicitudResolucion,
 ) -> AppResult<ResultadoResolucion> {
     let motivo = s.motivo.trim();
-    if !(10..=300).contains(&motivo.chars().count()) || motivo.chars().any(char::is_control) {
+    if !(10..=300).contains(&motivo.chars().count()) || !crate::texto::es_legible(motivo, false) {
         return Err(AppError::validacion("el motivo de la resolución debe tener de 10 a 300 caracteres"));
     }
     let mut tx = db::begin_lectura(pool, Rol::Spei).await?;

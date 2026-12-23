@@ -17,7 +17,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use crate::{auth::sesiones::Origen, error::AppError, state::AppState};
+use crate::{auth::sesiones::Origen, config::LimitesHttp, error::AppError, state::AppState};
 
 #[derive(FromRequest)]
 #[from_request(via(axum::Json), rejection(AppError))]
@@ -66,16 +66,17 @@ impl<S: Send + Sync> FromRequest<S> for Cuerpo {
     }
 }
 
-/// IP del cliente: la de la conexión TCP o, detrás de un proxy inverso propio
-/// (`HTTP_PROXY_CONFIABLE=true`), la última de `X-Forwarded-For`, que es la
-/// que agregó ese proxy (las anteriores las escribe el cliente).
+/// IP del cliente: la de la conexión TCP o, si la conexión viene de un proxy
+/// inverso propio (`HTTP_PROXY_CONFIABLE=true` y una de `HTTP_PROXY_REDES`), la
+/// última de `X-Forwarded-For`, que es la que agregó ese proxy (las anteriores
+/// las escribe el cliente).
 pub struct IpCliente(pub Option<IpAddr>);
 
 impl FromRequestParts<AppState> for IpCliente {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, estado: &AppState) -> Result<Self, Self::Rejection> {
-        Ok(Self(ip_cliente(&parts.headers, &parts.extensions, estado.config.http.proxy_confiable)))
+        Ok(Self(ip_cliente(&parts.headers, &parts.extensions, &estado.config.http)))
     }
 }
 
@@ -85,16 +86,18 @@ impl FromRequestParts<AppState> for Origen {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, estado: &AppState) -> Result<Self, Self::Rejection> {
-        let ip = ip_cliente(&parts.headers, &parts.extensions, estado.config.http.proxy_confiable);
+        let ip = ip_cliente(&parts.headers, &parts.extensions, &estado.config.http);
         let user_agent = parts.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
         Ok(Origen::nuevo(ip, user_agent))
     }
 }
 
 /// La regla de [`IpCliente`], también para el límite por IP
-/// ([`super::limites`]): las dos ven siempre la misma IP.
-pub fn ip_cliente(cabeceras: &HeaderMap, extensiones: &Extensions, proxy_confiable: bool) -> Option<IpAddr> {
-    if proxy_confiable {
+/// ([`super::limites`]): las dos ven siempre la misma IP. Sin la dirección de
+/// la conexión (que pone el servidor) no se le cree a la cabecera.
+pub fn ip_cliente(cabeceras: &HeaderMap, extensiones: &Extensions, http: &LimitesHttp) -> Option<IpAddr> {
+    let conexion = extensiones.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+    if conexion.is_some_and(|ip| http.es_proxy(ip)) {
         // Solo el último segmento (el del proxy), leído como bytes: un
         // valor no ASCII escrito por el cliente antes no lo invalida.
         let reenviada = cabeceras
@@ -108,5 +111,5 @@ pub fn ip_cliente(cabeceras: &HeaderMap, extensiones: &Extensions, proxy_confiab
             return reenviada;
         }
     }
-    extensiones.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
+    conexion
 }

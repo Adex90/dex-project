@@ -13,57 +13,142 @@
 //!
 //! `/salud` y `/vivo` no se limitan: son las sondas del balanceador.
 //!
-//! - **Clave.** La IP que lee [`super::extraccion::ip_cliente`]: detrás del
-//!   proxy propio, la última de `X-Forwarded-For`, que escribe el proxy. Nunca
-//!   la primera, que escribe el cliente: con ella cualquiera esquivaría el
-//!   límite o agotaría el de otro. Una IPv6 cuenta por su /64, que un cliente
-//!   suele tener entera.
+//! - **Clave.** La IP que lee [`super::extraccion::ip_cliente`]: si la conexión
+//!   viene del proxy propio, la última de `X-Forwarded-For`, que escribe el
+//!   proxy. Nunca la primera, que escribe el cliente: con ella cualquiera
+//!   esquivaría el límite o agotaría el de otro. Una IPv6 cuenta por su /64, que
+//!   un cliente suele tener entera.
 //! - **Respuesta.** `429` con `{"error": {"codigo": "REINTENTAR"}}` y
 //!   `Retry-After`, como el borde, así que el cliente ve lo mismo en las dos capas.
-//! - **Alcance.** Cada tarea cuenta en memoria. Con N tareas detrás del
-//!   balanceador, una IP puede llegar a N veces la cuota; el límite global es el
-//!   del WAF. Las cuentas de las IP inactivas se borran cada minuto.
+//! - **Dónde se cuenta.** [`AlmacenLimites`] es la frontera; [`EnMemoria`], la
+//!   única implementación: **cada proceso cuenta por su lado**. Con N tareas
+//!   detrás del balanceador, una IP puede llegar a N veces la cuota, y reiniciar
+//!   una tarea borra sus cuentas. Un límite exacto con varias tareas necesita un
+//!   almacén compartido (Redis o ElastiCache) que cumpla lo que pide el trait;
+//!   mientras, el límite global es el del borde: el WAF cuenta por IP entre todas
+//!   las tareas. El bloqueo de la cuenta tras cinco fallos no depende de esto:
+//!   vive en la base de datos.
 
 use std::{
+    future::Future,
     net::{IpAddr, Ipv6Addr},
+    num::NonZeroU32,
+    pin::Pin,
     sync::Arc,
     time::Duration,
 };
 
 use axum::{
     body::Body,
-    http::{header, HeaderValue, Request, Response, StatusCode},
-    response::IntoResponse,
+    extract::State,
+    http::{header, HeaderValue, Request, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
 };
-use governor::{clock::QuantaInstant, middleware::NoOpMiddleware};
-use tower_governor::{governor::GovernorConfigBuilder, key_extractor::KeyExtractor, GovernorError, GovernorLayer};
+use governor::{clock::Clock, DefaultKeyedRateLimiter, Quota, RateLimiter};
 
 use super::extraccion::ip_cliente;
 use crate::{
-    config::{Cuota, LimitesHttp},
+    config::{Cuota, LimitesHttp, LimitesPorIp},
     error::AppError,
 };
-
-/// Capa de un grupo de rutas. Sus clones comparten las cuentas.
-pub type Capa = GovernorLayer<ClaveCliente, NoOpMiddleware<QuantaInstant>, Body>;
 
 /// Cada cuánto se borran las cuentas de las IP que ya no tienen nada pendiente.
 const LIMPIEZA: Duration = Duration::from_secs(60);
 
-/// La IP del cliente; IPv6 agrupada por /64.
-#[derive(Debug, Clone, Copy)]
-pub struct ClaveCliente {
-    proxy_confiable: bool,
+/// Las cuotas: cada grupo de rutas lleva la suya.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Grupo {
+    Auth,
+    Kyc,
+    Api,
+    Webhook,
 }
 
-impl KeyExtractor for ClaveCliente {
-    type Key = IpAddr;
+/// Lo que responde el almacén a una petición.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Permitida,
+    /// Cuánto falta para la siguiente.
+    Rechazada {
+        espera: Duration,
+    },
+}
 
-    fn extract<T>(&self, peticion: &Request<T>) -> Result<IpAddr, GovernorError> {
-        ip_cliente(peticion.headers(), peticion.extensions(), self.proxy_confiable)
-            .map(agrupar)
-            .ok_or(GovernorError::UnableToExtractKey)
+/// Dónde se cuentan las peticiones de cada IP.
+///
+/// Lo que debe cumplir uno compartido entre tareas:
+/// - **atómico**: contar y decidir en un solo paso (un script de Redis, no leer
+///   y luego escribir); dos tareas a la vez no reparten la misma petición;
+/// - **con plazo**: contesta en unos milisegundos o se da por caído;
+/// - **caído, no abre la puerta**: ante un error decide con un [`EnMemoria`]
+///   propio, nunca [`Decision::Permitida`] sin contar;
+/// - **sin guardar IP de más**: cada cuenta caduca con su ventana.
+pub trait AlmacenLimites: Send + Sync {
+    fn contar(&self, grupo: Grupo, clave: IpAddr) -> Pin<Box<dyn Future<Output = Decision> + Send + '_>>;
+}
+
+/// Las cuentas en la memoria de este proceso (GCRA, `governor`).
+pub struct EnMemoria {
+    auth: DefaultKeyedRateLimiter<IpAddr>,
+    kyc: DefaultKeyedRateLimiter<IpAddr>,
+    api: DefaultKeyedRateLimiter<IpAddr>,
+    webhook: DefaultKeyedRateLimiter<IpAddr>,
+}
+
+impl EnMemoria {
+    pub fn nuevo(cuotas: &LimitesPorIp) -> Arc<Self> {
+        let almacen = Arc::new(Self {
+            auth: RateLimiter::keyed(gcra(cuotas.auth)),
+            kyc: RateLimiter::keyed(gcra(cuotas.kyc)),
+            api: RateLimiter::keyed(gcra(cuotas.api)),
+            webhook: RateLimiter::keyed(gcra(cuotas.webhook)),
+        });
+        // Sin limpieza, cada IP nueva deja su cuenta para siempre. La tarea
+        // termina con el router (referencia débil).
+        let debil = Arc::downgrade(&almacen);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                let mut intervalo = tokio::time::interval(LIMPIEZA);
+                intervalo.tick().await;
+                loop {
+                    intervalo.tick().await;
+                    let Some(almacen) = debil.upgrade() else { break };
+                    for l in [&almacen.auth, &almacen.kyc, &almacen.api, &almacen.webhook] {
+                        l.retain_recent();
+                        l.shrink_to_fit();
+                    }
+                }
+            });
+        }
+        almacen
     }
+
+    fn decidir(&self, grupo: Grupo, clave: IpAddr) -> Decision {
+        let limitador = match grupo {
+            Grupo::Auth => &self.auth,
+            Grupo::Kyc => &self.kyc,
+            Grupo::Api => &self.api,
+            Grupo::Webhook => &self.webhook,
+        };
+        match limitador.check_key(&clave) {
+            Ok(()) => Decision::Permitida,
+            Err(hasta) => Decision::Rechazada { espera: hasta.wait_time_from(limitador.clock().now()) },
+        }
+    }
+}
+
+impl AlmacenLimites for EnMemoria {
+    fn contar(&self, grupo: Grupo, clave: IpAddr) -> Pin<Box<dyn Future<Output = Decision> + Send + '_>> {
+        Box::pin(std::future::ready(self.decidir(grupo, clave)))
+    }
+}
+
+/// GCRA: una petición más cada `60 s / por_minuto`, hasta `rafaga` seguidas.
+fn gcra(cuota: Cuota) -> Quota {
+    let periodo = Duration::from_nanos(60_000_000_000 / u64::from(cuota.por_minuto.max(1)));
+    let rafaga = NonZeroU32::new(cuota.rafaga).unwrap_or(NonZeroU32::MIN);
+    Quota::with_period(periodo).expect("el periodo es mayor que 0").allow_burst(rafaga)
 }
 
 /// Una IPv4 tal cual (también la escrita como IPv6, `::ffff:a.b.c.d`); una IPv6
@@ -81,6 +166,14 @@ pub fn agrupar(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// El límite de un grupo de rutas.
+#[derive(Clone)]
+pub struct Capa {
+    almacen: Arc<dyn AlmacenLimites>,
+    http: Arc<LimitesHttp>,
+    grupo: Grupo,
+}
+
 /// Las capas de cada grupo; ninguna con `HTTP_LIMITE_IP=false`.
 #[derive(Clone, Default)]
 pub struct Limitadores {
@@ -92,80 +185,52 @@ pub struct Limitadores {
 
 impl Limitadores {
     pub fn nuevos(http: &LimitesHttp) -> Self {
-        let l = &http.por_ip;
-        if !l.activo {
+        Self::con_almacen(http, EnMemoria::nuevo(&http.por_ip))
+    }
+
+    /// Con otro almacén: uno compartido entre tareas, o el de una prueba.
+    pub fn con_almacen(http: &LimitesHttp, almacen: Arc<dyn AlmacenLimites>) -> Self {
+        if !http.por_ip.activo {
             return Self::default();
         }
-        let clave = ClaveCliente { proxy_confiable: http.proxy_confiable };
-        Self {
-            auth: Some(capa(l.auth, clave)),
-            kyc: Some(capa(l.kyc, clave)),
-            api: Some(capa(l.api, clave)),
-            webhook: Some(capa(l.webhook, clave)),
-        }
+        let http = Arc::new(http.clone());
+        let capa = |grupo| Some(Capa { almacen: Arc::clone(&almacen), http: Arc::clone(&http), grupo });
+        Self { auth: capa(Grupo::Auth), kyc: capa(Grupo::Kyc), api: capa(Grupo::Api), webhook: capa(Grupo::Webhook) }
     }
 }
 
 /// El router con la capa del grupo, o tal cual si los límites están apagados.
 pub fn aplicar<S: Clone + Send + Sync + 'static>(router: axum::Router<S>, capa: &Option<Capa>) -> axum::Router<S> {
     match capa {
-        Some(c) => router.layer(c.clone()),
+        Some(c) => router.layer(middleware::from_fn_with_state(c.clone(), limitar)),
         None => router,
     }
 }
 
-fn capa(cuota: Cuota, clave: ClaveCliente) -> Capa {
-    // GCRA: una petición más cada `60 s / por_minuto`, hasta `rafaga` seguidas.
-    let periodo = Duration::from_nanos(60_000_000_000 / u64::from(cuota.por_minuto.max(1)));
-    let config = GovernorConfigBuilder::default()
-        .key_extractor(clave)
-        .period(periodo)
-        .burst_size(cuota.rafaga.max(1))
-        .finish()
-        .expect("periodo y ráfaga mayores que 0");
-    let config = Arc::new(config);
-
-    // Sin limpieza, cada IP nueva deja su cuenta para siempre. La tarea termina
-    // con el router (referencia débil).
-    let limitador = Arc::downgrade(config.limiter());
-    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        runtime.spawn(async move {
-            let mut intervalo = tokio::time::interval(LIMPIEZA);
-            intervalo.tick().await;
-            loop {
-                intervalo.tick().await;
-                let Some(limitador) = limitador.upgrade() else { break };
-                limitador.retain_recent();
-                limitador.shrink_to_fit();
-            }
-        });
+async fn limitar(State(capa): State<Capa>, peticion: Request<Body>, siguiente: Next) -> Response {
+    // El servidor pone la IP de la conexión en cada petición (servidor.rs): sin
+    // ella algo está mal configurado. Nunca se deja pasar sin contar.
+    let Some(ip) = ip_cliente(peticion.headers(), peticion.extensions(), &capa.http) else {
+        return AppError::Interno(anyhow::anyhow!("límite por IP: la petición no trae la IP del cliente"))
+            .into_response();
+    };
+    match capa.almacen.contar(capa.grupo, agrupar(ip)).await {
+        Decision::Permitida => siguiente.run(peticion).await,
+        Decision::Rechazada { espera } => rechazo(espera),
     }
-
-    GovernorLayer::new(config).error_handler(respuesta)
 }
 
-fn respuesta(error: GovernorError) -> Response<Body> {
-    match error {
-        GovernorError::TooManyRequests { wait_time, .. } => {
-            let mut r = AppError::peticion(
-                StatusCode::TOO_MANY_REQUESTS,
-                "REINTENTAR",
-                "demasiadas peticiones; espera unos segundos y reintenta",
-            )
-            .into_response();
-            r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(wait_time.max(1)));
-            r
-        }
-        // El servidor pone la IP de la conexión en cada petición
-        // (servidor.rs): sin ella algo está mal configurado. Nunca se deja
-        // pasar sin contar.
-        GovernorError::UnableToExtractKey => {
-            AppError::Interno(anyhow::anyhow!("límite por IP: la petición no trae la IP del cliente")).into_response()
-        }
-        GovernorError::Other { code, msg, .. } => {
-            AppError::peticion(code, "REINTENTAR", msg.unwrap_or_else(|| "reintenta más tarde".into())).into_response()
-        }
-    }
+fn rechazo(espera: Duration) -> Response {
+    let mut r = AppError::peticion(
+        StatusCode::TOO_MANY_REQUESTS,
+        "REINTENTAR",
+        "demasiadas peticiones; espera unos segundos y reintenta",
+    )
+    .into_response();
+    // Hacia arriba: volver antes sería otro 429.
+    let segundos = espera.as_secs() + u64::from(espera.subsec_nanos() > 0);
+    r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(segundos.max(1)));
+    r
 }
 
 #[cfg(test)]

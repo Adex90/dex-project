@@ -48,10 +48,11 @@ pub fn mismo_nombre(a: &str, b: &str, estricta: bool) -> bool {
     }
 }
 
-/// Texto libre corto (nombres, calle, colonia): sin caracteres de control y
-/// con longitud acotada. Devuelve el texto recortado o un mensaje de error.
+/// Texto libre corto (nombres, calle, colonia): sin caracteres de control y con
+/// longitud acotada. Los invisibles (un nombre pegado desde un chat) se quitan. Devuelve el texto recortado o un mensaje de error.
 pub fn texto_corto(campo: &str, valor: &str, max: usize) -> Result<String, String> {
-    let v = valor.trim();
+    let limpio = crate::texto::sin_invisibles(valor);
+    let v = limpio.trim();
     if v.is_empty() {
         return Err(format!("{campo} es obligatorio"));
     }
@@ -82,6 +83,7 @@ mod pruebas {
 
     #[test]
     fn texto_corto_acota() {
+        assert_eq!(texto_corto("nombre", "\u{200E}Ana\u{200B} María", 50).unwrap(), "Ana María");
         assert_eq!(texto_corto("calle", "  Av.  Reforma ", 20).unwrap(), "Av. Reforma");
         assert!(texto_corto("calle", "   ", 10).is_err());
         assert!(texto_corto("calle", "abc\u{0}", 10).is_err());

@@ -385,7 +385,7 @@ pub async fn abonar_pago_distinto(
 ) -> AppResult<ResultadoAbono> {
     validar_monto_spei(abono.monto)?;
     let motivo = distinto.motivo.trim();
-    if !(5..=200).contains(&motivo.chars().count()) || motivo.chars().any(char::is_control) {
+    if !(5..=200).contains(&motivo.chars().count()) || !crate::texto::es_legible(motivo, false) {
         return Err(AppError::validacion("el motivo debe tener de 5 a 200 caracteres"));
     }
     let distinto = PagoDistinto { transaccion_id: distinto.transaccion_id, motivo: motivo.to_owned() };
@@ -1112,7 +1112,7 @@ pub struct ResultadoCorreccion {
 
 fn validar_motivo(motivo: &str, que: &str) -> AppResult<String> {
     let motivo = motivo.trim();
-    if !(5..=200).contains(&motivo.chars().count()) || motivo.chars().any(char::is_control) {
+    if !(5..=200).contains(&motivo.chars().count()) || !crate::texto::es_legible(motivo, false) {
         return Err(AppError::validacion(format!("el motivo de la {que} debe tener de 5 a 200 caracteres")));
     }
     Ok(motivo.to_owned())

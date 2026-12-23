@@ -52,7 +52,8 @@ impl Api {
             .method(metodo)
             .uri(ruta)
             .header("user-agent", MAC)
-            .header("x-forwarded-for", "203.0.113.7");
+            .header("x-forwarded-for", "203.0.113.7")
+            .extension(desde_proxy());
         if let Some(t) = token {
             req = req.header("authorization", format!("Bearer {t}"));
         }

@@ -398,12 +398,12 @@ There are 159 route paths and 173 method + path pairs (150 and 163 before milest
   - `POST /ifpe/depositos/simulados` (`MODO_DEMO` only).
   - Gold: `GET /ifpe/oro/cuenta` (balance, value, price, custody fee), `GET /ifpe/oro/movimientos`, `GET /ifpe/oro/cotizacion`, `POST /ifpe/oro/convertir` (`MXN_TO_GOLD`, `GOLD_TO_MXN`, `USD_TO_GOLD`, `GOLD_TO_USD`; the credit the client saw must be exact; idempotent), `POST /ifpe/oro/transferencias` (to another client's vault CLABE, no fee, step-up).
 - **Market (16).** `GET /market/assets`, `GET /market/quote/{ticker}`, `POST /market/order` (market, limit, stop or savings plan), `GET /market/orders/pending`, `POST /market/orders/{id}/cancel`, `GET /market/orders/history` (cursor), `GET /market/savings-plans`, `POST /market/savings-plans/{id}/{pause,resume,cancel}`, `GET /market/watchlist`, `POST /market/watchlist/{ticker}/toggle`, `GET|POST /market/alerts`, `POST /market/alerts/{id}/cancel`, `GET /market/corporate-events?scope=ALL|MY_PORTFOLIO`.
-- **Wealth (26).**
+- **Wealth (27).**
   - Linked accounts: `GET /wealth/linked-accounts`, `POST /wealth/linked-accounts/link` (step-up, 1-cent SPEI), `POST /wealth/linked-accounts/{id}/retire` (step-up), `POST /wealth/withdraw` (step-up).
   - Documents: `GET /wealth/documentos`, `/wealth/documentos/{id}`, `/wealth/documentos/{id}/pdf` (`X-Document-Digest`).
   - Signed agreements (`0037`): `GET /wealth/contratos`, `/wealth/contratos/{id}`, `/wealth/contratos/{id}/pdf` (`X-Document-Digest`).
   - Tax Center: `GET /wealth/impuestos`, `POST /wealth/impuestos/w8ben`, `GET /wealth/impuestos/export.csv`, `/wealth/impuestos/constancia`, `/wealth/impuestos/constancia.pdf`.
-  - SPEI: `GET /wealth/spei/transfers`, `/wealth/spei/transfers/{id}`, `GET|POST /wealth/spei/disputes`.
+  - SPEI: `GET /wealth/spei/transfers`, `/wealth/spei/transfers/{id}`, `GET|POST /wealth/spei/disputes`, `POST /wealth/spei/missing-deposits` (a lookup; it opens no case).
   - Activity and notifications: `GET /wealth/activity`, `GET /wealth/notifications`, `POST /wealth/notifications/read`.
   - FX: `GET /wealth/fx/quote`, `POST /wealth/fx/convert`.
   - Gold: `GET /wealth/gold/pay-spei/preview` (the gold sold, the excess left in pesos, and the SAT disposition, without writing), `POST /wealth/gold/pay-spei` (step-up; one transaction: the sale at the bid, its tax lot, the withdrawal and the SPEI order).
@@ -423,7 +423,7 @@ There are 159 route paths and 173 method + path pairs (150 and 163 before milest
   - SPEI: `POST /operaciones/spei/recibidos/{id}/correccion` and `/anulacion`, `/operaciones/spei/enviados/{id}/reembolso`, `/operaciones/spei/en-revision/{id}/descarte`.
   - Clarifications: `GET /operaciones/spei/aclaraciones`, `GET|POST /operaciones/spei/aclaraciones/{id}`.
   - Deposits and holds: `POST /operaciones/depositos`, `POST /operaciones/retenciones`.
-  - KYC: `GET /operaciones/kyc/pendientes`, `GET|POST /operaciones/kyc/{cliente_id}`; company records: `GET /operaciones/kyc/empresas/pendientes`, `GET|POST /operaciones/kyc/empresas/{cliente_id}` (the verdict, `VERIFICADA` or `RECHAZADA` with a reason, on the submission reviewed).
+  - KYC: `GET /operaciones/kyc/pendientes`, `GET /operaciones/kyc/declaraciones-faltantes`, `GET|POST /operaciones/kyc/{cliente_id}`; company records: `GET /operaciones/kyc/empresas/pendientes`, `GET|POST /operaciones/kyc/empresas/{cliente_id}` (the verdict, `VERIFICADA` or `RECHAZADA` with a reason, on the submission reviewed).
   - Loans: `GET|POST /operaciones/creditos`, `POST /operaciones/creditos/{id}/pagos` and `/castigo`.
   - Sessions and capital: `POST /operaciones/usuarios/{id}/revocar-sesiones`, `POST /operaciones/capital`.
   - ISR: `GET /operaciones/isr`, `POST /operaciones/isr/enteros`.
@@ -619,23 +619,23 @@ PR #45's local validation ran on a fresh stack with Playwright 1.56.1: smoke 523
   - both edges still send a CSP with `'unsafe-inline'` instead of the frontend's nonces (17);
   - unsigned images without an SBOM (18);
   - the account-admin SSM gap (19);
-  - per-process rate limits (20);
-  - RLS keyed on a transaction-local setting (21);
+  - per-process rate limits: the shared store is a trait without an implementation (20);
+  - RLS keyed on a transaction-local setting: tests prove it never outlives its transaction, but SQL injection inside one could still rewrite it (21);
   - two audit exceptions, which retire with sqlx 0.9; the SQLite one expires 2027-02-10 (22);
   - unbounded `kyc.sesiones` retention (26);
   - `terraform plan` and `apply` never ran: no AWS credentials, though the code passes `validate`, checkov, Trivy and tflint;
   - on AWS the backend's egress opens 443 only, so STP's test environment (port 7024) is reached from a single-host staging.
 - **Product and operations:**
-  - statements are derived on every read (28);
+  - statements are derived on every read: a month reads its own rows, and sums everything before it (28);
   - no market calendar for savings plans (37);
-  - in-app-only notices: no email or Web Push (30, 38, 40);
+  - no Web Push, and plan and corporate-event notices are in-app only (38, 40); changes of beneficiaries are emailed too, while changes of linked accounts are emailed but not in the notification center (30);
   - missed plan periods leave no skipped record (39);
   - prices are not streamed (41);
-  - full-history scans in the order history and the alert pass (42), and in the activity totals (52);
-  - the backend does not fetch the CEP (43); the cents' CEP comes through the institution's relay, which also forwards STP's notifications (60);
-  - clarification notes and rejection reasons are free text (44);
-  - no 45-day reminders for clarifications (45);
-  - no clarification for a deposit that never arrived (46);
+  - full-history scans in the order history and the alert pass (42), and the first read of the activity totals in each process (52);
+  - the backend checks a CEP against its order but has nowhere to fetch one (43); the cents' CEP comes through the institution's relay, which also forwards STP's notifications (60);
+  - clarification notes and rejection reasons are free text: disguised words are refused, a paraphrase is not (44);
+  - the 45-day reminders keep no record of what was sent (45);
+  - a deposit that never arrived can be looked up, but no case can be opened (46);
   - the corporate calendar is kept by hand (54);
   - a namesake still links where the bank reports no RFC or CURP on the CEP (58, otherwise closed by `0035`);
   - the operating account's cents are reconciled outside the ledger (59).
@@ -657,7 +657,7 @@ PR #45's local validation ran on a fresh stack with Playwright 1.56.1: smoke 523
   - the company record has its beneficial owners and a console tab, but no documents (the deed, the power of attorney and each owner's ID are typed references), and no route to change the representative after verification (68);
   - operating does not yet require accepting a new version of an agreement (72).
 - **Compliance:**
-  - clients verified before 0017 have no declarations on file (24);
+  - clients verified before 0017 have no declarations on file: they are flagged and listed, but cannot add them yet (24);
   - the investor profile gates nothing yet (50);
   - `SC-PERFIL-v1` is not approved by compliance (51);
   - **USD custody has no Banco de México authorization** (53; closed in production); its rate now comes from the price oracle (`0037`);

@@ -761,9 +761,24 @@ async fn los_webhooks_del_proveedor(pool: PgPool) {
     };
     let (s, _) = b.enviar(CEP, cep(json!({})).to_string(), None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
-    for extra in [json!({ "cuentaBeneficiario": clabes[1] }), json!({ "monto": "1.00" }), json!({ "monto": 0.1 })] {
+    for extra in [
+        json!({ "cuentaBeneficiario": clabes[1] }),
+        json!({ "cuentaBeneficiario": &clabes[0][14..] }),
+        json!({ "monto": "1.00" }),
+        json!({ "monto": 0.1 }),
+        json!({ "monto": "un centavo" }),
+        // Riesgo 43: tampoco un CEP de antes de pedir el centavo, o sin fecha legible.
+        json!({ "fechaOperacion": "20200102" }),
+        json!({ "fechaOperacion": "20991231" }),
+        json!({ "fechaOperacion": "ayer" }),
+    ] {
         let (s, e) = b.webhook(CEP, cep(extra.clone())).await;
         assert_eq!((s, codigo(&e)), (StatusCode::UNPROCESSABLE_ENTITY, "CEP_INCONSISTENTE"), "{extra}: {e}");
+        // Lo mismo por el webhook de estado, que también puede traer el titular.
+        let mut estado = cep(extra.clone());
+        estado["estado"] = json!("LIQUIDADA");
+        let (s, e) = b.webhook(ESTADO, estado).await;
+        assert_eq!((s, codigo(&e)), (StatusCode::UNPROCESSABLE_ENTITY, "CEP_INCONSISTENTE"), "estado, {extra}: {e}");
     }
     let (s, _) = b.webhook(CEP, cep(json!({ "claveRastreo": "SC20261208999999999999" }))).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
@@ -783,6 +798,17 @@ async fn los_webhooks_del_proveedor(pool: PgPool) {
     assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("VERIFICADA"), &json!(true)), "{r}");
     let (s, r) = b.webhook(CEP, bueno).await;
     assert_eq!((s, &r["estado"], &r["cambio"]), (StatusCode::OK, &json!("VERIFICADA"), &json!(false)), "{r}");
+    // El aviso por correo (riesgo 30): uno por cada vinculación pedida y uno por la
+    // que quedó vinculada, aunque el CEP llegue dos veces.
+    let email: String = sqlx::query_scalar("SELECT email FROM kyc.clientes WHERE id = $1")
+        .bind(v[0].cliente_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(b.estado.correo.cuantos_para(&email), ids.len() + 1);
+    let correo = b.estado.correo.ultimo_para(&email).unwrap();
+    assert!(correo.asunto.contains("was linked") && correo.texto.contains(&clabes[0][14..]), "{}", correo.texto);
+    assert!(!correo.texto.contains(clabes[0].as_str()) && !correo.html.contains(clabes[0].as_str()));
 
     // El webhook de estado con el titular: otro, RECHAZADA_TITULAR.
     let (s, r) = b
@@ -1176,11 +1202,16 @@ async fn retirar_una_cuenta_vinculada(pool: PgPool) {
     assert!(eventos(&pool, ana.cliente.id).await.is_empty());
 
     // La baja; repetida, la misma respuesta y un solo evento.
+    let correos = b.estado.correo.cuantos_para(&correo_de(&pool, ana.cliente.id).await);
     let (s, r) = b.retirar_cuenta(&token, &cuenta["id"]).await;
     assert_eq!(s, StatusCode::OK, "{r}");
     assert_eq!(r["account"], cuenta);
     assert!(chrono::DateTime::parse_from_rfc3339(r["retired_at"].as_str().unwrap()).is_ok(), "{r}");
     let (s, otra) = b.retirar_cuenta(&token, &cuenta["id"]).await;
+    // Un correo por la baja (riesgo 30); repetirla no manda otro.
+    let email = correo_de(&pool, ana.cliente.id).await;
+    assert_eq!(b.estado.correo.cuantos_para(&email), correos + 1);
+    assert!(b.estado.correo.ultimo_para(&email).unwrap().asunto.contains("was removed"));
     assert_eq!((s, &otra), (StatusCode::OK, &r));
     let (estado, baja_sesion): (String, Option<Uuid>) =
         sqlx::query_as("SELECT estado, baja_sesion_id FROM ifpe.cuentas_vinculadas WHERE id = $1")
@@ -1352,4 +1383,8 @@ async fn sin_participante_liquidador_nada_sale(pool: PgPool) {
     assert_eq!(contar(&pool, "SELECT count(*) FROM ifpe.spei_outbound").await, ordenes);
     assert_eq!(contar(&pool, "SELECT count(*) FROM ifpe.verificaciones_clabe").await, verificaciones);
     verificar_invariantes(&pool).await;
+}
+
+async fn correo_de(pool: &PgPool, cliente_id: Uuid) -> String {
+    sqlx::query_scalar("SELECT email FROM kyc.clientes WHERE id = $1").bind(cliente_id).fetch_one(pool).await.unwrap()
 }

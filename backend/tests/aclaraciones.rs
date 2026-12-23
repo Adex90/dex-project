@@ -519,6 +519,37 @@ async fn el_operador_cierra_las_aclaraciones(pool: PgPool) {
             "ACLARACION_NOTA",
         ),
         (json!({ "estado": "RESUELTA", "nota": "x", "extra": 1 }), StatusCode::BAD_REQUEST, "VALIDACION"),
+        // Riesgo 44: lo que esconde una palabra a la regla neutral tampoco pasa.
+        (
+            json!({ "estado": "RECHAZADA", "nota": "Tu cuenta tiene una aler\u{200B}ta activa." }),
+            StatusCode::BAD_REQUEST,
+            "VALIDACION",
+        ),
+        (
+            json!({ "estado": "RECHAZADA", "nota": "Tu cuenta tiene una \u{430}lerta activa." }),
+            StatusCode::BAD_REQUEST,
+            "VALIDACION",
+        ),
+        (
+            json!({ "estado": "RECHAZADA", "nota": "Texto con \u{202E}otro orden." }),
+            StatusCode::BAD_REQUEST,
+            "VALIDACION",
+        ),
+        (
+            json!({ "estado": "RECHAZADA", "nota": "Texto con una campana \u{7}." }),
+            StatusCode::BAD_REQUEST,
+            "VALIDACION",
+        ),
+        (
+            json!({ "estado": "RECHAZADA", "nota": "Tu cuenta tiene una ＡＬＥＲＴＡ activa." }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ACLARACION_NOTA",
+        ),
+        (
+            json!({ "estado": "RECHAZADA", "nota": "Tu cuenta tiene una álerta activa." }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ACLARACION_NOTA",
+        ),
     ] {
         let (s, e) = b.cambiar(&operador, &a["clarification_id"], cuerpo.clone()).await;
         assert_eq!((s, &e["error"]["codigo"]), (status, &json!(codigo)), "{cuerpo}: {e}");
@@ -746,4 +777,62 @@ async fn un_congelamiento_pld_no_cambia_nada(pool: PgPool) {
         }
     }
     verificar_invariantes_aml(&pool).await;
+}
+
+/// Riesgo 46: buscar un depósito que no aparece. Responde lo que hay en su
+/// cuenta y nada de la de otros ni de lo retenido; no escribe nada.
+#[sqlx::test(migrations = "../migrations")]
+async fn un_deposito_que_no_aparece_se_busca_sin_delatar_nada(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let b = Banca::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    let (ta, tb) = (b.token(ana.cliente.id).await, b.token(beto.cliente.id).await);
+    let regreso = devuelto(&pool, &ana, "REGRESO77", 3).await;
+    let ruta = "/api/v1/wealth/spei/missing-deposits";
+    let hoy = synthetic_capital::spei::hoy_cdmx();
+    let pedir = |clave: &str, monto: &str, dias: i64| json!({ "tracking_key": clave, "sent_on": hoy - chrono::Duration::days(dias), "amount": monto, "sender_bank": "014" });
+
+    let (s, v) = b.post(&ta, ruta, pedir("regreso77", "250.00", 3)).await;
+    assert_eq!((s, &v["status"], &v["transfer_id"]), (StatusCode::OK, &json!("returned"), &json!(regreso)), "{v}");
+    // De otro cliente, con otro monto, otro banco u otra fecha: no está, y es lo mismo en todos.
+    let mut otro_banco = pedir("REGRESO77", "250.00", 3);
+    otro_banco["sender_bank"] = json!("012");
+    for (token, cuerpo) in [
+        (&tb, pedir("REGRESO77", "250.00", 3)),
+        (&ta, pedir("REGRESO77", "251.00", 3)),
+        (&ta, pedir("REGRESO77", "250.00", 40)),
+        (&ta, otro_banco),
+    ] {
+        let (s, v) = b.post(token, ruta, cuerpo.clone()).await;
+        assert_eq!(
+            (s, &v["status"], &v["transfer_id"], &v["case_opened"]),
+            (StatusCode::OK, &json!("not_found"), &Value::Null, &json!(false)),
+            "{cuerpo}: {v}"
+        );
+    }
+    // Uno retenido para revisión: la misma respuesta, sin una palabra de más.
+    let retenida = "INSERT INTO ifpe.spei_cuarentena (tipo, cuerpo, error, identidad) \
+                    VALUES ('POSIBLE_DUPLICADO', '\\x00', 'prueba', '40014:20261220:RETENIDO1')";
+    sqlx::query(retenida).execute(&pool).await.unwrap();
+    let (_, v) = b.post(&ta, ruta, pedir("RETENIDO1", "10.00", 1)).await;
+    let mut campos: Vec<&String> = v.as_object().unwrap().keys().collect();
+    campos.sort();
+    assert_eq!(campos, ["case_opened", "reference", "status", "transfer_id"]);
+    assert_eq!(v["status"], "not_found");
+    // Repetirla no crea nada: la misma referencia y ninguna fila.
+    let cuantos = "SELECT (SELECT count(*) FROM ifpe.aclaraciones_spei) + (SELECT count(*) FROM ifpe.spei_cuarentena)";
+    let antes: i64 = sqlx::query_scalar(cuantos).fetch_one(&pool).await.unwrap();
+    let (_, otra) = b.post(&ta, ruta, pedir("retenido1", "10", 1)).await;
+    assert_eq!(v, otra);
+    assert_eq!(sqlx::query_scalar::<_, i64>(cuantos).fetch_one(&pool).await.unwrap(), antes);
+    // Lo inválido y quien no es cliente.
+    for mala in
+        [pedir("CLAVE-1", "10", 1), pedir("CLAVE1", "0", 1), pedir("CLAVE1", "1.001", 1), pedir("CLAVE1", "10", -1)]
+    {
+        let (s, v) = b.post(&ta, ruta, mala.clone()).await;
+        assert_eq!((s, &v["error"]["codigo"]), (StatusCode::BAD_REQUEST, &json!("VALIDACION")), "{mala}: {v}");
+    }
+    let (s, v) = b.post(&ta, ruta, pedir("CLAVE1", "10", 91)).await;
+    assert_eq!((s, &v["error"]["codigo"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("ACLARACION_VENCIDA")));
 }

@@ -20,6 +20,7 @@ use uuid::Uuid;
 use super::{por_aprobar, status_de, RespuestaPago};
 use crate::{
     auth::{sesiones::Origen, Usuario},
+    avisos::{self, Cambio},
     db,
     error::{AppError, AppResult},
     kyc::{
@@ -32,6 +33,7 @@ use crate::{
         self,
         aclaraciones::{self, Aclaraciones, Motivo, SolicitudAclaracion, VistaAclaracion},
         actividad::{self, Actividad, Filtro},
+        deposito_faltante::{self, ResultadoDepositoFaltante, SolicitudDepositoFaltante},
         documentos::{self, Documento, Documentos},
         impuestos::{self, CentroFiscal, Constancia, EstadoW8ben, SolicitudW8ben},
         modelos::{CuentaRetirada, CuentasVinculadas, ReciboRetiro, RespuestaVinculacion},
@@ -63,6 +65,7 @@ pub fn rutas(prototipo: bool) -> Router<AppState> {
         .route("/wealth/spei/transfers", get(transferencias_spei))
         .route("/wealth/spei/transfers/{id}", get(transferencia_spei))
         .route("/wealth/spei/disputes", get(aclaraciones_spei).post(abrir_aclaracion))
+        .route("/wealth/spei/missing-deposits", post(buscar_deposito_faltante))
         .route("/wealth/activity", get(ver_actividad))
         .route("/wealth/notifications", get(notificaciones))
         .route("/wealth/notifications/read", post(marcar_notificaciones));
@@ -80,6 +83,38 @@ struct ConsultaNotificaciones {
     category: Option<Categoria>,
     limit: Option<i64>,
     cursor: Option<String>,
+}
+
+/// `MissingDepositRequest`. Campos desconocidos: 400.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolicitudDepositoFaltanteHttp {
+    /// La clave de rastreo que da el banco de quien envió.
+    tracking_key: String,
+    /// La fecha en que lo envió (AAAA-MM-DD).
+    sent_on: chrono::NaiveDate,
+    #[serde(with = "rust_decimal::serde::str")]
+    amount: Decimal,
+    /// La clave de 3 dígitos del banco de origen.
+    sender_bank: String,
+}
+
+/// Busca un depósito que el cliente no ve (`MissingDepositResult`). No abre un
+/// caso ni lo promete ([`deposito_faltante`]).
+async fn buscar_deposito_faltante(
+    State(e): State<AppState>,
+    u: Usuario,
+    Json(s): Json<SolicitudDepositoFaltanteHttp>,
+) -> AppResult<Json<ResultadoDepositoFaltante>> {
+    u.exigir_cliente()?;
+    let solicitud = SolicitudDepositoFaltante {
+        cliente_id: u.cliente_id,
+        clave_rastreo: s.tracking_key,
+        enviado_el: s.sent_on,
+        monto: s.amount,
+        banco_emisor: s.sender_bank,
+    };
+    Ok(Json(deposito_faltante::buscar(&e.pool, &solicitud, u.sesion_id).await?))
 }
 
 /// `?category=&limit=&cursor=` de la actividad financiera.
@@ -101,7 +136,7 @@ async fn ver_actividad(
 ) -> AppResult<Json<Actividad>> {
     u.exigir_cliente()?;
     let filtro = q.category.unwrap_or_default();
-    Ok(Json(actividad::listar(&e.pool, u.cliente_id, filtro, q.limit, q.cursor.as_deref()).await?))
+    Ok(Json(actividad::listar(&e.pool, &e.totales, u.cliente_id, filtro, q.limit, q.cursor.as_deref()).await?))
 }
 
 /// Las notificaciones del cliente (`Notifications`), de la más reciente a la
@@ -298,11 +333,23 @@ fn respuesta_pdf(a: ArchivoPdf) -> Response {
         .into_response()
 }
 
+/// `?before=AAAA-MM` del buzón: los meses anteriores a ese.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConsultaDocumentos {
+    before: Option<String>,
+}
+
 /// El buzón (`Documents`): estados de cuenta de cada mes con actividad y
-/// comprobantes de operación, el más reciente primero.
-async fn listar_documentos(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Documentos>> {
+/// comprobantes de operación, el más reciente primero, por ventanas de
+/// [`documentos::MESES_EN_LISTA`] meses.
+async fn listar_documentos(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(q): Query<ConsultaDocumentos>,
+) -> AppResult<Json<Documentos>> {
     u.exigir_cliente()?;
-    Ok(Json(documentos::listar(&e.pool, u.cliente_id).await?))
+    Ok(Json(documentos::listar(&e.pool, u.cliente_id, q.before.as_deref()).await?))
 }
 
 /// Un documento completo (`Document`): `co_<orden>` o `ec_<AAAA-MM>`. 404 si
@@ -354,7 +401,15 @@ async fn vincular_cuenta(
         ip: origen.ip,
         dispositivo: origen.dispositivo.clone(),
     };
-    let r = verificacion::iniciar(&e.pool, &e.config, &*e.pasarela, &solicitud).await?;
+    let r = avisos::hasta_el_final(async move {
+        let r = verificacion::iniciar(&e.pool, &e.config, &*e.pasarela, &solicitud).await?;
+        if r.creada {
+            let cambio = Cambio::VinculacionPedida { terminacion: avisos::terminacion(&solicitud.clabe) };
+            avisos::cambio_de_cuenta(&e, u.cliente_id, cambio, Some(&origen)).await;
+        }
+        Ok(r)
+    })
+    .await?;
     Ok((status_de(!r.creada), Json(RespuestaVinculacion { verificacion: r.verificacion })))
 }
 
@@ -376,7 +431,16 @@ async fn retirar_cuenta_vinculada(
         ip: origen.ip,
         dispositivo: origen.dispositivo.clone(),
     };
-    Ok(Json(verificacion::retirar_cuenta(&e.pool, &solicitud).await?))
+    let baja = avisos::hasta_el_final(async move {
+        let baja = verificacion::retirar_cuenta(&e.pool, &solicitud).await?;
+        if baja.nueva {
+            let cambio = Cambio::CuentaRetirada { terminacion: baja.terminacion.clone() };
+            avisos::cambio_de_cuenta(&e, u.cliente_id, cambio, Some(&origen)).await;
+        }
+        Ok(baja)
+    })
+    .await?;
+    Ok(Json(baja.cuenta))
 }
 
 /// `WithdrawalRequest`. Campos desconocidos: 400.
