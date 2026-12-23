@@ -31,14 +31,23 @@ type Intent struct {
 	DestPubKey   *big.Int `json:"destPubKey"`          // receives the payout
 	RefundPubKey *big.Int `json:"refundPubKey"`        // receives the refund after the deadline
 	DestBlinding *big.Int `json:"destBlinding"`        // blinding of the output note; also the key sealing the result
-	MinOut       *big.Int `json:"minOut"`              // slippage bound
+	MinOut       *big.Int `json:"minOut"`              // least payout, after the fee
+	MaxSlipBps   uint64   `json:"maxSlipBps"`          // most the payout may be below the oracle's price, in bps [audit P-9]
 	Deadline     uint64   `json:"deadline"`            // unix seconds
 	NotBefore    uint64   `json:"notBefore,omitempty"` // optional TWAP tranche release timestamp
 }
 
+// NoOracleBound is the MaxSlipBps of an order whose MinOut is its only bound (a limit order).
+const NoOracleBound = 10_000
+
 var ErrInvalid = errors.New("invalid intent")
 
-// Validate checks every range the circuit enforces, so a malformed intent is rejected before it can poison a batch.
+// Fillable reports whether the circuit can fill the intent at all: its bounds are in range. They do not matter for a
+// refund, so an intent that is not fillable is still kept, and refunded after its deadline.
+func (i *Intent) Fillable() bool { return i.MinOut.Cmp(two112) < 0 && i.MaxSlipBps <= NoOracleBound }
+
+// Validate checks every range the circuit enforces on any slot, so a malformed intent is rejected before it can poison a
+// batch.
 func (i *Intent) Validate() error {
 	if i.Dir != 0 && i.Dir != 1 {
 		return fmt.Errorf("%w: dir must be 0 or 1", ErrInvalid)
@@ -51,9 +60,6 @@ func (i *Intent) Validate() error {
 	if i.Value.Sign() <= 0 || i.Value.Cmp(two112) >= 0 {
 		return fmt.Errorf("%w: value must be in (0, 2^112)", ErrInvalid)
 	}
-	if i.MinOut.Cmp(two112) >= 0 {
-		return fmt.Errorf("%w: minOut must be < 2^112", ErrInvalid)
-	}
 	if i.DestPubKey.Sign() == 0 || i.RefundPubKey.Sign() == 0 {
 		return fmt.Errorf("%w: destination keys must be non-zero", ErrInvalid)
 	}
@@ -63,10 +69,11 @@ func (i *Intent) Validate() error {
 	return nil
 }
 
-// Blinding = Poseidon(destPubKey, refundPubKey, destBlinding, minOut, deadline): the intent's terms, committed
-// inside the note so they cannot be changed after the user created it.
+// Blinding = Poseidon(destPubKey, refundPubKey, destBlinding, minOut, maxSlipBps, deadline): the intent's terms,
+// committed inside the note so they cannot be changed after the user created it.
 func (i *Intent) Blinding() *big.Int {
-	return field.MustHash(i.DestPubKey, i.RefundPubKey, i.DestBlinding, i.MinOut, new(big.Int).SetUint64(i.Deadline))
+	return field.MustHash(i.DestPubKey, i.RefundPubKey, i.DestBlinding, i.MinOut, new(big.Int).SetUint64(i.MaxSlipBps),
+		new(big.Int).SetUint64(i.Deadline))
 }
 
 // Commitment of the intent note: Poseidon(assetIn, value, BATCH_PUBKEY, blinding).
@@ -107,6 +114,7 @@ func (i Intent) MarshalJSON() ([]byte, error) {
 		RefundPubKey string `json:"refundPubKey"`
 		DestBlinding string `json:"destBlinding"`
 		MinOut       string `json:"minOut"`
+		MaxSlipBps   uint64 `json:"maxSlipBps"`
 		Deadline     uint64 `json:"deadline"`
 		NotBefore    uint64 `json:"notBefore,omitempty"`
 	}{
@@ -116,6 +124,7 @@ func (i Intent) MarshalJSON() ([]byte, error) {
 		RefundPubKey: str(i.RefundPubKey),
 		DestBlinding: str(i.DestBlinding),
 		MinOut:       str(i.MinOut),
+		MaxSlipBps:   i.MaxSlipBps,
 		Deadline:     i.Deadline,
 		NotBefore:    i.NotBefore,
 	})
@@ -125,20 +134,25 @@ func (i Intent) MarshalJSON() ([]byte, error) {
 // silently lose precision above 2^53).
 func (i *Intent) UnmarshalJSON(b []byte) error {
 	var raw struct {
-		Dir          int    `json:"dir"`
-		Value        string `json:"value"`
-		DestPubKey   string `json:"destPubKey"`
-		RefundPubKey string `json:"refundPubKey"`
-		DestBlinding string `json:"destBlinding"`
-		MinOut       string `json:"minOut"`
-		Deadline     uint64 `json:"deadline"`
-		NotBefore    uint64 `json:"notBefore,omitempty"`
+		Dir          int     `json:"dir"`
+		Value        string  `json:"value"`
+		DestPubKey   string  `json:"destPubKey"`
+		RefundPubKey string  `json:"refundPubKey"`
+		DestBlinding string  `json:"destBlinding"`
+		MinOut       string  `json:"minOut"`
+		MaxSlipBps   *uint64 `json:"maxSlipBps"`
+		Deadline     uint64  `json:"deadline"`
+		NotBefore    uint64  `json:"notBefore,omitempty"`
 	}
 	dec := json.NewDecoder(bytesReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&raw); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
+	if raw.MaxSlipBps == nil { // an order made for batch v1: its note commits to other terms
+		return fmt.Errorf("%w: maxSlipBps missing", ErrInvalid)
+	}
+	i.MaxSlipBps = *raw.MaxSlipBps
 	parse := func(s string) (*big.Int, error) {
 		v, ok := new(big.Int).SetString(s, 0)
 		if !ok || v.Sign() < 0 {

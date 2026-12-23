@@ -37,7 +37,7 @@ func (f *fakeBackend) Relay(context.Context, *service.RelayRequest) (string, err
 	return "0xabc", nil
 }
 
-const good = `{"dir":0,"value":"1000","destPubKey":"11","refundPubKey":"22","destBlinding":"33","minOut":"5","deadline":1800000000}`
+const good = `{"dir":0,"value":"1000","destPubKey":"11","refundPubKey":"22","destBlinding":"33","minOut":"5","maxSlipBps":100,"deadline":1800000000}`
 
 func do(h http.Handler, method, path, ct, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))

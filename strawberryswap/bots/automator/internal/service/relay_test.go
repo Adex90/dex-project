@@ -18,6 +18,7 @@ type relayChain struct {
 
 func (r *relayChain) Head(context.Context) (chain.Head, error)      { return chain.Head{}, nil }
 func (r *relayChain) Pool(context.Context) (chain.PoolState, error) { return chain.PoolState{}, nil }
+func (r *relayChain) Rules(context.Context) (chain.Rules, error)    { return chain.Rules{}, nil }
 func (r *relayChain) Oracle(context.Context) (chain.OraclePrice, error) {
 	return chain.OraclePrice{}, nil
 }

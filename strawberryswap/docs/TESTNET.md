@@ -122,7 +122,8 @@ The script deploys, in one broadcast:
 * Poseidon, checked against `Poseidon(1, 2)`.
 * `ZkDecoOracle`, with the notary's address.
 * `ZkPriceFeed`.
-* A minimal `Treasury`.
+* `Treasury`. It receives 20 % of the fee on net flow and 80 % of what rebalances harvest, and pays the gas of whoever
+  settles a batch in tUSD, up to 2 tUSD a batch and 100 a day.
 * `Berrycoin`, whose constructor creates its `FairLaunch` with the claim list's root and mints the whole supply to it.
 * `DarkPool` at `INITIAL_PRICE`, with BERRY as its private-only asset.
 * `OptionsMarket`.

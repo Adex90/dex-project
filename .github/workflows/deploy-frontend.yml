@@ -18,6 +18,9 @@ jobs:
     defaults:
       run:
         working-directory: strawberryswap/frontend
+    env:
+      NEXT_PUBLIC_DARKPOOL_ADDRESS: "0xFcECb3715B681721e464567b5C5e675488E2B1d6"
+      NEXT_PUBLIC_RPC_URL: "https://sepolia-rollup.arbitrum.io/rpc"
 
     steps:
       - name: Checkout repository
@@ -31,6 +34,18 @@ jobs:
         run: |
           if [ -z "$PUBKEY" ]; then
             echo "::error title=Site not published::The repository variable AUTOMATOR_PUBKEY is empty. Set it to what 'automator pubkey' prints on the relay. The published site has not changed."
+            exit 1
+          fi
+
+      # This site makes orders for batch v2 (docs/BATCH_V2.md). On a pool of another version it takes none, so publishing it
+      # there would only turn them off for everybody.
+      - name: Require a pool that settles this site's orders
+        run: |
+          # FEE_BPS(), which every v2 pool answers
+          answer=$(curl -sS --retry 3 -m 30 -H 'Content-Type: application/json' "$NEXT_PUBLIC_RPC_URL" \
+            -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_call\",\"params\":[{\"to\":\"$NEXT_PUBLIC_DARKPOOL_ADDRESS\",\"data\":\"0xbf333f2c\"},\"latest\"]}" | jq -r '.result // empty')
+          if [ "${#answer}" -ne 66 ]; then
+            echo "::error title=Site not published::The pool $NEXT_PUBLIC_DARKPOOL_ADDRESS does not settle batch v2, which is what this site makes orders for (or the RPC did not answer). The published site has not changed."
             exit 1
           fi
 
@@ -54,10 +69,8 @@ jobs:
           NEXT_PUBLIC_AUTOMATOR_PUBKEY: ${{ vars.AUTOMATOR_PUBKEY }}
           NEXT_PUBLIC_CHAIN_ID: "421614"
           NEXT_PUBLIC_CHAIN_NAME: "Arbitrum Sepolia"
-          NEXT_PUBLIC_DARKPOOL_ADDRESS: "0xFcECb3715B681721e464567b5C5e675488E2B1d6"
           NEXT_PUBLIC_DEPLOY_BLOCK: "333958896"
           NEXT_PUBLIC_LOG_CHUNK: "50000"
-          NEXT_PUBLIC_RPC_URL: "https://sepolia-rollup.arbitrum.io/rpc"
           NEXT_PUBLIC_SOCIAL_DISCORD: "https://d3eqtt7ix25roo.cloudfront.net"
           NEXT_PUBLIC_SOCIAL_TELEGRAM: "https://d3eqtt7ix25roo.cloudfront.net"
           NEXT_PUBLIC_SOCIAL_X: "https://d3eqtt7ix25roo.cloudfront.net"

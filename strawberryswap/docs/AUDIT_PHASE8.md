@@ -1061,15 +1061,17 @@ now a regression test that **passes only while the attack stays blocked**.
 | H-1 | **Fixed** | pool pulls the exact cut from the initiator | `test_H1_nestedRebalancesEachPayTheirFullCut`, `SearcherExecutor.t.sol` |
 | H-2 | **Fixed** | one root per transaction, `ROOT_HISTORY = 1024` | `test_H2_rootWindowIsExactly1024Transactions` |
 | H-3 | **Fixed** | rollover; completed roots stay valid; Go and wallet mirrors follow | `test_H3_*`, Go `TestTreeRolloverSettlesOldTreeFirst`, wallet rollover test |
-| H-4 | **Partially fixed** | unwind toward the oracle now pays the Treasury (−96 % incentive) | `test_H4_sandwichBackRunIsRejected`; P-9 (oracle-relative `minOut` in-circuit) is **open** |
+| H-4 | **Fixed** (new keys, batch v2) | unwind toward the oracle pays the Treasury (−96 % incentive), and P-9: each order commits to `maxSlipBps` against the oracle price in the proof | `test_H4_sandwichBackRunIsRejected`, `circuits/test/batch.test.mjs` (`P-9`), `test_theOracleMayMoveWithinTheMargin`. What is left is inside the user's own bound, plus 10 bps |
 | H-5 | **Partially fixed** | proofs survive state changes for 64 blocks | `test_H5_*`; an ADVERSE change (large withdrawal, rebalance against the batch) still fails the current-state K check by design, so an LP can still delay batches at the cost of leaving the pool |
 | H-6 | **Fixed** (+ adapter spec) | pull-measured settle | `test_H6_*`; per-deposit escrow remains the complete fix for non-compliant adapters |
 | H-7 | **Fixed** (new keys) | intent nullifier keyed by `destBlinding` | `circuits/test/batch.test.mjs` (`H-7: …`), golden vectors (JS, Go, wallet) |
 | M-1 | **Fixed** | pro-rata exits (demand and, found during the merge, TimeDeposits HOLD) | `testFuzz_demand_shortfallIsSharedProRataInAnyOrder`, `test_time_holdShortfallIsSharedProRata` |
 | M-2 | **Fixed** | pro-rata pay-outs; solvency required on inflows | `test_M2_*` |
+| M-4 | **Fixed** (batch v2) | the wallet derives `maxSlipBps` from the order's own price impact, so a skewed pool cannot widen it | `frontend/ui-tests/orderUx.test.ts` (`[M-4]`) |
+| M-6 | **Fixed** (new keys, batch v2) | no swap or at least `MIN_SWAPS` = 2, in the proof | `circuits/test/batch.test.mjs` (`M-6`), mutation M10. An Automator can still pair a user with an order of its own |
 | L-1 | **Fixed** | zero entries rejected | `test_L1_zeroEntriesAreRejected` |
 | Q-3, Q-4, Q-5 | **Fixed** | closed-form planner, flat tick book, fixed-buffer calldata | `selftest` (incl. differential book test, Q-3 regression), `bench/` |
-| M-3 … M-7, L-2 … L-6, Q-2, Q-6 … Q-9, I-1 | **Open** | see the findings above | — |
+| M-3, M-5, M-7, L-2 … L-6, Q-2, Q-6 … Q-9, I-1 | **Open** | see the findings above | — |
 | C-0 | **Open — mainnet blocker** | multi-party ceremony | — |
 
 **Found or decided during the merge**

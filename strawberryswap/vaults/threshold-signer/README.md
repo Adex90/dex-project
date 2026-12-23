@@ -24,7 +24,7 @@ cargo run --release -- --role operator --chain-id 421614 --rpc-url "$RPC" --kms-
 |---|---|---|---|---|
 | **operator** | HFT engine (`bots/hft-engine-rust`) | SearcherExecutor | `rebalance(uint256,uint256,uint256,uint256,uint256)` `0xc0661737`; never `sweep` | five words < 2¹²⁸, at least one output |
 | **relayer** | oracle relayer (`oracle`, `relayer`) | ZkPriceFeed | `submit((bytes32,bytes32,uint256,uint64),bytes)` | the feed's own provider and instrument, a price within its bounds, a non-zero time, the 353-byte proof wire format |
-| **automator** | batch automator (`bots/automator`) | DarkPool | `settleBatch(Batch)` `0x25a5b941` | 1 to `batchSize` notes; nullifiers, commitments and ciphertexts of one length; no zero nullifier or commitment; a 256-byte proof; ciphertexts ≤ 256 bytes; flows < 2¹²⁸ |
+| **automator** | batch automator (`bots/automator`) | DarkPool | `settleBatch(Batch)` `0x854a2afa` | 1 to `batchSize` notes; nullifiers, commitments and ciphertexts of one length; no zero nullifier or commitment; a 256-byte proof; ciphertexts ≤ 256 bytes; flows and fees < 2¹²⁸, and none without an oracle price |
 
 A request for another role's function is refused as such, wherever it is addressed. For example, `submit is the
 relayer role's function: this vault holds the operator key`. Calldata is decoded strictly: canonical offsets and
@@ -79,8 +79,8 @@ one batch, nonce first.
 |---|---|---|
 | signatures | `--max-signs-per-window` (default 3600) | all |
 | fee budget: the sum of gas limit × max fee | `--max-fee-eth-per-window` (required) | all |
-| token0 moved, both ways (`amount0Out + pay0`; a batch's `in0 + out0`) | `--max-volume0-per-window` | operator (required), automator |
-| token1 moved, both ways (`amount1Out + pay1 + treasuryPay`; `in1 + out1`) | `--max-volume1-per-window` | operator (required), automator |
+| token0 moved, both ways (`amount0Out + pay0`; a batch's `in0 + out0 + feeOut0`) | `--max-volume0-per-window` | operator (required), automator |
+| token1 moved, both ways (`amount1Out + pay1 + treasuryPay`; `in1 + out1 + feeOut1`) | `--max-volume1-per-window` | operator (required), automator |
 | notes settled | `--max-notes-per-window` (default 3600) | automator |
 
 A compromised client gets at most one window's worth before the caps stop it. Amounts are base units: `1000e18` is

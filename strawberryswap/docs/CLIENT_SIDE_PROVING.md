@@ -33,11 +33,12 @@ states what runs where, what is guaranteed by code, what is only *argued*, and w
 | shielded private key | worker memory only; derived from a wallet signature | `engine.test.ts` (key absent from the opening); e2e: no request body contains the signature or any `privKey`/`witness` field |
 | note openings, blindings, balances | worker memory (`ZkEngine`) | same |
 | witness (all private circuit inputs) | built and consumed inside the worker | worker error messages strip long digit runs |
-| trade parameters until the intent is sent | worker | e2e: the relay receives exactly one opening, with its 7 fields |
+| trade parameters until the intent is sent | worker | e2e: the relay receives exactly one opening per order, with its 8 fields |
 | those parameters, from whatever carries them to the relay | encrypted in the page to the relay's public key (§6) | `ohttp.test.ts` (the RFCs' examples), `automator.test.ts`; e2e: every request to the relay has the same path and size, and only the relay's key opens it |
 
 What *does* leave, by design: proofs and public inputs (in transactions), the self-encrypted ciphertexts, and the
-**intent opening** (terms: direction, amount, destination/refund *public* keys, `minOut`, deadline, output blinding).
+**intent opening** (terms: direction, amount, destination/refund *public* keys, `minOut`, `maxSlipBps`, deadline, output
+blinding).
 The opening is sent to the Automator because the Automator must prove it; it contains no key. The Automator can therefore
 see *this user's* intent (never their address — see `docs/` for the Tor layer), but cannot spend, redirect or keep the
 funds (`docs/BATCH_SETTLEMENT.md` §1). A CDN in front of the Automator is the other half: it sees the browser's address
@@ -72,7 +73,9 @@ identical — before any value is shielded.
 * **Deposit** `approve → proof → depositNote`: public amount and caller are bound into the proof (`extDataHash`). The
   pool's two tokens and BERRY, which it keeps privately but does not trade.
 * **Private swap** `check Automator → proof → transferNote → send opening → poll`, every request sealed (§6):
-  1. `GET /v1/info` must report the batch key this app's circuits use; otherwise nothing is spent;
+  1. `GET /v1/info` must report the batch version and key this app's circuits use, and the pool must be of that version;
+     otherwise nothing is spent. A market order then gets two bounds: `minOut`, from the pool's quote, and `maxSlipBps`,
+     how far below the oracle it may be paid when it settles (its own impact and fee, plus the user's slippage);
   2. the JoinSplit proof moves funds into an *intent note* owned by the unspendable batch key (+ change note);
   3. only after the transaction is mined is the opening sent (retrying while the relay syncs the chain);
   4. if step 3 fails the funds are **not lost**: the intent is recoverable from the chain and can be resubmitted, and after
@@ -95,8 +98,8 @@ Browser hides the address. And a CDN that also serves the site could serve anoth
 does not depend on it.
 
 The rest: https, or http only for `.onion` and loopback; no credentials, referrer, cache or redirects; no custom headers;
-the content is only the opening; responses are size-capped and validated; a relay advertising a different batch key is
-refused. **Use Tor Browser for `.onion` relays.** A normal browser cannot resolve them, and an HTTPS page calling an
+the content is only the opening; responses are size-capped and validated; a relay advertising a different batch key
+or version is refused. **Use Tor Browser for `.onion` relays.** A normal browser cannot resolve them, and an HTTPS page calling an
 `http://*.onion` URL is blocked as mixed content outside Tor Browser.
 
 ## 7. Measured (headless Chromium, local chain)

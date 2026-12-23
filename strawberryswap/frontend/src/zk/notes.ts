@@ -55,15 +55,21 @@ export interface IntentTerms {
   destPubKey: bigint;
   refundPubKey: bigint;
   destBlinding: bigint;
-  minOut: bigint;
+  minOut: bigint; // least payout, after the fee
+  maxSlipBps: bigint; // most the payout may be below the oracle's price when the order settles; 10,000 = no bound
   deadline: bigint; // unix seconds
 }
 
-export const intentBlinding = (t: IntentTerms): bigint => H(t.destPubKey, t.refundPubKey, t.destBlinding, t.minOut, t.deadline);
+export const intentBlinding = (t: IntentTerms): bigint => H(t.destPubKey, t.refundPubKey, t.destBlinding, t.minOut, t.maxSlipBps, t.deadline);
 
 /** The note a user must create (with a JoinSplit) for a swap: owned by the unspendable BATCH_PUBKEY. */
 export function makeIntentNote(t: IntentTerms): Note {
   return makeNote(BigInt(t.dir), t.value, BATCH_PUBKEY, intentBlinding(t));
+}
+
+/** The same note as batch v1 made it, without a bound against the oracle. Only to read an older pool: see ZkEngine. */
+export function makeIntentNoteV1(t: IntentTerms): Note {
+  return makeNote(BigInt(t.dir), t.value, BATCH_PUBKEY, H(t.destPubKey, t.refundPubKey, t.destBlinding, t.minOut, t.deadline));
 }
 
 /** The output the batch produces for a swap (assetOut = 1 - dir) or a refund (assetOut = dir). */
@@ -78,6 +84,7 @@ export interface IntentOpening {
   refundPubKey: string;
   destBlinding: string;
   minOut: string;
+  maxSlipBps: number;
   deadline: number;
   notBefore?: number;
 }
@@ -85,7 +92,7 @@ export interface IntentOpening {
 export function toOpening(t: IntentTerms): IntentOpening {
   return {
     dir: t.dir, value: t.value.toString(), destPubKey: t.destPubKey.toString(), refundPubKey: t.refundPubKey.toString(),
-    destBlinding: t.destBlinding.toString(), minOut: t.minOut.toString(), deadline: Number(t.deadline),
+    destBlinding: t.destBlinding.toString(), minOut: t.minOut.toString(), maxSlipBps: Number(t.maxSlipBps), deadline: Number(t.deadline),
   };
 }
 
@@ -118,10 +125,13 @@ export const SEALED_OUTPUT_LEN = 12 + 33 + 16; // produced by the Automator (Go 
 
 export type SelfPayload =
   | { kind: "note"; assetId: bigint; value: bigint; blinding: bigint }
-  | { kind: "intent"; dir: 0 | 1; value: bigint; destBlinding: bigint; minOut: bigint; deadline: bigint };
+  | { kind: "intent"; dir: 0 | 1; value: bigint; destBlinding: bigint; minOut: bigint; maxSlipBps: bigint; deadline: bigint };
+
+/** The deadline (64 bits) and the bound against the oracle share a word, so an intent is no longer than any other note. */
+const TWO_64 = 1n << 64n;
 
 const fields = (p: SelfPayload): [number, bigint[]] =>
-  p.kind === "note" ? [1, [p.assetId, p.value, p.blinding]] : [2, [BigInt(p.dir), p.value, p.destBlinding, p.minOut, p.deadline]];
+  p.kind === "note" ? [1, [p.assetId, p.value, p.blinding]] : [2, [BigInt(p.dir), p.value, p.destBlinding, p.minOut, p.maxSlipBps * TWO_64 + p.deadline]];
 
 /** AES-256-GCM under a key derived from the shielded private key. The wallet re-discovers its notes from chain events. */
 export async function sealSelf(privKey: bigint, p: SelfPayload): Promise<Hex> {
@@ -148,7 +158,7 @@ export async function openSelf(privKey: bigint, blob: Hex): Promise<SelfPayload 
   }
   const f = (i: number): bigint => bytesToBigInt(pt.slice(1 + 32 * i, 33 + 32 * i));
   if (pt[0] === 1) return { kind: "note", assetId: f(0), value: f(1), blinding: f(2) };
-  if (pt[0] === 2 && (f(0) === 0n || f(0) === 1n)) return { kind: "intent", dir: Number(f(0)) as 0 | 1, value: f(1), destBlinding: f(2), minOut: f(3), deadline: f(4) };
+  if (pt[0] === 2 && (f(0) === 0n || f(0) === 1n)) return { kind: "intent", dir: Number(f(0)) as 0 | 1, value: f(1), destBlinding: f(2), minOut: f(3), maxSlipBps: f(4) / TWO_64, deadline: f(4) % TWO_64 };
   return undefined;
 }
 

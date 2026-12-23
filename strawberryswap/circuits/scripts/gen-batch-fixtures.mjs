@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { keccak256, toBytes, getAddress } from "viem";
 import { init, Tree, makeNote, buildInput, extDataHash, extDataHashNoAddr, stringify, FIELD } from "../test/lib.mjs";
-import { intentNote } from "../test/batch.lib.mjs";
+import { intentNote, NO_ORACLE_BOUND } from "../test/batch.lib.mjs";
 
 const OUT = "../contracts/test/fixtures";
 mkdirSync(OUT, { recursive: true });
@@ -36,13 +36,13 @@ const enc = (n) => "0x" + n.toString(16).padStart(4, "0");
 }
 
 // ---- actors. Each user has ONE key used for ownership, payout and refund.
-const mkUser = (label, addr, dir, amount, minOut, deadline) => {
+const mkUser = (label, addr, dir, amount, minOut, deadline, maxSlipBps = NO_ORACLE_BOUND) => {
   const priv = det(label + ".priv");
-  return { label, addr: getAddress(addr), dir, amount, minOut, deadline, priv, pub: h(priv) };
+  return { label, addr: getAddress(addr), dir, amount, minOut, maxSlipBps, deadline, priv, pub: h(priv) };
 };
 const users = [
-  mkUser("A", "0x000000000000000000000000000000000000a001", 0, 1000n * U, 1900n * U, T0 + 7200n), // sells token0, wants >= 1900 token1
-  mkUser("B", "0x000000000000000000000000000000000000b002", 1, 800n * U, 390n * U, T0 + 7200n),   // sells token1
+  mkUser("A", "0x000000000000000000000000000000000000a001", 0, 1000n * U, 1900n * U, T0 + 7200n, 100n), // sells token0, wants >= 1900 token1 and at most 1 % below the oracle
+  mkUser("B", "0x000000000000000000000000000000000000b002", 1, 800n * U, 390n * U, T0 + 7200n, 50n),    // sells token1
   mkUser("C", "0x000000000000000000000000000000000000c003", 0, 250n * U, 0n, T0 + 7200n),
   mkUser("D", "0x000000000000000000000000000000000000d004", 0, 77n * U, 0n, T0 + 60n),             // expires before tNow => refunded
 ];
@@ -76,7 +76,7 @@ for (const u of users) {
 
 // ---- 2. users move their note into an INTENT NOTE (owned by the unspendable BATCH_PUBKEY)
 for (const u of users) {
-  u.intent = intentNote(h, { dir: u.dir, value: u.amount, destPubKey: u.pub, refundPubKey: u.pub, destBlinding: det(u.label + ".dest"), minOut: u.minOut, deadline: u.deadline });
+  u.intent = intentNote(h, { dir: u.dir, value: u.amount, destPubKey: u.pub, refundPubKey: u.pub, destBlinding: det(u.label + ".dest"), minOut: u.minOut, maxSlipBps: u.maxSlipBps, deadline: u.deadline });
   const encs = [enc(0x2000 + ++k), enc(0x2000 + ++k)];
   const [i0] = await proveJS("transfer", u, { assetId: u.dir, ins: [{ note: u.depNote, index: u.depIndex }, null], outs: [u.intent, dummy(u.label + ".d2", u.dir)], encs, ext: extDataHashNoAddr(encs[0], encs[1]) });
   u.intentIndex = i0;
@@ -86,8 +86,9 @@ for (const u of users) {
 // price: the fresh zk-oracle price the batch is checked against (DarkPool I5); BatchSwapE2E sets the same value.
 const pool = { X: 3_000_000n * U, Y: 6_000_000n * U, R0: 1_000_000n * U, R1: 2_000_000n * U, price: 2n * U };
 const state = {
-  leaves: T.leaves.map(String), pool: Object.fromEntries(Object.entries(pool).map(([a, b]) => [a, b.toString()])), tNow: Number(TNOW), batchSize: N, minSwaps: 2,
-  intents: users.map((u) => ({ dir: u.dir, value: u.amount.toString(), destPubKey: u.pub.toString(), refundPubKey: u.pub.toString(), destBlinding: det(u.label + ".dest").toString(), minOut: u.minOut.toString(), deadline: Number(u.deadline) })),
+  leaves: T.leaves.map(String), pool: Object.fromEntries(Object.entries(pool).map(([a, b]) => [a, b.toString()])), tNow: Number(TNOW), batchSize: N,
+  rules: { feeBps: 5, treasuryShareBps: 2000, minSwaps: 2, oracleMarginBps: 10 }, // DarkPool's constants
+  intents: users.map((u) => ({ dir: u.dir, value: u.amount.toString(), destPubKey: u.pub.toString(), refundPubKey: u.pub.toString(), destBlinding: det(u.label + ".dest").toString(), minOut: u.minOut.toString(), maxSlipBps: Number(u.maxSlipBps), deadline: Number(u.deadline) })),
 };
 mkdirSync("build/e2e", { recursive: true });
 writeFileSync("build/e2e/state.json", JSON.stringify(state));
@@ -99,8 +100,8 @@ const plan = JSON.parse(readFileSync("build/e2e/witness.json", "utf8"));
 const bproof = JSON.parse(readFileSync("build/e2e/proof.json", "utf8"));
 const root = BigInt(plan.public[0]);
 if (root !== T.root) throw new Error("Go's tree root differs from the JS mirror");
-// public layout: [root, tNow, X, Y, in0, in1, out0, out1, nullifiers(N), commitments(N)]
-const nullifiers = plan.public.slice(8, 8 + N), commitments = plan.public.slice(8 + N, 8 + 2 * N);
+// public layout: [root, tNow, X, Y, in0, in1, out0, out1, P, feeBps, feeOut0, feeOut1, minSwaps, nullifiers(N), commitments(N)]
+const nullifiers = plan.public.slice(13, 13 + N), commitments = plan.public.slice(13 + N, 13 + 2 * N);
 const userOf = (slot) => users.find((u) => u.intentIndex === slot.leafIndex); // slot -> user via the intent note's leaf index
 const slots = plan.slots.map((s) => ({ ...s, user: userOf(s) }));
 // the contract inserts the batch's commitments in slot order
@@ -143,6 +144,9 @@ ${arr("withdraws", steps.withdraw)}
     uint256 internal constant NET_IN1 = ${plan.netIn1};
     uint256 internal constant NET_OUT0 = ${plan.netOut0};
     uint256 internal constant NET_OUT1 = ${plan.netOut1};
+    uint256 internal constant PRICE = ${plan.P}; // the oracle's, in the proof
+    uint256 internal constant FEE_OUT0 = ${plan.feeOut0};
+    uint256 internal constant FEE_OUT1 = ${plan.feeOut1};
     uint256 internal constant PRICE_LO = ${plan.price};
 
     function batchNullifiers() internal pure returns (bytes32[] memory a) {

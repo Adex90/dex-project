@@ -1,47 +1,68 @@
 #!/bin/bash
 # Mutation testing for the batch_swap circuit: each single-line mutation must make the adversarial suite FAIL.
-# Usage: CIRCOM=/path/to/circom [ONLY=M7] scripts/mutate-batch.sh
+# Usage: CIRCOM=/path/to/circom [ONLY=M7] [JOBS=4] scripts/mutate-batch.sh      (JOBS: mutations at a time)
 # Exits 1 if any selected mutation survives, no longer applies (its target line changed) or does not compile.
 set -u
 CIRCOM=${CIRCOM:-circom}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-failed=0
-run() {
-  local name="$1" from="$2" to="$3"
-  [[ "$name" =~ ${ONLY:-.} ]] || return
-  rm -rf "$WORK/m" && mkdir -p "$WORK/m/batch_swap" "$WORK/m/lib" "$WORK/out"
-  cp "$ROOT/lib/merkle.circom" "$WORK/m/lib/"
-  if ! python3 - "$ROOT/batch_swap/batch_swap.circom" "$WORK/m/batch_swap/batch_swap.circom" "$from" "$to" <<'PYEOF'
+mutate() { # <name> <from> <to>: says what caught it; 1 if nothing did, or it could not be tried
+  local name="$1" from="$2" to="$3" dir="$WORK/${1%% *}" res
+  mkdir -p "$dir/batch_swap" "$dir/lib" "$dir/out"
+  cp "$ROOT/lib/merkle.circom" "$dir/lib/"
+  cp "$ROOT/batch_swap/main_n4.circom" "$dir/batch_swap/"
+  python3 - "$ROOT/batch_swap/batch_swap.circom" "$dir/batch_swap/batch_swap.circom" "$from" "$to" 2>/dev/null <<'PYEOF' || { echo "MUTATION $name: target missing"; return 1; }
 import sys
 src, dst, a, b = sys.argv[1:5]
 s = open(src).read()
-assert a in s, "mutation target not found: " + a
-open(dst, "w").write(s.replace(a, b, 1))
+assert s.count(a) == 1, "mutation target not found once: " + a
+open(dst, "w").write(s.replace(a, b))
 PYEOF
-  then
-    echo "MUTATION $name: target missing"; failed=$((failed + 1)); return
-  fi
-  cp "$ROOT/batch_swap/main_n4.circom" "$WORK/m/batch_swap/"
-  (cd "$ROOT" && "$CIRCOM" "$WORK/m/batch_swap/main_n4.circom" --wasm -l node_modules -o "$WORK/out" >/dev/null 2>&1) || { echo "MUTATION $name: did not compile"; failed=$((failed + 1)); return; }
-  local res
-  res=$(cd "$ROOT" && BATCH_WASM="$WORK/out/main_n4_js/main_n4.wasm" node test/batch.test.mjs 2>&1 | grep -E "^  FAIL" | head -2 | cut -c1-110)
-  echo "MUTATION $name"
-  if [ -n "$res" ]; then
-    while IFS= read -r line; do echo "   caught: $line"; done <<<"$res"
-  else
-    echo "   !!! SURVIVED"; failed=$((failed + 1))
-  fi
+  (cd "$ROOT" && "$CIRCOM" "$dir/batch_swap/main_n4.circom" --wasm -l node_modules -o "$dir/out" >/dev/null 2>&1) || { echo "MUTATION $name: did not compile"; return 1; }
+  res=$(cd "$ROOT" && BATCH_WASM="$dir/out/main_n4_js/main_n4.wasm" node test/batch.test.mjs 2>&1 | grep -E "^  FAIL" | head -2 | cut -c1-110)
+  if [ -z "$res" ]; then echo "MUTATION $name"$'\n'"   !!! SURVIVED"; return 1; fi
+  echo "MUTATION $name"$'\n'"${res//  FAIL/   caught:   FAIL}"
+}
+tried=0
+run() {
+  [[ "$1" =~ ${ONLY:-.} ]] || return
+  while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-$(nproc)}" ]; do wait -n; done
+  tried=$((tried + 1))
+  { mutate "$@" >"$WORK/${1%% *}.log" && : >"$WORK/${1%% *}.ok"; cat "$WORK/${1%% *}.log"; } &
 }
 run "M1 drop the minOut check"            "isSwap * (1 - ge.out) === 0;"                       ""
 run "M2 token1 sellers paid at pLo"        "pHi <== pLo + 1;"                                    "pHi <== pLo;"
 run "M3 allow swaps after the deadline"    "isSwap * expired.out === 0;"                         ""
-run "M4 drop the net-flow equation (asset0)" "netIn0 - netOut0 === sA0[N] - sO0[N];"             ""
+run "M4 drop the net-flow equation (asset0)" "netIn0 - Z0 === sA0[N] - sO0[N];"                  ""
 run "M5 drop the nullifier binding"        "nullifier === active * nf.out;"                      ""
 run "M6 never check Merkle membership"     "member.enabled <== active;"                          "member.enabled <== 0;"
 run "M7 drop the division remainder bound" "isSwap * (1 - remLt.out) === 0;"                     ""
 run "M8 drop the price remainder bound"    "pRemLt.out === 1;"                                   ""
 run "M9 refunds allowed before deadline"   "isRefund * (1 - expired.out) === 0;"                 ""
-if [ "$failed" -ne 0 ]; then echo "$failed mutation(s) survived, no longer apply or did not compile"; exit 1; fi
-echo "every mutation was caught"
+run "M10 drop the floor"                   "(1 - none.out) * (1 - enough.out) === 0;"            ""
+run "M11 swaps without a price"            "noPrice.out === none.out;"                           ""
+run "M12 drop the oracle bound"            "isSwap * (1 - oracleOk.out) === 0;"                  ""
+run "M13 oracle bound on the wrong side"   "payPrice <== WAD() + dir * (P - WAD());"             "payPrice <== P + dir * (WAD() - P);"
+run "M14 bounds over 100 %"                "slipOk.out === 1;"                                   ""
+run "M15 refunds depend on the bound"      "slip <== isSwap * maxSlipBps;"                       "slip <== maxSlipBps;"
+run "M16 minOut before the fee"            "ge.in[1] <== net;"                                   "ge.in[1] <== outValue;"
+run "M17 oracle bound before the fee"      "paid <== net * payPrice;"                            "paid <== outValue * payPrice;"
+run "M18 drop the share's remainder bound" "isSwap[i] * (1 - shareOk[i].out) === 0;"             ""
+run "M19 drop the share equation"          "isSwap[i] * (share[i] - part[i] - feeRem[i]) === 0;" ""
+run "M20 drop the fee's remainder bound (token1)" "l1.out === 1;"                               ""
+run "M21 any rate in token1"               "feeBps * Z1 === F1 * 10000 + F1rem;"                 ""
+run "M22 any rate in token0"               "feeBps * Z0 === F0 * 10000 + F0rem;"                 ""
+run "M23 published fee not the sum (token1)" "feeOut1 === sG1[N];"                               ""
+run "M24 a fee outside swaps"              "(1 - isSwap) * fee === 0;"                           ""
+run "M25 the bound left out of the note"   "ib.inputs[4] <== maxSlipBps;"                        "ib.inputs[4] <== 10000;"
+run "M26 drop the fee's remainder bound (token0)" "l0.out === 1;"                               ""
+run "M27 published fee not the sum (token0)" "feeOut0 === sG0[N];"                               ""
+run "M28 drop the net-flow equation (asset1)" "netIn1 - Z1 === sA1[N] - sO1[N];"                 ""
+run "M29 net flow both ways (asset0)"      "netIn0 * Z0 === 0;"                                  ""
+run "M30 net flow both ways (asset1)"      "netIn1 * Z1 === 0;"                                  ""
+run "M31 refunds depend on minOut"         "least <== isSwap * minOut;"                          "least <== minOut;"
+wait
+caught=$(find "$WORK" -maxdepth 1 -name '*.ok' | wc -l)
+if [ "$tried" -eq 0 ] || [ "$caught" -ne "$tried" ]; then echo "$((tried - caught)) of $tried mutation(s) survived, no longer apply or did not compile"; exit 1; fi
+echo "every mutation was caught ($tried)"

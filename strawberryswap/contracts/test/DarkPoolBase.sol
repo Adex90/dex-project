@@ -89,6 +89,21 @@ abstract contract DarkPoolBase is Test {
         vm.stopPrank();
     }
 
+    /// @dev What the curve pays for `amountIn` before the fee.
+    function _curve(uint256 amountIn, bool zeroForOne) internal view returns (uint256) {
+        (uint256 x, uint256 y) = pool.effectiveReserves();
+        (uint256 rin, uint256 rout) = zeroForOne ? (x, y) : (y, x);
+        return rout * amountIn / (rin + amountIn);
+    }
+
+    /// @dev A batch whose orders all sell the same token and are paid `gross` before the fee, withheld as the circuit does.
+    function _charged(uint256 amountIn, bool zeroForOne, uint256 gross) internal returns (DarkPool.Batch memory b) {
+        uint256 fee = gross * pool.FEE_BPS() / 10_000;
+        b = zeroForOne ? _batch(amountIn, 0, 0, gross - fee) : _batch(0, amountIn, gross - fee, 0);
+        (b.feeOut0, b.feeOut1) = zeroForOne ? (uint256(0), fee) : (fee, uint256(0));
+    }
+
+    /// @dev Flows as they are, without a fee: the circuit would never prove them, the contract's own rules still apply.
     function _batch(uint256 in0, uint256 in1, uint256 out0, uint256 out1) internal returns (DarkPool.Batch memory b) {
         b.proof = hex"01";
         b.root = pool.currentRoot();
@@ -109,6 +124,7 @@ abstract contract DarkPoolBase is Test {
         uint256 spot = pool.spotPrice();
         if (in0 > out0 && spot * b.X < b.Y * WAD && spot < pool.MAX_PRICE()) ++spot;
         oracle.set(spot);
+        if ((in0 | in1 | out0 | out1) != 0) b.P = spot; // 0 = no swap
     }
 
     function _k() internal view returns (uint256) {

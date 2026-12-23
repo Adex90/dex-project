@@ -68,8 +68,11 @@ struct Deployed {
 abstract contract TestnetChecks is ClaimList {
     uint256 internal constant ARBITRUM_SEPOLIA = 421_614;
     uint256 internal constant ANVIL = 31_337;
-    /// @dev The dev batch verifier is batch_swap with N = 4: 8 + 2·4 public inputs.
+    /// @dev The dev batch verifier is batch_swap with N = 4: 13 + 2·4 public inputs.
     uint256 internal constant BATCH_SIZE = 4;
+    /// @dev What the Treasury may pay relayers back for gas, in tUSD. A batch costs a few cents on Arbitrum Sepolia.
+    uint256 internal constant GAS_PER_BATCH = 2e18;
+    uint256 internal constant GAS_PER_DAY = 100e18;
     /// @dev circomlib's Poseidon(2) of [1, 2]: the deployed hasher must be the circuits' hash.
     bytes32 internal constant POSEIDON_1_2 = 0x115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a;
 
@@ -107,6 +110,8 @@ abstract contract TestnetChecks is ClaimList {
         Treasury treasury = Treasury(d.treasury);
         require(treasury.isPool(d.pool), "the treasury records the pool's extractions");
         require(treasury.admin() == d.deployer, "the treasury's admin");
+        require(address(treasury.gasToken(d.pool)) == d.tUSD, "the treasury pays the pool's relayers in tUSD");
+        require(treasury.maxPerBatch() == GAS_PER_BATCH && treasury.maxPerDay() == GAS_PER_DAY, "the treasury's limits");
 
         TestnetDisclosure disclosure = TestnetDisclosure(d.disclosure);
         require(
@@ -137,7 +142,7 @@ abstract contract TestnetChecks is ClaimList {
 ///         * ZkDecoOracle, the notary registry, with the notary's KMS address; ZkPriceFeed for ETHUSD.
 ///         * Berrycoin, which mints all 21,000,000 BERRY to its FairLaunch: the Merkle root comes from the claim list
 ///           FAIRLAUNCH_LIST (default fairlaunch/testnet.json, built by `npm run fairlaunch` in frontend/).
-///         * A minimal Treasury; DarkPool at the starting price, with BERRY as its private-only asset (token2);
+///         * Treasury, which takes its share of fees and pays relayers their gas in tUSD; DarkPool at the starting price, with BERRY as its private-only asset (token2);
 ///           SearcherExecutor bound to the operator's KMS address.
 ///         * TestnetDisclosure, the on-chain trusted-bootstrap notice.
 ///         * OptionsMarket, on the same join-split verifier and Poseidon as the pool.
@@ -318,7 +323,7 @@ contract DeployTestnet is TestnetChecks {
         d.joinSplitVerifier =
             address(new JoinSplitVerifierAdapter(IGroth16Verifier9(d.joinSplitGroth16), JOINSPLIT_GAS));
         d.batchGroth16 = address(new BatchSwapGroth16Verifier());
-        d.batchVerifier = address(new GenericGroth16Adapter(d.batchGroth16, 8 + 2 * BATCH_SIZE, BATCH_GAS));
+        d.batchVerifier = address(new GenericGroth16Adapter(d.batchGroth16, 13 + 2 * BATCH_SIZE, BATCH_GAS));
         d.oracleVerifier = address(new OracleGroth16Verifier());
     }
 
@@ -349,7 +354,7 @@ contract DeployTestnet is TestnetChecks {
                 })
             )
         );
-        Treasury treasury = new Treasury(c.deployer);
+        Treasury treasury = new Treasury(c.deployer, GAS_PER_BATCH, GAS_PER_DAY);
         d.treasury = address(treasury);
         d.pool = address(
             new DarkPool(
@@ -366,7 +371,7 @@ contract DeployTestnet is TestnetChecks {
                 BATCH_SIZE
             )
         );
-        treasury.registerPool(d.pool);
+        treasury.registerPool(d.pool, IERC20Min(d.tUSD)); // its token0 is tWETH, so its oracle prices gas
         d.executor = address(new SearcherExecutor(c.operator, IDarkPoolSearcher(d.pool)));
     }
 

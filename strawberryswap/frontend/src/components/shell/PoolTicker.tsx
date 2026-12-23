@@ -81,9 +81,11 @@ function Items() {
               {fmt(ps.reserve0, 18, 0)} {ps.symbol0} · {fmt(ps.reserve1, 18, 0)} {ps.symbol1}
             </span>
           </Item>
-          <Item label={t("ticker.fee")}>
-            <span className="num text-lavender">{bpsToPct(ps.feeBps)}</span>
-          </Item>
+          {ps.rules ? (
+            <Item label={t("ticker.fee")}>
+              <span className="num text-lavender">{bpsToPct(ps.rules.feeBps)}</span>
+            </Item>
+          ) : null}
         </>
       ) : null}
     </>

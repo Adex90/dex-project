@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"strawberryswap/automator/internal/chain"
 	"strawberryswap/automator/internal/field"
 	"strawberryswap/automator/internal/intent"
 	"strawberryswap/automator/internal/notetree"
@@ -36,7 +37,8 @@ type golden struct {
 	N        int
 	Clearing struct {
 		PLo, PRem                        string
-		Payouts                          []string
+		Payouts, Fees, Nets              []string
+		FeeOut0, FeeOut1                 string
 		NetIn0, NetIn1, NetOut0, NetOut1 string
 	}
 	Order   []string
@@ -123,9 +125,10 @@ func TestCrossLanguageGolden(t *testing.T) {
 		all = append(all, c)
 	}
 
-	pool := Pool{X: dec(t, g.Pool.X), Y: dec(t, g.Pool.Y), R0: dec(t, g.Pool.R0), R1: dec(t, g.Pool.R1)}
+	pool := Pool{X: dec(t, g.Pool.X), Y: dec(t, g.Pool.Y), R0: dec(t, g.Pool.R0), R1: dec(t, g.Pool.R1),
+		Rules: chain.Rules{FeeBps: 5, TreasuryShareBps: 2_000, MinSwaps: 2, OracleMarginBps: 10}} // DarkPool's
 	pool.Price = new(big.Int).Div(new(big.Int).Mul(pool.Y, field.WAD), pool.X) // oracle at spot
-	plan, err := Build(pool, all, g.TNow, Config{N: g.N, MinSwaps: 1})
+	plan, err := Build(pool, all, g.TNow, Config{N: g.N})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,9 +139,13 @@ func TestCrossLanguageGolden(t *testing.T) {
 		if plan.Slots[i].Payout.String() != p {
 			t.Fatalf("payout %d: %s want %s", i, plan.Slots[i].Payout, p)
 		}
+		if plan.Slots[i].Fee.String() != g.Clearing.Fees[i] || plan.Slots[i].Net.String() != g.Clearing.Nets[i] {
+			t.Fatalf("payout %d after the fee: %s want %s", i, plan.Slots[i].Net, g.Clearing.Nets[i])
+		}
 	}
 	for name, pair := range map[string][2]string{
 		"netIn0": {plan.NetIn0.String(), g.Clearing.NetIn0}, "netIn1": {plan.NetIn1.String(), g.Clearing.NetIn1},
+		"feeOut0": {plan.FeeOut[0].String(), g.Clearing.FeeOut0}, "feeOut1": {plan.FeeOut[1].String(), g.Clearing.FeeOut1},
 		"netOut0": {plan.NetOut0.String(), g.Clearing.NetOut0}, "netOut1": {plan.NetOut1.String(), g.Clearing.NetOut1},
 	} {
 		if pair[0] != pair[1] {

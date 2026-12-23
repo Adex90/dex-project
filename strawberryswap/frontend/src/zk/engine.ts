@@ -2,7 +2,7 @@ import type { Address, Hex } from "viem";
 import { DEPTH, bigintToHex32, randomField } from "./field";
 import { buildJoinSplitWitness, type SpendInput } from "./joinsplit";
 import {
-  deriveKeys, extHashNoAddress, extHashWithAddress, makeIntentNote, makeNote, nullifierOf, openSealedOutput, openSelf, paddingCiphertext,
+  deriveKeys, extHashNoAddress, extHashWithAddress, makeIntentNote, makeIntentNoteV1, makeNote, nullifierOf, openSealedOutput, openSelf, paddingCiphertext,
   sealSelf, toOpening, type IntentOpening, type IntentTerms, type Note, type ShieldedKeys,
 } from "./notes";
 import { NoteTree } from "./tree";
@@ -70,7 +70,7 @@ const TWO_112 = 1n << 112n;
 
 // `tree` is the ordinal of the (rolled-over) on-chain tree that holds the leaf; `index` is the position inside it.
 interface Owned { note: Note; index: number; tree: number; spent: boolean }
-interface IntentRec { terms: IntentTerms; index: number; tree: number; state: IntentState }
+interface IntentRec { terms: IntentTerms; index: number; tree: number; state: IntentState; v1?: true }
 
 /**
  * The shielded wallet. Everything secret — the derived key, note openings, intent terms — lives in this object, and
@@ -143,8 +143,10 @@ export class ZkEngine {
         const n = makeNote(own.assetId, own.value, pubKey, own.blinding);
         if (n.commitment === leaf.commitment && n.value > 0n) this.owned.set(n.commitment, { note: n, index: idx, tree, spent: false });
       } else if (own?.kind === "intent") {
-        const terms: IntentTerms = { dir: own.dir, value: own.value, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: own.destBlinding, minOut: own.minOut, deadline: own.deadline };
+        const terms: IntentTerms = { dir: own.dir, value: own.value, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: own.destBlinding, minOut: own.minOut, maxSlipBps: own.maxSlipBps, deadline: own.deadline };
         if (makeIntentNote(terms).commitment === leaf.commitment) this.intents.set(leaf.commitment, { terms, index: idx, tree, state: "created" });
+        // An order of batch v1, on an older pool: what it was paid is found through it, so it must still be read.
+        else if (terms.maxSlipBps === 0n && makeIntentNoteV1(terms).commitment === leaf.commitment) this.intents.set(leaf.commitment, { terms, index: idx, tree, state: "created", v1: true });
       } else {
         for (const rec of this.intents.values()) {
           if (rec.state !== "created") continue;
@@ -201,16 +203,17 @@ export class ZkEngine {
    * receives; it contains no key. The intent's terms are also sealed to ourselves on-chain so a lost session can
    * recover (and resubmit) them from the chain alone.
    */
-  async proveIntent(args: { dir: 0 | 1; amount: bigint; minOut: bigint; deadline: bigint; inputCommitment?: bigint }): Promise<IntentBundle> {
+  async proveIntent(args: { dir: 0 | 1; amount: bigint; minOut: bigint; maxSlipBps: bigint; deadline: bigint; inputCommitment?: bigint }): Promise<IntentBundle> {
     const { pubKey, privKey } = this.k();
     if (args.amount <= 0n || args.amount >= TWO_112 || args.minOut < 0n || args.minOut >= TWO_112) throw new Error("amount or minOut out of range");
+    if (args.maxSlipBps < 0n || args.maxSlipBps > 10_000n) throw new Error("the bound against the oracle is out of range");
     const input = this.pickInput(BigInt(args.dir), args.amount, args.inputCommitment);
 
-    const terms: IntentTerms = { dir: args.dir, value: args.amount, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: randomField(), minOut: args.minOut, deadline: args.deadline };
+    const terms: IntentTerms = { dir: args.dir, value: args.amount, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: randomField(), minOut: args.minOut, maxSlipBps: args.maxSlipBps, deadline: args.deadline };
     const intentNote = makeIntentNote(terms);
     const changeValue = input.note.value - args.amount;
     const change = makeNote(BigInt(args.dir), changeValue, pubKey, randomField());
-    const enc0 = await sealSelf(privKey, { kind: "intent", dir: args.dir, value: args.amount, destBlinding: terms.destBlinding, minOut: args.minOut, deadline: args.deadline });
+    const enc0 = await sealSelf(privKey, { kind: "intent", dir: args.dir, value: args.amount, destBlinding: terms.destBlinding, minOut: args.minOut, maxSlipBps: args.maxSlipBps, deadline: args.deadline });
     const enc1 = changeValue > 0n ? await sealSelf(privKey, { kind: "note", assetId: change.assetId, value: change.value, blinding: change.blinding }) : paddingCiphertext();
     const ext = extHashNoAddress(enc0, enc1);
 
@@ -245,9 +248,12 @@ export class ZkEngine {
     }
   }
 
-  /** Openings of intents that exist on-chain but are still unsettled — lets the user resubmit after a lost session. */
+  /**
+   * Openings of intents that exist on-chain but are still unsettled — lets the user resubmit after a lost session. Not
+   * those of batch v1: a relay this build talks to could not settle them.
+   */
   pendingOpenings(): { commitment: bigint; opening: IntentOpening; deadline: bigint }[] {
-    return [...this.intents].filter(([, r]) => r.state === "created").map(([commitment, r]) => ({ commitment, opening: toOpening(r.terms), deadline: r.terms.deadline }));
+    return [...this.intents].filter(([, r]) => r.state === "created" && !r.v1).map(([commitment, r]) => ({ commitment, opening: toOpening(r.terms), deadline: r.terms.deadline }));
   }
 
   // ------------------------------------------------------------------------------------------ internals

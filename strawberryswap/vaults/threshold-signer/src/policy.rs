@@ -54,6 +54,9 @@ sol! {
         uint256 out1;
         uint256 X;
         uint256 Y;
+        uint256 P;
+        uint256 feeOut0;
+        uint256 feeOut1;
     }
     function settleBatch(Batch b);
 }
@@ -157,9 +160,9 @@ impl Calls {
 /// What a signed transaction commits to, for the window's caps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Size {
-    /// token0 moved, both ways: a rebalance's amount0Out + pay0, a batch's in0 + out0.
+    /// token0 moved, both ways: a rebalance's amount0Out + pay0, a batch's in0 + out0 + feeOut0.
     pub volume0: U256,
-    /// token1 moved, both ways: a rebalance's amount1Out + pay1 + treasuryPay, a batch's in1 + out1.
+    /// token1 moved, both ways: a rebalance's amount1Out + pay1 + treasuryPay, a batch's in1 + out1 + feeOut1.
     pub volume1: U256,
     /// Notes settled (a batch's nullifiers).
     pub notes: u64,
@@ -215,6 +218,7 @@ pub enum Denied {
     Abi(Role),
     Amount(&'static str),
     NoOutput,
+    NoPrice,
     Provider(B256),
     Instrument(B256),
     Price(U256),
@@ -285,6 +289,9 @@ impl fmt::Display for Denied {
                 role.function()
             ),
             Self::Amount(arg) => write!(f, "{arg} does not fit in 128 bits"),
+            Self::NoPrice => f.write_str(
+                "a batch without an oracle price has no swaps: nothing may flow or be charged",
+            ),
             Self::NoOutput => {
                 f.write_str("amount0Out and amount1Out are both zero: the pool would revert")
             }
@@ -464,7 +471,8 @@ fn check_rebalance(input: &[u8]) -> Result<Size, Denied> {
 }
 
 /// `settleBatch(Batch)`: what DarkPool checks first (1 to batchSize notes, three arrays of one length, no zero nullifier
-/// or commitment), the proof's wire length, bounded ciphertexts, and flows below 2^128.
+/// or commitment, and no flow or fee without an oracle price), the proof's wire length, bounded ciphertexts, and flows
+/// below 2^128. The volumes count the fee: it is part of what the pool pays out.
 fn check_batch(input: &[u8], max_notes: usize) -> Result<Size, Denied> {
     let call: settleBatchCall = decode(input, Role::Automator)?;
     let b = call.b;
@@ -506,9 +514,17 @@ fn check_batch(input: &[u8], max_notes: usize) -> Result<Size, Denied> {
     let out1 = below_2_128(b.out1, "out1")?;
     below_2_128(b.X, "X")?;
     below_2_128(b.Y, "Y")?;
+    let price = below_2_128(b.P, "P")?;
+    let fee0 = below_2_128(b.feeOut0, "feeOut0")?;
+    let fee1 = below_2_128(b.feeOut1, "feeOut1")?;
+    let volume0 = in0 + out0 + fee0;
+    let volume1 = in1 + out1 + fee1;
+    if price.is_zero() && !(volume0.is_zero() && volume1.is_zero()) {
+        return Err(Denied::NoPrice);
+    }
     Ok(Size {
-        volume0: in0 + out0,
-        volume1: in1 + out1,
+        volume0,
+        volume1,
         notes: notes as u64,
     })
 }
@@ -632,6 +648,9 @@ pub(crate) mod tests {
             out1: e18() * U256::from(3_000u32),
             X: e18() * U256::from(1_000u32),
             Y: e18() * U256::from(3_456_780u32),
+            P: e18() * U256::from(3_456u32),
+            feeOut0: U256::ZERO,
+            feeOut1: e18() * U256::from(2u8),
         }
     }
 
@@ -652,7 +671,7 @@ pub(crate) mod tests {
             "submit((bytes32,bytes32,uint256,uint64),bytes)"
         );
         // bots/automator/testdata/settleBatch.calldata.hex starts with it (checked there against Foundry's cast).
-        assert_eq!(Role::Automator.selector(), [0x25, 0xa5, 0xb9, 0x41]);
+        assert_eq!(Role::Automator.selector(), [0x85, 0x4a, 0x2a, 0xfa]);
         assert_eq!(
             sweepCall::SELECTOR,
             alloy_primitives::keccak256("sweep(address,address,uint256)")[..4]
@@ -682,7 +701,7 @@ pub(crate) mod tests {
             size,
             Size {
                 volume0: e18(),
-                volume1: e18() * U256::from(3_000u32),
+                volume1: e18() * U256::from(3_002u32),
                 notes: 3
             }
         );
@@ -1009,6 +1028,29 @@ pub(crate) mod tests {
         let mut b = batch(2);
         b.out1 = U256::MAX;
         assert_eq!(check(b), Err(Denied::Amount("out1")));
+
+        let mut b = batch(1);
+        b.feeOut0 = U256::MAX;
+        assert_eq!(check(b), Err(Denied::Amount("feeOut0")));
+
+        // Refunds carry no price and no flow; anything else without a price is not a batch the pool takes.
+        let refund = || Batch {
+            in0: U256::ZERO,
+            out1: U256::ZERO,
+            P: U256::ZERO,
+            feeOut1: U256::ZERO,
+            ..batch(1)
+        };
+        assert_eq!(
+            check(refund()).map(|(_, size)| size.volume1),
+            Ok(U256::ZERO)
+        );
+        let mut b = refund();
+        b.feeOut1 = U256::from(1u8);
+        assert_eq!(check(b), Err(Denied::NoPrice));
+        let mut b = batch(1);
+        b.P = U256::ZERO;
+        assert_eq!(check(b), Err(Denied::NoPrice));
         let mut garbage = settleBatchCall { b: batch(2) }.abi_encode();
         garbage.truncate(garbage.len() - 1);
         assert_eq!(

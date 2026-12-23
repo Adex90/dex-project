@@ -108,8 +108,8 @@ strawberryswap/
 | Nobody starts with BERRY | `FairLaunch` | receives the whole supply at genesis; pays a fixed Merkle list for 90 days, then only burns; no owner |
 | Supply cannot be inflated even by a broken circuit | `Berrycoin`, `DarkPool` | the token has no shielded domain; a forged proof can take at most the BERRY the pool holds (`custody2`) |
 | 100% backing | `DarkPool._checkBalances` | token balance ≥ reserve + note custody after every entrypoint |
-| 0% retail fee | `DarkPool.RETAIL_FEE_BPS = 0` | curve rounds in the pool's favour so K never decreases |
-| Gas subsidy via MEV | `DarkPool.flashRebalance` | searcher must pay ≥ 80% of harvested value to the Treasury in-tx |
+| A fee on net flow only | `DarkPool.FEE_BPS = 5` | orders matched inside a batch pay nothing; 80 % stays with LPs, 20 % goes to the Treasury; the curve rounds in the pool's favour, so K never decreases |
+| Gas subsidy via MEV | `DarkPool.flashRebalance`, `Treasury` | searcher must pay ≥ 80% of harvested value to the Treasury in-tx; the Treasury pays back the gas of whoever settles a batch, within its limits |
 | No naked options | `OptionsMarket.mintOptionToken` | only mint path; pulls 100 % collateral, verified by balance delta; solvency check `balance >= liabilities` |
 | Demand money can never be lent | `DemandDeposits` (frozen) | separate contract; only external calls are the custodied ERC-20's; no owner/approve/adapter hook (opcode-scanned: no DELEGATECALL/CALLCODE/SELFDESTRUCT/CREATE) |
 | Only time deposits earn yield | `TimeDeposits` (frozen) | no early-withdrawal function; routing is per-deposit, exact amount, no standing allowance |

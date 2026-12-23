@@ -67,8 +67,8 @@ func TestTheVerifierIsBuiltFromTheCommittedVerificationKey(t *testing.T) {
 		t.Fatalf("protocol %q curve %q", vkey.Protocol, vkey.Curve)
 	}
 	// batch_swap with N = 4: 8 header signals + 2 per slot (the pool's batchSize is 4).
-	if vkey.NPublic != 16 || len(vkey.IC) != 17 {
-		t.Fatalf("nPublic %d, %d IC points; want 16 and 17", vkey.NPublic, len(vkey.IC))
+	if vkey.NPublic != 21 || len(vkey.IC) != 22 { // 13 + 2·4
+		t.Fatalf("nPublic %d, %d IC points; want 21 and 22", vkey.NPublic, len(vkey.IC))
 	}
 
 	want := map[string]string{"alphax": vkey.Alpha1[0], "alphay": vkey.Alpha1[1]}
@@ -91,8 +91,8 @@ func TestTheVerifierIsBuiltFromTheCommittedVerificationKey(t *testing.T) {
 		}
 		delete(got, field)
 	}
-	if len(got) != 14+2*17 {
-		t.Fatalf("%d verifier constants, want %d", len(got), 14+2*17)
+	if len(got) != 14+2*22 {
+		t.Fatalf("%d verifier constants, want %d", len(got), 14+2*22)
 	}
 	if !reflect.DeepEqual(got, want) {
 		for k, v := range want {

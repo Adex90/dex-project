@@ -222,17 +222,21 @@ contract DarkPoolRegressionTest is SecurityBase {
     }
 
     /// Residual, by design: if the state moved AGAINST the batch (a large withdrawal shrank the pool), the users' payouts
-    /// are more generous than the current curve allows, and the K check against the CURRENT state still rejects it.
+    /// are more generous than the current curve allows. The LPs' part of the fee (4 bps) absorbs that for a small batch;
+    /// beyond it, the K check against the CURRENT state still rejects the batch.
     function test_H5_adverseStateChangeStillFailsTheCurrentKCheck() public {
         DarkPool p = _pool(t0, t1, 1_000_000e18, 2_000_000e18);
         uint256 sh = _addLiq(p, lp, 100_000e18, 200_000e18);
         oracle.set(p.spotPrice());
         _intent(p, victim, true, 10e18);
-        DarkPool.Batch memory b = _oneIntentBatch(p, true, 10e18, _quoteSell0(p, 10e18));
+        _intent(p, victim, true, 50_000e18);
+        DarkPool.Batch memory small = _oneIntentBatch(p, true, 10e18, _quoteSell0(p, 10e18));
+        DarkPool.Batch memory large = _oneIntentBatch(p, true, 50_000e18, _quoteSell0(p, 50_000e18));
         vm.prank(lp);
         p.removeLiquidity(sh / 2, lp);
         vm.expectRevert(DarkPool.InvariantBroken.selector);
-        p.settleBatch(b);
+        p.settleBatch(large);
+        p.settleBatch(small);
     }
 
     function test_H5_staleOrUnknownStateIsRejected() public {

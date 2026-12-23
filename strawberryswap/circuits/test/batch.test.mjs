@@ -2,7 +2,7 @@
 import * as snarkjs from "snarkjs";
 import { init, Tree, stringify, FIELD, rand } from "./lib.mjs";
 import { keccak256, toBytes } from "viem";
-import { intentNote, buildBatchInput, clear, WAD, BATCH_PUBKEY } from "./batch.lib.mjs";
+import { intentNote, buildBatchInput, clear, withinSlip, WAD, BPS, FEE_BPS } from "./batch.lib.mjs";
 
 const N = Number(process.env.BATCH_N ?? 4);
 const WASM = process.env.BATCH_WASM ?? `build/batch_swap_n${N}/main_n${N}_js/main_n${N}.wasm`;
@@ -33,7 +33,8 @@ const sell1b = mk({ dir: 1, value: 40n * E });
 const expired = mk({ dir: 0, value: 77n * E, deadline: PAST });           // refundable
 const tooTight = mk({ dir: 0, value: 100n * E, minOut: 250n * E });       // wants 250 token1 for 100 token0 (price 2.5): infeasible
 const item = (n, mode = "swap") => ({ mode, note: n, index: n.index });
-const B = (items, o = {}) => buildBatchInput(h, tree, items, { X, Y, tNow: NOW, N, ...o });
+// The floor is 1 here, so that a case about one swap fails for its own reason; the floor has its cases further down.
+const B = (items, o = {}) => buildBatchInput(h, tree, items, { X, Y, tNow: NOW, N, minSwaps: 1n, ...o });
 
 console.log("positive");
 await accepts("one swap, one direction", B([item(sell0a)]));
@@ -43,7 +44,7 @@ await accepts("swap + refund of an expired intent", B([item(sell0a), item(expire
 await accepts("refund only: nets are zero, price untouched", B([item(expired, "refund")]));
 await accepts("empty batch (all padding)", B([]));
 { const c = clear(X, Y, [sell0a, sell1a].map((n) => ({ dir: n.dir, value: n.value })));
-  console.log(`       example: clearing price ${Number(c.pLo) / 1e18}, user payouts ${c.out.map((x) => Number(x.o / (E / 1000n)) / 1000)}, net in0/out1 = ${c.netIn0}/${c.netOut1}`); }
+  console.log(`       example: clearing price ${Number(c.pLo) / 1e18}, user payouts ${c.out.map((x) => Number(x.net / (E / 1000n)) / 1000)}, net in0/out1 = ${c.netIn0}/${c.netOut1}, fee ${c.feeOut1}`); }
 
 console.log("negative");
 { const g = B([item(sell0a)]); g.outValue[0] = BigInt(g.outValue[0]) + 1n;     await rejects("payout inflated by 1 wei", g); }
@@ -94,6 +95,69 @@ await rejects("clearing price understated by 10^6 (a larger, profitable skew)", 
   const g = B([item(sell0a), item(sell1a)]); g.isSwap[1] = 0n; g.nullifier[1] = 0n; g.commitment[1] = 0n;
   await rejects("consistently dropped intent but original net flow kept", g); }
 
+console.log("v2: the floor [M-6]");
+const two = [item(sell0a), item(sell1a)];
+await accepts("two swaps with a floor of 2", B(two, { minSwaps: 2n }));
+await accepts("refund only, whatever the floor", B([item(expired, "refund")], { minSwaps: 2n }));
+await rejects("one swap with a floor of 2", B([item(sell0a)], { minSwaps: 2n }));
+await rejects("one swap and one refund with a floor of 2", B([item(sell0a), item(expired, "refund")], { minSwaps: 2n }));
+await rejects("two swaps with a floor of 3", B(two, { minSwaps: 3n }));
+{ const g = B(two); g.P = 0n;                                                  await rejects("swaps without the oracle's price", g); }
+{ const g = B([item(expired, "refund")]); g.P = WAD;                           await rejects("a price in a batch without swaps", g); }
+
+console.log("v2: the bound against the oracle [P-9]");
+{ // the exact bound of each side: at it, accepted; with the oracle one step further, rejected
+  const slip = 100n;
+  const s0 = mk({ dir: 0, value: 1_000n * E, maxSlipBps: slip }), s1 = mk({ dir: 1, value: 800n * E, maxSlipBps: slip });
+  const c = clear(X, Y, [s0, s1]);
+  const p0 = (c.out[0].net * WAD * BPS) / (s0.value * (BPS - slip));             // highest price token0's seller accepts
+  const q = s1.value * WAD * (BPS - slip), d = c.out[1].net * BPS, p1 = (q + d - 1n) / d; // lowest for token1's
+  if (!withinSlip(s0, c.out[0].net, p0) || withinSlip(s0, c.out[0].net, p0 + 1n) || !withinSlip(s1, c.out[1].net, p1) || withinSlip(s1, c.out[1].net, p1 - 1n)) throw new Error("bad test bounds");
+  await accepts("token0 seller exactly at the bound", B([item(s0), item(s1)], { P: p0 }));
+  await rejects("token0 seller 1e-18 past the bound", B([item(s0), item(s1)], { P: p0 + 1n }));
+  await accepts("token1 seller exactly at the bound", B([item(s0), item(s1)], { P: p1 }));
+  await rejects("token1 seller 1e-18 past the bound", B([item(s0), item(s1)], { P: p1 - 1n })); }
+{ const g = B(two); g.maxSlipBps[0] = 9_999n;                                  await rejects("the bound changed after the user committed", g); }
+{ const n = mk({ dir: 0, value: 10n * E, maxSlipBps: 10_001n });               await rejects("a swap with a bound over 100 %", B([item(n)])); }
+{ const n = mk({ dir: 0, value: 10n * E, maxSlipBps: 10_001n, deadline: PAST }); await accepts("its refund: funds never depend on the bound", B([item(n, "refund")])); }
+{ const n = mk({ dir: 0, value: 10n * E, maxSlipBps: 0n, deadline: PAST });    await accepts("refund of an order whose bound no price would meet", B([item(n, "refund")])); }
+{ // a wallet's mistake may make an order impossible to fill, never impossible to refund
+  const wild = { dir: 1, value: 10n * E, minOut: (1n << 200n) + 7n, maxSlipBps: (1n << 220n) + 3n };
+  await accepts("refund of an order with both bounds out of range", B([item(mk({ ...wild, deadline: PAST }), "refund")]));
+  await rejects("such an order as a swap", B([item(mk(wild))])); }
+
+console.log("v2: the fee");
+{ const c = clear(X, Y, [sell0a]);
+  const at = (minOut) => { const n = mk({ dir: 0, value: 1_000n * E, minOut }); return B([item(n)]); };
+  await accepts("minOut equal to what is paid after the fee", at(c.out[0].net));
+  await rejects("minOut equal to the payout before the fee", at(c.out[0].o)); }
+await accepts("both sellers of one side share the fee", B([item(sell0a), item(sell0b), item(sell1b)]));
+await accepts("net flow the other way: the fee is in token0", B([item(sell1a), item(sell1b)]));
+// Every way to misstate the fee and the net flows, on both sides: k is the asset the pool pays net, and the fee's.
+for (const [k, pair] of [[1, [sell0a, sell0b]], [0, [sell1a, sell1b]]]) {
+  const items = pair.map((n) => item(n)), on = `(fee in token${k})`, out = `netOut${k}`, fee = `feeOut${k}`;
+  await rejects(`1 wei more taken from one user, remainder fixed up ${on}`, B(items, { adv: { overcharge: 0 } }));
+  { // a pair whose fee's remainder leaves room, in its 14 bits, for the two cases that fix it up
+    let few;
+    for (let v = 1n; !few; v++) { const c = clear(X, Y, [{ dir: 1 - k, value: 1_000n * E + v }, { dir: 1 - k, value: 250n * E }]); if (c[`F${k}rem`] < 6_000n) few = [mk({ dir: 1 - k, value: 1_000n * E + v }), mk({ dir: 1 - k, value: 250n * E })].map((n) => item(n)); }
+    await accepts(`that pair as it is ${on}`, B(few));
+    await rejects(`a fee short by 1 wei, remainder fixed up ${on}`, B(few, { adv: { feeDelta: 1n } }));
+    const g = B(few); g[`netIn${k}`] += 1n; g[out] += 1n; g[`F${k}rem`] += FEE_BPS;
+    await rejects(`net flow both ways, everything else consistent ${on}`, g); }
+  { const g = B(items); g[`netIn${1 - k}`] += 1n;                              await rejects(`net inflow overstated ${on}`, g); }
+  { const g = B(items); g.feeBps = 0n;                                         await rejects(`a rate other than the contract's ${on}`, g); }
+  { const g = B(items, { feeBps: 0n }); g.feeBps = FEE_BPS;                    await rejects(`no fee at all, as in v1 ${on}`, g); }
+  { const g = B(items); g[fee] += 1n;                                          await rejects(`the published fee overstated ${on}`, g); }
+  { const g = B(items); g[fee] -= 1n; g[out] += 1n;                            await rejects(`the fee understated, the difference paid out ${on}`, g); }
+  { // 1 wei of fee moved from one user to the other: the total is right, the shares are not
+    const g = B(items);
+    g.fee[0] += 1n; g.fee[1] -= 1n;
+    pair.forEach((n, i) => { g.commitment[i] = h(BigInt(k), g.outValue[i] - g.fee[i], n.destPubKey, n.destBlinding); });
+    await rejects(`1 wei of fee moved from one user to another ${on}`, g); }
+}
+{ const g = B([item(sell0a), item(expired, "refund")]); g.fee[1] = 1n;         await rejects("a fee on a refund", g); }
+{ const g = B([item(sell0a)]); g.fee[3] = 1n; g.outValue[3] = 1n;              await rejects("a fee on an empty slot", g); }
+
 // ---- property test (pure BigInt, no circuit): K never decreases at the clearing price, for ANY batch
 let kChecked = 0;
 for (let t = 0; t < 20000; t++) {
@@ -101,11 +165,18 @@ for (let t = 0; t < 20000; t++) {
   const x = r() + 1_000_000n, y = r() + 1_000_000n;
   const swaps = Array.from({ length: 1 + Math.floor(Math.random() * 16) }, () => ({ dir: Math.random() < 0.5 ? 0 : 1, value: (r() % (x / 4n + 1n)) + 1n }));
   const c = clear(x, y, swaps);
-  const x2 = x + c.A0 - c.O0, y2 = y + c.A1 - c.O1;
-  if (x2 * y2 < x * y) { fail++; console.log("  FAIL K decreased", { x, y, swaps }); break; }
+  const cut0 = c.feeOut0 / 5n, cut1 = c.feeOut1 / 5n;                 // the Treasury's 20 % leaves the pool
+  const x2 = x + c.netIn0 - c.netOut0 - cut0, y2 = y + c.netIn1 - c.netOut1 - cut1;
+  const Z0 = c.netOut0 + c.feeOut0, Z1 = c.netOut1 + c.feeOut1, n = BigInt(swaps.length);
+  const bad = x2 * y2 < x * y ? "K decreased"
+    : c.netOut0 < 0n || c.netOut1 < 0n || c.out.some((o) => o.net < 0n) ? "a fee larger than what it is taken from"
+    : [[Z0, c.feeOut0], [Z1, c.feeOut1]].some(([Z, f]) => f < (FEE_BPS * Z) / BPS || f >= (FEE_BPS * Z) / BPS + n + 1n) ? "fee out of [F, F + N)"
+    : c.feeOut0 > 0n && c.feeOut1 > 0n ? "a fee in both assets"
+    : swaps.some((s, i) => s.dir === 1 ? Z0 === 0n && c.out[i].fee > 0n : Z1 === 0n && c.out[i].fee > 0n) ? "a fee without net flow" : "";
+  if (bad) { fail++; console.log("  FAIL", bad, { x, y, swaps }); break; }
   kChecked++;
 }
-pass++; console.log(`  ok   K' >= K at the clearing price for ${kChecked} random batches (pure BigInt property test)`);
+pass++; console.log(`  ok   K' >= K after the Treasury's share, and the fee's bounds, for ${kChecked} random batches (pure BigInt property test)`);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

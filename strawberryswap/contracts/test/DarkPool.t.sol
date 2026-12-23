@@ -27,8 +27,11 @@ contract DarkPoolTest is DarkPoolBase {
     }
 
     // ================================================================== axioms
-    function test_retailFeeIsZeroByConstruction() public view {
-        assertEq(pool.RETAIL_FEE_BPS(), 0);
+    function test_theFeeAndTheBoundsAreConstants() public view {
+        assertEq(pool.FEE_BPS(), 5);
+        assertEq(pool.TREASURY_FEE_SHARE_BPS(), 2_000);
+        assertEq(pool.MIN_SWAPS(), 2);
+        assertEq(pool.ORACLE_MARGIN_BPS(), 10);
         assertEq(pool.EXTRACTION_BPS(), 8_000);
     }
 
@@ -55,15 +58,28 @@ contract DarkPoolTest is DarkPoolBase {
         assertLe(out * (rin + amountIn), rout * amountIn);
     }
 
+    /// The quote is of an order that nothing offsets: the curve's output less the fee, rounded in the user's favour.
+    function testFuzz_quoteIsTheCurveLessTheFee(uint256 r0, uint256 r1, uint256 amountIn, bool zeroForOne) public {
+        _seed(r0, r1);
+        amountIn = bound(amountIn, 1, pool.MAX_RESERVE());
+        uint256 gross = _curve(amountIn, zeroForOne);
+        uint256 fee = gross - pool.getAmountOut(amountIn, zeroForOne);
+        assertLe(fee * 10_000, gross * 5);
+        assertGt((fee + 1) * 10_000, gross * 5);
+    }
+
     // ================================================================== 2. batch settlement
-    /// Any aggregate flow the aggregator proposes: it is accepted iff K' ≥ K. Never otherwise.
+    /// Any aggregate flow the aggregator proposes, with any fee: it is accepted iff, once the Treasury's share has left,
+    /// K' ≥ K and the pool's value at the oracle has not fallen. Never otherwise.
     function testFuzz_settleBatchEnforcesKMonotonicity(
         uint256 r0,
         uint256 r1,
         uint256 in0,
         uint256 in1,
         uint256 out0,
-        uint256 out1
+        uint256 out1,
+        uint256 fee0,
+        uint256 fee1
     ) public {
         _seed(r0, r1);
         in0 = bound(in0, 0, 1e30);
@@ -76,25 +92,33 @@ contract DarkPoolTest is DarkPoolBase {
         uint256 kBefore = _k();
         uint256 n0 = uint256(pool.reserve0()) + in0 - out0;
         uint256 n1 = uint256(pool.reserve1()) + in1 - out1;
+        fee0 = bound(fee0, 0, n0);
+        fee1 = bound(fee1, 0, n1);
+        (n0, n1) = (n0 - fee0 / 5, n1 - fee1 / 5);
         bool kOk = (n0 + pool.virtual0()) * (n1 + pool.virtual1()) >= kBefore;
         DarkPool.Batch memory b = _batch(in0, in1, out0, out1);
         uint256 P = oracle.price(); // what _batch set: the spot, rounded in the batch's favour
-        kOk = kOk && in0 * P + in1 * WAD >= out0 * P + out1 * WAD; // [audit C-1]: value at the oracle may not fall
+        (b.P, b.feeOut0, b.feeOut1) = (P, fee0, fee1);
+        // [audit C-1]: value at the oracle may not fall
+        kOk = kOk && in0 * P + in1 * WAD >= (out0 + fee0 / 5) * P + (out1 + fee1 / 5) * WAD;
 
         try pool.settleBatch(b) {
             assertTrue(kOk, "accepted a batch that lowers K");
             assertGe(_k(), kBefore, "K decreased after an accepted batch");
+            assertEq(token0.balanceOf(address(treasury)), fee0 / 5, "the Treasury's share, token0");
+            assertEq(token1.balanceOf(address(treasury)), fee1 / 5, "the Treasury's share, token1");
         } catch {
             // may revert for other reasons (ReserveOverflow) but MUST revert if K would fall
             assertTrue(!kOk || n0 > pool.MAX_RESERVE() || n1 > pool.MAX_RESERVE());
         }
     }
 
-    /// Swaps executed exactly at the quote keep K non-decreasing; one wei more than the quote is rejected.
+    /// What the contract enforces whatever the proof says: the curve's exact output is accepted, with the fee withheld,
+    /// and K does not fall; one wei more than the curve's output is rejected.
     function testFuzz_swapAtQuoteOkOneWeiMoreRejected(uint256 r0, uint256 r1, uint256 amountIn, bool zeroForOne) public {
         _seed(r0, r1);
         amountIn = bound(amountIn, 1e3, 1e27);
-        uint256 out = pool.getAmountOut(amountIn, zeroForOne);
+        uint256 out = _curve(amountIn, zeroForOne);
         vm.assume(out > 0 && out + 1 < (zeroForOne ? pool.reserve1() : pool.reserve0()));
         _custody(zeroForOne ? 0 : 1, amountIn);
         uint256 kBefore = _k();
@@ -109,7 +133,8 @@ contract DarkPoolTest is DarkPoolBase {
             assertGe(_k(), kBefore);
             return;
         }
-        DarkPool.Batch memory fair = zeroForOne ? _batch(amountIn, 0, 0, out) : _batch(0, amountIn, out, 0);
+        DarkPool.Batch memory fair = _charged(amountIn, zeroForOne, out);
+        assertEq(fair.out0 + fair.out1, pool.getAmountOut(amountIn, zeroForOne), "what the pool quotes");
         pool.settleBatch(fair);
         assertGe(_k(), kBefore);
     }
@@ -124,9 +149,10 @@ contract DarkPoolTest is DarkPoolBase {
         _custody(b, 0 + 1); // ensure custody exists for both assets
 
         uint256 got = pool.getAmountOut(amount, zeroForOne);
+        uint256 gross = _curve(amount, zeroForOne);
         // the curve quotes against EFFECTIVE reserves; settlement can only pay out REAL reserves
-        vm.assume(got > 0 && got < (zeroForOne ? pool.reserve1() : pool.reserve0()));
-        pool.settleBatch(zeroForOne ? _batch(amount, 0, 0, got) : _batch(0, amount, got, 0));
+        vm.assume(got > 0 && gross < (zeroForOne ? pool.reserve1() : pool.reserve0()));
+        pool.settleBatch(_charged(amount, zeroForOne, gross));
         _custody(b, got);
         uint256 back = pool.getAmountOut(got, !zeroForOne);
         assertLe(back, amount, "round trip created value");
@@ -143,9 +169,9 @@ contract DarkPoolTest is DarkPoolBase {
         for (uint256 i; i < 20; ++i) {
             uint256 amt = bound(uint256(keccak256(abi.encode(seed, i))), 1, holding);
             uint256 out1 = pool.getAmountOut(amt, true);
-            pool.settleBatch(_batch(amt, 0, 0, out1));
+            pool.settleBatch(_charged(amt, true, _curve(amt, true)));
             uint256 out0 = pool.getAmountOut(out1, false);
-            pool.settleBatch(_batch(0, out1, out0, 0));
+            pool.settleBatch(_charged(out1, false, _curve(out1, false)));
             holding = holding - amt + out0;
             assertLe(holding, start, "holdings grew through rounding");
         }
@@ -347,7 +373,8 @@ contract DarkPoolTest is DarkPoolBase {
         pool.settleBatch(b);
     }
 
-    // ---- batch circuit interface: [root, tNow, X, Y, in0, in1, out0, out1, nullifiers(N), commitments(N)]
+    // ---- batch circuit interface: [root, tNow, X, Y, in0, in1, out0, out1, P, FEE_BPS, feeOut0, feeOut1, MIN_SWAPS,
+    //      nullifiers(N), commitments(N)]
     function test_batchPublicInputLayoutMatchesTheCircuit() public {
         _addLiquidity(lp, 1e24, 2e24);
         _custody(0, 1e21);
@@ -372,6 +399,7 @@ contract DarkPoolTest is DarkPoolBase {
         vm.stopPrank();
 
         DarkPool.Batch memory b = _batch(1e20, 0, 0, 7);
+        b.feeOut1 = 9;
         b.root = p.currentRoot();
         (b.X, b.Y) = p.effectiveReserves();
         b.nullifiers = new bytes32[](2);
@@ -379,16 +407,18 @@ contract DarkPoolTest is DarkPoolBase {
         b.encryptedNotes = new bytes[](2);
         (b.nullifiers[0], b.nullifiers[1]) = (bytes32(uint256(11)), bytes32(uint256(12)));
         (b.commitments[0], b.commitments[1]) = (bytes32(uint256(21)), bytes32(uint256(22)));
-        uint256[] memory e = new uint256[](16); // 8 + 2*4
+        uint256[] memory e = new uint256[](21); // 13 + 2*4
         e[0] = uint256(b.root); e[1] = b.tNow; e[2] = 1e24 + V0; e[3] = 2e24 + V1;
         e[4] = 1e20; e[5] = 0; e[6] = 0; e[7] = 7;
-        e[8] = 11; e[9] = 12; /* e[10], e[11] = 0 padding */ e[12] = 21; e[13] = 22; /* e[14], e[15] = 0 */
+        e[8] = b.P; e[9] = 5; e[10] = 0; e[11] = 9; e[12] = 2;
+        e[13] = 11; e[14] = 12; /* e[15], e[16] = 0 padding */ e[17] = 21; e[18] = 22; /* e[19], e[20] = 0 */
         ev.expect(e);
         p.settleBatch(b); // reverts InvalidProof if ANY public input differs from the circuit's order
 
         e[2] += 1; // pool state differs by 1 wei => proof built for another state must fail
         ev.expect(e);
         DarkPool.Batch memory b2 = _batch(1e20, 0, 0, 7);
+        b2.feeOut1 = 9;
         b2.root = p.currentRoot();
         (b2.X, b2.Y) = p.effectiveReserves();
         vm.expectRevert(NoteTree.InvalidProof.selector);

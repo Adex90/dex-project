@@ -4,12 +4,24 @@
  *
  *     in0·P + in1·1e18  <  out0·P + out1·1e18
  *
- * A swap alone in a batch has `in` = what it sells and `out` = its curve quote of the other asset, so it trips the guard
- * exactly when it pays out more value than it takes in at P: when it is priced better for the trader than the oracle.
+ * (`out` with the Treasury's part of the fee, which leaves the pool too.) A swap that nothing offsets has `in` = what it
+ * sells and `out` = its curve quote of the other asset, so it trips the guard when it takes out more value than it brings
+ * in at P: when it is priced better for the trader than the oracle, or nearly so.
  * The Automator then leaves it out of every batch it would break, and an intent still unsettled at its deadline is
  * refunded. Other swaps in the same batch net against it, so this is the estimate for the swap on its own.
  */
 const WAD = 10n ** 18n;
+const BPS = 10_000n;
+
+/** DarkPool's constants for a batch. A pool from before batch v2 has none of them: it takes orders this build cannot make. */
+export interface BatchRules {
+  /** Fee on what a batch takes out of the pool net. Orders that offset each other pay nothing. */
+  feeBps: bigint;
+  /** The Treasury's part of that fee; the rest stays in the reserves. */
+  treasuryShareBps: bigint;
+  /** Fewest orders in a batch. */
+  minSwaps: number;
+}
 
 export interface OracleCheck {
   /** The estimated execution price, token1 per token0, 1e18-scaled: what the trader gets, or pays, per token0. */
@@ -18,27 +30,55 @@ export interface OracleCheck {
   edgeBps: number;
   /** Exactly how the two values compare: 1 = paid above the oracle, -1 = below it, 0 = level. */
   sign: -1 | 0 | 1;
-  /** settleBatch would revert ValueLeak on this swap alone (the strict inequality above, in integers, as on-chain). */
+  /** settleBatch would revert ValueLeak if nothing offset this swap (the strict inequality above, in integers, as on-chain). */
   leaks: boolean;
 }
 
 /**
  * `dir` 0 sells token0 for token1, 1 sells token1 for token0. Amounts in base units of the two 18-decimal tokens, the
- * price as latestVerifiedPrice() returns it. Undefined when there is nothing to compare.
+ * price as latestVerifiedPrice() returns it. `amountOut` is what the trader is paid, after the fee; `rules` adds what goes
+ * to the Treasury. Undefined when there is nothing to compare.
  */
-export function compareToOracle(dir: 0 | 1, amountIn: bigint, amountOut: bigint, oraclePrice: bigint): OracleCheck | undefined {
+export function compareToOracle(dir: 0 | 1, amountIn: bigint, amountOut: bigint, oraclePrice: bigint, rules?: BatchRules): OracleCheck | undefined {
   if (amountIn <= 0n || amountOut <= 0n || oraclePrice <= 0n) return undefined;
   // Both sides valued in token1 at the oracle price, scaled by 1e18: the two sides of the on-chain inequality.
   const given = dir === 0 ? amountIn * oraclePrice : amountIn * WAD;
   const received = dir === 0 ? amountOut * WAD : amountOut * oraclePrice;
   const sign = received > given ? 1 : received < given ? -1 : 0;
+  const leaves = amountOut + (rules ? treasuryCut(amountOut, rules) : 0n);
   return {
     price: dir === 0 ? (amountOut * WAD) / amountIn : (amountIn * WAD) / amountOut,
     edgeBps: Number(((received - given) * 1_000_000n) / given) / 100,
     sign,
-    leaks: sign > 0,
+    leaks: (dir === 0 ? leaves * WAD : leaves * oraclePrice) > given,
   };
 }
+
+/** The Treasury's part of the fee on a swap that is paid `net` after it. */
+const treasuryCut = (net: bigint, r: BatchRules): bigint => (((net * r.feeBps) / (BPS - r.feeBps)) * r.treasuryShareBps) / BPS;
+
+/** maxSlipBps of an order whose minOut is its only bound (a limit order). */
+export const NO_ORACLE_BOUND = BPS;
+
+/**
+ * A market order's bound against the oracle ([audit P-9]): how far below the oracle's price it may be paid when it settles,
+ * in bps. It is what the order costs by itself, its price impact on the curve and the fee (from the pool's `quote` and
+ * `spot`, rounded up), and the user's slippage. The pool's distance from the oracle is left out on purpose: a pool pushed
+ * away from it makes the order wait instead of widening its bound ([audit M-4]). And where minOut is fixed when the order
+ * is made, this follows the market, so nobody can keep what a move in the order's favour is worth.
+ */
+export function oracleBound(dir: 0 | 1, amountIn: bigint, quote: bigint, spot: bigint, slippageBps: bigint): bigint {
+  const given = dir === 0 ? amountIn * spot : amountIn * WAD;
+  const received = dir === 0 ? quote * WAD : quote * spot;
+  if (given <= 0n) return NO_ORACLE_BOUND;
+  const cost = received >= given ? 0n : ((given - received) * BPS + given - 1n) / given;
+  const bound = cost + slippageBps;
+  return bound < NO_ORACLE_BOUND ? bound : NO_ORACLE_BOUND;
+}
+
+/** Whether a payout of `net` respects that bound at the oracle price, as circuits/batch_swap checks it. */
+export const withinBound = (dir: 0 | 1, amountIn: bigint, net: bigint, oraclePrice: bigint, bound: bigint): boolean =>
+  net * (dir === 0 ? WAD : oraclePrice) * BPS >= amountIn * (dir === 0 ? oraclePrice : WAD) * (BPS - bound);
 
 /** The size of an edge as a percentage: "0.48%", or "<0.01%" for a nonzero edge under a hundredth of a percent. */
 export function edgePct(c: Pick<OracleCheck, "edgeBps" | "sign">): string {

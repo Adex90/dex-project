@@ -80,4 +80,4 @@ fi
 (cd "$ROOT/bots/automator" && go test ./...)
 (cd "$ROOT/contracts" && forge build --silent)
 echo "MAINNET PREFLIGHT: OK"
-echo "Post-deploy reminder: TREASURY_ADMIN must call treasury.registerPool(pool)"
+echo "Post-deploy reminder: TREASURY_ADMIN must call treasury.registerPool(pool, token1), or (pool, 0x0) if token0 is not WETH: the gas paid back is priced with the pool's oracle"

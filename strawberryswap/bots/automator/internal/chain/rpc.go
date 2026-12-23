@@ -25,6 +25,14 @@ type PoolState struct {
 	TreeID         uint64 // NoteTree.treeId(): increments when a full tree rolls over
 }
 
+// Rules are the DarkPool constants a batch must follow. Fee and floor are public inputs of its proof.
+type Rules struct {
+	FeeBps           uint64 `json:"feeBps"`           // on the net amount a batch takes out of the pool
+	TreasuryShareBps uint64 `json:"treasuryShareBps"` // the Treasury's part of that fee, which leaves the reserves
+	MinSwaps         uint64 `json:"minSwaps"`         // a batch settles no swap or at least this many
+	OracleMarginBps  uint64 `json:"oracleMarginBps"`  // how far the proof's price may be from the oracle's when the batch settles
+}
+
 // OraclePrice is DarkPool's zk-oracle reading (token1 per token0, 1e18-scaled) and its timestamp. settleBatch
 // requires it to be fresh whenever a batch moves value, and never to lose pool value at that price.
 type OraclePrice struct {
@@ -52,6 +60,7 @@ type Head struct {
 type Chain interface {
 	Head(ctx context.Context) (Head, error)
 	Pool(ctx context.Context) (PoolState, error)
+	Rules(ctx context.Context) (Rules, error)
 	Oracle(ctx context.Context) (OraclePrice, error)
 	Leaves(ctx context.Context, from, to uint64) ([]Leaf, error)
 	Spent(ctx context.Context, nullifier *big.Int) (bool, error)
@@ -190,6 +199,25 @@ func (c *RPC) Pool(ctx context.Context) (PoolState, error) {
 	}
 	p.NextLeaf, p.BatchSize, p.TreeID = nl.Uint64(), bs.Uint64(), tid.Uint64()
 	return p, nil
+}
+
+// Rules reads the pool's constants. A pool of batch v1 has none of them: its proofs take other public inputs.
+func (c *RPC) Rules(ctx context.Context) (Rules, error) {
+	var r Rules
+	for _, f := range []struct {
+		sig string
+		dst *uint64
+	}{{"FEE_BPS()", &r.FeeBps}, {"TREASURY_FEE_SHARE_BPS()", &r.TreasuryShareBps}, {"MIN_SWAPS()", &r.MinSwaps}, {"ORACLE_MARGIN_BPS()", &r.OracleMarginBps}} {
+		v, err := c.callUint(ctx, f.sig)
+		if err != nil {
+			return r, fmt.Errorf("%w: the pool must be of batch v2", err)
+		}
+		if !v.IsUint64() || v.Uint64() > 10_000 {
+			return r, fmt.Errorf("%s out of range", f.sig)
+		}
+		*f.dst = v.Uint64()
+	}
+	return r, nil
 }
 
 // Oracle reads DarkPool.oracle().latestVerifiedPrice().

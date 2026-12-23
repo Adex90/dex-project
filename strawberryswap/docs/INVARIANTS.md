@@ -47,7 +47,8 @@ claims could not be paid, though nothing could be minted. `frontend/scripts/fair
 
 **Proof for the quote.** Let `x, y` be effective reserves, `d` the amount in, and
 `out = ⌊ y·d / (x+d) ⌋` (integer division = floor). Then `out <= y·d/(x+d)`, so
-`y − out >= y − y·d/(x+d) = x·y/(x+d)`, hence `(x+d)(y−out) >= x·y`. ∎
+`y − out >= y − y·d/(x+d) = x·y/(x+d)`, hence `(x+d)(y−out) >= x·y`. The quote then takes the fee off `out`, so less
+leaves. ∎
 Rounding is therefore always in the pool's favour; the trader's fractional remainder stays in the pool.
 
 **For `settleBatch` / `flashRebalance`.** The contract does not trust the proposed amounts: it recomputes
@@ -68,12 +69,12 @@ liquidity a price-manipulation tool (Phase-8 audit C-2).
 ## I5 — no value leaves the pool through a batch  (DarkPool.settleBatch)
 
 > For every accepted batch with non-zero flows, at the fresh oracle price `P`:
-> `in0·P + in1·WAD >= out0·P + out1·WAD`.
+> `in0·P + in1·WAD >= (out0 + cut0)·P + (out1 + cut1)·WAD`, where `cut` is the Treasury's fifth of the fee.
 
 Moving the pool toward the oracle lowers `V_P = x·P + y` (on the curve `xy = K`, `V_P` is convex with its minimum at
 spot = `P`), so every arbitrage batch is rejected and arbitrage must use `flashRebalance`, which pays the Treasury.
 Conversely, when spot = `P` every curve trade has `ΔV_P >= 0` (the tangent of slope `−P` lies below the convex curve),
-so retail is not blocked. Refund-only batches move no value and never read the oracle. Tested:
+so retail is not blocked, and the 80 % of the fee that stays adds to it. Refund-only batches move no value and never read the oracle. Tested:
 `test_C1_batchArbitrageTowardTheOracleReverts`, `test_C1_retailTradeAtTheOraclePriceSettles`, the K-monotonicity
 fuzzer (accepted ⇔ `K' >= K ∧ I5`) and, with real proofs, `test_C1_real_*`. Residual (documented): a move the oracle has
 not seen yet can still be traded with, inside `MAX_ORACLE_AGE`.
@@ -83,9 +84,13 @@ not seen yet can still be traded with, inside `MAX_ORACLE_AGE`.
 | Property | Mechanism | Test |
 |---|---|---|
 | Treasury receives exactly 80 % of the harvest, PULLED by each pool from the initiator | `flashRebalance` I3b | `invariant_treasuryAlwaysPaid`, `test_flashRebalance_poolPullsExactlyTheCut`, `test_H1_nestedRebalancesEachPayTheirFullCut` |
+| The fee on net flow: 80 % to the reserves, 20 % to the Treasury, to the wei | `_applyFlows`, `_payFeeShare` | `testFuzz_theFeeIsSplitBetweenTheReservesAndTheTreasury`, `invariant_treasuryAlwaysPaid` |
+| No batch with a lone swap; no swap without a fresh oracle price; no flow without a swap | the circuit's floor, `P`, `_batchPrice` | `circuits/test/batch.test.mjs` (floor), `test_swapsNeedAFreshOracle`, `test_withoutAPriceNothingMoves` |
+| The price in a proof is the oracle's within 10 bps | `_batchPrice` | `testFuzz_thePriceInTheProofIsTheOraclesWithinTheMargin`, `test_theMarginIsExact` |
+| Relayers are paid at most what they spent, within the limits, and a failing Treasury voids nothing | `Treasury.reimburseRelayer`, `try/catch` | `Treasury.t.sol`, `test_aBrokenTreasuryNeverVoidsABatch`; with receipts, `e2e/run.mjs` |
 | Rebalance must move toward the oracle | I3a | `test_flashRebalance_movingAwayFromOracleReverts` |
 | Pool fully backed (balance ≥ reserve + custody) | `_checkBalances` | `invariant_poolIsFullyBacked` |
-| A greedy batch (1 wei beyond the curve) is never accepted | I-K | `invariant_greedyBatchNeverAccepted` |
+| A greedy batch (1 wei more than K allows) is never accepted | I-K | `invariant_greedyBatchNeverAccepted` |
 | Proofs bound to caller / recipient / amount / asset / ciphertext, and relayed ones to relayer, fee, pool and chain | `extDataHash` | `JoinSplitIntegrationTest.test_*Bound*`, `test_directAndRelayedWithdrawalsAreNotInterchangeable`, `test_tamperedContentsRejected` (real proofs, on `DarkPool`) |
 | A forged proof cannot be replayed | nullifier set | `test_replayedProofReverts` |
 | A proof in flight survives 1023 later transactions | one root per transaction, `ROOT_HISTORY = 1024` | `test_H2_rootWindowIsExactly1024Transactions` |
@@ -109,14 +114,17 @@ than was sent.
 
 ## I-BATCH  (DarkPool.settleBatch + circuits/batch_swap)
 
-> For a batch accepted by the verifier, every user receives ⌊value·price⌋ ≥ minOut at the single curve price
-> `pLo = ⌊WAD·(Y+A1)/(X+A0)⌋` (`pHi = pLo+1` for token1 sellers); the public net flow equals gross-in − gross-out; and
-> `K' >= K`. Proof of the last claim and the full threat table: `docs/BATCH_SETTLEMENT.md` §2, §4. The contract still
+> For a batch accepted by the verifier, every user receives ⌊value·price⌋ less their share of the fee on the net flow, at
+> least their `minOut` and at most `maxSlipBps` below the oracle price `P`, at the single curve price
+> `pLo = ⌊WAD·(Y+A1)/(X+A0)⌋` (`pHi = pLo+1` for token1 sellers); there is no swap or at least two; the public net flow and
+> fee equal gross-in − gross-out; and `K' >= K`. Proof of the last claim and the full threat table: `docs/BATCH_SETTLEMENT.md` §2, §4. The contract still
 > re-checks `K' >= K` and full backing independently, so these hold even if the circuit were unsound.
 
-Circuit mutation testing (`circuits/scripts/mutate-batch.sh`, 9 mutations) initially left two survivors — the two
-remainder bounds — because no test tried an attacker who shifts the remainder to keep every equation consistent;
-those attacks are now in `circuits/test/batch.test.mjs`, and all 9 mutations are killed.
+Circuit mutation testing (`circuits/scripts/mutate-batch.sh`, 31 mutations) keeps finding gaps in the tests rather than in
+the circuit. In v1 it left two survivors, the two remainder bounds, because no test tried an attacker who shifts the
+remainder to keep every equation consistent. In v2 it first left seven: attacks tried on one asset only, or that broke an
+equation a real attacker would have fixed up too. Those attacks are now in `circuits/test/batch.test.mjs`, on both assets,
+and all 31 mutations are killed.
 
 ## Findings made while testing (kept, not hidden)
 
@@ -135,7 +143,7 @@ those attacks are now in `circuits/test/batch.test.mjs`, and all 9 mutations are
    `wasm`/`zkey` paths no longer resolved. Found by the end-to-end fixture run, not by a unit test — hence the E2E.
 6. **IPv6 scrubbing gap (fixed).** A regex cannot recognise compressed IPv6 (`2001:db8::1`); the log scrubber now
    validates candidate tokens with `net.ParseIP`, without redacting times (`12:30:45`) or MAC addresses.
-7. **Settlement gas is dominated by Merkle insertions, not the proof** (≈2.66M of 2.96M at N=4; verification 297k).
+7. **Settlement gas is dominated by Merkle insertions, not the proof** (≈2.6M of 3.13M at N=4; verification 331k).
 8. **Phase-8 adversarial audit** (`docs/AUDIT_PHASE8.md`): every confirmed exploit is now a regression test
    (`test/security/`, `SovereignBank.t.sol`, `OptionsMarket.t.sol`, circuit suites) that passes only while the attack
    stays blocked.

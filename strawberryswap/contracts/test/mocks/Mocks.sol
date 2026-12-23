@@ -116,6 +116,29 @@ contract MockTreasury is ITreasury {
     function recordExtraction(address, uint256 amount, address) external {
         recorded += amount;
     }
+
+    mapping(address => uint256) public fees;
+
+    function recordFee(address token, uint256 amount) external {
+        fees[token] += amount;
+    }
+
+    bool public broken; // reimburseRelayer reverts
+    uint256 public asked; // calls that did not revert
+    address public lastRelayer;
+    uint256 public lastGas;
+    uint256 public lastPrice;
+
+    function breakPayments(bool b) external {
+        broken = b;
+    }
+
+    function reimburseRelayer(address relayer, uint256 gasUsed, uint256, uint256 ethPrice) external returns (uint256) {
+        require(!broken, "broken");
+        (lastRelayer, lastGas, lastPrice) = (relayer, gasUsed, ethPrice);
+        ++asked;
+        return 0;
+    }
 }
 
 /// @dev Searcher stand-in: in the callback it sends fixed amounts back to the pool / Treasury from its own balance.

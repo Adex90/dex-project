@@ -91,12 +91,13 @@ sudo -u automator curl -m 5 https://example.com                          # → f
 ## What this does NOT protect (read this)
 * A user's **own ISP** can see that they use Tor (use bridges if that matters).
 * A **global passive adversary** correlating timing between a user's Tor traffic and on-chain batches could narrow an
-  anonymity set: keep `intervalSeconds`/`jitterSeconds` large and `minSwaps` ≥ the anonymity set you promise.
+  anonymity set: keep `intervalSeconds`/`jitterSeconds` large and `minSwaps` ≥ the anonymity set you promise (the pool
+  itself never settles fewer than 2 swaps together).
 * The Automator **sees intent contents** (it must, to prove them). Choose an operator accordingly, or run your own.
 * The relay's key is long-lived: whoever obtains it can open the requests they recorded before. Changing it (above) limits
   how far back that goes.
-* On-chain privacy leaks by arithmetic exist regardless of the network layer: the NET flow per asset is public, and a
-  batch with one real swap would reveal its size (hence `minSwaps`).
+* On-chain privacy leaks by arithmetic exist regardless of the network layer: the NET flow per asset is public, so
+  whoever knows the other orders of a batch can work out the last one.
 * The deposit and withdrawal edges (`depositNote`/`withdrawNote`) reveal their amounts and the calling address.
 * Operator mistakes (e.g. `devAllowDirectEgress`, `devAllowClearnetListen`) are privacy downgrades by design; they
   print a warning and exist only for local development.

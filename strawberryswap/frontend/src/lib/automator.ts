@@ -10,7 +10,7 @@ import { decodeResponse, encapsulate, encodeRequest, REQUEST_TYPE, RESPONSE_TYPE
  *  - no credentials, no referrer, no cache, no redirects, no custom headers: nothing that identifies the user beyond
  *    what the network layer itself reveals (use Tor Browser to hide that);
  *  - the body is only ever the intent OPENING — which contains no key — and is never logged;
- *  - answers are size-capped and strictly validated; a relay advertising a different batch key is refused.
+ *  - answers are size-capped and strictly validated; a relay advertising a different batch key or version is refused.
  */
 export interface Relay {
   url: string;
@@ -25,6 +25,9 @@ export interface AutomatorInfo {
 }
 
 export type AutomatorIntentState = "queued" | "inflight" | "settled" | "refunded" | "dropped";
+
+/** The batches this build makes orders for (contracts/src/dex/DarkPool.sol, bots/automator service.ProtocolVersion). */
+export const BATCH_VERSION = 2;
 
 export class NoteNotYetKnown extends Error {
   constructor() {
@@ -83,8 +86,10 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 export async function fetchInfo(relay: Relay): Promise<AutomatorInfo> {
   const { status, json } = await request(relay, "GET", "/v1/info");
   if (status !== 200 || !isRecord(json)) throw new Error(`Automator info failed (${status})`);
-  const { batchSize, minSwaps, epochSeconds, batchPubKey } = json;
+  const { version, batchSize, minSwaps, epochSeconds, batchPubKey } = json;
   if (typeof batchSize !== "number" || typeof minSwaps !== "number" || typeof epochSeconds !== "number" || typeof batchPubKey !== "string") throw new Error("Automator info malformed");
+  // Another version commits an order to other terms: it would take the note and could never settle it.
+  if (version !== BATCH_VERSION) throw new Error(`this Automator settles batches of version ${typeof version === "number" ? version : 1}, and this site makes orders for version ${BATCH_VERSION} — refusing`);
   // The batch key defines which notes are intent notes. A relay with another key would be asking us to lock funds
   // under rules this app's circuits do not implement — refuse before anything is spent.
   if (batchPubKey !== BATCH_PUBKEY.toString()) throw new Error("this Automator uses a different batch key — refusing");

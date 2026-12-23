@@ -31,6 +31,7 @@ contract BatchSwapE2ETest is Test {
     MockERC20 token1;
     address lp = address(0x1111);
     MockOracle oracle;
+    MockTreasury treasury;
 
     function setUp() public {
         MockERC20 a = new MockERC20("A");
@@ -46,8 +47,8 @@ contract BatchSwapE2ETest is Test {
 
         IZKVerifier joinSplit =
             new JoinSplitVerifierAdapter(IGroth16Verifier9(address(new JoinSplitGroth16Verifier())), 600_000);
-        // batch_swap N=4 has 8 + 2·4 = 16 public inputs
-        IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 16, 900_000);
+        // batch_swap N=4 has 13 + 2·4 = 21 public inputs
+        IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 21, 900_000);
 
         pool = new DarkPool(
             IERC20Min(address(token0)),
@@ -58,7 +59,7 @@ contract BatchSwapE2ETest is Test {
             batch,
             IPoseidonHasher(address(new PoseidonHasherAdapter(IPoseidonT3(poseidon)))),
             IZKOracle(address(oracle = new MockOracle())),
-            ITreasury(address(new MockTreasury())),
+            ITreasury(address(treasury = new MockTreasury())),
             4
         );
         vm.warp(F.T0);
@@ -114,6 +115,9 @@ contract BatchSwapE2ETest is Test {
         b.in1 = F.NET_IN1;
         b.out0 = F.NET_OUT0;
         b.out1 = F.NET_OUT1;
+        b.P = F.PRICE;
+        b.feeOut0 = F.FEE_OUT0;
+        b.feeOut1 = F.FEE_OUT1;
     }
 
     function _atSettlement() internal {
@@ -134,9 +138,11 @@ contract BatchSwapE2ETest is Test {
         pool.settleBatch(b); // any relayer
         emit log_named_uint("gas: settleBatch (4 intents, real batch_swap proof)", g - gasleft());
 
-        // aggregate economics: reserves moved by exactly the NET flow, and K did not fall
+        // aggregate economics: reserves moved by exactly the NET flow and the Treasury's fifth of the fee; K did not fall
+        assertGt(F.FEE_OUT1, 0, "this batch pays a fee in token1");
+        assertEq(token1.balanceOf(address(treasury)), F.FEE_OUT1 / 5);
         assertEq(pool.reserve0(), r0 + F.NET_IN0 - F.NET_OUT0);
-        assertEq(pool.reserve1(), r1 + F.NET_IN1 - F.NET_OUT1);
+        assertEq(pool.reserve1(), r1 + F.NET_IN1 - F.NET_OUT1 - F.FEE_OUT1 / 5);
         assertGe(pool.invariantK(), kBefore, "K decreased");
         assertEq(F.NET_IN1, 0, "this batch is net token0-in");
 
@@ -170,21 +176,22 @@ contract BatchSwapE2ETest is Test {
         _prepare();
         _atSettlement();
         DarkPool.Batch memory b = _batch();
-        uint256[] memory pub = new uint256[](16);
+        uint256[] memory pub = new uint256[](21);
         pub[0] = uint256(b.root);
         pub[1] = b.tNow;
         pub[2] = pool.reserve0() + F.V0;
         pub[3] = pool.reserve1() + F.V1;
         pub[4] = b.in0; pub[5] = b.in1; pub[6] = b.out0; pub[7] = b.out1;
+        pub[8] = b.P; pub[9] = pool.FEE_BPS(); pub[10] = b.feeOut0; pub[11] = b.feeOut1; pub[12] = pool.MIN_SWAPS();
         for (uint256 i; i < 4; ++i) {
-            pub[8 + i] = uint256(b.nullifiers[i]);
-            pub[12 + i] = uint256(b.commitments[i]);
+            pub[13 + i] = uint256(b.nullifiers[i]);
+            pub[17 + i] = uint256(b.commitments[i]);
         }
         IZKVerifier v = pool.batchVerifier();
         uint256 g = gasleft();
         assertTrue(v.verifyProof(b.proof, pub));
         uint256 verifyGas = g - gasleft();
-        emit log_named_uint("gas: batch SNARK verification (16 public inputs)", verifyGas);
+        emit log_named_uint("gas: batch SNARK verification (21 public inputs)", verifyGas);
 
         g = gasleft();
         pool.settleBatch(b);
@@ -194,7 +201,7 @@ contract BatchSwapE2ETest is Test {
         assertLt(verifyGas, 900_000, "verifier exceeds its gas cap");
     }
 
-    /// Uniform clearing price: every token0-seller got the same rate, both within the circuit's rounding.
+    /// Uniform clearing price: every token0-seller got the same rate, and gave up the same part of it for the fee.
     function test_everyUserGotTheSameUniformPrice() public pure {
         // A sells 1000 token0, C sells 250 token0 => payouts must be proportional (floor(value * pLo / 1e18))
         uint256 pLo = F.PRICE_LO;
@@ -205,8 +212,13 @@ contract BatchSwapE2ETest is Test {
             if (F.expectedActor(i) == address(0x000000000000000000000000000000000000a001)) a = F.expectedValue(i);
             if (F.expectedActor(i) == address(0x000000000000000000000000000000000000C003)) c = F.expectedValue(i);
         }
-        assertEq(a, 1000e18 * pLo / 1e18);
-        assertEq(c, 250e18 * pLo / 1e18);
+        uint256 ga = 1000e18 * pLo / 1e18;
+        uint256 gc = 250e18 * pLo / 1e18;
+        // The fee is 5 bps of what the pool pays out net: B's order the other way made the rest free.
+        uint256 fee = (F.NET_OUT1 + F.FEE_OUT1) * 5 / 10_000;
+        assertEq(a, ga - (fee * ga + ga + gc - 1) / (ga + gc));
+        assertEq(c, gc - (fee * gc + ga + gc - 1) / (ga + gc));
+        assertLt(fee * 10_000, (ga + gc) * 4, "less than 4 bps of what the sellers were paid");
     }
 
     // ------------------------------------------------------------------ attacks on the batch (real proof, mutated)
@@ -220,6 +232,43 @@ contract BatchSwapE2ETest is Test {
         b = _batch();
         b.out1 -= 1; // ... or paid out 1 wei less
         vm.expectRevert(NoteTree.InvalidProof.selector);
+        pool.settleBatch(b);
+    }
+
+    /// The fee, its asset, and the price the users' bounds were checked at are part of the proof.
+    function test_aggregatorCannotMisstateTheFeeOrThePrice() public {
+        _prepare();
+        _atSettlement();
+        DarkPool.Batch memory b = _batch();
+        b.feeOut1 = 0; // no fee for the pool ...
+        vm.expectRevert(NoteTree.InvalidProof.selector);
+        pool.settleBatch(b);
+        b = _batch();
+        (b.feeOut1, b.out1) = (b.feeOut1 - 1, b.out1 + 1); // ... or 1 wei of it into custody
+        vm.expectRevert(NoteTree.InvalidProof.selector);
+        pool.settleBatch(b);
+        b = _batch();
+        b.feeOut0 = 1; // or one in the other asset, which nobody paid
+        vm.expectRevert(NoteTree.InvalidProof.selector);
+        pool.settleBatch(b);
+        b = _batch();
+        b.P += 1; // within the margin, but not the price in the proof
+        vm.expectRevert(NoteTree.InvalidProof.selector);
+        pool.settleBatch(b);
+        b.P = 0; // "no swaps here"
+        vm.expectRevert(DarkPool.BadBatch.selector);
+        pool.settleBatch(b);
+    }
+
+    /// The oracle may move up to 10 bps between the proof and the settlement; the value rule still applies.
+    function test_theOracleMayMoveWithinTheMargin() public {
+        _prepare();
+        _atSettlement();
+        DarkPool.Batch memory b = _batch();
+        oracle.set(2.003e18);
+        vm.expectRevert(DarkPool.PriceMoved.selector);
+        pool.settleBatch(b);
+        oracle.set(2.001e18);
         pool.settleBatch(b);
     }
 

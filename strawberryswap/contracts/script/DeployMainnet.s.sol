@@ -32,6 +32,7 @@ contract DeployMainnet is ClaimList {
         address token0; address token1; address token2; bytes32 fairLaunchRoot;
         address joinSplitGroth16; address batchGroth16; address oracleVerifier;
         uint256 batchSize; bytes32 providerId; bytes32 queryCommitment;
+        uint256 gasPerBatch; uint256 gasPerDay;
         uint256 virtual0; uint256 virtual1; uint64 feedMaxDelay; uint256 feedMinPrice; uint256 feedMaxPrice;
         string manifest;
     }
@@ -59,6 +60,9 @@ contract DeployMainnet is ClaimList {
         c.batchSize = vm.envOr("BATCH_SIZE", uint256(4));
         c.providerId = vm.envBytes32("PROVIDER_ID");
         c.queryCommitment = vm.envBytes32("QUERY_COMMITMENT");
+        // What the Treasury may pay relayers back, in token1.
+        c.gasPerBatch = vm.envOr("TREASURY_GAS_PER_BATCH", uint256(25e18));
+        c.gasPerDay = vm.envOr("TREASURY_GAS_PER_DAY", uint256(2_500e18));
         c.virtual0 = vm.envUint("VIRTUAL0");
         c.virtual1 = vm.envUint("VIRTUAL1");
         c.feedMaxDelay = uint64(vm.envOr("FEED_MAX_DELAY", uint256(30)));
@@ -103,6 +107,15 @@ contract DeployMainnet is ClaimList {
         }
         require(c.joinSplitGroth16.code.length > 0 && c.batchGroth16.code.length > 0 && c.oracleVerifier.code.length > 0, "missing verifier");
         require(c.batchSize >= 4 && c.batchSize <= 64, "invalid batchSize");
+        require(_takesInputs(c.batchGroth16, 13 + 2 * c.batchSize), "BATCH_GROTH16 is not of this batch circuit");
+    }
+
+    /// @dev Whether a snarkjs verifier answers for `n` public inputs. One made for another circuit (batch v1 had 5 fewer) has
+    ///      no such function, and a pool on it could never settle a batch.
+    function _takesInputs(address verifier, uint256 n) internal view returns (bool) {
+        bytes4 selector = bytes4(keccak256(bytes(string.concat("verifyProof(uint256[2],uint256[2][2],uint256[2],uint256[", vm.toString(n), "])"))));
+        (bool ok, bytes memory answer) = verifier.staticcall(bytes.concat(selector, new bytes(32 * (8 + n))));
+        return ok && answer.length == 32;
     }
 
     function _deployVerifiers(Config memory c, Deployed memory d) internal {
@@ -114,7 +127,7 @@ contract DeployMainnet is ClaimList {
         d.hasher = address(new PoseidonHasherAdapter(IPoseidonT3(p)));
         require(IPoseidonHasher(d.hasher).poseidon(bytes32(uint256(1)), bytes32(uint256(2))) == POSEIDON_1_2, "bad poseidon");
         d.jsVer = address(new JoinSplitVerifierAdapter(IGroth16Verifier9(c.joinSplitGroth16), 600_000));
-        d.bVer = address(new GenericGroth16Adapter(c.batchGroth16, 8 + 2 * c.batchSize, 1_200_000));
+        d.bVer = address(new GenericGroth16Adapter(c.batchGroth16, 13 + 2 * c.batchSize, 1_200_000));
     }
 
     function _deployCore(Config memory c, Deployed memory d) internal {
@@ -122,7 +135,7 @@ contract DeployMainnet is ClaimList {
         address[] memory nots = new address[](1); nots[0] = c.notary;
         d.reg = address(new ZkDecoOracle(IGroth16Verifier5(c.oracleVerifier), 600_000, provs, nots));
         d.feed = address(new ZkPriceFeed(ZkPriceFeed.Config(IZKDecoOracle(d.reg), c.providerId, c.queryCommitment, c.feedMaxDelay, c.feedMinPrice, c.feedMaxPrice)));
-        d.treasury = address(new Treasury(c.treasuryAdmin));
+        d.treasury = address(new Treasury(c.treasuryAdmin, c.gasPerBatch, c.gasPerDay));
         d.token2 = c.token2;
         if (c.token2 == address(0)) {
             Berrycoin berry = new Berrycoin(c.fairLaunchRoot);
