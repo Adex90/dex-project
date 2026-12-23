@@ -310,9 +310,17 @@ impl Banco {
             .await
     }
 
+    /// Abre el registro de una llave; la primera, con el código del correo.
+    async fn abrir_registro(&self, token: &str) -> (StatusCode, Value) {
+        let (_, v) = self.llamar("POST", "/api/v1/auth/mfa/email-code", Some(token), None).await;
+        let prueba =
+            (v["required"] == true).then(|| json!({ "email_token": v["email_token"], "email_code": v["demo_code"] }));
+        self.llamar("POST", "/api/v1/auth/passkeys/register/start", Some(token), prueba).await
+    }
+
     /// Registra `llave` con el nombre dado (la sesión ya tiene su ventana).
     async fn registrar(&self, token: &str, llave: &mut Llave, nombre: &str) -> (StatusCode, Value) {
-        let (s, ceremonia) = self.llamar("POST", "/api/v1/auth/passkeys/register/start", Some(token), None).await;
+        let (s, ceremonia) = self.abrir_registro(token).await;
         if s != StatusCode::OK {
             return (s, ceremonia);
         }
@@ -378,7 +386,7 @@ async fn registra_una_llave_con_la_ventana_abierta_y_la_lista(pool: PgPool) {
     assert_eq!((s, v["error"]["codigo"].as_str()), (StatusCode::FORBIDDEN, Some("STEP_UP_REQUERIDO")), "{v}");
 
     verificar_de_nuevo(&b.app, &token).await;
-    let (s, ceremonia) = b.llamar("POST", "/api/v1/auth/passkeys/register/start", Some(&token), None).await;
+    let (s, ceremonia) = b.abrir_registro(&token).await;
     assert_eq!(s, StatusCode::OK, "{ceremonia}");
     let opciones = &ceremonia["options"];
     assert_eq!(opciones["rp"], json!({"id": "localhost", "name": "Synthetic Capital"}));
@@ -409,7 +417,7 @@ async fn registra_una_llave_con_la_ventana_abierta_y_la_lista(pool: PgPool) {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(lista["max"], 10);
     assert_eq!(lista["passkeys"].as_array().unwrap().len(), 1, "{lista}");
-    let (_, ceremonia) = b.llamar("POST", "/api/v1/auth/passkeys/register/start", Some(&token), None).await;
+    let (_, ceremonia) = b.abrir_registro(&token).await;
     assert_eq!(ceremonia["options"]["excludeCredentials"][0]["id"], json!(b64(&llave.credencial)));
     assert_eq!(ceremonia["options"]["user"]["id"], json!(b64(llave.identificador.as_deref().unwrap())), "el mismo");
 
@@ -426,7 +434,7 @@ async fn registra_una_llave_con_la_ventana_abierta_y_la_lista(pool: PgPool) {
     assert_eq!(s, StatusCode::CREATED, "{v}");
 
     // Una respuesta desde otro origen, no (y gasta su desafío).
-    let (_, ceremonia) = b.llamar("POST", "/api/v1/auth/passkeys/register/start", Some(&token), None).await;
+    let (_, ceremonia) = b.abrir_registro(&token).await;
     let ajena = Llave::es256().crear(&ceremonia["options"], "https://evil.example");
     let (s, v) = b
         .llamar(
@@ -464,6 +472,89 @@ async fn registra_una_llave_con_la_ventana_abierta_y_la_lista(pool: PgPool) {
     assert_eq!(lista["passkeys"].as_array().unwrap().len(), 1, "{lista}");
     assert!(b.eventos(ana).await.contains(&"PASSKEY_REVOCADA".to_owned()));
     assert!(b.eventos(beto).await.iter().all(|e| !e.starts_with("PASSKEY")));
+}
+
+/// La primera llave decide quién confirma después cada retiro: pide el código
+/// del correo, además de la contraseña (riesgo 3). La segunda ya no.
+#[sqlx::test(migrations = "../migrations")]
+async fn la_primera_llave_pide_el_codigo_del_correo(pool: PgPool) {
+    let b = banco(&pool).await;
+    let (ana, token) = b.cliente("Ana").await;
+    let start = "/api/v1/auth/passkeys/register/start";
+    verificar_de_nuevo(&b.app, &token).await;
+    let (s, v) = b.llamar("POST", start, Some(&token), None).await;
+    assert_eq!((s, v["error"]["codigo"].as_str()), (StatusCode::FORBIDDEN, Some("CODIGO_CORREO_REQUERIDO")), "{v}");
+    let mala = json!({ "email_token": "x", "email_code": "0000-0000" });
+    let (s, v) = b.llamar("POST", start, Some(&token), Some(mala)).await;
+    assert_eq!(v["error"]["codigo"], "CODIGO_CORREO_INVALIDO", "{s} {v}");
+    assert_eq!(b.registrar(&token, &mut Llave::es256(), "Mac").await.0, StatusCode::CREATED);
+    let (s, v) = b.llamar("POST", "/api/v1/auth/mfa/email-code", Some(&token), None).await;
+    assert_eq!((s, &v), (StatusCode::OK, &json!({ "required": false })));
+    let (s, v) = b.llamar("POST", start, Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(b.estado.correo.cuantos_para("ana@example.mx"), 1);
+    assert!(b.eventos(ana).await.contains(&"PASSKEY_REGISTRADA".to_owned()));
+}
+
+/// Con una llave registrada, la contraseña no abre ningún camino (riesgo 35):
+/// ni inscribir un TOTP propio con que verificar después, ni cambiar la
+/// contraseña, ni una ventana que otra sesión abrió con ella.
+#[sqlx::test(migrations = "../migrations")]
+async fn con_una_llave_la_contrasena_no_abre_otro_camino(pool: PgPool) {
+    let b = banco(&pool).await;
+    let (ana, token) = b.cliente("Ana").await;
+    let intruso = token_de(&b.estado, ana, RolUsuario::Cliente, false).await;
+    verificar_de_nuevo(&b.app, &intruso).await;
+    verificar_de_nuevo(&b.app, &token).await;
+    let mut llave = Llave::es256();
+    assert_eq!(b.registrar(&token, &mut llave, "Mac").await.0, StatusCode::CREATED);
+
+    // La ventana que la otra sesión abrió con la contraseña se cerró; la propia sigue.
+    let (_, v) = b.llamar("GET", "/api/v1/auth/step-up", Some(&intruso), None).await;
+    assert!(v["valido_hasta"].is_null() && v["metodos"] == json!(["PASSKEY"]), "{v}");
+    let (_, v) = b.llamar("GET", "/api/v1/auth/step-up", Some(&token), None).await;
+    assert!(!v["valido_hasta"].is_null(), "{v}");
+    let cambio = json!({ "password_actual": PASSWORD_CLIENTE, "password_nueva": "otra-contraseña-456" });
+    for (ruta, cuerpo) in [
+        ("/api/v1/auth/mfa/email-code", None),
+        ("/api/v1/auth/mfa/setup", None),
+        ("/api/v1/auth/password/change", Some(cambio.clone())),
+        ("/api/v1/auth/recovery-codes/generate", None),
+        ("/api/v1/auth/passkeys/register/start", None),
+    ] {
+        let (s, v) = b.llamar("POST", ruta, Some(&intruso), cuerpo).await;
+        assert_eq!(
+            (s, v["error"]["codigo"].as_str()),
+            (StatusCode::FORBIDDEN, Some("STEP_UP_REQUERIDO")),
+            "{ruta}: {v}"
+        );
+    }
+    let (s, v) = b.step_up(&intruso, json!({ "password": PASSWORD_CLIENTE })).await;
+    assert_eq!(v["error"]["codigo"], "PASSKEY_REQUERIDA", "{s} {v}");
+    assert_eq!(b.intentos_fallidos(ana).await, 0);
+
+    // Con la llave, sí: activa el TOTP sin otro código, y cambia la contraseña.
+    assert_eq!(b.step_up_con_llave(&intruso, &mut llave).await.0, StatusCode::OK);
+    let (s, v) = b.llamar("POST", "/api/v1/auth/password/change", Some(&intruso), Some(cambio)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = b.llamar("POST", "/api/v1/auth/mfa/setup", Some(&intruso), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+/// Sin correo ni sesión, una respuesta que no dice de quién es la llave no entra.
+#[sqlx::test(migrations = "../migrations")]
+async fn un_inicio_sin_user_handle_se_rechaza(pool: PgPool) {
+    let b = banco(&pool).await;
+    let (ana, token) = b.cliente("Ana").await;
+    verificar_de_nuevo(&b.app, &token).await;
+    let mut llave = Llave::es256();
+    assert_eq!(b.registrar(&token, &mut llave, "Mac").await.0, StatusCode::CREATED);
+    let identificador = llave.identificador.take();
+    let (s, v) = b.entrar_con(&mut llave, ORIGEN).await;
+    assert_eq!((s, v["error"]["codigo"].as_str()), (StatusCode::UNAUTHORIZED, Some("PASSKEY_RECHAZADA")), "{v}");
+    assert!(b.eventos(ana).await.contains(&"PASSKEY_RECHAZADA".to_owned()));
+    llave.identificador = identificador;
+    assert_eq!(b.entrar_con(&mut llave, ORIGEN).await.0, StatusCode::OK);
 }
 
 #[sqlx::test(migrations = "../migrations")]
@@ -716,6 +807,7 @@ async fn los_codigos_de_recuperacion_se_muestran_una_vez_y_sirven_una_vez(pool: 
     assert_eq!((s, v["error"]["codigo"].as_str()), (StatusCode::FORBIDDEN, Some("STEP_UP_REQUERIDO")));
 
     verificar_de_nuevo(&b.app, &token).await;
+    assert_eq!(b.registrar(&token, &mut Llave::es256(), "Mac").await.0, StatusCode::CREATED);
     let (s, cabeceras, primeros) =
         b.llamar_con_cabeceras("POST", "/api/v1/auth/recovery-codes/generate", Some(&token), None).await;
     assert_eq!(s, StatusCode::CREATED, "{primeros}");
@@ -836,7 +928,7 @@ async fn los_codigos_de_recuperacion_se_muestran_una_vez_y_sirven_una_vez(pool: 
     assert_eq!(s, StatusCode::BAD_REQUEST);
 
     // Y en la verificación reforzada, de respaldo del TOTP.
-    assert_eq!(b.metodos(token_nuevo).await, json!(["TOTP", "CODIGO_RECUPERACION"]));
+    assert_eq!(b.metodos(token_nuevo).await, json!(["PASSKEY", "TOTP", "CODIGO_RECUPERACION"]));
     let (s, v) = b.step_up(token_nuevo, json!({"codigo_recuperacion": nuevos[3]})).await;
     assert_eq!((s, v["metodo"].as_str()), (StatusCode::OK, Some("CODIGO_RECUPERACION")), "{v}");
     let (s, v) = b.step_up(token_nuevo, json!({"codigo_recuperacion": nuevos[3]})).await;
@@ -852,14 +944,38 @@ async fn los_codigos_de_recuperacion_se_muestran_una_vez_y_sirven_una_vez(pool: 
     assert_eq!(estado["remaining"], 6);
 }
 
+/// Riesgo 48: quien solo tiene la contraseña no guarda hoy unos códigos con que
+/// pasar el segundo factor que su dueño active mañana.
 #[sqlx::test(migrations = "../migrations")]
-async fn sin_un_factor_fuerte_los_codigos_no_reemplazan_a_la_contrasena(pool: PgPool) {
+async fn sin_un_factor_fuerte_no_hay_codigos_y_los_viejos_se_retiran_al_inscribirlo(pool: PgPool) {
     let b = banco(&pool).await;
-    let (_, token) = b.cliente("Ana").await;
-    verificar_de_nuevo(&b.app, &token).await;
-    let (s, codigos) = b.llamar("POST", "/api/v1/auth/recovery-codes/generate", Some(&token), None).await;
-    assert_eq!(s, StatusCode::CREATED);
-    assert_eq!(b.metodos(&token).await, json!(["CONTRASENA"]));
-    let (s, v) = b.step_up(&token, json!({"codigo_recuperacion": codigos["codes"][0]})).await;
-    assert_eq!((s, v["error"]["codigo"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("CONTRASENA_REQUERIDA")));
+    for (nombre, con_llave) in [("Ana", true), ("Beto", false)] {
+        let (id, token) = b.cliente(nombre).await;
+        verificar_de_nuevo(&b.app, &token).await;
+        let (s, v) = b.llamar("POST", "/api/v1/auth/recovery-codes/generate", Some(&token), None).await;
+        assert_eq!(
+            (s, v["error"]["codigo"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("SIN_FACTOR_FUERTE")),
+            "{v}"
+        );
+        // Los que dejó generar la versión anterior: con la contraseña, en una sesión con su ventana.
+        let lote = "WITH l AS (INSERT INTO kyc.lotes_recuperacion (cliente_id, sesion_id, dispositivo) \
+                      SELECT cliente_id, id, 'Prueba' FROM kyc.sesiones WHERE cliente_id = $1 AND step_up_valido_hasta > now() \
+                      RETURNING id, cliente_id) \
+                    INSERT INTO kyc.codigos_recuperacion (lote_id, cliente_id, hash) \
+                      SELECT l.id, l.cliente_id, sha256(convert_to(n::text, 'UTF8')) FROM l, generate_series(1, 8) n";
+        assert_eq!(sqlx::query(lote).bind(id).execute(&pool).await.unwrap().rows_affected(), 8);
+        assert_eq!(b.metodos(&token).await, json!(["CONTRASENA"]), "sin factor fuerte no reemplazan a la contraseña");
+        let vigentes = "SELECT count(*) FROM kyc.lotes_recuperacion WHERE cliente_id = $1 AND reemplazado_en IS NULL";
+        assert_eq!(sqlx::query_scalar::<_, i64>(vigentes).bind(id).fetch_one(&pool).await.unwrap(), 1);
+        if con_llave {
+            assert_eq!(b.registrar(&token, &mut Llave::es256(), "Mac").await.0, StatusCode::CREATED);
+            assert_eq!(b.metodos(&token).await, json!(["PASSKEY"]));
+        } else {
+            activar_mfa(&b.estado, id).await;
+            let nueva = token_de(&b.estado, id, RolUsuario::Cliente, true).await;
+            assert_eq!(b.metodos(&nueva).await, json!(["TOTP"]));
+        }
+        assert_eq!(sqlx::query_scalar::<_, i64>(vigentes).bind(id).fetch_one(&pool).await.unwrap(), 0);
+    }
 }

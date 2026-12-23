@@ -14,6 +14,7 @@ use crate::{
         cookie::{self, Navegador},
         llaves::{self, Ceremonia, ListaLlaves, LlaveVista},
         mfa::{self, SegundoPaso},
+        primer_factor::{self, CodigoEnviado, PruebaCorreo},
         recuperacion::{self, CodigosNuevos, EstadoCodigos},
         restablecimiento,
         seguridad::{self, EventoVista, Preferencias},
@@ -32,7 +33,7 @@ use crate::{
     },
     reserva::{self, EstadoReservaVista},
     routes::{
-        extraccion::{Json, Path, Query},
+        extraccion::{Json, JsonOpcional, Path, Query},
         limites::{self, Limitadores},
     },
     sofom::{self, Posicion},
@@ -45,6 +46,7 @@ pub fn rutas(limites: &Limitadores) -> Router<AppState> {
         .route("/auth/registro", post(registro))
         .route("/auth/login", post(login))
         .route("/auth/verify-mfa", post(verificar_mfa))
+        .route("/auth/mfa/email-code", post(enviar_codigo_correo))
         .route("/auth/mfa/setup", post(configurar_mfa))
         .route("/auth/mfa/enable", post(activar_mfa))
         .route("/auth/password/forgot", post(olvido_password))
@@ -158,13 +160,26 @@ async fn verificar_mfa(
     con_cookie(&e, navegador, mfa::verificar_inicio(&e, &v.token_mfa, paso, &origen).await?)
 }
 
-/// Genera el secreto TOTP (URL otpauth y QR). La respuesta no se guarda en cachés.
+/// Envía al correo de la cuenta el código que pide inscribir el primer factor
+/// (TOTP o llave de acceso); `required: false` si la persona ya tiene uno.
+async fn enviar_codigo_correo(
+    State(e): State<AppState>,
+    id: IdentidadMfa,
+) -> AppResult<([(header::HeaderName, &'static str); 1], Json<CodigoEnviado>)> {
+    let enviado = primer_factor::enviar_codigo(&e, &id).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(enviado)))
+}
+
+/// Genera el secreto TOTP (URL otpauth y QR). La respuesta no se guarda en
+/// cachés. Un cliente lo pide con la verificación reforzada; sin otro factor,
+/// el cuerpo trae el código de su correo.
 async fn configurar_mfa(
     State(e): State<AppState>,
     id: IdentidadMfa,
     origen: Origen,
+    JsonOpcional(prueba): JsonOpcional<PruebaCorreo>,
 ) -> AppResult<([(header::HeaderName, &'static str); 1], Json<mfa::ConfiguracionMfa>)> {
-    let configuracion = mfa::configurar(&e, id.cliente_id, &origen).await?;
+    let configuracion = mfa::configurar(&e, &id, prueba.as_ref(), &origen).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(configuracion)))
 }
 
@@ -327,9 +342,14 @@ async fn listar_llaves(State(e): State<AppState>, u: Usuario) -> AppResult<Json<
     Ok(Json(llaves::listar(&e.pool, &u).await?))
 }
 
-/// Opciones para registrar una llave (pide la verificación reforzada).
-async fn iniciar_registro_llave(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Ceremonia<OpcionesRegistro>>> {
-    Ok(Json(llaves::iniciar_registro(&e, &u).await?))
+/// Opciones para registrar una llave (pide la verificación reforzada y, si es
+/// el primer factor fuerte, el código de su correo).
+async fn iniciar_registro_llave(
+    State(e): State<AppState>,
+    u: Usuario,
+    JsonOpcional(prueba): JsonOpcional<PruebaCorreo>,
+) -> AppResult<Json<Ceremonia<OpcionesRegistro>>> {
+    Ok(Json(llaves::iniciar_registro(&e, &u, prueba.as_ref()).await?))
 }
 
 #[derive(Deserialize)]

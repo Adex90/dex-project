@@ -10,6 +10,7 @@ pub mod jwt;
 pub mod llaves;
 pub mod mfa;
 pub mod password;
+pub mod primer_factor;
 pub mod recuperacion;
 pub mod restablecimiento;
 pub mod seguridad;
@@ -283,14 +284,23 @@ async fn validar_contra_bd(pool: &PgPool, claims: &jwt::Claims, uso: Uso) -> App
     })
 }
 
-/// Quien inscribe su segundo factor (`/auth/mfa/setup`, `/auth/mfa/enable`):
-/// el personal interno con el token de inscripción que le dio el inicio de
-/// sesión, o cualquiera con una sesión de acceso válida (un cliente que lo
-/// activa por su cuenta).
+/// Quien inscribe su segundo factor (`/auth/mfa/email-code`, `/auth/mfa/setup`,
+/// `/auth/mfa/enable`): el personal interno con el token de inscripción que le
+/// dio el inicio de sesión, o cualquiera con una sesión de acceso válida (un
+/// cliente que lo activa por su cuenta).
 #[derive(Debug, Clone, Copy)]
 pub struct IdentidadMfa {
     pub cliente_id: Uuid,
     pub rol: RolUsuario,
+    /// La sesión, si la hay: inscribir desde ella pide su ventana de
+    /// verificación reforzada.
+    pub sesion: Option<Usuario>,
+}
+
+impl IdentidadMfa {
+    pub fn sesion_id(&self) -> Option<Uuid> {
+        self.sesion.map(|u| u.sesion_id)
+    }
 }
 
 impl<S> FromRequestParts<S> for IdentidadMfa
@@ -313,10 +323,10 @@ where
             if fila.en_lista_bloqueadas {
                 return Err(AppError::Prohibido);
             }
-            return Ok(Self { cliente_id: claims.sub, rol: fila.rol });
+            return Ok(Self { cliente_id: claims.sub, rol: fila.rol, sesion: None });
         }
         let u = validar_contra_bd(&estado.pool, &cookie::claims(&estado, &parts.headers)?, Uso::Peticion).await?;
-        Ok(Self { cliente_id: u.cliente_id, rol: u.rol })
+        Ok(Self { cliente_id: u.cliente_id, rol: u.rol, sesion: Some(u) })
     }
 }
 

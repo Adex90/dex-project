@@ -5,22 +5,27 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 
+import { EmailCodeForm } from "@/components/security/email-code-form";
+import { StepUpProvider, useStepUp } from "@/components/security/step-up-provider";
 import { Alert, Button, Field, Input, Skeleton } from "@/components/ui/primitives";
 import { NO_CONSOLE_MESSAGE, homeAfterSignIn } from "@/hooks/use-client-home";
 import { useSession } from "@/hooks/use-session";
 import { ApiError, describeError } from "@/lib/api/client";
 import type { ConfiguracionMfa } from "@/lib/api/types";
+import { emailProof, parseEmailCodeSent, type EmailCodeSent } from "@/lib/first-factor";
 import { formatSecretForManualEntry, isTotpCode, normalizeTotpInput } from "@/lib/mfa";
 import { SECURITY_PATH, TWO_STEP_ON_PATH } from "@/lib/security";
+import { EXPIRED_LOGIN_PATH, LOCKED_LOGIN_PATH } from "@/lib/session";
 import { isPendingUsable, useAuthStore } from "@/store/auth";
 
 /**
  * Two-step verification enrollment, two ways in:
  *
- * - Staff, from sign-in (their password alone never starts a session): scan
- *   the QR code with an authenticator app, confirm the first code, and the
- *   session starts.
- * - A signed-in client, from the Security page. Turning it on ends every
+ * - Staff, from sign-in (their password alone never starts a session, nor
+ *   sets this up): enter the code sent to their email, scan the QR code with an
+ *   authenticator app, confirm the first code, and the session starts.
+ * - A signed-in client, from the Security page: confirm it's you (step-up)
+ *   and, without a passkey yet, the code sent to their email. Turning it on ends every
  *   session, this one included, and starts a new one that verified the code:
  *   the page swaps the token and goes back to Security. It runs outside the
  *   dashboard on purpose: nothing there (the vault's socket, the polling) can
@@ -28,12 +33,34 @@ import { isPendingUsable, useAuthStore } from "@/store/auth";
  */
 export default function MfaSetupPage() {
   const router = useRouter();
+  const token = useAuthStore((s) => s.token);
+  return (
+    <StepUpProvider
+      token={token ?? ""}
+      onSessionEnded={(reason) => {
+        const auth = useAuthStore.getState();
+        if (reason === "locked") auth.expireLocked();
+        else auth.expire();
+        router.replace(reason === "locked" ? LOCKED_LOGIN_PATH : EXPIRED_LOGIN_PATH);
+      }}
+    >
+      <MfaSetup />
+    </StepUpProvider>
+  );
+}
+
+function MfaSetup() {
+  const router = useRouter();
+  const guard = useStepUp();
   const pending = useAuthStore((s) => s.pending);
+  const sendEmailCode = useAuthStore((s) => s.sendEmailCode);
   const setupMfa = useAuthStore((s) => s.setupMfa);
   const enableMfa = useAuthStore((s) => s.enableMfa);
   const clearPending = useAuthStore((s) => s.clearPending);
   const { hydrated, valid: signedIn } = useSession();
   const [config, setConfig] = useState<ConfiguracionMfa | null>(null);
+  const [sent, setSent] = useState<EmailCodeSent | null>(null);
+  const [checking, setChecking] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -51,15 +78,54 @@ export default function MfaSetupPage() {
     if (e instanceof ApiError && (e.code === "DESAFIO_MFA_VENCIDO" || e.code === "BLOQUEADO" || e.isUnauthorized)) {
       clearPending();
       setConfig(null);
+      setSent(null);
     }
+    // The key waited too long to be confirmed: start again with a new one.
+    if (e instanceof ApiError && e.code === "MFA_SIN_CONFIGURAR") setConfig(null);
     setError(describeError(e));
   };
 
+  /** Emails the code the first factor needs; someone with a passkey goes straight to the key. */
+  const begin = async () => {
+    setError(null);
+    setChecking(true);
+    try {
+      const answer = parseEmailCodeSent(
+        await guard(sendEmailCode, {
+          action: "Turn on two-step verification",
+          detail: "With an authenticator app",
+          cancelled: "Not confirmed: two-step verification is still off.",
+        }),
+      );
+      if (!answer) throw new Error("Two-step verification could not start. Please try again.");
+      if (answer === "not-needed") setConfig(await setupMfa());
+      else setSent(answer);
+    } catch (e) {
+      handle(e);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const onEmailCode = async (typed: string) => {
+    if (!sent) return;
+    setError(null);
+    setChecking(true);
+    try {
+      setConfig(await setupMfa(emailProof(sent, typed)));
+      setSent(null);
+    } catch (e) {
+      handle(e);
+    } finally {
+      setChecking(false);
+    }
+  };
+
   useEffect(() => {
-    // One secret per visit (React may run effects twice in development).
+    // One code per visit (React may run effects twice in development).
     if (!enrolling || requested.current) return;
     requested.current = true;
-    setupMfa().then(setConfig, handle);
+    void begin();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per enrollment
   }, [enrolling]);
 
@@ -141,9 +207,17 @@ export default function MfaSetupPage() {
         ) : null}
       </div>
 
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      {error && !sent ? <Alert tone="error">{error}</Alert> : null}
 
-      {config ? (
+      {sent && !config ? (
+        <EmailCodeForm
+          sent={sent}
+          busy={checking}
+          error={error}
+          onSubmit={(typed) => void onEmailCode(typed)}
+          onResend={() => void begin()}
+        />
+      ) : config ? (
         <>
           <section className="space-y-3" aria-labelledby="mfa-scan">
             <h2 id="mfa-scan" className="text-sm font-medium">
@@ -196,7 +270,11 @@ export default function MfaSetupPage() {
             </Button>
           </form>
         </>
-      ) : error ? null : (
+      ) : error ? (
+        <Button variant="secondary" className="w-full" onClick={() => void begin()} data-testid="mfa-retry">
+          Try again
+        </Button>
+      ) : (
         <div className="space-y-3" aria-busy="true" aria-label="Preparing your authenticator key">
           <Skeleton className="mx-auto size-48" />
           <Skeleton className="h-9 w-full" />

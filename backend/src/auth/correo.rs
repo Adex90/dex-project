@@ -1,4 +1,5 @@
-//! Correo saliente: el enlace para restablecer la contraseña.
+//! Correo saliente: el enlace para restablecer la contraseña y el código para
+//! inscribir el primer factor de seguridad ([`super::primer_factor`]).
 //!
 //! [`ProveedorCorreo`] es la frontera y [`Correo`] (en el estado de la
 //! aplicación) la usa. El proveedor sale de la configuración:
@@ -40,7 +41,7 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use super::restablecimiento::MINUTOS_VIGENCIA;
+use super::{primer_factor, restablecimiento::MINUTOS_VIGENCIA};
 use crate::https::{ClienteHttps, Destino, ErrorHttps, Limites, Metodo, Peticion, Transporte, UrlHttps};
 
 pub type FuturoCorreo<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -68,7 +69,7 @@ pub struct CorreoSaliente {
     pub cliente_id: Uuid,
     pub para: String,
     pub asunto: String,
-    /// El enlace del correo (lleva el token).
+    /// El enlace del correo (lleva el token); vacío si lleva un código.
     pub enlace: String,
     pub texto: String,
     pub html: String,
@@ -141,6 +142,41 @@ impl CorreoSaliente {
     }
 }
 
+impl CorreoSaliente {
+    /// El correo con el código para inscribir el primer factor. Dice qué hacer si
+    /// no lo pidió: alguien tiene su contraseña.
+    pub fn codigo_de_inscripcion(cliente_id: Uuid, para: &str, codigo: &str) -> Self {
+        let minutos = primer_factor::MINUTOS_VIGENCIA;
+        let asunto = "Your Synthetic Capital security code".to_owned();
+        let texto = format!(
+            "Hello,\n\n\
+             Someone signed in to your Synthetic Capital account is setting up its first passkey or two-step \
+             verification. If it's you, enter this code to continue:\n\n\
+             {codigo}\n\n\
+             It expires in {minutos} minutes. Never share it: we won't ask you for it.\n\n\
+             If it wasn't you, someone knows your password. Change it now and contact support.\n\n\
+             Synthetic Capital\n\
+             Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería)\n"
+        );
+        let html = format!(
+            "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{asunto}</title></head>\
+             <body style=\"font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#111827;\
+             line-height:1.5\">\
+             <p>Hello,</p>\
+             <p>Someone signed in to your Synthetic Capital account is setting up its first passkey or two-step \
+             verification. If it's you, enter this code to continue:</p>\
+             <p style=\"font-size:24px;font-weight:600;letter-spacing:4px\">{}</p>\
+             <p>It expires in {minutos} minutes. Never share it: we won't ask you for it.</p>\
+             <p>If it wasn't you, someone knows your password. Change it now and contact support.</p>\
+             <p>Synthetic Capital<br>\
+             <span style=\"color:#6b7280\">Custody Vault &amp; Treasury (Bóveda de Custodia Patrimonial y \
+             Tesorería)</span></p></body></html>\n",
+            escapar_html(codigo)
+        );
+        Self { id: Uuid::new_v4(), cliente_id, para: para.to_owned(), asunto, enlace: String::new(), texto, html }
+    }
+}
+
 /// Un proveedor de correo transaccional.
 pub trait ProveedorCorreo: Send + Sync {
     /// `http`, `simulado` o `no_configurado` (bitácora).
@@ -194,6 +230,16 @@ impl Correo {
         self.proveedor.entregar(CorreoSaliente::restablecimiento(cliente_id, para, enlace));
     }
 
+    /// El código para inscribir el primer factor, para `para`.
+    pub fn codigo_de_inscripcion(&self, cliente_id: Uuid, para: &str, codigo: &str) {
+        self.proveedor.entregar(CorreoSaliente::codigo_de_inscripcion(cliente_id, para, codigo));
+    }
+
+    /// El buzón en memoria, que no envía nada: solo existe con MODO_DEMO.
+    pub fn es_simulado(&self) -> bool {
+        self.buzon.is_some()
+    }
+
     /// Espera los envíos en curso, a lo más `plazo` (al apagar).
     pub async fn esperar(&self, plazo: Duration) -> bool {
         self.proveedor.esperar(plazo).await
@@ -243,7 +289,7 @@ impl ProveedorCorreo for CorreoSimulado {
             target: "correo",
             cliente_id = %correo.cliente_id,
             correo = %correo.id,
-            "SIMULADO: correo de restablecimiento en el buzón en memoria (no se envía ni se escribe el enlace)"
+            "SIMULADO: correo en el buzón en memoria (no se envía ni se escribe su contenido)"
         );
         let mut enviados = self.enviados();
         if enviados.len() == CAPACIDAD {

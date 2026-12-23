@@ -1,5 +1,6 @@
 import { passwordChangeBody } from "@/lib/security";
 import { stepUpBody } from "@/lib/step-up";
+import type { EmailProof } from "@/lib/first-factor";
 import type { OrderRequest, PlanAction, PriceAlertRequest } from "@/types/market";
 import type { DesignationRequest } from "@/types/beneficiaries";
 import type { AssertionJSON, RegistrationJSON } from "@/types/passkeys";
@@ -143,9 +144,12 @@ export const api = {
   /** The client's active passkeys; validate with `parsePasskeyList`. */
   passkeys: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/auth/passkeys", { token, signal }),
 
-  /** Opens adding a passkey (needs a fresh step-up: 403 STEP_UP_REQUERIDO otherwise). */
-  passkeyRegisterStart: (token: string) =>
-    request<unknown>("/api/v1/auth/passkeys/register/start", { method: "POST", token }),
+  /**
+   * Opens adding a passkey (needs a fresh step-up: 403 STEP_UP_REQUERIDO
+   * otherwise). The account's first one also needs `proof`, the emailed code.
+   */
+  passkeyRegisterStart: (token: string, proof?: EmailProof) =>
+    request<unknown>("/api/v1/auth/passkeys/register/start", { method: "POST", token, body: proof }),
 
   /** Saves the new passkey under `name`; validate with `parseNewPasskey`. */
   passkeyRegisterFinish: (token: string, ceremonyId: string, name: string, credential: RegistrationJSON) =>
@@ -170,9 +174,19 @@ export const api = {
   generateRecoveryCodes: (token: string) =>
     request<unknown>("/api/v1/auth/recovery-codes/generate", { method: "POST", token }),
 
-  /** `token`: the enrollment token from sign-in, or a session's own token. */
-  mfaSetup: (as: { token: string } | { challenge: string }) =>
-    request<ConfiguracionMfa>("/api/v1/auth/mfa/setup", { method: "POST", ...as }),
+  /**
+   * Emails the code that adds an account's first passkey or authenticator app;
+   * validate with `parseEmailCodeSent`. From a session it needs a fresh step-up.
+   */
+  sendEmailCode: (as: { token: string } | { challenge: string }) =>
+    request<unknown>("/api/v1/auth/mfa/email-code", { method: "POST", ...as }),
+
+  /**
+   * `token`: the enrollment token from sign-in, or a session's own token (with
+   * a fresh step-up). `proof`: the emailed code, when it is the first factor.
+   */
+  mfaSetup: (as: { token: string } | { challenge: string }, proof?: EmailProof) =>
+    request<ConfiguracionMfa>("/api/v1/auth/mfa/setup", { method: "POST", ...as, body: proof }),
 
   mfaEnable: (as: { token: string } | { challenge: string }, codigo: string) =>
     request<ResultadoLogin>("/api/v1/auth/mfa/enable", { method: "POST", ...as, body: { codigo } }),

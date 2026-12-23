@@ -14,7 +14,13 @@
 //!   anula el token en una sola sentencia (un solo uso, también en paralelo),
 //!   desbloquea la cuenta y **revoca todas las sesiones** (los tokens y sus
 //!   filas en `kyc.sesiones`). El segundo factor sigue activo: el siguiente
-//!   inicio de sesión vuelve a pedir el código.
+//!   inicio de sesión vuelve a pedir el código. Con él activo, el bloqueo por
+//!   intentos fallidos **no** se levanta: cuenta también los códigos TOTP, y
+//!   quien solo controla el correo tendría cinco intentos nuevos por enlace.
+//! - El personal interno que aún no inscribe su segundo factor no restablece su
+//!   contraseña por correo (la respuesta es la misma de siempre): el código que
+//!   pide inscribirlo llega a ese correo, y con los dos bastaría controlar el
+//!   buzón. Lo hace soporte.
 
 use axum::http::StatusCode;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -73,7 +79,7 @@ pub async fn solicitar(estado: &AppState, email: &str, origen: &Origen) -> AppRe
         "SELECT cr.cliente_id, \
                 coalesce(cr.token_expires_at > now() + make_interval(secs => $2), false) AS reciente \
          FROM kyc.clientes c JOIN kyc.credenciales cr ON cr.cliente_id = c.id \
-         WHERE lower(c.email) = $1 FOR UPDATE OF cr",
+         WHERE lower(c.email) = $1 AND (cr.rol = 'CLIENTE' OR cr.mfa_enabled) FOR UPDATE OF cr",
     )
     .bind(&email)
     .bind((MINUTOS_VIGENCIA * 60 - SEGUNDOS_ESPERA) as f64)
@@ -119,7 +125,8 @@ pub async fn confirmar(estado: &AppState, token: &str, password_nueva: &str, ori
     // 1. Barato: ¿hay un token vigente con ese hash?
     let mut tx = db::begin_lectura(&estado.pool, Rol::Auth).await?;
     let vigente: Option<Uuid> = sqlx::query_scalar(
-        "SELECT cliente_id FROM kyc.credenciales WHERE password_reset_token = $1 AND token_expires_at > now()",
+        "SELECT cliente_id FROM kyc.credenciales WHERE password_reset_token = $1 AND token_expires_at > now() \
+           AND (rol = 'CLIENTE' OR mfa_enabled)",
     )
     .bind(&hash)
     .fetch_optional(&mut *tx)
@@ -136,8 +143,10 @@ pub async fn confirmar(estado: &AppState, token: &str, password_nueva: &str, ori
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
     let cliente_id: Option<Uuid> = sqlx::query_scalar(
         "UPDATE kyc.credenciales SET password_hash = $2, password_reset_token = NULL, token_expires_at = NULL, \
-           intentos_fallidos = 0, bloqueado_hasta = NULL, tokens_validos_desde = now() \
-         WHERE password_reset_token = $1 AND token_expires_at > now() RETURNING cliente_id",
+           intentos_fallidos = CASE WHEN mfa_enabled THEN intentos_fallidos ELSE 0 END, \
+           bloqueado_hasta = CASE WHEN mfa_enabled THEN bloqueado_hasta END, tokens_validos_desde = now() \
+         WHERE password_reset_token = $1 AND token_expires_at > now() AND (rol = 'CLIENTE' OR mfa_enabled) \
+         RETURNING cliente_id",
     )
     .bind(&hash)
     .bind(&nuevo_hash)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
@@ -14,6 +14,8 @@ import { useStepUp } from "@/components/security/step-up-provider";
 import { Alert, Button } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import { emailProof, parseEmailCodeSent, type EmailCodeSent, type EmailProof } from "@/lib/first-factor";
+import { CeremonyStore, PasskeyTapNeeded, closePasskeyPrompt, promptPasskey } from "@/lib/passkey-prompt";
 import { parseRecoveryCodes, parseRecoveryStatus } from "@/lib/recovery-codes";
 import {
   DEFAULT_INACTIVITY_MINUTES,
@@ -55,9 +57,11 @@ const UNREADABLE = "Your security settings could not be read. Please try again."
  *   this one marked "Current device"; revoke one, or sign out all the others.
  * - Passkeys (passkeys-card.tsx): add one with a name, see where each was
  *   added and when it was last used, remove one. Adding and removing confirm
- *   it's you first (step-up).
+ *   it's you first (step-up); the account's first one, with a code sent to its
+ *   email too.
  * - Change password (password-card.tsx): the current password, and the
- *   authenticator code with two-step verification on.
+ *   authenticator code with two-step verification on; with only a passkey, the
+ *   passkey confirms it.
  * - Recovery codes (recovery-codes-card.tsx): generate eight single-use codes,
  *   shown once, with how many are left. Generating confirms it's you first.
  * - Session security (preferences-card.tsx): the inactivity timeout and
@@ -198,21 +202,6 @@ export default function SecurityPage() {
     return parseRevokedCount(body) ?? 0;
   }, [token, afterChange, fail]);
 
-  const changePassword = useCallback(
-    async (change: PasswordChange) => {
-      let body: unknown;
-      try {
-        body = await api.changePassword(token, change);
-      } catch (error) {
-        await afterChange(); // a refused try is in the log now
-        fail(error);
-      }
-      await afterChange();
-      return parseRevokedCount(body) ?? 0;
-    },
-    [token, afterChange, fail],
-  );
-
   /**
    * A step-up-guarded request: a 401 ends the session, closing the check
    * says nothing was done, and any other refusal comes back in English.
@@ -229,38 +218,87 @@ export default function SecurityPage() {
     [guard, fail],
   );
 
-  const addPasskey = useCallback(
-    async (name: string): Promise<Passkey> => {
-      const check = {
-        action: "Add a passkey",
-        detail: `“${name}”, for signing in and approving withdrawals`,
-        cancelled: "Not confirmed: no passkey was added.",
-      };
-      const ceremony = parseCeremony(await guarded(() => api.passkeyRegisterStart(token), check), parseCreationOptions);
-      if (!ceremony) throw new Error("Adding a passkey could not start. Please try again.");
-      let created: Credential | null;
+  const changePassword = useCallback(
+    async (change: PasswordChange) => {
+      let body: unknown;
       try {
-        created = await navigator.credentials.create({ publicKey: ceremony.options });
+        body = await guarded(() => api.changePassword(token, change), {
+          action: "Change your password",
+          detail: "Every other device is signed out",
+          cancelled: "Not confirmed: your password did not change.",
+        });
+      } finally {
+        await afterChange(); // a refused try is in the log too
+      }
+      return parseRevokedCount(body) ?? 0;
+    },
+    [token, afterChange, guarded],
+  );
+
+  // Adding a passkey: with neither a passkey nor two-step verification yet, a
+  // code sent to the account's email first; then the device creates it.
+  const adding = useRef<{ name: string; proof?: EmailProof }>({ name: "" });
+  const addCheck = useCallback(
+    () => ({
+      action: "Add a passkey",
+      detail: `“${adding.current.name}”, for signing in and approving withdrawals`,
+      cancelled: "Not confirmed: no passkey was added.",
+    }),
+    [],
+  );
+  const registrations = useMemo(
+    () =>
+      new CeremonyStore(async () => {
+        const body = await guarded(() => api.passkeyRegisterStart(token, adding.current.proof), addCheck());
+        const ceremony = parseCeremony(body, parseCreationOptions);
+        if (!ceremony) throw new Error("Adding a passkey could not start. Please try again.");
+        return ceremony;
+      }),
+    [token, guarded, addCheck],
+  );
+  useEffect(() => closePasskeyPrompt, []);
+
+  const strongFactor = (passkeys?.passkeys.length ?? 0) > 0 || (preferences?.twoStepEnabled ?? false);
+
+  const sendPasskeyCode = useCallback(
+    async (name: string): Promise<EmailCodeSent | null> => {
+      adding.current = { name };
+      if (strongFactor) return null;
+      const sent = parseEmailCodeSent(await guarded(() => api.sendEmailCode({ token }), addCheck()));
+      if (!sent) throw new Error("Adding a passkey could not start. Please try again.");
+      return sent === "not-needed" ? null : sent;
+    },
+    [token, guarded, addCheck, strongFactor],
+  );
+
+  const createPasskey = useCallback(
+    async (name: string, code?: { sent: EmailCodeSent; typed: string }): Promise<Passkey> => {
+      if (code) adding.current = { name, proof: emailProof(code.sent, code.typed) };
+      let created;
+      try {
+        created = await promptPasskey(registrations, (publicKey, signal) =>
+          navigator.credentials.create({ publicKey, signal }),
+        );
       } catch (error) {
+        if (error instanceof PasskeyTapNeeded || error instanceof StepUpCancelled) throw error;
         throw new Error(passkeyErrorMessage(error) ?? describeError(error));
       }
-      if (!created) throw new Error("No passkey was created. Nothing changed.");
       const body = await guarded(
         () =>
           api.passkeyRegisterFinish(
             token,
-            ceremony.ceremonyId,
+            created.ceremonyId,
             name,
-            registrationToJSON(created as unknown as CredentialLike),
+            registrationToJSON(created.answer as unknown as CredentialLike),
           ),
-        check,
+        addCheck(),
       );
       await afterChange();
       const passkey = parseNewPasskey(body);
       if (!passkey) throw new Error("The passkey was added, but its details could not be read. Reload the page.");
       return passkey;
     },
-    [token, guarded, afterChange],
+    [token, guarded, addCheck, registrations, afterChange],
   );
 
   const removePasskey = useCallback(
@@ -358,7 +396,8 @@ export default function SecurityPage() {
           <PasskeysCard
             list={passkeys}
             hasRecoveryCodes={recovery !== null && recovery.remaining > 0}
-            onAdd={addPasskey}
+            onSendCode={sendPasskeyCode}
+            onCreate={createPasskey}
             onRemove={removePasskey}
           />
         </div>
@@ -366,7 +405,7 @@ export default function SecurityPage() {
           <PasswordCard twoStepEnabled={preferences?.twoStepEnabled ?? false} onSubmit={changePassword} />
           <RecoveryCodesCard
             status={recovery}
-            strongFactor={(passkeys?.passkeys.length ?? 0) > 0 || (preferences?.twoStepEnabled ?? false)}
+            strongFactor={strongFactor}
             account={client?.email ?? null}
             onGenerate={generateCodes}
           />

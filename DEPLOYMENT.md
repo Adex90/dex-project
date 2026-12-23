@@ -165,7 +165,8 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
     `kyc_webhook_allowed_cidrs` on AWS, `nginx/allowlist/` on a single host. For
     SPEI, list the addresses that sign and send the webhooks (your relay's).
   - **Transactional email provider (§10.10):** an account, an API key, and a sending
-    domain verified with SPF, DKIM and DMARC. Password resets need it.
+    domain verified with SPF, DKIM and DMARC. Password resets need it, and so does
+    every new staff member's first sign-in: put it in service before promoting anyone.
   - **Allocated gold (§10.11), before it is offered:**
     - the irrevocable administration and custody trust (*fideicomiso*), signed with a
       fiduciary institution, its contract folio, and the fiduciary's inventory of
@@ -440,7 +441,11 @@ the session instead. Keep `verify-full` either way.
 **Create the first compliance officers.** Staff are promoted, never inserted. Each person
 signs up in the app with their own password, so the DBA never chooses, sees or hashes one.
 An `INSERT` would need an Argon2id hash of a password the DBA picked and handed over, and
-no password can be changed without email until §12 item 1 is resolved.
+without email (§10.10) nobody can reset a password.
+
+**Email comes first.** Enrolling two-step verification asks for a code sent to the
+person's email, so with `CORREO_*` missing a new staff member cannot sign in at all
+(§10.3).
 
 1. **The officer registers** at `https://<domain_name>` with their institutional email.
 2. **A second person approves the ticket**: name, email and role.
@@ -467,10 +472,11 @@ no password can be changed without email until §12 item 1 is resolved.
     WHERE c.rol <> 'CLIENTE' ORDER BY k.email"
    ```
 6. **The officer signs in at once.** The app demands two-step verification before
-   anything else (QR code, then the first code). Afterwards `mfa_enabled` is `t`, and
+   anything else (the code sent to their email, the QR code, then the first code of
+   the authenticator). Afterwards `mfa_enabled` is `t`, and
    `kyc.eventos_autenticacion` holds an `MFA_ACTIVADO` row with the sign-in's address.
-   Whoever signs in first with the password binds the authenticator, so never leave a
-   promoted account unenrolled.
+   Whoever holds the password **and** reads that mailbox binds the authenticator, so
+   never leave a promoted account unenrolled.
 7. **Record it.** Attach the commands and their output to the ticket.
 
 **Evidence of each session.**
@@ -680,7 +686,8 @@ $C logs migrate | tail -3                  # "migraciones y arranque completos"
 
 - **Operator:** the migrate job creates the first operator when `BOOTSTRAP_OPERADOR_EMAIL`
   is set. Its initial password is in `secrets/bootstrap_operador_password`. Hand it
-  over through a secure channel.
+  over through a secure channel. That address must be a real mailbox the operator
+  reads, and email must be in service (§10.10): the first sign-in sends a code there.
 - **Compliance officers and auditors:** provision them as in §10.3.
 
 ### 5.9 Backups and restore
@@ -1500,7 +1507,7 @@ not change result type`) until it is replaced.
 | `JWT_SECRET` | Secrets Manager | `jwt_secret` | backend | 90 days (signs every session out) |
 | SPEI / KYC webhook HMAC keys | Secrets Manager (+ `*_ANTERIOR`) | `*_webhook_secret` (+ `*_previous`) | backend; shared with the provider | per contract, at least yearly |
 | `MFA_CLAVE_CIFRADO` (encrypts the staff's TOTP secrets) | Secrets Manager (+ `MFA_CLAVE_CIFRADO_ANTERIOR` during a rotation) | `mfa_encryption_key` (+ `_previous`) | backend; migrate during a rotation | yearly, or at once if exposed |
-| Bootstrap operator password | Secrets Manager | `bootstrap_operador_password` | migrate (first creation only) | hand over; the operator enrolls two-step verification at first sign-in and changes the password with the reset flow |
+| Bootstrap operator password | Secrets Manager | `bootstrap_operador_password` | migrate (first creation only) | hand over; the operator enrolls two-step verification at first sign-in (with email in service, §10.10) and only then changes the password with the reset flow |
 | STP signing key, its passphrase and certificate (`STP_LLAVE_PRIVADA_PEM`, `STP_CLAVE_PRIVADA_PASS`, `STP_CERTIFICADO_PEM`) | Secrets Manager, with `enable_stp` | `stp_private_key`, `stp_private_key_passphrase`, `stp_certificate` (filled by hand, §5.4) | backend | with STP, before the certificate expires, or at once if exposed (§10.9) |
 | Email provider API key (`CORREO_API_KEY`) | Secrets Manager, with `enable_email_provider` | `email_api_key` (filled by hand, §5.4) | backend | yearly, or at once if exposed (§10.10) |
 | Price relay API key (`ORACULO_PRECIOS_API_KEY`) | Secrets Manager, with `enable_price_oracle` | `price_oracle_api_key` (filled by hand, §5.4) | backend | yearly, or at once if exposed (§10.13) |
@@ -1575,8 +1582,13 @@ link).
       and the RFC or CURP when the bank reports it), and the webhook secret is the
       same at both ends.
 - [ ] Transactional email configured (§10.10): sending domain verified (SPF, DKIM,
-      DMARC), and a reset requested for a staff test account arrived with an
-      `https://` link that worked once.
+      DMARC), and a reset requested for a staff test account that already enrolled
+      two-step verification arrived with an `https://` link that worked once.
+- [ ] A new staff test account, promoted as in §10.3, received the enrollment code by
+      email and enrolled. Every staff address, the first operator's included, is a
+      mailbox that person reads.
+- [ ] Passkeys tried on a real iPhone and a real Mac with Safari: add one, sign in with
+      it, and confirm a withdrawal (item 49; the automated tests run on Chromium).
 - [ ] The agreements published (§10.14): legal delivered the full text of each
       version in force (account, gold trust, market, mutuum, privacy notice), the
       schema owner published them with their effective dates,
@@ -1668,8 +1680,14 @@ liveness check never touches the database. nginx answers API clients with the JS
 Internal users are provisioned by the schema owner, never by an environment variable in
 production.
 
+**Before promoting anyone,** put email in service (§10.10). The first sign-in sends a
+code to the person's email; without a provider it answers 503
+`CORREO_VERIFICACION_NO_DISPONIBLE` and the person cannot enroll or sign in. Staff who
+already enrolled are not affected.
+
 1. **The person registers.** They sign up in the app with their institutional email and
-   a password they choose.
+   a password they choose. It must be a mailbox only they read: not a shared one, an
+   alias or a made-up address.
 2. **The DBA promotes the account.** A second person approves the ticket first.
    ```bash
    sudo scripts/db-client.sh -- -v ON_ERROR_STOP=1 -c \
@@ -1679,15 +1697,16 @@ production.
    The roles are `OPERADOR`, `AUDITOR` and `CUMPLIMIENTO`. The statement must report
    `UPDATE 1`.
 3. **Record it.** Attach the statement and its output to the ticket.
-4. **Two-step verification.** The next sign-in asks the person to set up an
-   authenticator app (QR code and first code) before anything else: staff never get a
+4. **Two-step verification.** The next sign-in asks the person, before anything else,
+   for the code sent to their email (it works for 10 minutes) and then to set up an
+   authenticator app (QR code and first code, within 15 minutes): staff never get a
    session from a password alone. Check the enrollment:
    ```bash
    sudo scripts/db-client.sh -- -c "SELECT evento, ip, ocurrido_en FROM kyc.eventos_autenticacion
      WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'oficial@bank.example.mx') ORDER BY id"
    ```
-   Enroll right after the promotion: whoever holds the password first binds the
-   authenticator.
+   Enroll right after the promotion: whoever holds the password and reads that mailbox
+   binds the authenticator.
 
 - **AWS:** the same statements through the Session Manager tunnel:
   `./scripts/db-tunnel.sh --outputs dba-tunnel.json --psql -- -v ON_ERROR_STOP=1 -c "..."`
@@ -1700,7 +1719,8 @@ production.
   `JWT_TTL_PERSONAL_MINUTOS` (default 30).
 - **Lost or replaced phone:** after verifying the person's identity out of band (and
   with a second approver), the DBA resets the second factor. The change is recorded as
-  `MFA_DESACTIVADO`, and the next sign-in enrolls again:
+  `MFA_DESACTIVADO`, and the next sign-in enrolls again, with a new code sent to their
+  email:
   ```bash
   sudo scripts/db-client.sh -- -v ON_ERROR_STOP=1 -c \
     "UPDATE kyc.credenciales SET mfa_enabled = FALSE, totp_secret = NULL, totp_ultimo_paso = NULL,
@@ -1708,11 +1728,13 @@ production.
       WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'oficial@bank.example.mx')"
   ```
   The application itself cannot do this: with the second factor on, only the schema
-  owner may turn it off or change its secret (migration 0010).
+  owner may turn it off or change its secret (migration 0010). Have the person enroll
+  at once: until they do, they cannot reset their password by email.
 - **A client lost every passkey and has no recovery codes** (a client with codes, or
   with two-step verification, recovers alone: a code or the authenticator code
   confirms the step-up, and the Security page removes the lost passkey). Clients still
-  sign in with their password; without a passkey the step-up asks for it again. After
+  sign in with their password; without a passkey the step-up asks for it again, and
+  adding a new one takes a code sent to their email. After
   verifying the person's identity out of band (and with a second approver), the DBA
   revokes their passkeys. Each is recorded as `PASSKEY_REVOCADA` without a session,
   which the client's log shows as "Passkey removed by support":
@@ -1724,9 +1746,26 @@ production.
   ```
   Only the schema owner can revoke without the client's session (migration 0027).
 - **Forgotten password:** the person uses "Forgot your password?". The link works once,
-  expires in 30 minutes and revokes every session; two-step verification stays on.
-  Until an email provider is connected (§12), production sends no link; support
-  resets the password instead.
+  expires in 30 minutes and revokes every session; two-step verification stays on, and
+  with it on the reset does not lift a lockout (it ends by itself, 15 minutes after the
+  failed try that caused it). Until an email provider is connected (§10.10), production
+  sends no link.
+- **Forgotten password, staff who have not enrolled yet:** no link reaches them, and
+  the page does not say so (it answers as for any address). Otherwise their mailbox
+  alone would be enough to reset the password and enroll. After verifying the person's
+  identity out of band (and with a second approver), in one sitting:
+  1. The DBA makes the account a client again. The statement never touches someone who
+     has enrolled; it must report `UPDATE 1`:
+     ```bash
+     sudo scripts/db-client.sh -- -v ON_ERROR_STOP=1 -c \
+       "UPDATE kyc.credenciales SET rol = 'CLIENTE', tokens_validos_desde = now()
+         WHERE rol <> 'CLIENTE' AND NOT mfa_enabled
+           AND cliente_id = (SELECT id FROM kyc.clientes WHERE lower(email) = lower('oficial@bank.example.mx'))"
+     ```
+  2. The person uses "Forgot your password?" and confirms, over the same out-of-band
+     channel, that they changed it themselves.
+  3. The DBA promotes the account again (step 2 above), and the person signs in and
+     enrolls at once (step 4).
 
 ### 10.4 Break-glass database access
 
@@ -1743,6 +1782,7 @@ production.
 | Symptom | First checks |
 |---|---|
 | `/salud` 503 | database up? (`docker compose ps db`, RDS events); backend log; connection limits (`DB_MAX_CONEXIONES`, proxy borrow timeouts) |
+| A new staff member cannot finish the first sign-in | 503 `CORREO_VERIFICACION_NO_DISPONIBLE`: no email provider (§10.10). The code never arrives: `el correo de restablecimiento no se pudo enviar` or `demasiados correos en curso` in the log, the address, the spam folder. 422 `MFA_SIN_CONFIGURAR`: the QR code waited more than 15 minutes, start again |
 | 429 for legitimate users | per-IP limits (`nginx/snippets/rate-limits.conf`, WAF rate rules); a carrier-grade NAT shares one address |
 | Webhook deliveries refused (401/403) | HMAC key mismatch (rotation in progress? `*_previous` / `*_ANTERIOR`). A 403 means the source address is not listed: the allowlists start closed |
 | migrate exits non-zero | its log: lock timeout (retry later), statement timeout (§6), checksum mismatch (an applied migration was edited: never deploy it) |
@@ -2530,7 +2570,8 @@ rotation sends nothing. The orders in flight are followed with the new key.
 
 ### 10.10 Transactional email
 
-Password-reset emails go through a transactional email provider over HTTPS
+Password-reset emails, and the codes that enroll an account's first passkey or
+authenticator app, go through a transactional email provider over HTTPS
 (`CorreoHttp`, `backend/src/auth/correo.rs`). The sending contract is Resend's, from
 its official SDK:
 
@@ -2551,7 +2592,10 @@ A provider with another contract needs its own implementation of `ProveedorCorre
   - with `MODO_DEMO`, an in-memory mailbox the tests read: nothing is sent, and
     nothing is logged;
   - otherwise none: `POST /api/v1/auth/password/forgot` answers 503
-    `CORREO_NO_DISPONIBLE` for every address alike, before looking the account up.
+    `CORREO_NO_DISPONIBLE` for every address alike, before looking the account up,
+    and nobody enrolls a first factor (503 `CORREO_VERIFICACION_NO_DISPONIBLE`):
+    **new staff cannot sign in**, and clients cannot add their first passkey or
+    turn on two-step verification. Whoever already has one is not affected.
 - **Startup refuses** an incomplete set, `CORREO_*` with `MODO_DEMO=true`, an
   invalid value (a sample key, an `http://` URL, a malformed sender), and a
   `FRONTEND_ORIGIN` that is not `https://`: the link carries the token.
@@ -2560,8 +2604,11 @@ A provider with another contract needs its own implementation of `ProveedorCorre
   no access log and no `Referer`. It is 256 random bits, valid for 30 minutes and
   once. Only its SHA-256 hash is stored, and nothing logs the token, the link, the
   address or the email's body.
+- **The enrollment code.** 8 characters (40 random bits), valid for 10 minutes and
+  only for the person and session that asked. It is never stored or logged.
 - **Anti-enumeration.** `forgot` answers 202 with the same body whether or not the
-  account exists, and never waits for the provider: the email goes out in the
+  account exists (or is staff without two-step verification, who get no link: §10.3),
+  and never waits for the provider: the email goes out in the
   background.
 - **Delivery.** At most 64 emails in flight; one more is not sent, and the log says
   so at ERROR (`demasiados correos en curso`). A 429, a 5xx or a network error is
@@ -2569,10 +2616,11 @@ A provider with another contract needs its own implementation of `ProveedorCorre
   never sends it twice; any other answer is final. Each outcome is logged with the
   client's id, the attempt and the provider's status and error name.
 - **The domain.** SPF, DKIM and DMARC for the sender's domain, as the provider
-  specifies. Without them reset emails land in spam or are refused.
-- **Verify.** After deploying, request a reset for a staff test account: it arrives
-  within a minute, from the sender, with an `https://` link that works once. The
-  provider's dashboard shows it delivered.
+  specifies. Without them these emails land in spam or are refused.
+- **Verify.** After deploying, enroll a new staff test account (§10.3): its code
+  arrives within a minute, from the sender. Then request a reset for it: the email
+  brings an `https://` link that works once. The provider's dashboard shows both
+  delivered. The log calls every email "correo de restablecimiento", codes included.
 - **Rotating the key.** Create the new key at the provider, replace the secret,
   restart, then revoke the old key. Emails queued at the restart are not resent: the
   client asks again.
@@ -2916,9 +2964,9 @@ to the specific provisions.
 
 | # | Item | Impact | Mitigation now | Next step (owner) |
 |---|---|---|---|---|
-| 1 | **Closed by the transactional email provider (`CorreoHttp`, `backend/src/auth/correo.rs`).** Password-reset email was simulated: outside `MODO_DEMO` the link was neither sent nor logged | none left in code. Until `CORREO_*` is configured, `forgot` answers 503 `CORREO_NO_DISPONIBLE` for every address alike, and support resets passwords through the DBA; the provider receives the client's address and the link | the link goes out over HTTPS (Resend's contract, an idempotency key, 3 tries in the background, at most 64 in flight); the token travels only in the link's fragment, is stored hashed and is never logged; the 202 is the same for unknown addresses; startup refuses an incomplete set, a provider with `MODO_DEMO` and an `http://` frontend (§10.10) | choose a provider that meets the data-residency requirement, verify the sending domain and send the go-live test (§9) (operations, compliance) |
+| 1 | **Closed by the transactional email provider (`CorreoHttp`, `backend/src/auth/correo.rs`).** Password-reset email was simulated: outside `MODO_DEMO` the link was neither sent nor logged | none left in code. Until `CORREO_*` is configured, `forgot` answers 503 `CORREO_NO_DISPONIBLE` for every address alike, and no new staff member can enroll (item 3); the provider receives the client's address and the link | the link goes out over HTTPS (Resend's contract, an idempotency key, 3 tries in the background, at most 64 in flight); the token travels only in the link's fragment, is stored hashed and is never logged; the 202 is the same for unknown addresses; startup refuses an incomplete set, a provider with `MODO_DEMO` and an `http://` frontend (§10.10) | choose a provider that meets the data-residency requirement, verify the sending domain and send the go-live test (§9) (operations, compliance) |
 | 2 | Staff two-step verification is TOTP only (passkeys and recovery codes are for clients, migration `0027`), and a client's TOTP device is still moved by support | a staff member's lost phone needs a DBA reset (identity check, second approver); a TOTP code can be phished in real time | replay protection, account lock after 5 failed codes or passwords, staff sessions of at most 30 minutes, every enrollment, code and reset in the immutable audit table; clients can add phishing-resistant passkeys and keep recovery codes (a lost phone no longer blocks their checks); a client can sign out any device at once from the Security page | passkeys for staff with attestation of approved authenticator models, and moving a client's TOTP device without support (security, backend) |
-| 3 | The first enrollment trusts whoever holds the password | someone with a new staff member's initial password could bind their own authenticator | promotion and enrollment in the same ticket (§10.3); the audit table records each enrollment's IP | deliver initial credentials out of band; check the `MFA_ACTIVADO` event |
+| 3 | **Closed in code:** the first authenticator app or passkey also needs a code sent to the account's email | someone with both the password and the mailbox could still bind their own authenticator; for a client with neither factor the mailbox alone is enough, since it also resets the password | without an email provider nobody enrolls (503); staff who have not enrolled cannot reset their password by email; a secret not confirmed in 15 minutes expires; promotion and enrollment in the same ticket (§10.3); the audit table records each enrollment's IP | deliver initial credentials out of band; check the `MFA_ACTIVADO` event |
 | 4 | PostgreSQL logs DDL but not the data changes a DBA makes through the tunnel (for example a role change) | the database itself keeps no record of who changed what | CloudTrail and the connection log show who connected and when (§4.1); the ticket holds each statement and its output | pgaudit for the master user (database) |
 | 5 | Single-host topology: no high availability; recovery point = backup interval | an outage, or data loss since the last dump | encrypted daily dumps, off-site copies, tested restore | use AWS for production; WAL archiving (e.g. pgBackRest) if the single host must carry production |
 | 6 | Single host: once egress is enabled, its restriction is a host firewall rule set (§5.11), not code | a mistake in the rules opens more than the providers | rules reviewed in the change ticket; default stays no egress | manage the rules with configuration management |
@@ -2950,7 +2998,7 @@ to the specific provisions.
 | 32 | The tax treatment of the synthetic instruments is provisional: equities and funds are estimated at the art. 129 rate, commodities and fixed income go to the annual return; RFCs are not validated against the SAT's registry | an estimate could differ from what tax counsel decides for synthetic, unlisted instruments | the page and the Constancia preview say they are estimates, not a tax determination; the rates are data per year, cited by article | a tax opinion on the classification, and the SAT's RFC validation service at onboarding (legal, tax, backend) |
 | 33 | The Constancia de Retenciones is a preview: there is no CFDI de Retenciones (no PAC, no fiscal stamp), and real interest is not computed (it needs the INPC) | clients cannot file with the preview | the preview says it is not a CFDI; the CSV and the summary carry the nominal figures and their ledger hashes | issue the CFDI de Retenciones through a PAC after each year closes, with real interest from the INPC (backend, tax) |
 | 34 | The W-8BEN is collected electronically but not yet given to a US withholding agent, and its electronic signature has not been reviewed against the IRS requirements for electronic forms | the form may not be accepted by a US custodian as is | each version is immutable, chained and in the security log with its session, IP and device; Part I comes from the verified file | review the electronic signature process with US tax counsel, and transmit the forms when a US custodian exists (legal, backend) |
-| 35 | **Narrowed by migration `0027`:** the step-up check is the account password only for a client with neither a passkey nor two-step verification | such a client's stolen session **and** phished password pass the check | the check takes the strongest credential enrolled: with a passkey, only the passkey (biometrics or PIN on the device, bound to our domain, so it cannot be phished) or a recovery code; with two-step on, the authenticator code or a recovery code; the password alone is refused; codes and passwords count in the sign-in lockout and the try that locks closes the session; every check, passed or failed, is in the security log with its IP and device; the Security page, the check and the sign-in page invite clients to add a passkey | require a passkey or two-step verification before a first withdrawal (security, frontend, backend) |
+| 35 | **Narrowed by migration `0027`, and closed for whoever has a strong factor:** the step-up check is the account password only for a client with neither a passkey nor two-step verification | such a client's stolen session **and** phished password pass the check | the check takes the strongest credential enrolled: with a passkey, only the passkey (biometrics or PIN on the device, bound to our domain, so it cannot be phished) or a recovery code; with two-step on, the authenticator code or a recovery code; the password alone is refused, and it no longer enrolls a new authenticator, generates recovery codes or, with only a passkey, changes the password; codes and passwords count in the sign-in lockout and the try that locks closes the session; every check, passed or failed, is in the security log with its IP and device; the Security page, the check and the sign-in page invite clients to add a passkey | require a passkey or two-step verification before a first withdrawal (security, frontend, backend) |
 | 36 | **Closed in code by migration `0038`.** Each SPEI order, transfer in pesos, transfer of gold and payment with gold records the session that asked for it (`sesion_id`); the four functions that write them refuse to run without one, and the database requires it to belong to whoever pays or approves and to have an open step-up window. The column stays nullable for the rows before `0038`, so for an individual the database itself does not refuse a missing session; for a company it does | only code that wrote an individual's payment around those four functions could leave the session out | the step-up check runs before anything else in each of the six routes; `backend/tests/empresa.rs` (`sin_sesion_no_sale_nada`) and `backend/tests/step_up.rs` cover them; the AML and reserve guards in the database still apply | require the session in the database too for new rows (database) |
 | 37 | Savings plans have no market calendar: a purchase falls on its date, weekends and holidays included, and an asset that is not trading then skips it (`MERCADO_CERRADO`) instead of waiting for the next session | with live prices, a client's purchase on a market holiday is skipped, not deferred | prices are simulated and every asset trades in demo mode; a skipped purchase says why on the Vault, and the plan carries on at its next date | a trading calendar per asset and the purchase deferred to the next session (backend) |
 | 38 | **Narrowed by migration `0028`:** a savings plan's purchases, and its skipped ones, reach the client only inside the app (no email or Web Push) | a client who does not open the app may not learn that a purchase was skipped (not enough cash, the market closed) | the Notification Center lists every purchase, made or skipped, with what it bought or why it did not happen in neutral words (an internal rule says only that it was not available), and the bell's badge rises as soon as it happens; the Vault still shows the last purchase; each purchase has its trade confirmation in the Document Inbox; every purchase, made or skipped, is an immutable event | email and Web Push delivery of the same notifications once item 1 is resolved (roadmap 30 leaves push and volatility warnings) |
@@ -2962,9 +3010,9 @@ to the specific provisions.
 | 44 | **Narrowed by the operations console (migration `0032`):** a clarification's resolution note, an operator's KYC rejection reason and, since `0036`, a company record's rejection reason are free text the client reads: the database refuses AML words, but a paraphrase could still tip a client off | an operator could disclose an AML matter in other words | operators see no AML data, so they cannot read a freeze or an alert to disclose; the texts are refused by the database if they name AML, the UIF, a PEP, compliance, a freeze, an alert, a suspicion, a risk, laundering, illicit funds, terrorism, sanctions, OFAC, the blocked persons list, monitoring or restrictions (the console's whole list since `0033`, risk 56), and the console checks them as they are typed, with neutral templates per outcome; every text is kept with its operator (`ifpe.aclaraciones_pasos`, `kyc.kyc_historial`) | templates approved by compliance, and a second approval for texts to clients under review (compliance, backend) |
 | 45 | **Narrowed by the operations console (migration `0032`):** clarifications are tracked against a 45-day target counted in calendar days from opening, but nobody is reminded outside the console | an answer could still come late if nobody opens the console (the LTOSF, art. 23, bounds the time to answer) | the desk lists the active ones oldest first with each target date, and counts those due within 7 days and those overdue; the daily query of §10.7; the client sees each step and the note; every step is in the client's security log and the immutable staff trail | reminders by email or pager before the date, and compliance's confirmation of the deadline and how it is counted (operations, backend) |
 | 46 | A deposit that never reached the client's account has no record to open a clarification on: the Transfers page lists only SPEI that reached it | the client must contact support about a deposit that never arrived | the sending bank traces it with its tracking key; held notifications are in the operator's review queue (`/spei/en-revision`) | a clarification for a missing deposit, with the sender's tracking key and date (backend, frontend) |
-| 47 | Passkey attestation is `none`: any authenticator a browser offers is accepted (a synced passkey, a hardware key, a software one), and the `aaguid` is informative only | a client may keep a passkey in a weaker store (a password manager without hardware protection) or a synced one whose safety rests on the provider account (Apple, Google) | user verification (biometrics or PIN) is required on every use; a passkey is bound to our RP ID, so a look-alike site cannot use it; the signature counter refuses a cloned key that counts; each passkey shows whether it is synced and where it was added; any can be removed at once | attestation with an allowlist of authenticator models for staff and for high-value clients (security, backend) |
-| 48 | Recovery codes are shown once and kept by the client; a client who loses every passkey and every code (without two-step verification) needs support | such a client cannot confirm withdrawals until a DBA removes their passkeys | the codes are 80-bit random and stored only as hashes; a wrong code counts in the lockout; the panel offers Copy and Download and suggests codes after the first passkey; the DBA runbook (§10.3) needs an identity check and a second approver, and the log shows "Passkey removed by support" | an in-app identity re-verification (the KYC selfie) to remove lost passkeys without the DBA (product, backend) |
-| 49 | Safari asks for a recent tap before creating or using a passkey; the app fetches the ceremony first, and a slow network can let that tap expire | on such a device the first "Add a passkey" or "Use your passkey" may end with "cancelled or timed out" | nothing changes on a failed try; the second tap goes straight to the device (the step-up window is already open); the e2e suite runs on Chromium | prefetch the ceremony when the panel or the check opens (frontend) |
+| 47 | **Narrowed:** passkey attestation follows an explicit list (`none`, or `packed` self-attestation with its signature verified; anything else is refused), but no maker is verified: a synced passkey, a hardware key and a software one are all accepted, and the `aaguid` is informative only | a client may keep a passkey in a weaker store (a password manager without hardware protection) or a synced one whose safety rests on the provider account (Apple, Google) | user verification (biometrics or PIN) is required on every use; a passkey is bound to our RP ID, so a look-alike site cannot use it; the signature counter refuses a cloned key that counts; each passkey shows whether it is synced and where it was added; any can be removed at once | attestation with an allowlist of authenticator models for staff and for high-value clients (security, backend) |
+| 48 | **Shortcuts closed; the reviewed recovery is open.** Recovery codes are shown once and kept by the client; a client who loses every passkey and every code (without two-step verification) needs support | such a client cannot confirm withdrawals until a DBA removes their passkeys | the codes are 80-bit random and stored only as hashes; they need a passkey or two-step verification to exist, and enrolling the first one retires any earlier set; a password reset does not lift the lockout with two-step on; a wrong code counts in the lockout; the panel offers Copy and Download and suggests codes after the first passkey; the DBA runbook (§10.3) needs an identity check and a second approver, and the log shows "Passkey removed by support" | an in-app identity re-verification (the KYC selfie) to remove lost passkeys without the DBA (product, backend) |
+| 49 | **Closed in code, not yet tried on a real device:** Safari opens a passkey prompt only straight from a tap | if Safari still refuses one, the person taps once more | the ceremony is ready before the tap (when the check opens, or the pointer or the focus reaches the sign-in button), and stays ready for another tap; one prompt at a time; the automated tests simulate Safari's rule on Chromium | try it on an iPhone and a Mac before launch (§9) (frontend, QA) |
 | 50 | The investor profile gates nothing yet (margin and options, modules 5 and 29, do not exist), so saving it needs no step-up check | when the gates arrive, someone holding a client's open session could change the profile to unlock products | every version is immutable, chained and in the security log with its session, IP and device; the Notification Center announces each one at once in every open tab; only a verified client answers, with their own session; the score and the tier are computed by the database, never sent | require the step-up check (migration `0022`) before saving as soon as the profile gates a product, and a yearly reminder to review it (backend, frontend) |
 | 51 | The suitability methodology `SC-PERFIL-v1` (five questions, fixed points and caps, three tiers) is the engineering team's: compliance has not approved it, and the guidance by asset class is a fixed table | the profile may not meet the documented methodology the CNBV expects of investment services, or may classify differently than compliance would | the methodology is versioned in every row and in every hash; it is one SQL function and one Rust function tested against each other over all 1,024 answer sets; the page never presents the guidance as advice on a specific security | compliance review and sign-off of the questions, points, caps and guidance; a change ships as `SC-PERFIL-v2` beside the old versions (compliance, backend) |
 | 52 | The activity's totals aggregate the client's whole ledger on every request (the page itself seeks by sequence) | read cost grows with an account's history | pages of at most 200 movements through the ledger's (account, sequence) indexes; the totals come from the same snapshot as the page | per-client running totals kept with the ledger, or cached per snapshot (backend, database) |

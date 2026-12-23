@@ -186,7 +186,10 @@ async function apiLogin({ email, password }) {
   let session = r.body;
   if (r.body.estado === "MFA_ENROLLMENT_REQUIRED") {
     const token = r.body.token_inscripcion;
-    const setup = await apiCall("POST", "/api/v1/auth/mfa/setup", { token });
+    // The first authenticator takes the code sent to the account's email (in the answer, in a demo).
+    const sent = await apiCall("POST", "/api/v1/auth/mfa/email-code", { token });
+    const proof = { email_token: sent.body.email_token, email_code: sent.body.demo_code };
+    const setup = await apiCall("POST", "/api/v1/auth/mfa/setup", { token, body: proof });
     if (setup.status !== 200) throw new Error(`mfa setup ${email}: ${setup.status} ${JSON.stringify(setup.body)}`);
     enrollAuthenticator(email, setup.body.secreto);
     session = (await apiCall("POST", "/api/v1/auth/mfa/enable", { token, body: { codigo: await nextCode(email) } })).body;
@@ -281,7 +284,12 @@ async function uiLogin(page, { email, password }) {
     })
     .catch(() => undefined);
   if (new URL(page.url()).pathname === "/auth/mfa-setup") {
+    const emailed = page.getByTestId("email-code-demo");
+    await emailed.waitFor({ timeout: 15_000 });
     const key = page.getByTestId("mfa-secret");
+    check((await key.count()) === 0, `${email} enrollment: no key before the code sent to the account's email`);
+    await page.getByTestId("email-code-input").fill(await emailed.innerText());
+    await page.getByRole("button", { name: "Continue" }).click();
     await key.waitFor({ timeout: 15_000 });
     enrollAuthenticator(email, (await key.textContent()) ?? "");
     await wrongCodeIsRefused(page, email, `${email} enrollment`);

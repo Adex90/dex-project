@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{sesiones::Origen, Usuario};
+use super::{sesiones::Origen, step_up, Usuario};
 use crate::{
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
@@ -46,8 +46,12 @@ const MAX_TECLEADO: usize = 64;
 pub fn generar() -> String {
     let mut bytes = [0u8; 16];
     rand::rngs::OsRng.fill_bytes(&mut bytes[6..]);
-    let n = u128::from_be_bytes(bytes);
-    (0..CARACTERES).map(|i| char::from(ALFABETO[((n >> (5 * (CARACTERES - 1 - i))) & 31) as usize])).collect()
+    en_base32(u128::from_be_bytes(bytes), CARACTERES)
+}
+
+/// Los últimos `5 * caracteres` bits de `n`.
+pub(crate) fn en_base32(n: u128, caracteres: usize) -> String {
+    (0..caracteres).map(|i| char::from(ALFABETO[((n >> (5 * (caracteres - 1 - i))) & 31) as usize])).collect()
 }
 
 /// `7K3MQ9XA2B8CPD4F` → `7K3M-Q9XA-2B8C-PD4F`.
@@ -57,10 +61,15 @@ pub fn mostrar(codigo: &str) -> String {
 
 /// El código tal como lo teclea la persona, en su forma canónica.
 pub fn normalizar(tecleado: &str) -> Option<String> {
+    normalizar_de(tecleado, CARACTERES)
+}
+
+/// Como [`normalizar`], para un código de `caracteres`.
+pub(crate) fn normalizar_de(tecleado: &str, caracteres: usize) -> Option<String> {
     if tecleado.len() > MAX_TECLEADO {
         return None;
     }
-    let mut codigo = String::with_capacity(CARACTERES);
+    let mut codigo = String::with_capacity(caracteres);
     for c in tecleado.chars() {
         if c.is_whitespace() || c == '-' {
             continue;
@@ -75,7 +84,7 @@ pub fn normalizar(tecleado: &str) -> Option<String> {
         }
         codigo.push(c);
     }
-    (codigo.len() == CARACTERES).then_some(codigo)
+    (codigo.len() == caracteres).then_some(codigo)
 }
 
 /// Lo que guarda la base de datos: SHA-256 con un prefijo de dominio. Un
@@ -137,6 +146,10 @@ pub async fn estado(pool: &PgPool, u: &Usuario) -> AppResult<EstadoCodigos> {
 /// Genera ocho códigos nuevos (reemplazan a los anteriores). Pide la ventana
 /// de verificación reforzada: la base de datos la vuelve a exigir, y registra
 /// CODIGOS_RECUPERACION_GENERADOS con la sesión, la IP y el dispositivo.
+///
+/// Un código sustituye a una llave o al TOTP: sin ninguno no se generan. Si no,
+/// quien solo tiene la contraseña guardaría unos hoy y pasaría con ellos el
+/// segundo factor que su dueño active mañana.
 pub async fn generar_para(estado: &AppState, u: &Usuario, origen: &Origen) -> AppResult<CodigosNuevos> {
     u.exigir_cliente()?;
     u.exigir_step_up()?;
@@ -149,6 +162,12 @@ pub async fn generar_para(estado: &AppState, u: &Usuario, origen: &Origen) -> Ap
     }
     let hashes: Vec<Vec<u8>> = codigos.iter().map(|c| hash(c).to_vec()).collect();
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
+    if !step_up::factores(&mut tx, u.cliente_id, u.rol).await?.alguno_fuerte() {
+        return Err(AppError::negocio(
+            "SIN_FACTOR_FUERTE",
+            "los códigos sustituyen a una llave de acceso o a tu app autenticadora: agrega una primero",
+        ));
+    }
     let (lote, generados_en): (Uuid, DateTime<Utc>) = sqlx::query_as(
         "INSERT INTO kyc.lotes_recuperacion (cliente_id, sesion_id, ip, dispositivo) \
          VALUES ($1, $2, $3::inet, $4) RETURNING id, creado_en",
@@ -175,6 +194,18 @@ pub async fn generar_para(estado: &AppState, u: &Usuario, origen: &Origen) -> Ap
         restantes: POR_GENERACION as i64,
         generados_en,
     })
+}
+
+/// Retira los códigos vigentes al inscribir el primer factor fuerte: se
+/// generaron con la contraseña y no pueden valer por él.
+pub(crate) async fn retirar_vigentes(tx: &mut Tx, cliente_id: Uuid) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE kyc.lotes_recuperacion SET reemplazado_en = now() WHERE cliente_id = $1 AND reemplazado_en IS NULL",
+    )
+    .bind(cliente_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// El código vigente y sin usar de la persona con ese texto (ya
