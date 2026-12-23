@@ -159,7 +159,7 @@ role, it says so.
 
 Quantitative funds of $5–50M that rebalance daily. Desks that hedge over-the-counter trades. Structured-product and staking
 protocols that convert rewards on a schedule. Family offices with a trader. And one **aggregator or solver**, which brings
-the flow of many: it is how [Renegade](https://renegade.fi/) got most of its volume.
+the flow of many: [Renegade](https://renegade.fi/) looks for its own there too **[live]**.
 
 **Not yet:** regulated firms in the European Union (§5), anyone whose main interest is to hide where money comes from, and
 anyone who asks about the token before the execution.
@@ -209,7 +209,7 @@ Reviewed every Monday. The first two come from public events; nobody has to be a
 
 | | What it is | Where it comes from | Target after 90 days | Stop and think if |
 |---|---|---|---|---|
-| **1. Batches that pay for themselves** | Batches with swaps per day (the proof already demands two orders). And the Treasury's result: its part of the fees and the rebalances, less the gas it paid back | `BatchSettled` with a non-zero price input; `BatchFee.treasury0/1`, `Rebalanced.treasuryPaid`, `Reimbursed.amount` | 3 a day over 30 days, and a result above zero | Two weeks in a row below zero |
+| **1. Batches that pay for themselves** | Batches with swaps per day (the proof already demands two orders). And the Treasury's result: its part of the fees and the rebalances, less the gas it paid back | `BatchSettled`, when `P` is not zero in its transaction; `BatchFee.treasury0/1`, `Rebalanced.treasuryPaid`, `Reimbursed.amount` | 3 a day over 30 days, and a result above zero | Two weeks in a row below zero |
 | **2. Money that stays** | Value in private notes, and how long it stays: custody ÷ daily withdrawals, averaged over 30 days. Nobody can see the age of a single note, and that is on purpose | `custody0`, `custody1`, `NoteDeposited`, `NoteWithdrawn` | $1M, and 7 days | It falls for three weeks |
 | **3. Points really saved** | The median saving against venue B (§2.2), weighted by volume, on the orders they really placed | Each client runs the benchmark and tells us **one number** | 10 bps, and better in 6 orders out of 10 | It is negative for two of the anchors |
 | **4. They come back** | Of those who placed a first order, how many place another within 30 days | By asking the ten. **Never by tracing them** | 6 out of 10 | An anchor leaves, whatever the reason |
