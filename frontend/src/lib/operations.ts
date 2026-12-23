@@ -148,6 +148,14 @@ const OPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   ACLARACION_NOTA: "The client reads this note: it cannot mention compliance reviews, monitoring or restrictions.",
   ACLARACION_TRANSICION: "That change is not available in the clarification's current status. It was reloaded.",
   ACLARACION_CERRADA: "This clarification is already closed. It was reloaded.",
+  LINGOTE_DUPLICADO: "A bar in this batch is already registered (even if it was taken out) or repeated in the list.",
+  LINGOTE_FUERA_DE_CUSTODIA: "One of those bars is no longer in custody in this trust. Refresh the inventory.",
+  LINGOTES_RESPALDO_100: "Those bars cannot leave: the ones that stay would not cover the clients' gold.",
+  INVENTARIO_NO_CUADRA:
+    "The number of bars, the weight or the hash does not match the inventory. Check it with the fiduciary before going on.",
+  CONSTANCIA_DUPLICADA: "This trust already has an attestation of that date or a later one.",
+  FIDEICOMISO_DE_DEMOSTRACION: "Demo and live gold cannot be mixed: check the trust and the serial numbers (DEMO-…).",
+  FIDEICOMISO_INACTIVO: "This trust is not active: it takes no new bars or attestations.",
   NO_ENCONTRADO: "That record was not found. It may have been removed; reload the queue.",
 };
 

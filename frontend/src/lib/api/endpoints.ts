@@ -9,6 +9,14 @@ import type { W8benCertification } from "@/types/taxes";
 import type { CalendarScope } from "@/types/calendar";
 import type { FxConvertRequest } from "@/types/fx";
 import type { GoldConvertRequest, GoldPaymentRequest } from "@/types/gold";
+import type {
+  AttestationInput,
+  BarBatchInput,
+  CustodyConsole,
+  CustodyReview,
+  CustodyTrustDetail,
+  WithdrawalInput,
+} from "@/types/gold-custody";
 import { ACTIVITY_PAGE } from "@/lib/activity";
 import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
 import type { ActivityFilter } from "@/types/activity";
@@ -927,6 +935,26 @@ export const api = {
   /** Moves a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing takes a note for the client). */
   opsChangeClarification: (token: string, id: Uuid, body: CambioAclaracionInput) =>
     request<unknown>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { method: "POST", token, body }),
+
+  /** The gold trusts, the live bar inventory and the custody fee (read-only). */
+  opsGoldCustody: (token: string, signal?: AbortSignal) =>
+    request<CustodyConsole>(`${OPS}/oro/fideicomisos`, { token, signal }),
+
+  /** One trust with every bar (its vault location too) and attestation. */
+  opsGoldTrust: (token: string, id: Uuid, signal?: AbortSignal) =>
+    request<CustodyTrustDetail>(`${OPS}/oro/fideicomisos/${encodeURIComponent(id)}`, { token, signal }),
+
+  /** Checks a batch of bars against the inventory. Registers nothing. */
+  opsGoldCheckBars: (token: string, id: Uuid, body: BarBatchInput) =>
+    request<CustodyReview>(`${OPS}/oro/fideicomisos/${encodeURIComponent(id)}/lingotes/revision`, { method: "POST", token, body }),
+
+  /** Checks taking bars out: the rest must back all the clients' gold. Registers nothing. */
+  opsGoldCheckWithdrawal: (token: string, id: Uuid, body: WithdrawalInput) =>
+    request<CustodyReview>(`${OPS}/oro/fideicomisos/${encodeURIComponent(id)}/retiros/revision`, { method: "POST", token, body }),
+
+  /** Checks an attestation against the bars in custody. Registers nothing. */
+  opsGoldCheckAttestation: (token: string, id: Uuid, body: AttestationInput) =>
+    request<CustodyReview>(`${OPS}/oro/fideicomisos/${encodeURIComponent(id)}/constancias/revision`, { method: "POST", token, body }),
 };
 
 /** KYC files the review queue loads (the API allows up to 500). */

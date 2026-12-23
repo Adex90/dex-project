@@ -10,7 +10,12 @@ import { useAuthStore } from "@/store/auth";
 
 /** The console's English message for an operator-route failure. */
 export function opsMessage(error: unknown): string {
-  return (error instanceof ApiError ? opsErrorMessage(error.code) : undefined) ?? describeError(error);
+  const message = (error instanceof ApiError ? opsErrorMessage(error.code) : undefined) ?? describeError(error);
+  // The API ends this one with the serial numbers.
+  if (error instanceof ApiError && error.code === "LINGOTE_DUPLICADO") {
+    return `${message} Serial numbers: ${error.message.split(": ").pop()}.`;
+  }
+  return message;
 }
 
 /**

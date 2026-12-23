@@ -1818,6 +1818,63 @@ try {
   );
   await op.keyboard.press("Escape");
 
+  // Gold custody: the demo trust is marked as such, its hash is recomputed in
+  // the browser, and a checked change ends in a statement, never in a write.
+  await op.goto(`${BASE}/admin/operaciones?tab=oro`);
+  await op
+    .locator("[data-testid=ops-gold-hash-check][data-ok]")
+    .waitFor({ timeout: 15_000 })
+    .catch(() => undefined);
+  const goldBars = op.locator("[data-testid=ops-gold-bar][data-estado=EN_CUSTODIA]");
+  const barsBefore = await goldBars.count();
+  check(barsBefore === 5, `the gold tab lists the demo trust's bars in custody (${barsBefore})`);
+  const kinds = await op.getByTestId("ops-gold-trust-kind").allTextContents();
+  check(kinds.length === 1 && kinds[0].startsWith("Demo"), `the demo trust is never shown as live (${kinds.join(", ")})`);
+  check(
+    (await op.getByTestId("ops-gold-hash-check").getAttribute("data-ok").catch(() => null)) === "true",
+    "the browser recomputes the trust's SC-POR-v1:lingotes hash and it matches",
+  );
+  check(
+    /40 basis points a year from 2026-01-01 \(in force\)/.test((await op.getByTestId("ops-gold-fees").textContent()) ?? ""),
+    "the custody fee is shown, read-only",
+  );
+  await shot(op, "ops-gold-custody");
+  const checkAnswer = (what) =>
+    op.waitForResponse((x) => x.request().method() === "POST" && x.url().endsWith(`/${what}/revision`), { timeout: 15_000 });
+  await op.getByTestId("ops-gold-check-batch").click();
+  const goldDialog = op.getByRole("dialog");
+  const batch = async (serial) => {
+    await goldDialog.getByLabel("Bars, one per line").fill(`${serial}; Refinadora de demostración; 999.9; 1000.125; Vault 1`);
+    await goldDialog.getByLabel("Number of bars").fill("1");
+    await goldDialog.getByLabel("Total fine weight (mg)").fill("1000.125");
+    const answered = checkAnswer("lingotes");
+    await op.getByTestId("ops-gold-submit").click();
+    return (await answered).status();
+  };
+  const duplicate = await batch("DEMO-KB-0001");
+  await op.getByTestId("ops-gold-error").waitFor({ timeout: 5_000 }).catch(() => undefined);
+  const duplicateText = (await op.getByTestId("ops-gold-error").textContent().catch(() => null)) ?? "";
+  check(duplicate === 409 && duplicateText.includes("DEMO-KB-0001"), `a registered serial is refused by name (${duplicate})`, duplicateText);
+  const valid = await batch(`DEMO-${runId}`);
+  await op.getByTestId("ops-gold-review").waitFor({ timeout: 5_000 }).catch(() => undefined);
+  check(
+    valid === 200 &&
+      (await op.getByTestId("ops-gold-statement").count()) === 0 &&
+      (await op.getByTestId("ops-gold-copy").isDisabled()),
+    `a valid batch passes; its statement waits for the confirmation (${valid})`,
+  );
+  await goldDialog.getByLabel(/I compared every serial number/).check();
+  const statement = (await op.getByTestId("ops-gold-statement").textContent().catch(() => null)) ?? "";
+  check(
+    statement.includes(`DEMO-${runId}`) && statement.includes("hash_inventario_lingotes") && (await op.getByTestId("ops-gold-copy").isEnabled()),
+    "confirmed, the statement for the database owner can be copied",
+  );
+  await shot(op, "ops-gold-batch-checked");
+  await op.keyboard.press("Escape");
+  await op.goto(`${BASE}/admin/operaciones?tab=oro`);
+  await goldBars.first().waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check((await goldBars.count()) === barsBefore, "checking a batch registers nothing");
+
   // =========================================================================
   phase("8-officer2-approves");
   // =========================================================================

@@ -9,6 +9,7 @@ import { ClarificationDrawer } from "@/components/admin/ops/clarification-drawer
 import { ClarificationsDesk } from "@/components/admin/ops/clarifications-desk";
 import { CompanyCaseDrawer } from "@/components/admin/ops/company-case-drawer";
 import { CompanyQueue } from "@/components/admin/ops/company-queue";
+import { GoldCustodyDesk } from "@/components/admin/ops/gold-custody-desk";
 import { KycCaseDrawer } from "@/components/admin/ops/kyc-case-drawer";
 import { KycQueue } from "@/components/admin/ops/kyc-queue";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
@@ -19,16 +20,17 @@ import type { Uuid } from "@/lib/api/types";
 import { formatMexicoCity } from "@/lib/aml";
 import { deskSummary } from "@/lib/operations";
 
-type OpsTab = "kyc" | "empresas" | "aclaraciones";
+type OpsTab = "kyc" | "empresas" | "aclaraciones" | "oro";
 
 const TABS: { id: OpsTab; label: string }[] = [
   { id: "kyc", label: "KYC & PEP reviews" },
   { id: "empresas", label: "Corporate KYC (Personas Morales)" },
   { id: "aclaraciones", label: "SPEI clarifications" },
+  { id: "oro", label: "Gold custody" },
 ];
 
 function parseTab(value: string | null): OpsTab {
-  return value === "aclaraciones" || value === "empresas" ? value : "kyc";
+  return value === "aclaraciones" || value === "empresas" || value === "oro" ? value : "kyc";
 }
 
 /** How long a page-level confirmation stays on screen. */
@@ -137,9 +139,10 @@ function Tile({
  * The operations console (/admin/operaciones): the KYC review queue (files the
  * provider sent to human review, with the client's PEP declaration), the
  * corporate KYC queue (company records with their deed, legal representative
- * and beneficial owners) and the SPEI clarifications desk (45-day answers).
+ * and beneficial owners), the SPEI clarifications desk (45-day answers) and
+ * the gold in custody (trusts, bars and attestations).
  * The tab and the open record live in the URL
- * (`?tab=&expediente=&empresa=&aclaracion=`) so any view is deep-linkable.
+ * (`?tab=&expediente=&empresa=&aclaracion=&fideicomiso=`) so any view is deep-linkable.
  * Operators never see the compliance determination here: no risk level set by
  * compliance, no alerts, no restrictions.
  */
@@ -197,7 +200,7 @@ function OperationsConsole() {
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-ink">Operations</h1>
           <p className="text-xs text-muted">
-            KYC reviews of individuals and companies, and SPEI clarifications. Times are Mexico City.
+            KYC reviews of individuals and companies, SPEI clarifications and gold custody. Times are Mexico City.
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted">
@@ -262,6 +265,14 @@ function OperationsConsole() {
             selectedId={aclaracion}
             onOpen={openClarification}
             now={now}
+          />
+        </TabPanel>
+        <TabPanel id="oro" tab={tab}>
+          <GoldCustodyDesk
+            token={token}
+            version={queues.lastUpdated}
+            selectedId={params.get("fideicomiso")}
+            onSelect={(id) => updateQuery({ fideicomiso: id })}
           />
         </TabPanel>
       </Card>
