@@ -6,9 +6,9 @@ import {DeployMainnet} from "../../script/DeployMainnet.s.sol";
 import {DarkPool} from "../../src/dex/DarkPool.sol";
 import {Berrycoin} from "../../src/tokens/Berrycoin.sol";
 import {FairLaunch} from "../../src/tokens/FairLaunch.sol";
-import {JoinSplitGroth16Verifier} from "../../src/verifiers/JoinSplitGroth16Verifier.sol";
+import {JoinSplitGroth16Verifier} from "../fixtures/JoinSplitGroth16Verifier.dev.sol";
 import {BatchSwapGroth16Verifier} from "../fixtures/BatchSwapGroth16Verifier.dev.sol";
-import {ZkDecoOracleGroth16Verifier} from "../../src/verifiers/ZkDecoOracleGroth16Verifier.sol";
+import {OracleGroth16Verifier} from "../fixtures/OracleGroth16Verifier.dev.sol";
 import {MockERC20} from "../mocks/Mocks.sol";
 import {MerkleBuilder} from "../utils/MerkleBuilder.sol";
 
@@ -32,9 +32,10 @@ contract DeployMainnetTest is Test {
         (address a, address b) = (address(new MockERC20("WETH")), address(new MockERC20("USD")));
         (c.token0, c.token1) = a < b ? (a, b) : (b, a);
         c.fairLaunchRoot = MerkleBuilder.leaf(0, holder, ALLOCATION);
+        // Stand-ins with development keys: mainnet's come from the ceremony (script/DeployVerifiers.s.sol).
         c.joinSplitGroth16 = address(new JoinSplitGroth16Verifier());
-        c.batchGroth16 = address(new BatchSwapGroth16Verifier()); // a stand-in: mainnet's comes from the ceremony
-        c.oracleVerifier = address(new ZkDecoOracleGroth16Verifier());
+        c.batchGroth16 = address(new BatchSwapGroth16Verifier());
+        c.oracleVerifier = address(new OracleGroth16Verifier());
         c.batchSize = 4;
         c.providerId = keccak256("provider");
         c.queryCommitment = keccak256("commitment");

@@ -1,8 +1,11 @@
 // Checks a trusted setup from its public files, and rehearses one. Anyone can run it: docs/CEREMONY_C0_RUNBOOK.md.
 //   node scripts/ceremony-check.mjs phase1     <file.ptau>
 //   node scripts/ceremony-check.mjs transcript <circuit> <file.ptau> [at least this many contributors: 5]
+//   node scripts/ceremony-check.mjs record     <file.ptau> [contributors: 5]
 //   node scripts/ceremony-check.mjs release                 the keys that contracts, wallet, relay and oracle ship with
 //   node scripts/ceremony-check.mjs rehearse   [file.ptau] [circuit …: poi]
+// `record` checks the ceremony of every circuit that has a verifier on the chain, and that what ships came out of it. Only if
+// all of it holds does it write contracts/src/verifiers/ceremony.json, which `release` and script/DeployVerifiers.s.sol want.
 // `rehearse` runs a whole ceremony with throwaway contributions in a temporary directory, checks it, and then checks that
 // broken ones are refused. It takes about a minute with poi, the smallest circuit, and several with the others; with
 // joinsplit it also rehearses the wallet's release step. Exit code 0 only if everything holds.
@@ -13,7 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import * as snarkjs from "snarkjs";
-import { contributionsOf, hasContributions, hashFile, jsonKey, madeFrom, PUBLIC_PHASE1, readJson, readPhase1, sameKey, solidityKey } from "./ceremony.lib.mjs";
+import { contributionsOf, hasContributions, hashFile, jsonKey, madeFrom, MIN_CONTRIBUTORS, PUBLIC_PHASE1, readJson, readPhase1, RECORD, RECORD_FORMAT, sameKey, solidityKey } from "./ceremony.lib.mjs";
 
 process.removeAllListeners("warning"); // snarkjs leaves files to the garbage collector, and node says so each time
 const run = promisify(execFile), root = resolve(dirname(fileURLToPath(import.meta.url)), "../.."); // strawberryswap/
@@ -45,7 +48,7 @@ async function verify(circuit, ptau, dir) {
 }
 
 /** Everything that build/<circuit>/ says about its ceremony, against what `verified` found in the key. */
-async function transcript(circuit, ptau, r, found, { dir = `build/${circuit}`, contributors = 5, phase = PUBLIC_PHASE1 } = {}) {
+async function transcript(circuit, ptau, r, found, { dir = `build/${circuit}`, contributors = MIN_CONTRIBUTORS, phase = PUBLIC_PHASE1 } = {}) {
   const file = (suffix) => join(dir, circuit + suffix), said = readJson(join(dir, "ceremony-attestation.json")), people = found.contributions.slice(0, -1), last = found.contributions.at(-1);
   r.ok(found.valid, `${circuit}: zkey verify: this circuit, this phase 1, and an unbroken chain of contributions`);
   r.ok(people.length >= contributors && people.every((c) => !c.beacon) && new Set(people.map((c) => c.name)).size === people.length, `${circuit}: ${people.length} contributions by different names (at least ${contributors})`);
@@ -72,20 +75,48 @@ async function keys(circuit, { zkey, vkey, solidity }, r, phase = PUBLIC_PHASE1)
   r.ok(madeFrom(chain, phase), `${circuit}: the Solidity verifier was made from the ${which} phase 1`);
 }
 
-/** What would be shipped today: contracts, wallet, relay and oracle, all from the same ceremony. `at` is strawberryswap/. */
-async function release(r, { at = root, phase = PUBLIC_PHASE1, circuits = ["joinsplit", "batch_swap_n4", "zkdeco_oracle"] } = {}) {
-  const f = (...p) => join(at, ...p), verifier = (n) => f("contracts/src/verifiers", `${n}.sol`);
-  const ship = {
-    joinsplit: { zkey: f("frontend/public/zk/joinsplit.zkey"), vkey: f("frontend/public/zk/joinsplit.vkey.json"), solidity: verifier("JoinSplitGroth16Verifier") },
-    batch_swap_n4: { zkey: f("bots/automator/zk/batch_swap_n4.zkey"), vkey: f("bots/automator/zk/batch_swap_n4.vkey.json"), solidity: verifier("BatchSwapN4Groth16Verifier") },
-    zkdeco_oracle: { zkey: f("oracle/zk/zkdeco_oracle.zkey"), vkey: f("oracle/zk/zkdeco_oracle.vkey.json"), solidity: verifier("ZkDecoOracleGroth16Verifier") },
-  };
+/** The circuits with a verifier on the chain: its contract, and where the proving key that goes with it ships. */
+const SHIPS = {
+  joinsplit: ["JoinSplitGroth16Verifier", "frontend/public/zk/joinsplit"],
+  batch_swap_n4: ["BatchSwapN4Groth16Verifier", "bots/automator/zk/batch_swap_n4"],
+  zkdeco_oracle: ["ZkDecoOracleGroth16Verifier", "oracle/zk/zkdeco_oracle"],
+};
+const solidityOf = (at, c) => join(at, "contracts/src/verifiers", `${SHIPS[c][0]}.sol`), zkeyOf = (at, c) => join(at, `${SHIPS[c][1]}.zkey`);
+
+/** What would be shipped today: contracts, wallet, relay and oracle, one key per circuit. `at` is strawberryswap/. */
+async function release(r, { at = root, phase = PUBLIC_PHASE1, circuits = Object.keys(SHIPS) } = {}) {
   if (circuits.includes("joinsplit")) {
-    const manifest = readJson(f("frontend/src/zk/manifest.generated.json"));
+    const manifest = readJson(join(at, "frontend/src/zk/manifest.generated.json")), pinned = Object.values(manifest.artifacts ?? {}).map((a) => [join(at, "frontend/public", a.path), a.sha256]);
     r.ok(manifest.devKeys === false, "wallet: devKeys is false");
-    r.ok(!!manifest.artifacts && Object.values(manifest.artifacts).every((a) => existsSync(f("frontend/public", a.path)) && hashFile(f("frontend/public", a.path)) === a.sha256), "wallet: the bundle pins the files it ships");
+    r.ok(pinned.length > 0 && pinned.every(([f, sha256]) => existsSync(f) && hashFile(f) === sha256), "wallet: the bundle pins the files it ships");
   }
-  for (const c of circuits) await keys(c, ship[c], r, phase);
+  for (const c of circuits) await keys(c, { zkey: zkeyOf(at, c), vkey: zkeyOf(at, c).replace(/zkey$/, "vkey.json"), solidity: solidityOf(at, c) }, r, phase);
+}
+
+/** The record of a checked ceremony, and that it is of what ships: contracts/script/CeremonyVerifiers.sol asks for the same. */
+function recorded(r, { at = root, phase = PUBLIC_PHASE1, circuits = Object.keys(SHIPS), contributors = MIN_CONTRIBUTORS } = {}) {
+  if (!r.ok(existsSync(join(at, RECORD)), `${RECORD}: the record of a checked ceremony`)) return;
+  const said = readJson(join(at, RECORD));
+  r.ok(said.format === RECORD_FORMAT && Object.values(phase.blake2b).includes(said.phase1Blake2b), "the record is of a ceremony on this phase 1");
+  for (const c of circuits) {
+    const e = said.verifiers?.[SHIPS[c][0]] ?? {}, is = (f, sha256) => existsSync(f) && hashFile(f) === sha256;
+    r.ok(e.contributions >= contributors && e.beacon?.length >= 64 && !!e.beaconSource, `${c}: the record has at least ${contributors} contributions and a beacon`);
+    r.ok(is(solidityOf(at, c), e.sourceSha256?.slice(2)) && is(zkeyOf(at, c), e.zkeySha256), `${c}: the record names this verifier and this proving key`);
+  }
+}
+
+/** The ceremony of every circuit, and what ships. Only if all of it holds does it leave the record for whoever deploys. */
+async function record(ptau, contributors, r, { at = root, phase = PUBLIC_PHASE1, circuits = Object.keys(SHIPS), build = (c) => `build/${c}`, found } = {}) {
+  found ??= Object.fromEntries(await Promise.all(circuits.map(async (c) => [c, await verified(c, ptau, build(c))])));
+  for (const c of circuits) await transcript(c, ptau, r, found[c], { dir: build(c), contributors, phase });
+  await release(r, { at, phase, circuits });
+  if (r.failed.length) return;
+  const verifiers = Object.fromEntries(circuits.map((c) => {
+    const { beacon, beaconSource, r1csSha256, zkeySha256 } = readJson(join(build(c), "ceremony-attestation.json"));
+    return [SHIPS[c][0], { circuit: c, contributions: found[c].contributions.length - 1, beacon, beaconSource, r1csSha256, zkeySha256, sourceSha256: `0x${hashFile(solidityOf(at, c))}` }];
+  }));
+  writeFileSync(join(at, RECORD), JSON.stringify({ format: RECORD_FORMAT, phase1Blake2b: hashFile(ptau, "blake2b512"), verifiers }, null, 2) + "\n");
+  recorded(r, { at, phase, circuits, contributors });
 }
 
 async function rehearse(args) {
@@ -96,7 +127,7 @@ async function rehearse(args) {
     symlinkSync(resolve("node_modules"), join(dir, "node_modules")); cpSync("scripts", join(dir, "scripts"), { recursive: true });
     const tool = (...a) => run(process.execPath, ["scripts/ceremony-phase2.mjs", ...a], { cwd: dir, env: { ...process.env, REHEARSAL: "1" }, maxBuffer: 1 << 26 });
     const beacon = hashFile("package-lock.json"); // in a real ceremony: a public value that nobody knew when the last person contributed
-    const at = (c) => join(dir, "build", c), phase = readPhase1(ptau), found = {}, subject = circuits.includes("poi") ? "poi" : circuits[0]; // the one that is tampered with
+    const at = (c) => join(dir, "build", c), phase = { ...readPhase1(ptau), blake2b: [hashFile(ptau, "blake2b512")] }, found = {}, subject = circuits.includes("poi") ? "poi" : circuits[0]; // the one that is tampered with
     await Promise.all(circuits.map(async (c) => {
       const b = join(dir, "build", c); mkdirSync(b, { recursive: true }); cpSync(`build/${c}/${c}.r1cs`, join(b, `${c}.r1cs`));
       await tool("init", c, ptau);
@@ -107,10 +138,10 @@ async function rehearse(args) {
       [found[c], found.wrong] = await Promise.all([verified(c, ptau, b), c === subject ? verified(c, ptau, wrong) : found.wrong]);
     }));
     console.log(`rehearsed ${circuits.join(", ")}: three contributions and a beacon each`);
-    for (const c of circuits) await transcript(c, ptau, r, found[c], { dir: at(c), contributors: 3, phase });
+    for (const c of circuits.filter((c) => c !== "joinsplit")) await transcript(c, ptau, r, found[c], { dir: at(c), contributors: 3, phase });
 
-    // the wallet's own release step, on the rehearsal's keys
-    const site = join(dir, "site");
+    // the join-split goes all the way: the wallet's own release step on the rehearsal's keys, and the record for the deployment
+    const site = join(dir, "site"), shipped = { at: site, phase, circuits: ["joinsplit"] }, recording = (q, contributors) => record(ptau, contributors, q, { ...shipped, build: at, found });
     if (circuits.includes("joinsplit")) {
       mkdirSync(join(site, "frontend/src/zk"), { recursive: true }); mkdirSync(join(site, "contracts/src/verifiers"), { recursive: true });
       cpSync(join(root, "frontend/scripts/prepare-zk.mjs"), join(site, "frontend/scripts/prepare-zk.mjs"));
@@ -118,7 +149,7 @@ async function rehearse(args) {
       await run(process.execPath, [join(site, "frontend/scripts/prepare-zk.mjs")], { env: { ...process.env, ZK_SRC: at("joinsplit"), ZK_PRODUCTION_KEYS: "1" } });
       const named = readFileSync(join(at("joinsplit"), "joinsplit.ProdVerifier.sol"), "utf8").replace("contract Groth16Verifier {", "contract JoinSplitGroth16Verifier {");
       writeFileSync(join(site, "contracts/src/verifiers/JoinSplitGroth16Verifier.sol"), named);
-      await release(r, { at: site, phase, circuits: ["joinsplit"] });
+      await recording(r, 3);
     }
 
     console.log("and what must be refused:");
@@ -143,9 +174,19 @@ async function rehearse(args) {
     await refused("another beacon than the one announced", /beacon that was announced/, (q) => claims(q, altered("beacon", "ceremony-attestation.json", (s) => digit(s, s.indexOf('"beacon": "') + 15))));
     await refused("a key made for another circuit", /zkey verify/, (q) => claims(q, `${z}.wrong`, { found: found.wrong }));
     if (!given) await refused("this phase 1 in a real ceremony", /BLAKE2b hash/, async (q) => phase1(ptau, q));
-    if (circuits.includes("joinsplit")) await refused("a wallet still on development keys", /devKeys is false/, async (q) => {
-      const f = join(site, "frontend/src/zk/manifest.generated.json"); writeFileSync(f, readFileSync(f, "utf8").replace('"devKeys": false', '"devKeys": true')); await release(q, { at: site, phase, circuits: ["joinsplit"] });
-    });
+    if (circuits.includes("joinsplit")) {
+      const file = join(site, RECORD), whole = readFileSync(file, "utf8"), says = (q, s) => { writeFileSync(file, s); return recorded(q, { ...shipped, contributors: 3 }); };
+      await refused("a verifier that the record does not name", /names this verifier/, (q) => says(q, digit(whole, whole.indexOf('"sourceSha256": "0x') + 25)));
+      await refused("a proving key that the record does not name", /names this verifier/, (q) => says(q, digit(whole, whole.indexOf('"zkeySha256": "') + 20)));
+      await refused("a record of another phase 1", /ceremony on this phase 1/, (q) => says(q, digit(whole, whole.indexOf('"phase1Blake2b": "') + 25)));
+      await refused("a record of fewer contributions than asked for", /3 contributions and a beacon/, (q) => says(q, whole.replace('"contributions": 3', '"contributions": 2')));
+      await refused("a record without a beacon", /3 contributions and a beacon/, (q) => says(q, whole.replace(/"beacon": "\w+"/, '"beacon": ""')));
+      rmSync(file);
+      await refused("verifiers without a record", /the record of a checked ceremony/, (q) => recorded(q, shipped));
+      await refused("recording a ceremony with too few contributors", /contributions by different names/, (q) => recording(q, 4));
+      await refused("a wallet still on development keys", /devKeys is false/, (q) => { const f = join(site, "frontend/src/zk/manifest.generated.json"); writeFileSync(f, readFileSync(f, "utf8").replace('"devKeys": false', '"devKeys": true')); return recording(q, 3); });
+      r.ok(!existsSync(file), "neither of those two left a record");
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   return r.failed;
 }
@@ -154,9 +195,10 @@ const [cmd, ...args] = process.argv.slice(2), r = report();
 if (cmd === "verify") { console.log(JSON.stringify(await verify(...args))); process.exit(0); }
 let failed = r.failed;
 if (cmd === "phase1" && args[0]) phase1(args[0], r);
-else if (cmd === "transcript" && args[1]) { phase1(args[1], r); await transcript(args[0], args[1], r, await verified(args[0], args[1]), { contributors: Number(args[2] ?? 5) }); }
-else if (cmd === "release") await release(r);
+else if (cmd === "transcript" && args[1]) { phase1(args[1], r); await transcript(args[0], args[1], r, await verified(args[0], args[1]), { contributors: Number(args[2] ?? MIN_CONTRIBUTORS) }); }
+else if (cmd === "record" && args[0]) { phase1(args[0], r); await record(args[0], Number(args[1] ?? MIN_CONTRIBUTORS), r); }
+else if (cmd === "release") { await release(r); recorded(r); }
 else if (cmd === "rehearse") failed = await rehearse(args);
-else throw new Error("usage: ceremony-check.mjs phase1 <ptau> | transcript <circuit> <ptau> [contributors] | release | rehearse [ptau] [circuit …]");
+else throw new Error("usage: ceremony-check.mjs phase1 <ptau> | transcript <circuit> <ptau> [contributors] | record <ptau> [contributors] | release | rehearse [ptau] [circuit …]");
 console.log(failed.length ? `\n${failed.length} check(s) failed` : "\neverything holds");
 process.exit(failed.length ? 1 : 0); // snarkjs keeps its workers alive

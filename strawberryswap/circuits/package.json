@@ -7,7 +7,7 @@
   "scripts": {
     "compile": "node scripts/compile.mjs",
     "setup:dev": "node scripts/setup-dev.mjs",
-    "test": "node test/joinsplit.test.mjs && node test/zkdeco.test.mjs && node test/batch.test.mjs && node test/poi.test.mjs",
+    "test": "node test/ceremony.test.mjs && node test/joinsplit.test.mjs && node test/zkdeco.test.mjs && node test/batch.test.mjs && node test/poi.test.mjs",
     "scan": "node scripts/scan-underconstrained.mjs",
     "fixtures": "node scripts/gen-fixtures.mjs"
   },

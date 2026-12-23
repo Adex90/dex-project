@@ -168,15 +168,43 @@ never by replacing them on `main`.
 | `joinsplit.prod.zkey`, `.prod.vkey.json` | `npm run build` in `frontend/`, with `ZK_PRODUCTION_KEYS=1` and `ZK_SRC=<build/joinsplit>` exported, puts them in `public/zk/`, and writes `devKeys: false` and their hashes into the bundle | The wallet |
 | `batch_swap_n4.prod.zkey`, `.prod.vkey.json` | `bots/automator/zk/`, without `.prod`, and new `SHA256SUMS` | Every relay |
 | `zkdeco_oracle.prod.zkey`, `.prod.vkey.json` | `oracle/zk/`, without `.prod`, and new `SHA256SUMS` | The price relayer |
-| Each `ProdVerifier.sol` | `contracts/src/verifiers/`, with the contract renamed: `JoinSplitGroth16Verifier`, `BatchSwapN4Groth16Verifier`, `ZkDecoOracleGroth16Verifier` | `DeployVerifiers.s.sol`, which still needs the batch one added |
+| Each `ProdVerifier.sol` | `contracts/src/verifiers/`, with the contract renamed: `JoinSplitGroth16Verifier`, `BatchSwapN4Groth16Verifier`, `ZkDecoOracleGroth16Verifier` | `DeployVerifiers.s.sol` |
+
+**The record.** With everything in its place:
+
+```bash
+node scripts/ceremony-check.mjs record powersOfTau28_hez_final_16.ptau 5
+```
+
+checks the ceremony of the three circuits once more, as in §6, and that what the table put in place came out of it. Only if
+all of it holds does it write `contracts/src/verifiers/ceremony.json`: the hash of phase 1 and, for each verifier, how many
+people contributed, the beacon, and the hashes of its source and of its proving key. Commit it with the three verifiers.
 
 ```bash
 node scripts/ceremony-check.mjs release
 ```
 
-then compares all of it: one key per circuit, the same in the contract and in whoever proves, made from the public phase 1,
-and `devKeys: false`. `ops/release/mainnet-preflight.sh` runs it and stops if it fails. After the deployment, compare the
-code at the three addresses with what `forge build` gives, and publish the addresses beside the transcript.
+then compares all of it, now and whenever something changes: one key per circuit, the same in the contract and in whoever
+proves, made from the public phase 1, named in the record, and `devKeys: false`. `ops/release/mainnet-preflight.sh` runs it
+and stops if it fails.
+
+**The deployment of the verifiers.** `ops/mainnet/deploy-verifiers.sh` runs `release` first, before it loads any key. Then
+`DeployVerifiers.s.sol` looks for itself (`contracts/script/CeremonyVerifiers.sol`) and deploys all three or none. For each:
+
+| It asks for | Which stops |
+|---|---|
+| The record: of the public phase 1, with at least 5 contributions and a beacon | A verifier that nobody checked |
+| The hash of the source, as in the record | One that changed after the check |
+| `alpha` and `beta`, in the source, of the public phase 1 | One made from another phase 1, whatever the record says |
+| `delta` other than the generator | A key that nobody contributed to |
+| That same key in the compiled code | Code that is not the source's |
+
+**A record is a file like any other**: whoever can change this repository can write one. It says that somebody ran the
+check. So whoever deploys runs `record` too, from the files that the ceremony published, and gets the same file.
+
+After the deployment, compare the code at the three addresses with what `forge build` gives, and publish the addresses
+beside the transcript. `DeployMainnet.s.sol` takes those addresses from the environment and does not look at whose keys they
+hold.
 
 ## 8. Rehearsal
 
@@ -201,22 +229,33 @@ refused:
 | Another beacon than the announced one | The beacon in the key |
 | The key of one circuit said to be another's | `zkey verify` |
 | A phase 1 that is not the public one | Its hash |
-| A wallet still on development keys | `devKeys` |
+| A record of another phase 1, of fewer contributions than required, or without a beacon | `release` |
+| A verifier or a proving key that the record does not name, or no record at all | `release` |
+| Recording a ceremony with too few contributors, or with the wallet on development keys | `record`, which then writes nothing |
 
-**On 23 December 2026:** the five circuits, with three contributions and a beacon each. All 73 checks held, and the ten
-forgeries among them were refused. It took 371 seconds on four cores, and 82 with `poi` alone.
+**On 23 December 2026:** the five circuits, with three contributions and a beacon each. All 85 checks held, and the 17
+forgeries among them were refused. It took 369 seconds on four cores, and 82 with `poi` alone.
+
+The gate of `DeployVerifiers.s.sol` has tests of its own (`contracts/test/mainnet/DeployVerifiers.t.sol`), and
+`circuits/test/ceremony.test.mjs` checks that it asks for the same phase 1 and as many people as the checker.
 
 ## 9. Where things stand today
 
-`node scripts/ceremony-check.mjs release` fails, as it should: 10 checks out of 15.
+`node scripts/ceremony-check.mjs release` fails, as it should: 5 checks out of 6. There are no mainnet verifiers and no
+record, and the wallet, the relay and the oracle ship development keys, as the testnet needs. So `DeployVerifiers.s.sol`
+reverts, and it will until the ceremony has been held.
 
-* **The two verifiers in `contracts/src/verifiers/` must not be deployed.** `JoinSplitGroth16Verifier.sol` and
-  `ZkDecoOracleGroth16Verifier.sol` came in as mainnet verifiers ([#52](https://github.com/Adex90/dex-project/pull/52)), and
-  `DeployVerifiers.s.sol` would deploy them. Their `alpha` and `beta` are not the public phase 1's. Unless they come from
-  another public ceremony, which nothing here documents, whoever ran it can forge proofs. They match no proving key in this
-  repository, and no transcript says who took part.
-* The wallet, the relay and the oracle ship development keys, as the testnet needs.
-* There is no batch verifier: batch v2 changed its circuit.
+* **The verifiers that came in for mainnet are gone** (23 December 2026). `JoinSplitGroth16Verifier.sol` and
+  `ZkDecoOracleGroth16Verifier.sol` came with [#52](https://github.com/Adex90/dex-project/pull/52), and
+  `DeployVerifiers.s.sol` would have deployed them. Their `alpha` and `beta` were not the public phase 1's, nor those of the
+  other file in common use (PSE's `ppot_0080`). They were the same as in the batch verifier of the pool that is live on the
+  testnet. Nothing says who ran that phase 1, and whoever did can forge proofs. The batch verifier of #52 went before, with
+  batch v2.
+* **The testnet does not use the two that were deleted.** On the chain, the live pool's join-split verifier holds the
+  development key committed here, and its price comes from a test contract, without proofs. New deployments take their
+  verifiers from `test/fixtures`.
+* **`main` has them all until this is merged**, together with the script that deploys them. Until then, deploy no verifiers
+  from `main`.
 * The public phase 1 file has not been checked here. Its official address no longer serves it, and this environment did not
   download it from a third party. That is the first step of the real ceremony.
 
@@ -227,9 +266,9 @@ the machine can read it; `init` refuses an unknown phase 1; every step writes it
 
 | # | Decision | Proposal |
 |---|---|---|
-| 1 | What to do with the two verifiers of #52 | Remove them, and have `DeployVerifiers.s.sol` fail until the ceremony's are in |
+| 1 | What to do with the two verifiers of #52 | **Decided on 23 December 2026, and done** (§9): removed, and `DeployVerifiers.s.sol` takes only the ceremony's |
 | 2 | Orders per batch on mainnet: 4 or 8 | 4. With 8 the proof is about twice as slow, and phase 1 is enough for both |
 | 3 | Whether `poi` and `poi_path` are part of it | Yes, if they are audited by then |
-| 4 | Minimum number of contributors | 10, at least 7 of them from outside |
+| 4 | Minimum number of contributors | 10, at least 7 of them from outside. The checks ask for 5 today: `MIN_CONTRIBUTORS`, in `ceremony.lib.mjs` and in `CeremonyVerifiers.sol` |
 | 5 | Who is invited, and who verifies | Names, before anything is announced |
 | 6 | The beacon | A drand round, announced with the queue |
