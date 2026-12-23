@@ -78,7 +78,19 @@ finish() {
     if [ "$code" = 400 ]; then say "la direccion publica llega al relay nuevo"; else say "AVISO: la direccion publica responde $code, no 400: falta que reenvie /v1/ohttp al relay"; fi
   fi
   say "LISTO. Clave publica (no es secreta), copiala entera:"
-  AUTOMATOR_OHTTP_KEY=$key "$exe" pubkey
+  key=$(AUTOMATOR_OHTTP_KEY=$key "$exe" pubkey)
+  echo "$key"
+  say "La misma clave en corto, por si hay que escribirla a mano:"
+  # Its id, the parity of y and x: the rest follows from them. The last group of a line checks that line.
+  python3 - "$key" <<'PY'
+import hashlib, sys
+b = bytes.fromhex(sys.argv[1])
+h = (bytes([b[0], 2 + (b[67] & 1)]) + b[4:36]).hex()
+for i in range(3):
+    line = h[24 * i : 24 * i + 24]
+    line += hashlib.sha256(f"{i}{line}".encode()).hexdigest()[:4]
+    print("   ", " ".join(line[j : j + 4] for j in range(0, len(line), 4)))
+PY
 }
 if [ "$(local_probe)" = 400 ]; then say "el relay ya esta actualizado"; finish; exit 0; fi
 
