@@ -14,7 +14,7 @@ theirs. **It is enough that one of them does.** This document says how to hold i
 | Circuit | Constraints | Domain | Who verifies its proofs | What the secret would allow |
 |---|---:|---|---|---|
 | `joinsplit` | 12,596 | 2^14 | `DarkPool`, `OptionsMarket` | Withdrawing everything in custody |
-| `batch_swap_n4` (v2) | 32,614 | 2^15 | `DarkPool` | Paying oneself out of the pool, within its own limits |
+| `batch_swap_n4` (v2) | 32,614 | 2^15 | `DarkPool` | The same: notes out of nothing, and then withdrawing them |
 | `zkdeco_oracle` | 7,164 | 2^13 | `ZkDecoOracle` | Any price, on top of any signature the notary ever gave |
 | `poi`, `poi_path` | 7,669 · 32,229 | 2^13 · 2^15 | Nobody on the chain | Lying to whoever reads a proof. No funds |
 
@@ -212,8 +212,9 @@ forgeries among them were refused. It took 349 seconds on four cores, and 82 wit
 
 * **The two verifiers in `contracts/src/verifiers/` must not be deployed.** `JoinSplitGroth16Verifier.sol` and
   `ZkDecoOracleGroth16Verifier.sol` came in as mainnet verifiers ([#52](https://github.com/Adex90/dex-project/pull/52)), and
-  `DeployVerifiers.s.sol` would deploy them. Their `alpha` and `beta` are not the public phase 1's, so whoever ran that
-  phase 1 could forge proofs. They match no proving key in this repository, and no transcript says who took part.
+  `DeployVerifiers.s.sol` would deploy them. Their `alpha` and `beta` are not the public phase 1's. Unless they come from
+  another public ceremony, which nothing here documents, whoever ran it can forge proofs. They match no proving key in this
+  repository, and no transcript says who took part.
 * The wallet, the relay and the oracle ship development keys, as the testnet needs.
 * There is no batch verifier: batch v2 changed its circuit.
 * The public phase 1 file has not been checked here. Its official address no longer serves it, and this environment did not

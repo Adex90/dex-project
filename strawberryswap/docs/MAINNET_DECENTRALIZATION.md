@@ -154,8 +154,12 @@ relay, the wallet proves again: 1.7 s on four cores.
 **Here the choice should be random** among healthy relays: withdrawals need no company, and spreading them keeps any one
 relay from seeing them all.
 
+**Orders can leave the same way** (`transferNoteRelayed`), and should. Today the user's own account sends the transaction
+that places an order, so the chain shows who placed one, when, and which asset it sells; only the size is hidden. Through a
+relay the account disappears. The asset stays visible: hiding it takes another circuit.
+
 *To write:* the wallet's side (proof, fee, failover); fees per asset in the relay; and a vault policy for
-`withdrawNoteRelayed`, with its own limits, best with a key of its own.
+`withdrawNoteRelayed` and `transferNoteRelayed`, with its own limits, best with a key of its own.
 
 ### 4.5 No relay at all
 
@@ -172,8 +176,10 @@ with it, nobody's funds depend on anybody being online.
 * **The relay** runs on any Linux machine: one binary, its proving key, Tor. What ties it to AWS is where its gas key lives
   (KMS, behind the vault). For independence, the vault needs a second way to sign: an HSM or a cloud other than AWS. The
   relay already supports a remote signer (`signerUrl`).
-* **The notary's key** matters more: it vouches for prices. Two notaries in different hands, with prices accepted only when
-  both agree, is the minimum. It needs a change in `ZkDecoOracle`, so before the audit.
+* **The notary's key** matters more: it vouches for prices, and it cannot be replaced, because `ZkDecoOracle` fixes it when
+  it is deployed. If it is lost, the pool can never trade again; if it is stolen, whoever has it can sign prices.
+  Withdrawals are safe either way. Two notaries in different hands, with prices accepted only when both agree, is the
+  minimum. It needs a change in `ZkDecoOracle`, so before the audit.
 * **No service of the project can stop withdrawals.** That is true today and has to stay true.
 
 ## 6. The chain underneath
@@ -239,7 +245,7 @@ found again. A mistake there loses notes for ever, whatever the contracts do. A 
 | 1 | Who holds the ENS name | A multisig of 3 out of 5, with at least two people from outside the project |
 | 2 | A name per version whose record cannot be changed | Yes |
 | 3 | The refund from the browser (§4.5) before launch | Yes. It is what makes "nobody can stop you leaving" true |
-| 4 | Relayed withdrawals before launch | Yes. Without them, whoever pays the gas ties a withdrawal to its owner |
+| 4 | Orders and withdrawals through a relay before launch | Yes. Without that, whoever pays the gas ties them to their owner |
 | 5 | Who runs the second and third relay | Two operators from outside, named before launch |
 | 6 | One notary or several | At least two. It changes a contract, so before the audit |
 | 7 | Whether to launch without `OptionsMarket` | Yes |
