@@ -123,6 +123,9 @@ pub fn tls_acceptor(cert: &Path, key: &Path) -> anyhow::Result<TlsAcceptor> {
         .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .context("PRICE_RELAY_TLS_CERT_FILE: PEM inválido")?;
     let key = PrivateKeyDer::from_pem_file(key).context("PRICE_RELAY_TLS_KEY_FILE: PEM inválido")?;
+    // `ring` se conserva a propósito por ahora (rustls la marca obsoleta por no traer algoritmos
+    // poscuánticos); la migración poscuántica se sigue aparte.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?

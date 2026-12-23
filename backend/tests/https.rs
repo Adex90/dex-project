@@ -170,6 +170,9 @@ async fn servidor(exigir_certificado: bool, modo: Modo) -> Servidor {
 }
 
 async fn servidor_con(exigir_certificado: bool, manejador: Manejador) -> Servidor {
+    // `ring` se conserva a propósito por ahora (rustls la marca obsoleta por no traer algoritmos
+    // poscuánticos); la migración poscuántica se sigue aparte.
+    #[allow(deprecated)]
     let proveedor = Arc::new(rustls::crypto::ring::default_provider());
     let base = ServerConfig::builder_with_provider(proveedor.clone()).with_safe_default_protocol_versions().unwrap();
     let base = if exigir_certificado {
