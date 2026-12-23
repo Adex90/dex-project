@@ -198,7 +198,7 @@ pub fn router(estado: AppState) -> Router {
     let mut api = Router::new()
         .merge(auth::rutas(&por_ip))
         .merge(ifpe::rutas())
-        .merge(kyc::rutas(&por_ip))
+        .merge(kyc::rutas(&por_ip, prototipo))
         .merge(reserva::rutas())
         .merge(operaciones::rutas(prototipo))
         .merge(spei::rutas())

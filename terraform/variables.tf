@@ -263,7 +263,7 @@ variable "waf_large_body_paths" {
 }
 
 variable "spei_webhook_allowed_cidrs" {
-  description = "Source IPv4 CIDR blocks of the SPEI provider. Non-empty: /api/v1/spei/webhook/* is blocked for every other source. Empty: no allowlist (HMAC signatures still apply)."
+  description = "Source IPv4 CIDR blocks allowed to call /api/v1/spei/webhook/* (the SPEI provider or its relay). Every other source is blocked; empty: every source is blocked."
   type        = list(string)
   default     = []
 
@@ -274,7 +274,7 @@ variable "spei_webhook_allowed_cidrs" {
 }
 
 variable "kyc_webhook_allowed_cidrs" {
-  description = "Source IPv4 CIDR blocks of the biometric (KYC) provider. Non-empty: /api/v1/kyc/webhook is blocked for every other source."
+  description = "Source IPv4 CIDR blocks of the biometric (KYC) provider, allowed to call /api/v1/kyc/webhook. Every other source is blocked; empty: every source is blocked."
   type        = list(string)
   default     = []
 

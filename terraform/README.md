@@ -207,7 +207,8 @@ the runbook; `scripts/db-tunnel.sh` opens the tunnel.
   8 KB of a body, so `SizeRestrictions_BODY` only counts: bodies over 8 KB are blocked
   except on `waf_large_body_paths` (KYC upload, Proof of Reserve check), Content-Length
   over 64 KiB is blocked except on the KYC path, which is capped at 14,000,000 bytes.
-  Optional source allowlists for the provider webhooks. Logs redact `authorization`,
+  Source allowlists for the provider webhooks: an empty list refuses every request
+  to that webhook. Logs redact `authorization`,
   `cookie` and the webhook signature headers; WAF never logs bodies.
 
 ## Containers

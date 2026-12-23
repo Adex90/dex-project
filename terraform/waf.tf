@@ -1,7 +1,7 @@
 # WAFv2 web ACL on the ALB.
 #
 # Rule order (lower priority number first):
-#    0-1  provider webhook IP allowlists (only when the CIDR lists are set)
+#    0-1  provider webhooks: only the listed CIDRs; with an empty list, nobody
 #    2    /_next/image (Next.js image optimizer, unused by the app) answers 404
 #   10    AWS IP reputation list
 #   11    AWS anonymous IP list (Tor/anonymising proxies blocked, hosting providers counted)
@@ -214,6 +214,82 @@ resource "aws_wafv2_web_acl" "this" {
       visibility_config {
         cloudwatch_metrics_enabled = true
         metric_name                = "${local.name}-kyc-webhook-allowlist"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  # No source address listed: nobody calls this webhook.
+  dynamic "rule" {
+    for_each = length(var.spei_webhook_allowed_cidrs) == 0 ? [1] : []
+    content {
+      name     = "spei-webhook-closed"
+      priority = 0
+
+      action {
+        block {
+          custom_response {
+            response_code            = local.waf_responses.prohibido.status
+            custom_response_body_key = "prohibido"
+          }
+        }
+      }
+
+      statement {
+        byte_match_statement {
+          positional_constraint = "STARTS_WITH"
+          search_string         = local.waf_spei_webhook_prefix
+          field_to_match {
+            uri_path {}
+          }
+          text_transformation {
+            priority = 0
+            type     = "NONE"
+          }
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${local.name}-spei-webhook-closed"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  # No source address listed: nobody calls this webhook.
+  dynamic "rule" {
+    for_each = length(var.kyc_webhook_allowed_cidrs) == 0 ? [1] : []
+    content {
+      name     = "kyc-webhook-closed"
+      priority = 1
+
+      action {
+        block {
+          custom_response {
+            response_code            = local.waf_responses.prohibido.status
+            custom_response_body_key = "prohibido"
+          }
+        }
+      }
+
+      statement {
+        byte_match_statement {
+          positional_constraint = "EXACTLY"
+          search_string         = local.waf_kyc_webhook_path
+          field_to_match {
+            uri_path {}
+          }
+          text_transformation {
+            priority = 0
+            type     = "NONE"
+          }
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${local.name}-kyc-webhook-closed"
         sampled_requests_enabled   = true
       }
     }

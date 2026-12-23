@@ -2262,7 +2262,8 @@ marks, the isolation between clients and the WebSocket badge), unit tests in
 
 The suitability assessment the CNBV asks of whoever provides investment
 services (roadmap item 19): `/dashboard/investor-profile`, in the Account
-group.
+group. The page and its API exist only with the prototype modules
+(`MODULOS_PROTOTIPO`, `NEXT_PUBLIC_MODULOS_PROTOTIPO`).
 
 - **Five questions, four options each**, from the most cautious to the most
   willing: the time horizon, the primary objective, how much of the money
@@ -3322,7 +3323,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/kyc/expediente` | client: onboarding state, attempts, last biometric result, own declarations and the agreements' version in force |
 | POST | `/api/v1/kyc/perfil` | client: step 1, personal data, CURP, RFC and address |
 | POST | `/api/v1/kyc/verificar` | client: the wizard's submission, INE images and data + liveness frames + consent + declarations + accepted agreements (up to 12 MB) |
-| GET, POST | `/api/v1/kyc/investor-profile` | client: the investor profile (current version, history, the chain check, guidance by asset class); POST answers the five questions (201 a new version, 200 the same answers; verified clients) |
+| GET, POST | `/api/v1/kyc/investor-profile` | only with `MODULOS_PROTOTIPO` (else 404); client: the investor profile (current version, history, the chain check, guidance by asset class); POST answers the five questions (201 a new version, 200 the same answers; verified clients) |
 | GET, POST | `/api/v1/kyc/beneficiarios` | client: the legal beneficiaries on record, their versions and the chain check; POST saves the whole designation on top of `version_base` (201; 409 if another session saved first; 403 `STEP_UP_REQUERIDO` without a step-up window) |
 | POST | `/api/v1/kyc/webhook` | biometric provider (HMAC signature `X-Kyc-Firma`) |
 | GET, POST | `/api/v1/kyc/empresa` | company (persona moral): its record (RFC, razón social, acta constitutiva, folio mercantil, legal representative); POST captures it (201) or corrects it (200), and a correction goes back to the KYC desk |

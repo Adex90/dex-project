@@ -42,9 +42,9 @@ upstream frontend {
     keepalive_timeout 4s;
 }
 
-# Optional source allowlists for the provider webhooks (see the files: the default
-# allows everyone, since the backend's HMAC signature is the authentication). Fail
-# closed: an address that does not map to exactly 1 is refused.
+# Source allowlists for the provider webhooks (see the files). Fail closed: the default
+# refuses everyone, and an address that does not map to exactly 1 is refused. The
+# backend's HMAC signature check still applies to whoever gets through.
 geo $spei_webhook_permitido {
     include /etc/nginx/allowlist/spei-webhook.conf;
 }
@@ -233,7 +233,7 @@ server {
             proxy_pass http://backend;
         }
 
-        # Provider webhooks (HMAC-signed): their own zone and optional source allowlists.
+        # Provider webhooks (HMAC-signed): their own zone and source allowlists.
         location /api/v1/spei/webhook/ {
             if ($spei_webhook_permitido != 1) {
                 return 403;
