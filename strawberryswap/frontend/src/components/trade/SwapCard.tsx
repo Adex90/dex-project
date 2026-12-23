@@ -597,11 +597,11 @@ function ZkStatus() {
         <div className="mt-3 border-t border-line pt-2">
           <ol className="space-y-0.5">
             {swapper.steps.map((s) => (
-              <li key={s.id} className="flex items-baseline justify-between gap-3 text-sm">
+              <li key={s.id} className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
                 <span className={s.state === "error" ? "text-berry-soft" : s.state === "done" ? "text-mint" : "text-ink"}>
                   {s.state === "done" ? "✓" : s.state === "error" ? "X" : "..."} {s.label}
                 </span>
-                <span className="num shrink-0 text-xs text-haze">{s.state === "active" && s.label.toLowerCase().includes("proof") ? `${elapsed} s` : s.detail ?? ""}</span>
+                <span className="num min-w-0 break-words text-xs text-haze">{s.state === "active" && s.label.toLowerCase().includes("proof") ? `${elapsed} s` : s.detail ?? ""}</span>
               </li>
             ))}
           </ol>

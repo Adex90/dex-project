@@ -1,6 +1,7 @@
-import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, createPublicClient, createWalletClient, custom, fallback, http, type Address, type EIP1193Provider } from "viem";
+import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, createPublicClient, createWalletClient, custom, fallback, http, type Address, type EIP1193Provider, type Hex } from "viem";
 import { erc20Abi } from "./abi";
 import { ARBITRUM_SEPOLIA, chain } from "./config";
+import { confirmed } from "./receipt";
 
 declare global {
   interface Window {
@@ -38,6 +39,9 @@ export function isAbsent(e: unknown): boolean {
   const absent = (x: unknown) => x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError;
   return e instanceof BaseError && !!e.walk(absent);
 }
+
+/** After every send: waits for the transaction and throws unless it succeeded (lib/receipt.ts). */
+export const confirmTx = (hash: Hex, label?: string) => confirmed(publicClient, hash, label);
 
 /** Write client: only exists in a browser with an injected EIP-1193 wallet. */
 export function getWalletClient() {
