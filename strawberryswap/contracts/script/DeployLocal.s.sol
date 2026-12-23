@@ -14,12 +14,14 @@ import {PoseidonHasherAdapter, IPoseidonT3, JoinSplitVerifierAdapter, IGroth16Ve
 import {GenericGroth16Adapter} from "../src/verifiers/GenericGroth16Adapter.sol";
 import {JoinSplitGroth16Verifier} from "../test/fixtures/JoinSplitGroth16Verifier.dev.sol";
 import {BatchSwapGroth16Verifier} from "../test/fixtures/BatchSwapGroth16Verifier.dev.sol";
-import {MockERC20, DevLiveOracle, MockTreasury} from "../test/mocks/Mocks.sol";
+import {MockERC20, DevLiveOracle} from "../test/mocks/Mocks.sol";
+import {Treasury} from "../src/testnet/Treasury.sol";
 import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 
 /// @notice LOCAL DEVELOPMENT / E2E ONLY. Deploys a complete DarkPool (real Poseidon, real Groth16 verifiers built
 ///         from DEV keys, batch size 4) plus open-mint dev tokens, an always-fresh dev oracle at the seeded spot price
-///         (2.0), a mock treasury and an OptionsMarket, seeds liquidity, and funds a user. Never run against a live network: the tokens are freely mintable and the keys are insecure.
+///         (2.0), a Treasury with some tUSD to pay relayers their gas, and an OptionsMarket, seeds liquidity, and funds
+///         a user. Never run against a live network: the tokens are freely mintable and the keys are insecure.
 ///         BERRY, the pool's private-only asset, is the real Berrycoin with the testnet claim list's root, whose
 ///         allocations are anvil's dev accounts: the browser test claims the user's BERRY through the Portfolio.
 ///         The Poseidon contract's bytecode cannot be deployed with `new`, so e2e/run.mjs deploys it first and passes
@@ -39,13 +41,14 @@ contract DeployLocal is ClaimList {
         (MockERC20 t0, MockERC20 t1) = inOrder ? (a, b) : (b, a);
 
         IZKVerifier joinSplit = new JoinSplitVerifierAdapter(IGroth16Verifier9(address(new JoinSplitGroth16Verifier())), 600_000);
-        IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 16, 900_000); // 8 + 2*4 public inputs
+        IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 21, 900_000); // 13 + 2*4 public inputs
         IPoseidonHasher hasher = new PoseidonHasherAdapter(IPoseidonT3(poseidon));
 
         Berrycoin berry = new Berrycoin(claimListRoot(TESTNET_CLAIM_LIST));
+        Treasury treasury = new Treasury(msg.sender, 2e18, 100e18);
         DarkPool pool = new DarkPool(
             IERC20Min(address(t0)), IERC20Min(address(t1)), berry, 2_000_000e18, 4_000_000e18, joinSplit, batch, hasher,
-            IZKOracle(address(new DevLiveOracle(2e18))), ITreasury(address(new MockTreasury())), 4
+            IZKOracle(address(new DevLiveOracle(2e18))), ITreasury(address(treasury)), 4
         );
 
         OptionsMarket options = new OptionsMarket(joinSplit, hasher);
@@ -56,6 +59,9 @@ contract DeployLocal is ClaimList {
         t1.approve(address(pool), type(uint256).max);
         pool.addLiquidity(1_000_000e18, 2_000_000e18, msg.sender);
 
+        treasury.registerPool(address(pool), IERC20Min(address(t1)));
+        t1.mint(address(treasury), 100e18);
+
         t0.mint(user, 10_000e18);
         t1.mint(user, 10_000e18);
         vm.stopBroadcast();
@@ -65,5 +71,6 @@ contract DeployLocal is ClaimList {
         console2.log("ADDR_TOKEN1", address(t1));
         console2.log("ADDR_BERRY", address(berry));
         console2.log("ADDR_OPTIONS", address(options));
+        console2.log("ADDR_TREASURY", address(treasury));
     }
 }

@@ -9,13 +9,13 @@ import {IPoseidonHasher} from "../src/interfaces/IPoseidonHasher.sol";
 import {IZKOracle} from "../src/interfaces/IZKOracle.sol";
 import {ITreasury} from "../src/interfaces/ITreasury.sol";
 import {GenericGroth16Adapter} from "../src/verifiers/GenericGroth16Adapter.sol";
-import {Groth16Verifier} from "../src/verifiers/BatchSwapN4Verifier.sol";
+import {BatchSwapGroth16Verifier} from "../test/fixtures/BatchSwapGroth16Verifier.dev.sol";
 import {MockERC20} from "../test/mocks/Mocks.sol";
 
 contract UpgradeDarkPoolSepolia is Script {
     function run() external {
         vm.startBroadcast();
-        IZKVerifier batch = new GenericGroth16Adapter(address(new Groth16Verifier()), 16, 900_000);
+        IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 21, 900_000);
         MockERC20 t0 = MockERC20(0x39AbF276A5036482BB6aBc7E491fD3a60fbd4d9A);
         MockERC20 t1 = MockERC20(0x9d52c13014887735ca398dE2D37f0B5A4BDE941c);
         DarkPool pool = new DarkPool(

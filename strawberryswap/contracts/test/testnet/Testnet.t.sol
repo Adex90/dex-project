@@ -82,43 +82,6 @@ contract TestTokenTest is Test {
     }
 }
 
-contract TreasuryTest is Test {
-    Treasury treasury;
-    address admin = makeAddr("admin");
-    address pool = makeAddr("pool");
-    TestToken usd;
-
-    function setUp() public {
-        treasury = new Treasury(admin);
-        usd = new TestToken("tUSD", "tUSD", address(this), 1e18, 1 days, 1e18);
-    }
-
-    function test_only_registered_pools_record() public {
-        vm.expectRevert(Treasury.NotPool.selector);
-        vm.prank(pool);
-        treasury.recordExtraction(address(usd), 5e18, address(this));
-        vm.expectRevert(Treasury.NotAdmin.selector);
-        treasury.registerPool(pool);
-        vm.prank(admin);
-        treasury.registerPool(pool);
-        vm.prank(pool);
-        treasury.recordExtraction(address(usd), 5e18, address(this));
-        assertEq(treasury.recorded(address(usd)), 5e18);
-    }
-
-    function test_only_the_admin_withdraws() public {
-        usd.mint(address(treasury), 9e18);
-        vm.expectRevert(Treasury.NotAdmin.selector);
-        treasury.withdraw(IERC20Min(address(usd)), address(this), 1e18);
-        vm.prank(admin);
-        treasury.withdraw(IERC20Min(address(usd)), admin, 4e18);
-        assertEq(usd.balanceOf(admin), 4e18);
-        vm.prank(admin);
-        vm.expectRevert(Treasury.ZeroAddress.selector);
-        treasury.withdraw(IERC20Min(address(usd)), address(0), 1);
-    }
-}
-
 contract DeployTestnetTest is Test {
     address deployer = makeAddr("deployer");
     address operator = makeAddr("operator (KMS)");

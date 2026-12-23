@@ -22,14 +22,17 @@ import {IFlashRebalancer} from "../interfaces/IFlashRebalancer.sol";
 ///   The offsets scale with totalShares (v = v_ref · totalShares / refShares): the pool is a single-range
 ///   concentrated position, so a PROPORTIONAL deposit or withdrawal never moves the price [audit C-2].
 ///
-/// ZERO-FEE SUSTAINABILITY
-///   Retail swap fee is the constant 0. Value that a 0-fee constant-product AMM leaks to arbitrageurs
-///   (loss-versus-rebalancing, LVR) is *auctioned back*: `flashRebalance` lets any searcher move the pool
-///   to the zk-attested oracle price, and the pool PULLS EXTRACTION_BPS of the harvested value from the
-///   initiator to the Treasury (which subsidises retail gas) in the same transaction [audit H-1].
+/// WHAT KEEPS THE POOL WHOLE
+///   A batch pays FEE_BPS of the NET amount the pool pays out: orders that offset each other inside it pay nothing.
+///   The circuit withholds it from the payouts; it stays in the reserves, except TREASURY_FEE_SHARE_BPS of it, which
+///   goes to the Treasury. The net is public anyway, so the fee reveals nothing about an order.
+///   Value that a constant-product AMM leaks to arbitrageurs (loss-versus-rebalancing, LVR) is *auctioned back*:
+///   `flashRebalance` lets any searcher move the pool to the zk-attested oracle price, and the pool PULLS
+///   EXTRACTION_BPS of the harvested value from the initiator to the Treasury in the same transaction [audit H-1].
 ///   A batch can never lower the pool's value at the oracle price (I5), so arbitrage TOWARD the oracle is
 ///   only possible through flashRebalance [audit C-1]. Residual: when the market moves before the oracle
-///   updates, a batch trading WITH that move is still free; MAX_ORACLE_AGE bounds that window.
+///   updates, a batch trading WITH that move is still nearly free; MAX_ORACLE_AGE bounds that window.
+///   The Treasury pays back the gas of whoever settles a batch with swaps, within its limits.
 ///
 /// PRIVACY
 ///   Swaps are never executed one-by-one on-chain. Users hold *notes* (ZK-ERC1155: assetId 0/1) in this
@@ -37,10 +40,11 @@ import {IFlashRebalancer} from "../interfaces/IFlashRebalancer.sol";
 ///   proof per batch (`settleBatch`). The chain sees only the aggregate flows (in0,in1,out0,out1) plus
 ///   opaque nullifiers/commitments. Intent nullifiers are keyed by a secret of the intent [audit H-7], so a
 ///   spent intent cannot be linked to the transaction that created it.
-///   LIMITATIONS: small batches leak by arithmetic (the anonymity floor is enforced by the Automator, not
-///   on-chain); the transaction that CREATES an intent note is public, so it must be relayed, not sent from
-///   the user's own address; whoever holds an intent's opening can order batches around it within its
-///   minOut [audit H-4].
+///   A batch has no swap or at least MIN_SWAPS, checked in the proof [audit M-6].
+///   LIMITATIONS: small batches still leak by arithmetic to whoever knows the other orders, and the Automator can
+///   add its own; the transaction that CREATES an intent note is public, so it must be relayed, not sent from
+///   the user's own address; whoever holds an intent's opening can order batches around it, within its minOut and
+///   its bound against the oracle [audit H-4, P-9].
 ///
 /// INVARIANTS (checked on-chain every time)
 ///   I1  K' >= K for settleBatch and flashRebalance.
@@ -48,8 +52,8 @@ import {IFlashRebalancer} from "../interfaces/IFlashRebalancer.sol";
 ///   I3  flashRebalance strictly reduces |spot - oraclePrice|, and the Treasury is paid exactly 80% of the
 ///       harvest, pulled from the initiator.
 ///   I4  Σ note value of an asset == noteCustody[asset] (guaranteed by the join-split/batch circuits).
-///   I5  settleBatch: (in0 − out0)·P + (in1 − out1) >= 0 at the fresh oracle price P (refund-only batches,
-///       which move no value, are exempt and never need the oracle).
+///   I5  settleBatch: (in0 − out0)·P + (in1 − out1) >= 0 at the fresh oracle price P, the Treasury's share of the fee
+///       counted as paid out (refund-only batches, which move no value, are exempt and never need the oracle).
 ///
 /// REENTRANCY MODEL: every state-mutating entrypoint is `nonReentrant`. `flashRebalance` makes an
 /// external callback before it writes reserves, which is safe ONLY because no other mutating function or
@@ -61,8 +65,15 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     using SafeTransfer for IERC20Min;
 
     // ------------------------------------------------------------------ parameters
-    /// @notice Retail trading fee in bps. Axiom: ALWAYS zero. Present as a constant for auditability.
-    uint256 public constant RETAIL_FEE_BPS = 0;
+    /// @notice Fee on the net amount a batch takes out of the pool, in bps. Public input of the batch proof.
+    uint256 public constant FEE_BPS = 5;
+    /// @notice The Treasury's share of that fee; the rest stays in the reserves, for the LPs.
+    uint256 public constant TREASURY_FEE_SHARE_BPS = 2_000;
+    /// @notice A batch settles no swap or at least this many [audit M-6]. Public input of the batch proof.
+    uint256 public constant MIN_SWAPS = 2;
+    /// @notice How far the price in a batch proof may be from the oracle's when it settles. A user's worst price against
+    ///         the oracle is their own bound plus this [audit P-9].
+    uint256 public constant ORACLE_MARGIN_BPS = 10;
     /// @notice Share of the harvested rebalancing value that must go to the Treasury.
     uint256 public constant EXTRACTION_BPS = 8_000;
     uint256 internal constant BPS = 10_000;
@@ -71,7 +82,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     uint256 public constant MAX_PRICE = 1e24;
     uint256 public constant MAX_ORACLE_AGE = 60; // seconds
     uint256 public constant MINIMUM_LIQUIDITY = 1_000;
-    /// @notice Hard ceiling on the circuit's slot count (public inputs = 8 + 2·batchSize).
+    /// @notice Hard ceiling on the circuit's slot count (public inputs = 13 + 2·batchSize).
     uint256 public constant MAX_BATCH_SIZE = 64;
     /// @notice A batch proof carries a coarse prover-supplied clock `tNow` (deadline checks happen in-circuit).
     ///         It must satisfy  tNow <= block.timestamp <= tNow + BATCH_CLOCK_WINDOW.
@@ -104,7 +115,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
     // ------------------------------------------------------------------ types
     /// @dev All flow fields are NET per asset (the circuit keeps gross volumes private): `inK` is value the pool
-    ///      RECEIVES of asset K, `outK` value it PAYS; for each asset at most one of the two is non-zero.
+    ///      RECEIVES of asset K, `outK` value it PAYS after the fee; for each asset at most one of the two is non-zero.
     struct Batch {
         bytes proof;
         bytes32 root;
@@ -118,11 +129,15 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         uint256 out1;
         uint256 X; // [audit H-5]: the (recent) effective reserves the proof was generated against
         uint256 Y;
+        uint256 P; // the oracle price the users' bounds were checked at; 0 exactly when the batch has no swap
+        uint256 feeOut0; // fee withheld from the payouts, in the asset the pool pays
+        uint256 feeOut1;
     }
 
     // ------------------------------------------------------------------ events / errors
     event Sync(uint256 reserve0, uint256 reserve1);
     event BatchSettled(uint256 in0, uint256 in1, uint256 out0, uint256 out1, uint32 firstLeaf);
+    event BatchFee(uint256 feeOut0, uint256 feeOut1, uint256 treasury0, uint256 treasury1);
     event LiquidityAdded(address indexed to, uint256 amount0, uint256 amount1, uint256 shares);
     event LiquidityRemoved(address indexed from, address indexed to, uint256 amount0, uint256 amount1);
     event NoteDeposited(uint256 indexed assetId, uint256 amount);
@@ -143,6 +158,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     error BalanceMismatch();
     error BadAsset();
     error StaleBatchClock();
+    error PriceMoved(); // [audit P-9]: the oracle left the margin of the price in the proof
     error ValueLeak(); // [audit C-1]
     error StaleState(); // [audit H-5]
     error UnauthorizedRelayer();
@@ -222,13 +238,14 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         return y * WAD / x;
     }
 
-    /// @notice Exact-in quote with ZERO fee, rounded down (in the pool's favour). Used by aggregators to
-    ///         price intents; the circuit re-derives the same number.
+    /// @notice Exact-in quote, rounded down (in the pool's favour), of an order that nothing in its batch offsets: its
+    ///         whole payout is net flow and pays the fee. An order that is partly matched gets more.
     function getAmountOut(uint256 amountIn, bool zeroForOne) public view returns (uint256) {
         (uint256 x, uint256 y) = effectiveReserves();
         (uint256 rin, uint256 rout) = zeroForOne ? (x, y) : (y, x);
         // out = rout * in / (rin + in)  =>  (rin+in)(rout-out) >= rin*rout
-        return rout * amountIn / (rin + amountIn);
+        uint256 out = rout * amountIn / (rin + amountIn);
+        return out - out * FEE_BPS / BPS;
     }
 
     // ================================================================== liquidity (public domain)
@@ -405,21 +422,26 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
     // ================================================================== private batch settlement
     /// @notice Settles an off-chain batch of shielded swap intents with ONE proof (`circuits/batch_swap`).
-    /// @dev    Public inputs, in the order the circuit declares them (8 + 2·batchSize):
-    ///           [root, tNow, X, Y, in0, in1, out0, out1, nullifier[0..N), commitment[0..N)]
+    /// @dev    Public inputs, in the order the circuit declares them (13 + 2·batchSize):
+    ///           [root, tNow, X, Y, in0, in1, out0, out1, P, FEE_BPS, feeOut0, feeOut1, MIN_SWAPS,
+    ///            nullifier[0..N), commitment[0..N)]
     ///         with (X, Y) = the effective reserves the proof was generated against, accepted if they are the current
     ///         state or stopped being current at most STATE_WINDOW_BLOCKS ago [audit H-5], and nullifier/commitment
     ///         arrays zero-padded to N. NO hashing of the arrays: putting them straight into the public inputs costs ~7k
     ///         verifier gas each instead of ~100k SNARK constraints each.
     ///         The proof establishes (see the circuit header): every intent note exists under `root`; each user is paid
-    ///         ⌊value·price⌋ at the ONE uniform curve price implied by (X, Y, gross flows), at least their own `minOut`,
-    ///         to the destination they committed to (or refunded after their deadline); and the NET flow equals
-    ///         gross-in minus gross-out. This contract independently enforces, against the CURRENT state, the pool's
-    ///         economics (I1: K' >= K; I5: no value leaves the pool at the oracle price) and full backing (I2). An
-    ///         aggregator cannot redirect or keep funds; one that knows intent openings can still choose WHEN and in
-    ///         which order to settle them, within each user's minOut [audit H-4].
+    ///         ⌊value·price⌋ at the ONE uniform curve price implied by (X, Y, gross flows), less their share of the fee
+    ///         on the net flow; at least their own `minOut`, and within their own bound of P; to the destination they
+    ///         committed to (or refunded after their deadline). There is no swap or at least MIN_SWAPS, and the NET flow
+    ///         equals gross-in minus gross-out. This contract independently enforces, against the CURRENT state, the
+    ///         pool's economics (I1: K' >= K; I5: no value leaves the pool at the oracle price), that P is the oracle's
+    ///         within ORACLE_MARGIN_BPS, and full backing (I2). An aggregator cannot redirect or keep funds; one that
+    ///         knows intent openings can still choose WHEN and in which order to settle them, within each user's bounds
+    ///         [audit H-4].
     function settleBatch(Batch calldata b) external nonReentrant {
+        uint256 gasStart = gasleft();
         _validateBatch(b);
+        uint256 price = _batchPrice(b);
         uint256 r0 = reserve0;
         uint256 r1 = reserve1;
         uint256 kBefore = (r0 + virtual0()) * (r1 + virtual1());
@@ -434,19 +456,45 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
         // ---- effects: nullifiers first (replay protection), then the tree, then reserves
         uint32 firstLeaf = _consumeBatch(b);
-        _applyFlows(b, r0, r1, kBefore);
+        uint256 cut0 = b.feeOut0 * TREASURY_FEE_SHARE_BPS / BPS;
+        uint256 cut1 = b.feeOut1 * TREASURY_FEE_SHARE_BPS / BPS;
+        _applyFlows(b, r0, r1, cut0, cut1, kBefore);
         // [audit C-1]: a batch may never make the pool lose value at the zk-oracle price. Arbitrage (moving the pool
         // TOWARD the oracle) is therefore only possible through flashRebalance, which pays the Treasury. Pure refund
         // batches move no value and never need the oracle.
-        if ((b.in0 | b.in1 | b.out0 | b.out1) != 0) {
-            uint256 price = _freshPrice();
-            if (b.in0 * price + b.in1 * WAD < b.out0 * price + b.out1 * WAD) revert ValueLeak();
+        if (price != 0 && b.in0 * price + b.in1 * WAD < (b.out0 + cut0) * price + (b.out1 + cut1) * WAD) {
+            revert ValueLeak();
         }
 
-        _checkBalances(); // I2 (no tokens move in a batch: pure re-labelling custody <-> reserve)
+        // ---- interactions: only the Treasury's share moves; the rest is re-labelling custody <-> reserve
+        _payFeeShare(token0, cut0);
+        _payFeeShare(token1, cut1);
+        _checkBalances(); // I2
         emit BatchSettled(b.in0, b.in1, b.out0, b.out1, firstLeaf);
+        if ((b.feeOut0 | b.feeOut1) != 0) emit BatchFee(b.feeOut0, b.feeOut1, cut0, cut1);
         emit Sync(reserve0, reserve1);
-        // TODO(Phase 3): treasury.reimburseRelayer(msg.sender, gasUsed) — gas subsidy paid from extraction.
+
+        // The relayer's gas, for batches with swaps. Whatever happens there, the batch stands.
+        if (price != 0) {
+            try treasury.reimburseRelayer(msg.sender, gasStart - gasleft(), msg.data.length, price) returns (uint256) {} catch {}
+        }
+    }
+
+    /// @dev The fresh oracle price for a batch with swaps, which must be the proof's within the margin; 0 for one
+    ///      without, which moves nothing. The circuit ties P = 0 to having no swap.
+    function _batchPrice(Batch calldata b) private view returns (uint256 price) {
+        if (b.P == 0) {
+            if ((b.in0 | b.in1 | b.out0 | b.out1 | b.feeOut0 | b.feeOut1) != 0) revert BadBatch();
+            return 0;
+        }
+        price = _freshPrice();
+        if (Math.absDiff(b.P, price) * BPS > price * ORACLE_MARGIN_BPS) revert PriceMoved();
+    }
+
+    function _payFeeShare(IERC20Min token, uint256 amount) private {
+        if (amount == 0) return;
+        token.safeTransfer(address(treasury), amount);
+        try treasury.recordFee(address(token), amount) {} catch {} // informational: a batch never waits on it
     }
 
     function _validateBatch(Batch calldata b) private view {
@@ -458,7 +506,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
     function _batchInputs(Batch calldata b) private view returns (uint256[] memory pub) {
         uint256 size = batchSize;
-        pub = new uint256[](8 + 2 * size);
+        pub = new uint256[](13 + 2 * size);
         pub[0] = uint256(b.root);
         pub[1] = b.tNow;
         pub[2] = b.X;
@@ -467,10 +515,15 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         pub[5] = b.in1;
         pub[6] = b.out0;
         pub[7] = b.out1;
+        pub[8] = b.P;
+        pub[9] = FEE_BPS;
+        pub[10] = b.feeOut0;
+        pub[11] = b.feeOut1;
+        pub[12] = MIN_SWAPS;
         uint256 n = b.nullifiers.length;
         for (uint256 i; i < n; ++i) {
-            pub[8 + i] = uint256(b.nullifiers[i]);
-            pub[8 + size + i] = uint256(b.commitments[i]);
+            pub[13 + i] = uint256(b.nullifiers[i]);
+            pub[13 + size + i] = uint256(b.commitments[i]);
         } // remaining entries stay 0 = padding slots
     }
 
@@ -489,14 +542,16 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         _pushRoot(root); // [audit H-2]
     }
 
-    /// @dev Moves NET value between note custody and curve reserves. Checked arithmetic = no free lunch.
-    function _applyFlows(Batch calldata b, uint256 r0, uint256 r1, uint256 kBefore) private {
+    /// @dev Moves NET value between note custody and curve reserves. The fee was withheld from the payouts, so it is
+    ///      already in the reserves; the Treasury's share leaves them. Checked arithmetic = no free lunch.
+    function _applyFlows(Batch calldata b, uint256 r0, uint256 r1, uint256 cut0, uint256 cut1, uint256 kBefore) private {
         custody0 = uint128(uint256(custody0) - b.in0 + b.out0);
         custody1 = uint128(uint256(custody1) - b.in1 + b.out1);
-        uint256 n0 = r0 + b.in0 - b.out0;
-        uint256 n1 = r1 + b.in1 - b.out1;
+        uint256 n0 = r0 + b.in0 - b.out0 - cut0;
+        uint256 n1 = r1 + b.in1 - b.out1 - cut1;
         if (n0 > MAX_RESERVE || n1 > MAX_RESERVE) revert ReserveOverflow();
-        // I1: aggregate economics. The circuit's rounding favours the pool => K never decreases.
+        // I1: aggregate economics. The circuit's rounding favours the pool, and the LPs keep most of the fee => K never
+        // decreases.
         if ((n0 + virtual0()) * (n1 + virtual1()) < kBefore) revert InvariantBroken();
         reserve0 = uint128(n0);
         reserve1 = uint128(n1);

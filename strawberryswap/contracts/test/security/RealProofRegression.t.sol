@@ -41,7 +41,7 @@ contract RealProofRegressionTest is Test {
         pool = new DarkPool(
             IERC20Min(address(token0)), IERC20Min(address(token1)), IERC20Min(address(new MockERC20("BERRY"))), F.V0, F.V1,
             new JoinSplitVerifierAdapter(IGroth16Verifier9(address(new JoinSplitGroth16Verifier())), 600_000),
-            new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 16, 900_000),
+            new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 21, 900_000),
             IPoseidonHasher(address(new PoseidonHasherAdapter(IPoseidonT3(poseidon)))),
             IZKOracle(address(oracle)), ITreasury(address(treasury)), 4
         );
@@ -88,6 +88,7 @@ contract RealProofRegressionTest is Test {
         for (uint256 i; i < 4; ++i) b.encryptedNotes[i] = hex"aa";
         (b.in0, b.in1, b.out0, b.out1) = (F.NET_IN0, F.NET_IN1, F.NET_OUT0, F.NET_OUT1);
         (b.X, b.Y) = (F.R0 + F.V0, F.R1 + F.V1);
+        (b.P, b.feeOut0, b.feeOut1) = (F.PRICE, F.FEE_OUT0, F.FEE_OUT1);
     }
 
     /// C-1: a value-moving batch needs a fresh oracle (it used to trade at the curve with a dead oracle) ...

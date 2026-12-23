@@ -15,7 +15,9 @@ import {MockERC20, MockSearcher, MockVerifier, MockHasher, MockOracle, MockTreas
 /// @dev Harness for the Phase-8 regression suites (docs/AUDIT_PHASE8.md). Proof systems are mocked (accept-all) ONLY
 ///      for statements an honest prover can produce: batch flows use the circuit's own clearing rule
 ///      (pLo = ⌊WAD·(Y+A1)/(X+A0)⌋, see circuits/test/batch.lib.mjs) and the proving keys are public, so each attack
-///      step is something a real attacker can prove. RealProofRegression repeats the critical ones with real proofs.
+///      step is something a real attacker can prove. The one thing left out is the floor [audit M-6]: an attacker meets
+///      it with a second order of 1 wei, which moves these amounts by 1 wei at most.
+///      RealProofRegression repeats the critical ones with real proofs.
 abstract contract SecurityBase is Test {
     uint256 constant FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
     uint256 constant WAD = 1e18;
@@ -75,7 +77,7 @@ abstract contract SecurityBase is Test {
         vm.stopPrank();
     }
 
-    // ---- the batch_swap clearing rule for a ONE-intent batch
+    // ---- the batch_swap clearing rule for a ONE-intent batch: the payout before the fee
     function _quoteSell0(DarkPool p, uint256 a0) internal view returns (uint256) {
         (uint256 x, uint256 y) = p.effectiveReserves();
         return a0 * (WAD * y / (x + a0)) / WAD;
@@ -86,7 +88,8 @@ abstract contract SecurityBase is Test {
         return a1 * WAD / (WAD * (y + a1) / x + 1);
     }
 
-    function _oneIntentBatch(DarkPool p, bool sell0, uint256 amountIn, uint256 out) internal returns (DarkPool.Batch memory b) {
+    /// `gross` is the payout before the fee. Without a swap (amountIn = 0) it is a refund: no price, no fee.
+    function _oneIntentBatch(DarkPool p, bool sell0, uint256 amountIn, uint256 gross) internal returns (DarkPool.Batch memory b) {
         b.proof = hex"01";
         b.root = p.currentRoot();
         b.tNow = uint64(block.timestamp);
@@ -95,7 +98,10 @@ abstract contract SecurityBase is Test {
         b.commitments = new bytes32[](1);
         b.commitments[0] = _fresh();
         b.encryptedNotes = new bytes[](1);
-        (b.in0, b.in1, b.out0, b.out1) = sell0 ? (amountIn, uint256(0), uint256(0), out) : (uint256(0), amountIn, out, uint256(0));
+        uint256 fee = gross * p.FEE_BPS() / 10_000;
+        if (sell0) (b.in0, b.out1, b.feeOut1) = (amountIn, gross - fee, fee);
+        else (b.in1, b.out0, b.feeOut0) = (amountIn, gross - fee, fee);
+        if (amountIn != 0) b.P = oracle.price();
         (b.X, b.Y) = p.effectiveReserves();
     }
 
@@ -103,13 +109,15 @@ abstract contract SecurityBase is Test {
     /// Reverts (from settleBatch) bubble up unchanged.
     function _swapViaBatch(DarkPool p, address who, bool sell0, uint256 amountIn) internal returns (uint256 out) {
         MockERC20 tin = MockERC20(address(sell0 ? p.token0() : p.token1()));
-        out = sell0 ? _quoteSell0(p, amountIn) : _quoteSell1(p, amountIn);
+        uint256 gross = sell0 ? _quoteSell0(p, amountIn) : _quoteSell1(p, amountIn);
         tin.mint(who, amountIn);
         vm.startPrank(who);
         tin.approve(address(p), amountIn);
         p.depositNote(sell0 ? 0 : 1, amountIn, _js(p));
         p.transferNote(sell0 ? 0 : 1, _js(p));
-        p.settleBatch(_oneIntentBatch(p, sell0, amountIn, out));
+        DarkPool.Batch memory b = _oneIntentBatch(p, sell0, amountIn, gross);
+        p.settleBatch(b);
+        out = b.out0 + b.out1;
         p.withdrawNote(sell0 ? 1 : 0, out, who, _js(p));
         vm.stopPrank();
     }

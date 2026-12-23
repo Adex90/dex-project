@@ -5,7 +5,7 @@ import {IZKVerifier} from "../interfaces/IZKVerifier.sol";
 
 /// @title GenericGroth16Adapter
 /// @notice Connects ANY snarkjs-generated Groth16 verifier — whatever its number of public inputs — to the generic
-///         `IZKVerifier`. Needed for `batch_swap`, whose input count is 8 + 2·N and so changes with the batch size.
+///         `IZKVerifier`. Needed for `batch_swap`, whose input count is 13 + 2·N and so changes with the batch size.
 ///
 /// snarkjs verifiers expose `verifyProof(uint256[2] a, uint256[2][2] b, uint256[2] c, uint256[K] pub)`. Every
 /// argument is a STATIC type, so the ABI encoding is just the words concatenated: the adapter builds

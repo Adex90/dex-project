@@ -5,7 +5,7 @@ import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {DarkPoolBase} from "./DarkPoolBase.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
 import {Math} from "../src/utils/Math.sol";
-import {MockSearcher} from "./mocks/Mocks.sol";
+import {MockERC20, MockSearcher} from "./mocks/Mocks.sol";
 
 /// @dev Random-walk handler over every state-changing path that touches the curve. It keeps ghost counters
 ///      of VIOLATIONS; the invariant tests assert they are all zero after hundreds of random sequences.
@@ -15,7 +15,7 @@ contract PoolHandler is DarkPoolBase {
 
     uint256 public kViolations; // an accepted swap/rebalance lowered K
     uint256 public dilutions; // an LP op lowered per-share reserves
-    uint256 public treasuryViolations; // an accepted rebalance under-paid the Treasury
+    uint256 public treasuryViolations; // an accepted rebalance under-paid the Treasury, or a batch missed its share
     uint256 public greedyAccepted; // a batch that took more than the curve allows was accepted
     // coverage counters
     uint256 public swapsOk;
@@ -71,10 +71,10 @@ contract PoolHandler is DarkPoolBase {
     }
 
     // ---------------------------------------------------------------- swaps (private batch settlement)
-    /// `greedy` wei beyond the curve quote must always be rejected; 0 must be accepted (when fillable).
+    /// The curve's payout less the fee must be accepted (when fillable), and more than K allows always rejected.
     function swap(bool zeroForOne, uint256 amtSeed, uint256 greedy) external {
         uint256 amt = bound(amtSeed, 1, 1e26);
-        uint256 out = pool.getAmountOut(amt, zeroForOne);
+        uint256 out = _curve(amt, zeroForOne);
         uint256 reserveOut = zeroForOne ? pool.reserve1() : pool.reserve0();
         if (out == 0 || out >= reserveOut) return;
         greedy = bound(greedy, 0, 3) == 0 ? bound(greedy, 1, out / 50 + 1) : 0; // 1 in 4 attempts is greedy
@@ -83,11 +83,16 @@ contract PoolHandler is DarkPoolBase {
 
         (uint256 x, uint256 y) = pool.effectiveReserves();
         uint256 kBefore = x * y;
-        DarkPool.Batch memory b = zeroForOne ? _batch(amt, 0, 0, claimed) : _batch(0, amt, claimed, 0);
-        bool shouldReject = zeroForOne ? (x + amt) * (y - claimed) < kBefore : (y + amt) * (x - claimed) < kBefore;
+        DarkPool.Batch memory b = _charged(amt, zeroForOne, claimed);
+        MockERC20 paid = zeroForOne ? token1 : token0;
+        uint256 cut = (b.feeOut0 + b.feeOut1) / 5; // the Treasury's share leaves the pool with the payouts
+        uint256 leaves = b.out0 + b.out1 + cut;
+        uint256 tBefore = paid.balanceOf(address(treasury));
+        bool shouldReject = zeroForOne ? (x + amt) * (y - leaves) < kBefore : (y + amt) * (x - leaves) < kBefore;
         try pool.settleBatch(b) {
             if (shouldReject) greedyAccepted++;
             if (_k() < kBefore) kViolations++;
+            if (paid.balanceOf(address(treasury)) != tBefore + cut) treasuryViolations++;
             swapsOk++;
         } catch {
             if (shouldReject) greedyBlocked++;
@@ -191,12 +196,12 @@ contract DarkPoolInvariantTest is StdInvariant, DarkPoolBase {
         assertEq(h.dilutions(), 0);
     }
 
-    /// An accepted rebalance paid the Treasury at least 80 % of the harvested value.
+    /// An accepted rebalance paid the Treasury at least 80 % of the harvested value, and a batch exactly its share of the fee.
     function invariant_treasuryAlwaysPaid() public view {
         assertEq(h.treasuryViolations(), 0);
     }
 
-    /// A batch claiming even 1 wei beyond the curve was never accepted.
+    /// A batch that takes even 1 wei more out of the pool than K allows was never accepted.
     function invariant_greedyBatchNeverAccepted() public view {
         assertEq(h.greedyAccepted(), 0);
     }

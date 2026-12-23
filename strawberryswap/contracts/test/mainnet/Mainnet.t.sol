@@ -7,7 +7,7 @@ import {DarkPool} from "../../src/dex/DarkPool.sol";
 import {Berrycoin} from "../../src/tokens/Berrycoin.sol";
 import {FairLaunch} from "../../src/tokens/FairLaunch.sol";
 import {JoinSplitGroth16Verifier} from "../../src/verifiers/JoinSplitGroth16Verifier.sol";
-import {BatchSwapN4Groth16Verifier} from "../../src/verifiers/BatchSwapN4Groth16Verifier.sol";
+import {BatchSwapGroth16Verifier} from "../fixtures/BatchSwapGroth16Verifier.dev.sol";
 import {ZkDecoOracleGroth16Verifier} from "../../src/verifiers/ZkDecoOracleGroth16Verifier.sol";
 import {MockERC20} from "../mocks/Mocks.sol";
 import {MerkleBuilder} from "../utils/MerkleBuilder.sol";
@@ -33,7 +33,7 @@ contract DeployMainnetTest is Test {
         (c.token0, c.token1) = a < b ? (a, b) : (b, a);
         c.fairLaunchRoot = MerkleBuilder.leaf(0, holder, ALLOCATION);
         c.joinSplitGroth16 = address(new JoinSplitGroth16Verifier());
-        c.batchGroth16 = address(new BatchSwapN4Groth16Verifier());
+        c.batchGroth16 = address(new BatchSwapGroth16Verifier()); // a stand-in: mainnet's comes from the ceremony
         c.oracleVerifier = address(new ZkDecoOracleGroth16Verifier());
         c.batchSize = 4;
         c.providerId = keccak256("provider");
@@ -56,6 +56,18 @@ contract DeployMainnetTest is Test {
         assertEq(berry.balanceOf(treasuryAdmin), 0, "the treasury has no share");
         launch.claim(0, holder, ALLOCATION, new bytes32[](0));
         assertEq(berry.balanceOf(holder), ALLOCATION);
+    }
+
+    /// A verifier of another circuit (this one is the join-split's) would leave a pool that never settles a batch.
+    function test_theBatchVerifierMustBeOfThisCircuit() public {
+        DeployMainnet.Config memory c = cfg();
+        c.batchGroth16 = c.joinSplitGroth16;
+        vm.expectRevert(bytes("BATCH_GROTH16 is not of this batch circuit"));
+        script.deploy(c);
+        c = cfg();
+        c.batchSize = 8;
+        vm.expectRevert(bytes("BATCH_GROTH16 is not of this batch circuit"));
+        script.deploy(c);
     }
 
     function test_berryNeedsItsClaimList() public {
