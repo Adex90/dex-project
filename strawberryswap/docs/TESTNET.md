@@ -101,6 +101,7 @@ export OPERATOR_ADDRESS=0x… NOTARY_ADDRESS=0x… RELAYER_ADDRESS=0x… AUTOMAT
 export PROVIDER_ID=0x… QUERY_COMMITMENT=0x…                                                  # step 2
 export INITIAL_PRICE=$(cast to-wei 3456.78)        # tUSD per tWETH now: the price endpoint's median
 export BOT_GAS_WEI=$(cast to-wei 0.05)             # testnet gas for each bot, from the deployer
+export GIT_COMMIT=$(git rev-parse HEAD)            # recorded in the manifest
 read -rs ARBITRUM_SEPOLIA_RPC_URL && read -rs ETHERSCAN_API_KEY   # typed without echo: never in shell history
 export ARBITRUM_SEPOLIA_RPC_URL ETHERSCAN_API_KEY                 # read from the environment, never printed
 AWS_PROFILE=strawberryswap-deployer AWS_KMS_KEY_ID=alias/strawberryswap/deployer \
@@ -112,12 +113,16 @@ AWS_PROFILE=strawberryswap-deployer AWS_KMS_KEY_ID=alias/strawberryswap/deployer
 * Only the deployer's role may sign with its key. `AWS_PROFILE` names a profile in `~/.aws/config` that assumes it:
   `role_arn` is `terraform output -json signer_role_arns | jq -r .deployer`, `source_profile` is an identity in
   `deployer_principal_arns`, and `region` is the keys' region.
-* Leave out `--broadcast --verify --slow` for a dry run: simulated against the live chain, nothing sent.
+* Leave out `--broadcast --verify --slow` for a dry run: simulated against the live chain, nothing sent. Its addresses are
+  the ones the real run will use.
+* **Every address depends only on the inputs above** (CREATE2, through the proxy at `0x4e59…956C`), not on the deployer's
+  nonce. If the run stops half way, send the same command with the same values, `INITIAL_PRICE` included: it does what is
+  missing and nothing else. Set `RELEASE` to another name to deploy a new set beside this one.
 
 The script deploys, in one broadcast:
 
 * tWETH and tUSD. Each is faucet-capped: 1 tWETH or 5,000 tUSD a day per address, with global caps. tWETH is token0,
-  through the deployer's nonce order.
+  through its lower address.
 * The dev-key verifiers behind their adapters.
 * Poseidon, checked against `Poseidon(1, 2)`.
 * `ZkDecoOracle`, with the notary's address.
@@ -131,7 +136,7 @@ The script deploys, in one broadcast:
 * `TestnetDisclosure`.
 
 It then seeds the pool's liquidity and the executor's inventory, sends each bot its gas, checks every wiring, and
-writes `deployments/421614.json`. Commit that manifest.
+writes `deployments/421614.json`. Commit that manifest: once it is on `main`, the hosted site is built from it.
 
 ```bash
 forge script script/DeployTestnet.s.sol:CheckTestnet --rpc-url arbitrum_sepolia   # any time later, read-only

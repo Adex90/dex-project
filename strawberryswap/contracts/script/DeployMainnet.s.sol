@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {console2} from "forge-std/Script.sol";
+import {ChainScript} from "./ChainScript.sol";
 import {ClaimList} from "./ClaimList.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
 import {SearcherExecutor, IDarkPoolSearcher} from "../src/periphery/SearcherExecutor.sol";
@@ -24,7 +25,7 @@ import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 ///         FairLaunch: nobody, the treasury included, gets a share outside the claim list FAIRLAUNCH_LIST
 ///         (`npm run fairlaunch -- --network mainnet` in frontend/). Or it is an existing token, TOKEN2_ADDRESS: BERRY
 ///         launches on one chain only, so a pool on a second one takes the bridged token, not another 21,000,000.
-contract DeployMainnet is ClaimList {
+contract DeployMainnet is ClaimList, ChainScript {
     bytes32 internal constant POSEIDON_1_2 = 0x115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a;
 
     struct Config {
@@ -166,7 +167,7 @@ contract DeployMainnet is ClaimList {
         string memory cs = vm.serializeAddress(k, "executor", d.executor);
         string memory r = "root";
         vm.serializeUint(r, "chainId", block.chainid);
-        vm.serializeUint(r, "deployBlock", block.number);
+        vm.serializeUint(r, "deployBlock", chainBlockNumber());
         vm.serializeBool(r, "devKeyVerifiers", false);
         if (d.fairLaunch != address(0)) vm.serializeBytes32(r, "fairLaunchRoot", c.fairLaunchRoot);
         vm.writeJson(vm.serializeString(r, "contracts", cs), c.manifest);

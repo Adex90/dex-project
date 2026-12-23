@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
+import {DeployLocal} from "../../script/DeployLocal.s.sol";
 import {DeployTestnet, CheckTestnet, Deployed} from "../../script/DeployTestnet.s.sol";
 import {DarkPool} from "../../src/dex/DarkPool.sol";
 import {SearcherExecutor} from "../../src/periphery/SearcherExecutor.sol";
@@ -13,6 +14,7 @@ import {IERC20Min} from "../../src/interfaces/IERC20Min.sol";
 import {Berrycoin} from "../../src/tokens/Berrycoin.sol";
 import {FairLaunch} from "../../src/tokens/FairLaunch.sol";
 import {OptionsMarket} from "../../src/derivatives/OptionsMarket.sol";
+import {DevLiveOracle} from "../mocks/Mocks.sol";
 
 contract TestTokenTest is Test {
     TestToken token;
@@ -89,8 +91,14 @@ contract DeployTestnetTest is Test {
     address relayer = makeAddr("relayer (KMS)");
     uint256 constant PRICE = 3_456.78e18;
 
+    /// The CREATE2 proxy's code, as it is on Arbitrum Sepolia; anvil has it too, a test's empty chain does not.
+    address constant CREATE2_PROXY = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
+    bytes constant CREATE2_PROXY_CODE =
+        hex"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
+
     function setUp() public {
         vm.deal(deployer, 10 ether);
+        vm.etch(CREATE2_PROXY, CREATE2_PROXY_CODE);
     }
 
     /// The configuration `run` would read from the environment (tests pass it directly: they run in parallel).
@@ -111,6 +119,7 @@ contract DeployTestnetTest is Test {
         c.feedMaxPrice = 100_000e18;
         c.botGasWei = 0.5 ether;
         c.fairLaunchRoot = vm.parseJsonBytes32(vm.readFile("fairlaunch/testnet.json"), ".root");
+        c.release = "test";
     }
 
     function deploy() internal returns (Deployed memory) {
@@ -141,6 +150,100 @@ contract DeployTestnetTest is Test {
         assertEq(FairLaunch(d.fairLaunch).merkleRoot(), cfg().fairLaunchRoot);
         assertEq(FairLaunch(d.fairLaunch).claimDeadline(), block.timestamp + 90 days);
         assertEq(address(OptionsMarket(d.optionsMarket).joinSplitVerifier()), d.joinSplitVerifier);
+    }
+
+    // ---- the same inputs, the same deployment
+    /// Its addresses, whatever the block it was sent in.
+    function id(Deployed memory d) internal pure returns (bytes32) {
+        d.deployBlock = 0;
+        return keccak256(abi.encode(d));
+    }
+
+    function test_the_same_inputs_give_the_same_addresses() public {
+        uint256 clean = vm.snapshotState();
+        bytes32 first = id(deploy());
+        vm.revertToState(clean);
+        vm.setNonce(deployer, 77); // the deployer had sent other transactions
+        vm.roll(block.number + 12_345);
+        assertEq(id(deploy()), first);
+
+        // another release, or another input, is another deployment: nothing of it can be there already
+        DeployTestnet script = new DeployTestnet();
+        DeployTestnet.Config memory c = cfg();
+        c.release = "another";
+        Deployed memory other = script.deploy(c);
+        assertTrue(id(other) != first);
+        c.price += 1e18;
+        Deployed memory repriced = script.deploy(c);
+        assertTrue(repriced.pool != other.pool, "the starting price is part of the pool");
+        assertEq(repriced.tWETH, other.tWETH, "and of nothing before it");
+    }
+
+    /// It stopped after the tokens and verifiers, which somebody else had sent: the next run does the rest.
+    function test_a_run_finishes_what_another_began() public {
+        uint256 clean = vm.snapshotState();
+        bytes32 whole = id(deploy());
+        vm.revertToState(clean);
+        new HalfDeployment().begin(cfg(), makeAddr("a stranger"));
+        Deployed memory d = deploy();
+        assertEq(id(d), whole);
+        assertEq(DarkPool(d.pool).spotPrice(), PRICE);
+    }
+
+    function test_a_second_run_changes_nothing_but_the_bots_gas() public {
+        DeployTestnet script = new DeployTestnet();
+        Deployed memory d = script.deploy(cfg());
+        uint256 shares = DarkPool(d.pool).totalShares();
+        uint256 usd = TestToken(d.tUSD).totalSupply();
+        vm.deal(relayer, 0.1 ether); // it has been at work
+        vm.warp(block.timestamp + 30 days);
+        Deployed memory again = script.deploy(cfg());
+        assertEq(id(again), id(d));
+        assertEq(DarkPool(d.pool).totalShares(), shares);
+        assertEq(TestToken(d.tUSD).totalSupply(), usd);
+        assertEq(relayer.balance, 0.5 ether, "topped up, not paid again");
+        assertEq(operator.balance, 0.5 ether);
+    }
+
+    /// The site scans events from the manifest's block, so finishing a deployment must not move it.
+    function test_the_manifest_keeps_the_first_block() public {
+        string memory path = string.concat("deployments/test-b", vm.toString(uint256(uint160(address(this)))), ".json");
+        DeployTestnet script = new DeployTestnet();
+        DeployTestnet.Config memory c = cfg();
+        c.manifest = path;
+        c.commit = "0123456789abcdef0123456789abcdef01234567";
+        vm.roll(1_000);
+        assertEq(script.deploy(c).deployBlock, 1_000);
+        vm.roll(1_500);
+        assertEq(script.deploy(c).deployBlock, 1_000);
+        string memory json = vm.readFile(path);
+        assertEq(vm.parseJsonUint(json, ".deployBlock"), 1_000);
+        assertEq(vm.parseJsonString(json, ".commit"), c.commit);
+        assertEq(vm.parseJsonString(json, ".release"), "test");
+        c.release = "next";
+        assertEq(script.deploy(c).deployBlock, 1_500, "a new deployment has its own");
+        vm.removeFile(path);
+    }
+
+    function test_the_testnets_manifest_names_its_commit() public {
+        DeployTestnet script = new DeployTestnet();
+        vm.chainId(421_614);
+        vm.expectRevert(bytes("GIT_COMMIT: the full hash of the commit this is deployed from (git rev-parse HEAD)"));
+        script.deploy(cfg());
+    }
+
+    /// Anybody can set DevLiveOracle's price, and the local deployment's tokens are free: neither leaves anvil.
+    function test_the_development_oracle_exists_on_anvil_only() public {
+        new DevLiveOracle(1);
+        DeployLocal local = new DeployLocal();
+        uint256[3] memory live = [uint256(421_614), 42_161, 1];
+        for (uint256 i; i < live.length; ++i) {
+            vm.chainId(live[i]);
+            vm.expectRevert(DevLiveOracle.AnvilOnly.selector);
+            new DevLiveOracle(1);
+            vm.expectRevert(bytes("anvil only"));
+            local.run();
+        }
     }
 
     /// An allocation of the committed claim list is claimable from the deployed FairLaunch with the list's own proof.
@@ -229,5 +332,16 @@ contract DeployTestnetTest is Test {
         assertEq(vm.parseJsonUint(vm.readFile(path), ".batchSize"), 4);
         assertEq(vm.parseJsonBool(vm.readFile(path), ".devKeyVerifiers"), true);
         vm.removeFile(path);
+    }
+}
+
+/// The deployment's first half, sent by `sender`: anybody can, and it is the same contracts at the same addresses.
+contract HalfDeployment is DeployTestnet {
+    function begin(Config memory c, address sender) external {
+        Deployed memory d;
+        vm.startPrank(sender);
+        deployTokens(c, d);
+        deployVerifiers(c, d);
+        vm.stopPrank();
     }
 }

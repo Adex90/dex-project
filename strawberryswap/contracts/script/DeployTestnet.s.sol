@@ -2,23 +2,16 @@
 pragma solidity ^0.8.24;
 
 import {console2} from "forge-std/Script.sol";
+import {ChainScript} from "./ChainScript.sol";
 import {ClaimList} from "./ClaimList.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
-import {SearcherExecutor, IDarkPoolSearcher} from "../src/periphery/SearcherExecutor.sol";
-import {ZkDecoOracle, IGroth16Verifier5} from "../src/oracle/ZkDecoOracle.sol";
+import {SearcherExecutor} from "../src/periphery/SearcherExecutor.sol";
+import {ZkDecoOracle} from "../src/oracle/ZkDecoOracle.sol";
 import {ZkPriceFeed} from "../src/oracle/ZkPriceFeed.sol";
 import {IZKDecoOracle} from "../src/interfaces/IZKDecoOracle.sol";
 import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
-import {IZKVerifier} from "../src/interfaces/IZKVerifier.sol";
 import {IPoseidonHasher} from "../src/interfaces/IPoseidonHasher.sol";
-import {IZKOracle} from "../src/interfaces/IZKOracle.sol";
-import {ITreasury} from "../src/interfaces/ITreasury.sol";
-import {
-    PoseidonHasherAdapter,
-    IPoseidonT3,
-    JoinSplitVerifierAdapter,
-    IGroth16Verifier9
-} from "../src/verifiers/Groth16Adapters.sol";
+import {PoseidonHasherAdapter, JoinSplitVerifierAdapter} from "../src/verifiers/Groth16Adapters.sol";
 import {GenericGroth16Adapter} from "../src/verifiers/GenericGroth16Adapter.sol";
 import {TestToken} from "../src/testnet/TestToken.sol";
 import {Treasury} from "../src/testnet/Treasury.sol";
@@ -36,6 +29,8 @@ import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 struct Deployed {
     uint256 chainId;
     uint256 deployBlock;
+    string commit;
+    string release;
     address deployer;
     address operator;
     address notary;
@@ -65,9 +60,8 @@ struct Deployed {
 
 /// @notice The checks a deployment must pass, shared by DeployTestnet (right after deploying) and CheckTestnet (any
 ///         time later, from the manifest).
-abstract contract TestnetChecks is ClaimList {
+abstract contract TestnetChecks is ClaimList, ChainScript {
     uint256 internal constant ARBITRUM_SEPOLIA = 421_614;
-    uint256 internal constant ANVIL = 31_337;
     /// @dev The dev batch verifier is batch_swap with N = 4: 13 + 2·4 public inputs.
     uint256 internal constant BATCH_SIZE = 4;
     /// @dev What the Treasury may pay relayers back for gas, in tUSD. A batch costs a few cents on Arbitrum Sepolia.
@@ -146,12 +140,17 @@ abstract contract TestnetChecks is ClaimList {
 ///           SearcherExecutor bound to the operator's KMS address.
 ///         * TestnetDisclosure, the on-chain trusted-bootstrap notice.
 ///         * OptionsMarket, on the same join-split verifier and Poseidon as the pool.
+///         Every contract goes through the CREATE2 proxy (ChainScript), so its address depends only on what it is: the same
+///         inputs give the same deployment, whoever sends it and with whatever nonce, and its addresses are known
+///         before it is sent. Running it again with the same inputs finishes one that stopped half way, and changes
+///         nothing in one that is complete. Another RELEASE gives new addresses.
 ///         It seeds the pool's liquidity and the executor's inventory, checks every wiring, and writes the manifest.
 ///         The bank, the strategy vault and the synthetic RWAs are frozen: no script deploys them.
 ///
 /// Inputs (environment): OPERATOR_ADDRESS, NOTARY_ADDRESS, PROVIDER_ID, QUERY_COMMITMENT, INITIAL_PRICE (tUSD per
-/// tWETH, 1e18-scaled) are required; the rest have defaults (see `config`). The deployer is DEPLOYER (default: the
-/// script's sender, e.g. `--sender` with `--aws` for a KMS deployer key).
+/// tWETH, 1e18-scaled) are required, and on Arbitrum Sepolia GIT_COMMIT, which the manifest records; the rest have
+/// defaults (see `config`). The deployer is DEPLOYER (default: the script's sender, e.g. `--sender` with `--aws` for a KMS
+/// deployer key).
 ///
 ///   forge script script/DeployTestnet.s.sol --rpc-url arbitrum_sepolia --aws --sender <deployer> --broadcast --verify
 contract DeployTestnet is TestnetChecks {
@@ -173,6 +172,8 @@ contract DeployTestnet is TestnetChecks {
         uint256 feedMaxPrice;
         uint256 botGasWei;
         bytes32 fairLaunchRoot;
+        string release;
+        string commit;
         string manifest;
     }
 
@@ -205,10 +206,12 @@ contract DeployTestnet is TestnetChecks {
         c.feedMaxPrice = vm.envOr("FEED_MAX_PRICE", uint256(100_000e18));
         c.botGasWei = vm.envOr("BOT_GAS_WEI", uint256(0));
         c.fairLaunchRoot = claimListRoot(vm.envOr("FAIRLAUNCH_LIST", TESTNET_CLAIM_LIST));
+        c.release = vm.envOr("RELEASE", string("batch-v2"));
+        c.commit = vm.envOr("GIT_COMMIT", string(""));
         c.manifest = vm.envOr("MANIFEST", string.concat("deployments/", vm.toString(block.chainid), ".json"));
     }
 
-    function validate(Config memory c) internal pure {
+    function validate(Config memory c) internal view {
         require(c.operator != address(0) && c.notary != address(0), "OPERATOR_ADDRESS and NOTARY_ADDRESS");
         // Every role its own KMS key: deployer, operator, notary, and the relayer and automator when given.
         address[5] memory keys = [c.deployer, c.operator, c.notary, c.relayer, c.automator];
@@ -221,6 +224,10 @@ contract DeployTestnet is TestnetChecks {
         require(c.price >= c.feedMinPrice && c.price <= c.feedMaxPrice, "INITIAL_PRICE within the feed's bounds");
         require(c.liquidityWeth >= 1e18 && c.virtualWeth >= 1e18, "at least 1 tWETH of liquidity");
         require(c.fairLaunchRoot != bytes32(0), "a fair-launch root (FAIRLAUNCH_LIST)");
+        require(
+            block.chainid == ANVIL || bytes(c.commit).length == 40,
+            "GIT_COMMIT: the full hash of the commit this is deployed from (git rev-parse HEAD)"
+        );
     }
 
     function run() external returns (Deployed memory) {
@@ -232,23 +239,27 @@ contract DeployTestnet is TestnetChecks {
         testnetOnly();
         validate(c);
         d.chainId = block.chainid;
-        d.deployBlock = block.number;
+        d.commit = c.commit;
+        d.release = c.release;
         d.deployer = c.deployer;
         d.operator = c.operator;
         d.notary = c.notary;
         d.providerId = c.providerId;
         d.queryCommitment = c.queryCommitment;
         d.price = c.price;
+        d.deployBlock = chainBlockNumber(); // before anything is sent, so no event of the deployment is before it
 
         vm.startBroadcast(c.deployer);
         deployTokens(c, d);
-        deployVerifiers(d);
+        deployVerifiers(c, d);
         deployBerry(c, d);
         deployProtocol(c, d);
-        d.optionsMarket = address(new OptionsMarket(IZKVerifier(d.joinSplitVerifier), IPoseidonHasher(d.hasher)));
-        seed(c, d);
-        d.disclosure = address(
-            new TestnetDisclosure(
+        d.optionsMarket = at(c, "OptionsMarket", type(OptionsMarket).creationCode, abi.encode(d.joinSplitVerifier, d.hasher));
+        d.disclosure = at(
+            c,
+            "TestnetDisclosure",
+            type(TestnetDisclosure).creationCode,
+            abi.encode(
                 TestnetDisclosure.Deployment({
                     pool: d.pool,
                     executor: d.executor,
@@ -264,17 +275,19 @@ contract DeployTestnet is TestnetChecks {
                 })
             )
         );
+        bool opened = seed(c, d);
         vm.stopBroadcast();
 
         check(d);
-        require(
-            Berrycoin(d.berrycoin).balanceOf(d.fairLaunch) == Berrycoin(d.berrycoin).MAX_SUPPLY(),
-            "FairLaunch holds the entire supply"
-        );
-        uint256 spot = DarkPool(d.pool).spotPrice();
-        uint256 gap = spot > c.price ? spot - c.price : c.price - spot;
-        require(gap <= c.price / 1e9, "the pool starts at INITIAL_PRICE");
-        if (bytes(c.manifest).length != 0) writeManifest(d, c.manifest);
+        if (opened) {
+            uint256 spot = DarkPool(d.pool).spotPrice();
+            uint256 gap = spot > c.price ? spot - c.price : c.price - spot;
+            require(gap <= c.price / 1e9, "the pool starts at INITIAL_PRICE");
+        }
+        if (bytes(c.manifest).length != 0) {
+            d.deployBlock = firstBlock(d, c.manifest);
+            writeManifest(d, c.manifest);
+        }
         console2.log("DEPLOYED pool", d.pool);
         console2.log("DEPLOYED executor", d.executor);
         console2.log("DEPLOYED feed", d.feed);
@@ -284,55 +297,59 @@ contract DeployTestnet is TestnetChecks {
         console2.log("DEPLOYED optionsMarket", d.optionsMarket);
     }
 
-    /// @dev tWETH must be token0, so its address must be the lower one. The deployer's next two addresses are known
-    ///      (CREATE: deployer and nonce), so whichever is lower gets tWETH: no salt mining, no factory.
+    /// @dev A contract of this deployment. Its salt is the release and its own name.
+    function at(Config memory c, string memory name, bytes memory code, bytes memory args) internal returns (address) {
+        return create2(saltOf(c, name), name, bytes.concat(code, args));
+    }
+
+    function saltOf(Config memory c, string memory name) internal pure returns (bytes32) {
+        return keccak256(abi.encode("StrawberrySwap testnet", c.release, name));
+    }
+
+    /// @dev tWETH must be token0, so its address must be the lower one: tUSD takes the first of its names above it.
     function deployTokens(Config memory c, Deployed memory d) internal {
-        uint64 nonce = vm.getNonce(c.deployer);
-        bool wethFirst = vm.computeCreateAddress(c.deployer, nonce) < vm.computeCreateAddress(c.deployer, nonce + 1);
-        if (wethFirst) {
-            d.tWETH = address(newWeth(c));
-            d.tUSD = address(newUsd(c));
-        } else {
-            d.tUSD = address(newUsd(c));
-            d.tWETH = address(newWeth(c));
-        }
-        require(d.tWETH < d.tUSD, "token order");
-    }
-
-    function newWeth(Config memory c) internal returns (TestToken) {
-        return new TestToken(
-            "StrawberrySwap Test WETH", "tWETH", c.deployer, WETH_FAUCET, FAUCET_COOLDOWN, WETH_FAUCET_CAP
+        bytes memory code = type(TestToken).creationCode;
+        d.tWETH = at(
+            c,
+            "tWETH",
+            code,
+            abi.encode("StrawberrySwap Test WETH", "tWETH", c.deployer, WETH_FAUCET, FAUCET_COOLDOWN, WETH_FAUCET_CAP)
         );
-    }
-
-    function newUsd(Config memory c) internal returns (TestToken) {
-        return new TestToken("StrawberrySwap Test USD", "tUSD", c.deployer, USD_FAUCET, FAUCET_COOLDOWN, USD_FAUCET_CAP);
-    }
-
-    function deployVerifiers(Deployed memory d) internal {
-        // Poseidon has no Solidity source (circomlibjs generates its bytecode), so it is deployed as raw creation code.
-        bytes memory code = PoseidonT3Code.CODE;
-        address poseidon;
-        assembly {
-            poseidon := create(0, add(code, 0x20), mload(code))
+        bytes memory args =
+            abi.encode("StrawberrySwap Test USD", "tUSD", c.deployer, USD_FAUCET, FAUCET_COOLDOWN, USD_FAUCET_CAP);
+        string memory name = "tUSD";
+        for (uint256 i = 1; create2Address(saltOf(c, name), bytes.concat(code, args)) < d.tWETH; ++i) {
+            name = string.concat("tUSD ", vm.toString(i));
         }
-        require(poseidon != address(0), "Poseidon deployment failed");
-        d.poseidon = poseidon;
-        d.hasher = address(new PoseidonHasherAdapter(IPoseidonT3(poseidon)));
-        d.joinSplitGroth16 = address(new JoinSplitGroth16Verifier());
-        d.joinSplitVerifier =
-            address(new JoinSplitVerifierAdapter(IGroth16Verifier9(d.joinSplitGroth16), JOINSPLIT_GAS));
-        d.batchGroth16 = address(new BatchSwapGroth16Verifier());
-        d.batchVerifier = address(new GenericGroth16Adapter(d.batchGroth16, 13 + 2 * BATCH_SIZE, BATCH_GAS));
-        d.oracleVerifier = address(new OracleGroth16Verifier());
+        d.tUSD = at(c, name, code, args);
+    }
+
+    function deployVerifiers(Config memory c, Deployed memory d) internal {
+        // Poseidon has no Solidity source (circomlibjs generates its bytecode), so it is deployed as raw creation code.
+        d.poseidon = at(c, "Poseidon", PoseidonT3Code.CODE, "");
+        d.hasher = at(c, "PoseidonHasherAdapter", type(PoseidonHasherAdapter).creationCode, abi.encode(d.poseidon));
+        d.joinSplitGroth16 = at(c, "JoinSplitGroth16Verifier", type(JoinSplitGroth16Verifier).creationCode, "");
+        d.joinSplitVerifier = at(
+            c,
+            "JoinSplitVerifierAdapter",
+            type(JoinSplitVerifierAdapter).creationCode,
+            abi.encode(d.joinSplitGroth16, JOINSPLIT_GAS)
+        );
+        d.batchGroth16 = at(c, "BatchSwapGroth16Verifier", type(BatchSwapGroth16Verifier).creationCode, "");
+        d.batchVerifier = at(
+            c,
+            "GenericGroth16Adapter",
+            type(GenericGroth16Adapter).creationCode,
+            abi.encode(d.batchGroth16, 13 + 2 * BATCH_SIZE, BATCH_GAS)
+        );
+        d.oracleVerifier = at(c, "OracleGroth16Verifier", type(OracleGroth16Verifier).creationCode, "");
     }
 
     /// @dev Before the pool, which takes BERRY as token2. The constructor deploys FairLaunch and mints it the supply.
     function deployBerry(Config memory c, Deployed memory d) internal {
-        Berrycoin berry = new Berrycoin(c.fairLaunchRoot);
         d.fairLaunchRoot = c.fairLaunchRoot;
-        d.berrycoin = address(berry);
-        d.fairLaunch = address(berry.fairLaunch());
+        d.berrycoin = at(c, "Berrycoin", type(Berrycoin).creationCode, abi.encode(c.fairLaunchRoot));
+        d.fairLaunch = address(Berrycoin(d.berrycoin).fairLaunch());
     }
 
     function deployProtocol(Config memory c, Deployed memory d) internal {
@@ -340,10 +357,14 @@ contract DeployTestnet is TestnetChecks {
         providers[0] = c.providerId;
         address[] memory notaries = new address[](1);
         notaries[0] = c.notary;
-        d.notaryRegistry =
-            address(new ZkDecoOracle(IGroth16Verifier5(d.oracleVerifier), ORACLE_GAS, providers, notaries));
-        d.feed = address(
-            new ZkPriceFeed(
+        d.notaryRegistry = at(
+            c, "ZkDecoOracle", type(ZkDecoOracle).creationCode, abi.encode(d.oracleVerifier, ORACLE_GAS, providers, notaries)
+        );
+        d.feed = at(
+            c,
+            "ZkPriceFeed",
+            type(ZkPriceFeed).creationCode,
+            abi.encode(
                 ZkPriceFeed.Config({
                     verifier: IZKDecoOracle(d.notaryRegistry),
                     providerId: c.providerId,
@@ -354,47 +375,69 @@ contract DeployTestnet is TestnetChecks {
                 })
             )
         );
-        Treasury treasury = new Treasury(c.deployer, GAS_PER_BATCH, GAS_PER_DAY);
-        d.treasury = address(treasury);
-        d.pool = address(
-            new DarkPool(
-                IERC20Min(d.tWETH),
-                IERC20Min(d.tUSD),
-                IERC20Min(d.berrycoin),
+        d.treasury = at(c, "Treasury", type(Treasury).creationCode, abi.encode(c.deployer, GAS_PER_BATCH, GAS_PER_DAY));
+        d.pool = at(
+            c,
+            "DarkPool",
+            type(DarkPool).creationCode,
+            abi.encode(
+                d.tWETH,
+                d.tUSD,
+                d.berrycoin,
                 c.virtualWeth,
                 c.virtualWeth * c.price / 1e18,
-                IZKVerifier(d.joinSplitVerifier),
-                IZKVerifier(d.batchVerifier),
-                IPoseidonHasher(d.hasher),
-                IZKOracle(d.feed),
-                ITreasury(d.treasury),
+                d.joinSplitVerifier,
+                d.batchVerifier,
+                d.hasher,
+                d.feed,
+                d.treasury,
                 BATCH_SIZE
             )
         );
-        treasury.registerPool(d.pool, IERC20Min(d.tUSD)); // its token0 is tWETH, so its oracle prices gas
-        d.executor = address(new SearcherExecutor(c.operator, IDarkPoolSearcher(d.pool)));
+        d.executor = at(c, "SearcherExecutor", type(SearcherExecutor).creationCode, abi.encode(c.operator, d.pool));
+        // The pool's token0 is tWETH, so its oracle prices the gas its relayers are paid back.
+        Treasury treasury = Treasury(d.treasury);
+        if (!treasury.isPool(d.pool)) treasury.registerPool(d.pool, IERC20Min(d.tUSD));
     }
 
-    /// @dev The pool's liquidity at the starting price, the executor's inventory, and (optionally) gas for the bots.
-    function seed(Config memory c, Deployed memory d) internal {
+    /// @dev The pool's liquidity at the starting price, the executor's inventory, and (optionally) gas for the bots: only
+    ///      what is missing. Returns whether this run opened the pool.
+    function seed(Config memory c, Deployed memory d) internal returns (bool opened) {
         TestToken weth = TestToken(d.tWETH);
         TestToken usd = TestToken(d.tUSD);
-        uint256 liquidityUsd = c.liquidityWeth * c.price / 1e18;
-        weth.mint(c.deployer, c.liquidityWeth);
-        usd.mint(c.deployer, liquidityUsd);
-        weth.approve(d.pool, c.liquidityWeth);
-        usd.approve(d.pool, liquidityUsd);
-        DarkPool(d.pool).addLiquidity(c.liquidityWeth, liquidityUsd, c.deployer);
-        weth.mint(d.executor, c.executorWeth);
-        usd.mint(d.executor, c.executorUsd);
-        if (c.botGasWei != 0) {
-            address[3] memory bots = [c.operator, c.relayer, c.automator];
-            for (uint256 i; i < bots.length; ++i) {
-                if (bots[i] == address(0)) continue;
-                (bool ok,) = bots[i].call{value: c.botGasWei}("");
-                require(ok, "gas transfer");
-            }
+        if (DarkPool(d.pool).totalShares() == 0) {
+            uint256 liquidityUsd = c.liquidityWeth * c.price / 1e18;
+            topUp(weth, c.deployer, c.liquidityWeth);
+            topUp(usd, c.deployer, liquidityUsd);
+            weth.approve(d.pool, c.liquidityWeth);
+            usd.approve(d.pool, liquidityUsd);
+            DarkPool(d.pool).addLiquidity(c.liquidityWeth, liquidityUsd, c.deployer);
+            topUp(weth, d.executor, c.executorWeth);
+            topUp(usd, d.executor, c.executorUsd);
+            opened = true;
         }
+        address[3] memory bots = [c.operator, c.relayer, c.automator];
+        for (uint256 i; i < bots.length; ++i) {
+            if (bots[i] == address(0) || bots[i].balance >= c.botGasWei) continue;
+            (bool ok,) = bots[i].call{value: c.botGasWei - bots[i].balance}("");
+            require(ok, "BOT_GAS_WEI: the deployer has too little ETH for the bots' gas");
+        }
+    }
+
+    function topUp(TestToken token, address to, uint256 amount) internal {
+        uint256 has = token.balanceOf(to);
+        if (has < amount) token.mint(to, amount - has);
+    }
+
+    /// @dev Where to scan this deployment's events from. A run that finishes an earlier one keeps that one's block.
+    function firstBlock(Deployed memory d, string memory path) internal returns (uint256) {
+        if (!vm.exists(path)) return d.deployBlock;
+        string memory json = vm.readFile(path);
+        if (vm.parseJsonUint(json, ".chainId") != d.chainId || vm.parseJsonAddress(json, ".contracts.pool") != d.pool) {
+            return d.deployBlock;
+        }
+        uint256 earlier = vm.parseJsonUint(json, ".deployBlock");
+        return earlier < d.deployBlock ? earlier : d.deployBlock;
     }
 
     function writeManifest(Deployed memory d, string memory path) internal {
@@ -422,6 +465,8 @@ contract DeployTestnet is TestnetChecks {
         vm.serializeString(r, "network", d.chainId == ARBITRUM_SEPOLIA ? "arbitrum-sepolia" : "anvil");
         vm.serializeUint(r, "chainId", d.chainId);
         vm.serializeUint(r, "deployBlock", d.deployBlock);
+        vm.serializeString(r, "commit", d.commit);
+        vm.serializeString(r, "release", d.release);
         vm.serializeAddress(r, "deployer", d.deployer);
         vm.serializeAddress(r, "operator", d.operator);
         vm.serializeAddress(r, "notary", d.notary);
@@ -450,6 +495,9 @@ contract CheckTestnet is TestnetChecks {
         string memory json = vm.readFile(path);
         require(vm.parseJsonUint(json, ".chainId") == block.chainid, "the manifest is for another chain");
         d.chainId = block.chainid;
+        d.deployBlock = vm.parseJsonUint(json, ".deployBlock");
+        d.commit = vm.parseJsonString(json, ".commit");
+        d.release = vm.parseJsonString(json, ".release");
         d.deployer = vm.parseJsonAddress(json, ".deployer");
         d.operator = vm.parseJsonAddress(json, ".operator");
         d.notary = vm.parseJsonAddress(json, ".notary");
