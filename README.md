@@ -552,6 +552,18 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
 - **Who.** Two-step verification (TOTP, RFC 6238: SHA-1, 6 digits, 30 s) is
   **mandatory for every staff role**: `OPERADOR` (the back-office
   administrator), `AUDITOR` and `CUMPLIMIENTO`. Clients may turn it on.
+- **The session in a browser** (`backend/src/auth/cookie.rs`). The JWT is set
+  in a cookie of its own, `__Host-sc_sesion_<session id>` (`HttpOnly`,
+  `Secure`, `SameSite=Strict`; on a plain-http `FRONTEND_ORIGIN`, for
+  development, `sc_sesion_<session id>` without `Secure`), and never appears in
+  a response body. Signing in keeps the cookies of four other sessions.
+  - Every request must also name its session in `X-Sesion-Id` (the `sesion_id`
+    of the sign-in's answer, not a secret). The cookie alone answers 401, so
+    another site cannot use it, and two tabs can hold two accounts.
+  - The frontend and the API must be on the same site: a `SameSite=Strict`
+    cookie does not travel between unrelated domains.
+  - A client that is not a browser (no `Origin` or `Sec-Fetch-Site` header) gets
+    the token in the body and sends `Authorization: Bearer`.
 - **Sign-in.** `POST /api/v1/auth/login` answers `estado`:
   - `OK`: a session (clients without two-step verification);
   - `2FA_REQUIRED`: the password was right; `token_mfa` (5 minutes) and the
@@ -706,17 +718,18 @@ it, with a cash-balance chart rebuilt from the IFPE ledger.
   - Amounts are decimal strings with 8 decimals, like the rest of the API.
 - **`GET /api/v1/vault/ws`** is a WebSocket (`backend/src/boveda/`) that
   pushes every change to the vault.
-  - **Authentication.** A browser cannot set headers on a WebSocket, so the
-    JWT travels as a subprotocol entry:
-    `new WebSocket(url, ["sc.vault.v1", "bearer." + token])`.
-    - The server confirms only `sc.vault.v1`; the token is never echoed back.
+  - **Authentication.** The browser sends the session's HttpOnly cookie. It
+    cannot set headers on a WebSocket, so the session it means travels as a
+    subprotocol entry:
+    `new WebSocket(url, ["sc.vault.v1", "sesion." + sessionId])`.
+    - The server confirms only `sc.vault.v1`.
     - Non-browser clients may send `Authorization: Bearer` instead, but must
       still offer `sc.vault.v1`.
     - The checks are those of every authenticated route: signature, audience,
       expiry, and then current role, revocation, block and second factor in
       the database.
     - `Origin`, when present, must equal `FRONTEND_ORIGIN`, because CORS does
-      not cover WebSockets.
+      not cover WebSockets; with the cookie it is required.
     - The edge's CSP (`connect-src 'self'`) already allows `wss:` to the
       same host.
   - **Handshake errors** use the usual JSON envelope:

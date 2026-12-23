@@ -5,9 +5,10 @@
  * backend deploys. `src/hooks/use-vault-socket.ts` runs it in the dashboard.
  *
  * The protocol (backend/src/boveda/socket.rs, README "Sovereign Vault"):
- * - Authentication: a browser cannot set headers on a WebSocket, so the JWT
- *   travels as a subprotocol entry, `["sc.vault.v1", "bearer.<jwt>"]`. The
- *   server confirms only `sc.vault.v1`; the token never comes back.
+ * - Authentication: the browser sends the session's HttpOnly cookie, and the
+ *   page says which session it is in a subprotocol entry (a WebSocket takes no
+ *   headers), `["sc.vault.v1", "sesion.<id>"]`. The server confirms only
+ *   `sc.vault.v1`.
  * - Server to client: a `vault.snapshot` first, then deltas with a higher
  *   `seq`. The store enforces the order (`receive`).
  * - Client to server: `{"type":"resync"}` asks for a full snapshot. The
@@ -66,7 +67,7 @@ export interface SocketLike {
 export interface VaultSocketOptions {
   /** `vaultSocketUrl(API_URL)`. */
   url: string;
-  /** The session's JWT. */
+  /** The session's id (`useAuthStore`'s `token`); the browser sends its cookie. */
   token: string;
   /** Applies a frame (`useVaultStore.getState().receive`). */
   receive: (data: unknown) => ApplyResult;
@@ -162,7 +163,7 @@ export class VaultSocket {
     try {
       socket = (this.#options.createSocket ?? browserSocket)(this.#options.url, [
         VAULT_PROTOCOL,
-        `bearer.${this.#options.token}`,
+        `sesion.${this.#options.token}`,
       ]);
     } catch {
       // The constructor refused (a URL or protocol the browser rejects): try again later.

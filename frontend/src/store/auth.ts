@@ -22,10 +22,13 @@ export interface PendingSignIn {
 }
 
 /**
- * Session state. The JWT is kept in sessionStorage (cleared when the tab
- * closes) rather than localStorage, and is discarded as soon as it expires.
+ * Session state. The JWT is not here: it travels in an HttpOnly cookie that no
+ * script can read. `token` is the session's id, which every request must name
+ * for that cookie to count (lib/api/client.ts). Kept in sessionStorage, so a
+ * tab signs in for itself and forgets on closing.
  */
 interface AuthState {
+  /** The session's id; not a secret. */
   token: string | null;
   expiresAt: string | null;
   clientId: string | null;
@@ -74,8 +77,8 @@ const EMPTY = { token: null, expiresAt: null, clientId: null, role: null, email:
 
 function sessionOf(result: ResultadoLogin): Sesion {
   if (result.estado !== "OK") throw new Error(`Unexpected sign-in state: ${result.estado}`);
-  const { token, expira_en, cliente_id, rol } = result;
-  return { token, expira_en, cliente_id, rol };
+  const { sesion_id, expira_en, cliente_id, rol } = result;
+  return { sesion_id, expira_en, cliente_id, rol };
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -85,7 +88,7 @@ export const useAuthStore = create<AuthState>()(
         // A new sign-in starts as the person: acting for a company is chosen again.
         stopActingFor();
         set({
-          token: session.token,
+          token: session.sesion_id,
           expiresAt: session.expira_en,
           clientId: session.cliente_id,
           role: session.rol,
@@ -96,12 +99,12 @@ export const useAuthStore = create<AuthState>()(
           pending: null,
         });
       };
-      /** Token for the enrollment endpoints: the pending enrollment, or the current session. */
-      const enrollmentToken = (): string => {
+      /** Who the enrollment endpoints act for: the pending enrollment, or the current session. */
+      const enrolling = (): { challenge: string } | { token: string } => {
         const { pending, token } = get();
-        const t = pending?.kind === "enroll" ? pending.token : token;
-        if (!t) throw new Error("Sign in again to set up two-step verification.");
-        return t;
+        if (pending?.kind === "enroll") return { challenge: pending.token };
+        if (!token) throw new Error("Sign in again to set up two-step verification.");
+        return { token };
       };
 
       return {
@@ -148,7 +151,7 @@ export const useAuthStore = create<AuthState>()(
           // A passkey sign-in names no email: the profile does.
           let email = "";
           try {
-            email = (await api.me(session.token)).email.trim().toLowerCase();
+            email = (await api.me(session.sesion_id)).email.trim().toLowerCase();
           } catch {
             // The dashboard loads the profile anyway; the header fills in then.
           }
@@ -156,11 +159,11 @@ export const useAuthStore = create<AuthState>()(
           return session;
         },
 
-        setupMfa: () => api.mfaSetup(enrollmentToken()),
+        setupMfa: () => api.mfaSetup(enrolling()),
 
         enableMfa: async (code) => {
           const email = get().pending?.email ?? get().email ?? "";
-          const session = sessionOf(await api.mfaEnable(enrollmentToken(), code));
+          const session = sessionOf(await api.mfaEnable(enrolling(), code));
           start(session, email);
           return session;
         },
@@ -170,7 +173,7 @@ export const useAuthStore = create<AuthState>()(
         register: async (input) => {
           const result = await api.register(input);
           set({
-            token: result.sesion.token,
+            token: result.sesion.sesion_id,
             expiresAt: result.sesion.expira_en,
             clientId: result.sesion.cliente_id,
             role: result.sesion.rol,
@@ -208,6 +211,9 @@ export const useAuthStore = create<AuthState>()(
     {
       name: "synthetic-capital-session",
       storage: createJSONStorage(() => sessionStorage),
+      // Version 0 kept the JWT itself: forget it and sign in again.
+      version: 1,
+      migrate: () => EMPTY,
       partialize: ({ token, expiresAt, clientId, role, email }) => ({ token, expiresAt, clientId, role, email }),
     },
   ),

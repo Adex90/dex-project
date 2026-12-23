@@ -42,8 +42,9 @@ use crate::{
 
 /// Subprotocolo que el navegador debe pedir (y que el servidor confirma).
 pub const PROTOCOLO: &str = "sc.vault.v1";
-/// Prefijo de la entrada del subprotocolo que lleva el JWT: `bearer.<jwt>`.
-pub const PREFIJO_TOKEN: &str = "bearer.";
+/// Prefijo de la entrada del subprotocolo que dice de qué sesión es la
+/// conexión: `sesion.<sid>`. El JWT va en la cookie.
+pub const PREFIJO_SESION: &str = "sesion.";
 /// Sesión vencida o revocada (rango 4000-4999, propio de la aplicación).
 pub const CIERRE_SESION: u16 = 4001;
 

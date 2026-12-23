@@ -99,7 +99,7 @@ function harness(overrides: Partial<VaultSocketOptions> = {}): Harness {
   };
   h.channel = new VaultSocket({
     url: "ws://api.test/api/v1/vault/ws",
-    token: "header.payload.signature",
+    token: "0f0e0d0c-0b0a-4908-8706-050403020100",
     receive: (data) => vault().receive(data),
     currentSeq: () => vault().lastSeq,
     setStatus: (status) => vault().setRealtimeStatus(status),
@@ -176,11 +176,11 @@ test("reconnectDelay: doubles from 1 s to a 30 s ceiling, jittered down to half"
 
 /* The live stream, end to end through the real store */
 
-test("connects with the JWT as a subprotocol and goes live", () => {
+test("connects naming its session as a subprotocol and goes live", () => {
   const h = harness();
   h.channel.start();
   assert.equal(vault().realtime, "connecting");
-  assert.deepEqual(h.current().protocols, [VAULT_PROTOCOL, "bearer.header.payload.signature"]);
+  assert.deepEqual(h.current().protocols, [VAULT_PROTOCOL, "sesion.0f0e0d0c-0b0a-4908-8706-050403020100"]);
   h.current().serverOpens();
   assert.equal(vault().realtime, "live");
 });

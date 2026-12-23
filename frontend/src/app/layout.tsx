@@ -10,6 +10,9 @@ export const metadata: Metadata = {
     "Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería). Every peso and every gram of gold in your vault is held 1:1 in custody, and you can verify it cryptographically.",
 };
 
+/** Rendered per request: each page's scripts carry that response's nonce (src/middleware.ts). */
+export const dynamic = "force-dynamic";
+
 export const viewport: Viewport = {
   // "Sovereign Gold" is dark only (globals.css): the browser chrome matches the black ground.
   themeColor: "#000000",

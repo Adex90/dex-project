@@ -43,7 +43,16 @@ const RETRYABLE_401 = new Set([
 export interface RequestOptions {
   method?: "GET" | "POST";
   body?: unknown;
+  /**
+   * The session this request belongs to: its id, `useAuthStore`'s `token`. The
+   * browser sends the session's cookie by itself; the server refuses it (401)
+   * unless the request also names that same session.
+   */
   token?: string | null;
+  /** The short-lived token of a sign-in still to complete (setting up two-step verification). */
+  challenge?: string;
+  /** Finish the request even if the page goes away. */
+  keepalive?: boolean;
   signal?: AbortSignal;
   query?: Record<string, string | number | undefined>;
 }
@@ -63,6 +72,10 @@ function apiError(status: number, body: ApiErrorBody): ApiError {
   return new ApiError(status, body.error.codigo, body.error.mensaje, remaining);
 }
 
+function withSession(headers: Record<string, string>, token?: string | null): void {
+  if (token) headers["X-Sesion-Id"] = token;
+}
+
 /**
  * Acting for a company (lib/acting-for.ts): `X-Empresa-Id` on every signed-in
  * call but the person's own session, so that a call the backend does not make
@@ -75,14 +88,15 @@ function withCompany(headers: Record<string, string>, method: string, path: stri
 
 /** Typed fetch wrapper for the Rust API. Never caches: balances must be live. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, token, signal, query } = options;
+  const { method = "GET", body, token, challenge, keepalive, signal, query } = options;
   const url = new URL(`${API_URL}${path}`);
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined) url.searchParams.set(key, String(value));
   }
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (token) headers.Authorization = `Bearer ${token}`;
+  withSession(headers, token);
+  if (challenge) headers.Authorization = `Bearer ${challenge}`;
   withCompany(headers, method, path, token);
 
   let response: Response;
@@ -92,6 +106,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
+      credentials: "include",
+      keepalive,
       cache: "no-store",
     });
   } catch (cause) {
@@ -129,11 +145,11 @@ export async function requestText(
     if (value !== undefined) url.searchParams.set(key, String(value));
   }
   const headers: Record<string, string> = { Accept: "text/csv, application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  withSession(headers, token);
   withCompany(headers, "GET", path, token);
   let response: Response;
   try {
-    response = await fetch(url, { headers, signal, cache: "no-store" });
+    response = await fetch(url, { headers, signal, credentials: "include", cache: "no-store" });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
     throw new ApiError(0, "RED", `Cannot reach the Synthetic Capital API at ${API_URL}.`);
@@ -176,11 +192,11 @@ export async function requestFile(
     if (value !== undefined) url.searchParams.set(key, String(value));
   }
   const headers: Record<string, string> = { Accept: `${accept}, application/json` };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  withSession(headers, token);
   withCompany(headers, "GET", path, token);
   let response: Response;
   try {
-    response = await fetch(url, { headers, signal, cache: "no-store" });
+    response = await fetch(url, { headers, signal, credentials: "include", cache: "no-store" });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
     throw new ApiError(0, "RED", `Cannot reach the Synthetic Capital API at ${API_URL}.`);

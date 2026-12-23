@@ -162,10 +162,11 @@ export const api = {
     request<unknown>("/api/v1/auth/recovery-codes/generate", { method: "POST", token }),
 
   /** `token`: the enrollment token from sign-in, or a session's own token. */
-  mfaSetup: (token: string) => request<ConfiguracionMfa>("/api/v1/auth/mfa/setup", { method: "POST", token }),
+  mfaSetup: (as: { token: string } | { challenge: string }) =>
+    request<ConfiguracionMfa>("/api/v1/auth/mfa/setup", { method: "POST", ...as }),
 
-  mfaEnable: (token: string, codigo: string) =>
-    request<ResultadoLogin>("/api/v1/auth/mfa/enable", { method: "POST", token, body: { codigo } }),
+  mfaEnable: (as: { token: string } | { challenge: string }, codigo: string) =>
+    request<ResultadoLogin>("/api/v1/auth/mfa/enable", { method: "POST", ...as, body: { codigo } }),
 
   /** Always answers the same, whether or not the email has an account. */
   forgotPassword: (email: string) =>
@@ -177,7 +178,8 @@ export const api = {
   // Security Center (migration 0019): every session is a row on the server.
 
   /** Ends this session on the server (204): its token stops working at once. */
-  logout: (token: string) => request<null>("/api/v1/auth/logout", { method: "POST", token }),
+  logout: (token: string) =>
+    request<null>("/api/v1/auth/logout", { method: "POST", token, keepalive: true }),
 
   /** The signed-in devices; validate with `parseDeviceSessions`. */
   sessions: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/auth/sessions", { token, signal }),

@@ -1104,3 +1104,18 @@ pub async fn token_verificado(estado: &synthetic_capital::AppState, app: &axum::
     verificar_de_nuevo(app, &token).await;
     token
 }
+
+/// La cookie (`nombre=valor`) con la que un navegador manda ese token.
+pub fn cookie_de(token: &str) -> String {
+    format!("sc_sesion_{}={token}", sesion_de(token).replace('-', ""))
+}
+
+/// La sesión (`sid`) de un token de acceso, sin verificarlo: lo que un
+/// navegador recibe como `sesion_id`.
+pub fn sesion_de(token: &str) -> String {
+    use base64::Engine;
+    let carga = token.split('.').nth(1).expect("un JWT");
+    let json = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(carga).expect("base64url");
+    let claims: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    claims["sid"].as_str().expect("un token de acceso con sesión").to_owned()
+}

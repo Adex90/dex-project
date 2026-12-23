@@ -2,18 +2,18 @@
 //! `GET /api/v1/vault/ws` (los cambios, por WebSocket). Solo para clientes,
 //! y las dos dentro del límite por IP del grupo `api`.
 //!
-//! Autenticación del WebSocket: un navegador no puede poner cabeceras en un
-//! WebSocket, así que el JWT viaja como una entrada del subprotocolo:
+//! Autenticación del WebSocket: el navegador manda solo la cookie de sesión
+//! (`auth::cookie`). No puede poner cabeceras en un WebSocket, así que la
+//! sesión que en las demás rutas va en `X-Sesion-Id` va en el subprotocolo:
 //!
 //! ```text
-//! new WebSocket(url, ["sc.vault.v1", `bearer.${token}`])
+//! new WebSocket(url, ["sc.vault.v1", `sesion.${sesion_id}`])
 //! ```
 //!
-//! El servidor confirma solo `sc.vault.v1` (el token nunca vuelve en la
-//! respuesta) y lo valida con las mismas comprobaciones que `Authorization:
-//! Bearer`, que también se acepta para clientes que no son navegadores. CORS
-//! no aplica a un WebSocket, así que `Origin`, si viene, debe ser el del
-//! frontend.
+//! El servidor confirma solo `sc.vault.v1` y hace las mismas comprobaciones que
+//! en cualquier ruta. `Authorization: Bearer` también se acepta, para clientes
+//! que no son navegadores. CORS no aplica a un WebSocket, así que `Origin`, si
+//! viene, debe ser el del frontend; con la cookie es obligatorio.
 
 use axum::{
     extract::{
@@ -28,12 +28,12 @@ use axum::{
 
 use super::extraccion::Json;
 use crate::{
-    auth::{self, Usuario},
+    auth::{self, cookie, Usuario},
     boveda::{
         central::Rechazo,
         consulta,
         modelos::Boveda,
-        socket::{self, PREFIJO_TOKEN, PROTOCOLO},
+        socket::{self, PREFIJO_SESION, PROTOCOLO},
     },
     error::{AppError, AppResult},
     state::AppState,
@@ -73,10 +73,15 @@ async fn conectar(
             format!("pide el subprotocolo {PROTOCOLO}"),
         ));
     }
-    let token = bearer(&cabeceras)
-        .or_else(|| ofrecidos.iter().find_map(|p| p.strip_prefix(PREFIJO_TOKEN)))
-        .ok_or(AppError::NoAutenticado)?;
-    let (usuario, claims) = auth::autenticar_token(&e, token).await?;
+    let claims = if cabeceras.contains_key(header::AUTHORIZATION) {
+        cookie::claims(&e, &cabeceras)?
+    } else {
+        if !cabeceras.contains_key(header::ORIGIN) {
+            return Err(AppError::NoAutenticado);
+        }
+        cookie::claims_de_cookie(&e, &cabeceras, ofrecidos.iter().find_map(|p| p.strip_prefix(PREFIJO_SESION)))?
+    };
+    let usuario = auth::autenticar_claims(&e, &claims).await?;
     usuario.exigir_cliente()?;
 
     // Se inscribe antes de abrir: el tope se respeta y ningún cambio que
@@ -111,8 +116,4 @@ fn subprotocolos(cabeceras: &HeaderMap) -> Vec<&str> {
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .collect()
-}
-
-fn bearer(cabeceras: &HeaderMap) -> Option<&str> {
-    cabeceras.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "))
 }
