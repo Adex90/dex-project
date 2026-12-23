@@ -53,6 +53,20 @@ system the new space, without a restart. It creates `AUTOMATOR_OHTTP_KEY` in
 not answer, the previous binary goes back. A restart forgets the orders held in memory (unless `stateFile` is set): their
 owners can send them again.
 
+## Update the relay behind the public site, and publish
+Run from AWS CloudShell in the account that holds the site. `ops/aws/inventory.sh` only reads: it says which account that
+is, which machine runs the relay, whether Systems Manager reaches it and who can reach port 22.
+
+1. **Relay.** `deploy/update-from-cloudshell.sh` finds the machine, runs `update.sh` on it, adds 10 GB to its disk if there
+   is no room, and checks the result from outside. It ends with the public key. From here until step 3 the published site
+   refuses private orders before anything is spent.
+2. **Key.** Set the repository **variable** `AUTOMATOR_PUBKEY` (GitHub: Settings, Secrets and variables, Actions, Variables)
+   to that public key. "Deploy Frontend to S3 & CloudFront" stops while it is empty. It is not a secret; the private half,
+   `AUTOMATOR_OHTTP_KEY`, never leaves `/etc/automator/ohttp.env` on the machine.
+3. **Site.** Run that workflow.
+4. **Proof.** From `frontend/`: `npx tsx ../ops/release/verify-live.mts https://SITE PUBLIC_KEY`. It sends a real check and
+   an order for a note that does not exist, looks at them from the wire, and times the Options page.
+
 ## Behind a CDN or a reverse proxy
 A relay that ordinary browsers reach needs a public HTTPS name, and whoever terminates that TLS sees every connection.
 Forward `POST /v1/ohttp` (with its `Content-Type`) and `GET /healthz`, cache nothing, and that is all it handles:
