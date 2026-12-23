@@ -2748,6 +2748,16 @@ try {
           companySigned[0]?.accepted_by?.email === email,
         `the company's agreement is accepted by its treasury admin, with a signed PDF (${signedPdf.suggestedFilename()})`,
       );
+      let rolesRead = 0;
+      const countRoles = (r) => {
+        if (r.method() === "GET" && r.url() === `${API}/api/v1/empresa/usuarios`) rolesRead += 1;
+      };
+      actingPage.on("request", countRoles);
+      await actingPage.goto(`${BASE}/dashboard/treasury`);
+      await actingPage.getByTestId("treasury-users").waitFor();
+      await actingPage.waitForTimeout(3000);
+      actingPage.off("request", countRoles);
+      check(rolesRead <= 2, `acting for a company, Treasury reads its data once, not in a loop (${rolesRead} reads in 3 s)`);
       recordingActing = false;
       const ownSession = (route) => route === "/yo" || route.startsWith("/auth/");
       const wrongHeader = actingCalls.filter(

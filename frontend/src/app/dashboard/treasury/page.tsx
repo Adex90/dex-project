@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { BeneficialOwners } from "@/components/company/beneficial-owners";
@@ -31,7 +31,8 @@ export default function TreasuryPage() {
   const router = useRouter();
   const { token, client, kycLocked } = useDashboard();
   const personId = useAuthStore((s) => s.clientId);
-  const acting = actingFor(personId);
+  // One object per person: `load` depends on it, and a new one each render would reload without end.
+  const acting = useMemo(() => actingFor(personId), [personId]);
   const [view, setView] = useState<VistaUsuarios | null>(null);
   const [role, setRole] = useState<VistaActuacion | null>(null);
   const [operations, setOperations] = useState<OperacionDelegada[]>([]);
