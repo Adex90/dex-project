@@ -4,19 +4,20 @@ A proof of innocence lets the owner of private funds show that they came from an
 one. This document compares the two ways to add it, describes the prototype in `circuits/poi/`, and lists what has to be
 decided before any of it is built for production.
 
-**Status: design and prototype.** Nothing here is in `DarkPool.sol`, in the wallet or on any network. Not audited.
+**Status: design and prototype. Option B was chosen on 23 December 2026.** Nothing here is in `DarkPool.sol` or on any
+network. The wallet has the one part that could not wait (§9). Not audited.
 
 ## 1. In short
 
-* **Recommendation: option B, a standalone proof.** The user makes it on their own device, for whoever they choose, against
+* **Option B, a standalone proof.** The user makes it on their own device, for whoever they choose, against
   any list of deposits that anyone publishes. `DarkPool.sol` does not change. It knows no list and no publisher, and it
   serves everybody alike.
 * **"My deposit is on the list" is not enough in this pool.** Three things that the pool allows would launder any note
   through an approved deposit (§4). The prototype closes all three.
 * **It covers swaps.** One circuit proves a path of up to four steps, without saying which steps or how many.
-* **It can ship after mainnet, except for one thing.** The proofs need the secrets of the empty notes that the wallet
-  spends as padding, and today the wallet throws them away. This has to change *before* the first mainnet deposit: deposits
-  made earlier could never be proven (§9).
+* **It can ship after mainnet.** The proofs need the secrets of the empty notes that the wallet spends as padding. It used
+  to throw them away, and a deposit made that way can never be proven. Now it derives them from the user's key (§9), so
+  the rest can wait.
 * **Today a proof would protect little.** The wallet sends orders and withdrawals from the user's own account, so whoever
   pays the gas already ties them together on the chain. Relayed withdrawals have to come first (§7).
 
@@ -137,7 +138,7 @@ does not verify for another (checked with real proofs).
 4. `historyRoot` is what the pool's events give at some block.
 5. `tag` is the hash of this chain, this pool, this recipient, this reader and an expiry that has not passed.
 
-**Tests.** 53 checks, most of them attacks, each stopped by the constraint meant for it. Every attack of §4 is there, and so
+**Tests.** 59 checks, most of them attacks, each stopped by the constraint meant for it. Every attack of §4 is there, and so
 are forgeries with selectors that are not bits. 12 mutations of the circuits are all caught (`scripts/mutate-poi.mjs`), and
 the under-constraint scan finds nothing. CI compiles both circuits and runs the tests and the scan. It does not run the
 mutations: that needs a line in `.github/workflows/ci.yml`, outside this folder.
@@ -223,19 +224,25 @@ contract knows it.
 
 ## 9. The wallet
 
-**Before the first mainnet deposit.** Every deposit spends two empty notes, and every order and withdrawal one.
-`buildJoinSplitWitness` makes them from random numbers and forgets them (`frontend/src/zk/joinsplit.ts`, "dummy input").
-Both circuits need their secrets. The change: derive them from the user's key,
+**Done: the empty notes.** Every deposit spends two of them, and every order and withdrawal one. Both circuits need their
+secrets. The wallet used to make them from random numbers and forget them. `paddingNote` (`frontend/src/zk/notes.ts`) now
+derives them:
 
 ```text
-seed        = the nullifier of the note being spent, or the new note's commitment in a deposit
-key_j       = Poseidon(user key, seed, j, 1)        j = which of the two inputs
-blinding_j  = Poseidon(user key, seed, j, 2)
+seed        = the nullifier of the note being spent or, in a deposit, the commitment of the new note
+key_j       = Poseidon(label("StrawberrySwap.padding.key"),      user key, seed, j)      j = which of the two inputs, 0 or 1
+blinding_j  = Poseidon(label("StrawberrySwap.padding.blinding"), user key, seed, j)      label(s) = keccak256(s) mod p
 ```
 
-The seed is public and different for every note, and the user's key keeps the rest secret. The wallet can then rebuild them
-on any device from the user's signature and the chain, and check itself: the nullifier must be the published one. No
-contract, circuit or key changes, and nothing new shows on the chain.
+The seed is public and different for every note, and the user's key keeps the rest secret: without it, an empty note's
+nullifier looks like any other. The wallet can make the notes again on any device, from the user's signature and the chain.
+No contract, circuit or proving key changed, and nothing new shows on the chain.
+
+**Once there are deposits on mainnet, this derivation is fixed for good**: with another one, those already made could no
+longer be proven. `circuits/test/wallet-path.golden.json` keeps it in place. It is a path recorded by the wallet's own
+engine: a deposit, an order, a batch shared with somebody else and a withdrawal. The wallet's tests have to find its empty
+notes again, and the circuits' tests have to prove the whole path, with an implementation of their own and nothing but the
+events and the signature.
 
 **The flow, later:**
 
@@ -248,12 +255,12 @@ contract, circuit or key changes, and nothing new shows on the chain.
 5. The reader opens a static page on the same IPFS site, drops the file in, and the page runs the five checks of §5 against
    an RPC of the reader's choice.
 
-## 10. To decide before production code
+## 10. Decisions before production code
 
 | # | Decision | Recommendation |
 |---|---|---|
-| 1 | Option A or B | B: no new pool, no trace on the chain |
-| 2 | Deriving the padding notes in the wallet before mainnet | Yes. It is the only part that cannot be added later |
+| 1 | Option A or B | **Decided on 23 December 2026: B.** No new pool, no trace on the chain |
+| 2 | Deriving the padding notes in the wallet before mainnet | **Decided, and done** (§9). It was the only part that could not be added later |
 | 3 | Relayed withdrawals before proofs of innocence | Yes. Without them a proof hides nothing that the gas payer does not show |
 | 4 | Does the site suggest a list? | None preselected. A default list is a curator in practice |
 | 5 | Does the project publish a list itself? | No |
@@ -266,7 +273,7 @@ contract, circuit or key changes, and nothing new shows on the chain.
 ```bash
 cd strawberryswap/circuits && npm ci
 node scripts/compile.mjs joinsplit poi poi_path      # needs circom 2.1.9
-node test/poi.test.mjs                               # 53 checks
+node test/poi.test.mjs                               # 59 checks
 node scripts/headroom.mjs                            # the table of §2
 node scripts/mutate-poi.mjs                          # 12 mutations, about a minute
 node scripts/setup-dev.mjs joinsplit poi poi_path    # single-party DEV keys, for the next line only

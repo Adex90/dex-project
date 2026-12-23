@@ -78,7 +78,7 @@ test("deposit → intent → withdraw: every browser-engine proof verifies again
   assert.ok(first);
   const tampered = [...first.pub];
   tampered[5] = (BigInt(tampered[5] as string) + 1n).toString(); // publicIn + 1
-  const w = buildJoinSplitWitness(new NoteTree(), { assetId: 0n, ins: [undefined, undefined], outs: [makeNote(0n, 5n, 1n, 2n), makeNote(0n, 0n, 1n, 3n)], publicIn: 5n, publicOut: 0n, ext: 7n });
+  const w = buildJoinSplitWitness(new NoteTree(), { assetId: 0n, privKey: 1n, ins: [undefined, undefined], outs: [makeNote(0n, 5n, 1n, 2n), makeNote(0n, 0n, 1n, 3n)], publicIn: 5n, publicOut: 0n, ext: 7n });
   const { proof, publicSignals } = await snarkjs.groth16.fullProve(w.input, wasm, zkey);
   assert.equal(await snarkjs.groth16.verify(vkey, publicSignals, proof), true);
   assert.equal(await snarkjs.groth16.verify(vkey, tampered, proof), false, "a proof for other public inputs must not verify");

@@ -1,9 +1,10 @@
 // Adversarial witness tests for the proofs of innocence (circuits/poi). As in joinsplit.test.mjs, a statement that is false
 // must fail a constraint, so that no proof of it can exist. The notes and nullifiers are the pool's own: they come from the
 // same reference (lib.mjs, batch.lib.mjs) that DarkPool's fixtures are made with.
+import { readFileSync } from "node:fs";
 import * as snarkjs from "snarkjs";
 import { init, Tree, makeNote, dummyNote, buildInput, stringify, rand, FIELD } from "./lib.mjs";
-import { MiniPool, recordsFromEvents, poiSet, historyTree, buildPoiInput, nullifierOf } from "./poi.lib.mjs";
+import { MiniPool, recordsFromEvents, poiSet, historyTree, buildPoiInput, nullifierOf, walletPath } from "./poi.lib.mjs";
 
 // scripts/mutate-poi.mjs brings one mutated circuit at a time; the other circuit's tests are left out then.
 const { POI_WASM, POI_PATH_WASM } = process.env;
@@ -49,6 +50,13 @@ console.log("what the pool allows, by its own circuit");
   await accepts("the same note deposited once more", buildInput(h, tree, { ins: [null, null], outs: [old, dummyNote(h)], publicIn: 900n * E, ext: 1n }));
 }
 
+// A path made by the wallet's own code: what it publishes, and its user's signature, have to be enough for a proof.
+const wallet = walletPath(h, JSON.parse(readFileSync("test/wallet-path.golden.json", "utf8"))), hers = publishes(new Set([2, 4]));
+wallet.set = poiSet(h, wallet.records, hers); wallet.history = historyTree(h, wallet.records);
+const forgotten = (g) => { g.depositPadding = [[0n, rand(), rand(), 0n], [0n, rand(), rand(), 0n]]; return g; };
+console.log("a path made by the wallet");
+check("the pool saw every nullifier that its proofs would name", [...wallet.direct.nullifier, ...wallet.payout.nullifier].every((n) => wallet.events.some((e) => e.nullifier === n)));
+
 if (!POI_PATH_WASM) {
   console.log("poi: a deposit, withdrawn");
   const { accepts, rejects } = suite(POI_WASM ?? "build/poi/poi_js/poi.wasm");
@@ -62,6 +70,8 @@ if (!POI_PATH_WASM) {
   await accepts("the empty input first", P(w.padded));
   await accepts("the same deposit under another publisher's set", P(w.alice, trees(new Set([alice.index, mallory.index])).set));
   await accepts("a set of one (sound, but it hides nothing: the wallet must refuse it)", P(w.alice, trees(new Set([alice.index])).set));
+  await accepts("the wallet's own deposit and withdrawal, from the chain and the signature", P(wallet.direct, wallet.set));
+  await rejects("the same, had the wallet thrown its empty notes away", forgotten(P(wallet.direct, wallet.set)));
 
   await rejects("a deposit that is not in the set", P(w.mallory));
   await rejects("an approved deposit's place in the set for another deposit", graft(P(w.mallory), P(w.alice), "pathElements", "pathIndices"));
@@ -129,6 +139,10 @@ if (!POI_WASM) {
   await accepts("a swap and a swap back: four steps", W(w.back));
   await accepts("(the note that spends itself again)", W(w.e2));
   await accepts("(an approved order that has a twin)", W(w.good));
+  const own = (withdrawal) => buildPoiInput({ set: wallet.set, history: wallet.history, withdrawal, tag: TAG });
+  await accepts("the wallet's own deposit, order and withdrawal, from the chain and the signature", own(wallet.payout));
+  await accepts("its direct withdrawal, with every step idle", own(wallet.direct));
+  await rejects("the same path, had the wallet thrown its empty notes away", forgotten(own(wallet.payout)));
 
   await rejects("the payout of an unapproved deposit's order", W(w.m));
   await rejects("... from an approved deposit's place", graft(W(w.m), W(w.a), "commitment", "depositPadding", "pathElements", "pathIndices"));
