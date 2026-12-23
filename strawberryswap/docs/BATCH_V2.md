@@ -105,11 +105,18 @@ They already see every order they relay. The floor stops everybody else from lea
 
 ## 7. Compatibility and order of publication
 
-The pool that is live today is v1. Once this is merged, the site built from `main` takes no new orders on that pool, with a
-notice; deposits and withdrawals still work. So:
+The pool that is live today is v1. The site built from this version takes no new orders on it, with a notice. It still
+reads that pool's notes, those that earlier orders were paid included, so everything in it but a pending order can be
+withdrawn. The publishing workflow refuses a pool that does not settle batch v2, so merging this changes nothing for the public site.
 
-1. publish PR C first (the relay's key, then the site), from a `main` without this change; or
-2. publish everything together with the new pool that PR E deploys.
+The order of publication:
+
+1. publish PR C (the relay's key, then the site) from a `main` without this change;
+2. merge this, and PR E;
+3. deploy the new pool, move the relay to it, and publish the site from the deployment's manifest.
+
+Only a relay of batch v1 can settle or refund the orders of the old pool. Let them close before the relay moves: a limit
+order can last 7 days.
 
 ## 8. Tests
 

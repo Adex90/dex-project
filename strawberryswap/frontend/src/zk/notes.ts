@@ -67,6 +67,11 @@ export function makeIntentNote(t: IntentTerms): Note {
   return makeNote(BigInt(t.dir), t.value, BATCH_PUBKEY, intentBlinding(t));
 }
 
+/** The same note as batch v1 made it, without a bound against the oracle. Only to read an older pool: see ZkEngine. */
+export function makeIntentNoteV1(t: IntentTerms): Note {
+  return makeNote(BigInt(t.dir), t.value, BATCH_PUBKEY, H(t.destPubKey, t.refundPubKey, t.destBlinding, t.minOut, t.deadline));
+}
+
 /** The output the batch produces for a swap (assetOut = 1 - dir) or a refund (assetOut = dir). */
 export const swapOutputCommitment = (t: IntentTerms, payout: bigint): bigint => H(BigInt(1 - t.dir), payout, t.destPubKey, t.destBlinding);
 export const refundOutputCommitment = (t: IntentTerms): bigint => H(BigInt(t.dir), t.value, t.refundPubKey, t.destBlinding);
