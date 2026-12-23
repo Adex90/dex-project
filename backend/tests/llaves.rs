@@ -272,8 +272,12 @@ impl Banco {
         token: Option<&str>,
         cuerpo: Option<Value>,
     ) -> (StatusCode, axum::http::HeaderMap, Value) {
-        let mut req =
-            Request::builder().method(metodo).uri(ruta).header("user-agent", MAC).header("x-forwarded-for", IP);
+        let mut req = Request::builder()
+            .method(metodo)
+            .uri(ruta)
+            .header("user-agent", MAC)
+            .header("x-forwarded-for", IP)
+            .extension(desde_proxy());
         if let Some(t) = token {
             req = req.header("authorization", format!("Bearer {t}"));
         }

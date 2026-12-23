@@ -365,3 +365,119 @@ async fn cada_quien_ve_sus_documentos(pool: PgPool) {
         llamar_json(&api.app, "GET", &format!("/api/v1/wealth/documentos/{comprobante}/pdf"), None, None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
+
+/// Riesgo 28: un estado de cuenta se arma con su mes y lo anterior ya sumado. Las
+/// cifras y la referencia son las de leer todo el historial, que es lo que hace la
+/// lista cuando su ventana lo cubre.
+#[sqlx::test(migrations = "../migrations")]
+async fn un_mes_suelto_da_las_mismas_cifras_que_el_historial_completo(pool: PgPool) {
+    let api = Api::nueva(&pool).await;
+    let cfg = api.estado.config.clone();
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    let token = token_de(&api.estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "25000").await;
+    for (i, (lado, ticker, monto)) in
+        [("buy", "AUG1", "1250.00"), ("buy", "AGT1", "900.00"), ("sell", "AUG1", "400.00"), ("buy", "AUG1", "75.50")]
+            .into_iter()
+            .enumerate()
+    {
+        let orden =
+            json!({ "ticker": ticker, "side": lado, "amount": monto, "idempotency_key": format!("mes-{i}-clave") });
+        api.ordenar(&token, orden).await;
+        depositar(&pool, &cfg, ana.cuenta_ifpe.id, &format!("{}.10", 100 + i)).await;
+    }
+    // Una orden pendiente (comprometido), una transferencia y una retención.
+    let limite = json!({ "ticker": "AUG1", "side": "buy", "amount": "300.00", "idempotency_key": "mes-limite",
+                         "order_type": "limit", "limit_price": "1" });
+    api.ordenar(&token, limite).await;
+    let t = synthetic_capital::ledger::Transferencia {
+        cliente_origen_id: ana.cliente.id,
+        clabe_destino: beto.cuenta_ifpe.clabe.clone(),
+        monto: "250".parse().unwrap(),
+        concepto: None,
+        clave_idempotencia: clave(),
+    };
+    synthetic_capital::ledger::transferir(&pool, &cfg.pld, &t).await.unwrap();
+    let r = synthetic_capital::ledger::Retencion {
+        cuenta_id: ana.cuenta_ifpe.id,
+        monto: "111".parse().unwrap(),
+        motivo: "prueba".into(),
+        liberar: false,
+        clave_idempotencia: clave(),
+    };
+    synthetic_capital::ledger::retener(&pool, &r).await.unwrap();
+    // Repartidos en el tiempo: cada tres movimientos, un mes; el primero, hace seis años.
+    sqlx::raw_sql(
+        "ALTER TABLE ifpe.transacciones DISABLE TRIGGER USER; ALTER TABLE mercado.ordenes DISABLE TRIGGER USER; \
+         UPDATE ifpe.transacciones t SET creado_en = n.en FROM ( \
+             SELECT id, CASE WHEN i = 1 THEN now() - interval '6 years' \
+                             ELSE now() - make_interval(months => ((max(i) OVER () - i) / 3)::int) END AS en \
+               FROM (SELECT id, row_number() OVER (ORDER BY secuencia) AS i FROM ifpe.transacciones) x) n \
+          WHERE n.id = t.id; \
+         UPDATE mercado.ordenes o SET creado_en = t.creado_en FROM ifpe.transacciones t WHERE t.id = o.tx_ifpe_id; \
+         ALTER TABLE ifpe.transacciones ENABLE TRIGGER USER; ALTER TABLE mercado.ordenes ENABLE TRIGGER USER;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let lista = api.documentos(&token).await;
+    let estados = |v: &Value| -> Vec<Value> {
+        v["documents"].as_array().unwrap().iter().filter(|x| x["kind"] == "account_statement").cloned().collect()
+    };
+    let recientes = estados(&lista);
+    assert!(recientes.len() >= 4, "{recientes:#?}");
+    // El de hace seis años queda en la ventana anterior.
+    let antes = lista["older_statements_before"].as_str().expect("hay uno más viejo").to_owned();
+    let (s, vieja) = api.get(&token, &format!("/api/v1/wealth/documentos?before={antes}")).await;
+    assert_eq!((s, estados(&vieja).len()), (StatusCode::OK, 1), "{vieja}");
+    assert_eq!(vieja["older_statements_before"], Value::Null);
+
+    // El resumen de cada mes, contra el documento suelto.
+    let todos: Vec<Value> = recientes.iter().chain(&estados(&vieja)).cloned().collect();
+    let mut cierre_previo: Option<Value> = None;
+    for resumen in todos.iter().rev() {
+        let doc = api.documento(&token, resumen["id"].as_str().unwrap()).await;
+        assert_eq!(doc["reference"], resumen["reference"], "{}", resumen["id"]);
+        assert_eq!(doc["closing_balance"], resumen["amount"], "{}", resumen["id"]);
+        // La cadena de meses: cada uno abre con lo que cerró el anterior.
+        if let Some(previo) = cierre_previo.replace(doc["closing_balance"].clone()) {
+            assert_eq!(d(&doc["opening_balance"]), d(&previo), "{}", resumen["id"]);
+        }
+    }
+    // El último, contra la base de datos: el saldo, lo retenido, lo comprometido y las tenencias.
+    let ultimo = api.documento(&token, recientes[0]["id"].as_str().unwrap()).await;
+    let (disponible, retenido, comprometido): (Decimal, Decimal, Decimal) =
+        sqlx::query_as("SELECT saldo_disponible, saldo_bloqueado, saldo_comprometido FROM ifpe.cuentas WHERE id = $1")
+            .bind(ana.cuenta_ifpe.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let b = &ultimo["closing_breakdown"];
+    assert_eq!(
+        (d(&b["available"]), d(&b["on_hold"]), d(&b["held_for_orders"])),
+        (disponible, retenido, comprometido),
+        "{ultimo}"
+    );
+    let tenencias: Vec<(String, Decimal)> = sqlx::query_as(
+        "SELECT ticker::text, sum(CASE lado WHEN 'COMPRA' THEN cantidad ELSE -cantidad END) FROM mercado.ordenes \
+          WHERE cliente_id = $1 GROUP BY ticker ORDER BY ticker",
+    )
+    .bind(ana.cliente.id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let posiciones: Vec<(String, Decimal)> = ultimo["positions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["ticker"].as_str().unwrap().to_owned(), d(&p["quantity"])))
+        .collect();
+    assert_eq!(posiciones, tenencias);
+
+    for mala in ["2026-13", "ayer", "2026-1", ""] {
+        let (s, v) = api.get(&token, &format!("/api/v1/wealth/documentos?before={mala}")).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{mala:?}: {v}");
+    }
+}

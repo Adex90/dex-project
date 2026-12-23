@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::{sesiones::Origen, Usuario},
+    avisos::{self, Cambio},
     error::AppResult,
     kyc::{
         self,
@@ -111,8 +112,13 @@ async fn designar_beneficiarios(
     // Verificación reforzada (0022); la base de datos la exige de nuevo a la
     // sesión que guarda la versión.
     u.exigir_step_up()?;
-    let autor = Autor { sesion_id: Some(u.sesion_id), ip: origen.ip, dispositivo: Some(&origen.dispositivo) };
-    let vista = beneficiarios::designar(&e.pool, u.cliente_id, &s, &autor, spei::hoy_cdmx()).await?;
+    let vista = avisos::hasta_el_final(async move {
+        let autor = Autor { sesion_id: Some(u.sesion_id), ip: origen.ip, dispositivo: Some(&origen.dispositivo) };
+        let vista = beneficiarios::designar(&e.pool, u.cliente_id, &s, &autor, spei::hoy_cdmx()).await?;
+        avisos::cambio_de_cuenta(&e, u.cliente_id, Cambio::Beneficiarios, Some(&origen)).await;
+        Ok(vista)
+    })
+    .await?;
     Ok((StatusCode::CREATED, Json(vista)))
 }
 

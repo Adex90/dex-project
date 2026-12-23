@@ -15,12 +15,19 @@
 //!   precio vigente alcanzó se disparan.
 //! - Comisión de custodia del oro ([`oro::custodia`]): almacenaje y seguro de
 //!   los meses cerrados, cobrada en oro.
+//! - Aclaraciones SPEI por vencer ([`avisos::recordar_aclaraciones`]): a la
+//!   bitácora y por correo a los operadores.
 //! - Oráculo de precios ([`oraculo::vigilar`], con `ORACULO_*`): el oro y el
 //!   dólar de mercado, y la alerta de frescura.
 
 use std::{sync::Arc, time::Duration};
 
-use crate::{aml, mercado, oraculo, oro, patrimonio, reserva, sofom, spei, state::AppState};
+use crate::{
+    aml,
+    avisos::{self, Cambio},
+    mercado, oraculo, oro, patrimonio, reserva, sofom, spei,
+    state::AppState,
+};
 
 pub fn lanzar(estado: AppState) {
     let (corte_seg, liquidacion_seg) = (estado.config.corte_intervalo_seg, estado.config.liquidacion_seg_activa());
@@ -73,7 +80,11 @@ pub fn lanzar(estado: AppState) {
                             cambios = d.cambios,
                             errores = d.errores,
                             "despacho de verificaciones de CLABE"
-                        )
+                        );
+                        for (cliente_id, terminacion) in d.vinculadas {
+                            avisos::cambio_de_cuenta(&e, cliente_id, Cambio::CuentaVinculada { terminacion }, None)
+                                .await;
+                        }
                     }
                     Ok(_) => {}
                     Err(err) => tracing::error!(
@@ -81,6 +92,20 @@ pub fn lanzar(estado: AppState) {
                         error = %err.detalle(),
                         "falló el despacho de verificaciones de CLABE"
                     ),
+                }
+            }
+        });
+    }
+    let recordatorio_seg = estado.config.aclaraciones_recordatorio_intervalo_seg;
+    if recordatorio_seg > 0 {
+        let e = estado.clone();
+        tokio::spawn(async move {
+            let mut intervalo = tokio::time::interval(Duration::from_secs(recordatorio_seg));
+            intervalo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                intervalo.tick().await;
+                if let Err(err) = avisos::recordar_aclaraciones(&e).await {
+                    tracing::error!(target: "aclaraciones", codigo = err.codigo(), error = %err.detalle(), "falló el recordatorio de aclaraciones");
                 }
             }
         });

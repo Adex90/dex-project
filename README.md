@@ -682,10 +682,17 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
   - The key is the client IP that `IpCliente` reads. Behind the trusted proxy
     (`HTTP_PROXY_CONFIABLE`) that is the last `X-Forwarded-For` hop, never the
     first, which a client could write to dodge the limit or use up someone
-    else's.
+    else's. The header counts only on a connection from the proxy's networks
+    (`HTTP_PROXY_REDES`; private and loopback ranges by default): whoever reaches
+    the service without the proxy is counted by their own address.
   - IPv6 counts per /64. `/salud` and `/vivo` are never limited.
-  - Each process counts in memory. With N tasks behind the load balancer an
-    address can reach N times the quota; the global per-IP limit is the WAF's.
+  - Each process counts in memory (`EnMemoria`). With N tasks behind the load
+    balancer an address can reach N times the quota, and a restart forgets; the
+    global per-IP limit is the WAF's. An exact limit across tasks needs a shared
+    store (Redis or ElastiCache) behind the `AlmacenLimites` trait, whose doc says
+    what it must guarantee: count atomically, answer within milliseconds and never
+    let a request through uncounted when it is down. The account lockout does not
+    depend on this: it is in the database.
   - `HTTP_LIMITE_IP=false` turns them off, for tests and load runs from one
     address only.
 - **Row-level security per client.** The reads made on a client's behalf (profile,
@@ -1552,8 +1559,10 @@ themselves, and the bank confirms the holder with a 1-cent SPEI transfer
      - `POST /api/v1/spei/webhook/cep`: `claveRastreo`,
        `nombreBeneficiario` and, if the bank reports it,
        `rfcCurpBeneficiario` (`ND` or empty: not reported);
-       `cuentaBeneficiario` and `monto`, if present, must be the cent's
-       (else 422 `CEP_INCONSISTENTE`, and nothing changes).
+       `cuentaBeneficiario`, `monto` and `fechaOperacion`, if present, must be
+       the cent's (else 422 `CEP_INCONSISTENTE`, and nothing changes). The
+       same check (`src/spei/cep.rs`) covers `/spei/webhook/estado` when it
+       carries the holder.
 
      `ifpe.titular_coincide` compares the holder with the KYC name by
      `0016`'s rule, and a name cut at SPEI's 40 characters matches the start
@@ -1751,6 +1760,14 @@ Roadmap item 17.
   - 409 `ACLARACION_ACTIVA`; 422 `ACLARACION_VENCIDA` (past 90 days),
     `LIMITE_ACLARACIONES` (10 open) or `KYC_NO_VERIFICADO`; 404 for a
     transfer that is not the client's.
+  - **`POST /api/v1/wealth/spei/missing-deposits`**
+    `{"tracking_key", "sent_on", "amount", "sender_bank"}` looks for a deposit the
+    client does not see, among their own only: `status` `credited` or `returned`
+    with its `transfer_id` (a clarification can then be opened on it), or
+    `not_found`, with no hint of whether another account got it or it is held for
+    review. It **opens no case** (`case_opened` is always `false`): there is no
+    table for one yet. `reference` is the same for the same data, and finds the
+    search in the service log.
   - A frozen client opens clarifications like anyone: they move no money,
     and refusing would tell.
 - **The SPEI operator** (`sc_spei`, with MFA), in the operations console
@@ -1761,6 +1778,16 @@ Roadmap item 17.
   `{"estado": "EN_REVISION" | "RESUELTA" | "RECHAZADA", "nota"?}` moves one
   (the note is required to close); 409 `ACLARACION_CERRADA` or
   `ACLARACION_TRANSICION`.
+  - **Notes a client reads** (this one and the KYC rejection reasons,
+    `src/texto.rs`): no control characters, no invisible ones (zero-width, text
+    direction) and Latin letters only. The neutral-wording rule also runs on the
+    text without accents or full-width forms, so a word cannot be disguised to
+    pass it. A paraphrase still can.
+  - **Reminders.** Every `ACLARACIONES_RECORDATORIO_INTERVALO_SEG` (6 hours; 0
+    off) the service counts the active ones due within 7 days and those past 45.
+    It logs a warning, or an `ALERTA` error once any is overdue, and emails the
+    operators who have two-step verification: counts only, and one email a day per
+    operator while the counts do not change.
 - **Live** (migration `0026`): a change of state of an order, a new
   operation date and a deposit returned to the sender bump the vault
   version of the client's account (`version_ordenes`) although no money
@@ -1967,7 +1994,10 @@ account statement (Estado de Cuenta) for every month with activity, newest
 first; `GET /api/v1/wealth/documentos/{id}` returns one. Both are derived on
 every read, in one snapshot, from the hash-chained ledgers
 (`mercado.ordenes` and `ifpe.transacciones`), so an issued document never
-changes.
+changes. The list covers 60 months at a time: `older_statements_before` is the
+month to send as `?before=YYYY-MM` for the ones before. A statement reads its own
+month row by row and everything earlier as sums from the database; a confirmation
+reads its order.
 
 - **Trade confirmation** (`co_<order id>`, folio `CO-` and the market
   ledger's sequence): side, order type and its limit or stop, amount
@@ -2382,7 +2412,9 @@ Account page's transaction history.
   the ledger's order (`?limit=` up to 200, `?cursor=` the ledger sequence of
   the last movement), filtered by `?category=ALL`, `DEPOSITS`, `WITHDRAWALS`,
   `TRADES` or `YIELD`, with the totals of all the activity by category (count,
-  inflow, outflow) from the same REPEATABLE READ snapshot as the page.
+  inflow, outflow) from the same REPEATABLE READ snapshot as the page. Each
+  process remembers a client's totals up to a ledger sequence and adds only the
+  newer movements; its first read after a restart adds them all.
 - **The page** (`components/activity/`, `lib/activity.ts`,
   `store/activity.ts`): the totals of the filter (in, out, net, how many),
   the filter pills with their counts, a heading per day with its net, and
@@ -2563,6 +2595,10 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
   - `GET /api/v1/operaciones/kyc/pendientes`: the files in `EN_REVISION`,
     oldest submission first, with the provider's result for the submission
     on file.
+  - `GET /api/v1/operaciones/kyc/declaraciones-faltantes`: clients verified before
+    migration `0017`, without their occupation, source of funds or PEP
+    declaration. Their file says so too (`declaraciones`: `FALTANTES`). It blocks
+    nothing.
   - **New:** `GET /api/v1/operaciones/kyc/{cliente_id}`: the file for the
     decision. The declared identity (name, CURP, RFC, birth, nationality,
     address, the INE's voter key, CIC, citizen identifier and years), the
@@ -3392,6 +3428,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/legal/contratos/{codigo}/aceptar` | client, or a company's treasury admin acting for it, with a step-up window: accepts the version in force with its SHA-256 (201; 200 again; 409 `CONTRATO_DESACTUALIZADO`) |
 | GET | `/api/v1/wealth/contratos`, `/api/v1/wealth/contratos/{id}`, `/api/v1/wealth/contratos/{id}/pdf` | client: the agreements it accepted, one with its full text, and its signed PDF (`X-Document-Digest`) |
 | GET | `/api/v1/operaciones/kyc/pendientes` | operator: files awaiting human review |
+| GET | `/api/v1/operaciones/kyc/declaraciones-faltantes?limite=` | operator: clients verified without AML declarations (before `0017`), with the total |
 | GET | `/api/v1/operaciones/kyc/{cliente_id}` | operator: the file for the decision (declared identity, declarations, provider results, thresholds, history); no compliance determination |
 | GET | `/api/v1/operaciones/kyc/empresas/pendientes`, `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: company records awaiting the KYC desk, and one case (the record, the representative and their KYC, the roles, the beneficial owners, warnings) |
 | POST | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: `VERIFICADA` or `RECHAZADA` with a reason the company reads (422 `KYC_MOTIVO` if it is not neutral), on the submission reviewed (409 `KYC_DICTAMEN_DESACTUALIZADO`); verifying needs the representative's acceptance and KYC |
@@ -3418,7 +3455,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/wealth/linked-accounts/link` | client with a step-up window: links a CLABE in its own name with a 1-cent SPEI check and the CEP's holder (201; 200 for one already in verification; 503 `VINCULACION_NO_DISPONIBLE` when linking is off) |
 | POST | `/api/v1/wealth/linked-accounts/{id}/retire` | client with a step-up window: unlinks an account for good |
 | POST | `/api/v1/wealth/withdraw` | client with a step-up window: withdraws available cash to a linked account by SPEI (`WithdrawalReceipt`, processing until settled) |
-| GET | `/api/v1/wealth/documentos`, `/api/v1/wealth/documentos/{id}` | client: its statements and trade confirmations, derived from the ledgers, each with its reserve seal |
+| GET | `/api/v1/wealth/documentos?before=`, `/api/v1/wealth/documentos/{id}` | client: its statements and trade confirmations, derived from the ledgers, each with its reserve seal |
 | GET | `/api/v1/wealth/documentos/{id}/pdf` | client: that document as the server's PDF (`application/pdf`, attachment; the SHA-256 of its JSON in `X-Document-Digest` and on the page, with the reserve seal's Merkle root) |
 | GET | `/api/v1/wealth/impuestos?year=` | client: fiscal profile, W-8BEN state and the fiscal year's summary (realized results, fixed-term interest, ISR withheld and estimated) |
 | POST | `/api/v1/wealth/impuestos/w8ben` | client: certifies or renews the W-8BEN (201); the database copies Part I from the KYC file and logs it |
@@ -3426,6 +3463,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/wealth/impuestos/constancia?year=`, `/api/v1/wealth/impuestos/constancia.pdf?year=` | client: the year's Constancia de Retenciones (interest per contract, ISR withheld at payment, net), as JSON or as the server's PDF with its digest and reserve seal; not a CFDI |
 | GET | `/api/v1/wealth/spei/transfers?limit=&cursor=`, `/api/v1/wealth/spei/transfers/{id}` | client: its SPEI transfers in and out, with their settlement steps, the counterparty masked and the CEP data (`{id}` may be a ledger movement's) |
 | GET, POST | `/api/v1/wealth/spei/disputes` | client: its SPEI clarifications; opens one (one active per transfer, within 90 days, 10 open at most) |
+| POST | `/api/v1/wealth/spei/missing-deposits` | client: looks for a deposit it does not see, among its own; opens no case |
 | GET | `/api/v1/wealth/activity?category=&limit=&cursor=` | client: every money movement of its vault, newest first, with its SPEI, order or contract, and the totals by category of the same snapshot |
 | GET | `/api/v1/wealth/fx/quote` | client: a USD/MXN quote of its own: the mid, bid and ask, the spread per side and when it expires (`FxQuote`); moves no money |
 | POST | `/api/v1/wealth/fx/convert` | client, verified: pesos to dollars or back at that quote, to the cent, only for the credit it saw (201 `FxReceipt` with both ledger entries; 200 for a repeated key) |

@@ -89,7 +89,7 @@ impl fmt::Debug for CorreoSaliente {
 }
 
 /// `&`, `<`, `>`, `"` y `'` como entidades HTML.
-fn escapar_html(texto: &str) -> String {
+pub(crate) fn escapar_html(texto: &str) -> String {
     let mut s = String::with_capacity(texto.len());
     for c in texto.chars() {
         match c {
@@ -233,6 +233,11 @@ impl Correo {
     /// El código para inscribir el primer factor, para `para`.
     pub fn codigo_de_inscripcion(&self, cliente_id: Uuid, para: &str, codigo: &str) {
         self.proveedor.entregar(CorreoSaliente::codigo_de_inscripcion(cliente_id, para, codigo));
+    }
+
+    /// Un correo ya compuesto ([`crate::avisos`]).
+    pub fn entregar(&self, correo: CorreoSaliente) {
+        self.proveedor.entregar(correo);
     }
 
     /// El buzón en memoria, que no envía nada: solo existe con MODO_DEMO.

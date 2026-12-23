@@ -4,7 +4,13 @@
 //! Kubernetes): con `NOMBRE_FILE`, el valor se lee de ese archivo y no pasa
 //! por el entorno del proceso (ver `var`).
 
-use std::{env, fmt, io::Read, net::SocketAddr, str::FromStr, sync::Arc};
+use std::{
+    env, fmt,
+    io::Read,
+    net::{IpAddr, SocketAddr},
+    str::FromStr,
+    sync::Arc,
+};
 
 use anyhow::{bail, Context};
 use rust_decimal::Decimal;
@@ -72,6 +78,9 @@ pub struct Config {
     /// Periodicidad del cobro de la comisión de custodia del oro de los meses
     /// cerrados (0036; 0 = desactivado).
     pub custodia_oro_intervalo_seg: u64,
+    /// Cada cuánto se revisan las aclaraciones por vencer
+    /// ([`crate::avisos::recordar_aclaraciones`]); 0: nunca.
+    pub aclaraciones_recordatorio_intervalo_seg: u64,
     pub reserva_institucion: String,
     pub reserva_cuenta: String,
     /// La custodia de los dólares de los clientes (migración 0030).
@@ -587,6 +596,11 @@ pub struct LimitesHttp {
     /// `X-Forwarded-For` (la que agregó el proxy). Sin proxy, nunca: cualquiera
     /// podría escribir esa cabecera.
     pub proxy_confiable: bool,
+    /// Desde dónde se conecta ese proxy. `X-Forwarded-For` solo cuenta si la
+    /// conexión viene de una de estas redes: quien llegue al servicio sin pasar
+    /// por el proxy no puede escribir su propia IP. Por omisión
+    /// ([`redes_internas`]), las direcciones que no se enrutan en internet.
+    pub proxy_redes: Vec<RedIp>,
     /// Peticiones por IP de cliente ([`crate::routes::limites`]).
     pub por_ip: LimitesPorIp,
 }
@@ -600,9 +614,96 @@ impl Default for LimitesHttp {
             max_conexiones: 512,
             apagado_seg: 20,
             proxy_confiable: false,
+            proxy_redes: redes_internas(),
             por_ip: LimitesPorIp::default(),
         }
     }
+}
+
+impl LimitesHttp {
+    /// ¿La conexión viene del proxy propio?
+    pub fn es_proxy(&self, ip: IpAddr) -> bool {
+        self.proxy_confiable && self.proxy_redes.iter().any(|r| r.contiene(ip))
+    }
+}
+
+/// Una red IP (`10.0.0.0/16`, `fd00::/8`) o una sola dirección.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RedIp {
+    ip: IpAddr,
+    prefijo: u8,
+}
+
+impl RedIp {
+    pub fn contiene(&self, ip: IpAddr) -> bool {
+        // Una IPv4 escrita como IPv6 (`::ffff:a.b.c.d`) es la IPv4.
+        match (self.ip, ip.to_canonical()) {
+            (IpAddr::V4(red), IpAddr::V4(ip)) => {
+                let mascara = u32::MAX.checked_shl(32 - u32::from(self.prefijo)).unwrap_or(0);
+                (u32::from(red) ^ u32::from(ip)) & mascara == 0
+            }
+            (IpAddr::V6(red), IpAddr::V6(ip)) => {
+                let mascara = u128::MAX.checked_shl(128 - u32::from(self.prefijo)).unwrap_or(0);
+                (u128::from(red) ^ u128::from(ip)) & mascara == 0
+            }
+            _ => false,
+        }
+    }
+}
+
+impl std::str::FromStr for RedIp {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        let (ip, prefijo) = s.split_once('/').map_or((s, None), |(ip, p)| (ip, Some(p)));
+        let ip: IpAddr = ip.parse().map_err(|_| anyhow::anyhow!("{s:?} no es una red IP (p. ej. 10.0.0.0/16)"))?;
+        let maximo = if ip.is_ipv4() { 32 } else { 128 };
+        let prefijo = match prefijo {
+            None => maximo,
+            Some(p) => {
+                p.parse().ok().filter(|p| *p <= maximo).ok_or_else(|| anyhow::anyhow!("{s:?}: prefijo inválido"))?
+            }
+        };
+        // Todo internet no es un proxy: sería confiar en cualquiera.
+        if prefijo == 0 {
+            bail!("{s:?}: el proxy confiable no puede ser cualquier dirección");
+        }
+        Ok(Self { ip, prefijo })
+    }
+}
+
+/// Las redes que no se enrutan en internet: privadas (RFC 1918, RFC 4193), de
+/// operador (RFC 6598), locales y la propia máquina.
+pub fn redes_internas() -> Vec<RedIp> {
+    [
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "169.254.0.0/16",
+        "127.0.0.0/8",
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10",
+    ]
+    .iter()
+    .map(|r| r.parse().expect("red interna válida"))
+    .collect()
+}
+
+/// `HTTP_PROXY_REDES`: redes separadas por comas.
+fn redes_de_proxy(texto: &str) -> anyhow::Result<Vec<RedIp>> {
+    let redes = texto
+        .split(',')
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .map(str::parse)
+        .collect::<anyhow::Result<Vec<RedIp>>>()
+        .map_err(|e| anyhow::anyhow!("HTTP_PROXY_REDES: {e}"))?;
+    if redes.is_empty() {
+        bail!("HTTP_PROXY_REDES no lista ninguna red; quítala para usar las redes internas");
+    }
+    Ok(redes)
 }
 
 /// Cuota de un grupo de rutas: ritmo sostenido y ráfaga, por IP de cliente.
@@ -980,6 +1081,7 @@ impl Config {
             liquidacion_intervalo_seg: var_o("LIQUIDACION_INTERVALO_SEG", 3600)?,
             mercado_disparo_intervalo_seg: var_o("MERCADO_DISPARO_INTERVALO_SEG", 5)?,
             custodia_oro_intervalo_seg: var_o("CUSTODIA_ORO_INTERVALO_SEG", 3600)?,
+            aclaraciones_recordatorio_intervalo_seg: var_o("ACLARACIONES_RECORDATORIO_INTERVALO_SEG", 21_600)?,
             reserva_institucion: var("RESERVA_INSTITUCION")?.unwrap_or_else(|| "Banco de México".into()),
             reserva_cuenta: var("RESERVA_CUENTA")?.unwrap_or_else(|| "SC-IFPE-RESERVA-001".into()),
             reserva_usd_institucion: var("RESERVA_USD_INSTITUCION")?.unwrap_or_else(|| "Banco Custodio USD".into()),
@@ -1042,6 +1144,10 @@ impl Config {
                     max_conexiones: var_o("HTTP_MAX_CONEXIONES", d.max_conexiones)?.max(1),
                     apagado_seg: var_o("HTTP_APAGADO_SEG", d.apagado_seg)?,
                     proxy_confiable: var_o("HTTP_PROXY_CONFIABLE", d.proxy_confiable)?,
+                    proxy_redes: match var("HTTP_PROXY_REDES")? {
+                        Some(redes) => redes_de_proxy(&redes)?,
+                        None => d.proxy_redes,
+                    },
                     por_ip: LimitesPorIp {
                         activo: var_o("HTTP_LIMITE_IP", d.por_ip.activo)?,
                         auth: cuota("AUTH", d.por_ip.auth)?,
@@ -1138,6 +1244,7 @@ impl Config {
             liquidacion_intervalo_seg: 0,
             mercado_disparo_intervalo_seg: 0,
             custodia_oro_intervalo_seg: 0,
+            aclaraciones_recordatorio_intervalo_seg: 0,
             reserva_institucion: "Banco de México".into(),
             reserva_cuenta: "SC-IFPE-RESERVA-001".into(),
             reserva_usd_institucion: "Banco Custodio USD".into(),

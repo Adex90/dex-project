@@ -66,8 +66,12 @@ impl Banco {
         token: Option<&str>,
         cuerpo: Option<Value>,
     ) -> (StatusCode, Value) {
-        let mut req =
-            Request::builder().method(metodo).uri(ruta).header("user-agent", d.ua).header("x-forwarded-for", d.ip);
+        let mut req = Request::builder()
+            .method(metodo)
+            .uri(ruta)
+            .header("user-agent", d.ua)
+            .header("x-forwarded-for", d.ip)
+            .extension(desde_proxy());
         if let Some(t) = token {
             req = req.header("authorization", format!("Bearer {t}"));
         }

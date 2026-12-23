@@ -57,6 +57,8 @@ pub const MAXIMO_LISTA: i64 = 200;
 /// Días naturales para responder una (LTOSF, art. 23: 45 días para entregar
 /// el dictamen al cliente): la consola marca la fecha objetivo y las vencidas.
 pub const PLAZO_RESPUESTA_DIAS: i32 = 45;
+/// Días antes de la fecha objetivo en que se empieza a recordar (como la consola).
+pub const AVISO_DIAS: i32 = 7;
 
 /// Por qué la abre el cliente.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,10 +247,14 @@ impl Aclaracion {
     }
 }
 
-/// Un texto libre para el otro lado: sin espacios de más ni caracteres de
-/// control, a lo más [`MAXIMO_TEXTO`] caracteres. Vacío: nada.
+/// Lo que cuenta el cliente: sin caracteres invisibles ni espacios de más, sin
+/// caracteres de control y a lo más [`MAXIMO_TEXTO`] caracteres. Vacío: nada.
 fn texto(valor: Option<&str>, que: &str) -> AppResult<Option<String>> {
-    let Some(valor) = valor.map(str::trim).filter(|v| !v.is_empty()) else { return Ok(None) };
+    let limpio = valor.map(crate::texto::sin_invisibles).unwrap_or_default();
+    let valor = limpio.trim();
+    if valor.is_empty() {
+        return Ok(None);
+    }
     if valor.chars().count() > MAXIMO_TEXTO {
         return Err(AppError::validacion(format!("{que} admite como máximo {MAXIMO_TEXTO} caracteres")));
     }
@@ -576,6 +582,31 @@ pub async fn cola(pool: &PgPool) -> AppResult<Vec<AclaracionEnCola>> {
     Ok(filas)
 }
 
+/// Cuántas aclaraciones activas se acercan a su fecha objetivo o ya la pasaron.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, FromRow)]
+pub struct Plazos {
+    /// Vencen en [`AVISO_DIAS`] días o menos.
+    pub por_vencer: i64,
+    pub vencidas: i64,
+}
+
+/// Los plazos de todas las activas, no solo las que caben en la cola.
+pub async fn plazos(pool: &PgPool) -> AppResult<Plazos> {
+    let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
+    let plazos = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE vence_en > now() AND vence_en <= now() + make_interval(days => $2)) AS por_vencer, \
+                count(*) FILTER (WHERE vence_en <= now()) AS vencidas \
+           FROM (SELECT creada_en + make_interval(days => $1) AS vence_en FROM ifpe.aclaraciones_spei \
+                  WHERE estado IN ('ABIERTA', 'EN_REVISION')) a",
+    )
+    .bind(PLAZO_RESPUESTA_DIAS)
+    .bind(AVISO_DIAS)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(plazos)
+}
+
 /// Una aclaración, abierta o cerrada, con su SPEI y su bitácora del personal.
 pub async fn caso(pool: &PgPool, pasarela_simulada: bool, id: Uuid) -> AppResult<CasoAclaracion> {
     let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
@@ -613,14 +644,34 @@ pub async fn cambiar_estado(
     nuevo: EstadoAclaracion,
     nota: Option<&str>,
 ) -> AppResult<AclaracionOperador> {
-    let nota = texto(nota, "la nota")?;
-    if !nuevo.activa() && nota.as_ref().map_or(true, |n| n.chars().count() < 10) {
+    let nota = nota
+        .filter(|n| !n.trim().is_empty())
+        .map(|n| crate::texto::nota_para_cliente("la nota para el cliente", n, 10, MAXIMO_TEXTO))
+        .transpose()
+        .map_err(AppError::validacion)?;
+    if !nuevo.activa() && nota.is_none() {
         return Err(AppError::validacion("cerrar una aclaración lleva una nota para el cliente (10 a 500 caracteres)"));
     }
-    if nota.as_ref().is_some_and(|n| n.chars().count() < 10) {
-        return Err(AppError::validacion("la nota para el cliente lleva de 10 a 500 caracteres"));
+    if let Some(n) = nota.as_deref() {
+        if !es_nota_neutral(pool, n).await? {
+            return Err(AppError::negocio(
+                "ACLARACION_NOTA",
+                "la nota la lee el cliente: no puede nombrar revisiones internas; usa una redacción neutral",
+            ));
+        }
     }
     db::con_reintentos(|| cambiar_estado_tx(pool, operador_id, id, nuevo, nota.as_deref())).await
+}
+
+/// La regla de la nota neutral (`ifpe.nota_neutral`) sobre el texto plegado:
+/// acentos o letras de ancho completo no esconden una palabra que la base de datos
+/// rechazaría. La base de datos revisa además el texto tal cual, al escribirlo.
+pub(crate) async fn es_nota_neutral(pool: &PgPool, nota: &str) -> AppResult<bool> {
+    let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
+    let neutral =
+        sqlx::query_scalar("SELECT ifpe.nota_neutral($1)").bind(crate::texto::plegar(nota)).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(neutral)
 }
 
 async fn cambiar_estado_tx(
@@ -725,6 +776,8 @@ mod pruebas {
         assert!(texto(Some(&"a".repeat(501)), "x").is_err());
         assert!(texto(Some(&"ñ".repeat(500)), "x").is_ok(), "caracteres, no bytes");
         assert!(texto(Some("con\u{0007}campana"), "x").is_err());
+        assert_eq!(texto(Some("\u{200B}no lle\u{202E}gó\r\nayer"), "x").unwrap().as_deref(), Some("no llegó\nayer"));
+        assert_eq!(texto(Some("\u{200B}\u{FEFF}"), "x").unwrap(), None, "solo invisibles es vacío");
         assert_eq!(texto(Some("dos\nrenglones"), "x").unwrap().as_deref(), Some("dos\nrenglones"));
     }
 }

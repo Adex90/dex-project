@@ -47,8 +47,11 @@ const CAMBIOS_MAX: usize = 20;
 /// (`SC_AML_DICTAMEN_INVALIDO`, 422), que lo repite.
 fn narrativo(campo: &str, valor: &str, min: usize) -> AppResult<String> {
     let v = valor.trim();
-    if v.chars().any(|c| c.is_control() && c != '\n') {
-        return Err(AppError::negocio("AML_DICTAMEN_INVALIDO", format!("{campo} contiene caracteres de control")));
+    if !crate::texto::es_legible(v, true) {
+        return Err(AppError::negocio(
+            "AML_DICTAMEN_INVALIDO",
+            format!("{campo} contiene caracteres de control o invisibles"),
+        ));
     }
     let n = v.chars().count();
     if !(min..=TEXTO_MAX).contains(&n) {
