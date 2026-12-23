@@ -377,6 +377,7 @@ pub async fn vista_previa(
 /// es nuevo, 200 si repite la clave del mismo pago (con el estado de hoy de
 /// su envío).
 pub async fn pagar(pool: &PgPool, config: &Config, s: &SolicitudPagoOro) -> AppResult<ResultadoPagoOro> {
+    db::exigir_sesion_de_salida()?;
     let (spei, v) = validar(pool, config, s).await?;
     db::con_reintentos(|| pagar_tx(pool, config, s, &spei, &v)).await
 }

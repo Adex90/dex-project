@@ -292,6 +292,7 @@ pub async fn solicitar(
     cfg: &ConfigSpei,
     s: &SolicitudSpei,
 ) -> AppResult<ResultadoOrden> {
+    db::exigir_sesion_de_salida()?;
     let v = validar(s)?;
     db::con_reintentos(|| solicitar_tx(pool, cfg, s, &v)).await
 }

@@ -8,11 +8,14 @@
 --  Lo que la base de datos garantiza, aunque el backend se equivoque:
 --  - ninguna salida de una empresa sin su solicitud, con otra persona que la
 --    aprueba (ADMIN_TESORERIA, en condiciones de operar) desde una sesión suya
---    con verificación reforzada; nunca quien la pidió ni la propia empresa;
+--    con verificación reforzada; nunca quien la pidió. La cuenta de la empresa ni
+--    pide ni aprueba;
 --  - lo que sale es lo que se pidió: importe, destino, concepto y tipo; la copia
 --    guardada no cambia y su SHA-256 lo comprueba al pagar;
 --  - una solicitud paga una sola vez; rechazada, cancelada, vencida o fallida,
 --    ninguna; y no llega APROBADA al COMMIT;
+--  - un pago con oro no guarda un máximo de más de 0.5 % sobre lo que se vio;
+--  - cada persona que puede aprobar recibe su aviso, y quien pidió, el resultado;
 --  - la sesión de una salida es de quien paga o de quien aprueba, con su ventana
 --    abierta; las filas sin sesión siguen valiendo y las personas físicas pagan
 --    solas;
@@ -294,7 +297,7 @@ SELECT pg_temp.debe_pasar('Dorado queda verificada, con sus papeles',
   || pg_temp.otorgar('Beto', 'AUDITOR_EXTERNO') || pg_temp.responder('Ana', 'ACTIVO') || pg_temp.responder('Beto', 'ACTIVO'));
 SELECT pg_temp.debe_pasar('Dorado recibe 100 000', pg_temp.depositar('Dorado', 100000, 'DO0001'));
 
--- `actor` (NULL: la propia empresa) pide pagar `monto` a Rosa (sc_kyc).
+-- `actor` (NULL: la cuenta de la empresa) pide pagar `monto` a Rosa (sc_kyc).
 CREATE FUNCTION pg_temp.pedir(actor TEXT, clave TEXT, monto TEXT, sesion UUID) RETURNS TEXT[] LANGUAGE sql AS $$
     SELECT pg_temp.como(actor, ARRAY['SET LOCAL ROLE sc_kyc',
       format($q$SELECT * FROM kyc.solicitar_pago_empresa(%L, 'TRANSFERENCIA_MXN',
@@ -336,9 +339,14 @@ SELECT pg_temp.debe_fallar('ni desde una sesión sin verificación reforzada',
   pg_temp.pedir('Ana', 'p-x', '10.00', pg_temp.ses('Ana-sin')), 'SC_STEP_UP_REQUERIDO');
 SELECT pg_temp.debe_fallar('ni con la sesión de otra persona', pg_temp.pedir('Ana', 'p-x', '10.00', pg_temp.ses('Rosa')),
   'SC_STEP_UP_REQUERIDO');
-SELECT pg_temp.debe_pasar('Ana pide 800; Rosa, 5 000; la propia empresa, 300',
+SELECT pg_temp.debe_fallar('ni sin sesión', pg_temp.pedir('Ana', 'p-x', '10.00', NULL), 'SC_STEP_UP_REQUERIDO');
+SELECT pg_temp.debe_fallar('la cuenta de la empresa no pide pagos, ni con su verificación reforzada',
+  pg_temp.pedir(NULL, 'p-x', '10.00', pg_temp.ses('Dorado')), 'SC_EMPRESA_NO_PIDE_PAGOS');
+SELECT pg_temp.debe_fallar('ni diciendo que actúa por sí misma',
+  pg_temp.pedir('Dorado', 'p-x', '10.00', pg_temp.ses('Dorado')), 'SC_EMPRESA_NO_PIDE_PAGOS');
+SELECT pg_temp.debe_pasar('Ana pide 800; Rosa, 5 000; Elena, 300',
   pg_temp.pedir('Ana', 'p-ana', '800.00', pg_temp.ses('Ana')) || pg_temp.pedir('Rosa', 'p-rosa', '5000.00', pg_temp.ses('Rosa'))
-  || pg_temp.pedir(NULL, 'p-dorado', '300.00', pg_temp.ses('Dorado')));
+  || pg_temp.pedir('Elena', 'p-elena', '300.00', pg_temp.elena()));
 SELECT pg_temp.exigir('queda pendiente, con quién la pidió, su sesión, su SHA-256 y 24 horas', (
   SELECT estado = 'PENDIENTE' AND creada_por = pg_temp.cli('Ana') AND sesion_creacion_id = pg_temp.ses('Ana')
          AND expira_en = creada_en + interval '24 hours' AND decidida_por IS NULL
@@ -363,12 +371,29 @@ SELECT pg_temp.debe_fallar('nadie cambia ' || q[1], ARRAY[
                (ARRAY['el vencimiento', $q$expira_en = expira_en + interval '1 day'$q$]),
                (ARRAY['su sesión', format('sesion_creacion_id = %L', pg_temp.ses('Rosa'))])) v (q);
 SELECT pg_temp.debe_fallar('no se borra', ARRAY['DELETE FROM kyc.solicitudes_pago_empresa'], 'SC_PAGO_EMPRESA_INMUTABLE');
-SELECT pg_temp.debe_fallar('ni se vacía la tabla', ARRAY['TRUNCATE kyc.solicitudes_pago_empresa'], 'SC_PAGO_EMPRESA_INMUTABLE');
+SELECT pg_temp.debe_fallar('ni se vacía la tabla', ARRAY['TRUNCATE kyc.solicitudes_pago_empresa CASCADE'], 'SC_PAGO_EMPRESA_INMUTABLE');
 SELECT pg_temp.debe_fallar('no nace aprobada', ARRAY[
   $q$INSERT INTO kyc.solicitudes_pago_empresa (empresa_id, tipo, carga, monto_mxn, clave_idempotencia, creada_por,
                                                sesion_creacion_id, estado)
      SELECT empresa_id, tipo, carga, monto_mxn, 'p-otra', creada_por, sesion_creacion_id, 'APROBADA'
        FROM kyc.solicitudes_pago_empresa WHERE clave_idempotencia = 'p-ana'$q$], 'SC_PAGO_EMPRESA_INMUTABLE');
+SELECT pg_temp.debe_fallar('ni la pide la cuenta de la empresa, lo escriba quien lo escriba', ARRAY[
+  $q$INSERT INTO kyc.solicitudes_pago_empresa (empresa_id, tipo, carga, monto_mxn, clave_idempotencia, creada_por,
+                                               sesion_creacion_id)
+     SELECT empresa_id, tipo, carga, monto_mxn, 'p-otra', empresa_id, sesion_creacion_id
+       FROM kyc.solicitudes_pago_empresa WHERE clave_idempotencia = 'p-ana'$q$], 'ck_pago_empresa_persona');
+CREATE FUNCTION pg_temp.con_oro(maximo TEXT) RETURNS TEXT[] LANGUAGE sql AS $$
+    SELECT ARRAY[format($q$INSERT INTO kyc.solicitudes_pago_empresa (empresa_id, tipo, carga, monto_mxn, clave_idempotencia,
+                                                                     creada_por, sesion_creacion_id)
+      VALUES (%L, 'PAGO_ORO_SPEI', jsonb_build_object('clabe', '012180001234567899', 'cuenta_vinculada_id', NULL,
+              'beneficiario_nombre', 'Proveedor', 'beneficiario_rfc_curp', NULL, 'monto', '1000.00', 'concepto', 'PAGO',
+              'referencia_numerica', 1, 'oro_esperado_mg', '1000.000', 'oro_maximo_mg', %L::text), 1000, 'p-oro', %L, %L)$q$,
+      pg_temp.cli('Dorado'), maximo, pg_temp.cli('Ana'), pg_temp.ses('Ana'))]
+$$;
+SELECT pg_temp.debe_fallar('un pago con oro no guarda un máximo de más de 0.5 %', pg_temp.con_oro('1005.001'), 'ck_pago_empresa_oro_maximo');
+SELECT pg_temp.debe_fallar('ni menor que lo que se vio', pg_temp.con_oro('999.999'), 'ck_pago_empresa_oro_maximo');
+SELECT pg_temp.exigir_y_deshacer('justo 0.5 % sí', pg_temp.con_oro('1005.000'),
+  $q$SELECT count(*) = 1 FROM kyc.solicitudes_pago_empresa WHERE clave_idempotencia = 'p-oro'$q$);
 SELECT pg_temp.debe_fallar('ni el dueño del esquema la aprueba a nombre de quien la pidió', ARRAY[
   format($q$UPDATE kyc.solicitudes_pago_empresa SET estado = 'APROBADA', decidida_por = creada_por, cerrada_en = now(),
                    sesion_cierre_id = %L, operacion_id = (SELECT max(id) FROM kyc.operaciones_empresa)
@@ -423,8 +448,8 @@ SELECT pg_temp.exigir('el cargo cuenta en los límites de Ana, no en los de Elen
   SELECT array_agg(usuario_id) = ARRAY[pg_temp.cli('Ana')] FROM kyc.operaciones_empresa WHERE monto_mxn = 800));
 SELECT pg_temp.debe_fallar('la misma solicitud no paga otra vez',
   pg_temp.pagar('p-ana', '7a000000-0000-0000-0000-000000000003', 800, 'Ana', 'Elena', pg_temp.elena()), 'SC_PAGO_EMPRESA_NO_PENDIENTE');
-SELECT pg_temp.debe_pasar('Rosa aprueba lo que pidió la propia empresa',
-  pg_temp.pagar('p-dorado', '7a000000-0000-0000-0000-000000000004', 300, NULL, 'Rosa', pg_temp.ses('Rosa')));
+SELECT pg_temp.debe_pasar('Rosa aprueba lo que pidió Elena',
+  pg_temp.pagar('p-elena', '7a000000-0000-0000-0000-000000000004', 300, 'Elena', 'Rosa', pg_temp.ses('Rosa')));
 
 -- -----------------------------------------------------------------------------
 -- 5. Rechazar, cancelar, vencer y fallar
@@ -443,6 +468,8 @@ SELECT pg_temp.debe_pasar('más pagos por decidir', pg_temp.pedir('Rosa', 'p-can
 SELECT pg_temp.debe_fallar('Rosa no rechaza lo suyo', pg_temp.kyc('Rosa', pg_temp.rechazo('p-rosa', pg_temp.ses('Rosa'))), 'SC_CUATRO_OJOS');
 SELECT pg_temp.debe_fallar('ni Ana (OPERADOR_PAGOS) rechaza', pg_temp.kyc('Ana', pg_temp.rechazo('p-rosa', pg_temp.ses('Ana'))), 'SC_APROBADOR_NO_AUTORIZADO');
 SELECT pg_temp.debe_fallar('ni Elena cancela lo de Rosa', pg_temp.kyc('Elena', pg_temp.cancelacion('p-cancela', pg_temp.elena())), 'SC_PAGO_EMPRESA_AJENO');
+SELECT pg_temp.debe_fallar('ni nadie decide sin sesión', pg_temp.kyc(a, q), 'SC_PAGO_EMPRESA_SESION')
+  FROM (VALUES ('Elena', pg_temp.rechazo('p-rosa', NULL)), ('Rosa', pg_temp.cancelacion('p-cancela', NULL))) v (a, q);
 SELECT pg_temp.debe_pasar('Elena rechaza; Rosa cancela lo suyo', pg_temp.kyc('Elena', pg_temp.rechazo('p-rosa', pg_temp.elena()))
   || pg_temp.kyc('Rosa', pg_temp.cancelacion('p-cancela', pg_temp.ses('Rosa'))));
 SELECT pg_temp.debe_pasar('una que se aprobó y no pudo pagarse', pg_temp.kyc('Elena', format(
@@ -470,9 +497,39 @@ SELECT pg_temp.debe_fallar('ninguna se paga: ' || c, pg_temp.pagar(c, '7a000000-
   FROM (VALUES ('p-rosa', 5000), ('p-cancela', 40), ('p-vence', 50), ('p-falla', 60)) v (c, m);
 
 -- -----------------------------------------------------------------------------
--- 6. Las personas físicas y la sesión de cada salida
+-- 6. Los avisos
 -- -----------------------------------------------------------------------------
-SELECT pg_temp.debe_pasar('Rosa paga 10 desde su bóveda sin aprobación y sin sesión registrada (como antes de 0038)', ARRAY[
+CREATE FUNCTION pg_temp.avisos(n TEXT) RETURNS TEXT LANGUAGE sql AS $$
+    SELECT pg_temp.leer(pg_temp.cli(n)::text, $q$
+      SELECT coalesce(string_agg(tipo || ':' || trunc(monto), ' ' ORDER BY substr(id, 4)::bigint), '')
+        FROM kyc.v_notificaciones WHERE id LIKE 'pe-%' AND categoria = 'TRANSFERENCIAS'
+         AND nombre = 'Dorado Comercial, S.A. de C.V.'$q$)
+$$;
+SELECT pg_temp.exigir('Elena se entera de lo que puede aprobar, y de lo suyo que se pagó; nunca por aprobar lo que ella pidió', (
+  pg_temp.avisos('Elena') = 'PAGO_POR_APROBAR:800 PAGO_POR_APROBAR:5000 PAGO_EMPRESA_APROBADO:300 PAGO_POR_APROBAR:40 '
+                            'PAGO_POR_APROBAR:50 PAGO_POR_APROBAR:60'));
+SELECT pg_temp.exigir('Rosa, además, de que se rechazó, no pudo pagarse y venció lo que pidió; no de lo que canceló', (
+  pg_temp.avisos('Rosa') = 'PAGO_POR_APROBAR:800 PAGO_POR_APROBAR:300 PAGO_EMPRESA_RECHAZADO:5000 '
+                           'PAGO_EMPRESA_FALLIDO:60 PAGO_EMPRESA_VENCIDO:50'));
+SELECT pg_temp.exigir('Ana (OPERADOR_PAGOS), solo de lo que pidió; Beto y la empresa, de nada', (
+  pg_temp.avisos('Ana') = 'PAGO_EMPRESA_APROBADO:800' AND pg_temp.avisos('Beto') = '' AND pg_temp.avisos('Dorado') = ''));
+SELECT pg_temp.debe_pasar('Ana marca el suyo como leído', ARRAY[
+  format($q$SELECT set_config('sc.cliente_actual', %L, true)$q$, pg_temp.cli('Ana')), 'SET LOCAL ROLE sc_kyc',
+  format($q$INSERT INTO kyc.notificaciones_leidas (cliente_id, notificacion_id, ocurrida_en)
+            VALUES (%L, 'pe-1', now())$q$, pg_temp.cli('Ana')),
+  'RESET ROLE', $q$SELECT set_config('sc.cliente_actual', '', true)$q$]);
+SELECT pg_temp.debe_fallar('un aviso no cambia', ARRAY['UPDATE kyc.avisos_pago_empresa SET monto_mxn = 1'], 'SC_');
+SELECT pg_temp.debe_fallar('ni se borra', ARRAY['DELETE FROM kyc.avisos_pago_empresa'], 'SC_');
+SELECT pg_temp.exigir('ningún rol escribe los avisos', (
+  SELECT NOT bool_or(has_any_column_privilege(r.oid, 'kyc.avisos_pago_empresa', p)
+                     OR has_table_privilege(r.oid, 'kyc.avisos_pago_empresa', 'DELETE'))
+    FROM pg_roles r, unnest(ARRAY['INSERT', 'UPDATE']) p WHERE r.rolname LIKE 'sc\_%'));
+
+-- -----------------------------------------------------------------------------
+-- 7. Las personas físicas y la sesión de cada salida
+-- -----------------------------------------------------------------------------
+-- Que cada salida nueva lleve su sesión lo exige el backend (db::exigir_sesion_de_salida, tests/empresa.rs).
+SELECT pg_temp.debe_pasar('Rosa paga 10 desde su bóveda sin aprobación; la columna admite NULL, como las filas anteriores', ARRAY[
   format('SELECT pg_temp.transferir(%L, %L, %L, 10)', '7a000000-0000-0000-0000-000000000006', pg_temp.mxn('Rosa'), pg_temp.mxn('Beto'))]);
 SELECT pg_temp.debe_pasar('y 20 con su sesión', ARRAY[
   format($q$SELECT set_config('sc.sesion_actual', %L, true)$q$, pg_temp.ses('Rosa')),
@@ -487,7 +544,7 @@ SELECT pg_temp.exigir('cada movimiento con la suya', (
     FROM ifpe.transacciones WHERE tipo = 'TRANSFERENCIA'));
 
 -- -----------------------------------------------------------------------------
--- 7. La reserva 1:1, los privilegios y RLS
+-- 8. La reserva 1:1, los privilegios y RLS
 -- -----------------------------------------------------------------------------
 SELECT pg_temp.exigir('la reserva sigue siendo la suma de los saldos', (
   SELECT (SELECT sum(saldo) FROM ifpe.reserva_custodia) = (SELECT sum(saldo_disponible + saldo_bloqueado) FROM ifpe.cuentas)

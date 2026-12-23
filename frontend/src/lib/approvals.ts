@@ -1,10 +1,11 @@
 /**
  * Four eyes on a company's outgoing payments (migration 0038).
  *
- * Money or gold leaving a company's vault waits for a second person: whoever
- * acts for the company (or its own sign-in) submits the payment, and another
- * treasury admin approves it from their own sign-in, which pays it at that
- * moment, or rejects it. It expires after 24 hours. The backend and the
+ * Money or gold leaving a company's vault waits for a second person: someone
+ * with a treasury role submits the payment from their own sign-in, and another
+ * treasury admin approves it from theirs, which pays it at that moment, or
+ * rejects it. The company's own sign-in does neither (`paymentDesk`): it does
+ * not say which person is using it. It expires after 24 hours. The backend and the
  * database enforce all of it (backend/src/kyc/aprobaciones.rs); these helpers
  * only say it: what is paid, to whom, by when, and what each answer means.
  *
@@ -15,7 +16,7 @@
  */
 import type { EstadoPago, SolicitudPago } from "./api/types.ts";
 import { formatMoney } from "./decimal.ts";
-import { formatMg } from "./gold.ts";
+import { formatMg, scaled, unscaled } from "./gold.ts";
 import { accountLabel } from "./linked-accounts.ts";
 import { isRecord } from "./vault.ts";
 import type { StepUpRequest } from "../types/step-up.ts";
@@ -38,6 +39,34 @@ export const APPROVAL_STATE_LABELS: Readonly<Record<EstadoPago, string>> = {
   FALLIDA: "Not paid",
 };
 
+/**
+ * How payments leave this vault: a person's own at once; a company's, when
+ * someone acts for it, after a second person approves; never from the
+ * company's own sign-in (403 EMPRESA_NO_PIDE_PAGOS).
+ */
+export type PaymentDesk = "own" | "company" | "company-sign-in";
+
+export function paymentDesk(holder: "FISICA" | "MORAL" | undefined, acting: boolean): PaymentDesk {
+  if (acting) return "company";
+  return holder === "MORAL" ? "company-sign-in" : "own";
+}
+
+/** How much more gold than was on screen a company's payment may sell, in basis points (`MARGEN_ORO_PB`). */
+export const GOLD_MARGIN_BPS = 50;
+/** "0.5%". */
+export const GOLD_MARGIN = `${GOLD_MARGIN_BPS / 100}%`;
+
+/** The most gold a payment that showed `expectedMg` may sell, never above the margin; null if it is not a weight. */
+export function goldCeiling(expectedMg: string): string | null {
+  const ug = scaled(expectedMg, 3);
+  return ug === null ? null : unscaled((ug * BigInt(10_000 + GOLD_MARGIN_BPS)) / 10_000n, 3);
+}
+
+/** The rule on a price that moves, with its figures: before submitting, while it waits and when approving it. */
+export function goldCapNote(expectedMg: string, maxMg: string): string {
+  return `Sells gold at the price when it is approved: about ${formatMg(expectedMg)}, never more than ${formatMg(maxMg)} (${GOLD_MARGIN} above). Beyond that nothing is paid, and it has to be submitted again at the current quote.`;
+}
+
 /** The request a payment route left waiting (202), or null when the body is something else (a receipt). */
 export function submittedPayment(body: unknown): SolicitudPago | null {
   if (!isRecord(body) || !isRecord(body.aprobacion)) return null;
@@ -56,7 +85,7 @@ export function paymentAmount(p: SolicitudPago): string {
 /** What else the amount implies: the gold a payment may sell, or what a gold transfer was worth. */
 export function amountNote(p: SolicitudPago): string | null {
   if (p.tipo === "PAGO_ORO_SPEI") {
-    return `Sells gold at the price when it is approved: about ${formatMg(p.carga.oro_esperado_mg)}, never more than ${formatMg(p.carga.oro_maximo_mg)}.`;
+    return goldCapNote(p.carga.oro_esperado_mg, p.carga.oro_maximo_mg);
   }
   if (p.tipo === "TRANSFERENCIA_ORO") return `Worth ${formatMoney(p.monto_mxn)} MXN when it was submitted.`;
   return null;
@@ -78,8 +107,8 @@ export function paymentRecipient(p: SolicitudPago): string {
   return "A client of Synthetic Capital";
 }
 
-export function personName(who: { nombre: string; email: string; empresa: boolean }): string {
-  return who.empresa ? "The company's own sign-in" : who.nombre.trim() || who.email;
+export function personName(who: { nombre: string; email: string }): string {
+  return who.nombre.trim() || who.email;
 }
 
 /** "Expires in 23 h 59 min", "Expires in 4 min", or "Expired". */

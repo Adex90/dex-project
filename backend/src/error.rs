@@ -113,6 +113,15 @@ impl AppError {
         Self::NoEncontrado(mensaje.into())
     }
 
+    /// Un pago de una empresa pedido desde la propia cuenta de la empresa (0038).
+    pub fn empresa_no_pide_pagos() -> Self {
+        Self::peticion(
+            StatusCode::FORBIDDEN,
+            "EMPRESA_NO_PIDE_PAGOS",
+            "la cuenta de la empresa no pide pagos: lo hace una persona con un papel en su tesorería, desde su propia sesión",
+        )
+    }
+
     pub fn peticion(status: StatusCode, codigo: &'static str, mensaje: impl Into<String>) -> Self {
         Self::Peticion { status, codigo, mensaje: mensaje.into() }
     }
@@ -343,6 +352,7 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             // El papel de quien actúa por la empresa no alcanza (0037).
             "ROL_EMPRESA_INSUFICIENTE" => return Some(AppError::RolEmpresaInsuficiente),
             "PAGO_EMPRESA_NO_ENCONTRADO" => return Some(AppError::no_encontrado("la solicitud de pago no existe")),
+            "EMPRESA_NO_PIDE_PAGOS" => return Some(AppError::empresa_no_pide_pagos()),
             // Decidir un pago de la empresa (0038): no con ese papel, o no lo pidió esa persona.
             "APROBADOR_NO_AUTORIZADO" | "PAGO_EMPRESA_AJENO" => {
                 return Some(AppError::peticion(

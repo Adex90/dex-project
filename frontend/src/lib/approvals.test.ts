@@ -7,7 +7,9 @@ import {
   approvalCheck,
   decisionBlock,
   formatClabe,
+  goldCeiling,
   paymentAmount,
+  paymentDesk,
   paymentRecipient,
   personName,
   reasonProblem,
@@ -22,7 +24,7 @@ const BASE = {
   monto_mxn: "1175.00",
   cuenta_vinculada: null,
   estado: "PENDIENTE",
-  creada_por: { email: "ana@example.mx", nombre: "Ana Prueba", empresa: false },
+  creada_por: { email: "ana@example.mx", nombre: "Ana Prueba" },
   creada_en: "2026-12-23T10:00:00Z",
   expira_en: "2026-12-24T10:00:00Z",
   decidida_por: null,
@@ -70,7 +72,7 @@ const GOLD_PAYMENT: SolicitudPago = {
     concepto: "RETIRO",
     referencia_numerica: 1,
     oro_esperado_mg: "427.671",
-    oro_maximo_mg: "436.225",
+    oro_maximo_mg: "429.809",
   },
 };
 const GOLD_TRANSFER: SolicitudPago = {
@@ -91,13 +93,28 @@ test("the exact amount, what it implies and who receives it", () => {
   assert.equal(amountNote(SPEI), null);
   assert.equal(paymentRecipient(SPEI), "Proveedor Externo");
   assert.equal(paymentAmount(GOLD_PAYMENT), "$1,000.00 MXN");
-  assert.match(amountNote(GOLD_PAYMENT) ?? "", /about 427\.671 mg, never more than 436\.225 mg/);
+  assert.match(amountNote(GOLD_PAYMENT) ?? "", /about 427\.671 mg, never more than 429\.809 mg \(0\.5% above\).*submitted again at the current quote/);
   assert.match(paymentRecipient(GOLD_PAYMENT), /BBVA México .*7899, in the company's name/);
   assert.equal(paymentAmount(GOLD_TRANSFER), "500.000 mg of gold");
   assert.match(amountNote(GOLD_TRANSFER) ?? "", /\$1,175\.00 MXN/);
   assert.equal(formatClabe("014180001111222239"), "014 180 00111122223 9");
-  assert.equal(personName({ email: "t@dorado.mx", nombre: "Dorado", empresa: true }), "The company's own sign-in");
-  assert.equal(personName({ email: "ana@example.mx", nombre: " ", empresa: false }), "ana@example.mx");
+  assert.equal(personName({ email: "ana@example.mx", nombre: "Ana Prueba" }), "Ana Prueba");
+  assert.equal(personName({ email: "ana@example.mx", nombre: " " }), "ana@example.mx");
+});
+
+test("the most gold a payment may sell is 0.5 % above what was shown, never a microgram more", () => {
+  assert.equal(goldCeiling("427.671"), "429.809");
+  assert.equal(goldCeiling("1000.000"), "1005.000");
+  assert.equal(goldCeiling("0.001"), "0.001");
+  assert.equal(goldCeiling("gold"), null);
+});
+
+test("only a person acting for a company submits its payments, never the company's own sign-in", () => {
+  assert.equal(paymentDesk("FISICA", false), "own");
+  assert.equal(paymentDesk("FISICA", true), "company");
+  assert.equal(paymentDesk("MORAL", true), "company");
+  assert.equal(paymentDesk("MORAL", false), "company-sign-in");
+  assert.equal(paymentDesk(undefined, false), "own");
 });
 
 test("the time left, to the minute", () => {

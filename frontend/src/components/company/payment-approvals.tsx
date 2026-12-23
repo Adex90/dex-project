@@ -15,6 +15,8 @@ import {
   PAYMENT_LABELS,
   amountNote,
   approvalCheck,
+  goldCapNote,
+  goldCeiling,
   decisionBlock,
   formatClabe,
   paymentAmount,
@@ -36,6 +38,8 @@ import { TREASURY_PATH } from "@/lib/company";
  *   rejects it with a reason; whoever submitted it can only cancel it. The
  *   buttons follow the backend's `puede_decidir` and `puede_cancelar`; the
  *   backend and the database refuse the rest whatever this page shows.
+ * - `CompanySignInNotice`: the company's own sign-in never submits a payment;
+ *   the pages that would send one say who does.
  * - `SubmittedForApproval`: what the withdrawal and gold payment drawers show
  *   instead of a receipt.
  */
@@ -76,7 +80,11 @@ function PaymentFacts({ payment, now }: { payment: SolicitudPago; now: number })
           <p className="text-lg font-semibold text-ink tabular-nums" data-testid="approval-amount">
             {paymentAmount(payment)}
           </p>
-          {note ? <p className="text-xs text-ink-2">{note}</p> : null}
+          {note ? (
+            <p className="text-xs text-ink-2" data-testid="approval-amount-note">
+              {note}
+            </p>
+          ) : null}
         </div>
         <Badge tone={TONES[payment.estado]}>{APPROVAL_STATE_LABELS[payment.estado]}</Badge>
       </div>
@@ -108,8 +116,8 @@ function PaymentFacts({ payment, now }: { payment: SolicitudPago; now: number })
       {payment.motivo ? <p className="text-xs text-ink-2">Reason: {payment.motivo}</p> : null}
       {payment.codigo_fallo ? (
         <p className="text-xs text-danger">
-          {describeError(new ApiError(422, payment.codigo_fallo, "The payment could not be made."))} Submit it again if it
-          is still needed.
+          {describeError(new ApiError(422, payment.codigo_fallo, "The payment could not be made."))}
+          {payment.codigo_fallo === "ORO_MAXIMO_EXCEDIDO" ? null : " Submit it again if it is still needed."}
         </p>
       ) : null}
     </>
@@ -331,8 +339,13 @@ export function PaymentApprovals({
       </header>
       <p className="border-b border-border px-4 py-3 text-xs text-ink-2 sm:px-5">
         Every payment out of the company&apos;s vault needs two people: one submits it and another treasury admin
-        approves it within 24 hours.
+        approves it within 24 hours. Each treasury admin gets a notification when a payment waits for them.
       </p>
+      {acting ? null : (
+        <div className="px-4 pt-4 sm:px-5">
+          <CompanySignInNotice />
+        </div>
+      )}
       {outcome ? (
         <div className="px-4 pt-4 sm:px-5" data-testid="approval-outcome">
           <Alert tone={outcome.tone}>{outcome.text}</Alert>
@@ -395,12 +408,28 @@ export function PaymentApprovals({
   );
 }
 
-/** Before submitting, in a company's drawer: what the button will do. */
-export function SecondApprovalNote() {
+/** The company's own sign-in sends no payments: who does, and from where. */
+export function CompanySignInNotice({ id }: { id?: string }) {
   return (
-    <p className="border border-border bg-surface-2 px-3 py-2.5 text-xs text-ink-2" data-testid="second-approval-note">
-      This is a company payment: nothing leaves until another treasury admin approves it.
-    </p>
+    <div id={id} data-testid="company-sign-in-notice">
+      <Alert tone="info" title="This sign-in cannot send payments">
+        You are signed in as the company itself. Someone with a treasury role submits each payment from their own sign-in,
+        with “Operate as this company” in Treasury, and another treasury admin approves it.
+      </Alert>
+    </div>
+  );
+}
+
+/** Before submitting, in a company's drawer: what the button will do and, for a payment with gold, its cap. */
+export function SecondApprovalNote({ expectedGoldMg = null }: { expectedGoldMg?: string | null }) {
+  const max = expectedGoldMg === null ? null : goldCeiling(expectedGoldMg);
+  return (
+    <div className="space-y-1.5 border border-border bg-surface-2 px-3 py-2.5 text-xs text-ink-2" data-testid="second-approval-note">
+      <p>This is a company payment: nothing leaves until another treasury admin approves it.</p>
+      {expectedGoldMg !== null && max !== null ? (
+        <p data-testid="gold-cap-note">{goldCapNote(expectedGoldMg, max)}</p>
+      ) : null}
+    </div>
   );
 }
 

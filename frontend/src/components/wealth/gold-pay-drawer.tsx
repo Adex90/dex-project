@@ -22,7 +22,7 @@ import { actingFor } from "@/lib/acting-for";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import type { SolicitudPago } from "@/lib/api/types";
-import { submittedPayment } from "@/lib/approvals";
+import { paymentDesk, submittedPayment } from "@/lib/approvals";
 import { writeToClipboard } from "@/lib/clipboard";
 import { formatMoney } from "@/lib/decimal";
 import {
@@ -370,6 +370,9 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay, n
 
             <FormMessage notice={notice} error={error} />
 
+            {needsApproval ? (
+              <SecondApprovalNote expectedGoldMg={preview && agreed ? preview.gold.mg : null} />
+            ) : null}
             <button type="submit" disabled={!ready} className={PRIMARY} data-testid="gold-pay-confirm">
               {busy
                 ? needsApproval
@@ -381,9 +384,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay, n
                     ? `Pay ${formatMoney(preview.amount)} with gold`
                     : "Pay with gold"}
             </button>
-            {needsApproval ? (
-              <SecondApprovalNote />
-            ) : (
+            {needsApproval ? null : (
               <p className="text-center text-[11px] leading-relaxed text-muted">
                 One operation: the gold is sold at the bid, the pesos are credited and the SPEI transfer leaves. If the
                 receiving bank returns it, the pesos come back to your vault.
@@ -526,8 +527,12 @@ const UNREADABLE_PREVIEW = "The payment's preview could not be read. Please try 
 const UNREADABLE_RECEIPT =
   "The payment went through, but its receipt could not be read. Check your transfers before trying again: retrying this same payment cannot send it twice.";
 
-/** The drawer, wired to the API, the step-up check and the stores: `open()` shows it. */
-export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
+/**
+ * The drawer, wired to the API, the step-up check and the stores: `open()`
+ * shows it. `companySignIn`: this is the company's own sign-in, which sends no
+ * payments (migration 0038), and it never opens.
+ */
+export function useGoldPayment(): { open: () => void; drawer: ReactNode; companySignIn: boolean } {
   const router = useRouter();
   const guard = useStepUp();
   const { token, client, refresh } = useDashboard();
@@ -617,10 +622,13 @@ export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
   }, [opened, token]);
 
   const [open, setOpen] = useState(false);
+  const desk = paymentDesk(client?.tipo_persona, actingFor(personId) !== null);
+  const companySignIn = desk === "company-sign-in";
   const show = useCallback(() => {
+    if (companySignIn) return;
     setOpen(true);
     setOpened((n) => n + 1);
-  }, []);
+  }, [companySignIn]);
 
   const drawer = (
     <GoldPayDrawer
@@ -634,8 +642,8 @@ export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
       loadQuote={loadQuote}
       loadPreview={loadPreview}
       onPay={pay}
-      needsApproval={client?.tipo_persona === "MORAL" || actingFor(personId) !== null}
+      needsApproval={desk === "company"}
     />
   );
-  return { open: show, drawer };
+  return { open: show, drawer, companySignIn };
 }

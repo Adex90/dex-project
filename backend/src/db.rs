@@ -172,21 +172,30 @@ pub struct Aprobacion {
 }
 
 tokio::task_local! {
-    /// El alcance de [`Actuacion`]: lo abre la capa de la ruta alrededor del
-    /// handler. `None`: quien pidió el pago que se ejecuta es la propia empresa.
-    pub static ACTUACION: Option<Actuacion>;
+    /// El alcance de [`Actuacion`]: lo abre la capa de la ruta alrededor del handler.
+    pub static ACTUACION: Actuacion;
     /// El alcance de [`Salida`]: lo abren las rutas que sacan dinero.
     pub static SALIDA: Salida;
 }
 
 /// La actuación en curso en esta tarea, si la hay.
 pub fn actuacion() -> Option<Actuacion> {
-    ACTUACION.try_with(|a| *a).ok().flatten()
+    ACTUACION.try_with(|a| *a).ok()
 }
 
 /// Corre `futuro` como una salida pedida desde la sesión `sesion_id`.
 pub async fn con_sesion<F: Future>(sesion_id: Uuid, futuro: F) -> F::Output {
     SALIDA.scope(Salida { sesion_id, aprobacion: None }, futuro).await
+}
+
+/// La sesión que pide la salida en curso (riesgo 36). La exige cada función que
+/// saca dinero u oro de una bóveda, antes de tocar nada: la columna `sesion_id`
+/// admite NULL solo por las filas anteriores a 0038. Sin ella, 401.
+pub fn exigir_sesion_de_salida() -> Result<Uuid, AppError> {
+    SALIDA.try_with(|s| s.sesion_id).ok().filter(|id| !id.is_nil()).ok_or_else(|| {
+        tracing::error!("se pidió una salida sin la sesión autenticada que la ordena");
+        AppError::NoAutenticado
+    })
 }
 
 /// Transacción READ COMMITTED de lectura/escritura con el rol indicado.

@@ -185,7 +185,7 @@ async fn escenario(pool: &PgPool) -> Escenario {
     evento_spei(pool, &cfg, retiro, outbound::Evento::Liquidada { fecha_operacion: Some(Utc::now().date_naive()) })
         .await;
     // Un pago a un tercero que el banco receptor regresa (con una causa que no debe salir).
-    let pago = outbound::solicitar(
+    let pago = solicitar_spei(
         pool,
         &cfg.pld,
         &cfg.spei,
@@ -214,7 +214,7 @@ async fn escenario(pool: &PgPool) -> Escenario {
     evento_spei(pool, &cfg, pago, outbound::Evento::Devuelta { causa: 1, motivo: "cuenta inexistente".into() }).await;
 
     // Una transferencia a Beto.
-    ledger::transferir(
+    transferir_mxn(
         pool,
         &cfg.pld,
         &ledger::Transferencia {
@@ -543,7 +543,7 @@ async fn un_cliente_congelado_ve_su_actividad_como_cualquiera(pool: PgPool) {
     congelar_por_estructuracion(&pool, &cfg, ana.cuenta_ifpe.id).await;
     assert!(congelamiento_activo(&pool, ana.cliente.id).await.is_some());
     // Beto le transfiere: la entrada se retiene sin que nadie lo note.
-    ledger::transferir(
+    transferir_mxn(
         &pool,
         &cfg.pld,
         &ledger::Transferencia {

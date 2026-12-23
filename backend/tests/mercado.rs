@@ -420,7 +420,7 @@ async fn la_misma_clave_devuelve_el_mismo_recibo(pool: PgPool) {
     }
     // Una clave ya usada en otra operación del ledger (una transferencia): 409.
     let beto = cliente(&pool, &cfg, "Beto").await;
-    synthetic_capital::ledger::transferir(
+    transferir_mxn(
         &pool,
         &cfg.pld,
         &synthetic_capital::ledger::Transferencia {

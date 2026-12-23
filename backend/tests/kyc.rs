@@ -222,7 +222,7 @@ async fn sin_kyc_no_entra_ni_sale_dinero(pool: PgPool) {
     assert_eq!(e.codigo(), "KYC_NO_VERIFICADO");
 
     // Transferencia interna hacia un cliente sin KYC.
-    let e = ledger::transferir(
+    let e = transferir_mxn(
         &pool,
         &cfg.pld,
         &ledger::Transferencia {
@@ -288,7 +288,7 @@ async fn revocar_el_kyc_bloquea_al_instante(pool: PgPool) {
     .await
     .unwrap_err();
     assert_eq!(e.codigo(), "KYC_NO_VERIFICADO");
-    let e = ledger::transferir(
+    let e = transferir_mxn(
         &pool,
         &cfg.pld,
         &ledger::Transferencia {

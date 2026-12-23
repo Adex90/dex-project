@@ -7,6 +7,10 @@
 //! pendiente, con una copia inmutable de lo que se paga ([`Pago`]). Una persona
 //! física paga como antes.
 //!
+//! Lo pide una persona con un papel, desde su propia sesión. La cuenta de la
+//! empresa no pide pagos ([`es_de_empresa`]): no dice qué persona la usa, y
+//! quien tuviera su contraseña y además aprobara haría solo las dos partes.
+//!
 //! [`aprobar`] lo ejecuta en una sola transacción:
 //!
 //! - lo aprueba **otra** persona con papel ADMIN_TESORERIA, desde su sesión con
@@ -24,6 +28,10 @@
 //!
 //! Un pago con oro guarda los pesos, el destino y el oro máximo ([`oro_maximo`]):
 //! se vende al precio del momento de la aprobación.
+//!
+//! La base de datos avisa a quienes pueden aprobarlo cuando se pide, y a quien
+//! lo pidió cuando se resuelve (`kyc.avisos_pago_empresa`, el centro de
+//! notificaciones): sin correo de por medio.
 
 use chrono::{DateTime, Utc};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -54,8 +62,10 @@ use crate::{
 };
 
 /// Cuánto más oro del que se vio al pedirlo puede vender un pago, por si el
-/// precio baja antes de la aprobación: 2 %.
-const MARGEN_ORO_PB: i64 = 200;
+/// precio baja antes de la aprobación: 0.5 %. Con más no se paga y se pide otra
+/// vez a la cotización del momento. La base de datos lo repite
+/// (`ck_pago_empresa_oro_maximo`) y la pantalla lo dice (`GOLD_MARGIN_BPS`).
+pub const MARGEN_ORO_PB: i64 = 50;
 
 /// Lo que se paga: la copia que se guarda y lo único que se ejecuta. Los
 /// importes van como texto, exactos.
@@ -123,13 +133,13 @@ pub enum Pedido {
 }
 
 /// Lo más que puede vender un pago con oro: lo que se vio y [`MARGEN_ORO_PB`]
-/// más, al µg hacia arriba.
+/// más, al µg hacia abajo: nunca pasa del margen.
 pub fn oro_maximo(esperado_mg: Decimal) -> Decimal {
-    (esperado_mg * Decimal::new(10_000 + MARGEN_ORO_PB, 4))
-        .round_dp_with_strategy(3, RoundingStrategy::ToPositiveInfinity)
+    (esperado_mg * Decimal::new(10_000 + MARGEN_ORO_PB, 4)).round_dp_with_strategy(3, RoundingStrategy::ToZero)
 }
 
-/// ¿El dinero es de una persona moral? (Quien actúa siempre actúa por una.)
+/// ¿El dinero es de una persona moral? Quien actúa siempre actúa por una; la
+/// propia cuenta de la empresa no saca dinero: 403 `EMPRESA_NO_PIDE_PAGOS`.
 pub async fn es_de_empresa(pool: &PgPool, u: &Usuario) -> AppResult<bool> {
     if u.actuando.is_some() {
         return Ok(true);
@@ -140,7 +150,10 @@ pub async fn es_de_empresa(pool: &PgPool, u: &Usuario) -> AppResult<bool> {
         .fetch_one(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(moral)
+    if moral {
+        return Err(AppError::empresa_no_pide_pagos());
+    }
+    Ok(false)
 }
 
 // -----------------------------------------------------------------------------
@@ -412,12 +425,11 @@ pub enum EstadoPago {
     Fallida,
 }
 
-/// Quien pidió o decidió un pago. `empresa`: la propia sesión de la empresa.
+/// La persona que pidió o decidió un pago.
 #[derive(Debug, Clone, Serialize)]
 pub struct Quien {
     pub email: String,
     pub nombre: String,
-    pub empresa: bool,
 }
 
 /// Una solicitud de pago, para la empresa y quien actúa por ella.
@@ -504,18 +516,12 @@ fn vista(f: Fila, u: &Usuario, vinculadas: &[CuentaVinculada]) -> VistaPago {
         huella: f.huella,
         monto_mxn: f.monto_mxn,
         estado: f.estado,
-        creada_por: Quien {
-            email: f.creada_por_email,
-            nombre: f.creada_por_nombre,
-            empresa: f.creada_por == u.cliente_id,
-        },
+        creada_por: Quien { email: f.creada_por_email, nombre: f.creada_por_nombre },
         creada_en: f.creada_en,
         expira_en: f.expira_en,
-        decidida_por: f.decidida_por_email.map(|email| Quien {
-            email,
-            nombre: f.decidida_por_nombre.unwrap_or_default(),
-            empresa: false,
-        }),
+        decidida_por: f
+            .decidida_por_email
+            .map(|email| Quien { email, nombre: f.decidida_por_nombre.unwrap_or_default() }),
         cerrada_en: f.cerrada_en,
         motivo: f.motivo,
         codigo_fallo: f.codigo_fallo,
@@ -648,8 +654,8 @@ pub async fn aprobar(e: &AppState, u: &Usuario, id: Uuid, huella: &str) -> AppRe
         crate::routes::exigir_spei(e)?;
     }
     let maker = creada_por(&e.pool, id).await?;
-    // A nombre de quien lo pidió: su papel y sus límites. La propia empresa no lleva persona.
-    let actuacion = (maker != u.cliente_id).then_some(db::Actuacion { persona_id: maker, solo_lectura: false });
+    // A nombre de quien lo pidió: su papel y sus límites.
+    let actuacion = db::Actuacion { persona_id: maker, solo_lectura: false };
     let salida =
         db::Salida { sesion_id: u.sesion_id, aprobacion: Some(db::Aprobacion { solicitud_id: id, aprobador_id }) };
     let pago = previa.pago.clone();
@@ -781,7 +787,7 @@ async fn ejecutar(e: &AppState, empresa_id: Uuid, id: Uuid, pago: Pago) -> AppRe
                 return Err(AppError::negocio(
                     "ORO_MAXIMO_EXCEDIDO",
                     format!(
-                        "al precio de ahora el pago vendería {} mg de oro y se aprobaron hasta {oro_maximo_mg}",
+                        "al precio de ahora el pago vendería {} mg de oro, más de los {oro_maximo_mg} que se aprobaron: pídelo otra vez",
                         oro::mg_api(importes.mg)
                     ),
                 ));
@@ -879,11 +885,11 @@ mod pruebas {
     use super::*;
 
     #[test]
-    fn el_oro_maximo_redondea_hacia_arriba() {
+    fn el_oro_maximo_nunca_pasa_del_margen() {
         let d = |s: &str| s.parse::<Decimal>().unwrap();
-        assert_eq!(oro_maximo(d("1000.000")), d("1020.000"));
-        assert_eq!(oro_maximo(d("0.001")), d("0.002"));
-        assert_eq!(oro_maximo(d("425.532")), d("434.043"));
+        assert_eq!(oro_maximo(d("1000.000")), d("1005.000"));
+        assert_eq!(oro_maximo(d("0.001")), d("0.001"));
+        assert_eq!(oro_maximo(d("425.532")), d("427.659"));
     }
 
     #[test]

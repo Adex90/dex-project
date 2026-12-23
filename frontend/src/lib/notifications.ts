@@ -17,6 +17,7 @@
  * Pure functions with relative `.ts` imports, so `node --test` runs them.
  */
 
+import { TREASURY_PATH } from "./company.ts";
 import { formatAmount } from "./decimal.ts";
 import { INVESTOR_PROFILE_PATH } from "./investor-profile.ts";
 import { isOneOf, isPositive, isRecord, isText } from "./vault.ts";
@@ -64,6 +65,11 @@ const KIND_CATEGORY: Readonly<Record<NotificationKind, NotificationGroup>> = {
   CLARIFICATION_IN_REVIEW: "TRANSFERS",
   CLARIFICATION_RESOLVED: "TRANSFERS",
   CLARIFICATION_REJECTED: "TRANSFERS",
+  PAYMENT_NEEDS_APPROVAL: "TRANSFERS",
+  COMPANY_PAYMENT_APPROVED: "TRANSFERS",
+  COMPANY_PAYMENT_REJECTED: "TRANSFERS",
+  COMPANY_PAYMENT_EXPIRED: "TRANSFERS",
+  COMPANY_PAYMENT_FAILED: "TRANSFERS",
   NEW_DEVICE_SIGN_IN: "SECURITY",
   PASSWORD_CHANGED: "SECURITY",
   PASSWORD_RESET: "SECURITY",
@@ -81,6 +87,15 @@ const KIND_CATEGORY: Readonly<Record<NotificationKind, NotificationGroup>> = {
   W8BEN_CERTIFIED: "SECURITY",
   INVESTOR_PROFILE_UPDATED: "SECURITY",
 };
+
+/** A company's payment (migration 0038): read, and decided, in Treasury. */
+const COMPANY_PAYMENTS: ReadonlySet<NotificationKind> = new Set([
+  "PAYMENT_NEEDS_APPROVAL",
+  "COMPANY_PAYMENT_APPROVED",
+  "COMPANY_PAYMENT_REJECTED",
+  "COMPANY_PAYMENT_EXPIRED",
+  "COMPANY_PAYMENT_FAILED",
+]);
 
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1_000_000;
@@ -137,6 +152,7 @@ export function parseNotification(value: unknown): Notification | null {
   if (kind === "PRICE_TARGET_REACHED" && (price === undefined || target_price === undefined)) return null;
   if (kind === "SAVINGS_PLAN_PURCHASE" && (quantity === undefined || price === undefined)) return null;
   if ((kind === "SAVINGS_PLAN_SKIPPED") !== (reason !== undefined)) return null;
+  if (COMPANY_PAYMENTS.has(kind) && (amount === undefined || name === undefined)) return null;
 
   return {
     id,
@@ -296,6 +312,17 @@ export function notificationTitle(n: Notification): string {
       return `Clarification #${n.count ?? 0} resolved`;
     case "CLARIFICATION_REJECTED":
       return `Clarification #${n.count ?? 0} closed`;
+    // A fact, not a task: it may already be decided when this is read.
+    case "PAYMENT_NEEDS_APPROVAL":
+      return "A payment was submitted for your approval";
+    case "COMPANY_PAYMENT_APPROVED":
+      return "Your payment was approved and sent";
+    case "COMPANY_PAYMENT_REJECTED":
+      return "Your payment was rejected";
+    case "COMPANY_PAYMENT_EXPIRED":
+      return "Your payment expired without approval";
+    case "COMPANY_PAYMENT_FAILED":
+      return "Your payment could not be made";
     case "NEW_DEVICE_SIGN_IN":
       return "New sign-in to your account";
     case "PASSWORD_CHANGED":
@@ -359,6 +386,13 @@ export function notificationDetail(n: Notification): string {
     case "CLARIFICATION_RESOLVED":
     case "CLARIFICATION_REJECTED":
       return "Open it to read the answer.";
+    case "PAYMENT_NEEDS_APPROVAL":
+    case "COMPANY_PAYMENT_APPROVED":
+      return `${money(n.amount)} · ${n.name ?? ""}`;
+    case "COMPANY_PAYMENT_REJECTED":
+    case "COMPANY_PAYMENT_EXPIRED":
+    case "COMPANY_PAYMENT_FAILED":
+      return `${money(n.amount)} · ${n.name ?? ""} · nothing was paid`;
     case "NEW_DEVICE_SIGN_IN":
     case "PASSWORD_CHANGED":
     case "PASSWORD_RESET":
@@ -401,6 +435,7 @@ export function notificationLink(n: Notification): { href: string; label: string
       }
       return { href: "/dashboard/orders", label: "View orders" };
     case "TRANSFERS":
+      if (COMPANY_PAYMENTS.has(n.kind)) return { href: TREASURY_PATH, label: "Open Treasury" };
       return {
         href:
           n.reference_id === undefined

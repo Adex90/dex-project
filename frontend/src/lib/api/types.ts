@@ -917,11 +917,10 @@ type Pago =
   | { tipo: "TRANSFERENCIA_MXN"; carga: { clabe: string; monto: string; concepto: string | null } }
   | { tipo: "TRANSFERENCIA_ORO"; carga: { clabe: string; oro_mg: string; concepto: string | null } };
 
-/** Who submitted or decided it; `empresa`: the company's own sign-in. */
+/** The person who submitted or decided it. */
 export interface QuienPago {
   email: string;
   nombre: string;
-  empresa: boolean;
 }
 
 /** GET /empresa/aprobaciones: a company's payment that waits, or waited, for a second person. */

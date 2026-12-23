@@ -289,13 +289,16 @@ const MESSAGES: Record<string, string> = {
   // Four eyes on a company's payments (migration 0038).
   SIN_SEGUNDO_APROBADOR:
     "This payment needs a second person. The company has to give the treasury admin role to someone else first.",
+  EMPRESA_NO_PIDE_PAGOS:
+    "The company's own sign-in cannot send payments. Someone with a treasury role submits them from their own sign-in.",
   CUATRO_OJOS: "You submitted this payment, so someone else has to approve or reject it.",
   APROBADOR_NO_AUTORIZADO: "Only another treasury admin, from their own sign-in, can approve or reject this payment.",
   PAGO_EMPRESA_AJENO: "Only whoever submitted this payment can cancel it.",
   PAGO_EMPRESA_NO_PENDIENTE: "This payment was already decided. The list shows how it ended.",
   PAGO_EMPRESA_VENCIDO: "This payment expired after 24 hours. Submit it again if it is still needed.",
   PAGO_EMPRESA_DISTINTO: "What is on your screen is not the payment that was submitted. Reload and review it again.",
-  ORO_MAXIMO_EXCEDIDO: "Gold's price fell and this payment would sell more gold than was approved, so it was not made.",
+  ORO_MAXIMO_EXCEDIDO:
+    "Gold's price moved: this payment would sell over 0.5% more gold than when it was submitted, so nothing was paid. Submit it again at the current quote.",
   EMPRESA_SIN_EXPEDIENTE: "File the company's record first; then register its beneficial owners.",
   BENEFICIARIO_CONTROLADOR_DUPLICADO:
     "That person is already registered as a current beneficial owner (same CURP or ID document).",

@@ -292,6 +292,51 @@ pub async fn vencer_ordenes(pool: &PgPool) {
 }
 
 /// Retiro (SPEI saliente a cuenta propia).
+/// Una sesión del cliente con su verificación reforzada recién hecha (la fila
+/// que abre un inicio de sesión). Si no puede tenerla (no existe), un id que no
+/// es de nadie: la salida se rechaza antes por lo que se prueba.
+pub async fn sesion_verificada(pool: &PgPool, cliente_id: Uuid) -> Uuid {
+    let id = Uuid::new_v4();
+    let abierta = sqlx::query(
+        "INSERT INTO kyc.sesiones (id, cliente_id, expira_en, mfa, dispositivo, ip) \
+         VALUES ($1, $2, now() + interval '60 minutes', FALSE, 'Pruebas', '203.0.113.200')",
+    )
+    .bind(id)
+    .bind(cliente_id)
+    .execute(pool)
+    .await;
+    if abierta.is_ok() {
+        sqlx::query("UPDATE kyc.sesiones SET step_up_valido_hasta = now() WHERE id = $1")
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    id
+}
+
+// Cada salida exige la sesión que la ordena (riesgo 36, 0038): estas la piden
+// como las rutas, desde una sesión verificada del cliente. Las rutas y lo que
+// pasa sin sesión se prueban en tests/empresa.rs.
+
+pub async fn solicitar_spei(
+    pool: &PgPool,
+    pld: &synthetic_capital::config::ConfigAml,
+    spei: &synthetic_capital::config::ConfigSpei,
+    s: &outbound::SolicitudSpei,
+) -> AppResult<outbound::ResultadoOrden> {
+    db::con_sesion(sesion_verificada(pool, s.cliente_id).await, outbound::solicitar(pool, pld, spei, s)).await
+}
+
+pub async fn transferir_mxn(
+    pool: &PgPool,
+    pld: &synthetic_capital::config::ConfigAml,
+    t: &synthetic_capital::ledger::Transferencia,
+) -> AppResult<Movimiento> {
+    let sesion = sesion_verificada(pool, t.cliente_origen_id).await;
+    db::con_sesion(sesion, synthetic_capital::ledger::transferir(pool, pld, t)).await
+}
+
 /// Retiro a cuenta propia (SPEI sin beneficiario) a `clabe_destino`, que
 /// antes se vincula a nombre del cliente ([`vincular`]): un retiro a cuenta
 /// propia solo va a una cuenta vinculada (migración 0016). Las pruebas de la
@@ -306,7 +351,7 @@ pub async fn retirar(
     clave_idempotencia: &str,
 ) -> AppResult<outbound::ResultadoOrden> {
     vincular(pool, cliente_id, clabe_destino).await;
-    outbound::solicitar(
+    solicitar_spei(
         pool,
         &cfg.pld,
         &cfg.spei,

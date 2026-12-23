@@ -170,7 +170,7 @@ impl Banco {
     }
 
     async fn enviar_spei(&self, r: &Registro, clabe_destino: &str, monto: &str) -> SpeiOutbound {
-        outbound::solicitar(
+        solicitar_spei(
             &self.pool,
             &self.cfg.pld,
             &self.cfg.spei,
@@ -514,9 +514,7 @@ async fn validaciones_de_la_transferencia(pool: PgPool) {
             clave_idempotencia: clave(),
             cuenta_vinculada_id: None,
         };
-        async move {
-            outbound::solicitar(&pool, &cfg.pld, &cfg.spei, &s).await.map(|_| ()).map_err(|e| e.codigo().to_string())
-        }
+        async move { solicitar_spei(&pool, &cfg.pld, &cfg.spei, &s).await.map(|_| ()).map_err(|e| e.codigo().to_string()) }
     };
     assert_eq!(intentar(EXTERNA_A, "400.01").await.unwrap_err(), "SALDO_INSUFICIENTE");
     assert_eq!(intentar("012180001234567890", "10").await.unwrap_err(), "VALIDACION", "dígito verificador");
@@ -936,7 +934,7 @@ async fn dia_de_trafico_interbancario_intenso(pool: PgPool) {
                             clave_idempotencia: clave(),
                             cuenta_vinculada_id: None,
                         };
-                        match outbound::solicitar(&b.pool, &b.cfg.pld, &b.cfg.spei, &s).await {
+                        match solicitar_spei(&b.pool, &b.cfg.pld, &b.cfg.spei, &s).await {
                             Ok(_) => {}
                             Err(e) => assert_eq!(e.codigo(), "SALDO_INSUFICIENTE", "{e:?}"),
                         }
@@ -952,7 +950,7 @@ async fn dia_de_trafico_interbancario_intenso(pool: PgPool) {
                                 concepto: None,
                                 clave_idempotencia: clave(),
                             };
-                            if let Err(e) = synthetic_capital::ledger::transferir(&b.pool, &b.cfg.pld, &t).await {
+                            if let Err(e) = transferir_mxn(&b.pool, &b.cfg.pld, &t).await {
                                 assert_eq!(e.codigo(), "SALDO_INSUFICIENTE", "{e:?}");
                             }
                         }

@@ -18,7 +18,7 @@ import { useLinkedAccounts } from "@/hooks/use-linked-accounts";
 import { actingFor } from "@/lib/acting-for";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
-import { submittedPayment } from "@/lib/approvals";
+import { paymentDesk, submittedPayment } from "@/lib/approvals";
 import { MODULOS_PROTOTIPO, SHOW_MOCK_PRODUCTS } from "@/lib/config";
 import { accountLabel, legalName } from "@/lib/linked-accounts";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
@@ -69,6 +69,8 @@ export default function AccountPage() {
   const linkedStatus = useLinkedAccountsStore((s) => s.status);
   const linkedError = useLinkedAccountsStore((s) => s.error);
   const personId = useAuthStore((s) => s.clientId);
+  const desk = paymentDesk(client?.tipo_persona, actingFor(personId) !== null);
+  const companySignIn = desk === "company-sign-in";
   const holderName = client ? legalName(client) : null;
   const [withdrawing, setWithdrawing] = useState(false);
   const fx = useFxConverter();
@@ -124,6 +126,7 @@ export default function AccountPage() {
               className="min-w-0 xl:col-span-2"
               onWithdraw={() => setWithdrawing(true)}
               withdrawLocked={kycLocked}
+              companySignIn={companySignIn}
             />
             {/* self-start: as tall as its content, not stretched beside the two sections it spans. */}
             <CardManagement className="min-w-0 xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:self-start" />
@@ -133,6 +136,7 @@ export default function AccountPage() {
             className="min-w-0 xl:col-start-3 xl:row-start-1 xl:self-start"
             onWithdraw={() => setWithdrawing(true)}
             locked={kycLocked}
+            companySignIn={companySignIn}
           />
         )}
         {MODULOS_PROTOTIPO ? (
@@ -170,7 +174,7 @@ export default function AccountPage() {
         />
       </div>
       <WithdrawalDrawer
-        open={withdrawing && cash !== null}
+        open={withdrawing && cash !== null && !companySignIn}
         onClose={() => setWithdrawing(false)}
         cash={cash ?? "0"}
         held={held}
@@ -181,7 +185,7 @@ export default function AccountPage() {
         onLink={linkAccount}
         holderName={holderName}
         onConfirm={withdraw}
-        needsApproval={client?.tipo_persona === "MORAL" || actingFor(personId) !== null}
+        needsApproval={desk === "company"}
       />
       {MODULOS_PROTOTIPO ? fx.drawer : null}
     </div>

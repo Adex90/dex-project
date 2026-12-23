@@ -35,7 +35,7 @@ async fn escenario(pool: &PgPool) -> Escenario {
         concepto: Some("renta".into()),
         clave_idempotencia: clave(),
     };
-    ledger::transferir(pool, &cfg.pld, &t).await.unwrap();
+    transferir_mxn(pool, &cfg.pld, &t).await.unwrap();
     Escenario { ana: ana.cliente.id, beto: beto.cliente.id, carla: carla.cliente.id, cuenta_beto: beto.cuenta_ifpe.id }
 }
 

@@ -18,7 +18,8 @@ import { useAuthStore } from "@/store/auth";
 /*
  * Treasury (migrations 0036 and 0037), GET /empresa/usuarios:
  *
- * - a company's session: its payments that wait for a second person
+ * - a company's session, which neither submits nor approves payments: its
+ *   payments that wait for a second person
  *   (`PaymentApprovals`, migration 0038), the people it authorizes in its treasury, each with
  *   their role's badge and a payments operator's limits (`TreasuryUsers`), its
  *   beneficial owners (`BeneficialOwners`) and the log of what each person did

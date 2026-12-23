@@ -29,7 +29,7 @@ async fn deposito_transferencia_y_retiro(pool: PgPool) {
     assert_eq!(dep.transaccion.secuencia, 1);
     assert_eq!(dep.transaccion.hash_anterior, hash::GENESIS);
 
-    let t = ledger::transferir(
+    let t = transferir_mxn(
         &pool,
         &cfg.pld,
         &ledger::Transferencia {
@@ -58,7 +58,7 @@ async fn sobregiro_rechazado_sin_efectos(pool: PgPool) {
     let beto = cliente(&pool, &cfg, "Beto").await;
     depositar(&pool, &cfg, ana.cuenta_ifpe.id, "100").await;
 
-    let err = ledger::transferir(
+    let err = transferir_mxn(
         &pool,
         &cfg.pld,
         &ledger::Transferencia {
@@ -96,7 +96,7 @@ async fn validaciones_de_entrada(pool: PgPool) {
         };
         let pool = pool.clone();
         let pld = cfg.pld.clone();
-        async move { ledger::transferir(&pool, &pld, &t).await }
+        async move { transferir_mxn(&pool, &pld, &t).await }
     };
     assert!(matches!(transferir(&ana.cuenta_ifpe.clabe, "1").await, Err(AppError::Validacion(_))), "a sí mismo");
     assert!(matches!(transferir("646180157000000018", "1").await, Err(AppError::Validacion(_))), "CLABE inválida");
@@ -119,8 +119,8 @@ async fn idempotencia(pool: PgPool) {
         concepto: None,
         clave_idempotencia: "cli:ana:op-1".into(),
     };
-    let primera = ledger::transferir(&pool, &cfg.pld, &t).await.unwrap();
-    let segunda = ledger::transferir(&pool, &cfg.pld, &t).await.unwrap();
+    let primera = transferir_mxn(&pool, &cfg.pld, &t).await.unwrap();
+    let segunda = transferir_mxn(&pool, &cfg.pld, &t).await.unwrap();
     assert!(!primera.idempotente);
     assert!(segunda.idempotente);
     assert_eq!(primera.transaccion.id, segunda.transaccion.id);
@@ -129,7 +129,7 @@ async fn idempotencia(pool: PgPool) {
     // Misma clave, operación distinta: conflicto, sin efectos.
     let mut otra = t.clone();
     otra.monto = d("200");
-    let err = ledger::transferir(&pool, &cfg.pld, &otra).await.unwrap_err();
+    let err = transferir_mxn(&pool, &cfg.pld, &otra).await.unwrap_err();
     assert_eq!(err.codigo(), "CLAVE_IDEMPOTENCIA_REUTILIZADA");
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("900"));
     verificar_invariantes(&pool).await;
@@ -154,7 +154,7 @@ async fn concurrencia_no_permite_gastar_dos_veces(pool: PgPool) {
             concepto: None,
             clave_idempotencia: clave(),
         };
-        tareas.push(tokio::spawn(async move { ledger::transferir(&pool, &cfg.pld, &t).await }));
+        tareas.push(tokio::spawn(async move { transferir_mxn(&pool, &cfg.pld, &t).await }));
     }
     let mut exitos = 0;
     for t in tareas {
@@ -192,7 +192,7 @@ async fn concurrencia_cruzada_sin_deadlocks(pool: PgPool) {
         // Depósitos intercalados también compiten por la reserva y estado_reserva.
         let deposito_cuenta = destino.cuenta_ifpe.id;
         tareas.push(tokio::spawn(async move {
-            ledger::transferir(&pool, &cfg.pld, &t).await?;
+            transferir_mxn(&pool, &cfg.pld, &t).await?;
             let mut tx = synthetic_capital::db::begin_lectura(&pool, synthetic_capital::db::Rol::Ifpe).await?;
             let clabe: String = sqlx::query_scalar("SELECT clabe FROM ifpe.cuentas WHERE id = $1")
                 .bind(deposito_cuenta)

@@ -167,7 +167,7 @@ pub async fn capa(State(e): State<AppState>, req: Request, next: Next) -> Result
     };
     partes.extensions.insert(usuario);
     let alcance = db::Actuacion { persona_id: persona.cliente_id, solo_lectura: pedido == Permiso::Lectura };
-    Ok(db::ACTUACION.scope(Some(alcance), next.run(Request::from_parts(partes, cuerpo))).await)
+    Ok(db::ACTUACION.scope(alcance, next.run(Request::from_parts(partes, cuerpo))).await)
 }
 
 #[cfg(test)]
