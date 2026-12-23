@@ -8,8 +8,8 @@
 //! | POST | `/kyc/webhook` | proveedor biométrico (firma HMAC `X-Kyc-Firma`) |
 //! | GET  | `/kyc/beneficiarios` | cliente: designación vigente, historial y cadena comprobada |
 //! | POST | `/kyc/beneficiarios` | cliente verificado, con verificación reforzada (0022): guarda una versión nueva, completa (0020) |
-//! | GET  | `/kyc/investor-profile` | cliente: perfil de inversionista vigente, historial, cadena comprobada y guía por clase de activo (0029) |
-//! | POST | `/kyc/investor-profile` | cliente verificado: responde el cuestionario; 201 con una versión nueva, 200 si son las mismas respuestas |
+//! | GET  | `/kyc/investor-profile` | solo con `MODULOS_PROTOTIPO`; cliente: perfil de inversionista vigente, historial, cadena comprobada y guía por clase de activo (0029) |
+//! | POST | `/kyc/investor-profile` | solo con `MODULOS_PROTOTIPO`; cliente verificado: responde el cuestionario; 201 con una versión nueva, 200 si son las mismas respuestas |
 //! | GET  | `/kyc/empresa` | persona moral: el expediente de su empresa (0036), su estado y su representante legal |
 //! | POST | `/kyc/empresa` | persona moral: captura (201) o corrige (200) el expediente; vuelve a la fila de revisión de la mesa de KYC |
 //! | GET  | `/kyc/empresa/beneficiarios-controladores` | persona moral (o quien actúa por ella, 0037): sus beneficiarios controladores, vigentes y dados de baja |
@@ -60,22 +60,26 @@ const MAX_CUERPO_VERIFICACION: usize = 12 * 1024 * 1024;
 /// sus imágenes decodificadas). Las demás esperan sin leer su cuerpo.
 const VERIFICACIONES_SIMULTANEAS: usize = 8;
 
-pub fn rutas(limites: &Limitadores) -> Router<AppState> {
+/// Con `prototipo` (`MODULOS_PROTOTIPO`), además el perfil de inversionista.
+pub fn rutas(limites: &Limitadores, prototipo: bool) -> Router<AppState> {
     let verificar = Router::new().route(
         "/kyc/verificar",
         post(verificar)
             .layer::<_, Infallible>(DefaultBodyLimit::max(MAX_CUERPO_VERIFICACION))
             .layer::<_, Infallible>(ConcurrencyLimitLayer::new(VERIFICACIONES_SIMULTANEAS)),
     );
-    Router::new()
+    let rutas = Router::new()
         .route("/kyc/expediente", get(ver_expediente))
         .route("/kyc/perfil", post(guardar_perfil))
         .route("/kyc/beneficiarios", get(ver_beneficiarios).post(designar_beneficiarios))
-        .route("/kyc/investor-profile", get(ver_perfil_inversionista).post(responder_perfil_inversionista))
         .route("/kyc/empresa", get(ver_empresa).post(guardar_empresa))
         .route("/kyc/empresa/beneficiarios-controladores", get(ver_controladores).post(registrar_controlador))
         .route("/kyc/empresa/beneficiarios-controladores/{id}/baja", post(baja_controlador))
-        .merge(limites::aplicar(verificar, &limites.kyc))
+        .merge(limites::aplicar(verificar, &limites.kyc));
+    if !prototipo {
+        return rutas;
+    }
+    rutas.route("/kyc/investor-profile", get(ver_perfil_inversionista).post(responder_perfil_inversionista))
 }
 
 /// Resultados del proveedor biométrico: su propio límite por IP, fuera del

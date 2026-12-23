@@ -33,7 +33,7 @@ backend_egress_cidrs = [
 # enable_email_provider = true
 # enable_price_oracle   = true
 
-# Provider webhook source addresses (WAF allowlists). Empty = no allowlist.
+# Provider webhook source addresses (WAF allowlists). Empty = every webhook is refused.
 spei_webhook_allowed_cidrs = ["203.0.113.0/24"]
 kyc_webhook_allowed_cidrs  = ["198.51.100.0/24"]
 

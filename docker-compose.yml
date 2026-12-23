@@ -189,6 +189,8 @@ services:
       DB_MAX_CONEXIONES: ${DB_MAX_CONEXIONES:-20}
       JWT_TTL_MINUTOS: ${JWT_TTL_MINUTOS:-60}
       JWT_TTL_PERSONAL_MINUTOS: ${JWT_TTL_PERSONAL_MINUTOS:-30}
+      # Modules outside Route A (DEPLOYMENT.md, Appendix A); off unless the env file says true.
+      MODULOS_PROTOTIPO: ${MODULOS_PROTOTIPO:-false}
       SPEI_PREFIJO_RASTREO: ${SPEI_PREFIJO_RASTREO:-SC}
       SPEI_BANCO_NOMBRE: ${SPEI_BANCO_NOMBRE:-STP}
       SPEI_DESPACHO_INTERVALO_MS: ${SPEI_DESPACHO_INTERVALO_MS:-1000}
@@ -272,6 +274,8 @@ services:
         # Inlined into the browser bundle at build time: one image per public origin.
         NEXT_PUBLIC_API_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST}
         NEXT_PUBLIC_COMPLIANCE_EMAIL: ${NEXT_PUBLIC_COMPLIANCE_EMAIL:-}
+        # The frontend's half of MODULOS_PROTOTIPO, inlined at build time.
+        NEXT_PUBLIC_MODULOS_PROTOTIPO: ${NEXT_PUBLIC_MODULOS_PROTOTIPO:-false}
         REVISION: ${REVISION:-unknown}
     user: "65532:65532"
     init: true

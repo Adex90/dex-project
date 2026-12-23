@@ -46,8 +46,8 @@ pub struct Config {
     /// verificado). Nunca en producción.
     pub modo_demo: bool,
     /// `MODULOS_PROTOTIPO` (apagado por omisión): monta los módulos fuera de la
-    /// Ruta A (mutuos SOFOM, mercado de valores, dólares y el W-8BEN) y sus
-    /// tareas. Apagado, sus rutas no existen (404). Es solo para bases sin
+    /// Ruta A (mutuos SOFOM, mercado de valores, dólares, el W-8BEN y el perfil
+    /// de inversionista) y sus tareas. Apagado, sus rutas no existen (404). Es solo para bases sin
     /// mutuos, posiciones ni saldos en dólares: no habría cómo sacarlos.
     pub modulos_prototipo: bool,
     pub migrar_al_inicio: bool,
