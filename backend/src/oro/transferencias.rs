@@ -106,7 +106,7 @@ pub struct ResultadoTransferenciaOro {
 }
 
 /// El concepto, recortado: vacío es ninguno.
-fn normalizar_concepto(concepto: Option<&str>) -> AppResult<Option<String>> {
+pub(crate) fn normalizar_concepto(concepto: Option<&str>) -> AppResult<Option<String>> {
     let concepto = concepto.map(str::trim).filter(|c| !c.is_empty());
     ledger::validar_texto("concepto", concepto, MAX_CONCEPTO)?;
     Ok(concepto.map(str::to_string))
@@ -117,6 +117,7 @@ fn destino_no_acreditable() -> AppError {
 }
 
 pub async fn transferir(pool: &PgPool, config: &Config, t: &TransferenciaOro) -> AppResult<ResultadoTransferenciaOro> {
+    db::exigir_sesion_de_salida()?;
     let mg = calculo::microgramos(t.monto_mg).map_err(rechazo).map(|_| t.monto_mg)?;
     let concepto = normalizar_concepto(t.concepto.as_deref())?;
     if !clabe::es_valida(&t.clabe_destino) {

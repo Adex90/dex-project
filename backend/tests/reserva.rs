@@ -168,7 +168,7 @@ async fn corte_se_publica_con_trafico_concurrente(pool: PgPool) {
                     concepto: None,
                     clave_idempotencia: clave(),
                 };
-                ledger::transferir(&pool, &cfg.pld, &t).await.unwrap();
+                transferir_mxn(&pool, &cfg.pld, &t).await.unwrap();
                 n.fetch_add(1, Ordering::Relaxed);
             }
         }));

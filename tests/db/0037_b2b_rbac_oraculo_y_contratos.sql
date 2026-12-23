@@ -37,6 +37,12 @@ SET client_min_messages = notice;
 
 BEGIN;
 
+-- Los pagos de una empresa piden una segunda persona desde 0038
+-- (tests/db/0038_four_eyes_and_order_session.sql). Aquí se prueban las demás
+-- reglas de sus movimientos: sin ese trigger, solo en esta transacción.
+ALTER TABLE ifpe.transacciones      DISABLE TRIGGER trg_ifpe_tx_cuatro_ojos;
+ALTER TABLE ifpe.transferencias_oro DISABLE TRIGGER trg_ifpe_transferencias_oro_cuatro_ojos;
+
 CREATE FUNCTION pg_temp.debe_fallar(prueba TEXT, sentencias TEXT[], patron TEXT) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE

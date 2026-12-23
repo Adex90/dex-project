@@ -95,7 +95,7 @@ impl SolicitudPagoOro {
     /// La orden SPEI que paga, la forma de cualquier envío: a la cuenta
     /// vinculada (con la CLABE que se leyó de ella; por omisión, con el
     /// concepto de un retiro) o al tercero.
-    fn spei(&self, clabe_vinculada: &str) -> SolicitudSpei {
+    pub(crate) fn spei(&self, clabe_vinculada: &str) -> SolicitudSpei {
         let (clabe, nombre, rfc, vinculada, concepto) = match &self.destino {
             DestinoPago::Vinculada(id) => (
                 clabe_vinculada.trim().to_owned(),
@@ -249,7 +249,7 @@ fn costo_por_gramo(costo_total: Decimal, saldo_mg: Decimal) -> Decimal {
     dinero::con_escala((costo_total * Decimal::from(1000) / saldo_mg).round_dp(2))
 }
 
-fn exigir_oro_visto(real: Decimal, esperado: Decimal) -> AppResult<()> {
+pub(crate) fn exigir_oro_visto(real: Decimal, esperado: Decimal) -> AppResult<()> {
     if real == esperado {
         return Ok(());
     }
@@ -272,7 +272,11 @@ fn validar_importes(s: &SolicitudPagoOro) -> AppResult<()> {
 /// ajena o inexistente: 404) y, fuera de MODO_DEMO, no de demostración. El
 /// motor SPEI vuelve a exigir, ya con el candado, que siga activa y a su
 /// nombre.
-async fn validar(pool: &PgPool, config: &Config, s: &SolicitudPagoOro) -> AppResult<(SolicitudSpei, SolicitudValida)> {
+pub(crate) async fn validar(
+    pool: &PgPool,
+    config: &Config,
+    s: &SolicitudPagoOro,
+) -> AppResult<(SolicitudSpei, SolicitudValida)> {
     if matches!(s.destino, DestinoPago::Tercero { .. }) && !config.spei.transferencias_terceros {
         return Err(outbound::terceros_no_disponibles());
     }
@@ -373,6 +377,7 @@ pub async fn vista_previa(
 /// es nuevo, 200 si repite la clave del mismo pago (con el estado de hoy de
 /// su envío).
 pub async fn pagar(pool: &PgPool, config: &Config, s: &SolicitudPagoOro) -> AppResult<ResultadoPagoOro> {
+    db::exigir_sesion_de_salida()?;
     let (spei, v) = validar(pool, config, s).await?;
     db::con_reintentos(|| pagar_tx(pool, config, s, &spei, &v)).await
 }

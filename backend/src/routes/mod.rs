@@ -162,7 +162,12 @@ use serde_json::json;
 use tower_http::{cors::CorsLayer, timeout::RequestBodyTimeoutLayer, trace::TraceLayer};
 
 use self::limites::Limitadores;
-use crate::{error::AppError, state::AppState};
+use crate::{
+    auth::Usuario,
+    error::AppError,
+    kyc::aprobaciones::{self, Pedido},
+    state::AppState,
+};
 
 /// Ninguna petición legítima se acerca a esto (una prueba de inclusión con
 /// 64 niveles ocupa unos 10 KB).
@@ -293,6 +298,36 @@ pub(crate) fn exigir_spei(e: &AppState) -> Result<(), AppError> {
         "SPEI_NO_DISPONIBLE",
         "los envíos SPEI no están disponibles por ahora; tu dinero sigue en tu bóveda",
     ))
+}
+
+/// La respuesta de una ruta que saca dinero: el recibo del pago o, a nombre de
+/// una empresa, 202 con la solicitud que espera a una segunda persona (0038).
+pub(crate) enum RespuestaPago<T> {
+    Hecho(StatusCode, T),
+    PorAprobar(Box<aprobaciones::Solicitada>),
+}
+
+impl<T: serde::Serialize> IntoResponse for RespuestaPago<T> {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Hecho(status, recibo) => (status, axum::Json(recibo)).into_response(),
+            Self::PorAprobar(s) => (StatusCode::ACCEPTED, axum::Json(s)).into_response(),
+        }
+    }
+}
+
+/// Si el dinero es de una empresa, deja `pedido` por aprobar en vez de pagarlo.
+pub(crate) async fn por_aprobar<T>(
+    e: &AppState,
+    u: &Usuario,
+    clave: &str,
+    pedido: impl FnOnce() -> Pedido,
+) -> Result<Option<RespuestaPago<T>>, AppError> {
+    if !aprobaciones::es_de_empresa(&e.pool, u).await? {
+        return Ok(None);
+    }
+    let s = aprobaciones::solicitar(e, u, clave.to_owned(), pedido()).await?;
+    Ok(Some(RespuestaPago::PorAprobar(Box::new(s))))
 }
 
 /// 201 si la operación es nueva, 200 si es una repetición idempotente.

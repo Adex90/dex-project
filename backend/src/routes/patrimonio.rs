@@ -17,12 +17,16 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::status_de;
+use super::{por_aprobar, status_de, RespuestaPago};
 use crate::{
     auth::{sesiones::Origen, Usuario},
     avisos::{self, Cambio},
+    db,
     error::{AppError, AppResult},
-    kyc::beneficiarios::Autor,
+    kyc::{
+        aprobaciones::{self, Pedido},
+        beneficiarios::Autor,
+    },
     notificaciones::{self, Categoria, Lectura, Notificaciones, SolicitudLectura},
     oro::pago_spei::{self, DestinoPago, ReciboPagoOro, SolicitudPagoOro, VistaPreviaPagoOro},
     patrimonio::{
@@ -457,7 +461,7 @@ async fn retirar(
     State(e): State<AppState>,
     u: Usuario,
     Json(s): Json<SolicitudRetiroHttp>,
-) -> AppResult<(StatusCode, Json<ReciboRetiro>)> {
+) -> AppResult<RespuestaPago<ReciboRetiro>> {
     u.exigir_cliente()?;
     super::exigir_spei(&e)?;
     // El dinero sale de la cuenta: verificación reforzada (0022).
@@ -468,8 +472,13 @@ async fn retirar(
         monto: s.amount,
         clave_idempotencia: u.clave(&s.idempotency_key)?,
     };
-    let r = patrimonio::retirar(&e.pool, &e.config, &solicitud).await?;
-    Ok((status_de(r.idempotente), Json(r.recibo)))
+    if aprobaciones::es_de_empresa(&e.pool, &u).await? {
+        let (_, orden) = patrimonio::orden_de_retiro(&e.pool, &e.config, &solicitud).await?;
+        let s = aprobaciones::solicitar(&e, &u, solicitud.clave_idempotencia, Pedido::Spei(orden)).await?;
+        return Ok(RespuestaPago::PorAprobar(Box::new(s)));
+    }
+    let r = db::con_sesion(u.sesion_id, patrimonio::retirar(&e.pool, &e.config, &solicitud)).await?;
+    Ok(RespuestaPago::Hecho(status_de(r.idempotente), r.recibo))
 }
 
 /// El tercero de un pago con oro (`GoldSpeiBeneficiary`).
@@ -513,7 +522,7 @@ async fn pagar_con_oro(
     State(e): State<AppState>,
     u: Usuario,
     Json(s): Json<SolicitudPagoOroHttp>,
-) -> AppResult<(StatusCode, Json<ReciboPagoOro>)> {
+) -> AppResult<RespuestaPago<ReciboPagoOro>> {
     u.exigir_cliente()?;
     let destino = match (s.linked_account_id, s.beneficiary) {
         (Some(id), None) => DestinoPago::Vinculada(id),
@@ -537,8 +546,11 @@ async fn pagar_con_oro(
         referencia_numerica: s.numeric_reference,
         clave_idempotencia: u.clave(&s.idempotency_key)?,
     };
-    let r = pago_spei::pagar(&e.pool, &e.config, &solicitud).await?;
-    Ok((status_de(r.idempotente), Json(r.recibo)))
+    if let Some(r) = por_aprobar(&e, &u, &solicitud.clave_idempotencia, || Pedido::OroSpei(solicitud.clone())).await? {
+        return Ok(r);
+    }
+    let r = db::con_sesion(u.sesion_id, pago_spei::pagar(&e.pool, &e.config, &solicitud)).await?;
+    Ok(RespuestaPago::Hecho(status_de(r.idempotente), r.recibo))
 }
 
 #[derive(Deserialize)]

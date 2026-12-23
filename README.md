@@ -2283,6 +2283,9 @@ the dashboard header with a gold badge for what is unread, its slide-over
   account had not used in 180 days (never the first sign-in of all). The last
   90 days (`kyc.notificaciones_horizonte()`); the full history stays in
   Orders, Transfers and the security log.
+  A company's payments (`0038`) are the exception: each person who must know has
+  their own row in `kyc.avisos_pago_empresa`, because the request itself is the
+  company's and RLS hides it from them.
 - **Only the read marks are new.** `kyc.notificaciones_leidas` holds, per
   client, the notifications they marked: one, or all the ones they could see
   when they asked (the later arrivals stay unread). Whatever happened before
@@ -3051,9 +3054,56 @@ and its treasury roles.
     markets, the SOFOM and the person's own pages are not offered while
     acting, and the vault refreshes by request (its WebSocket is the
     person's). A backend without the route (404) ends acting at once.
-  - Still open: four-eyes for payments (`DEPLOYMENT.md` §12, item 67).
+- **Four eyes on every payment out** (`0038`). Money or gold leaving a
+  company's vault waits for a second person. The six routes that pay
+  (`/spei/transfer`, `/wealth/withdraw`, `/wealth/gold/pay-spei`,
+  `/ifpe/retiros`, `/ifpe/transferencias`, `/ifpe/oro/transferencias`)
+  validate the payment as usual and, for a company, answer 202 with a request
+  (`{ "aprobacion": … }`) instead of paying. Individuals pay as before.
+  - **Who submits:** a treasury admin, or a payments operator within their
+    limits, from their own sign-in and with a step-up window. If no other
+    treasury admin could approve it: 422 `SIN_SEGUNDO_APROBADOR`.
+  - **The company's own sign-in never submits** (403 `EMPRESA_NO_PIDE_PAGOS`):
+    it does not say which person is using it, so whoever held its password and
+    was also an approver could do both parts alone. It reads the queue, buys
+    and sells gold and manages roles. The Vault, Account, Transfers and
+    Treasury say so where the payment button would be.
+  - **Who approves:** another person with the role `ADMIN_TESORERIA`, from
+    their own sign-in and with a step-up window. Never whoever submitted it,
+    from any session or with any role (403 `CUATRO_OJOS`), and never the
+    company's own sign-in (403 `APROBADOR_NO_AUTORIZADO`).
+  - **Who is told**, in the notification center, with no email involved
+    (`kyc.avisos_pago_empresa`): every treasury admin who could approve it, when
+    it is submitted; whoever submitted it, when it is paid, rejected, expires or
+    could not be paid. Each reads it in their own account, not while acting for
+    the company.
+  - **What is approved:** an immutable copy of the payment, with its SHA-256
+    (`huella`); approving sends back the digest on screen. The payment is built
+    only from that copy.
+  - **Approving pays**, in one database transaction. It runs in the name of
+    whoever submitted it, so their role and limits, the balance, the freezes,
+    the AML rules and the linked account are checked again at that moment. Two
+    approvals at once pay once.
+  - **Paying with gold** fixes the pesos, the destination and the most gold it
+    may sell: what was on screen plus 0.5 % (`MARGEN_ORO_PB`, repeated by the
+    database). It sells at the price when it is approved. Beyond the cap nothing
+    is sold or paid (422 `ORO_MAXIMO_EXCEDIDO`), and it has to be submitted again
+    at the current quote. The cap shows before submitting and before approving.
+  - A request ends `EJECUTADA`, `RECHAZADA` (with a reason), `CANCELADA` (only
+    by whoever submitted it), `VENCIDA` (after 24 hours) or `FALLIDA`: approved,
+    but a rule refused the payment. A passing problem (no gold price, no SPEI)
+    leaves it `PENDIENTE`.
+  - The database enforces it: a trigger on each SPEI order, peso transfer and
+    gold transfer refuses a company's payment without its pending request, a
+    different approver and the same data (`ifpe.fn_salida_autorizada`).
+- **The session behind each payment** (`0038`). SPEI orders, transfers in pesos
+  and in gold, and payments with gold record the session that asked for them
+  (`sesion_id`; for a company, the approver's). Every function that writes one
+  refuses to run without it (`db::exigir_sesion_de_salida`, 401), and the
+  database requires it to belong to that person and to have an open step-up
+  window. Payments made before `0038` have none.
 
-Tests: the 0036 and 0037 suites, `backend/tests/empresa.rs` (registration,
+Tests: the 0036, 0037 and 0038 suites, `backend/tests/empresa.rs` (registration,
 the record, the representative, a rejection and its correction, a verified
 company that receives a SPEI and buys gold, roles with step-up, the
 beneficial owners, each role acting for the company with its own
@@ -3202,14 +3252,16 @@ psql "$EMPTY_DATABASE_URL" -f tests/db/0015_ordenes_avanzadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0016_cuentas_vinculadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0017_kyc_declaraciones.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0018_reserva_posiciones.sql
-# ... one suite per migration that has one, through 0037 (32 in all, each on its own empty
+# ... one suite per migration that has one, through 0038 (33 in all, each on its own empty
 # database; the CI matrix `sql-suites` in .github/workflows/ci.yml lists them):
 psql "$EMPTY_DATABASE_URL" -f tests/db/0036_fideicomiso_oro_y_b2b.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0037_b2b_rbac_oraculo_y_contratos.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0038_four_eyes_and_order_session.sql
 cd frontend && npm test && npm run build
 FRONTEND_URL=http://localhost:3000 node e2e/smoke.mjs   # needs backend (MODO_DEMO=true) + next start
 # (the smoke also trades, pays with and verifies the demo trust's gold, onboards a persona moral with its
-# beneficial owner, acts for it as its treasury admin and accepts an agreement with its signed PDF)
+# beneficial owner, acts for it as its treasury admin, accepts an agreement with its signed PDF, and has a second
+# treasury admin, told in the app, approve and reject the payments the first one submits)
 # AML/PLD and operations consoles against the real stack (structuring -> freeze -> four-eyes unfreeze, roles,
 # an operator's KYC/PEP decisions, company records and SPEI clarifications, no tipping off):
 cd frontend && e2e/aml-stack.sh start && node e2e/aml.mjs; e2e/aml-stack.sh stop
@@ -3424,6 +3476,10 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/kyc/empresa/beneficiarios-controladores/{id}/baja` | the same, with a step-up window: removes one with its reason (a verified company keeps at least one) |
 | GET | `/api/v1/empresa/actuacion` | a person acting for a company (`X-Empresa-Id`): the company, their role, what it allows, a payments operator's limits and what is left today |
 | GET | `/api/v1/empresa/operaciones` | a company: what each person did for it from their own sign-in (who, the role, the action, the amount) |
+| GET | `/api/v1/empresa/aprobaciones`, `/api/v1/empresa/aprobaciones/{id}` | a company, or whoever acts for it: its payments waiting for a second person, then the decided ones |
+| POST | `/api/v1/empresa/aprobaciones/{id}/aprobar` | another treasury admin acting for the company, with a step-up window: approves what is on screen (`{ "huella": … }`) and pays it |
+| POST | `/api/v1/empresa/aprobaciones/{id}/rechazar` | another treasury admin acting for the company: rejects it (`{ "motivo": … }`) |
+| POST | `/api/v1/empresa/aprobaciones/{id}/cancelar` | whoever submitted it, while it waits |
 | GET | `/api/v1/legal/contratos` | public: the agreements' versions in force, with their full text and SHA-256 |
 | POST | `/api/v1/legal/contratos/{codigo}/aceptar` | client, or a company's treasury admin acting for it, with a step-up window: accepts the version in force with its SHA-256 (201; 200 again; 409 `CONTRATO_DESACTUALIZADO`) |
 | GET | `/api/v1/wealth/contratos`, `/api/v1/wealth/contratos/{id}`, `/api/v1/wealth/contratos/{id}/pdf` | client: the agreements it accepted, one with its full text, and its signed PDF (`X-Document-Digest`) |

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDownToLine, ArrowUpFromLine, Gem, Send } from "lucide-react";
 
+import { CompanySignInNotice } from "@/components/company/payment-approvals";
 import { cx } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
 import { formatMoney, isZero } from "@/lib/decimal";
@@ -87,6 +88,7 @@ export function AllocatedGoldCard({
   onBuy,
   onSell,
   onPay,
+  companySignIn = false,
   className,
 }: {
   balance: VaultBalance;
@@ -96,6 +98,8 @@ export function AllocatedGoldCard({
   onBuy: () => void;
   onSell: () => void;
   onPay: () => void;
+  /** The company's own sign-in: it buys and sells, but sends no payments (migration 0038). */
+  companySignIn?: boolean;
   className?: string;
 }) {
   const none = isZero(balance.gold_mg);
@@ -194,7 +198,7 @@ export function AllocatedGoldCard({
         <button
           type="button"
           onClick={onPay}
-          disabled={disabled || none}
+          disabled={disabled || none || companySignIn}
           className={cx(
             ACTION,
             "border-synthetic-yellow/60 text-synthetic-yellow hover:bg-synthetic-yellow hover:text-black",
@@ -204,6 +208,11 @@ export function AllocatedGoldCard({
           <Send className="size-3.5" aria-hidden /> Pay MXN via SPEI
         </button>
       </div>
+      {companySignIn && !locked ? (
+        <div className="mt-3">
+          <CompanySignInNotice />
+        </div>
+      ) : null}
       {!locked && (gold.price === "none" || gold.price === "last-known") ? (
         <p className="mt-2 text-xs text-muted" data-testid="gold-not-trading">
           Gold isn&apos;t trading right now. Your gold stays in custody.

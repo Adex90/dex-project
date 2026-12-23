@@ -93,6 +93,7 @@ import type {
   RevisionClienteAml,
   SolicitudCreadaAml,
   SolicitudLevantamientoInput,
+  SolicitudPago,
   SolicitudPapel,
   SolicitudVerificacion,
   Tablero,
@@ -726,6 +727,32 @@ export const api = {
   /** What each person did for the company from their own sign-in, newest first. */
   companyOperations: (token: string, signal?: AbortSignal) =>
     request<OperacionDelegada[]>("/api/v1/empresa/operaciones", { token, signal, query: { limite: 100 } }),
+
+  /** A company's payments that wait for a second person (migration 0038), then the decided ones. */
+  paymentApprovals: (token: string, signal?: AbortSignal) =>
+    request<SolicitudPago[]>("/api/v1/empresa/aprobaciones", { token, signal }),
+
+  /**
+   * Another treasury admin approves it, which pays it at once. `huella` is the digest of what is on screen.
+   * Needs a fresh check (step-up). A refused payment (no balance, over a limit) closes the request as failed.
+   */
+  approvePayment: (token: string, id: Uuid, huella: string) =>
+    request<SolicitudPago>(`/api/v1/empresa/aprobaciones/${encodeURIComponent(id)}/aprobar`, {
+      method: "POST",
+      token,
+      body: { huella },
+    }),
+
+  rejectPayment: (token: string, id: Uuid, motivo: string) =>
+    request<SolicitudPago>(`/api/v1/empresa/aprobaciones/${encodeURIComponent(id)}/rechazar`, {
+      method: "POST",
+      token,
+      body: { motivo },
+    }),
+
+  /** Only whoever submitted it, while it waits. */
+  cancelPayment: (token: string, id: Uuid) =>
+    request<SolicitudPago>(`/api/v1/empresa/aprobaciones/${encodeURIComponent(id)}/cancelar`, { method: "POST", token }),
 
   /** A company's beneficial owners (migration 0037), current and removed. */
   beneficialOwners: (token: string, signal?: AbortSignal) =>

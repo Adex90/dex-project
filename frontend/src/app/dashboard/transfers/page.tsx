@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { CompanySignInNotice } from "@/components/company/payment-approvals";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { ClarificationList } from "@/components/transfers/clarification-list";
 import { TransferInspector } from "@/components/transfers/transfer-inspector";
 import { TransferList } from "@/components/transfers/transfer-list";
 import { SegmentedControl, type SegmentOption } from "@/components/ui/segmented-control";
 import { useSignOutOn401 } from "@/hooks/use-sign-out-on-401";
+import { actingFor } from "@/lib/acting-for";
 import { api } from "@/lib/api/endpoints";
+import { paymentDesk } from "@/lib/approvals";
 import {
   activeClarifications,
   parseClarification,
@@ -46,7 +49,8 @@ const UNREADABLE_CLARIFICATION =
   "Your clarification was sent, but its answer could not be read. Check Clarifications before sending it again: sending the same one again cannot open two.";
 
 export default function TransfersPage() {
-  const { token } = useDashboard();
+  const { token, client } = useDashboard();
+  const companySignIn = paymentDesk(client?.tipo_persona, actingFor() !== null) === "company-sign-in";
   const signOutOn401 = useSignOutOn401();
   // Null until the address is read: no flash of the other tab.
   const [tab, setTab] = useState<TransfersTab | null>(null);
@@ -138,6 +142,7 @@ export default function TransfersPage() {
 
   return (
     <div className="space-y-4" data-testid="transfers-page">
+      {companySignIn ? <CompanySignInNotice /> : null}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-2xl font-semibold tracking-tight text-ink">Transfers</h2>

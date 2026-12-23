@@ -347,6 +347,7 @@ pub struct Transferencia {
 /// Los umbrales PLD viven en la base de datos (`aml.reglas_riesgo`); el
 /// parámetro de configuración se conserva para que los llamadores no cambien.
 pub async fn transferir(pool: &PgPool, _aml: &ConfigAml, t: &Transferencia) -> AppResult<Movimiento> {
+    db::exigir_sesion_de_salida()?;
     let monto = dinero::validar_monto(t.monto)?;
     validar_texto("concepto", t.concepto.as_deref(), 140)?;
     if !clabe::es_valida(&t.clabe_destino) {
