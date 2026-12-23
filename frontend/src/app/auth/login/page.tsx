@@ -11,8 +11,9 @@ import { ApiError, describeError } from "@/lib/api/client";
 import type { Sesion } from "@/lib/api/types";
 import { isTotpCode, normalizeTotpInput } from "@/lib/mfa";
 import { formatRecoveryInput, isRecoveryCode } from "@/lib/recovery-codes";
+import { closePasskeyPrompt } from "@/lib/passkey-prompt";
 import { isPasskeyCancelled, isPasskeySupported, passkeyErrorMessage } from "@/lib/webauthn";
-import { isPendingUsable, useAuthStore } from "@/store/auth";
+import { isPendingUsable, passkeySignIn, useAuthStore } from "@/store/auth";
 
 /*
  * Sign in: email and password, or a passkey (roadmap item 19).
@@ -48,7 +49,10 @@ function LoginForm() {
   const [passkeys, setPasskeys] = useState(false);
   const codeInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => setPasskeys(isPasskeySupported()), []);
+  useEffect(() => {
+    setPasskeys(isPasskeySupported());
+    return closePasskeyPrompt;
+  }, []);
 
   // Second step: the password was right and the authenticator code is missing.
   const verifying = pending?.kind === "verify" && isPendingUsable(pending);
@@ -313,6 +317,10 @@ function LoginForm() {
             variant="secondary"
             size="lg"
             className="w-full border-synthetic-yellow/60 bg-black hover:border-synthetic-yellow hover:bg-synthetic-yellow/10"
+            // Ready by the time of the tap: Safari opens the prompt only straight from it.
+            onPointerEnter={() => passkeySignIn.warm()}
+            onPointerDown={() => passkeySignIn.warm()}
+            onFocus={() => passkeySignIn.warm()}
             onClick={() => void onPasskey()}
             loading={passkeyBusy}
             disabled={submitting}

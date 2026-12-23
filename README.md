@@ -570,12 +570,34 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
     code (or, for a client, one of their recovery codes, migration `0027`)
     go to `POST /api/v1/auth/verify-mfa`;
   - `MFA_ENROLLMENT_REQUIRED`: staff without two-step verification;
-    `token_inscripcion` (15 minutes) calls `POST /api/v1/auth/mfa/setup`
-    (secret, `otpauth://` URL and its QR code as an SVG) and
+    `token_inscripcion` (15 minutes) calls `POST /api/v1/auth/mfa/email-code`,
+    then `POST /api/v1/auth/mfa/setup` with the emailed code (secret,
+    `otpauth://` URL and its QR code as an SVG) and
     `POST /api/v1/auth/mfa/enable` with the first code, which starts the
     session.
 
   A password alone never gives staff a session.
+- **The first factor needs more than the password** (`auth/primer_factor.rs`).
+  Whoever enrolls an account's first authenticator app or passkey decides who
+  confirms everything after it. So a person with neither also proves they read
+  the account's email:
+  - `POST /api/v1/auth/mfa/email-code` emails an 8-character code (40 random
+    bits, 10 minutes) and answers an `email_token` that carries only the code's
+    HMAC, bound to the person, their email and their session. Nothing is stored;
+    revoking the person's sessions also voids it.
+  - `mfa/setup` and `passkeys/register/start` take `{ email_token, email_code }`
+    (403 `CODIGO_CORREO_REQUERIDO`, 422 `CODIGO_CORREO_INVALIDO`).
+  - A client also needs an open step-up window, for the code and for the secret.
+    With a factor already enrolled, that step-up uses it and no code is asked.
+  - **Fails closed:** without an email provider, outside `MODO_DEMO`, nobody
+    enrolls a first factor (503 `CORREO_VERIFICACION_NO_DISPONIBLE`), **new
+    staff included**. The simulated mailbox sends nothing, so in a demo the
+    answer carries the code (`demo_code`).
+  - A generated secret not confirmed within 15 minutes expires (422
+    `MFA_SIN_CONFIGURAR`), so one generated before this rule existed is useless.
+  - Staff who have not enrolled yet cannot reset their password by email (the
+    answer does not say so): the mailbox alone would then be enough for both.
+    The schema owner resets it.
 - **Enforcement.**
   - Access tokens carry `mfa`, and every request re-checks the database (role,
     revocation, two-step verification still on).
@@ -587,6 +609,7 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
   (`totp_ultimo_paso`). Wrong codes count with wrong passwords: the fifth
   failure locks the account for 15 minutes. A correct password does not reset
   the counter while the code is missing, so repeating it buys no extra guesses.
+  Nor does a password reset by email, while two-step verification is on.
 - **Secrets at rest.**
   - The TOTP secret is encrypted by the backend (AES-256-GCM, key
     `MFA_CLAVE_CIFRADO`, kept outside the database). The associated data binds
@@ -2132,22 +2155,31 @@ database refuses them for anyone else (`SC_SOLO_CLIENTES`).
   COSE key, the signature over `authenticatorData || SHA-256(clientDataJSON)`
   and the **signature counter**, which must advance unless the authenticator
   never counts: a counter that does not move is a cloned key, refused and
-  logged. Attestation is `none`: no vendor is trusted, so none is checked.
+  logged.
+- **Attestation: an explicit list** (`FORMATOS_ATESTACION`). We ask for
+  `none`, accepted only with an empty statement. `packed` self-attestation is
+  accepted with its algorithm and signature verified by the new key itself.
+  Anything else is refused (422 `PASSKEY_INVALIDA`): other formats, and any
+  certificate chain, since we keep no vendor roots to verify one with. The
+  AAGUID is informative: without a verified chain it proves nothing.
 - **Ceremonies.** Each start stores a 32-byte challenge in
   `kyc.desafios_webauthn`, valid 5 minutes and spent when presented, in its
   own transaction: a response never works twice, even a failed one. A
   registration or a step-up challenge is bound to its session.
 - **Registering** (`POST /api/v1/auth/passkeys/register/start` and
-  `/finish`, with a step-up window): a discoverable credential under a
+  `/finish`, with a step-up window and, for the first factor, the emailed
+  code): a discoverable credential under a
   random 32-byte user handle (`kyc.usuarios_webauthn`, never the client id
   or email), named by the client (1 to 60 characters), at most 10 active.
-  The browser excludes the passkeys already registered.
+  The browser excludes the passkeys already registered. A new passkey closes
+  the step-up windows of the client's other sessions.
 - **Signing in** (`POST /api/v1/auth/passkeys/login/start` and `/finish`,
   public, in the strict auth rate-limit group): no email or password; the
   device offers the passkeys it holds for this site. A valid passkey opens a
   normal session in `kyc.sesiones`, with the second factor verified (a
   passkey that verified the person is itself two factors), and logs
-  `INICIO_SESION_PASSKEY`. It respects the sign-in lockout and the blocked
+  `INICIO_SESION_PASSKEY`. An answer without its `userHandle` is refused: with
+  no email, nothing else says whose it is. It respects the sign-in lockout and the blocked
   list and resets the failed-attempt counter; a client turned staff member
   can no longer use one.
 - **Listing and removing** (`GET /api/v1/auth/passkeys`,
@@ -2162,7 +2194,10 @@ database refuses them for anyone else (`SC_SOLO_CLIENTES`).
   only SHA-256 (domain-separated) of each. A new set replaces the last. A
   code works once: in the sign-in's second step instead of the TOTP code
   (`POST /api/v1/auth/verify-mfa` with `codigo_recuperacion`) or as the
-  step-up fallback; a wrong one counts in the lockout.
+  step-up fallback; a wrong one counts in the lockout. They exist only behind
+  a strong factor: without one, generating answers 422 `SIN_FACTOR_FUERTE`, and
+  enrolling the first one retires any earlier set, so codes made with the
+  password alone never pass for a second factor.
 - **The database enforces it** (`migrations/0027_llaves_acceso_recuperacion.sql`):
   registration and revocation only by the client, from a live session with
   an open step-up window (the schema owner may revoke without one, for
@@ -2185,6 +2220,14 @@ database refuses them for anyone else (`SC_SOLO_CLIENTES`).
   and its two-step screen takes a recovery code. The Security page has a
   Passkeys panel (add with a name, the list, remove) and a Recovery codes
   panel (generate, shown once with Copy and Download, how many are left).
+  Safari opens the passkey prompt only straight from a tap, so
+  `lib/passkey-prompt.ts` keeps the server's options ready before it (when the
+  pointer or the focus reaches the button, when the check opens), allows one
+  prompt at a time and, if the browser still wants a new tap, keeps the options
+  for it.
+- **Losing every factor.** A recovery code stands in for a lost passkey or
+  phone. With none left there is no shortcut: a password reset does not remove
+  a passkey or two-step verification, and only the schema owner can.
 
 Tests: `tests/db/0027_llaves_acceso_recuperacion.sql`,
 `backend/tests/llaves.rs` (a software authenticator built on `ring`), unit
@@ -3313,18 +3356,19 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | Method | Route | Access |
 |---|---|---|
 | POST | `/api/v1/auth/registro`, `/api/v1/auth/login` | public (sign-up starts with KYC `PENDIENTE`; staff sign-in needs the second step) |
-| POST | `/api/v1/auth/verify-mfa`, `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` | two-step verification (see above); `verify-mfa` takes `codigo` or `codigo_recuperacion` |
+| POST | `/api/v1/auth/verify-mfa`, `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` | two-step verification (see above); `verify-mfa` takes `codigo` or `codigo_recuperacion`; `setup`, from a session, needs a step-up window and, as the first factor, `{ "email_token", "email_code" }` |
+| POST | `/api/v1/auth/mfa/email-code` | enrollment token, or a session with a step-up window: emails the code of the first factor (`{ required, email_token, sent_to, expires_at }`; `required: false` with a passkey or two-step verification already) |
 | POST | `/api/v1/auth/passkeys/login/start`, `/api/v1/auth/passkeys/login/finish` | public: sign in with a passkey (`{ ceremony_id, options }`, then `{ ceremony_id, credential }` → a session, `estado` `OK`; 401 `PASSKEY_RECHAZADA`) |
 | POST | `/api/v1/auth/password/forgot`, `/api/v1/auth/password/reset` | public: password reset by single-use link |
 | POST | `/api/v1/auth/logout` | any session: ends this session on the server (204) |
 | GET | `/api/v1/auth/sessions` | any session: its person's active sessions (device, sign-in IP, times, `actual`) and the inactivity timeout |
 | POST | `/api/v1/auth/sessions/{id}/revoke`, `/api/v1/auth/sessions/revoke-others` | any session: sign out one session of its person (404 if not theirs or already ended), or every other |
-| POST | `/api/v1/auth/password/change` | any session: current password (+ TOTP code if on); counts toward the sign-in lockout; signs out the other sessions |
+| POST | `/api/v1/auth/password/change` | any session: current password (+ TOTP code if on; with only a passkey, a step-up window); counts toward the sign-in lockout; signs out the other sessions |
 | GET | `/api/v1/auth/step-up` | any session: how it confirms a sensitive action (`metodo`, and every accepted one in `metodos`: `PASSKEY`, `TOTP`, `CODIGO_RECUPERACION`, `CONTRASENA`) and its open window, if any |
 | POST | `/api/v1/auth/step-up` | any session: one of `{ "codigo" }`, `{ "codigo_recuperacion" }`, `{ "password" }` or `{ "passkey": { ceremony_id, credential } }`, the strongest the person has; opens a 5-minute window on this session; a code or password counts toward the sign-in lockout (422 with `intentos_restantes`, 423 `SESION_BLOQUEADA` when it locks) |
 | POST | `/api/v1/auth/step-up/passkey` | client: a step-up ceremony with the client's passkeys (422 `SIN_PASSKEYS` without one) |
 | GET | `/api/v1/auth/passkeys` | client: active passkeys (`name`, `created_at`, `last_used_at`, `uses`, `transports`, `synced`, `registered_from`) and `max` (10) |
-| POST | `/api/v1/auth/passkeys/register/start`, `/api/v1/auth/passkeys/register/finish` | client with a step-up window: add a passkey (`{ ceremony_id, name, credential }`, 201; 409 `PASSKEY_YA_REGISTRADA`, 422 `LIMITE_PASSKEYS`) |
+| POST | `/api/v1/auth/passkeys/register/start`, `/api/v1/auth/passkeys/register/finish` | client with a step-up window (`start` also takes the emailed code if it is the first factor): add a passkey (`{ ceremony_id, name, credential }`, 201; 409 `PASSKEY_YA_REGISTRADA`, 422 `LIMITE_PASSKEYS`) |
 | POST | `/api/v1/auth/passkeys/{id}/revoke` | client with a step-up window: remove a passkey (204; 404 if not theirs or already removed) |
 | GET | `/api/v1/auth/recovery-codes` | client: `total` (8), `remaining` and `generated_at` of the current set |
 | POST | `/api/v1/auth/recovery-codes/generate` | client with a step-up window: 8 new codes, shown once (201, `no-store`); the previous set stops working |

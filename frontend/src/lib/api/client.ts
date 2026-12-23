@@ -235,9 +235,14 @@ const MESSAGES: Record<string, string> = {
   CODIGO_MFA_INVALIDO: "That code is not valid. Enter the current 6-digit code from your authenticator app.",
   DESAFIO_MFA_VENCIDO: "Your sign-in attempt expired. Please sign in again.",
   MFA_YA_ACTIVO: "Two-step verification is already turned on for this account.",
-  MFA_SIN_CONFIGURAR: "Set up your authenticator app first.",
+  MFA_SIN_CONFIGURAR: "That key expired before it was confirmed. Start again to get a new one.",
   TOKEN_RESTABLECIMIENTO_INVALIDO: "This reset link is invalid or has expired. Please request a new one.",
   CORREO_NO_DISPONIBLE: "Resetting your password by email isn't available right now. Please contact support.",
+  // The first passkey or authenticator app: a code sent to the account's email.
+  CODIGO_CORREO_REQUERIDO: "Enter the code we send to your email to add your first passkey or authenticator app.",
+  CODIGO_CORREO_INVALIDO: "That code is not valid or has expired. Check your email, or send a new one.",
+  CORREO_VERIFICACION_NO_DISPONIBLE:
+    "We can't email you a code right now, and your first passkey or authenticator app needs one. Please contact support.",
   // Security Center: changing the password from a signed-in session.
   CONTRASENA_ACTUAL_INCORRECTA: "Your current password is not correct.",
   CONTRASENA_REPETIDA: "Choose a new password that is different from your current one.",
@@ -258,6 +263,7 @@ const MESSAGES: Record<string, string> = {
   SIN_PASSKEYS: "You have no passkeys yet. Add one in Security.",
   PASSKEY_REQUERIDA: "Confirm with your passkey, your authenticator app or a recovery code.",
   CODIGO_RECUPERACION_INVALIDO: "That recovery code is not valid or was already used.",
+  SIN_FACTOR_FUERTE: "Add a passkey or turn on two-step verification first: recovery codes stand in for them.",
   SIN_CODIGOS_RECUPERACION: "You have no recovery codes left. Confirm with your passkey or authenticator app.",
   PROHIBIDO: "You are not allowed to perform this operation.",
   EMAIL_REGISTRADO: "That email is already registered.",

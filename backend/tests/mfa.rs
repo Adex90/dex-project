@@ -90,6 +90,17 @@ impl Banco {
         (r["sesion"]["token"].as_str().unwrap().to_string(), email)
     }
 
+    /// Verificación reforzada de un cliente sin factores: su contraseña.
+    async fn confirmar(&self, token: &str) {
+        let cuerpo = json!({ "password": "contraseña-segura-123" });
+        let (s, v) = self.llamar("POST", "/api/v1/auth/step-up", Some(token), Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+    }
+
+    async fn configurar(&self, token: &str, prueba: Option<Value>) -> (StatusCode, Value) {
+        self.llamar("POST", "/api/v1/auth/mfa/setup", Some(token), prueba).await
+    }
+
     /// Token de inscripción del personal sin segundo factor.
     async fn inscripcion(&self, email: &str) -> String {
         let (s, r) = self.login(email, PASSWORD_INTERNO).await;
@@ -226,11 +237,13 @@ async fn la_inscripcion_guarda_el_secreto_cifrado_y_activa_con_el_primer_codigo(
     let inscripcion = b.inscripcion(&email).await;
 
     // setup: secreto, URL otpauth y QR; la respuesta no se guarda en cachés.
+    let prueba = prueba_de_correo(&b.app, &inscripcion).await;
     let req = Request::builder()
         .method("POST")
         .uri("/api/v1/auth/mfa/setup")
         .header("authorization", format!("Bearer {inscripcion}"))
-        .body(Body::empty())
+        .header("content-type", "application/json")
+        .body(Body::from(prueba.to_string()))
         .unwrap();
     let resp = b.app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -406,7 +419,9 @@ async fn la_sesion_del_personal_dura_menos_que_la_del_cliente(pool: PgPool) {
 async fn un_cliente_puede_activar_el_segundo_factor_y_revoca_sus_otras_sesiones(pool: PgPool) {
     let b = banco(&pool).await;
     let (token, email) = b.cliente("Celia").await;
-    let (s, conf) = b.llamar("POST", "/api/v1/auth/mfa/setup", Some(&token), None).await;
+    b.confirmar(&token).await;
+    let prueba = prueba_de_correo(&b.app, &token).await;
+    let (s, conf) = b.llamar("POST", "/api/v1/auth/mfa/setup", Some(&token), Some(prueba)).await;
     assert_eq!(s, StatusCode::OK, "{conf}");
     b.totp.guardar(&email, secreto_base32(conf["secreto"].as_str().unwrap()));
     // (`iat` tiene resolución de segundos: la revocación se nota desde el siguiente.)
@@ -541,6 +556,207 @@ async fn restablecer_la_contrasena_no_quita_el_segundo_factor(pool: PgPool) {
     let desafio = b.desafio(&email, "nueva-contraseña-456").await;
     let (s, v) = b.verificar(&desafio, &b.totp.codigo(&email).await).await;
     assert_eq!((s, v["estado"].as_str()), (StatusCode::OK, Some("OK")), "{v}");
+}
+
+/// Con el segundo factor activo, un enlace de restablecimiento no levanta el
+/// bloqueo: cuenta también los códigos TOTP, y quien solo controla el correo
+/// tendría cinco intentos nuevos cada vez (riesgo 48).
+#[sqlx::test(migrations = "../migrations")]
+async fn restablecer_la_contrasena_no_regala_intentos_de_codigo(pool: PgPool) {
+    let b = banco(&pool).await;
+    let (_, email) = oficial(&pool, "Renata").await;
+    iniciar_sesion(&b.app, &b.totp, &email, PASSWORD_INTERNO).await;
+    let malo = codigo_incorrecto(&b.totp.secreto(&email).unwrap());
+    b.olvido(&email).await;
+    let enlace = b.estado.correo.ultimo_para(&email).unwrap().enlace;
+    let desafio = b.desafio(&email, PASSWORD_INTERNO).await;
+    for _ in 0..4 {
+        assert_eq!(b.verificar(&desafio, &malo).await.0, StatusCode::UNAUTHORIZED);
+    }
+    let (s, _) = b.restablecer(enlace.split_once("#token=").unwrap().1, "nueva-contraseña-456").await;
+    assert_eq!(s, StatusCode::OK, "la contraseña sí cambia");
+    let (s, v) = b.login(&email, "nueva-contraseña-456").await;
+    assert_eq!((s, codigo_de_error(&v)), (StatusCode::LOCKED, Some("BLOQUEADO")), "{v}");
+}
+
+// -----------------------------------------------------------------------------
+// El primer factor (riesgo 3): la contraseña sola no lo inscribe
+// -----------------------------------------------------------------------------
+
+/// Quien solo tiene la contraseña inicial de alguien del personal no ata su
+/// propia app: hace falta el código que llega al correo.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_personal_confirma_su_correo_antes_de_inscribir(pool: PgPool) {
+    let b = banco(&pool).await;
+    let (id, email) = oficial(&pool, "Ondina").await;
+    let inscripcion = b.inscripcion(&email).await;
+
+    let (s, v) = b.configurar(&inscripcion, None).await;
+    assert_eq!((s, codigo_de_error(&v)), (StatusCode::FORBIDDEN, Some("CODIGO_CORREO_REQUERIDO")), "{v}");
+    let (s, enviado) = b.llamar("POST", "/api/v1/auth/mfa/email-code", Some(&inscripcion), None).await;
+    assert_eq!((s, enviado["sent_to"].as_str()), (StatusCode::OK, Some("o•••@cumplimiento.mx")), "{enviado}");
+    let correo = b.estado.correo.ultimo_para(&email).expect("el código va al correo de la cuenta");
+    let codigo = enviado["demo_code"].as_str().unwrap();
+    assert!(correo.texto.contains(codigo) && correo.html.contains(codigo) && correo.enlace.is_empty());
+    assert!(!format!("{correo:?}").contains(codigo), "ni en la bitácora");
+    // El token no dice el código: solo su HMAC.
+    let token = enviado["email_token"].as_str().unwrap();
+    let partes: Vec<&str> = token.split('.').collect();
+    let claims = String::from_utf8(
+        base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, partes[1]).unwrap(),
+    )
+    .unwrap();
+    assert!(!claims.contains(codigo) && !claims.contains(&codigo.replace('-', "")) && !claims.contains(&email));
+
+    // Un código inventado, el de otra persona o el token de otro propósito, no.
+    let (_, otra) = oficial(&pool, "Odette").await;
+    let ajena = prueba_de_correo(&b.app, &b.inscripcion(&otra).await).await;
+    for prueba in [
+        json!({ "email_token": token, "email_code": "0000-0000" }),
+        json!({ "email_token": token, "email_code": "x" }),
+        json!({ "email_token": token, "email_code": ajena["email_code"] }),
+        ajena.clone(),
+        json!({ "email_token": inscripcion, "email_code": codigo }),
+    ] {
+        let (s, v) = b.configurar(&inscripcion, Some(prueba.clone())).await;
+        assert_eq!(
+            (s, codigo_de_error(&v)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("CODIGO_CORREO_INVALIDO")),
+            "{prueba}: {v}"
+        );
+    }
+    assert!(eventos(&pool, id).await.is_empty(), "nada se generó");
+    // Un token de correo no es un token de inscripción ni de acceso.
+    let (s, _) = b.configurar(token, None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // El bueno, tecleado como sea.
+    let prueba = json!({ "email_token": token, "email_code": codigo.to_lowercase().replace('-', " ") });
+    let (s, conf) = b.configurar(&inscripcion, Some(prueba.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{conf}");
+    // Al revocarse sus sesiones, el código emitido antes deja de valer.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    sqlx::query("UPDATE kyc.credenciales SET tokens_validos_desde = now() WHERE cliente_id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let nueva = b.inscripcion(&email).await;
+    let (s, v) = b.configurar(&nueva, Some(prueba)).await;
+    assert_eq!((s, codigo_de_error(&v)), (StatusCode::UNPROCESSABLE_ENTITY, Some("CODIGO_CORREO_INVALIDO")), "{v}");
+}
+
+/// Un secreto que alguien generó con la contraseña antes de que se pidiera el
+/// código del correo no se activa después: los pendientes vencen.
+#[sqlx::test(migrations = "../migrations")]
+async fn un_secreto_pendiente_viejo_no_se_activa(pool: PgPool) {
+    let b = banco(&pool).await;
+    let (id, email) = oficial(&pool, "Olimpia").await;
+    let inscripcion = b.inscripcion(&email).await;
+    // Como lo dejaba la versión anterior: el secreto y su evento, de hace media hora.
+    let secreto = [7u8; 20];
+    let sobre =
+        Cifrador::nuevo(b.estado.config.mfa.clave.as_ref().unwrap(), None).cifrar(&secreto, &contexto(id)).unwrap();
+    sqlx::query("UPDATE kyc.credenciales SET totp_secret = $2 WHERE cliente_id = $1")
+        .bind(id)
+        .bind(&sobre)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let evento = "INSERT INTO kyc.eventos_autenticacion (cliente_id, evento, ocurrido_en) \
+                  VALUES ($1, 'MFA_SECRETO_GENERADO', now() - make_interval(mins => $2))";
+    sqlx::query(evento).bind(id).bind(30).execute(&pool).await.unwrap();
+    let cuerpo = || json!({ "codigo": codigo_actual(&secreto) });
+    let (s, v) = b.llamar("POST", "/api/v1/auth/mfa/enable", Some(&inscripcion), Some(cuerpo())).await;
+    assert_eq!((s, codigo_de_error(&v)), (StatusCode::UNPROCESSABLE_ENTITY, Some("MFA_SIN_CONFIGURAR")), "{v}");
+    // El mismo, reciente, sí: lo que lo detiene es su edad.
+    sqlx::query(evento).bind(id).bind(1).execute(&pool).await.unwrap();
+    let (s, v) = b.llamar("POST", "/api/v1/auth/mfa/enable", Some(&inscripcion), Some(cuerpo())).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+/// Un cliente también: verifica de nuevo su identidad en la sesión y confirma
+/// su correo. El código es de esa sesión.
+#[sqlx::test(migrations = "../migrations")]
+async fn un_cliente_confirma_su_identidad_y_su_correo_antes_de_inscribir(pool: PgPool) {
+    let b = banco(&pool).await;
+    let (token, email) = b.cliente("Clara").await;
+    // Un token robado, sin la contraseña, no pide el código ni inscribe.
+    for ruta in ["/api/v1/auth/mfa/email-code", "/api/v1/auth/mfa/setup"] {
+        let (s, v) = b.llamar("POST", ruta, Some(&token), None).await;
+        assert_eq!((s, codigo_de_error(&v)), (StatusCode::FORBIDDEN, Some("STEP_UP_REQUERIDO")), "{ruta}: {v}");
+    }
+    assert_eq!(b.estado.correo.cuantos_para(&email), 0);
+    // Con la contraseña, pero sin el correo, tampoco.
+    b.confirmar(&token).await;
+    let (s, v) = b.configurar(&token, None).await;
+    assert_eq!((s, codigo_de_error(&v)), (StatusCode::FORBIDDEN, Some("CODIGO_CORREO_REQUERIDO")), "{v}");
+    let prueba = prueba_de_correo(&b.app, &token).await;
+    let (_, r) = b.login(&email, "contraseña-segura-123").await;
+    let otra_sesion = r["token"].as_str().unwrap().to_owned();
+    b.confirmar(&otra_sesion).await;
+    let (s, v) = b.configurar(&otra_sesion, Some(prueba.clone())).await;
+    assert_eq!((s, codigo_de_error(&v)), (StatusCode::UNPROCESSABLE_ENTITY, Some("CODIGO_CORREO_INVALIDO")), "{v}");
+    assert_eq!(b.configurar(&token, Some(prueba)).await.0, StatusCode::OK);
+}
+
+/// Sin proveedor de correo, fuera de MODO_DEMO, nadie inscribe su primer factor.
+#[sqlx::test(migrations = "../migrations")]
+async fn sin_correo_el_primer_factor_falla_cerrado(pool: PgPool) {
+    let mut b = banco(&pool).await;
+    let sin_correo = std::sync::Arc::new(synthetic_capital::auth::correo::CorreoNoConfigurado);
+    b.estado.correo = synthetic_capital::auth::correo::Correo::con_proveedor(sin_correo);
+    b.app = routes::router(b.estado.clone());
+    let (_, email) = oficial(&pool, "Ofir").await;
+    let inscripcion = b.inscripcion(&email).await;
+    let (cliente, _) = b.cliente("Cira").await;
+    b.confirmar(&cliente).await;
+    for (token, ruta) in [
+        (&inscripcion, "/api/v1/auth/mfa/email-code"),
+        (&inscripcion, "/api/v1/auth/mfa/setup"),
+        (&cliente, "/api/v1/auth/mfa/email-code"),
+        (&cliente, "/api/v1/auth/mfa/setup"),
+        (&cliente, "/api/v1/auth/passkeys/register/start"),
+    ] {
+        let (s, v) = b.llamar("POST", ruta, Some(token), None).await;
+        assert_eq!(
+            (s, codigo_de_error(&v)),
+            (StatusCode::SERVICE_UNAVAILABLE, Some("CORREO_VERIFICACION_NO_DISPONIBLE")),
+            "{ruta}: {v}"
+        );
+        assert!(v.get("demo_code").is_none());
+    }
+}
+
+/// El código para inscribirse llega al correo: si ese mismo correo pudiera
+/// restablecer la contraseña de quien aún no se inscribe, bastaría el buzón.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_personal_sin_segundo_factor_no_restablece_su_contrasena_por_correo(pool: PgPool) {
+    let b = banco(&pool).await;
+    let (id, email) = oficial(&pool, "Oriana").await;
+    let nadie = b.olvido("nadie@example.mx").await;
+    assert_eq!(b.olvido(&email).await, nadie, "la respuesta no lo dice");
+    assert_eq!(b.estado.correo.cuantos_para(&email), 0);
+    // Ni con un enlace pedido antes de pasar a ser personal.
+    let (_, cliente) = b.cliente("Carmina").await;
+    b.olvido(&cliente).await;
+    let enlace = b.estado.correo.ultimo_para(&cliente).unwrap().enlace;
+    sqlx::query("UPDATE kyc.credenciales SET rol = 'OPERADOR' WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = $1)")
+        .bind(&cliente)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (s, v) = b.restablecer(enlace.split_once("#token=").unwrap().1, "nueva-contraseña-456").await;
+    assert_eq!(
+        (s, codigo_de_error(&v)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("TOKEN_RESTABLECIMIENTO_INVALIDO")),
+        "{v}"
+    );
+    // Ya inscrito, sí.
+    iniciar_sesion(&b.app, &b.totp, &email, PASSWORD_INTERNO).await;
+    b.olvido(&email).await;
+    assert!(b.estado.correo.ultimo_para(&email).unwrap().enlace.contains("#token="));
+    assert!(eventos(&pool, id).await.iter().any(|(e, _)| e == "RESTABLECIMIENTO_SOLICITADO"));
 }
 
 // -----------------------------------------------------------------------------

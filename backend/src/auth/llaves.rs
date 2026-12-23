@@ -4,9 +4,12 @@
 //!
 //! - **Registro** (`POST /auth/passkeys/register/start` y `.../finish`): con la
 //!   ventana de verificación reforzada abierta (la base de datos la vuelve a
-//!   exigir al guardar). La llave es descubrible: guarda el identificador
-//!   aleatorio del cliente (`kyc.usuarios_webauthn`), nunca su id. Pide
-//!   verificar a la persona (biometría o PIN). A lo más 10 activas.
+//!   exigir al guardar) y, si es el primer factor fuerte de la cuenta, con un
+//!   código enviado al correo ([`super::primer_factor`]). Una llave nueva
+//!   cierra las ventanas abiertas de las demás sesiones. La llave es
+//!   descubrible: guarda el identificador aleatorio del cliente
+//!   (`kyc.usuarios_webauthn`), nunca su id. Pide verificar a la persona
+//!   (biometría o PIN). A lo más 10 activas.
 //! - **Inicio de sesión** (`POST /auth/passkeys/login/start` y `.../finish`):
 //!   sin correo ni contraseña; el autenticador ofrece las llaves que guarda
 //!   para este sitio. Una llave válida abre una sesión normal
@@ -31,7 +34,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{
+    primer_factor::{self, PruebaCorreo},
+    recuperacion,
     sesiones::{self, Evento, Origen},
+    step_up,
     webauthn::{
         self, Asercion, DescriptorJson, ErrorWebauthn, LlaveGuardada, OpcionesRegistro, OpcionesUso, RespuestaCreacion,
         RespuestaUso, UsoVerificado,
@@ -204,9 +210,14 @@ async fn descriptores(tx: &mut Tx, cliente_id: Uuid) -> AppResult<Vec<Descriptor
 
 /// Opciones para registrar una llave. El nombre de la cuenta que muestra el
 /// sistema es el correo del cliente, y el visible su nombre.
-pub async fn iniciar_registro(estado: &AppState, u: &Usuario) -> AppResult<Ceremonia<OpcionesRegistro>> {
+pub async fn iniciar_registro(
+    estado: &AppState,
+    u: &Usuario,
+    prueba: Option<&PruebaCorreo>,
+) -> AppResult<Ceremonia<OpcionesRegistro>> {
     u.exigir_cliente()?;
     u.exigir_step_up()?;
+    primer_factor::exigir(estado, u.cliente_id, u.rol, Some(u.sesion_id), prueba).await?;
     let cliente = kyc::perfil(&estado.pool, u.cliente_id).await?;
     let visible = [cliente.nombre.trim(), cliente.apellido_paterno.as_deref().unwrap_or_default().trim()]
         .iter()
@@ -266,6 +277,9 @@ pub async fn completar_registro(
         )
     })?;
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
+    if !step_up::factores(&mut tx, u.cliente_id, u.rol).await?.alguno_fuerte() {
+        recuperacion::retirar_vigentes(&mut tx, u.cliente_id).await?;
+    }
     let llave: LlaveVista = sqlx::query_as(
         "INSERT INTO kyc.credenciales_webauthn (cliente_id, credencial, clave_publica, algoritmo, contador, nombre, \
            transportes, aaguid, respaldo_elegible, respaldada, sesion_id, ip, dispositivo) \
@@ -286,6 +300,16 @@ pub async fn completar_registro(
     .bind(origen.ip.map(|ip| ip.to_string()))
     .bind(&origen.dispositivo)
     .fetch_one(&mut *tx)
+    .await?;
+    // Una ventana que otra sesión abrió antes de tener esta llave no vale más
+    // que con lo que se abrió: que vuelva a verificar, ya con la llave.
+    sqlx::query(
+        "UPDATE kyc.sesiones SET step_up_valido_hasta = NULL \
+         WHERE cliente_id = $1 AND id <> $2 AND revocada_en IS NULL AND step_up_valido_hasta > now()",
+    )
+    .bind(u.cliente_id)
+    .bind(u.sesion_id)
+    .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     tracing::info!(target: "auth", cliente_id = %u.cliente_id, passkey = %llave.id, algoritmo = registro.algoritmo,
@@ -484,7 +508,14 @@ pub async fn completar_inicio(
     if cuenta.bloqueada {
         return Err(AppError::Bloqueado("demasiados intentos fallidos; la cuenta está bloqueada temporalmente".into()));
     }
-    let uso = match verificar_uso(&estado.config.webauthn, &desafio, &asercion, &fila) {
+    // Sin correo ni sesión, el autenticador debe decir de quién es la llave
+    // (WebAuthn §7.2, paso 6): una respuesta sin `userHandle` no identifica a nadie.
+    let verificado = if asercion.identificador.is_none() {
+        Err(ErrorWebauthn::Credencial)
+    } else {
+        verificar_uso(&estado.config.webauthn, &desafio, &asercion, &fila)
+    };
+    let uso = match verificado {
         Ok(uso) => uso,
         Err(e) => {
             drop(tx);

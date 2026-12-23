@@ -3,7 +3,10 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Fingerprint, KeyRound, Plus, Usb } from "lucide-react";
 
+import { EmailCodeForm } from "@/components/security/email-code-form";
 import { Alert, Button, Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
+import type { EmailCodeSent } from "@/lib/first-factor";
+import { PasskeyTapNeeded } from "@/lib/passkey-prompt";
 import { formatWhen, passkeyStatus, timeAgo, type PasskeyReadiness } from "@/lib/security";
 import { MAX_PASSKEYS, PASSKEY_NAME_MAX, passkeyKind, passkeyNameProblem, suggestPasskeyName } from "@/lib/webauthn";
 import type { Passkey, PasskeyList } from "@/types/passkeys";
@@ -12,8 +15,10 @@ import type { Passkey, PasskeyList } from "@/types/passkeys";
  * Passkeys (roadmap item 19, migration 0027): sign in without a password and
  * approve withdrawals with Face ID, Touch ID, Windows Hello or a security key.
  *
- * - "Add a passkey" asks to confirm it's you first (step-up), then the device
- *   creates the passkey; it is saved under the name given here.
+ * - "Add a passkey" asks to confirm it's you first (step-up) and, for the
+ *   account's first one, for a code sent to its email; then the device creates
+ *   the passkey, saved under the name given here. When the browser wants a new
+ *   tap after those checks (Safari), one more button opens the device's prompt.
  * - Each passkey shows where it was added, when it was last used and whether
  *   its provider syncs it (it survives losing the device) or it lives on this
  *   device or key only. Removing one asks once, and confirms it's you.
@@ -24,15 +29,21 @@ import type { Passkey, PasskeyList } from "@/types/passkeys";
 export function PasskeysCard({
   list,
   hasRecoveryCodes,
-  onAdd,
+  onSendCode,
+  onCreate,
   onRemove,
 }: {
   /** Null while loading. */
   list: PasskeyList | null;
   /** The client saved recovery codes: no need to suggest them after the first passkey. */
   hasRecoveryCodes: boolean;
-  /** Creates and saves a passkey; rejects with a message in English. */
-  onAdd: (name: string) => Promise<Passkey>;
+  /** Emails the code the first passkey needs; null when none is. Rejects with a message in English. */
+  onSendCode: (name: string) => Promise<EmailCodeSent | null>;
+  /**
+   * Creates and saves a passkey; rejects with `PasskeyTapNeeded`, or with a
+   * message in English. Call it straight from a tap.
+   */
+  onCreate: (name: string, code?: { sent: EmailCodeSent; typed: string }) => Promise<Passkey>;
   /** Removes a passkey; rejects with a message in English. */
   onRemove: (passkey: Passkey) => Promise<void>;
 }) {
@@ -44,6 +55,9 @@ export function PasskeysCard({
   const [confirming, setConfirming] = useState<string | null>(null);
   const [status, setStatus] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
   const [suggestCodes, setSuggestCodes] = useState(false);
+  const [sent, setSent] = useState<EmailCodeSent | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [tapNeeded, setTapNeeded] = useState(false);
 
   // The first name to offer: the kind of device this browser runs on.
   useEffect(() => setName((current) => current || suggestPasskeyName(navigator.userAgent)), []);
@@ -54,21 +68,60 @@ export function PasskeysCard({
   const problem = passkeyNameProblem(name);
   const canAdd = list !== null && readiness !== "unsupported" && !atLimit && problem === null && !adding;
 
-  const add = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!canAdd) return;
+  const explain = (error: unknown) => (error instanceof Error ? error.message : "The passkey could not be added.");
+
+  const create = async (code?: { sent: EmailCodeSent; typed: string }) => {
     setAdding(true);
     setStatus(null);
+    setCodeError(null);
     try {
-      const passkey = await onAdd(name.trim());
+      const passkey = await onCreate(name.trim(), code);
+      setSent(null);
+      setTapNeeded(false);
       setStatus({ tone: "success", text: `“${passkey.name}” was added. Next time, sign in with it.` });
       setSuggestCodes(!hasRecoveryCodes);
       setName(suggestPasskeyName(navigator.userAgent));
     } catch (error) {
-      setStatus({ tone: "error", text: error instanceof Error ? error.message : "The passkey could not be added." });
+      if (error instanceof PasskeyTapNeeded) {
+        setSent(null);
+        setTapNeeded(true);
+      } else if (code) setCodeError(explain(error));
+      else setStatus({ tone: "error", text: explain(error) });
     } finally {
       setAdding(false);
     }
+  };
+
+  const sendCode = async () => {
+    setAdding(true);
+    setStatus(null);
+    setCodeError(null);
+    let needed: EmailCodeSent | null;
+    try {
+      needed = await onSendCode(name.trim());
+    } catch (error) {
+      setStatus({ tone: "error", text: explain(error) });
+      setAdding(false);
+      return;
+    }
+    if (needed) {
+      setSent(needed);
+      setAdding(false);
+    } else {
+      await create();
+    }
+  };
+
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    if (canAdd) void sendCode();
+  };
+
+  const stop = () => {
+    setSent(null);
+    setTapNeeded(false);
+    setCodeError(null);
+    setStatus({ tone: "info", text: "No passkey was added." });
   };
 
   const remove = async (passkey: Passkey) => {
@@ -177,41 +230,73 @@ export function PasskeysCard({
           </div>
         ) : null}
 
-        <form onSubmit={add} className="space-y-2" noValidate>
-          <label htmlFor={nameId} className="block text-xs font-medium text-ink-2">
-            Name for the new passkey
-          </label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              id={nameId}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={PASSKEY_NAME_MAX}
-              autoComplete="off"
-              disabled={adding || atLimit}
-              placeholder="iPhone, MacBook, YubiKey…"
-              aria-invalid={name !== "" && problem !== null ? true : undefined}
-              className="h-11 min-w-0 flex-1 border border-border-strong bg-black px-3 text-sm text-ink placeholder:text-muted/50 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
-              data-testid="passkey-name"
+        {sent ? (
+          <div className="space-y-3 border border-border bg-black/40 p-4">
+            <EmailCodeForm
+              sent={sent}
+              busy={adding}
+              error={codeError}
+              onSubmit={(typed) => void create({ sent, typed })}
+              onResend={() => void sendCode()}
             />
-            <Button
-              type="submit"
-              size="lg"
-              loading={adding}
-              disabled={!canAdd}
-              className="shrink-0 bg-synthetic-yellow font-semibold tracking-wide text-black uppercase hover:bg-synthetic-yellow-hover"
-              data-testid="passkey-add"
-            >
-              {adding ? null : <Plus className="size-4" aria-hidden />}
-              {adding ? "Waiting for your device…" : "Add a passkey"}
+            <Button variant="secondary" className="w-full" onClick={stop} disabled={adding}>
+              Cancel
             </Button>
           </div>
-          <p className="text-xs text-muted">
-            {atLimit
-              ? `You have ${max} passkeys, the most an account can hold. Remove one to add another.`
-              : "You'll confirm it's you first, then your device asks for your face, fingerprint or PIN."}
-          </p>
-        </form>
+        ) : tapNeeded ? (
+          <div className="space-y-3 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-4">
+            <p className="text-sm text-ink">You&apos;re confirmed. One more tap opens your device&apos;s prompt.</p>
+            <Button
+              size="lg"
+              className="w-full"
+              loading={adding}
+              onClick={() => void create()}
+              data-testid="passkey-continue"
+            >
+              {adding ? null : <Fingerprint className="size-4" aria-hidden />}
+              Create the passkey
+            </Button>
+            <Button variant="secondary" className="w-full" onClick={stop} disabled={adding}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={add} className="space-y-2" noValidate>
+            <label htmlFor={nameId} className="block text-xs font-medium text-ink-2">
+              Name for the new passkey
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                id={nameId}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={PASSKEY_NAME_MAX}
+                autoComplete="off"
+                disabled={adding || atLimit}
+                placeholder="iPhone, MacBook, YubiKey…"
+                aria-invalid={name !== "" && problem !== null ? true : undefined}
+                className="h-11 min-w-0 flex-1 border border-border-strong bg-black px-3 text-sm text-ink placeholder:text-muted/50 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
+                data-testid="passkey-name"
+              />
+              <Button
+                type="submit"
+                size="lg"
+                loading={adding}
+                disabled={!canAdd}
+                className="shrink-0 bg-synthetic-yellow font-semibold tracking-wide text-black uppercase hover:bg-synthetic-yellow-hover"
+                data-testid="passkey-add"
+              >
+                {adding ? null : <Plus className="size-4" aria-hidden />}
+                {adding ? "Waiting for your device…" : "Add a passkey"}
+              </Button>
+            </div>
+            <p className="text-xs text-muted">
+              {atLimit
+                ? `You have ${max} passkeys, the most an account can hold. Remove one to add another.`
+                : "You'll confirm it's you first, then your device asks for your face, fingerprint or PIN."}
+            </p>
+          </form>
+        )}
       </div>
     </Card>
   );

@@ -29,6 +29,24 @@ impl<T: Serialize> IntoResponse for Json<T> {
     }
 }
 
+/// Un cuerpo JSON que puede faltar (una petición sin `Content-Type`).
+pub struct JsonOpcional<T>(pub Option<T>);
+
+impl<T, S> FromRequest<S> for JsonOpcional<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request(req: axum::extract::Request, estado: &S) -> Result<Self, Self::Rejection> {
+        if !req.headers().contains_key(header::CONTENT_TYPE) {
+            return Ok(Self(None));
+        }
+        Ok(Self(Some(Json::from_request(req, estado).await?.0)))
+    }
+}
+
 #[derive(FromRequestParts)]
 #[from_request(via(axum::extract::Query), rejection(AppError))]
 pub struct Query<T>(pub T);

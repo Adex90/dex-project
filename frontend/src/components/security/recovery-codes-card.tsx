@@ -175,7 +175,7 @@ export function RecoveryCodesCard({
             ) : null}
             {strongFactor ? null : (
               <p className="text-xs leading-relaxed text-muted" data-testid="recovery-needs-factor">
-                Codes stand in for a passkey or two-step verification. Add one of those for the codes to come into play.
+                Codes stand in for a passkey or two-step verification: add one of those first.
               </p>
             )}
             {confirming ? (
@@ -208,6 +208,7 @@ export function RecoveryCodesCard({
                 size="lg"
                 className="w-full bg-synthetic-yellow font-semibold tracking-wide text-black uppercase hover:bg-synthetic-yellow-hover"
                 loading={generating}
+                disabled={!strongFactor}
                 onClick={() => {
                   setNotice(null);
                   if (status.generatedAt !== null && status.remaining > 0) setConfirming(true);

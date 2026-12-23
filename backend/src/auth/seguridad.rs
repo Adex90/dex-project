@@ -2,7 +2,9 @@
 //! inactividad y bitácora de seguridad.
 //!
 //! - **Cambio de contraseña** (`POST /auth/password/change`): exige la
-//!   contraseña actual y, con el segundo factor activo, el código TOTP. Cada
+//!   contraseña actual y, con el segundo factor activo, el código TOTP; con
+//!   llaves de acceso y sin TOTP, la ventana de verificación reforzada (que con
+//!   una llave no se abre con la contraseña). Cada
 //!   intento cuenta en el mismo cupo que el inicio de sesión (5 fallos
 //!   bloquean la cuenta 15 minutos) y se cuenta **antes** de verificar, así
 //!   una ráfaga en paralelo no prueba más contraseñas. La nueva cumple la
@@ -25,7 +27,7 @@ use sqlx::PgPool;
 use super::{
     mfa, password, rechazar_en_sesion,
     sesiones::{self, Evento, Origen, OPCIONES_INACTIVIDAD},
-    Usuario, MAX_INTENTOS, MINUTOS_BLOQUEO, SQL_RESERVAR_INTENTO,
+    step_up, Usuario, MAX_INTENTOS, MINUTOS_BLOQUEO, SQL_RESERVAR_INTENTO,
 };
 use crate::{
     db::{self, Rol},
@@ -72,6 +74,14 @@ pub async fn cambiar_password(
     };
     if u.mfa && codigo.is_none() {
         return Err(codigo_requerido());
+    }
+
+    // La contraseña actual no basta para quien ya tiene un factor fuerte.
+    let mut tx = db::begin_lectura(&estado.pool, Rol::Auth).await?;
+    let factores = step_up::factores(&mut tx, u.cliente_id, u.rol).await?;
+    tx.commit().await?;
+    if factores.passkeys && !factores.totp {
+        u.exigir_step_up()?;
     }
 
     // 1. El intento cuenta antes de verificar (como el inicio de sesión).

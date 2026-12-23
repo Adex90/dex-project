@@ -6209,7 +6209,7 @@ try {
 
     // Adding a passkey confirms it's you first: without a passkey or two-step verification, the password.
     await page.getByTestId("passkey-name").fill("Work MacBook");
-    expectFailure("/api/v1/auth/passkeys/register/start");
+    expectFailure("/api/v1/auth/mfa/email-code");
     await page.getByTestId("passkey-add").click();
     const addCheck = page.getByTestId("step-up-modal");
     await addCheck.and(page.locator("[data-method=password]")).waitFor();
@@ -6220,6 +6220,24 @@ try {
     );
     await addCheck.getByTestId("step-up-password").fill(password);
     await addCheck.getByTestId("step-up-submit").click();
+    // The first one also takes the code sent to the account's email (shown on screen in a demo).
+    const emailCode = page.getByTestId("email-code-form");
+    await emailCode.waitFor();
+    const emailedTo = await emailCode.innerText();
+    await emailCode.getByTestId("email-code-input").fill("0000-0000");
+    expectFailure("/api/v1/auth/passkeys/register/start");
+    await emailCode.getByRole("button", { name: "Continue" }).click();
+    await emailCode.getByText("That code is not valid or has expired.").waitFor();
+    check(
+      emailedTo.includes("e•••@example.mx") &&
+        !emailedTo.includes(email) &&
+        (await webauthn.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length === 0,
+      "the first passkey also asks for a code sent to the account's email; a wrong one creates nothing",
+    );
+    await page.getByTestId("passkeys-card").scrollIntoViewIfNeeded();
+    await shot(page, "security-email-code", { fullPage: false });
+    await emailCode.getByTestId("email-code-input").fill(await emailCode.getByTestId("email-code-demo").innerText());
+    await emailCode.getByRole("button", { name: "Continue" }).click();
     await page.getByTestId("passkeys-status").filter({ hasText: "“Work MacBook” was added." }).waitFor();
     const passkeyRow = page.getByTestId("passkey-row");
     const held = (await webauthn.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
@@ -6268,11 +6286,33 @@ try {
       "once saved, the codes leave the page: 8 of 8 left",
     );
 
-    // Sign in with the passkey: no email, no password.
+    // Sign in with the passkey: no email, no password. As Safari would judge it: the prompt opens
+    // inside the tap itself, never after waiting for the server.
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.waitForURL("**/auth/login");
+    await page.evaluate(() => {
+      const get = navigator.credentials.get.bind(navigator.credentials);
+      let tapping = false;
+      window.promptsInTap = [];
+      document.addEventListener("click", () => {
+        tapping = true;
+        // Runs once the click has been handled: anything awaited comes later.
+        setTimeout(() => (tapping = false), 0);
+      }, true);
+      navigator.credentials.get = (options) => {
+        window.promptsInTap.push(tapping);
+        return get(options);
+      };
+    });
+    const signInOptions = page.waitForResponse("**/api/v1/auth/passkeys/login/start");
+    await page.getByTestId("passkey-sign-in-button").hover();
+    await (await signInOptions).finished();
     await page.getByTestId("passkey-sign-in-button").click();
     await page.waitForURL("**/dashboard");
+    check(
+      isDeepStrictEqual(await page.evaluate(() => window.promptsInTap), [true]),
+      "the sign-in options are ready before the tap, which opens the passkey prompt directly (Safari's rule)",
+    );
     const passkeyToken = await pageToken(page);
     const asPasskeySession = { authorization: `Bearer ${passkeyToken}` };
     const passkeySessions = await (await fetch(`${API}/api/v1/auth/sessions`, { headers: asPasskeySession })).json();
@@ -6379,6 +6419,8 @@ try {
     let idleSignedOut = false;
     phonePage.on("console", (m) => {
       if (m.type() !== "error" || (idleSignedOut && /status of 401/.test(m.text()))) return;
+      // The server's "confirm it's you first" when two-step verification is turned on.
+      if (/status of 403/.test(m.text()) && m.location().url.endsWith("/api/v1/auth/mfa/email-code")) return;
       errors.push(`[${colorScheme} phone] ${m.text()} (${m.location().url || "no url"})`);
     });
     phonePage.on("pageerror", (e) => errors.push(`[${colorScheme} phone] ${e.message}`));
@@ -6407,6 +6449,23 @@ try {
 
     await phonePage.getByTestId("two-step-setup").click();
     await phonePage.waitForURL("**/auth/mfa-setup");
+    const phoneCheck = phonePage.getByTestId("step-up-modal");
+    await phoneCheck.and(phonePage.locator("[data-method=password]")).waitFor();
+    check(
+      (await phonePage.getByTestId("mfa-secret").count()) === 0,
+      "turning on two-step verification first asks to confirm it's you: no key is shown yet",
+    );
+    await phoneCheck.getByTestId("step-up-password").fill(password);
+    await phoneCheck.getByTestId("step-up-submit").click();
+    await phonePage.getByTestId("email-code-form").waitFor();
+    check(
+      (await phonePage.getByTestId("mfa-secret").count()) === 0 &&
+        (await phonePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
+      "then for the code sent to the account's email, on a phone's width",
+    );
+    await shot(phonePage, "mfa-email-code-mobile");
+    await phonePage.getByTestId("email-code-input").fill(await phonePage.getByTestId("email-code-demo").innerText());
+    await phonePage.getByRole("button", { name: "Continue" }).click();
     const authenticatorKey = base32Decode(await phonePage.getByTestId("mfa-secret").innerText());
     const enrolledStep = Math.floor(Date.now() / 30_000);
     await phonePage.fill("#totp-code", totpCode(authenticatorKey, enrolledStep));

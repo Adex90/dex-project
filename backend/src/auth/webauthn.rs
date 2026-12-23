@@ -14,9 +14,13 @@
 //!   (biometría o PIN: pedimos `userVerification: "required"`), banderas de
 //!   respaldo coherentes y la credencial: su id (el mismo que anuncia el
 //!   navegador) y su clave pública COSE en uno de los algoritmos ofrecidos.
-//!   Pedimos `attestation: "none"`: no confiamos en un fabricante ni guardamos
-//!   certificados, así que la atestación no se verifica (con el formato
-//!   `none`, su declaración debe venir vacía) y el `aaguid` es informativo.
+//!   Pedimos `attestation: "none"` y solo aceptamos dos formatos
+//!   ([`FORMATOS_ATESTACION`]): `none`, con su declaración vacía, y la
+//!   autoatestación `packed` (la que un navegador puede dejar pasar aunque no se
+//!   pida), con su firma verificada con la propia llave. Una atestación con
+//!   certificados, o de otro formato, se rechaza: no guardamos raíces de
+//!   fabricantes con qué verificarla, y no se acepta lo que no se verifica. El
+//!   `aaguid` es informativo.
 //!
 //! **Uso** (`navigator.credentials.get`, §7.2): tipo `webauthn.get`, desafío y
 //! origen como arriba; el hash del RP ID, presencia y verificación de la
@@ -48,6 +52,10 @@ pub const ALG_EDDSA: i64 = -8;
 pub const ALG_RS256: i64 = -257;
 /// Los que ofrecemos al registrar, en orden de preferencia (el CHECK de 0027).
 pub const ALGORITMOS: [i64; 3] = [ALG_ES256, ALG_EDDSA, ALG_RS256];
+
+/// Los formatos de atestación que se aceptan al registrar; cualquier otro se
+/// rechaza. `packed`, solo sin certificados (autoatestación).
+pub const FORMATOS_ATESTACION: [&str; 2] = ["none", "packed"];
 
 /// Bytes de un desafío (el CHECK de `kyc.desafios_webauthn`).
 pub const BYTES_DESAFIO: usize = 32;
@@ -612,6 +620,28 @@ pub struct Registro {
     pub transportes: Vec<String>,
 }
 
+/// La autoatestación `packed` (§8.2): la propia llave firma sus datos. No dice
+/// quién hizo el autenticador, pero sí que quien registra la llave la tiene.
+fn verificar_autoatestacion(
+    declaracion: &Valor,
+    clave: &ClavePublica,
+    algoritmo: i64,
+    firmados: &[u8],
+    hash: &[u8; 32],
+) -> Result<(), ErrorWebauthn> {
+    if declaracion.campo("x5c").is_some() || declaracion.campo("ecdaaKeyId").is_some() {
+        return Err(ErrorWebauthn::Atestacion("con certificados que no se pueden verificar"));
+    }
+    if declaracion.campo("alg").and_then(Valor::como_entero) != Some(i128::from(algoritmo)) {
+        return Err(ErrorWebauthn::Atestacion("el algoritmo no es el de la llave"));
+    }
+    let firma = declaracion.campo("sig").and_then(Valor::como_bytes).ok_or(ErrorWebauthn::Atestacion("sin firma"))?;
+    if firma.len() > MAX_FIRMA || !clave.verifica(&[firmados, hash].concat(), firma) {
+        return Err(ErrorWebauthn::Atestacion("firma inválida"));
+    }
+    Ok(())
+}
+
 /// Verifica la respuesta de `navigator.credentials.create` al desafío `desafio`.
 pub fn verificar_registro(
     rp: &ConfigWebauthn,
@@ -621,31 +651,31 @@ pub fn verificar_registro(
     let credencial = id_credencial(&r.id, r.raw_id.as_deref(), &r.tipo)?;
     let datos_cliente = de_b64url(&r.response.client_data_json, "clientDataJSON", MAX_DATOS_CLIENTE)?;
     let objeto = de_b64url(&r.response.attestation_object, "attestationObject", MAX_ATESTACION)?;
-    verificar_datos_cliente(&datos_cliente, "webauthn.create", desafio, rp)?;
+    let hash = verificar_datos_cliente(&datos_cliente, "webauthn.create", desafio, rp)?;
 
     let objeto = cbor::leer_todo(&objeto)?;
     let formato = objeto.campo("fmt").and_then(Valor::como_texto).ok_or(ErrorWebauthn::Atestacion("sin fmt"))?;
-    let declaracion =
-        objeto.campo("attStmt").and_then(Valor::como_mapa).ok_or(ErrorWebauthn::Atestacion("sin attStmt"))?;
-    let datos =
+    let declaracion = objeto.campo("attStmt").ok_or(ErrorWebauthn::Atestacion("sin attStmt"))?;
+    let campos = declaracion.como_mapa().ok_or(ErrorWebauthn::Atestacion("sin attStmt"))?;
+    let firmados =
         objeto.campo("authData").and_then(Valor::como_bytes).ok_or(ErrorWebauthn::Atestacion("sin authData"))?;
-    if formato.is_empty()
-        || formato.len() > 32
-        || !formato.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    {
-        return Err(ErrorWebauthn::Atestacion("formato"));
+    if !FORMATOS_ATESTACION.contains(&formato) {
+        return Err(ErrorWebauthn::Atestacion("formato no admitido"));
     }
-    if formato == "none" && !declaracion.is_empty() {
+    if formato == "none" && !campos.is_empty() {
         return Err(ErrorWebauthn::Atestacion("\"none\" con declaración"));
     }
 
-    let datos = DatosAutenticador::leer(datos)?;
+    let datos = DatosAutenticador::leer(firmados)?;
     datos.comprobar(rp)?;
     let atestada = datos.credencial.as_ref().ok_or(ErrorWebauthn::DatosAutenticador("sin credencial"))?;
     if atestada.id != credencial {
         return Err(ErrorWebauthn::Credencial);
     }
-    let (_, algoritmo) = ClavePublica::de_cose(&atestada.clave_cose)?;
+    let (clave, algoritmo) = ClavePublica::de_cose(&atestada.clave_cose)?;
+    if formato == "packed" {
+        verificar_autoatestacion(declaracion, &clave, algoritmo, firmados, &hash)?;
+    }
 
     let mut transportes: Vec<String> = Vec::new();
     for t in &r.response.transports {
@@ -1086,6 +1116,56 @@ pub(crate) mod pruebas {
         let d = desafio();
         let r: RespuestaCreacion = serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         assert_eq!(verificar_registro(&ajena, &d, &r), Err(ErrorWebauthn::RpId));
+    }
+
+    /// La respuesta de registro de `a` con otra atestación.
+    fn con_atestacion(a: &Autenticador, d: &[u8], fmt: &'static str, campos: Vec<(C, C)>) -> RespuestaCreacion {
+        let mut r = a.registrar(&b64url(d), "http://localhost:3000");
+        let objeto = C::M(vec![
+            (C::T("fmt"), C::T(fmt)),
+            (C::T("attStmt"), C::M(campos)),
+            (C::T("authData"), C::B(a.datos_autenticador("localhost", true))),
+        ]);
+        r["response"]["attestationObject"] = json!(b64url(&objeto.cbor()));
+        serde_json::from_value(r).unwrap()
+    }
+
+    /// Riesgo 47: `none` y la autoatestación `packed` con su firma; lo demás, no.
+    #[test]
+    fn solo_acepta_las_atestaciones_de_la_lista() {
+        for (a, alg) in [(Autenticador::es256(), ALG_ES256), (Autenticador::ed25519(), ALG_EDDSA)] {
+            let d = desafio();
+            // Lo que firma el autenticador: sus datos y el hash de clientDataJSON.
+            let datos_cliente =
+                de_b64url(&con_atestacion(&a, &d, "none", vec![]).response.client_data_json, "", 4096).unwrap();
+            let mensaje = [a.datos_autenticador("localhost", true), Sha256::digest(&datos_cliente).to_vec()].concat();
+            let firma = || (C::T("sig"), C::B(a.firmar(&mensaje)));
+            let algoritmo = || (C::T("alg"), C::I(alg));
+            let verificar = |fmt, campos| verificar_registro(&rp(), &d, &con_atestacion(&a, &d, fmt, campos));
+
+            assert!(verificar("none", vec![]).is_ok());
+            assert_eq!(verificar("packed", vec![algoritmo(), firma()]).unwrap().credencial, a.credencial);
+            let otra = Autenticador::es256().firmar(&mensaje);
+            for (campos, error) in [
+                (vec![algoritmo(), (C::T("sig"), C::B(otra))], "firma inválida"),
+                (vec![algoritmo()], "sin firma"),
+                (vec![(C::T("alg"), C::I(ALG_RS256)), firma()], "el algoritmo no es el de la llave"),
+                (vec![firma()], "el algoritmo no es el de la llave"),
+                (
+                    vec![algoritmo(), firma(), (C::T("x5c"), C::B(vec![1]))],
+                    "con certificados que no se pueden verificar",
+                ),
+            ] {
+                assert_eq!(verificar("packed", campos), Err(ErrorWebauthn::Atestacion(error)));
+            }
+            for fmt in ["tpm", "android-key", "android-safetynet", "fido-u2f", "apple", "compound", "None", ""] {
+                assert_eq!(
+                    verificar(fmt, vec![algoritmo(), firma()]),
+                    Err(ErrorWebauthn::Atestacion("formato no admitido")),
+                    "{fmt}"
+                );
+            }
+        }
     }
 
     #[test]
