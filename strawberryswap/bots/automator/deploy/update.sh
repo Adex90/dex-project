@@ -79,6 +79,7 @@ restore() {
     sleep 3
     if systemctl is-active -q "$UNIT"; then say "la version anterior esta en marcha"; else say "ATENCION: la version anterior no ha arrancado. No cierres esta ventana y copia el texto"; fi
   fi
+  [ ! -e "$work/swap" ] || swapoff "$work/swap" 2>/dev/null
   rm -rf "$work"
   exit "$status"
 }
@@ -86,27 +87,42 @@ trap restore EXIT
 trap 'exit 1' HUP INT TERM
 
 free_mb=$(df -Pm /var/tmp | awk 'NR==2{print $4}')
-mem_mb=$(awk '/^(MemAvailable|SwapFree)/{s+=$2} END{print int(s/1024)}' /proc/meminfo)
-[ "$free_mb" -ge 1200 ] || die "hacen falta 1200 MB libres de disco y hay $free_mb. No he tocado nada"
-[ "$mem_mb" -ge 600 ] || die "hacen falta 600 MB libres de memoria y hay $mem_mb. No he tocado nada"
+ram_mb=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)
+swap_mb=$(awk '/^SwapFree/{print int($2/1024)}' /proc/meminfo)
+say "libres: $ram_mb MB de memoria, $swap_mb MB de intercambio y $free_mb MB de disco"
+[ "$free_mb" -ge 400 ] || die "hacen falta 400 MB libres de disco. No he tocado nada"
+if [ $((ram_mb + swap_mb)) -lt 320 ]; then
+  [ "$free_mb" -ge 1000 ] || die "hacen falta 320 MB libres de memoria, o 1000 MB de disco para suplirla. No he tocado nada"
+  say "poca memoria: uso 600 MB de disco mientras compilo"
+  (umask 077 && dd if=/dev/zero of="$work/swap" bs=1M count=600 status=none)
+  { mkswap "$work/swap" >/dev/null && swapon "$work/swap"; } || die "no se pudo usar el disco como memoria. No he tocado nada"
+fi
 
 say "descargando (1/3)"
 curl -fsSL --retry 3 -o "$work/go.zip" "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go$GO.linux-$arch.zip"
 echo "$sum  $work/go.zip" | sha256sum -c --quiet || die "la descarga de Go no es la esperada. No he tocado nada"
-python3 -m zipfile -e "$work/go.zip" "$work/go"
+python3 - "$work/go.zip" "$work/go" <<'PY' # without the tests and the sources of Go's own tools, which a build does not read
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+z.extractall(sys.argv[2], [n for n in z.namelist() if "/src/cmd/" not in n and not n.endswith("_test.go")])
+PY
 rm "$work/go.zip"
 goroot=$work/go/golang.org/toolchain@v0.0.1-go$GO.linux-$arch
 chmod -R u+x "$goroot/bin" "$goroot/pkg/tool"
 curl -fsSL --retry 3 "https://codeload.github.com/Adex90/dex-project/tar.gz/$COMMIT" | tar -xz -C "$work" --strip-components=3 --wildcards '*/strawberryswap/bots/automator/*' --exclude '*/zk/*'
 
 say "compilando (2/3): tarda unos minutos"
-cap=$((mem_mb - 100))
+# The cap makes a build that needs too much fail on its own, rather than take memory from the relay.
+cap=$((ram_mb > 180 ? ram_mb - 60 : 120))
 systemd-run --quiet --scope -p "MemoryMax=${cap}M" -- nice -n 10 env -C "$work/automator" HOME="$work" GOROOT="$goroot" GOPATH="$work/gopath" GOCACHE="$work/cache" \
-  GOTOOLCHAIN=local GOFLAGS="-p=1 -mod=readonly -modcacherw" GOMEMLIMIT=400MiB CGO_ENABLED=0 "$goroot/bin/go" build -trimpath -o "$work/new" ./cmd/automator ||
+  GOTOOLCHAIN=local GOFLAGS="-p=1 -mod=readonly -modcacherw" GOMAXPROCS=1 GOGC=40 GOMEMLIMIT=150MiB CGO_ENABLED=0 \
+  "$goroot/bin/go" build -trimpath -gcflags=all=-c=1 -ldflags="-s -w" -o "$work/new" ./cmd/automator ||
   die "no se pudo compilar. No he tocado nada"
 AUTOMATOR_OHTTP_KEY=$(printf '01%.0s' {1..32}) "$work/new" pubkey >/dev/null || die "el programa nuevo no funciona. No he tocado nada"
 
-# ---- swap
+[ ! -e "$work/swap" ] || swapoff "$work/swap"
+
+# ---- replace the relay
 say "cambiando el relay (3/3)"
 if [ ! -s "$KEY_FILE" ]; then
   mkdir -p "$(dirname "$KEY_FILE")"
