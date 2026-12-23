@@ -21,7 +21,7 @@ import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 /// @notice LOCAL DEVELOPMENT / E2E ONLY. Deploys a complete DarkPool (real Poseidon, real Groth16 verifiers built
 ///         from DEV keys, batch size 4) plus open-mint dev tokens, an always-fresh dev oracle at the seeded spot price
 ///         (2.0), a Treasury with some tUSD to pay relayers their gas, and an OptionsMarket, seeds liquidity, and funds
-///         a user. Never run against a live network: the tokens are freely mintable and the keys are insecure.
+///         a user. It runs on anvil only: the tokens are freely mintable and the keys are insecure.
 ///         BERRY, the pool's private-only asset, is the real Berrycoin with the testnet claim list's root, whose
 ///         allocations are anvil's dev accounts: the browser test claims the user's BERRY through the Portfolio.
 ///         The Poseidon contract's bytecode cannot be deployed with `new`, so e2e/run.mjs deploys it first and passes
@@ -29,6 +29,7 @@ import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 /// Usage: POSEIDON=0x… USER=0x… forge script script/DeployLocal.s.sol --rpc-url … --private-key … --broadcast
 contract DeployLocal is ClaimList {
     function run() external {
+        require(block.chainid == 31_337, "anvil only");
         address poseidon = vm.envAddress("POSEIDON");
         address user = vm.envAddress("USER");
 
