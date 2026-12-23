@@ -200,8 +200,8 @@ the batch and from the LPs, as in any AMM.
 
 ## 8. Lists
 
-Anyone publishes one: a file on IPFS, found by its CID or by an ENS name that points to it. Nobody registers, and no contract
-knows it.
+Anyone publishes one: a file on IPFS, found by its CID or by an ENS name that points to it. Nobody registers, and no
+contract knows it.
 
 ```json
 {
@@ -228,13 +228,14 @@ knows it.
 Both circuits need their secrets. The change: derive them from the user's key,
 
 ```text
-seed        = the commitment of the note being spent, or the new note's blinding in a deposit
+seed        = the nullifier of the note being spent, or the new note's commitment in a deposit
 key_j       = Poseidon(user key, seed, j, 1)        j = which of the two inputs
 blinding_j  = Poseidon(user key, seed, j, 2)
 ```
 
-The wallet can then rebuild them on any device from the user's signature and the chain, and check itself: the nullifier must
-be the published one. No contract, circuit or key changes, and nothing new shows on the chain.
+The seed is public and different for every note, and the user's key keeps the rest secret. The wallet can then rebuild them
+on any device from the user's signature and the chain, and check itself: the nullifier must be the published one. No
+contract, circuit or key changes, and nothing new shows on the chain.
 
 **The flow, later:**
 
