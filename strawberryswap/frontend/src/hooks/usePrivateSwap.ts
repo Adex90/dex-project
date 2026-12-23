@@ -7,6 +7,7 @@ import { fetchInfo, getIntentStatus, NoteNotYetKnown, submitIntent, type Automat
 import { confirmTx, getWalletClient, publicClient } from "@/lib/clients";
 import { chain, config } from "@/lib/config";
 import { errMsg } from "@/lib/format";
+import { NO_ORACLE_BOUND, oracleBound } from "@/lib/oracleCheck";
 import { advances, applyRelayStates, browserStore, dropClosedOnChain, editQueue, isOpenRelayState, nowSec, queueKey, scheduleSettleSync, upsertOrder } from "@/lib/relayQueue";
 import { chainHead, toJoinSplitArg } from "@/lib/shielded";
 import { bigintToHex32 } from "@/zk/field";
@@ -27,6 +28,19 @@ export interface TrackedIntent {
   commitment: bigint;
   receipt: string;
   state: AutomatorIntentState;
+}
+
+/**
+ * What protects a market order: its least payout, from the pool's quote now, and how far below the oracle's price it may be
+ * paid when it settles (lib/oracleCheck).
+ */
+async function marketBounds(pool: Address, dir: 0 | 1, amount: bigint, slippageBps: bigint): Promise<{ minOut: bigint; maxSlipBps: bigint }> {
+  const c = { address: pool, abi: darkPoolAbi } as const;
+  const [quote, spot] = await Promise.all([
+    publicClient.readContract({ ...c, functionName: "getAmountOut", args: [amount, dir === 0] }),
+    publicClient.readContract({ ...c, functionName: "spotPrice" }),
+  ]);
+  return { minOut: (quote * (10_000n - slippageBps)) / 10_000n, maxSlipBps: oracleBound(dir, amount, quote, spot, slippageBps) };
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -120,6 +134,18 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     return { wc, poolAddr, account, pool };
   }, [account, pool, poolAddr, w.phase]);
 
+  /** What an order needs before anything is spent: a pool that settles this build's orders, and a relay that makes them. */
+  const requireOrders = useCallback(async () => {
+    const r = requireReady();
+    const relay = config.relay;
+    if (!relay) throw new Error("no Automator is configured in this build");
+    const info = await step("Checking the Automator (batch key, parameters)", async () => {
+      if (!r.pool.rules) throw new Error("this pool settles batches of an earlier version: withdraw from it, new orders are for the new pool");
+      return fetchInfo(relay);
+    });
+    return { ...r, relay, info };
+  }, [requireReady, step]);
+
   /** Sync, and refuse to prove against a tree that does not match the chain. */
   const freshState = useCallback(async () => {
     const st = await step("Syncing the note tree from chain events", async () => {
@@ -187,11 +213,8 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
   const swap = useCallback(
     (req: SwapRequest) =>
       guard(async () => {
-        const { wc, poolAddr: pa, account: acct } = requireReady();
-        const relay = config.relay;
-        if (!relay) throw new Error("no Automator is configured in this build");
-        // 1. Before anything is spent: is this a relay that implements the rules our circuits implement?
-        const info = await step("Checking the Automator (batch key, parameters)", () => fetchInfo(relay));
+        // 1. Before anything is spent: do the pool and the relay implement the rules our circuits implement?
+        const { wc, poolAddr: pa, account: acct, relay, info } = await requireOrders();
         if (req.validitySec < info.epochSeconds * 2) {
           const id = begin("Validity window");
           end(id, "error", `must be at least two epochs (${info.epochSeconds * 2} s) so the intent can be batched before it expires`);
@@ -200,14 +223,13 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
         await freshState();
         const client = await w.prover.ensureReady();
 
-        // 2. Price protection: slippage bound from the current curve quote.
-        const quote = await step("Quoting the pool", () => publicClient.readContract({ address: pa, abi: darkPoolAbi, functionName: "getAmountOut", args: [req.amount, req.dir === 0] }));
-        const minOut = (quote * (10_000n - req.slippageBps)) / 10_000n;
+        // 2. Price protection, from the current curve quote and the oracle.
+        const bounds = await step("Quoting the pool", () => marketBounds(pa, req.dir, req.amount, req.slippageBps));
         const head = await chainHead();
         const deadline = head.timestamp + BigInt(req.validitySec);
 
         // 3. The proof that moves funds into an intent note (owned by the unspendable batch key).
-        const bundle = await step("Generating the zero-knowledge proof (in your browser)", () => client.call("proveIntent", { dir: req.dir, amount: req.amount, minOut, deadline }));
+        const bundle = await step("Generating the zero-knowledge proof (in your browser)", () => client.call("proveIntent", { dir: req.dir, amount: req.amount, ...bounds, deadline }));
         try {
           await step("Sending transferNote (creates the shielded intent)", async () => {
             const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "transferNote", args: [bundle.assetId, toJoinSplitArg(bundle.js)] });
@@ -223,16 +245,13 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
         //    can be resubmitted, and after its deadline it can be refunded.
         await step("Sending the intent to the Automator", () => postOpening(relay, bundle.intentCommitment, bundle.opening));
       }),
-    [begin, end, freshState, guard, postOpening, requireReady, step, w],
+    [begin, end, freshState, guard, postOpening, requireOrders, step, w],
   );
 
   const limit = useCallback(
     (req: LimitRequest) =>
       guard(async () => {
-        const { wc, poolAddr: pa, account: acct } = requireReady();
-        const relay = config.relay;
-        if (!relay) throw new Error("no Automator is configured in this build");
-        const info = await step("Checking the Automator (batch key, parameters)", () => fetchInfo(relay));
+        const { wc, poolAddr: pa, account: acct, relay, info } = await requireOrders();
         if (req.validitySec < info.epochSeconds * 2) {
           const id = begin("Validity window");
           end(id, "error", `must be at least two epochs (${info.epochSeconds * 2} s)`);
@@ -244,7 +263,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
         const deadline = head.timestamp + BigInt(req.validitySec);
 
         const bundle = await step("Generating limit order ZK proof (in your browser)", () =>
-          client.call("proveIntent", { dir: req.dir, amount: req.amount, minOut: req.minOut, deadline }),
+          client.call("proveIntent", { dir: req.dir, amount: req.amount, minOut: req.minOut, maxSlipBps: NO_ORACLE_BOUND, deadline }), // its price is its bound
         );
         try {
           await step("Sending transferNote (creates shielded limit intent)", async () => {
@@ -258,17 +277,14 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
         await step("Recovering limit intent from chain events", async () => void (await w.sync()));
         await step("Queueing limit order in Automator", () => postOpening(relay, bundle.intentCommitment, bundle.opening));
       }),
-    [begin, end, freshState, guard, postOpening, requireReady, step, w],
+    [begin, end, freshState, guard, postOpening, requireOrders, step, w],
   );
 
   const twap = useCallback(
     (req: TwapRequest) =>
       guard(async () => {
-        const { wc, poolAddr: pa, account: acct } = requireReady();
-        const relay = config.relay;
-        if (!relay) throw new Error("no Automator is configured in this build");
+        const { wc, poolAddr: pa, account: acct, relay, info } = await requireOrders();
         const slices = Math.max(2, Math.min(12, Math.floor(req.slices)));
-        const info = await step("Checking the Automator (batch key, parameters)", () => fetchInfo(relay));
         await freshState();
         const client = await w.prover.ensureReady();
         const head = await chainHead();
@@ -282,16 +298,13 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
           const piece = k === slices - 1 ? req.totalAmount - allocated : baseSlice;
           allocated += piece;
           const tag = `TWAP ${k + 1}/${slices}`;
-          const quote = await step(`${tag}: quoting slice`, () =>
-            publicClient.readContract({ address: pa, abi: darkPoolAbi, functionName: "getAmountOut", args: [piece, req.dir === 0] }),
-          );
-          const minOut = (quote * (10_000n - req.slippageBps)) / 10_000n;
+          const bounds = await step(`${tag}: quoting slice`, () => marketBounds(pa, req.dir, piece, req.slippageBps));
           const releaseOffset = k * stepSec;
           const deadline = baseTs + BigInt(releaseOffset + Math.max(stepSec * 2, info.epochSeconds * 3));
           const notBefore = k === 0 ? undefined : Number(baseTs) + releaseOffset;
 
           const bundle = await step(`${tag}: generating ZK proof`, () =>
-            client.call("proveIntent", { dir: req.dir, amount: piece, minOut, deadline }),
+            client.call("proveIntent", { dir: req.dir, amount: piece, ...bounds, deadline }),
           );
           try {
             await step(`${tag}: sending transferNote`, async () => {
@@ -307,7 +320,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
           await step(`${tag}: scheduling slice with Automator`, () => postOpening(relay, bundle.intentCommitment, opening));
         }
       }),
-    [freshState, guard, postOpening, requireReady, step, w],
+    [freshState, guard, postOpening, requireOrders, step, w],
   );
 
   /** Resubmit intents that exist on-chain but were never (successfully) handed to the Automator. */

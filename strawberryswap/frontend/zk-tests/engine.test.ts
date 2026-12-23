@@ -52,14 +52,14 @@ test("index gaps are refused (a missed event would corrupt every Merkle path)", 
 
 test("intent: opening has no key material, binds the terms, and is recoverable from the chain", async () => {
   const { eng, prover, chain } = await funded();
-  const b = await eng.proveIntent({ dir: 0, amount: 400n * U, minOut: 790n * U, deadline: 1_900_000_000n });
+  const b = await eng.proveIntent({ dir: 0, amount: 400n * U, minOut: 790n * U, maxSlipBps: 100n, deadline: 1_900_000_000n });
   const pub = (prover.calls[1] as { pub: bigint[] }).pub;
   assert.equal(pub[7], extHashNoAddress(b.js.encryptedNotes[0], b.js.encryptedNotes[1]), "transferNote binds only the ciphertexts");
   assert.equal(pub[5], 0n);
   assert.equal(pub[6], 0n);
 
   const json = JSON.stringify(b.opening);
-  assert.deepEqual(Object.keys(b.opening).sort(), ["deadline", "destBlinding", "destPubKey", "dir", "minOut", "refundPubKey", "value"]);
+  assert.deepEqual(Object.keys(b.opening).sort(), ["deadline", "destBlinding", "destPubKey", "dir", "maxSlipBps", "minOut", "refundPubKey", "value"]);
   assert.equal(b.opening.value, (400n * U).toString());
   assert.equal(b.opening.minOut, (790n * U).toString());
   const priv = (eng as unknown as { keys: { privKey: bigint } }).keys.privKey.toString();
@@ -72,26 +72,34 @@ test("intent: opening has no key material, binds the terms, and is recoverable f
   assert.equal(st.intents.length, 1);
   assert.equal(st.intents[0]?.state, "created");
   assert.equal(st.intents[0]?.commitment, b.intentCommitment);
-  assert.equal(fresh.pendingOpenings()[0]?.opening.destBlinding, b.opening.destBlinding, "a lost session can resubmit the same intent");
+  assert.deepEqual(fresh.pendingOpenings()[0]?.opening, b.opening, "a lost session can resubmit the same intent, term by term");
   const change = st.notes.find((n) => n.value === 600n * U);
   assert.ok(change, "the 600 change note is recovered too");
   assert.ok(!st.notes.some((n) => n.commitment === b.intentCommitment), "an intent note is NOT spendable by the wallet (owned by the batch key)");
 });
 
+test("an intent's ciphertext is as long as a note's, whatever its bounds", async () => {
+  const { eng } = await funded();
+  const b = await eng.proveIntent({ dir: 0, amount: 400n * U, minOut: 790n * U, maxSlipBps: 10_000n, deadline: 2n ** 64n - 1n });
+  assert.equal(b.js.encryptedNotes[0].length, b.js.encryptedNotes[1].length);
+  assert.deepEqual([b.opening.maxSlipBps, BigInt(b.opening.deadline)], [10_000, BigInt(Number(2n ** 64n - 1n))]);
+  for (const maxSlipBps of [-1n, 10_001n]) await assert.rejects(eng.proveIntent({ dir: 0, amount: U, minOut: 0n, maxSlipBps, deadline: 2n }), /bound against the oracle/);
+});
+
 test("insufficient funds and double use of one note are refused", async () => {
   const { eng } = await funded(100n * U);
-  await assert.rejects(eng.proveIntent({ dir: 0, amount: 101n * U, minOut: 0n, deadline: 2n }), /no single shielded note/);
-  await assert.rejects(eng.proveIntent({ dir: 1, amount: 1n * U, minOut: 0n, deadline: 2n }), /no single shielded note/, "wrong asset");
-  await eng.proveIntent({ dir: 0, amount: 60n * U, minOut: 0n, deadline: 2n });
-  await assert.rejects(eng.proveIntent({ dir: 0, amount: 10n * U, minOut: 0n, deadline: 2n }), /no single shielded note/, "the note is reserved until the first tx resolves");
+  await assert.rejects(eng.proveIntent({ dir: 0, amount: 101n * U, minOut: 0n, maxSlipBps: 100n, deadline: 2n }), /no single shielded note/);
+  await assert.rejects(eng.proveIntent({ dir: 1, amount: 1n * U, minOut: 0n, maxSlipBps: 100n, deadline: 2n }), /no single shielded note/, "wrong asset");
+  await eng.proveIntent({ dir: 0, amount: 60n * U, minOut: 0n, maxSlipBps: 100n, deadline: 2n });
+  await assert.rejects(eng.proveIntent({ dir: 0, amount: 10n * U, minOut: 0n, maxSlipBps: 100n, deadline: 2n }), /no single shielded note/, "the note is reserved until the first tx resolves");
 });
 
 test("the Automator's sealed output is detected as settled — but only if it matches the on-chain leaf", async () => {
   const { eng, chain } = await funded();
-  const b = await eng.proveIntent({ dir: 0, amount: 400n * U, minOut: 790n * U, deadline: 1_900_000_000n });
+  const b = await eng.proveIntent({ dir: 0, amount: 400n * U, minOut: 790n * U, maxSlipBps: 100n, deadline: 1_900_000_000n });
   chain.pushPair(b.js.commitments, b.js.encryptedNotes);
   await eng.addLeaves(chain.leaves);
-  const terms = { dir: 0 as const, value: 400n * U, destPubKey: eng.state().pubKey as bigint, refundPubKey: eng.state().pubKey as bigint, destBlinding: BigInt(b.opening.destBlinding), minOut: 790n * U, deadline: 1_900_000_000n };
+  const terms = { dir: 0 as const, value: 400n * U, destPubKey: eng.state().pubKey as bigint, refundPubKey: eng.state().pubKey as bigint, destBlinding: BigInt(b.opening.destBlinding), minOut: 790n * U, maxSlipBps: 100n, deadline: 1_900_000_000n };
   assert.equal(makeIntentNote(terms).commitment, b.intentCommitment);
 
   // a forged blob: opens under the right key but its value does not hash to the leaf => ignored
@@ -109,11 +117,11 @@ test("the Automator's sealed output is detected as settled — but only if it ma
 
 test("a refund is recognised as a refund", async () => {
   const { eng, chain } = await funded();
-  const b = await eng.proveIntent({ dir: 0, amount: 250n * U, minOut: 0n, deadline: 5n });
+  const b = await eng.proveIntent({ dir: 0, amount: 250n * U, minOut: 0n, maxSlipBps: 100n, deadline: 5n });
   chain.pushPair(b.js.commitments, b.js.encryptedNotes);
   await eng.addLeaves(chain.leaves);
   const pub = eng.state().pubKey as bigint;
-  const terms = { dir: 0 as const, value: 250n * U, destPubKey: pub, refundPubKey: pub, destBlinding: BigInt(b.opening.destBlinding), minOut: 0n, deadline: 5n };
+  const terms = { dir: 0 as const, value: 250n * U, destPubKey: pub, refundPubKey: pub, destBlinding: BigInt(b.opening.destBlinding), minOut: 0n, maxSlipBps: 100n, deadline: 5n };
   chain.push(refundOutputCommitment(terms), await sealLikeAutomator(terms.destBlinding, 0, 250n * U));
   const st = await eng.addLeaves(chain.leaves);
   assert.equal(st.intents[0]?.state, "refunded");
@@ -137,7 +145,7 @@ test("a BERRY note (asset 2) pays for no swap and is withdrawn as BERRY", async 
   const { eng, prover } = await funded(100n * U, 2n);
   const note = eng.state().notes[0];
   assert.deepEqual([note?.assetId, note?.value], [2n, 100n * U]);
-  for (const dir of [0, 1] as const) await assert.rejects(eng.proveIntent({ dir, amount: 1n, minOut: 0n, deadline: 1_900_000_000n }), /no single shielded note/);
+  for (const dir of [0, 1] as const) await assert.rejects(eng.proveIntent({ dir, amount: 1n, minOut: 0n, maxSlipBps: 100n, deadline: 1_900_000_000n }), /no single shielded note/);
   const w = await eng.proveWithdraw({ commitment: note!.commitment, recipient: ALICE });
   assert.deepEqual([w.assetId, w.amount], [2n, 100n * U]);
   assert.deepEqual(prover.calls.map((c) => (c as { pub: bigint[] }).pub[8]), [2n, 2n], "both proofs are for asset 2");

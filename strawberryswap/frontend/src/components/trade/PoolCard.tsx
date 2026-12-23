@@ -23,9 +23,9 @@ export function PoolCard({ className = "" }: { className?: string }) {
         right={
           loading ? (
             <Skeleton className="h-4 w-28" />
-          ) : (
-            <span className="num text-sm text-haze">{t("pool.retailFee", { fee: s ? bpsToPct(s.feeBps) : "0.00%" })}</span>
-          )
+          ) : s?.rules ? (
+            <span className="num text-sm text-haze">{t("pool.netFee", { fee: bpsToPct(s.rules.feeBps) })}</span>
+          ) : null
         }
       />
       {!pool.configured ? (

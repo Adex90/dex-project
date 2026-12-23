@@ -18,7 +18,7 @@ export interface Api {
   state: { req: Record<string, never>; res: WalletState };
   pendingOpenings: { req: Record<string, never>; res: { commitment: bigint; opening: IntentOpening; deadline: bigint }[] };
   proveDeposit: { req: { assetId: bigint; amount: bigint; caller: Address }; res: DepositBundle };
-  proveIntent: { req: { dir: 0 | 1; amount: bigint; minOut: bigint; deadline: bigint }; res: IntentBundle };
+  proveIntent: { req: { dir: 0 | 1; amount: bigint; minOut: bigint; maxSlipBps: bigint; deadline: bigint }; res: IntentBundle };
   proveWithdraw: { req: { commitment: bigint; recipient: Address }; res: WithdrawBundle };
 }
 

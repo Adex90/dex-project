@@ -7,8 +7,8 @@ import { TestnetBanner } from "@/components/shell/TestnetBanner";
 import { MotionRoot } from "@/components/ui/motion";
 
 export const metadata: Metadata = {
-  title: "StrawberrySwap — zero-fee private dark pool",
-  description: "Private swaps on a zero-fee dark pool. 100% reserve. Proofs are generated on your device. No admin keys.",
+  title: "StrawberrySwap — private dark pool, 100% reserve",
+  description: "Private swaps in batches at one price, with a fee on the net flow only. 100% reserve. Proofs are generated on your device. No admin keys.",
   robots: { index: true, follow: true },
   applicationName: "StrawberrySwap",
   // The mascot as favicon and app icon; files in public/ (generated from public/icon.svg). Root-absolute like every

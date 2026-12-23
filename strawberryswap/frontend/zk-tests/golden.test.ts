@@ -12,7 +12,7 @@ interface Golden {
   constants: { batchPubKey: string; zero: string };
   poseidon: { in: string[]; out: string }[];
   tree: { leaves: string[]; root: string; path3: string[]; bits3: number[] };
-  intents: { label: string; index: number; json: { dir: 0 | 1; value: string; destPubKey: string; refundPubKey: string; destBlinding: string; minOut: string; deadline: number }; commitment: string; nullifier: string }[];
+  intents: { label: string; index: number; json: { dir: 0 | 1; value: string; destPubKey: string; refundPubKey: string; destBlinding: string; minOut: string; maxSlipBps: number; deadline: number }; commitment: string; nullifier: string }[];
 }
 const g: Golden = JSON.parse(readFileSync(new URL("../../bots/automator/testdata/golden.json", import.meta.url), "utf8"));
 
@@ -21,7 +21,8 @@ test("nothing-up-my-sleeve constants match the circuit", () => {
   assert.equal(TREE_ZERO.toString(), g.constants.zero);
 });
 
-test("Poseidon matches circom for arities 1-5", () => {
+test("Poseidon matches circom for every arity the notes use", () => {
+  assert.deepEqual(g.poseidon.map((v) => v.in.length).sort(), [1, 2, 3, 4, 6]);
   for (const v of g.poseidon) assert.equal(H(...v.in.map(BigInt)).toString(), v.out, `arity ${v.in.length}`);
 });
 
@@ -38,7 +39,7 @@ test("intent notes: commitment and batch nullifier match the Go Automator", () =
   for (const it of g.intents) {
     const terms: IntentTerms = {
       dir: it.json.dir, value: BigInt(it.json.value), destPubKey: BigInt(it.json.destPubKey), refundPubKey: BigInt(it.json.refundPubKey),
-      destBlinding: BigInt(it.json.destBlinding), minOut: BigInt(it.json.minOut), deadline: BigInt(it.json.deadline),
+      destBlinding: BigInt(it.json.destBlinding), minOut: BigInt(it.json.minOut), maxSlipBps: BigInt(it.json.maxSlipBps), deadline: BigInt(it.json.deadline),
     };
     const note = makeIntentNote(terms);
     assert.equal(note.commitment.toString(), it.commitment, `${it.label}: commitment`);

@@ -5,7 +5,7 @@ import { formatUnits } from "viem";
 import { useElapsed } from "@/hooks/useProver";
 import { config } from "@/lib/config";
 import { bpsToPct, duration, fmt, parseAmount } from "@/lib/format";
-import { compareToOracle, edgePct, signedEdgePct } from "@/lib/oracleCheck";
+import { compareToOracle, edgePct, oracleBound, signedEdgePct, withinBound } from "@/lib/oracleCheck";
 import { proofsAvailable, zkeyBytes } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
@@ -92,6 +92,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
   const poolLoading = !ps && pool.configured && !pool.error;
 
   const unavailable = !config.darkPool || !proofsAvailable;
+  const oldPool = !!ps && !ps.rules; // from before batch v2: notes can be withdrawn from it, orders are for the new pool
   const unlocked = w.phase === "ready" || w.phase === "syncing";
   const other: 0 | 1 = dir === 0 ? 1 : 0;
   const tokenOptions = [
@@ -124,7 +125,11 @@ export function SwapCard({ className = "" }: { className?: string }) {
 
   const oracle = ps?.oracle;
   const quoted = swapAmt && answered?.amount && answered.dir === dir ? answered.amount : undefined;
-  const check = quoted && pool.quote !== undefined && oracle?.fresh ? compareToOracle(dir, quoted, pool.quote, oracle.price) : undefined;
+  const check = quoted && pool.quote !== undefined && oracle?.fresh ? compareToOracle(dir, quoted, pool.quote, oracle.price, ps?.rules) : undefined;
+  // The pool is further below the oracle than this order accepts: it would wait for the pool to come closer.
+  const tooFar =
+    !!check && !!quoted && !!ps && pool.quote !== undefined && !!oracle &&
+    !withinBound(dir, quoted, pool.quote, oracle.price, oracleBound(dir, quoted, pool.quote, ps.spot, slipBps));
   const deadlineMin = Math.round(validity / 60);
   let oracleNote: React.ReactNode = null;
   if (orderType === "swap") {
@@ -135,6 +140,8 @@ export function SwapCard({ className = "" }: { className?: string }) {
           : t("swap.oracleStale", { age: duration(oracle.age), maxAge: String(oracle.maxAge), min: String(deadlineMin) });
     } else if (check?.leaks) {
       oracleNote = t("swap.oracleLeak", { edge: edgePct(check), min: String(deadlineMin) });
+    } else if (check && tooFar) {
+      oracleNote = t("swap.oracleFar", { edge: edgePct(check), slip: bpsToPct(slipBps), min: String(deadlineMin) });
     }
   } else if (orderType === "limit" && swapAmt && limitOut && limitOut > 0n) {
     oracleNote = t("swap.limitInfo");
@@ -152,6 +159,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
   else if (w.phase === "unlocking") cta = { label: t("swap.ctaUnlocking"), disabled: true };
   else if (w.phase === "syncing") cta = { label: t("swap.ctaSyncing"), disabled: true };
   else if (w.inSync === false) cta = { label: t("swap.ctaResync"), onClick: () => void w.sync() };
+  else if (oldPool) cta = { label: t("swap.ctaOldPool"), disabled: true };
   else if (swapper.busy) cta = { label: t("swap.ctaProving"), disabled: true };
   else if (!swapAmt) cta = { label: t("common.enterAmount"), disabled: true };
   else if (swapAmt > balances[dir]) cta = { label: t("swap.ctaInsufficient", { sym: sym(dir) }), disabled: true };
@@ -207,7 +215,9 @@ export function SwapCard({ className = "" }: { className?: string }) {
           }))}
         />
         <div className="flex items-center gap-2">
-          <span className="num hidden text-sm text-haze sm:inline">{t("swap.fee", { fee: ps ? bpsToPct(ps.feeBps) : "0.00%" })}</span>
+          {ps?.rules ? (
+            <span className="num hidden text-sm text-haze sm:inline" title={t("swap.feeTip")}>{t("swap.fee", { fee: bpsToPct(ps.rules.feeBps) })}</span>
+          ) : null}
           {orderType === "swap" ? (
             <button
               type="button"
@@ -224,6 +234,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
       </header>
       <p className="mb-4 px-1 text-sm text-lavender">{orderTypes.find((o) => o.value === orderType)?.subtitle}</p>
       {config.relayKeyMissing ? <Notice tone="warn" className="mb-4">{t("swap.relayKeyMissing")}</Notice> : null}
+      {oldPool ? <Notice tone="warn" className="mb-4">{t("swap.oldPool")}</Notice> : null}
 
       {orderType === "swap" && settingsPanel.mounted ? (
         <div id="swap-settings" data-state={settingsPanel.state} className="reveal card-inset mb-4 space-y-3">
@@ -260,6 +271,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
               <span className="text-xs text-haze">{t("swap.min")}</span>
             </label>
           </div>
+          <p className="text-xs text-haze">{t("swap.slippageTip")}</p>
           {slipBps > 100n ? (
             <Notice tone="warn">{t("swap.highSlippage", { pct: bpsToPct(slipBps) })}</Notice>
           ) : null}
@@ -530,7 +542,9 @@ export function SwapCard({ className = "" }: { className?: string }) {
         {cta.isSwap ? <IconZap className="h-5 w-5" /> : null}
         {cta.label}
       </button>
-      <p className="mt-3 text-center text-xs leading-relaxed text-haze">{t("swap.footerNote")}</p>
+      <p className="mt-3 text-center text-xs leading-relaxed text-haze">
+        {t("swap.footerNote")} {ps?.rules ? t("swap.floorNote", { n: String(ps.rules.minSwaps) }) : null}
+      </p>
     </Card>
   );
 }

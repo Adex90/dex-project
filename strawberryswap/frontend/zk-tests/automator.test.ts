@@ -23,9 +23,10 @@ const privateKey: Buffer = relayPrivateKey(randomBytes(32).toString("hex"));
 const ecdh = createECDH("prime256v1");
 ecdh.setPrivateKey(privateKey);
 const relay: Relay = { url: "https://relay.example", key: parseKeyConfig(`070010${ecdh.getPublicKey("hex")}000400010001`) };
-const opening: IntentOpening = { dir: 0, value: "1000", destPubKey: "11", refundPubKey: "22", destBlinding: "33", minOut: "5", deadline: 1_800_000_000 };
+const opening: IntentOpening = { dir: 0, value: "1000", destPubKey: "11", refundPubKey: "22", destBlinding: "33", minOut: "5", maxSlipBps: 85, deadline: 1_800_000_000 };
 const receipt = "ab".repeat(16);
 const info = { batchSize: 4, minSwaps: 2, epochSeconds: 60, batchPubKey: BATCH_PUBKEY.toString() };
+const told = { version: 2, ...info }; // what the relay answers
 
 /** A binary HTTP response of known length, padded like the relay's. */
 function response(status: number, json: unknown): Buffer {
@@ -57,7 +58,7 @@ function serve(answer: (path: string) => [number, unknown], tamper: (r: Response
 }
 
 test("every request is sealed, and on the wire a check, an order and a status poll are the same", async () => {
-  const sent = serve((path) => (path === "/v1/info" ? [200, info] : path === "/v1/intents" ? [202, { receipt }] : [200, { state: "settled", txHash: "0x12" }]));
+  const sent = serve((path) => (path === "/v1/info" ? [200, told] : path === "/v1/intents" ? [202, { receipt }] : [200, { state: "settled", txHash: "0x12" }]));
   assert.deepEqual(await fetchInfo(relay), info);
   assert.equal(await submitIntent(relay, opening), receipt);
   assert.deepEqual(await getIntentStatus(relay, receipt), { state: "settled", txHash: "0x12" });
@@ -82,8 +83,15 @@ test("the relay's refusals keep their meaning", async () => {
   assert.deepEqual(await getIntentStatus(relay, receipt), { state: "dropped" });
   serve(() => [400, { error: "invalid intent" }]);
   await assert.rejects(submitIntent(relay, opening), /rejected the intent \(400\)/);
-  serve(() => [200, { ...info, batchPubKey: "1" }]);
+  serve(() => [200, { ...told, batchPubKey: "1" }]);
   await assert.rejects(fetchInfo(relay), /different batch key/);
+});
+
+test("a relay of another batch version is refused before anything is spent", async () => {
+  serve(() => [200, info]); // batch v1 says no version
+  await assert.rejects(fetchInfo(relay), /settles batches of version 1, and this site makes orders for version 2/);
+  serve(() => [200, { ...told, version: 3 }]);
+  await assert.rejects(fetchInfo(relay), /settles batches of version 3/);
 });
 
 test("an answer the relay did not seal is never taken for one", async () => {
@@ -96,7 +104,7 @@ test("an answer the relay did not seal is never taken for one", async () => {
     "a damaged answer": (r: Response, sealed: Buffer) => new Response(new Uint8Array(sealed.map((x, i) => (i === 40 ? x ^ 1 : x))), { headers: r.headers }),
     "an oversized answer": (r: Response) => new Response(new Uint8Array(9000), { headers: r.headers }),
   })) {
-    serve(() => [200, info], tamper);
+    serve(() => [200, told], tamper);
     await assert.rejects(fetchInfo(relay), Error, why);
   }
 });

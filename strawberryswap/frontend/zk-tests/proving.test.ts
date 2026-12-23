@@ -56,13 +56,13 @@ test("deposit → intent → withdraw: every browser-engine proof verifies again
   await eng.addLeaves(chain.leaves);
 
   // spends the deposit note: real Merkle membership + nullifier + value conservation (400 -> intent, 600 change)
-  const intent = await eng.proveIntent({ dir: 0, amount: 400n * U, minOut: 790n * U, deadline: 1_900_000_000n });
+  const intent = await eng.proveIntent({ dir: 0, amount: 400n * U, minOut: 790n * U, maxSlipBps: 100n, deadline: 1_900_000_000n });
   chain.pushPair(intent.js.commitments, intent.js.encryptedNotes);
   await eng.addLeaves(chain.leaves);
 
   // pretend the Automator settled it: the sealed output becomes a spendable note, which we withdraw
   const pub = eng.state().pubKey as bigint;
-  const terms = { dir: 0 as const, value: 400n * U, destPubKey: pub, refundPubKey: pub, destBlinding: BigInt(intent.opening.destBlinding), minOut: 790n * U, deadline: 1_900_000_000n };
+  const terms = { dir: 0 as const, value: 400n * U, destPubKey: pub, refundPubKey: pub, destBlinding: BigInt(intent.opening.destBlinding), minOut: 790n * U, maxSlipBps: 100n, deadline: 1_900_000_000n };
   chain.push(swapOutputCommitment(terms, 799n * U), await sealLikeAutomator(terms.destBlinding, 1, 799n * U));
   const st = await eng.addLeaves(chain.leaves);
   const out = st.notes.find((n) => n.assetId === 1n);

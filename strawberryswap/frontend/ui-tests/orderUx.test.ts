@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { followStep, FOLLOW_TRIES, type FollowMark } from "../src/lib/chainFollow";
 import { CUTOFF_SEC, mmss, nextCutoff, toCutoff, utcClock } from "../src/lib/cutoff";
 import { duration } from "../src/lib/format";
-import { compareToOracle, edgePct, isFresh, signedEdgePct, spotGap } from "../src/lib/oracleCheck";
+import { compareToOracle, edgePct, isFresh, NO_ORACLE_BOUND, oracleBound, signedEdgePct, spotGap, withinBound, type BatchRules } from "../src/lib/oracleCheck";
 
 const WAD = 10n ** 18n;
 const utc = (h: number, m: number, s: number): number => Date.UTC(2026, 11, 8, h, m, s) / 1000;
@@ -54,7 +54,10 @@ test("mm:ss", () => {
 /** DarkPool.settleBatch's value check ([audit C-1]): true = revert ValueLeak. */
 const valueLeak = (in0: bigint, in1: bigint, out0: bigint, out1: bigint, p: bigint): boolean => in0 * p + in1 * WAD < out0 * p + out1 * WAD;
 
-/** DarkPool.getAmountOut: the exact-in curve quote, rounded down. */
+/** DarkPool's constants. */
+const rules: BatchRules = { feeBps: 5n, treasuryShareBps: 2_000n, minSwaps: 2 };
+
+/** The exact-in curve output before the fee, rounded down. */
 const amountOut = (x: bigint, y: bigint, amountIn: bigint, zeroForOne: boolean): bigint =>
   zeroForOne ? (y * amountIn) / (x + amountIn) : (x * amountIn) / (y + amountIn);
 
@@ -118,6 +121,79 @@ test("on the curve: a pool level with the oracle settles; one priced 1% in the t
   assert.equal(compareToOracle(1, 20n * WAD, buy0, high)!.leaks, true);
   assert.equal(compareToOracle(0, a, sell0, high)!.leaks, false);
   assert.equal(signedEdgePct(compareToOracle(0, a, sell0, high)!), "−0.99%");
+});
+
+test("with the fee: what goes to the Treasury counts as paid out, as in settleBatch", () => {
+  let seed = 11n;
+  const rnd = (bits: bigint): bigint => {
+    seed = (seed * 6364136223846793005n + 1442695040888963407n) % 2n ** 64n;
+    return (seed % 2n ** bits) + 1n;
+  };
+  let near = 0;
+  for (let n = 0; n < 2000; n++) {
+    const dir = (n % 2) as 0 | 1;
+    const amountIn = rnd(60n) * 10n ** 9n;
+    const p = rnd(30n) * 10n ** 12n;
+    // a payout before the fee within 10 bps of the oracle's price, where the fee decides
+    const fair = dir === 0 ? (amountIn * p) / WAD : (amountIn * WAD) / p;
+    const gross = (fair * (99_900n + (rnd(20n) % 200n))) / 100_000n;
+    const fee = (gross * 5n) / 10_000n; // DarkPool.getAmountOut
+    const net = gross - fee;
+    const cut = (fee * 2_000n) / 10_000n;
+    const leak = dir === 0 ? valueLeak(amountIn, 0n, 0n, net + cut, p) : valueLeak(0n, amountIn, net + cut, 0n, p);
+    const c = compareToOracle(dir, amountIn, net, p, rules)!;
+    if (leak !== c.sign > 0) near++; // only the Treasury's part makes the difference
+    // The fee is recovered from what is left of it, so the two may differ by a wei right at the boundary.
+    const slack = compareToOracle(dir, amountIn, net + (leak ? 2n : -2n), p, rules)!.leaks;
+    assert.ok(c.leaks === leak || slack === leak, `dir ${dir} in ${amountIn} net ${net} P ${p}`);
+  }
+  assert.ok(near > 20, `${near} cases between the two rules`);
+});
+
+test("an order's bound against the oracle: its own cost on the curve, rounded up, plus the slippage", () => {
+  const spot = 3_000n * WAD;
+  assert.equal(oracleBound(0, WAD, 2_990n * WAD, spot, 50n), 84n); // 33.34 bps of impact and fee, and 50
+  assert.equal(oracleBound(0, WAD, 3_000n * WAD, spot, 50n), 50n);
+  assert.equal(oracleBound(1, 3_000n * WAD, (WAD * 99n) / 100n, spot, 0n), 100n);
+  assert.equal(oracleBound(0, WAD, 0n, spot, 50n), NO_ORACLE_BOUND, "never more than the circuit takes");
+  assert.equal(oracleBound(0, WAD, WAD, 0n, 50n), NO_ORACLE_BOUND, "no price at all: minOut is the bound");
+});
+
+/** The circuit's check (circuits/batch_swap): the payout is at most `slip` below `value` at the price P. */
+const withinSlip = (dir: 0 | 1, value: bigint, net: bigint, p: bigint, slip: bigint): boolean =>
+  net * (dir === 0 ? WAD : p) * 10_000n >= value * (dir === 0 ? p : WAD) * (10_000n - slip);
+
+test("the bound lets the order settle as quoted, and follows a market that moves in its favour", () => {
+  const x = 1_000_000n * WAD;
+  const y = 3_000_000n * WAD;
+  for (const dir of [0, 1] as const) {
+    const amount = dir === 0 ? 5_000n * WAD : 15_000n * WAD;
+    const gross = amountOut(x, y, amount, dir === 0);
+    const quote = gross - (gross * 5n) / 10_000n;
+    const p = 3n * WAD; // the pool's spot, and the oracle's price
+    const slip = oracleBound(dir, amount, quote, p, 30n);
+    assert.ok(withinSlip(dir, amount, quote, p, slip), "at the quote");
+    const minOut = (quote * 9_970n) / 10_000n;
+    assert.ok(withinSlip(dir, amount, minOut + minOut / 1_000_000n, p, slip), "and down to the user's slippage");
+    // The market moves 10 % in the order's favour. minOut alone would let whoever settles it keep all of that.
+    const moved = dir === 0 ? (p * 110n) / 100n : (p * 90n) / 100n;
+    assert.equal(withinSlip(dir, amount, quote, moved, slip), false);
+    assert.ok(withinSlip(dir, amount, dir === 0 ? (quote * 110n) / 100n : (quote * 100n) / 90n, moved, slip));
+    for (const [net, at] of [[quote, p], [minOut, p], [quote, moved], [0n, p]] as const) assert.equal(withinBound(dir, amount, net, at, slip), withinSlip(dir, amount, net, at, slip));
+  }
+});
+
+test("[M-4] a pool pushed away before the order does not widen its bound: the order waits for it to come back", () => {
+  const p = 3n * WAD; // the oracle
+  const amount = 1_000n * WAD;
+  const quoteAt = (x: bigint, y: bigint) => { const g = amountOut(x, y, amount, true); return g - (g * 5n) / 10_000n; };
+  const [x, y] = [1_000_000n * WAD, 3_000_000n * WAD];
+  const [px, py] = [(x * 102n) / 100n, (y * 100n) / 102n]; // somebody sold token0 first: spot is 3.9 % lower
+  const skewed = quoteAt(px, py);
+  const slip = oracleBound(0, amount, skewed, (py * WAD) / px, 50n);
+  assert.ok(slip < 70n, `its impact, the fee and the slippage: ${slip} bps`);
+  assert.equal(withinBound(0, amount, skewed, p, slip), false, "not at the skewed price");
+  assert.equal(withinBound(0, amount, quoteAt(x, y), p, slip), true, "but as soon as the pool is back");
 });
 
 test("nothing to compare: no amount, no quote or no price", () => {

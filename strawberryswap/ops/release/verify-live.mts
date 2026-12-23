@@ -40,7 +40,7 @@ globalThis.fetch = async (url, init) => {
   return res;
 };
 const n = () => BigInt(`0x${randomBytes(31).toString("hex")}`).toString();
-const opening = { dir: 0 as const, value: (BigInt(`0x${randomBytes(9).toString("hex")}`) + 1n).toString(), destPubKey: n(), refundPubKey: n(), destBlinding: n(), minOut: "987654321987654321", deadline: Math.floor(Date.now() / 1000) + 3600 };
+const opening = { dir: 0 as const, value: (BigInt(`0x${randomBytes(9).toString("hex")}`) + 1n).toString(), destPubKey: n(), refundPubKey: n(), destBlinding: n(), minOut: "987654321987654321", maxSlipBps: 85, deadline: Math.floor(Date.now() / 1000) + 3600 };
 try {
   const relay = { url: relayUrl, key: parseKeyConfig(pubkey) };
   const info = await fetchInfo(relay);

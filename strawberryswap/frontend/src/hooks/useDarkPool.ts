@@ -5,7 +5,7 @@ import type { Address } from "viem";
 import { darkPoolAbi, zkOracleAbi } from "@/lib/abi";
 import { isAbsent, oncePerAddress, publicClient, symbolOf } from "@/lib/clients";
 import { config } from "@/lib/config";
-import { isFresh } from "@/lib/oracleCheck";
+import { isFresh, type BatchRules } from "@/lib/oracleCheck";
 import { usePolling } from "./usePolling";
 
 /** The zk oracle's latestVerifiedPrice(), as DarkPool will judge it when it checks a batch's value (lib/oracleCheck). */
@@ -34,7 +34,7 @@ export interface PoolState {
   spot: bigint; // token1 per token0, 1e18
   k: bigint;
   extractable: bigint | undefined; // undefined when the zk oracle is stale (view reverts)
-  feeBps: bigint;
+  rules: BatchRules | undefined; // undefined on a pool from before batch v2: this build can withdraw from it, not order
   extractionBps: bigint;
   oracle: OracleReading | undefined; // undefined when it could not be read
 }
@@ -48,6 +48,22 @@ const poolOracle = oncePerAddress(async (pool) => {
     publicClient.readContract({ ...c, functionName: "MAX_PRICE" }),
   ]);
   return { oracle, maxAge: Number(maxAge), maxPrice };
+});
+
+/** The constants its batches follow. */
+const poolRules = oncePerAddress(async (pool): Promise<BatchRules | undefined> => {
+  const c = { address: pool, abi: darkPoolAbi } as const;
+  try {
+    const [feeBps, treasuryShareBps, minSwaps] = await Promise.all([
+      publicClient.readContract({ ...c, functionName: "FEE_BPS" }),
+      publicClient.readContract({ ...c, functionName: "TREASURY_FEE_SHARE_BPS" }),
+      publicClient.readContract({ ...c, functionName: "MIN_SWAPS" }),
+    ]);
+    return { feeBps, treasuryShareBps, minSwaps: Number(minSwaps) };
+  } catch (e) {
+    if (isAbsent(e)) return undefined;
+    throw e;
+  }
 });
 
 /** The pool's private-only asset. */
@@ -82,7 +98,7 @@ async function loadPool(pool: Address): Promise<PoolState> {
     loadOracle(pool).catch(() => undefined),
     poolBerry(pool).catch(() => undefined),
   ]);
-  const [token0, token1, reserve0, reserve1, virtual0, virtual1, spot, k, feeBps, extractionBps] = await Promise.all([
+  const [token0, token1, reserve0, reserve1, virtual0, virtual1, spot, k, rules, extractionBps] = await Promise.all([
     publicClient.readContract({ ...c, functionName: "token0" }),
     publicClient.readContract({ ...c, functionName: "token1" }),
     publicClient.readContract({ ...c, functionName: "reserve0" }),
@@ -91,12 +107,12 @@ async function loadPool(pool: Address): Promise<PoolState> {
     publicClient.readContract({ ...c, functionName: "virtual1" }),
     publicClient.readContract({ ...c, functionName: "spotPrice" }),
     publicClient.readContract({ ...c, functionName: "invariantK" }),
-    publicClient.readContract({ ...c, functionName: "RETAIL_FEE_BPS" }),
+    poolRules(pool),
     publicClient.readContract({ ...c, functionName: "EXTRACTION_BPS" }),
   ]);
   const [symbol0, symbol1] = await Promise.all([symbolOf(token0), symbolOf(token1)]);
   const [extractable, oracle, berry] = await optional;
-  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, feeBps, extractionBps, oracle };
+  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, rules, extractionBps, oracle };
 }
 
 /**
