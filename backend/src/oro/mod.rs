@@ -48,6 +48,7 @@
 pub mod calculo;
 pub mod conversion;
 pub mod custodia;
+pub mod fideicomisos;
 pub mod pago_spei;
 pub mod transferencias;
 

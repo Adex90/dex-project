@@ -3,7 +3,8 @@
 # Secrets: this workflow needs NO repository, environment or organization
 # secrets. The only credentials in it are throwaway passwords for PostgreSQL
 # service containers that live for one job, and the automatic GITHUB_TOKEN,
-# limited to `contents: read` below.
+# limited to `contents: read` below. One job, `attest`, runs only for pushes to
+# main and may also mint an OIDC token, to sign attestations without a key.
 #
 # Supply chain: actions are referenced by their documented major tag (trivy-action,
 # which publishes no major tag, by its exact release); Dependabot proposes new
@@ -1432,7 +1433,8 @@ jobs:
           build-args: ${{ matrix.build-args }}
           tags: ${{ env.IMAGE }}
           push: false
-          # Into the local Docker engine, for the scans below.
+          # Into the local Docker engine, for the scans below. Its image store cannot hold
+          # attestations: the "SBOM and provenance" step adds them to the same build.
           load: true
           provenance: false
           cache-from: type=gha,scope=${{ matrix.image }}
@@ -1469,6 +1471,53 @@ jobs:
           exit-code: "1"
           cache-dir: ${{ runner.temp }}/trivy
           trivyignores: .github/trivyignore.yaml
+
+      # Risk 18: an SPDX SBOM and SLSA provenance for the image just scanned. The same build,
+      # from the builder's cache, written as an OCI archive that carries both as in-toto
+      # attestations. They are unsigned here (pull requests get no signing identity);
+      # `attest` signs them on main. The SBOM generator is pinned by digest, by hand
+      # (DEPLOYMENT.md, Appendix B).
+      - name: SBOM and provenance of ${{ env.IMAGE }}
+        id: attestations
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.build-args }}
+          provenance: mode=max
+          sbom: generator=docker.io/docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
+          outputs: type=oci,dest=${{ runner.temp }}/${{ matrix.image }}.oci.tar
+          cache-from: type=gha,scope=${{ matrix.image }}
+
+      - name: Check the attestations and take them out of the archive
+        id: extract
+        if: ${{ !cancelled() && steps.attestations.outcome == 'success' && steps.trivy-report.outcome == 'success' }}
+        env:
+          NAME: ${{ matrix.image }}
+        run: |
+          out="${RUNNER_TEMP}/attestations-${NAME}"
+          python3 .github/scripts/image_attestations.py "${RUNNER_TEMP}/${NAME}.oci.tar" "${out}" "${IMAGE}"
+          mv "${RUNNER_TEMP}/${NAME}.oci.tar" "${out}/"
+          # No scanner sees the crates compiled into the binary: list them from its lockfile
+          # (which also names the optional ones that are never built). The Trivy steps above
+          # installed Trivy.
+          if [ "${NAME}" = backend ]; then
+            trivy fs --quiet --format spdx-json --output "${out}/sbom-crates.spdx.json" backend/Cargo.lock
+            listed="$(jq '[.packages[].externalRefs[]?.referenceLocator | select(startswith("pkg:cargo/"))] | unique | length' "${out}/sbom-crates.spdx.json")"
+            locked="$(grep -c '^name = ' backend/Cargo.lock)"
+            echo "sbom-crates.spdx.json: ${listed} of ${locked} crates"
+            [ "${listed}" -eq "${locked}" ]
+          fi
+
+      - name: Upload the image archive, its SBOMs and its provenance
+        if: ${{ !cancelled() && steps.extract.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: attestations-${{ matrix.image }}
+          path: ${{ runner.temp }}/attestations-${{ matrix.image }}
+          if-no-files-found: error
+          retention-days: 30
 
   # ---------------------------------------------------------------------------
   iac-and-scripts:
@@ -1659,3 +1708,46 @@ jobs:
               exit 1
             fi
           done
+
+  # ---------------------------------------------------------------------------
+  # Keyless signatures (Sigstore, through the workflow's OIDC identity) for what
+  # `docker` built from main, once every job has passed. Verify with
+  #   gh attestation verify <image>.oci.tar --repo <owner>/<repo>
+  # Pull requests never run it: they get no signing identity.
+  attest:
+    name: Sign the ${{ matrix.image }} image's provenance and SBOM
+    needs: [ci-ok]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, frontend]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: attestations-${{ matrix.image }}
+          path: attestations
+
+      - name: Sign the build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: attestations/${{ matrix.image }}.oci.tar
+
+      - name: Sign the SBOM
+        uses: actions/attest@v4
+        with:
+          subject-path: attestations/${{ matrix.image }}.oci.tar
+          sbom-path: attestations/sbom.spdx.json
+
+      - name: Sign the list of the backend's crates
+        if: matrix.image == 'backend'
+        uses: actions/attest@v4
+        with:
+          subject-path: attestations/backend.oci.tar
+          sbom-path: attestations/sbom-crates.spdx.json

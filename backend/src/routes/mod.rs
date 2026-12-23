@@ -35,6 +35,8 @@
 //! | POST | `/api/v1/reserva/verificar` | público |
 //! | GET  | `/api/v1/reserva/prueba` | cliente |
 //! | POST | `/api/v1/reserva/cortes` | operador / auditor |
+//! | GET  | `/api/v1/operaciones/oro/fideicomisos`, `/api/v1/operaciones/oro/fideicomisos/{id}` | operador / auditor: los fideicomisos del oro, sus lingotes, constancias y tarifas |
+//! | POST | `/api/v1/operaciones/oro/fideicomisos/{id}/lingotes/revision`, `.../retiros/revision`, `.../constancias/revision` | operador: revisa un registro sin hacerlo; devuelve la sentencia para el DBA |
 //! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas,oro}` | operador / auditor |
 //! | GET  | `/api/v1/market/assets` | cualquier sesión: el catálogo que hoy se cotiza y se opera |
 //! | GET  | `/api/v1/market/quote/{ticker}` | cualquier sesión: el activo y su historial de precios |
@@ -203,7 +205,7 @@ pub fn router(estado: AppState) -> Router {
     let mut api = Router::new()
         .merge(auth::rutas(&por_ip))
         .merge(ifpe::rutas())
-        .merge(kyc::rutas(&por_ip))
+        .merge(kyc::rutas(&por_ip, prototipo))
         .merge(reserva::rutas())
         .merge(operaciones::rutas(prototipo))
         .merge(spei::rutas())

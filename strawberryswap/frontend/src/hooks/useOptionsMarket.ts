@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import { parseAbiItem, type Address } from "viem";
 import { erc20Abi, optionsMarketAbi } from "@/lib/abi";
-import { oncePerAddress, publicClient, symbolOf } from "@/lib/clients";
+import { confirmTx, oncePerAddress, publicClient, symbolOf } from "@/lib/clients";
 import { config } from "@/lib/config";
 import { shortAddr } from "@/lib/format";
 import { scanLogs } from "@/lib/logs";
@@ -145,7 +145,7 @@ export function useOptionsMarket(account: Address | undefined, pool: PoolState |
         functionName: "approve",
         args: [spender, required],
       });
-      await publicClient.waitForTransactionReceipt({ hash: h });
+      await confirmTx(h, `approve ${symbol}`);
     }
   };
 

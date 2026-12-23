@@ -253,7 +253,7 @@ export function PortfolioCard() {
           <section>
             <h3 className="eyebrow mb-2">{t("portfolio.thisSession")}</h3>
             {swapper.steps.length > 0 ? (
-              <ol className="card-inset space-y-0.5 text-sm">
+              <ol className="card-inset space-y-0.5 break-words text-sm">
                 {swapper.steps.map((s) => (
                   <li key={s.id} className={s.state === "error" ? "text-berry-soft" : s.state === "done" ? "text-mint" : "text-ink"}>
                     {s.state === "done" ? "✓" : s.state === "error" ? "✗" : "…"} {s.label}

@@ -2262,7 +2262,8 @@ marks, the isolation between clients and the WebSocket badge), unit tests in
 
 The suitability assessment the CNBV asks of whoever provides investment
 services (roadmap item 19): `/dashboard/investor-profile`, in the Account
-group.
+group. The page and its API exist only with the prototype modules
+(`MODULOS_PROTOTIPO`, `NEXT_PUBLIC_MODULOS_PROTOTIPO`).
 
 - **Five questions, four options each**, from the most cautious to the most
   willing: the time horizon, the primary objective, how much of the money
@@ -2497,6 +2498,16 @@ morales*, since `0037`; see "Business Treasury") and the clients' SPEI
 clarifications (LTOSF art. 23). It works through the operator routes that already moved
 them, plus two reads. Operators have no AML access, and nothing here shows
 a compliance determination.
+
+Its **Gold custody** tab shows the gold trusts (each marked demo or live), their
+bars with the `SC-POR-v1:lingotes` digest recomputed in the browser, the
+fiduciary's attestations and the custody fee, all read-only. It also **checks** a
+batch of bars, taking bars out, or an attestation: format, repeated serials,
+the fiduciary's totals and hash, and that the bars left cover the clients' gold.
+**It registers nothing.** No role of the application may write those tables
+(migration `0036`), so a check that passes ends in the statement the database owner
+runs with a ticket and a second approver; the statement commits only if the
+inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
 
 - **Access.** The console is for `OPERADOR` users. A client who opens it is
   sent to their dashboard and compliance staff to `/admin/aml`; an operator
@@ -3358,7 +3369,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/kyc/expediente` | client: onboarding state, attempts, last biometric result, own declarations and the agreements' version in force |
 | POST | `/api/v1/kyc/perfil` | client: step 1, personal data, CURP, RFC and address |
 | POST | `/api/v1/kyc/verificar` | client: the wizard's submission, INE images and data + liveness frames + consent + declarations + accepted agreements (up to 12 MB) |
-| GET, POST | `/api/v1/kyc/investor-profile` | client: the investor profile (current version, history, the chain check, guidance by asset class); POST answers the five questions (201 a new version, 200 the same answers; verified clients) |
+| GET, POST | `/api/v1/kyc/investor-profile` | only with `MODULOS_PROTOTIPO` (else 404); client: the investor profile (current version, history, the chain check, guidance by asset class); POST answers the five questions (201 a new version, 200 the same answers; verified clients) |
 | GET, POST | `/api/v1/kyc/beneficiarios` | client: the legal beneficiaries on record, their versions and the chain check; POST saves the whole designation on top of `version_base` (201; 409 if another session saved first; 403 `STEP_UP_REQUERIDO` without a step-up window) |
 | POST | `/api/v1/kyc/webhook` | biometric provider (HMAC signature `X-Kyc-Firma`) |
 | GET, POST | `/api/v1/kyc/empresa` | company (persona moral): its record (RFC, razón social, acta constitutiva, folio mercantil, legal representative); POST captures it (201) or corrects it (200), and a correction goes back to the KYC desk |
@@ -3380,6 +3391,8 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/operaciones/kyc/{cliente_id}` | operator: the file for the decision (declared identity, declarations, provider results, thresholds, history); no compliance determination |
 | GET | `/api/v1/operaciones/kyc/empresas/pendientes`, `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: company records awaiting the KYC desk, and one case (the record, the representative and their KYC, the roles, the beneficial owners, warnings) |
 | POST | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: `VERIFICADA` or `RECHAZADA` with a reason the company reads (422 `KYC_MOTIVO` if it is not neutral), on the submission reviewed (409 `KYC_DICTAMEN_DESACTUALIZADO`); verifying needs the representative's acceptance and KYC |
+| GET | `/api/v1/operaciones/oro/fideicomisos`, `/api/v1/operaciones/oro/fideicomisos/{id}` | operator or auditor: the gold trusts, the live inventory and its hash, the custody fee; one trust with its bars (vault location too) and attestations |
+| POST | `/api/v1/operaciones/oro/fideicomisos/{id}/lingotes/revision`, `.../retiros/revision`, `.../constancias/revision` | operator: checks bars in, bars out or an attestation without registering anything; answers the projected totals and hashes and the statement for the database owner (409 `LINGOTE_DUPLICADO`, `LINGOTE_FUERA_DE_CUSTODIA`, `CONSTANCIA_DUPLICADA`; 422 `INVENTARIO_NO_CUADRA`, `LINGOTES_RESPALDO_100`, `FIDEICOMISO_DE_DEMOSTRACION`, `FIDEICOMISO_INACTIVO`) |
 | POST | `/api/v1/operaciones/kyc/{cliente_id}` | operator: verify (the submission reviewed: 409 `KYC_DICTAMEN_DESACTUALIZADO` if another came) / reject (with a reason the client reads: 422 `KYC_MOTIVO` if it is not neutral) / reopen, risk level (not lowered while the client is under AML review); answers the client projection, without risk fields; an empty dictamen is 400 |
 | GET | `/api/v1/tablero` | client: vault + investment + live reserve |
 | GET | `/api/v1/vault` | client: Sovereign Vault snapshot (balance, reserve proof, holdings) |

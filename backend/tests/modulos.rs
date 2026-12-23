@@ -8,7 +8,7 @@ use axum::{http::StatusCode, Router};
 use comun::*;
 use serde_json::json;
 use sqlx::PgPool;
-use synthetic_capital::{config::Config, routes, AppState};
+use synthetic_capital::{config::Config, models::kyc::RolUsuario, routes, AppState};
 use uuid::Uuid;
 
 /// Los routers que se montan enteros solo con los módulos prototipo: sus rutas
@@ -28,6 +28,7 @@ const SUELTAS: &[&str] = &[
     "/operaciones/isr",
     "/operaciones/isr/enteros",
     "/wealth/impuestos/w8ben",
+    "/kyc/investor-profile",
 ];
 
 /// Lo que la Ruta A necesita: montado con o sin los módulos.
@@ -159,6 +160,35 @@ async fn apagados_el_tablero_y_la_boveda_van_en_cero_y_el_oro_no_toca_dolares(po
     let (_, v) = llamar_json(&apagado, "POST", "/api/v1/ifpe/oro/convertir", Some(token), Some(pesos)).await;
     assert!(v["error"]["codigo"].is_string(), "{v}");
     assert_ne!(v["error"]["codigo"], NO_DISPONIBLE, "{v}");
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn el_perfil_de_inversionista_solo_existe_con_los_modulos(pool: PgPool) {
+    const RUTA: &str = "/api/v1/kyc/investor-profile";
+    let (apagado, cfg) = app(&pool, false).await;
+    let (encendido, _) = app(&pool, true).await;
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let estado = AppState::nuevo(pool.clone(), cfg.clone());
+    let token = token_de(&estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    let respuestas = json!({
+        "horizon": "THREE_TO_FIVE_YEARS", "objective": "BALANCED", "liquidity": "LESS_THAN_HALF",
+        "experience": "BASIC", "drawdown": "SELL_SOME"
+    });
+
+    // Apagados: 404, con sesión y con respuestas válidas, y nada se guarda.
+    for (metodo, cuerpo) in [("GET", None), ("POST", Some(respuestas.clone()))] {
+        let (s, v) = llamar_json(&apagado, metodo, RUTA, Some(&token), cuerpo).await;
+        assert_eq!((s, &v["error"]["codigo"]), (StatusCode::NOT_FOUND, &json!("RUTA_INEXISTENTE")), "{metodo}: {v}");
+    }
+    let guardados = "SELECT count(*) FROM kyc.perfiles_inversionista";
+    assert_eq!(sqlx::query_scalar::<_, i64>(guardados).fetch_one(&pool).await.unwrap(), 0);
+
+    // Encendidos: el cuestionario se responde y se lee.
+    let (s, v) = llamar_json(&encendido, "POST", RUTA, Some(&token), Some(respuestas)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, v) = llamar_json(&encendido, "GET", RUTA, Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(sqlx::query_scalar::<_, i64>(guardados).fetch_one(&pool).await.unwrap(), 1);
 }
 
 #[test]

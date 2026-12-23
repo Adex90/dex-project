@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Address, Hex } from "viem";
 import { darkPoolAbi, erc20Abi } from "@/lib/abi";
 import { fetchInfo, getIntentStatus, NoteNotYetKnown, submitIntent, type AutomatorIntentState, type Relay } from "@/lib/automator";
-import { getWalletClient, publicClient } from "@/lib/clients";
+import { confirmTx, getWalletClient, publicClient } from "@/lib/clients";
 import { chain, config } from "@/lib/config";
 import { errMsg } from "@/lib/format";
 import { advances, applyRelayStates, browserStore, dropClosedOnChain, editQueue, isOpenRelayState, nowSec, queueKey, scheduleSettleSync, upsertOrder } from "@/lib/relayQueue";
@@ -141,14 +141,14 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
           const allowance = await publicClient.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [acct, pa] });
           if (allowance >= amount) return;
           const h = await wc.writeContract({ account: acct, address: token, abi: erc20Abi, functionName: "approve", args: [pa, amount] });
-          await publicClient.waitForTransactionReceipt({ hash: h });
+          await confirmTx(h);
         });
         await freshState();
         const client = await w.prover.ensureReady();
         const bundle = await step("Generating the zero-knowledge proof (in your browser)", () => client.call("proveDeposit", { assetId: BigInt(assetId), amount, caller: acct }));
         await step("Sending depositNote", async () => {
           const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "depositNote", args: [bundle.assetId, bundle.amount, toJoinSplitArg(bundle.js)] });
-          await publicClient.waitForTransactionReceipt({ hash: h });
+          await confirmTx(h);
         });
         await step("Recovering the new note from chain events", async () => void (await w.sync()));
       }),
@@ -211,7 +211,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
         try {
           await step("Sending transferNote (creates the shielded intent)", async () => {
             const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "transferNote", args: [bundle.assetId, toJoinSplitArg(bundle.js)] });
-            await publicClient.waitForTransactionReceipt({ hash: h });
+            await confirmTx(h);
           });
         } catch (e) {
           await client.call("release", { commitment: bundle.spentCommitment }); // tx failed: the note is still ours
@@ -249,7 +249,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
         try {
           await step("Sending transferNote (creates shielded limit intent)", async () => {
             const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "transferNote", args: [bundle.assetId, toJoinSplitArg(bundle.js)] });
-            await publicClient.waitForTransactionReceipt({ hash: h });
+            await confirmTx(h);
           });
         } catch (e) {
           await client.call("release", { commitment: bundle.spentCommitment });
@@ -296,7 +296,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
           try {
             await step(`${tag}: sending transferNote`, async () => {
               const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "transferNote", args: [bundle.assetId, toJoinSplitArg(bundle.js)] });
-              await publicClient.waitForTransactionReceipt({ hash: h });
+              await confirmTx(h);
             });
           } catch (e) {
             await client.call("release", { commitment: bundle.spentCommitment });
@@ -334,7 +334,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
         try {
           await step("Sending withdrawNote", async () => {
             const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "withdrawNote", args: [bundle.assetId, bundle.amount, bundle.recipient, toJoinSplitArg(bundle.js)] });
-            await publicClient.waitForTransactionReceipt({ hash: h });
+            await confirmTx(h);
           });
         } catch (e) {
           await client.call("release", { commitment: bundle.spentCommitment });

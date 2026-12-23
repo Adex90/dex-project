@@ -80,9 +80,13 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 # build: `next build` with output: "standalone" (toggled by NEXT_OUTPUT in next.config.ts).
 # ---------------------------------------------------------------------------------------
 FROM node AS build
+# When the build asks for an SBOM, scan this stage too: what the pages are built from.
+ARG BUILDKIT_SBOM_SCAN_STAGE=true
 WORKDIR /app
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_COMPLIANCE_EMAIL
+# "true" builds the modules outside Route A in; anything else leaves them out (lib/prototype.ts).
+ARG NEXT_PUBLIC_MODULOS_PROTOTIPO=false
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NEXT_OUTPUT=standalone \
     NODE_ENV=production

@@ -160,6 +160,10 @@ internet -> host 80/443 (UFW, fail2ban) -> nginx (edge network)
       (§6.2, §6.3).
   - **Biometric KYC provider:** its API address ranges (for egress), its webhook
     source ranges (for the allowlist) and the webhook HMAC procedure.
+  - **Webhook source ranges are required.** Both edges refuse every SPEI and KYC
+    webhook (403) until they are listed: `spei_webhook_allowed_cidrs` and
+    `kyc_webhook_allowed_cidrs` on AWS, `nginx/allowlist/` on a single host. For
+    SPEI, list the addresses that sign and send the webhooks (your relay's).
   - **Transactional email provider (§10.10):** an account, an API key, and a sending
     domain verified with SPF, DKIM and DMARC. Password resets need it.
   - **Allocated gold (§10.11), before it is offered:**
@@ -251,6 +255,9 @@ guarantee the same bytes.
     or worse anywhere, less the dated dev-tooling exceptions in
     `frontend/audit-exceptions.json`).
     The Trivy scan fails on any fixable CRITICAL finding and reports HIGH.
+    Then an SPDX SBOM and SLSA provenance of the image just scanned (artifact
+    `attestations-<image>`); on `main`, the job `attest` signs them. Check one with
+    `gh attestation verify <image>.oci.tar --repo Adex90/dex-project`.
   - **Infrastructure and scripts:** Terraform fmt, validate and tflint; Trivy
     misconfiguration and secret scans; ShellCheck; actionlint.
 - **Security result** (`security.yml`, also weekly): Trivy on the lockfiles and on the
@@ -1540,8 +1547,9 @@ link).
 - [ ] Backend log shows `usuario=sc_app`, not the owner.
 - [ ] Database unreachable from outside (§5.7 / security groups reviewed).
 - [ ] TLS: TLS 1.2 refused; HSTS, CSP, X-Frame-Options and nosniff present.
-- [ ] Provider allowlists set: `backend_egress_cidrs`, the webhook CIDRs (WAF, or the
-      nginx `allowlist/`).
+- [ ] Provider allowlists set: `backend_egress_cidrs`, and the webhook CIDRs (WAF, or
+      the nginx `allowlist/`; both refuse every webhook until they are listed). A test
+      delivery from each provider is accepted.
 - [ ] Every secret generated fresh for production. Nothing reused from staging.
 - [ ] External penetration test of the deployed environment, with findings closed or
       accepted.
@@ -1726,7 +1734,7 @@ production.
 |---|---|
 | `/salud` 503 | database up? (`docker compose ps db`, RDS events); backend log; connection limits (`DB_MAX_CONEXIONES`, proxy borrow timeouts) |
 | 429 for legitimate users | per-IP limits (`nginx/snippets/rate-limits.conf`, WAF rate rules); a carrier-grade NAT shares one address |
-| Webhook deliveries refused (401/403) | HMAC key mismatch (rotation in progress? `*_previous` / `*_ANTERIOR`); source allowlist |
+| Webhook deliveries refused (401/403) | HMAC key mismatch (rotation in progress? `*_previous` / `*_ANTERIOR`). A 403 means the source address is not listed: the allowlists start closed |
 | migrate exits non-zero | its log: lock timeout (retry later), statement timeout (§6), checksum mismatch (an applied migration was edited: never deploy it) |
 | Certificate near expiry | `certbot renew --dry-run`; the deploy-hook output; ACM validation records |
 | Vault balances stop updating live (a refresh shows them) | backend log: `LISTEN sc_boveda` warnings (lost, not responding, cannot listen); the `/api/v1/vault/ws` upgrades (101) in the nginx or ALB access log; idle timeouts below 30 s (§10.6) |
@@ -2915,7 +2923,7 @@ to the specific provisions.
 | 15 | Bootstrap operator password is a generated secret file | must be handed over securely | 0400 root-readable file; the operator must enroll two-step verification at the first sign-in | change it through the reset flow once item 1 is resolved |
 | 16 | WAF blocks Tor and anonymising proxies (`waf_block_anonymous_ips`) | some legitimate users cannot connect | — | business confirmation |
 | 17 | **Narrowed:** a browser's session JWT is now in an HttpOnly, `SameSite=Strict` cookie that no script can read (`backend/src/auth/cookie.rs`), and the frontend sends a nonce-based CSP (`frontend/src/middleware.ts`). **Both edges still replace that policy with their own, which allows `'unsafe-inline'` scripts** (`nginx/snippets/security-headers.conf`, `content_security_policy` in Terraform) | behind either edge, an XSS bug could not steal the session but could still act in the page while it is open | the cookie authenticates nothing unless the request also names its session (`X-Sesion-Id`), which another site cannot send; React escapes all output; the frontend has no raw-HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`, `eval`); `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'` | let the frontend's policy through both edges, after the release that sends it is running behind them (infrastructure) |
-| 18 | Images are not signed and carry no SBOM attestation | registry tampering is not detected at deploy time | digest pinning end to end; ECR tags are immutable | cosign signatures and an SBOM (Trivy or Syft) in the release pipeline, verified before deploy (infrastructure) |
+| 18 | **Narrowed:** for every image it builds, CI writes an SPDX SBOM (the backend's crates come from `Cargo.lock`) and SLSA provenance, kept as a 30-day artifact; on pushes to `main` it also signs them without a key (`ci.yml`, job `attest`). **The images that run are not those:** release images are still built and pushed by hand (§3), with no SBOM or signature, and nothing verifies one at deploy time | registry tampering is not detected at deploy time | digest pinning end to end; ECR tags are immutable | build, push and sign the release images in CI, and verify the signature before deploy (infrastructure) |
 | 19 | The `dba-tunnel` policy restricts DBAs, not account administrators: a principal allowed `ssm:StartSession` on every instance could open a shell on the bastion | a shell inside the VPC with a path to the database port, still without the owner password | the instance role holds only `AmazonSSMManagedInstanceCore`, and the bastion holds no secret | an SCP that denies shell sessions on instances tagged `Component = dba-access` (account baseline) |
 | 20 | The backend's per-IP limits count in each process | with N tasks behind the ALB, an address can make up to N times the quota | the WAF's rate-based rules are global per IP; nginx counts once on a single host | a shared store (for example ElastiCache) if exact global limits are needed in the backend |
 | 21 | RLS keys on a transaction-local setting that the backend writes | SQL injection inside a client transaction could rewrite `sc.cliente_actual` | every query is parameterized (sqlx binds); `sc_cliente` only reads; the policies stop wrong-id and missing-`WHERE` bugs | none planned: per-client database roles do not scale |
@@ -2968,29 +2976,45 @@ to the specific provisions.
 | 68 | **Partly closed by the beneficial owners and the console's Corporate KYC tab (migration `0037`).** The record has no documents (the deed, the power of attorney and each owner's identity document are typed references, not uploads), and a verified record cannot change, so a new legal representative or new company data has no route | the desk checks the documents outside the platform; a change of representative needs a process the platform lacks | the record is validated (a 12-character RFC with its check digit, dates, deed numbers); the beneficial owners are captured with their CURP, ownership, control mechanism and identity document, append-only, at most 100 % declared, with at least one to verify and to stay verified; the desk works in the console, where a verdict needs the representative's acceptance and verified KYC and a beneficial owner, keeps its operator, and never comes from the company's own operator; the rejection reason passes `ifpe.nota_neutral`; companies verified before `0037` declare their owners afterwards (§6.5) | document uploads in the record, and a route to change the representative or the data with a new review (compliance, backend, frontend) |
 | 69 | The AML engine screens gold as pesos: a purchase is the `COMPRA_ORO` channel, a transfer between clients `ORO_ENVIADO` and `ORO_RECIBIDO` (entity `ORO`), valued at the mid | the rules for precious metals under the LFPIORPI, and any threshold or notice they set, are not applied | gold enters the structuring bands, the rapid pass-through (R11), the circular flows (R25) and the batch monitor like pesos; both sides of a transfer are evaluated and covered at COMMIT; a frozen client cannot debit gold | compliance's analysis of the LFPIORPI and the IFPE provisions for gold, then their rules and thresholds in the engine (compliance, backend) |
 | 70 | The rebrand removed "bank" from the client-facing texts, the metadata and the PDFs, but LIC art. 105 also reserves other terms (such as *crédito*, *ahorro* or *fiduciario*), and their equivalents in any language, to authorized institutions, with exceptions | a name or text that uses a reserved term without authorization could breach the law | the platform calls itself a custody vault and treasury (*Bóveda de Custodia Patrimonial y Tesorería*); the smoke test checks the landing and its metadata, and a PDF test each page, for that descriptor and no bank wording; references to the client's own bank stay | legal review of the name, the domain, the texts and the PDFs against the article and its exceptions before launch (legal, frontend) |
-| 71 | The price relay is the institution's component and is not in this repository: the oracle defines its contract (§10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider, build the relay with a second source to compare against, and monitor it (operations, treasury, backend) |
+| 71 | The price relay is in the repository (`services/price-relay/`, §10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider, add a second source to compare against, deploy the relay and monitor it (operations, treasury, backend) |
 | 72 | Accepting the agreements in force is recorded, but operating does not require it: a client who has not accepted a new version keeps operating | a client could operate under a version they did not accept | the KYC submission still records the onboarding acceptance; each new acceptance is immutable, with its digest, session, IP and browser; the Agreements page shows each version to accept | legal decides which agreements gate which operations, and the backend enforces it (legal, backend) |
 | 73 | No post-quantum key exchange on the connections that use `ring`: the backend's outbound HTTPS (STP, email, the price relay) and its database connections, and the price relay's TLS. `ring` is intentionally retained for now; `rustls` marks `crypto::ring::default_provider` deprecated for this reason, and the warning is silenced only on the statements that choose it (`backend/src/https.rs`, `backend/src/spei/stp.rs`, `backend/tests/https.rs`, `services/price-relay/src/server.rs`) | traffic recorded today could be decrypted later by an attacker with a capable quantum computer | TLS with classical key exchange; inbound, the single host's nginx offers the hybrid `X25519MLKEM768`, and on AWS `alb_ssl_policy` can select a `-PQ-` policy (the default does not) | move to a `rustls` provider with hybrid key exchange (for example `aws-lc-rs`), first checking the build, the distroless image and each provider's compatibility, then remove the `allow(deprecated)` attributes (backend, infrastructure) |
 
 ### 12.1 Path B: what stays open to reactivate the `depositum` Warehouse
 
-On 2026-12-22 the code was frozen at tag `freeze-boveda-8360044` ([`docs/PACTUM_ROADMAP.md`](docs/PACTUM_ROADMAP.md)). The freeze closes nothing. Before the Warehouse operates again, these remain open:
+On 2026-12-22 the code was frozen at tag `freeze-boveda-8360044` ([`docs/PACTUM_ROADMAP.md`](docs/PACTUM_ROADMAP.md)). The freeze closes nothing, and `main` has moved on since (below). Before the Warehouse operates again, these remain open:
 
 - **Risk 4:** no `pgaudit` for the data changes a DBA makes.
 - **Biometric KYC:** no provider is integrated (`ProveedorNoConfigurado`, so onboarding answers 503). It is an external prerequisite (§2.2), not a numbered row above.
-- **Risk 61:** closed in code by the price oracle, but no real gold price feed runs: the market data provider and relay are still to be chosen and built (**risk 71**).
+- **Risks 61 and 71:** the price oracle and the price relay are both in the repository, but no market data provider is chosen or contracted, so no real gold price runs.
 - **Risk 62:** no signed fiduciary trust, real bars or legal review.
-- **Risks 66 and 67:** the custody fee needs business approval and disclosure; a company payment needs no second person.
+- **Risks 66 and 67:** the custody fee needs business approval and disclosure; on `main` a company payment needs no second person (draft PR #76, below).
 - **Risk 69:** the precious-metals rules of the `LFPIORPI` are not analyzed or applied.
 - **Risk 70:** the legal review under art. 105 of the `LIC` is pending.
 
 Every other open row above, and the checklist in §9, still applies.
 
-**Milestone 4, postponed.** The pivot to Path B postponed it, and none of it is on `main`:
+**On `main` since the freeze** (synced 2026-12-23):
 
-- **Risk 60 (STP webhook relay):** code is committed on the unmerged branch `feat/m4-stp-relay-and-ci-hardening`; no pull request, not reviewed or run in CI. On `main` the risk stands as written.
-- **Intermittent E2E navigation hang** (`ec07385`, [PR #57](https://github.com/Adex90/dex-project/pull/57)) and the PostgreSQL warning **`there is already a transaction in progress`:** fixes are parked on the same branch as unverified work in progress.
-- **Hardening of `deploy-frontend.yml`** (OIDC, actions pinned by SHA): not done. The workflow on `main` still uses static AWS keys and `@v4` tags.
+- **Tests:** the company end-to-end checks no longer race ([#61](https://github.com/Adex90/dex-project/pull/61): `X-Empresa-Id` calls are recorded from the navigation, not the click), and the smoke test waits for the company form's details and the withdrawal sheet's layout ([#72](https://github.com/Adex90/dex-project/pull/72)).
+- **`there is already a transaction in progress`:** fixed ([#64](https://github.com/Adex90/dex-project/pull/64)): a request cancelled during `BEGIN` leaves no transaction in the pool.
+- **Route A surface:** the mocked "Sovereign Yield" and cashback card are hidden (`SHOW_MOCK_PRODUCTS = false`, [#62](https://github.com/Adex90/dex-project/pull/62)), and the modules outside Route A are off unless `MODULOS_PROTOTIPO` and `NEXT_PUBLIC_MODULOS_PROTOTIPO` are `true` ([#63](https://github.com/Adex90/dex-project/pull/63); Appendix A).
+- **Price relay:** `services/price-relay/` is in the repository, with its own CI job, and the screens say when gold has no price ([#65](https://github.com/Adex90/dex-project/pull/65)). No provider is contracted (row 71).
+- **Sign-in:** the browser's session is in an HttpOnly cookie, with a nonce-based CSP ([#75](https://github.com/Adex90/dex-project/pull/75); row 17). Backend and frontend must be released together.
+- **Treasury:** the page loads while someone acts for a company ([#77](https://github.com/Adex90/dex-project/pull/77)).
+
+**Not on `main`:**
+
+- **Draft [PR #76](https://github.com/Adex90/dex-project/pull/76):** four eyes on company payments and the session behind each payment, with migration `0038` (risks 67 and 36). It waits for legal to confirm the `ifpe.cuentas` model, because migrations are forward-only.
+- **Risk 60 (STP webhook relay):** code is committed on the unmerged branch `feat/m4-stp-relay-and-ci-hardening`; no pull request, not reviewed or run in CI. On `main` the risk stands as written. Updating that branch will meet `nginx/allowlist/spei-webhook.conf`, which now starts closed.
+- **Hardening of `deploy-frontend.yml`** (OIDC, actions pinned by SHA): not done. The workflow still uses static AWS keys and `@v4` tags.
+
+**Dated exceptions in force** (§3):
+
+| Advisory | Where | Expires | What enforces the date | Accepted by |
+|---|---|---|---|---|
+| `CVE-2025-68121` (Go standard library in the postgres image's `gosu`) | `.github/trivyignore.yaml`, `expired_at` | 2027-01-31 | Trivy: the gate fails again after it | no person is named: "whoever approves that change" (proposed 2026-10-28) |
+| `RUSTSEC-2026-0459` (`libsqlite3-sys`, never compiled) | `backend/.cargo/audit.toml`, a comment only | 2027-02-10, or when sqlx moves to 0.9 | **nothing:** cargo audit keeps ignoring it until the entry is removed | Adex90, 2026-11-10 |
 
 ### 12.2 Pre-code risks for Pactum Clearing (independent repository)
 
@@ -3040,7 +3064,9 @@ These belong to a separate product in a separate repository. They are not residu
   dollars and the W-8BEN have no routes, pages or background tasks. `true` turns
   them on, and only on both sides together. Turn them off only on a database with
   no mutuum contracts, market positions or dollar balances: their holders would
-  have no way to take them out. `docker-compose.yml` passes neither.
+  have no way to take them out. The investor profile is part of them: its route and
+  page exist only with them. `docker-compose.yml` passes both, `false` unless the
+  env file says otherwise; the frontend's half needs the image rebuilt.
 
 ## Appendix B. Version pins outside Dependabot
 
@@ -3053,6 +3079,7 @@ hand:
 | Rust toolchain `1.97` | `ci.yml` (`RUST_TOOLCHAIN`); keep in step with the `rust:1.97.x` builder in `backend/Dockerfile` |
 | Node major `22` | `ci.yml` (`NODE_VERSION`); runtime `nodejs22` base |
 | Trivy, Terraform, tflint, hadolint, ShellCheck, actionlint versions and checksums | `ci.yml` / `security.yml` `env:` |
+| SBOM generator (`docker/buildkit-syft-scanner`, by digest) | `ci.yml`, job `docker`; §3 |
 | tflint AWS ruleset | `.github/linters/.tflint.hcl` |
 | PostgreSQL major (16) | `docker-compose*.yml` tag, `db_engine_version` in Terraform |
 | RDS CA (`rds-ca-rsa2048-g1`) | `terraform/rds.tf` |
