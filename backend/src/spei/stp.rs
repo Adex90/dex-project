@@ -152,6 +152,9 @@ impl CredencialesStp {
             bail!("STP_LLAVE_PRIVADA_PEM: la llave RSA debe ser de 2048 a 4096 bits (es de {bits})");
         }
         let certificados = certificados_pem("STP_CERTIFICADO_PEM", certificado_pem)?;
+        // `ring` se conserva a propósito por ahora (rustls la marca obsoleta por no traer algoritmos
+        // poscuánticos); la migración poscuántica se sigue aparte.
+        #[allow(deprecated)]
         let proveedor = rustls::crypto::ring::default_provider();
         // rustls compara la llave pública del certificado con la de la llave.
         rustls::sign::CertifiedKey::from_der(
