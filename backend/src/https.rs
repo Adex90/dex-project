@@ -368,6 +368,9 @@ impl ClienteHttps {
         if limites.conexion.is_zero() || limites.conexion >= limites.total || limites.max_respuesta == 0 {
             bail!("límites HTTPS inválidos: la conexión debe tardar menos que la petición completa");
         }
+        // `ring` se conserva a propósito por ahora (rustls la marca obsoleta por no traer algoritmos
+        // poscuánticos); la migración poscuántica se sigue aparte.
+        #[allow(deprecated)]
         let proveedor = Arc::new(rustls::crypto::ring::default_provider());
         let base = ClientConfig::builder_with_provider(proveedor)
             .with_safe_default_protocol_versions()
