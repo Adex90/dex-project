@@ -45,8 +45,9 @@ The signing key is NOT on this host. Either of two signers holds it:
 
 ## Update a node that systemd runs
 `sudo bash deploy/update.sh [https://PUBLIC_RELAY_URL]` brings a running node to the commit the script names. It builds in
-a temporary directory with its own Go, so the host needs no compiler. It takes 400 MB of disk and 320 MB of memory, or
-1000 MB of disk when memory is short. It creates `AUTOMATOR_OHTTP_KEY` in
+a temporary directory with its own Go, so the host needs no compiler. It takes 360 MB of disk
+and 320 MB of memory; with a nearly full disk it builds in memory (580 MB), and with little memory it uses a temporary
+swap file (1000 MB of disk). It creates `AUTOMATOR_OHTTP_KEY` in
 `/etc/automator/ohttp.env` unless that file exists, restarts the service and prints the public key. If the new relay does
 not answer, the previous binary goes back. A restart forgets the orders held in memory (unless `stateFile` is set): their
 owners can send them again.

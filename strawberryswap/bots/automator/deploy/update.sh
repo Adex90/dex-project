@@ -62,7 +62,7 @@ finish() {
 if [ "$(local_probe)" = 400 ]; then say "el relay ya esta actualizado"; finish; exit 0; fi
 
 # ---- build, without touching the relay
-work=$(mktemp -d /var/tmp/automator-update.XXXXXX)
+work=
 swapped=0
 restore() {
   local status=$?
@@ -79,20 +79,48 @@ restore() {
     sleep 3
     if systemctl is-active -q "$UNIT"; then say "la version anterior esta en marcha"; else say "ATENCION: la version anterior no ha arrancado. No cierres esta ventana y copia el texto"; fi
   fi
-  [ ! -e "$work/swap" ] || swapoff "$work/swap" 2>/dev/null
-  rm -rf "$work"
+  if [[ $work =~ ^/(var/tmp|run)/automator-update\.[A-Za-z0-9]{6}$ ]]; then # nothing but the directory made below
+    if mountpoint -q "$work"; then
+      umount -l "$work" && rmdir "$work"
+    else
+      [ ! -e "$work/swap" ] || swapoff "$work/swap" 2>/dev/null
+      rm -rf --one-file-system -- "$work"
+    fi
+  fi
   exit "$status"
 }
 trap restore EXIT
 trap 'exit 1' HUP INT TERM
 
-free_mb=$(df -Pm /var/tmp | awk 'NR==2{print $4}')
+free() { df -Pm "$1" | awk 'NR==2{print $4}'; }
+free_mb=$(free /var/tmp)
 ram_mb=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)
 swap_mb=$(awk '/^SwapFree/{print int($2/1024)}' /proc/meminfo)
 say "libres: $ram_mb MB de memoria, $swap_mb MB de intercambio y $free_mb MB de disco"
-[ "$free_mb" -ge 400 ] || die "hacen falta 400 MB libres de disco. No he tocado nada"
-if [ $((ram_mb + swap_mb)) -lt 320 ]; then
-  [ "$free_mb" -ge 1000 ] || die "hacen falta 320 MB libres de memoria, o 1000 MB de disco para suplirla. No he tocado nada"
+no_space() {
+  say "ERROR: $1. No he tocado nada. Lo que mas ocupa (MB):"
+  du -xm --max-depth=3 / 2>/dev/null | sort -rn | head -20
+  exit 1
+}
+[ "$(free "$(dirname "$exe")")" -ge 40 ] || no_space "hacen falta 40 MB libres de disco para el programa nuevo"
+# The build goes to disk or, when that is nearly full, to memory; the cap makes one that needs too much fail on its own,
+# rather than take memory from the relay.
+cap=$((ram_mb > 280 ? ram_mb - 60 : 220))
+swap_file=0 in_memory=0
+if [ "$free_mb" -ge 1000 ] && [ $((ram_mb + swap_mb)) -lt 320 ]; then
+  swap_file=1 base=/var/tmp
+elif [ "$free_mb" -ge 360 ] && [ $((ram_mb + swap_mb)) -ge 320 ]; then
+  base=/var/tmp
+elif [ "$ram_mb" -ge 580 ]; then
+  say "poco disco: compilo en la memoria"
+  in_memory=1 base=/run cap=$((ram_mb - 160))
+else
+  no_space "no hay sitio para compilar: hacen falta 360 MB de disco y 320 de memoria, o 580 de memoria"
+fi
+work=$(mktemp -d "$base/automator-update.XXXXXX")
+# A mount of its own: the host's may be too small, or refuse to run programs.
+[ "$in_memory" = 0 ] || mount -t tmpfs -o size=400m,mode=0700 automator-update "$work"
+if [ "$swap_file" = 1 ]; then
   say "poca memoria: uso 600 MB de disco mientras compilo"
   (umask 077 && dd if=/dev/zero of="$work/swap" bs=1M count=600 status=none)
   { mkswap "$work/swap" >/dev/null && swapon "$work/swap"; } || die "no se pudo usar el disco como memoria. No he tocado nada"
@@ -101,10 +129,11 @@ fi
 say "descargando (1/3)"
 curl -fsSL --retry 3 -o "$work/go.zip" "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go$GO.linux-$arch.zip"
 echo "$sum  $work/go.zip" | sha256sum -c --quiet || die "la descarga de Go no es la esperada. No he tocado nada"
-python3 - "$work/go.zip" "$work/go" <<'PY' # without the tests and the sources of Go's own tools, which a build does not read
-import sys, zipfile
+python3 - "$work/go.zip" "$work/go" <<'PY' # only what a build reads
+import re, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
-z.extractall(sys.argv[2], [n for n in z.namelist() if "/src/cmd/" not in n and not n.endswith("_test.go")])
+skip = re.compile(r"^[^/]+/[^/]+/(api|doc|misc|test)/|/src/cmd/|/testdata/|_test\.go$|/bin/gofmt$|/pkg/tool/[^/]+/(?!(asm|compile|link)$)")
+z.extractall(sys.argv[2], [n for n in z.namelist() if not skip.search(n)])
 PY
 rm "$work/go.zip"
 goroot=$work/go/golang.org/toolchain@v0.0.1-go$GO.linux-$arch
@@ -112,8 +141,6 @@ chmod -R u+x "$goroot/bin" "$goroot/pkg/tool"
 curl -fsSL --retry 3 "https://codeload.github.com/Adex90/dex-project/tar.gz/$COMMIT" | tar -xz -C "$work" --strip-components=3 --wildcards '*/strawberryswap/bots/automator/*' --exclude '*/zk/*'
 
 say "compilando (2/3): tarda unos minutos"
-# The cap makes a build that needs too much fail on its own, rather than take memory from the relay.
-cap=$((ram_mb > 180 ? ram_mb - 60 : 120))
 systemd-run --quiet --scope -p "MemoryMax=${cap}M" -- nice -n 10 env -C "$work/automator" HOME="$work" GOROOT="$goroot" GOPATH="$work/gopath" GOCACHE="$work/cache" \
   GOTOOLCHAIN=local GOFLAGS="-p=1 -mod=readonly -modcacherw" GOMAXPROCS=1 GOGC=40 GOMEMLIMIT=150MiB CGO_ENABLED=0 \
   "$goroot/bin/go" build -trimpath -gcflags=all=-c=1 -ldflags="-s -w" -o "$work/new" ./cmd/automator ||
