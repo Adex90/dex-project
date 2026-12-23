@@ -207,6 +207,16 @@ func serve(args []string) error {
 		StateFile: c.StateFile, StateKey: stateKey,
 	}, rpc, prv, log)
 
+	// A pool of another batch version, or a node that does not answer, is better known now than at the first order.
+	{
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		err := svc.Connect(ctx)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("pool: %w", err)
+		}
+	}
+
 	srv := privacy.NewServer(server.New(svc, gw, 64), log)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -217,7 +227,7 @@ func serve(args []string) error {
 		defer cancel()
 		_ = srv.Shutdown(sc)
 	}()
-	log.Info("automator started", "batchSize", c.N, "minSwaps", c.MinSwaps)
+	log.Info("automator started", "batchSize", c.N, "minSwaps", svc.Info().MinSwaps)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -260,12 +270,12 @@ func orDefault(s, d string) string {
 // ---------------------------------------------------------------------------------------------- batch-witness
 
 type stateFile struct {
-	Leaves   []string          `json:"leaves"`
-	Pool     map[string]string `json:"pool"` // X, Y, R0, R1, and the fresh oracle "price" (absent = stale: refunds only)
-	TNow     uint64            `json:"tNow"`
-	N        int               `json:"batchSize"`
-	MinSwaps int               `json:"minSwaps"`
-	Intents  []intent.Intent   `json:"intents"`
+	Leaves  []string          `json:"leaves"`
+	Pool    map[string]string `json:"pool"` // X, Y, R0, R1, and the fresh oracle "price" (absent = stale: refunds only)
+	TNow    uint64            `json:"tNow"`
+	N       int               `json:"batchSize"`
+	Rules   chain.Rules       `json:"rules"` // the pool's constants
+	Intents []intent.Intent   `json:"intents"`
 }
 
 func batchWitness(args []string) error {
@@ -292,7 +302,7 @@ func batchWitness(args []string) error {
 		}
 	}
 	pb := func(k string) *big.Int { v, _ := new(big.Int).SetString(st.Pool[k], 10); return v }
-	pool := batcher.Pool{X: pb("X"), Y: pb("Y"), R0: pb("R0"), R1: pb("R1")}
+	pool := batcher.Pool{X: pb("X"), Y: pb("Y"), R0: pb("R0"), R1: pb("R1"), Rules: st.Rules}
 	if _, ok := st.Pool["price"]; ok {
 		pool.Price = pb("price")
 	}
@@ -308,7 +318,7 @@ func batchWitness(args []string) error {
 		}
 		cands = append(cands, batcher.Candidate{Intent: it, LeafIndex: idx})
 	}
-	plan, err := batcher.Build(pool, cands, st.TNow, batcher.Config{N: st.N, MinSwaps: st.MinSwaps})
+	plan, err := batcher.Build(pool, cands, st.TNow, batcher.Config{N: st.N})
 	if err != nil {
 		return err
 	}
@@ -340,7 +350,7 @@ func batchWitness(args []string) error {
 	for i, p := range pub {
 		pubStr[i] = p.String()
 	}
-	res, _ := json.MarshalIndent(map[string]any{"witness": w, "public": pubStr, "slots": slots, "netIn0": plan.NetIn0.String(), "netIn1": plan.NetIn1.String(), "netOut0": plan.NetOut0.String(), "netOut1": plan.NetOut1.String(), "price": plan.PLo.String()}, "", " ")
+	res, _ := json.MarshalIndent(map[string]any{"witness": w, "public": pubStr, "slots": slots, "netIn0": plan.NetIn0.String(), "netIn1": plan.NetIn1.String(), "netOut0": plan.NetOut0.String(), "netOut1": plan.NetOut1.String(), "P": plan.P.String(), "feeOut0": plan.FeeOut[0].String(), "feeOut1": plan.FeeOut[1].String(), "price": plan.PLo.String()}, "", " ")
 	return os.WriteFile(*out, res, 0o600)
 }
 

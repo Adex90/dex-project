@@ -21,9 +21,13 @@ and `x/crypto` for Keccak.
 ```
 
 **Trust:** the Automator learns each intent (it must, to prove it) but can *never* spend, redirect or keep a user's
-funds — the circuit only pays `destPubKey` ≥ `minOut` before the deadline, or refunds `refundPubKey` after it. It
-can censor; any user can then run `automator batch-witness`/`prove` over their own intent (a batch of one) or
-simply wait for the deadline and be refunded.
+funds — the circuit only pays `destPubKey`, at least `minOut` and at most `maxSlipBps` below the oracle, before the
+deadline, or refunds `refundPubKey` after it. It can censor; any user can then run `automator batch-witness`/`prove` over
+their own intents (two or more: a batch with swaps has no fewer) or wait for the deadline and be refunded.
+
+**Batches (v2, `docs/BATCH_V2.md`):** at least two swaps, or refunds only; a fee of 5 bps on the net flow. Fee, floor and
+price margin are the pool's constants: the node reads them when it starts, and does not start on a pool without them. A
+batch with swaps pays for its own gas: the pool's Treasury pays it back to the account that sends it.
 
 ## Packages
 
@@ -44,7 +48,8 @@ encrypted to the relay's public key (HPKE with P-256, HKDF-SHA256 and AES-128-GC
 request, both padded to 1 KiB blocks. Inside:
 
 * `POST /v1/intents` (JSON, ≤2 KiB, big integers as strings) → `202 {receipt}`; `GET /v1/intents/{receipt}` →
-  `{state: queued|inflight|settled|refunded|dropped, txHash}`; `GET /v1/info`;
+  `{state: queued|inflight|settled|refunded|dropped, txHash}`; `GET /v1/info`, whose `version` is the batch format
+  (2): a wallet made for another one refuses before it moves funds;
 * `POST /v1/relay` (JSON, ≤32 KiB) → `202 {txHash}`: a proven withdrawal or transfer, sent from the relay's account.
 
 A note must exist in the tree before its intent is accepted — that is the anti-spam rule, because per-IP limits are

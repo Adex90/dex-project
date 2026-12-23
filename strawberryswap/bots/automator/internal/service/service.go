@@ -27,7 +27,6 @@ var (
 	ErrUnknownNote = errors.New("intent note is not in the note tree: create it on-chain first")
 	ErrTreeBehind  = errors.New("local note tree is not in sync with the chain")
 	ErrStaleOracle = errors.New("oracle price went stale while proving; batch held back")
-	ErrValueLeak   = errors.New("oracle moved while proving: the batch would now lower pool value; held back")
 )
 
 type State string
@@ -42,7 +41,7 @@ const (
 
 type Config struct {
 	N            int           // circuit slots (must equal DarkPool.batchSize)
-	MinSwaps     int           // anonymity floor
+	MinSwaps     int           // the operator's anonymity floor; never below the pool's own
 	Interval     time.Duration // epoch length
 	Jitter       time.Duration // ± random offset so batch times don't track request arrivals
 	MaxPending   int           // memory / DoS bound
@@ -104,6 +103,7 @@ type Service struct {
 	mu       sync.Mutex
 	tree     *notetree.Tree    // the current on-chain tree
 	trees    []*notetree.Tree  // completed (rolled-over) trees, oldest first; their roots stay valid on-chain forever
+	rules    *chain.Rules      // the pool's constants, read once
 	scanned  uint64            // last block fully scanned
 	entries  map[string]*entry // by intent commitment (decimal)
 	receipts map[string]string // receipt -> commitment
@@ -132,8 +132,41 @@ func boolU(b bool) uint64 {
 	return 0
 }
 
+// Connect reads the pool's constants, once. The node serves batch v2 pools only: another one would revert every proof.
+func (s *Service) Connect(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connectLocked(ctx)
+}
+
+func (s *Service) connectLocked(ctx context.Context) error {
+	if s.rules != nil {
+		return nil
+	}
+	r, err := s.ch.Rules(ctx)
+	if err != nil {
+		return err
+	}
+	if r.MinSwaps > uint64(s.cfg.N) {
+		return fmt.Errorf("the pool's floor of %d swaps does not fit in %d slots", r.MinSwaps, s.cfg.N)
+	}
+	if s.cfg.MinSwaps < int(r.MinSwaps) {
+		if s.log != nil && s.cfg.MinSwaps > 0 {
+			s.log.Warn("minSwaps raised to the pool's floor", "configured", s.cfg.MinSwaps, "pool", r.MinSwaps)
+		}
+		s.cfg.MinSwaps = int(r.MinSwaps)
+	}
+	s.rules = &r
+	return nil
+}
+
+// ProtocolVersion is the batch format wallets must build their intents for: 2 commits each order to its bound against the
+// oracle. A wallet of another version stops before it moves funds.
+const ProtocolVersion = 2
+
 // Info is public, non-identifying configuration clients need to build intent notes.
 type Info struct {
+	Version        int    `json:"version"`
 	BatchSize      int    `json:"batchSize"`
 	MinSwaps       int    `json:"minSwaps"`
 	EpochSeconds   int    `json:"epochSeconds"`
@@ -143,7 +176,9 @@ type Info struct {
 }
 
 func (s *Service) Info() Info {
-	return Info{BatchSize: s.cfg.N, MinSwaps: s.cfg.MinSwaps, EpochSeconds: int(s.cfg.Interval.Seconds()), BatchPubKey: intent.BatchPubKey.String(), RelayerAddress: s.cfg.RelayerAddress, Assets: []int{0, 1, 2}}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Info{Version: ProtocolVersion, BatchSize: s.cfg.N, MinSwaps: s.cfg.MinSwaps, EpochSeconds: int(s.cfg.Interval.Seconds()), BatchPubKey: intent.BatchPubKey.String(), RelayerAddress: s.cfg.RelayerAddress, Assets: []int{0, 1, 2}}
 }
 
 // Submit validates an intent and queues it. It is idempotent: re-submitting the same intent returns the same
@@ -255,6 +290,10 @@ func (s *Service) Tick(ctx context.Context) error {
 		s.mu.Unlock()
 		return err
 	}
+	if err := s.connectLocked(ctx); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	pool, err := s.ch.Pool(ctx)
 	if err != nil {
 		s.mu.Unlock()
@@ -298,14 +337,14 @@ func (s *Service) Tick(ctx context.Context) error {
 		s.mu.Unlock()
 		return nil
 	}
-	cands, tree := byTree[first], s.treeAtLocked(first)
+	cands, tree, rules := byTree[first], s.treeAtLocked(first), *s.rules
 	s.mu.Unlock()
 
 	orc, err := s.ch.Oracle(ctx)
 	if err != nil {
 		return err
 	}
-	bp := batcher.Pool{X: pool.X(), Y: pool.Y(), R0: pool.R0, R1: pool.R1, Price: s.freshPrice(orc, head.Timestamp)}
+	bp := batcher.Pool{X: pool.X(), Y: pool.Y(), R0: pool.R0, R1: pool.R1, Price: s.freshPrice(orc, head.Timestamp), Rules: rules}
 	if bp.Price == nil {
 		s.log.Warn("oracle stale: refunds only this epoch")
 	}
@@ -326,8 +365,8 @@ func (s *Service) Tick(ctx context.Context) error {
 		return err
 	}
 
-	// Proving took a while: re-check DarkPool's value guard against the oracle as it is NOW. A batch that would
-	// revert is not worth its gas; its intents stay queued for the next epoch.
+	// Proving took a while: re-check DarkPool's price margin and value guard against the oracle as it is NOW. A batch
+	// that would revert is not worth its gas; its intents stay queued for the next epoch.
 	if plan.Swaps > 0 {
 		now, err := s.ch.Head(ctx)
 		if err != nil {
@@ -341,14 +380,14 @@ func (s *Service) Tick(ctx context.Context) error {
 		if p2 == nil {
 			return ErrStaleOracle
 		}
-		if leak, _ := batcher.LeaksValue(plan.NetIn0, plan.NetIn1, plan.NetOut0, plan.NetOut1, p2); leak {
-			return ErrValueLeak
+		if err := plan.Settles(p2, rules); err != nil {
+			return fmt.Errorf("held back after proving: %w", err)
 		}
 	}
 
 	outs := plan.Outputs()
 	b := &chain.Batch{Proof: proof.Bytes, TNow: head.Timestamp, In0: plan.NetIn0, In1: plan.NetIn1, Out0: plan.NetOut0, Out1: plan.NetOut1,
-		X: bp.X, Y: bp.Y}
+		X: bp.X, Y: bp.Y, P: plan.P, FeeOut0: plan.FeeOut[0], FeeOut1: plan.FeeOut[1]}
 	b.Root = field.Bytes32(tree.Root())
 	for i, o := range outs {
 		sealed, err := plan.Slots[i].Cand.Intent.Seal(o.AssetOut, o.ValueOut)
