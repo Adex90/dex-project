@@ -194,7 +194,7 @@ export class ZkEngine {
     const enc0 = await sealSelf(privKey, { kind: "note", assetId: note.assetId, value: note.value, blinding: note.blinding });
     const enc1 = paddingCiphertext();
     const ext = extHashWithAddress(args.caller, enc0, enc1);
-    const js = await this.proveJoinSplit({ assetId: args.assetId, ins: [undefined, undefined], outs: [note, padNote], publicIn: args.amount, publicOut: 0n, ext }, [enc0, enc1]);
+    const js = await this.proveJoinSplit({ assetId: args.assetId, privKey, ins: [undefined, undefined], outs: [note, padNote], publicIn: args.amount, publicOut: 0n, ext }, [enc0, enc1]);
     return { assetId: args.assetId, amount: args.amount, js };
   }
 
@@ -220,7 +220,7 @@ export class ZkEngine {
     this.reserved.add(input.note.commitment);
     try {
       const spend: SpendInput = { note: input.note, index: input.index, privKey };
-      const js = await this.proveJoinSplit({ assetId: BigInt(args.dir), ins: [spend, undefined], outs: [intentNote, change], publicIn: 0n, publicOut: 0n, ext }, [enc0, enc1], input.tree);
+      const js = await this.proveJoinSplit({ assetId: BigInt(args.dir), privKey, ins: [spend, undefined], outs: [intentNote, change], publicIn: 0n, publicOut: 0n, ext }, [enc0, enc1], input.tree);
       return { assetId: BigInt(args.dir), js, opening: toOpening(terms), intentCommitment: intentNote.commitment, spentCommitment: input.note.commitment };
     } catch (e) {
       this.reserved.delete(input.note.commitment);
@@ -240,7 +240,7 @@ export class ZkEngine {
     const ext = extHashWithAddress(args.recipient, enc0, enc1);
     this.reserved.add(args.commitment);
     try {
-      const js = await this.proveJoinSplit({ assetId: o.note.assetId, ins: [{ note: o.note, index: o.index, privKey }, undefined], outs: [z0, z1], publicIn: 0n, publicOut: o.note.value, ext }, [enc0, enc1], o.tree);
+      const js = await this.proveJoinSplit({ assetId: o.note.assetId, privKey, ins: [{ note: o.note, index: o.index, privKey }, undefined], outs: [z0, z1], publicIn: 0n, publicOut: o.note.value, ext }, [enc0, enc1], o.tree);
       return { assetId: o.note.assetId, amount: o.note.value, recipient: args.recipient, js, spentCommitment: args.commitment };
     } catch (e) {
       this.reserved.delete(args.commitment);

@@ -1,6 +1,4 @@
-import { randomField } from "./field";
-import { makeNote, nullifierOf, type Note } from "./notes";
-import { H } from "./poseidon";
+import { nullifierOf, paddingNote, type Note } from "./notes";
 import type { NoteTree } from "./tree";
 
 /** A real input: a note we own, its tree position, and the private key that spends it. */
@@ -12,7 +10,8 @@ export interface SpendInput {
 
 export interface JoinSplitSpec {
   assetId: bigint;
-  ins: [SpendInput | undefined, SpendInput | undefined]; // undefined = dummy zero-value input
+  privKey: bigint; // the wallet's key, which the empty inputs are derived from
+  ins: [SpendInput | undefined, SpendInput | undefined]; // undefined = an empty note (paddingNote)
   outs: [Note, Note];
   publicIn: bigint;
   publicOut: bigint;
@@ -32,21 +31,20 @@ const s = (x: bigint): string => x.toString();
 
 /**
  * Builds the witness for circuits/joinsplit. Mirrors circuits/test/lib.mjs `buildInput` (checked by tests).
- * Statement proved: ownership, Merkle membership of non-dummy inputs, nullifiers, 128-bit-range value
+ * Statement proved: ownership, Merkle membership of non-empty inputs, nullifiers, 128-bit-range value
  * conservation Σin + publicIn = Σout + publicOut, well-formed outputs of the same asset.
  */
 export function buildJoinSplitWitness(tree: NoteTree, spec: JoinSplitSpec): JoinSplitWitness {
   const zeroPath = { elements: new Array<bigint>(tree.depth).fill(0n), bits: new Array<number>(tree.depth).fill(0) };
-  const rows = spec.ins.map((i) => {
-    if (i) {
-      const p = tree.path(i.index);
-      return { note: i.note, priv: i.privKey, path: p, index: i.index };
-    }
-    // dummy input: zero value, random key/blinding, skips the membership check but still yields a unique nullifier
-    const priv = randomField();
-    return { note: makeNote(spec.assetId, 0n, H(priv), randomField()), priv, path: zeroPath, index: 0 };
+  const real = spec.ins.find((i) => i !== undefined);
+  const seed = real ? nullifierOf(real.note, real.index, real.privKey) : spec.outs[0].commitment;
+  const rows = spec.ins.map((i, slot) => {
+    if (i) return { note: i.note, priv: i.privKey, path: tree.path(i.index), index: i.index };
+    // an empty note: the circuit does not look for it in the tree, but its nullifier is published like any other
+    const empty = paddingNote(spec.privKey, spec.assetId, seed, slot);
+    return { note: empty.note, priv: empty.privKey, path: zeroPath, index: 0 };
   });
-  const nullifiers = rows.map((r) => nullifierOf(r.note, r.path === zeroPath ? 0 : r.index, r.priv)) as [bigint, bigint];
+  const nullifiers = rows.map((r) => nullifierOf(r.note, r.index, r.priv)) as [bigint, bigint];
   const root = tree.root;
   const input = {
     root: s(root), nullifier: nullifiers.map(s), commitment: spec.outs.map((o) => s(o.commitment)),
