@@ -1,6 +1,7 @@
 // Reference implementation of the proofs of innocence (circuits/poi, docs/POI_DESIGN.md): the records that anyone rebuilds
 // from the pool's events, the two trees made of them, and the circuits' inputs.
-import { DEPTH, Tree, ZERO, makeNote, dummyNote, rand } from "./lib.mjs";
+import { keccak256, toBytes } from "viem";
+import { DEPTH, FIELD, Tree, ZERO, makeNote, dummyNote, rand } from "./lib.mjs";
 import { intentNote } from "./batch.lib.mjs";
 
 export const BATCH = 1n; // poi/common.circom
@@ -58,6 +59,29 @@ export const historyTree = (h, records) => new RecordTree(h, records, (r) => !r.
 const emptyNote = (h, assetId) => { const n = dummyNote(h, assetId); return { ...n, key: n.privKey, index: 0, empty: true }; };
 const opening = (n) => [n.assetId, n.key, n.blinding, BigInt(n.index)];
 export const nullifierOf = (h, n) => h(n.commitment, BigInt(n.index), n.key);
+
+const lab = (s) => BigInt(keccak256(toBytes(s))) % FIELD;
+/** The empty note that the wallet spends as input `slot`: paddingNote in frontend/src/zk/notes.ts, written independently. */
+export function walletPadding(h, privKey, assetId, seed, slot) {
+  const key = h(lab("StrawberrySwap.padding.key"), privKey, seed, BigInt(slot));
+  return { ...makeNote(h, { assetId, value: 0n, privKey: key, blinding: h(lab("StrawberrySwap.padding.blinding"), privKey, seed, BigInt(slot)) }), key, index: 0, empty: true };
+}
+
+/**
+ * The path that the wallet recorded in wallet-path.golden.json (frontend/zk-tests/padding.test.ts): its records, and its two
+ * withdrawals as MiniPool returns them. Everything secret comes from the signature, but for the order's destBlinding, which
+ * the wallet reads in its own memo on the chain.
+ */
+export function walletPath(h, g) {
+  const key = BigInt(keccak256(g.signature)) % FIELD; // deriveKeys in frontend/src/zk/notes.ts
+  const events = g.events.map((e) => ({ ...e, nullifier: e.nullifier && BigInt(e.nullifier), commitment: e.commitment && BigInt(e.commitment) }));
+  const records = recordsFromEvents(events), at = (index, noteKey, made) => ({ commitment: records[index].commitment, index, key: noteKey, made });
+  const deposit = (index) => at(index, key, { by: "deposit", from: walletPadding(h, key, 0n, records[index].commitment, 0), padding: walletPadding(h, key, 0n, records[index].commitment, 1) });
+  const beside = (note, assetId) => walletPadding(h, key, assetId, nullifierOf(h, note), 1);
+  const withdraw = (note, assetId) => { const padding = beside(note, assetId); return { note, padding, swapped: false, nullifier: [nullifierOf(h, note), nullifierOf(h, padding)] }; };
+  const paid = deposit(g.deposits[0]), order = at(g.order.index, BigInt(g.order.destBlinding), { by: "transfer", from: paid, padding: beside(paid, 0n), swapped: false });
+  return { events, records, payout: withdraw(at(g.payout, key, { by: "batch", from: order, padding: emptyNote(h), swapped: false }), 1n), direct: withdraw(deposit(g.deposits[1]), 0n) };
+}
 
 /**
  * The pool in miniature: `events` is what its chain shows everybody, and the notes it returns are what their owner knows:

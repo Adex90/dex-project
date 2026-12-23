@@ -1,5 +1,5 @@
 import { encodeAbiParameters, keccak256, parseAbiParameters, type Address, type Hex } from "viem";
-import { BATCH_PUBKEY, FIELD, bytesToBigInt, bytesToHex, hexToBytes, inField, randomBytes, toBytes32 } from "./field";
+import { BATCH_PUBKEY, FIELD, bytesToBigInt, bytesToHex, hexToBytes, inField, labelToField, randomBytes, toBytes32 } from "./field";
 import { H } from "./poseidon";
 
 // ============================================================================================ notes
@@ -44,6 +44,24 @@ export function deriveKeys(signature: Hex): ShieldedKeys {
   let priv = BigInt(keccak256(signature)) % FIELD;
   if (priv === 0n) priv = 1n;
   return { privKey: priv, pubKey: H(priv) };
+}
+
+// ============================================================================================ empty notes
+
+const PADDING_KEY = labelToField("StrawberrySwap.padding.key");
+const PADDING_BLINDING = labelToField("StrawberrySwap.padding.blinding");
+
+/**
+ * The empty note that a join-split spends as input `slot` (0 or 1) when it has no real one. It is made from the wallet's key
+ * and from `seed`, which the same transaction publishes: the nullifier of the note it spends or, in a deposit, its first
+ * commitment. So the wallet can make it again from the chain alone, on any device, and show that it was empty. A proof of
+ * innocence needs that (docs/POI_DESIGN.md §9), and no later version could do it for a note made of forgotten random numbers.
+ * Without the key it looks like any other note's nullifier. Changing this derivation breaks those proofs for every
+ * transaction made before: circuits/test/wallet-path.golden.json keeps it as it is.
+ */
+export function paddingNote(privKey: bigint, assetId: bigint, seed: bigint, slot: number): { note: Note; privKey: bigint } {
+  const key = H(PADDING_KEY, privKey, seed, BigInt(slot));
+  return { note: makeNote(assetId, 0n, H(key), H(PADDING_BLINDING, privKey, seed, BigInt(slot))), privKey: key };
 }
 
 // ============================================================================================ intent notes

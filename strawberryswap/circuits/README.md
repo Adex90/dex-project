@@ -5,7 +5,7 @@
 | `joinsplit/joinsplit.circom` | 12,596 | 9 | complete; 20 adversarial witness tests; real proofs verified on-chain |
 | `zkdeco_oracle/zkdeco_oracle.circom` | 7,164 | 5 | **skeleton** (see trust boundary); canonical single-object layout; 30 witness tests; real proof verified on-chain |
 | `batch_swap/` | N=2: 17,352 · N=4: 32,614 · N=8: 63,138 · N=16: 124,186 | 13 + 2N | complete; 81 adversarial witness tests; **real proof settled on-chain end-to-end**; 31 circuit mutations (see below) |
-| `poi/` | `poi`: 7,669 · `poi_path`: 32,229 | 4 · 5 | **prototype**, not deployed: proofs of innocence (`docs/POI_DESIGN.md`); 53 checks; 12 circuit mutations |
+| `poi/` | `poi`: 7,669 · `poi_path`: 32,229 | 4 · 5 | **prototype**, not deployed: proofs of innocence (`docs/POI_DESIGN.md`); 59 checks; 12 circuit mutations |
 
 `npm run scan` runs `scripts/scan-underconstrained.mjs`: an exact single-wire analysis of the compiled R1CS (every
 prover-controlled signal is checked for a second valid value with everything else fixed). All of them are
