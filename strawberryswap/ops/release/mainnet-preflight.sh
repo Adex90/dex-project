@@ -12,6 +12,9 @@ node -e '
   }
 ' "$ROOT/frontend/src/zk/manifest.generated.json"
 
+# The contracts, the wallet, the relay and the oracle: one key per circuit, from the public phase 1 (docs/CEREMONY_C0_RUNBOOK.md).
+(cd "$ROOT/circuits" && node scripts/ceremony-check.mjs release) || { echo "PREFLIGHT FAIL: the proving keys (npm ci in circuits/ first)"; exit 1; }
+
 if [ -n "$ENV_FILE" ]; then
   [ -f "$ENV_FILE" ] || { echo "PREFLIGHT FAIL: env file not found: $ENV_FILE"; exit 1; }
   python3 - "$ENV_FILE" "$ROOT/contracts" << 'PY'
