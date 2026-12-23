@@ -280,7 +280,7 @@ struct ArbolOroNuevo {
 
 /// Los lingotes en custodia en el orden canónico del inventario (folio,
 /// refinador y número de serie, byte a byte), numerados desde 0 (0036).
-const SQL_LINGOTES_EN_CUSTODIA: &str = "\
+pub(crate) const SQL_LINGOTES_EN_CUSTODIA: &str = "\
     SELECT (row_number() OVER w - 1)::int AS indice, id AS lingote_id, reserva_oro_id, institucion_fiduciaria, \
            folio_fideicomiso, refinador, numero_serie, ley, peso_fino_mg, es_demostracion \
       FROM ifpe.lingotes_fideicomiso WHERE estado = 'EN_CUSTODIA' \
@@ -317,11 +317,12 @@ pub fn hash_inventario<L: std::borrow::Borrow<LingoteCorte>>(lingotes: &[L]) -> 
 
 /// El orden canónico del inventario: folio, refinador y número de serie, byte a
 /// byte (`COLLATE "C"`).
+pub(crate) fn clave_canonica(l: &LingoteCorte) -> (&[u8], &[u8], &[u8]) {
+    (l.folio_fideicomiso.as_bytes(), l.refinador.as_bytes(), l.numero_serie.as_bytes())
+}
+
 fn en_orden_canonico(lingotes: &[LingoteCorte]) -> bool {
-    fn clave(l: &LingoteCorte) -> (&[u8], &[u8], &[u8]) {
-        (l.folio_fideicomiso.as_bytes(), l.refinador.as_bytes(), l.numero_serie.as_bytes())
-    }
-    lingotes.windows(2).all(|par| clave(&par[0]) < clave(&par[1]))
+    lingotes.windows(2).all(|par| clave_canonica(&par[0]) < clave_canonica(&par[1]))
 }
 
 /// Árbol de un activo listo para publicar: hojas en su orden barajado.
@@ -1056,6 +1057,16 @@ pub struct ConstanciaVista {
     pub registrada_en: DateTime<Utc>,
 }
 
+impl ConstanciaVista {
+    /// ¿Declara estos lingotes: el mismo número, el mismo peso fino y, si lo
+    /// hace constar, el mismo hash?
+    pub(crate) fn declara(&self, num_lingotes: usize, peso_mg: Decimal, hash: &str) -> bool {
+        usize::try_from(self.num_lingotes).ok() == Some(num_lingotes)
+            && self.peso_fino_total_mg == peso_mg
+            && self.hash_inventario.as_deref().map_or(true, |h| h == hash)
+    }
+}
+
 /// Un lingote publicado: sin su ubicación dentro de la bóveda.
 #[derive(Debug, Clone, Serialize)]
 pub struct LingoteVista {
@@ -1135,11 +1146,7 @@ pub async fn inventario_de_corte(pool: &PgPool, id: Uuid) -> AppResult<Inventari
             c.peso_fino_total_mg = dinero::con_escala(c.peso_fino_total_mg);
             c
         });
-        let constancia_coincide = constancia.as_ref().map(|c| {
-            c.num_lingotes == num_lingotes
-                && c.peso_fino_total_mg == lingotes_mg
-                && c.hash_inventario.as_ref().map_or(true, |h| *h == hash)
-        });
+        let constancia_coincide = constancia.as_ref().map(|c| c.declara(suyos.len(), lingotes_mg, &hash));
         fideicomisos.push(FideicomisoCorte {
             institucion_fiduciaria: suyos[0].institucion_fiduciaria.clone(),
             folio_fideicomiso: suyos[0].folio_fideicomiso.clone(),

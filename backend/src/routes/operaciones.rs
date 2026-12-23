@@ -27,6 +27,7 @@ use crate::{
         kyc::ClienteVista,
         sofom::{Credito, TransaccionSofom},
     },
+    oro::fideicomisos::{self, ConsolaOro, ConstanciaNueva, DetalleFideicomiso, LoteNuevo, RetiroNuevo, Revision},
     patrimonio::aclaraciones::{self, AclaracionEnCola, AclaracionOperador, CasoAclaracion, EstadoAclaracion},
     routes::extraccion::{Json, Path, Query},
     sofom::{
@@ -60,6 +61,11 @@ pub fn rutas(prototipo: bool) -> Router<AppState> {
         .route("/operaciones/kyc/{cliente_id}", get(caso_kyc).post(dictamen_kyc))
         .route("/operaciones/kyc/empresas/pendientes", get(empresas_pendientes))
         .route("/operaciones/kyc/empresas/{cliente_id}", get(caso_empresa).post(dictamen_empresa))
+        .route("/operaciones/oro/fideicomisos", get(consola_oro))
+        .route("/operaciones/oro/fideicomisos/{id}", get(fideicomiso_oro))
+        .route("/operaciones/oro/fideicomisos/{id}/lingotes/revision", post(revisar_lingotes))
+        .route("/operaciones/oro/fideicomisos/{id}/retiros/revision", post(revisar_retiro))
+        .route("/operaciones/oro/fideicomisos/{id}/constancias/revision", post(revisar_constancia))
         .route("/operaciones/usuarios/{id}/revocar-sesiones", post(revocar_sesiones));
     if !prototipo {
         return rutas;
@@ -221,6 +227,70 @@ async fn retencion(
     };
     let m = ledger::retener(&e.pool, &r).await?;
     Ok((status_de(m.idempotente), Json(m)))
+}
+
+/// Los fideicomisos del oro, el inventario vivo y las tarifas de custodia (solo lectura).
+async fn consola_oro(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ConsolaOro>> {
+    u.exigir_operador_o_auditor()?;
+    Ok(Json(fideicomisos::consola(&e.pool, &e.config).await?))
+}
+
+/// Un fideicomiso con sus lingotes (con su ubicación) y sus constancias.
+async fn fideicomiso_oro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<DetalleFideicomiso>> {
+    u.exigir_operador_o_auditor()?;
+    Ok(Json(fideicomisos::detalle(&e.pool, &e.config, id).await?))
+}
+
+/// Revisa un lote de lingotes contra el inventario. No registra nada: devuelve
+/// la sentencia para el DBA. Queda en el registro del servicio quién lo pidió.
+async fn revisar_lingotes(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(lote): Json<LoteNuevo>,
+) -> AppResult<Json<Revision>> {
+    u.exigir_operador()?;
+    let r = fideicomisos::revisar_lote(&e.pool, &e.config, id, &lote).await;
+    registrar_revision("lote de lingotes", &u, id, &r);
+    Ok(Json(r?))
+}
+
+/// Lo mismo con lingotes que salen de la bóveda.
+async fn revisar_retiro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(r): Json<RetiroNuevo>,
+) -> AppResult<Json<Revision>> {
+    u.exigir_operador()?;
+    let r = fideicomisos::revisar_retiro(&e.pool, id, &r).await;
+    registrar_revision("retiro de lingotes", &u, id, &r);
+    Ok(Json(r?))
+}
+
+/// Lo mismo con una constancia de la fiduciaria.
+async fn revisar_constancia(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(c): Json<ConstanciaNueva>,
+) -> AppResult<Json<Revision>> {
+    u.exigir_operador()?;
+    let r = fideicomisos::revisar_constancia(&e.pool, &e.config, id, &c).await;
+    registrar_revision("constancia", &u, id, &r);
+    Ok(Json(r?))
+}
+
+fn registrar_revision(que: &str, u: &Usuario, fideicomiso: Uuid, r: &AppResult<Revision>) {
+    let (resultado, hash) = match r {
+        Ok(r) => ("cuadra", r.hash_inventario.as_str()),
+        Err(e) => (e.codigo(), ""),
+    };
+    tracing::info!(target: "oro", operador = %u.cliente_id, sesion = %u.sesion_id, %fideicomiso, resultado, hash, "revisión de {que}");
 }
 
 async fn dictamen_kyc(
