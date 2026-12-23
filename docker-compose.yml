@@ -186,6 +186,9 @@ services:
       ARRANQUE_AL_INICIO: "false"
       # nginx is the edge: the client IP is the last X-Forwarded-For hop it sets.
       HTTP_PROXY_CONFIABLE: "true"
+      # The networks nginx connects from; empty: private and loopback ranges, which cover
+      # Docker's (DEPLOYMENT.md, Appendix A).
+      HTTP_PROXY_REDES: ${HTTP_PROXY_REDES:-}
       DB_MAX_CONEXIONES: ${DB_MAX_CONEXIONES:-20}
       JWT_TTL_MINUTOS: ${JWT_TTL_MINUTOS:-60}
       JWT_TTL_PERSONAL_MINUTOS: ${JWT_TTL_PERSONAL_MINUTOS:-30}
@@ -228,6 +231,7 @@ services:
       LIQUIDACION_INTERVALO_SEG: ${LIQUIDACION_INTERVALO_SEG:-3600}
       MERCADO_DISPARO_INTERVALO_SEG: ${MERCADO_DISPARO_INTERVALO_SEG:-5}
       CUSTODIA_ORO_INTERVALO_SEG: ${CUSTODIA_ORO_INTERVALO_SEG:-3600}
+      ACLARACIONES_RECORDATORIO_INTERVALO_SEG: ${ACLARACIONES_RECORDATORIO_INTERVALO_SEG:-21600}
       AML_MONITOREO_INTERVALO_SEG: ${AML_MONITOREO_INTERVALO_SEG:-300}
       DATABASE_URL_FILE: /run/secrets/database_url
       JWT_SECRET_FILE: /run/secrets/jwt_secret
