@@ -4,7 +4,7 @@
 |---|---|---|---|
 | `joinsplit/joinsplit.circom` | 12,596 | 9 | complete; 20 adversarial witness tests; real proofs verified on-chain |
 | `zkdeco_oracle/zkdeco_oracle.circom` | 7,164 | 5 | **skeleton** (see trust boundary); canonical single-object layout; 30 witness tests; real proof verified on-chain |
-| `batch_swap/` | N=2: 14,988 · N=4: 28,748 · N=8: 56,268 · N=16: 111,308 | 8 + 2N | complete; 39 adversarial witness tests; **real proof settled on-chain end-to-end**; 9 circuit mutations (see below) |
+| `batch_swap/` | N=2: 17,352 · N=4: 32,614 · N=8: 63,138 · N=16: 124,186 | 13 + 2N | complete; 81 adversarial witness tests; **real proof settled on-chain end-to-end**; 31 circuit mutations (see below) |
 
 `npm run scan` runs `scripts/scan-underconstrained.mjs`: an exact single-wire analysis of the compiled R1CS (every
 prover-controlled signal is checked for a second valid value with everything else fixed). All three circuits are
@@ -30,11 +30,13 @@ Prices must contain a decimal point. Details in the circuit header.
 ## batch_swap
 Aggregates N shielded swap intents into one net state transition at a single closed-form clearing price (header of
 `batch_swap/batch_swap.circom`; full design and security argument in `docs/BATCH_SETTLEMENT.md`). Public inputs:
-`[root, tNow, X, Y, netIn0, netIn1, netOut0, netOut1, nullifier[N], commitment[N]]`. `main_n{2,4,8,16}.circom` are the
-instantiations; N must equal `DarkPool.batchSize` and the verifier key.
+`[root, tNow, X, Y, netIn0, netIn1, netOut0, netOut1, P, feeBps, feeOut0, feeOut1, minSwaps, nullifier[N], commitment[N]]`.
+`main_n{2,4,8,16}.circom` are the instantiations; N must equal `DarkPool.batchSize` and the verifier key. What v2 added (the
+floor of two swaps, the bound against the oracle price `P`, the fee on the net flow) is explained in `docs/BATCH_V2.md`.
 `scripts/mutate-batch.sh` mutates the circuit one line at a time (drop `minOut`, deadline, net-flow, nullifier,
-membership, remainder bounds, …) and requires the adversarial suite to fail for each; the first run found two
-survivors (remainder bounds) which led to the *consistent-remainder* attack tests now in `test/batch.test.mjs`.
+membership, remainder bounds, the floor, the oracle bound, each equation of the fee, …) and requires the adversarial suite
+to fail for each; the first run found two survivors (remainder bounds) which led to the *consistent-remainder* attack
+tests now in `test/batch.test.mjs`. It runs as many at a time as there are cores (`JOBS`).
 
 ## Commands
 ```bash
@@ -42,7 +44,7 @@ npm ci
 CIRCOM=/path/to/circom npm run compile          # needs circom >= 2.1.9; `node scripts/compile.mjs <name>` for one target
 npm test                                        # joinsplit, zkdeco and batch (N=4) witness suites
 npm run scan                                    # exact under-constraint scan of the compiled circuits
-CIRCOM=/path/to/circom scripts/mutate-batch.sh  # batch_swap mutation tests (about a minute)
+CIRCOM=/path/to/circom scripts/mutate-batch.sh  # batch_swap mutation tests (about three minutes on 4 cores)
 PTAU_POWER=15 node scripts/setup-dev.mjs joinsplit zkdeco_oracle batch_swap_n4   # DEV ONLY keys
 node scripts/gen-fixtures.mjs                    # DarkPool's JoinSplit proofs + an oracle attestation (committed dev keys, or a fresh setup's)
 node scripts/gen-golden.mjs                      # golden vectors for the Go Automator
@@ -64,4 +66,4 @@ Production requires a public multi-party phase-2 ceremony on a reputable phase-1
 ## Not yet done (honest list)
 Independent external circuit audit (the internal adversarial review is `docs/AUDIT_PHASE8.md`); formal
 verification (e.g. Picus); in-circuit TLS; a ceremony; batch proofs for N=8/16 (compiled, not proven — they need a
-2^17/2^18 ptau).
+2^16/2^17 ptau).

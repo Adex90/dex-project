@@ -21,8 +21,8 @@ const mk = (label, o) => {
 // unrelated leaves first so indices are non-trivial
 for (let i = 0; i < 3; i++) tree.insert(det("filler" + i));
 const notes = [
-  mk("a", { dir: 0, value: 1000n * E, minOut: 1900n * E, deadline: NOW + 3000n }),
-  mk("b", { dir: 1, value: 800n * E, minOut: 390n * E, deadline: NOW + 4000n }),
+  mk("a", { dir: 0, value: 1000n * E, minOut: 1900n * E, maxSlipBps: 100n, deadline: NOW + 3000n }),
+  mk("b", { dir: 1, value: 800n * E, minOut: 390n * E, maxSlipBps: 50n, deadline: NOW + 4000n }),
   mk("c", { dir: 0, value: 250n * E, deadline: NOW + 5000n }),
   mk("exp", { dir: 0, value: 77n * E, deadline: NOW - 10n }),
 ];
@@ -36,16 +36,16 @@ const c = clear(X, Y, swaps.map((n) => ({ dir: n.dir, value: n.value })));
 
 const out = {
   constants: { batchPubKey: BATCH_PUBKEY.toString(), zero: tree.zeros[0].toString() },
-  poseidon: [[1n, 2n], [0n], [1n, 2n, 3n], [1n, 2n, 3n, 4n], [1n, 2n, 3n, 4n, 5n]].map((v) => ({ in: v.map(String), out: h(...v).toString() })),
+  poseidon: [[1n, 2n], [0n], [1n, 2n, 3n], [1n, 2n, 3n, 4n], [1n, 2n, 3n, 4n, 5n, 6n]].map((v) => ({ in: v.map(String), out: h(...v).toString() })),
   tree: { leaves: tree.leaves.map(String), root: tree.root.toString(), path3: tree.path(3).pathElements.map(String), bits3: tree.path(3).pathIndices },
   intents: notes.map((n) => ({
     label: n.label, index: n.index,
-    json: { dir: n.dir, value: n.value.toString(), destPubKey: n.destPubKey.toString(), refundPubKey: n.refundPubKey.toString(), destBlinding: n.destBlinding.toString(), minOut: n.minOut.toString(), deadline: Number(n.deadline) },
+    json: { dir: n.dir, value: n.value.toString(), destPubKey: n.destPubKey.toString(), refundPubKey: n.refundPubKey.toString(), destBlinding: n.destBlinding.toString(), minOut: n.minOut.toString(), maxSlipBps: Number(n.maxSlipBps), deadline: Number(n.deadline) },
     commitment: n.commitment.toString(), nullifier: nullifierOf(h, n.commitment, n.index, n.destBlinding).toString(),
   })),
   pool: { X: X.toString(), Y: Y.toString(), R0: R0.toString(), R1: R1.toString() },
   tNow: Number(NOW), N,
-  clearing: { pLo: c.pLo.toString(), pRem: c.pRem.toString(), payouts: c.out.map((o) => o.o.toString()), netIn0: c.netIn0.toString(), netIn1: c.netIn1.toString(), netOut0: c.netOut0.toString(), netOut1: c.netOut1.toString() },
+  clearing: { pLo: c.pLo.toString(), pRem: c.pRem.toString(), payouts: c.out.map((o) => o.o.toString()), fees: c.out.map((o) => o.fee.toString()), nets: c.out.map((o) => o.net.toString()), feeOut0: c.feeOut0.toString(), feeOut1: c.feeOut1.toString(), netIn0: c.netIn0.toString(), netIn1: c.netIn1.toString(), netOut0: c.netOut0.toString(), netOut1: c.netOut1.toString() },
   order: items.map((i) => i.note.label),
   witness: stringify(input),
 };
