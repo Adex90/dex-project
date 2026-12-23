@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'strawberryswap/frontend/**'
+      - 'strawberryswap/contracts/deployments/421614.json'
       - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
 
@@ -34,6 +35,14 @@ jobs:
             exit 1
           fi
 
+      # The addresses, the block to scan from and the rest come from the deployment's own manifest, never from here.
+      - name: Require the deployment's manifest
+        run: |
+          if [ ! -f ../contracts/deployments/421614.json ]; then
+            echo "::error title=Site not published::contracts/deployments/421614.json does not exist yet. Deploy the testnet (docs/TESTNET.md) and commit the manifest it writes. The published site has not changed."
+            exit 1
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -44,24 +53,22 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The relay's public key (`automator pubkey`) is a repository variable. Every order is sealed to it, so CloudFront
+      # carries what it cannot read.
+      - name: Configure the site from the manifest
+        env:
+          PUBKEY: ${{ vars.AUTOMATOR_PUBKEY }}
+        run: |
+          node scripts/env-from-manifest.mjs ../contracts/deployments/421614.json --out .env.production.local \
+            --automator-url https://d3eqtt7ix25roo.cloudfront.net --automator-pubkey "$PUBKEY"
+
       - name: Build static export
         run: npm run build
         env:
           REQUIRE_ZK: "1"
-          NEXT_PUBLIC_AUTOMATOR_URL: "https://d3eqtt7ix25roo.cloudfront.net"
-          # The relay's public key (`automator pubkey`), a repository variable. Every order is sealed to it, so CloudFront
-          # carries what it cannot read.
-          NEXT_PUBLIC_AUTOMATOR_PUBKEY: ${{ vars.AUTOMATOR_PUBKEY }}
-          NEXT_PUBLIC_CHAIN_ID: "421614"
-          NEXT_PUBLIC_CHAIN_NAME: "Arbitrum Sepolia"
-          NEXT_PUBLIC_DARKPOOL_ADDRESS: "0xFcECb3715B681721e464567b5C5e675488E2B1d6"
-          NEXT_PUBLIC_DEPLOY_BLOCK: "333958896"
-          NEXT_PUBLIC_LOG_CHUNK: "50000"
-          NEXT_PUBLIC_RPC_URL: "https://sepolia-rollup.arbitrum.io/rpc"
           NEXT_PUBLIC_SOCIAL_DISCORD: "https://d3eqtt7ix25roo.cloudfront.net"
           NEXT_PUBLIC_SOCIAL_TELEGRAM: "https://d3eqtt7ix25roo.cloudfront.net"
           NEXT_PUBLIC_SOCIAL_X: "https://d3eqtt7ix25roo.cloudfront.net"
-          NEXT_PUBLIC_OPTIONS_ADDRESS: "0x2545a3bf6b58ea581ba4a589110e8e4ce19d17a7"
           NEXT_PUBLIC_X: "https://d3eqtt7ix25roo.cloudfront.net"
 
       - name: Sync out/ to S3 and invalidate CloudFront

@@ -58,7 +58,7 @@ export const config = {
   /** This build names a relay but not its key: private orders are off, and the page says why. */
   relayKeyMissing: !!relayUrl && !relayKey,
   /** First block to scan for NoteInserted (the pool's deployment block). */
-  deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : (TEST_CHAINS.has(chain.id) || env.testnet === "1" ? "333958896" : "0")),
+  deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : "0"),
   /** Blocks per eth_getLogs request, for a node that will not answer a longer range (lib/logs.ts). */
   logChunk: BigInt(env.logChunk && /^[1-9]\d*$/.test(env.logChunk) ? env.logChunk : "50000"),
   pollMs: 12_000,
