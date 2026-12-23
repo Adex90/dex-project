@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Updates the Automator that systemd runs on this host to COMMIT, and gives it the key that wallets seal their requests to.
 #
-#   sudo bash update.sh [https://PUBLIC_RELAY_URL]
+#   sudo bash update.sh [https://PUBLIC_RELAY_URL] [--grow-disk]
 #
+# --grow-disk first gives the root file system the space added to the cloud volume under it, without a restart.
 # It builds in a temporary directory with its own Go, so nothing is installed. The running relay is touched only once the
 # new binary works; if the new relay does not answer, the previous one goes back. It prints the relay's PUBLIC key, never
 # the private one. The key lives in KEY_FILE (0600), which a systemd drop-in passes to the service.
@@ -13,6 +14,7 @@ UNIT=${UNIT:-automator}.service
 KEY_FILE=${KEY_FILE:-/etc/automator/ohttp.env}
 DROPIN=/etc/systemd/system/$UNIT.d/ohttp.conf
 PUBLIC_URL=${1:-}
+ROOT_FS=${ROOT_FS:-/}
 GO=1.26.11
 
 say() { echo "[relay] $*"; }
@@ -25,6 +27,25 @@ case $(uname -m) in
   aarch64) arch=arm64 sum=51902dab7e130b07083119a36ce09e0cc50fdd9d0d64184c24bd302072ad8b70 ;;
   *) die "procesador no previsto: $(uname -m)" ;;
 esac
+
+grow_disk() {
+  local part disk number before
+  part=$(readlink -f "$(findmnt -no SOURCE "$ROOT_FS")")
+  before=$(df -Pm "$ROOT_FS" | awk 'NR==2{print $2}')
+  if [ -e "/sys/class/block/${part##*/}/partition" ]; then
+    number=$(cat "/sys/class/block/${part##*/}/partition")
+    disk=/dev/$(basename "$(readlink -f "/sys/class/block/${part##*/}/..")")
+    command -v growpart >/dev/null || die "falta el programa growpart"
+    TMPDIR=/run growpart "$disk" "$number" || true # 1 when there is nothing to grow; the size below tells
+  fi
+  case $(findmnt -no FSTYPE "$ROOT_FS") in
+    xfs) xfs_growfs "$ROOT_FS" >/dev/null || die "no se pudo ampliar el disco. No he tocado el relay" ;;
+    ext[234]) resize2fs "$part" >/dev/null || die "no se pudo ampliar el disco. No he tocado el relay" ;;
+    *) die "sistema de archivos no previsto" ;;
+  esac
+  say "disco: antes $before MB, ahora $(df -Pm "$ROOT_FS" | awk 'NR==2{print $2 " MB, libres " $4}') MB"
+}
+[ "${2:-}" != --grow-disk ] || grow_disk
 
 # ---- the relay as it runs now
 relay_pid() { # the automator process of the service, not its wrapper
