@@ -171,8 +171,16 @@ pub fn router(estado: AppState) -> Router {
         Ok(origen) => CorsLayer::new()
             .allow_origin(origen)
             .allow_methods([Method::GET, Method::POST])
+            // La cookie de sesión, cuando el frontend y la API no comparten origen (desarrollo).
+            .allow_credentials(true)
+            // X-Sesion-Id: de qué sesión es la petición (`auth::cookie`).
             // X-Empresa-Id: actuar por una persona moral (0037, `actuacion`).
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, actuacion::CABECERA])
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                crate::auth::cookie::CABECERA_SESION,
+                actuacion::CABECERA,
+            ])
             // Las descargas (CSV y PDF): el nombre del archivo y el resumen
             // SHA-256 del documento que dibuja el PDF.
             .expose_headers([

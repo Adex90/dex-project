@@ -301,10 +301,11 @@ async function uiLogin(page, { email, password }) {
 async function pageFetch(page, method, path, body) {
   return page.evaluate(
     async ({ api, method, path, body }) => {
-      const token = JSON.parse(sessionStorage.getItem("synthetic-capital-session") ?? "{}")?.state?.token;
+      const session = JSON.parse(sessionStorage.getItem("synthetic-capital-session") ?? "{}")?.state?.token;
       const r = await fetch(`${api}${path}`, {
         method,
-        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        credentials: "include",
+        headers: { "content-type": "application/json", "x-sesion-id": session },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const t = await r.text();
@@ -866,8 +867,11 @@ try {
   await cp.getByTestId("w8ben-panel").waitFor();
   const taxRead = await pageFetch(cp, "GET", "/api/v1/wealth/impuestos");
   const taxCsv = await cp.evaluate(async (api) => {
-    const token = JSON.parse(sessionStorage.getItem("synthetic-capital-session") ?? "{}")?.state?.token;
-    const r = await fetch(`${api}/api/v1/wealth/impuestos/export.csv`, { headers: { authorization: `Bearer ${token}` } });
+    const session = JSON.parse(sessionStorage.getItem("synthetic-capital-session") ?? "{}")?.state?.token;
+    const r = await fetch(`${api}/api/v1/wealth/impuestos/export.csv`, {
+      credentials: "include",
+      headers: { "x-sesion-id": session },
+    });
     return { status: r.status, text: await r.text() };
   }, API);
   check(
@@ -1407,10 +1411,12 @@ try {
   );
   await apiQuiet(op, "operator");
   const opSession = await apiLogin(OPERATOR);
+  const opCookie = `sc_sesion_${opSession.sesion_id.replaceAll("-", "")}`;
+  await opCtx.addCookies([{ name: opCookie, value: opSession.token, url: API, httpOnly: true, sameSite: "Strict" }]);
   await op.evaluate((s) => {
     sessionStorage.setItem(
       "synthetic-capital-session",
-      JSON.stringify({ state: { token: s.token, expiresAt: s.expira_en, clientId: s.cliente_id, role: s.rol, email: "operador@synthetic.mx" }, version: 0 }),
+      JSON.stringify({ state: { token: s.sesion_id, expiresAt: s.expira_en, clientId: s.cliente_id, role: s.rol, email: "operador@synthetic.mx" }, version: 1 }),
     );
   }, opSession);
   const beforeOp = traffic.length;

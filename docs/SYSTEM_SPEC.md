@@ -429,7 +429,7 @@ There are 159 route paths and 173 method + path pairs (150 and 163 before milest
 
 ### 3.5 The vault channel `GET /api/v1/vault/ws`
 
-- **Authentication.** Subprotocols `["sc.vault.v1", "bearer.<jwt>"]`; the server echoes only `sc.vault.v1`. The handshake runs the same JWT and session checks as every route, requires `Origin` = `FRONTEND_ORIGIN`, and is capped per client and per task.
+- **Authentication.** The session cookie, and subprotocols `["sc.vault.v1", "sesion.<id>"]`; the server echoes only `sc.vault.v1`. The handshake runs the same JWT and session checks as every route, requires `Origin` = `FRONTEND_ORIGIN`, and is capped per client and per task.
 - **Server → client:**
   - `vault.snapshot {seq, vault}`: on connect, on resync, on a new reserve cut (same `seq`), on any non-SPEI balance change. A gold-only change sends a snapshot at the same `seq`: the server orders snapshots by `(seq, gold version)`, and the gold version never reaches the browser;
   - `spei.transfer {seq, transfer, balance}`;
@@ -455,14 +455,14 @@ There are 159 route paths and 173 method + path pairs (150 and 163 before milest
 ### 4.2 State
 
 - **Stores** (Zustand, `store/`):
-  - `auth`: the session JWT persisted in `sessionStorage`; challenge state kept in memory only; signing in or out also ends acting for a company;
+  - `auth`: the session's id and expiry in `sessionStorage` (the JWT is in an HttpOnly cookie); challenge state kept in memory only; signing in or out also ends acting for a company;
   - `vault`: the `seq`-ordered real-time state;
   - `dashboard`, `market`, `orders`, `savings-plans`, `watchlist`, `price-alerts`, `order-history`, `transfers`, `activity`, `notifications`, `linked-accounts`, `card`, `security`.
   - Most have `node --test` suites, with optimistic actions and rollback.
 - **Hooks** (`hooks/`): `use-vault-socket`, `use-vault-data`, `use-dashboard-data`, `use-client-home`, `use-linked-accounts`, `use-session`, `use-idle-sign-out` (inactivity timeout), `use-sign-out-on-401`, `use-aml-feed`, `use-ops-queues`.
 - **Acting for a company** (`lib/acting-for.ts`, `0037`): the company this tab acts for, in `sessionStorage`, tied to the person who chose it. While it is set, the API client adds `X-Empresa-Id` to every signed-in call but the person's own session (`/yo`, `/auth/*`), so a call the backend does not make for a company is refused rather than made as the person; `COMPANY_ROUTES` mirrors the backend's table (a unit test reads the Rust file) for the pages to know what a role allows. The vault's WebSocket stays off while acting: it would stream the person's vault.
 - **API layer** (`lib/api/{client,endpoints,types}.ts`):
-  - typed endpoints with Bearer authentication and decimal strings;
+  - typed endpoints that name their session (`X-Sesion-Id`; the cookie carries the token) and decimal strings;
   - `lib/<domain>.ts` validates every payload at runtime against `types/<domain>.ts` (17 contract files; `gold.ts` since milestone 2). `lib/gold.ts` repeats the backend's integer gold arithmetic in `BigInt` and refuses a quote, receipt or preview whose figures do not follow from it; `lib/company.ts` holds the company record's rules (the RFC as `rfc::validar_persona_moral` checks it) and the roles' limits; `lib/beneficial-owners.ts` the beneficial owners' (the CURP's check digit, the declared total); `lib/legal.ts` the agreements'.
 
 ### 4.3 Real-time synchronization (`lib/vault-socket.ts` + `store/vault.ts`)
@@ -614,7 +614,7 @@ PR #45's local validation ran on a fresh stack with Playwright 1.56.1: smoke 523
   - RDS Proxy pinning (10);
   - migrations run with a 30 s `statement_timeout` (11);
   - findings in third-party images (12);
-  - CSP `'unsafe-inline'` and the JWT in `sessionStorage` (17);
+  - both edges still send a CSP with `'unsafe-inline'` instead of the frontend's nonces (17);
   - unsigned images without an SBOM (18);
   - the account-admin SSM gap (19);
   - per-process rate limits (20);

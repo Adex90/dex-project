@@ -4,6 +4,7 @@
 //! extractor de usuario.
 
 pub mod cbor;
+pub mod cookie;
 pub mod correo;
 pub mod jwt;
 pub mod llaves;
@@ -18,7 +19,7 @@ pub mod webauthn;
 
 use axum::{
     extract::{FromRef, FromRequestParts},
-    http::{header, request::Parts},
+    http::request::Parts,
 };
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -41,7 +42,8 @@ pub struct Actuacion {
     pub rol: crate::kyc::empresa::RolEmpresa,
 }
 
-/// Usuario autenticado (extraído del header `Authorization: Bearer <jwt>`).
+/// Usuario autenticado (de la cookie de sesión o de `Authorization: Bearer <jwt>`:
+/// ver [`cookie`]).
 ///
 /// Actuando por una persona moral (`X-Empresa-Id`, 0037), `cliente_id` es la
 /// empresa y [`Usuario::actuando`] dice quién actúa y con qué papel; la sesión,
@@ -169,21 +171,17 @@ where
             return Ok(*u);
         }
         let estado = AppState::from_ref(state);
-        let claims = estado.jwt.validar(bearer(parts)?)?;
+        let claims = cookie::claims(&estado, &parts.headers)?;
         validar_contra_bd(&estado.pool, &claims, Uso::Peticion).await
     }
 }
 
 /// Las mismas comprobaciones del extractor [`Usuario`] (firma, audiencia y
 /// vigencia del JWT; después, en la base de datos, rol actual, sesión vigente,
-/// revocación, bloqueo y segundo factor) para un token que no llega en
-/// `Authorization`: un navegador no puede poner cabeceras en un WebSocket.
-/// Abrir la conexión cuenta como actividad de la sesión. Devuelve también los
-/// claims, cuyo `exp` acota la vida de la conexión.
-pub async fn autenticar_token(estado: &AppState, token: &str) -> AppResult<(Usuario, jwt::Claims)> {
-    let claims = estado.jwt.validar(token)?;
-    let usuario = validar_contra_bd(&estado.pool, &claims, Uso::Peticion).await?;
-    Ok((usuario, claims))
+/// revocación, bloqueo y segundo factor) para los claims de un WebSocket.
+/// Abrir la conexión cuenta como actividad de la sesión.
+pub async fn autenticar_claims(estado: &AppState, claims: &jwt::Claims) -> AppResult<Usuario> {
+    validar_contra_bd(&estado.pool, claims, Uso::Peticion).await
 }
 
 /// Vuelve a confirmar contra la base de datos una sesión ya abierta: una
@@ -201,15 +199,6 @@ enum Uso {
     Peticion,
     /// La revalidación periódica de una conexión abierta: no lo marca.
     Revalidacion,
-}
-
-fn bearer(parts: &Parts) -> AppResult<&str> {
-    parts
-        .headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or(AppError::NoAutenticado)
 }
 
 #[derive(sqlx::FromRow)]
@@ -313,8 +302,10 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let estado = AppState::from_ref(state);
-        let token = bearer(parts)?;
-        if let Ok(claims) = estado.jwt.validar_desafio(token, jwt::Desafio::Inscripcion) {
+        // El token de inscripción siempre va en `Authorization`: todavía no hay sesión.
+        let inscripcion = cookie::portador(&parts.headers)
+            .and_then(|t| estado.jwt.validar_desafio(t, jwt::Desafio::Inscripcion).ok());
+        if let Some(claims) = inscripcion {
             let fila = leer_sesion(&estado.pool, &claims).await?.ok_or(AppError::DesafioVencido)?;
             if fila.revocado || fila.rol != claims.rol {
                 return Err(AppError::DesafioVencido);
@@ -324,7 +315,7 @@ where
             }
             return Ok(Self { cliente_id: claims.sub, rol: fila.rol });
         }
-        let u = validar_contra_bd(&estado.pool, &estado.jwt.validar(token)?, Uso::Peticion).await?;
+        let u = validar_contra_bd(&estado.pool, &cookie::claims(&estado, &parts.headers)?, Uso::Peticion).await?;
         Ok(Self { cliente_id: u.cliente_id, rol: u.rol })
     }
 }
@@ -379,6 +370,9 @@ pub(crate) const SQL_RESERVAR_INTENTO: &str = "UPDATE kyc.credenciales SET \
 /// Una sesión de acceso recién abierta.
 #[derive(Debug, Clone, Serialize)]
 pub struct Sesion {
+    /// Vacío (y ausente en el JSON) para un navegador, que lo lleva en la
+    /// cookie ([`cookie::entregar`]).
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub token: String,
     pub expira_en: DateTime<Utc>,
     pub cliente_id: Uuid,

@@ -9,6 +9,10 @@
  * trades on it and no screen shows a price or a value it cannot stand behind.
  * The suite moves the price with psql, as smoke.mjs does (PG* and DB).
  *
+ * And the session (risk 17): the token is in an HttpOnly cookie that no script
+ * reads, the cookie alone authenticates nothing, and the policy runs no
+ * injected script.
+ *
  * Needs the stack started and built without them:
  *
  *   MODULOS_PROTOTIPO=false e2e/aml-stack.sh start
@@ -190,6 +194,37 @@ try {
   }
   check(true, "the other pages of Route A open");
   check(problems.length === 0, `no failed call, no console error, no prototype call: ${JSON.stringify(problems)}`);
+
+  // The session's token stays out of reach of the page's scripts, and an injected script does not run.
+  watching = false;
+  const cookie = (await context.cookies(API)).find((c) => c.name.startsWith("sc_sesion_"));
+  const seen = await page.evaluate(() => document.cookie + JSON.stringify({ ...sessionStorage, ...localStorage }));
+  check(
+    cookie?.httpOnly === true && cookie.sameSite === "Strict" && !seen.includes(cookie.value) && !/\beyJ/.test(seen),
+    "the session's token is in an HttpOnly, SameSite=Strict cookie and nowhere a script can read",
+  );
+  const alone = await page.evaluate(
+    async (api) => (await fetch(`${api}/api/v1/yo`, { credentials: "include" })).status,
+    API,
+  );
+  check(alone === 401, `the cookie without its session's id authenticates nothing (answered ${alone})`);
+  const policies = [];
+  for (const path of ["/", "/dashboard", "/not-a-page"]) {
+    const policy = (await fetch(`${BASE}${path}`)).headers.get("content-security-policy") ?? "";
+    const scripts = policy.split("; ").find((d) => d.startsWith("script-src")) ?? "";
+    check(/'nonce-[\w+/=]{24}'/.test(scripts) && !/unsafe/.test(scripts), `${path} runs scripts by nonce only`);
+    policies.push(scripts);
+  }
+  check(new Set(policies).size === policies.length, "each response has its own nonce");
+  const ran = await page.evaluate(async () => {
+    const inline = document.createElement("div");
+    inline.innerHTML = '<img src="x:" onerror="window.injected = 1">';
+    document.body.append(inline);
+    document.body.insertAdjacentHTML("beforeend", "<iframe srcdoc='<script>parent.injected = 2</script>'></iframe>");
+    await new Promise((done) => setTimeout(done, 500));
+    return window.injected ?? null;
+  });
+  check(ran === null, `an injected event handler or script does not run (${ran})`);
 
   // The gold price goes stale, then away. While it is off, a quote answers 503 and nothing else fails.
   watching = false;

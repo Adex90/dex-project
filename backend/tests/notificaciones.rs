@@ -720,7 +720,9 @@ async fn arrancar(estado: AppState) -> (SocketAddr, oneshot::Sender<()>) {
 async fn abrir(dir: SocketAddr, token: &str) -> Ws {
     let mut req = format!("ws://{dir}/api/v1/vault/ws").into_client_request().unwrap();
     let cabeceras = req.headers_mut();
-    cabeceras.insert("sec-websocket-protocol", HeaderValue::from_str(&format!("sc.vault.v1, bearer.{token}")).unwrap());
+    let protocolos = format!("sc.vault.v1, sesion.{}", sesion_de(token));
+    cabeceras.insert("sec-websocket-protocol", HeaderValue::from_str(&protocolos).unwrap());
+    cabeceras.insert("cookie", HeaderValue::from_str(&cookie_de(token)).unwrap());
     cabeceras.insert("origin", HeaderValue::from_str("http://localhost:3000").unwrap());
     connect_async(req).await.expect("el socket de la bóveda no abrió").0
 }

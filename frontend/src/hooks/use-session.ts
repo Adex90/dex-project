@@ -21,7 +21,7 @@ function useHydrated(): boolean {
 }
 
 /**
- * Current session. Ends it automatically when the JWT expires and, if
+ * Current session. Ends it automatically when it expires and, if
  * `redirect` is set, sends visitors without a usable session to the login
  * page: with the "session expired" notice when it expired or the API answered
  * 401 (`guardRedirect`), so this guard and a 401 handler that already

@@ -67,7 +67,7 @@ export async function homeAfterSignIn(session: Sesion): Promise<string | null> {
   const staff = homeForStaff(session.rol);
   if (staff) return staff;
   if (session.rol !== "CLIENTE") return null;
-  return resolveClientHome(session.token);
+  return resolveClientHome(session.sesion_id);
 }
 
 /**

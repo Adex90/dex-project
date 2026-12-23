@@ -22,12 +22,15 @@ export interface ApiErrorBody {
 }
 
 export interface Sesion {
-  token: string;
   expira_en: IsoDateTime;
   cliente_id: Uuid;
   rol: Rol;
-  /** Its row on the server (migration 0019): the Security page's "current device". */
-  sesion_id?: Uuid;
+  /**
+   * Its row on the server (migration 0019). Not a secret: the token itself is
+   * in an HttpOnly cookie this code cannot read, and each request names the
+   * session it belongs to (`X-Sesion-Id`).
+   */
+  sesion_id: Uuid;
 }
 
 /**

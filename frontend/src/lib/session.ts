@@ -2,7 +2,7 @@
  * Where a guarded page sends a visitor whose session is not usable, kept out
  * of the React hooks so `node --test` can check it.
  *
- * A session can end three ways: the JWT reaches its local expiry, the API
+ * A session can end three ways: it reaches its local expiry, the API
  * answers 401 before that (secret rotated, sessions revoked, backend restarted
  * with a new secret), or the person signs out. The first two must land on the
  * sign-in page with the "Your session expired" notice; a sign-out, or no

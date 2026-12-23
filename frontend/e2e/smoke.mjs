@@ -227,9 +227,13 @@ async function settledStyle(locator, property) {
   }, property);
 }
 
-/** The session token this page holds (sessionStorage), and the session id (`sid`) it carries. */
+/** This page's session token, from its HttpOnly cookie: the browser's to send, no script's to read. */
 async function pageToken(page) {
-  return page.evaluate(() => JSON.parse(sessionStorage.getItem("synthetic-capital-session")).state.token);
+  const session = await page.evaluate(() => JSON.parse(sessionStorage.getItem("synthetic-capital-session")).state.token);
+  const name = `sc_sesion_${session.replaceAll("-", "")}`;
+  const cookie = (await page.context().cookies(API)).find((c) => c.name === name);
+  if (!cookie?.httpOnly) throw new Error("this page has no HttpOnly session cookie");
+  return cookie.value;
 }
 function sidOf(token) {
   return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sid;
@@ -378,12 +382,15 @@ async function allocationShows(page, expected, timeout = 5_000) {
 /**
  * An API refusal answered in the browser instead of by the backend, for
  * states a run cannot reach for real (the market closed, a conflicting key).
- * It carries the API's CORS header, or the browser would hide the answer.
+ * It carries the API's CORS headers, or the browser would hide the answer.
  */
 function apiRefusal(status, codigo) {
   return {
     status,
-    headers: { "access-control-allow-origin": new URL(BASE).origin },
+    headers: {
+      "access-control-allow-origin": new URL(BASE).origin,
+      "access-control-allow-credentials": "true",
+    },
     json: { error: { codigo, mensaje: "respuesta simulada por la prueba" } },
   };
 }
@@ -2683,7 +2690,7 @@ try {
         actingCalls.push({
           route: url.pathname.slice("/api/v1".length),
           company: headers["x-empresa-id"] ?? null,
-          signedIn: Boolean(headers.authorization),
+          signedIn: Boolean(headers["x-sesion-id"]),
         });
       });
       await actingPage.goto(`${BASE}/auth/login`);
@@ -3471,8 +3478,9 @@ try {
     check(
       quoteCalls.length === 1 &&
         quoteCalls[0].url().endsWith("/api/v1/market/quote/AUG1") &&
-        /^Bearer \S+$/.test((await quoteCalls[0].allHeaders()).authorization ?? ""),
-      "the asset's page loads its quote with the session's token",
+        (await quoteCalls[0].allHeaders())["x-sesion-id"] === sidOf(await pageToken(page)) &&
+        (await quoteCalls[0].allHeaders()).authorization === undefined,
+      "the asset's page loads its quote naming its session, with the token only in the cookie",
     );
     check(
       (await assetDetail.innerText()).includes("$1,612.40 MXN, +0.84% in 24 hours") &&

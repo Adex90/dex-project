@@ -1,6 +1,6 @@
 use axum::{
     extract::State,
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     routing::{get, post},
     Router,
 };
@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     auth::{
         self,
+        cookie::{self, Navegador},
         llaves::{self, Ceremonia, ListaLlaves, LlaveVista},
         mfa::{self, SegundoPaso},
         recuperacion::{self, CodigosNuevos, EstadoCodigos},
@@ -88,12 +89,15 @@ struct RespuestaRegistro {
 /// Abre la cuenta y su primera sesión.
 async fn registro(
     State(e): State<AppState>,
+    navegador: Navegador,
     origen: Origen,
     Json(datos): Json<DatosRegistro>,
-) -> AppResult<(StatusCode, Json<RespuestaRegistro>)> {
+) -> AppResult<(StatusCode, HeaderMap, Json<RespuestaRegistro>)> {
     let r = kyc::registrar(&e.pool, &e.config.clabe_prefijo, datos).await?;
-    let sesion = sesiones::abrir(&e, r.cliente.id, RolUsuario::Cliente, false, &origen).await?;
-    Ok((StatusCode::CREATED, Json(RespuestaRegistro { sesion, cliente: r.cliente.into(), cuenta_ifpe: r.cuenta_ifpe })))
+    let mut sesion = sesiones::abrir(&e, r.cliente.id, RolUsuario::Cliente, false, &origen).await?;
+    let cabeceras = cookie::entregar(&e.config, &navegador, &mut sesion)?;
+    let respuesta = RespuestaRegistro { sesion, cliente: r.cliente.into(), cuenta_ifpe: r.cuenta_ifpe };
+    Ok((StatusCode::CREATED, cabeceras, Json(respuesta)))
 }
 
 #[derive(Deserialize)]
@@ -103,14 +107,25 @@ struct Credenciales {
     password: String,
 }
 
+/// La respuesta de un paso del inicio de sesión, con la cookie si la abrió.
+fn con_cookie(
+    e: &AppState,
+    navegador: Navegador,
+    mut r: ResultadoLogin,
+) -> AppResult<(HeaderMap, Json<ResultadoLogin>)> {
+    let cabeceras = cookie::entregar_login(&e.config, &navegador, &mut r)?;
+    Ok((cabeceras, Json(r)))
+}
+
 /// `estado`: `OK` (sesión), `2FA_REQUIRED` (falta el código TOTP) o
 /// `MFA_ENROLLMENT_REQUIRED` (personal interno sin segundo factor).
 async fn login(
     State(e): State<AppState>,
+    navegador: Navegador,
     origen: Origen,
     Json(c): Json<Credenciales>,
-) -> AppResult<Json<ResultadoLogin>> {
-    Ok(Json(auth::iniciar_sesion(&e, &c.email, &c.password, &origen).await?))
+) -> AppResult<(HeaderMap, Json<ResultadoLogin>)> {
+    con_cookie(&e, navegador, auth::iniciar_sesion(&e, &c.email, &c.password, &origen).await?)
 }
 
 #[derive(Deserialize)]
@@ -127,9 +142,10 @@ struct VerificacionMfa {
 /// TOTP o un código de recuperación.
 async fn verificar_mfa(
     State(e): State<AppState>,
+    navegador: Navegador,
     origen: Origen,
     Json(v): Json<VerificacionMfa>,
-) -> AppResult<Json<ResultadoLogin>> {
+) -> AppResult<(HeaderMap, Json<ResultadoLogin>)> {
     let paso = match (v.codigo.as_deref(), v.codigo_recuperacion.as_deref()) {
         (Some(codigo), None) => SegundoPaso::Codigo(codigo),
         (None, Some(codigo)) => SegundoPaso::CodigoRecuperacion(codigo),
@@ -139,7 +155,7 @@ async fn verificar_mfa(
             ))
         }
     };
-    Ok(Json(mfa::verificar_inicio(&e, &v.token_mfa, paso, &origen).await?))
+    con_cookie(&e, navegador, mfa::verificar_inicio(&e, &v.token_mfa, paso, &origen).await?)
 }
 
 /// Genera el secreto TOTP (URL otpauth y QR). La respuesta no se guarda en cachés.
@@ -163,10 +179,11 @@ struct CodigoMfa {
 async fn activar_mfa(
     State(e): State<AppState>,
     id: IdentidadMfa,
+    navegador: Navegador,
     origen: Origen,
     Json(c): Json<CodigoMfa>,
-) -> AppResult<Json<ResultadoLogin>> {
-    Ok(Json(mfa::activar(&e, id.cliente_id, &c.codigo, &origen).await?))
+) -> AppResult<(HeaderMap, Json<ResultadoLogin>)> {
+    con_cookie(&e, navegador, mfa::activar(&e, id.cliente_id, &c.codigo, &origen).await?)
 }
 
 #[derive(Deserialize)]
@@ -298,10 +315,11 @@ async fn iniciar_inicio_llave(State(e): State<AppState>) -> AppResult<Json<Cerem
 /// Verifica la llave y abre la sesión de su dueño (`estado`: `OK`).
 async fn completar_inicio_llave(
     State(e): State<AppState>,
+    navegador: Navegador,
     origen: Origen,
     Json(p): Json<PresentacionLlave>,
-) -> AppResult<Json<ResultadoLogin>> {
-    Ok(Json(llaves::completar_inicio(&e, p.ceremony_id, &p.credential, &origen).await?))
+) -> AppResult<(HeaderMap, Json<ResultadoLogin>)> {
+    con_cookie(&e, navegador, llaves::completar_inicio(&e, p.ceremony_id, &p.credential, &origen).await?)
 }
 
 /// Las llaves activas de quien pregunta.
@@ -366,10 +384,14 @@ async fn estado_step_up(State(e): State<AppState>, u: Usuario) -> AppResult<Json
     Ok(Json(step_up::estado(&e.pool, &u).await?))
 }
 
-/// Cierra la sesión del token; las demás siguen abiertas.
-async fn cerrar_sesion(State(e): State<AppState>, u: Usuario, origen: Origen) -> AppResult<StatusCode> {
+/// Cierra la sesión del token y borra su cookie; las demás siguen abiertas.
+async fn cerrar_sesion(
+    State(e): State<AppState>,
+    u: Usuario,
+    origen: Origen,
+) -> AppResult<(StatusCode, [(header::HeaderName, header::HeaderValue); 1])> {
     sesiones::cerrar(&e.pool, &u, &origen).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie::borrar(&e.config, u.sesion_id)?)]))
 }
 
 /// Sesiones activas por dispositivo; `actual` marca la de la petición.

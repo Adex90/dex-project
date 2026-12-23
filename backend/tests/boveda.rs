@@ -93,9 +93,13 @@ async fn token_cliente(estado: &AppState, cliente_id: Uuid) -> String {
     token_de(estado, cliente_id, RolUsuario::Cliente, false).await
 }
 
-/// Como un navegador: el JWT viaja como entrada del subprotocolo.
+/// Como un navegador: el JWT en la cookie y la sesión en el subprotocolo.
 async fn abrir(dir: SocketAddr, token: &str) -> Result<Ws, ErrorWs> {
-    abrir_con(dir, &format!("sc.vault.v1, bearer.{token}"), Some(ORIGEN), None).await
+    abrir_con_cookie(dir, &format!("sc.vault.v1, sesion.{}", sesion_de(token)), Some(ORIGEN), token).await
+}
+
+async fn abrir_con_cookie(dir: SocketAddr, protocolos: &str, origen: Option<&str>, token: &str) -> Result<Ws, ErrorWs> {
+    conectar(dir, protocolos, origen, Some(("cookie", &format!("otra=1; {}", cookie_de(token))))).await
 }
 
 async fn abrir_con(
@@ -103,6 +107,16 @@ async fn abrir_con(
     protocolos: &str,
     origen: Option<&str>,
     autorizacion: Option<&str>,
+) -> Result<Ws, ErrorWs> {
+    let bearer = autorizacion.map(|t| format!("Bearer {t}"));
+    conectar(dir, protocolos, origen, bearer.as_deref().map(|b| ("authorization", b))).await
+}
+
+async fn conectar(
+    dir: SocketAddr,
+    protocolos: &str,
+    origen: Option<&str>,
+    credencial: Option<(&'static str, &str)>,
 ) -> Result<Ws, ErrorWs> {
     let mut req = format!("ws://{dir}/api/v1/vault/ws").into_client_request().unwrap();
     let cabeceras = req.headers_mut();
@@ -112,8 +126,8 @@ async fn abrir_con(
     if let Some(o) = origen {
         cabeceras.insert("origin", HeaderValue::from_str(o).unwrap());
     }
-    if let Some(t) = autorizacion {
-        cabeceras.insert("authorization", HeaderValue::from_str(&format!("Bearer {t}")).unwrap());
+    if let Some((nombre, valor)) = credencial {
+        cabeceras.insert(nombre, HeaderValue::from_str(valor).unwrap());
     }
     let (ws, respuesta) = connect_async(req).await?;
     // El servidor confirma solo el subprotocolo: el token nunca vuelve.
@@ -660,28 +674,45 @@ async fn el_handshake_exige_sesion_de_cliente_origen_y_subprotocolo(pool: PgPool
     let srv = arrancar(AppState::nuevo(pool.clone(), cfg.clone())).await;
     let ana = cliente(&pool, &cfg, "Ana").await;
     let token = token_cliente(&srv.estado, ana.cliente.id).await;
-    let sp = |t: &str| format!("sc.vault.v1, bearer.{t}");
+    let sp = |t: &str| format!("sc.vault.v1, sesion.{}", sesion_de(t));
+    let no_autenticado = || (401, "NO_AUTENTICADO".to_owned());
 
-    assert_eq!(rechazo(abrir_con(srv.dir, "sc.vault.v1", Some(ORIGEN), None).await), (401, "NO_AUTENTICADO".into()));
+    assert_eq!(rechazo(abrir_con(srv.dir, &sp(&token), Some(ORIGEN), None).await), no_autenticado(), "sin cookie");
+    let alterado = format!("{token}x");
     assert_eq!(
-        rechazo(abrir_con(srv.dir, &sp(&format!("{token}x")), Some(ORIGEN), None).await).0,
-        401,
+        rechazo(abrir_con_cookie(srv.dir, &sp(&token), Some(ORIGEN), &alterado).await),
+        no_autenticado(),
         "firma alterada"
     );
+    // La cookie sola no basta: ni sin decir la sesión, ni diciendo otra, ni sin Origin.
+    for (protocolos, origen) in [
+        ("sc.vault.v1".to_owned(), Some(ORIGEN)),
+        (format!("sc.vault.v1, sesion.{}", Uuid::new_v4()), Some(ORIGEN)),
+        (sp(&token), None),
+    ] {
+        assert_eq!(
+            rechazo(abrir_con_cookie(srv.dir, &protocolos, origen, &token).await),
+            no_autenticado(),
+            "{protocolos} {origen:?}"
+        );
+    }
+    // El JWT ya no se acepta en el subprotocolo.
+    let antiguo = format!("sc.vault.v1, bearer.{token}");
+    assert_eq!(rechazo(abrir_con(srv.dir, &antiguo, Some(ORIGEN), None).await), no_autenticado());
     // Cross-site WebSocket hijacking: CORS no protege un WebSocket.
     assert_eq!(
-        rechazo(abrir_con(srv.dir, &sp(&token), Some("https://otro-sitio.example"), None).await),
+        rechazo(abrir_con_cookie(srv.dir, &sp(&token), Some("https://otro-sitio.example"), &token).await),
         (403, "PROHIBIDO".into())
     );
     assert_eq!(
-        rechazo(abrir_con(srv.dir, &format!("bearer.{token}"), Some(ORIGEN), None).await),
+        rechazo(abrir_con_cookie(srv.dir, &format!("sesion.{}", sesion_de(&token)), Some(ORIGEN), &token).await),
         (400, "PROTOCOLO_REQUERIDO".into())
     );
     // La bóveda es solo de clientes.
     let (oficial_id, _) = oficial(&pool, "Olga").await;
     activar_mfa(&srv.estado, oficial_id).await;
     let token_oficial = token_de(&srv.estado, oficial_id, RolUsuario::Cumplimiento, true).await;
-    assert_eq!(rechazo(abrir_con(srv.dir, &sp(&token_oficial), Some(ORIGEN), None).await), (403, "PROHIBIDO".into()));
+    assert_eq!(rechazo(abrir(srv.dir, &token_oficial).await), (403, "PROHIBIDO".into()));
     // Una sesión revocada antes de abrir.
     let beto = cliente(&pool, &cfg, "Beto").await;
     let token_beto = token_cliente(&srv.estado, beto.cliente.id).await;
@@ -817,7 +848,8 @@ async fn cerrar_una_sesion_cierra_su_socket_y_no_el_de_las_demas(pool: PgPool) {
     let mut iphone = abrir(srv.dir, &t_iphone).await.unwrap();
     recibir(&mut iphone).await;
 
-    let (desde_el_mac, _) = auth::autenticar_token(&srv.estado, &t_mac).await.unwrap();
+    let claims = srv.estado.jwt.validar(&t_mac).unwrap();
+    let desde_el_mac = auth::autenticar_claims(&srv.estado, &claims).await.unwrap();
     let sid_iphone = srv.estado.jwt.validar(&t_iphone).unwrap().sid.unwrap();
     sesiones::revocar(&pool, &desde_el_mac, sid_iphone, &Origen::desconocido()).await.unwrap();
     assert_eq!(cierre(&mut iphone).await, (CIERRE_SESION, "sesión revocada".to_owned()));

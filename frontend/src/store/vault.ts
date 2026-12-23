@@ -22,10 +22,10 @@
  * browser storage.
  *
  * Wiring a socket (sketch). The backend (`GET /api/v1/vault/ws`) takes the
- * session token as a subprotocol entry, since a browser cannot set headers
- * on a WebSocket, and confirms only `sc.vault.v1`:
+ * session from its cookie and which one it is as a subprotocol entry, since a
+ * browser cannot set headers on a WebSocket, and confirms only `sc.vault.v1`:
  *
- *   const socket = new WebSocket(url, ["sc.vault.v1", `bearer.${token}`]);
+ *   const socket = new WebSocket(url, ["sc.vault.v1", `sesion.${sessionId}`]);
  *   const vault = useVaultStore.getState();
  *   vault.setRealtimeStatus("connecting");
  *   socket.onopen = () => vault.setRealtimeStatus("live");
