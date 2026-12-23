@@ -70,7 +70,10 @@ the mutation script exits 1 if a mutation survives, no longer applies or does no
 ## ⚠ Trusted setup
 `setup-dev.mjs` is a **single-party local setup**: whoever ran it holds the toxic waste and can forge
 proofs. The verifiers in `contracts/test/fixtures/` are generated from those keys and are test fixtures only.
-Production requires a public multi-party phase-2 ceremony on a reputable phase-1 ptau, and a fresh verifier.
+Production requires a public multi-party phase-2 ceremony on the public phase-1 ptau, and fresh verifiers:
+`docs/CEREMONY_C0_RUNBOOK.md`. `scripts/ceremony-phase2.mjs` runs it step by step, and anyone can check the result with
+`scripts/ceremony-check.mjs`: `transcript` for a finished ceremony, `release` for the keys that the contracts, the wallet, the
+relay and the oracle ship with (it fails today, as it should), and `rehearse` for a trial run with throwaway contributions.
 
 ## Not yet done (honest list)
 Independent external circuit audit (the internal adversarial review is `docs/AUDIT_PHASE8.md`); formal
