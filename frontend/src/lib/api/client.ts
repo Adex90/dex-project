@@ -286,6 +286,16 @@ const MESSAGES: Record<string, string> = {
   PRUEBA_PENDIENTE: "Your account will be included in the next reserve snapshot. Please try again in a minute.",
   ROL_EMPRESA_INSUFICIENTE: "Your treasury role for this company does not allow this action.",
   LIMITE_PAPEL_EXCEDIDO: "This exceeds your payment limits for this company (per operation or for today).",
+  // Four eyes on a company's payments (migration 0038).
+  SIN_SEGUNDO_APROBADOR:
+    "This payment needs a second person. The company has to give the treasury admin role to someone else first.",
+  CUATRO_OJOS: "You submitted this payment, so someone else has to approve or reject it.",
+  APROBADOR_NO_AUTORIZADO: "Only another treasury admin, from their own sign-in, can approve or reject this payment.",
+  PAGO_EMPRESA_AJENO: "Only whoever submitted this payment can cancel it.",
+  PAGO_EMPRESA_NO_PENDIENTE: "This payment was already decided. The list shows how it ended.",
+  PAGO_EMPRESA_VENCIDO: "This payment expired after 24 hours. Submit it again if it is still needed.",
+  PAGO_EMPRESA_DISTINTO: "What is on your screen is not the payment that was submitted. Reload and review it again.",
+  ORO_MAXIMO_EXCEDIDO: "Gold's price fell and this payment would sell more gold than was approved, so it was not made.",
   EMPRESA_SIN_EXPEDIENTE: "File the company's record first; then register its beneficial owners.",
   BENEFICIARIO_CONTROLADOR_DUPLICADO:
     "That person is already registered as a current beneficial owner (same CURP or ID document).",

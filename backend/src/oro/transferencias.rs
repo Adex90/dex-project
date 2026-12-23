@@ -106,7 +106,7 @@ pub struct ResultadoTransferenciaOro {
 }
 
 /// El concepto, recortado: vacío es ninguno.
-fn normalizar_concepto(concepto: Option<&str>) -> AppResult<Option<String>> {
+pub(crate) fn normalizar_concepto(concepto: Option<&str>) -> AppResult<Option<String>> {
     let concepto = concepto.map(str::trim).filter(|c| !c.is_empty());
     ledger::validar_texto("concepto", concepto, MAX_CONCEPTO)?;
     Ok(concepto.map(str::to_string))

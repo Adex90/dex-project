@@ -287,6 +287,11 @@ fn es_invariante(codigo: &str) -> bool {
             | "LINGOTES_RESPALDO_100"
             | "LINGOTE_INVALIDO"
             | "CUSTODIA_INVALIDA"
+            // Cuatro ojos (0038): el backend pide la aprobación de cada pago de
+            // una empresa y ejecuta lo que se guardó, desde la sesión de quien aprueba.
+            | "APROBACION_REQUERIDA"
+            | "PAGO_EMPRESA_INCOHERENTE"
+            | "PAGO_EMPRESA_SESION"
     ) || codigo.ends_with("_INMUTABLE")
 }
 
@@ -304,6 +309,10 @@ fn es_conflicto_aml(codigo: &str) -> bool {
             | "AML_CONGELAMIENTO_NO_ACTIVO"
             | "AML_SIN_RETENCIONES"
             | "AML_PROPUESTA_NO_PENDIENTE"
+            // Otra persona decidió antes, venció o cambió lo que se tenía en pantalla (0038).
+            | "PAGO_EMPRESA_NO_PENDIENTE"
+            | "PAGO_EMPRESA_VENCIDO"
+            | "PAGO_EMPRESA_DISTINTO"
     )
 }
 
@@ -333,6 +342,16 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             "STEP_UP_REQUERIDO" => return Some(AppError::StepUpRequerido),
             // El papel de quien actúa por la empresa no alcanza (0037).
             "ROL_EMPRESA_INSUFICIENTE" => return Some(AppError::RolEmpresaInsuficiente),
+            "PAGO_EMPRESA_NO_ENCONTRADO" => return Some(AppError::no_encontrado("la solicitud de pago no existe")),
+            // Decidir un pago de la empresa (0038): no con ese papel, o no lo pidió esa persona.
+            "APROBADOR_NO_AUTORIZADO" | "PAGO_EMPRESA_AJENO" => {
+                return Some(AppError::peticion(
+                    StatusCode::FORBIDDEN,
+                    if codigo == "PAGO_EMPRESA_AJENO" { "PAGO_EMPRESA_AJENO" } else { "APROBADOR_NO_AUTORIZADO" },
+                    detalle,
+                ))
+            }
+            "CUATRO_OJOS" => return Some(AppError::peticion(StatusCode::FORBIDDEN, "CUATRO_OJOS", detalle)),
             "AML_NO_ENCONTRADO" => return Some(AppError::no_encontrado(detalle)),
             // Otra petición (o el motor de disparo) cerró la orden primero.
             "ORDEN_NO_PENDIENTE" => return Some(AppError::conflicto("ORDEN_NO_PENDIENTE", detalle)),

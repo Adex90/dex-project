@@ -4,6 +4,8 @@
  * UTC; dates (`IsoDate`) are "YYYY-MM-DD".
  */
 
+import type { LinkedAccount } from "../../types/wealth.ts";
+
 export type Decimal = string;
 export type Uuid = string;
 export type IsoDateTime = string;
@@ -883,6 +885,70 @@ export interface OperacionDelegada {
   monto_mxn: string | null;
   creado_en: IsoDateTime;
 }
+
+/** Where a company's payment stands (migration 0038). APROBADA only exists inside the transaction that pays it. */
+export type EstadoPago = "PENDIENTE" | "APROBADA" | "RECHAZADA" | "CANCELADA" | "VENCIDA" | "EJECUTADA" | "FALLIDA";
+
+interface DestinoSpei {
+  clabe: string;
+  monto: string;
+  concepto: string;
+  referencia_numerica: number;
+}
+
+/** What is paid: the copy taken when it was submitted, the only thing an approval executes. */
+type Pago =
+  | {
+      tipo: "SPEI_TERCERO";
+      carga: DestinoSpei & { beneficiario_nombre: string; beneficiario_rfc_curp: string | null };
+    }
+  | { tipo: "RETIRO"; carga: DestinoSpei & { cuenta_vinculada_id: Uuid } }
+  | {
+      tipo: "PAGO_ORO_SPEI";
+      carga: DestinoSpei & {
+        cuenta_vinculada_id: Uuid | null;
+        beneficiario_nombre: string | null;
+        beneficiario_rfc_curp: string | null;
+        /** The gold seen when it was submitted, and the most it may sell (mg). */
+        oro_esperado_mg: string;
+        oro_maximo_mg: string;
+      };
+    }
+  | { tipo: "TRANSFERENCIA_MXN"; carga: { clabe: string; monto: string; concepto: string | null } }
+  | { tipo: "TRANSFERENCIA_ORO"; carga: { clabe: string; oro_mg: string; concepto: string | null } };
+
+/** Who submitted or decided it; `empresa`: the company's own sign-in. */
+export interface QuienPago {
+  email: string;
+  nombre: string;
+  empresa: boolean;
+}
+
+/** GET /empresa/aprobaciones: a company's payment that waits, or waited, for a second person. */
+export type SolicitudPago = Pago & {
+  id: Uuid;
+  /** SHA-256 of what is paid: approving sends back the one on screen. */
+  huella: string;
+  /** What leaves the company, in pesos (gold, valued when it was submitted). */
+  monto_mxn: string;
+  cuenta_vinculada: LinkedAccount | null;
+  estado: EstadoPago;
+  creada_por: QuienPago;
+  creada_en: IsoDateTime;
+  expira_en: IsoDateTime;
+  decidida_por: QuienPago | null;
+  cerrada_en: IsoDateTime | null;
+  /** Why it was rejected. */
+  motivo: string | null;
+  /** Why it could not be paid once approved: the API's error code. */
+  codigo_fallo: string | null;
+  spei_outbound_id: Uuid | null;
+  transaccion_id: Uuid | null;
+  transferencia_oro_id: Uuid | null;
+  puede_decidir: boolean;
+  puede_cancelar: boolean;
+  es_propia: boolean;
+};
 
 export type TipoParticipacion = "DIRECTA" | "INDIRECTA";
 export type MecanismoControl = "PROPIEDAD" | "DERECHOS_DE_VOTO" | "DESIGNACION_ADMINISTRACION" | "OTRO";

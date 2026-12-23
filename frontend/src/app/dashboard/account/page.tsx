@@ -13,10 +13,12 @@ import { CurrencyBalances } from "@/components/wealth/currency-balances";
 import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
 import { LinkedAccountsSection } from "@/components/wealth/linked-accounts-section";
 import { WithdrawSection } from "@/components/wealth/withdraw-section";
-import { WithdrawalDrawer } from "@/components/wealth/withdrawal-drawer";
+import { WithdrawalDrawer, type WithdrawalOutcome } from "@/components/wealth/withdrawal-drawer";
 import { useLinkedAccounts } from "@/hooks/use-linked-accounts";
+import { actingFor } from "@/lib/acting-for";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import { submittedPayment } from "@/lib/approvals";
 import { MODULOS_PROTOTIPO, SHOW_MOCK_PRODUCTS } from "@/lib/config";
 import { accountLabel, legalName } from "@/lib/linked-accounts";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
@@ -26,7 +28,7 @@ import { useAuthStore } from "@/store/auth";
 import { useDashboardStore } from "@/store/dashboard";
 import { useLinkedAccountsStore } from "@/store/linked-accounts";
 import { useVaultStore } from "@/store/vault";
-import type { LinkedAccount, Withdrawal, WithdrawalRequest } from "@/types/wealth";
+import type { LinkedAccount, WithdrawalRequest } from "@/types/wealth";
 
 const UNREADABLE_RECEIPT =
   "The withdrawal was sent, but its receipt could not be read. Check your account before trying again: retrying this same withdrawal cannot send it twice.";
@@ -66,6 +68,7 @@ export default function AccountPage() {
   const linked = useLinkedAccountsStore((s) => s.data);
   const linkedStatus = useLinkedAccountsStore((s) => s.status);
   const linkedError = useLinkedAccountsStore((s) => s.error);
+  const personId = useAuthStore((s) => s.clientId);
   const holderName = client ? legalName(client) : null;
   const [withdrawing, setWithdrawing] = useState(false);
   const fx = useFxConverter();
@@ -86,7 +89,7 @@ export default function AccountPage() {
   const reloadAccounts = useCallback(() => void refreshAccounts(), [refreshAccounts]);
 
   const withdraw = useCallback(
-    async (request: WithdrawalRequest, account: LinkedAccount): Promise<Withdrawal> => {
+    async (request: WithdrawalRequest, account: LinkedAccount): Promise<WithdrawalOutcome> => {
       let body: unknown;
       try {
         // Without a fresh check the server sends nothing (403): confirm, then the same request again.
@@ -97,14 +100,17 @@ export default function AccountPage() {
         if (error instanceof ApiError && error.code === "VALIDACION") throw new Error(INVALID_AMOUNT);
         throw error;
       }
-      // A 2xx means the money left: never claim a failure that may be false.
+      // A company's withdrawal waits for a second person (202): nothing left yet.
+      const approval = submittedPayment(body);
+      if (approval) return { approval };
+      // Any other 2xx means the money left: never claim a failure that may be false.
       const parsed = parseWithdrawalReceipt(body);
       if (!parsed || parsed.withdrawal.linked_account.id !== request.linked_account_id) {
         throw new Error(UNREADABLE_RECEIPT);
       }
       // The vault's socket brings the new balance; the ledger and the summary follow.
       void refresh();
-      return parsed.withdrawal;
+      return { withdrawal: parsed.withdrawal };
     },
     [token, endSession, refresh, guard],
   );
@@ -175,6 +181,7 @@ export default function AccountPage() {
         onLink={linkAccount}
         holderName={holderName}
         onConfirm={withdraw}
+        needsApproval={client?.tipo_persona === "MORAL" || actingFor(personId) !== null}
       />
       {MODULOS_PROTOTIPO ? fx.drawer : null}
     </div>

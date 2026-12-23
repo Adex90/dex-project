@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type R
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Copy } from "lucide-react";
 
+import { SecondApprovalNote, SubmittedForApproval } from "@/components/company/payment-approvals";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { useStepUp } from "@/components/security/step-up-provider";
 import { cx } from "@/components/ui/primitives";
@@ -17,8 +18,11 @@ import {
   Row,
   useQuoteRounds,
 } from "@/components/wealth/gold-parts";
+import { actingFor } from "@/lib/acting-for";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
+import type { SolicitudPago } from "@/lib/api/types";
+import { submittedPayment } from "@/lib/approvals";
 import { writeToClipboard } from "@/lib/clipboard";
 import { formatMoney } from "@/lib/decimal";
 import {
@@ -84,8 +88,15 @@ export interface GoldPayDrawerProps {
   accounts: LinkedAccount[];
   loadQuote: (signal: AbortSignal) => Promise<GoldQuote>;
   loadPreview: (quoteId: string, amount: string, signal: AbortSignal) => Promise<GoldPaymentPreview>;
-  onPay: (request: GoldPaymentRequest, destination: string) => Promise<GoldPaymentReceipt>;
+  /** The receipt or, for a company, the payment that now waits for a second person. */
+  onPay: (request: GoldPaymentRequest, destination: string) => Promise<GoldPaymentOutcome>;
+  /** The vault is a company's: a second person approves the payment (migration 0038). */
+  needsApproval?: boolean;
 }
+
+export type GoldPaymentOutcome =
+  | { receipt: GoldPaymentReceipt; approval?: undefined }
+  | { approval: SolicitudPago; receipt?: undefined };
 
 export function GoldPayDrawer({ open, ...rest }: GoldPayDrawerProps) {
   return open ? <PayDialog {...rest} /> : null;
@@ -103,7 +114,7 @@ type PreviewState =
   | { state: "ready"; preview: GoldPaymentPreview }
   | { state: "error"; error: unknown };
 
-function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }: Omit<GoldPayDrawerProps, "open">) {
+function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay, needsApproval = false }: Omit<GoldPayDrawerProps, "open">) {
   const amountRef = useRef<HTMLInputElement>(null);
   const attempt = useRef<{ signature: string; key: string } | null>(null);
   const amountId = useId();
@@ -115,9 +126,10 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<GoldPaymentReceipt | null>(null);
+  const [outcome, setOutcome] = useState<GoldPaymentOutcome | null>(null);
+  const receipt = outcome?.receipt ?? null;
   const [server, setServer] = useState<PreviewState>({ state: "idle" });
-  const rounds = useQuoteRounds(loadQuote, { paused: receipt !== null, busy });
+  const rounds = useQuoteRounds(loadQuote, { paused: outcome !== null, busy });
   // A quote that can no longer be acted on leaves no figures behind.
   const quote = quoteUnusable(rounds) ? null : rounds.quote;
   const { left } = rounds;
@@ -141,7 +153,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
 
   // The server's preview at this quote, shortly after the amount settles.
   const quoteId = quote?.quote_id ?? null;
-  const previewable = quoteId !== null && local !== null && enoughGold && receipt === null;
+  const previewable = quoteId !== null && local !== null && enoughGold && outcome === null;
   useEffect(() => {
     if (!previewable || quoteId === null) {
       setServer({ state: "idle" });
@@ -194,7 +206,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
     setError(null);
     setNotice(null);
     try {
-      setReceipt(await onPay({ ...body, idempotency_key: attempt.current.key }, destinationLabel));
+      setOutcome(await onPay({ ...body, idempotency_key: attempt.current.key }, destinationLabel));
     } catch (cause) {
       if (cause instanceof ApiError && GOLD_NEEDS_NEW_QUOTE.has(cause.code)) {
         setNotice("The price moved. Review the new figures and pay again.");
@@ -210,15 +222,17 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
   return (
     <GoldDialog
       eyebrow="Pay via SPEI · with gold"
-      title={receipt ? "Payment sent" : "Pay MXN with your gold"}
+      title={receipt ? "Payment sent" : outcome ? "Payment submitted" : "Pay MXN with your gold"}
       busy={busy}
       onClose={onClose}
       initialFocus={amountRef}
       testId="gold-pay-drawer"
-      step={receipt ? "done" : "pay"}
+      step={outcome ? "done" : "pay"}
     >
       {(close) =>
-        receipt ? (
+        outcome?.approval ? (
+          <SubmittedForApproval payment={outcome.approval} onDone={close} />
+        ) : receipt ? (
           <PaymentReceipt receipt={receipt} destination={destinationLabel} onDone={close} />
         ) : (
           <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 py-5">
@@ -357,12 +371,24 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
             <FormMessage notice={notice} error={error} />
 
             <button type="submit" disabled={!ready} className={PRIMARY} data-testid="gold-pay-confirm">
-              {busy ? "Paying…" : preview && agreed ? `Pay ${formatMoney(preview.amount)} with gold` : "Pay with gold"}
+              {busy
+                ? needsApproval
+                  ? "Submitting…"
+                  : "Paying…"
+                : needsApproval
+                  ? "Submit for approval"
+                  : preview && agreed
+                    ? `Pay ${formatMoney(preview.amount)} with gold`
+                    : "Pay with gold"}
             </button>
-            <p className="text-center text-[11px] leading-relaxed text-muted">
-              One operation: the gold is sold at the bid, the pesos are credited and the SPEI transfer leaves. If the
-              receiving bank returns it, the pesos come back to your vault.
-            </p>
+            {needsApproval ? (
+              <SecondApprovalNote />
+            ) : (
+              <p className="text-center text-[11px] leading-relaxed text-muted">
+                One operation: the gold is sold at the bid, the pesos are credited and the SPEI transfer leaves. If the
+                receiving bank returns it, the pesos come back to your vault.
+              </p>
+            )}
           </form>
         )
       }
@@ -504,7 +530,8 @@ const UNREADABLE_RECEIPT =
 export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
   const router = useRouter();
   const guard = useStepUp();
-  const { token, refresh } = useDashboard();
+  const { token, client, refresh } = useDashboard();
+  const personId = useAuthStore((s) => s.clientId);
   const balance = useVaultStore((s) => s.balance);
   const loaded = useLinkedAccountsStore((s) => s.data?.accounts ?? null);
   const [opened, setOpened] = useState(0);
@@ -552,7 +579,7 @@ export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
   );
 
   const pay = useCallback(
-    async (request: GoldPaymentRequest, destination: string): Promise<GoldPaymentReceipt> => {
+    async (request: GoldPaymentRequest, destination: string): Promise<GoldPaymentOutcome> => {
       let body: unknown;
       try {
         body = await guard(
@@ -563,11 +590,14 @@ export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
         if (error instanceof StepUpCancelled || isStepUpRequired(error)) throw error;
         throw unauthorized(error);
       }
-      // A 2xx means it paid: never claim a failure that may be false.
+      // A company's payment waits for a second person (202): no gold was sold yet.
+      const approval = submittedPayment(body);
+      if (approval) return { approval };
+      // Any other 2xx means it paid: never claim a failure that may be false.
       const receipt = parseGoldPaymentReceipt(body);
       if (!receipt || receipt.gold.quote_id !== request.quote_id) throw new Error(UNREADABLE_RECEIPT);
       void refresh();
-      return receipt;
+      return { receipt };
     },
     [guard, token, unauthorized, refresh],
   );
@@ -604,6 +634,7 @@ export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
       loadQuote={loadQuote}
       loadPreview={loadPreview}
       onPay={pay}
+      needsApproval={client?.tipo_persona === "MORAL" || actingFor(personId) !== null}
     />
   );
   return { open: show, drawer };

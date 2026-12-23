@@ -8,10 +8,12 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
-use super::status_de;
+use super::{por_aprobar, status_de, RespuestaPago};
 use crate::{
     auth::Usuario,
+    db,
     error::{AppError, AppResult},
+    kyc::aprobaciones::Pedido,
     ledger::{self, Movimiento},
     models::ifpe::{CuentaIfpe, TransaccionIfpe},
     routes::extraccion::{Json, Query},
@@ -70,7 +72,7 @@ async fn transferir(
     State(e): State<AppState>,
     u: Usuario,
     Json(s): Json<SolicitudTransferencia>,
-) -> AppResult<(StatusCode, Json<Movimiento>)> {
+) -> AppResult<RespuestaPago<Movimiento>> {
     u.exigir_cliente()?;
     // El dinero sale de la cuenta: verificación reforzada (0022).
     u.exigir_step_up()?;
@@ -81,8 +83,11 @@ async fn transferir(
         concepto: s.concepto,
         clave_idempotencia: u.clave(&s.clave_idempotencia)?,
     };
-    let m = ledger::transferir(&e.pool, &e.config.pld, &t).await?;
-    Ok((status_de(m.idempotente), Json(m)))
+    if let Some(r) = por_aprobar(&e, &u, &t.clave_idempotencia, || Pedido::TransferenciaMxn(t.clone())).await? {
+        return Ok(r);
+    }
+    let m = db::con_sesion(u.sesion_id, ledger::transferir(&e.pool, &e.config.pld, &t)).await?;
+    Ok(RespuestaPago::Hecho(status_de(m.idempotente), m))
 }
 
 #[derive(Deserialize)]
@@ -101,7 +106,7 @@ async fn retirar(
     State(e): State<AppState>,
     u: Usuario,
     Json(s): Json<SolicitudRetiro>,
-) -> AppResult<(StatusCode, Json<ResultadoOrden>)> {
+) -> AppResult<RespuestaPago<ResultadoOrden>> {
     u.exigir_cliente()?;
     super::exigir_spei(&e)?;
     u.exigir_step_up()?;
@@ -117,8 +122,12 @@ async fn retirar(
         // La cuenta vinculada activa con esa CLABE (lista blanca, 0016).
         cuenta_vinculada_id: None,
     };
-    let r = outbound::solicitar(&e.pool, &e.config.pld, &e.config.spei, &solicitud).await?;
-    Ok((status_de(r.idempotente), Json(r)))
+    if let Some(r) = por_aprobar(&e, &u, &solicitud.clave_idempotencia, || Pedido::Spei(solicitud.clone())).await? {
+        return Ok(r);
+    }
+    let r =
+        db::con_sesion(u.sesion_id, outbound::solicitar(&e.pool, &e.config.pld, &e.config.spei, &solicitud)).await?;
+    Ok(RespuestaPago::Hecho(status_de(r.idempotente), r))
 }
 
 #[derive(Deserialize)]

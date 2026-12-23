@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { BeneficialOwners } from "@/components/company/beneficial-owners";
+import { PaymentApprovals } from "@/components/company/payment-approvals";
 import { CompanyRoles, DelegatedActivity, TreasuryUsers } from "@/components/company/treasury";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { Alert, Button, Skeleton } from "@/components/ui/primitives";
@@ -17,7 +18,8 @@ import { useAuthStore } from "@/store/auth";
 /*
  * Treasury (migrations 0036 and 0037), GET /empresa/usuarios:
  *
- * - a company's session: the people it authorizes in its treasury, each with
+ * - a company's session: its payments that wait for a second person
+ *   (`PaymentApprovals`, migration 0038), the people it authorizes in its treasury, each with
  *   their role's badge and a payments operator's limits (`TreasuryUsers`), its
  *   beneficial owners (`BeneficialOwners`) and the log of what each person did
  *   for it from their own sign-in (`DelegatedActivity`);
@@ -31,7 +33,8 @@ export default function TreasuryPage() {
   const router = useRouter();
   const { token, client, kycLocked } = useDashboard();
   const personId = useAuthStore((s) => s.clientId);
-  const acting = actingFor(personId);
+  // One object per person: `load` depends on it, and a new one each render would reload without end.
+  const acting = useMemo(() => actingFor(personId), [personId]);
   const [view, setView] = useState<VistaUsuarios | null>(null);
   const [role, setRole] = useState<VistaActuacion | null>(null);
   const [operations, setOperations] = useState<OperacionDelegada[]>([]);
@@ -116,6 +119,14 @@ export default function TreasuryPage() {
       {loadError ? <Alert tone="warning">Could not refresh your treasury: {loadError}</Alert> : null}
       {company ? (
         <>
+          {view.empresa ? (
+            <PaymentApprovals
+              token={token}
+              acting={acting !== null}
+              onChange={reload}
+              onUnauthorized={endSession}
+            />
+          ) : null}
           <TreasuryUsers
             token={token}
             client={client}

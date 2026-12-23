@@ -15,12 +15,14 @@
 //!   precio vigente alcanzó se disparan.
 //! - Comisión de custodia del oro ([`oro::custodia`]): almacenaje y seguro de
 //!   los meses cerrados, cobrada en oro.
+//! - Vencimiento de los pagos de empresas que nadie aprobó a tiempo
+//!   ([`aprobaciones::vencer`]), cada minuto.
 //! - Oráculo de precios ([`oraculo::vigilar`], con `ORACULO_*`): el oro y el
 //!   dólar de mercado, y la alerta de frescura.
 
 use std::{sync::Arc, time::Duration};
 
-use crate::{aml, mercado, oraculo, oro, patrimonio, reserva, sofom, spei, state::AppState};
+use crate::{aml, kyc::aprobaciones, mercado, oraculo, oro, patrimonio, reserva, sofom, spei, state::AppState};
 
 pub fn lanzar(estado: AppState) {
     let (corte_seg, liquidacion_seg) = (estado.config.corte_intervalo_seg, estado.config.liquidacion_seg_activa());
@@ -205,6 +207,21 @@ pub fn lanzar(estado: AppState) {
             }
         });
     }
+    let e = estado.clone();
+    tokio::spawn(async move {
+        let mut intervalo = tokio::time::interval(Duration::from_secs(60));
+        intervalo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            intervalo.tick().await;
+            match aprobaciones::vencer(&e.pool).await {
+                Ok(0) => {}
+                Ok(vencidas) => tracing::info!(vencidas, "solicitudes de pago de empresas vencidas"),
+                Err(err) => {
+                    tracing::error!(codigo = err.codigo(), error = %err.detalle(), "falló el vencimiento de pagos de empresas")
+                }
+            }
+        }
+    });
     if liquidacion_seg > 0 {
         let e = estado;
         tokio::spawn(async move {

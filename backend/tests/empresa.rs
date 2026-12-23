@@ -172,6 +172,16 @@ impl Api {
         e
     }
 
+    /// La empresa otorga un papel a `p` (con sus límites, si es OPERADOR_PAGOS) y `p` lo acepta.
+    async fn delegar(&self, e: &Empresa, p: &Rep, mut papel: Value) {
+        verificar_de_nuevo(&self.app, &e.token).await;
+        papel["email"] = json!(p.email);
+        let (s, v) = self.post(&e.token, USUARIOS, papel).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        let papel = self.papel_en(&p.token, e.id).await;
+        assert_eq!(self.responder(&p.token, &papel, "aceptar").await.0, StatusCode::OK);
+    }
+
     fn sin_avisos(&self) {
         for vista in self.vistas.lock().unwrap().iter() {
             let texto = vista.to_lowercase();
@@ -1009,15 +1019,28 @@ async fn cada_papel_actua_por_la_empresa_con_lo_suyo(pool: PgPool) {
         assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE".into()), "{metodo} {ruta}: {v}");
     }
 
-    // El OPERADOR_PAGOS paga desde la bóveda de la empresa, con su verificación reforzada...
+    // El OPERADOR_PAGOS pide pagos desde la bóveda de la empresa, con su verificación reforzada, y Rosa
+    // (ADMIN_TESORERIA) los aprueba (0038)...
+    let aprobar = |token: &str, pedido: &Value| {
+        let (app, empresa, token, a) =
+            (api.app.clone(), empresa.clone(), token.to_owned(), pedido["aprobacion"].clone());
+        async move {
+            let ruta = format!("/api/v1/empresa/aprobaciones/{}/aprobar", a["id"].as_str().unwrap());
+            llamar_por_empresa(&app, "POST", &ruta, &token, &empresa, Some(json!({ "huella": a["huella"] }))).await
+        }
+    };
+    verificar_de_nuevo(&api.app, &rosa.token).await;
     let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("800", "a1"))).await;
     assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO".into()), "{v}");
     verificar_de_nuevo(&api.app, &ana.token).await;
     let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("800", "a1"))).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let primero = v["transaccion"]["id"].clone();
+    assert_eq!((s, &v["aprobacion"]["estado"]), (StatusCode::ACCEPTED, &json!("PENDIENTE")), "{v}");
+    let primero = v["aprobacion"]["id"].clone();
     let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("800", "a1"))).await;
-    assert_eq!((s, &v["transaccion"]["id"]), (StatusCode::OK, &primero), "la misma clave no paga dos veces: {v}");
+    assert_eq!((s, &v["aprobacion"]["id"]), (StatusCode::ACCEPTED, &primero), "la misma clave no pide dos veces: {v}");
+    assert_eq!(saldo_ifpe(&pool, destino.cuenta_ifpe.id).await.0, d("0"), "pedir no paga");
+    let (s, v) = aprobar(&rosa.token, &v).await;
+    assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("EJECUTADA")), "{v}");
     // ...hasta su límite por operación...
     let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("1000.01", "a2"))).await;
     assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "LIMITE_PAPEL_EXCEDIDO".into()), "{v}");
@@ -1036,7 +1059,8 @@ async fn cada_papel_actua_por_la_empresa_con_lo_suyo(pool: PgPool) {
     let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("200", "a4"))).await;
     assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "LIMITE_PAPEL_EXCEDIDO".into()), "{v}");
     let (s, v) = por(&ana.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("100", "a5"))).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    assert_eq!(aprobar(&rosa.token, &v).await.0, StatusCode::OK);
     let (s, a) = por(&ana.token, "GET", "/api/v1/empresa/actuacion", None).await;
     assert_eq!(
         (s, &a["rol"], &a["usado_hoy"], &a["disponible_hoy"], &a["permisos"]["administracion"]),
@@ -1049,10 +1073,16 @@ async fn cada_papel_actua_por_la_empresa_con_lo_suyo(pool: PgPool) {
     assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE".into()), "{v}");
     assert_eq!(saldo_ifpe(&pool, destino.cuenta_ifpe.id).await.0, d("900"));
 
-    // El ADMIN_TESORERIA, sin límites, también delega y declara beneficiarios por la empresa.
-    verificar_de_nuevo(&api.app, &rosa.token).await;
+    // El ADMIN_TESORERIA, sin límites, también pide pagos (si otra persona puede aprobarlos), delega y declara
+    // beneficiarios por la empresa.
     let (s, v) = por(&rosa.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("5000", "r1"))).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "SIN_SEGUNDO_APROBADOR".into()), "{v}");
+    let elena = persona(&api, &pool, &cfg, "Elena").await;
+    api.delegar(&e, &elena, json!({ "rol": "ADMIN_TESORERIA" })).await;
+    verificar_de_nuevo(&api.app, &elena.token).await;
+    let (s, v) = por(&rosa.token, "POST", "/api/v1/ifpe/transferencias", Some(pago("5000", "r1"))).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    assert_eq!(aprobar(&elena.token, &v).await.0, StatusCode::OK);
     let (s, d_papel) =
         por(&rosa.token, "POST", USUARIOS, Some(json!({ "email": dani.email, "rol": "AUDITOR_EXTERNO" }))).await;
     assert_eq!(s, StatusCode::CREATED, "{d_papel}");
@@ -1090,11 +1120,17 @@ async fn cada_papel_actua_por_la_empresa_con_lo_suyo(pool: PgPool) {
     assert_eq!(
         filas,
         vec![
+            (ana.email.clone(), "PAGO_SOLICITADO".into(), Value::Null),
             (ana.email.clone(), "MXN_TRANSFERENCIA".into(), monto("800.00")),
+            (rosa.email.clone(), "PAGO_APROBADO".into(), Value::Null),
             (ana.email.clone(), "MXN_COMPRA_ORO".into(), monto("600.00")),
             (ana.email.clone(), "ORO_COMPRA_ORO".into(), Value::Null),
+            (ana.email.clone(), "PAGO_SOLICITADO".into(), Value::Null),
             (ana.email.clone(), "MXN_TRANSFERENCIA".into(), monto("100.00")),
+            (rosa.email.clone(), "PAGO_APROBADO".into(), Value::Null),
+            (rosa.email.clone(), "PAGO_SOLICITADO".into(), Value::Null),
             (rosa.email.clone(), "MXN_TRANSFERENCIA".into(), monto("5000.00")),
+            (elena.email.clone(), "PAGO_APROBADO".into(), Value::Null),
             (rosa.email.clone(), "PAPEL_OTORGADO".into(), Value::Null),
             (rosa.email.clone(), "PAPEL_REVOCADO".into(), Value::Null),
             (rosa.email.clone(), "BENEFICIARIO_ALTA".into(), Value::Null),
@@ -1103,7 +1139,7 @@ async fn cada_papel_actua_por_la_empresa_con_lo_suyo(pool: PgPool) {
     );
     // El AUDITOR_EXTERNO la lee también; la propia empresa no "actúa" por sí misma.
     let (s, v) = por(&beto.token, "GET", "/api/v1/empresa/operaciones", None).await;
-    assert_eq!((s, v.as_array().map(Vec::len)), (StatusCode::OK, Some(8)), "{v}");
+    assert_eq!((s, v.as_array().map(Vec::len)), (StatusCode::OK, Some(14)), "{v}");
     let (s, v) = llamar_json(&api.app, "GET", "/api/v1/empresa/actuacion", Some(&e.token), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
 
@@ -1141,4 +1177,607 @@ async fn cada_papel_actua_por_la_empresa_con_lo_suyo(pool: PgPool) {
 
     verificar_invariantes(&pool).await;
     api.sin_avisos();
+}
+
+// -----------------------------------------------------------------------------
+// Cuatro ojos en los pagos de la empresa, y la sesión de cada salida (0038)
+// -----------------------------------------------------------------------------
+
+const APROBACIONES: &str = "/api/v1/empresa/aprobaciones";
+
+/// Una empresa con 100 000 pesos: Rosa (su representante) y Elena administran
+/// la tesorería; Ana opera pagos (20 000 por operación, 50 000 al día). Todas
+/// con su verificación reforzada. Beto es un cliente que recibe.
+struct Tesoreria {
+    api: Api,
+    pool: PgPool,
+    cfg: Config,
+    empresa: Empresa,
+    rosa: Rep,
+    elena: Rep,
+    ana: Rep,
+    beto: synthetic_capital::kyc::Registro,
+}
+
+impl Tesoreria {
+    async fn nueva(pool: PgPool) -> Self {
+        let mut cfg = preparar(&pool).await;
+        cfg.spei.transferencias_terceros = true;
+        let api = Api::nueva(&pool, cfg.clone());
+        let op = api.operador(&pool).await;
+        let rosa = persona(&api, &pool, &cfg, "Rosa").await;
+        let elena = persona(&api, &pool, &cfg, "Elena").await;
+        let ana = persona(&api, &pool, &cfg, "Ana").await;
+        let beto = cliente(&pool, &cfg, "Beto").await;
+        let rfc = rfc_moral("DCO150302AB");
+        let empresa = api.empresa_verificada(&op, "tesoreria@dorado.mx", &rfc, "2015-03-02", &rosa).await;
+        depositar(&pool, &cfg, empresa.cuenta_id, "100000").await;
+        api.delegar(&empresa, &elena, json!({ "rol": "ADMIN_TESORERIA" })).await;
+        let operador = json!({ "rol": "OPERADOR_PAGOS", "limite_operacion": "20000", "limite_diario": "50000" });
+        api.delegar(&empresa, &ana, operador).await;
+        for p in [&rosa, &elena, &ana] {
+            verificar_de_nuevo(&api.app, &p.token).await;
+        }
+        Self { api, pool, cfg, empresa, rosa, elena, ana, beto }
+    }
+
+    async fn por(&self, token: &str, metodo: &str, ruta: &str, cuerpo: Option<Value>) -> (StatusCode, Value) {
+        let (s, v) = llamar_por_empresa(&self.api.app, metodo, ruta, token, &self.empresa.id.to_string(), cuerpo).await;
+        self.api.vistas.lock().unwrap().push(v.to_string());
+        (s, v)
+    }
+
+    /// Ana pide una transferencia de `monto` pesos a Beto: la solicitud.
+    async fn pedir(&self, monto: &str) -> Value {
+        self.pedir_por(&self.ana.token, monto).await
+    }
+
+    async fn pedir_por(&self, token: &str, monto: &str) -> Value {
+        let cuerpo =
+            json!({ "clabe_destino": self.beto.cuenta_ifpe.clabe, "monto": monto, "clave_idempotencia": llave() });
+        let (s, v) = self.por(token, "POST", "/api/v1/ifpe/transferencias", Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        v["aprobacion"].clone()
+    }
+
+    async fn aprobar(&self, token: &str, a: &Value) -> (StatusCode, Value) {
+        let ruta = format!("{APROBACIONES}/{}/aprobar", a["id"].as_str().unwrap());
+        self.por(token, "POST", &ruta, Some(json!({ "huella": a["huella"] }))).await
+    }
+
+    async fn rechazar(&self, token: &str, a: &Value) -> (StatusCode, Value) {
+        let ruta = format!("{APROBACIONES}/{}/rechazar", a["id"].as_str().unwrap());
+        self.por(token, "POST", &ruta, Some(json!({ "motivo": "No reconozco al proveedor" }))).await
+    }
+
+    async fn cancelar(&self, token: &str, a: &Value) -> (StatusCode, Value) {
+        self.por(token, "POST", &format!("{APROBACIONES}/{}/cancelar", a["id"].as_str().unwrap()), None).await
+    }
+
+    async fn estado(&self, a: &Value) -> Value {
+        let (s, v) =
+            self.por(&self.rosa.token, "GET", &format!("{APROBACIONES}/{}", a["id"].as_str().unwrap()), None).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+
+    async fn saldos(&self) -> (rust_decimal::Decimal, rust_decimal::Decimal) {
+        (
+            saldo_ifpe(&self.pool, self.empresa.cuenta_id).await.0,
+            saldo_ifpe(&self.pool, self.beto.cuenta_ifpe.id).await.0,
+        )
+    }
+
+    /// La empresa compra oro con `mxn` pesos (convertir no saca nada: no pide aprobación).
+    async fn comprar_oro(&self, mxn: &str) {
+        let (s, q) = self.por(&self.rosa.token, "GET", "/api/v1/ifpe/oro/cotizacion", None).await;
+        assert_eq!(s, StatusCode::OK, "{q}");
+        let mg = (d(mxn) * d("1000000") / d(q["ask"].as_str().unwrap())).floor() / d("1000");
+        let cuerpo = json!({
+            "quote_id": q["quote_id"], "direction": "MXN_TO_GOLD", "amount": mxn,
+            "expected_credit": format!("{mg:.3}"), "idempotency_key": llave(),
+        });
+        let (s, v) = self.por(&self.rosa.token, "POST", "/api/v1/ifpe/oro/convertir", Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+    }
+
+    /// Ana pide pagar `monto` pesos con oro a la cuenta vinculada `cuenta`.
+    async fn pedir_con_oro(&self, monto: &str, cuenta: Uuid) -> Value {
+        let (_, q) = self.por(&self.ana.token, "GET", "/api/v1/ifpe/oro/cotizacion", None).await;
+        let bid = d(q["bid"].as_str().unwrap());
+        let mg = (d(monto) * d("1000000") / bid).ceil() / d("1000");
+        let cuerpo = json!({
+            "quote_id": q["quote_id"], "amount": monto, "expected_gold_mg": format!("{mg:.3}"),
+            "linked_account_id": cuenta, "idempotency_key": llave(),
+        });
+        let (s, v) = self.por(&self.ana.token, "POST", "/api/v1/wealth/gold/pay-spei", Some(cuerpo)).await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        v["aprobacion"].clone()
+    }
+}
+
+/// Una clave de idempotencia como la manda un cliente.
+fn llave() -> String {
+    Uuid::new_v4().to_string()
+}
+
+fn codigo_de(v: &Value) -> &str {
+    v["error"]["codigo"].as_str().unwrap_or_default()
+}
+
+/// `(sesión que lo pidió, sesión que lo cerró)` de una solicitud.
+async fn sesiones_de(pool: &PgPool, a: &Value) -> (String, Option<String>) {
+    sqlx::query_as(
+        "SELECT sesion_creacion_id::text, sesion_cierre_id::text FROM kyc.solicitudes_pago_empresa WHERE id = $1::uuid",
+    )
+    .bind(a["id"].as_str().unwrap())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Los seis caminos que sacan dinero u oro: a nombre de la empresa ninguno
+/// paga; otra persona lo aprueba y cada salida lleva la sesión de quien aprobó.
+#[sqlx::test(migrations = "../migrations")]
+async fn cada_salida_de_la_empresa_espera_a_otra_persona(pool: PgPool) {
+    let t = Tesoreria::nueva(pool.clone()).await;
+    let (propia, tercero) = ("012180001234567899", "014180001111222239");
+    let cuenta = vincular(&pool, t.empresa.id, propia).await.unwrap();
+    t.comprar_oro("30000").await;
+    let (_, q) = t.por(&t.ana.token, "GET", "/api/v1/ifpe/oro/cotizacion", None).await;
+    let mg = (d("1000") * d("1000000") / d(q["bid"].as_str().unwrap())).ceil() / d("1000");
+    let beto = t.beto.cuenta_ifpe.clabe.as_str();
+    let casos = [
+        (
+            "/api/v1/spei/transfer",
+            "SPEI_TERCERO",
+            json!({ "clabe_destino": tercero, "beneficiario_nombre": "Proveedor Externo", "monto": "1500.00",
+                    "concepto": "Factura 81", "referencia_numerica": 81, "clave_idempotencia": llave() }),
+        ),
+        (
+            "/api/v1/wealth/withdraw",
+            "RETIRO",
+            json!({ "linked_account_id": cuenta, "amount": "700.00", "idempotency_key": llave() }),
+        ),
+        (
+            "/api/v1/ifpe/retiros",
+            "RETIRO",
+            json!({ "monto": "300.00", "clabe_destino": propia, "clave_idempotencia": llave() }),
+        ),
+        (
+            "/api/v1/wealth/gold/pay-spei",
+            "PAGO_ORO_SPEI",
+            json!({ "quote_id": q["quote_id"], "amount": "1000.00", "expected_gold_mg": format!("{mg:.3}"),
+                    "linked_account_id": cuenta, "idempotency_key": llave() }),
+        ),
+        (
+            "/api/v1/ifpe/transferencias",
+            "TRANSFERENCIA_MXN",
+            json!({ "clabe_destino": beto, "monto": "250.00", "clave_idempotencia": llave() }),
+        ),
+        (
+            "/api/v1/ifpe/oro/transferencias",
+            "TRANSFERENCIA_ORO",
+            json!({ "destination_clabe": beto, "amount_mg": "500.000", "idempotency_key": llave() }),
+        ),
+    ];
+    let cuantas = "SELECT (SELECT count(*) FROM ifpe.spei_outbound) + (SELECT count(*) FROM ifpe.transferencias_oro) \
+                          + (SELECT count(*) FROM ifpe.transacciones WHERE tipo = 'TRANSFERENCIA')";
+    let antes = t.saldos().await;
+    let mut pedidas = Vec::new();
+    for (ruta, tipo, cuerpo) in &casos {
+        let (s, v) = t.por(&t.ana.token, "POST", ruta, Some(cuerpo.clone())).await;
+        let a = &v["aprobacion"];
+        assert_eq!(
+            (s, &a["tipo"], &a["estado"]),
+            (StatusCode::ACCEPTED, &json!(tipo), &json!("PENDIENTE")),
+            "{ruta}: {v}"
+        );
+        assert_eq!((&a["puede_decidir"], &a["puede_cancelar"]), (&json!(false), &json!(true)), "{v}");
+        // La misma clave: la misma solicitud. Con otro importe, no.
+        let (s, otra) = t.por(&t.ana.token, "POST", ruta, Some(cuerpo.clone())).await;
+        assert_eq!((s, &otra["aprobacion"]["id"]), (StatusCode::ACCEPTED, &a["id"]), "{ruta}: {otra}");
+        let mut distinto = cuerpo.clone();
+        for campo in ["monto", "amount", "amount_mg"] {
+            if distinto.get(campo).is_some() {
+                distinto[campo] = json!("1.00");
+            }
+        }
+        let (s, v) = t.por(&t.ana.token, "POST", ruta, Some(distinto)).await;
+        assert_eq!((s, codigo_de(&v)), (StatusCode::CONFLICT, "CLAVE_IDEMPOTENCIA_REUTILIZADA"), "{ruta}: {v}");
+        pedidas.push(a.clone());
+    }
+    assert_eq!(sqlx::query_scalar::<_, i64>(cuantas).fetch_one(&pool).await.unwrap(), 0, "nada salió");
+    assert_eq!(t.saldos().await, antes);
+
+    let sesion_elena = sesion_de(&t.elena.token);
+    for a in &pedidas {
+        let (s, v) = t.aprobar(&t.elena.token, a).await;
+        assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("EJECUTADA")), "{a}: {v}");
+        assert_eq!(v["decidida_por"]["email"], json!(t.elena.email));
+        assert_eq!(sesiones_de(&pool, a).await, (sesion_de(&t.ana.token), Some(sesion_elena.clone())));
+        // Repetir la aprobación no paga otra vez.
+        let (s, v2) = t.aprobar(&t.elena.token, a).await;
+        assert_eq!((s, &v2), (StatusCode::OK, &v));
+    }
+    assert_eq!(sqlx::query_scalar::<_, i64>(cuantas).fetch_one(&pool).await.unwrap(), 6);
+    // Pesos: 1 500 + 700 + 300 + 250 (el pago con oro entra y sale); Beto recibe 250.
+    assert_eq!(t.saldos().await, (antes.0 - d("2750"), d("250")));
+
+    // Cada salida lleva la sesión de quien la aprobó, y su renglón de la bitácora.
+    let sesiones: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT sesion_id::text FROM ifpe.spei_outbound UNION ALL SELECT sesion_id::text FROM ifpe.transferencias_oro \
+         UNION ALL SELECT sesion_id::text FROM ifpe.pagos_oro_spei \
+         UNION ALL SELECT sesion_id::text FROM ifpe.transacciones WHERE tipo IN ('TRANSFERENCIA', 'RETIRO')",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sesiones, vec![Some(sesion_elena); 4 + 1 + 1 + 1 + 4]);
+    let ligadas: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kyc.solicitudes_pago_empresa s JOIN kyc.operaciones_empresa o ON o.id = s.operacion_id \
+          WHERE o.accion = 'PAGO_APROBADO' AND o.usuario_id = s.decidida_por AND o.referencia_id = s.id \
+            AND num_nonnulls(s.spei_outbound_id, s.transaccion_id, s.transferencia_oro_id) = 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ligadas, 6);
+    // Los límites que cuentan son los de Ana, que los pidió.
+    let (_, a) = t.por(&t.ana.token, "GET", "/api/v1/empresa/actuacion", None).await;
+    assert!(d(a["usado_hoy"].as_str().unwrap()) >= d("3750"), "{a}");
+    verificar_invariantes(&pool).await;
+    t.api.sin_avisos();
+}
+
+/// Quien pide un pago nunca lo decide: ni desde otra sesión, ni con otro
+/// papel, ni la propia cuenta de la empresa.
+#[sqlx::test(migrations = "../migrations")]
+async fn quien_pide_un_pago_no_lo_aprueba(pool: PgPool) {
+    let t = Tesoreria::nueva(pool.clone()).await;
+    let antes = t.saldos().await;
+    // Rosa administra la tesorería y pide; ni con otra sesión verificada lo aprueba o rechaza.
+    let de_rosa = t.pedir_por(&t.rosa.token, "1000").await;
+    let otra_sesion = token_verificado(&t.api.estado, &t.api.app, t.rosa.id).await;
+    for token in [&t.rosa.token, &otra_sesion] {
+        for (s, v) in [t.aprobar(token, &de_rosa).await, t.rechazar(token, &de_rosa).await] {
+            assert_eq!((s, codigo_de(&v)), (StatusCode::FORBIDDEN, "CUATRO_OJOS"), "{v}");
+        }
+    }
+    // Ana pide como OPERADOR_PAGOS; con el papel de administradora sigue siendo quien lo pidió.
+    let de_ana = t.pedir("500").await;
+    let (s, v) = t.aprobar(&t.ana.token, &de_ana).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE"), "{v}");
+    let usuarios = t.api.get(&t.empresa.token, USUARIOS).await;
+    let papel = usuarios["usuarios"].as_array().unwrap().iter().find(|p| p["persona"]["email"] == json!(t.ana.email));
+    let revocar = format!("{USUARIOS}/{}/revocar", papel.unwrap()["id"].as_str().unwrap());
+    assert_eq!(t.api.post(&t.empresa.token, &revocar, json!({})).await.0, StatusCode::OK);
+    t.api.delegar(&t.empresa, &t.ana, json!({ "rol": "ADMIN_TESORERIA" })).await;
+    let (s, v) = t.aprobar(&t.ana.token, &de_ana).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::FORBIDDEN, "CUATRO_OJOS"), "{v}");
+    // La cuenta de la empresa pide, pero no aprueba lo suyo ni lo de nadie.
+    let cuerpo = json!({ "clabe_destino": t.beto.cuenta_ifpe.clabe, "monto": "50", "clave_idempotencia": llave() });
+    let (s, v) = t.api.post(&t.empresa.token, "/api/v1/ifpe/transferencias", cuerpo).await;
+    assert_eq!((s, &v["aprobacion"]["creada_por"]["empresa"]), (StatusCode::ACCEPTED, &json!(true)), "{v}");
+    let de_la_empresa = v["aprobacion"].clone();
+    for a in [&de_rosa, &de_la_empresa] {
+        let ruta = format!("{APROBACIONES}/{}/aprobar", a["id"].as_str().unwrap());
+        let (s, v) = t.api.post(&t.empresa.token, &ruta, json!({ "huella": a["huella"] })).await;
+        assert_eq!((s, codigo_de(&v)), (StatusCode::FORBIDDEN, "APROBADOR_NO_AUTORIZADO"), "{v}");
+    }
+    // Aprobar pide confirmar la identidad en esa misma sesión, y ser de esta empresa.
+    let sin_ventana = t.api.token(t.elena.id).await;
+    let (s, v) = t.aprobar(&sin_ventana, &de_rosa).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO"), "{v}");
+    let ajeno = token_verificado(&t.api.estado, &t.api.app, t.beto.cliente.id).await;
+    let ruta = format!("{APROBACIONES}/{}", de_rosa["id"].as_str().unwrap());
+    let (s, _) = t.api.llamar("GET", &ruta, &ajeno, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert_eq!(t.saldos().await, antes);
+    // Otra persona sí; el pago de la empresa lo aprueba cualquiera de sus administradoras.
+    assert_eq!(t.aprobar(&t.elena.token, &de_rosa).await.0, StatusCode::OK);
+    assert_eq!(t.aprobar(&t.rosa.token, &de_la_empresa).await.0, StatusCode::OK);
+    assert_eq!(t.saldos().await.1, d("1050"));
+    verificar_invariantes(&pool).await;
+}
+
+/// Lo que se paga es lo que se pidió: la copia no cambia, y la aprobación es de
+/// lo que se tiene en pantalla.
+#[sqlx::test(migrations = "../migrations")]
+async fn lo_pedido_no_cambia_antes_de_pagarse(pool: PgPool) {
+    let t = Tesoreria::nueva(pool.clone()).await;
+    let a = t.pedir("1000").await;
+    let id = a["id"].as_str().unwrap();
+    let cambio = format!(
+        "UPDATE kyc.solicitudes_pago_empresa SET carga = jsonb_set(carga, '{{monto}}', '\"9000.00\"') WHERE id = '{id}'"
+    );
+    for rol in [synthetic_capital::db::Rol::Kyc, synthetic_capital::db::Rol::Ifpe, synthetic_capital::db::Rol::Oro] {
+        assert!(como(&pool, rol, &cambio).await.unwrap_err().contains("permission denied"));
+    }
+    for sql in [cambio.clone(), format!("DELETE FROM kyc.solicitudes_pago_empresa WHERE id = '{id}'")] {
+        let e = sqlx::raw_sql(&sql).execute(&pool).await.unwrap_err().to_string();
+        assert!(e.contains("SC_PAGO_EMPRESA_INMUTABLE"), "{e}");
+    }
+    let mut otra = a.clone();
+    otra["huella"] = json!("0".repeat(64));
+    let (s, v) = t.aprobar(&t.elena.token, &otra).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::CONFLICT, "PAGO_EMPRESA_DISTINTO"), "{v}");
+    // Aunque el dueño del esquema la alterara saltándose el trigger, su huella ya no cuadra: no se paga.
+    sqlx::raw_sql(&format!(
+        "BEGIN; ALTER TABLE kyc.solicitudes_pago_empresa DISABLE TRIGGER trg_pago_empresa_proteger; {cambio}; \
+         SET CONSTRAINTS ALL IMMEDIATE; ALTER TABLE kyc.solicitudes_pago_empresa ENABLE TRIGGER trg_pago_empresa_proteger; COMMIT;"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (s, v) = t.aprobar(&t.elena.token, &a).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::INTERNAL_SERVER_ERROR, "INTEGRIDAD"), "{v}");
+    assert_eq!(t.saldos().await.1, d("0"));
+    assert_eq!(t.estado(&a).await["estado"], json!("PENDIENTE"));
+}
+
+/// Varias aprobaciones a la vez pagan una sola vez.
+#[sqlx::test(migrations = "../migrations")]
+async fn aprobar_a_la_vez_paga_una_sola_vez(pool: PgPool) {
+    let t = Tesoreria::nueva(pool.clone()).await;
+    let propia = vincular(&pool, t.empresa.id, "012180001234567899").await.unwrap();
+    t.comprar_oro("20000").await;
+    let antes = t.saldos().await.0;
+    let mut pagado = d("0");
+    for ronda in 0..4 {
+        // Una transferencia y un pago con oro, que pide su propia cotización en cada aprobación.
+        let (a, pesos) = if ronda % 2 == 0 {
+            (t.pedir("1000").await, d("1000"))
+        } else {
+            (t.pedir_con_oro("1000.00", propia).await, d("0"))
+        };
+        pagado += pesos;
+        let r = tokio::join!(
+            t.aprobar(&t.rosa.token, &a),
+            t.aprobar(&t.elena.token, &a),
+            t.aprobar(&t.rosa.token, &a),
+            t.aprobar(&t.elena.token, &a),
+            t.rechazar(&t.elena.token, &a)
+        );
+        let aprobaciones = [&r.0, &r.1, &r.2, &r.3];
+        let estado = t.estado(&a).await["estado"].clone();
+        for (s, v) in aprobaciones {
+            assert!(
+                *s == StatusCode::OK && v["estado"] == json!("EJECUTADA")
+                    || (*s, codigo_de(v)) == (StatusCode::CONFLICT, "PAGO_EMPRESA_NO_PENDIENTE"),
+                "{s} {v}"
+            );
+        }
+        if r.4 .0 == StatusCode::OK {
+            assert_eq!(estado, json!("RECHAZADA"));
+            pagado -= pesos;
+        } else {
+            assert_eq!(estado, json!("EJECUTADA"));
+            assert!(aprobaciones.iter().any(|(s, _)| *s == StatusCode::OK));
+        }
+    }
+    let (empresa, beto) = t.saldos().await;
+    assert_eq!((empresa, beto), (antes - pagado, pagado));
+    let (salidas, ejecutadas): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM ifpe.spei_outbound) \
+                + (SELECT count(*) FROM ifpe.transacciones WHERE tipo = 'TRANSFERENCIA'), \
+                (SELECT count(*) FROM kyc.solicitudes_pago_empresa WHERE estado = 'EJECUTADA')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(salidas, ejecutadas);
+    verificar_invariantes(&pool).await;
+}
+
+/// Rechazada, cancelada o vencida, no se paga nunca.
+#[sqlx::test(migrations = "../migrations")]
+async fn lo_rechazado_cancelado_o_vencido_no_se_paga(pool: PgPool) {
+    let t = Tesoreria::nueva(pool.clone()).await;
+    let antes = t.saldos().await;
+    let (rechazada, cancelada, vencida) = (t.pedir("100").await, t.pedir("200").await, t.pedir("300").await);
+
+    let (s, v) = t.rechazar(&t.elena.token, &rechazada).await;
+    assert_eq!(
+        (s, &v["estado"], &v["motivo"]),
+        (StatusCode::OK, &json!("RECHAZADA"), &json!("No reconozco al proveedor")),
+        "{v}"
+    );
+    assert_eq!(sesiones_de(&pool, &rechazada).await.1, Some(sesion_de(&t.elena.token)));
+    let sin_motivo = format!("{APROBACIONES}/{}/rechazar", cancelada["id"].as_str().unwrap());
+    let (s, v) = t.por(&t.elena.token, "POST", &sin_motivo, Some(json!({ "motivo": " " }))).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::BAD_REQUEST, "VALIDACION"), "{v}");
+
+    // Solo Ana, que la pidió, la cancela.
+    let (s, v) = t.cancelar(&t.elena.token, &cancelada).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::FORBIDDEN, "PAGO_EMPRESA_AJENO"), "{v}");
+    let (s, v) = t.cancelar(&t.ana.token, &cancelada).await;
+    assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("CANCELADA")), "{v}");
+    assert_eq!(sesiones_de(&pool, &cancelada).await.1, Some(sesion_de(&t.ana.token)));
+
+    // Pasan 24 horas (el dueño del esquema mueve las fechas).
+    sqlx::raw_sql(&format!(
+        "BEGIN; ALTER TABLE kyc.solicitudes_pago_empresa DISABLE TRIGGER trg_pago_empresa_proteger; \
+         UPDATE kyc.solicitudes_pago_empresa SET creada_en = creada_en - interval '24 hours', \
+                expira_en = expira_en - interval '24 hours' WHERE id = '{}'; \
+         SET CONSTRAINTS ALL IMMEDIATE; ALTER TABLE kyc.solicitudes_pago_empresa ENABLE TRIGGER trg_pago_empresa_proteger; COMMIT;",
+        vencida["id"].as_str().unwrap()
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Ya no se aprueba, aunque la tarea todavía no la haya marcado.
+    let (s, v) = t.aprobar(&t.elena.token, &vencida).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::CONFLICT, "PAGO_EMPRESA_VENCIDO"), "{v}");
+    assert_eq!(t.estado(&vencida).await["estado"], json!("VENCIDA"));
+    assert_eq!(synthetic_capital::kyc::aprobaciones::vencer(&pool).await.unwrap(), 1);
+    assert_eq!(synthetic_capital::kyc::aprobaciones::vencer(&pool).await.unwrap(), 0);
+
+    for a in [&rechazada, &cancelada, &vencida] {
+        let (s, v) = t.aprobar(&t.elena.token, a).await;
+        assert_eq!((s, codigo_de(&v)), (StatusCode::CONFLICT, "PAGO_EMPRESA_NO_PENDIENTE"), "{v}");
+        let (s, _) = t.rechazar(&t.rosa.token, a).await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        assert_eq!(t.cancelar(&t.ana.token, a).await.0, StatusCode::CONFLICT);
+    }
+    assert_eq!(t.saldos().await, antes);
+    let (_, lista) = t.por(&t.rosa.token, "GET", APROBACIONES, None).await;
+    assert_eq!(lista.as_array().unwrap().len(), 3, "{lista}");
+}
+
+/// Al aprobar se revisa todo otra vez, con lo que hay en ese momento.
+#[sqlx::test(migrations = "../migrations")]
+async fn al_aprobar_se_revisa_todo_otra_vez(pool: PgPool) {
+    let t = Tesoreria::nueva(pool.clone()).await;
+    let propia = vincular(&pool, t.empresa.id, "012180001234567899").await.unwrap();
+    t.comprar_oro("20000").await;
+    let precio = |expresion: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(&format!("UPDATE ifpe.precios_oro SET {expresion}, precio_en = now() WHERE metal = 'XAU'"))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+
+    // Sin precio del oro, sigue pendiente; con uno 1 % menor, se paga (el máximo lleva 2 %).
+    let oro = t.pedir_con_oro("5000.00", propia).await;
+    precio("operable = FALSE").await;
+    let (s, v) = t.aprobar(&t.elena.token, &oro).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::SERVICE_UNAVAILABLE, "ORO_NO_DISPONIBLE"), "{v}");
+    assert_eq!(t.estado(&oro).await["estado"], json!("PENDIENTE"));
+    precio("operable = TRUE, precio_gramo = round(precio_gramo * 0.99, 4)").await;
+    let (s, v) = t.aprobar(&t.elena.token, &oro).await;
+    assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("EJECUTADA")), "{v}");
+    let vendido: rust_decimal::Decimal = sqlx::query_scalar(
+        "SELECT c.monto_mg FROM ifpe.pagos_oro_spei p JOIN ifpe.conversiones_oro c ON c.id = p.conversion_oro_id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let carga = &oro["carga"];
+    assert!(
+        vendido > d(carga["oro_esperado_mg"].as_str().unwrap())
+            && vendido <= d(carga["oro_maximo_mg"].as_str().unwrap())
+    );
+
+    // Con un precio 3 % menor pediría más oro del aprobado: no se paga y queda FALLIDA.
+    let oro = t.pedir_con_oro("5000.00", propia).await;
+    precio("precio_gramo = round(precio_gramo * 0.97, 4)").await;
+    let (s, v) = t.aprobar(&t.elena.token, &oro).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "ORO_MAXIMO_EXCEDIDO"), "{v}");
+    let v = t.estado(&oro).await;
+    assert_eq!((&v["estado"], &v["codigo_fallo"]), (&json!("FALLIDA"), &json!("ORO_MAXIMO_EXCEDIDO")), "{v}");
+
+    // El saldo de ahora: 80 000. Rosa pide 70 000 y Ana 20 000; el segundo ya no cabe.
+    let grande = t.pedir_por(&t.rosa.token, "70000").await;
+    let chico = t.pedir("20000").await;
+    assert_eq!(t.aprobar(&t.elena.token, &grande).await.0, StatusCode::OK);
+    let (s, v) = t.aprobar(&t.elena.token, &chico).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "SALDO_INSUFICIENTE"), "{v}");
+    assert_eq!(t.estado(&chico).await["estado"], json!("FALLIDA"));
+    let (s, v) = t.aprobar(&t.elena.token, &chico).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::CONFLICT, "PAGO_EMPRESA_NO_PENDIENTE"), "{v}");
+
+    // El límite por día de Ana (50 000) cuenta lo que ya se pagó: dos de 20 000 caben, tres no.
+    depositar(&pool, &t.cfg, t.empresa.cuenta_id, "100000").await;
+    // (ya usó unos 5 050 del oro)
+    let tres = [t.pedir("20000").await, t.pedir("20000").await, t.pedir("20000").await];
+    assert_eq!(t.aprobar(&t.elena.token, &tres[0]).await.0, StatusCode::OK);
+    assert_eq!(t.aprobar(&t.elena.token, &tres[1]).await.0, StatusCode::OK);
+    let (s, v) = t.aprobar(&t.elena.token, &tres[2]).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "LIMITE_PAPEL_EXCEDIDO"), "{v}");
+
+    // Si quien lo pidió ya no tiene papel, tampoco.
+    let a = t.pedir("10").await;
+    let usuarios = t.api.get(&t.empresa.token, USUARIOS).await;
+    let papel = usuarios["usuarios"].as_array().unwrap().iter().find(|p| p["persona"]["email"] == json!(t.ana.email));
+    let revocar = format!("{USUARIOS}/{}/revocar", papel.unwrap()["id"].as_str().unwrap());
+    assert_eq!(t.api.post(&t.empresa.token, &revocar, json!({})).await.0, StatusCode::OK);
+    let (s, v) = t.aprobar(&t.elena.token, &a).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::FORBIDDEN, "ROL_EMPRESA_INSUFICIENTE"), "{v}");
+    assert_eq!(t.estado(&a).await["estado"], json!("FALLIDA"));
+    verificar_invariantes(&pool).await;
+    t.api.sin_avisos();
+}
+
+/// Un congelamiento preventivo no se delata: se pide igual, y al aprobar
+/// responde lo de siempre.
+#[sqlx::test(migrations = "../migrations")]
+async fn un_pago_bloqueado_por_pld_no_delata_nada(pool: PgPool) {
+    let t = Tesoreria::nueva(pool.clone()).await;
+    let a = t.pedir("1000").await;
+    congelar_por_estructuracion(&pool, &t.cfg, t.empresa.cuenta_id).await;
+    let otra = t.pedir("2000").await;
+    for a in [&a, &otra] {
+        let (s, v) = t.aprobar(&t.elena.token, a).await;
+        assert_eq!((s, codigo_de(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "OPERACION_NO_DISPONIBLE"), "{v}");
+        let v = t.estado(a).await;
+        assert_eq!((&v["estado"], &v["codigo_fallo"]), (&json!("FALLIDA"), &json!("OPERACION_NO_DISPONIBLE")), "{v}");
+    }
+    assert_eq!(t.saldos().await.1, d("0"));
+    t.api.sin_avisos();
+}
+
+/// Una persona física paga como antes, sin aprobación, y su sesión queda en la
+/// orden y en el movimiento.
+#[sqlx::test(migrations = "../migrations")]
+async fn una_persona_fisica_paga_sola_y_su_sesion_queda_registrada(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let cuenta = vincular(&pool, ana.cliente.id, "012180001234567899").await.unwrap();
+    let token = token_verificado(&api.estado, &api.app, ana.cliente.id).await;
+    let transferencia =
+        json!({ "clabe_destino": beto.cuenta_ifpe.clabe, "monto": "100", "clave_idempotencia": llave() });
+    let retiro = json!({ "linked_account_id": cuenta, "amount": "200.00", "idempotency_key": llave() });
+    let (s, v) = api.post(&token, "/api/v1/ifpe/transferencias", transferencia).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert!(v["transaccion"]["id"].is_string() && v.get("aprobacion").is_none(), "{v}");
+    assert!(!v.to_string().contains(&sesion_de(&token)), "la sesión no sale en la respuesta: {v}");
+    let (s, v) = api.post(&token, "/api/v1/wealth/withdraw", retiro).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let sesiones: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT tipo, sesion_id::text FROM ifpe.transacciones UNION ALL SELECT 'ORDEN', sesion_id::text FROM ifpe.spei_outbound \
+          ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let mia = Some(sesion_de(&token));
+    assert_eq!(
+        sesiones,
+        vec![
+            ("DEPOSITO".into(), None),
+            ("ORDEN".into(), mia.clone()),
+            ("RETIRO".into(), mia.clone()),
+            ("TRANSFERENCIA".into(), mia),
+        ]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM kyc.solicitudes_pago_empresa")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    // La sesión de una orden no cambia, y la base de datos exige su ventana: sin ella no hay salida.
+    let e = sqlx::query("UPDATE ifpe.spei_outbound SET sesion_id = NULL").execute(&pool).await.unwrap_err().to_string();
+    assert!(e.contains("SC_SPEI_INMUTABLE"), "{e}");
+    let sin_ventana: Uuid = sesion_de(&api.token(ana.cliente.id).await).parse().unwrap();
+    let t = synthetic_capital::ledger::Transferencia {
+        cliente_origen_id: ana.cliente.id,
+        clabe_destino: beto.cuenta_ifpe.clabe.clone(),
+        monto: d("1"),
+        concepto: None,
+        clave_idempotencia: format!("cli:{}:{}", ana.cliente.id, clave()),
+    };
+    let e = synthetic_capital::db::con_sesion(sin_ventana, synthetic_capital::ledger::transferir(&pool, &cfg.pld, &t))
+        .await
+        .unwrap_err();
+    assert_eq!(e.codigo(), "STEP_UP_REQUERIDO");
+    verificar_invariantes(&pool).await;
 }

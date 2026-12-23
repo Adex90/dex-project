@@ -154,14 +154,39 @@ pub struct Actuacion {
     pub solo_lectura: bool,
 }
 
+/// La petición que saca dinero o decide un pago de una empresa (0038): cada
+/// transacción de su alcance lleva su sesión en `sc.sesion_actual`, de donde la
+/// toma cada salida, y, si ejecuta una solicitud aprobada, cuál es y quién la
+/// aprueba (`sc.pago_empresa`, `sc.aprobador_empresa`), que la base de datos
+/// exige en cada salida de una persona moral.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Salida {
+    pub sesion_id: Uuid,
+    pub aprobacion: Option<Aprobacion>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Aprobacion {
+    pub solicitud_id: Uuid,
+    pub aprobador_id: Uuid,
+}
+
 tokio::task_local! {
-    /// El alcance de [`Actuacion`]: lo abre la capa de la ruta alrededor del handler.
-    pub static ACTUACION: Actuacion;
+    /// El alcance de [`Actuacion`]: lo abre la capa de la ruta alrededor del
+    /// handler. `None`: quien pidió el pago que se ejecuta es la propia empresa.
+    pub static ACTUACION: Option<Actuacion>;
+    /// El alcance de [`Salida`]: lo abren las rutas que sacan dinero.
+    pub static SALIDA: Salida;
 }
 
 /// La actuación en curso en esta tarea, si la hay.
 pub fn actuacion() -> Option<Actuacion> {
-    ACTUACION.try_with(|a| *a).ok()
+    ACTUACION.try_with(|a| *a).ok().flatten()
+}
+
+/// Corre `futuro` como una salida pedida desde la sesión `sesion_id`.
+pub async fn con_sesion<F: Future>(sesion_id: Uuid, futuro: F) -> F::Output {
+    SALIDA.scope(Salida { sesion_id, aprobacion: None }, futuro).await
 }
 
 /// Transacción READ COMMITTED de lectura/escritura con el rol indicado.
@@ -245,6 +270,17 @@ async fn begin_con(pool: &PgPool, rol: Rol, modo: Modo) -> Result<Tx, sqlx::Erro
             .bind(a.persona_id.to_string())
             .execute(&mut *tx)
             .await?;
+    }
+    if let Ok(s) = SALIDA.try_with(|s| *s) {
+        sqlx::query(
+            "SELECT set_config('sc.sesion_actual', $1, true), set_config('sc.pago_empresa', $2, true), \
+                    set_config('sc.aprobador_empresa', $3, true)",
+        )
+        .bind(s.sesion_id.to_string())
+        .bind(s.aprobacion.map(|a| a.solicitud_id.to_string()).unwrap_or_default())
+        .bind(s.aprobacion.map(|a| a.aprobador_id.to_string()).unwrap_or_default())
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(tx)
 }
