@@ -43,6 +43,21 @@ jobs:
             exit 1
           fi
 
+      # This site makes orders for batch v2 (docs/BATCH_V2.md). On a pool of another version it takes none, so publishing it
+      # there would only turn them off for everybody.
+      - name: Require a pool that settles this site's orders
+        env:
+          RPC_URL: "https://sepolia-rollup.arbitrum.io/rpc"
+        run: |
+          pool=$(jq -r .contracts.pool ../contracts/deployments/421614.json)
+          # FEE_BPS(), which every v2 pool answers
+          answer=$(curl -sS --retry 3 -m 30 -H 'Content-Type: application/json' "$RPC_URL" \
+            -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_call\",\"params\":[{\"to\":\"$pool\",\"data\":\"0xbf333f2c\"},\"latest\"]}" | jq -r '.result // empty')
+          if [ "${#answer}" -ne 66 ]; then
+            echo "::error title=Site not published::The pool $pool does not settle batch v2, which is what this site makes orders for (or the RPC did not answer). The published site has not changed."
+            exit 1
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:

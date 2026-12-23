@@ -22,7 +22,7 @@ test("nothing-up-my-sleeve constants match the circuit", () => {
 });
 
 test("Poseidon matches circom for every arity the notes use", () => {
-  assert.deepEqual(g.poseidon.map((v) => v.in.length).sort(), [1, 2, 3, 4, 6]);
+  assert.deepEqual(g.poseidon.map((v) => v.in.length).sort(), [1, 2, 3, 4, 5, 6]);
   for (const v of g.poseidon) assert.equal(H(...v.in.map(BigInt)).toString(), v.out, `arity ${v.in.length}`);
 });
 

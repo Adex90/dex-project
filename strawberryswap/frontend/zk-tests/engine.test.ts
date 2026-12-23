@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ZkEngine } from "../src/zk/engine";
-import { bigintToHex32 } from "../src/zk/field";
-import { extHashNoAddress, extHashWithAddress, makeIntentNote, refundOutputCommitment, swapOutputCommitment } from "../src/zk/notes";
+import { BATCH_PUBKEY, bigintToHex32 } from "../src/zk/field";
+import { extHashNoAddress, extHashWithAddress, makeIntentNote, refundOutputCommitment, sealSelf, swapOutputCommitment } from "../src/zk/notes";
+import { H } from "../src/zk/poseidon";
 import { ALICE, FakeChain, RecordingProver, SIG_A, SIG_B, U, sealLikeAutomator } from "./helpers";
 
 async function funded(amount = 1000n * U, asset = 0n) {
@@ -76,6 +77,25 @@ test("intent: opening has no key material, binds the terms, and is recoverable f
   const change = st.notes.find((n) => n.value === 600n * U);
   assert.ok(change, "the 600 change note is recovered too");
   assert.ok(!st.notes.some((n) => n.commitment === b.intentCommitment), "an intent note is NOT spendable by the wallet (owned by the batch key)");
+});
+
+test("an older pool: what a batch v1 order was paid can still be withdrawn, and the order goes to no relay", async () => {
+  const { eng, chain } = await funded();
+  const priv = (eng as unknown as { keys: { privKey: bigint } }).keys.privKey;
+  const pub = eng.state().pubKey as bigint;
+  const terms = { dir: 0 as const, value: 400n * U, destPubKey: pub, refundPubKey: pub, destBlinding: 77n, minOut: 790n * U, maxSlipBps: 0n, deadline: 1_900_000_000n };
+  const v1 = H(0n, terms.value, BATCH_PUBKEY, H(pub, pub, 77n, terms.minOut, terms.deadline)); // as that wallet made it
+  assert.notEqual(v1, makeIntentNote(terms).commitment);
+  chain.push(v1, await sealSelf(priv, { kind: "intent", dir: 0, value: terms.value, destBlinding: 77n, minOut: terms.minOut, maxSlipBps: 0n, deadline: terms.deadline }));
+  let st = await eng.addLeaves(chain.leaves);
+  assert.deepEqual([st.intents.length, st.intents[0]?.state, st.intents[0]?.commitment], [1, "created", v1]);
+  assert.deepEqual(eng.pendingOpenings(), [], "a relay of batch v2 could not settle it");
+  chain.push(swapOutputCommitment(terms, 799n * U), await sealLikeAutomator(77n, 1, 799n * U));
+  st = await eng.addLeaves(chain.leaves);
+  assert.equal(st.intents[0]?.state, "settled");
+  const paid = st.notes.find((n) => n.assetId === 1n);
+  assert.equal(paid?.value, 799n * U);
+  assert.equal((await eng.proveWithdraw({ commitment: paid!.commitment, recipient: ALICE })).amount, 799n * U);
 });
 
 test("an intent's ciphertext is as long as a note's, whatever its bounds", async () => {

@@ -36,7 +36,7 @@ const c = clear(X, Y, swaps.map((n) => ({ dir: n.dir, value: n.value })));
 
 const out = {
   constants: { batchPubKey: BATCH_PUBKEY.toString(), zero: tree.zeros[0].toString() },
-  poseidon: [[1n, 2n], [0n], [1n, 2n, 3n], [1n, 2n, 3n, 4n], [1n, 2n, 3n, 4n, 5n, 6n]].map((v) => ({ in: v.map(String), out: h(...v).toString() })),
+  poseidon: [[1n, 2n], [0n], [1n, 2n, 3n], [1n, 2n, 3n, 4n], [1n, 2n, 3n, 4n, 5n], [1n, 2n, 3n, 4n, 5n, 6n]].map((v) => ({ in: v.map(String), out: h(...v).toString() })),
   tree: { leaves: tree.leaves.map(String), root: tree.root.toString(), path3: tree.path(3).pathElements.map(String), bits3: tree.path(3).pathIndices },
   intents: notes.map((n) => ({
     label: n.label, index: n.index,
