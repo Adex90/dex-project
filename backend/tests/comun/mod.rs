@@ -1060,6 +1060,12 @@ pub async fn iniciar_sesion(
     sesion
 }
 
+/// La conexión del proxy inverso propio, desde una red interna: con ella (y
+/// `proxy_confiable`) cuenta `X-Forwarded-For`.
+pub fn desde_proxy() -> axum::extract::ConnectInfo<std::net::SocketAddr> {
+    axum::extract::ConnectInfo("10.0.1.20:51000".parse().unwrap())
+}
+
 /// El código que pide el primer factor, como lo daría el correo: lo envía el
 /// buzón simulado (MODO_DEMO), que lo devuelve. `token`: el de inscripción, o el
 /// de una sesión con su ventana abierta.

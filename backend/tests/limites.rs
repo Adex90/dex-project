@@ -17,8 +17,12 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use synthetic_capital::{
-    config::{Cuota, LimitesPorIp},
-    routes, AppState,
+    config::{Cuota, LimitesHttp, LimitesPorIp},
+    routes::{
+        self,
+        limites::{self, AlmacenLimites, Decision, Grupo, Limitadores},
+    },
+    AppState,
 };
 use tower::ServiceExt;
 
@@ -175,4 +179,78 @@ async fn apagados_no_limitan(pool: PgPool) {
         let r = login(&app, "203.0.113.7:40000", None).await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.cuerpo);
     }
+}
+
+/// Aun con proxy confiable, quien llega sin pasar por él no elige su IP.
+#[sqlx::test(migrations = "../migrations")]
+async fn la_cabecera_solo_cuenta_si_la_conexion_viene_del_proxy(pool: PgPool) {
+    let app = app(&pool, true, cuotas()).await;
+    let directo = "203.0.113.7:40000";
+    atendida(&login(&app, directo, Some("198.51.100.1")).await);
+    atendida(&login(&app, directo, Some("198.51.100.2")).await);
+    limitada(&login(&app, directo, Some("198.51.100.3")).await);
+    // Ni agota la cuenta de otro escribiendo su IP.
+    atendida(&login(&app, "10.0.1.20:51000", Some("198.51.100.3")).await);
+    // La del proxy, sin una IP legible en la cabecera: cuenta la conexión.
+    for basura in ["", "no-es-una-ip", "1.2.3.4, unknown"] {
+        let r = login(&app, "10.0.1.99:51000", Some(basura)).await;
+        assert!(r.status == StatusCode::UNAUTHORIZED || r.status == StatusCode::TOO_MANY_REQUESTS);
+    }
+    limitada(&login(&app, "10.0.1.99:51000", None).await);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn las_redes_del_proxy_se_pueden_acotar(pool: PgPool) {
+    let mut cfg = preparar(&pool).await;
+    cfg.http.proxy_confiable = true;
+    cfg.http.proxy_redes = vec!["10.0.1.0/24".parse().unwrap()];
+    cfg.http.por_ip = cuotas();
+    let app = routes::router(AppState::nuevo(pool.clone(), cfg));
+    for i in 0..4 {
+        atendida(&login(&app, "10.0.1.20:51000", Some(&format!("198.51.100.{i}"))).await);
+    }
+    // Otra máquina de la red interna que no es el proxy.
+    atendida(&login(&app, "10.0.2.20:51000", Some("198.51.100.20")).await);
+    atendida(&login(&app, "10.0.2.20:51000", Some("198.51.100.21")).await);
+    limitada(&login(&app, "10.0.2.20:51000", Some("198.51.100.22")).await);
+}
+
+/// Un almacén que comparten dos procesos, como lo haría uno en Redis.
+#[derive(Default)]
+struct Compartido(std::sync::Mutex<std::collections::HashMap<(Grupo, std::net::IpAddr), u32>>);
+
+impl AlmacenLimites for Compartido {
+    fn contar(
+        &self,
+        grupo: Grupo,
+        clave: std::net::IpAddr,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Decision> + Send + '_>> {
+        Box::pin(async move {
+            let mut cuentas = self.0.lock().unwrap();
+            let n = cuentas.entry((grupo, clave)).or_default();
+            *n += 1;
+            if *n <= 2 {
+                Decision::Permitida
+            } else {
+                Decision::Rechazada { espera: std::time::Duration::from_millis(1_200) }
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn con_un_almacen_compartido_dos_procesos_reparten_una_cuota() {
+    let http = LimitesHttp { por_ip: cuotas(), ..LimitesHttp::default() };
+    let almacen = std::sync::Arc::new(Compartido::default());
+    let proceso = || {
+        let limites = Limitadores::con_almacen(&http, almacen.clone());
+        limites::aplicar(Router::new().route("/x", axum::routing::get(|| async { "ok" })), &limites.auth)
+    };
+    let (a, b) = (proceso(), proceso());
+    let ip = "203.0.113.7:40000";
+    assert_eq!(pedir(&a, "GET", "/x", ip, None, None).await.status, StatusCode::OK);
+    assert_eq!(pedir(&b, "GET", "/x", ip, None, None).await.status, StatusCode::OK);
+    let r = pedir(&a, "GET", "/x", ip, None, None).await;
+    limitada(&r);
+    assert_eq!(r.reintentar, Some(2), "1.2 s, hacia arriba");
 }

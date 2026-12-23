@@ -440,6 +440,17 @@ async fn los_totales_cuadran_con_la_boveda_y_cada_quien_ve_lo_suyo(pool: PgPool)
         assert_eq!(d(t[clave]["outflow"].as_str().unwrap()), suma(categoria, "out"), "{clave}");
     }
 
+    // Riesgo 52: los totales recordados y los de un proceso nuevo son los mismos,
+    // también después de más movimientos.
+    let cfg = (*e.api.estado.config).clone();
+    let en_frio = async || Api::nueva(&pool, cfg.clone()).actividad(&token_ana, "").await["totals"].clone();
+    assert_eq!(e.api.actividad(&token_ana, "").await["totals"], *t);
+    assert_eq!(en_frio().await, *t);
+    depositar(&pool, &cfg, e.ana.cuenta_ifpe.id, "123.45").await;
+    let despues = e.api.actividad(&token_ana, "category=DEPOSITS&limit=1").await["totals"].clone();
+    assert_eq!((despues["all"]["count"].as_i64(), despues["deposits"]["count"].as_i64()), (Some(12), Some(2)));
+    assert_eq!(despues, en_frio().await);
+
     // Beto ve solo la transferencia que recibió, sin el nombre de Ana.
     let b = e.api.actividad(&token_beto, "").await;
     assert_eq!(clases(&b), ["TRANSFER_IN/in/1500"]);

@@ -57,8 +57,9 @@ use crate::{
     models::EstadoCuenta,
     pld,
     spei::{
+        cep::OperacionEsperada,
         clabe::Clabe,
-        outbound::{con_limite, Despacho},
+        outbound::con_limite,
         pasarela::{ConsultaOrden, EstadoProveedor, OrdenPasarela, Pasarela, Registro, TitularCep},
         DIAS_FECHA_OPERACION_FUTURA,
     },
@@ -229,6 +230,19 @@ pub struct VerificacionClabe {
 impl VerificacionClabe {
     pub fn es_final(&self) -> bool {
         matches!(self.estado.as_str(), "VERIFICADA" | "RECHAZADA_TITULAR" | "FALLIDA")
+    }
+
+    /// Lo que un CEP del centavo debe decir. La fecha no puede ser anterior a la
+    /// solicitud ni posterior a la que el proveedor pudo asignarle.
+    pub fn esperada_en_cep(&self, hoy: NaiveDate) -> OperacionEsperada<'_> {
+        let ultima = self.fecha_operacion.unwrap_or(hoy).max(hoy).max(self.fecha_solicitud);
+        OperacionEsperada {
+            clave_rastreo: &self.clave_rastreo,
+            cuenta_beneficiario: self.clabe.trim(),
+            monto: Decimal::new(i64::from(self.monto_centavos), 2),
+            desde: self.fecha_solicitud,
+            hasta: ultima + Days::new(DIAS_FECHA_OPERACION_FUTURA),
+        }
     }
 
     fn orden_pasarela(&self) -> OrdenPasarela {
@@ -595,15 +609,23 @@ pub struct SolicitudBaja {
     pub dispositivo: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct ResultadoBaja {
+    pub cuenta: CuentaRetirada,
+    /// `false`: ya estaba de baja.
+    pub nueva: bool,
+    pub terminacion: String,
+}
+
 /// Da de baja una cuenta vinculada del cliente, para siempre (otra vez
 /// vinculada, sería con otra verificación). Ajena o inexistente: 404. Ya dada
 /// de baja: la misma respuesta. La base de datos exige la ventana de Step-Up
 /// de la sesión, fija la fecha y escribe CUENTA_VINCULADA_RETIRADA.
-pub async fn retirar_cuenta(pool: &PgPool, s: &SolicitudBaja) -> AppResult<CuentaRetirada> {
+pub async fn retirar_cuenta(pool: &PgPool, s: &SolicitudBaja) -> AppResult<ResultadoBaja> {
     db::con_reintentos(|| retirar_cuenta_tx(pool, s)).await
 }
 
-async fn retirar_cuenta_tx(pool: &PgPool, s: &SolicitudBaja) -> AppResult<CuentaRetirada> {
+async fn retirar_cuenta_tx(pool: &PgPool, s: &SolicitudBaja) -> AppResult<ResultadoBaja> {
     let mut tx = db::begin(pool, Rol::Ifpe).await?;
     // El candado de los retiros: una baja y un retiro a la misma cuenta no se cruzan.
     let cuenta_id = ledger::id_cuenta_ifpe_de_cliente(&mut tx, s.cliente_id).await?;
@@ -615,6 +637,7 @@ async fn retirar_cuenta_tx(pool: &PgPool, s: &SolicitudBaja) -> AppResult<Cuenta
             .fetch_optional(&mut *tx)
             .await?
             .ok_or_else(|| AppError::no_encontrado("la cuenta vinculada no existe"))?;
+    let mut nueva = false;
     let cuenta = if actual.estado == "ACTIVA" {
         let baja: Option<CuentaVinculada> = sqlx::query_as(
             "UPDATE ifpe.cuentas_vinculadas \
@@ -630,6 +653,7 @@ async fn retirar_cuenta_tx(pool: &PgPool, s: &SolicitudBaja) -> AppResult<Cuenta
         match baja {
             Some(c) => {
                 tracing::info!(cliente_id = %s.cliente_id, cuenta_vinculada = %c.id, "cuenta vinculada dada de baja por el cliente");
+                nueva = true;
                 c
             }
             // La institución la dio de baja primero.
@@ -647,7 +671,11 @@ async fn retirar_cuenta_tx(pool: &PgPool, s: &SolicitudBaja) -> AppResult<Cuenta
     let baja_en = cuenta
         .baja_en
         .ok_or_else(|| AppError::Integridad(format!("la cuenta vinculada {} está de baja sin fecha", cuenta.id)))?;
-    Ok(CuentaRetirada { cuenta: vinculadas::vista(&cuenta), baja_en })
+    Ok(ResultadoBaja {
+        cuenta: CuentaRetirada { cuenta: vinculadas::vista(&cuenta), baja_en },
+        nueva,
+        terminacion: crate::avisos::terminacion(&cuenta.clabe),
+    })
 }
 
 // -----------------------------------------------------------------------------
@@ -970,6 +998,16 @@ async fn fallar(
 // Despachador
 // -----------------------------------------------------------------------------
 
+/// El resultado de una pasada del despachador.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Despacho {
+    pub reclamadas: usize,
+    pub cambios: usize,
+    pub errores: usize,
+    /// De quién es cada cuenta que quedó vinculada, y su terminación.
+    pub vinculadas: Vec<(Uuid, String)>,
+}
+
 /// Un ciclo: reclama las verificaciones vencidas (contando el intento de las
 /// PENDIENTE_ENVIO antes de llamar al proveedor), registra o consulta cada
 /// centavo y aplica el resultado.
@@ -1004,7 +1042,12 @@ pub async fn despachar(pool: &PgPool, pasarela: &dyn Pasarela, cfg: &ConfigSpei)
             }
         };
         match aplicar(pool, cfg, v.id, &evento).await {
-            Ok(t) if t.verificacion.estado != v.estado => d.cambios += 1,
+            Ok(t) if t.verificacion.estado != v.estado => {
+                d.cambios += 1;
+                if t.cambio && t.verificacion.estado == "VERIFICADA" {
+                    d.vinculadas.push((v.cliente_id, crate::avisos::terminacion(&v.clabe)));
+                }
+            }
             Ok(_) => {}
             Err(e) => {
                 d.errores += 1;

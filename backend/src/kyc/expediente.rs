@@ -269,6 +269,70 @@ async fn bloqueo(tx: &mut Tx, e: &Expediente, max_intentos: i16) -> AppResult<Op
     Ok(None)
 }
 
+/// Las declaraciones PLD del cliente (ocupación, origen de los recursos, PEP).
+///
+/// Son obligatorias para enviar un expediente desde la migración 0017. A quien ya
+/// estaba verificado nadie se las pidió, y un hueco no es un «no»: sin este dato,
+/// `declara_pep` ausente se leería como que no es PEP. Solo informa: no bloquea
+/// ninguna lectura ni operación, y nada de la bóveda ni del Proof of Reserve
+/// depende de esto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EstadoDeclaraciones {
+    Completas,
+    /// Se verificó sin ellas (antes de 0017): cumplimiento se las debe pedir.
+    Faltantes,
+    /// Todavía no las envía: el envío las exige.
+    SinEnviar,
+    /// Una empresa: las suyas van en su propio expediente (0036).
+    NoAplica,
+}
+
+impl EstadoDeclaraciones {
+    pub fn de(e: &Expediente, tipo: TipoPersona) -> Self {
+        if tipo == TipoPersona::Moral {
+            Self::NoAplica
+        } else if e.ocupacion.is_some() && e.origen_recursos.is_some() && e.declara_pep.is_some() {
+            Self::Completas
+        } else if e.estado_kyc == EstadoKyc::Verificado {
+            Self::Faltantes
+        } else {
+            Self::SinEnviar
+        }
+    }
+}
+
+/// Un cliente verificado sin declaraciones, para que cumplimiento se las pida.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct SinDeclaraciones {
+    pub cliente_id: Uuid,
+    pub email: String,
+    pub verificado_en: Option<DateTime<Utc>>,
+    /// Cuántos hay en total, también los que no caben en la lista.
+    #[serde(skip)]
+    pub total: i64,
+}
+
+/// Las personas físicas verificadas sin alguna declaración, la más antigua
+/// primero, y cuántas son. La misma regla que [`EstadoDeclaraciones::Faltantes`].
+pub async fn sin_declaraciones(pool: &PgPool, limite: i64) -> AppResult<(Vec<SinDeclaraciones>, i64)> {
+    let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
+    let filas: Vec<SinDeclaraciones> = sqlx::query_as(
+        "SELECT p.cliente_id, c.email, p.verificado_en, count(*) OVER () AS total \
+           FROM kyc.kyc_perfiles p JOIN kyc.clientes c ON c.id = p.cliente_id \
+           JOIN kyc.credenciales cr ON cr.cliente_id = p.cliente_id \
+          WHERE p.estado_kyc = 'VERIFICADO' AND c.tipo_persona = 'FISICA' AND cr.rol = 'CLIENTE' \
+            AND (p.ocupacion IS NULL OR p.origen_recursos IS NULL OR p.declara_pep IS NULL) \
+          ORDER BY p.verificado_en NULLS FIRST, p.cliente_id LIMIT $1",
+    )
+    .bind(limite.clamp(1, 500))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let total = filas.first().map_or(0, |f| f.total);
+    Ok((filas, total))
+}
+
 /// Lo que ve el cliente en el paso 4 (y el operador).
 #[derive(Debug, Clone, Serialize)]
 pub struct VistaExpediente {
@@ -287,6 +351,7 @@ pub struct VistaExpediente {
     /// Por qué un expediente PENDIENTE no puede enviarse.
     pub bloqueo: Option<Bloqueo>,
     pub ultimo_resultado: Option<ResumenResultado>,
+    pub declaraciones: EstadoDeclaraciones,
 }
 
 impl VistaExpediente {
@@ -332,6 +397,7 @@ pub async fn vista(pool: &PgPool, cliente_id: Uuid) -> AppResult<VistaExpediente
     tx.commit().await?;
     let intentos_restantes = if bloqueo.is_some() { 0 } else { (max_intentos - expediente.intentos).max(0) };
     Ok(VistaExpediente {
+        declaraciones: EstadoDeclaraciones::de(&expediente, tipo_persona),
         expediente,
         tipo_persona,
         estatus_cliente,

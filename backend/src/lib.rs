@@ -25,6 +25,7 @@
 
 pub mod aml;
 pub mod auth;
+pub mod avisos;
 pub mod bootstrap;
 pub mod boveda;
 pub mod cli;
@@ -52,6 +53,7 @@ pub mod sofom;
 pub mod spei;
 pub mod state;
 pub mod tareas;
+pub mod texto;
 
 pub use error::{AppError, AppResult};
 pub use state::AppState;

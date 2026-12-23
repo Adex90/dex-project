@@ -52,9 +52,9 @@ fn limites() -> LimitesHttp {
         peticion_seg: 5,
         max_conexiones: 64,
         apagado_seg: 1,
-        proxy_confiable: false,
         // Aquí se prueban plazos y conexiones; los límites por IP, en tests/limites.rs.
         por_ip: LimitesPorIp { activo: false, ..LimitesPorIp::default() },
+        ..LimitesHttp::default()
     }
 }
 

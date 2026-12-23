@@ -187,3 +187,150 @@ async fn usuario_sin_privilegios_opera_pero_no_altera(pool: PgPool) {
     app.close().await;
     pool.execute(format!("DROP ROLE {login}").as_str()).await.unwrap();
 }
+
+// -----------------------------------------------------------------------------
+// Riesgo 21: el contexto de RLS no sobrevive a su transacción
+// -----------------------------------------------------------------------------
+
+/// Cada `set_config` del backend es local a la transacción (`true`), y ningún
+/// módulo cambia el rol ni una variable de la sesión.
+#[test]
+fn ningun_contexto_se_fija_en_la_sesion() {
+    fn recorrer(dir: &Path, hallazgos: &mut Vec<String>, locales: &mut usize) {
+        for entrada in fs::read_dir(dir).unwrap() {
+            let ruta = entrada.unwrap().path();
+            if ruta.is_dir() {
+                recorrer(&ruta, hallazgos, locales);
+                continue;
+            }
+            if !ruta.extension().is_some_and(|e| e == "rs") {
+                continue;
+            }
+            let codigo: String = fs::read_to_string(&ruta)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            for llamada in codigo.split("set_config(").skip(1) {
+                let argumentos = llamada.split(')').next().unwrap();
+                if argumentos.trim_end().ends_with("true") {
+                    *locales += 1;
+                } else {
+                    hallazgos.push(format!("{}: set_config({argumentos})", ruta.display()));
+                }
+            }
+            let mayusculas = codigo.to_uppercase();
+            for prohibido in ["\"SET SESSION", "\"SET ROLE", "\"RESET ROLE", "\"RESET ALL", "\"DISCARD", "\"SET SC."] {
+                if mayusculas.contains(prohibido) {
+                    hallazgos.push(format!("{}: {prohibido}", ruta.display()));
+                }
+            }
+        }
+    }
+    let (mut hallazgos, mut locales) = (Vec::new(), 0);
+    recorrer(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut hallazgos, &mut locales);
+    assert!(hallazgos.is_empty(), "contexto fuera de la transacción: {hallazgos:#?}");
+    assert!(locales >= 8, "la prueba dejó de encontrar las llamadas ({locales})");
+}
+
+/// Con una sola conexión en el pool, cualquier forma de terminar una petición
+/// deja la siguiente sin cliente, sin operador y sin rol.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_contexto_del_cliente_no_llega_a_la_siguiente_peticion(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let ana = cliente(&pool, &cfg, "Ana").await.cliente.id;
+    let beto = cliente(&pool, &cfg, "Beto").await.cliente.id;
+    let una =
+        PgPoolOptions::new().max_connections(1).connect_with(pool.connect_options().as_ref().clone()).await.unwrap();
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&una).await.unwrap();
+    let limpia = async |cuando: &str| {
+        let (cliente, operador, rol_propio, mismo): (String, String, bool, i32) = sqlx::query_as(
+            "SELECT coalesce(current_setting('sc.cliente_actual', true), ''), \
+                    coalesce(current_setting('sc.operador_id', true), ''), current_user = session_user, pg_backend_pid()",
+        )
+        .fetch_one(&una)
+        .await
+        .unwrap();
+        assert_eq!((cliente.as_str(), operador.as_str(), rol_propio), ("", "", true), "{cuando}");
+        assert_eq!(mismo, pid, "{cuando}: la prueba necesita la misma conexión");
+    };
+    let abrir = async || {
+        let mut tx = db::begin_lectura_cliente(&una, ana).await.unwrap();
+        sqlx::query("SELECT set_config('sc.operador_id', $1, true)")
+            .bind(ana.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let visibles: Vec<uuid::Uuid> =
+            sqlx::query_scalar("SELECT id FROM kyc.clientes").fetch_all(&mut *tx).await.unwrap();
+        assert_eq!(visibles, [ana], "la RLS está en pie");
+        tx
+    };
+
+    abrir().await.commit().await.unwrap();
+    limpia("tras COMMIT").await;
+    abrir().await.rollback().await.unwrap();
+    limpia("tras ROLLBACK").await;
+    drop(abrir().await);
+    limpia("tras soltarla sin terminar").await;
+    // Un error de SQL aborta la transacción, y el handler sale con `?`.
+    let mut tx = abrir().await;
+    assert!(sqlx::query("SELECT 1/0").execute(&mut *tx).await.is_err());
+    drop(tx);
+    limpia("tras un error de SQL").await;
+    // El cliente se desconecta a media consulta.
+    let mut tx = abrir().await;
+    let lenta = sqlx::query("SELECT pg_sleep(0.3)").execute(&mut *tx);
+    assert!(tokio::time::timeout(Duration::from_millis(50), lenta).await.is_err());
+    drop(tx);
+    limpia("tras cancelar una consulta").await;
+    // Y a medio COMMIT: el futuro se abandona después de su primer paso.
+    let mut commit = Box::pin(abrir().await.commit());
+    let _ = poll_fn(|cx| Poll::Ready(commit.as_mut().poll(cx).is_ready())).await;
+    drop(commit);
+    limpia("tras cancelar el COMMIT").await;
+
+    // La siguiente petición de otro cliente ve lo suyo; una sin cliente, nada.
+    let mut tx = db::begin_lectura_cliente(&una, beto).await.unwrap();
+    let visibles: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT id FROM kyc.clientes").fetch_all(&mut *tx).await.unwrap();
+    assert_eq!(visibles, [beto]);
+    tx.commit().await.unwrap();
+    let mut tx = db::begin_lectura(&una, Rol::Cliente).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM kyc.clientes").fetch_one(&mut *tx).await.unwrap();
+    assert_eq!(n, 0);
+}
+
+/// La apertura a nombre de un cliente, abandonada en cada `.await`: nunca deja
+/// al cliente ni el rol en la conexión.
+#[sqlx::test(migrations = "../migrations")]
+async fn cancelar_la_apertura_de_un_cliente_no_deja_su_contexto(pool: PgPool) {
+    let una =
+        PgPoolOptions::new().max_connections(1).connect_with(pool.connect_options().as_ref().clone()).await.unwrap();
+    let mut sondeos = 0;
+    loop {
+        sondeos += 1;
+        let mut apertura = Box::pin(db::begin_lectura_cliente(&una, uuid::Uuid::new_v4()));
+        let mut abierta = false;
+        for _ in 0..sondeos {
+            abierta = poll_fn(|cx| Poll::Ready(apertura.as_mut().poll(cx).is_ready())).await;
+            if abierta {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        drop(apertura);
+        let (cliente, rol_propio): (String, bool) = sqlx::query_as(
+            "SELECT coalesce(current_setting('sc.cliente_actual', true), ''), current_user = session_user",
+        )
+        .fetch_one(&una)
+        .await
+        .unwrap();
+        assert!(cliente.is_empty() && rol_propio, "tras {sondeos} sondeos");
+        if abierta {
+            break;
+        }
+    }
+    assert!(sondeos > 2, "la apertura no se abandonó en puntos intermedios ({sondeos})");
+}

@@ -68,6 +68,9 @@ impl Api {
         for (k, v) in cabeceras {
             req = req.header(*k, *v);
         }
+        if cabeceras.iter().any(|(k, _)| *k == "x-forwarded-for") {
+            req = req.extension(desde_proxy());
+        }
         let body = match cuerpo {
             Some(v) => {
                 req = req.header("content-type", "application/json");
@@ -876,7 +879,7 @@ async fn ip_de_origen_y_limite_de_cuerpo(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(ip, None);
+    assert_eq!(ip.as_deref(), Some("10.0.1.20"), "la de la conexión, no la que dice la cabecera");
 
     // Detrás de un proxy propio: la última IP de la cadena (la que agregó el proxy).
     cfg.http.proxy_confiable = true;
@@ -1369,4 +1372,51 @@ async fn el_operador_lee_el_expediente_que_dictamina(pool: PgPool) {
     );
     assert_eq!((&caso["estado_kyc"], &caso["revisado_por"]), (&json!("VERIFICADO"), &json!(op)));
     assert_eq!(caso["resultados"][0]["en_curso"], json!(true), "el resultado es el del envío dictaminado");
+}
+
+/// Riesgo 24: quien se verificó antes de 0017 no declaró nada. Se dice, y se
+/// lista para pedírselo; ninguna lectura ni el Proof of Reserve cambian.
+#[sqlx::test(migrations = "../migrations")]
+async fn un_cliente_sin_declaraciones_se_marca_sin_bloquear_nada(pool: PgPool) {
+    use synthetic_capital::kyc::expediente::{self, EstadoDeclaraciones};
+    let cfg = preparar(&pool).await;
+    let p = Arc::new(proveedor(&cfg));
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    let cira = cliente_sin_kyc(&pool, &cfg, "Cira").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "500").await;
+    // Como quedó un expediente verificado antes de la migración.
+    for sql in [
+        "ALTER TABLE kyc.kyc_perfiles DISABLE TRIGGER USER",
+        "UPDATE kyc.kyc_perfiles SET ocupacion = NULL, origen_recursos = NULL, declara_pep = NULL \
+          WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE nombre = 'Ana')",
+        "ALTER TABLE kyc.kyc_perfiles ENABLE TRIGGER USER",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    for (id, estado) in [
+        (ana.cliente.id, EstadoDeclaraciones::Faltantes),
+        (beto.cliente.id, EstadoDeclaraciones::Completas),
+        (cira.cliente.id, EstadoDeclaraciones::SinEnviar),
+    ] {
+        assert_eq!(expediente::vista(&pool, id).await.unwrap().declaraciones, estado);
+    }
+    let (lista, total) = expediente::sin_declaraciones(&pool, 10).await.unwrap();
+    assert_eq!((total, lista.iter().map(|c| c.cliente_id).collect::<Vec<_>>()), (1, vec![ana.cliente.id]));
+
+    let api = api_con(&pool, &cfg, p);
+    let estado = AppState::nuevo(pool.clone(), cfg.clone());
+    let token = token_de(&estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    let (s, v) = api.llamar("GET", "/api/v1/kyc/expediente", Some(&token), None, &[]).await;
+    assert_eq!((s, &v["declaraciones"]), (StatusCode::OK, &json!("FALTANTES")), "{v}");
+    for ruta in ["/api/v1/tablero", "/api/v1/wealth/activity", "/api/v1/wealth/documentos"] {
+        let (s, v) = api.llamar("GET", ruta, Some(&token), None, &[]).await;
+        assert_eq!(s, StatusCode::OK, "{ruta}: {v}");
+    }
+    // El cliente no ve la lista del operador.
+    let lista = "/api/v1/operaciones/kyc/declaraciones-faltantes";
+    let (s, _) = api.llamar("GET", lista, Some(&token), None, &[]).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    synthetic_capital::reserva::generar_corte(&pool).await.unwrap();
+    verificar_invariantes(&pool).await;
 }

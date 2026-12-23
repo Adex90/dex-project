@@ -50,7 +50,8 @@ impl Banco {
             .uri(uri)
             .header("authorization", format!("Bearer {token}"))
             .header("user-agent", MAC)
-            .header("x-forwarded-for", "203.0.113.7");
+            .header("x-forwarded-for", "203.0.113.7")
+            .extension(desde_proxy());
         let body = match cuerpo {
             Some(v) => {
                 req = req.header("content-type", "application/json");

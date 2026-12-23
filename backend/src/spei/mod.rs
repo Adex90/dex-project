@@ -18,6 +18,7 @@
 //! registro en `ifpe.spei_inbound`, ningún RETIRO sin su orden en
 //! `ifpe.spei_outbound`, y la reserva del 100% al COMMIT.
 
+pub mod cep;
 pub mod clabe;
 pub mod firma;
 pub mod inbound;

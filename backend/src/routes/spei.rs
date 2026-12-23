@@ -24,10 +24,13 @@ use serde_json::{json, Value};
 use super::status_de;
 use crate::{
     auth::Usuario,
+    avisos::{self, Cambio},
     error::{AppError, AppResult},
     patrimonio::verificacion::{self, VerificacionClabe},
     routes::extraccion::{Cuerpo, Json, Query},
     spei::{
+        self,
+        cep::CepInformado,
         firma,
         inbound::{self, Origen, ResultadoAbono, Retenida, SiNoAcreditable, SpeiInbound},
         outbound::{self, Conciliacion, Evento, ResultadoOrden, SolicitudSpei, SpeiOutbound},
@@ -174,6 +177,11 @@ struct NotificacionEstado {
     nombre_beneficiario: Option<String>,
     #[serde(default)]
     rfc_curp_beneficiario: Option<String>,
+    /// Si trae el titular, también deben cuadrar con el centavo.
+    #[serde(default)]
+    cuenta_beneficiario: Option<String>,
+    #[serde(default)]
+    monto: Option<Value>,
 }
 
 /// Lo que significa el `estado` de una notificación.
@@ -313,6 +321,18 @@ async fn estado_de_verificacion(
     fecha: Option<chrono::NaiveDate>,
     v: &VerificacionClabe,
 ) -> AppResult<Json<Value>> {
+    if estado == EstadoNotificado::Liquidada && n.nombre_beneficiario.is_some() {
+        // Trae el titular: es el CEP, y decide la verificación.
+        cotejar_cep(
+            v,
+            &CepInformado {
+                clave_rastreo: n.clave_rastreo.as_deref(),
+                cuenta_beneficiario: n.cuenta_beneficiario.as_deref(),
+                monto: n.monto.as_ref().map(monto_informado),
+                fecha_operacion: n.fecha_operacion.as_ref().map(|_| fecha),
+            },
+        )?;
+    }
     let evento = match estado {
         EstadoNotificado::Liquidada => verificacion::Evento::Liquidada {
             fecha_operacion: fecha,
@@ -345,11 +365,42 @@ async fn aplicar_a_verificacion(
     v: &VerificacionClabe,
     evento: &verificacion::Evento,
 ) -> AppResult<Json<Value>> {
-    let t = verificacion::aplicar(&e.pool, &e.config.spei, v.id, evento).await?;
+    // Una repetición ya no cambia nada: el aviso va con el primer cambio, aunque el
+    // proveedor cuelgue antes de la respuesta.
+    let (estado, id, evento) = (e.clone(), v.id, evento.clone());
+    let t = avisos::hasta_el_final(async move {
+        let t = verificacion::aplicar(&estado.pool, &estado.config.spei, id, &evento).await?;
+        if t.cambio && t.verificacion.estado == "VERIFICADA" {
+            let cambio = Cambio::CuentaVinculada { terminacion: avisos::terminacion(&t.verificacion.clabe) };
+            avisos::cambio_de_cuenta(&estado, t.verificacion.cliente_id, cambio, None).await;
+        }
+        Ok(t)
+    })
+    .await?;
     if t.cambio && t.verificacion.motivo_falla.as_deref() == Some(verificacion::MOTIVO_RFC_CURP_INVALIDO) {
         inbound::cuarentena(&e.pool, "ESTADO", cuerpo, "CEP: rfcCurpBeneficiario con formato inválido").await?;
     }
     Ok(Json(json!({ "mensaje": "recibido", "estado": t.verificacion.estado, "cambio": t.cambio })))
+}
+
+/// Un CEP de otra operación no decide nada: 422 y la verificación sigue como
+/// estaba. A la bitácora van los campos que no cuadran, nunca sus valores.
+fn cotejar_cep(v: &VerificacionClabe, cep: &CepInformado<'_>) -> AppResult<()> {
+    let distintos = v.esperada_en_cep(spei::hoy_cdmx()).cotejar(cep);
+    if distintos.is_empty() {
+        return Ok(());
+    }
+    tracing::warn!(rastreo = %v.clave_rastreo, ?distintos, "CEP inconsistente con el centavo: no se aplica");
+    Err(AppError::negocio("CEP_INCONSISTENTE", "el CEP no corresponde al centavo de la verificación"))
+}
+
+/// El monto de una notificación, número o texto; `None`: no es un monto.
+fn monto_informado(valor: &Value) -> Option<Decimal> {
+    match valor {
+        Value::String(m) => m.trim().parse().ok(),
+        Value::Number(m) => m.to_string().parse().ok(),
+        _ => None,
+    }
 }
 
 /// El CEP del centavo de una verificación de CLABE: el titular de la cuenta
@@ -389,18 +440,15 @@ async fn webhook_cep(
     let v = verificacion::buscar_por_rastreo(&e.pool, &n.clave_rastreo)
         .await?
         .ok_or_else(|| AppError::no_encontrado("verificación de CLABE no encontrada"))?;
-    // Un CEP de otra cuenta o de otro monto no decide nada.
-    let cuenta_distinta = n.cuenta_beneficiario.as_deref().is_some_and(|c| c.trim() != v.clabe.trim());
-    let monto_distinto = match &n.monto {
-        None => false,
-        Some(Value::String(m)) => m.trim().parse::<Decimal>().ok() != Some(Decimal::new(1, 2)),
-        Some(Value::Number(m)) => m.to_string().parse::<Decimal>().ok() != Some(Decimal::new(1, 2)),
-        Some(_) => true,
-    };
-    if cuenta_distinta || monto_distinto {
-        tracing::warn!(rastreo = %v.clave_rastreo, cuenta_distinta, monto_distinto, "CEP inconsistente con el centavo: no se aplica");
-        return Err(AppError::negocio("CEP_INCONSISTENTE", "el CEP no corresponde a la cuenta o al monto del centavo"));
-    }
+    cotejar_cep(
+        &v,
+        &CepInformado {
+            clave_rastreo: Some(&n.clave_rastreo),
+            cuenta_beneficiario: n.cuenta_beneficiario.as_deref(),
+            monto: n.monto.as_ref().map(monto_informado),
+            fecha_operacion: n.fecha_operacion.as_ref().map(|_| fecha),
+        },
+    )?;
     let titular = TitularCep { nombre: n.nombre_beneficiario, rfc_curp: n.rfc_curp_beneficiario };
     let evento = verificacion::Evento::Liquidada { fecha_operacion: fecha, titular: Some(titular) };
     aplicar_a_verificacion(&e, &cuerpo, &v, &evento).await

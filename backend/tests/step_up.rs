@@ -55,8 +55,12 @@ impl Banco {
         token: Option<&str>,
         cuerpo: Option<Value>,
     ) -> (StatusCode, Value) {
-        let mut req =
-            Request::builder().method(metodo).uri(ruta).header("user-agent", MAC).header("x-forwarded-for", IP);
+        let mut req = Request::builder()
+            .method(metodo)
+            .uri(ruta)
+            .header("user-agent", MAC)
+            .header("x-forwarded-for", IP)
+            .extension(desde_proxy());
         if let Some(t) = token {
             req = req.header("authorization", format!("Bearer {t}"));
         }
@@ -471,6 +475,7 @@ fn toda_ruta_de_escritura_exige_step_up_o_dice_por_que_no() {
         ("/empresa/usuarios/{id}/rechazar", "renuncia a un rol"),
         ("/ifpe/oro/convertir", "el valor no sale de la bóveda"),
         ("/wealth/spei/disputes", "abre una aclaración"),
+        ("/wealth/spei/missing-deposits", "busca un depósito; no escribe nada"),
         ("/wealth/notifications/read", "marca avisos como leídos"),
         ("/wealth/impuestos/w8ben", "declaración fiscal; no mueve dinero"),
         ("/market/order", "el valor no sale de la bóveda"),
