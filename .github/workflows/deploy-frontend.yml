@@ -23,6 +23,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Without the relay's key this version of the site keeps private orders off, and the relay that is running may not
+      # speak its protocol yet. So a missing key leaves the published site as it is.
+      - name: Require the relay's public key
+        env:
+          PUBKEY: ${{ vars.AUTOMATOR_PUBKEY }}
+        run: |
+          if [ -z "$PUBKEY" ]; then
+            echo "::error title=Site not published::The repository variable AUTOMATOR_PUBKEY is empty. Set it to what 'automator pubkey' prints on the relay. The published site has not changed."
+            exit 1
+          fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -39,7 +50,7 @@ jobs:
           REQUIRE_ZK: "1"
           NEXT_PUBLIC_AUTOMATOR_URL: "https://d3eqtt7ix25roo.cloudfront.net"
           # The relay's public key (`automator pubkey`), a repository variable. Every order is sealed to it, so CloudFront
-          # carries what it cannot read; while the variable is empty the site keeps private orders off.
+          # carries what it cannot read.
           NEXT_PUBLIC_AUTOMATOR_PUBKEY: ${{ vars.AUTOMATOR_PUBKEY }}
           NEXT_PUBLIC_CHAIN_ID: "421614"
           NEXT_PUBLIC_CHAIN_NAME: "Arbitrum Sepolia"
