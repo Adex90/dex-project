@@ -5,9 +5,10 @@
 | `joinsplit/joinsplit.circom` | 12,596 | 9 | complete; 20 adversarial witness tests; real proofs verified on-chain |
 | `zkdeco_oracle/zkdeco_oracle.circom` | 7,164 | 5 | **skeleton** (see trust boundary); canonical single-object layout; 30 witness tests; real proof verified on-chain |
 | `batch_swap/` | N=2: 17,352 · N=4: 32,614 · N=8: 63,138 · N=16: 124,186 | 13 + 2N | complete; 81 adversarial witness tests; **real proof settled on-chain end-to-end**; 31 circuit mutations (see below) |
+| `poi/` | `poi`: 7,669 · `poi_path`: 32,229 | 4 · 5 | **prototype**, not deployed: proofs of innocence (`docs/POI_DESIGN.md`); 53 checks; 12 circuit mutations |
 
 `npm run scan` runs `scripts/scan-underconstrained.mjs`: an exact single-wire analysis of the compiled R1CS (every
-prover-controlled signal is checked for a second valid value with everything else fixed). All three circuits are
+prover-controlled signal is checked for a second valid value with everything else fixed). All of them are
 clean; the only alternatives are `IsZero` inverse hints at zero, which feed no other constraint.
 
 ## JoinSplit statement (one circuit for shield / transferZK / unshield, any `assetId`)
@@ -38,24 +39,32 @@ membership, remainder bounds, the floor, the oracle bound, each equation of the 
 to fail for each; the first run found two survivors (remainder bounds) which led to the *consistent-remainder* attack
 tests now in `test/batch.test.mjs`. It runs as many at a time as there are cores (`JOBS`).
 
+## Proofs of innocence (prototype)
+`poi/poi.circom` proves that a withdrawal spent a deposit from a list that anyone may publish, and nothing else;
+`poi/poi_path.circom` proves it for a note that has been through up to four transfers and settlements since. The pool takes
+no part. `poi/common.circom` explains why such a list holds more than commitments; the design is in `docs/POI_DESIGN.md`.
+
 ## Commands
 ```bash
 npm ci
 CIRCOM=/path/to/circom npm run compile          # needs circom >= 2.1.9; `node scripts/compile.mjs <name>` for one target
-npm test                                        # joinsplit, zkdeco and batch (N=4) witness suites
+npm test                                        # joinsplit, zkdeco, batch (N=4) and poi witness suites
+node scripts/headroom.mjs                       # constraints, domain and rows left of every compiled circuit
 npm run scan                                    # exact under-constraint scan of the compiled circuits
 CIRCOM=/path/to/circom scripts/mutate-batch.sh  # batch_swap mutation tests (about three minutes on 4 cores)
+CIRCOM=/path/to/circom node scripts/mutate-poi.mjs   # poi mutation tests (about a minute; not in CI)
+PLAYWRIGHT_MODULE=… node scripts/bench-browser.mjs   # proving times in headless Chromium (needs dev keys)
 PTAU_POWER=15 node scripts/setup-dev.mjs joinsplit zkdeco_oracle batch_swap_n4   # DEV ONLY keys
 node scripts/gen-fixtures.mjs                    # DarkPool's JoinSplit proofs + an oracle attestation (committed dev keys, or a fresh setup's)
 node scripts/gen-golden.mjs                      # golden vectors for the Go Automator
 AUTOMATOR_BIN=… node scripts/gen-batch-fixtures.mjs   # end-to-end batch: JS users + Go Automator + real proofs
 ```
 
-CI (`.github/workflows/ci.yml`, job `circuits`) runs all of it but the setup and the generators on every pull request
-and push to `main`. It uses circom 2.1.9 pinned by SHA-256 and compiles every target. It requires the witness generators
-committed beside the provers (`frontend/public/zk/`, `oracle/zk/`, `bots/automator/zk/`) to equal this source's compile
-output byte for byte, so a circuit change must come with new artifacts, keys, verifiers and fixtures. Then it runs the
-witness suites, the scan and the mutation tests. The scan exits 1 on any freedom it does not classify as benign, and
+CI (`.github/workflows/ci.yml`, job `circuits`) runs all of it but the setup, the generators, the poi mutations and the
+benchmark on every pull request and push to `main`. It uses circom 2.1.9 pinned by SHA-256 and compiles every target.
+It requires the witness generators committed beside the provers (`frontend/public/zk/`, `oracle/zk/`,
+`bots/automator/zk/`) to equal this source's compile output byte for byte, so a circuit change must come with new
+artifacts, keys, verifiers and fixtures. Then it runs the witness suites, the scan and the mutation tests. The scan exits 1 on any freedom it does not classify as benign, and
 the mutation script exits 1 if a mutation survives, no longer applies or does not compile.
 
 ## ⚠ Trusted setup

@@ -10,6 +10,7 @@ import * as snarkjs from "snarkjs";
 import { readFileSync } from "node:fs";
 import { init, Tree, makeNote, dummyNote, buildInput, stringify, rand, FIELD as P } from "../test/lib.mjs";
 import { intentNote, buildBatchInput } from "../test/batch.lib.mjs";
+import { MiniPool, recordsFromEvents, poiSet, historyTree, buildPoiInput } from "../test/poi.lib.mjs";
 
 const md = (a) => ((a % P) + P) % P;
 const inv = (a) => { let r = 1n, b = md(a), e = P - 2n; while (e > 0n) { if (e & 1n) r = (r * b) % P; b = (b * b) % P; e >>= 1n; } return r; };
@@ -87,6 +88,13 @@ let bad = 0;
     bodyCommitment: h(...[0, 1, 2, 3].map((j) => pack(body.slice(24 * j, 24 * j + 24)))), body, symbol: bytes("XAUUSD"), salt,
     offSymKey: BigInt(GOOD.indexOf('"symbol":"')), offPriceKey: BigInt(GOOD.indexOf('"price":')), offTsKey: BigInt(GOOD.indexOf('"ts":')), intLen: 4n, fracLen: 6n };
   const s = await scan("zkdeco_oracle", "build/zkdeco_oracle/zkdeco_oracle", inp); bad += s.real + s.unconstrained;
+}
+{ // Proofs of innocence: a deposit withdrawn, and the payout of an order (two steps taken, two idle)
+  const pool = new MiniPool(h), a = pool.deposit(100n), order = pool.order(pool.deposit(40n), { value: 30n });
+  pool.settle([order, pool.order(pool.deposit(7n))]);
+  const [direct, payout] = [pool.withdraw(a), pool.withdraw(order.payout)], records = recordsFromEvents(pool.events), set = poiSet(h, records, () => true);
+  const s = await scan("poi", "build/poi/poi", buildPoiInput({ set, withdrawal: direct, tag: 5n })); bad += s.real + s.unconstrained;
+  const s2 = await scan("poi_path (2 steps of 4)", "build/poi_path/poi_path", buildPoiInput({ set, history: historyTree(h, records), withdrawal: payout, tag: 5n })); bad += s2.real + s2.unconstrained;
 }
 console.log(`\nnon-benign single-wire freedoms or unconstrained wires: ${bad}`);
 // A gate (CI runs it): any such wire is a candidate soundness bug until it is explained and classified above.
