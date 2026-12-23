@@ -51,7 +51,8 @@ export function solidityKey(source) {
   return { alpha1: [c.alphax, c.alphay], beta2: g2("beta"), gamma2: g2("gamma"), delta2: g2("delta"), ic };
 }
 export const sameKey = (a, b) => JSON.stringify(a) === JSON.stringify(b) && a.ic.length > 2 && !JSON.stringify(a).includes("null");
-export const fromPublicPhase1 = (k) => String(k.alpha1) === String(PUBLIC_PHASE1.alpha1) && String(k.beta2) === String(PUBLIC_PHASE1.beta2);
+/** Whether a key was made from that phase 1: its alpha and beta stay in every key. */
+export const madeFrom = (k, phase1) => String([k.alpha1, k.beta2]) === String([phase1.alpha1, phase1.beta2]);
 export const hasContributions = (k) => String(k.gamma2) === String(G2) && String(k.delta2) !== String(G2);
 
 /** The contributions of a key, first to last, from what `snarkjs zkey verify` logs: [{ name, hash, beacon?, iterations? }]. */

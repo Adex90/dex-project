@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import * as snarkjs from "snarkjs";
-import { contributionsOf, fromPublicPhase1, hasContributions, hashFile, jsonKey, PUBLIC_PHASE1, readJson, readPhase1, sameKey, solidityKey } from "./ceremony.lib.mjs";
+import { contributionsOf, hasContributions, hashFile, jsonKey, madeFrom, PUBLIC_PHASE1, readJson, readPhase1, sameKey, solidityKey } from "./ceremony.lib.mjs";
 
 process.removeAllListeners("warning"); // snarkjs leaves files to the garbage collector, and node says so each time
 const run = promisify(execFile), root = resolve(dirname(fileURLToPath(import.meta.url)), "../.."); // strawberryswap/
@@ -31,7 +31,7 @@ function phase1(file, r, rehearsal = false) {
   r.ok(isPublic, `phase 1: its BLAKE2b hash is the public file's for 2^${p.power}`);
   r.ok(p.power >= 16, `phase 1: at least 2^16 (it has 2^${p.power})`);
   r.ok(p.prepared, "phase 1: prepared for phase 2");
-  r.ok(String([p.alpha1, p.beta2]) === String([PUBLIC_PHASE1.alpha1, PUBLIC_PHASE1.beta2]), "phase 1: its alpha and beta are the public ones");
+  r.ok(madeFrom(p, PUBLIC_PHASE1), "phase 1: its alpha and beta are the public ones");
   return p;
 }
 
@@ -50,10 +50,11 @@ async function transcript(circuit, ptau, r, found, { dir = `build/${circuit}`, c
   r.ok(found.valid, `${circuit}: zkey verify: this circuit, this phase 1, and an unbroken chain of contributions`);
   r.ok(people.length >= contributors && people.every((c) => !c.beacon) && new Set(people.map((c) => c.name)).size === people.length, `${circuit}: ${people.length} contributions by different names (at least ${contributors})`);
   r.ok(!!last?.beacon && last.beacon === said.beacon && last.iterations === said.beaconIterations && !!said.beaconSource, `${circuit}: closed by the beacon that was announced (${said.beaconSource})`);
-  const attested = readdirSync(join(dir, "ceremony")).filter((f) => /^step_\d{4}\.json$/.test(f)).sort().map((f) => readJson(join(dir, "ceremony", f)));
+  const attested = readdirSync(join(dir, "ceremony")).filter((f) => /^step_\d{4}\.json$/.test(f)).sort().map((f) => ({ ...readJson(join(dir, "ceremony", f)), zkey: join(dir, "ceremony", f.replace(".json", ".zkey")) }));
   r.ok(attested.length === people.length + 1 && people.every((c, i) => attested[i + 1].contributor === c.name && attested[i + 1].contributionHash === c.hash && attested[i + 1].previousSha256 === attested[i].sha256),
     `${circuit}: every contributor's attestation names the contribution in the key, and the file before it`);
-  r.ok(said.r1csSha256 === hashFile(file(".r1cs")) && said.phase1Blake2b === hashFile(ptau, "blake2b512") && said.zkeySha256 === hashFile(file(".prod.zkey")), `${circuit}: the attestation's hashes are the files'`);
+  r.ok(said.r1csSha256 === hashFile(file(".r1cs")) && said.phase1Blake2b === hashFile(ptau, "blake2b512") && said.zkeySha256 === hashFile(file(".prod.zkey")) && attested.every((a) => !existsSync(a.zkey) || hashFile(a.zkey) === a.sha256),
+    `${circuit}: the attestations' hashes are the files'`);
   await keys(circuit, { zkey: file(".prod.zkey"), vkey: file(".prod.vkey.json"), solidity: file(".ProdVerifier.sol") }, r, phase);
 }
 
@@ -61,13 +62,14 @@ async function transcript(circuit, ptau, r, found, { dir = `build/${circuit}`, c
 async function keys(circuit, { zkey, vkey, solidity }, r, phase = PUBLIC_PHASE1) {
   const missing = [zkey, vkey, solidity].filter((f) => !existsSync(f)).map((f) => f.replace(`${root}/`, ""));
   if (missing.length) { r.ok(false, `${circuit}: missing ${missing.join(", ")}`); return; }
-  const own = await snarkjs.zKey.exportVerificationKey(zkey), k = jsonKey(own), source = readFileSync(solidity, "utf8");
+  const own = await snarkjs.zKey.exportVerificationKey(zkey), k = jsonKey(own), source = readFileSync(solidity, "utf8"), chain = solidityKey(source), which = phase === PUBLIC_PHASE1 ? "public" : "rehearsal's";
   r.ok(readFileSync(vkey, "utf8") === JSON.stringify(own, null, 1), `${circuit}: the JSON key is, byte for byte, what the proving key exports`);
   const name = source.match(/contract (\w+) \{/)?.[1], fresh = (await snarkjs.zKey.exportSolidityVerifier(zkey, template)).replace("contract Groth16Verifier {", `contract ${name} {`);
   r.ok(source.trim() === fresh.trim(), `${circuit}: so is the Solidity verifier (but for its name, ${name})`);
-  r.ok(sameKey(solidityKey(source), k), `${circuit}: the Solidity verifier and the JSON key hold the same ${k.ic.length / 2 + 4} points, for ${k.ic.length / 2 - 1} public inputs`);
+  r.ok(sameKey(chain, k), `${circuit}: the Solidity verifier and the JSON key hold the same ${k.ic.length / 2 + 4} points, for ${k.ic.length / 2 - 1} public inputs`);
   r.ok(hasContributions(k), `${circuit}: somebody contributed (delta is not the generator, which would let anyone forge proofs)`);
-  r.ok(String([k.alpha1, k.beta2]) === String([phase.alpha1, phase.beta2]), `${circuit}: made from the ${phase === PUBLIC_PHASE1 ? "public" : "rehearsal's"} phase 1`);
+  r.ok(madeFrom(k, phase), `${circuit}: the proving key was made from the ${which} phase 1`);
+  r.ok(madeFrom(chain, phase), `${circuit}: the Solidity verifier was made from the ${which} phase 1`);
 }
 
 /** What would be shipped today: contracts, wallet, relay and oracle, all from the same ceremony. `at` is strawberryswap/. */

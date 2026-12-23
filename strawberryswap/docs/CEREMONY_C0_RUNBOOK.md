@@ -203,12 +203,12 @@ refused:
 | A phase 1 that is not the public one | Its hash |
 | A wallet still on development keys | `devKeys` |
 
-**On 23 December 2026:** the five circuits, with three contributions and a beacon each. All 67 checks held, and the ten
-forgeries among them were refused. It took 349 seconds on four cores, and 82 with `poi` alone.
+**On 23 December 2026:** the five circuits, with three contributions and a beacon each. All 73 checks held, and the ten
+forgeries among them were refused. It took 371 seconds on four cores, and 82 with `poi` alone.
 
 ## 9. Where things stand today
 
-`node scripts/ceremony-check.mjs release` fails, as it should:
+`node scripts/ceremony-check.mjs release` fails, as it should: 10 checks out of 15.
 
 * **The two verifiers in `contracts/src/verifiers/` must not be deployed.** `JoinSplitGroth16Verifier.sol` and
   `ZkDecoOracleGroth16Verifier.sol` came in as mainnet verifiers ([#52](https://github.com/Adex90/dex-project/pull/52)), and
