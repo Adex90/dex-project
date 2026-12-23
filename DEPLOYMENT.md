@@ -3099,17 +3099,8 @@ These belong to a separate product in a separate repository. They are not residu
   invalid one stops the service at startup.
 - **The clarification reminders:** `ACLARACIONES_RECORDATORIO_INTERVALO_SEG`, in seconds
   (21600 by default; 0 turns them off), explained in §10.7.
-- **Setting either of those two.** On AWS, in `app_environment`. On a single host
-  `docker-compose.yml` does not pass them, so **a line in `deploy/compose.env` has no
-  effect**. Put them in a `docker-compose.override.yml` next to `docker-compose.yml`,
-  which Compose reads by itself unless a command names its files with `-f`, and check
-  the result with `docker compose --env-file deploy/compose.env config`:
-  ```yaml
-  services:
-    backend:
-      environment:
-        ACLARACIONES_RECORDATORIO_INTERVALO_SEG: "0"
-  ```
+- **Setting either of those two:** `app_environment` on AWS, `deploy/compose.env` on a
+  single host.
 - **Linking bank accounts (migration `0034`):** `SPEI_VERIFICACION_CLABE`,
   `SPEI_VERIFICACION_NOMBRE`, `SPEI_VERIFICACION_RFC` and
   `SPEI_VERIFICACION_ESPERA_HORAS`, explained in §6.2 (`app_environment` on AWS,
