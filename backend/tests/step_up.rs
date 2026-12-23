@@ -416,3 +416,100 @@ async fn una_ventana_vencida_ya_no_vale(pool: PgPool) {
     let (s, v) = b.llamar("POST", "/api/v1/wealth/withdraw", Some(&token), Some(retiro)).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
 }
+
+/// Con el segundo factor activo, ninguna acción sensible acepta la contraseña
+/// en su lugar, y sin el código no hay ventana (riesgo 35).
+#[sqlx::test(migrations = "../migrations")]
+async fn con_segundo_factor_la_contrasena_no_autoriza_nada_sensible(pool: PgPool) {
+    let b = banco(&pool).await;
+    let ana = cliente(&pool, &b.cfg, "Ana").await.cliente.id;
+    let secreto = activar_mfa(&b.estado, ana).await;
+    let token = b.sesion(ana, true).await;
+    let id = Uuid::new_v4();
+    let rutas = [
+        "/api/v1/auth/passkeys/register/start".to_owned(),
+        format!("/api/v1/auth/passkeys/{id}/revoke"),
+        "/api/v1/auth/recovery-codes/generate".into(),
+        format!("/api/v1/wealth/linked-accounts/{id}/retire"),
+        format!("/api/v1/empresa/usuarios/{id}/revocar"),
+    ];
+    let rechazadas = async |cuando: &str| {
+        for ruta in &rutas {
+            let (s, v) = b.llamar("POST", ruta, Some(&token), None).await;
+            assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO"), "{cuando}, {ruta}: {v}");
+        }
+    };
+    rechazadas("sin ventana").await;
+    assert_eq!(b.estado_step_up(&token).await["metodos"], json!(["TOTP"]));
+    let (s, v) = b.verificar(&token, json!({ "password": PASSWORD_CLIENTE })).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "CODIGO_MFA_REQUERIDO"), "{v}");
+    rechazadas("con la contraseña").await;
+
+    let (s, v) = b.verificar(&token, json!({ "codigo": codigo_totp(&secreto, paso_totp_actual() + 1) })).await;
+    assert_eq!((s, v["metodo"].as_str()), (StatusCode::OK, Some("TOTP")), "{v}");
+    let (s, v) = b.llamar("POST", &rutas[2], Some(&token), None).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+/// La auditoría de rutas: toda ruta que un cliente puede escribir exige la
+/// verificación reforzada o está aquí, con su razón. Una ruta nueva sin
+/// clasificar hace fallar la prueba. (Las de `/auth/*` la piden en `src/auth/`:
+/// `tests/llaves.rs` y `tests/mfa.rs`.)
+#[test]
+fn toda_ruta_de_escritura_exige_step_up_o_dice_por_que_no() {
+    const SIN_STEP_UP: &[(&str, &str)] = &[
+        ("/ifpe/depositos/simulados", "entra dinero simulado (MODO_DEMO)"),
+        ("/spei/webhook/inbound", "webhook firmado, sin sesión"),
+        ("/spei/webhook/estado", "webhook firmado, sin sesión"),
+        ("/spei/webhook/cep", "webhook firmado, sin sesión"),
+        ("/kyc/webhook", "webhook firmado, sin sesión"),
+        ("/kyc/perfil", "datos que el KYC verifica después"),
+        ("/kyc/empresa", "datos que cumplimiento verifica después"),
+        ("/kyc/verificar", "envía la identificación a verificar"),
+        ("/kyc/investor-profile", "cuestionario; no mueve dinero"),
+        ("/empresa/usuarios/{id}/aceptar", "la persona acepta un rol que un administrador le dio con step-up"),
+        ("/empresa/usuarios/{id}/rechazar", "renuncia a un rol"),
+        ("/ifpe/oro/convertir", "el valor no sale de la bóveda"),
+        ("/wealth/spei/disputes", "abre una aclaración"),
+        ("/wealth/notifications/read", "marca avisos como leídos"),
+        ("/wealth/impuestos/w8ben", "declaración fiscal; no mueve dinero"),
+        ("/market/order", "el valor no sale de la bóveda"),
+        ("/market/orders/{id}/cancel", "cancela una orden propia"),
+        ("/market/savings-plans/{id}/pause", "pausa un plan propio"),
+        ("/market/savings-plans/{id}/resume", "reanuda un plan; el valor no sale de la bóveda"),
+        ("/market/savings-plans/{id}/cancel", "cancela un plan propio"),
+        ("/market/watchlist/{ticker}/toggle", "lista de seguimiento"),
+        ("/market/alerts", "alerta de precio"),
+        ("/market/alerts/{id}/cancel", "cancela una alerta"),
+        ("/wealth/fx/convert", "el valor no sale de la bóveda"),
+        ("/sofom/mutuos", "inversión propia; se liquida en la bóveda"),
+        ("/sofom/mutuos/{id}/liquidar", "se liquida en la bóveda"),
+    ];
+    let mut faltan = Vec::new();
+    let mut exigen = 0;
+    for archivo in
+        ["ifpe", "spei", "kyc", "empresa", "legal", "oro", "patrimonio", "mercado", "divisas", "sofom", "boveda"]
+    {
+        let ruta = format!("{}/src/routes/{archivo}.rs", env!("CARGO_MANIFEST_DIR"));
+        let fuente = std::fs::read_to_string(&ruta).unwrap();
+        for trozo in fuente.split(".route(").skip(1) {
+            let ruta = trozo.split('"').nth(1).unwrap();
+            let Some((_, resto)) = trozo.lines().take(3).find_map(|l| l.split_once("post(")) else { continue };
+            let manejador = resto.split(')').next().unwrap();
+            let cuerpo = fuente
+                .split_once(&format!("async fn {manejador}("))
+                .and_then(|(_, r)| r.split_once("\n}\n"))
+                .unwrap_or_else(|| panic!("{archivo}: no encuentro {manejador}"))
+                .0;
+            let exenta = SIN_STEP_UP.iter().any(|(r, _)| *r == ruta);
+            match (cuerpo.contains("exigir_step_up()?"), exenta) {
+                (true, false) => exigen += 1,
+                (false, true) => {}
+                (true, true) => faltan.push(format!("{ruta} la exige: quítala de la lista")),
+                (false, false) => faltan.push(format!("{ruta} no la exige ni dice por qué")),
+            }
+        }
+    }
+    assert!(faltan.is_empty(), "{faltan:#?}");
+    assert_eq!(exigen, 14, "las rutas de docs/SYSTEM_SPEC.md §5.1");
+}

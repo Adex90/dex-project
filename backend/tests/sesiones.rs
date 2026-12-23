@@ -620,7 +620,10 @@ async fn con_segundo_factor_el_cambio_pide_el_codigo(pool: PgPool) {
     let t0 = b.entrar(MAC, "ana@example.mx").await;
 
     // Activar el segundo factor desde la sesión: todas se cierran y abre una nueva que lo verificó.
-    let (s, conf) = b.llamar(MAC, "POST", "/api/v1/auth/mfa/setup", Some(&t0), None).await;
+    let (s, v) = b.llamar(MAC, "POST", "/api/v1/auth/step-up", Some(&t0), Some(json!({ "password": PASSWORD }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let prueba = prueba_de_correo(&b.app, &t0).await;
+    let (s, conf) = b.llamar(MAC, "POST", "/api/v1/auth/mfa/setup", Some(&t0), Some(prueba)).await;
     assert_eq!(s, StatusCode::OK, "{conf}");
     totp.guardar("ana@example.mx", secreto_base32(conf["secreto"].as_str().unwrap()));
     let cuerpo = json!({ "codigo": totp.codigo("ana@example.mx").await });

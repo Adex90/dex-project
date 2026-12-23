@@ -76,6 +76,12 @@ pub struct Factores {
 }
 
 impl Factores {
+    /// ¿Tiene una llave de acceso o el TOTP? Sin ninguno, inscribir el primero
+    /// pide un código enviado a su correo ([`super::primer_factor`]).
+    pub fn alguno_fuerte(self) -> bool {
+        self.passkeys || self.totp
+    }
+
     /// Los métodos que acepta la verificación reforzada, el preferido primero
     /// (nunca vacío).
     pub fn metodos(self) -> Vec<Metodo> {

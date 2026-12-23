@@ -11,7 +11,11 @@
 //! - **Desafío MFA** ([`Desafio::Mfa`]): la contraseña fue correcta y falta el
 //!   código TOTP. Solo lo acepta `POST /auth/verify-mfa`. 5 minutos.
 //! - **Inscripción** ([`Desafio::Inscripcion`]): personal interno sin segundo
-//!   factor todavía. Solo lo aceptan `/auth/mfa/setup` y `/auth/mfa/enable`. 15 minutos.
+//!   factor todavía. Solo lo aceptan `/auth/mfa/email-code`, `/auth/mfa/setup` y
+//!   `/auth/mfa/enable`. 15 minutos.
+//!
+//! Aparte, [`ClavesJwt::emitir_codigo_correo`] firma lo que ata un código enviado
+//! al correo a quien inscribe su primer factor. 10 minutos.
 
 use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, Mac};
@@ -30,6 +34,12 @@ pub const AUD_INSCRIPCION: &str = "synthetic-capital/mfa-inscripcion";
 /// Etiqueta de derivación de la clave de los desafíos (HMAC-SHA256 con `JWT_SECRET`).
 const DERIVACION_DESAFIOS: &[u8] = b"synthetic-capital/jwt/desafios/v1";
 
+/// El token que ata un código enviado por correo a quien inscribe su primer
+/// factor ([`super::primer_factor`]).
+const AUD_CORREO: &str = "synthetic-capital/codigo-correo";
+/// Clave del HMAC de esos códigos: distinta de las que firman tokens.
+const DERIVACION_CORREO: &[u8] = b"synthetic-capital/codigo-correo/v1";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
     pub sub: Uuid,
@@ -46,6 +56,28 @@ pub struct Claims {
     /// validación contra la base de datos lo rechaza por no tener sesión.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sid: Option<Uuid>,
+}
+
+/// Para quién es un código enviado por correo.
+#[derive(Debug, Clone, Copy)]
+pub struct DestinoCodigo<'a> {
+    pub cliente_id: Uuid,
+    /// La sesión que lo pidió; el personal sin segundo factor todavía no tiene.
+    pub sesion_id: Option<Uuid>,
+    pub email: &'a str,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ClaimsCorreo {
+    sub: Uuid,
+    iss: String,
+    aud: String,
+    iat: i64,
+    exp: i64,
+    jti: Uuid,
+    /// HMAC-SHA256 (hex) del código y su destino: quien tiene el token no lo
+    /// puede adivinar sin la clave del servidor.
+    mac: String,
 }
 
 /// Token parcial: la persona está a medio autenticar.
@@ -87,6 +119,8 @@ impl Par {
 pub struct ClavesJwt {
     acceso: Par,
     desafios: Par,
+    /// Clave del HMAC de los códigos enviados por correo.
+    correo: Hmac<Sha256>,
     ttl: Duration,
     ttl_personal: Duration,
 }
@@ -102,16 +136,52 @@ fn validacion(audiencia: &str) -> Validation {
 
 impl ClavesJwt {
     pub fn nuevas(secreto: &str, ttl_minutos: i64, ttl_personal_minutos: i64) -> Self {
-        let mut mac =
-            Hmac::<Sha256>::new_from_slice(secreto.as_bytes()).expect("HMAC acepta claves de cualquier largo");
-        mac.update(DERIVACION_DESAFIOS);
-        let derivada = mac.finalize().into_bytes();
+        let con_clave =
+            |clave: &[u8]| Hmac::<Sha256>::new_from_slice(clave).expect("HMAC acepta claves de cualquier largo");
+        let derivar = |etiqueta: &[u8]| con_clave(secreto.as_bytes()).chain_update(etiqueta).finalize().into_bytes();
         Self {
             acceso: Par::de(secreto.as_bytes()),
-            desafios: Par::de(&derivada),
+            desafios: Par::de(&derivar(DERIVACION_DESAFIOS)),
+            correo: con_clave(&derivar(DERIVACION_CORREO)),
             ttl: Duration::minutes(ttl_minutos),
             ttl_personal: Duration::minutes(ttl_minutos.min(ttl_personal_minutos)),
         }
+    }
+
+    fn mac_de_codigo(&self, d: &DestinoCodigo<'_>, jti: Uuid, codigo: &str) -> Hmac<Sha256> {
+        let sesion = d.sesion_id.map(|s| s.to_string()).unwrap_or_default();
+        self.correo.clone().chain_update(format!("{}|{sesion}|{jti}|{codigo}|{}", d.cliente_id, d.email))
+    }
+
+    /// Token que ata `codigo`, enviado por correo, a su destino.
+    pub fn emitir_codigo_correo(
+        &self,
+        d: &DestinoCodigo<'_>,
+        codigo: &str,
+    ) -> Result<(String, DateTime<Utc>), AppError> {
+        let ahora = Utc::now();
+        let expira = ahora + Duration::minutes(super::primer_factor::MINUTOS_VIGENCIA);
+        let jti = Uuid::new_v4();
+        let claims = ClaimsCorreo {
+            sub: d.cliente_id,
+            iss: EMISOR.into(),
+            aud: AUD_CORREO.into(),
+            iat: ahora.timestamp(),
+            exp: expira.timestamp(),
+            jti,
+            mac: hex::encode(self.mac_de_codigo(d, jti, codigo).finalize().into_bytes()),
+        };
+        let token = encode(&Header::new(Algorithm::HS256), &claims, &self.desafios.codificar)
+            .map_err(|e| AppError::Interno(e.into()))?;
+        Ok((token, expira))
+    }
+
+    /// ¿El código es el que se envió a este destino? Devuelve cuándo (`iat`).
+    pub fn validar_codigo_correo(&self, token: &str, d: &DestinoCodigo<'_>, codigo: &str) -> Option<i64> {
+        let claims = decode::<ClaimsCorreo>(token, &self.desafios.decodificar, &validacion(AUD_CORREO)).ok()?.claims;
+        let mac = hex::decode(&claims.mac).ok()?;
+        self.mac_de_codigo(d, claims.jti, codigo).verify_slice(&mac).ok()?;
+        (claims.sub == d.cliente_id).then_some(claims.iat)
     }
 
     /// Vida de una sesión de acceso: el personal interno, la más corta.

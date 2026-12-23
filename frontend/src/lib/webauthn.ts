@@ -226,10 +226,10 @@ export function assertionToJSON(credential: CredentialLike): AssertionJSON {
 // The browser's own errors, in words
 // ---------------------------------------------------------------------------
 
-/** The person closed the prompt, or it timed out: nothing to report as a failure. */
+/** The person closed the prompt, it timed out, or it wants another tap: nothing to report as a failure. */
 export function isPasskeyCancelled(error: unknown): boolean {
   const name = isRecord(error) || error instanceof Error ? (error as { name?: unknown }).name : undefined;
-  return name === "NotAllowedError" || name === "AbortError";
+  return name === "NotAllowedError" || name === "AbortError" || name === "PasskeyTapNeeded";
 }
 
 /**
@@ -244,6 +244,11 @@ export function passkeyErrorMessage(error: unknown): string | null {
       return "The passkey request was cancelled or timed out. Nothing changed.";
     case "InvalidStateError":
       return "This device already has a passkey for your account.";
+    case "PasskeyTapNeeded":
+    case "PasskeyPromptOpen":
+      return (error as Error).message;
+    case "OperationError":
+      return "Your device is already asking for a passkey. Finish or cancel that request first.";
     case "SecurityError":
       return "Passkeys are not available at this address. Open Synthetic Capital from its usual address and try again.";
     case "NotSupportedError":

@@ -281,7 +281,7 @@ async fn el_simulado_guarda_el_enlace_sin_escribirlo(pool: PgPool) {
     let token = correo.enlace.split_once("#token=").unwrap().1.to_owned();
     assert_eq!(token.len(), 43);
     assert!(correo.texto.contains(&correo.enlace) && correo.html.contains(&correo.enlace));
-    assert!(bitacora.texto().contains("SIMULADO: correo de restablecimiento"));
+    assert!(bitacora.texto().contains("SIMULADO: correo en el buzón en memoria"));
     bitacora.sin(&[&token]);
     assert_eq!(restablecer(&app, &token).await.0, StatusCode::OK);
     bitacora.sin(&[&token]);

@@ -1024,7 +1024,8 @@ pub async fn iniciar_sesion(
         Some("OK") => v,
         Some("MFA_ENROLLMENT_REQUIRED") => {
             let t = v["token_inscripcion"].as_str().unwrap();
-            let (s, conf) = llamar_json(app, "POST", "/api/v1/auth/mfa/setup", Some(t), None).await;
+            let prueba = prueba_de_correo(app, t).await;
+            let (s, conf) = llamar_json(app, "POST", "/api/v1/auth/mfa/setup", Some(t), Some(prueba)).await;
             assert_eq!(s, StatusCode::OK, "setup {email}: {conf}");
             totp.guardar(email, secreto_base32(conf["secreto"].as_str().unwrap()));
             let codigo = totp.codigo(email).await;
@@ -1059,11 +1060,34 @@ pub async fn iniciar_sesion(
     sesion
 }
 
+/// El código que pide el primer factor, como lo daría el correo: lo envía el
+/// buzón simulado (MODO_DEMO), que lo devuelve. `token`: el de inscripción, o el
+/// de una sesión con su ventana abierta.
+pub async fn prueba_de_correo(app: &axum::Router, token: &str) -> serde_json::Value {
+    let (s, v) = llamar_json(app, "POST", "/api/v1/auth/mfa/email-code", Some(token), None).await;
+    assert_eq!((s, v["required"].as_bool()), (axum::http::StatusCode::OK, Some(true)), "{v}");
+    serde_json::json!({ "email_token": v["email_token"], "email_code": v["demo_code"] })
+}
+
 /// Segundo factor activo por el flujo real (secreto cifrado y primer código),
 /// sin HTTP: para pruebas que emiten sus tokens directamente. Devuelve el secreto.
 pub async fn activar_mfa(estado: &synthetic_capital::AppState, cliente_id: Uuid) -> Vec<u8> {
-    use synthetic_capital::auth::{mfa, sesiones::Origen};
-    let conf = mfa::configurar(estado, cliente_id, &Origen::desconocido()).await.unwrap();
+    use synthetic_capital::auth::{
+        mfa,
+        primer_factor::{self, PruebaCorreo},
+        sesiones::Origen,
+        IdentidadMfa,
+    };
+    // El código llega por el buzón simulado, también con MODO_DEMO apagado.
+    let estado =
+        &synthetic_capital::AppState { correo: synthetic_capital::auth::correo::Correo::simulado(), ..estado.clone() };
+    // Con el token de inscripción, sin sesión.
+    let id = IdentidadMfa { cliente_id, rol: RolUsuario::Operador, sesion: None };
+    let enviado = primer_factor::enviar_codigo(estado, &id).await.unwrap();
+    let prueba = enviado
+        .email_token
+        .map(|email_token| PruebaCorreo { email_token, email_code: enviado.demo_code.expect("el buzón simulado") });
+    let conf = mfa::configurar(estado, &id, prueba.as_ref(), &Origen::desconocido()).await.unwrap();
     let secreto = secreto_base32(&conf.secreto);
     mfa::activar(estado, cliente_id, &codigo_totp(&secreto, paso_totp_actual()), &Origen::desconocido()).await.unwrap();
     secreto

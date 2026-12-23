@@ -6,8 +6,17 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { stopActingFor } from "@/lib/acting-for";
 import { api } from "@/lib/api/endpoints";
 import type { ConfiguracionMfa, RegistroInput, RegistroRespuesta, ResultadoLogin, Rol, Sesion } from "@/lib/api/types";
+import type { EmailProof } from "@/lib/first-factor";
+import { CeremonyStore, promptPasskey } from "@/lib/passkey-prompt";
 import { isSessionUsable } from "@/lib/session";
 import { assertionToJSON, parseCeremony, parseRequestOptions, type CredentialLike } from "@/lib/webauthn";
+
+/** The options for signing in with a passkey, ready before the tap when the page warms them. */
+export const passkeySignIn = new CeremonyStore(async () => {
+  const ceremony = parseCeremony(await api.passkeySignInStart(), parseRequestOptions);
+  if (!ceremony) throw new Error("Passkey sign-in could not start. Please try again.");
+  return ceremony;
+});
 
 /**
  * A sign-in that still needs its second step: the authenticator code
@@ -49,11 +58,14 @@ interface AuthState {
   /**
    * Signs in with a passkey (migration 0027): no email or password, the
    * device offers the passkeys it holds for this site. Rejects with the
-   * browser's error when the person cancels.
+   * browser's error when the person cancels. Call it straight from the tap:
+   * with `passkeySignIn` warm, the prompt opens before anything is awaited.
    */
   loginWithPasskey: () => Promise<Sesion>;
+  /** Emails the code a first factor needs; validate with `parseEmailCodeSent`. */
+  sendEmailCode: () => Promise<unknown>;
   /** Generates the secret for the authenticator app (with the enrollment token, or the session). */
-  setupMfa: () => Promise<ConfiguracionMfa>;
+  setupMfa: (proof?: EmailProof) => Promise<ConfiguracionMfa>;
   /** Confirms the first code: two-step verification is on and the session starts. */
   enableMfa: (code: string) => Promise<Sesion>;
   clearPending: () => void;
@@ -139,13 +151,12 @@ export const useAuthStore = create<AuthState>()(
         },
 
         loginWithPasskey: async () => {
-          const ceremony = parseCeremony(await api.passkeySignInStart(), parseRequestOptions);
-          if (!ceremony) throw new Error("Passkey sign-in could not start. Please try again.");
-          const credential = await navigator.credentials.get({ publicKey: ceremony.options });
-          if (!credential) throw new Error("No passkey was chosen. Nothing changed.");
+          const { ceremonyId, answer } = await promptPasskey(passkeySignIn, (publicKey, signal) =>
+            navigator.credentials.get({ publicKey, signal }),
+          );
           const result = await api.passkeySignInFinish(
-            ceremony.ceremonyId,
-            assertionToJSON(credential as unknown as CredentialLike),
+            ceremonyId,
+            assertionToJSON(answer as unknown as CredentialLike),
           );
           const session = sessionOf(result);
           // A passkey sign-in names no email: the profile does.
@@ -159,7 +170,8 @@ export const useAuthStore = create<AuthState>()(
           return session;
         },
 
-        setupMfa: () => api.mfaSetup(enrolling()),
+        sendEmailCode: () => api.sendEmailCode(enrolling()),
+        setupMfa: (proof) => api.mfaSetup(enrolling(), proof),
 
         enableMfa: async (code) => {
           const email = get().pending?.email ?? get().email ?? "";

@@ -8,6 +8,7 @@ import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { normalizeTotpInput } from "@/lib/mfa";
 import { formatRecoveryInput } from "@/lib/recovery-codes";
+import { CeremonyStore, closePasskeyPrompt, promptPasskey } from "@/lib/passkey-prompt";
 import {
   DEFAULT_WINDOW_SECONDS,
   LOCK_MINUTES,
@@ -108,6 +109,18 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
     callbacks.current = { onVerified, onSessionEnded };
   });
 
+  // The passkey's options, fetched as soon as the check offers it: Safari opens
+  // the prompt only straight from the tap.
+  const [ceremonies] = useState(
+    () =>
+      new CeremonyStore(async () => {
+        const ceremony = parseCeremony(await api.stepUpPasskeyStart(token), parseRequestOptions);
+        if (!ceremony) throw new Error(PASSKEY_UNAVAILABLE);
+        return ceremony;
+      }),
+  );
+  useEffect(() => closePasskeyPrompt, []);
+
   // A modal from the first frame, above whatever opened it.
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -148,6 +161,10 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
 
   const method: StepUpMethod | null = chosen ?? status?.method ?? null;
   const typed = method === "totp" || method === "password" || method === "recovery";
+
+  useEffect(() => {
+    if (method === "passkey") ceremonies.warm();
+  }, [method, ceremonies]);
 
   // The field takes the focus when it appears, and again after a refused try.
   useEffect(() => {
@@ -208,24 +225,19 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
     if (busy || feedback?.locked) return;
     setBusy(true);
     setFeedback(null);
-    let ceremony;
-    try {
-      ceremony = parseCeremony(await api.stepUpPasskeyStart(token), parseRequestOptions);
-    } catch (error) {
-      refused(error);
-      return;
-    }
-    if (!ceremony) {
-      setFeedback({ message: PASSKEY_UNAVAILABLE, remainingAttempts: null, locked: false, sessionEnded: false });
-      setBusy(false);
-      return;
-    }
+    let ceremonyId;
     let assertion;
     try {
-      const signed = await navigator.credentials.get({ publicKey: ceremony.options });
-      if (!signed) throw new DOMException("No passkey was chosen.", "NotAllowedError");
-      assertion = assertionToJSON(signed as unknown as CredentialLike);
+      const signed = await promptPasskey(ceremonies, (publicKey, signal) =>
+        navigator.credentials.get({ publicKey, signal }),
+      );
+      ceremonyId = signed.ceremonyId;
+      assertion = assertionToJSON(signed.answer as unknown as CredentialLike);
     } catch (error) {
+      if (error instanceof ApiError) {
+        refused(error);
+        return;
+      }
       setFeedback({
         message: passkeyErrorMessage(error) ?? PASSKEY_UNAVAILABLE,
         remainingAttempts: null,
@@ -236,7 +248,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
       return;
     }
     try {
-      await api.stepUp(token, { method: "passkey", ceremonyId: ceremony.ceremonyId, credential: assertion });
+      await api.stepUp(token, { method: "passkey", ceremonyId, credential: assertion });
       onVerified();
     } catch (error) {
       refused(error);

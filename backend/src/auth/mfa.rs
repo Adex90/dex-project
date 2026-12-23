@@ -4,7 +4,10 @@
 //! - **Obligatorio** para el personal interno (operador, auditor, cumplimiento,
 //!   ver [`exige_mfa`]): sin una sesión que lo haya verificado no hay token de
 //!   acceso, y el extractor de [`super::Usuario`] y la consola PLD lo repiten.
-//! - **Inscripción**: `configurar` genera un secreto de 160 bits, lo guarda
+//! - **Inscripción**: la contraseña sola no alcanza. Un cliente la pide desde una
+//!   sesión con su verificación reforzada abierta, y quien no tiene otro factor
+//!   (el personal, siempre) confirma además un código enviado a su correo
+//!   ([`super::primer_factor`]). `configurar` genera un secreto de 160 bits, lo guarda
 //!   cifrado (AES-256-GCM, AAD = cliente; la base de datos solo ve el sobre) y
 //!   devuelve la URL `otpauth://` con su QR; `activar` verifica el primer código
 //!   y activa el factor. Con el factor activo, la aplicación ya no puede
@@ -33,9 +36,10 @@ use zeroize::Zeroizing;
 
 use super::{
     jwt::Desafio,
+    primer_factor::{self, PruebaCorreo},
     recuperacion,
     sesiones::{self, Evento, Origen},
-    ResultadoLogin, SQL_REGISTRAR_FALLO,
+    step_up, IdentidadMfa, ResultadoLogin, SQL_REGISTRAR_FALLO,
 };
 use crate::{
     db::{self, Rol, Tx},
@@ -45,6 +49,8 @@ use crate::{
 };
 
 /// Emisor que muestran las apps autenticadoras.
+/// Lo que dura un secreto generado y sin activar (como el token de inscripción).
+const MINUTOS_SECRETO_PENDIENTE: i32 = 15;
 pub const EMISOR_TOTP: &str = "Synthetic Capital";
 pub const PASO_SEG: u64 = 30;
 pub const DIGITOS: usize = 6;
@@ -153,7 +159,25 @@ pub(crate) fn ahora_seg() -> u64 {
 }
 
 /// Genera (o reemplaza, mientras no esté activo) el secreto TOTP de la persona.
-pub async fn configurar(estado: &AppState, cliente_id: Uuid, origen: &Origen) -> AppResult<ConfiguracionMfa> {
+/// Quien lo recibe es quien podrá activarlo: aquí se comprueba quién es.
+pub async fn configurar(
+    estado: &AppState,
+    id: &IdentidadMfa,
+    prueba: Option<&PruebaCorreo>,
+    origen: &Origen,
+) -> AppResult<ConfiguracionMfa> {
+    let cliente_id = id.cliente_id;
+    let mut tx = db::begin_lectura(&estado.pool, Rol::Auth).await?;
+    let factores = step_up::factores(&mut tx, cliente_id, id.rol).await?;
+    tx.commit().await?;
+    if factores.totp {
+        return Err(mfa_ya_activo());
+    }
+    if let Some(u) = &id.sesion {
+        u.exigir_step_up()?;
+    }
+    primer_factor::exigir(estado, cliente_id, id.rol, id.sesion_id(), prueba).await?;
+
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
     let fila: Option<(String, bool)> = sqlx::query_as(
         "SELECT c.email, cr.mfa_enabled FROM kyc.credenciales cr JOIN kyc.clientes c ON c.id = cr.cliente_id \
@@ -207,6 +231,20 @@ struct FilaMfa {
 /// nueva con el factor verificado, en la misma transacción.
 pub async fn activar(estado: &AppState, cliente_id: Uuid, codigo: &str, origen: &Origen) -> AppResult<ResultadoLogin> {
     let codigo = normalizar_codigo(codigo)?;
+    // Un secreto pendiente vence: uno olvidado, o generado antes de que hacerlo
+    // pidiera más que la contraseña, no se activa. Cada uno se generó junto a su
+    // evento, en la bitácora inmutable.
+    let mut tx = db::begin_lectura_cliente(&estado.pool, cliente_id).await?;
+    let reciente: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM kyc.eventos_autenticacion WHERE cliente_id = $1 \
+           AND evento = 'MFA_SECRETO_GENERADO' AND ocurrido_en > now() - make_interval(mins => $2))",
+    )
+    .bind(cliente_id)
+    .bind(MINUTOS_SECRETO_PENDIENTE)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
     let fila: FilaMfa = sqlx::query_as(
         "SELECT rol, totp_secret, mfa_enabled, totp_ultimo_paso, coalesce(bloqueado_hasta > now(), false) AS bloqueada \
@@ -222,13 +260,16 @@ pub async fn activar(estado: &AppState, cliente_id: Uuid, codigo: &str, origen: 
     if fila.mfa_enabled {
         return Err(mfa_ya_activo());
     }
-    let Some(sobre) = fila.totp_secret else {
+    let Some(sobre) = fila.totp_secret.filter(|_| reciente) else {
         return Err(AppError::negocio("MFA_SIN_CONFIGURAR", "primero genera el secreto (POST /api/v1/auth/mfa/setup)"));
     };
     let secreto = descifrar(estado, &sobre, cliente_id)?;
     let Some(paso) = verificar_codigo(&secreto, &codigo, ahora_seg(), fila.totp_ultimo_paso) else {
         return rechazar_codigo(tx, cliente_id, origen).await;
     };
+    if !step_up::factores(&mut tx, cliente_id, fila.rol).await?.alguno_fuerte() {
+        recuperacion::retirar_vigentes(&mut tx, cliente_id).await?;
+    }
     let (rol, iat): (RolUsuario, i64) = sqlx::query_as(
         "UPDATE kyc.credenciales SET mfa_enabled = TRUE, totp_ultimo_paso = $2, intentos_fallidos = 0, \
            bloqueado_hasta = NULL, tokens_validos_desde = now(), ultimo_acceso = now() \
