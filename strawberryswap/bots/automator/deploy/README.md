@@ -43,6 +43,13 @@ The signing key is NOT on this host. Either of two signers holds it:
 * **`signerUrl`, an MPC/TSS gateway** (ideally broadcasting through a private relay, so batches do not appear in the
   public mempool before inclusion). It is exclusive with `vaultSocket`.
 
+## Update a node that systemd runs
+`sudo bash deploy/update.sh [https://PUBLIC_RELAY_URL]` brings a running node to the commit the script names. It builds in
+a temporary directory with its own Go, so the host needs no compiler. It creates `AUTOMATOR_OHTTP_KEY` in
+`/etc/automator/ohttp.env` unless that file exists, restarts the service and prints the public key. If the new relay does
+not answer, the previous binary goes back. A restart forgets the orders held in memory (unless `stateFile` is set): their
+owners can send them again.
+
 ## Behind a CDN or a reverse proxy
 A relay that ordinary browsers reach needs a public HTTPS name, and whoever terminates that TLS sees every connection.
 Forward `POST /v1/ohttp` (with its `Content-Type`) and `GET /healthz`, cache nothing, and that is all it handles:
