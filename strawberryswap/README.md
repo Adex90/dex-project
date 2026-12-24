@@ -416,7 +416,8 @@ cd vaults/threshold-signer && cargo test     # 38 tests: policies, rules, KMS (l
 
 * **`price-endpoint`** serves `GET /v1/ETHUSD`: the circuit's canonical body of the median of Coinbase, Kraken and
   Bitstamp. It needs two quotes within 1 % of each other and no older than 10 s; otherwise it answers 503 (fail
-  closed).
+  closed). For mainnet it serves `ETHDAI`, the price in the pool's quote asset, and none while DAI is more than 2 % away
+  from a dollar.
 * **`notary`** fetches that body itself over HTTPS and checks it byte for byte. It then has **AWS KMS** sign
   `ZkDecoOracle`'s digest of its commitment, and checks that the signature recovers to it before handing it out.
 * **`relayer`** runs every ~15 s. It asks every notary at once and takes the signatures of as many as the oracle wants (one

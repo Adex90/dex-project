@@ -28,7 +28,7 @@ relayer: Groth16 proof of circuits/zkdeco_oracle ──submit──► ZkPriceFe
 ```
 
 1. **The endpoint** serves the circuit's canonical object, `{"symbol":"ETHUSD","price":3456.789012,"ts":1767225600}`,
-   which must fit in 96 bytes.
+   which must fit in 96 bytes. On mainnet the symbol is `ETHDAI`: the pool's price is in its quote asset, not in dollars.
 2. **The notary** signs `(providerId, bodyCommitment)` for that response. The testnet has one. On mainnet there are three,
    and two of them have to sign the same response ([below](#two-notaries-out-of-three)).
 3. **The relayer** proves that the committed body contains the hidden instrument, the price and the timestamp. Proving
@@ -56,8 +56,15 @@ Bitstamp ┘   GET /v1/ETHUSD           POST /v1/attest    Groth16 proof (snarkj
 
 * **Sources.** It polls the public ETH-USD tickers of Coinbase, Kraken and Bitstamp every 2 s. Their prices are
   strings, parsed exactly: no floating point anywhere.
+* **In DAI.** With `--symbol ETHDAI`, as on mainnet, it also polls DAI-USD every 4 s, and serves one divided by the other.
+  Coinbase and Bitstamp no longer trade DAI. So its sources are Kraken; Coinbase's market of USDS, which Sky's converter
+  turns into DAI one for one; and Chainlink's feed on Arbitrum One, which it reads through an RPC. At start it checks that
+  the contract at that address is that feed.
 * **The rule.** Quotes received in the last 10 s count. The endpoint takes their median, drops any quote more than
   1 % away from it, and needs **two** quotes left. The price is the median of those.
+* **DAI has to be a dollar.** While it is more than 2 % away from one there is no price, however well its sources agree
+  (`docs/FAIRLAUNCH_SPEC.md` §4.1). It is enough that Chainlink says so: an exchange that halts goes on answering with its
+  last trade, and two of them would outvote it. No exchange can stop the price alone, because Kraken's market is thin.
 * **Fail closed.** With fewer than two agreeing quotes, `GET /v1/ETHUSD` answers 503: no price, so the notary attests
   nothing, the feed ages out, and DarkPool stops trading on it. A stale feed stops the pool; a wrong price would be
   traded against.
@@ -165,7 +172,9 @@ relayer --rpc-url <Arbitrum Sepolia RPC> --chain-id 421614 --feed 0x<ZkPriceFeed
         --vault-socket /run/strawberryswap-vault/relayer.sock
 ```
 
-On mainnet, `--notary-url` takes all three, separated by commas. Each binary documents its flags with `--help` and prints
+On mainnet, `--notary-url` takes all three, separated by commas. The endpoint, the notaries and the relayer get
+`--symbol ETHDAI`, and the endpoint `--rpc-url` with an RPC of Arbitrum One. `query-commitment --symbol ETHDAI` prints what
+the feed is deployed with. Each binary documents its flags with `--help` and prints
 the trusted-bootstrap disclosure when it starts.
 
 ## The rules `submit` enforces
@@ -287,12 +296,12 @@ The pipeline's suites (`oracle/`, CI job "Oracle pipeline"):
 | unit (`src/`) | **The circuit's grammar.** The canonical body matches the fixture generator. Poseidon commitments match circomlibjs on the ETHUSD and XAUUSD fixtures. The notary digest matches the contract's. **Aggregation.** The median, outlier and quorum rule. **The command line.** Flags, and the salt file's mode. |
 | `tests/kms.rs` | **AWS KMS, through the production code path.** A stand-in speaks KMS's wire protocol and signs with a test key, so alloy's `AwsSigner` runs as in production. Signatures come out low s even when KMS answers high s. Transactions are signed for the configured chain only. |
 | `src/vault.rs` (unit) | **The relayer's vault signer.** The relayer signs through the vault as an alloy `TxSigner`: only a relayer vault is accepted, one whose chain, feed or caps would refuse every push is named at start, and a signature that does not recover to the vault is rejected. |
-| `tests/endpoint.rs` | **The endpoint over stand-in exchanges.** The median, two of three, an outlier dropped. It fails closed with one source, a split, or malformed tickers, and recovers. However fast the market moves, a second has one body. |
+| `tests/endpoint.rs` | **The endpoint over stand-in exchanges.** The median, two of three, an outlier dropped. It fails closed with one source, a split, or malformed tickers, and recovers. However fast the market moves, a second has one body. In DAI it follows both prices, stops when DAI is more than 2 % away from a dollar on either side, when its sources disagree or one is left, when Chainlink alone says so, and comes back. Chainlink's feed is checked before it is used. |
 | `tests/notary.rs` | **The notary over KMS.** It signs only a fresh canonical body of its instrument. It refuses stale or future stamps, another symbol, padding, a non-canonical price, reordered keys, oversize bodies, errors and redirects, and KMS sees none of these. It signs at most once a second under load, and it needs https. |
 | `tests/notaries.rs` | **Three notaries, of which two have to sign,** each the real service with its own key. One of them is lost, hangs, or is somebody else's and signs a false price: the price is still the endpoint's, nobody waits for it, and a lost one is named. With two lost there is none. A stranger, one notary behind two URLs and another instrument do not count. |
 | `tests/relayer.rs` | **The relayer with the real notary and the real prover.** The pushed attestation and the proof are exactly what the feed checks, with one notary (353 bytes) and with two (418). It refuses an unregistered notary, a wrong salt, and a feed preflight refusal, all without a transaction. It waits for a lagging chain clock. It runs on its heartbeat and stops on shutdown. Its errors never show the RPC URL's key. The prover rejects other public signals, a bad witness and a missed deadline. |
 | `tests/zk_artifacts.rs` | **The committed verification key is the deployed verifier's.** All 26 constants. |
-| `tests/e2e_anvil.rs` | **End to end, in CI.** The three binaries and the relayer vault run as processes against stand-in exchanges and KMS. The dev verifier, `ZkDecoOracle` and `ZkPriceFeed` are deployed on anvil. Four cycles push proven prices, signed by the relayer vault, and when the market moves to 3,500 the feed follows. Every `PriceUpdated` comes from the relayer's KMS address, and KMS signs exactly one digest per push. A relayer with the wrong salt refuses to start. Then the same with three notaries, of which two have to sign, as on mainnet: one is killed, and the pushes go on with the signatures of the other two; another one is killed, and a market at 9,000 never gets in. |
+| `tests/e2e_anvil.rs` | **End to end, in CI.** The three binaries and the relayer vault run as processes against stand-in exchanges and KMS. The dev verifier, `ZkDecoOracle` and `ZkPriceFeed` are deployed on anvil. Four cycles push proven prices, signed by the relayer vault, and when the market moves to 3,500 the feed follows. Every `PriceUpdated` comes from the relayer's KMS address, and KMS signs exactly one digest per push. A relayer with the wrong salt refuses to start. Then the same with three notaries, of which two have to sign, and the price in DAI, as on mainnet: one is killed, and the pushes go on with the signatures of the other two; another one is killed, and a market at 9,000 never gets in. |
 | `cargo audit`, in CI (`ops/ci/cargo-audit.sh`) | **The dependencies.** Cargo.lock has no known vulnerability, unsound crate or yanked version beyond the documented exception in `oracle/.cargo/audit.toml`. The production build has no local private-key signer. |
 
 ## Not done yet

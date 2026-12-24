@@ -16,6 +16,7 @@ const env = {
   automatorKey: process.env.NEXT_PUBLIC_AUTOMATOR_PUBKEY,
   deployBlock: process.env.NEXT_PUBLIC_DEPLOY_BLOCK,
   logChunk: process.env.NEXT_PUBLIC_LOG_CHUNK,
+  quoteFeed: process.env.NEXT_PUBLIC_QUOTE_FEED,
   // Testnet (scripts/env-from-manifest.mjs writes these from contracts/deployments/<chainId>.json).
   testnet: process.env.NEXT_PUBLIC_TESTNET,
   explorer: process.env.NEXT_PUBLIC_EXPLORER_URL,
@@ -61,6 +62,8 @@ export const config = {
   deployBlock: BigInt(env.deployBlock && /^\d+$/.test(env.deployBlock) ? env.deployBlock : "0"),
   /** Blocks per eth_getLogs request, for a node that will not answer a longer range (lib/logs.ts). */
   logChunk: BigInt(env.logChunk && /^[1-9]\d*$/.test(env.logChunk) ? env.logChunk : "50000"),
+  /** Chainlink's price of token1 in dollars, on this chain: to say why the pool has no price when token1 is not worth one. */
+  quoteFeed: addr(env.quoteFeed),
   pollMs: 12_000,
   /**
    * A testnet build: the trusted-bootstrap banner is shown on every page and cannot be dismissed. A test chain is

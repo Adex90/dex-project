@@ -7,7 +7,7 @@ it here in the same pull request as what depends on it.
 |---|---|---|---|---|
 | | **Before the audit and the ceremony** | | | |
 | 1 | Who gets what a rebalance harvests | 70 % the LPs, 10 % the Treasury, 20 % the searcher | `DarkPool.EXTRACTION_BPS`, `TREASURY_HARVEST_BPS`; the numbers in `ops/economics/README.md` | Done in the contracts |
-| 2 | Quote asset | DAI, if it passes the checklist. Not USDC, which can be frozen | `FAIRLAUNCH_SPEC.md` §4.3 | The checklist has to be run, live |
+| 2 | Quote asset | DAI, if it passes the checklist. Not USDC, which can be frozen. And no price while it is more than 2 % away from a dollar | `FAIRLAUNCH_SPEC.md` §4.3; `BAND_BPS` in `oracle/src/sources.rs` | The stop is done, and the checklist was run on 24 December. The numbers pass, by little. **To decide again:** on Arbitrum, Sky's governance can destroy anybody's DAI with 48 hours' notice. Until `DarkPool` is fixed that would lock the whole pool (`INVARIANTS.md`, finding 11) |
 | 3 | Orders per batch | 4 | `batch_swap`, N = 4 | Done: the ceremony and the deployment scripts take that circuit |
 | 4 | Notaries that sign a price | 2 out of 3 | `ZkDecoOracle.threshold`, `DeployMainnet`, `oracle/src/notaries.rs`; `ORACLE.md` | Done in the contracts and in the services. **Needs the names** of who runs the three |
 | 5 | BERRY for liquidity providers | 30 %, through a contract of its own that pays all of it from $1M of liquidity on, if that contract is in this audit. Otherwise everything goes to users | `LiquidityRewards.sol`, `DeployMainnet.REWARDS_TARGET`; `FAIRLAUNCH_SPEC.md` §3.1 | Written, to be audited with the rest |
@@ -26,8 +26,8 @@ it here in the same pull request as what depends on it.
 
 Two more were taken the same day: a standalone proof of innocence, which leaves the pool alone (option B), and that the
 wallet derives its empty notes from the user's key, so that deposits can be proven later (`POI_DESIGN.md` §9). Both are
-done. The $1M of row 5 was decided on 24 December.
+done. The $1M of row 5 and the 2 % of row 2 were decided on 24 December.
 
-**Still open**, each in its own document: how far from a dollar the quote asset may go (`FAIRLAUNCH_SPEC.md` §5); the names
-for the ceremony and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS name, the refund from the browser and the other
-relays (`MAINNET_DECENTRALIZATION.md` §8); and the first clients (`GTM_FIRST_10.md` §6).
+**Still open**, each in its own document: the names for the ceremony and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS
+name, the refund from the browser and the other relays (`MAINNET_DECENTRALIZATION.md` §8); and the first clients
+(`GTM_FIRST_10.md` §6).
