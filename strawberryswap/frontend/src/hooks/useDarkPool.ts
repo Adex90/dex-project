@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Address } from "viem";
-import { darkPoolAbi, zkOracleAbi } from "@/lib/abi";
+import { chainlinkAbi, darkPoolAbi, zkOracleAbi } from "@/lib/abi";
 import { isAbsent, oncePerAddress, publicClient, symbolOf } from "@/lib/clients";
 import { config } from "@/lib/config";
-import { isFresh, type BatchRules } from "@/lib/oracleCheck";
+import { isFresh, offTheDollar, type BatchRules } from "@/lib/oracleCheck";
 import { usePolling } from "./usePolling";
 
 /** The zk oracle's latestVerifiedPrice(), as DarkPool will judge it when it checks a batch's value (lib/oracleCheck). */
@@ -38,6 +38,7 @@ export interface PoolState {
   extractionBps: bigint; // of what a rebalance takes out of the pool, what the searcher pays back ...
   treasuryHarvestBps: bigint; // ... and the part of it that goes to the Treasury; the rest stays with the LPs
   oracle: OracleReading | undefined; // undefined when it could not be read
+  quoteOff: bigint | undefined; // token1's price in dollars (8 decimals), when it is why the oracle has no fresh price
 }
 
 /** The pool's oracle and the bounds it accepts a price within. */
@@ -90,14 +91,23 @@ async function loadOracle(pool: Address): Promise<OracleReading> {
   return { price, updatedAt, age: Math.max(0, now - updatedAt), maxAge, fresh: isFresh(price, updatedAt, now, maxAge, maxPrice) };
 }
 
+/** What token1 is worth, if the oracle has no fresh price and token1 is too far from a dollar: then prices stop until it is back. */
+async function loadQuoteOff(oracle: OracleReading | undefined): Promise<bigint | undefined> {
+  if (!oracle || oracle.fresh || !config.quoteFeed) return undefined;
+  const [, usd] = await publicClient.readContract({ address: config.quoteFeed, abi: chainlinkAbi, functionName: "latestRoundData" });
+  return offTheDollar(usd) ? usd : undefined;
+}
+
 async function loadPool(pool: Address): Promise<PoolState> {
   const c = { address: pool, abi: darkPoolAbi } as const;
   // The market state stands without these, so a failure is "unknown", not an error: extractableValue() reverts while the
   // zk oracle is stale, the oracle may be unreadable, and so may whether the pool takes BERRY.
+  const reading = loadOracle(pool).catch(() => undefined);
   const optional = Promise.all([
     publicClient.readContract({ ...c, functionName: "extractableValue" }).catch(() => undefined),
-    loadOracle(pool).catch(() => undefined),
+    reading,
     poolBerry(pool).catch(() => undefined),
+    reading.then(loadQuoteOff).catch(() => undefined),
   ]);
   const [token0, token1, reserve0, reserve1, virtual0, virtual1, spot, k, rules, extractionBps, treasuryHarvestBps] = await Promise.all([
     publicClient.readContract({ ...c, functionName: "token0" }),
@@ -113,8 +123,8 @@ async function loadPool(pool: Address): Promise<PoolState> {
     publicClient.readContract({ ...c, functionName: "TREASURY_HARVEST_BPS" }),
   ]);
   const [symbol0, symbol1] = await Promise.all([symbolOf(token0), symbolOf(token1)]);
-  const [extractable, oracle, berry] = await optional;
-  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, rules, extractionBps, treasuryHarvestBps, oracle };
+  const [extractable, oracle, berry, quoteOff] = await optional;
+  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, rules, extractionBps, treasuryHarvestBps, oracle, quoteOff };
 }
 
 /**

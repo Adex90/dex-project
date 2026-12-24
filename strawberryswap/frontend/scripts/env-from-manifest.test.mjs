@@ -69,6 +69,10 @@ test("a mainnet manifest builds with mainnet flags and token0/token1", () => {
   assert.equal(env.NEXT_PUBLIC_TUSD_ADDRESS, "0x4444444444444444444444444444444444444444");
   assert.equal(env.NEXT_PUBLIC_BERRY_ADDRESS, "");
   assert.equal(env.NEXT_PUBLIC_OPTIONS_ADDRESS, "", "the mainnet script deploys no options market");
+  // Quoted in DAI, the site knows where to read what DAI is worth; quoted in anything else, it does not guess.
+  assert.equal(env.NEXT_PUBLIC_QUOTE_FEED, "");
+  const inDai = { ...m, contracts: { ...m.contracts, token1: "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1" } };
+  assert.equal(Object.fromEntries(envFromManifest(inDai)).NEXT_PUBLIC_QUOTE_FEED, "0xc5C8E77B397E531B8EC06BFb0048328B30E9eCfB");
   const withBerry = Object.fromEntries(envFromManifest({
     ...m,
     contracts: { ...m.contracts, token2: "0x5555555555555555555555555555555555555555" },

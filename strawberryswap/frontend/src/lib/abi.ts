@@ -47,6 +47,11 @@ export const darkPoolAbi = parseAbi([
 /** contracts/src/interfaces/IZKOracle.sol: the price DarkPool checks every value-moving batch against. */
 export const zkOracleAbi = parseAbi(["function latestVerifiedPrice() view returns (uint256 price1e18, uint64 updatedAt)"]);
 
+/** A Chainlink feed in dollars: `answer` has 8 decimals. */
+export const chainlinkAbi = parseAbi([
+  "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
+]);
+
 /** contracts/src/tokens/Berrycoin.sol: a plain ERC-20 whose constructor minted the whole supply to its fair launch. */
 export const berrycoinAbi = parseAbi(["function fairLaunch() view returns (address)"]);
 

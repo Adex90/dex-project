@@ -29,6 +29,7 @@ const AUTOMATOR_BIN = env.AUTOMATOR_BIN ?? (() => { throw new Error("set AUTOMAT
 const PW = createRequire(import.meta.url)(env.PLAYWRIGHT_MODULE ?? "playwright");
 const PK0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"; // anvil #0 (deployer)
 const USER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"; // anvil #1 (the retail user)
+const QUOTE_FEED = "0x0000000000000000000000000000000000001a7c"; // Chainlink's feed of the quote asset, from when it gets code
 const RPC = "http://127.0.0.1:8545", SITE = "http://127.0.0.1:4173", RELAY = "http://127.0.0.1:8787";
 const RELAY_ENV = { ...env, AUTOMATOR_OHTTP_KEY: randomBytes(32).toString("hex") }; // the relay's private key; the site gets its public half
 const procs = [];
@@ -92,7 +93,7 @@ async function main() {
     cwd: join(root, "frontend"),
     env: { ...env, NEXT_TELEMETRY_DISABLED: "1", REQUIRE_ZK: "1", NEXT_PUBLIC_CHAIN_ID: "31337", NEXT_PUBLIC_CHAIN_NAME: "Local", NEXT_PUBLIC_RPC_URL: RPC,
       NEXT_PUBLIC_DARKPOOL_ADDRESS: addr.POOL, NEXT_PUBLIC_BERRY_ADDRESS: addr.BERRY, NEXT_PUBLIC_OPTIONS_ADDRESS: addr.OPTIONS, NEXT_PUBLIC_DEPLOY_BLOCK: startBlock,
-      NEXT_PUBLIC_AUTOMATOR_URL: RELAY, NEXT_PUBLIC_AUTOMATOR_PUBKEY: sh(AUTOMATOR_BIN, ["pubkey"], { env: RELAY_ENV }).trim() },
+      NEXT_PUBLIC_QUOTE_FEED: QUOTE_FEED, NEXT_PUBLIC_AUTOMATOR_URL: RELAY, NEXT_PUBLIC_AUTOMATOR_PUBKEY: sh(AUTOMATOR_BIN, ["pubkey"], { env: RELAY_ENV }).trim() },
   });
   sh("npm", ["run", "verify:static"], { cwd: join(root, "frontend") });
   bg("site", "python3", ["-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", join(root, "frontend/out")]);
@@ -251,6 +252,18 @@ async function main() {
   assert.equal(bal(addr.BERRY, addr.POOL), 0n, "the pool keeps no BERRY of its own");
   await tile("BERRY").getByText("0", { exact: true }).waitFor({ timeout: 10_000 });
   log("withdrew the 1,000 BERRY");
+
+  // --- the quote asset leaves the dollar: prices stop (docs/FAIRLAUNCH_SPEC.md, 4.1), and the page says why. Two contracts'
+  // code is replaced: the oracle's, by one whose price is two minutes old, and Chainlink's feed, by one at $0.9712.
+  const push = (n, bytes) => (0x5f + bytes).toString(16) + BigInt(n).toString(16).padStart(2 * bytes, "0");
+  const oracle = cast("call", addr.POOL, "oracle()(address)", "--rpc-url", RPC);
+  await page.getByText("fresh", { exact: true }).first().waitFor({ timeout: 10_000 });
+  await rpc("anvil_setCode", [oracle, `0x${push(2n * U, 8)}5f52${push(120, 1)}420360205260405ff3`]); // (2e18, now − 120)
+  await rpc("anvil_setCode", [QUOTE_FEED, `0x${push(97_120_000, 4)}6020524260605260a05ff3`]); // (0, 0.9712e8, 0, now, 0)
+  await page.getByText(`stopped: ${s1} at $0.9712`, { exact: true }).first().waitFor({ timeout: 30_000 });
+  await page.locator('input[aria-label="Amount to sell"]').fill("1");
+  await page.getByText(`${s1} is at $0.9712`, { exact: false }).waitFor({ timeout: 10_000 });
+  log(`with ${s1} at $0.9712 the page says why there is no price`);
 
   // ------------------------------------------------------------------------------------------ privacy assertions on everything the page sent
   const hosts = new Set(requests.map((r) => new URL(r.url).host));

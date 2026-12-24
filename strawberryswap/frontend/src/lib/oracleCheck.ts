@@ -107,3 +107,13 @@ export function spotGap(spot: bigint, oraclePrice: bigint): Pick<OracleCheck, "e
 export function isFresh(price: bigint, updatedAt: number, now: number, maxAge: number, maxPrice: bigint): boolean {
   return price > 0n && price <= maxPrice && Math.max(0, now - updatedAt) <= maxAge;
 }
+
+/** A dollar, as Chainlink writes it. */
+const USD = 10n ** 8n;
+/** How far from a dollar the quote asset may be. Further, the price endpoint serves no price (oracle/src/sources.rs, BAND_BPS). */
+const QUOTE_BAND_BPS = 200n;
+
+/** Whether the pool's quote asset, at `usd` dollars (8 decimals), is too far from one for the pool to have a price. */
+export function offTheDollar(usd: bigint): boolean {
+  return (usd > USD ? usd - USD : USD - usd) * 10_000n > USD * QUOTE_BAND_BPS;
+}
