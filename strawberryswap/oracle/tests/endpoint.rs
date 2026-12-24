@@ -180,7 +180,7 @@ async fn in_dai_it_stops_when_dai_is_not_a_dollar() {
     let body = endpoint.price("3460.2402402402").await;
     assert_eq!(body.symbol_str(), "ETHDAI");
     assert_eq!(endpoint.get("/v1/ETHUSD").await.status(), StatusCode::NOT_FOUND);
-    // Kraken lists it no longer: the other two are enough.
+    // Coinbase does not trade it any more: the other two are enough.
     exchanges.set_dai(None, Some("0.9812"), Some("0.9814"));
     endpoint.price("3522.6536227453").await;
     // More than 2 % away.
@@ -201,6 +201,10 @@ async fn in_dai_it_stops_when_dai_is_not_a_dollar() {
     endpoint.until(|_, text| text.contains("DAI-USD: 1 fresh quotes")).await;
     exchanges.set_dai(Some("1.0"), None, Some("1.0"));
     endpoint.price("3456.78").await;
+    // The exchanges halt with their last trade in the ticker, and Chainlink goes on.
+    exchanges.set_dai(Some("1.0"), Some("1.0"), Some("0.9100"));
+    let why = endpoint.no_price().await;
+    assert_eq!(why, "no price: DAI is at $0.91, more than 2 % away from a dollar");
 }
 
 /// Chainlink's feed is found by its address: on another chain there is something else there, or nothing.

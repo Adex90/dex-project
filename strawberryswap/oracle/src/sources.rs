@@ -9,6 +9,9 @@
 //! **The pool's price is in its quote asset**, not in dollars. For one quoted in DAI it is ETH-USD divided by DAI-USD. And
 //! when DAI is more than 2 % away from a dollar there is none, however well its sources agree: that is the founder's
 //! decision of 24 December 2026 (docs/FAIRLAUNCH_SPEC.md, 4.1).
+//!
+//! An exchange that halts goes on answering with its last trade, and two of them would outvote the one that knows better.
+//! Chainlink gathers DAI's price from many places, so when it alone says that DAI is off, that is enough to stop.
 
 use std::fmt;
 
@@ -22,12 +25,8 @@ pub const BAND_BPS: u128 = 200;
 
 /// Chainlink's DAI / USD on Arbitrum One. [`Source::check`] reads its description before the endpoint uses it.
 pub const CHAINLINK_DAI_USD: Address = address!("0xc5C8E77B397E531B8EC06BFb0048328B30E9eCfB");
-/// Pyth's DAI/USD.
-pub const PYTH_DAI_USD: &str = "b0948a5e5313200c632b51bb5ca32f6de0d36e9950a942d19751e833f70dabfd";
 /// Chainlink updates when the price moves 0.1 %, and once a day if it does not: older than that, it has stopped.
 const CHAINLINK_MAX_AGE_SECS: u64 = 25 * 3_600;
-/// Pyth publishes several times a second.
-const PYTH_MAX_AGE_SECS: u64 = 60;
 
 /// What the endpoint watches, in dollars.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -89,8 +88,11 @@ impl Instrument {
             Self::EthUsd => Ok(eth),
             Self::EthDai => {
                 let dai = of(Market::DaiUsd)?;
-                if dai.units().abs_diff(Price::ONE) * 10_000 > Price::ONE * BAND_BPS {
-                    return Err(NoPrice::OffTheDollar(dai));
+                let fresh = |q: &&Quote| q.received_at <= now && now - q.received_at <= rules.max_age_secs;
+                let chainlink = quotes.iter().filter(fresh).find(|q| q.source == Source::Chainlink).map(|q| q.price);
+                let off = |price: &Price| price.units().abs_diff(Price::ONE) * 10_000 > Price::ONE * BAND_BPS;
+                if let Some(price) = [Some(dai), chainlink].into_iter().flatten().find(off) {
+                    return Err(NoPrice::OffTheDollar(price));
                 }
                 Ok(Price::from_units(eth.units() * Price::ONE / dai.units()))
             }
@@ -104,20 +106,18 @@ pub enum Source {
     Coinbase,
     Kraken,
     Bitstamp,
-    Pyth,
     /// Read from the chain, at the address of its feed: its base URL is the chain's JSON-RPC.
     Chainlink,
 }
 
 impl Source {
-    pub const ALL: [Self; 5] = [Self::Coinbase, Self::Kraken, Self::Bitstamp, Self::Pyth, Self::Chainlink];
+    pub const ALL: [Self; 4] = [Self::Coinbase, Self::Kraken, Self::Bitstamp, Self::Chainlink];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Coinbase => "coinbase",
             Self::Kraken => "kraken",
             Self::Bitstamp => "bitstamp",
-            Self::Pyth => "pyth",
             Self::Chainlink => "chainlink",
         }
     }
@@ -132,17 +132,16 @@ impl Source {
             Self::Coinbase => Some("https://api.exchange.coinbase.com"),
             Self::Kraken => Some("https://api.kraken.com"),
             Self::Bitstamp => Some("https://www.bitstamp.net"),
-            Self::Pyth => Some("https://hermes.pyth.network"),
             Self::Chainlink => None,
         }
     }
 
-    /// Whether it has a price for this market. Coinbase turned DAI into USDS in May 2026 and Bitstamp stopped trading it in
-    /// August, so DAI's third and second source are Pyth and Chainlink, which gather it from many places.
+    /// Whether it has a price for this market. Bitstamp stopped trading DAI in August 2026. Coinbase did in May, and trades
+    /// USDS instead, which Sky's converter on Ethereum turns into DAI and back, one for one and without a fee.
     pub fn quotes(self, market: Market) -> bool {
         match market {
             Market::EthUsd => matches!(self, Self::Coinbase | Self::Kraken | Self::Bitstamp),
-            Market::DaiUsd => matches!(self, Self::Kraken | Self::Pyth | Self::Chainlink),
+            Market::DaiUsd => matches!(self, Self::Coinbase | Self::Kraken | Self::Chainlink),
         }
     }
 
@@ -151,13 +150,14 @@ impl Source {
         let base = base.trim_end_matches('/');
         let path = match (self, market) {
             (Self::Chainlink, _) => return call(http, base, "0xfeaf968c"), // latestRoundData()
-            (Self::Pyth, _) => format!("/v2/updates/price/latest?ids[]={PYTH_DAI_USD}&parsed=true"),
-            (Self::Coinbase, _) => "/products/ETH-USD/ticker".to_string(),
-            (Self::Kraken, Market::EthUsd) => "/0/public/Ticker?pair=ETHUSD".to_string(),
-            (Self::Kraken, Market::DaiUsd) => "/0/public/Ticker?pair=DAIUSD".to_string(),
-            (Self::Bitstamp, _) => "/api/v2/ticker/ethusd/".to_string(),
+            (Self::Coinbase, Market::EthUsd) => "/products/ETH-USD/ticker",
+            (Self::Coinbase, Market::DaiUsd) => "/products/USDS-USD/ticker",
+            (Self::Kraken, Market::EthUsd) => "/0/public/Ticker?pair=ETHUSD",
+            (Self::Kraken, Market::DaiUsd) => "/0/public/Ticker?pair=DAIUSD",
+            (Self::Bitstamp, _) => "/api/v2/ticker/ethusd/",
         };
-        http.get(format!("{base}{path}"))
+        // Coinbase refuses a client that does not say what it is, unless the answer happens to be in its cache.
+        http.get(format!("{base}{path}")).header(reqwest::header::USER_AGENT, "price-endpoint")
     }
 
     /// The price in its answer. Every source writes it as a string, so it is parsed exactly: no floating point anywhere.
@@ -175,25 +175,17 @@ impl Source {
             }
             // {"last":"3456.78","timestamp":"…",…}
             Self::Bitstamp => answer["last"].as_str(),
-            // {"parsed":[{"id":"…","price":{"price":"99987654","conf":"…","expo":-8,"publish_time":1767225600},…}]}
-            Self::Pyth => {
-                let feed = &answer["parsed"][0];
-                if feed["id"].as_str().map(|id| id.trim_start_matches("0x")) != Some(PYTH_DAI_USD) {
-                    return Err(format("another feed".into()));
-                }
-                if feed["price"]["expo"].as_i64() != Some(-8) {
-                    return Err(format(format!("an exponent of {}, not -8", feed["price"]["expo"])));
-                }
-                let price = feed["price"]["price"].as_str().and_then(|p| p.parse().ok());
-                let at = feed["price"]["publish_time"].as_u64().unwrap_or(0);
-                return eight_decimals(price, at, now, PYTH_MAX_AGE_SECS).map_err(format);
-            }
             // {"result":"0x…"}: roundId, answer, startedAt, updatedAt, answeredInRound
             Self::Chainlink => {
                 let words = words(answer).map_err(format)?;
                 let [_, price, _, at, _] = words[..] else { return Err(format("not a round".into())) };
-                return eight_decimals(price.try_into().ok(), at.saturating_to(), now, CHAINLINK_MAX_AGE_SECS)
-                    .map_err(format);
+                let price = u64::try_from(price).ok().filter(|&p| p > 0).ok_or_else(|| format("no price".into()))?;
+                let at: u64 = at.saturating_to();
+                if at.saturating_add(CHAINLINK_MAX_AGE_SECS) < now {
+                    return Err(format(format!("its last price is {} s old", now - at)));
+                }
+                // With eight decimals.
+                return Ok(Price::from_units(u128::from(price) * (Price::ONE / 100_000_000)));
             }
         };
         let text = text.ok_or_else(|| format("no price in the ticker".into()))?;
@@ -244,15 +236,6 @@ fn words(answer: &Value) -> Result<Vec<U256>, String> {
         return Err("no contract there answers that".into());
     }
     Ok(bytes.chunks(32).map(U256::from_be_slice).collect())
-}
-
-/// An integer with eight decimals, of an observation that must not be older than `max_age`.
-fn eight_decimals(price: Option<u64>, at: u64, now: u64, max_age: u64) -> Result<Price, String> {
-    let price = price.filter(|&p| p > 0).ok_or("no price")?;
-    if at.saturating_add(max_age) < now {
-        return Err(format!("its last price is {} s old", now - at));
-    }
-    Ok(Price::from_units(u128::from(price) * (Price::ONE / 100_000_000)))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -400,37 +383,26 @@ mod tests {
         assert_eq!(Source::from_name("binance"), None);
     }
 
-    fn pyth(id: &str, price: &str, expo: i64, publish_time: u64) -> Value {
-        let price = json!({ "price": price, "conf": "45000", "expo": expo, "publish_time": publish_time });
-        json!({ "binary": { "encoding": "hex", "data": ["504e"] }, "parsed": [{ "id": id, "price": price }] })
-    }
-
     fn round(answer: U256, updated_at: u64) -> Value {
         let words = [U256::from(7), answer, U256::from(1), U256::from(updated_at), U256::from(7)];
         json!({ "jsonrpc": "2.0", "id": 1, "result": hex::encode_prefixed(words.map(|w| w.to_be_bytes::<32>()).concat()) })
     }
 
     #[test]
-    fn pyth_and_chainlink_answer_with_eight_decimals_and_a_time() {
-        let read = |s: Source, v: Value| s.parse(&v, NOW).map(|p| p.to_string()).map_err(|e| e.to_string());
-        assert_eq!(read(Source::Pyth, pyth(PYTH_DAI_USD, "99987654", -8, NOW)).unwrap(), "0.99987654");
-        assert_eq!(read(Source::Chainlink, round(U256::from(99_987_654), NOW)).unwrap(), "0.99987654");
-        // Chainlink writes once a day if nothing moves; Pyth, all the time.
-        assert_eq!(read(Source::Chainlink, round(U256::from(100_000_000), NOW - 25 * 3_600)).unwrap(), "1.0");
-        for (source, answer, want) in [
-            (Source::Chainlink, round(U256::from(100_000_000), NOW - 25 * 3_600 - 1), "is 90001 s old"),
-            (Source::Pyth, pyth(PYTH_DAI_USD, "100000000", -8, NOW - 61), "is 61 s old"),
-            (Source::Pyth, pyth("ff61", "100000000", -8, NOW), "another feed"),
-            (Source::Pyth, pyth(PYTH_DAI_USD, "100000", -5, NOW), "an exponent of -5"),
-            (Source::Pyth, pyth(PYTH_DAI_USD, "-1", -8, NOW), "no price"),
-            (Source::Pyth, json!({ "parsed": [] }), "another feed"),
-            (Source::Chainlink, round(U256::MAX, NOW), "no price"), // −1
-            (Source::Chainlink, round(U256::ZERO, NOW), "no price"),
-            (Source::Chainlink, json!({ "result": "0x" }), "no contract there"),
-            (Source::Chainlink, json!({ "result": format!("0x{:064x}", 1) }), "not a round"),
-            (Source::Chainlink, json!({ "error": { "message": "limit exceeded" } }), "limit exceeded"),
+    fn chainlink_answers_with_eight_decimals_and_a_time() {
+        let read = |v: Value| Source::Chainlink.parse(&v, NOW).map(|p| p.to_string()).map_err(|e| e.to_string());
+        assert_eq!(read(round(U256::from(99_987_654), NOW)).unwrap(), "0.99987654");
+        // It writes once a day if nothing moves.
+        assert_eq!(read(round(U256::from(100_000_000), NOW - 25 * 3_600)).unwrap(), "1.0");
+        for (answer, want) in [
+            (round(U256::from(100_000_000), NOW - 25 * 3_600 - 1), "is 90001 s old"),
+            (round(U256::MAX, NOW), "no price"), // −1
+            (round(U256::ZERO, NOW), "no price"),
+            (json!({ "result": "0x" }), "no contract there"),
+            (json!({ "result": format!("0x{:064x}", 1) }), "not a round"),
+            (json!({ "error": { "message": "limit exceeded" } }), "limit exceeded"),
         ] {
-            let error = read(source, answer).unwrap_err();
+            let error = read(answer).unwrap_err();
             assert!(error.contains(want), "{want}: {error}");
         }
     }
@@ -440,8 +412,8 @@ mod tests {
         let quotes = [
             q(Source::Coinbase, "3456.78", NOW),
             q(Source::Kraken, "3456.78", NOW),
+            dai(Source::Coinbase, price),
             dai(Source::Kraken, price),
-            dai(Source::Pyth, price),
             dai(Source::Chainlink, price),
         ];
         Instrument::EthDai.price(&quotes, NOW, &Rules::DEFAULT).map(|p| p.to_string())
@@ -469,19 +441,41 @@ mod tests {
         let price = |quotes: &[Quote]| Instrument::EthDai.price(quotes, NOW, &Rules::DEFAULT);
         let eth = [q(Source::Coinbase, "3456.78", NOW), q(Source::Bitstamp, "3456.78", NOW)];
         // Kraken is gone, and the other two agree.
-        let two = [dai(Source::Pyth, "0.9991"), dai(Source::Chainlink, "0.9989")];
+        let two = [dai(Source::Coinbase, "0.9991"), dai(Source::Chainlink, "0.9989")];
         assert_eq!(price(&[&eth[..], &two].concat()).unwrap().to_string(), "3460.2402402402");
         // One for DAI is not enough, however many there are for ETH; nor the other way round.
         let few = NoMedian::TooFewFresh { fresh: 1, required: 2 };
         assert_eq!(price(&[&eth[..], &two[..1]].concat()), Err(NoPrice::Market(Market::DaiUsd, few)));
         assert_eq!(price(&[&eth[..1], &two].concat()), Err(NoPrice::Market(Market::EthUsd, few)));
         // Its sources disagree: nobody knows what DAI is worth, even if the middle looks like a dollar.
-        let split = [dai(Source::Pyth, "1.012"), dai(Source::Chainlink, "0.988")];
+        let split = [dai(Source::Coinbase, "1.012"), dai(Source::Chainlink, "0.988")];
         let apart = NoMedian::Disagreement { agreeing: 0, required: 2 };
         assert_eq!(price(&[&eth[..], &split].concat()), Err(NoPrice::Market(Market::DaiUsd, apart)));
         // Without DAI in it, the price does not look at DAI.
-        let testnet = Instrument::EthUsd.price(&[&eth[..], &[dai(Source::Pyth, "0.5")]].concat(), NOW, &Rules::DEFAULT);
+        let testnet =
+            Instrument::EthUsd.price(&[&eth[..], &[dai(Source::Chainlink, "0.5")]].concat(), NOW, &Rules::DEFAULT);
         assert_eq!(testnet.unwrap().to_string(), "3456.78");
+    }
+
+    /// DAI falls, and two exchanges halt: they go on answering with the last trade before it.
+    #[test]
+    fn chainlink_alone_can_stop_the_price_and_no_exchange_can() {
+        let price = |coinbase: &str, kraken: &str, chainlink: Quote| {
+            let eth = [q(Source::Coinbase, "3456.78", NOW), q(Source::Bitstamp, "3456.78", NOW)];
+            let dai = [dai(Source::Coinbase, coinbase), dai(Source::Kraken, kraken), chainlink];
+            let price = Instrument::EthDai.price(&[&eth[..], &dai].concat(), NOW, &Rules::DEFAULT);
+            price.map(|p| p.to_string()).map_err(|e| e.to_string())
+        };
+        let chainlink = |price| dai(Source::Chainlink, price);
+        let off = "DAI is at $0.91, more than 2 % away from a dollar";
+        assert_eq!(price("1.0", "1.0", chainlink("0.91")).unwrap_err(), off);
+        assert_eq!(price("1.0", "1.0", chainlink("0.98")).unwrap(), "3456.78", "the band is the same for it");
+        // Kraken's book is thin: whoever moves its price does not stop the pool.
+        assert_eq!(price("1.0", "0.91", chainlink("1.0")).unwrap(), "3456.78");
+        assert_eq!(price("0.91", "1.0", chainlink("1.0")).unwrap(), "3456.78");
+        // What it said once does not count for ever.
+        let old = Quote { received_at: NOW - 11, ..chainlink("0.91") };
+        assert_eq!(price("1.0", "1.0", old).unwrap(), "3456.78");
     }
 
     #[test]

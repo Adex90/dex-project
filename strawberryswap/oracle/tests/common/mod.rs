@@ -29,7 +29,7 @@ use zk_oracle::commit::{det, query_commitment};
 use zk_oracle::kms::{self, KmsConfig};
 use zk_oracle::notary_service::{self, Notary, NotaryConfig};
 use zk_oracle::prover::Prover;
-use zk_oracle::sources::{CHAINLINK_DAI_USD, Market, PYTH_DAI_USD, Source};
+use zk_oracle::sources::{CHAINLINK_DAI_USD, Market, Source};
 use zk_oracle::unix_now;
 
 /// The testnet fixtures' provider id and query salt (circuits/scripts/gen-feed-fixtures.mjs).
@@ -194,8 +194,8 @@ async fn kms_api(State(state): State<Arc<KmsState>>, headers: HeaderMap, body: B
 
 type Prices = Arc<Mutex<HashMap<(Market, Source), String>>>;
 
-/// All the public sources of the endpoint on one local server: three exchanges' tickers, Pyth, and a chain's RPC with
-/// Chainlink's DAI / USD. One without a price answers 503.
+/// All the public sources of the endpoint on one local server: three exchanges' tickers, and a chain's RPC with Chainlink's
+/// DAI / USD. One without a price answers 503.
 #[derive(Clone)]
 pub struct FakeExchanges {
     pub base: String,
@@ -215,11 +215,6 @@ async fn quote(prices: Prices, market: Market, source: Source) -> Response {
         Source::Coinbase => json!({ "price": price, "time": "2026-11-16T00:00:00Z" }),
         Source::Kraken => json!({ "error": [], "result": { "PAIR": { "c": [price, "0.010"] } } }),
         Source::Bitstamp => json!({ "last": price, "timestamp": "1779000000" }),
-        Source::Pyth => {
-            let price = eight_decimals(&price).to_string();
-            let price = json!({ "price": price, "conf": "45000", "expo": -8, "publish_time": unix_now() });
-            json!({ "parsed": [{ "id": PYTH_DAI_USD, "price": price }] })
-        }
         Source::Chainlink => {
             let words = [1, eight_decimals(&price), 1, unix_now().into(), 1].map(|w| U256::from(w).to_be_bytes::<32>());
             json!({ "jsonrpc": "2.0", "id": 1, "result": alloy::hex::encode_prefixed(words.concat()) })
@@ -249,21 +244,25 @@ async fn rpc(State(prices): State<Prices>, axum::Json(request): axum::Json<Value
 impl FakeExchanges {
     pub async fn start() -> Self {
         let prices = Prices::default();
-        let eth = |source| get(move |State(prices): State<Prices>| quote(prices, Market::EthUsd, source));
+        // Coinbase's way: a client that does not say what it is gets nothing.
+        let ticker = |market, source| {
+            get(move |State(prices): State<Prices>, headers: HeaderMap| async move {
+                if headers.get(header::USER_AGENT).is_none() {
+                    return (StatusCode::BAD_REQUEST, "User-Agent header is required.").into_response();
+                }
+                quote(prices, market, source).await
+            })
+        };
         let kraken = async |State(prices): State<Prices>, RawQuery(query): RawQuery| match query.as_deref() {
             Some("pair=ETHUSD") => quote(prices, Market::EthUsd, Source::Kraken).await,
             Some("pair=DAIUSD") => quote(prices, Market::DaiUsd, Source::Kraken).await,
             _ => axum::Json(json!({ "error": ["EQuery:Unknown asset pair"] })).into_response(),
         };
-        let pyth = async |State(prices): State<Prices>, RawQuery(query): RawQuery| {
-            assert!(query.unwrap().contains(PYTH_DAI_USD));
-            quote(prices, Market::DaiUsd, Source::Pyth).await
-        };
         let app = Router::new()
-            .route("/products/ETH-USD/ticker", eth(Source::Coinbase))
+            .route("/products/ETH-USD/ticker", ticker(Market::EthUsd, Source::Coinbase))
+            .route("/products/USDS-USD/ticker", ticker(Market::DaiUsd, Source::Coinbase))
             .route("/0/public/Ticker", get(kraken))
-            .route("/api/v2/ticker/ethusd/", eth(Source::Bitstamp))
-            .route("/v2/updates/price/latest", get(pyth))
+            .route("/api/v2/ticker/ethusd/", ticker(Market::EthUsd, Source::Bitstamp))
             .route("/rpc", post(rpc))
             .with_state(Arc::clone(&prices));
         let address = serve(app).await;
@@ -285,8 +284,9 @@ impl FakeExchanges {
         }
     }
 
-    pub fn set_dai(&self, kraken: Option<&str>, pyth: Option<&str>, chainlink: Option<&str>) {
-        for (source, price) in [(Source::Kraken, kraken), (Source::Pyth, pyth), (Source::Chainlink, chainlink)] {
+    pub fn set_dai(&self, coinbase: Option<&str>, kraken: Option<&str>, chainlink: Option<&str>) {
+        for (source, price) in [(Source::Coinbase, coinbase), (Source::Kraken, kraken), (Source::Chainlink, chainlink)]
+        {
             self.set(Market::DaiUsd, source, price);
         }
     }

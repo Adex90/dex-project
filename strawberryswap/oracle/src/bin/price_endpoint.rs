@@ -27,8 +27,8 @@ none while DAI is more than 2 % away from a dollar.
   --symbol SYMBOL        ETHUSD (default) or ETHDAI
   --rpc-url URL          the JSON-RPC of Arbitrum One, where Chainlink's DAI / USD is read (ETHDAI; never printed: it may
                          hold an API key)
-  --sources LIST         comma-separated source[=base URL]. Of ETH-USD: coinbase, kraken, bitstamp. Of DAI-USD: kraken,
-                         pyth, chainlink (default: all that the symbol needs)
+  --sources LIST         comma-separated source[=base URL]. Of ETH-USD: coinbase, kraken, bitstamp. Of DAI-USD: coinbase
+                         (by USDS), kraken, chainlink (default: all that the symbol needs)
   --poll-ms MS           poll interval of ETH-USD; DAI-USD, twice that (default 2000)
   --timeout-ms MS        per-request timeout (default 2000)
   --max-age-secs S       a quote older than this is ignored (default 10)
@@ -189,10 +189,10 @@ mod tests {
         let testnet = config(&[]).unwrap();
         assert_eq!((testnet.instrument, names(&testnet).as_str()), (Instrument::EthUsd, "coinbase kraken bitstamp"));
         let mainnet = config(&["--symbol", "ETHDAI", "--rpc-url", "http://rpc"]).unwrap();
-        assert_eq!(names(&mainnet), "coinbase kraken bitstamp pyth chainlink");
-        assert_eq!(mainnet.sources[4], (Source::Chainlink, "http://rpc".to_string()));
+        assert_eq!(names(&mainnet), "coinbase kraken bitstamp chainlink");
+        assert_eq!(mainnet.sources[3], (Source::Chainlink, "http://rpc".to_string()));
         // Without Chainlink there is no need for the chain, as long as there are two left.
-        let without = config(&["--symbol", "ETHDAI", "--sources", "coinbase,kraken=http://k,pyth"]).unwrap();
+        let without = config(&["--symbol", "ETHDAI", "--sources", "coinbase,kraken=http://k"]).unwrap();
         assert_eq!(without.sources[1], (Source::Kraken, "http://k".to_string()));
     }
 
@@ -201,11 +201,11 @@ mod tests {
         for (args, want) in [
             (&["--symbol", "XAUUSD"][..], "is not ETHUSD or ETHDAI"),
             (&["--symbol", "ETHDAI"], "--rpc-url is required"),
-            (&["--sources", "coinbase,pyth"], "\"pyth\" is none of ETHUSD's"),
+            (&["--sources", "coinbase,chainlink"], "\"chainlink\" is none of ETHUSD's"),
             (&["--sources", "coinbase,binance"], "\"binance\" is none of ETHUSD's"),
             (&["--sources", "kraken,kraken"], "given twice"),
             (&["--sources", "kraken"], "1 sources of ETH-USD"),
-            (&["--symbol", "ETHDAI", "--sources", "coinbase,kraken,bitstamp"], "1 sources of DAI-USD"),
+            (&["--symbol", "ETHDAI", "--sources", "coinbase,bitstamp"], "1 sources of DAI-USD"),
             (&["--min-sources", "0"], "between 1 and"),
         ] {
             let error = config(args).map(|_| ()).unwrap_err();

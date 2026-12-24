@@ -611,7 +611,6 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         ("coinbase", ""),
         ("kraken", ""),
         ("bitstamp", ""),
-        ("pyth", ""),
         ("chainlink", "/rpc"),
     ]
     .map(|(source, path)| format!("{source}={exchanges}{path}"))
