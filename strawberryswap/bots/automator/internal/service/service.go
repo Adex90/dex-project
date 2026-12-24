@@ -52,6 +52,8 @@ type Config struct {
 	RetainEpochs int           // how long finished intents stay queryable (in epochs, not wall time)
 	// MaxOracleAge mirrors DarkPool.MAX_ORACLE_AGE: an older price cannot back a value-moving batch.
 	MaxOracleAge uint64
+	// ClockWindow mirrors DarkPool.BATCH_CLOCK_WINDOW: no block later than this after the clock in a batch's proof takes it.
+	ClockWindow uint64
 	// ValueMarginBps (default 0): plan batches so they still pass DarkPool's value guard if the oracle moves this
 	// far. Every batch is re-checked against the oracle right before submission either way, so the margin only
 	// trades fewer wasted proofs for fewer settled intents.
@@ -71,6 +73,9 @@ func (c *Config) defaults() {
 	if c.MaxOracleAge == 0 {
 		c.MaxOracleAge = 60
 	}
+	if c.ClockWindow == 0 {
+		c.ClockWindow = 300
+	}
 	if c.TreeDepth == 0 {
 		c.TreeDepth = notetree.Depth
 	}
@@ -88,6 +93,7 @@ type entry struct {
 	tx        string
 	outCommit *big.Int // expected output note, to detect settlement from chain events
 	isRefund  bool
+	tNow      uint64 // the clock in the proof of the batch it went in
 	doneEpoch int
 }
 
@@ -107,6 +113,7 @@ type Service struct {
 	trees    []*notetree.Tree  // completed (rolled-over) trees, oldest first; their roots stay valid on-chain forever
 	rules    *chain.Rules      // the pool's constants, read once
 	scanned  uint64            // last block fully scanned
+	readTo   uint64            // its time: no block that is still to be read is older
 	entries  map[string]*entry // by intent commitment (decimal)
 	receipts map[string]string // receipt -> commitment
 	epoch    int
@@ -279,6 +286,7 @@ func (s *Service) syncLocked(ctx context.Context) error {
 		}
 		s.scanned = to
 	}
+	s.readTo = head.Timestamp
 	return nil
 }
 
@@ -429,7 +437,7 @@ func (s *Service) settle(ctx context.Context, epoch int, swaps bool) error {
 	s.mu.Lock()
 	for i, sl := range plan.Slots {
 		if e := s.entries[sl.Cand.Intent.Commitment().String()]; e != nil {
-			e.state, e.tx, e.outCommit, e.isRefund = Inflight, tx, outs[i].Commitment, sl.Mode == batcher.Refund
+			e.state, e.tx, e.outCommit, e.isRefund, e.tNow = Inflight, tx, outs[i].Commitment, sl.Mode == batcher.Refund, b.TNow
 		}
 	}
 	if err := s.saveStateLocked(); err != nil && s.log != nil {
@@ -441,20 +449,27 @@ func (s *Service) settle(ctx context.Context, epoch int, swaps bool) error {
 	return nil
 }
 
-// reconcileLocked moves inflight intents to settled/refunded once their output note appears in the tree, marks
-// intents consumed by someone else as dropped, and prunes old finished entries.
+// reconcileLocked moves inflight intents to settled/refunded once their output note appears in the tree, puts those whose
+// batch can no longer settle back in the queue, marks intents consumed by someone else as dropped, and prunes old finished
+// entries.
 func (s *Service) reconcileLocked(ctx context.Context) {
-	changed := false
+	changed, again := false, 0
 	for k, e := range s.entries {
-		switch e.state {
-		case Inflight:
+		if e.state == Inflight {
 			if _, _, ok := s.locateLocked(e.outCommit); ok {
 				e.state, e.doneEpoch = Settled, s.epoch
 				if e.isRefund {
 					e.state = Refunded
 				}
 				changed = true
+			} else if s.readTo > e.tNow+s.cfg.ClockWindow {
+				// Every block that could take its batch has been read, and none did: the transaction failed, or got lost.
+				e.state, e.tx, e.outCommit, e.isRefund, e.tNow = Queued, "", nil, false, 0
+				changed = true
+				again++
 			}
+		}
+		switch e.state {
 		case Queued:
 			if _, idx, ok := s.locateLocked(e.in.Commitment()); ok {
 				if spent, err := s.ch.Spent(ctx, e.in.Nullifier(idx)); err == nil && spent {
@@ -473,6 +488,9 @@ func (s *Service) reconcileLocked(ctx context.Context) {
 				changed = true
 			}
 		}
+	}
+	if again > 0 && s.log != nil {
+		s.log.Warn("a batch did not settle: its orders are queued again", "orders", again)
 	}
 	if changed {
 		if err := s.saveStateLocked(); err != nil && s.log != nil {

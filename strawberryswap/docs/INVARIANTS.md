@@ -122,6 +122,7 @@ both tokens in one go: a frozen one would hold the other there, a destroyed one 
 | The fee on net flow: 80 % to the reserves, 20 % to the Treasury, to the wei | `_applyFlows`, `_payFeeShare` | `testFuzz_theFeeIsSplitBetweenTheReservesAndTheTreasury`, `invariant_everyoneIsPaidExactly` |
 | No batch with a lone swap; no swap without a fresh oracle price; no flow without a swap | the circuit's floor, `P`, `_batchPrice` | `circuits/test/batch.test.mjs` (floor), `test_swapsNeedAFreshOracle`, `test_withoutAPriceNothingMoves` |
 | The price in a proof is the oracle's within 10 bps | `_batchPrice` | `testFuzz_thePriceInTheProofIsTheOraclesWithinTheMargin`, `test_theMarginIsExact` |
+| An order whose batch did not settle goes in the next one, or is refunded if its time is over; one that settled is never sent again; and a restart changes neither | `reconcileLocked` in the relay: every block that could take the batch has been read | `bots/automator/internal/service/retry_test.go`; with a transaction that fails on the chain, `e2e/run.mjs` |
 | Relayers are paid at most what they spent, within the limits, and a failing Treasury voids nothing | `Treasury.reimburseRelayer`, `try/catch` | `Treasury.t.sol`, `test_aBrokenTreasuryNeverVoidsABatch`; with receipts, `e2e/run.mjs` |
 | Rebalance must move toward the oracle, counting the LPs' part, which is token1 and lifts the price a little (4.6 bps after a 5 % gap) | I3a | `test_flashRebalance_movingAwayFromOracleReverts`, `test_theFinalReservesHaveToBeCloserToTheOracle` |
 | Pool fully backed (balance ≥ reserve + custody) | `_requireWhole`, for each token that enters or trades; in a rebalance, the reserves are the balances and the LPs' part is checked on arrival | `invariant_poolIsFullyBacked`, `test_theLpsPartHasToArrive`, `test_whatEntersOrTradesNeedsItsOwnTokensWhole` |
@@ -181,7 +182,10 @@ letting somebody in on a loss, for each door and token · asking for tokens that
 the notes · the relayer's fee left out of the loss · a failed transfer that stops the LP, is forgotten, or counts as sent ·
 what is owed not kept in custody, owed to another account, paid twice, or to anybody · no minimums · events with another
 number. On the side of the relay, 8 changes, all caught: refunds that wait for the swaps · the same batch again · any
-trouble of the node taken for a refusal, or a refusal not recognised · sending without knowing.
+trouble of the node taken for a refusal, or a refusal not recognised · sending without knowing. And to what it does when a
+batch does not settle, 12 changes, all caught, one of them only once the tests had been completed: orders never queued
+again, at once, a second early or much later · the clock not kept, not saved or not loaded · not knowing up to when it has
+read · an order that another relay took, or that settled, sent again · naming the transaction that failed · not saving it.
 
 The LPs' contract, 32 changes to `LiquidityRewards`, 31 caught: a small deposit that takes everything · the same for each
 share beyond the target · after the end, or for half a year · rounded up · not worked out before a deposit or a withdrawal ·
@@ -242,7 +246,8 @@ and all 31 mutations are killed.
 12. **The relay sent its batches without trying them (fixed).** While the pool refuses to trade, a batch with two swaps and
     a refund in it would have failed again and again, and the refund with it. The relay now asks the node first, and the
     refunds go alone if the swaps are refused.
-13. **An order stays "in flight" in the relay for good if its batch fails on the chain (open).** The relay marks the orders
-    when it sends the batch, and from then on only looks for their notes. Trying it first leaves a second or two in which
-    that can happen, when the oracle moves, say. To do: queue the orders again when the receipt says that the transaction
-    failed. Until then their owner has to settle them with the relay's own program (`bots/automator/README.md`).
+13. **An order stayed "in flight" in the relay for good if its batch failed on the chain (fixed).** The relay marked the
+    orders when it sent the batch, and from then on only looked for their notes. Trying it first leaves a second or two in
+    which that can happen, when the oracle moves or another relay is faster, say. Now a batch has as long as its proof is
+    good for, five minutes from its clock (`BATCH_CLOCK_WINDOW`): once the relay has read every block up to then and the
+    notes are not there, no block can take it any more, and its orders go in the next one.

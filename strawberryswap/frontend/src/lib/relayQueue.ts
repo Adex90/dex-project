@@ -26,9 +26,11 @@ export const nowSec = (): number => Math.floor(Date.now() / 1000);
 
 export const isOpenRelayState = (s: AutomatorIntentState): s is OpenRelayState => s === "queued" || s === "inflight";
 
-/** Relay states only move forward: a late or out-of-order status reply never takes an order back. */
-const RANK: Record<AutomatorIntentState, number> = { queued: 0, inflight: 1, settled: 2, refunded: 2, dropped: 2 };
-export const advances = (from: AutomatorIntentState, to: AutomatorIntentState): boolean => RANK[to] > RANK[from];
+/**
+ * Whether a status reply changes an order. An open one follows the relay, back to the queue too: that is where it goes when
+ * its batch did not settle. A closed one stays closed, whatever a late reply says.
+ */
+export const moves = (from: AutomatorIntentState, to: AutomatorIntentState): boolean => isOpenRelayState(from) && to !== from;
 
 export function isQueuedOrder(v: unknown): v is QueuedOrder {
   if (!v || typeof v !== "object") return false;
@@ -102,7 +104,7 @@ export const applyRelayStates =
   (list: QueuedOrder[]): QueuedOrder[] =>
     list.flatMap((o) => {
       const s = states.get(o.commitment);
-      if (!s || !advances(o.state, s)) return [o];
+      if (!s || !moves(o.state, s)) return [o];
       return isOpenRelayState(s) ? [{ ...o, state: s }] : [];
     });
 

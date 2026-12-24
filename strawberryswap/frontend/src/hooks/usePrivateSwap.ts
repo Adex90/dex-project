@@ -8,7 +8,7 @@ import { confirmTx, getWalletClient, publicClient } from "@/lib/clients";
 import { chain, config } from "@/lib/config";
 import { errMsg } from "@/lib/format";
 import { NO_ORACLE_BOUND, oracleBound } from "@/lib/oracleCheck";
-import { advances, applyRelayStates, browserStore, dropClosedOnChain, editQueue, isOpenRelayState, nowSec, queueKey, scheduleSettleSync, upsertOrder } from "@/lib/relayQueue";
+import { applyRelayStates, browserStore, dropClosedOnChain, editQueue, isOpenRelayState, moves, nowSec, queueKey, scheduleSettleSync, upsertOrder } from "@/lib/relayQueue";
 import { chainHead, toJoinSplitArg } from "@/lib/shielded";
 import { bigintToHex32 } from "@/zk/field";
 import type { IntentState } from "@/zk/engine";
@@ -413,14 +413,14 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
             }),
           );
           const moved = new Map<bigint, AutomatorIntentState>();
-          for (const r of replies) if (r && advances(r.x.state, r.state)) moved.set(r.x.commitment, r.state);
+          for (const r of replies) if (r && moves(r.x.state, r.state)) moved.set(r.x.commitment, r.state);
           // Also drops records past their deadline, so one is cleared within a poll of expiring.
           if (qKey) editQueue(browserStore(), qKey, nowSec(), applyRelayStates(new Map([...moved].map(([c, st]) => [noteKey(c), st]))));
           if (moved.size === 0) return;
           setTracked((cur) =>
             cur.map((x) => {
               const st = moved.get(x.commitment);
-              return st && advances(x.state, st) ? { ...x, state: st } : x;
+              return st && moves(x.state, st) ? { ...x, state: st } : x;
             }),
           );
           const closed = [...moved].filter(([, st]) => st === "settled" || st === "refunded").map(([c]) => c);
