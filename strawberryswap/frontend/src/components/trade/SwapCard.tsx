@@ -10,6 +10,7 @@ import { proofsAvailable, zkeyBytes } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
 import { IconFlip, IconSettings, IconShield, IconZap } from "@/components/ui/icons";
+import { IssuerNote } from "@/components/ui/IssuerNote";
 import { Card, Notice, Row, Segmented, Skeleton, StatusDot, TabPanel, Tag, TokenSelect } from "@/components/ui/primitives";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 import { useGlider, usePresence } from "@/hooks/useMotion";
@@ -534,6 +535,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
           <Notice tone="warn">{oracleNote}</Notice>
         </div>
       ) : null}
+      <IssuerNote asset={other} className="mt-4" />
       <button
         type="button"
         className="btn-primary mt-4 w-full rounded-xl py-3.5 text-base"

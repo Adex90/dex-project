@@ -6,6 +6,7 @@ import { devKeys, proofsAvailable } from "@/zk/availability";
 import { useApp, useAssets, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
 import { IconInfo, IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
+import { IssuerNote } from "@/components/ui/IssuerNote";
 import { Addr, Card, CardHeader, Loading, Notice, PHASE_TONE, Reveal, Row, Skeleton, StatusDot, SurfaceNote, TokenIcon, TokenSelect } from "@/components/ui/primitives";
 import type { AssetId } from "@/hooks/useDarkPool";
 
@@ -106,6 +107,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
               />
               <input className="field text-right" inputMode="decimal" placeholder="0.0" value={depAmount} onChange={(e) => setDepAmount(e.target.value)} aria-label={t("wallet.depositAmount")} />
             </div>
+            <IssuerNote asset={depAsset} className="mt-3" />
             <button type="button" className="btn-primary mt-3 w-full rounded-xl" disabled={!canAct || !depAmt} onClick={() => depAmt && void swapper.deposit(depAsset, depAmt)}>
               <IconShield className="h-5 w-5" />
               {t("common.deposit")}
