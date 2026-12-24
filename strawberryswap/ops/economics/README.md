@@ -7,7 +7,7 @@ are few of them. Standard library only.
 cd strawberryswap
 python3 ops/economics/batch_model.py                                      # every table
 python3 ops/economics/batch_model.py --eth 3000 --gwei 0.1 --sigma 0.8    # with other market numbers
-python3 -m unittest discover -s ops/economics/tests -t ops/economics      # 22 tests, about a second
+python3 -m unittest discover -s ops/economics/tests -t ops/economics      # 23 tests, about a second
 ```
 
 The clearing is the pool's own integer arithmetic. The tests check it to the wei against the relay's golden batch, the
@@ -32,27 +32,30 @@ of 5 bps). Orders matched inside the batch pay nothing, so they do not count.
 | $0.50 | 0.105 gwei | $5,000 | $10,000 | $16,667 |
 | $1.00 | 0.211 gwei | $10,000 | $20,000 | $33,333 |
 
-**2. The rebalance after the batch pays much more than the fee.** A net flow moves the pool's price, a searcher moves it back
-through `flashRebalance`, and the Treasury takes 80 % of what that is worth. On a depth of $1M, a $0.10 batch then breaks
-even at $221 of net flow (at $270 with 50 %, at $210 with 90 %). It is not free money: it is the price impact that the
+**2. The rebalance after the batch halves that.** A net flow moves the pool's price, a searcher moves it back through
+`flashRebalance`, and the Treasury takes 10 % of what that is worth. On a depth of $1M, a $0.10 batch then breaks even at
+$500 of net flow ($391 with 20 %, $221 with the 80 % it had before). It is not free money: it is the price impact that the
 batch's own users paid. It also needs somebody running a searcher from the first day.
 
-**3. As built, LPs lose money unless the volume is very high.** `flashRebalance` measures the *harvest* as the value that the
-pool loses at the oracle price. All of it comes from the LPs; 80 % goes to the Treasury and 20 % to the searcher. For a
-constant-product pool that is σ²/8 of its depth a year, however often it is rebalanced. With virtual reserves equal to the
-real ones, as on the testnet, it is 9.6 % of the TVL.
+**3. What the rebalances cost the LPs is the split's decision.** `flashRebalance` measures the *harvest* as the value that
+the pool loses at the oracle price. All of it comes from the LPs. For a constant-product pool that is σ²/8 of its depth a
+year, however often it is rebalanced. With virtual reserves equal to the real ones, as on the testnet, it is 9.6 % of the
+TVL. Until 23 December 2026 none of it came back: 80 % went to the Treasury and 20 % to the searcher. That day the founder
+chose 70 % for the LPs, 10 % for the Treasury and 20 % for the searcher.
 
 | Harvest that returns to the LPs | Taken from the LPs, % of TVL a year | Net flow a day that makes up for it |
 |---|---:|---:|
-| 0 % (as built) | 9.6 % | 66 % of the TVL ($658,000 on $1M) |
+| 0 % (before) | 9.6 % | 66 % of the TVL ($658,000 on $1M) |
 | 50 % | 4.8 % | 33 % |
+| **70 % (as built)** | **2.9 %** | **20 % ($197,000 on $1M)** |
 | 80 % | 1.9 % | 13 % |
 
-The Treasury's side of it, up to $211 a day on $1M, would pay for some 2,200 batches. **Whoever sets the split decides
-whether anyone has a reason to provide liquidity.** It is a constant of the pool: after the deployment it cannot change.
+The Treasury's 10 % is worth up to $26 a day on $1M. A batch every 15 minutes costs $9 a day, so it pays for them from a
+TVL of $346,000 on, and the fees come on top. With 80 % for the LPs it would live on the fees alone. The split is a constant
+of the pool: after the deployment it cannot change.
 
 **4. An APY needs turnover, not size.** Fees alone pay the LPs 1 % a year with 6.8 % of the TVL a day in net flow, 5 % with
-34 % and 10 % with 68 %, before the losses of point 3. In gross volume per day:
+34 % and 10 % with 68 %, before the 2.9 % of point 3. In gross volume per day:
 
 | APY from fees | TVL | Nothing matched | Half matched | 70 % matched |
 |---|---:|---:|---:|---:|
@@ -92,8 +95,8 @@ A batch needs two swaps, so an order can only wait for another one. If they arri
    shorter than the table's. Move to the next step when a week's `BatchSettled` events show the volume.
 2. **The validity follows the cutoffs.** Two cutoffs at least, which the wallet already requires. Its default of 30 minutes
    has to follow the relay's schedule, or every order is refused in the first phase.
-3. **The relay needs two changes for this.** Its epochs count from its own start, with jitter, and not from the clock. And it
-   settles one batch of four orders per epoch, with up to two of the four slots for refunds; with about three orders per
+3. **The relay needs two changes for this.** Its epochs count from its own start, with jitter, and not from the clock. And
+   it settles one batch of four orders per epoch, with up to two of the four slots for refunds; with about three orders per
    cutoff, 7 % of the cutoffs would need a second batch.
 4. **Fund the Treasury before the first batch.** It starts empty, and then nobody pays the relayer back. A batch every
    15 minutes costs at most $9 a day at today's gas.
@@ -103,11 +106,11 @@ A batch needs two swaps, so an order can only wait for another one. If they arri
 It is a user like any other: it deposits, sends private orders through the public endpoint, and gets no order flow, no logs,
 no rebate and no say over the oracle. If the project runs one, it says so in public.
 
-* **Peg, do not quote.** `maxSlipBps` is a bound against the oracle price *at settlement*. An order with `maxSlipBps` between
-  0 and 10, no other limit and a validity of a day fills only at the oracle's price or that much worse (plus the pool's own
-  margin of 10 bps). It is never stale. Quotes with a fixed `minOut` have to be placed again before every cutoff: $9.46 a
-  day every 15 minutes, against $0.30 for three rounds a day, plus the refund of whatever did not fill, which takes slots
-  from the users.
+* **Peg, do not quote.** `maxSlipBps` is a bound against the oracle price *at settlement*. An order with `maxSlipBps`
+  between 0 and 10, no other limit and a validity of a day fills only at the oracle's price or that much worse (plus the
+  pool's own margin of 10 bps). It is never stale. Quotes with a fixed `minOut` have to be placed again before every cutoff:
+  $9.46 a day every 15 minutes, against $0.30 for three rounds a day, plus the refund of whatever did not fill, which takes
+  slots from the users.
 * **Avellaneda-Stoikov decides the side and the size.** The reservation price `r = s − q·γ·σ²·τ` moves away from the oracle
   as inventory `q` builds up (`as_quotes`, the same as `hft-engine/python-sim`). Post both sides while `r` is within the
   allowance, and only the side that brings `q` back when it is not. γ = 0.0041 is the testnet's calibration: calibrate
@@ -124,6 +127,6 @@ Orders are private, but deposits and withdrawals are not. Someone who withdraws 
 Among 300 batches, three days of quarter-hours, the payout of a 5 ETH order fits 3 on average.
 
 * **Deposit** 1, 2 or 5 times a power of ten. Three such parts leave at most 15 % of any amount out.
-* **Withdraw** round amounts too, and keep the rest as a note. The circuit and the pool allow it. The wallet does not yet: it
-  withdraws whole notes only (`proveWithdraw`). It is a change to the wallet alone.
+* **Withdraw** round amounts too, and keep the rest as a note. The circuit and the pool allow it. The wallet does not yet:
+  it withdraws whole notes only (`proveWithdraw`). It is a change to the wallet alone.
 * Leave time, and other people's deposits, between one and the other.

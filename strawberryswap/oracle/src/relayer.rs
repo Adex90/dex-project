@@ -82,8 +82,8 @@ impl fmt::Display for Outcome {
     }
 }
 
-/// Start-up checks: the salt's commitment is the feed's instrument, and the notary answering is the one the oracle
-/// registered for the feed's provider.
+/// Start-up checks: the salt's commitment is the feed's instrument, one notary's signature is enough for the feed's
+/// oracle, and the notary answering is one that it registered for the feed's provider.
 pub async fn check_setup<C: FeedChain>(
     config: &RelayerConfig,
     chain: &C,
@@ -97,8 +97,14 @@ pub async fn check_setup<C: FeedChain>(
             setup.query_commitment
         ));
     }
-    if setup.notary == Address::ZERO {
+    if setup.notaries.is_empty() {
         return Err(format!("no notary registered for provider {}", setup.provider_id));
+    }
+    if setup.threshold != U256::from(1) {
+        return Err(format!(
+            "the feed's oracle wants {} notaries to sign each price, and this relayer gathers one signature",
+            setup.threshold
+        ));
     }
     let info: serde_json::Value = http
         .get(format!("{}/v1/info", config.notary_url.trim_end_matches('/')))
@@ -112,10 +118,10 @@ pub async fn check_setup<C: FeedChain>(
         .map_err(|e| format!("notary info: {e}"))?;
     let notary: Option<Address> = info["notary"].as_str().and_then(|a| a.parse().ok());
     let provider: Option<B256> = info["providerId"].as_str().and_then(|p| p.parse().ok());
-    if notary != Some(setup.notary) || provider != Some(setup.provider_id) {
+    if !notary.is_some_and(|n| setup.notaries.contains(&n)) || provider != Some(setup.provider_id) {
         return Err(format!(
-            "the notary is {notary:?} for provider {provider:?}, but the feed's oracle registered {} for {}",
-            setup.notary, setup.provider_id
+            "the notary is {notary:?} for provider {provider:?}, but the feed's oracle registered {:?} for {}",
+            setup.notaries, setup.provider_id
         ));
     }
     Ok(setup)
@@ -149,7 +155,7 @@ pub async fn cycle<C: FeedChain>(
         Ok(n) => n,
         Err(e) => return Outcome::Failed(e),
     };
-    let body = match notarized.verify(setup.provider_id, setup.notary) {
+    let body = match notarized.verify(setup.provider_id, &setup.notaries) {
         Ok(body) => body,
         Err(e) => return Outcome::Refused(format!("notarized body: {e}")),
     };

@@ -55,7 +55,7 @@ async fn a_fresh_canonical_body_is_committed_and_signed_by_kms() {
     assert_eq!(notarized.body, served);
     assert_eq!(notarized.provider_id, provider_id());
     assert_eq!(notarized.notary, address);
-    let parsed = notarized.verify(provider_id(), address).expect("verifies as the contract does");
+    let parsed = notarized.verify(provider_id(), &[address]).expect("verifies as the contract does");
     assert_eq!(notarized.body_commitment, body_commitment(&parsed.padded()));
     assert_eq!(kms.signed(), vec![("notary-key".to_string(), notary_digest(provider_id(), notarized.body_commitment))]);
 
@@ -63,7 +63,7 @@ async fn a_fresh_canonical_body_is_committed_and_signed_by_kms() {
     kms.set_high_s(true);
     tokio::time::sleep(notary_service::REUSE_WITHIN).await;
     let again = notary.attest().await.unwrap();
-    again.verify(provider_id(), address).unwrap();
+    again.verify(provider_id(), &[address]).unwrap();
     assert_eq!(kms.signed().len(), 2);
 }
 
@@ -160,5 +160,5 @@ async fn the_http_api_attests_and_names_the_notary() {
     let response = http.post(format!("{base}/v1/attest")).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let notarized: NotarizedBody = response.json().await.unwrap();
-    notarized.verify(provider_id(), address).unwrap();
+    notarized.verify(provider_id(), &[address]).unwrap();
 }

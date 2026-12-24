@@ -33,9 +33,9 @@ impl PoolState {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PlannerParams {
-    /// DarkPool.EXTRACTION_BPS: the pool pulls exactly this share of the harvest for the Treasury.
+    /// DarkPool.EXTRACTION_BPS: the pool pulls exactly this share of the harvest, for its LPs and the Treasury.
     pub extraction_bps: f64,
-    /// Headroom on the Treasury allowance (a cap) in case the oracle ticks before inclusion.
+    /// Headroom on the allowance (a cap) in case the oracle ticks before inclusion.
     pub treasury_margin_bps: f64,
     /// Expected gas, in token1.
     pub gas_cost_quote: f64,
@@ -224,13 +224,15 @@ pub(crate) fn plan(
 }
 
 /// The three DarkPool.flashRebalance acceptance rules (I1, I3a, I3b), re-implemented as in the C++ engine. `cut` is
-/// what the pool pulls (80 % of the harvest at P); `treasury_ok` means the allowance covers it.
+/// what the pool pulls (80 % of the harvest at P); `treasury_ok` means the allowance covers it. An eighth of it goes to the
+/// Treasury and the rest, `lps`, stays in the reserves, where I3a counts it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RuleCheck {
     pub k_ok: bool,
     pub deviation_ok: bool,
     pub treasury_ok: bool,
     pub cut: f64,
+    pub lps: f64,
 }
 
 impl RuleCheck {
@@ -254,16 +256,18 @@ pub(crate) fn chain_rules(
     let (x, y) = (n0 + s.v0, n1 + s.v1);
     // Tolerance for double rounding; the chain is exact.
     let k_ok = x * y >= s.k() * (1.0 - 1e-12);
-    let dev_before = (s.spot() - oracle_p).abs() / oracle_p;
-    let dev_after = (y / x - oracle_p).abs() / oracle_p;
     let value_before = s.x() * oracle_p + s.y();
     let value_after = x * oracle_p + y;
     let cut = std_max(0.0, value_before - value_after) * 0.8;
+    let lps = cut * 0.875;
+    let dev_before = (s.spot() - oracle_p).abs() / oracle_p;
+    let dev_after = ((y + lps) / x - oracle_p).abs() / oracle_p;
     RuleCheck {
         k_ok,
         deviation_ok: dev_after < dev_before,
         treasury_ok: treasury_paid >= cut * (1.0 - 1e-12),
         cut,
+        lps,
     }
 }
 

@@ -42,19 +42,21 @@ alloy::sol! {
     #[sol(rpc)]
     #[derive(Debug, PartialEq, Eq)]
     interface IZkDecoRegistry {
-        function notaryOf(bytes32 providerId) external view returns (address);
+        function threshold() external view returns (uint256);
+        function notariesOf(bytes32 providerId) external view returns (address[] memory);
     }
 }
 
 pub use IZkPriceFeed::Attestation;
 
 /// What the feed is configured to accept, read once at start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedSetup {
     pub provider_id: B256,
     pub query_commitment: B256,
-    /// The notary ZkDecoOracle registered for the provider.
-    pub notary: Address,
+    /// The notaries ZkDecoOracle registered for the provider, and how many of them have to sign the same body.
+    pub notaries: Vec<Address>,
+    pub threshold: U256,
     pub max_submission_delay: u64,
 }
 
@@ -234,8 +236,10 @@ impl RpcFeed {
         let query_commitment = feed.queryCommitment().call().await.map_err(rpc)?;
         let max_submission_delay = feed.maxSubmissionDelay().call().await.map_err(rpc)?;
         let verifier = feed.verifier().call().await.map_err(rpc)?;
-        let notary = IZkDecoRegistry::new(verifier, &self.provider).notaryOf(provider_id).call().await.map_err(rpc)?;
-        Ok(FeedSetup { provider_id, query_commitment, notary, max_submission_delay })
+        let registry = IZkDecoRegistry::new(verifier, &self.provider);
+        let notaries = registry.notariesOf(provider_id).call().await.map_err(rpc)?;
+        let threshold = registry.threshold().call().await.map_err(rpc)?;
+        Ok(FeedSetup { provider_id, query_commitment, notaries, threshold, max_submission_delay })
     }
 
     async fn latest_unredacted(&self) -> Result<(U256, u64), ChainError> {

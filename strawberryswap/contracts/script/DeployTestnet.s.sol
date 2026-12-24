@@ -94,7 +94,11 @@ abstract contract TestnetChecks is ClaimList, ChainScript {
         require(feed.providerId() == d.providerId, "the feed's provider");
         require(feed.queryCommitment() == d.queryCommitment, "the feed's instrument");
         ZkDecoOracle registry = ZkDecoOracle(d.notaryRegistry);
-        require(registry.notaryOf(d.providerId) == d.notary, "the registry's notary is the notary's KMS address");
+        address[] memory notaries = registry.notariesOf(d.providerId);
+        require(
+            registry.threshold() == 1 && notaries.length == 1 && notaries[0] == d.notary,
+            "the registry's only notary is the notary's KMS address"
+        );
         require(address(registry.verifier()) == d.oracleVerifier, "the registry's verifier");
 
         SearcherExecutor executor = SearcherExecutor(d.executor);
@@ -133,7 +137,8 @@ abstract contract TestnetChecks is ClaimList, ChainScript {
 /// @notice TESTNET ONLY: the StrawberrySwap deployment on Arbitrum Sepolia (also runs on anvil, for CI).
 ///         * tWETH and tUSD: faucet-capped 18-decimal test tokens; tWETH is token0 (its address is the lower one).
 ///         * The DEV-key verifiers (join-split, batch, oracle) behind their production adapters, and Poseidon.
-///         * ZkDecoOracle, the notary registry, with the notary's KMS address; ZkPriceFeed for ETHUSD.
+///         * ZkDecoOracle, the notary registry, with the notary's KMS address alone (mainnet takes 2 out of 3); ZkPriceFeed
+///           for ETHUSD.
 ///         * Berrycoin, which mints all 21,000,000 BERRY to its FairLaunch: the Merkle root comes from the claim list
 ///           FAIRLAUNCH_LIST (default fairlaunch/testnet.json, built by `npm run fairlaunch` in frontend/).
 ///         * Treasury, which takes its share of fees and pays relayers their gas in tUSD; DarkPool at the starting price, with BERRY as its private-only asset (token2);
@@ -355,10 +360,14 @@ contract DeployTestnet is TestnetChecks {
     function deployProtocol(Config memory c, Deployed memory d) internal {
         bytes32[] memory providers = new bytes32[](1);
         providers[0] = c.providerId;
-        address[] memory notaries = new address[](1);
-        notaries[0] = c.notary;
+        address[][] memory notaries = new address[][](1);
+        notaries[0] = new address[](1);
+        notaries[0][0] = c.notary;
         d.notaryRegistry = at(
-            c, "ZkDecoOracle", type(ZkDecoOracle).creationCode, abi.encode(d.oracleVerifier, ORACLE_GAS, providers, notaries)
+            c,
+            "ZkDecoOracle",
+            type(ZkDecoOracle).creationCode,
+            abi.encode(d.oracleVerifier, ORACLE_GAS, uint256(1), providers, notaries)
         );
         d.feed = at(
             c,

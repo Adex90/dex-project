@@ -273,11 +273,13 @@ contract DeployTestnetTest is Test {
             abi.encode(uint256(3_500e18), uint64(block.timestamp))
         );
         Treasury treasury = Treasury(d.treasury);
+        uint256 reserve1 = DarkPool(d.pool).reserve1();
         vm.prank(operator);
         SearcherExecutor(d.executor).rebalance(1e18, 0, 0, 3_475e18, 25e18);
-        // At 3,500 the pool's value falls by 1 tWETH·3,500 − 3,475 tUSD = 25 tUSD: the treasury pulls 80 % of it.
+        // At 3,500 the pool's value falls by 1 tWETH·3,500 − 3,475 tUSD = 25 tUSD: the pool pulls 80 % of it.
         uint256 paid = TestToken(d.tUSD).balanceOf(d.treasury);
-        assertEq(paid, 20e18, "80 % of the 25 tUSD harvest");
+        assertEq(paid, 2.5e18, "10 % of the 25 tUSD harvest");
+        assertEq(DarkPool(d.pool).reserve1(), reserve1 + 3_475e18 + 17.5e18, "and 70 % for the LPs");
         assertEq(treasury.recorded(d.tUSD), paid);
         assertEq(TestToken(d.tUSD).balanceOf(d.executor), 100_000e18 - 3_475e18 - 20e18);
         assertEq(TestToken(d.tWETH).balanceOf(d.executor), 21e18);

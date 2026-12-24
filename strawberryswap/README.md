@@ -109,7 +109,7 @@ strawberryswap/
 | Supply cannot be inflated even by a broken circuit | `Berrycoin`, `DarkPool` | the token has no shielded domain; a forged proof can take at most the BERRY the pool holds (`custody2`) |
 | 100% backing | `DarkPool._checkBalances` | token balance ≥ reserve + note custody after every entrypoint |
 | A fee on net flow only | `DarkPool.FEE_BPS = 5` | orders matched inside a batch pay nothing; 80 % stays with LPs, 20 % goes to the Treasury; the curve rounds in the pool's favour, so K never decreases |
-| Gas subsidy via MEV | `DarkPool.flashRebalance`, `Treasury` | searcher must pay ≥ 80% of harvested value to the Treasury in-tx; the Treasury pays back the gas of whoever settles a batch, within its limits |
+| MEV goes back to the LPs | `DarkPool.flashRebalance`, `Treasury` | the searcher pays exactly 80 % of what a rebalance takes out of the pool, in the same transaction: 70 % stays in the reserves, 10 % goes to the Treasury, which pays back the gas of whoever settles a batch, within its limits |
 | No naked options | `OptionsMarket.mintOptionToken` | only mint path; pulls 100 % collateral, verified by balance delta; solvency check `balance >= liabilities` |
 | Demand money can never be lent | `DemandDeposits` (frozen) | separate contract; only external calls are the custodied ERC-20's; no owner/approve/adapter hook (opcode-scanned: no DELEGATECALL/CALLCODE/SELFDESTRUCT/CREATE) |
 | Only time deposits earn yield | `TimeDeposits` (frozen) | no early-withdrawal function; routing is per-deposit, exact amount, no standing allowance |
@@ -221,12 +221,14 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
 
 ### Mainnet blockers (not solved by this phase)
 1. **Trusted setup.** Every verifier is built from single-party DEV keys; a public multi-party ceremony is required.
-2. **No production price source yet.** `ZkPriceFeed` (Phase 1, `docs/ORACLE.md`) implements `IZKOracle`: it keeps the
-   newest zk-DECO-attested price, with strict ordering and freshness rules. The pipeline that feeds it (Phase 2,
-   `oracle/`) is built and tested end to end on anvil. Testnet runs it as a **trusted bootstrap**: we operate the
-   endpoint and the notary, and this is disclosed. Mainnet needs independent providers and a decentralized notary (or
-   in-circuit TLS). Batches and rebalances depend on the price being fresh (≤ 60 s).
-3. **No external audit.** The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
+2. **No production price source yet.** `ZkPriceFeed` (Phase 1, `docs/ORACLE.md`) implements `IZKOracle`: it keeps the newest
+   zk-DECO-attested price, with strict ordering and freshness rules. The pipeline that feeds it (Phase 2, `oracle/`) is
+   built and tested end to end on anvil. Testnet runs it as a **trusted bootstrap**: we operate the endpoint and the notary,
+   and this is disclosed. Mainnet needs independent providers and three notaries in different hands: the contracts already
+   ask for two of them on each price, and the relayer still has to gather both. Batches and rebalances depend on the price
+   being fresh (≤ 60 s).
+3. **No external audit.** What it will cover is in `docs/MAINNET_DECENTRALIZATION.md` §7, and what was decided before it in
+   `docs/DECISIONS.md`. The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
    (operator sandwich residual, oracle-relative slippage, anonymity floor on-chain, deadline window, intent relaying,
    searcher RPC architecture, among others).
 

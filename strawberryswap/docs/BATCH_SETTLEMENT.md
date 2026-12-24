@@ -23,7 +23,7 @@ blinding. Consequence: **the Automator learns an intent but cannot spend, redire
 It *can* choose when to settle it and with which other intents, including its own, but only within both bounds (Phase-8
 audit H-4). `maxSlipBps` follows the market, so moving the pool first gains nothing beyond it; and the on-chain value guard
 (§4, I5) rejects any batch that moves the pool toward the oracle, so the unwind leg must go through `flashRebalance` and
-pay the Treasury's 80 %. A limit order sets no `maxSlipBps`: its `minOut` is its price.
+pay back 80 % of it. A limit order sets no `maxSlipBps`: its `minOut` is its price.
 
 Nullifier of an intent note is `Poseidon(commitment, leafIndex, destBlinding)`. `destBlinding` is bound inside the
 commitment, so each note has exactly one nullifier (no double-spend path), and it is known only to the user and the

@@ -71,25 +71,26 @@ liquidity a price-manipulation tool (Phase-8 audit C-2).
 > For every accepted batch with non-zero flows, at the fresh oracle price `P`:
 > `in0·P + in1·WAD >= (out0 + cut0)·P + (out1 + cut1)·WAD`, where `cut` is the Treasury's fifth of the fee.
 
-Moving the pool toward the oracle lowers `V_P = x·P + y` (on the curve `xy = K`, `V_P` is convex with its minimum at
-spot = `P`), so every arbitrage batch is rejected and arbitrage must use `flashRebalance`, which pays the Treasury.
-Conversely, when spot = `P` every curve trade has `ΔV_P >= 0` (the tangent of slope `−P` lies below the convex curve),
-so retail is not blocked, and the 80 % of the fee that stays adds to it. Refund-only batches move no value and never read the oracle. Tested:
-`test_C1_batchArbitrageTowardTheOracleReverts`, `test_C1_retailTradeAtTheOraclePriceSettles`, the K-monotonicity
-fuzzer (accepted ⇔ `K' >= K ∧ I5`) and, with real proofs, `test_C1_real_*`. Residual (documented): a move the oracle has
-not seen yet can still be traded with, inside `MAX_ORACLE_AGE`.
+Moving the pool toward the oracle lowers `V_P = x·P + y` (on the curve `xy = K`, `V_P` is convex with its minimum at spot =
+`P`), so every arbitrage batch is rejected and arbitrage must use `flashRebalance`, which pays the Treasury. Conversely,
+when spot = `P` every curve trade has `ΔV_P >= 0` (the tangent of slope `−P` lies below the convex curve), so retail is not
+blocked, and the 80 % of the fee that stays adds to it. Refund-only batches move no value and never read the oracle. Tested:
+`test_C1_batchArbitrageTowardTheOracleReverts`, `test_C1_retailTradeAtTheOraclePriceSettles`, the K-monotonicity fuzzer
+(accepted ⇔ `K' >= K ∧ I5`) and, with real proofs, `test_C1_real_*`. Residual (documented): a move the oracle has not seen
+yet can still be traded with, inside `MAX_ORACLE_AGE`.
 
 ## Other properties and where they are checked
 
 | Property | Mechanism | Test |
 |---|---|---|
-| Treasury receives exactly 80 % of the harvest, PULLED by each pool from the initiator | `flashRebalance` I3b | `invariant_treasuryAlwaysPaid`, `test_flashRebalance_poolPullsExactlyTheCut`, `test_H1_nestedRebalancesEachPayTheirFullCut` |
-| The fee on net flow: 80 % to the reserves, 20 % to the Treasury, to the wei | `_applyFlows`, `_payFeeShare` | `testFuzz_theFeeIsSplitBetweenTheReservesAndTheTreasury`, `invariant_treasuryAlwaysPaid` |
+| A rebalance costs the searcher exactly 80 % of the harvest, PULLED by each pool: 70 % into its reserves, 10 % to the Treasury | `flashRebalance` I3b | `invariant_everyoneIsPaidExactly`, `test_flashRebalance_paysTheLpsAndTheTreasuryExactly`, `test_H1_nestedRebalancesEachPayTheirFullCut` |
+| A rebalance costs the LPs 30 % of the harvest, however far it goes. Liquidity added just for it, or cutting it into pieces, does not change that (pieces: under 2 % more for the searcher after a 5 % gap) | the harvest grows with the reserves; the LPs' part is paid with each piece | `test/DarkPoolSplit.t.sol` |
+| The fee on net flow: 80 % to the reserves, 20 % to the Treasury, to the wei | `_applyFlows`, `_payFeeShare` | `testFuzz_theFeeIsSplitBetweenTheReservesAndTheTreasury`, `invariant_everyoneIsPaidExactly` |
 | No batch with a lone swap; no swap without a fresh oracle price; no flow without a swap | the circuit's floor, `P`, `_batchPrice` | `circuits/test/batch.test.mjs` (floor), `test_swapsNeedAFreshOracle`, `test_withoutAPriceNothingMoves` |
 | The price in a proof is the oracle's within 10 bps | `_batchPrice` | `testFuzz_thePriceInTheProofIsTheOraclesWithinTheMargin`, `test_theMarginIsExact` |
 | Relayers are paid at most what they spent, within the limits, and a failing Treasury voids nothing | `Treasury.reimburseRelayer`, `try/catch` | `Treasury.t.sol`, `test_aBrokenTreasuryNeverVoidsABatch`; with receipts, `e2e/run.mjs` |
-| Rebalance must move toward the oracle | I3a | `test_flashRebalance_movingAwayFromOracleReverts` |
-| Pool fully backed (balance ≥ reserve + custody) | `_checkBalances` | `invariant_poolIsFullyBacked` |
+| Rebalance must move toward the oracle, counting the LPs' part, which is token1 and lifts the price a little (4.6 bps after a 5 % gap) | I3a | `test_flashRebalance_movingAwayFromOracleReverts`, `test_theFinalReservesHaveToBeCloserToTheOracle` |
+| Pool fully backed (balance ≥ reserve + custody) | `_checkBalances`; in a rebalance, the reserves are the balances and the LPs' part is checked on arrival | `invariant_poolIsFullyBacked`, `test_theLpsPartHasToArrive` |
 | A greedy batch (1 wei more than K allows) is never accepted | I-K | `invariant_greedyBatchNeverAccepted` |
 | Proofs bound to caller / recipient / amount / asset / ciphertext, and relayed ones to relayer, fee, pool and chain | `extDataHash` | `JoinSplitIntegrationTest.test_*Bound*`, `test_directAndRelayedWithdrawalsAreNotInterchangeable`, `test_tamperedContentsRejected` (real proofs, on `DarkPool`) |
 | A forged proof cannot be replayed | nullifier set | `test_replayedProofReverts` |
@@ -99,6 +100,7 @@ not seen yet can still be traded with, inside `MAX_ORACLE_AGE`.
 | Demand and HOLD exits never freeze on a token-side loss | pro-rata pay-out `amount·balance/total` | `testFuzz_demand_shortfallIsSharedProRataInAnyOrder`, `test_time_holdShortfallIsSharedProRata` |
 | A ROUTED settlement is credited only with its own adapter's money | pull-measured settle | `test_H6_*` |
 | A token-side shortfall never freezes an options series | pro-rata pay-out; solvency required on inflows | `test_M2_*` |
+| A price needs the signatures of `threshold` different notaries of the provider over the same body: two out of three on mainnet | `ZkDecoOracle._signed`, `DeployMainnet` | `test/ZkDecoThreshold.t.sol`, `test_twoOfThreeNotaries` |
 | Malformed proof cannot burn unbounded gas | verifier gas cap | `testFuzz_malformedProofCannotBurnMoreThanGasCap` |
 
 ## Mutation testing (do the tests actually fail when the code is wrong?)
@@ -112,13 +114,24 @@ leaf · keep every claimed bit in one word · pay the sender instead of the acco
 second early · burn one second late · burn to the caller · a 91-day window · mint to the deployer · transfer one wei more
 than was sent.
 
+The split of a rebalance, 15 changes to `flashRebalance`, its constants and its quote, all caught: another share for the
+Treasury, the searcher or the LPs · the LPs' part left out of the reserves, not pulled, or sent to the Treasury · no check
+that it arrived, that it fits, or that the pool ends closer to the oracle with it · `K` allowed to fall, or counted with
+that part · the event, the Treasury's record or the quote with another number. The ceiling of the reserves had no test
+until this run.
+
+The notaries, 20 changes to `ZkDecoOracle`, 19 caught: one signature less or more · the same notary twice · another order ·
+outsiders · only the first or the last one checked · high `s` · none checked · the digest of another body · every rule of
+the constructor. The one left, not looking at `v`, changes nothing: the precompile refuses the same values.
+
 ## I-BATCH  (DarkPool.settleBatch + circuits/batch_swap)
 
-> For a batch accepted by the verifier, every user receives ⌊value·price⌋ less their share of the fee on the net flow, at
-> least their `minOut` and at most `maxSlipBps` below the oracle price `P`, at the single curve price
-> `pLo = ⌊WAD·(Y+A1)/(X+A0)⌋` (`pHi = pLo+1` for token1 sellers); there is no swap or at least two; the public net flow and
-> fee equal gross-in − gross-out; and `K' >= K`. Proof of the last claim and the full threat table: `docs/BATCH_SETTLEMENT.md` §2, §4. The contract still
-> re-checks `K' >= K` and full backing independently, so these hold even if the circuit were unsound.
+> For a batch accepted by the verifier, every user receives ⌊value·price⌋ less their share of the fee on the net flow, at >
+least their `minOut` and at most `maxSlipBps` below the oracle price `P`, at the single curve price >
+`pLo = ⌊WAD·(Y+A1)/(X+A0)⌋` (`pHi = pLo+1` for token1 sellers); there is no swap or at least two; the public net flow and >
+fee equal gross-in − gross-out; and `K' >= K`. Proof of the last claim and the full threat table: `docs/BATCH_SETTLEMENT.md`
+§2, §4. The contract still > re-checks `K' >= K` and full backing independently, so these hold even if the circuit were
+unsound.
 
 Circuit mutation testing (`circuits/scripts/mutate-batch.sh`, 31 mutations) keeps finding gaps in the tests rather than in
 the circuit. In v1 it left two survivors, the two remainder bounds, because no test tried an attacker who shifts the
@@ -130,9 +143,9 @@ and all 31 mutations are killed.
 
 1. **Unbounded gas burn on malformed proofs** — real, fixed: a failed EC precompile consumes all forwarded
    gas (≈1e9 in the fuzz run). Verifier calls now forward a fixed budget (`gasCap`).
-2. **Donations lower the Treasury's share.** `harvest` is measured on post-call reserves, which absorb any
+2. **Donations lower what a rebalance pays.** `harvest` is measured on post-call reserves, which absorb any
    donated surplus. Not exploitable (a donor gives up the full value to save 80 % of it —
-   `test_donationLowersTreasury…`), but the Treasury's take is net of donations.
+   `test_donationLowersThePayment…`), but what the LPs and the Treasury get is net of donations.
 3. **Quotes vs real reserves.** `getAmountOut` prices against effective (real + virtual) reserves, so on a thin
    pool it can quote more than the *real* reserve; `settleBatch` then reverts. A liveness limit for
    aggregators, not a safety issue.

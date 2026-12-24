@@ -34,11 +34,15 @@ addr_re = re.compile(r"^0x[0-9a-fA-F]{40}$")
 b32_re = re.compile(r"^0x[0-9a-fA-F]{64}$")
 hex64_re = re.compile(r"^[0-9a-fA-F]{64}$")
 
-for k in ["TREASURY_ADMIN", "OPERATOR_ADDRESS", "NOTARY_ADDRESS", "RELAYER_ADDRESS", "AUTOMATOR_ADDRESS",
+for k in ["TREASURY_ADMIN", "OPERATOR_ADDRESS", "RELAYER_ADDRESS", "AUTOMATOR_ADDRESS",
           "TOKEN0_ADDRESS", "TOKEN1_ADDRESS", "JOINSPLIT_GROTH16", "BATCH_GROTH16", "ORACLE_VERIFIER"]:
     v = vals.get(k, "")
     if not addr_re.match(v) or v == "0x" + "0" * 40:
         errors.append(f"{k}: invalid or missing address")
+
+notaries = [a.strip().lower() for a in vals.get("NOTARY_ADDRESSES", "").split(",")]
+if len(notaries) != 3 or len(set(notaries)) != 3 or not all(addr_re.match(a) and int(a, 16) for a in notaries):
+    errors.append("NOTARY_ADDRESSES: three different addresses, separated by commas")
 
 for k in ["PROVIDER_ID", "QUERY_COMMITMENT"]:
     if not b32_re.match(vals.get(k, "")):

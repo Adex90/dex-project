@@ -9,7 +9,7 @@ import {Math} from "../utils/Math.sol";
 
 /// @title Treasury v2
 /// @notice Where the protocol's revenue lands, and what pays relayers their gas.
-///         * Income: 80 % of what each `flashRebalance` harvests and 20 % of the fee on each batch's net flow. The pool
+///         * Income: 10 % of what each `flashRebalance` harvests and 20 % of the fee on each batch's net flow. The pool
 ///           moves the tokens here and then records them. Only pools the admin registered may record.
 ///         * Relayers: after a batch with swaps the pool asks for the transaction's gas to be paid back in its token1.
 ///           What is due is the execution gas at the block's base fee plus, on Arbitrum, the L1 data fee, at the pool's

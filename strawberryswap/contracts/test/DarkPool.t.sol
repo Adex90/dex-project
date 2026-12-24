@@ -33,6 +33,7 @@ contract DarkPoolTest is DarkPoolBase {
         assertEq(pool.MIN_SWAPS(), 2);
         assertEq(pool.ORACLE_MARGIN_BPS(), 10);
         assertEq(pool.EXTRACTION_BPS(), 8_000);
+        assertEq(pool.TREASURY_HARVEST_BPS(), 1_000);
     }
 
     // ================================================================== 1. quote maths
@@ -210,7 +211,7 @@ contract DarkPoolTest is DarkPoolBase {
     }
 
     /// Full rebalance towards the oracle: pool needs more token0 and gives out token1.
-    function _plan() internal view returns (uint256 in0, uint256 out1, uint256 treasuryReq, uint256 vb, uint256 va) {
+    function _plan() internal view returns (uint256 in0, uint256 out1, uint256 req, uint256 harvest) {
         (uint256 x, uint256 y) = pool.effectiveReserves();
         uint256 P = 1.9e18;
         uint256 k = x * y;
@@ -218,34 +219,31 @@ contract DarkPoolTest is DarkPoolBase {
         in0 = xt - x;
         uint256 yNew = (k + (x + in0) - 1) / (x + in0); // ceil
         out1 = y - yNew;
-        vb = x * P / WAD + y;
-        va = (x + in0) * P / WAD + yNew;
-        treasuryReq = (vb - va) * 8_000 / 10_000;
+        harvest = (x * P / WAD + y) - ((x + in0) * P / WAD + yNew);
+        req = harvest * 8_000 / 10_000;
     }
 
-    function test_flashRebalance_happyPathPaysTreasury() public {
+    /// Of what the pool loses at the oracle price, the searcher pays 80 % and keeps the rest. 70 % stays in the reserves,
+    /// for the LPs, and 10 % goes to the Treasury. All of it to the wei, and pulled by the pool [audit H-1].
+    function test_flashRebalance_paysTheLpsAndTheTreasuryExactly() public {
         MockSearcher s = _rebalanceSetup();
-        (uint256 in0, uint256 out1, uint256 req,,) = _plan();
+        (uint256 in0, uint256 out1, uint256 req, uint256 harvest) = _plan();
         token0.mint(address(s), in0);
-        token1.mint(address(s), req);
-        s.configure(in0, 0, req);
+        s.configure(in0, 0, 0); // pays NOTHING in the callback ...
         uint256 kBefore = _k();
-        uint256 tBefore = token1.balanceOf(address(treasury));
+        (uint256 r0, uint256 r1) = (pool.reserve0(), pool.reserve1());
+        uint256 toTreasury = harvest * 1_000 / 10_000;
+        vm.expectEmit(address(pool));
+        emit DarkPool.Rebalanced(address(s), harvest, req - toTreasury, toTreasury, 1.9e18);
         s.go(abi.encodeCall(DarkPool.flashRebalance, (0, out1, address(s), "")));
-        assertGe(_k(), kBefore);
-        assertGe(token1.balanceOf(address(treasury)) - tBefore, req);
+        assertEq(token1.balanceOf(address(s)), out1 - req, "... and the pool pulled 80 %");
+        assertEq(token1.balanceOf(address(treasury)), toTreasury, "10 % for the Treasury");
+        assertEq(treasury.recorded(), toTreasury);
+        assertEq(pool.reserve0(), r0 + in0);
+        assertEq(pool.reserve1(), r1 - out1 + (req - toTreasury), "70 % stays, for the LPs");
+        assertEq(token1.balanceOf(address(pool)), uint256(pool.reserve1()) + pool.custody1());
+        assertGt(_k(), kBefore);
         assertLt(pool.spotPrice(), 2e18, "price moved toward the oracle");
-    }
-
-    function test_flashRebalance_poolPullsExactlyTheCut() public {
-        MockSearcher s = _rebalanceSetup();
-        (uint256 in0, uint256 out1, uint256 req,,) = _plan();
-        token0.mint(address(s), in0);
-        token1.mint(address(s), req);
-        s.configure(in0, 0, 0); // [audit H-1]: pays NOTHING in the callback ...
-        uint256 tBefore = token1.balanceOf(address(treasury));
-        s.go(abi.encodeCall(DarkPool.flashRebalance, (0, out1, address(s), "")));
-        assertApproxEqAbs(token1.balanceOf(address(treasury)) - tBefore, req, 1, "... and the pool pulled exactly the cut");
     }
 
     function test_flashRebalance_takingValueWithoutRepayingBreaksK() public {
@@ -309,9 +307,13 @@ contract DarkPoolTest is DarkPoolBase {
             (uint256 nx, uint256 ny) = pool.effectiveReserves();
             assertGe(nx * ny, kBefore, "I1: K decreased");
             assertLt(_dev(nx, ny, P), devBefore, "I3a: deviation not reduced");
-            uint256 va = nx * P / WAD + ny;
+            // I3b. The reserves before the payment are what the searcher left; the LPs' part came on top.
+            uint256 y1 = y - out1 + pay1;
+            uint256 va = nx * P / WAD + y1;
             uint256 harvest = vb > va ? vb - va : 0;
-            assertGe(token1.balanceOf(address(treasury)) - tBefore, harvest * 8_000 / 10_000, "I3b: treasury underpaid");
+            uint256 toTreasury = harvest * 1_000 / 10_000;
+            assertEq(token1.balanceOf(address(treasury)) - tBefore, toTreasury + tPay, "I3b: the Treasury's 10 %");
+            assertEq(ny, y1 + harvest * 8_000 / 10_000 - toTreasury, "I3b: the LPs' 70 %");
         } catch {}
     }
 
@@ -319,12 +321,12 @@ contract DarkPoolTest is DarkPoolBase {
         return Math.absDiff(y * WAD / x, P) * 10_000 / P;
     }
 
-    /// A donation is absorbed into reserves, so it LOWERS the harvest the Treasury's 80 % is computed on.
+    /// A donation is absorbed into reserves, so it LOWERS the harvest that the searcher's 80 % is computed on.
     /// This test pins down the exact relationship and shows it is no exploit: whoever donates D gives up the
-    /// full value D·P to save only 80 % of it in Treasury payments (net loss of 20 % · D·P).
-    function test_donationLowersTreasuryDueByExactlyEightyPercentAndCostsMoreThanItSaves() public {
+    /// full value D·P to save only 80 % of it in payments (net loss of 20 % · D·P).
+    function test_donationLowersThePaymentByExactlyEightyPercentAndCostsMoreThanItSaves() public {
         MockSearcher s = _rebalanceSetup();
-        (uint256 in0, uint256 out1, uint256 reqA,,) = _plan();
+        (uint256 in0, uint256 out1, uint256 reqA,) = _plan();
         uint256 P = 1.9e18;
         uint256 D = 100e18; // token0 donated to the pool
         uint256 saving = D * P / WAD * 8_000 / 10_000;
@@ -337,9 +339,9 @@ contract DarkPoolTest is DarkPoolBase {
         // (1)+(2) [audit H-1]: with the donation present the pool pulls reqB (not reqA)
         token0.mint(address(pool), D);
         s.configure(in0, 0, 0);
-        uint256 tB = token1.balanceOf(address(treasury));
         s.go(abi.encodeCall(DarkPool.flashRebalance, (0, out1, address(s), "")));
-        assertApproxEqAbs(token1.balanceOf(address(treasury)) - tB, reqB, 1e6);
+        assertApproxEqAbs(reqA + out1 - token1.balanceOf(address(s)), reqB, 1e6);
+        assertApproxEqAbs(token1.balanceOf(address(treasury)), reqB / 8, 1e6);
 
         // (3) economics: donor pays D·P (value gifted to LPs) and saves `saving` < D·P
         assertLt(saving, D * P / WAD, "a donor always loses more than they save");

@@ -26,9 +26,10 @@ import {IFlashRebalancer} from "../interfaces/IFlashRebalancer.sol";
 ///   A batch pays FEE_BPS of the NET amount the pool pays out: orders that offset each other inside it pay nothing.
 ///   The circuit withholds it from the payouts; it stays in the reserves, except TREASURY_FEE_SHARE_BPS of it, which
 ///   goes to the Treasury. The net is public anyway, so the fee reveals nothing about an order.
-///   Value that a constant-product AMM leaks to arbitrageurs (loss-versus-rebalancing, LVR) is *auctioned back*:
+///   Value that a constant-product AMM leaks to arbitrageurs (loss-versus-rebalancing, LVR) is taken back:
 ///   `flashRebalance` lets any searcher move the pool to the zk-attested oracle price, and the pool PULLS
-///   EXTRACTION_BPS of the harvested value from the initiator to the Treasury in the same transaction [audit H-1].
+///   EXTRACTION_BPS of the harvested value from the initiator in the same transaction [audit H-1]. The harvest comes
+///   out of the LPs' reserves, so most of it returns to them; TREASURY_HARVEST_BPS of it goes to the Treasury.
 ///   A batch can never lower the pool's value at the oracle price (I5), so arbitrage TOWARD the oracle is
 ///   only possible through flashRebalance [audit C-1]. Residual: when the market moves before the oracle
 ///   updates, a batch trading WITH that move is still nearly free; MAX_ORACLE_AGE bounds that window.
@@ -49,8 +50,8 @@ import {IFlashRebalancer} from "../interfaces/IFlashRebalancer.sol";
 /// INVARIANTS (checked on-chain every time)
 ///   I1  K' >= K for settleBatch and flashRebalance.
 ///   I2  token.balanceOf(pool) >= reserve + noteCustody for both tokens, after every public entrypoint.
-///   I3  flashRebalance strictly reduces |spot - oraclePrice|, and the Treasury is paid exactly 80% of the
-///       harvest, pulled from the initiator.
+///   I3  flashRebalance strictly reduces |spot - oraclePrice|, and the initiator pays exactly 80% of the harvest:
+///       10% goes to the Treasury and 70% into the reserves, so a rebalance costs the LPs 30% of it and no more.
 ///   I4  Σ note value of an asset == noteCustody[asset] (guaranteed by the join-split/batch circuits).
 ///   I5  settleBatch: (in0 − out0)·P + (in1 − out1) >= 0 at the fresh oracle price P, the Treasury's share of the fee
 ///       counted as paid out (refund-only batches, which move no value, are exempt and never need the oracle).
@@ -74,8 +75,10 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     /// @notice How far the price in a batch proof may be from the oracle's when it settles. A user's worst price against
     ///         the oracle is their own bound plus this [audit P-9].
     uint256 public constant ORACLE_MARGIN_BPS = 10;
-    /// @notice Share of the harvested rebalancing value that must go to the Treasury.
+    /// @notice Share of the harvested rebalancing value that the searcher pays; the rest is its reward.
     uint256 public constant EXTRACTION_BPS = 8_000;
+    /// @notice The Treasury's share of the harvest, out of that payment. The rest of it stays in the reserves, for the LPs.
+    uint256 public constant TREASURY_HARVEST_BPS = 1_000;
     uint256 internal constant BPS = 10_000;
     uint256 internal constant WAD = 1e18;
     uint256 public constant MAX_RESERVE = type(uint104).max; // keeps every intermediate product < 2^256
@@ -143,7 +146,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     event NoteDeposited(uint256 indexed assetId, uint256 amount);
     event NoteWithdrawn(uint256 indexed assetId, address indexed to, uint256 amount);
     event RelayerFeePaid(uint256 indexed assetId, address indexed relayer, uint256 fee);
-    event Rebalanced(address indexed searcher, uint256 harvest, uint256 treasuryPaid, uint256 priceBefore);
+    event Rebalanced(address indexed searcher, uint256 harvest, uint256 lpsPaid, uint256 treasuryPaid, uint256 priceBefore);
 
     error BadTokenOrder();
     error BadDecimals();
@@ -559,22 +562,25 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     }
 
     // ================================================================== MEV internalisation
-    /// @notice Searchers rebalance the pool towards the zk-attested oracle price and pay the Treasury.
+    /// @notice Searchers rebalance the pool towards the zk-attested oracle price, and pay the LPs and the Treasury.
     ///
     /// FLOW (Uniswap-V2-style optimistic transfer):
     ///   1. snapshot state, read zk-attested price P, enforce freshness
     ///   2. optimistically send `amount0Out`/`amount1Out` to `to`
     ///   3. callback `onFlashRebalance` — the searcher repays the pool
     ///   4. recompute reserves from real balances and enforce:
-    ///        I1  K' >= K                                (pool never loses curve value)
-    ///        I3a |spot' - P| < |spot - P|               (must genuinely rebalance)
-    ///   5. PULL exactly 80% · harvest of token1 from msg.sender to the Treasury (harvest = pool value lost at P).
+    ///        I1  K' >= K                                (pool never loses curve value), before any payment
+    ///        I3a |spot' - P| < |spot - P|               (must genuinely rebalance), with the LPs' part already in
+    ///   5. PULL exactly 80% · harvest of token1 from msg.sender (harvest = pool value lost at P): 70% into the
+    ///      reserves and 10% to the Treasury.
     ///      The initiator must have approved the pool; the allowance doubles as its maximum-payment guard.
     ///      Pulling (rather than measuring the Treasury's balance) is what makes the payment per-pool: nested
     ///      rebalances of pools that share a Treasury each pay in full [audit H-1].
     ///   Harvest = V(before) - V(after), V(R) = x·P + y measured in token1 at the ORACLE price. Because K
-    ///   cannot fall, this is exactly the searcher's gross arbitrage profit; the Treasury takes 80% and the
-    ///   searcher keeps 20% + inventory risk compensation. Pre-trade quote: `quoteMinPayment`.
+    ///   cannot fall, this is exactly the searcher's gross arbitrage profit; it keeps 20% + inventory risk
+    ///   compensation. Pre-trade quote: `quoteMinPayment`.
+    ///   Adding liquidity just for the rebalance does not pay: the harvest grows with the reserves, and whoever adds
+    ///   them bears their part of the 30% that does not come back.
     function flashRebalance(uint256 amount0Out, uint256 amount1Out, address to, bytes calldata data)
         external
         nonReentrant
@@ -605,26 +611,33 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
         // I1
         if ((n0 + v0) * (n1 + v1) < kBefore) revert InvariantBroken();
-        // I3a
-        if (_deviation(n0 + v0, n1 + v1, price) >= devBefore) revert DeviationNotReduced();
-        // I3b
+        // I3b: what the initiator pays, in two parts
         uint256 valueAfter = _value(n0 + v0, n1 + v1, price);
         uint256 harvest = valueBefore > valueAfter ? valueBefore - valueAfter : 0;
-        uint256 required = harvest * EXTRACTION_BPS / BPS;
+        uint256 toTreasury = harvest * TREASURY_HARVEST_BPS / BPS;
+        uint256 toLps = harvest * EXTRACTION_BPS / BPS - toTreasury;
+        n1 += toLps;
+        if (n1 > MAX_RESERVE) revert ReserveOverflow();
+        // I3a, on the reserves that stay: the LPs' part, in token1, moves the price up a little
+        if (_deviation(n0 + v0, n1 + v1, price) >= devBefore) revert DeviationNotReduced();
 
         // ---- effects (guarded by nonReentrant for the whole callback window)
         reserve0 = uint128(n0);
         reserve1 = uint128(n1);
         _markState();
         emit Sync(n0, n1);
-        emit Rebalanced(msg.sender, harvest, required, price);
-        // [audit H-1]: PULL exactly `required` from the initiator. No shared-balance measurement => no double counting
+        emit Rebalanced(msg.sender, harvest, toLps, toTreasury, price);
+        // [audit H-1]: PULL exactly what is due from the initiator. No shared-balance measurement => no double counting
         // across pools sharing the Treasury, and the searcher no longer has to over-pay a safety margin.
-        if (required > 0) token1.safeTransferFrom(msg.sender, address(treasury), required);
-        treasury.recordExtraction(address(token1), required, msg.sender); // trusted immutable, informational
+        if (toLps > 0) token1.safeTransferFrom(msg.sender, address(this), toLps);
+        if (toTreasury > 0) token1.safeTransferFrom(msg.sender, address(treasury), toTreasury);
+        // I2: the reserves were read before the LPs' part arrived, so make sure that it did
+        if (token1.balanceOf(address(this)) < n1 + custody1) revert BalanceMismatch();
+        treasury.recordExtraction(address(token1), toTreasury, msg.sender); // trusted immutable, informational
     }
 
-    /// @notice Off-chain helper for searchers: minimum Treasury payment (token1) for ending at (n0, n1).
+    /// @notice Off-chain helper for searchers: what the pool pulls from them (token1) for leaving reserves of (n0, n1),
+    ///         before that payment.
     function quoteMinPayment(uint256 n0, uint256 n1) external view returns (uint256) {
         uint256 price = _freshPrice();
         uint256 vb = _value(uint256(reserve0) + virtual0(), uint256(reserve1) + virtual1(), price);

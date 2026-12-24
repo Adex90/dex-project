@@ -129,9 +129,11 @@ static void testEndToEnd() {
   CHECK(chain.pool.spot() < 2000 && chain.pool.spot() >= 1985 * (1 - 1e-6));   // moved TOWARD oracle, not past
   CHECK(chain.inv.token1 > 100'000 - 1);                                       // inventory moved as planned
   // the pool pulled 80 % of the harvest it actually realised (the bot rounds repayments up, so slightly less than
-  // planned) — the allowance (treasuryPay) is only a cap
-  CHECK(chain.treasury <= 0.8 * d.plan.harvest * (1 + 1e-9) && chain.treasury >= 0.8 * d.plan.harvest * (1 - 1e-4));
-  CHECK(d.plan.treasuryPay >= chain.treasury);
+  // planned), an eighth of it for the Treasury — the allowance (treasuryPay) is only a cap
+  const double pulled = 8 * chain.treasury;
+  CHECK(pulled <= 0.8 * d.plan.harvest * (1 + 1e-9) && pulled >= 0.8 * d.plan.harvest * (1 - 1e-4));
+  CHECK(d.plan.treasuryPay >= pulled);
+  CHECK(std::fabs(chain.pool.r1 - (SimChain{}.pool.r1 - d.plan.amount1Out + 0.7 * d.plan.harvest)) < 1e-2);  // the LPs' part
 
   // safety gates
   SimChain stale; stale.oracle = {1985, 0};

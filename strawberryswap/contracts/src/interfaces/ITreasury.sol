@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 /// @title ITreasury
-/// @notice Sink of the protocol's revenue: 80 % of what a rebalance harvests and 20 % of the fee on a batch's net flow.
+/// @notice Sink of the protocol's revenue: 10 % of what a rebalance harvests and 20 % of the fee on a batch's net flow.
 ///         It pays relayers their gas back and keeps the protocol reserve. The pool moves the tokens itself, so the two
 ///         `record` hooks are informational; `reimburseRelayer` pays, and the pool never lets its failure void a batch.
 interface ITreasury {

@@ -64,7 +64,7 @@ contract DarkPoolRegressionTest is SecurityBase {
         assertGt(got, 0);
     }
 
-    /// The designed arbitrage path still works and pays exactly 80 % of the harvest, PULLED by the pool.
+    /// The designed arbitrage path still works and costs the searcher exactly 80 % of the harvest, PULLED by the pool.
     function test_C1_flashRebalancePaysExactlyTheCut() public {
         DarkPool p = _pool(t0, t1, 1_000_000e18, 2_000_000e18);
         _addLiq(p, lp, 100_000e18, 200_000e18);
@@ -76,8 +76,11 @@ contract DarkPoolRegressionTest is SecurityBase {
         MockSearcher s = new MockSearcher(IERC20Min(address(t0)), IERC20Min(address(t1)), address(p), address(treasury));
         t0.mint(address(s), a0);
         s.configure(a0, 0, 0); // pays the Treasury NOTHING itself
+        uint256 r1 = p.reserve1();
         s.go(abi.encodeCall(DarkPool.flashRebalance, (0, o1, address(s), "")));
-        assertEq(t1.balanceOf(address(treasury)), required, "the pool pulled exactly the cut");
+        assertEq(t1.balanceOf(address(s)), o1 - required, "the pool pulled exactly the cut");
+        assertApproxEqAbs(t1.balanceOf(address(treasury)), required / 8, 1, "an eighth of it for the Treasury");
+        assertEq(p.reserve1() + t1.balanceOf(address(treasury)), r1 - o1 + required, "and the rest for the LPs");
         assertGt(required, 0);
     }
 
@@ -141,7 +144,8 @@ contract DarkPoolRegressionTest is SecurityBase {
         tA.mint(address(ns), inA);
         tB.mint(address(ns), inB);
         ns.run(inA, outA, inB, outB);
-        assertEq(quote.balanceOf(address(treasury)), reqA + reqB, "each pool pulled its own cut");
+        assertEq(quote.balanceOf(address(ns)), outA + outB - reqA - reqB, "each pool pulled its own cut");
+        assertApproxEqAbs(quote.balanceOf(address(treasury)), (reqA + reqB) / 8, 2, "and the Treasury got its part of both");
     }
 
     function _plan(DarkPool p, uint256 P) internal view returns (uint256 a0, uint256 o1, uint256 req) {

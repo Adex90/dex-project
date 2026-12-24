@@ -35,7 +35,7 @@ use zk_oracle::body::Price;
 sol! {
     #[sol(rpc)]
     contract ZkDecoOracle {
-        constructor(address verifier_, uint256 verifierGas_, bytes32[] providerIds, address[] notaries);
+        constructor(address verifier_, uint256 verifierGas_, uint256 threshold_, bytes32[] providerIds, address[][] notaries);
     }
 
     #[sol(rpc)]
@@ -252,8 +252,9 @@ async fn the_pipeline_keeps_the_feed_fresh_on_chain() {
     let args = ZkDecoOracle::constructorCall {
         verifier_: verifier,
         verifierGas_: U256::from(600_000),
+        threshold_: U256::from(1),
         providerIds: vec![provider_id()],
-        notaries: vec![address_of(&notary_key)],
+        notaries: vec![vec![address_of(&notary_key)]],
     };
     let oracle =
         deploy(&provider, deployer, [bytecode("ZkDecoOracle.sol", "ZkDecoOracle"), args.abi_encode()].concat()).await;
