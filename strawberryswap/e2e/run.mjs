@@ -185,6 +185,7 @@ async function main() {
     // The token pickers are custom listboxes: open one and pick the token.
     await page.getByRole("button", { name: /^Deposit asset:/ }).click();
     await page.getByRole("listbox", { name: "Deposit asset" }).getByRole("option", { name: symbol, exact: true }).click();
+    assert.equal(await page.getByText("its issuer, can destroy").count(), 0, "a test token has no such issuer (src/lib/issuerNote.ts)");
     await page.locator('input[aria-label="Deposit amount"]').fill("1000");
     const t0 = Date.now();
     await page.getByRole("button", { name: "Deposit", exact: true }).click();

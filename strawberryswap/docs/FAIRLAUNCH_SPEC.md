@@ -82,11 +82,11 @@ explained by a rule.
 
 | When | What |
 |---|---|
-| T − 45 days | Rules, lists and code are published. The snapshot block is already in the past. The account that will deploy is fixed too: the address of the LPs' contract, an entry of the list, follows from it (§3.2) |
+| T − 45 days | The checklist of the quote asset is run again, and has to pass (§4.3). Rules, lists and code are published. The snapshot block is already in the past. The account that will deploy is fixed too: the address of the LPs' contract, an entry of the list, follows from it (§3.2) |
 | T − 35 | The extracted data and the first list |
 | T − 35 to T − 14 | Public review. An objection has to show that a rule was applied wrongly. There are no exceptions |
 | T − 14 | Final list and root. Second, independent run |
-| **T** | Deployment. The 90 days start |
+| **T** | The checklist of §4.3 once more, and then the deployment. The 90 days start |
 | T + 90 | Anyone calls `burnUnclaimed` |
 
 ### 2.6 What to know about it
@@ -235,7 +235,8 @@ note in USDC*, of all users at once. Batches would not see it, so until the pric
 LPs' WETH (`docs/INVARIANTS.md`, I-EXIT). A wrapper does not help: its address can be frozen too. It has happened: on 8
 August 2022, the day the United States sanctioned Tornado Cash (it lifted that in 2025),
 [Circle froze the USDC in its contracts](https://www.theblock.co/post/162172/circle-freezes-usdc-funds-in-tornado-cashs-us-treasury-sanctioned-wallets).
-A pool that promises that nobody can stop it cannot be quoted in an asset that somebody can stop.
+A pool that promises that nobody can stop it cannot be quoted in an asset that one company can stop with a call. (DAI is not
+out of everybody's reach either, but it takes a public vote and two days: §4.3.)
 
 **The chain itself.** Since August 2026 Arbitrum's software can filter transactions by address, those forced from Ethereum
 included. It is
@@ -276,28 +277,39 @@ all three tokens, and a large loss of DAI would have locked them all (finding 11
 can do with USDC, one call and no notice, and it leaves 48 hours to withdraw, which nobody can stop. It is still not what a
 pool promises when it says that nobody can stop it.
 
-**To decide again**, because the way out that was written here is gone too: LUSD has no market on this chain (§4.2).
+**Decided on 24 December 2026: DAI.** The other ways were worse, or not there: LUSD, the way out that was written here, has
+no market on this chain (§4.2).
 
 | | For it | Against it |
 |---|---|---|
-| **DAI, and telling users what Sky can do** (proposal) | It works today, and nothing on this chain comes closer to the promise | The promise needs that sentence. And DAI is leaving: at the pace since November, question 3 fails before the launch |
+| **DAI, and telling users what Sky can do** (chosen) | It works today, and nothing on this chain comes closer to the promise | The promise needs that sentence. And DAI is leaving: at the pace since November, question 3 fails before the launch |
 | **USDC**, in a wrapper with 18 decimals | $1.9 billion on this chain | One company can freeze the pool and every note in USDC, at once. The wrapper has to be written and audited |
 | **Another chain** | On Ethereum nobody can touch somebody's DAI, and there are $4.2 billion of it | A price every 15 seconds costs too much there (`ORACLE.md`) |
 
-With DAI, three things go with it: the site and the documents say it in plain words; somebody watches Sky's votes; and this
-checklist is run again 45 days before the launch and on the day, with no launch if one of the numbers fails. A pool is
-immutable but not unique: another one with another quote asset can follow.
+Three things go with it:
+
+1. **Users are told, in plain words, before they hold it.** The site says it in the two forms after which somebody has DAI
+   in the pool, a deposit of it and an order that pays it out, and on its front page. It recognises DAI by the address that
+   the pool itself has (`frontend/src/lib/issuerNote.ts`), so no build can forget it. The brief for the first clients says
+   it (`GTM_FIRST_10.md` §1), and the terms of service will have to.
+2. **Somebody watches Sky's votes, and tells users the day one touches DAI on Arbitrum.** 48 hours to withdraw are worth
+   nothing to those who do not hear of it. That means the votes that call either of the two accounts above, or that shorten
+   the 48 hours, which the site's text and the brief give as two days. **The name is missing.**
+3. **This checklist is run again** 45 days before the launch and on the day (§2.5). If one of the numbers fails there is no
+   launch with DAI.
+
+A pool is immutable but not unique: another one with another quote asset can follow.
 
 ## 5. Decisions
 
-The fifth and the eighth were taken on 24 December 2026, and the others the day before.
+The fourth, the fifth and the eighth were taken on 24 December 2026, and the others the day before.
 
 | # | Decision | Chosen |
 |---|---|---|
 | 1 | The rules and numbers of §2.2, before anyone outside hears of them | As written |
 | 2 | Genesis incentive (A) at launch, or the whole list for users | A, if its contract is in this audit; otherwise the whole list |
 | 3 | The split of the supply, and whether the team has an entry | §3; no entry |
-| 4 | Quote asset | DAI if it passes §4.3. **To decide again:** the numbers pass today, and Sky's governance can destroy it |
+| 4 | Quote asset | DAI, with the three conditions of §4.3. **The name is missing** of who watches Sky's votes |
 | 5 | How far from a dollar the quote asset may go before the feed stops | 2 %, on either side (§4.1) |
 | 6 | Who runs the second, independent build of the list | Someone outside the project, named in advance. **The name is missing** |
 | 7 | Lawyer: sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |

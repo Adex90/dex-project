@@ -34,6 +34,10 @@ between buyers and sellers, and not who received what.
 **Who controls it.** Nobody can change, pause or upgrade the contracts that hold your funds. There is no registration.
 Nobody, us included, can hold back a withdrawal.
 
+**The exception is DAI**, the coin that ETH trades against. Sky, which issues it, can destroy DAI on Arbitrum by a public
+vote, in this pool as anywhere else, from two days after the vote passes. If that happened, the DAI you hold here could be
+lost. Your ETH would not be touched. No contract of ours can change that.
+
 **If somebody asks where your funds come from.** We have designed a proof that they come from a list of accepted deposits,
 without revealing which one was yours. You would make it, on your own machine, for whoever you choose. It is a prototype.
 
@@ -199,6 +203,7 @@ they looked.
 | "Is it legal?" | We are not lawyers. In the United States, FinCEN [withdrew](https://www.federalregister.gov/documents/2026/10/06/2026-20429/proposal-of-special-measure-regarding-convertible-virtual-currency-mixing-as-a-class-of-transactions) its proposed rule on mixers in October 2026, but a developer of Tornado Cash [was found guilty in 2025](https://www.theblock.co/news/regulation/2026-08-26-tornado-cash-roman-storm-retrial-april-2027-412761) of conspiring to run an unlicensed money transmitter. In the European Union, regulated firms may not keep accounts that allow anonymity [from 10 July 2027](https://www.springlex.eu/en/packages/aml/amlr-regulation/article-79/) |
 | "What does my auditor see?" | Your own notes, with your key: every deposit, order and withdrawal. Exporting them as a statement is not built yet |
 | "Is there a token?" | There is one, and it gives you nothing here. Do not come for it |
+| "Can anybody take my money?" | Your DAI, Sky can: by a public vote, with two days' notice, on Arbitrum as a whole and not only here. Hold it for as long as you need it, and no longer. Your ETH, only whoever can change Arbitrum itself, as anywhere on that chain |
 | "What if you disappear?" | Withdrawals go on: they need nobody. An open order needs some relay to refund it, and we want to remove that before mainnet |
 
 **Never promise:** an allocation of BERRY, a yield, a minimum volume, or anonymity towards an authority.
@@ -222,7 +227,8 @@ If only one can be watched, watch the fourth. The other three explain it.
 
 - [ ] External audit of the contracts and the circuits, its findings fixed (`docs/MAINNET_DECENTRALIZATION.md`).
 - [ ] The public ceremony, checked by people from outside (`docs/CEREMONY_C0_RUNBOOK.md`).
-- [ ] The quote asset, DAI, with a check that it is worth a dollar (`docs/FAIRLAUNCH_SPEC.md`).
+- [ ] The quote asset, DAI: its checklist run again, 45 days before and on the day, and the name of who watches Sky's votes
+  (`docs/FAIRLAUNCH_SPEC.md` §4.3). The check that it is worth a dollar is done.
 - [x] Who gets the harvest of the rebalances: 70 % returns to the LPs, who used to get none, and without LPs there is no
   pool (`ops/economics/README.md`).
 - [ ] A refund that needs no relay; orders and withdrawals sent through a relay, so that the chain does not show whose they
