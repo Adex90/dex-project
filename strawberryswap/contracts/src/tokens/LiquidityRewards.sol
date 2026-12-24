@@ -14,7 +14,8 @@ import {Math} from "../utils/Math.sol";
 ///   * `deposit` adds liquidity to the pool and writes the shares down as the caller's. The pool's shares cannot be
 ///     transferred, so it is this contract that holds them. It is the only way in: liquidity that somebody puts in the pool
 ///     in this contract's name (`DarkPool.addLiquidity`, with this address as `to`) is nobody's, and stays there for good.
-///   * `withdraw` takes it out again, whenever its owner wants. The pool pays the tokens straight to them.
+///   * `withdraw` takes it out again, whenever its owner wants. The pool pays the tokens straight to them, and owes them one
+///     that it cannot send (`DarkPool.collect`).
 ///   * `claim` pays an account the BERRY it has earned, to that account only, whoever asks for it.
 ///
 /// WHAT A SHARE EARNS. While there are fewer than `full` shares here, each one earns `total / 365 days / full` a second,
@@ -106,6 +107,8 @@ contract LiquidityRewards is ReentrancyGuard {
     }
 
     /// @notice Takes liquidity out, before or after the end. What it has earned stays claimable.
+    /// @param min0 the least token0 to be sent to `to`, and `min1` token1, or nothing happens. With 0 for a token that has
+    ///        failed, the other one gets out
     function withdraw(uint256 amount, uint256 min0, uint256 min1, address to)
         external
         nonReentrant
@@ -114,8 +117,7 @@ contract LiquidityRewards is ReentrancyGuard {
         _settle(msg.sender);
         shares[msg.sender] -= amount; // reverts if there are not as many
         totalShares -= amount;
-        (amount0, amount1) = pool.removeLiquidity(amount, to);
-        if (amount0 < min0 || amount1 < min1) revert BelowMinimum();
+        (amount0, amount1) = pool.removeLiquidity(amount, min0, min1, to);
         emit Withdrawn(msg.sender, to, amount, amount0, amount1);
     }
 

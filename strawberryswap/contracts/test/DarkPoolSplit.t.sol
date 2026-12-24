@@ -107,7 +107,7 @@ contract DarkPoolSplitTest is SecurityBase {
         uint256 shares = _addLiq(p, attacker, a0, a1);
         int256 earned = _rebalance(p, P, 10_000);
         vm.prank(attacker);
-        (uint256 b0, uint256 b1) = p.removeLiquidity(shares, attacker);
+        (uint256 b0, uint256 b1) = p.removeLiquidity(shares, 0, 0, attacker);
         earned += _valueAt(int256(b0) - int256(a0), int256(b1) - int256(a1), P);
         assertLt(earned, plain / 2, "it earns less than half of a plain rebalance");
         assertApproxEqRel(_worth(p, P), honest, 1e6, "and takes nothing from the other LPs"); // 1e-12
