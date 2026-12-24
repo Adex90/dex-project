@@ -26,6 +26,7 @@ func (r *relayChain) Leaves(context.Context, uint64, uint64) ([]chain.Leaf, erro
 func (r *relayChain) Spent(_ context.Context, n *big.Int) (bool, error) {
 	return r.spent[n.String()], nil
 }
+func (r *relayChain) Try(context.Context, []byte) error { return nil }
 func (r *relayChain) Submit(_ context.Context, d []byte) (string, error) {
 	r.submitted = append(r.submitted, d)
 	return "0xdeadbeef", nil

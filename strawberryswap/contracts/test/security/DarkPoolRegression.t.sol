@@ -108,7 +108,7 @@ contract DarkPoolRegressionTest is SecurityBase {
         uint256 sh = _addLiq(p, attacker, uint256(p.reserve0()) * 100, uint256(p.reserve1()) * 100);
         assertApproxEqRel(p.spotPrice(), spot0, 1e6, "deposit moved the price"); // 1e-12
         vm.prank(attacker);
-        p.removeLiquidity(sh, attacker);
+        p.removeLiquidity(sh, 0, 0, attacker);
         assertApproxEqRel(p.spotPrice(), spot0, 1e6, "withdrawal moved the price");
     }
 
@@ -120,7 +120,7 @@ contract DarkPoolRegressionTest is SecurityBase {
         uint256 a1 = uint256(p.reserve1()) * 100;
         uint256 sh = _addLiq(p, attacker, a0, a1);
         vm.prank(attacker);
-        (uint256 b0, uint256 b1) = p.removeLiquidity(sh, attacker);
+        (uint256 b0, uint256 b1) = p.removeLiquidity(sh, 0, 0, attacker);
         assertLe(b0, a0);
         assertLe(b1, a1);
         uint256 honestAfter = (uint256(p.reserve0()) * P / WAD + p.reserve1()) * p.shares(lp) / p.totalShares();
@@ -237,7 +237,7 @@ contract DarkPoolRegressionTest is SecurityBase {
         DarkPool.Batch memory small = _oneIntentBatch(p, true, 10e18, _quoteSell0(p, 10e18));
         DarkPool.Batch memory large = _oneIntentBatch(p, true, 50_000e18, _quoteSell0(p, 50_000e18));
         vm.prank(lp);
-        p.removeLiquidity(sh / 2, lp);
+        p.removeLiquidity(sh / 2, 0, 0, lp);
         vm.expectRevert(DarkPool.InvariantBroken.selector);
         p.settleBatch(large);
         p.settleBatch(small);
@@ -250,7 +250,7 @@ contract DarkPoolRegressionTest is SecurityBase {
         _intent(p, victim, true, 10e18);
         DarkPool.Batch memory b = _oneIntentBatch(p, true, 10e18, _quoteSell0(p, 10e18));
         vm.prank(lp);
-        p.removeLiquidity(sh / 1_000_000, lp);
+        p.removeLiquidity(sh / 1_000_000, 0, 0, lp);
         vm.roll(block.number + p.STATE_WINDOW_BLOCKS() + 1);
         vm.warp(block.timestamp + 10);
         oracle.set(p.spotPrice());

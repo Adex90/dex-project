@@ -27,6 +27,8 @@ var (
 	ErrUnknownNote = errors.New("intent note is not in the note tree: create it on-chain first")
 	ErrTreeBehind  = errors.New("local note tree is not in sync with the chain")
 	ErrStaleOracle = errors.New("oracle price went stale while proving; batch held back")
+
+	errSwapsRefused = errors.New("batch with swaps held back")
 )
 
 type State string
@@ -280,12 +282,25 @@ func (s *Service) syncLocked(ctx context.Context) error {
 	return nil
 }
 
-// Tick runs one epoch: sync → select → prove → submit. It never blocks intent intake for longer than the
-// bookkeeping sections (proving happens without the lock).
+// Tick runs one epoch. If the pool does not take the swaps, the refunds go without them: a pool that lost part of one of
+// its tokens refuses every trade, but gives every order back, and those orders must not wait for the trades.
 func (s *Service) Tick(ctx context.Context) error {
 	s.mu.Lock()
 	s.epoch++
 	epoch := s.epoch
+	s.mu.Unlock()
+	err := s.settle(ctx, epoch, true)
+	if errors.Is(err, errSwapsRefused) {
+		s.log.Warn("refunds only this epoch", "err", err.Error())
+		err = s.settle(ctx, epoch, false)
+	}
+	return err
+}
+
+// settle makes one batch, with swaps or only of refunds: sync → select → prove → submit. It never blocks intent intake for
+// longer than the bookkeeping sections (proving happens without the lock).
+func (s *Service) settle(ctx context.Context, epoch int, swaps bool) error {
+	s.mu.Lock()
 	if err := s.syncLocked(ctx); err != nil {
 		s.mu.Unlock()
 		return err
@@ -344,9 +359,11 @@ func (s *Service) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	bp := batcher.Pool{X: pool.X(), Y: pool.Y(), R0: pool.R0, R1: pool.R1, Price: s.freshPrice(orc, head.Timestamp), Rules: rules}
-	if bp.Price == nil {
-		s.log.Warn("oracle stale: refunds only this epoch")
+	bp := batcher.Pool{X: pool.X(), Y: pool.Y(), R0: pool.R0, R1: pool.R1, Rules: rules}
+	if swaps {
+		if bp.Price = s.freshPrice(orc, head.Timestamp); bp.Price == nil {
+			s.log.Warn("oracle stale: refunds only this epoch")
+		}
 	}
 	plan, err := batcher.Build(bp, cands, head.Timestamp, batcher.Config{N: s.cfg.N, MinSwaps: s.cfg.MinSwaps, ValueMarginBps: s.cfg.ValueMarginBps})
 	if errors.Is(err, batcher.ErrNoBatch) {
@@ -398,7 +415,14 @@ func (s *Service) Tick(ctx context.Context) error {
 		b.Commitments = append(b.Commitments, field.Bytes32(o.Commitment))
 		b.EncryptedNotes = append(b.EncryptedNotes, sealed)
 	}
-	tx, err := s.ch.Submit(ctx, chain.EncodeSettleBatch(b))
+	calldata := chain.EncodeSettleBatch(b)
+	// A batch that fails on the chain costs its gas and settles nothing.
+	if err := s.ch.Try(ctx, calldata); errors.Is(err, chain.ErrRefused) && plan.Swaps > 0 {
+		return fmt.Errorf("%w: %w", errSwapsRefused, err)
+	} else if err != nil {
+		return err
+	}
+	tx, err := s.ch.Submit(ctx, calldata)
 	if err != nil {
 		return err // intents stay queued; nothing was lost
 	}

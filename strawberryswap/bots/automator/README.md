@@ -27,7 +27,9 @@ their own intents (two or more: a batch with swaps has no fewer) or wait for the
 
 **Batches (v2, `docs/BATCH_V2.md`):** at least two swaps, or refunds only; a fee of 5 bps on the net flow. Fee, floor and
 price margin are the pool's constants: the node reads them when it starts, and does not start on a pool without them. A
-batch with swaps pays for its own gas: the pool's Treasury pays it back to the account that sends it.
+batch with swaps pays for its own gas: the pool's Treasury pays it back to the account that sends it. The node tries each
+batch on the latest state before it sends it. If the pool refuses the swaps, because one of its tokens lost part of the
+balance, say, the refunds go without them.
 
 ## Packages
 

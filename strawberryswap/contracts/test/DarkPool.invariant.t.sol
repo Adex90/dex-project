@@ -64,7 +64,7 @@ contract PoolHandler is DarkPoolBase {
         uint256 sh = bound(shareSeed, 1, bal);
         (uint256 r0, uint256 r1, uint256 ts) = (pool.reserve0(), pool.reserve1(), pool.totalShares());
         vm.prank(w);
-        try pool.removeLiquidity(sh, w) {
+        try pool.removeLiquidity(sh, 0, 0, w) {
             if (pool.reserve0() * ts < r0 * pool.totalShares() || pool.reserve1() * ts < r1 * pool.totalShares()) dilutions++;
             lpOps++;
         } catch {}

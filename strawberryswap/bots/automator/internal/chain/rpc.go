@@ -64,8 +64,13 @@ type Chain interface {
 	Oracle(ctx context.Context) (OraclePrice, error)
 	Leaves(ctx context.Context, from, to uint64) ([]Leaf, error)
 	Spent(ctx context.Context, nullifier *big.Int) (bool, error)
+	// Try runs a call to the pool on the latest state without sending it: ErrRefused if the pool would revert it.
+	Try(ctx context.Context, calldata []byte) error
 	Submit(ctx context.Context, calldata []byte) (txHash string, err error)
 }
+
+// ErrRefused is the pool's answer to a call that it would revert.
+var ErrRefused = errors.New("the pool refuses it")
 
 // Signer signs and broadcasts a transaction. The Automator NEVER holds a key: production points this at an
 // MPC/TSS signing gateway (ideally one that broadcasts through a private relay to avoid the public mempool).
@@ -102,17 +107,36 @@ func (c *RPC) call(ctx context.Context, method string, params ...any) (json.RawM
 	var out struct {
 		Result json.RawMessage `json:"result"`
 		Error  *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
+			Code    int             `json:"code"`
+			Message string          `json:"message"`
+			Data    json.RawMessage `json:"data"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, fmt.Errorf("rpc %s: bad response", method)
 	}
 	if out.Error != nil {
+		if method == "eth_call" && (out.Error.Code == 3 || strings.Contains(strings.ToLower(out.Error.Message), "revert")) {
+			return nil, fmt.Errorf("%w: %s", ErrRefused, revertReason(out.Error.Data))
+		}
 		return nil, fmt.Errorf("rpc %s: %d %s", method, out.Error.Code, out.Error.Message)
 	}
 	return out.Result, nil
+}
+
+// revertReason names the error of settleBatch that a node returned, or gives its selector.
+func revertReason(data json.RawMessage) string {
+	var s string
+	if json.Unmarshal(data, &s) != nil || len(s) < 10 {
+		return "no reason given"
+	}
+	for _, name := range []string{"BadBatch", "BadPrice", "BalanceMismatch", "InvalidProof", "InvariantBroken", "NullifierReuse", "PriceMoved",
+		"ReserveOverflow", "StaleBatchClock", "StaleOracle", "StaleState", "TransferFailed", "UnknownRoot", "ValueLeak"} {
+		if sel := Selector(name + "()"); strings.EqualFold(s[2:10], hex.EncodeToString(sel[:])) {
+			return name
+		}
+	}
+	return s[:10]
 }
 
 // scrubErr drops the URL (and therefore any host/credentials) that net/http embeds in transport errors.
@@ -286,6 +310,12 @@ func (c *RPC) Leaves(ctx context.Context, from, to uint64) ([]Leaf, error) {
 		out = append(out, Leaf{Index: idx, Commitment: new(big.Int).SetBytes(data[:32]), Block: blk})
 	}
 	return out, nil
+}
+
+func (c *RPC) Try(ctx context.Context, calldata []byte) error {
+	call := map[string]string{"to": c.Pool_, "data": "0x" + hex.EncodeToString(calldata), "gas": fmt.Sprintf("0x%x", c.GasLimit)}
+	_, err := c.call(ctx, "eth_call", call, "latest")
+	return err
 }
 
 func (c *RPC) Submit(ctx context.Context, calldata []byte) (string, error) {

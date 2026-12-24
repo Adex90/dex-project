@@ -47,12 +47,23 @@ import {IFlashRebalancer} from "../interfaces/IFlashRebalancer.sol";
 ///   the user's own address; whoever holds an intent's opening can order batches around it, within its minOut and
 ///   its bound against the oracle [audit H-4, P-9].
 ///
+/// WHEN A TOKEN FAILS (its issuer destroys some of the pool's, freezes the pool, or breaks the contract)
+///   What enters or trades needs all of the tokens it uses to be there. What leaves needs its own token and nothing else,
+///   so a token's trouble never keeps another one in:
+///     - A note never touches a token that is not its own. If its own fell short, the notes come before the LPs: they are
+///       paid in full while the LPs' reserve makes up for the loss. Past that, each gets the same fraction, in any order.
+///     - An LP is paid each token by itself, up to what the notes leave of it. One that cannot be sent is `owed`.
+///     - An order is refunded after its deadline: a batch without swaps asks nothing of any token.
+///   LIMITATION: a frozen token is all there, so batches go on. Its notes can be traded for the other token at the oracle's
+///   price, at the LPs' expense. With a token that can be frozen, a batch would have to check first that it still moves.
+///
 /// INVARIANTS (checked on-chain every time)
 ///   I1  K' >= K for settleBatch and flashRebalance.
-///   I2  token.balanceOf(pool) >= reserve + noteCustody for both tokens, after every public entrypoint.
+///   I2  token.balanceOf(pool) >= reserve + noteCustody for each token that enters or trades: after every deposit, batch
+///       with swaps and rebalance. An exit never takes more from the balance than from the books, so it keeps I2 true.
 ///   I3  flashRebalance strictly reduces |spot - oraclePrice|, and the initiator pays exactly 80% of the harvest:
 ///       10% goes to the Treasury and 70% into the reserves, so a rebalance costs the LPs 30% of it and no more.
-///   I4  Σ note value of an asset == noteCustody[asset] (guaranteed by the join-split/batch circuits).
+///   I4  Σ note value of an asset + Σ owed[asset] == noteCustody[asset] (the first by the join-split/batch circuits).
 ///   I5  settleBatch: (in0 − out0)·P + (in1 − out1) >= 0 at the fresh oracle price P, the Treasury's share of the fee
 ///       counted as paid out (refund-only batches, which move no value, are exempt and never need the oracle).
 ///
@@ -115,6 +126,9 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     uint256 public constant STATE_WINDOW_BLOCKS = 64;
     bytes32 public currentState;
     mapping(bytes32 => uint256) public stateEndedAt;
+    /// @notice By asset and account: what the pool could not send to an LP who left. It is in custody, like a note, until they
+    ///         `collect` it.
+    mapping(uint256 => mapping(address => uint256)) public owed;
 
     // ------------------------------------------------------------------ types
     /// @dev All flow fields are NET per asset (the circuit keeps gross volumes private): `inK` is value the pool
@@ -143,6 +157,8 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     event BatchFee(uint256 feeOut0, uint256 feeOut1, uint256 treasury0, uint256 treasury1);
     event LiquidityAdded(address indexed to, uint256 amount0, uint256 amount1, uint256 shares);
     event LiquidityRemoved(address indexed from, address indexed to, uint256 amount0, uint256 amount1);
+    event Owed(uint256 indexed assetId, address indexed account, uint256 amount);
+    event Collected(uint256 indexed assetId, address indexed account, address to, uint256 amount);
     event NoteDeposited(uint256 indexed assetId, uint256 amount);
     event NoteWithdrawn(uint256 indexed assetId, address indexed to, uint256 amount);
     event RelayerFeePaid(uint256 indexed assetId, address indexed relayer, uint256 fee);
@@ -155,6 +171,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     error ReserveOverflow();
     error InsufficientLiquidity();
     error InsufficientInput();
+    error BelowMinimum();
     error StaleOracle();
     error BadPrice();
     error DeviationNotReduced();
@@ -290,33 +307,70 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         // interactions
         token0.safeTransferFrom(msg.sender, address(this), amount0);
         token1.safeTransferFrom(msg.sender, address(this), amount1);
-        _checkBalances();
+        _requireWhole(0);
+        _requireWhole(1);
         emit LiquidityAdded(to, amount0, amount1, minted);
         emit Sync(reserve0, reserve1);
     }
 
-    function removeLiquidity(uint256 shareAmount, address to)
+    /// @notice Pays the shares' part of both reserves, each token by itself. One that lost some of the pool's balance pays that
+    ///         much less. One that cannot be sent is `owed` to `to`, and does not hold the other back.
+    /// @param min0 the least token0 to be sent, and `min1` token1, or nothing happens. With 0 for a token that has failed, the
+    ///        other one gets out
+    /// @return a0 token0 sent
+    /// @return a1 token1 sent
+    function removeLiquidity(uint256 shareAmount, uint256 min0, uint256 min1, address to)
         external
         nonReentrant
         returns (uint256 a0, uint256 a1)
     {
         if (to == address(0)) revert ZeroAddress();
         uint256 ts = totalShares;
-        a0 = uint256(reserve0) * shareAmount / ts;
-        a1 = uint256(reserve1) * shareAmount / ts;
+        uint256 r0 = reserve0;
+        uint256 r1 = reserve1;
+        a0 = r0 * shareAmount / ts;
+        a1 = r1 * shareAmount / ts;
         if (a0 == 0 && a1 == 0) revert InsufficientInput();
 
         shares[msg.sender] -= shareAmount; // reverts on underflow
         totalShares = ts - shareAmount;
-        reserve0 -= uint128(a0);
-        reserve1 -= uint128(a1);
+        reserve0 = uint128(r0 - a0);
+        reserve1 = uint128(r1 - a1);
         _markState();
 
-        token0.safeTransfer(to, a0);
-        token1.safeTransfer(to, a1);
-        _checkBalances();
+        a0 = _payLp(0, a0, r0, to);
+        a1 = _payLp(1, a1, r1, to);
+        if (a0 < min0 || a1 < min1) revert BelowMinimum();
         emit LiquidityRemoved(msg.sender, to, a0, a1);
         emit Sync(reserve0, reserve1);
+    }
+
+    /// @dev Sends `amount`, an LP's part of `reserve`, or the same part of what the notes leave if that is less. Returns what
+    ///      was sent. Nothing that the token does can make this revert.
+    function _payLp(uint256 assetId, uint256 amount, uint256 reserve, address to) private returns (uint256) {
+        IERC20Min token = _token(assetId);
+        (bool ok, uint256 held) = token.tryBalanceOf(address(this));
+        if (ok) {
+            uint256 notes = _custody(assetId);
+            uint256 left = held > notes ? held - notes : 0;
+            if (left < reserve) amount = amount * left / reserve;
+            ok = amount == 0 || token.trySafeTransfer(to, amount);
+        }
+        if (ok) return amount;
+        _addCustody(assetId, amount);
+        owed[assetId][to] += amount;
+        emit Owed(assetId, to, amount);
+        return 0;
+    }
+
+    /// @notice Sends `to` what the pool owes the caller, once the token works again.
+    function collect(uint256 assetId, address to) external nonReentrant returns (uint256 paid) {
+        if (to == address(0)) revert ZeroAddress();
+        uint256 amount = owed[assetId][msg.sender];
+        owed[assetId][msg.sender] = 0;
+        paid = _takeOut(assetId, amount);
+        _token(assetId).safeTransfer(to, paid);
+        emit Collected(assetId, msg.sender, to, paid);
     }
 
     // ================================================================== shielded note ledger (ZK-ERC1155)
@@ -328,6 +382,13 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         revert BadAsset();
     }
 
+    function _custody(uint256 assetId) private view returns (uint256) {
+        if (assetId == 0) return custody0;
+        if (assetId == 1) return custody1;
+        if (assetId == 2) return custody2;
+        revert BadAsset();
+    }
+
     function _addCustody(uint256 assetId, uint256 amount) private {
         if (assetId == 0) custody0 += uint128(amount);
         else if (assetId == 1) custody1 += uint128(amount);
@@ -335,11 +396,18 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         else revert BadAsset();
     }
 
-    function _subCustody(uint256 assetId, uint256 amount) private {
-        if (assetId == 0) custody0 -= uint128(amount);
-        else if (assetId == 1) custody1 -= uint128(amount);
-        else if (assetId == 2) custody2 -= uint128(amount);
-        else revert BadAsset();
+    /// @dev Takes `amount` out of custody and returns what the pool pays for it: all of it, unless the token itself left the
+    ///      pool with less than its notes. Then everyone gets the same fraction, and since that leaves the fraction as it was,
+    ///      in any order [as audit M-1, M-2]. With nothing to pay it reverts: the note is worth more unspent.
+    function _takeOut(uint256 assetId, uint256 amount) private returns (uint256 paid) {
+        uint256 notes = _custody(assetId);
+        if (amount > notes) revert InsufficientLiquidity();
+        uint256 held = _token(assetId).balanceOf(address(this));
+        paid = held < notes ? amount * held / notes : amount;
+        if (paid == 0) revert InsufficientLiquidity();
+        if (assetId == 0) custody0 = uint128(notes - amount);
+        else if (assetId == 1) custody1 = uint128(notes - amount);
+        else custody2 = uint128(notes - amount);
     }
 
     function depositNote(uint256 assetId, uint256 amount, JoinSplit calldata js) external nonReentrant {
@@ -349,7 +417,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         _applyJoinSplit(js, amount, 0, ext, assetId);
         _addCustody(assetId, amount);
         _token(assetId).safeTransferFrom(msg.sender, address(this), amount);
-        _checkBalances();
+        _requireWhole(assetId);
         emit NoteDeposited(assetId, amount);
     }
 
@@ -362,10 +430,9 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         if (amount == 0 || recipient == address(0)) revert InsufficientInput();
         bytes32 ext = _toField(abi.encode(recipient, js.encryptedNotes[0], js.encryptedNotes[1]));
         _applyJoinSplit(js, 0, amount, ext, assetId);
-        _subCustody(assetId, amount);
-        _token(assetId).safeTransfer(recipient, amount);
-        _checkBalances();
-        emit NoteWithdrawn(assetId, recipient, amount);
+        uint256 paid = _takeOut(assetId, amount);
+        _token(assetId).safeTransfer(recipient, paid);
+        emit NoteWithdrawn(assetId, recipient, paid);
     }
 
     /// @notice Private shielded transfer inside the pool (no public leg).
@@ -390,10 +457,9 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         ));
         _applyJoinSplit(js, 0, relayerFee, ext, assetId);
         if (relayerFee > 0) {
-            _subCustody(assetId, relayerFee);
-            _token(assetId).safeTransfer(relayer, relayerFee);
-            _checkBalances();
-            emit RelayerFeePaid(assetId, relayer, relayerFee);
+            uint256 paid = _takeOut(assetId, relayerFee);
+            _token(assetId).safeTransfer(relayer, paid);
+            emit RelayerFeePaid(assetId, relayer, paid);
         }
     }
 
@@ -415,15 +481,15 @@ contract DarkPool is NoteTree, ReentrancyGuard {
             recipient, relayer, relayerFee, js.encryptedNotes[0], js.encryptedNotes[1]
         ));
         _applyJoinSplit(js, 0, amount, ext, assetId);
-        _subCustody(assetId, amount);
-        uint256 netAmount = amount - relayerFee;
+        uint256 paid = _takeOut(assetId, amount);
+        uint256 fee = relayerFee * paid / amount; // the relayer bears its part of a loss too
+        uint256 netAmount = paid - fee;
         IERC20Min token = _token(assetId);
         if (netAmount > 0) token.safeTransfer(recipient, netAmount);
-        if (relayerFee > 0) {
-            token.safeTransfer(relayer, relayerFee);
-            emit RelayerFeePaid(assetId, relayer, relayerFee);
+        if (fee > 0) {
+            token.safeTransfer(relayer, fee);
+            emit RelayerFeePaid(assetId, relayer, fee);
         }
-        _checkBalances();
         emit NoteWithdrawn(assetId, recipient, netAmount);
     }
 
@@ -476,7 +542,11 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         // ---- interactions: only the Treasury's share moves; the rest is re-labelling custody <-> reserve
         _payFeeShare(token0, cut0);
         _payFeeShare(token1, cut1);
-        _checkBalances(); // I2
+        // I2, for the two that trade. Refunds move no value, so whatever happened to a token does not stop them.
+        if (price != 0) {
+            _requireWhole(0);
+            _requireWhole(1);
+        }
         emit BatchSettled(b.in0, b.in1, b.out0, b.out1, firstLeaf);
         if ((b.feeOut0 | b.feeOut1) != 0) emit BatchFee(b.feeOut0, b.feeOut1, cut0, cut1);
         emit Sync(reserve0, reserve1);
@@ -677,13 +747,11 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         return Math.absDiff(y * WAD / x, price) * BPS / price;
     }
 
-    /// @dev I2: real token balances must COVER curve reserves + note custody. `>=` (not `==`) so a
+    /// @dev I2 for one token: its real balance must COVER curve reserve + note custody. `>=` (not `==`) so a
     ///      donation cannot brick the pool; surplus is absorbed into reserves at the next flashRebalance.
-    function _checkBalances() private view {
-        if (
-            token0.balanceOf(address(this)) < uint256(reserve0) + custody0
-                || token1.balanceOf(address(this)) < uint256(reserve1) + custody1
-            || token2.balanceOf(address(this)) < uint256(custody2)
-        ) revert BalanceMismatch();
+    ///      Only for what enters or trades. On the way out it would lock everybody in, for a loss that is none of theirs.
+    function _requireWhole(uint256 assetId) private view {
+        uint256 reserve = assetId == 0 ? reserve0 : assetId == 1 ? reserve1 : 0;
+        if (_token(assetId).balanceOf(address(this)) < reserve + _custody(assetId)) revert BalanceMismatch();
     }
 }

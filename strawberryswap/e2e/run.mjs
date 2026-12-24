@@ -6,6 +6,7 @@
 //                                                                            Treasury ── gas ─► the relayer
 //                                                   ── claim ─► FairLaunch ── BERRY ─► the user ── deposit, withdraw ─► DarkPool
 //                                                   ── write ─► OptionsMarket
+//                 token1 is destroyed in the pool: orders come back, and the token0 in them is withdrawn
 //
 // Needs: anvil/forge/cast, solc 0.8.26 (set SOLC), the Go binary (AUTOMATOR_BIN), Node + playwright (PLAYWRIGHT_MODULE),
 // and snarkjs in circuits/node_modules. The proving artifacts are the committed dev keys, which match the verifiers
@@ -198,15 +199,16 @@ async function main() {
   await page.getByText("≤ 0.05% fee", { exact: true }).waitFor({ timeout: 10_000 });
   await page.getByText("A batch needs at least 2 orders", { exact: false }).waitFor({ timeout: 10_000 });
   let orders = 0;
-  for (const symbol of [s0, s1]) {
+  const order = async (symbol, amount) => {
     await page.getByRole("button", { name: /^Asset to sell:/ }).click();
     await page.getByRole("listbox", { name: "Asset to sell" }).getByRole("option", { name: symbol, exact: true }).click();
-    await page.locator('input[aria-label="Amount to sell"]').fill("100");
+    await page.locator('input[aria-label="Amount to sell"]').fill(amount);
     const t1 = Date.now();
     await page.getByRole("button", { name: "Shield & Swap (ZK)" }).click(); // the swap card's primary action
     await page.getByText("✓ Sending the intent to the Automator").nth(orders++).waitFor({ timeout: 300_000 });
-    log(`intent to sell 100 ${symbol} created + sent in ${((Date.now() - t1) / 1000).toFixed(1)} s`);
-  }
+    log(`intent to sell ${amount} ${symbol} created + sent in ${((Date.now() - t1) / 1000).toFixed(1)} s`);
+  };
+  for (const symbol of [s0, s1]) await order(symbol, "100");
 
   // --- the Go Automator proves and settles the batch; the browser then recovers the sealed outputs
   log("waiting for the Automator to settle the batch (Go prover) …");
@@ -253,6 +255,23 @@ async function main() {
   await tile("BERRY").getByText("0", { exact: true }).waitFor({ timeout: 10_000 });
   log("withdrew the 1,000 BERRY");
 
+  // --- token1's issuer destroys all that the pool has of it (docs/INVARIANTS.md, I-EXIT). The pool refuses to trade, so
+  // the relay sends nothing. After an hour, when their time is over, it gives two orders back in a batch without swaps, and
+  // the token0 in them can be withdrawn.
+  const slot = cast("index", "address", addr.POOL, "3"); // MockERC20.balanceOf
+  const set = (x) => rpc("anvil_setStorageAt", [addr.TOKEN1, slot, `0x${x.toString(16).padStart(64, "0")}`]);
+  const whole = bal(addr.TOKEN1, addr.POOL);
+  await set(0n);
+  assert.equal(bal(addr.TOKEN1, addr.POOL), 0n);
+  for (const symbol of [s0, s1]) await order(symbol, "10");
+  await until("the relay to see that the pool refuses the swaps", () => automator.logs().includes("batch with swaps held back: the pool refuses it"), 90_000);
+  assert.equal((await events(addr.POOL, "BatchSettled(uint256,uint256,uint256,uint256,uint32)")).length, 1, "nothing was settled");
+  await rpc("evm_increaseTime", [3_700]);
+  await page.locator("li", { hasText: "→ ≥" }).getByText("refunded", { exact: true }).nth(1).waitFor({ timeout: 180_000 });
+  assert.equal(await withdraw(s0, addr.TOKEN0, "10"), 10n * U, "the token0 of that order, to the wei");
+  await set(whole);
+  log(`with all of its ${s1} destroyed the pool gave both orders back, and the ${s0} was withdrawn`);
+
   // --- the quote asset leaves the dollar: prices stop (docs/FAIRLAUNCH_SPEC.md, 4.1), and the page says why. Two contracts'
   // code is replaced: the oracle's, by one whose price is two minutes old, and Chainlink's feed, by one at $0.9712.
   const push = (n, bytes) => (0x5f + bytes).toString(16) + BigInt(n).toString(16).padStart(2 * bytes, "0");
@@ -286,7 +305,7 @@ async function main() {
   // A note created seconds ago can still be unknown to the relay (its on-demand resync runs at most every 15 s); the
   // wallet then re-sends the SAME opening every 5 s until it is accepted (usePrivateSwap.postOpening). The property is
   // therefore "one distinct opening per order, byte-identical on every attempt", not "one HTTP request".
-  assert.equal(new Set(posts.map((p) => p.body)).size, 2, "exactly one opening per order was transmitted (retries re-send the same bytes)");
+  assert.equal(new Set(posts.map((p) => p.body)).size, orders, "exactly one opening per order was transmitted (retries re-send the same bytes)");
   for (const p of posts) assert.deepEqual(Object.keys(JSON.parse(p.body)).sort(), ["deadline", "destBlinding", "destPubKey", "dir", "maxSlipBps", "minOut", "refundPubKey", "value"], "the relay received only the intent opening");
   for (const r of opened) {
     assert.deepEqual([r.scheme, r.authority, r.fields, r.trailers], ["https", new URL(RELAY).host, r.body ? { "content-type": "application/json" } : {}, ""], "nothing else travels with a request");
@@ -300,7 +319,7 @@ async function main() {
     for (const s of sigs) assert.ok(!r.url.includes(s) && !r.body.includes(s), "the key-derivation signature leaked in a request");
     if (!r.url.startsWith(RPC)) assert.ok(!/inPrivKey|privKey|witness/i.test(r.body), `a witness/private field left the device in ${r.url}`);
   }
-  log(`privacy: ${requests.length} requests to 3 local hosts only; ${relay.length} sealed ones to the relay, all alike, with ${checks.length} checks, 2 intent openings (sent ${posts.length}x, 8 fields) and ${polls.length} status polls; the signature never left the page`);
+  log(`privacy: ${requests.length} requests to 3 local hosts only; ${relay.length} sealed ones to the relay, all alike, with ${checks.length} checks, ${orders} intent openings (sent ${posts.length}x, 8 fields) and ${polls.length} status polls; the signature never left the page`);
 
   assert.deepEqual([...pageErrors], [], "the page threw errors");
   await browser.close();

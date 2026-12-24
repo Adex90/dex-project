@@ -189,7 +189,7 @@ contract DarkPoolTest is DarkPoolBase {
         vm.assume(expectMint > 0);
         uint256 minted = _addLiquidity(who, a0, a1);
         vm.prank(who);
-        (uint256 o0, uint256 o1) = pool.removeLiquidity(minted, who);
+        (uint256 o0, uint256 o1) = pool.removeLiquidity(minted, 0, 0, who);
         assertLe(o0, a0, "LP extracted token0 from nothing");
         assertLe(o1, a1, "LP extracted token1 from nothing");
     }
@@ -199,7 +199,7 @@ contract DarkPoolTest is DarkPoolBase {
         assertEq(pool.shares(address(0)), pool.MINIMUM_LIQUIDITY());
         uint256 all = pool.shares(lp);
         vm.prank(lp);
-        pool.removeLiquidity(all, lp);
+        pool.removeLiquidity(all, 0, 0, lp);
         assertGt(pool.totalShares(), 0, "pool can never be fully drained");
     }
 

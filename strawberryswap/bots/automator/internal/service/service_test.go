@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -37,6 +38,8 @@ type fakeChain struct {
 	spent     map[string]bool
 	submitted [][]byte
 	failNext  bool
+	refuse    func(swaps bool) error // what the pool says to a batch, with swaps or without
+	tried     int
 }
 
 func newFake() *fakeChain { return newFakeDepth(notetree.Depth) }
@@ -82,6 +85,18 @@ func (f *fakeChain) Leaves(_ context.Context, from, to uint64) ([]chain.Leaf, er
 }
 func (f *fakeChain) Spent(_ context.Context, n *big.Int) (bool, error) {
 	return f.spent[n.String()], nil
+}
+
+// hasSwaps: its P is not zero, the word after the selector, the tuple's offset and twelve more.
+func hasSwaps(settleBatch []byte) bool {
+	return new(big.Int).SetBytes(settleBatch[4+13*32:4+14*32]).Sign() != 0
+}
+func (f *fakeChain) Try(_ context.Context, cd []byte) error {
+	f.tried++
+	if f.refuse == nil {
+		return nil
+	}
+	return f.refuse(hasSwaps(cd))
 }
 func (f *fakeChain) Submit(_ context.Context, cd []byte) (string, error) {
 	if f.failNext {
@@ -229,6 +244,81 @@ func TestSubmitFailureKeepsIntentsQueued(t *testing.T) {
 	}
 	if err := svc.Tick(context.Background()); err != nil || len(fc.submitted) != 1 {
 		t.Fatalf("retry failed: %v", err)
+	}
+}
+
+// A pool that lost part of one of its tokens refuses every trade and gives every order back. The one whose time is over goes
+// back in the same epoch. The others wait, and settle when the pool takes them again.
+func TestRefundsDoNotWaitForSwapsThatThePoolRefuses(t *testing.T) {
+	svc, fc, _, ints := setup(t, 2)
+	late := mkIntent(3, 0, tok(77), 0)
+	late.Deadline = fc.ts - 1
+	fc.addLeaf(late.Commitment())
+	if err := svc.SyncTree(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var rs []string
+	for _, in := range append(ints, late) {
+		r, err := svc.Submit(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rs = append(rs, r)
+	}
+	fc.refuse = func(swaps bool) error {
+		if swaps {
+			return fmt.Errorf("%w: BalanceMismatch", chain.ErrRefused)
+		}
+		return nil
+	}
+	if err := svc.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fc.submitted) != 1 || hasSwaps(fc.submitted[0]) {
+		t.Fatalf("want one batch without swaps, got %d", len(fc.submitted))
+	}
+	for i, want := range []State{Queued, Queued, Queued, Inflight} {
+		if st, _ := svc.Status(rs[i]); st.State != want {
+			t.Fatalf("order %d is %s, want %s", i, st.State, want)
+		}
+	}
+	fc.refuse = nil
+	if err := svc.Tick(context.Background()); err != nil || len(fc.submitted) != 2 || !hasSwaps(fc.submitted[1]) {
+		t.Fatalf("the swaps did not settle once the pool took them: %v", err)
+	}
+}
+
+// What the pool refuses is not sent, and is not proven twice for nothing.
+func TestARefusedBatchIsNotSent(t *testing.T) {
+	refused := fmt.Errorf("%w: StaleState", chain.ErrRefused)
+	down := errors.New("rpc eth_call: -32005 limit exceeded")
+	for _, c := range []struct {
+		what  string
+		late  bool  // the orders are to be refunded
+		says  error // what comes of trying the batch
+		want  error // of the epoch
+		tried int
+	}{
+		{"swaps, and nothing to refund", false, refused, nil, 1},
+		{"refunds", true, refused, chain.ErrRefused, 1},
+		{"swaps, and a node that does not know", false, down, down, 1},
+	} {
+		svc, fc, _, ints := setup(t, 2)
+		r := ""
+		for _, in := range ints {
+			r, _ = svc.Submit(in)
+		}
+		if c.late {
+			fc.ts = ints[0].Deadline + 1
+			fc.oracle.UpdatedAt = fc.ts
+		}
+		fc.refuse = func(bool) error { return c.says }
+		if err := svc.Tick(context.Background()); !errors.Is(err, c.want) {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		if st, _ := svc.Status(r); len(fc.submitted) != 0 || fc.tried != c.tried || st.State != Queued {
+			t.Fatalf("%s: sent %d, tried %d, the order is %s", c.what, len(fc.submitted), fc.tried, st.State)
+		}
 	}
 }
 

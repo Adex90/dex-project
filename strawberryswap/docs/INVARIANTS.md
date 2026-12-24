@@ -16,8 +16,8 @@ unchanged. The addition is unchecked, but no balance can exceed Σ = 2.1·10²�
 owner and no shielded domain (`test_noMintBurnOwnerUpgradeOrShieldedEntrypointsExist`). ∎
 
 **Consequence: no proof can create BERRY.** Private BERRY is a note in `DarkPool` (asset 2), and the token knows nothing of
-proofs. A verifier that accepted *every* proof could take the BERRY the pool holds, but no more: `custody2` is reduced
-with checked arithmetic, and `_checkBalances` requires the pool's BERRY to cover it.
+proofs. A verifier that accepted *every* proof could take the BERRY the pool holds, but no more: nobody takes out more than
+`custody2` (`_takeOut`), and the pool's BERRY has to cover it with every deposit (`_requireWhole`).
 
 Tested by `BerrycoinInvariantTest` (random transfers, claims, forged claims, returns, burns and time jumps),
 `testFuzz_transfersConserveSupply` and `testFuzz_transferFromHonoursAllowance`.
@@ -79,6 +79,40 @@ blocked, and the 80 % of the fee that stays adds to it. Refund-only batches move
 (accepted ⇔ `K' >= K ∧ I5`) and, with real proofs, `test_C1_real_*`. Residual (documented): a move the oracle has not seen
 yet can still be traded with, inside `MAX_ORACLE_AGE`.
 
+## I-EXIT — a token's failure stays in that token  (DarkPool)
+
+For each token, let `B` be what the pool holds of it, `C` its custody (the notes, and what LPs are `owed`) and `R` its
+reserve. Normally `B >= R + C`. Only the token itself can change that: its issuer destroys some of the pool's, or its code
+fails.
+
+> 1. A note of `a` is paid `a` if `B >= C`, and `a·B/C` if not. It does not matter what happens to the other two tokens.
+> 2. An LP with a fraction `s` of the shares gets `s·min(R, max(B − C, 0))` of each of the two that trade, sent or owed. It
+>    does not matter what happens to the other one.
+> 3. The order in which they leave changes none of this.
+
+**Proof.**
+1. The three functions that pay notes, and `collect`, call no token but the note's own, and `_takeOut` is that formula.
+2. `_payLp` is that formula, once for each token. Neither of its two calls to the token can revert the transaction: a
+   failure is an answer, and then the amount moves from the reserve to custody, in the LP's name. A token that burns all the
+   gas it gets leaves 1/64 of it, which is enough to go on if the LP sends the transaction with 32 million (tested).
+3. When a note leaves with `B < C`, `(B − a·B/C) / (C − a) = B/C`. With `B >= C`, `B` and `C` lose the same, so `B − C`
+   stays as it was. When an LP leaves, `R` and what is above the notes both shrink by `1 − s`, and `min(B, C)` does not
+   change. ∎
+
+Each payment is rounded down, so a wei or two stay behind each time, for those who are left. A note that would be paid
+nothing is refused and not spent.
+
+**On the way in it is the other way round.** A deposit, new liquidity, a batch with swaps and a rebalance need all of the
+tokens that they use to be there (`BalanceMismatch`), so nobody pays for a loss that was there before. A batch without swaps
+moves nothing and needs none: orders are refunded. A small loss ends by itself, with the next rebalance: its reserves are
+the balances and `K` may not fall, so whoever makes it brings what is missing. A large one ends the pool, and everybody
+leaves with what is theirs.
+
+**What it does not cover.** A token that is only frozen is all there, so batches go on, and its notes can be traded for the
+other token at the LPs' expense (`test_LIMITATION_aFrozenTokenStillTrades`). DAI cannot be frozen. With a token that can, a
+batch would have to check first that it still moves. And `OptionsMarket`, which the first version leaves out, pays a writer
+both tokens in one go: a frozen one would hold the other there, a destroyed one would not.
+
 ## Other properties and where they are checked
 
 | Property | Mechanism | Test |
@@ -90,7 +124,10 @@ yet can still be traded with, inside `MAX_ORACLE_AGE`.
 | The price in a proof is the oracle's within 10 bps | `_batchPrice` | `testFuzz_thePriceInTheProofIsTheOraclesWithinTheMargin`, `test_theMarginIsExact` |
 | Relayers are paid at most what they spent, within the limits, and a failing Treasury voids nothing | `Treasury.reimburseRelayer`, `try/catch` | `Treasury.t.sol`, `test_aBrokenTreasuryNeverVoidsABatch`; with receipts, `e2e/run.mjs` |
 | Rebalance must move toward the oracle, counting the LPs' part, which is token1 and lifts the price a little (4.6 bps after a 5 % gap) | I3a | `test_flashRebalance_movingAwayFromOracleReverts`, `test_theFinalReservesHaveToBeCloserToTheOracle` |
-| Pool fully backed (balance ≥ reserve + custody) | `_checkBalances`; in a rebalance, the reserves are the balances and the LPs' part is checked on arrival | `invariant_poolIsFullyBacked`, `test_theLpsPartHasToArrive` |
+| Pool fully backed (balance ≥ reserve + custody) | `_requireWhole`, for each token that enters or trades; in a rebalance, the reserves are the balances and the LPs' part is checked on arrival | `invariant_poolIsFullyBacked`, `test_theLpsPartHasToArrive`, `test_whatEntersOrTradesNeedsItsOwnTokensWhole` |
+| Whatever happens to one token, what is in the others gets out: notes, private payments, refunds and the LPs' part | I-EXIT | `test_noTokenKeepsAnotherOneIn`: each of three tokens failing in eight ways, against every way out |
+| A token's loss is borne by the LPs first and then by its notes, each in proportion and in any order | I-EXIT | `testFuzz_aLossIsSharedInAnyOrder`, `invariant_aFailingTokenHurtsOnlyWhoHasIt`; with real proofs, `test_real_aTokensLossStaysInIt` |
+| Orders are refunded while the pool refuses to trade | a batch without swaps asks nothing of the tokens; the relay tries each batch before it sends it, and sends the refunds alone if the swaps are refused | `test_noTokenKeepsAnotherOneIn`, `TestRefundsDoNotWaitForSwapsThatThePoolRefuses`, `e2e/run.mjs` |
 | A greedy batch (1 wei more than K allows) is never accepted | I-K | `invariant_greedyBatchNeverAccepted` |
 | Proofs bound to caller / recipient / amount / asset / ciphertext, and relayed ones to relayer, fee, pool and chain | `extDataHash` | `JoinSplitIntegrationTest.test_*Bound*`, `test_directAndRelayedWithdrawalsAreNotInterchangeable`, `test_tamperedContentsRejected` (real proofs, on `DarkPool`) |
 | A forged proof cannot be replayed | nullifier set | `test_replayedProofReverts` |
@@ -137,6 +174,14 @@ The price in DAI, 28 changes to the endpoint and its sources, all caught: no ban
 closed at its edge · the price in dollars, multiplied, or rounded up · sources that disagree, too few, or of another market
 · Chainlink not enough to stop it, or any exchange enough · its old answers, another feed or a digit too many · not checking
 its feed, or not its name · a client that does not say what it is · the RPC's address in an error.
+
+The way out, 43 changes to `DarkPool` and `SafeTransfer`, all caught, five of them only once the tests had been completed:
+letting somebody in on a loss, for each door and token · asking for tokens that are not used, or for all of them in a refund
+· LPs before the notes, or paid in full · the first ones paid in full, a note spent for nothing, a wei too much, more than
+the notes · the relayer's fee left out of the loss · a failed transfer that stops the LP, is forgotten, or counts as sent ·
+what is owed not kept in custody, owed to another account, paid twice, or to anybody · no minimums · events with another
+number. On the side of the relay, 8 changes, all caught: refunds that wait for the swaps · the same batch again · any
+trouble of the node taken for a refusal, or a refusal not recognised · sending without knowing.
 
 The LPs' contract, 32 changes to `LiquidityRewards`, 31 caught: a small deposit that takes everything · the same for each
 share beyond the target · after the end, or for half a year · rounded up · not worked out before a deposit or a withdrawal ·
@@ -189,7 +234,15 @@ and all 31 mutations are killed.
     anyone can deploy it there. A stranger with one wei of BERRY could have done so before its entry of the list was
     claimed: it would have paid out that wei over a year, and burned the other 6,300,000. The amount is now part of the
     contract, and nobody can deploy it with less (`test_nobodyCanDeployItBeforeItsBerryIsThere`).
-11. **One token's trouble locks the other two (open).** After every withdrawal, `DarkPool._checkBalances` asks for enough of
-    all three tokens. If somebody destroyed one wei of the pool's DAI, nobody could withdraw WETH, BERRY or liquidity ever
-    again. On Arbitrum One Sky's governance has that power over DAI (`docs/FAIRLAUNCH_SPEC.md` §4.3). To fix before the
-    audit: a withdrawal has to depend on the token that it pays, and on no other.
+11. **One token's trouble locked the other two (fixed: I-EXIT).** After every withdrawal, `DarkPool` asked for enough of all
+    three tokens. If part of its DAI were destroyed, nobody could withdraw WETH, BERRY or liquidity until somebody sent the
+    missing DAI back, which nobody does for a large amount. And an LP was sent both tokens in one go, so a frozen one held
+    the other. With each token failing in each of eight ways, 126 of 192 ways out were locked. On Arbitrum One Sky's
+    governance has that power over DAI (`docs/FAIRLAUNCH_SPEC.md` §4.3).
+12. **The relay sent its batches without trying them (fixed).** While the pool refuses to trade, a batch with two swaps and
+    a refund in it would have failed again and again, and the refund with it. The relay now asks the node first, and the
+    refunds go alone if the swaps are refused.
+13. **An order stays "in flight" in the relay for good if its batch fails on the chain (open).** The relay marks the orders
+    when it sends the batch, and from then on only looks for their notes. Trying it first leaves a second or two in which
+    that can happen, when the oracle moves, say. To do: queue the orders again when the receipt says that the transaction
+    failed. Until then their owner has to settle them with the relay's own program (`bots/automator/README.md`).

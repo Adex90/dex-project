@@ -11,5 +11,8 @@ interface IDarkPoolLiquidity {
     function reserve0() external view returns (uint128);
     function reserve1() external view returns (uint128);
     function addLiquidity(uint256 amount0, uint256 amount1, address to) external returns (uint256 minted);
-    function removeLiquidity(uint256 shareAmount, address to) external returns (uint256 amount0, uint256 amount1);
+    /// @return amount0 what was sent, and amount1 likewise: at least the minimums
+    function removeLiquidity(uint256 shareAmount, uint256 min0, uint256 min1, address to)
+        external
+        returns (uint256 amount0, uint256 amount1);
 }

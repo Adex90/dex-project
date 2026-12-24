@@ -109,7 +109,8 @@ strawberryswap/
 | BERRY for LPs, on mainnet | `LiquidityRewards` | one entry of that list, 30 %; pays by amount and time for a year; no owner; nothing about it can hold liquidity back |
 | Nobody comes before the first deposit | `PoolLauncher` | creates the pool and makes that deposit in one transaction, because it fixes how much of the reserves is virtual, for good |
 | Supply cannot be inflated even by a broken circuit | `Berrycoin`, `DarkPool` | the token has no shielded domain; a forged proof can take at most the BERRY the pool holds (`custody2`) |
-| 100% backing | `DarkPool._checkBalances` | token balance ≥ reserve + note custody after every entrypoint |
+| 100% backing | `DarkPool._requireWhole` | token balance ≥ reserve + note custody, for each token that enters or trades |
+| One token's failure stays in it | `DarkPool._takeOut`, `_payLp` | whatever leaves needs its own token and nothing else; if its issuer destroys part of it, the LPs' reserve bears the loss first, and then its notes in proportion |
 | A fee on net flow only | `DarkPool.FEE_BPS = 5` | orders matched inside a batch pay nothing; 80 % stays with LPs, 20 % goes to the Treasury; the curve rounds in the pool's favour, so K never decreases |
 | MEV goes back to the LPs | `DarkPool.flashRebalance`, `Treasury` | the searcher pays exactly 80 % of what a rebalance takes out of the pool, in the same transaction: 70 % stays in the reserves, 10 % goes to the Treasury, which pays back the gas of whoever settles a batch, within its limits |
 | No naked options | `OptionsMarket.mintOptionToken` | only mint path; pulls 100 % collateral, verified by balance delta; solvency check `balance >= liabilities` |

@@ -110,11 +110,36 @@ contract RealProofRegressionTest is Test {
     function test_H5_real_tinyReserveChangeNoLongerVoidsTheProof() public {
         _prepare();
         vm.prank(lp);
-        pool.removeLiquidity(1e6, lp); // moves reserves by ~1 wei: below the batch's rounding slack
+        pool.removeLiquidity(1e6, 0, 0, lp); // moves reserves by ~1 wei: below the batch's rounding slack
         oracle.set(2e18);
         pool.settleBatch(_batch());
         bool refunded;
         for (uint256 i; i < 4; ++i) refunded = refunded || F.isRefund(i);
         assertTrue(refunded, "the batch carried (and settled) a refund slot");
+    }
+
+    /// token1's issuer destroys the LPs' reserve of it and half of what the notes have (DarkPoolFailingToken.t.sol). Proofs
+    /// made before that still pay: half to whoever has token1, everything to whoever has token0, a refunded order included.
+    function test_real_aTokensLossStaysInIt() public {
+        _prepare();
+        oracle.set(2e18);
+        pool.settleBatch(_batch());
+        uint256 left = pool.custody1() / 2;
+        uint256 lost = token1.balanceOf(address(pool)) - left;
+        vm.prank(address(pool));
+        token1.transfer(address(0xdead), lost);
+
+        F.Step[] memory ws = F.withdraws();
+        for (uint256 i; i < 4; ++i) {
+            pool.withdrawNote(ws[i].assetId, ws[i].amount, ws[i].actor, _js(ws[i]));
+            MockERC20 t = ws[i].assetId == 0 ? token0 : token1;
+            uint256 due = ws[i].assetId == 0 ? ws[i].amount : ws[i].amount / 2;
+            assertApproxEqAbs(t.balanceOf(ws[i].actor), due, ws[i].assetId, "to the wei in token0");
+        }
+        assertEq(uint256(pool.custody0()) + pool.custody1(), 0, "everybody is out");
+        (uint256 all, uint256 min0) = (pool.shares(lp), uint256(pool.reserve0()) - 1e3);
+        vm.prank(lp);
+        (, uint256 a1) = pool.removeLiquidity(all, min0, 0, lp);
+        assertLe(a1, 1, "the LP too, with all of their token0");
     }
 }
