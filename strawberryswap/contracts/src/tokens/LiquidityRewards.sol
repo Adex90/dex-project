@@ -12,7 +12,8 @@ import {Math} from "../utils/Math.sol";
 ///         by amount and by time. It is one entry of BERRY's claim list, like any other account (FairLaunch).
 ///
 ///   * `deposit` adds liquidity to the pool and writes the shares down as the caller's. The pool's shares cannot be
-///     transferred, so it is this contract that holds them.
+///     transferred, so it is this contract that holds them. It is the only way in: liquidity that somebody puts in the pool
+///     in this contract's name (`DarkPool.addLiquidity`, with this address as `to`) is nobody's, and stays there for good.
 ///   * `withdraw` takes it out again, whenever its owner wants. The pool pays the tokens straight to them.
 ///   * `claim` pays an account the BERRY it has earned, to that account only, whoever asks for it.
 ///

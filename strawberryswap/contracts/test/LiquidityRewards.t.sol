@@ -6,8 +6,43 @@ import {DarkPool} from "../src/dex/DarkPool.sol";
 import {LiquidityRewards} from "../src/tokens/LiquidityRewards.sol";
 import {IDarkPoolLiquidity} from "../src/interfaces/IDarkPoolLiquidity.sol";
 import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
+import {IFlashRebalancer} from "../src/interfaces/IFlashRebalancer.sol";
+import {ReentrancyGuard} from "../src/utils/ReentrancyGuard.sol";
 import {Math} from "../src/utils/Math.sol";
 import {MockERC20, MockSearcher} from "./mocks/Mocks.sol";
+
+/// @notice A searcher with liquidity of its own, who tries every door of the rewards contract in the middle of a rebalance.
+contract Insider is IFlashRebalancer {
+    DarkPool immutable p;
+    LiquidityRewards immutable r;
+    IERC20Min immutable t1;
+    bytes public joining;
+    bytes public leaving;
+    uint256 public due;
+
+    constructor(DarkPool p_, LiquidityRewards r_) {
+        (p, r, t1) = (p_, r_, p_.token1());
+        p_.token0().approve(address(r_), type(uint256).max);
+        t1.approve(address(r_), type(uint256).max);
+        t1.approve(address(p_), type(uint256).max); // the pool pulls the LPs' and the Treasury's parts
+    }
+
+    function join(uint256 max0, uint256 max1) external {
+        r.deposit(max0, max1, 0);
+    }
+
+    function rebalance(uint256 out0, uint256 pay1) external {
+        p.flashRebalance(out0, 0, address(this), abi.encode(pay1));
+    }
+
+    function onFlashRebalance(address, uint256, uint256, bytes calldata data) external {
+        (, joining) = address(r).call(abi.encodeCall(r.deposit, (1e17, 200e18, 0)));
+        (, leaving) = address(r).call(abi.encodeCall(r.withdraw, (1e18, 0, 0, address(this))));
+        due = r.earned(address(this));
+        r.claim(address(this));
+        t1.transfer(address(p), abi.decode(data, (uint256)));
+    }
+}
 
 /// @notice BERRY for the pool's LPs, by amount and time, against the real pool.
 contract LiquidityRewardsTest is SecurityBase {
@@ -94,6 +129,49 @@ contract LiquidityRewardsTest is SecurityBase {
     }
 
     // ------------------------------------------------------------------ liquidity
+    /// The pool lets anybody put liquidity in somebody else's name. In this contract's it is nobody's: it cannot be taken out
+    /// again, it earns nothing, and what everybody else earns stays the same.
+    function test_liquidityPutInItsNameIsLost() public {
+        t0.mint(ana, 1e18);
+        t1.mint(ana, 1_500e18);
+        vm.startPrank(ana);
+        t0.approve(address(p), 1e18);
+        t1.approve(address(p), 1_500e18);
+        uint256 lost = p.addLiquidity(1e18, 1_500e18, address(r));
+        vm.expectRevert(stdError_arithmetic);
+        r.withdraw(lost, 0, 0, ana);
+        vm.stopPrank();
+        uint256 bobs = _join(bob, 1e17);
+        assertEq(r.totalShares(), bobs);
+        vm.warp(start + YEAR);
+        assertEq(r.earned(ana), 0);
+        assertApproxEqRel(r.earned(bob), TOTAL * bobs / full, 1e12);
+        vm.prank(bob);
+        r.withdraw(bobs, 0, 0, bob);
+        assertEq(p.shares(address(r)), lost);
+    }
+
+    /// In the middle of a rebalance the pool's reserves are not settled yet. Nobody can come in or leave then, and a claim,
+    /// which does not touch the pool, pays what it would at any other time.
+    function test_inTheMiddleOfARebalance() public {
+        Insider insider = new Insider(p, r);
+        t0.mint(address(insider), 10e18);
+        t1.mint(address(insider), 100_000e18);
+        insider.join(10e18, 15_000e18);
+        uint256 its = r.shares(address(insider));
+        vm.warp(start + 1 days);
+        oracle.set(1_600e18);
+        (uint256 x, uint256 y) = p.effectiveReserves();
+        uint256 target = Math.sqrt(x * y / 1_600e18 * 1e18);
+        insider.rebalance(x - target, (x * y + target - 1) / target - y);
+        assertEq(insider.joining(), abi.encodeWithSelector(ReentrancyGuard.Reentrancy.selector));
+        assertEq(insider.leaving(), abi.encodeWithSelector(ReentrancyGuard.Reentrancy.selector));
+        assertEq(r.shares(address(insider)), its);
+        assertApproxEqRel(insider.due(), TOTAL * its / full / 365, 1e12);
+        assertEq(berry.balanceOf(address(insider)), insider.due());
+        assertEq(r.earned(address(insider)), 0);
+    }
+
     /// It takes what is in the pool's proportion and no more. Straight into the pool, the rest would be a gift to the others.
     function testFuzz_depositTakesOnlyTheProportion(uint256 max0, uint256 max1) public {
         max0 = bound(max0, 1e15, 1_000e18);

@@ -152,8 +152,8 @@ burns less, and it is also spent on fewer dollars.
 * **It ends.** After a year only fees are left. If they are not enough by then, the liquidity will leave.
 * **The project earns nothing from it.** The first deposit goes to the pool directly (§3.2). Should the project ever provide
   liquidity through this contract, it says so in public.
-* **Liquidity that goes to the pool directly earns no BERRY.** This contract also takes the exact proportion of the two
-  tokens, and leaves the rest with its owner. The pool would keep it.
+* **Liquidity that goes to the pool directly earns no BERRY**, and put there in this contract's name it is lost. This
+  contract also takes the exact proportion of the two tokens, and leaves the rest with its owner. The pool would keep it.
 
 ### 3.2 How the list can pay a contract that does not exist yet
 
