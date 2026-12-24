@@ -133,10 +133,10 @@ is enough · a stranger's, or one notary's twice · another order · waiting for
 there is anything new · asking when a second is about to end · more than one body in a second, or always the same · not
 saying that one is lost, or saying it in every cycle · every check at start.
 
-The price in DAI, 26 changes to the endpoint and its sources, all caught: no band, on one side only, wider, narrower or
+The price in DAI, 28 changes to the endpoint and its sources, all caught: no band, on one side only, wider, narrower or
 closed at its edge · the price in dollars, multiplied, or rounded up · sources that disagree, too few, or of another market
-· old answers, another feed, another exponent or a digit too many · not checking Chainlink's feed, or not its name · the
-RPC's address in an error.
+· Chainlink not enough to stop it, or any exchange enough · its old answers, another feed or a digit too many · not checking
+its feed, or not its name · a client that does not say what it is · the RPC's address in an error.
 
 The LPs' contract, 32 changes to `LiquidityRewards`, 31 caught: a small deposit that takes everything · the same for each
 share beyond the target · after the end, or for half a year · rounded up · not worked out before a deposit or a withdrawal ·
@@ -189,3 +189,7 @@ and all 31 mutations are killed.
     anyone can deploy it there. A stranger with one wei of BERRY could have done so before its entry of the list was
     claimed: it would have paid out that wei over a year, and burned the other 6,300,000. The amount is now part of the
     contract, and nobody can deploy it with less (`test_nobodyCanDeployItBeforeItsBerryIsThere`).
+11. **One token's trouble locks the other two (open).** After every withdrawal, `DarkPool._checkBalances` asks for enough of
+    all three tokens. If somebody destroyed one wei of the pool's DAI, nobody could withdraw WETH, BERRY or liquidity ever
+    again. On Arbitrum One Sky's governance has that power over DAI (`docs/FAIRLAUNCH_SPEC.md` §4.3). To fix before the
+    audit: a withdrawal has to depend on the token that it pays, and on no other.
