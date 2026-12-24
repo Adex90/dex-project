@@ -65,6 +65,7 @@ Bitstamp ┘   GET /v1/ETHUSD           POST /v1/attest    Groth16 proof (snarkj
 * **DAI has to be a dollar.** While it is more than 2 % away from one there is no price, however well its sources agree
   (`docs/FAIRLAUNCH_SPEC.md` §4.1). It is enough that Chainlink says so: an exchange that halts goes on answering with its
   last trade, and two of them would outvote it. No exchange can stop the price alone, because Kraken's market is thin.
+  **Before mainnet `ZkPriceFeed` has to check it too**, against Chainlink's feed on the chain: decided, and not built yet.
 * **Fail closed.** With fewer than two agreeing quotes, `GET /v1/ETHUSD` answers 503: no price, so the notary attests
   nothing, the feed ages out, and DarkPool stops trading on it. A stale feed stops the pool; a wrong price would be
   traded against.

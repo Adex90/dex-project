@@ -12,7 +12,7 @@ about other services are of December 2026: verify them live before mainnet.
 | Piece | Today (testnet) | If it disappears | Mainnet |
 |---|---|---|---|
 | Contracts | Nobody can change or pause them | – | The same |
-| The coin that ETH trades against | A test token | – | DAI. A public vote of Sky's can destroy it on Arbitrum, with two days' notice, the pool's too. Everything else gets out (`docs/FAIRLAUNCH_SPEC.md` §4.3) |
+| The coin that ETH trades against | A test token | – | DAI, unless LUSD or its like has a market by then. A public vote of Sky's can destroy DAI on Arbitrum, with two days' notice, the pool's too. Everything else gets out (`docs/FAIRLAUNCH_SPEC.md` §4.3) |
 | Site | S3 and CloudFront, one account | Users cannot reach the pool with a click. Funds are safe | IPFS and ENS (§2, §3) |
 | Relay | One, its address and key built into the site | No orders are filled or refunded | Any number (§4) |
 | Way out without a relay | None for an open order | An order's funds wait until some relay refunds them | A refund from the browser (§4.5) |
@@ -106,7 +106,8 @@ publish at least two ways in, say which one trusts whom, and never use a DNS nam
 
 ### 4.2 Discovery
 
-A list, not a registry: `relays.json`, built into the site and replaceable by the user.
+A list, not a registry: `relays.json`, built into the site and replaceable by the user. (A registry comes with version 2 of
+BERRY, as a second list that asks nobody: `BERRY_V2_BOND.md`. This one stays.)
 
 ```json
 {
@@ -243,7 +244,9 @@ found again. A mistake there loses notes for ever, whatever the contracts do. A 
 | `TestToken`, `TestnetDisclosure`; the bank, fund and RWA modules in `contracts/src` | Not part of the pool, and not deployed |
 
 **What had to be frozen before the audit was decided on 23 December 2026** (`docs/DECISIONS.md`): the split of the rebalance
-harvest, 70 % to the LPs; the quote asset, DAI; four orders per batch; two notaries out of three.
+harvest, 70 % to the LPs; the quote asset, DAI unless one that nobody can touch passes the same checklist by then; four
+orders per batch; two notaries out of three. **One thing is still to be written:** the check in `ZkPriceFeed` that the quote
+asset is worth a dollar (`docs/FAIRLAUNCH_SPEC.md` §4.1).
 
 ## 8. Decisions
 
