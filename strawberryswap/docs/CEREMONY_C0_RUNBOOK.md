@@ -57,7 +57,8 @@ people who verify should also run `snarkjs powersoftau verify` once. It recomput
 | Contributors | At least 10, and 7 of them **not** from the project, in several countries, some with a name to lose | Take the last file, add their secret, publish the result and an attestation, destroy the secret |
 | Verifiers | At least 2 from outside | Run §6 on their own machine and publish what they got |
 
-A contributor needs a computer with Node 22, about half an hour, and nothing from the project but this repository.
+A contributor needs a computer with Node 22, about half an hour, and nothing from the project but this repository. Those
+from outside get BERRY for it, if they want to and others can check who they are (`FAIRLAUNCH_SPEC.md` §2).
 
 ## 4. Before starting
 
@@ -103,6 +104,7 @@ It refuses a phase 1 that is not the public one. Publish `step_0000.zkey` and `s
 STRAWBERRYSWAP TRUSTED SETUP — CONTRIBUTION
 
 Who:                 name or handle, and where people can find you
+Address for BERRY:   an Ethereum address, or none (docs/FAIRLAUNCH_SPEC.md, 2)
 When (UTC):          2027-01-15 18:30
 Repository commit:   the tagged one
 For each circuit:    circuit, step number

@@ -229,7 +229,8 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
    built and tested end to end on anvil. Testnet runs it as a **trusted bootstrap**: we operate the endpoint and the notary,
    and this is disclosed. Mainnet needs independent providers and three notaries in different hands: the contracts and the
    services already take the signatures of two of them for each price. Batches and rebalances depend on the price being
-   fresh (≤ 60 s).
+   fresh (≤ 60 s). `ZkPriceFeed` still has to check for itself that the quote asset is worth a dollar
+   (`docs/FAIRLAUNCH_SPEC.md` §4.1).
 3. **No external audit.** What it will cover is in `docs/MAINNET_DECENTRALIZATION.md` §7, and what was decided before it in
    `docs/DECISIONS.md`. The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
    (operator sandwich residual, oracle-relative slippage, anonymity floor on-chain, deadline window, intent relaying,

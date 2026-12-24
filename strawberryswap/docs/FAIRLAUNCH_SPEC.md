@@ -2,10 +2,10 @@
 
 Three decisions that have to be taken before the first mainnet deployment, because none of them can be changed after it.
 
-**Status: specification. The rules, the split and the quote asset were decided on 23 December 2026** (§5,
-`docs/DECISIONS.md`). The contracts exist and are tested. The scripts that would build the mainnet list from chain data do
-not exist yet, and no list has been generated. Market numbers are from December 2026, marked **[live]**: verify them live
-before mainnet.
+**Status: specification.** The founder decided it on 23 and 24 December 2026 (§5, `docs/DECISIONS.md`), except what is
+marked as a proposal. The contracts exist and are tested, except for one thing that is now required: the price feed's own
+check that the quote asset is worth a dollar (§4.1). No list has been made. Market numbers are from December 2026, marked
+**[live]**: verify them live before mainnet.
 
 ## 1. What the contracts already fix
 
@@ -23,106 +23,108 @@ Two consequences shape everything below:
   must exist first. Nobody can be rewarded for having used the pool on mainnet, unless an entry of the list is a contract
   that does it later (§3).
 * **What is built today:** `frontend/scripts/fairlaunch.ts` turns `allocations.<network>.json` into the root and the proofs,
-  the same for everybody, and refuses duplicates, bad addresses, development accounts and more than the supply. What is
-  missing is the step before: from the chain to `allocations.mainnet.json`.
+  the same for everybody, and refuses duplicates, bad addresses, development accounts and more than the supply. The list of
+  §2 needs nothing else: it is short, and every entry can be looked up.
 
 ## 2. The list
 
-### 2.1 Principles
+### 2.1 Who is on it, and nobody else
 
-1. **Only the past counts.** The snapshot block is older than the first public word about the rules. Nobody can do anything
-   about it any more.
-2. **Score what was really spent, in proportion.** Whoever split their activity over a hundred wallets spent the same money
-   and gets the same total. Anything counted *per wallet* (days active, transactions, a minimum per person) pays whoever has
-   more wallets, so it may only be used to leave wallets out.
-3. **Testnet activity counts zero.** It costs nothing, so it says nothing.
-4. **Rules and data, never judgement.** Two people who run the scripts get the same root. Nobody is added by hand.
+**Version 1 is locked: 21,000,000 BERRY, once, as a reward for making the pool safer or deeper.** That was decided on 24
+December 2026, and it replaces the rules of the day before, which gave 70 % to whoever had traded WETH on Arbitrum in the
+last year (they are in this file's history, at `6325d29`).
 
-### 2.2 Rules
+| Who | For what | What proves it |
+|---|---|---|
+| **Contributors to C-0**, the key ceremony | Their secret: if one single contributor destroys theirs, nobody can forge a proof | Their step in the ceremony's record, and their published attestation, with the address to pay (`CEREMONY_C0_RUNBOOK.md` §5.2) |
+| **Reviewers** | A fault that was confirmed; or a check that the launch depends on, done again on their own machine before it: the ceremony's record, or the release | The report, the commit it is about and the grade it got; or the published result |
+| **Genesis LPs** | Their liquidity in the first year, by amount and time | The contract counts it (§3.1) |
 
-Fixed on 23 December 2026, every number included. Nobody outside hears of them before they are published.
+### 2.2 Principles
 
-| Step | Rule |
-|---|---|
-| **Snapshot** | The first Arbitrum One block of a UTC day at least 30 days before the rules are published. Window: the 365 days before it |
-| **Who can be in it** | Addresses without code at the snapshot (a delegation under EIP-7702 is not code for this) |
-| **What counts** | Swaps with WETH on one side, sent by the address itself to a router on a published list. Arbitrage bots trade through contracts of their own, so they stay out without anyone having to name them |
-| **Score** | For each of those swaps: the fee paid to the pool, plus the gas paid, in ETH at that day's price. The sum over the window |
-| **Left out** | First transaction less than 180 days before the snapshot; fewer than 6 different months with activity; a score under 0.01 ETH; exchanges, bridges and routers, from public label lists pinned by commit |
-| **Clusters** | Addresses that belong together count as one: the first ETH of both came from the same address (unless it funded more than 1,000, like an exchange), or one sent funds to the other within the window. The scores add up; the payout goes to the address with the highest score |
-| **Cap** | 0.25 % of the supply per cluster. What it cuts off is shared out among the others in proportion, until nobody is over it |
-| **Amount** | `part of the list × score ÷ sum of scores`, rounded down to whole BERRY. The rounding is not allocated, so it burns |
+The third was decided on 23 December. The others are proposed together with the amounts of §2.3.
 
-**Why the clusters, if the score is linear?** Because of the cap and the minimum, the only two places where splitting or
-merging could change a result.
+1. **Only what was done.** Every entry points to something that anybody can look up. There is none for a promise, for being
+   known, or for activity on the testnet, which costs nothing and says nothing.
+2. **An amount per head only where the head is known.** Otherwise it pays whoever has more accounts. C-0 pays contributors
+   who put a name to their attestation that others can check. Liquidity pays by amount and time, never per account.
+3. **Nobody from the project.** Its own people may take part in the ceremony, and are not paid for it.
+4. **Whoever judges is not paid in BERRY.** The external auditor grades the reports, not the project, and somebody else from
+   outside checks this list (§2.4). Neither has an entry: a token that is worth something only if the launch goes ahead is a
+   reason to let it go ahead.
+5. **What is not earned burns.** No group gets what another did not use.
 
-### 2.3 Reproducible
+### 2.3 Amounts
 
-* **Input:** the logs and receipts that the rules need, and the price of ETH at the snapshot block (§3.1), extracted from
-  any archive node, published with their SHA-256 and the query that produced them. Router, exchange and bridge lists: files
-  in this repository.
-* **Code:** in `ops/fairlaunch/`, integers only, no network access in the scoring step. Output: `allocations.mainnet.json`,
-  then `npm run fairlaunch -- --network mainnet`.
-* **Acceptance tests**, before it runs on real data:
-  * splitting one wallet's history over *k* wallets of one cluster changes nobody's amount;
-  * without the cap, splitting it over *k* unrelated wallets never gives a larger total;
-  * the order of the input does not matter, and the sum never passes the supply;
-  * a small fixed data set gives a root committed to the repository.
-* **Two independent runs.** Someone outside the project extracts the data again and gets the same root. The deployment waits
-  for that.
+The founder decided the first line. **The other three are a proposal:**
 
-### 2.4 Published with the list
+| | BERRY | Of the supply | |
+|---|---:|---:|---|
+| Genesis LPs | 6,300,000 | 30 % | Decided (§3.1) |
+| C-0: 21,000 each, for the first 50 from outside | 1,050,000 | 5 % | Proposal |
+| Reviewers: at most | 1,050,000 | 5 % | Proposal |
+| Nobody. It stays in `FairLaunch`, and burns after the 90 days | 12,600,000 | 60 % | Proposal |
 
-Accounts and clusters; how many clusters have more than one address, and the largest; the share of the ten largest; the
-Gini coefficient; what each filter left out; every entry that is a contract, with its source; how much is not allocated.
-**Do not deploy** if the ten largest, the LPs' contract aside, hold more than 10 % between them, or if any entry cannot be
-explained by a rule.
+**Reviewers**, by the grade of what they found: critical 105,000 · high 42,000 · medium 10,500 · low 2,100. A check done
+again: 21,000. Of two who report the same fault, the first. If all of it adds up to more than the limit, everybody gets less
+in the same proportion.
+
+**The other way** is to give the LPs the 60 % too. It would pay three times as much BERRY for the same liquidity, out of a
+supply two and a half times as large. Their part of all the BERRY that ever moves goes from 75 % to 90 %, and little else
+changes. It takes another constant in `DeployMainnet`, and its tests. Burning takes nothing: the contracts already do it.
+
+### 2.4 How it is made
+
+* `allocations.mainnet.json` has one entry for each contributor and reviewer, and one for the LPs' contract. Its `note` says
+  what proves it.
+* **Somebody from outside the project checks it again**, by name: every entry against its proof, and the same root out of
+  `npm run fairlaunch -- --network mainnet`. The deployment waits for that.
+* **Published with it:** the entries and their proofs, how much each group gets, and how much nobody gets.
+* **Do not deploy** if an entry cannot be explained by its proof.
 
 ### 2.5 Calendar
 
 | When | What |
 |---|---|
-| T − 45 days | The checklist of the quote asset is run again, and has to pass (§4.3). Rules, lists and code are published. The snapshot block is already in the past. The account that will deploy is fixed too: the address of the LPs' contract, an entry of the list, follows from it (§3.2) |
-| T − 35 | The extracted data and the first list |
-| T − 35 to T − 14 | Public review. An objection has to show that a rule was applied wrongly. There are no exceptions |
-| T − 14 | Final list and root. Second, independent run |
+| T − 45 days | The checklist of the quote asset is run again, and has to pass (§4.3). Rules, amounts and code are published. The *snapshot block* is the first one of Arbitrum One on this day (UTC): the price of ETH there gives the LPs' target (§3.1). The account that will deploy is fixed too: the address of the LPs' contract, an entry of the list, follows from it (§3.2) |
+| Until T − 14 | The ceremony ends, and its record is published. Reports are taken and graded |
+| T − 14 | Final list and root. The second person's check |
 | **T** | The checklist of §4.3 once more, and then the deployment. The 90 days start |
 | T + 90 | Anyone calls `burnUnclaimed` |
 
 ### 2.6 What to know about it
 
-* **It ties addresses to a history**, one that was already public. A claim is public too. The recipient can then deposit the
-  BERRY into the pool and keep it as a private note.
-* **A list of users of privacy tools would be a gift to whoever wants one.** It is not among the criteria for that reason.
-* **Drawing up the list is an act of whoever draws it up**, unlike running a pool that nobody controls. Sanctioned
-  addresses, securities law and tax are questions for a lawyer before T − 45 (§5).
+* **It ties names to addresses.** A contributor can give one that they have never used. A claim is public, and after it the
+  BERRY can be deposited into the pool and kept as a private note.
+* **It pays for work in a token.** What that means for taxes and securities law, for the project and for those who are paid,
+  is a question for a lawyer before T − 45 (§5).
+* **The rules are public before the work is done**, and that is right here: nothing in them can be had without doing it.
 
 ## 3. What BERRY is for
 
-**Today, nothing beyond being held in private.** In the pool, BERRY is `token2`: it can be deposited, moved and withdrawn as
-notes. Batches trade `token0` and `token1` only. It gives no vote, pays no fee and secures nothing.
+**In version 1, nothing beyond being held in private.** In the pool, BERRY is `token2`: it can be deposited, moved and
+withdrawn as notes. Batches trade `token0` and `token1` only. It gives no vote, pays no fee and secures nothing.
+
+**Three rules for every version**, decided on 24 December 2026:
+
+1. **No governance.** BERRY never gives a vote. There is nothing to vote on: no contract has an owner or a setting.
+2. **No collateral that a price feed can liquidate**, as long as BERRY has no deep market outside this project. In a thin
+   token, whoever moves the price for a minute takes the collateral.
+3. **No change to `batch_swap` v2.** It has 132 rows left of 32,768 (`POI_DESIGN.md`). A use for BERRY has to work without
+   the pool's circuits, and without the pool.
 
 | Option | What it would take | Judgement |
 |---|---|---|
 | **A. Genesis incentive for LPs** | A contract, immutable, that provides liquidity for its depositors and pays them BERRY by time and amount over 12 months. It has to be its own contract because the pool's shares cannot be transferred. Its address is an entry of the list | **First choice, and written** (§3.1). The one use that answers a problem the pool has: rebalances take some 2.9 % a year from its LPs at today's volatility (`ops/economics/README.md`), and at the start there will not be enough fees to make up for it. Needs auditing *before* the list closes |
-| **B. Bond for relayers** | A relay would sign a promise with each withdrawal it accepts ("on the chain before time T"), and a contract would burn the bond of whoever breaks it: the signature, and a note still unspent after T, prove it. Today's relay signs nothing | **Second version**, with relayed withdrawals. It cannot cover orders: a batch may rightly leave one out, for lack of a second order or because of its price. Nor can it see a leaked order. And a bond is worth what BERRY is worth, which at the start is nothing certain: ask for part of it in ETH |
-| **C. Collateral in `OptionsMarket`** | Nothing in the contract: it takes any plain ERC-20, so covered calls on BERRY can be written today. The site's form only offers the pool's pair | **Yes, for the cost of a form.** Always 100 % collateralised, so BERRY's price endangers nobody. Somebody has to want to buy the calls |
-| **D. Collateral for loans** ("Lombard") | A lending module, which this folder does not have, liquidations, and a price feed for BERRY that is hard to manipulate | **No, for now.** A new and thin token is the worst collateral there is. One bad debt would be the end of it |
+| **B. Bond for relayers** | A registry apart from the pool, where a relay leaves a fixed amount of BERRY to be on a list that nobody curates. It loses it only for a lie that its own signatures prove | **Version 2, specified in `BERRY_V2_BOND.md`.** What stood here until 24 December, burning the bond for a withdrawal that came late, is out: others can bring that about |
+| **C. Collateral in `OptionsMarket`** | Nothing in the contract: it takes any plain ERC-20, so covered calls on BERRY can be written today. The site's form only offers the pool's pair | **Yes, for the cost of a form.** Always 100 % collateralised, with no feed and no liquidation, so rule 2 does not touch it. Somebody has to want to buy the calls |
+| **D. Collateral for loans** ("Lombard") | A lending module, which this folder does not have, liquidations, and a price feed for BERRY that is hard to manipulate | **No**, by rule 2. A new and thin token is the worst collateral there is. One bad debt would be the end of it |
 | **E. A share of fees or of the Treasury** | A staking contract and a change to the Treasury | **Not without a lawyer.** It is what most looks like a security |
-| **F. A discount on the fee** | A proof of ownership inside the batch circuit, which has 132 rows left | **Not possible** with batches of four |
+| **F. A discount on the fee** | A proof of ownership inside the batch circuit, which has 132 rows left | **No**, by rule 3 |
 
-**Decided:** A at launch, if its contract is written in time for this audit. If not, launch with the whole list for users
-and say so, rather than promise a use. B is for the second version; D, E and F no. C waits for `OptionsMarket`, which is not
-in the first version.
-
-**Split of the 21,000,000:**
-
-| | Users, by §2 | Genesis incentive (A) | Team |
-|---|---:|---:|---:|
-| With A | 14,700,000 (70 %) | 6,300,000 (30 %) | 0 |
-| Without A | 21,000,000 | – | 0 |
-
-What rounding leaves out, and what nobody claims, burns. The team has no entry.
+**Decided:** A at launch. If its contract were not in this audit, the launch would wait for it or go without: there is
+nobody else to give that part to. B is for the second version; D, E and F no. C waits for `OptionsMarket`, which is not in
+the first version.
 
 ### 3.1 The LPs' contract
 
@@ -150,9 +152,9 @@ $50,000 that meets no other in its batch costs 5 % (`GTM_FIRST_10.md` §2.6). A 
 dollar, and all of it even to a pool that stays smaller than that.
 
 **In the contract it is a number of shares**, √(token0 · token1). `DeployMainnet` works it out from the million and one
-setting, `REWARDS_ETH_PRICE`: the price of ETH at the list's snapshot block (§2.2), from Chainlink's ETH / USD feed on that
-chain **[live]**, rounded down to whole dollars. The contract's address follows from it and is an entry of the list, so with
-another price the second builder would get another root. The shares do not change afterwards, and the target in dollars
+setting, `REWARDS_ETH_PRICE`: the price of ETH at the snapshot block (§2.5), from Chainlink's ETH / USD feed on that chain
+**[live]**, rounded down to whole dollars. The contract's address follows from it and is an entry of the list, so with
+another price whoever checks the list would get another root. The shares do not change afterwards, and the target in dollars
 moves with ETH: if ETH doubles between the snapshot and the launch, the pool opens with a target of $1.41M.
 
 * **It ends.** After a year only fees are left. If they are not enough by then, the liquidity will leave.
@@ -190,7 +192,20 @@ admin owns it.
 
 `token1` is what prices are given in, what half of the liquidity is, and what LPs, relayers and the Treasury are paid in.
 
-### 4.1 Two things the code asks for
+**The rule**, decided on 24 December 2026:
+
+1. The pool is quoted in a dollar that **nobody can freeze**, and better one that nobody can destroy either: LUSD, or
+   another that answers the same questions as well.
+2. **Never in USDC.** If there is ever a pool in USDC, it is another one, apart (§4.4).
+3. **The price feed's contract itself checks** that the asset is worth a dollar (§4.1).
+4. It has a market on Arbitrum, looked up live before mainnet (§4.3).
+
+**Today that gives DAI.** LUSD comes first and fails the fourth: there were $68,000 of it on all of Arbitrum on 24 December
+**[live]**, and the pool asks for some $10M. DAI passes, nobody can freeze it, and Sky can destroy it: the founder kept it
+that day, knowing that. The order stays. Forty-five days before the launch the checklist begins with LUSD and its like, and
+DAI is the answer only if none of them passes.
+
+### 4.1 What the code asks for
 
 * **18 decimals.** `DarkPool`'s constructor refuses anything else. USDC and USDT have 6: they would need a wrapper or
   another version of the pool.
@@ -198,10 +213,10 @@ admin owns it.
   `minPrice` and `maxPrice` are limits against typing errors, not against a depeg.
 
 A pool quoted in DAI with a price in dollars would take for granted that DAI is worth one. What happens when it is not is no
-theory. LUSD is at $1.03 today **[live]**. WETH is then worth 1,472 LUSD while a feed in dollars says 1,515. Whoever notices
-sells WETH until the pool is at 1,472, and from there hardly anybody can trade: a seller of WETH gets 2.8 % less than the
-feed says, more than the bound of a normal order allows, and a buyer is refused because the pool would be selling below its
-oracle (`ValueLeak`). Orders end in refunds until the two agree again.
+theory. LUSD was at $1.03 on 23 December **[live]**. WETH is then worth 1,472 LUSD while a feed in dollars says 1,515.
+Whoever notices sells WETH until the pool is at 1,472, and from there hardly anybody can trade: a seller of WETH gets 2.8 %
+less than the feed says, more than the bound of a normal order allows, and a buyer is refused because the pool would be
+selling below its oracle (`ValueLeak`). Orders end in refunds until the two agree again.
 
 **So the price is in DAI, and there is none while DAI is not a dollar.** Built on 24 December 2026, all of it outside the
 contracts:
@@ -213,6 +228,34 @@ contracts:
    batches and rebalances end. Withdrawals and refunds go on.
 3. **The site says why.** It reads what DAI is worth from Chainlink's feed, on the chain itself, so it needs no server.
 
+**It has to be in `ZkPriceFeed` as well. Required, and not built yet.** What exists stops the price where it is made. If
+that service were wrong, or two of the three notaries signed what they should not, nothing on the chain would notice. So the
+contract asks for itself:
+
+* `ZkPriceFeed` gets three more values, fixed when it is deployed: Chainlink's price of the quote asset in dollars on the
+  same chain, the band (2 %), and how old that price may be. The service allows 25 hours, because the feed writes at least
+  once a day. Chainlink
+  [announced in April](https://dev.chain.link/changelog/lower-heartbeat-and-deviation-thresholds-on-select-arbitrum-data-feeds)
+  that DAI's would write more often: look up how often before fixing this one for good **[live]**.
+* `latestVerifiedPrice`, which the pool calls for every batch with a swap and every rebalance, gives its price a time of
+  zero when Chainlink's is missing, too old, or further from a dollar than the band. `DarkPool` takes that for a stale price
+  and does not trade. It looks when a price is used and not when it is pushed, so it stops at once. **The pool does not
+  change.** Withdrawals and refunds never ask the feed.
+* The relay, the searcher and the site read the same function, and already take a time of zero for no price. The relayer
+  asks it whether it has something newer, and would go on paying for prices that nobody can use: it needs the stored time
+  from somewhere else.
+* `DeployMainnet` does not deploy without it, and checks by its name and decimals that the feed at that address is that
+  asset's, as the service does. The testnet's coin has no such feed: there the check is off, and the manifest says so.
+
+What it costs: trading needs one party more, for good. The feed's address is in the contract, and Chainlink
+[retires feeds](https://docs.chain.link/data-feeds/deprecating-feeds), on Arbitrum too. The day it retired this one, this
+pool would trade for the last time, and everything in it could be taken out. The check could lapse after a month of silence
+instead, and leave the pool to the service's word. *Proposal: let it stop.* A dollar that nobody prices any more is not one
+to trade against.
+
+For LUSD the band needs another look first. Its price may stay above a dollar for long, and it was at $1.017 on 24 December:
+with 2 % on either side the pool would stop again and again.
+
 **The drill**, in CI, with the real pool and every service as its own process
 (`bots/hft-engine-rust/tests/live_e2e.rs`): DAI falls to $0.975, the prices stop, and the pool refuses as soon as the last
 one is 60 seconds old. DAI comes back to $0.999, and so does the pool, at 3,503.50 DAI for an ETH of 3,500 dollars.
@@ -221,11 +264,11 @@ one is 60 seconds old. DAI comes back to $0.999, and so does the pool, at 3,503.
 
 | | Decimals | Can the issuer freeze it? | On Arbitrum | Judgement |
 |---|---|---|---|---|
-| **LUSD** | 18 | No function for it. ETH-backed, immutable on Ethereum | $68,000 in all, at $1.017. [Aave voted to wind it down there](https://messari.io/project/liquity-usd) for lack of liquidity | The best properties and no market. And so close to 2 % above a dollar that the stop of §4.1 would close the pool again and again |
+| **LUSD** | 18 | No function for it. ETH-backed, immutable on Ethereum | $68,000 in all, at $1.017. [Aave voted to wind it down there](https://messari.io/project/liquity-usd) for lack of liquidity | **First in line, the day it has a market.** The best properties of all. It has [a feed on Arbitrum](https://data.chain.link/feeds/arbitrum/mainnet/lusd-usd) that a contract can read |
 | **BOLD** | 18 | No | [About 700 BOLD](https://www.diadata.org/map/global-stablecoins/stablecoin/bold-liquity/) | Not there yet |
-| **DAI** | 18 | Not freeze: **Sky's governance can destroy it**, with 48 hours' notice (§4.3) | $10.95M, half of a year ago | **The only one that fits today's code and is not tiny.** §4.3 has all of it |
+| **DAI** | 18 | Not freeze: **Sky's governance can destroy it**, with 48 hours' notice (§4.3) | $10.95M, half of a year ago | **Today's answer:** the only one that fits today's code and is not tiny. §4.3 has all of it |
 | **GHO**, **crvUSD** | 18 | Not checked | $1.5M and $0.7M | Thin |
-| **USDC** | 6 | **Yes, by address** | $1.9 billion | By far the most liquid. See below |
+| **USDC** | 6 | **Yes, by address** | $1.9 billion | By far the most liquid, and **not for this pool** (§4.4) |
 
 The amounts are of 24 December 2026, from [DefiLlama](https://defillama.com/stablecoins/Arbitrum). USDai, USDX and rwaUSDi
 are larger than DAI there; each has an issuer behind it, and none was checked.
@@ -245,7 +288,7 @@ and switching it on takes effect after 7 days. Whatever the quote asset, watch t
 
 ### 4.3 Checklist
 
-An asset is accepted only if every answer is yes. Verify each one live, on the day.
+An asset is accepted only if every answer is yes. Verify each one live, on the day, and begin with LUSD and its like (§4).
 
 **DAI on Arbitrum One, on 24 December 2026 between 03:00 and 03:30 UTC.** Read from the chains and from the exchanges' own
 interfaces, with nothing signed or sent:
@@ -256,10 +299,10 @@ interfaces, with nothing signed or sent:
 | 2 | No function in its bytecode on **this** chain to freeze, blacklist or pause. And a written answer to: who can upgrade it, or the bridge that mints it? | **Yes to the letter, and no to the reason for asking.** Nobody can freeze it or change its code. But Sky's governance can destroy anybody's DAI (below) |
 | 3 | At least 20 times what the pool would hold of it, in circulation on this chain | **Yes, for now.** $10.95M, and a pool of $1M asks for $10M. It was $17.6M on 4 November and $22.2M a year ago |
 | 4 | Trading $50,000 of it against WETH or USDC on this chain costs less than 30 bps | **Yes.** 4.6 bps to USDC and nothing back, over eight venues at once. $100,000 costs 8.8 bps, and $250,000, 10 %: the market ends in between |
-| 5 | Two independent sources for its price in dollars, neither of them this chain's own thin market | **Yes.** Chainlink's feed, and Kraken, where only $21,700 a day are traded. Coinbase has closed DAI and trades USDS, which Sky's fixed converter turns into DAI one for one. Bitstamp has neither. Pyth asks for a key since August |
+| 5 | Two independent sources for its price in dollars, neither of them this chain's own thin market, and one of them a feed that a contract on this chain can read | **Yes.** Chainlink's feed, and Kraken, where only $21,700 a day are traded. Coinbase has closed DAI and trades USDS, which Sky's fixed converter turns into DAI one for one. Bitstamp has neither. Pyth asks for a key since August |
 | 6 | Over the last 365 days it has not been more than 2 % away from a dollar for longer than a day | **Yes.** In 702 rounds of Chainlink's feed it was between $0.9931 and $1.0062, and more than half a cent away only for minutes |
 | 7 | Its backing is known, with the part of it that somebody could freeze | **Yes.** $9.65 billion of debt stand behind DAI and USDS. $3.52 billion of that, 36 %, are USDC at one address, which Circle could freeze. The rest was not broken down |
-| 8 | §4.1 is built and tested, with a drill: the quote asset leaves the band and the pool stops | **Yes** |
+| 8 | §4.1 is built and tested, in the service and in `ZkPriceFeed`, with a drill: the quote asset leaves the band and the pool stops | In the service, **yes**. In the contract, **not yet** |
 
 **What Sky can do.** Two accounts have power over DAI on Arbitrum One: Sky's bridge
 (`0x467194771dAe2967Aef3ECbEDD3Bf9a310C76C65`) and the relay of its governance
@@ -277,13 +320,13 @@ all three tokens, and a large loss of DAI would have locked them all (finding 11
 can do with USDC, one call and no notice, and it leaves 48 hours to withdraw, which nobody can stop. It is still not what a
 pool promises when it says that nobody can stop it.
 
-**Decided on 24 December 2026: DAI.** The other ways were worse, or not there: LUSD, the way out that was written here, has
-no market on this chain (§4.2).
+**Decided on 24 December 2026: DAI, until something better passes.** The other ways were worse, or not there: LUSD, which
+comes first (§4), has no market on this chain.
 
 | | For it | Against it |
 |---|---|---|
 | **DAI, and telling users what Sky can do** (chosen) | It works today, and nothing on this chain comes closer to the promise | The promise needs that sentence. And DAI is leaving: at the pace since November, question 3 fails before the launch |
-| **USDC**, in a wrapper with 18 decimals | $1.9 billion on this chain | One company can freeze the pool and every note in USDC, at once. The wrapper has to be written and audited |
+| **USDC** | $1.9 billion on this chain | One company can freeze the pool and every note in USDC, at once. Ruled out for this pool (§4.4) |
 | **Another chain** | On Ethereum nobody can touch somebody's DAI, and there are $4.2 billion of it | A price every 15 seconds costs too much there (`ORACLE.md`) |
 
 Three things go with it:
@@ -300,17 +343,33 @@ Three things go with it:
 
 A pool is immutable but not unique: another one with another quote asset can follow.
 
+### 4.4 A pool in USDC, if there is ever one
+
+An option, not planned for the first version, and never part of the core pool. Decided on 24 December 2026: apart, and with
+the warning in front.
+
+* **Apart** is another deployment: its own pool, notes, liquidity and page. The two share no balance, so what Circle does to
+  one cannot reach the other. The LPs' BERRY belongs to the core pool (§3.1) and stays there.
+* **The warning**, before anybody holds USDC there: *Circle can freeze the USDC in this pool at any moment and without
+  notice. You could then not take yours out.* The site has the place for it, by the token's address
+  (`frontend/src/lib/issuerNote.ts`). The site never chooses that pool for anybody.
+* **What has to exist first.** USDC has 6 decimals and the pool takes 18, so it needs a wrapper, written and audited. The
+  wrapper has to refuse to move while its USDC is frozen, and a batch has to check that it still moves, which is a change to
+  that pool's contract and another audit. Otherwise whoever holds frozen USDC trades it for the LPs' WETH (`INVARIANTS.md`,
+  I-EXIT).
+
 ## 5. Decisions
 
-The fourth, the fifth and the eighth were taken on 24 December 2026, and the others the day before.
+The third, the sixth and the seventh were taken on 23 December 2026, and the others the day after.
 
 | # | Decision | Chosen |
 |---|---|---|
-| 1 | The rules and numbers of §2.2, before anyone outside hears of them | As written |
-| 2 | Genesis incentive (A) at launch, or the whole list for users | A, if its contract is in this audit; otherwise the whole list |
-| 3 | The split of the supply, and whether the team has an entry | §3; no entry |
-| 4 | Quote asset | DAI, with the three conditions of §4.3. **The name is missing** of who watches Sky's votes |
-| 5 | How far from a dollar the quote asset may go before the feed stops | 2 %, on either side (§4.1) |
-| 6 | Who runs the second, independent build of the list | Someone outside the project, named in advance. **The name is missing** |
-| 7 | Lawyer: sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |
+| 1 | Who is on the list | Contributors to C-0, reviewers and genesis LPs, and nobody else (§2.1). **The amounts of §2.3 are a proposal, except the LPs'** |
+| 2 | What BERRY is for | In version 1, nothing but the reward itself, with three rules for every version (§3). In version 2, a bond for relays (`BERRY_V2_BOND.md`) |
+| 3 | Whether the team has an entry | No entry |
+| 4 | Quote asset | A dollar that nobody can freeze: LUSD or an equivalent if one passes §4.3, and until then DAI, with its three conditions. Not USDC. **The name is missing** of who watches Sky's votes |
+| 5 | How far from a dollar the quote asset may go before the feed stops | 2 %, on either side, in the service and in `ZkPriceFeed` (§4.1). **To build in the contract** |
+| 6 | Who checks the list a second time | Someone outside the project, named in advance. **The name is missing** |
+| 7 | Lawyer: paying for work in a token, sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |
 | 8 | The target of the LPs' contract: from how much liquidity on all of its BERRY is paid | $1M, turned into shares at the price of ETH at the snapshot block (§3.1) |
+| 9 | A pool in USDC | Only as another pool, apart, with Circle's power to freeze said in front (§4.4) |
