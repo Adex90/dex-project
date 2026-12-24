@@ -23,7 +23,7 @@ cargo run --release -- --role operator --chain-id 421614 --rpc-url "$RPC" --kms-
 | role | client | contract | the one function it signs | what the calldata must hold |
 |---|---|---|---|---|
 | **operator** | HFT engine (`bots/hft-engine-rust`) | SearcherExecutor | `rebalance(uint256,uint256,uint256,uint256,uint256)` `0xc0661737`; never `sweep` | five words < 2¹²⁸, at least one output |
-| **relayer** | oracle relayer (`oracle`, `relayer`) | ZkPriceFeed | `submit((bytes32,bytes32,uint256,uint64),bytes)` | the feed's own provider and instrument, a price within its bounds, a non-zero time, the 353-byte proof wire format |
+| **relayer** | oracle relayer (`oracle`, `relayer`) | ZkPriceFeed | `submit((bytes32,bytes32,uint256,uint64),bytes)` | the feed's own provider and instrument, a price within its bounds, a non-zero time, a proof with one notary's signature (353 bytes) or two (418) |
 | **automator** | batch automator (`bots/automator`) | DarkPool | `settleBatch(Batch)` `0x854a2afa` | 1 to `batchSize` notes; nullifiers, commitments and ciphertexts of one length; no zero nullifier or commitment; a 256-byte proof; ciphertexts ≤ 256 bytes; flows and fees < 2¹²⁸, and none without an oracle price |
 
 A request for another role's function is refused as such, wherever it is addressed. For example, `submit is the
