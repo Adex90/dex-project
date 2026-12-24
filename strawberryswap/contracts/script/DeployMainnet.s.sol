@@ -16,8 +16,11 @@ import {IZKOracle} from "../src/interfaces/IZKOracle.sol";
 import {ITreasury} from "../src/interfaces/ITreasury.sol";
 import {PoseidonHasherAdapter, IPoseidonT3, JoinSplitVerifierAdapter, IGroth16Verifier9} from "../src/verifiers/Groth16Adapters.sol";
 import {GenericGroth16Adapter} from "../src/verifiers/GenericGroth16Adapter.sol";
+import {PoolLauncher} from "../src/periphery/PoolLauncher.sol";
 import {Treasury} from "../src/testnet/Treasury.sol";
 import {Berrycoin} from "../src/tokens/Berrycoin.sol";
+import {FairLaunch} from "../src/tokens/FairLaunch.sol";
+import {LiquidityRewards} from "../src/tokens/LiquidityRewards.sol";
 import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 
 /// @notice The pool on Arbitrum One or Ethereum, from the environment (ops/mainnet/*.env.example).
@@ -25,14 +28,22 @@ import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 ///         FairLaunch: nobody, the treasury included, gets a share outside the claim list FAIRLAUNCH_LIST
 ///         (`npm run fairlaunch -- --network mainnet` in frontend/). Or it is an existing token, TOKEN2_ADDRESS: BERRY
 ///         launches on one chain only, so a pool on a second one takes the bridged token, not another 21,000,000.
+///         The pool is created with its first deposit in one transaction (PoolLauncher): whoever makes that deposit decides
+///         how much of the reserves is virtual, for good. The deployer puts in VIRTUAL0 and VIRTUAL1, so they will always be
+///         half of the effective ones, and the treasury admin owns it.
+///         With REWARDS_FULL_SHARES, 30 % of BERRY goes to LiquidityRewards, which pays it to the LPs over a year. It is an
+///         entry of the claim list, so the list needs its address before any of this exists: `forTheList` prints it.
 contract DeployMainnet is ClaimList, ChainScript {
     bytes32 internal constant POSEIDON_1_2 = 0x115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a;
 
     /// @dev Every price needs two of the provider's three notaries (docs/ORACLE.md, "Trust model").
     uint256 internal constant NOTARIES = 3;
     uint256 internal constant NOTARY_THRESHOLD = 2;
+    /// @dev The LPs' BERRY: 30 % of the supply (docs/DECISIONS.md, 5).
+    uint256 internal constant REWARDS = 6_300_000e18;
 
     struct Config {
+        string release; uint256 rewardsFull; uint256 rewardsIndex; bytes32[] rewardsProof;
         address deployer; address treasuryAdmin; address operator; address[] notaries; address relayer; address automator;
         address token0; address token1; address token2; bytes32 fairLaunchRoot;
         address joinSplitGroth16; address batchGroth16; address oracleVerifier;
@@ -45,6 +56,41 @@ contract DeployMainnet is ClaimList, ChainScript {
     struct Deployed {
         address poseidon; address hasher; address jsVer; address bVer;
         address reg; address feed; address treasury; address token2; address fairLaunch; address pool; address executor;
+        address launcher; address rewards;
+    }
+
+    /// @notice Where the pool and the LPs' rewards are going to be. It follows from who deploys, the release, the target and
+    ///         this very code: build the claim list from the commit that is going to be deployed.
+    function addresses(address deployer, string memory release, uint256 rewardsFull)
+        public
+        pure
+        returns (address launcher, address pool, address rewards)
+    {
+        launcher = create2Address(_salt(release), _launcherCode(deployer));
+        pool = vm.computeCreateAddress(launcher, 1);
+        rewards = create2Address(_salt(release), _rewardsCode(pool, rewardsFull));
+    }
+
+    /// @notice What the claim list needs to know: `forge script script/DeployMainnet.s.sol --sig 'forTheList()'`.
+    function forTheList() external view {
+        uint256 full = vm.envUint("REWARDS_FULL_SHARES");
+        (address launcher, address pool, address rewards) =
+            addresses(vm.envAddress("DEPLOYER"), vm.envOr("RELEASE", string("1")), full);
+        console2.log("the entry of allocations.mainnet.json for the LPs, 6300000 BERRY:", rewards);
+        console2.log("it pays for the pool at", pool);
+        console2.log("which this launcher will create:", launcher);
+    }
+
+    function _salt(string memory release) private pure returns (bytes32) {
+        return keccak256(abi.encode("strawberryswap.mainnet", release));
+    }
+
+    function _launcherCode(address deployer) private pure returns (bytes memory) {
+        return abi.encodePacked(type(PoolLauncher).creationCode, abi.encode(deployer));
+    }
+
+    function _rewardsCode(address pool, uint256 full) private pure returns (bytes memory) {
+        return abi.encodePacked(type(LiquidityRewards).creationCode, abi.encode(pool, full, REWARDS));
     }
 
     function config() public view returns (Config memory c) {
@@ -57,8 +103,17 @@ contract DeployMainnet is ClaimList, ChainScript {
         c.token0 = vm.envAddress("TOKEN0_ADDRESS");
         c.token1 = vm.envAddress("TOKEN1_ADDRESS");
         c.token2 = vm.envOr("TOKEN2_ADDRESS", address(0));
+        c.release = vm.envOr("RELEASE", string("1"));
+        string memory full = vm.envOr("REWARDS_FULL_SHARES", string("")); // empty: none
+        if (bytes(full).length != 0) c.rewardsFull = vm.parseUint(full);
         string memory list = vm.envOr("FAIRLAUNCH_LIST", string(""));
         if (bytes(list).length != 0) c.fairLaunchRoot = claimListRoot(list);
+        if (bytes(list).length != 0 && c.rewardsFull != 0) {
+            (,, address rewards) = addresses(c.deployer, c.release, c.rewardsFull);
+            uint256 amount;
+            (c.rewardsIndex, amount, c.rewardsProof) = claimOf(list, rewards);
+            require(amount == REWARDS, "the claim list pays the LPs' rewards another amount than 6,300,000 BERRY");
+        }
         c.joinSplitGroth16 = vm.envAddress("JOINSPLIT_GROTH16");
         c.batchGroth16 = vm.envAddress("BATCH_GROTH16");
         c.oracleVerifier = vm.envAddress("ORACLE_VERIFIER");
@@ -116,9 +171,36 @@ contract DeployMainnet is ClaimList, ChainScript {
                 c.fairLaunchRoot != claimListRoot(TESTNET_CLAIM_LIST), "the testnet claim list pays anvil's public accounts"
             );
         }
+        (address launcher,, address rewards) = addresses(c.deployer, c.release, c.rewardsFull);
+        require(
+            launcher.code.length == 0 || PoolLauncher(launcher).pool() == address(0), "this deployer has already launched this RELEASE"
+        );
+        if (c.rewardsFull != 0) {
+            require(c.fairLaunchRoot != bytes32(0), "REWARDS_FULL_SHARES goes with FAIRLAUNCH_LIST");
+            require(
+                _listPays(c, rewards),
+                string.concat("the claim list does not pay the LPs' rewards 6,300,000 BERRY at ", vm.toString(rewards))
+            );
+        }
+        require(
+            IERC20Min(c.token0).balanceOf(c.deployer) >= c.virtual0 && IERC20Min(c.token1).balanceOf(c.deployer) >= c.virtual1,
+            "the deployer makes the first deposit: it needs VIRTUAL0 and VIRTUAL1"
+        );
         require(c.joinSplitGroth16.code.length > 0 && c.batchGroth16.code.length > 0 && c.oracleVerifier.code.length > 0, "missing verifier");
         require(c.batchSize >= 4 && c.batchSize <= 64, "invalid batchSize");
         require(_takesInputs(c.batchGroth16, 13 + 2 * c.batchSize), "BATCH_GROTH16 is not of this batch circuit");
+    }
+
+    /// @dev FairLaunch's own check of the rewards' entry, before anything is sent.
+    function _listPays(Config memory c, address account) internal pure returns (bool) {
+        bytes32 node = keccak256(bytes.concat(keccak256(abi.encode(c.rewardsIndex, account, REWARDS))));
+        for (uint256 i; i < c.rewardsProof.length; ++i) {
+            bytes32 sibling = c.rewardsProof[i];
+            node = node < sibling
+                ? keccak256(abi.encodePacked(node, sibling))
+                : keccak256(abi.encodePacked(sibling, node));
+        }
+        return node == c.fairLaunchRoot;
     }
 
     /// @dev Whether a snarkjs verifier answers for `n` public inputs. One made for another circuit (batch v1 had 5 fewer) has
@@ -153,8 +235,43 @@ contract DeployMainnet is ClaimList, ChainScript {
             d.token2 = address(berry);
             d.fairLaunch = address(berry.fairLaunch());
         }
-        d.pool = address(new DarkPool(IERC20Min(c.token0), IERC20Min(c.token1), IERC20Min(d.token2), c.virtual0, c.virtual1, IZKVerifier(d.jsVer), IZKVerifier(d.bVer), IPoseidonHasher(d.hasher), IZKOracle(d.feed), ITreasury(d.treasury), c.batchSize));
+        _launch(c, d);
         d.executor = address(new SearcherExecutor(c.operator, IDarkPoolSearcher(d.pool)));
+        // Last, because a stranger can claim that entry first. The script then stops here, and `finishRewards` does the rest.
+        if (c.rewardsFull != 0) d.rewards = _reward(c);
+    }
+
+    /// @dev The pool and its first deposit, in one transaction.
+    function _launch(Config memory c, Deployed memory d) internal {
+        d.launcher = create2(_salt(c.release), "PoolLauncher", _launcherCode(c.deployer));
+        require(IERC20Min(c.token0).approve(d.launcher, c.virtual0) && IERC20Min(c.token1).approve(d.launcher, c.virtual1), "approve");
+        bytes memory code = abi.encodePacked(
+            type(DarkPool).creationCode,
+            abi.encode(c.token0, c.token1, d.token2, c.virtual0, c.virtual1, d.jsVer, d.bVer, d.hasher, d.feed, d.treasury, c.batchSize)
+        );
+        d.pool = PoolLauncher(d.launcher).launch(code, c.virtual0, c.virtual1, c.treasuryAdmin);
+    }
+
+    /// @notice Finishes the LPs' rewards if the deployment stopped after the pool: `--sig 'finishRewards()'`, with the same
+    ///         settings, within FairLaunch's 90 days. Anyone can do it.
+    function finishRewards() external returns (address) {
+        return finishRewards(config());
+    }
+
+    function finishRewards(Config memory c) public returns (address rewards) {
+        vm.startBroadcast();
+        rewards = _reward(c);
+        vm.stopBroadcast();
+    }
+
+    /// @dev The BERRY first, and the contract on top of it. Neither step is the deployer's alone, so somebody else may have
+    ///      done either: then it is left as it is.
+    function _reward(Config memory c) internal returns (address rewards) {
+        address pool;
+        (, pool, rewards) = addresses(c.deployer, c.release, c.rewardsFull);
+        FairLaunch launch = Berrycoin(address(DarkPool(pool).token2())).fairLaunch();
+        if (!launch.isClaimed(c.rewardsIndex)) launch.claim(c.rewardsIndex, rewards, REWARDS, c.rewardsProof);
+        create2(_salt(c.release), "LiquidityRewards", _rewardsCode(pool, c.rewardsFull));
     }
 
     function _writeManifest(Config memory c, Deployed memory d) internal {
@@ -163,6 +280,8 @@ contract DeployMainnet is ClaimList, ChainScript {
         vm.serializeAddress(k, "token1", c.token1);
         vm.serializeAddress(k, "token2", d.token2);
         if (d.fairLaunch != address(0)) vm.serializeAddress(k, "fairLaunch", d.fairLaunch);
+        if (d.rewards != address(0)) vm.serializeAddress(k, "liquidityRewards", d.rewards);
+        vm.serializeAddress(k, "poolLauncher", d.launcher);
         vm.serializeAddress(k, "poseidon", d.poseidon);
         vm.serializeAddress(k, "hasher", d.hasher);
         vm.serializeAddress(k, "joinSplitGroth16", c.joinSplitGroth16);

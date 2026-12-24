@@ -75,12 +75,26 @@ elif not t2 and not claims:
 elif claims and not (pathlib.Path(sys.argv[2]) / claims).is_file():
     errors.append(f"FAIRLAUNCH_LIST: contracts/{claims} does not exist (npm run fairlaunch in frontend/)")
 
+# The launch price, and the first deposit that the deployer makes in the transaction that creates the pool.
+v0, v1 = vals.get("VIRTUAL0", ""), vals.get("VIRTUAL1", "")
+if not (v0.isdigit() and v1.isdigit() and int(v0) and int(v1)):
+    errors.append("VIRTUAL0, VIRTUAL1: the first deposit, in wei")
+
+# The LPs' part of BERRY: empty for none. The script itself checks that the claim list pays it.
+full = vals.get("REWARDS_FULL_SHARES", "")
+if full and not (full.isdigit() and int(full)):
+    errors.append("REWARDS_FULL_SHARES: in wei of a share, or empty")
+elif full and not claims:
+    errors.append("REWARDS_FULL_SHARES goes with FAIRLAUNCH_LIST")
+
 if errors:
     print("PREFLIGHT FAIL (" + str(p) + "):")
     for e in errors:
         print("  -", e)
     sys.exit(1)
 print("OK: env file validated:", p)
+print(f"CHECK BY HAND: the pool opens at {int(v1) / int(v0):,.6g} of token1 for one of token0, with a first deposit of {int(v0) / 1e18:,.6g} and {int(v1) / 1e18:,.6g} from the deployer")
+print("CHECK BY HAND: LPs' rewards:", f"all of it from {int(full) / 1e18:,.6g} shares on" if full else "NONE, all of BERRY belongs to the list")
 PY
 fi
 

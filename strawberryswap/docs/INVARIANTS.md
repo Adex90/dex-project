@@ -101,6 +101,9 @@ yet can still be traded with, inside `MAX_ORACLE_AGE`.
 | A ROUTED settlement is credited only with its own adapter's money | pull-measured settle | `test_H6_*` |
 | A token-side shortfall never freezes an options series | pro-rata pay-out; solvency required on inflows | `test_M2_*` |
 | A price needs the signatures of `threshold` different notaries of the provider over the same body: two out of three on mainnet | `ZkDecoOracle._signed`, `DeployMainnet` | `test/ZkDecoThreshold.t.sol`, `test_twoOfThreeNotaries` |
+| The LPs' BERRY: everybody can always be paid what they have earned, all of them together never more than there is for the time gone by, and what nobody earned burns to the last few wei | `LiquidityRewards._sinceUpdate` rounds down; what is owed is added up exactly | `test/LiquidityRewards.invariant.t.sol`, `testFuzz_everybodyEarnsWhatTheFormulaSays` |
+| Whoever provided liquidity can take it out, whatever happens to BERRY | `LiquidityRewards.withdraw` does not call it | `test_withdrawingDoesNotNeedBerry`, `invariant_theSharesAreThere` |
+| Nobody can make the pool's first deposit before the project does | `PoolLauncher.launch` creates the pool and deposits in one transaction | `test/PoolLauncher.t.sol` |
 | Malformed proof cannot burn unbounded gas | verifier gas cap | `testFuzz_malformedProofCannotBurnMoreThanGasCap` |
 
 ## Mutation testing (do the tests actually fail when the code is wrong?)
@@ -123,6 +126,12 @@ until this run.
 The notaries, 20 changes to `ZkDecoOracle`, 19 caught: one signature less or more · the same notary twice · another order ·
 outsiders · only the first or the last one checked · high `s` · none checked · the digest of another body · every rule of
 the constructor. The one left, not looking at `v`, changes nothing: the precompile refuses the same values.
+
+The LPs' contract, 32 changes to `LiquidityRewards`, 31 caught: a small deposit that takes everything · the same for each
+share beyond the target · after the end, or for half a year · rounded up · not worked out before a deposit or a withdrawal ·
+claims that repeat, stay owed or go to whoever asks · burning what is owed, or too early · shares or their sum not kept · no
+minimums · everything it was offered instead of the proportion · deployed without its BERRY, or with a part of it. The one
+left showed a rounding that was not needed, and it is gone. The launcher, 8 changes to `PoolLauncher`, all caught.
 
 ## I-BATCH  (DarkPool.settleBatch + circuits/batch_swap)
 
@@ -160,3 +169,12 @@ and all 31 mutations are killed.
 8. **Phase-8 adversarial audit** (`docs/AUDIT_PHASE8.md`): every confirmed exploit is now a regression test
    (`test/security/`, `SovereignBank.t.sol`, `OptionsMarket.t.sol`, circuit suites) that passes only while the attack
    stays blocked.
+9. **The first deposit decides how the pool works, and the mainnet script left it to whoever came first (fixed).** The
+   virtual reserves scale with the shares, from the first deposit on (`refShares`). Virtual reserves of a million dollars
+   and a stranger's dollar make them nearly a million times the real ones for good, and a few wei make `K` overflow, so
+   that no batch or rebalance ever succeeds (`test_whatAStrangersFirstDepositWouldDo`). `PoolLauncher` now creates the pool
+   and makes that deposit in one transaction. The testnet's script still uses two, a few blocks apart.
+10. **The LPs' contract took whatever BERRY it found (fixed while writing it).** Its address is public before it exists and
+    anyone can deploy it there. A stranger with one wei of BERRY could have done so before its entry of the list was
+    claimed: it would have paid out that wei over a year, and burned the other 6,300,000. The amount is now part of the
+    contract, and nobody can deploy it with less (`test_nobodyCanDeployItBeforeItsBerryIsThere`).

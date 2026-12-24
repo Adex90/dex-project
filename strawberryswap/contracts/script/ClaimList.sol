@@ -20,4 +20,26 @@ abstract contract ClaimList is Script {
         );
         return vm.parseJsonBytes32(list, ".root");
     }
+
+    /// @notice What the list pays `account`: its index, amount and proof. The claims are sorted by account.
+    function claimOf(string memory path, address account)
+        internal
+        view
+        returns (uint256 index, uint256 amount, bytes32[] memory proof)
+    {
+        string memory list = vm.readFile(path);
+        uint256 end = vm.parseJsonUint(list, ".count");
+        while (index < end) {
+            uint256 middle = (index + end) / 2;
+            string memory claim = string.concat(".claims[", vm.toString(middle), "]");
+            address there = vm.parseJsonAddress(list, string.concat(claim, ".account"));
+            if (there == account) {
+                amount = vm.parseJsonUint(list, string.concat(claim, ".amount"));
+                return (middle, amount, vm.parseJsonBytes32Array(list, string.concat(claim, ".proof")));
+            }
+            if (there < account) index = middle + 1;
+            else end = middle;
+        }
+        revert(string.concat("the claim list pays nothing to ", vm.toString(account)));
+    }
 }

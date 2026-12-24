@@ -74,13 +74,14 @@ merging could change a result.
 
 Accounts and clusters; how many clusters have more than one address, and the largest; the share of the ten largest; the
 Gini coefficient; what each filter left out; every entry that is a contract, with its source; how much is not allocated.
-**Do not deploy** if the ten largest hold more than 10 % between them, or if any entry cannot be explained by a rule.
+**Do not deploy** if the ten largest, the LPs' contract aside, hold more than 10 % between them, or if any entry cannot be
+explained by a rule.
 
 ### 2.5 Calendar
 
 | When | What |
 |---|---|
-| T − 45 days | Rules, lists and code are published. The snapshot block is already in the past |
+| T − 45 days | Rules, lists and code are published. The snapshot block is already in the past. The deployer's account and the target of the LPs' contract are fixed: its address follows from them (§3.2) |
 | T − 35 | The extracted data and the first list |
 | T − 35 to T − 14 | Public review. An objection has to show that a rule was applied wrongly. There are no exceptions |
 | T − 14 | Final list and root. Second, independent run |
@@ -102,7 +103,7 @@ notes. Batches trade `token0` and `token1` only. It gives no vote, pays no fee a
 
 | Option | What it would take | Judgement |
 |---|---|---|
-| **A. Genesis incentive for LPs** | A contract, immutable, that provides liquidity for its depositors and pays them BERRY by time and amount over 12 months. It has to be its own contract because the pool's shares cannot be transferred. Its address is an entry of the list | **First choice.** The one use that answers a problem the pool has: rebalances take some 2.9 % a year from its LPs at today's volatility (`ops/economics/README.md`), and at the start there will not be enough fees to make up for it. Needs writing and auditing *before* the list closes |
+| **A. Genesis incentive for LPs** | A contract, immutable, that provides liquidity for its depositors and pays them BERRY by time and amount over 12 months. It has to be its own contract because the pool's shares cannot be transferred. Its address is an entry of the list | **First choice, and written** (§3.1). The one use that answers a problem the pool has: rebalances take some 2.9 % a year from its LPs at today's volatility (`ops/economics/README.md`), and at the start there will not be enough fees to make up for it. Needs auditing *before* the list closes |
 | **B. Bond for relayers** | A relay would sign a promise with each withdrawal it accepts ("on the chain before time T"), and a contract would burn the bond of whoever breaks it: the signature, and a note still unspent after T, prove it. Today's relay signs nothing | **Second version**, with relayed withdrawals. It cannot cover orders: a batch may rightly leave one out, for lack of a second order or because of its price. Nor can it see a leaked order. And a bond is worth what BERRY is worth, which at the start is nothing certain: ask for part of it in ETH |
 | **C. Collateral in `OptionsMarket`** | Nothing in the contract: it takes any plain ERC-20, so covered calls on BERRY can be written today. The site's form only offers the pool's pair | **Yes, for the cost of a form.** Always 100 % collateralised, so BERRY's price endangers nobody. Somebody has to want to buy the calls |
 | **D. Collateral for loans** ("Lombard") | A lending module, which this folder does not have, liquidations, and a price feed for BERRY that is hard to manipulate | **No, for now.** A new and thin token is the worst collateral there is. One bad debt would be the end of it |
@@ -121,6 +122,60 @@ in the first version.
 | Without A | 21,000,000 | – | 0 |
 
 What rounding leaves out, and what nobody claims, burns. The team has no entry.
+
+### 3.1 The LPs' contract
+
+`contracts/src/tokens/LiquidityRewards.sol`, written on 24 December 2026. *Not audited.* Whoever provides liquidity through
+it earns BERRY by the second for 365 days, and can take the liquidity out at any time. It has no owner, and withdrawing does
+not touch BERRY, so nothing about the reward can hold anybody's money back.
+
+**What a share earns.** There is a *target*: the liquidity with which all of the 6,300,000 are paid out. Below it, each
+share earns the same whoever else is there. Above it, all of them split the full amount. What is not earned that way burns
+at the end.
+
+Without a target, a deposit of one dollar that happened to be alone would earn 17,000 BERRY a day. With one, it earns what
+a dollar earns, and an LP knows from the first day how much BERRY that is.
+
+**The target is still to be chosen**, before the list is built. In the contract it is a number of shares, √(token0 ·
+token1), so its value in dollars follows the square root of ETH's price: if ETH doubles, $1M becomes $1.41M.
+
+| Target | In shares **[live]** | BERRY a year for each $1,000, up to the target | Paid out if there is $250,000 on average | Price of BERRY that makes up for what rebalances take (2.9 % a year) |
+|---|---:|---:|---:|---:|
+| $250,000 | 3,211 | 25,200 | 100 % | $0.0011 |
+| **$1M** (proposal) | 12,846 | 6,300 | 25 % | $0.0046 |
+| $5M | 64,229 | 1,260 | 5 % | $0.0229 |
+
+The proposal is $1M because the rest of the documents count on it. With that much, an order of $50,000 that meets no other
+in its batch costs 5 % (`GTM_FIRST_10.md` §2.6), and with less it costs more. A lower target pays more for each dollar and
+burns less, and it is also spent on fewer dollars.
+
+* **It ends.** After a year only fees are left. If they are not enough by then, the liquidity will leave.
+* **The project earns nothing from it.** The first deposit goes to the pool directly (§3.2). Should the project ever provide
+  liquidity through this contract, it says so in public.
+* **Liquidity that goes to the pool directly earns no BERRY.** This contract also takes the exact proportion of the two
+  tokens, and leaves the rest with its owner. The pool would keep it.
+
+### 3.2 How the list can pay a contract that does not exist yet
+
+It looks like a circle: the list is in BERRY's constructor, BERRY's address in the pool's, the pool's in the LPs' contract,
+and the address of that contract in the list. It opens in one place. `PoolLauncher` creates the pool, so the pool's address
+follows from the launcher's, and the launcher's from the account that deploys. BERRY does not come into it.
+
+1. **Before the list is final**, four things are fixed: the account that will deploy, `RELEASE`, the target, and the commit.
+   `forge script script/DeployMainnet.s.sol --sig 'forTheList()'` then prints the contract's address.
+2. That address goes into `allocations.mainnet.json` with 6300000 BERRY, like any other entry.
+3. **On the day**, `DeployMainnet` checks that the list pays that address before it sends anything. It deploys BERRY,
+   launches the pool, claims the entry, and deploys the contract on top of its BERRY.
+4. If it stops half way, anybody can finish it within the 90 days: `--sig 'finishRewards()'`.
+
+**Until that day** one has to believe that the deployer will launch the published pool, as one has to believe that they will
+use the published list. The address of the LPs' contract already fixes its code, its target and where its pool will be, but
+not what will be there. **From then on** there is nothing to believe: anyone can compare the code at each address.
+
+**The pool comes with its first deposit**, in one transaction. That deposit fixes how much of the reserves is virtual, for
+good. A stranger who made it first, with one dollar, would leave a pool that a small move of the price empties; with a few
+wei, one that never trades. The deployer puts in `VIRTUAL0` and `VIRTUAL1`, some $1,500 are enough, and the treasury's
+admin owns it.
 
 ## 4. The quote asset
 
@@ -189,7 +244,7 @@ immutable but not unique: another one with another quote asset can follow.
 
 ## 5. Decisions
 
-All but the fifth were taken on 23 December 2026.
+All but the fifth and the eighth were taken on 23 December 2026.
 
 | # | Decision | Chosen |
 |---|---|---|
@@ -200,3 +255,4 @@ All but the fifth were taken on 23 December 2026.
 | 5 | How far from a dollar the quote asset may go before the feed stops | *Open.* Proposal: 2 % |
 | 6 | Who runs the second, independent build of the list | Someone outside the project, named in advance. **The name is missing** |
 | 7 | Lawyer: sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |
+| 8 | The target of the LPs' contract: from how much liquidity on all of its BERRY is paid | *Open.* Proposal: $1M (§3.1) |
