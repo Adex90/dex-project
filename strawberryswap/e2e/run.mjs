@@ -7,6 +7,7 @@
 //                                                   ── claim ─► FairLaunch ── BERRY ─► the user ── deposit, withdraw ─► DarkPool
 //                                                   ── write ─► OptionsMarket
 //                 token1 is destroyed in the pool: orders come back, and the token0 in them is withdrawn
+//                 token1 leaves the dollar: ZkPriceFeed gives no price, and the page says why
 //
 // Needs: anvil/forge/cast, solc 0.8.26 (set SOLC), the Go binary (AUTOMATOR_BIN), Node + playwright (PLAYWRIGHT_MODULE),
 // and snarkjs in circuits/node_modules. The proving artifacts are the committed dev keys, which match the verifiers
@@ -30,7 +31,6 @@ const AUTOMATOR_BIN = env.AUTOMATOR_BIN ?? (() => { throw new Error("set AUTOMAT
 const PW = createRequire(import.meta.url)(env.PLAYWRIGHT_MODULE ?? "playwright");
 const PK0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"; // anvil #0 (deployer)
 const USER = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"; // anvil #1 (the retail user)
-const QUOTE_FEED = "0x0000000000000000000000000000000000001a7c"; // Chainlink's feed of the quote asset, from when it gets code
 const RPC = "http://127.0.0.1:8545", SITE = "http://127.0.0.1:4173", RELAY = "http://127.0.0.1:8787";
 const RELAY_ENV = { ...env, AUTOMATOR_OHTTP_KEY: randomBytes(32).toString("hex") }; // the relay's private key; the site gets its public half
 const procs = [];
@@ -94,7 +94,7 @@ async function main() {
     cwd: join(root, "frontend"),
     env: { ...env, NEXT_TELEMETRY_DISABLED: "1", REQUIRE_ZK: "1", NEXT_PUBLIC_CHAIN_ID: "31337", NEXT_PUBLIC_CHAIN_NAME: "Local", NEXT_PUBLIC_RPC_URL: RPC,
       NEXT_PUBLIC_DARKPOOL_ADDRESS: addr.POOL, NEXT_PUBLIC_BERRY_ADDRESS: addr.BERRY, NEXT_PUBLIC_OPTIONS_ADDRESS: addr.OPTIONS, NEXT_PUBLIC_DEPLOY_BLOCK: startBlock,
-      NEXT_PUBLIC_QUOTE_FEED: QUOTE_FEED, NEXT_PUBLIC_AUTOMATOR_URL: RELAY, NEXT_PUBLIC_AUTOMATOR_PUBKEY: sh(AUTOMATOR_BIN, ["pubkey"], { env: RELAY_ENV }).trim() },
+      NEXT_PUBLIC_AUTOMATOR_URL: RELAY, NEXT_PUBLIC_AUTOMATOR_PUBKEY: sh(AUTOMATOR_BIN, ["pubkey"], { env: RELAY_ENV }).trim() },
   });
   sh("npm", ["run", "verify:static"], { cwd: join(root, "frontend") });
   bg("site", "python3", ["-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", join(root, "frontend/out")]);
@@ -282,17 +282,41 @@ async function main() {
   await set(whole);
   log(`with all of its ${s1} destroyed the pool gave both orders back, and the ${s0} was withdrawn`);
 
-  // --- the quote asset leaves the dollar: prices stop (docs/FAIRLAUNCH_SPEC.md, 4.1), and the page says why. Two contracts'
-  // code is replaced: the oracle's, by one whose price is two minutes old, and Chainlink's feed, by one at $0.9712.
-  const push = (n, bytes) => (0x5f + bytes).toString(16) + BigInt(n).toString(16).padStart(2 * bytes, "0");
+  // --- the quote asset leaves the dollar: the price feed's own check stops the pool (docs/FAIRLAUNCH_SPEC.md, 4.1), and the
+  // page says why. The pool's oracle becomes the real ZkPriceFeed, by its code; a verifier that takes any proof and
+  // Chainlink's feed are a few bytes each.
+  const [VERIFIER, CHAINLINK, ID] = [`0x${"0".repeat(36)}1a7d`, `0x${"0".repeat(36)}1a7c`, `0x${"11".repeat(32)}`];
+  const chainlink = (usd) => rpc("anvil_setCode", [CHAINLINK, usd ? `0x60085f5263${usd.toString(16).padStart(8, "0")}6020524260605260a05ff3` : "0x5f5ffd"]); // (8, usd, 0, now, 0), or an error
+  await rpc("anvil_setCode", [VERIFIER, "0x60015f5260205ff3"]);
+  await chainlink(99_990_000);
+  const settings = cast("abi-encode", "f((address,bytes32,bytes32,uint64,uint256,uint256,address,uint256,uint256))", `(${VERIFIER},${ID},${ID},30,1,${10n ** 24n},${CHAINLINK},200,90000)`);
+  const { bytecode } = JSON.parse(readFileSync(join(root, "contracts/out/ZkPriceFeed.sol/ZkPriceFeed.json"), "utf8"));
+  const feed = JSON.parse(cast("send", "--private-key", PK0, "--rpc-url", RPC, "--json", "--create", bytecode.object + settings.slice(2))).contractAddress;
   const oracle = cast("call", addr.POOL, "oracle()(address)", "--rpc-url", RPC);
-  await page.getByText("fresh", { exact: true }).first().waitFor({ timeout: 10_000 });
-  await rpc("anvil_setCode", [oracle, `0x${push(2n * U, 8)}5f52${push(120, 1)}420360205260405ff3`]); // (2e18, now − 120)
-  await rpc("anvil_setCode", [QUOTE_FEED, `0x${push(97_120_000, 4)}6020524260605260a05ff3`]); // (0, 0.9712e8, 0, now, 0)
-  await page.getByText(`stopped: ${s1} at $0.9712`, { exact: true }).first().waitFor({ timeout: 30_000 });
+  await rpc("anvil_setCode", [oracle, cast("code", feed, "--rpc-url", RPC)]);
+  const pushPrice = () => {
+    const now = cast("block", "latest", "--field", "timestamp", "--rpc-url", RPC);
+    cast("send", oracle, "submit((bytes32,bytes32,uint256,uint64),bytes)", `(${ID},${ID},${2n * U},${now})`, "0x01", "--private-key", PK0, "--rpc-url", RPC);
+  };
+  const extractable = () => cast("call", addr.POOL, "extractableValue()(uint256)", "--rpc-url", RPC);
+  const status = (text) => page.getByTestId("market-oracle").getByText(text, { exact: true }).waitFor({ timeout: 30_000 });
+  pushPrice();
+  extractable();
+  await status("fresh");
   await page.locator('input[aria-label="Amount to sell"]').fill("1");
+  await chainlink(97_120_000);
+  assert.throws(extractable, /StaleOracle|0x[0-9a-f]{8}/, "the pool stops at once, with a price a few seconds old");
+  await status(`stopped: ${s1} at $0.9712`);
   await page.getByText(`${s1} is at $0.9712`, { exact: false }).waitFor({ timeout: 10_000 });
-  log(`with ${s1} at $0.9712 the page says why there is no price`);
+  assert.match(await page.getByTestId("market-oracle").innerText(), /\b2\b[\s\S]*Observed\s+\d+ (s|min) ago/, "and the last price is still shown, with its age");
+  await chainlink(undefined);
+  await status(`stopped: no price of ${s1}`);
+  await page.getByText(`Chainlink has no recent price of ${s1}`, { exact: false }).waitFor({ timeout: 10_000 });
+  await chainlink(100_010_000);
+  pushPrice();
+  extractable();
+  await status("fresh");
+  log(`with ${s1} at $0.9712, and then without a price of it, the pool stopped at once and the page said why`);
 
   // ------------------------------------------------------------------------------------------ privacy assertions on everything the page sent
   const hosts = new Set(requests.map((r) => new URL(r.url).host));

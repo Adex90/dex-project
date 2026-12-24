@@ -136,11 +136,13 @@ export function SwapCard({ className = "" }: { className?: string }) {
   if (orderType === "swap") {
     if (swapAmt && oracle && !oracle.fresh) {
       oracleNote =
-        ps.quoteOff !== undefined
-          ? t("swap.quoteOff", { sym: ps.symbol1, usd: fmt(ps.quoteOff, 8), min: String(deadlineMin) })
-          : oracle.updatedAt === 0
-            ? t("swap.oracleUnpublished", { min: String(deadlineMin) })
-            : t("swap.oracleStale", { age: duration(oracle.age), maxAge: String(oracle.maxAge), min: String(deadlineMin) });
+        oracle.quoteOff === "unknown"
+          ? t("swap.quoteUnknown", { sym: ps.symbol1, min: String(deadlineMin) })
+          : oracle.quoteOff !== undefined
+            ? t("swap.quoteOff", { sym: ps.symbol1, usd: fmt(oracle.quoteOff, 8), min: String(deadlineMin) })
+            : oracle.updatedAt === 0
+              ? t("swap.oracleUnpublished", { min: String(deadlineMin) })
+              : t("swap.oracleStale", { age: duration(oracle.age), maxAge: String(oracle.maxAge), min: String(deadlineMin) });
     } else if (check?.leaks) {
       oracleNote = t("swap.oracleLeak", { edge: edgePct(check), min: String(deadlineMin) });
     } else if (check && tooFar) {

@@ -110,10 +110,21 @@ export function isFresh(price: bigint, updatedAt: number, now: number, maxAge: n
 
 /** A dollar, as Chainlink writes it. */
 const USD = 10n ** 8n;
-/** How far from a dollar the quote asset may be. Further, the price endpoint serves no price (oracle/src/sources.rs, BAND_BPS). */
-const QUOTE_BAND_BPS = 200n;
 
-/** Whether the pool's quote asset, at `usd` dollars (8 decimals), is too far from one for the pool to have a price. */
-export function offTheDollar(usd: bigint): boolean {
-  return (usd > USD ? usd - USD : USD - usd) * 10_000n > USD * QUOTE_BAND_BPS;
+/** What the pool's price feed asks of the quote asset (ZkPriceFeed): how far from a dollar it may be, and how old Chainlink's price of it. */
+export interface QuoteLimits {
+  bandBps: bigint;
+  maxAge: bigint;
+}
+
+/** Why there is no price: what the quote asset is worth in dollars (8 decimals), or that Chainlink has no recent price of it. */
+export type QuoteOff = bigint | "unknown";
+
+/**
+ * ZkPriceFeed's quoteOk(), with its reason: undefined while the quote asset is worth a dollar, by Chainlink's answer `usd`
+ * of the time `at`. As in isFresh, an answer stamped after `now` was only read from a later block.
+ */
+export function quoteOff(usd: bigint, at: bigint, now: bigint, limits: QuoteLimits): QuoteOff | undefined {
+  if (now - at > limits.maxAge) return "unknown";
+  return (usd > USD ? usd - USD : USD - usd) * 10_000n > USD * limits.bandBps ? usd : undefined;
 }
