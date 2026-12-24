@@ -144,6 +144,28 @@ contract DeployMainnetTest is Test {
         assertApproxEqRel(MockERC20(c.token0).balanceOf(ana), 1e18, 1e12);
     }
 
+    /// All of it is paid out from a million dollars of liquidity on. The setting is ETH's price, and the script turns the
+    /// million into shares of the pool with it.
+    function test_theTargetIsAMillionDollars() public {
+        assertApproxEqAbs(script.targetShares(1_515), 12_846e18, 1e18, "the table of docs/FAIRLAUNCH_SPEC.md, 3.1");
+        uint256 full = script.targetShares(1_500);
+        (DeployMainnet.Config memory c,) = _withRewards(full, 6_300_000e18);
+        DeployMainnet.Deployed memory d = script.deploy(c); // the pool opens at 1,500
+        LiquidityRewards r = LiquidityRewards(d.rewards);
+
+        address ana = makeAddr("ana");
+        uint256 ethers = uint256(500_000e18) / 1_500;
+        MockERC20(c.token0).mint(ana, ethers);
+        MockERC20(c.token1).mint(ana, 500_000e18);
+        vm.startPrank(ana);
+        MockERC20(c.token0).approve(d.rewards, ethers);
+        MockERC20(c.token1).approve(d.rewards, 500_000e18);
+        assertApproxEqRel(r.deposit(ethers, 500_000e18, 0), full, 1e9);
+        vm.stopPrank();
+        vm.warp(block.timestamp + 365 days);
+        assertApproxEqRel(r.earned(ana), 6_300_000e18, 1e9, "a million dollars earns all of it");
+    }
+
     /// If the deployment stops after the pool, anybody can finish it, whatever has been done already.
     function test_theRewardsCanBeFinishedLater() public {
         (DeployMainnet.Config memory c,) = _withRewards(12_846e18, 6_300_000e18);
@@ -185,7 +207,7 @@ contract DeployMainnetTest is Test {
         (c,) = _withRewards(12_846e18, 6_300_000e18);
         c.token2 = address(new MockERC20("BERRY from another chain"));
         c.fairLaunchRoot = bytes32(0);
-        vm.expectRevert(bytes("REWARDS_FULL_SHARES goes with FAIRLAUNCH_LIST"));
+        vm.expectRevert(bytes("REWARDS_ETH_PRICE goes with FAIRLAUNCH_LIST"));
         script.deploy(c);
     }
 

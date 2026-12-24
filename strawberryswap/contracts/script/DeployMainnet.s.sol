@@ -21,6 +21,7 @@ import {Treasury} from "../src/testnet/Treasury.sol";
 import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 import {FairLaunch} from "../src/tokens/FairLaunch.sol";
 import {LiquidityRewards} from "../src/tokens/LiquidityRewards.sol";
+import {Math} from "../src/utils/Math.sol";
 import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 
 /// @notice The pool on Arbitrum One or Ethereum, from the environment (ops/mainnet/*.env.example).
@@ -31,16 +32,19 @@ import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 ///         The pool is created with its first deposit in one transaction (PoolLauncher): whoever makes that deposit decides
 ///         how much of the reserves is virtual, for good. The deployer puts in VIRTUAL0 and VIRTUAL1, so they will always be
 ///         half of the effective ones, and the treasury admin owns it.
-///         With REWARDS_FULL_SHARES, 30 % of BERRY goes to LiquidityRewards, which pays it to the LPs over a year. It is an
-///         entry of the claim list, so the list needs its address before any of this exists: `forTheList` prints it.
+///         With REWARDS_ETH_PRICE, 30 % of BERRY goes to LiquidityRewards, which pays it to the LPs over a year: all of it
+///         from a million dollars of liquidity on. It is an entry of the claim list, so the list needs its address before
+///         any of this exists: `forTheList` prints it.
 contract DeployMainnet is ClaimList, ChainScript {
     bytes32 internal constant POSEIDON_1_2 = 0x115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a;
 
     /// @dev Every price needs two of the provider's three notaries (docs/ORACLE.md, "Trust model").
     uint256 internal constant NOTARIES = 3;
     uint256 internal constant NOTARY_THRESHOLD = 2;
-    /// @dev The LPs' BERRY: 30 % of the supply (docs/DECISIONS.md, 5).
+    /// @dev The LPs' BERRY: 30 % of the supply, and the liquidity in dollars from which all of it is paid out
+    ///      (docs/DECISIONS.md, 5).
     uint256 internal constant REWARDS = 6_300_000e18;
+    uint256 internal constant REWARDS_TARGET = 1_000_000e18;
 
     struct Config {
         string release; uint256 rewardsFull; uint256 rewardsIndex; bytes32[] rewardsProof;
@@ -71,12 +75,23 @@ contract DeployMainnet is ClaimList, ChainScript {
         rewards = create2Address(_salt(release), _rewardsCode(pool, rewardsFull));
     }
 
+    /// @notice REWARDS_TARGET in shares of the pool, √(token0 · token1): half of it in dollars, and half in ETH.
+    /// @param ethPrice in whole dollars, at the claim list's snapshot block (docs/FAIRLAUNCH_SPEC.md, 3.1). The shares go into
+    ///        the rewards' address, and that address into the list: whoever builds the list needs the same price.
+    function targetShares(uint256 ethPrice) public pure returns (uint256) {
+        uint256 half = REWARDS_TARGET / 2;
+        return Math.sqrt(half * half / ethPrice);
+    }
+
     /// @notice What the claim list needs to know: `forge script script/DeployMainnet.s.sol --sig 'forTheList()'`.
     function forTheList() external view {
-        uint256 full = vm.envUint("REWARDS_FULL_SHARES");
+        uint256 ethPrice = vm.envUint("REWARDS_ETH_PRICE");
+        uint256 full = targetShares(ethPrice);
         (address launcher, address pool, address rewards) =
             addresses(vm.envAddress("DEPLOYER"), vm.envOr("RELEASE", string("1")), full);
         console2.log("the entry of allocations.mainnet.json for the LPs, 6300000 BERRY:", rewards);
+        console2.log("it pays all of it from a million dollars of liquidity on, with ETH at", ethPrice, "dollars");
+        console2.log("which in shares of the pool is, in wei:", full);
         console2.log("it pays for the pool at", pool);
         console2.log("which this launcher will create:", launcher);
     }
@@ -104,8 +119,8 @@ contract DeployMainnet is ClaimList, ChainScript {
         c.token1 = vm.envAddress("TOKEN1_ADDRESS");
         c.token2 = vm.envOr("TOKEN2_ADDRESS", address(0));
         c.release = vm.envOr("RELEASE", string("1"));
-        string memory full = vm.envOr("REWARDS_FULL_SHARES", string("")); // empty: none
-        if (bytes(full).length != 0) c.rewardsFull = vm.parseUint(full);
+        string memory ethPrice = vm.envOr("REWARDS_ETH_PRICE", string("")); // empty: no rewards
+        if (bytes(ethPrice).length != 0) c.rewardsFull = targetShares(vm.parseUint(ethPrice));
         string memory list = vm.envOr("FAIRLAUNCH_LIST", string(""));
         if (bytes(list).length != 0) c.fairLaunchRoot = claimListRoot(list);
         if (bytes(list).length != 0 && c.rewardsFull != 0) {
@@ -176,7 +191,7 @@ contract DeployMainnet is ClaimList, ChainScript {
             launcher.code.length == 0 || PoolLauncher(launcher).pool() == address(0), "this deployer has already launched this RELEASE"
         );
         if (c.rewardsFull != 0) {
-            require(c.fairLaunchRoot != bytes32(0), "REWARDS_FULL_SHARES goes with FAIRLAUNCH_LIST");
+            require(c.fairLaunchRoot != bytes32(0), "REWARDS_ETH_PRICE goes with FAIRLAUNCH_LIST");
             require(
                 _listPays(c, rewards),
                 string.concat("the claim list does not pay the LPs' rewards 6,300,000 BERRY at ", vm.toString(rewards))

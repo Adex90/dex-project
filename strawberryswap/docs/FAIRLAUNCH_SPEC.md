@@ -58,8 +58,9 @@ merging could change a result.
 
 ### 2.3 Reproducible
 
-* **Input:** the logs and receipts that the rules need, extracted from any archive node, published with their SHA-256 and
-  the query that produced them. Router, exchange and bridge lists: files in this repository.
+* **Input:** the logs and receipts that the rules need, and the price of ETH at the snapshot block (§3.1), extracted from
+  any archive node, published with their SHA-256 and the query that produced them. Router, exchange and bridge lists: files
+  in this repository.
 * **Code:** in `ops/fairlaunch/`, integers only, no network access in the scoring step. Output: `allocations.mainnet.json`,
   then `npm run fairlaunch -- --network mainnet`.
 * **Acceptance tests**, before it runs on real data:
@@ -81,7 +82,7 @@ explained by a rule.
 
 | When | What |
 |---|---|
-| T − 45 days | Rules, lists and code are published. The snapshot block is already in the past. The deployer's account and the target of the LPs' contract are fixed: its address follows from them (§3.2) |
+| T − 45 days | Rules, lists and code are published. The snapshot block is already in the past. The account that will deploy is fixed too: the address of the LPs' contract, an entry of the list, follows from it (§3.2) |
 | T − 35 | The extracted data and the first list |
 | T − 35 to T − 14 | Public review. An objection has to show that a rule was applied wrongly. There are no exceptions |
 | T − 14 | Final list and root. Second, independent run |
@@ -136,18 +137,23 @@ at the end.
 Without a target, a deposit of one dollar that happened to be alone would earn 17,000 BERRY a day. With one, it earns what
 a dollar earns, and an LP knows from the first day how much BERRY that is.
 
-**The target is still to be chosen**, before the list is built. In the contract it is a number of shares, √(token0 ·
-token1), so its value in dollars follows the square root of ETH's price: if ETH doubles, $1M becomes $1.41M.
+**The target is $1M**, decided on 24 December 2026. With ETH at $1,515 **[live]**:
 
-| Target | In shares **[live]** | BERRY a year for each $1,000, up to the target | Paid out if there is $250,000 on average | Price of BERRY that makes up for what rebalances take (2.9 % a year) |
+| Target | In shares | BERRY a year for each $1,000, up to the target | Paid out if there is $250,000 on average | Price of BERRY that makes up for what rebalances take (2.9 % a year) |
 |---|---:|---:|---:|---:|
 | $250,000 | 3,211 | 25,200 | 100 % | $0.0011 |
-| **$1M** (proposal) | 12,846 | 6,300 | 25 % | $0.0046 |
+| **$1M** | 12,846 | 6,300 | 25 % | $0.0046 |
 | $5M | 64,229 | 1,260 | 5 % | $0.0229 |
 
-The proposal is $1M because the rest of the documents count on it. With that much, an order of $50,000 that meets no other
-in its batch costs 5 % (`GTM_FIRST_10.md` §2.6), and with less it costs more. A lower target pays more for each dollar and
-burns less, and it is also spent on fewer dollars.
+All of it is then paid out only if the pool reaches the size that the rest of the documents count on, where an order of
+$50,000 that meets no other in its batch costs 5 % (`GTM_FIRST_10.md` §2.6). A lower target would have paid more for each
+dollar, and all of it even to a pool that stays smaller than that.
+
+**In the contract it is a number of shares**, √(token0 · token1). `DeployMainnet` works it out from the million and one
+setting, `REWARDS_ETH_PRICE`: the price of ETH at the list's snapshot block (§2.2), from Chainlink's ETH / USD feed on that
+chain **[live]**, rounded down to whole dollars. The contract's address follows from it and is an entry of the list, so with
+another price the second builder would get another root. The shares do not change afterwards, and the target in dollars
+moves with ETH: if ETH doubles between the snapshot and the launch, the pool opens with a target of $1.41M.
 
 * **It ends.** After a year only fees are left. If they are not enough by then, the liquidity will leave.
 * **It is tied to one pool.** Nobody can change it, so if the pool had to be replaced, this BERRY could not follow. The LPs
@@ -163,8 +169,9 @@ It looks like a circle: the list is in BERRY's constructor, BERRY's address in t
 and the address of that contract in the list. It opens in one place. `PoolLauncher` creates the pool, so the pool's address
 follows from the launcher's, and the launcher's from the account that deploys. BERRY does not come into it.
 
-1. **Before the list is final**, four things are fixed: the account that will deploy, `RELEASE`, the target, and the commit.
-   `forge script script/DeployMainnet.s.sol --sig 'forTheList()'` then prints the contract's address.
+1. **Before the list is final**, four things are fixed: the account that will deploy, `RELEASE`, the price of ETH that turns
+   the target into shares (§3.1), and the commit. `forge script script/DeployMainnet.s.sol --sig 'forTheList()'` then prints
+   the contract's address.
 2. That address goes into `allocations.mainnet.json` with 6300000 BERRY, like any other entry.
 3. **On the day**, `DeployMainnet` checks that the list pays that address before it sends anything. It deploys BERRY,
    launches the pool, claims the entry, and deploys the contract on top of its BERRY.
@@ -246,7 +253,7 @@ immutable but not unique: another one with another quote asset can follow.
 
 ## 5. Decisions
 
-All but the fifth and the eighth were taken on 23 December 2026.
+The fifth is open. The eighth was taken on 24 December 2026, and the others the day before.
 
 | # | Decision | Chosen |
 |---|---|---|
@@ -257,4 +264,4 @@ All but the fifth and the eighth were taken on 23 December 2026.
 | 5 | How far from a dollar the quote asset may go before the feed stops | *Open.* Proposal: 2 % |
 | 6 | Who runs the second, independent build of the list | Someone outside the project, named in advance. **The name is missing** |
 | 7 | Lawyer: sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |
-| 8 | The target of the LPs' contract: from how much liquidity on all of its BERRY is paid | *Open.* Proposal: $1M (§3.1) |
+| 8 | The target of the LPs' contract: from how much liquidity on all of its BERRY is paid | $1M, turned into shares at the price of ETH at the snapshot block (§3.1) |
