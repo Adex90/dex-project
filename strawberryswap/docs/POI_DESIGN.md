@@ -181,7 +181,8 @@ the batch and from the LPs, as in any AMM.
 ## 7. What a proof gives away
 
 * **The size of the list.** The reader learns that the source is one of the list's deposits. The wallet must show the number
-  that matters: how many of them were made before the withdrawal and could have paid for it. It should refuse below a floor.
+  that matters: how many of them were made before the withdrawal and could have paid for it. It refuses under 10 and warns
+  under 50.
 * **Several proofs intersect.** Two proofs of the same withdrawal against two lists, or two versions of one list, narrow
   it down to what they share. So: one list version per withdrawal, and the wallet remembers what it has shown.
 * **Personal lists.** A publisher who gives each visitor a different list learns who a proof belongs to. So the wallet takes
@@ -261,12 +262,14 @@ events and the signature.
 |---|---|---|
 | 1 | Option A or B | **Decided on 23 December 2026: B.** No new pool, no trace on the chain |
 | 2 | Deriving the padding notes in the wallet before mainnet | **Decided, and done** (§9). It was the only part that could not be added later |
-| 3 | Relayed withdrawals before proofs of innocence | Yes. Without them a proof hides nothing that the gas payer does not show |
-| 4 | Does the site suggest a list? | None preselected. A default list is a curator in practice |
-| 5 | Does the project publish a list itself? | No |
-| 6 | The smallest number of deposits the wallet accepts to hide among | Needs a number. A starting point: refuse under 10, warn under 50 |
-| 7 | Include `poi` and `poi_path` in the ceremony of the pool's circuits | Yes, if both are audited by then. Otherwise a second ceremony, since the pool does not depend on them |
-| 8 | Proofs that convince only one reader | Leave it for a second version |
+| 3 | Relayed orders and withdrawals before proofs of innocence | **Decided: yes.** Without them a proof hides nothing that the gas payer does not show |
+| 4 | Does the site suggest a list? | **Decided: none preselected.** A default list is a curator in practice |
+| 5 | Does the project publish a list itself? | *Open.* No |
+| 6 | The smallest number of deposits the wallet accepts to hide among | **Decided: refuse under 10, warn under 50** |
+| 7 | Include `poi` and `poi_path` in the ceremony of the pool's circuits | **Decided: yes, and in the same audit.** Should they not be ready, a second ceremony: the pool does not depend on them |
+| 8 | Proofs that convince only one reader | *Open.* Leave it for a second version |
+
+All the decided ones on 23 December 2026 (`docs/DECISIONS.md`).
 
 ## 11. Run it
 

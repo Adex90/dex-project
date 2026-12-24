@@ -54,7 +54,7 @@ people who verify should also run `snarkjs powersoftau verify` once. It recomput
 | Role | How many | Does |
 |---|---|---|
 | Coordinator | 1 | Publishes the files, keeps the queue. Cannot cheat: every step can be checked |
-| Contributors | At least 5, better 10 or more; most of them **not** from the project, in several countries, some with a name to lose | Take the last file, add their secret, publish the result and an attestation, destroy the secret |
+| Contributors | At least 10, and 7 of them **not** from the project, in several countries, some with a name to lose | Take the last file, add their secret, publish the result and an attestation, destroy the secret |
 | Verifiers | At least 2 from outside | Run §6 on their own machine and publish what they got |
 
 A contributor needs a computer with Node 22, about half an hour, and nothing from the project but this repository.
@@ -141,7 +141,7 @@ Publish them all.
 With the published files in `build/<circuit>/`, the circuits compiled from the tagged commit, and the phase 1 file:
 
 ```bash
-node scripts/ceremony-check.mjs transcript joinsplit powersOfTau28_hez_final_16.ptau 5
+node scripts/ceremony-check.mjs transcript joinsplit powersOfTau28_hez_final_16.ptau
 ```
 
 It holds only if:
@@ -149,7 +149,7 @@ It holds only if:
 * the phase 1 file is the public one;
 * `snarkjs zkey verify` accepts the key: it was made for *this* circuit from *this* phase 1, and no contribution was skipped
   or replaced;
-* there are at least 5 contributions, by different names, and each attestation names the one that is in the key;
+* there are at least 10 contributions, by different names, and each attestation names the one that is in the key;
 * it was closed with the announced beacon;
 * the JSON key and the Solidity verifier are, byte for byte, what the proving key exports, and hold the same points;
 * somebody contributed at all. In a key without contributions one number (`delta`) is the generator of the curve, and anyone
@@ -173,7 +173,7 @@ never by replacing them on `main`.
 **The record.** With everything in its place:
 
 ```bash
-node scripts/ceremony-check.mjs record powersOfTau28_hez_final_16.ptau 5
+node scripts/ceremony-check.mjs record powersOfTau28_hez_final_16.ptau
 ```
 
 checks the ceremony of the three circuits once more, as in §6, and that what the table put in place came out of it. Only if
@@ -193,7 +193,7 @@ and stops if it fails.
 
 | It asks for | Which stops |
 |---|---|
-| The record: of the public phase 1, with at least 5 contributions and a beacon | A verifier that nobody checked |
+| The record: of the public phase 1, with at least 10 contributions and a beacon | A verifier that nobody checked |
 | The hash of the source, as in the record | One that changed after the check |
 | `alpha` and `beta`, in the source, of the public phase 1 | One made from another phase 1, whatever the record says |
 | `delta` other than the generator | A key that nobody contributed to |
@@ -262,13 +262,13 @@ reverts, and it will until the ceremony has been held.
 What this change fixes in the tools: contributions no longer pass their secret on the command line, where other programs on
 the machine can read it; `init` refuses an unknown phase 1; every step writes its attestation; and there is a checker.
 
-## 10. To decide
+## 10. Decisions
 
 | # | Decision | Proposal |
 |---|---|---|
 | 1 | What to do with the two verifiers of #52 | **Decided on 23 December 2026, and done** (§9): removed, and `DeployVerifiers.s.sol` takes only the ceremony's |
-| 2 | Orders per batch on mainnet: 4 or 8 | 4. With 8 the proof is about twice as slow, and phase 1 is enough for both |
-| 3 | Whether `poi` and `poi_path` are part of it | Yes, if they are audited by then |
-| 4 | Minimum number of contributors | 10, at least 7 of them from outside. The checks ask for 5 today: `MIN_CONTRIBUTORS`, in `ceremony.lib.mjs` and in `CeremonyVerifiers.sol` |
+| 2 | Orders per batch on mainnet: 4 or 8 | **Decided: 4.** With 8 the proof is about twice as slow |
+| 3 | Whether `poi` and `poi_path` are part of it | **Decided: yes**, audited with the rest |
+| 4 | Minimum number of contributors | **Decided: 10, at least 7 of them from outside.** The checks ask for the 10 (`MIN_CONTRIBUTORS`). Who is from outside, only people can tell |
 | 5 | Who is invited, and who verifies | Names, before anything is announced |
 | 6 | The beacon | A drand round, announced with the queue |

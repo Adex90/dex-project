@@ -24,7 +24,7 @@ abstract contract CeremonyVerifiers is Script {
     string internal constant RECORD_FORMAT = "strawberryswap.ceremony.v1";
 
     // The checker's own values (circuits/scripts/ceremony.lib.mjs); circuits/test/ceremony.test.mjs compares the two files.
-    uint256 internal constant MIN_CONTRIBUTORS = 5;
+    uint256 internal constant MIN_CONTRIBUTORS = 10;
     // The public phase 1: powersOfTau28_hez_final_16.ptau or _17.ptau.
     string internal constant PHASE1_16 =
         "6a6277a2f74e1073601b4f9fed6e1e55226917efb0f0db8a07d98ab01df1ccf43eb0e8c3159432acd4960e2f29fe84a4198501fa54c8dad9e43297453efec125";
