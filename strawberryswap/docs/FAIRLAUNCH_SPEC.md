@@ -150,6 +150,8 @@ in its batch costs 5 % (`GTM_FIRST_10.md` §2.6), and with less it costs more. A
 burns less, and it is also spent on fewer dollars.
 
 * **It ends.** After a year only fees are left. If they are not enough by then, the liquidity will leave.
+* **It is tied to one pool.** Nobody can change it, so if the pool had to be replaced, this BERRY could not follow. The LPs
+  would take their liquidity out, and what they had not earned by then would burn at the end of the year.
 * **The project earns nothing from it.** The first deposit goes to the pool directly (§3.2). Should the project ever provide
   liquidity through this contract, it says so in public.
 * **Liquidity that goes to the pool directly earns no BERRY**, and put there in this contract's name it is lost. This
