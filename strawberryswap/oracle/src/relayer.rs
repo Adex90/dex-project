@@ -1,10 +1,12 @@
-//! The relayer: every ~15 s it asks the notary for a fresh notarized body, checks it, proves it, and pushes it to
-//! `ZkPriceFeed`, decoupled from any rebalance (decision 4). Relaying is permissionless: the relayer is trusted for
-//! nothing, it pays the gas, and anyone may run another one for liveness.
+//! The relayer: every ~15 s it gets a fresh body signed by as many notaries as the feed's oracle asks for, checks it,
+//! proves it, and pushes it to `ZkPriceFeed`, decoupled from any rebalance (decision 4). Relaying is permissionless: the
+//! relayer is trusted for nothing, it pays the gas, and anyone may run another one for liveness.
 //!
 //! One cycle:
-//! 1. `POST <notary>/v1/attest`: the body, its commitment and the notary's signature.
-//! 2. Check them as the contract will: provider, canonical body, commitment, the registered notary's low-s signature.
+//! 1. `POST <notary>/v1/attest` to all the notaries at once: the body, its commitment and the notary's signature
+//!    ([`crate::notaries`]).
+//! 2. Check them as the contract will: provider, canonical body, commitment, a registered notary's low-s signature. Go on
+//!    with the first ones that signed the same body.
 //! 3. Skip if the feed already holds this observation or a newer one.
 //! 4. Prove (Groth16, ~1 s); the prover checks its five public signals against the attestation.
 //! 5. Preflight `submit` with an eth_call; push it only if it would be accepted (waiting up to 4 s for the chain's
@@ -20,8 +22,7 @@ use alloy::primitives::{Address, B256, U256};
 use crate::body::SYMBOL_LEN;
 use crate::chain::{Attestation, ChainError, FeedChain, FeedSetup, Pushed};
 use crate::commit::query_commitment;
-use crate::error_chain;
-use crate::notary::NotarizedBody;
+use crate::notaries::{NoAttestation, Notaries};
 use crate::prover::Prover;
 
 /// How long, and how many times, a cycle waits for the chain's clock to reach the observation's timestamp.
@@ -30,12 +31,9 @@ const MAX_CLOCK_WAITS: u32 = 4;
 
 #[derive(Clone, Debug)]
 pub struct RelayerConfig {
-    /// The notary's base URL (it serves POST /v1/attest).
-    pub notary_url: String,
     pub symbol: [u8; SYMBOL_LEN],
     /// The query salt: secret, a field element. Its commitment with the symbol must be the feed's queryCommitment.
     pub salt: U256,
-    pub notary_timeout: Duration,
     /// The heartbeat: one cycle per interval (~15 s on testnet).
     pub interval: Duration,
 }
@@ -46,32 +44,32 @@ pub enum Outcome {
     Pushed {
         observed_at: u64,
         price: U256,
+        /// Whose signatures it carried.
+        notaries: Vec<Address>,
         pushed: Pushed,
         prove: Duration,
         total: Duration,
     },
     /// The feed already holds this observation or a newer one.
-    NothingNew {
-        observed_at: u64,
-        latest: u64,
-    },
-    /// The notary's answer, or the feed's preflight, refused this observation.
+    NothingNew { observed_at: u64, latest: u64 },
+    /// A notary's answer was refused and the others were not enough, or the feed's preflight refused this observation.
     Refused(String),
-    /// Something failed on the way (notary unreachable, prover, RPC).
+    /// Something failed on the way (too few notaries, prover, RPC).
     Failed(String),
 }
 
 impl fmt::Display for Outcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Pushed { observed_at, price, pushed, prove, total } => write!(
+            Self::Pushed { observed_at, price, notaries, pushed, prove, total } => write!(
                 f,
-                "PUSHED observedAt={observed_at} price={price} tx={} block={} gas={} prove_ms={} total_ms={}",
+                "PUSHED observedAt={observed_at} price={price} tx={} block={} gas={} prove_ms={} total_ms={} notaries={}",
                 pushed.tx_hash,
                 pushed.block,
                 pushed.gas_used,
                 prove.as_millis(),
-                total.as_millis()
+                total.as_millis(),
+                notaries.iter().map(Address::to_string).collect::<Vec<_>>().join(",")
             ),
             Self::NothingNew { observed_at, latest } => {
                 write!(f, "NOTHING_NEW observedAt={observed_at} latest={latest}")
@@ -82,12 +80,12 @@ impl fmt::Display for Outcome {
     }
 }
 
-/// Start-up checks: the salt's commitment is the feed's instrument, one notary's signature is enough for the feed's
-/// oracle, and the notary answering is one that it registered for the feed's provider.
+/// Start-up checks: the salt's commitment is the feed's instrument, and the notaries are the ones that the feed's oracle
+/// registered for its provider, and enough of them.
 pub async fn check_setup<C: FeedChain>(
     config: &RelayerConfig,
     chain: &C,
-    http: &reqwest::Client,
+    notaries: &Notaries,
 ) -> Result<FeedSetup, String> {
     let setup = chain.setup().await.map_err(|e| e.to_string())?;
     let ours = query_commitment(&config.symbol, config.salt).map_err(|e| format!("salt: {e}"))?;
@@ -97,49 +95,8 @@ pub async fn check_setup<C: FeedChain>(
             setup.query_commitment
         ));
     }
-    if setup.notaries.is_empty() {
-        return Err(format!("no notary registered for provider {}", setup.provider_id));
-    }
-    if setup.threshold != U256::from(1) {
-        return Err(format!(
-            "the feed's oracle wants {} notaries to sign each price, and this relayer gathers one signature",
-            setup.threshold
-        ));
-    }
-    let info: serde_json::Value = http
-        .get(format!("{}/v1/info", config.notary_url.trim_end_matches('/')))
-        .timeout(config.notary_timeout)
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("notary info: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("notary info: {e}"))?;
-    let notary: Option<Address> = info["notary"].as_str().and_then(|a| a.parse().ok());
-    let provider: Option<B256> = info["providerId"].as_str().and_then(|p| p.parse().ok());
-    if !notary.is_some_and(|n| setup.notaries.contains(&n)) || provider != Some(setup.provider_id) {
-        return Err(format!(
-            "the notary is {notary:?} for provider {provider:?}, but the feed's oracle registered {:?} for {}",
-            setup.notaries, setup.provider_id
-        ));
-    }
+    notaries.check(&setup).await?;
     Ok(setup)
-}
-
-async fn notarize(config: &RelayerConfig, http: &reqwest::Client) -> Result<NotarizedBody, String> {
-    let response = http
-        .post(format!("{}/v1/attest", config.notary_url.trim_end_matches('/')))
-        .timeout(config.notary_timeout)
-        .send()
-        .await
-        .map_err(|e| format!("notary: {}", error_chain(&e)))?;
-    let status = response.status();
-    if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
-        return Err(format!("notary: HTTP {status}: {}", text.chars().take(200).collect::<String>()));
-    }
-    response.json().await.map_err(|e| format!("notary: {e}"))
 }
 
 /// One cycle.
@@ -147,21 +104,16 @@ pub async fn cycle<C: FeedChain>(
     config: &RelayerConfig,
     setup: &FeedSetup,
     chain: &C,
-    http: &reqwest::Client,
+    notaries: &Notaries,
     prover: &Prover,
 ) -> Outcome {
     let started = Instant::now();
-    let notarized = match notarize(config, http).await {
-        Ok(n) => n,
-        Err(e) => return Outcome::Failed(e),
+    let attested = match notaries.attest(setup, config.symbol).await {
+        Ok(attested) => attested,
+        Err(e @ NoAttestation::Refused(_)) => return Outcome::Refused(e.to_string()),
+        Err(e) => return Outcome::Failed(e.to_string()),
     };
-    let body = match notarized.verify(setup.provider_id, &setup.notaries) {
-        Ok(body) => body,
-        Err(e) => return Outcome::Refused(format!("notarized body: {e}")),
-    };
-    if body.symbol() != config.symbol {
-        return Outcome::Refused(format!("the notary attested {}, not our instrument", body.symbol_str()));
-    }
+    let body = &attested.body;
     let latest = match chain.latest().await {
         Ok((_, at)) => at,
         Err(e) => return Outcome::Failed(e.to_string()),
@@ -176,9 +128,9 @@ pub async fn cycle<C: FeedChain>(
         word(setup.query_commitment),
         body.price_wad(),
         U256::from(body.observed_at()),
-        word(notarized.body_commitment),
+        word(attested.body_commitment),
     ];
-    let witness = body.witness(setup.provider_id, setup.query_commitment, notarized.body_commitment, config.salt);
+    let witness = body.witness(setup.provider_id, setup.query_commitment, attested.body_commitment, config.salt);
     let proving = Instant::now();
     let snark = match prover.prove(&witness, &expected).await {
         Ok(snark) => snark,
@@ -192,7 +144,7 @@ pub async fn cycle<C: FeedChain>(
         price: body.price_wad(),
         observedAt: body.observed_at(),
     };
-    let proof = notarized.proof(&snark);
+    let proof = attested.proof(&snark);
     // The observation is stamped by the endpoint's clock; the chain's may trail it by a second or two. Wait for it
     // (bounded) rather than drop the observation.
     let mut clock_waits = 0;
@@ -210,6 +162,7 @@ pub async fn cycle<C: FeedChain>(
         Ok(pushed) => Outcome::Pushed {
             observed_at: body.observed_at(),
             price: body.price_wad(),
+            notaries: attested.notaries().collect(),
             pushed,
             prove,
             total: started.elapsed(),
@@ -233,7 +186,7 @@ pub async fn run<C: FeedChain>(
     config: &RelayerConfig,
     setup: &FeedSetup,
     chain: &C,
-    http: &reqwest::Client,
+    notaries: &Notaries,
     prover: &Prover,
     max_cycles: Option<u64>,
     shutdown: impl Future<Output = ()>,
@@ -248,7 +201,7 @@ pub async fn run<C: FeedChain>(
             () = &mut shutdown => break,
             _ = tick.tick() => {}
         }
-        let outcome = cycle(config, setup, chain, http, prover).await;
+        let outcome = cycle(config, setup, chain, notaries, prover).await;
         stats.cycles += 1;
         match &outcome {
             Outcome::Pushed { .. } => stats.pushed += 1,

@@ -18,9 +18,9 @@ use alloy_sol_types::{SolCall, sol};
 
 /// The intrinsic gas of any transaction.
 pub const INTRINSIC_GAS: u64 = 21_000;
-/// ZkDecoOracle's proof wire format: a Groth16 proof (8 words) ‖ the body commitment (1 word) ‖ the notary's signature
-/// (r ‖ s ‖ v).
-pub const ATTESTATION_PROOF_LEN: usize = 8 * 32 + 32 + 65;
+/// ZkDecoOracle's proof wire format: a Groth16 proof (8 words) ‖ the body commitment (1 word) ‖ one signature (r ‖ s ‖ v)
+/// of each notary that the oracle asks for. That is one on the testnet and two on mainnet.
+pub const ATTESTATION_PROOF_LENS: [usize; 2] = [8 * 32 + 32 + 65, 8 * 32 + 32 + 2 * 65];
 /// The batch circuit's Groth16 proof: abi.encode(uint256[2] a, uint256[2][2] b, uint256[2] c).
 pub const BATCH_PROOF_LEN: usize = 8 * 32;
 /// A sealed output note is an AEAD nonce, 33 bytes of plaintext and a tag (about 61 bytes); this bounds it loosely.
@@ -227,6 +227,7 @@ pub enum Denied {
         len: usize,
         want: usize,
     },
+    AttestationLength(usize),
     Notes {
         notes: usize,
         max: usize,
@@ -301,6 +302,13 @@ impl fmt::Display for Denied {
             Self::ObservedAt => f.write_str("an observation time of 0"),
             Self::ProofLength { len, want } => {
                 write!(f, "a proof of {len} bytes, the wire format has {want}")
+            }
+            Self::AttestationLength(len) => {
+                let [one, two] = ATTESTATION_PROOF_LENS;
+                write!(
+                    f,
+                    "a proof of {len} bytes, the wire format has {one} with one notary's signature and {two} with two"
+                )
             }
             Self::Notes { notes, max } => write!(f, "{notes} notes: a batch has 1 to {max}"),
             Self::NoteArrays => f.write_str(
@@ -433,11 +441,8 @@ impl Policy {
                 if call.a.observedAt == 0 {
                     return Err(Denied::ObservedAt);
                 }
-                if call.proof.len() != ATTESTATION_PROOF_LEN {
-                    return Err(Denied::ProofLength {
-                        len: call.proof.len(),
-                        want: ATTESTATION_PROOF_LEN,
-                    });
+                if !ATTESTATION_PROOF_LENS.contains(&call.proof.len()) {
+                    return Err(Denied::AttestationLength(call.proof.len()));
                 }
                 Size::default()
             }
@@ -622,7 +627,7 @@ pub(crate) mod tests {
                 price: e18() * U256::from(3_456u32),
                 observedAt: 1_800_000_000,
             },
-            proof: Bytes::from(vec![0x5a; ATTESTATION_PROOF_LEN]),
+            proof: Bytes::from(vec![0x5a; ATTESTATION_PROOF_LENS[0]]),
         }
     }
 
@@ -970,13 +975,16 @@ pub(crate) mod tests {
             Err(Denied::Price(U256::from(1u8)))
         );
         assert_eq!(with(&|c| c.a.observedAt = 0), Err(Denied::ObservedAt));
-        assert_eq!(
-            with(&|c| c.proof = Bytes::from(vec![1; 352])),
-            Err(Denied::ProofLength {
-                len: 352,
-                want: ATTESTATION_PROOF_LEN
-            })
-        );
+        // One notary's signature or two: no proof without any, with a part of one, or with three.
+        assert_eq!(ATTESTATION_PROOF_LENS, [353, 418]);
+        for len in 0..=600 {
+            let answer = with(&|c| c.proof = Bytes::from(vec![1; len]));
+            if ATTESTATION_PROOF_LENS.contains(&len) {
+                assert!(answer.is_ok(), "{len}: {answer:?}");
+            } else {
+                assert_eq!(answer, Err(Denied::AttestationLength(len)));
+            }
+        }
         // Not canonical: a trailing word, or a proof offset pointing elsewhere.
         let mut trailing = submit_call().abi_encode();
         trailing.extend_from_slice(&[0; 32]);

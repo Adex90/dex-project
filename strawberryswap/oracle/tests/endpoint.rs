@@ -1,10 +1,11 @@
 //! The price endpoint over stand-in exchanges: it serves the canonical body of the median of fresh, agreeing quotes,
-//! and nothing (503) when the quotes do not support a price.
+//! the same one for a whole second, and nothing (503) when the quotes do not support a price.
 
 mod common;
 
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::http::{StatusCode, header};
 use common::FakeExchanges;
@@ -115,4 +116,50 @@ async fn it_fails_closed() {
     // And everything comes back once two sources agree again.
     endpoint.exchanges.set_all(Some("3456.00"), Some("3456.10"), None);
     endpoint.price("3456.05").await;
+}
+
+/// Two notaries have to sign the same body, and each fetches it by itself: whatever the market does within a second, all
+/// who ask in it get one answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_has_one_body() {
+    let endpoint = Arc::new(endpoint(10).await);
+    endpoint.exchanges.set_all(Some("3400"), Some("3400"), Some("3400"));
+    endpoint.price("3400.0").await;
+    let until = Instant::now() + Duration::from_millis(3_200);
+    let market = tokio::spawn({
+        let exchanges = endpoint.exchanges.clone();
+        async move {
+            for cents in 0.. {
+                let price = format!("34{:02}.{:02}", cents / 100 % 100, cents % 100);
+                exchanges.set_all(Some(&price), Some(&price), Some(&price));
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+    });
+    let asking: Vec<_> = (0..4)
+        .map(|_| {
+            let endpoint = Arc::clone(&endpoint);
+            tokio::spawn(async move {
+                let mut seen = Vec::new();
+                while Instant::now() < until {
+                    let text = endpoint.get("/v1/ETHUSD").await.text().await.unwrap();
+                    seen.push(CanonicalBody::parse(text.as_bytes()).unwrap());
+                }
+                seen
+            })
+        })
+        .collect();
+    let mut bodies: HashMap<u64, CanonicalBody> = HashMap::new();
+    let mut answers = 0;
+    for one in asking {
+        for body in one.await.unwrap() {
+            answers += 1;
+            let first = bodies.entry(body.observed_at()).or_insert_with(|| body.clone());
+            assert_eq!(first.text(), body.text(), "one second, one body");
+        }
+    }
+    market.abort();
+    let prices: std::collections::HashSet<_> = bodies.values().map(|b| b.price_wad()).collect();
+    assert!(bodies.len() >= 3 && prices.len() >= 3, "the price does change between seconds: {bodies:?}");
+    assert!(answers > 100, "{answers}");
 }

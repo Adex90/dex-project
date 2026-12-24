@@ -7,13 +7,14 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
 use axum::Router;
 use axum::body::Bytes as Body;
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine;
@@ -25,7 +26,8 @@ use serde_json::{Value, json};
 use zk_oracle::body::{CanonicalBody, Price};
 use zk_oracle::chain::{Attestation, ChainError, FeedChain, FeedSetup, Pushed};
 use zk_oracle::commit::{det, query_commitment};
-use zk_oracle::kms::KmsConfig;
+use zk_oracle::kms::{self, KmsConfig};
+use zk_oracle::notary_service::{self, Notary, NotaryConfig};
 use zk_oracle::prover::Prover;
 use zk_oracle::sources::Exchange;
 use zk_oracle::unix_now;
@@ -87,7 +89,7 @@ impl FakeKms {
             signed: Mutex::new(Vec::new()),
             public_key_reads: AtomicUsize::new(0),
         });
-        let address = serve(Router::new().route("/", post(kms)).with_state(Arc::clone(&state))).await;
+        let address = serve(Router::new().route("/", post(kms_api)).with_state(Arc::clone(&state))).await;
         Self { url: format!("http://{address}"), state }
     }
 
@@ -125,7 +127,7 @@ fn kms_error(kind: &str, message: &str) -> Response {
     response
 }
 
-async fn kms(State(state): State<Arc<KmsState>>, headers: HeaderMap, body: Body) -> Response {
+async fn kms_api(State(state): State<Arc<KmsState>>, headers: HeaderMap, body: Body) -> Response {
     let target = headers.get("x-amz-target").and_then(|v| v.to_str().ok()).unwrap_or_default();
     if headers.get(header::AUTHORIZATION).is_none() {
         return kms_error("MissingAuthenticationTokenException", "unsigned request");
@@ -246,9 +248,13 @@ enum Served {
     Body(Vec<u8>),
     /// The canonical ETHUSD body of this price, stamped with the time of each request (as the endpoint serves it).
     Live(String),
+    /// These bodies, one for each request, and `Live` after them.
+    Next(VecDeque<String>, String),
     Status(StatusCode),
     Redirect(String),
 }
+
+type ProviderState = (Arc<Mutex<Served>>, Arc<AtomicUsize>, Arc<Mutex<Duration>>);
 
 /// Serves `GET /v1/<anything>` with whatever the test sets: a body, an error status or a redirect.
 #[derive(Clone)]
@@ -256,20 +262,31 @@ pub struct Provider {
     pub base: String,
     served: Arc<Mutex<Served>>,
     pub requests: Arc<AtomicUsize>,
+    /// When it was last asked, since 1970.
+    last: Arc<Mutex<Duration>>,
 }
 
 impl Provider {
     pub async fn start() -> Self {
         let served = Arc::new(Mutex::new(Served::Status(StatusCode::SERVICE_UNAVAILABLE)));
         let requests = Arc::new(AtomicUsize::new(0));
-        let state = (Arc::clone(&served), Arc::clone(&requests));
+        let last = Arc::default();
+        let state = (Arc::clone(&served), Arc::clone(&requests), Arc::clone(&last));
         let app = Router::new()
             .route(
                 "/v1/{symbol}",
-                get(|State((served, requests)): State<(Arc<Mutex<Served>>, Arc<AtomicUsize>)>| async move {
+                get(|State((served, requests, last)): State<ProviderState>| async move {
                     requests.fetch_add(1, Ordering::SeqCst);
-                    let served = served.lock().unwrap().clone();
+                    *last.lock().unwrap() = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+                    let served = match &mut *served.lock().unwrap() {
+                        Served::Next(bodies, then) => match bodies.pop_front() {
+                            Some(body) => Served::Body(body.into_bytes()),
+                            None => Served::Live(then.clone()),
+                        },
+                        other => other.clone(),
+                    };
                     match served {
+                        Served::Next(..) => unreachable!("one of its bodies, or live"),
                         Served::Body(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
                         Served::Live(price) => {
                             let price = Price::parse_quote(&price).unwrap();
@@ -283,7 +300,11 @@ impl Provider {
             )
             .with_state(state);
         let address = serve(app).await;
-        Self { base: format!("http://{address}"), served, requests }
+        Self { base: format!("http://{address}"), served, requests, last }
+    }
+
+    pub fn last_asked(&self) -> Duration {
+        *self.last.lock().unwrap()
     }
 
     pub fn url(&self) -> String {
@@ -299,12 +320,77 @@ impl Provider {
         *self.served.lock().unwrap() = Served::Live(price.to_string());
     }
 
+    /// Serve these bodies, one for each of the next requests, and then `price` live.
+    pub fn serve_next(&self, bodies: &[&str], price: &str) {
+        let bodies = bodies.iter().map(|b| b.to_string()).collect();
+        *self.served.lock().unwrap() = Served::Next(bodies, price.to_string());
+    }
+
+    pub fn requests(&self) -> usize {
+        self.requests.load(Ordering::SeqCst)
+    }
+
     pub fn fail(&self, status: StatusCode) {
         *self.served.lock().unwrap() = Served::Status(status);
     }
 
     pub fn redirect(&self, to: &str) {
         *self.served.lock().unwrap() = Served::Redirect(to.to_string());
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Notaries
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub enum Switch {
+    Up,
+    /// It answers nothing but errors.
+    Down,
+    /// It takes requests and never answers.
+    Hung,
+}
+
+/// The real notary service, its key in a stand-in KMS, behind a switch.
+pub struct RunningNotary {
+    pub url: String,
+    pub address: Address,
+    switch: Arc<Mutex<Switch>>,
+}
+
+impl RunningNotary {
+    pub async fn start(key: &str, provider: &Provider) -> Self {
+        let key = test_key(key);
+        let address = address_of(&key);
+        let kms = FakeKms::start(&[("notary-key", key)]).await;
+        let config = NotaryConfig {
+            provider_url: provider.url(),
+            provider_id: provider_id(),
+            symbol: *b"ETHUSD",
+            max_age_secs: 60,
+            max_ahead_secs: 2,
+            request_timeout: Duration::from_secs(2),
+            allow_http: true,
+        };
+        let notary = Notary::new(config, kms::signer(&kms.config("notary-key"), None).await.unwrap()).unwrap();
+        let switch = Arc::new(Mutex::new(Switch::Up));
+        let gate = middleware::from_fn_with_state(Arc::clone(&switch), behind_a_switch);
+        let app = notary_service::router(Arc::new(notary)).layer(gate);
+        Self { url: format!("http://{}", serve(app).await), address, switch }
+    }
+
+    pub fn set(&self, to: Switch) {
+        *self.switch.lock().unwrap() = to;
+    }
+}
+
+async fn behind_a_switch(State(switch): State<Arc<Mutex<Switch>>>, request: Request, next: Next) -> Response {
+    let now = *switch.lock().unwrap();
+    match now {
+        Switch::Up => next.run(request).await,
+        Switch::Down => (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response(),
+        Switch::Hung => std::future::pending().await,
     }
 }
 

@@ -101,6 +101,7 @@ yet can still be traded with, inside `MAX_ORACLE_AGE`.
 | A ROUTED settlement is credited only with its own adapter's money | pull-measured settle | `test_H6_*` |
 | A token-side shortfall never freezes an options series | pro-rata pay-out; solvency required on inflows | `test_M2_*` |
 | A price needs the signatures of `threshold` different notaries of the provider over the same body: two out of three on mainnet | `ZkDecoOracle._signed`, `DeployMainnet` | `test/ZkDecoThreshold.t.sol`, `test_twoOfThreeNotaries` |
+| With one notary of three lost, hung or stolen, the prices go on and are the provider's; with two there are none | the endpoint has one body a second; the relayer takes `threshold` signatures over the same one | `oracle/tests/notaries.rs`, `one_notary_of_three_can_be_lost_and_two_cannot` |
 | The LPs' BERRY: everybody can always be paid what they have earned, all of them together never more than there is for the time gone by, and what nobody earned burns to the last few wei | `LiquidityRewards._sinceUpdate` rounds down; what is owed is added up exactly | `test/LiquidityRewards.invariant.t.sol`, `testFuzz_everybodyEarnsWhatTheFormulaSays` |
 | Whoever provided liquidity can take it out, whatever happens to BERRY | `LiquidityRewards.withdraw` does not call it | `test_withdrawingDoesNotNeedBerry`, `invariant_theSharesAreThere` |
 | Nobody can make the pool's first deposit before the project does | `PoolLauncher.launch` creates the pool and deposits in one transaction | `test/PoolLauncher.t.sol` |
@@ -125,7 +126,11 @@ until this run.
 
 The notaries, 20 changes to `ZkDecoOracle`, 19 caught: one signature less or more · the same notary twice · another order ·
 outsiders · only the first or the last one checked · high `s` · none checked · the digest of another body · every rule of
-the constructor. The one left, not looking at `v`, changes nothing: the precompile refuses the same values.
+the constructor. The one left, not looking at `v`, changes nothing: the precompile refuses the same values. On the side of
+the services, 26 changes to the endpoint and the relayer, all caught: signatures over different bodies added up · one that
+is enough · a stranger's, or one notary's twice · another order · waiting for one that hangs · never asking again, or before
+there is anything new · asking when a second is about to end · more than one body in a second, or always the same · not
+saying that one is lost, or saying it in every cycle · every check at start.
 
 The LPs' contract, 32 changes to `LiquidityRewards`, 31 caught: a small deposit that takes everything · the same for each
 share beyond the target · after the end, or for half a year · rounded up · not worked out before a deposit or a withdrawal ·

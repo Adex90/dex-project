@@ -1,6 +1,8 @@
 //! The price endpoint: `GET /v1/<SYMBOL>` serves the circuit's canonical object for the current aggregate price,
 //! `{"symbol":"ETHUSD","price":3456.78,"ts":1767225600}`, or 503 when the sources give no price.
 //!
+//! A second has one body. On mainnet two notaries have to sign the very same one, and each of them fetches it by itself.
+//!
 //! On testnet this is the "data provider" the notary vouches for. It is operated by Rothbard, and that is part of the
 //! testnet's trusted bootstrap (docs/ORACLE.md). TLS is terminated in front of it, and its domain and TLS key root
 //! define the providerId registered in ZkDecoOracle.
@@ -14,7 +16,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 use crate::body::CanonicalBody;
 use crate::sources::{Exchange, Quote, Rules, SourceError, aggregate};
@@ -123,6 +125,8 @@ struct AppState {
     quotes: Arc<Quotes>,
     symbol: String,
     rules: Rules,
+    /// The body served last: everybody who asks in the second that it is stamped with gets it.
+    last: Arc<Mutex<Option<CanonicalBody>>>,
 }
 
 /// The endpoint's routes: `GET /v1/<symbol>` and `GET /healthz`.
@@ -131,6 +135,7 @@ pub fn router(quotes: Arc<Quotes>, config: &EndpointConfig) -> Router {
         quotes,
         symbol: config.symbol.clone(),
         rules: config.rules,
+        last: Arc::default(),
     })
 }
 
@@ -138,12 +143,7 @@ async fn price(State(state): State<AppState>, Path(symbol): Path<String>) -> Res
     if symbol != state.symbol {
         return (StatusCode::NOT_FOUND, "unknown symbol").into_response();
     }
-    let now = unix_now();
-    let quotes = state.quotes.snapshot().await;
-    let body = aggregate(&quotes, now, &state.rules)
-        .map_err(|e| e.to_string())
-        .and_then(|price| CanonicalBody::new(&state.symbol, price, now).map_err(|e| e.to_string()));
-    match body {
+    match current(&state).await {
         Ok(body) => {
             let mut response = body.text().into_response();
             let headers = response.headers_mut();
@@ -156,4 +156,18 @@ async fn price(State(state): State<AppState>, Path(symbol): Path<String>) -> Res
                 .into_response()
         }
     }
+}
+
+/// This second's body: the first request of the second makes it, and the others get the same one.
+async fn current(state: &AppState) -> Result<CanonicalBody, String> {
+    let mut last = state.last.lock().await;
+    let now = unix_now(); // read under the lock, so that no request can go back a second
+    if let Some(body) = last.as_ref().filter(|body| body.observed_at() == now) {
+        return Ok(body.clone());
+    }
+    let quotes = state.quotes.snapshot().await;
+    let price = aggregate(&quotes, now, &state.rules).map_err(|e| e.to_string())?;
+    let body = CanonicalBody::new(&state.symbol, price, now).map_err(|e| e.to_string())?;
+    *last = Some(body.clone());
+    Ok(body)
 }
