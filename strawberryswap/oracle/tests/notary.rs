@@ -55,7 +55,8 @@ async fn a_fresh_canonical_body_is_committed_and_signed_by_kms() {
     assert_eq!(notarized.body, served);
     assert_eq!(notarized.provider_id, provider_id());
     assert_eq!(notarized.notary, address);
-    let parsed = notarized.verify(provider_id(), &[address]).expect("verifies as the contract does");
+    let (parsed, signer) = notarized.verify(provider_id(), &[address]).expect("verifies as the contract does");
+    assert_eq!(signer, address);
     assert_eq!(notarized.body_commitment, body_commitment(&parsed.padded()));
     assert_eq!(kms.signed(), vec![("notary-key".to_string(), notary_digest(provider_id(), notarized.body_commitment))]);
 

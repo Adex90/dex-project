@@ -1,15 +1,15 @@
-//! What the notary signs, and the proof format `ZkDecoOracle.verifyAttestation` reads:
+//! What a notary signs, and the proof format `ZkDecoOracle.verifyAttestation` reads:
 //!
 //! ```text
 //! digest = keccak256("\x19Ethereum Signed Message:\n32" ‖ keccak256(abi.encode(DOMAIN, providerId, bodyCommitment)))
-//! proof  = Groth16 proof (256 bytes) ‖ bodyCommitment (32) ‖ r (32) ‖ s (32) ‖ v (1)          353 bytes
+//! proof  = Groth16 proof (256 bytes) ‖ bodyCommitment (32) ‖ r (32) ‖ s (32) ‖ v (1) of each notary
 //! ```
 //!
-//! That is the format for a threshold of one notary. With more, each one's 65 bytes follow, ordered by address.
-//!
 //! with DOMAIN = keccak256("StrawberrySwap.zkdeco.notary.v1"), s in the lower half of the curve order and v 27 or 28
-//! (the contract rejects anything else).
+//! (the contract rejects anything else). There are as many signatures as notaries the oracle asks for, ordered by their
+//! addresses: 353 bytes with one, 418 with two.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use alloy::primitives::{Address, B256, Bytes, Signature, eip191_hash_message, keccak256};
@@ -22,8 +22,10 @@ use crate::commit::body_commitment;
 pub const NOTARY_DOMAIN: &str = "StrawberrySwap.zkdeco.notary.v1";
 /// abi.encode(uint256[2] a, uint256[2][2] b, uint256[2] c).
 pub const SNARK_LEN: usize = 256;
-/// The full `ZkDecoOracle` proof.
-pub const PROOF_LEN: usize = SNARK_LEN + 32 + 65;
+/// The full `ZkDecoOracle` proof, with the signatures of this many notaries.
+pub const fn proof_len(notaries: usize) -> usize {
+    SNARK_LEN + 32 + 65 * notaries
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotaryError {
@@ -111,8 +113,9 @@ pub struct NotarizedBody {
 
 impl NotarizedBody {
     /// The relayer's checks before proving anything: the right provider, a canonical body, its commitment, and the
-    /// signature of one of the provider's notaries over both, in exactly the format the contract accepts.
-    pub fn verify(&self, provider_id: B256, notaries: &[Address]) -> Result<CanonicalBody, NotaryError> {
+    /// signature of one of the provider's notaries over both, in exactly the format the contract accepts. Returns the body
+    /// and who signed it.
+    pub fn verify(&self, provider_id: B256, notaries: &[Address]) -> Result<(CanonicalBody, Address), NotaryError> {
         if self.provider_id != provider_id {
             return Err(NotaryError::Provider { got: self.provider_id, want: provider_id });
         }
@@ -124,15 +127,42 @@ impl NotarizedBody {
         if !notaries.contains(&signer) {
             return Err(NotaryError::Notary(signer));
         }
-        Ok(body)
+        Ok((body, signer))
+    }
+}
+
+/// One body, and the signatures of the notaries who got it from the provider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attested {
+    pub body: CanonicalBody,
+    pub body_commitment: B256,
+    /// By address, as the contract wants them: in ascending order nobody can count twice.
+    signatures: BTreeMap<Address, Bytes>,
+}
+
+impl Attested {
+    pub fn new(body: CanonicalBody, body_commitment: B256) -> Self {
+        Self { body, body_commitment, signatures: BTreeMap::new() }
     }
 
-    /// The 353-byte `ZkDecoOracle` proof around a Groth16 proof of this body, for an oracle that asks for one notary.
+    /// Adds a signature that [`NotarizedBody::verify`] found to be this notary's, over this body.
+    pub fn sign(&mut self, notary: Address, signature: Bytes) {
+        self.signatures.insert(notary, signature);
+    }
+
+    /// Who signed it, in ascending order.
+    pub fn notaries(&self) -> impl ExactSizeIterator<Item = Address> + '_ {
+        self.signatures.keys().copied()
+    }
+
+    /// The `ZkDecoOracle` proof around a Groth16 proof of this body.
     pub fn proof(&self, snark: &[u8; SNARK_LEN]) -> Bytes {
-        let mut out = Vec::with_capacity(PROOF_LEN);
+        let mut out = Vec::with_capacity(proof_len(self.signatures.len()));
         out.extend_from_slice(snark);
         out.extend_from_slice(self.body_commitment.as_slice());
-        out.extend_from_slice(&self.signature);
+        for signature in self.signatures.values() {
+            out.extend_from_slice(signature);
+        }
         out.into()
     }
 }
@@ -195,16 +225,33 @@ mod tests {
     }
 
     #[test]
-    fn a_notarized_body_verifies_and_carries_the_contracts_proof_format() {
-        let notary = key("test notary");
-        let n = notarize(&notary, BODY);
-        let body = n.verify(provider(), &[address(&key("another")), address(&notary)]).unwrap();
-        assert_eq!(body.price_wad(), Price::parse_quote("3456.789012").unwrap().wad());
-        let proof = n.proof(&[7u8; SNARK_LEN]);
-        assert_eq!(proof.len(), PROOF_LEN);
-        assert_eq!(&proof[256..288], n.body_commitment.as_slice());
-        assert!(proof[352] == 27 || proof[352] == 28);
-        assert!(U256::from_be_slice(&proof[320..352]) <= U256::from_be_slice(&k256_half_order()));
+    fn notarized_bodies_verify_and_carry_the_contracts_proof_format() {
+        let notaries = ["test notary", "another", "a third one"].map(key);
+        let registered = notaries.clone().map(|k| address(&k));
+        let mut attested: Option<Attested> = None;
+        for (signed, notary) in notaries.iter().enumerate() {
+            let n = notarize(notary, BODY);
+            let (body, signer) = n.verify(provider(), &registered).unwrap();
+            assert_eq!(body.price_wad(), Price::parse_quote("3456.789012").unwrap().wad());
+            assert_eq!(signer, address(notary));
+            let attested = attested.get_or_insert_with(|| Attested::new(body, n.body_commitment));
+            attested.sign(signer, n.signature.clone());
+            attested.sign(signer, n.signature.clone()); // twice is once
+
+            let proof = attested.proof(&[7u8; SNARK_LEN]);
+            assert_eq!(proof.len(), proof_len(signed + 1));
+            assert_eq!(&proof[..256], [7u8; SNARK_LEN]);
+            assert_eq!(&proof[256..288], n.body_commitment.as_slice());
+            let mut last = Address::ZERO;
+            for signature in proof[288..].chunks(65) {
+                assert!(U256::from_be_slice(&signature[32..64]) <= U256::from_be_slice(&k256_half_order()));
+                let signer = recover(signature, notary_digest(provider(), n.body_commitment)).unwrap();
+                assert!(signer > last && registered.contains(&signer), "ascending, and one of them");
+                last = signer;
+            }
+            assert_eq!(attested.notaries().last(), Some(last));
+        }
+        assert_eq!([proof_len(1), proof_len(2)], [353, 418], "ZkDecoOracle's, and the vault's");
     }
 
     fn k256_half_order() -> [u8; 32] {

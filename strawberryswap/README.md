@@ -226,9 +226,9 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
 2. **No production price source yet.** `ZkPriceFeed` (Phase 1, `docs/ORACLE.md`) implements `IZKOracle`: it keeps the newest
    zk-DECO-attested price, with strict ordering and freshness rules. The pipeline that feeds it (Phase 2, `oracle/`) is
    built and tested end to end on anvil. Testnet runs it as a **trusted bootstrap**: we operate the endpoint and the notary,
-   and this is disclosed. Mainnet needs independent providers and three notaries in different hands: the contracts already
-   ask for two of them on each price, and the relayer still has to gather both. Batches and rebalances depend on the price
-   being fresh (≤ 60 s).
+   and this is disclosed. Mainnet needs independent providers and three notaries in different hands: the contracts and the
+   services already take the signatures of two of them for each price. Batches and rebalances depend on the price being
+   fresh (≤ 60 s).
 3. **No external audit.** What it will cover is in `docs/MAINNET_DECENTRALIZATION.md` §7, and what was decided before it in
    `docs/DECISIONS.md`. The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
    (operator sandwich residual, oracle-relative slippage, anonymity floor on-chain, deadline window, intent relaying,
@@ -419,9 +419,10 @@ cd vaults/threshold-signer && cargo test     # 38 tests: policies, rules, KMS (l
   closed).
 * **`notary`** fetches that body itself over HTTPS and checks it byte for byte. It then has **AWS KMS** sign
   `ZkDecoOracle`'s digest of its commitment, and checks that the signature recovers to it before handing it out.
-* **`relayer`** runs every ~15 s. It checks the attestation as the contract will and proves it (Groth16, the committed
-  DEV keys in `oracle/zk/`). It preflights `submit`, then pushes an EIP-1559 transaction, with capped fees, signed by
-  the relayer vault (Phase 4): the relayer holds no key.
+* **`relayer`** runs every ~15 s. It asks every notary at once and takes the signatures of as many as the oracle wants (one
+  on the testnet, two out of three on mainnet) over the same body. It checks them as the contract will and proves the body
+  (Groth16, the committed DEV keys in `oracle/zk/`). It preflights `submit`, then pushes an EIP-1559 transaction, with
+  capped fees, signed by the relayer vault (Phase 4): the relayer holds no key.
 
 No process holds key material: the notary's key and the relayer's (behind its vault) are KMS keys, the interim custody
 until the MPC vault. The tests run the production KMS signer against a stand-in that speaks KMS's protocol, and real

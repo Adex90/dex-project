@@ -9,7 +9,7 @@ it here in the same pull request as what depends on it.
 | 1 | Who gets what a rebalance harvests | 70 % the LPs, 10 % the Treasury, 20 % the searcher | `DarkPool.EXTRACTION_BPS`, `TREASURY_HARVEST_BPS`; the numbers in `ops/economics/README.md` | Done in the contracts |
 | 2 | Quote asset | DAI, if it passes the checklist. Not USDC, which can be frozen | `FAIRLAUNCH_SPEC.md` §4.3 | The checklist has to be run, live |
 | 3 | Orders per batch | 4 | `batch_swap`, N = 4 | Done: the ceremony and the deployment scripts take that circuit |
-| 4 | Notaries that sign a price | 2 out of 3 | `ZkDecoOracle.threshold`, `DeployMainnet`; `ORACLE.md` | Done in the contracts. The relayer, its vault and the price endpoint follow |
+| 4 | Notaries that sign a price | 2 out of 3 | `ZkDecoOracle.threshold`, `DeployMainnet`, `oracle/src/notaries.rs`; `ORACLE.md` | Done in the contracts and in the services. **Needs the names** of who runs the three |
 | 5 | BERRY for liquidity providers | 30 %, through a contract of its own that pays all of it from $1M of liquidity on, if that contract is in this audit. Otherwise everything goes to users | `LiquidityRewards.sol`, `DeployMainnet.REWARDS_TARGET`; `FAIRLAUNCH_SPEC.md` §3.1 | Written, to be audited with the rest |
 | 6 | Proof-of-innocence circuits | In this audit and in this ceremony | `POI_DESIGN.md`, `MAINNET_DECENTRALIZATION.md` §7 | To freeze with the rest |
 | 7 | `OptionsMarket` in the first version | Left out | `DeployMainnet` does not deploy it | Done |

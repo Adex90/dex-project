@@ -1,9 +1,10 @@
 //! End to end, every piece real but the exchanges and KMS: the three binaries and the relayer vault as separate
 //! processes, the dev Groth16 verifier, ZkDecoOracle and ZkPriceFeed deployed on anvil, and the relayer's pushes,
-//! signed by the relayer vault with the relayer's KMS key, landing on chain.
+//! signed by the relayer vault with the relayer's KMS key, landing on chain. Once with one notary, as on the testnet, and
+//! once with three of which two have to sign, as on mainnet.
 //!
 //! ```text
-//! stand-in exchanges ─► price-endpoint ─► notary (KMS) ─► relayer (proof) ─► relayer vault (KMS) ─► ZkPriceFeed
+//! stand-in exchanges ─► price-endpoint ─► notaries (KMS) ─► relayer (proof) ─► relayer vault (KMS) ─► ZkPriceFeed
 //! ```
 //!
 //! It needs anvil, the contracts' forge build (contracts/out) and the vault's binary, so it is ignored by default; CI
@@ -18,19 +19,23 @@ use std::net::TcpListener;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use alloy::consensus::Transaction as _;
 use alloy::network::TransactionBuilder;
-use alloy::primitives::{Address, U256};
+use alloy::primitives::{Address, B256, U256};
 use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::rpc::types::{Filter, TransactionRequest};
 use alloy::sol;
-use alloy::sol_types::{SolConstructor, SolEvent};
+use alloy::sol_types::{SolCall, SolConstructor, SolEvent};
 use common::{FakeExchanges, FakeKms, address_of, ethusd_commitment, provider_id, salt, test_key};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
 use zk_oracle::body::Price;
+use zk_oracle::chain::IZkPriceFeed;
+use zk_oracle::notary::{notary_digest, proof_len, recover};
 
 sol! {
     #[sol(rpc)]
@@ -187,7 +192,7 @@ async fn relayer_vault(rpc: &str, feed: Address, kms: &FakeKms, socket: &Path) -
     Process(child)
 }
 
-fn relayer(rpc: &str, feed: Address, notary: &str, salt_file: &Path, vault: &Path, cycles: u64) -> Command {
+fn relayer(rpc: &str, feed: Address, notaries: &[&str], salt_file: &Path, vault: &Path, cycles: u64) -> Command {
     let crate_dir = common::crate_dir();
     let mut command = service(env!("CARGO_BIN_EXE_relayer"));
     command.args([
@@ -198,7 +203,7 @@ fn relayer(rpc: &str, feed: Address, notary: &str, salt_file: &Path, vault: &Pat
         "--feed",
         &feed.to_string(),
         "--notary-url",
-        notary,
+        &notaries.join(","),
         "--salt-file",
         salt_file.to_str().unwrap(),
         "--vault-socket",
@@ -228,93 +233,164 @@ async fn next_line(lines: &mut Lines<BufReader<ChildStdout>>) -> Option<String> 
     tokio::time::timeout(Duration::from_secs(120), lines.next_line()).await.expect("the relayer went quiet").unwrap()
 }
 
+/// Everything up to the relayer, on a fresh anvil: the contracts, with one notary registered per key, and the services.
+struct Stack {
+    rpc: String,
+    provider: DynProvider,
+    kms: FakeKms,
+    exchanges: FakeExchanges,
+    feed: Address,
+    relayer: Address,
+    notaries: Vec<Notary>,
+    dir: PathBuf,
+    socket: PathBuf,
+    _running: Vec<Process>,
+}
+
+struct Notary {
+    process: Process,
+    url: String,
+    address: Address,
+}
+
+impl Drop for Stack {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Stack {
+    /// The exchanges start at 3,456.70, 3,456.78 and 3,456.90.
+    async fn start(notary_keys: &[&str], threshold: u64) -> Self {
+        let (anvil, rpc) = start_anvil().await;
+        let provider = ProviderBuilder::new().connect_http(rpc.parse().unwrap()).erased();
+        let deployer = provider.get_accounts().await.unwrap()[0];
+
+        // KMS: the notaries' keys and the relayer's gas key (the relayer vault's). Its address gets test ETH for gas.
+        let relayer_key = test_key("e2e: relayer");
+        let relayer = address_of(&relayer_key);
+        let keys: Vec<(&str, _)> = notary_keys.iter().map(|k| (*k, test_key(k))).collect();
+        let kms = FakeKms::start(&[&keys[..], &[("relayer-key", relayer_key)]].concat()).await;
+        let _: Value = provider
+            .raw_request("anvil_setBalance".into(), (relayer, U256::from(10u64).pow(U256::from(19))))
+            .await
+            .unwrap();
+
+        // The contracts: the dev verifier, ZkDecoOracle registering the notaries for the provider, and the feed.
+        let wad = |p: &str| Price::parse_quote(p).unwrap().wad();
+        let verifier =
+            deploy(&provider, deployer, bytecode("OracleGroth16Verifier.dev.sol", "OracleGroth16Verifier")).await;
+        let args = ZkDecoOracle::constructorCall {
+            verifier_: verifier,
+            verifierGas_: U256::from(600_000),
+            threshold_: U256::from(threshold),
+            providerIds: vec![provider_id()],
+            notaries: vec![keys.iter().map(|(_, key)| address_of(key)).collect()],
+        };
+        let oracle =
+            deploy(&provider, deployer, [bytecode("ZkDecoOracle.sol", "ZkDecoOracle"), args.abi_encode()].concat())
+                .await;
+        let args = ZkPriceFeed::constructorCall {
+            c: ZkPriceFeed::Config {
+                verifier: oracle,
+                providerId: provider_id(),
+                queryCommitment: ethusd_commitment(),
+                maxSubmissionDelay: 30,
+                minPrice: wad("100"),
+                maxPrice: wad("100000"),
+            },
+        };
+        let feed =
+            deploy(&provider, deployer, [bytecode("ZkPriceFeed.sol", "ZkPriceFeed"), args.abi_encode()].concat()).await;
+
+        // The services.
+        let exchanges = FakeExchanges::start().await;
+        exchanges.set_all(Some("3456.70"), Some("3456.78"), Some("3456.90"));
+        let sources = ["coinbase", "kraken", "bitstamp"].map(|e| format!("{e}={}", exchanges.base)).join(",");
+        let mut command = service(env!("CARGO_BIN_EXE_price-endpoint"));
+        command.args(["--listen", "127.0.0.1:0", "--sources", &sources, "--poll-ms", "200"]);
+        let (endpoint, endpoint_url) = listening(command).await;
+        let mut notaries = Vec::new();
+        for (id, key) in &keys {
+            let mut command = service(env!("CARGO_BIN_EXE_notary"));
+            command.args([
+                "--listen",
+                "127.0.0.1:0",
+                "--provider-url",
+                &format!("{endpoint_url}/v1/ETHUSD"),
+                "--provider-id",
+                &provider_id().to_string(),
+                "--kms-key-id",
+                id,
+                "--kms-endpoint",
+                &kms.url,
+                "--kms-region",
+                "us-east-1",
+                "--allow-http",
+            ]);
+            let (process, url) = listening(command).await;
+            notaries.push(Notary { process, url, address: address_of(key) });
+        }
+        let dir = std::env::temp_dir().join(format!("zk-oracle-e2e-{}-{}", std::process::id(), notary_keys.len()));
+        fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("vault").join("relayer.sock");
+        let vault = relayer_vault(&rpc, feed, &kms, &socket).await;
+        let running = vec![anvil, endpoint, vault];
+        Self { rpc, provider, kms, exchanges, feed, relayer, notaries, dir, socket, _running: running }
+    }
+
+    fn relayer(&self, notaries: &[&str], salt_file: &Path, cycles: u64) -> Command {
+        relayer(&self.rpc, self.feed, notaries, salt_file, &self.socket, cycles)
+    }
+
+    /// What a relayer says when it does not start.
+    async fn refuses(&self, notaries: &[&str], salt_file: &Path) -> String {
+        let output = self.relayer(notaries, salt_file, 1).stderr(Stdio::piped()).output().await.unwrap();
+        assert!(!output.status.success());
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    }
+
+    /// The feed's price and time, and its `PriceUpdated` events, each with the proof that brought it.
+    async fn on_chain(&self) -> ((u64, U256), Vec<(u64, U256, Address, Vec<u8>)>) {
+        let latest = ZkPriceFeed::new(self.feed, &self.provider).latestVerifiedPrice().call().await.unwrap();
+        let updated = ZkPriceFeed::PriceUpdated::SIGNATURE_HASH;
+        let filter = Filter::new().address(self.feed).event_signature(updated).from_block(0);
+        let mut events = Vec::new();
+        for log in self.provider.get_logs(&filter).await.unwrap() {
+            let event = log.log_decode::<ZkPriceFeed::PriceUpdated>().unwrap().inner.data;
+            let tx = self.provider.get_transaction_by_hash(log.transaction_hash.unwrap()).await.unwrap().unwrap();
+            let call = IZkPriceFeed::submitCall::abi_decode(tx.input()).unwrap();
+            events.push((event.observedAt, event.price, event.relayer, call.proof.to_vec()));
+        }
+        ((latest.updatedAt, latest.price1e18), events)
+    }
+}
+
+/// Who signed the body that a proof is about.
+fn signers(proof: &[u8]) -> Vec<Address> {
+    let digest = notary_digest(provider_id(), B256::from_slice(&proof[256..288]));
+    proof[288..].chunks(65).map(|signature| recover(signature, digest).unwrap()).collect()
+}
+
+fn wad(price: &str) -> U256 {
+    Price::parse_quote(price).unwrap().wad()
+}
+
 #[tokio::test]
 #[ignore = "needs anvil and the contracts' forge build: CI runs it with --ignored"]
 async fn the_pipeline_keeps_the_feed_fresh_on_chain() {
-    let wad = |p: &str| Price::parse_quote(p).unwrap().wad();
-    let (_anvil, rpc) = start_anvil().await;
-    let provider = ProviderBuilder::new().connect_http(rpc.parse().unwrap()).erased();
-    let deployer = provider.get_accounts().await.unwrap()[0];
-
-    // KMS: the notary's key and the relayer's gas key (the relayer vault's). Its address gets test ETH for gas.
-    let notary_key = test_key("e2e: notary");
-    let relayer_key = test_key("e2e: relayer");
-    let kms = FakeKms::start(&[("notary-key", notary_key.clone()), ("relayer-key", relayer_key.clone())]).await;
-    let relayer_address = address_of(&relayer_key);
-    let _: Value = provider
-        .raw_request("anvil_setBalance".into(), (relayer_address, U256::from(10u64).pow(U256::from(19))))
-        .await
-        .unwrap();
-
-    // The contracts: the dev verifier, ZkDecoOracle registering the notary for the provider, and the feed.
-    let verifier =
-        deploy(&provider, deployer, bytecode("OracleGroth16Verifier.dev.sol", "OracleGroth16Verifier")).await;
-    let args = ZkDecoOracle::constructorCall {
-        verifier_: verifier,
-        verifierGas_: U256::from(600_000),
-        threshold_: U256::from(1),
-        providerIds: vec![provider_id()],
-        notaries: vec![vec![address_of(&notary_key)]],
-    };
-    let oracle =
-        deploy(&provider, deployer, [bytecode("ZkDecoOracle.sol", "ZkDecoOracle"), args.abi_encode()].concat()).await;
-    let args = ZkPriceFeed::constructorCall {
-        c: ZkPriceFeed::Config {
-            verifier: oracle,
-            providerId: provider_id(),
-            queryCommitment: ethusd_commitment(),
-            maxSubmissionDelay: 30,
-            minPrice: wad("100"),
-            maxPrice: wad("100000"),
-        },
-    };
-    let feed =
-        deploy(&provider, deployer, [bytecode("ZkPriceFeed.sol", "ZkPriceFeed"), args.abi_encode()].concat()).await;
-    let feed_contract = ZkPriceFeed::new(feed, &provider);
-    let before = feed_contract.latestVerifiedPrice().call().await.unwrap();
-    assert_eq!((before.price1e18, before.updatedAt), (U256::ZERO, 0));
-
-    // The services.
-    let exchanges = FakeExchanges::start().await;
-    exchanges.set_all(Some("3456.70"), Some("3456.78"), Some("3456.90"));
-    let sources = ["coinbase", "kraken", "bitstamp"].map(|e| format!("{e}={}", exchanges.base)).join(",");
-    let mut command = service(env!("CARGO_BIN_EXE_price-endpoint"));
-    command.args(["--listen", "127.0.0.1:0", "--sources", &sources, "--poll-ms", "200"]);
-    let (_endpoint, endpoint_url) = listening(command).await;
-
-    let mut command = service(env!("CARGO_BIN_EXE_notary"));
-    command.args([
-        "--listen",
-        "127.0.0.1:0",
-        "--provider-url",
-        &format!("{endpoint_url}/v1/ETHUSD"),
-        "--provider-id",
-        &provider_id().to_string(),
-        "--kms-key-id",
-        "notary-key",
-        "--kms-endpoint",
-        &kms.url,
-        "--kms-region",
-        "us-east-1",
-        "--allow-http",
-    ]);
-    let (_notary, notary_url) = listening(command).await;
-
-    let dir = std::env::temp_dir().join(format!("zk-oracle-e2e-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let socket = dir.join("vault").join("relayer.sock");
-    let _vault = relayer_vault(&rpc, feed, &kms, &socket).await;
+    let s = Stack::start(&["notary-key"], 1).await;
+    assert_eq!(s.on_chain().await, ((0, U256::ZERO), vec![]));
+    let notary = s.notaries[0].url.as_str();
 
     // A relayer with the wrong salt never starts: its instrument is not the feed's.
-    let wrong = salt_file(&dir, "wrong-salt", salt() + U256::from(1));
-    let output = relayer(&rpc, feed, &notary_url, &wrong, &socket, 1).stderr(Stdio::piped()).output().await.unwrap();
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("wrong salt"), "{stderr}");
+    let wrong = salt_file(&s.dir, "wrong-salt", salt() + U256::from(1));
+    let why = s.refuses(&[notary], &wrong).await;
+    assert!(why.contains("wrong salt"), "{why}");
 
     // The relayer: four cycles, 3 s apart. After its first push the market moves to 3500, and the feed follows.
-    let right = salt_file(&dir, "salt", salt());
-    let mut child = relayer(&rpc, feed, &notary_url, &right, &socket, 4).spawn().unwrap();
+    let right = salt_file(&s.dir, "salt", salt());
+    let mut child = s.relayer(&[notary], &right, 4).spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut relayer_process = Process(child);
     let mut pushes = Vec::new();
@@ -323,44 +399,108 @@ async fn the_pipeline_keeps_the_feed_fresh_on_chain() {
         if let Some(push) = pushed(&line) {
             if pushes.is_empty() {
                 assert_eq!(push.1, wad("3456.78"), "the median of the three exchanges");
-                exchanges.set_all(Some("3500.00"), Some("3500.00"), Some("3500.00"));
+                s.exchanges.set_all(Some("3500.00"), Some("3500.00"), Some("3500.00"));
             }
             pushes.push(push);
         }
     }
     let status = tokio::time::timeout(Duration::from_secs(30), relayer_process.0.wait()).await.unwrap().unwrap();
     assert!(status.success(), "the relayer exited with {status}");
-    fs::remove_dir_all(&dir).unwrap();
 
     assert!(pushes.len() >= 3, "at least three of four cycles push a new observation: {pushes:?}");
     assert!(pushes.windows(2).all(|w| w[1].0 > w[0].0), "each push is newer: {pushes:?}");
-    let (last_at, last_price) = *pushes.last().unwrap();
-    assert_eq!(last_price, wad("3500"), "the feed follows the market");
+    assert_eq!(pushes.last().unwrap().1, wad("3500"), "the feed follows the market");
 
     // On chain: the feed holds the last push, and every push is a PriceUpdated from the relayer's KMS address (the
-    // relayer vault's).
-    let latest = feed_contract.latestVerifiedPrice().call().await.unwrap();
-    assert_eq!((latest.price1e18, latest.updatedAt), (last_price, last_at));
-    let block = provider.get_block_number().await.unwrap();
-    let logs = provider
-        .get_logs(&Filter::new().address(feed).event_signature(ZkPriceFeed::PriceUpdated::SIGNATURE_HASH).from_block(0))
-        .await
-        .unwrap();
-    let events: Vec<(u64, U256, Address)> = logs
-        .iter()
-        .map(|log| {
-            let event = log.log_decode::<ZkPriceFeed::PriceUpdated>().unwrap().inner.data;
-            (event.observedAt, event.price, event.relayer)
-        })
-        .collect();
-    let expected: Vec<(u64, U256, Address)> = pushes.iter().map(|&(at, price)| (at, price, relayer_address)).collect();
-    assert_eq!(events, expected);
-    println!("{} pushes on chain by {relayer_address}, up to block {block}", events.len());
+    // relayer vault's), with the notary's signature.
+    let (latest, events) = s.on_chain().await;
+    assert_eq!(latest, *pushes.last().unwrap());
+    assert_eq!(events.len(), pushes.len());
+    for ((at, price, relayer, proof), push) in events.iter().zip(&pushes) {
+        assert_eq!(((*at, *price), *relayer), (*push, s.relayer));
+        assert_eq!(signers(proof), [s.notaries[0].address]);
+    }
+    println!("{} pushes on chain by {}", events.len(), s.relayer);
 
     // The notary signed one digest per attestation, and KMS never saw the relayer's key sign anything else than
     // the pushes: the vault signed once per transaction, and nothing for the refused relayer.
-    let signed = kms.signed();
+    let signed = s.kms.signed();
     let by_relayer = signed.iter().filter(|(key, _)| key == "relayer-key").count();
     assert_eq!(by_relayer, pushes.len());
     assert!(signed.iter().any(|(key, _)| key == "notary-key"));
+}
+
+/// Mainnet's oracle. With one of the three notaries killed the prices go on, signed by the other two. With another one
+/// gone they stop: the feed keeps its last price until it is too old, whatever the market does.
+#[tokio::test]
+#[ignore = "needs anvil and the contracts' forge build: CI runs it with --ignored"]
+async fn one_notary_of_three_can_be_lost_and_two_cannot() {
+    let mut s = Stack::start(&["notary-1", "notary-2", "notary-3"], 2).await;
+    let urls: Vec<String> = s.notaries.iter().map(|n| n.url.clone()).collect();
+    let urls: Vec<&str> = urls.iter().map(String::as_str).collect();
+    let salt = salt_file(&s.dir, "salt", salt());
+    let why = s.refuses(&urls[..1], &salt).await;
+    assert!(why.contains("wants 2 notaries to sign each price, and the relayer was given 1"), "{why}");
+
+    let mut child = s.relayer(&urls, &salt, 6).stderr(Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let mut errors = BufReader::new(child.stderr.take().unwrap()).lines();
+    let hearing = tokio::spawn({
+        let said = Arc::clone(&said);
+        async move {
+            while let Some(line) = errors.next_line().await.unwrap() {
+                println!("relayer: {line}");
+                said.lock().unwrap().push(line);
+            }
+        }
+    });
+    let mut relayer_process = Process(child);
+    let mut pushes = Vec::new();
+    let mut failed = Vec::new();
+    while let Some(line) = next_line(&mut lines).await {
+        println!("relayer: {line}");
+        match pushed(&line) {
+            Some(push) => {
+                assert!(failed.is_empty(), "two notaries are gone, and there is a price: {line}");
+                pushes.push(push);
+            }
+            None => failed.push(line),
+        }
+        match pushes.len() {
+            1 => s.notaries[0].process.0.kill().await.unwrap(),
+            3 if failed.is_empty() => {
+                s.notaries[1].process.0.kill().await.unwrap();
+                s.exchanges.set_all(Some("9000.00"), Some("9000.00"), Some("9000.00"));
+            }
+            _ => {}
+        }
+    }
+    assert!(relayer_process.0.wait().await.unwrap().success());
+    hearing.await.unwrap();
+    assert_eq!((pushes.len(), failed.len()), (3, 3), "{pushes:?} {failed:?}");
+    for line in &failed {
+        assert!(line.starts_with("FAILED 1 of the 2 signatures needed: "), "{line}");
+        assert!(line.contains(urls[0]) && line.contains(urls[1]), "{line}");
+    }
+    // It said so when each one went, once.
+    for url in &urls[..2] {
+        let warning = format!("WARNING: notary {url}: ");
+        assert_eq!(said.lock().unwrap().iter().filter(|line| line.starts_with(&warning)).count(), 1, "{said:?}");
+    }
+
+    let (latest, events) = s.on_chain().await;
+    assert_eq!(latest, pushes[2]);
+    assert_eq!(latest.1, wad("3456.78"), "9,000 never got in");
+    assert_eq!(events.len(), 3);
+    let mut left = [s.notaries[1].address, s.notaries[2].address];
+    left.sort();
+    for (event, proof) in events.iter().map(|e| &e.3).enumerate() {
+        assert_eq!(proof.len(), proof_len(2));
+        let signers = signers(proof);
+        assert!(signers[0] < signers[1]);
+        if event > 0 {
+            assert_eq!(signers, left, "the two that are left");
+        }
+    }
 }

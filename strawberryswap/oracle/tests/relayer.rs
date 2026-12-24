@@ -4,70 +4,50 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, U256};
 use axum::http::StatusCode;
-use common::{FakeKms, MockChain, Provider, address_of, ethusd_commitment, provider_id, salt, test_key};
+use common::{FakeKms, MockChain, Provider, RunningNotary, ethusd_commitment, provider_id, salt, test_key};
 use zk_oracle::body::{CanonicalBody, Price};
 use zk_oracle::chain::{ChainError, FeeCaps, RpcFeed};
 use zk_oracle::commit::body_commitment;
 use zk_oracle::kms;
-use zk_oracle::notary::{PROOF_LEN, notary_digest, recover};
-use zk_oracle::notary_service::{self, Notary, NotaryConfig};
+use zk_oracle::notaries::Notaries;
+use zk_oracle::notary::{notary_digest, proof_len, recover};
 use zk_oracle::prover::{Prover, ProverError};
 use zk_oracle::relayer::{self, Outcome, RelayerConfig};
 use zk_oracle::unix_now;
 
 struct Pipeline {
     provider: Provider,
-    _kms: FakeKms,
     notary: Address,
+    notaries: Notaries,
     config: RelayerConfig,
-    http: reqwest::Client,
     prover: Prover,
 }
 
+fn notaries(urls: &[&str]) -> Notaries {
+    Notaries::new(urls, Duration::from_secs(5), reqwest::Client::new()).unwrap()
+}
+
+/// One notary, as on the testnet (tests/notaries.rs has three).
 async fn pipeline(label: &str) -> Pipeline {
-    let key = test_key(label);
-    let kms = FakeKms::start(&[("notary-key", key.clone())]).await;
     let provider = Provider::start().await;
-    let signer = kms::signer(&kms.config("notary-key"), None).await.unwrap();
-    let notary = Notary::new(
-        NotaryConfig {
-            provider_url: provider.url(),
-            provider_id: provider_id(),
-            symbol: *b"ETHUSD",
-            max_age_secs: 60,
-            max_ahead_secs: 2,
-            request_timeout: Duration::from_secs(2),
-            allow_http: true,
-        },
-        signer,
-    )
-    .unwrap();
-    let notary_url = format!("http://{}", common::serve(notary_service::router(Arc::new(notary))).await);
+    let notary = RunningNotary::start(label, &provider).await;
     Pipeline {
         provider,
-        _kms: kms,
-        notary: address_of(&key),
-        config: RelayerConfig {
-            notary_url,
-            symbol: *b"ETHUSD",
-            salt: salt(),
-            notary_timeout: Duration::from_secs(5),
-            interval: Duration::from_millis(1_500),
-        },
-        http: reqwest::Client::new(),
+        notary: notary.address,
+        notaries: notaries(&[&notary.url]),
+        config: RelayerConfig { symbol: *b"ETHUSD", salt: salt(), interval: Duration::from_millis(1_500) },
         prover: common::prover(),
     }
 }
 
 impl Pipeline {
     async fn cycle(&self, chain: &MockChain) -> Outcome {
-        relayer::cycle(&self.config, &chain.setup, chain, &self.http, &self.prover).await
+        relayer::cycle(&self.config, &chain.setup, chain, &self.notaries, &self.prover).await
     }
 }
 
@@ -82,11 +62,13 @@ async fn a_cycle_proves_and_pushes_exactly_what_the_feed_checks() {
     let served = CanonicalBody::new("ETHUSD", Price::parse_quote("3456.78").unwrap(), ts).unwrap();
     p.provider.serve(served.text());
     let chain = MockChain::new(p.notary);
-    assert_eq!(relayer::check_setup(&p.config, &chain, &p.http).await.unwrap(), chain.setup);
+    assert_eq!(relayer::check_setup(&p.config, &chain, &p.notaries).await.unwrap(), chain.setup);
 
     let outcome = p.cycle(&chain).await;
-    let Outcome::Pushed { observed_at, price, pushed, .. } = outcome else { panic!("{outcome}") };
+    assert!(outcome.to_string().ends_with(&format!(" notaries={}", p.notary)), "{outcome}");
+    let Outcome::Pushed { observed_at, price, notaries, pushed, .. } = outcome else { panic!("{outcome}") };
     assert_eq!((observed_at, price), (ts, wad("3456.78")));
+    assert_eq!(notaries, [p.notary]);
     assert_eq!(pushed.gas_used, 259_974);
 
     let submitted = chain.submitted();
@@ -97,7 +79,7 @@ async fn a_cycle_proves_and_pushes_exactly_what_the_feed_checks() {
     assert_eq!(attestation.price, wad("3456.78"));
     assert_eq!(attestation.observedAt, ts);
     // ZkDecoOracle's wire format: snark ‖ bodyCommitment ‖ r ‖ s ‖ v, signed by the registered notary.
-    assert_eq!(proof.len(), PROOF_LEN);
+    assert_eq!(proof.len(), proof_len(1));
     let commitment = body_commitment(&served.padded());
     assert_eq!(&proof[256..288], commitment.as_slice());
     assert_eq!(recover(&proof[288..], notary_digest(provider_id(), commitment)).unwrap(), p.notary);
@@ -111,35 +93,56 @@ async fn a_cycle_proves_and_pushes_exactly_what_the_feed_checks() {
     assert_eq!(chain.submitted().len(), 1);
 }
 
+/// On mainnet: what the feed gets carries the signatures of two different notaries over the body that was proven.
+#[tokio::test]
+async fn a_cycle_with_two_notaries_carries_both_signatures() {
+    let p = pipeline("relayer test: two notaries, the first").await;
+    p.provider.live("3456.78");
+    let second = RunningNotary::start("relayer test: two notaries, the second", &p.provider).await;
+    let first = p.notaries.urls()[0].clone();
+    // The third one is lost, and it is the first to be asked.
+    let three = notaries(&["http://127.0.0.1:9", &first, &second.url]);
+    let mut chain = MockChain::new(p.notary);
+    chain.setup.notaries = vec![Address::repeat_byte(1), p.notary, second.address];
+    chain.setup.threshold = U256::from(2);
+    assert_eq!(relayer::check_setup(&p.config, &chain, &three).await.unwrap(), chain.setup);
+
+    let outcome = relayer::cycle(&p.config, &chain.setup, &chain, &three, &p.prover).await;
+    let Outcome::Pushed { notaries, .. } = outcome else { panic!("{outcome}") };
+    let mut both = [p.notary, second.address];
+    both.sort();
+    assert_eq!(notaries, both);
+    let (attestation, proof) = &chain.submitted()[0];
+    assert_eq!(attestation.price, wad("3456.78"));
+    assert_eq!(proof.len(), proof_len(2));
+    let digest = notary_digest(provider_id(), alloy::primitives::B256::from_slice(&proof[256..288]));
+    assert_eq!([&proof[288..353], &proof[353..]].map(|s| recover(s, digest).unwrap()), both);
+}
+
 #[tokio::test]
 async fn the_setup_check_catches_a_wrong_salt_feed_or_notary() {
     let p = pipeline("relayer test: setup").await;
     let mut wrong_salt = p.config.clone();
     wrong_salt.salt = salt() + U256::from(1);
-    let error = relayer::check_setup(&wrong_salt, &MockChain::new(p.notary), &p.http).await.unwrap_err();
+    let error = relayer::check_setup(&wrong_salt, &MockChain::new(p.notary), &p.notaries).await.unwrap_err();
     assert!(error.contains("wrong salt"), "{error}");
 
-    let error = relayer::check_setup(&p.config, &MockChain::new(Address::repeat_byte(7)), &p.http).await.unwrap_err();
+    let another = MockChain::new(Address::repeat_byte(7));
+    let error = relayer::check_setup(&p.config, &another, &p.notaries).await.unwrap_err();
     assert!(error.contains("registered"), "{error}");
 
-    let mut nobody = MockChain::new(p.notary);
-    nobody.setup.notaries.clear();
-    let error = relayer::check_setup(&p.config, &nobody, &p.http).await.unwrap_err();
-    assert!(error.contains("no notary registered"), "{error}");
-
-    // An oracle that takes 2 out of 3: one signature is not enough, and it says so before the first price.
+    // An oracle that takes 2 out of 3: one notary is not enough, and it says so before the first price.
     let mut two_of_three = MockChain::new(p.notary);
     two_of_three.setup.notaries = vec![Address::repeat_byte(1), p.notary, Address::repeat_byte(2)];
     two_of_three.setup.threshold = U256::from(2);
-    let error = relayer::check_setup(&p.config, &two_of_three, &p.http).await.unwrap_err();
+    let error = relayer::check_setup(&p.config, &two_of_three, &p.notaries).await.unwrap_err();
     assert!(error.contains("wants 2 notaries"), "{error}");
     // One of several, when one is enough.
     two_of_three.setup.threshold = U256::from(1);
-    relayer::check_setup(&p.config, &two_of_three, &p.http).await.unwrap();
+    relayer::check_setup(&p.config, &two_of_three, &p.notaries).await.unwrap();
 
-    let mut nowhere = p.config.clone();
-    nowhere.notary_url = "http://127.0.0.1:9".into();
-    let error = relayer::check_setup(&nowhere, &MockChain::new(p.notary), &p.http).await.unwrap_err();
+    let nowhere = notaries(&["http://127.0.0.1:9"]);
+    let error = relayer::check_setup(&p.config, &MockChain::new(p.notary), &nowhere).await.unwrap_err();
     assert!(error.contains("notary info"), "{error}");
 }
 
@@ -188,7 +191,7 @@ async fn the_loop_pushes_on_its_heartbeat_and_stops_on_shutdown() {
     p.provider.live("3456.78");
     let chain = MockChain::new(p.notary);
     let stats =
-        relayer::run(&p.config, &chain.setup, &chain, &p.http, &p.prover, Some(2), std::future::pending()).await;
+        relayer::run(&p.config, &chain.setup, &chain, &p.notaries, &p.prover, Some(2), std::future::pending()).await;
     assert_eq!((stats.cycles, stats.pushed), (2, 2), "{stats:?}");
     let submitted = chain.submitted();
     assert!(submitted[1].0.observedAt > submitted[0].0.observedAt);
@@ -198,7 +201,7 @@ async fn the_loop_pushes_on_its_heartbeat_and_stops_on_shutdown() {
         &p.config,
         &chain.setup,
         &chain,
-        &p.http,
+        &p.notaries,
         &p.prover,
         None,
         tokio::time::sleep(Duration::from_millis(100)),

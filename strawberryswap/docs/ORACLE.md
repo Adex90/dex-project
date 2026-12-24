@@ -61,6 +61,8 @@ Bitstamp ┘   GET /v1/ETHUSD           POST /v1/attest    Groth16 proof (snarkj
 * **Fail closed.** With fewer than two agreeing quotes, `GET /v1/ETHUSD` answers 503: no price, so the notary attests
   nothing, the feed ages out, and DarkPool stops trading on it. A stale feed stops the pool; a wrong price would be
   traded against.
+* **One body a second.** The first request in a second makes the body, and everybody else who asks in that second gets the
+  same one. On mainnet two notaries have to sign the very same body, and each fetches it by itself.
 * **The body.** Otherwise it serves the circuit's canonical object, stamped with its clock:
   `{"symbol":"ETHUSD","price":3456.78,"ts":1767225600}`. Digits are canonical: no leading or trailing zeros, at
   most 10 decimals. It sends `Cache-Control: no-store`, and TLS is terminated in front of it.
@@ -86,9 +88,11 @@ notary is asked.
 
 Every 15 s, one cycle:
 
-1. **Attest.** It asks the notary for an attestation.
-2. **Check.** It checks the attestation as the contract will: the provider, the canonical body, the commitment, and
-   a low-s signature by the notary registered on chain.
+1. **Attest.** It asks all the notaries at once, and goes on with the first ones that signed the same body: as many as the
+   oracle's `threshold`. It waits for nobody else. If that is more than one, it asks just after a second begins; and if the
+   second changed between them all the same, it asks again, up to three times.
+2. **Check.** It checks each attestation as the contract will: the provider, the canonical body, the commitment, and
+   a low-s signature by a notary registered on chain.
 3. **Skip what is not new.** If the feed already holds this observation or a newer one, the cycle ends here.
 4. **Prove.** `circuits/scripts/prove-zkdeco.mjs` proves the statement in a child process, in about a second.
    * The witness holds the query salt. It goes to the child on stdin only, never to disk or the command line.
@@ -110,10 +114,12 @@ Every 15 s, one cycle:
 **At start**, the relayer checks three things and refuses to run on any mismatch:
 
 * the salt and symbol commit to the feed's `queryCommitment`;
-* the notary answering is the one `ZkDecoOracle` registered for the feed's provider;
+* the notaries that answer are ones `ZkDecoOracle` registered for the feed's provider, none of them twice, and enough for
+  its `threshold`;
 * the RPC's chain id is the one given.
 
-Each cycle prints one line: `PUSHED`, `NOTHING_NEW`, `REFUSED` or `FAILED`.
+Each cycle prints one line: `PUSHED` (and whose signatures it carried), `NOTHING_NEW`, `REFUSED` or `FAILED`. When a notary
+stops answering, the relayer says so, once, and again when it is back.
 
 ### Keys and custody (testnet)
 
@@ -159,7 +165,8 @@ relayer --rpc-url <Arbitrum Sepolia RPC> --chain-id 421614 --feed 0x<ZkPriceFeed
         --vault-socket /run/strawberryswap-vault/relayer.sock
 ```
 
-Each binary documents its flags with `--help` and prints the trusted-bootstrap disclosure when it starts.
+On mainnet, `--notary-url` takes all three, separated by commas. Each binary documents its flags with `--help` and prints
+the trusted-bootstrap disclosure when it starts.
 
 ## The rules `submit` enforces
 
@@ -184,12 +191,12 @@ the testnet pool needs an **18-decimal USD stablecoin**. Circle's test USDC has 
 data really is. Before the first push it returns `(0, 0)`, which DarkPool treats as stale. Keeping the feed fresh is
 the relayers' job. On testnet, a relayer pushes every ~15 s, and anyone can run another.
 
-**Cost.** A push costs the relayer **260,661 gas** with one notary (270,654 with two): the first push, into a cold storage
-slot, as measured in CI by `test_gasOfAPush`. Most of that is the Groth16 pairing check. As whole transactions (base cost
-and calldata included), the pipeline's end-to-end test measures about 285,000 gas for the first push and 268,000 for each
-one after it (the calldata cost moves by a few dozen gas with each proof's bytes). Proving takes 0.8 to 1 s in CI, and a
-full cycle under 2 s. At one push every 15 s, that is about 1.5 B gas a day: affordable on an L2 such as Arbitrum, and not
-on Ethereum mainnet.
+**Cost.** A push costs the relayer **260,661 gas** with one notary: the first push, into a cold storage slot, as measured in
+CI by `test_gasOfAPush`. Most of that is the Groth16 pairing check. As whole transactions (base cost and calldata included),
+the pipeline's end-to-end test measures about 285,000 gas for the first push and 268,000 for each one after it, and some
+7,000 more with two notaries (the calldata cost moves by a few dozen gas with each proof's bytes). Proving takes 0.8 to 1 s
+in CI, and a full cycle under 2 s. At one push every 15 s, that is about 1.5 B gas a day: affordable on an L2 such as
+Arbitrum, and not on Ethereum mainnet.
 
 ## Trust model
 
@@ -210,19 +217,19 @@ the pool to it and keep the difference at true prices. That is why the price sou
 ### Before mainnet
 
 * **Independent providers.** Each has its own pinned response template. The feed takes a median across k of n.
-* **Three notaries in different hands**, and the services' side of it (below). In-circuit TLS verification would remove
+* **Three notaries in different hands** (below). In-circuit TLS verification would remove
   them one day. `IZKDecoOracle`'s public inputs are designed so that this swap needs no contract change.
 * **A multi-party trusted-setup ceremony** for every circuit (audit item C-0).
 * **An external audit.**
 
 ### Two notaries out of three
 
-*Decided on 23 December 2026. The contracts have it; the services do not yet.*
+*Decided on 23 December 2026, and done in the contracts and in the services.*
 
 `ZkDecoOracle` keeps a set of notaries per provider and one `threshold`, both fixed when it is deployed. A proof carries
 exactly that many signatures, by different notaries, over the same `(providerId, bodyCommitment)`. `DeployMainnet` accepts
 three notaries and a threshold of two, and nothing else. `DeployTestnet` registers its one notary with a threshold of one,
-which is the format of 353 bytes that all services use today.
+which is a proof of 353 bytes.
 
 | | One notary | Two that must both sign | **Two out of three** |
 |---|---|---|---|
@@ -232,18 +239,23 @@ which is the format of 353 bytes that all services use today.
 
 * **They sign the same body, not two prices that are close.** With a tolerance, whoever stole a key could shade the price by
   that much every time. This way there is none.
-* **It costs little:** one more signature to check, about 10,000 gas on a push of some 260,000, and still one proof.
+* **It costs little:** one more signature to check, about 7,000 gas on a push of some 270,000, and still one proof.
 * **It cannot be repaired.** Nobody can replace a notary. When one key is lost, plan a new oracle, feed and pool, before a
   second one is.
 
-**What the services need before mainnet:**
+**How two of them get the same body**, when each fetches it by itself:
 
-1. **The endpoint** keeps its answer for the whole second. Today the price in it can change between two requests of the same
-   second. Then, even if the second changes while the three notaries fetch, two of them got the same body.
-2. **The relayer** asks the three at once and takes two signatures over the same body, ordered by address. Today it asks
-   one, and it refuses to start on an oracle that wants more.
-3. **The relayer's vault** accepts proofs of 353 bytes only (`vaults/threshold-signer`). It has to accept 418.
-4. The notary itself does not change: it signs what it always signed.
+1. **The endpoint** has one body a second.
+2. **The relayer** asks the three at once, just after a second begins, and takes the first two signatures over the same
+   body, ordered by address. On the testnet the same program works with one.
+3. **Its vault** signs a push whose proof carries one signature (353 bytes) or two (418).
+4. **The notary** did not change: it signs what it always signed.
+
+**When one stops answering**, prices go on with the other two, and `WARNING: notary <URL>` in the relayer's log is the only
+sign. Whoever runs a relayer has to watch for it: with one more gone, the prices end.
+
+**What is missing is who runs the three.** Each needs its own machine, its own key and its own account. Whoever reaches two
+of them can sign any price.
 
 ## Testnet configuration (decided)
 
@@ -275,11 +287,12 @@ The pipeline's suites (`oracle/`, CI job "Oracle pipeline"):
 | unit (`src/`) | **The circuit's grammar.** The canonical body matches the fixture generator. Poseidon commitments match circomlibjs on the ETHUSD and XAUUSD fixtures. The notary digest matches the contract's. **Aggregation.** The median, outlier and quorum rule. **The command line.** Flags, and the salt file's mode. |
 | `tests/kms.rs` | **AWS KMS, through the production code path.** A stand-in speaks KMS's wire protocol and signs with a test key, so alloy's `AwsSigner` runs as in production. Signatures come out low s even when KMS answers high s. Transactions are signed for the configured chain only. |
 | `src/vault.rs` (unit) | **The relayer's vault signer.** The relayer signs through the vault as an alloy `TxSigner`: only a relayer vault is accepted, one whose chain, feed or caps would refuse every push is named at start, and a signature that does not recover to the vault is rejected. |
-| `tests/endpoint.rs` | **The endpoint over stand-in exchanges.** The median, two of three, an outlier dropped. It fails closed with one source, a split, or malformed tickers, and recovers. |
+| `tests/endpoint.rs` | **The endpoint over stand-in exchanges.** The median, two of three, an outlier dropped. It fails closed with one source, a split, or malformed tickers, and recovers. However fast the market moves, a second has one body. |
 | `tests/notary.rs` | **The notary over KMS.** It signs only a fresh canonical body of its instrument. It refuses stale or future stamps, another symbol, padding, a non-canonical price, reordered keys, oversize bodies, errors and redirects, and KMS sees none of these. It signs at most once a second under load, and it needs https. |
-| `tests/relayer.rs` | **The relayer with the real notary and the real prover.** The pushed attestation and 353-byte proof are exactly what the feed checks. It refuses an unregistered notary, a wrong salt, and a feed preflight refusal, all without a transaction. It waits for a lagging chain clock. It runs on its heartbeat and stops on shutdown. Its errors never show the RPC URL's key. The prover rejects other public signals, a bad witness and a missed deadline. |
+| `tests/notaries.rs` | **Three notaries, of which two have to sign,** each the real service with its own key. One of them is lost, hangs, or is somebody else's and signs a false price: the price is still the endpoint's, nobody waits for it, and a lost one is named. With two lost there is none. A stranger, one notary behind two URLs and another instrument do not count. |
+| `tests/relayer.rs` | **The relayer with the real notary and the real prover.** The pushed attestation and the proof are exactly what the feed checks, with one notary (353 bytes) and with two (418). It refuses an unregistered notary, a wrong salt, and a feed preflight refusal, all without a transaction. It waits for a lagging chain clock. It runs on its heartbeat and stops on shutdown. Its errors never show the RPC URL's key. The prover rejects other public signals, a bad witness and a missed deadline. |
 | `tests/zk_artifacts.rs` | **The committed verification key is the deployed verifier's.** All 26 constants. |
-| `tests/e2e_anvil.rs` | **End to end, in CI.** The three binaries and the relayer vault run as processes against stand-in exchanges and KMS. The dev verifier, `ZkDecoOracle` and `ZkPriceFeed` are deployed on anvil. Four cycles push proven prices, signed by the relayer vault, and when the market moves to 3,500 the feed follows. Every `PriceUpdated` comes from the relayer's KMS address, and KMS signs exactly one digest per push. A relayer with the wrong salt refuses to start. |
+| `tests/e2e_anvil.rs` | **End to end, in CI.** The three binaries and the relayer vault run as processes against stand-in exchanges and KMS. The dev verifier, `ZkDecoOracle` and `ZkPriceFeed` are deployed on anvil. Four cycles push proven prices, signed by the relayer vault, and when the market moves to 3,500 the feed follows. Every `PriceUpdated` comes from the relayer's KMS address, and KMS signs exactly one digest per push. A relayer with the wrong salt refuses to start. Then the same with three notaries, of which two have to sign, as on mainnet: one is killed, and the pushes go on with the signatures of the other two; another one is killed, and a market at 9,000 never gets in. |
 | `cargo audit`, in CI (`ops/ci/cargo-audit.sh`) | **The dependencies.** Cargo.lock has no known vulnerability, unsound crate or yanked version beyond the documented exception in `oracle/.cargo/audit.toml`. The production build has no local private-key signer. |
 
 ## Not done yet

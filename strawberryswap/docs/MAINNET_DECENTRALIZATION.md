@@ -252,5 +252,5 @@ harvest, 70 % to the LPs; the quote asset, DAI if it passes its checklist; four 
 | 3 | The refund from the browser (§4.5) before launch | Yes. It is what makes "nobody can stop you leaving" true |
 | 4 | Orders and withdrawals through a relay before launch | **Decided: yes.** Without that, whoever pays the gas ties them to their owner |
 | 5 | Who runs the second and third relay | Two operators from outside, named before launch |
-| 6 | One notary or several | **Decided: two out of three, and done in the contracts** (`docs/ORACLE.md`) |
+| 6 | One notary or several | **Decided: two out of three, and done in the contracts and the services** (`docs/ORACLE.md`). Who runs the three is still open |
 | 7 | Whether to launch without `OptionsMarket` | **Decided: yes** |
