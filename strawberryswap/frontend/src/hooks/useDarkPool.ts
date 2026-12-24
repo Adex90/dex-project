@@ -35,7 +35,8 @@ export interface PoolState {
   k: bigint;
   extractable: bigint | undefined; // undefined when the zk oracle is stale (view reverts)
   rules: BatchRules | undefined; // undefined on a pool from before batch v2: this build can withdraw from it, not order
-  extractionBps: bigint;
+  extractionBps: bigint; // of what a rebalance takes out of the pool, what the searcher pays back ...
+  treasuryHarvestBps: bigint; // ... and the part of it that goes to the Treasury; the rest stays with the LPs
   oracle: OracleReading | undefined; // undefined when it could not be read
 }
 
@@ -98,7 +99,7 @@ async function loadPool(pool: Address): Promise<PoolState> {
     loadOracle(pool).catch(() => undefined),
     poolBerry(pool).catch(() => undefined),
   ]);
-  const [token0, token1, reserve0, reserve1, virtual0, virtual1, spot, k, rules, extractionBps] = await Promise.all([
+  const [token0, token1, reserve0, reserve1, virtual0, virtual1, spot, k, rules, extractionBps, treasuryHarvestBps] = await Promise.all([
     publicClient.readContract({ ...c, functionName: "token0" }),
     publicClient.readContract({ ...c, functionName: "token1" }),
     publicClient.readContract({ ...c, functionName: "reserve0" }),
@@ -109,10 +110,11 @@ async function loadPool(pool: Address): Promise<PoolState> {
     publicClient.readContract({ ...c, functionName: "invariantK" }),
     poolRules(pool),
     publicClient.readContract({ ...c, functionName: "EXTRACTION_BPS" }),
+    publicClient.readContract({ ...c, functionName: "TREASURY_HARVEST_BPS" }),
   ]);
   const [symbol0, symbol1] = await Promise.all([symbolOf(token0), symbolOf(token1)]);
   const [extractable, oracle, berry] = await optional;
-  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, rules, extractionBps, oracle };
+  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, rules, extractionBps, treasuryHarvestBps, oracle };
 }
 
 /**

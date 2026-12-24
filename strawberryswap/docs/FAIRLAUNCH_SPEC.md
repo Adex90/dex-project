@@ -2,7 +2,8 @@
 
 Three decisions that have to be taken before the first mainnet deployment, because none of them can be changed after it.
 
-**Status: specification.** The contracts exist and are tested. The scripts that would build the mainnet list from chain data do
+**Status: specification. The rules, the split and the quote asset were decided on 23 December 2026** (§5,
+`docs/DECISIONS.md`). The contracts exist and are tested. The scripts that would build the mainnet list from chain data do
 not exist yet, and no list has been generated. Market numbers are from December 2026, marked **[live]**: verify them live
 before mainnet.
 
@@ -31,15 +32,15 @@ Two consequences shape everything below:
 
 1. **Only the past counts.** The snapshot block is older than the first public word about the rules. Nobody can do anything
    about it any more.
-2. **Score what was really spent, in proportion.** Whoever split their activity over a hundred wallets spent the same money and
-   gets the same total. Anything counted *per wallet* (days active, transactions, a minimum per person) pays whoever has
+2. **Score what was really spent, in proportion.** Whoever split their activity over a hundred wallets spent the same money
+   and gets the same total. Anything counted *per wallet* (days active, transactions, a minimum per person) pays whoever has
    more wallets, so it may only be used to leave wallets out.
 3. **Testnet activity counts zero.** It costs nothing, so it says nothing.
 4. **Rules and data, never judgement.** Two people who run the scripts get the same root. Nobody is added by hand.
 
 ### 2.2 Rules
 
-Every number is a proposal, to be fixed before the snapshot is announced.
+Fixed on 23 December 2026, every number included. Nobody outside hears of them before they are published.
 
 | Step | Rule |
 |---|---|
@@ -57,8 +58,8 @@ merging could change a result.
 
 ### 2.3 Reproducible
 
-* **Input:** the logs and receipts that the rules need, extracted from any archive node, published with their SHA-256 and the
-  query that produced them. Router, exchange and bridge lists: files in this repository.
+* **Input:** the logs and receipts that the rules need, extracted from any archive node, published with their SHA-256 and
+  the query that produced them. Router, exchange and bridge lists: files in this repository.
 * **Code:** in `ops/fairlaunch/`, integers only, no network access in the scoring step. Output: `allocations.mainnet.json`,
   then `npm run fairlaunch -- --network mainnet`.
 * **Acceptance tests**, before it runs on real data:
@@ -91,8 +92,8 @@ Gini coefficient; what each filter left out; every entry that is a contract, wit
 * **It ties addresses to a history**, one that was already public. A claim is public too. The recipient can then deposit the
   BERRY into the pool and keep it as a private note.
 * **A list of users of privacy tools would be a gift to whoever wants one.** It is not among the criteria for that reason.
-* **Drawing up the list is an act of whoever draws it up**, unlike running a pool that nobody controls. Sanctioned addresses,
-  securities law and tax are questions for a lawyer before T − 45 (§5).
+* **Drawing up the list is an act of whoever draws it up**, unlike running a pool that nobody controls. Sanctioned
+  addresses, securities law and tax are questions for a lawyer before T − 45 (§5).
 
 ## 3. What BERRY is for
 
@@ -101,25 +102,25 @@ notes. Batches trade `token0` and `token1` only. It gives no vote, pays no fee a
 
 | Option | What it would take | Judgement |
 |---|---|---|
-| **A. Genesis incentive for LPs** | A contract, immutable, that provides liquidity for its depositors and pays them BERRY by time and amount over 12 months. It has to be its own contract because the pool's shares cannot be transferred. Its address is an entry of the list | **First choice.** The one use that answers a problem the pool has: as built and at today's volatility, rebalances take about 9.6 % a year from its LPs (`ops/economics/README.md`). Needs writing and auditing *before* the list closes |
+| **A. Genesis incentive for LPs** | A contract, immutable, that provides liquidity for its depositors and pays them BERRY by time and amount over 12 months. It has to be its own contract because the pool's shares cannot be transferred. Its address is an entry of the list | **First choice.** The one use that answers a problem the pool has: rebalances take some 2.9 % a year from its LPs at today's volatility (`ops/economics/README.md`), and at the start there will not be enough fees to make up for it. Needs writing and auditing *before* the list closes |
 | **B. Bond for relayers** | A relay would sign a promise with each withdrawal it accepts ("on the chain before time T"), and a contract would burn the bond of whoever breaks it: the signature, and a note still unspent after T, prove it. Today's relay signs nothing | **Second version**, with relayed withdrawals. It cannot cover orders: a batch may rightly leave one out, for lack of a second order or because of its price. Nor can it see a leaked order. And a bond is worth what BERRY is worth, which at the start is nothing certain: ask for part of it in ETH |
 | **C. Collateral in `OptionsMarket`** | Nothing in the contract: it takes any plain ERC-20, so covered calls on BERRY can be written today. The site's form only offers the pool's pair | **Yes, for the cost of a form.** Always 100 % collateralised, so BERRY's price endangers nobody. Somebody has to want to buy the calls |
 | **D. Collateral for loans** ("Lombard") | A lending module, which this folder does not have, liquidations, and a price feed for BERRY that is hard to manipulate | **No, for now.** A new and thin token is the worst collateral there is. One bad debt would be the end of it |
 | **E. A share of fees or of the Treasury** | A staking contract and a change to the Treasury | **Not without a lawyer.** It is what most looks like a security |
 | **F. A discount on the fee** | A proof of ownership inside the batch circuit, which has 132 rows left | **Not possible** with batches of four |
 
-**Proposal:** A at launch and C with it; B specified for the second version; D, E and F no. If A cannot be audited in time,
-launch with the whole list for users and say so, rather than promise a use.
+**Decided:** A at launch, if its contract is written in time for this audit. If not, launch with the whole list for users
+and say so, rather than promise a use. B is for the second version; D, E and F no. C waits for `OptionsMarket`, which is not
+in the first version.
 
-**Split of the 21,000,000** (to decide):
+**Split of the 21,000,000:**
 
 | | Users, by §2 | Genesis incentive (A) | Team |
 |---|---:|---:|---:|
 | With A | 14,700,000 (70 %) | 6,300,000 (30 %) | 0 |
 | Without A | 21,000,000 | – | 0 |
 
-What rounding leaves out, and what nobody claims, burns. If the founder is to have a share, it goes in the list, with a
-name, like any other entry.
+What rounding leaves out, and what nobody claims, burns. The team has no entry.
 
 ## 4. The quote asset
 
@@ -127,15 +128,15 @@ name, like any other entry.
 
 ### 4.1 Two things the code asks for
 
-* **18 decimals.** `DarkPool`'s constructor refuses anything else. USDC and USDT have 6: they would need a wrapper or another
-  version of the pool.
+* **18 decimals.** `DarkPool`'s constructor refuses anything else. USDC and USDT have 6: they would need a wrapper or
+  another version of the pool.
 * **A price in the quote asset, not in dollars.** `ZkPriceFeed` holds one number and assumes that it is WETH in `token1`.
   Today's sources only know ETH-USD (`oracle/src/sources.rs`), so the feed takes for granted that `token1` is worth one
   dollar. **Nothing checks that.** `minPrice` and `maxPrice` are limits against typing errors, not against a depeg.
 
 What happens without that check is not theoretical. LUSD is at $1.03 today **[live]**. WETH is then worth 1,472 LUSD while a
-feed in dollars says 1,515. Whoever notices sells WETH until the pool is at 1,472, and from there hardly anybody can trade: a
-seller of WETH gets 2.8 % less than the feed says, more than the bound of a normal order allows, and a buyer is refused
+feed in dollars says 1,515. Whoever notices sells WETH until the pool is at 1,472, and from there hardly anybody can trade:
+a seller of WETH gets 2.8 % less than the feed says, more than the bound of a normal order allows, and a buyer is refused
 because the pool would be selling below its oracle (`ValueLeak`). Orders end in refunds until the two agree again.
 
 **What has to be built, all of it outside the contracts:**
@@ -163,7 +164,8 @@ note in USDC*, of all users at once. A wrapper does not help: its address can be
 A pool that promises that nobody can stop it cannot be quoted in an asset that somebody can stop.
 
 **The chain itself.** Since August 2026 Arbitrum's software can filter transactions by address, those forced from Ethereum
-included. It is [switched off on Arbitrum One](https://developer.arbitrum.io/launch-arbitrum-chain/chain-config/sequencer/compliance-filtering),
+included. It is
+[switched off on Arbitrum One](https://developer.arbitrum.io/launch-arbitrum-chain/chain-config/sequencer/compliance-filtering),
 and switching it on takes effect after 7 days. Whatever the quote asset, watch that.
 
 ### 4.3 Checklist
@@ -181,18 +183,20 @@ An asset is accepted only if every answer is yes. Verify each one live, on the d
 - [ ] Its backing is known, with the part of it that somebody could freeze.
 - [ ] §4.1 is built and tested, with a drill: the quote asset leaves the band and the pool stops.
 
-**Proposal:** WETH/DAI if it passes. WETH/LUSD if the project's own liquidity providers bring LUSD from Ethereum, where there
-is some $26–40M of it **[live]**, and accept being the whole market. Not USDC. A pool is immutable but not unique: another
-one with another quote asset can follow.
+**Decided:** WETH/DAI, if it passes. The way out if it does not: WETH/LUSD, if the project's own liquidity providers bring
+LUSD from Ethereum, where there is some $26–40M of it **[live]**, and accept being the whole market. Not USDC. A pool is
+immutable but not unique: another one with another quote asset can follow.
 
-## 5. To decide
+## 5. Decisions
 
-| # | Decision | Proposal |
+All but the fifth were taken on 23 December 2026.
+
+| # | Decision | Chosen |
 |---|---|---|
 | 1 | The rules and numbers of §2.2, before anyone outside hears of them | As written |
-| 2 | Genesis incentive (A) at launch, or the whole list for users | A, if it is written and audited by T − 45 |
+| 2 | Genesis incentive (A) at launch, or the whole list for users | A, if its contract is in this audit; otherwise the whole list |
 | 3 | The split of the supply, and whether the team has an entry | §3; no entry |
 | 4 | Quote asset | DAI if it passes §4.3 |
-| 5 | How far from a dollar the quote asset may go before the feed stops | 2 % |
-| 6 | Who runs the second, independent build of the list | Someone outside the project, named in advance |
-| 7 | Lawyer: sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45 |
+| 5 | How far from a dollar the quote asset may go before the feed stops | *Open.* Proposal: 2 % |
+| 6 | Who runs the second, independent build of the list | Someone outside the project, named in advance. **The name is missing** |
+| 7 | Lawyer: sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |

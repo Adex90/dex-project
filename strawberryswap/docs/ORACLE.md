@@ -24,12 +24,13 @@ price endpoint ──TLS──► notary (signs the body's commitment)
 relayer: Groth16 proof of circuits/zkdeco_oracle ──submit──► ZkPriceFeed ──latestVerifiedPrice──► DarkPool
                                                                 │
                                                      ZkDecoOracle.verifyAttestation
-                                                     (proof + registered notary)
+                                                     (proof + registered notaries)
 ```
 
 1. **The endpoint** serves the circuit's canonical object, `{"symbol":"ETHUSD","price":3456.789012,"ts":1767225600}`,
    which must fit in 96 bytes.
-2. **The notary** signs `(providerId, bodyCommitment)` for that response.
+2. **The notary** signs `(providerId, bodyCommitment)` for that response. The testnet has one. On mainnet there are three,
+   and two of them have to sign the same response ([below](#two-notaries-out-of-three)).
 3. **The relayer** proves that the committed body contains the hidden instrument, the price and the timestamp. Proving
    takes about a second for 7,164 constraints. The relayer then calls `submit`. Relaying is permissionless: the relayer
    pays the gas and is trusted for nothing.
@@ -172,7 +173,7 @@ Cheap checks come first and the proof last. A refused push changes nothing.
 | The observation must not be in the future. DarkPool would treat a future stamp as stale and stop until the chain caught up. | `FromTheFuture` |
 | The observation must be at most `maxSubmissionDelay` old when pushed (at most 60 s; 30 s on testnet). A relayer cannot hold attestations back and pick the price it prefers. | `TooOld` |
 | `minPrice <= price <= maxPrice <= 1e24` (DarkPool's `MAX_PRICE`). This is a sanity range against unit or parsing errors, not a substitute for honesty. | `PriceOutOfBounds` |
-| The attestation must verify in `ZkDecoOracle`: the Groth16 proof, plus the registered notary's signature. The call is a STATICCALL and cannot re-enter. | `InvalidAttestation` |
+| The attestation must verify in `ZkDecoOracle`: the Groth16 proof, plus the signatures of as many different registered notaries as its `threshold`. The call is a STATICCALL and cannot re-enter. | `InvalidAttestation` |
 
 **Units.** The circuit attests the price of one whole token0 in token1, scaled by 1e18. DarkPool prices raw units, but
 it only accepts 18-decimal tokens (`BadDecimals`), so the attested value *is* the pool's price. For the same reason,
@@ -183,20 +184,21 @@ the testnet pool needs an **18-decimal USD stablecoin**. Circle's test USDC has 
 data really is. Before the first push it returns `(0, 0)`, which DarkPool treats as stale. Keeping the feed fresh is
 the relayers' job. On testnet, a relayer pushes every ~15 s, and anyone can run another.
 
-**Cost.** A push costs the relayer **259,974 gas**: the first push, into a cold storage slot, as measured in CI by
-`test_gasOfAPush`. Most of that is the Groth16 pairing check. As whole transactions (base cost and calldata included),
-the pipeline's end-to-end test measures about 285,000 gas for the first push and 268,000 for each one after it (the
-calldata cost moves by a few dozen gas with each proof's bytes). Proving takes 0.8 to 1 s in CI, and a full cycle under
-2 s. At one push every 15 s, that is about 1.5 B gas a day:
-affordable on an L2 such as Arbitrum, and not on Ethereum mainnet.
+**Cost.** A push costs the relayer **260,661 gas** with one notary (270,654 with two): the first push, into a cold storage
+slot, as measured in CI by `test_gasOfAPush`. Most of that is the Groth16 pairing check. As whole transactions (base cost
+and calldata included), the pipeline's end-to-end test measures about 285,000 gas for the first push and 268,000 for each
+one after it (the calldata cost moves by a few dozen gas with each proof's bytes). Proving takes 0.8 to 1 s in CI, and a
+full cycle under 2 s. At one push every 15 s, that is about 1.5 B gas a day: affordable on an L2 such as Arbitrum, and not
+on Ethereum mainnet.
 
 ## Trust model
 
 A price is as honest as:
 
 1. **The data provider.** On testnet, our endpoint.
-2. **The provider's notary**, registered immutably in `ZkDecoOracle`. A compromised notary key can attest any price
-   within the feed's bounds for its provider. Until in-circuit TLS verification exists, the notary is the trust anchor.
+2. **The provider's notaries**, registered immutably in `ZkDecoOracle`. Until in-circuit TLS verification exists, they are
+   the trust anchor. On the testnet there is one, and its key alone can attest any price within the feed's bounds. On
+   mainnet it takes two of three.
 3. **The circuit and its trusted setup.** Today these are DEV keys from a single party.
 4. **The chain's clock.** Freshness is measured against `block.timestamp`. On Arbitrum the sequencer sets it, and the
    protocol only keeps it within hours of L1 time. So the feed's windows, and DarkPool's own 60 s rule, assume an honest
@@ -208,10 +210,40 @@ the pool to it and keep the difference at true prices. That is why the price sou
 ### Before mainnet
 
 * **Independent providers.** Each has its own pinned response template. The feed takes a median across k of n.
-* **A decentralized notary.** A threshold (TSS) notary key, and in-circuit TLS verification eventually, which removes
-  the notary. `IZKDecoOracle`'s public inputs are designed so that this swap needs no contract change.
+* **Three notaries in different hands**, and the services' side of it (below). In-circuit TLS verification would remove
+  them one day. `IZKDecoOracle`'s public inputs are designed so that this swap needs no contract change.
 * **A multi-party trusted-setup ceremony** for every circuit (audit item C-0).
 * **An external audit.**
+
+### Two notaries out of three
+
+*Decided on 23 December 2026. The contracts have it; the services do not yet.*
+
+`ZkDecoOracle` keeps a set of notaries per provider and one `threshold`, both fixed when it is deployed. A proof carries
+exactly that many signatures, by different notaries, over the same `(providerId, bodyCommitment)`. `DeployMainnet` accepts
+three notaries and a threshold of two, and nothing else. `DeployTestnet` registers its one notary with a threshold of one,
+which is the format of 353 bytes that all services use today.
+
+| | One notary | Two that must both sign | **Two out of three** |
+|---|---|---|---|
+| A stolen key | Can attest any price | Can do nothing | Can do nothing |
+| A lost key | No price ever again | No price ever again | Nothing happens |
+| Two stolen, or two lost | – | Any price, or none | Any price, or none |
+
+* **They sign the same body, not two prices that are close.** With a tolerance, whoever stole a key could shade the price by
+  that much every time. This way there is none.
+* **It costs little:** one more signature to check, about 10,000 gas on a push of some 260,000, and still one proof.
+* **It cannot be repaired.** Nobody can replace a notary. When one key is lost, plan a new oracle, feed and pool, before a
+  second one is.
+
+**What the services need before mainnet:**
+
+1. **The endpoint** keeps its answer for the whole second. Today the price in it can change between two requests of the same
+   second. Then, even if the second changes while the three notaries fetch, two of them got the same body.
+2. **The relayer** asks the three at once and takes two signatures over the same body, ordered by address. Today it asks
+   one, and it refuses to start on an oracle that wants more.
+3. **The relayer's vault** accepts proofs of 353 bytes only (`vaults/threshold-signer`). It has to accept 418.
+4. The notary itself does not change: it signs what it always signed.
 
 ## Testnet configuration (decided)
 

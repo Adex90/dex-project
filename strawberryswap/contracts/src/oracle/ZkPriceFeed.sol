@@ -7,8 +7,8 @@ import {IZKDecoOracle} from "../interfaces/IZKDecoOracle.sol";
 /// @title ZkPriceFeed
 /// @notice The DarkPool's price feed (`IZKOracle`): the newest zk-DECO-attested price of ONE instrument from ONE data
 ///         provider. Anyone holding a valid attestation may push it (`submit`): the feed trusts the proof, never the
-///         relayer. Proofs are checked by `ZkDecoOracle` (Groth16 proof of `circuits/zkdeco_oracle` + the provider's
-///         registered notary signature).
+///         relayer. Proofs are checked by `ZkDecoOracle` (Groth16 proof of `circuits/zkdeco_oracle` + the signatures of
+///         enough of the provider's registered notaries: 2 out of 3 on mainnet, its only one on the testnet).
 ///
 /// WHAT `submit` ENFORCES (cheap checks first, the proof last)
 ///   1. Provider and instrument: `a.providerId == providerId` and `a.queryCommitment == queryCommitment`. A valid
@@ -20,7 +20,7 @@ import {IZKDecoOracle} from "../interfaces/IZKDecoOracle.sol";
 ///      maxSubmissionDelay`, so a relayer cannot hold attestations back and pick the price it prefers from a long
 ///      window.
 ///   4. Bounds: `minPrice <= price <= maxPrice <= 1e24` (DarkPool's MAX_PRICE). A sanity range against unit and
-///      parsing errors, not a substitute for the notary's honesty.
+///      parsing errors, not a substitute for the notaries' honesty.
 ///   5. Proof: `verifier.verifyAttestation(a, proof)`, a STATICCALL that cannot re-enter or change state.
 ///
 /// UNITS. The circuit attests the decimal quote of one whole token0 in token1, scaled to 1e18 (ETHUSD 3456.789012 ->
@@ -32,12 +32,12 @@ import {IZKDecoOracle} from "../interfaces/IZKDecoOracle.sol";
 ///   consumer must treat as stale (DarkPool does: `StaleOracle`). Liveness is the relayers' job: the testnet relayer
 ///   pushes every ~15 s, and anyone may run another one.
 ///
-/// ⚠ TRUST MODEL (honest statement). A price is as honest as (a) the data provider, (b) the provider's notary
-///   registered in `ZkDecoOracle`, until in-circuit TLS verification removes it, and (c) the circuit and its trusted
+/// ⚠ TRUST MODEL (honest statement). A price is as honest as (a) the data provider, (b) the provider's notaries
+///   registered in `ZkDecoOracle`, until in-circuit TLS verification removes them, and (c) the circuit and its trusted
 ///   setup; and it is as fresh as (d) the chain's clock, which on Arbitrum the sequencer sets.
 ///   TESTNET IS A TRUSTED BOOTSTRAP: Rothbard Tecnologías Financieras operates both the price endpoint and the notary,
 ///   and the verifier uses single-party DEV keys, so testnet prices are only as trustworthy as the operator. Mainnet
-///   requires independent providers, a decentralized notary (or in-circuit TLS), a multi-party setup ceremony and an
+///   requires independent providers, three notaries in different hands (or in-circuit TLS), a multi-party ceremony and an
 ///   external audit. See docs/ORACLE.md.
 contract ZkPriceFeed is IZKOracle {
     /// @notice DarkPool's MAX_PRICE: the largest price the pool accepts.
@@ -94,7 +94,7 @@ contract ZkPriceFeed is IZKOracle {
 
     /// @notice Pushes an attested price. Permissionless: the relayer pays the gas and is trusted for nothing.
     /// @param a     the attestation's public statement (provider, instrument commitment, price, observation time)
-    /// @param proof the `ZkDecoOracle` wire format: Groth16 proof ‖ bodyCommitment ‖ notary signature (353 bytes)
+    /// @param proof the `ZkDecoOracle` wire format: Groth16 proof ‖ bodyCommitment ‖ the notaries' signatures
     function submit(IZKDecoOracle.Attestation calldata a, bytes calldata proof) external {
         if (a.providerId != providerId) revert WrongProvider(a.providerId);
         if (a.queryCommitment != queryCommitment) revert WrongInstrument(a.queryCommitment);

@@ -83,8 +83,8 @@ paid = min(owed, maxPerBatch, what is left of maxPerDay, balance)
 | Refund-only batches | Not paid: they cost nothing to repeat |
 | A pool that is not priced in ETH | `registerPool(pool, gasToken)`: with no token, its relayers are never paid |
 
-Its income is the 20 % of fees plus the 80 % of rebalances it already received. Its admin is still one account on the
-testnet; mainnet needs a multisig or MPC.
+Its income is 20 % of the fees and 10 % of what rebalances harvest (80 % until 23 December 2026, when 70 % went to the
+LPs instead). Its admin is still one account on the testnet; mainnet needs a multisig or MPC.
 
 ## 6. Automator, vault and wallet
 

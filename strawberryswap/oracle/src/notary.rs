@@ -5,6 +5,8 @@
 //! proof  = Groth16 proof (256 bytes) ‖ bodyCommitment (32) ‖ r (32) ‖ s (32) ‖ v (1)          353 bytes
 //! ```
 //!
+//! That is the format for a threshold of one notary. With more, each one's 65 bytes follow, ordered by address.
+//!
 //! with DOMAIN = keccak256("StrawberrySwap.zkdeco.notary.v1"), s in the lower half of the curve order and v 27 or 28
 //! (the contract rejects anything else).
 
@@ -35,10 +37,8 @@ pub enum NotaryError {
     },
     /// The signature is malformed, malleable or not the expected notary's.
     Signature(&'static str),
-    Notary {
-        got: Address,
-        want: Address,
-    },
+    /// Signed by somebody who is not one of the provider's notaries.
+    Notary(Address),
 }
 
 impl fmt::Display for NotaryError {
@@ -48,7 +48,7 @@ impl fmt::Display for NotaryError {
             Self::Commitment => f.write_str("the body commitment is not the body's"),
             Self::Provider { got, want } => write!(f, "provider {got}, expected {want}"),
             Self::Signature(m) => write!(f, "notary signature: {m}"),
-            Self::Notary { got, want } => write!(f, "signed by {got}, expected the notary {want}"),
+            Self::Notary(got) => write!(f, "signed by {got}, who is not a registered notary of the provider"),
         }
     }
 }
@@ -111,8 +111,8 @@ pub struct NotarizedBody {
 
 impl NotarizedBody {
     /// The relayer's checks before proving anything: the right provider, a canonical body, its commitment, and the
-    /// expected notary's signature over both, in exactly the format the contract accepts.
-    pub fn verify(&self, provider_id: B256, notary: Address) -> Result<CanonicalBody, NotaryError> {
+    /// signature of one of the provider's notaries over both, in exactly the format the contract accepts.
+    pub fn verify(&self, provider_id: B256, notaries: &[Address]) -> Result<CanonicalBody, NotaryError> {
         if self.provider_id != provider_id {
             return Err(NotaryError::Provider { got: self.provider_id, want: provider_id });
         }
@@ -121,13 +121,13 @@ impl NotarizedBody {
             return Err(NotaryError::Commitment);
         }
         let signer = recover(&self.signature, notary_digest(provider_id, self.body_commitment))?;
-        if signer != notary {
-            return Err(NotaryError::Notary { got: signer, want: notary });
+        if !notaries.contains(&signer) {
+            return Err(NotaryError::Notary(signer));
         }
         Ok(body)
     }
 
-    /// The 353-byte `ZkDecoOracle` proof around a Groth16 proof of this body.
+    /// The 353-byte `ZkDecoOracle` proof around a Groth16 proof of this body, for an oracle that asks for one notary.
     pub fn proof(&self, snark: &[u8; SNARK_LEN]) -> Bytes {
         let mut out = Vec::with_capacity(PROOF_LEN);
         out.extend_from_slice(snark);
@@ -198,7 +198,7 @@ mod tests {
     fn a_notarized_body_verifies_and_carries_the_contracts_proof_format() {
         let notary = key("test notary");
         let n = notarize(&notary, BODY);
-        let body = n.verify(provider(), address(&notary)).unwrap();
+        let body = n.verify(provider(), &[address(&key("another")), address(&notary)]).unwrap();
         assert_eq!(body.price_wad(), Price::parse_quote("3456.789012").unwrap().wad());
         let proof = n.proof(&[7u8; SNARK_LEN]);
         assert_eq!(proof.len(), PROOF_LEN);
@@ -215,7 +215,7 @@ mod tests {
     fn verify_refuses_anything_the_contract_would() {
         let notary = key("test notary");
         let good = notarize(&notary, BODY);
-        let want = address(&notary);
+        let want = &[address(&notary)];
 
         let other = NotarizedBody { provider_id: B256::repeat_byte(1), ..good.clone() };
         assert!(matches!(other.verify(provider(), want), Err(NotaryError::Provider { .. })));
@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(body.verify(provider(), want), Err(NotaryError::Commitment));
 
         let foreign = notarize(&key("someone else"), BODY);
-        assert!(matches!(foreign.verify(provider(), want), Err(NotaryError::Notary { .. })));
+        assert!(matches!(foreign.verify(provider(), want), Err(NotaryError::Notary(_))));
 
         // The same signature with s mirrored to the upper half (still a valid ECDSA signature): the contract refuses it.
         let sig = Signature::from_raw(&good.signature).unwrap();

@@ -241,9 +241,9 @@ impl MockChain {
     }
 
     /// `SearcherExecutor.rebalance` then `DarkPool.flashRebalance`, as the C++ SimChain runs them: the executor must
-    /// hold the repayment and the Treasury allowance, the pool's three acceptance rules must hold, and the pool pulls
-    /// exactly the cut (80 % of the harvest at the oracle price), never the whole allowance. Nothing changes; Ok holds
-    /// the state after it.
+    /// hold the repayment and the allowance, the pool's three acceptance rules must hold, and the pool pulls exactly the
+    /// cut (80 % of the harvest at the oracle price), never the whole allowance: 70 % stays in its reserves and 10 %
+    /// goes to the Treasury. Nothing changes; Ok holds the state after it.
     fn evaluate(&self, r: &Rebalance) -> Result<Applied, String> {
         let amounts =
             [r.amount0_out, r.amount1_out, r.pay0, r.pay1, r.treasury_pay].map(wad_to_f64);
@@ -267,16 +267,16 @@ impl MockChain {
             return Err("I3a: the pool does not move toward the oracle".into());
         }
         if !rules.treasury_ok {
-            return Err("I3b: the Treasury allowance is below the cut".into());
+            return Err("I3b: the allowance is below the cut".into());
         }
         let mut pool = self.pool;
         pool.r0 += p0 - o0;
-        pool.r1 += p1 - o1;
+        pool.r1 += p1 - o1 + rules.lps;
         Ok(Applied {
             pool,
             token0: self.token0 + o0 - p0,
             token1: self.token1 + o1 - p1 - rules.cut,
-            cut: rules.cut,
+            to_treasury: rules.cut - rules.lps,
         })
     }
 
@@ -288,7 +288,7 @@ impl MockChain {
                 self.pool = applied.pool;
                 self.token0 = applied.token0;
                 self.token1 = applied.token1;
-                self.treasury += applied.cut;
+                self.treasury += applied.to_treasury;
                 TxStatus::Success
             }
             Err(reason) => TxStatus::Reverted(reason),
@@ -316,7 +316,7 @@ struct Applied {
     pool: PoolState,
     token0: f64,
     token1: f64,
-    cut: f64,
+    to_treasury: f64,
 }
 
 impl Chain for MockChain {
@@ -398,7 +398,7 @@ impl Chain for MockChain {
                 self.pool = applied.pool;
                 self.token0 = applied.token0;
                 self.token1 = applied.token1;
-                self.treasury += applied.cut;
+                self.treasury += applied.to_treasury;
                 TxStatus::Success
             }
             Err(reason) => {
@@ -477,9 +477,13 @@ mod tests {
         let r = fixtures::scenario_rebalance();
         assert_eq!(c.apply_rebalance(&r), TxStatus::Success);
         assert!(c.pool.spot() < 2000.0 && c.pool.spot() >= 1985.0 * (1.0 - 1e-6));
-        let harvest = c.treasury / 0.8;
-        assert!(c.treasury > 0.0 && wad_to_f64(r.treasury_pay).unwrap() >= c.treasury);
-        assert!(harvest > 0.0);
+        let harvest = c.treasury / 0.1;
+        assert!(harvest > 0.0 && wad_to_f64(r.treasury_pay).unwrap() >= 0.8 * harvest);
+        let kept = c.pool.r1 - (fixtures::SCENARIO_POOL.r1 - wad_to_f64(r.amount1_out).unwrap());
+        assert!(
+            (kept - 0.7 * harvest).abs() < 1e-6,
+            "the LPs' part stays in the reserves"
+        );
     }
 
     #[test]

@@ -27,8 +27,9 @@ interface IDarkPoolSearcher {
 ///   * The callback is accepted ONLY from the pool, ONLY while a `rebalance` this contract started is in
 ///     flight, and ONLY if the pool says this contract is the initiator: nobody can invoke it to drain funds.
 ///   * Repayment amounts come from the operator's calldata, but the POOL enforces the invariant and the oracle
-///     deviation rule, and PULLS its exact 80 % Treasury cut. `treasuryPay` is the allowance granted for that
-///     pull (reset to 0 afterwards): a cap, so a stale plan reverts instead of over-paying.
+///     deviation rule, and PULLS exactly 80 % of the harvest (70 % for its LPs, 10 % for the Treasury).
+///     `treasuryPay` is the allowance granted for that pull (reset to 0 afterwards): a cap, so a stale plan reverts
+///     instead of over-paying.
 ///   * `sweep` lets the operator pull inventory out; there is no other exit and no third-party access.
 contract SearcherExecutor is IFlashRebalancer, ReentrancyGuard {
     using SafeTransfer for IERC20Min;
@@ -57,7 +58,7 @@ contract SearcherExecutor is IFlashRebalancer, ReentrancyGuard {
     }
 
     /// @param pay0 token0 returned to the pool;  @param pay1 token1 returned to the pool;
-    /// @param treasuryPay token1 paid to the Treasury (must be >= 80 % of the harvest, else the pool reverts).
+    /// @param treasuryPay the most token1 that the pool may pull (must be >= 80 % of the harvest, else it reverts).
     function rebalance(uint256 amount0Out, uint256 amount1Out, uint256 pay0, uint256 pay1, uint256 treasuryPay)
         external
         nonReentrant

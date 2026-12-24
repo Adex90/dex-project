@@ -18,7 +18,7 @@ E = 10**18
 class TheContract(unittest.TestCase):
     def test_constants_are_the_pools(self):
         source = (ROOT / "contracts/src/dex/DarkPool.sol").read_text()
-        for name in ("FEE_BPS", "TREASURY_FEE_SHARE_BPS", "MIN_SWAPS", "EXTRACTION_BPS"):
+        for name in ("FEE_BPS", "TREASURY_FEE_SHARE_BPS", "MIN_SWAPS", "EXTRACTION_BPS", "TREASURY_HARVEST_BPS"):
             value = int(re.search(rf"constant {name} = ([\d_]+);", source)[1].replace("_", ""))
             self.assertEqual(getattr(m, name), value, name)
 
@@ -113,6 +113,14 @@ class Lps(unittest.TestCase):
             turnover = m.lp_break_even_turnover(0.62, 2, share)
             self.assertAlmostEqual(m.lp_result(turnover * 1_000_000, 1_000_000, 0.62, 2, share), 0)
         self.assertAlmostEqual(m.lvr_per_year(2, 0.62), 0.0961)
+
+    def test_the_split_and_its_numbers(self):
+        """70 % to the LPs, 10 % to the Treasury, 20 % to the searcher: the figures the README and the decision quote."""
+        self.assertAlmostEqual(m.HARVEST_TO_LPS, 0.7)
+        self.assertAlmostEqual(-m.lp_result(0, 1_000_000, 0.62, 2), 0.02883)
+        self.assertEqual(round(m.lp_break_even_turnover(0.62, 2) * 1_000_000), 197_466)
+        self.assertAlmostEqual(m.treasury_harvest_per_day(1_000_000, 0.62, 2), 26.33, places=2)
+        self.assertEqual(round(m.break_even_net(0.10, 1_000_000)), 500)
 
     def test_loss_versus_rebalancing_however_often(self):
         """Random walks: the harvests add up to σ²/8 of the depth a year, whether the pool is rebalanced hourly or daily."""

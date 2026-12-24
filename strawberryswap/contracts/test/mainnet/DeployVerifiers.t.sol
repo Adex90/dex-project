@@ -120,14 +120,14 @@ contract DeployVerifiersTest is Test {
     }
 
     function test_notWithoutWhatARealCeremonyHas() public {
-        _refused(good, _record(good, PUBLIC_PHASE1, 4, BEACON, "drand"), ": too few people contributed");
-        _refused(good, _record(good, PUBLIC_PHASE1, 5, "", "drand"), ": no beacon closed its ceremony");
-        _refused(good, _record(good, PUBLIC_PHASE1, 5, BEACON, ""), ": no beacon closed its ceremony");
+        _refused(good, _record(good, PUBLIC_PHASE1, 9, BEACON, "drand"), ": too few people contributed");
+        _refused(good, _record(good, PUBLIC_PHASE1, 10, "", "drand"), ": no beacon closed its ceremony");
+        _refused(good, _record(good, PUBLIC_PHASE1, 10, BEACON, ""), ": no beacon closed its ceremony");
     }
 
     function test_notARecordOfAnotherPhase1() public {
         bytes memory code = gate.codeOf(good);
-        string memory record = _record(good, vm.replace(PUBLIC_PHASE1, "6a62", "6a63"), 5, BEACON, "drand");
+        string memory record = _record(good, vm.replace(PUBLIC_PHASE1, "6a62", "6a63"), 10, BEACON, "drand");
         vm.expectRevert(bytes("the record is not of the public phase 1"));
         gate.check(good, code, record);
         record = vm.replace(_record(good), "strawberryswap.ceremony.v1", "something else");
@@ -167,7 +167,7 @@ contract DeployVerifiersTest is Test {
     }
 
     function _record(string memory source) internal pure returns (string memory) {
-        return _record(source, PUBLIC_PHASE1, 5, BEACON, "drand mainnet, round 5000000");
+        return _record(source, PUBLIC_PHASE1, 10, BEACON, "drand mainnet, round 5000000");
     }
 
     function _record(string memory source, string memory phase1, uint256 contributions, string memory beacon, string memory from)

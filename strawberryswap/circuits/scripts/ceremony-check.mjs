@@ -1,7 +1,7 @@
 // Checks a trusted setup from its public files, and rehearses one. Anyone can run it: docs/CEREMONY_C0_RUNBOOK.md.
 //   node scripts/ceremony-check.mjs phase1     <file.ptau>
-//   node scripts/ceremony-check.mjs transcript <circuit> <file.ptau> [at least this many contributors: 5]
-//   node scripts/ceremony-check.mjs record     <file.ptau> [contributors: 5]
+//   node scripts/ceremony-check.mjs transcript <circuit> <file.ptau> [at least this many contributors: 10]
+//   node scripts/ceremony-check.mjs record     <file.ptau> [contributors: 10]
 //   node scripts/ceremony-check.mjs release                 the keys that contracts, wallet, relay and oracle ship with
 //   node scripts/ceremony-check.mjs rehearse   [file.ptau] [circuit …: poi]
 // `record` checks the ceremony of every circuit that has a verifier on the chain, and that what ships came out of it. Only if

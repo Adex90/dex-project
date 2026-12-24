@@ -26,6 +26,7 @@ export const darkPoolAbi = parseAbi([
   "function TREASURY_FEE_SHARE_BPS() view returns (uint256)",
   "function MIN_SWAPS() view returns (uint256)",
   "function EXTRACTION_BPS() view returns (uint256)",
+  "function TREASURY_HARVEST_BPS() view returns (uint256)",
   "function oracle() view returns (address)",
   "function MAX_ORACLE_AGE() view returns (uint256)",
   "function MAX_PRICE() view returns (uint256)",
@@ -40,7 +41,7 @@ export const darkPoolAbi = parseAbi([
   "event NoteInserted(uint32 indexed leafIndex, bytes32 commitment, bytes encryptedNote)",
   "event BatchFee(uint256 feeOut0, uint256 feeOut1, uint256 treasury0, uint256 treasury1)",
   "event BatchSettled(uint256 in0, uint256 in1, uint256 out0, uint256 out1, uint32 firstLeaf)",
-  "event Rebalanced(address indexed searcher, uint256 harvest, uint256 treasuryPaid, uint256 priceBefore)",
+  "event Rebalanced(address indexed searcher, uint256 harvest, uint256 lpsPaid, uint256 treasuryPaid, uint256 priceBefore)",
 ]);
 
 /** contracts/src/interfaces/IZKOracle.sol: the price DarkPool checks every value-moving batch against. */

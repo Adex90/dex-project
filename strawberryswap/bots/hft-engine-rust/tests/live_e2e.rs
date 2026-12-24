@@ -75,7 +75,7 @@ sol! {
 
     #[sol(rpc)]
     contract ZkDecoOracle {
-        constructor(address verifier_, uint256 verifierGas_, bytes32[] providerIds, address[] notaries);
+        constructor(address verifier_, uint256 verifierGas_, uint256 threshold_, bytes32[] providerIds, address[][] notaries);
     }
 
     #[sol(rpc)]
@@ -110,7 +110,7 @@ sol! {
         );
         function addLiquidity(uint256 amount0, uint256 amount1, address to) external returns (uint256 minted);
         function spotPrice() external view returns (uint256);
-        event Rebalanced(address indexed searcher, uint256 harvest, uint256 treasuryPaid, uint256 priceBefore);
+        event Rebalanced(address indexed searcher, uint256 harvest, uint256 lpsPaid, uint256 treasuryPaid, uint256 priceBefore);
     }
 
     #[sol(rpc)]
@@ -414,8 +414,9 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     let args = ZkDecoOracle::constructorCall {
         verifier_: verifier,
         verifierGas_: U256::from(600_000u64),
+        threshold_: U256::from(1u64),
         providerIds: vec![PROVIDER_ID],
-        notaries: vec![notary],
+        notaries: vec![vec![notary]],
     };
     let zkdeco = deploy(
         &provider,
@@ -854,7 +855,13 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     for log in &rebalanced {
         let event = log.log_decode::<DarkPool::Rebalanced>().unwrap().inner.data;
         assert_eq!(event.searcher, executor);
-        assert!(event.treasuryPaid > U256::ZERO);
+        assert!(
+            event.treasuryPaid > U256::ZERO && event.treasuryPaid == event.harvest / U256::from(10)
+        );
+        assert_eq!(
+            event.lpsPaid + event.treasuryPaid,
+            event.harvest * U256::from(8) / U256::from(10)
+        );
     }
     let spot_after = darkpool.spotPrice().call().await.unwrap();
     let oracle = wad(3_500);

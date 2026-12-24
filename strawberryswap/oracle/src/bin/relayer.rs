@@ -183,12 +183,12 @@ async fn main() -> ExitCode {
     let balance = chain.balance().await.unwrap_or(U256::ZERO);
     eprintln!("{TRUSTED_BOOTSTRAP}");
     eprintln!(
-        "relayer {address} (signed by the relayer vault at {}, balance {balance} wei) on chain {}: feed {}, provider {}, notary {}, every {} ms",
+        "relayer {address} (signed by the relayer vault at {}, balance {balance} wei) on chain {}: feed {}, provider {}, notary {:?}, every {} ms",
         args.vault_socket.display(),
         args.chain_id,
         args.feed,
         setup.provider_id,
-        setup.notary,
+        setup.notaries,
         args.relayer.interval.as_millis()
     );
     if balance.is_zero() {

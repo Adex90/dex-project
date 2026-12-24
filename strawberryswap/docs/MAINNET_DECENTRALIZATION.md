@@ -176,10 +176,10 @@ with it, nobody's funds depend on anybody being online.
 * **The relay** runs on any Linux machine: one binary, its proving key, Tor. What ties it to AWS is where its gas key lives
   (KMS, behind the vault). For independence, the vault needs a second way to sign: an HSM or a cloud other than AWS. The
   relay already supports a remote signer (`signerUrl`).
-* **The notary's key** matters more: it vouches for prices, and it cannot be replaced, because `ZkDecoOracle` fixes it when
-  it is deployed. If it is lost, the pool can never trade again; if it is stolen, whoever has it can sign prices.
-  Withdrawals are safe either way. Two notaries in different hands, with prices accepted only when both agree, is the
-  minimum. It needs a change in `ZkDecoOracle`, so before the audit.
+* **The notaries' keys** matter more: they vouch for prices, and they cannot be replaced, because `ZkDecoOracle` fixes them
+  when it is deployed. With one key, losing it would end the pool's trading for good, and whoever stole it could sign
+  prices. So mainnet has three notaries in different hands, and a price needs two of them: one key can be lost or stolen
+  without consequence (`docs/ORACLE.md`). Withdrawals are safe either way.
 * **No service of the project can stop withdrawals.** That is true today and has to stay true.
 
 ## 6. The chain underneath
@@ -200,19 +200,24 @@ Lines of code without comments or blank lines, measured on this commit.
 
 | | Lines |
 |---|---:|
-| `DarkPool.sol` | 472 |
+| `DarkPool.sol` | 478 |
 | `NoteTree.sol` (notes, nullifiers, tree) | 132 |
 | `Treasury.sol` | 95 |
-| `ZkDecoOracle.sol`, `ZkPriceFeed.sol` | 119 |
+| `ZkDecoOracle.sol`, `ZkPriceFeed.sol` | 142 |
 | `FairLaunch.sol`, `Berrycoin.sol` | 115 |
 | `Groth16Adapters.sol`, `GenericGroth16Adapter.sol` | 77 |
 | `Math`, `SafeTransfer`, `ReentrancyGuard`, interfaces | 88 |
-| **Solidity** | **1,098** |
+| **Solidity** | **1,127** |
 | `batch_swap.circom` (N = 4) | 301 |
 | `joinsplit.circom` | 129 |
 | `zkdeco_oracle.circom` | 150 |
 | `merkle.circom` | 22 |
-| **Circom** | **602** |
+| `poi.circom`, `poi_path.circom` and what they share | 231 |
+| **Circom** | **833** |
+
+The proof-of-innocence circuits move no funds and the pool does not depend on them. They are here because they share the
+ceremony, and because a mistake in them would let somebody pass off a bad origin as a good one. If BERRY's incentive for LPs
+is written in time, its contract comes in too (`docs/DECISIONS.md`, 5).
 
 And three things that are not lines: `DeployMainnet.s.sol` with its parameters; the ceremony
 (`docs/CEREMONY_C0_RUNBOOK.md`), where the auditor runs the check; and that contracts and circuits agree on the order of the
@@ -232,20 +237,19 @@ found again. A mistake there loses notes for ever, whatever the contracts do. A 
 | The rest of the site | It shows and sends. What it can break is covered by the wallet's core and by the CID |
 | `SearcherExecutor`, `EngineLens` (90) | The searcher's own money |
 | The relay, the vault, the price services | They cannot take users' funds. They need a review of their own as services |
-| `poi`, `poi_path` (231) | Prototypes. The pool does not depend on them |
 | `TestToken`, `TestnetDisclosure`; the bank, fund and RWA modules in `contracts/src` | Not part of the pool, and not deployed |
 
-**Freeze before the audit, in this order:** the split of the rebalance harvest (`ops/economics/README.md`), the quote asset
-(`docs/FAIRLAUNCH_SPEC.md`), the number of orders per batch, the notaries. All four end up in contracts or circuits.
+**What had to be frozen before the audit was decided on 23 December 2026** (`docs/DECISIONS.md`): the split of the rebalance
+harvest, 70 % to the LPs; the quote asset, DAI if it passes its checklist; four orders per batch; two notaries out of three.
 
-## 8. To decide
+## 8. Decisions
 
-| # | Decision | Proposal |
+| # | Decision | Proposal, or what was chosen |
 |---|---|---|
 | 1 | Who holds the ENS name | A multisig of 3 out of 5, with at least two people from outside the project |
 | 2 | A name per version whose record cannot be changed | Yes |
 | 3 | The refund from the browser (§4.5) before launch | Yes. It is what makes "nobody can stop you leaving" true |
-| 4 | Orders and withdrawals through a relay before launch | Yes. Without that, whoever pays the gas ties them to their owner |
+| 4 | Orders and withdrawals through a relay before launch | **Decided: yes.** Without that, whoever pays the gas ties them to their owner |
 | 5 | Who runs the second and third relay | Two operators from outside, named before launch |
-| 6 | One notary or several | At least two. It changes a contract, so before the audit |
-| 7 | Whether to launch without `OptionsMarket` | Yes |
+| 6 | One notary or several | **Decided: two out of three, and done in the contracts** (`docs/ORACLE.md`) |
+| 7 | Whether to launch without `OptionsMarket` | **Decided: yes** |

@@ -28,8 +28,12 @@ import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 contract DeployMainnet is ClaimList, ChainScript {
     bytes32 internal constant POSEIDON_1_2 = 0x115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a;
 
+    /// @dev Every price needs two of the provider's three notaries (docs/ORACLE.md, "Trust model").
+    uint256 internal constant NOTARIES = 3;
+    uint256 internal constant NOTARY_THRESHOLD = 2;
+
     struct Config {
-        address deployer; address treasuryAdmin; address operator; address notary; address relayer; address automator;
+        address deployer; address treasuryAdmin; address operator; address[] notaries; address relayer; address automator;
         address token0; address token1; address token2; bytes32 fairLaunchRoot;
         address joinSplitGroth16; address batchGroth16; address oracleVerifier;
         uint256 batchSize; bytes32 providerId; bytes32 queryCommitment;
@@ -47,7 +51,7 @@ contract DeployMainnet is ClaimList, ChainScript {
         c.deployer = vm.envOr("DEPLOYER", msg.sender);
         c.treasuryAdmin = vm.envAddress("TREASURY_ADMIN");
         c.operator = vm.envAddress("OPERATOR_ADDRESS");
-        c.notary = vm.envAddress("NOTARY_ADDRESS");
+        c.notaries = vm.envAddress("NOTARY_ADDRESSES", ",");
         c.relayer = vm.envOr("RELAYER_ADDRESS", address(0));
         c.automator = vm.envOr("AUTOMATOR_ADDRESS", address(0));
         c.token0 = vm.envAddress("TOKEN0_ADDRESS");
@@ -89,10 +93,16 @@ contract DeployMainnet is ClaimList, ChainScript {
     }
 
     function _validate(Config memory c) internal view {
-        require(c.treasuryAdmin != address(0) && c.operator != address(0) && c.notary != address(0), "missing roles");
-        address[6] memory keys = [c.deployer, c.treasuryAdmin, c.operator, c.notary, c.relayer, c.automator];
-        for (uint256 i; i < 6; ++i) {
-            for (uint256 j = i + 1; j < 6; ++j) require(keys[j] == address(0) || keys[i] != keys[j], "duplicate role key");
+        require(c.treasuryAdmin != address(0) && c.operator != address(0), "missing roles");
+        require(c.notaries.length == NOTARIES, "NOTARY_ADDRESSES: three notaries");
+        address[] memory keys = new address[](5 + NOTARIES);
+        (keys[0], keys[1], keys[2], keys[3], keys[4]) = (c.deployer, c.treasuryAdmin, c.operator, c.relayer, c.automator);
+        for (uint256 i; i < NOTARIES; ++i) {
+            require(c.notaries[i] != address(0), "missing roles");
+            keys[5 + i] = c.notaries[i];
+        }
+        for (uint256 i; i < keys.length; ++i) {
+            for (uint256 j = i + 1; j < keys.length; ++j) require(keys[j] == address(0) || keys[i] != keys[j], "duplicate role key");
         }
         require(c.token0 < c.token1 && c.token0.code.length > 0 && c.token1.code.length > 0, "invalid tokens");
         require(IERC20Min(c.token0).decimals() == 18 && IERC20Min(c.token1).decimals() == 18, "18 decimals required");
@@ -133,8 +143,8 @@ contract DeployMainnet is ClaimList, ChainScript {
 
     function _deployCore(Config memory c, Deployed memory d) internal {
         bytes32[] memory provs = new bytes32[](1); provs[0] = c.providerId;
-        address[] memory nots = new address[](1); nots[0] = c.notary;
-        d.reg = address(new ZkDecoOracle(IGroth16Verifier5(c.oracleVerifier), 600_000, provs, nots));
+        address[][] memory nots = new address[][](1); nots[0] = c.notaries;
+        d.reg = address(new ZkDecoOracle(IGroth16Verifier5(c.oracleVerifier), 600_000, NOTARY_THRESHOLD, provs, nots));
         d.feed = address(new ZkPriceFeed(ZkPriceFeed.Config(IZKDecoOracle(d.reg), c.providerId, c.queryCommitment, c.feedMaxDelay, c.feedMinPrice, c.feedMaxPrice)));
         d.treasury = address(new Treasury(c.treasuryAdmin, c.gasPerBatch, c.gasPerDay));
         d.token2 = c.token2;
@@ -169,6 +179,8 @@ contract DeployMainnet is ClaimList, ChainScript {
         vm.serializeUint(r, "chainId", block.chainid);
         vm.serializeUint(r, "deployBlock", chainBlockNumber());
         vm.serializeBool(r, "devKeyVerifiers", false);
+        vm.serializeAddress(r, "notaries", c.notaries);
+        vm.serializeUint(r, "notaryThreshold", NOTARY_THRESHOLD);
         if (d.fairLaunch != address(0)) vm.serializeBytes32(r, "fairLaunchRoot", c.fairLaunchRoot);
         vm.writeJson(vm.serializeString(r, "contracts", cs), c.manifest);
     }

@@ -153,7 +153,12 @@ contract MockSearcher is IFlashRebalancer {
 
     constructor(IERC20Min a, IERC20Min b, address pool_, address treasury_) {
         (t0, t1, pool, treasury) = (a, b, pool_, treasury_);
-        b.approve(pool_, type(uint256).max); // [audit H-1]: the pool pulls the Treasury cut from the initiator
+        b.approve(pool_, type(uint256).max); // [audit H-1]: the pool pulls what is due from the initiator
+    }
+
+    /// The most the pool may pull: the searcher's own guard.
+    function allow(uint256 most) external {
+        t1.approve(pool, most);
     }
 
     function configure(uint256 p0, uint256 p1, uint256 pt) external {

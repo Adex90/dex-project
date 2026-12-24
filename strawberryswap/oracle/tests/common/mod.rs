@@ -354,7 +354,8 @@ impl MockChain {
             setup: FeedSetup {
                 provider_id: provider_id(),
                 query_commitment: ethusd_commitment(),
-                notary,
+                notaries: vec![notary],
+                threshold: U256::from(1),
                 max_submission_delay: 30,
             },
             latest: Mutex::new((U256::ZERO, 0)),
@@ -375,7 +376,7 @@ impl MockChain {
 
 impl FeedChain for MockChain {
     async fn setup(&self) -> Result<FeedSetup, ChainError> {
-        Ok(self.setup)
+        Ok(self.setup.clone())
     }
 
     async fn latest(&self) -> Result<(U256, u64), ChainError> {

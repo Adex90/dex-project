@@ -122,8 +122,20 @@ async fn the_setup_check_catches_a_wrong_salt_feed_or_notary() {
     let error = relayer::check_setup(&p.config, &MockChain::new(Address::repeat_byte(7)), &p.http).await.unwrap_err();
     assert!(error.contains("registered"), "{error}");
 
-    let error = relayer::check_setup(&p.config, &MockChain::new(Address::ZERO), &p.http).await.unwrap_err();
+    let mut nobody = MockChain::new(p.notary);
+    nobody.setup.notaries.clear();
+    let error = relayer::check_setup(&p.config, &nobody, &p.http).await.unwrap_err();
     assert!(error.contains("no notary registered"), "{error}");
+
+    // An oracle that takes 2 out of 3: one signature is not enough, and it says so before the first price.
+    let mut two_of_three = MockChain::new(p.notary);
+    two_of_three.setup.notaries = vec![Address::repeat_byte(1), p.notary, Address::repeat_byte(2)];
+    two_of_three.setup.threshold = U256::from(2);
+    let error = relayer::check_setup(&p.config, &two_of_three, &p.http).await.unwrap_err();
+    assert!(error.contains("wants 2 notaries"), "{error}");
+    // One of several, when one is enough.
+    two_of_three.setup.threshold = U256::from(1);
+    relayer::check_setup(&p.config, &two_of_three, &p.http).await.unwrap();
 
     let mut nowhere = p.config.clone();
     nowhere.notary_url = "http://127.0.0.1:9".into();

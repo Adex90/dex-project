@@ -173,7 +173,7 @@ and `std::max`, `std::min` and `std::clamp` with their exact NaN behaviour. It c
 * `chainRules`, DarkPool's acceptance rules:
   * I1: K does not decrease;
   * I3a: the pool moves toward the oracle;
-  * I3b: the Treasury allowance covers 80 % of the harvest.
+  * I3b: the allowance covers 80 % of the harvest, which the pool pulls for its LPs (70 %) and the Treasury (10 %).
 
 `scripts/gen_planner_golden.cpp` compiles the C++ header with `-ffp-contract=off`, so there is no FMA and every
 operation rounds once, as in Rust. It writes `src/planner_golden.rs`: 300 random cases and 11 edge cases, of which 172

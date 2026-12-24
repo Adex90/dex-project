@@ -125,9 +125,9 @@ The script deploys, in one broadcast:
   through its lower address.
 * The dev-key verifiers behind their adapters.
 * Poseidon, checked against `Poseidon(1, 2)`.
-* `ZkDecoOracle`, with the notary's address.
+* `ZkDecoOracle`, with the notary's address and a threshold of one (mainnet: two out of three).
 * `ZkPriceFeed`.
-* `Treasury`. It receives 20 % of the fee on net flow and 80 % of what rebalances harvest, and pays the gas of whoever
+* `Treasury`. It receives 20 % of the fee on net flow and 10 % of what rebalances harvest, and pays the gas of whoever
   settles a batch in tUSD, up to 2 tUSD a batch and 100 a day.
 * `Berrycoin`, whose constructor creates its `FairLaunch` with the claim list's root and mints the whole supply to it.
 * `DarkPool` at `INITIAL_PRICE`, with BERRY as its private-only asset.

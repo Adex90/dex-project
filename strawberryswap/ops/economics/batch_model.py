@@ -27,7 +27,8 @@ BPS = 10_000
 FEE_BPS = 5  # on the net flow only
 TREASURY_FEE_SHARE_BPS = 2_000  # the rest stays with the LPs
 MIN_SWAPS = 2
-EXTRACTION_BPS = 8_000  # the Treasury's part of what a flashRebalance harvests
+EXTRACTION_BPS = 8_000  # what the searcher pays back of what a flashRebalance harvests; the rest is its reward
+TREASURY_HARVEST_BPS = 1_000  # the Treasury's part of the harvest, out of that; the rest of it stays with the LPs
 BATCH_SIZE = 4
 
 # ------------------------------------------------------------------------------------------- measured on this code
@@ -123,7 +124,12 @@ def lvr_per_year(depth: float, sigma: float) -> float:
     return depth * sigma * sigma / 8
 
 
-def break_even_net(cost: float, depth: float | None = None, extraction: float = EXTRACTION_BPS / BPS) -> float:
+def treasury_harvest_per_day(tvl: float, sigma: float, leverage: float) -> float:
+    """What the Treasury gets a day, on average, if every gap is rebalanced."""
+    return TREASURY_HARVEST_BPS / BPS * lvr_per_year(leverage * tvl, sigma) / 365
+
+
+def break_even_net(cost: float, depth: float | None = None, extraction: float = TREASURY_HARVEST_BPS / BPS) -> float:
     """The net flow whose income pays for a batch: the Treasury's fee and, given a depth, its part of the rebalance that
     follows the batch."""
     rate = treasury_fee(1.0)
@@ -140,13 +146,16 @@ def gross_per_day(apy: float, tvl: float, matched: float) -> float:
     return apy * tvl / 365 / lp_fee(1.0) / (1 - matched)
 
 
-def lp_result(net_per_day: float, tvl: float, sigma: float, leverage: float, harvest_to_lps: float = 0.0) -> float:
-    """The LPs' yearly result against holding a portfolio rebalanced at market prices: fees less what the rebalances take.
-    As built, no part of the harvest comes back to them: 80 % goes to the Treasury and 20 % to the searcher."""
+HARVEST_TO_LPS = (EXTRACTION_BPS - TREASURY_HARVEST_BPS) / BPS  # 70 %
+
+
+def lp_result(net_per_day: float, tvl: float, sigma: float, leverage: float, harvest_to_lps: float = HARVEST_TO_LPS) -> float:
+    """The LPs' yearly result against holding a portfolio rebalanced at market prices: fees less what the rebalances take
+    and do not give back."""
     return 365 * lp_fee(net_per_day) / tvl - (1 - harvest_to_lps) * lvr_per_year(leverage, sigma)
 
 
-def lp_break_even_turnover(sigma: float, leverage: float, harvest_to_lps: float = 0.0) -> float:
+def lp_break_even_turnover(sigma: float, leverage: float, harvest_to_lps: float = HARVEST_TO_LPS) -> float:
     """The net flow per day, as a share of the TVL, at which that result is zero."""
     return (1 - harvest_to_lps) * lvr_per_year(leverage, sigma) / 365 / lp_fee(1.0)
 
@@ -294,7 +303,7 @@ def report(eth: float, gwei: float, sigma: float, leverage: float) -> str:
         "The same with the rebalance that follows the batch",
         ["Treasury's part of the harvest", "Depth"] + [f"${c:.2f}" for c in COSTS],
         [["0% (the fee alone)", "any"] + [usd(break_even_net(c)) for c in COSTS]]
-        + [[f"{e:.0%}" + (" (as built)" if e == EXTRACTION_BPS / BPS else ""), usd(d)] + [usd(break_even_net(c, d, e)) for c in COSTS] for e in (0.5, 0.8, 0.9) for d in TVLS],
+        + [[f"{e:.0%}" + (" (as built)" if e == TREASURY_HARVEST_BPS / BPS else ""), usd(d)] + [usd(break_even_net(c, d, e)) for c in COSTS] for e in (0.1, 0.2, 0.8) for d in TVLS],
         "The harvest is what the batch's own users paid in price impact, so this income is a cost to them.",
     ))
     out.append(table(
@@ -305,10 +314,11 @@ def report(eth: float, gwei: float, sigma: float, leverage: float) -> str:
     out.append(table(
         "What the rebalances take from the LPs, and the net flow per day that makes up for it",
         ["Harvest that returns to the LPs", "Taken, % of TVL a year", "Net flow a day / TVL"] + [f"On {usd(t)}" for t in TVLS],
-        [[f"{s:.0%}" + (" (as built)" if s == 0 else ""), f"{(1 - s) * lvr_per_year(leverage, sigma):.1%}", f"{lp_break_even_turnover(sigma, leverage, s):.0%}"]
-         + [usd(lp_break_even_turnover(sigma, leverage, s) * t) for t in TVLS] for s in (0.0, 0.5, 0.8)],
-        f"As built, the Treasury's {EXTRACTION_BPS / BPS:.0%} of that is worth up to {usd(0.8 * lvr_per_year(leverage * TVLS[1], sigma) / 365)} a day on {usd(TVLS[1])} of TVL: "
-        f"{0.8 * lvr_per_year(leverage * TVLS[1], sigma) / 365 / gas_usd(BATCH_GAS, gwei, eth):,.0f} batches' gas.",
+        [[f"{s:.0%}" + (" (as built)" if s == HARVEST_TO_LPS else ""), f"{(1 - s) * lvr_per_year(leverage, sigma):.1%}", f"{lp_break_even_turnover(sigma, leverage, s):.0%}"]
+         + [usd(lp_break_even_turnover(sigma, leverage, s) * t) for t in TVLS] for s in (0.0, 0.5, HARVEST_TO_LPS, 0.8)],
+        f"The Treasury's {TREASURY_HARVEST_BPS / BPS:.0%} of the harvest is worth up to {usd(treasury_harvest_per_day(TVLS[1], sigma, leverage))} a day on {usd(TVLS[1])} of TVL: "
+        f"{treasury_harvest_per_day(TVLS[1], sigma, leverage) / gas_usd(BATCH_GAS, gwei, eth):,.0f} batches' gas. "
+        f"A batch every 15 minutes, {usd(96 * gas_usd(BATCH_GAS, gwei, eth))} a day, is paid for from {usd(96 * gas_usd(BATCH_GAS, gwei, eth) / treasury_harvest_per_day(1.0, sigma, leverage))} of TVL on.",
     ))
     rows = []
     for per_day in (4, 12, 48, 192):

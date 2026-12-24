@@ -15,7 +15,7 @@ contract PoolHandler is DarkPoolBase {
 
     uint256 public kViolations; // an accepted swap/rebalance lowered K
     uint256 public dilutions; // an LP op lowered per-share reserves
-    uint256 public treasuryViolations; // an accepted rebalance under-paid the Treasury, or a batch missed its share
+    uint256 public paymentViolations; // an accepted rebalance paid the LPs or the Treasury wrong, or a batch missed its share
     uint256 public greedyAccepted; // a batch that took more than the curve allows was accepted
     // coverage counters
     uint256 public swapsOk;
@@ -92,7 +92,7 @@ contract PoolHandler is DarkPoolBase {
         try pool.settleBatch(b) {
             if (shouldReject) greedyAccepted++;
             if (_k() < kBefore) kViolations++;
-            if (paid.balanceOf(address(treasury)) != tBefore + cut) treasuryViolations++;
+            if (paid.balanceOf(address(treasury)) != tBefore + cut) paymentViolations++;
             swapsOk++;
         } catch {
             if (shouldReject) greedyBlocked++;
@@ -133,18 +133,26 @@ contract PoolHandler is DarkPoolBase {
 
         token0.mint(address(searcher), in0);
         token1.mint(address(searcher), in1 + pay);
-        searcher.configure(in0, in1, pay);
+        searcher.configure(in0, in1, 0);
+        searcher.allow(pay); // the most it lets the pool pull
         uint256 tBefore = token1.balanceOf(address(treasury));
         try searcher.go(abi.encodeCall(DarkPool.flashRebalance, (out0, out1, address(searcher), ""))) {
             if (_k() < k) kViolations++;
-            // The contract's rule (I3b) measures harvest on the pool's ACTUAL post-call reserves, which also
-            // absorb any donated surplus. Re-derive that exact quantity independently and check payment.
             (uint256 nx, uint256 ny) = pool.effectiveReserves();
-            uint256 vAfter = nx * P / WAD + ny;
-            uint256 requiredActual = vb > vAfter ? (vb - vAfter) * 8_000 / 10_000 : 0;
-            if (token1.balanceOf(address(treasury)) - tBefore < requiredActual) treasuryViolations++;
+            if (!_paidRight(vb, nx * P / WAD + ny, token1.balanceOf(address(treasury)) - tBefore)) paymentViolations++;
+            if (Math.absDiff(ny * WAD / nx, P) >= Math.absDiff(spot, P)) kViolations++; // I3a, on the reserves that stay
             rebalancesOk++;
         } catch {}
+    }
+
+    /// I3b from what stays, donated surplus included: there is a harvest H of which the Treasury got 10 %, to the wei, and
+    /// of which the pool lost what is left after getting 70 % back.
+    function _paidRight(uint256 before, uint256 afterwards, uint256 toTreasury) internal pure returns (bool) {
+        if (afterwards >= before) return toTreasury == 0;
+        for (uint256 h = toTreasury * 10; h < toTreasury * 10 + 10; ++h) {
+            if (before - afterwards == h - (h * 8_000 / 10_000 - h * 1_000 / 10_000)) return true;
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- hostile donation
@@ -181,7 +189,7 @@ contract DarkPoolInvariantTest is StdInvariant, DarkPoolBase {
         assertGt(h.lpOps(), 20, "LP operations");
         assertEq(h.kViolations(), 0);
         assertEq(h.dilutions(), 0);
-        assertEq(h.treasuryViolations(), 0);
+        assertEq(h.paymentViolations(), 0);
         assertEq(h.greedyAccepted(), 0);
     }
 
@@ -196,9 +204,10 @@ contract DarkPoolInvariantTest is StdInvariant, DarkPoolBase {
         assertEq(h.dilutions(), 0);
     }
 
-    /// An accepted rebalance paid the Treasury at least 80 % of the harvested value, and a batch exactly its share of the fee.
-    function invariant_treasuryAlwaysPaid() public view {
-        assertEq(h.treasuryViolations(), 0);
+    /// An accepted rebalance paid exactly 10 % of the harvest to the Treasury and 70 % to the reserves, and a batch paid the
+    /// Treasury exactly its share of the fee.
+    function invariant_everyoneIsPaidExactly() public view {
+        assertEq(h.paymentViolations(), 0);
     }
 
     /// A batch that takes even 1 wei more out of the pool than K allows was never accepted.
