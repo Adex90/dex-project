@@ -100,7 +100,7 @@ async function main() {
   bg("site", "python3", ["-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", join(root, "frontend/out")]);
 
   // ------------------------------------------------------------------------------------------ signer gateway + Automator
-  bg("signer", "node", [join(here, "dev-signer.mjs")]);
+  const signer = bg("signer", "node", [join(here, "dev-signer.mjs")]);
   const cfg = {
     listen: "127.0.0.1:8787", rpcUrl: RPC, signerUrl: "http://127.0.0.1:8788", chainId: 31337, pool: addr.POOL, deployBlock: Number(startBlock),
     batchSize: 4, minSwaps: 2, intervalSeconds: 15, jitterSeconds: 0, gasLimit: 6_000_000,
@@ -209,11 +209,20 @@ async function main() {
     await page.getByText("✓ Sending the intent to the Automator").nth(orders++).waitFor({ timeout: 300_000 });
     log(`intent to sell ${amount} ${symbol} created + sent in ${((Date.now() - t1) / 1000).toFixed(1)} s`);
   };
+  await fetch("http://127.0.0.1:8788/fail-next", { method: "POST" });
   for (const symbol of [s0, s1]) await order(symbol, "100");
 
+  // --- the first transaction fails on the chain, as when the oracle moves just before it is mined. Once its proof is of no
+  // use to anybody, five minutes after its clock, the Automator queues the orders again.
+  const failed = await until("a batch that fails", () => signer.logs().match(/made to fail: (0x[0-9a-f]{64})/)?.[1], 90_000);
+  await until("its receipt", async () => (await rpc("eth_getTransactionReceipt", [failed])).status === "0x0");
+  assert.ok(!automator.logs().includes("its orders are queued again"), "not while it could still settle");
+  await rpc("evm_increaseTime", [301]);
+
   // --- the Go Automator proves and settles the batch; the browser then recovers the sealed outputs
-  log("waiting for the Automator to settle the batch (Go prover) …");
+  log("the first batch failed on the chain; waiting for the Automator to settle another (Go prover) …");
   await page.locator("li", { hasText: "→ ≥" }).getByText("settled", { exact: true }).nth(1).waitFor({ timeout: 480_000 });
+  assert.match(automator.logs(), /its orders are queued again" orders=2/, "both went back to the queue");
   log("both intents settled; output notes recovered by the wallet");
 
   // --- what the chain shows: one batch, its net flow, and a fee on that alone
