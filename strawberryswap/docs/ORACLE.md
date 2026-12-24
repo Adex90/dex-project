@@ -34,7 +34,8 @@ relayer: Groth16 proof of circuits/zkdeco_oracle ──submit──► ZkPriceFe
 3. **The relayer** proves that the committed body contains the hidden instrument, the price and the timestamp. Proving
    takes about a second for 7,164 constraints. The relayer then calls `submit`. Relaying is permissionless: the relayer
    pays the gas and is trusted for nothing.
-4. **`ZkPriceFeed`** checks the attestation and keeps the newest one.
+4. **`ZkPriceFeed`** checks the attestation and keeps the newest one. On mainnet it gives it to nobody while Chainlink's
+   feed says that the quote asset is not worth a dollar ([below](#what-the-quote-asset-is-worth)).
 5. **`DarkPool`** reads it on every rebalance and every value-moving batch.
 
 ## The off-chain pipeline (Phase 2)
@@ -65,7 +66,7 @@ Bitstamp ┘   GET /v1/ETHUSD           POST /v1/attest    Groth16 proof (snarkj
 * **DAI has to be a dollar.** While it is more than 2 % away from one there is no price, however well its sources agree
   (`docs/FAIRLAUNCH_SPEC.md` §4.1). It is enough that Chainlink says so: an exchange that halts goes on answering with its
   last trade, and two of them would outvote it. No exchange can stop the price alone, because Kraken's market is thin.
-  **Before mainnet `ZkPriceFeed` has to check it too**, against Chainlink's feed on the chain: decided, and not built yet.
+  `ZkPriceFeed` checks it too, by itself ([below](#what-the-quote-asset-is-worth)).
 * **Fail closed.** With fewer than two agreeing quotes, `GET /v1/ETHUSD` answers 503: no price, so the notary attests
   nothing, the feed ages out, and DarkPool stops trading on it. A stale feed stops the pool; a wrong price would be
   traded against.
@@ -126,8 +127,9 @@ Every 15 s, one cycle:
   its `threshold`;
 * the RPC's chain id is the one given.
 
-Each cycle prints one line: `PUSHED` (and whose signatures it carried), `NOTHING_NEW`, `REFUSED` or `FAILED`. When a notary
-stops answering, the relayer says so, once, and again when it is back.
+Each cycle prints one line: `PUSHED` (and whose signatures it carried), `NOTHING_NEW`, `QUOTE_OFF` (the feed gives nobody a
+price, so a push would only cost gas), `REFUSED` or `FAILED`. When a notary stops answering, the relayer says so, once, and
+again when it is back.
 
 ### Keys and custody (testnet)
 
@@ -221,8 +223,27 @@ A price is as honest as:
    protocol only keeps it within hours of L1 time. So the feed's windows, and DarkPool's own 60 s rule, assume an honest
    sequencer clock. A sequencer that backdated blocks could make a stale price look fresh.
 
+On mainnet Chainlink can stop the pool, and nothing else (next section).
+
 A wrong price is not harmless. `flashRebalance` moves the pool toward the oracle, so a false price lets a searcher move
 the pool to it and keep the difference at true prices. That is why the price source is a mainnet blocker, not a detail.
+
+### What the quote asset is worth
+
+*Decided and built on 24 December 2026. Mainnet only: the testnet's coin has no price to look up.*
+
+`ZkPriceFeed.latestVerifiedPrice` first asks `quoteOk`, which reads Chainlink's price of token1 on the same chain. If that
+is more than 2 % away from a dollar, older than `quoteMaxAge`, or not there, the answer is `(0, 0)`, no price, as before the
+first push. It never reverts, whatever Chainlink's contract does.
+
+* **It does not trust the service or its notaries.** They stop when the asset leaves the dollar as well, but somebody who
+  could sign a wrong price could also not stop.
+* **The price that was pushed is still there.** `lastObservation` gives it, for the relayer, which has to know what is
+  newer, and for the site. Nobody should trade at it.
+* **Chainlink can stop the pool, and nothing else.** No price comes from there. If it retires that feed, trading ends for
+  good, and everything can be taken out (`docs/FAIRLAUNCH_SPEC.md` §4.1).
+* **After a stop of the sequencer** Chainlink's answer may be hours old and still count. The service looks at the market
+  itself, and is what stops the pool then.
 
 ### Before mainnet
 
@@ -283,6 +304,7 @@ of them can sign any price.
 | suite | what it shows |
 |---|---|
 | `test/ZkPriceFeed.t.sol` | Every rule above, one by one, against a verifier the test controls. The verifier is called with STATICCALL. A fuzzed sequence of pushes is accepted exactly when the rules allow, and the stored time never goes back. |
+| `test/ZkPriceFeedQuote.t.sol` | **The quote asset.** The band and the age to the last unit. Chainlink's feed failing in eleven ways, a call that reverts, an answer cut short and one that burns its gas among them: no price, no revert, and it comes back without another push. What it says beyond its answer, however long, does not matter. A fuzzed answer, time and settings follow exactly the rule of the price service. With a real `DarkPool`, trading stops in the same second and refunds, notes and the LPs' part get out. Settings that could not work, and a coin that is no dollar today, are not deployed. |
 | `test/ZkPriceFeedIntegration.t.sol` | Real Groth16 proofs of an ETHUSD series 15 s apart, against the DEV verifier and a test notary, read by a real DarkPool. Freshness ages out at 60 s from the observation. The series advances and replays are refused. Tampered price, time, body commitment, signer or length are refused, as is another provider's genuine attestation. A flash rebalance lands the pool on the attested price and pays the Treasury 80 % of the harvest. |
 
 `test/fixtures/FeedFixtures.sol` is generated by `circuits/scripts/gen-feed-fixtures.mjs`. Every proof is verified
@@ -300,9 +322,9 @@ The pipeline's suites (`oracle/`, CI job "Oracle pipeline"):
 | `tests/endpoint.rs` | **The endpoint over stand-in exchanges.** The median, two of three, an outlier dropped. It fails closed with one source, a split, or malformed tickers, and recovers. However fast the market moves, a second has one body. In DAI it follows both prices, stops when DAI is more than 2 % away from a dollar on either side, when its sources disagree or one is left, when Chainlink alone says so, and comes back. Chainlink's feed is checked before it is used. |
 | `tests/notary.rs` | **The notary over KMS.** It signs only a fresh canonical body of its instrument. It refuses stale or future stamps, another symbol, padding, a non-canonical price, reordered keys, oversize bodies, errors and redirects, and KMS sees none of these. It signs at most once a second under load, and it needs https. |
 | `tests/notaries.rs` | **Three notaries, of which two have to sign,** each the real service with its own key. One of them is lost, hangs, or is somebody else's and signs a false price: the price is still the endpoint's, nobody waits for it, and a lost one is named. With two lost there is none. A stranger, one notary behind two URLs and another instrument do not count. |
-| `tests/relayer.rs` | **The relayer with the real notary and the real prover.** The pushed attestation and the proof are exactly what the feed checks, with one notary (353 bytes) and with two (418). It refuses an unregistered notary, a wrong salt, and a feed preflight refusal, all without a transaction. It waits for a lagging chain clock. It runs on its heartbeat and stops on shutdown. Its errors never show the RPC URL's key. The prover rejects other public signals, a bad witness and a missed deadline. |
+| `tests/relayer.rs` | **The relayer with the real notary and the real prover.** The pushed attestation and the proof are exactly what the feed checks, with one notary (353 bytes) and with two (418). It refuses an unregistered notary, a wrong salt, and a feed preflight refusal, all without a transaction. It pushes nothing while the feed's own check of its quote asset fails. It waits for a lagging chain clock. It runs on its heartbeat and stops on shutdown. Its errors never show the RPC URL's key. The prover rejects other public signals, a bad witness and a missed deadline. |
 | `tests/zk_artifacts.rs` | **The committed verification key is the deployed verifier's.** All 26 constants. |
-| `tests/e2e_anvil.rs` | **End to end, in CI.** The three binaries and the relayer vault run as processes against stand-in exchanges and KMS. The dev verifier, `ZkDecoOracle` and `ZkPriceFeed` are deployed on anvil. Four cycles push proven prices, signed by the relayer vault, and when the market moves to 3,500 the feed follows. Every `PriceUpdated` comes from the relayer's KMS address, and KMS signs exactly one digest per push. A relayer with the wrong salt refuses to start. Then the same with three notaries, of which two have to sign, and the price in DAI, as on mainnet: one is killed, and the pushes go on with the signatures of the other two; another one is killed, and a market at 9,000 never gets in. |
+| `tests/e2e_anvil.rs` | **End to end, in CI.** The three binaries and the relayer vault run as processes against stand-in exchanges and KMS. The dev verifier, `ZkDecoOracle` and `ZkPriceFeed` are deployed on anvil. Four cycles push proven prices, signed by the relayer vault, and when the market moves to 3,500 the feed follows. Every `PriceUpdated` comes from the relayer's KMS address, and KMS signs exactly one digest per push. A relayer with the wrong salt refuses to start. Then the same with three notaries, of which two have to sign, and the price in DAI, which the feed checks, as on mainnet: one is killed, and the pushes go on with the signatures of the other two; another one is killed, and a market at 9,000 never gets in. |
 | `cargo audit`, in CI (`ops/ci/cargo-audit.sh`) | **The dependencies.** Cargo.lock has no known vulnerability, unsound crate or yanked version beyond the documented exception in `oracle/.cargo/audit.toml`. The production build has no local private-key signer. |
 
 ## Not done yet

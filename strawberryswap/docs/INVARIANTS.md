@@ -141,6 +141,7 @@ both tokens in one go: a frozen one would hold the other there, a destroyed one 
 | A price needs the signatures of `threshold` different notaries of the provider over the same body: two out of three on mainnet | `ZkDecoOracle._signed`, `DeployMainnet` | `test/ZkDecoThreshold.t.sol`, `test_twoOfThreeNotaries` |
 | With one notary of three lost, hung or stolen, the prices go on and are the provider's; with two there are none | the endpoint has one body a second; the relayer takes `threshold` signatures over the same one | `oracle/tests/notaries.rs`, `one_notary_of_three_can_be_lost_and_two_cannot` |
 | The pool's price is in its quote asset, and there is none while that is more than 2 % away from a dollar or nobody knows what it is worth | `Instrument::price` in `oracle/src/sources.rs` | `the_price_is_in_dai_and_there_is_none_when_dai_is_not_a_dollar`, `in_dai_it_stops_when_dai_is_not_a_dollar`, and the drill in `live_e2e.rs` |
+| The contract that the pool reads sees to that by itself, whatever the price service and its notaries say, and nothing stays in because of it | `ZkPriceFeed.quoteOk`: Chainlink's feed on the chain, asked whenever the price is | `test/ZkPriceFeedQuote.t.sol`, `testFuzz_theRule`, `test_tradingStopsAtOnceAndEverythingGetsOut`; with every service running, `live_e2e.rs` |
 | The LPs' BERRY: everybody can always be paid what they have earned, all of them together never more than there is for the time gone by, and what nobody earned burns to the last few wei | `LiquidityRewards._sinceUpdate` rounds down; what is owed is added up exactly | `test/LiquidityRewards.invariant.t.sol`, `testFuzz_everybodyEarnsWhatTheFormulaSays` |
 | Whoever provided liquidity can take it out, whatever happens to BERRY | `LiquidityRewards.withdraw` does not call it | `test_withdrawingDoesNotNeedBerry`, `invariant_theSharesAreThere` |
 | Nobody can make the pool's first deposit before the project does | `PoolLauncher.launch` creates the pool and deposits in one transaction | `test/PoolLauncher.t.sol` |
@@ -175,6 +176,13 @@ The price in DAI, 28 changes to the endpoint and its sources, all caught: no ban
 closed at its edge · the price in dollars, multiplied, or rounded up · sources that disagree, too few, or of another market
 · Chainlink not enough to stop it, or any exchange enough · its old answers, another feed or a digit too many · not checking
 its feed, or not its name · a client that does not say what it is · the RPC's address in an error.
+
+The dollar in the contract, 33 changes to `ZkPriceFeed`, all caught: always a price · a band that is wider, one-sided or
+without its edges · any age, a second less, or another time of the round · the future · an answer cut short, a failed one, a
+typed call, or all of it copied · another dollar, other decimals · settings that cannot work, or half of them · a coin that is
+off the dollar on the day it is deployed · a price without a time · what was pushed hidden with it, or refused. And 7 changes
+to the deployment scripts, 4 to the relayer and 8 to the site's rule, all caught. One of the relayer's, not asking the feed,
+only by the drill.
 
 The way out, 43 changes to `DarkPool` and `SafeTransfer`, all caught, five of them only once the tests had been completed:
 letting somebody in on a loss, for each door and token · asking for tokens that are not used, or for all of them in a refund

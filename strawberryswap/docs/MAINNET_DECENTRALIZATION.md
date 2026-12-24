@@ -17,6 +17,7 @@ about other services are of December 2026: verify them live before mainnet.
 | Relay | One, its address and key built into the site | No orders are filled or refunded | Any number (§4) |
 | Way out without a relay | None for an open order | An order's funds wait until some relay refunds them | A refund from the browser (§4.5) |
 | Price | One endpoint, one notary, one relayer, one operator | After 60 seconds, no batches or rebalances. Withdrawals go on | Independent providers (`docs/ORACLE.md`); **the least decentralised piece** |
+| What that coin is worth | Not asked: a test token | – | Chainlink's feed on the chain. While it is silent, or says that the coin is no dollar, there are no batches or rebalances: for good, if it is ever retired. Withdrawals go on (`docs/FAIRLAUNCH_SPEC.md` §4.1) |
 | Signing keys | AWS KMS (relay, price relayer, notary, operator) | Their services stop. None of them can move users' funds | Not AWS (§5) |
 | RPC | One public endpoint built into the site | The site stops reading the chain | Several, and the user's own |
 | Treasury | One admin account | – | Multisig or MPC |
@@ -203,16 +204,16 @@ Lines of code without comments or blank lines, measured on this commit.
 
 | | Lines |
 |---|---:|
-| `DarkPool.sol` | 478 |
+| `DarkPool.sol` | 516 |
 | `NoteTree.sol` (notes, nullifiers, tree) | 132 |
 | `Treasury.sol` | 95 |
-| `ZkDecoOracle.sol`, `ZkPriceFeed.sol` | 142 |
+| `ZkDecoOracle.sol`, `ZkPriceFeed.sol` | 185 |
 | `FairLaunch.sol`, `Berrycoin.sol` | 115 |
-| `LiquidityRewards.sol` (BERRY for LPs, over a year) | 113 |
+| `LiquidityRewards.sol` (BERRY for LPs, over a year) | 112 |
 | `PoolLauncher.sol` (the pool and its first deposit; used once) | 37 |
 | `Groth16Adapters.sol`, `GenericGroth16Adapter.sol` | 77 |
-| `Math`, `SafeTransfer`, `ReentrancyGuard`, interfaces | 99 |
-| **Solidity** | **1,288** |
+| `Math`, `SafeTransfer`, `ReentrancyGuard`, interfaces | 131 |
+| **Solidity** | **1,400** |
 | `batch_swap.circom` (N = 4) | 301 |
 | `joinsplit.circom` | 129 |
 | `zkdeco_oracle.circom` | 150 |
@@ -245,8 +246,7 @@ found again. A mistake there loses notes for ever, whatever the contracts do. A 
 
 **What had to be frozen before the audit was decided on 23 December 2026** (`docs/DECISIONS.md`): the split of the rebalance
 harvest, 70 % to the LPs; the quote asset, DAI unless one that nobody can touch passes the same checklist by then; four
-orders per batch; two notaries out of three. **One thing is still to be written:** the check in `ZkPriceFeed` that the quote
-asset is worth a dollar (`docs/FAIRLAUNCH_SPEC.md` §4.1).
+orders per batch; two notaries out of three.
 
 ## 8. Decisions
 
