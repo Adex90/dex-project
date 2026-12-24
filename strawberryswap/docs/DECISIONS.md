@@ -10,7 +10,7 @@ it here in the same pull request as what depends on it.
 | 2 | Quote asset | DAI, if it passes the checklist. Not USDC, which can be frozen | `FAIRLAUNCH_SPEC.md` §4.3 | The checklist has to be run, live |
 | 3 | Orders per batch | 4 | `batch_swap`, N = 4 | Done: the ceremony and the deployment scripts take that circuit |
 | 4 | Notaries that sign a price | 2 out of 3 | `ZkDecoOracle.threshold`, `DeployMainnet`; `ORACLE.md` | Done in the contracts. The relayer, its vault and the price endpoint follow |
-| 5 | BERRY for liquidity providers | 30 %, through a contract of its own, if that contract is in this audit. Otherwise everything goes to users | `FAIRLAUNCH_SPEC.md` §3 | The contract has to be written |
+| 5 | BERRY for liquidity providers | 30 %, through a contract of its own that pays all of it from $1M of liquidity on, if that contract is in this audit. Otherwise everything goes to users | `LiquidityRewards.sol`, `DeployMainnet.REWARDS_TARGET`; `FAIRLAUNCH_SPEC.md` §3.1 | Written, to be audited with the rest |
 | 6 | Proof-of-innocence circuits | In this audit and in this ceremony | `POI_DESIGN.md`, `MAINNET_DECENTRALIZATION.md` §7 | To freeze with the rest |
 | 7 | `OptionsMarket` in the first version | Left out | `DeployMainnet` does not deploy it | Done |
 | 8 | People in the ceremony | At least 10, and 7 of them from outside | `MIN_CONTRIBUTORS`; `CEREMONY_C0_RUNBOOK.md` §3 | The tools ask for 10. Who is from outside is for people to check |
@@ -26,7 +26,7 @@ it here in the same pull request as what depends on it.
 
 Two more were taken the same day: a standalone proof of innocence, which leaves the pool alone (option B), and that the
 wallet derives its empty notes from the user's key, so that deposits can be proven later (`POI_DESIGN.md` §9). Both are
-done.
+done. The $1M of row 5 was decided on 24 December.
 
 **Still open**, each in its own document: how far from a dollar the quote asset may go (`FAIRLAUNCH_SPEC.md` §5); the names
 for the ceremony and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS name, the refund from the browser and the other

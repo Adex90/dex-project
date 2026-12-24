@@ -106,6 +106,8 @@ strawberryswap/
 |---|---|---|
 | Fixed supply, no mint | `Berrycoin` | `MAX_SUPPLY` constant credited only in the constructor; no mint/burn/owner/proxy |
 | Nobody starts with BERRY | `FairLaunch` | receives the whole supply at genesis; pays a fixed Merkle list for 90 days, then only burns; no owner |
+| BERRY for LPs, on mainnet | `LiquidityRewards` | one entry of that list, 30 %; pays by amount and time for a year; no owner; nothing about it can hold liquidity back |
+| Nobody comes before the first deposit | `PoolLauncher` | creates the pool and makes that deposit in one transaction, because it fixes how much of the reserves is virtual, for good |
 | Supply cannot be inflated even by a broken circuit | `Berrycoin`, `DarkPool` | the token has no shielded domain; a forged proof can take at most the BERRY the pool holds (`custody2`) |
 | 100% backing | `DarkPool._checkBalances` | token balance ≥ reserve + note custody after every entrypoint |
 | A fee on net flow only | `DarkPool.FEE_BPS = 5` | orders matched inside a batch pay nothing; 80 % stays with LPs, 20 % goes to the Treasury; the curve rounds in the pool's favour, so K never decreases |

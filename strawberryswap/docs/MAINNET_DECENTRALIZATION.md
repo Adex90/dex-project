@@ -205,9 +205,11 @@ Lines of code without comments or blank lines, measured on this commit.
 | `Treasury.sol` | 95 |
 | `ZkDecoOracle.sol`, `ZkPriceFeed.sol` | 142 |
 | `FairLaunch.sol`, `Berrycoin.sol` | 115 |
+| `LiquidityRewards.sol` (BERRY for LPs, over a year) | 113 |
+| `PoolLauncher.sol` (the pool and its first deposit; used once) | 37 |
 | `Groth16Adapters.sol`, `GenericGroth16Adapter.sol` | 77 |
-| `Math`, `SafeTransfer`, `ReentrancyGuard`, interfaces | 88 |
-| **Solidity** | **1,127** |
+| `Math`, `SafeTransfer`, `ReentrancyGuard`, interfaces | 99 |
+| **Solidity** | **1,288** |
 | `batch_swap.circom` (N = 4) | 301 |
 | `joinsplit.circom` | 129 |
 | `zkdeco_oracle.circom` | 150 |
@@ -216,8 +218,7 @@ Lines of code without comments or blank lines, measured on this commit.
 | **Circom** | **833** |
 
 The proof-of-innocence circuits move no funds and the pool does not depend on them. They are here because they share the
-ceremony, and because a mistake in them would let somebody pass off a bad origin as a good one. If BERRY's incentive for LPs
-is written in time, its contract comes in too (`docs/DECISIONS.md`, 5).
+ceremony, and because a mistake in them would let somebody pass off a bad origin as a good one.
 
 And three things that are not lines: `DeployMainnet.s.sol` with its parameters; the ceremony
 (`docs/CEREMONY_C0_RUNBOOK.md`), where the auditor runs the check; and that contracts and circuits agree on the order of the

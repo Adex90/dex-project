@@ -252,6 +252,10 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     }
 
     // ================================================================== liquidity (public domain)
+    /// @notice Shares for `amount0` and `amount1`. Whatever is above the pool's proportion stays in it, for all LPs:
+    ///         `LiquidityRewards` takes the exact proportion.
+    /// @dev The first deposit fixes the scale of the virtual reserves for good (`refShares`), so it must not be left to
+    ///      whoever comes first: `PoolLauncher` makes it in the transaction that creates the pool.
     function addLiquidity(uint256 amount0, uint256 amount1, address to)
         external
         nonReentrant
