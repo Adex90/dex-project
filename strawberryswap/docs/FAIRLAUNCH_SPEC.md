@@ -247,11 +247,12 @@ contract asks for itself:
 * `DeployMainnet` does not deploy without it, and checks by its name and decimals that the feed at that address is that
   asset's, as the service does. The testnet's coin has no such feed: there the check is off, and the manifest says so.
 
-What it costs: trading needs one party more, for good. The feed's address is in the contract, and Chainlink
-[retires feeds](https://docs.chain.link/data-feeds/deprecating-feeds), on Arbitrum too. The day it retired this one, this
-pool would trade for the last time, and everything in it could be taken out. The check could lapse after a month of silence
-instead, and leave the pool to the service's word. *Proposal: let it stop.* A dollar that nobody prices any more is not one
-to trade against.
+What it costs: trading needs one party more, for good. Chainlink could stop it, by mistake or on purpose, and could do
+nothing else: the pool's price does not come from there, and withdrawals do not ask. The feed's address is in the contract,
+and Chainlink [retires feeds](https://docs.chain.link/data-feeds/deprecating-feeds), on Arbitrum too. The day it retired
+this one, this pool would trade for the last time, and everything in it could be taken out. The check could lapse after a
+month of silence instead, and leave the pool to the service's word. *Proposal: let it stop.* A dollar that nobody prices any
+more is not one to trade against.
 
 For LUSD the band needs another look first. Its price may stay above a dollar for long, and it was at $1.017 on 24 December:
 with 2 % on either side the pool would stop again and again.
