@@ -29,7 +29,8 @@ their own intents (two or more: a batch with swaps has no fewer) or wait for the
 price margin are the pool's constants: the node reads them when it starts, and does not start on a pool without them. A
 batch with swaps pays for its own gas: the pool's Treasury pays it back to the account that sends it. The node tries each
 batch on the latest state before it sends it. If the pool refuses the swaps, because one of its tokens lost part of the
-balance, say, the refunds go without them.
+balance, say, the refunds go without them. If a batch fails on the chain all the same, or gets lost, its orders go in the
+next one: a proof is good for five minutes, and after that they are `queued` again.
 
 ## Packages
 

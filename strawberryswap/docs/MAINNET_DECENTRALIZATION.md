@@ -137,7 +137,8 @@ the start none of them could fill anything (`ops/economics/README.md`). So relay
 2. If the order is not on the chain after two cutoffs, the wallet offers to send it to the next. The note is the same;
    nothing has to be signed or proven again.
 3. If two relays end up with the same order, only one batch can include it: the second one's transaction fails and it pays
-   the gas. So the wallet moves on only after the wait, and never sends to two at once.
+   the gas. The other orders in it wait for that relay's next batch. So the wallet moves on only after the wait, and never
+   sends to two at once.
 4. The order's owner is told what that costs: one more operator has read it.
 
 When there are enough orders for several relays (as a guide, 200 a day), the rule can change to a choice by the order's
