@@ -7,6 +7,8 @@ import {IZKOracle} from "../../src/interfaces/IZKOracle.sol";
 import {ITreasury} from "../../src/interfaces/ITreasury.sol";
 import {IFlashRebalancer} from "../../src/interfaces/IFlashRebalancer.sol";
 import {IERC20Min} from "../../src/interfaces/IERC20Min.sol";
+import {IChainlinkFeed} from "../../src/interfaces/IChainlinkFeed.sol";
+import {Math} from "../../src/utils/Math.sol";
 
 // =====================================================================================================
 //  MOCK VERIFIERS — connect the Phase-1 contracts to a *controllable* proof system.
@@ -107,6 +109,57 @@ contract MockOracle is IZKOracle {
 
     function latestVerifiedPrice() external view returns (uint256, uint64) {
         return (price, updatedAt);
+    }
+}
+
+/// @dev Chainlink's feed of a coin in dollars. It says what the test tells it to, or fails in the ways that a contract can.
+contract MockChainlink is IChainlinkFeed {
+    enum Way {
+        WORKS,
+        REVERTS, // with what would be a good answer
+        ANSWERS_SHORT, // four words of five
+        ANSWERS_NOTHING,
+        BURNS_ITS_GAS,
+        LONG_ROUNDS, // round numbers that are no uint80
+        FLOODS // the answer, and more behind it than its caller can pay to copy
+    }
+
+    string public description;
+    uint8 public decimals = 8;
+    int256 public usd = 1e8;
+    uint256 public at;
+    Way public way;
+
+    constructor(string memory description_) {
+        description = description_;
+        at = block.timestamp;
+    }
+
+    function set(int256 usd_, uint256 at_) external {
+        (usd, at, way) = (usd_, at_, Way.WORKS);
+    }
+
+    function fail(Way way_) external {
+        way = way_;
+    }
+
+    function setDecimals(uint8 decimals_) external {
+        decimals = decimals_;
+    }
+
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
+        Way w = way;
+        // When the round started is not when it was written, and nobody should take one for the other.
+        bytes memory answer = w == Way.LONG_ROUNDS
+            ? abi.encode(type(uint256).max, usd, 1, at, type(uint256).max)
+            : abi.encode(uint80(7), usd, 1, at, uint80(7));
+        uint256 length = w == Way.ANSWERS_SHORT ? 128 : w == Way.ANSWERS_NOTHING ? 0 : 160;
+        if (w == Way.FLOODS) length = Math.sqrt(gasleft() * 300) * 32; // 0.6 of the gas, and as much to copy it
+        assembly ("memory-safe") {
+            if eq(w, 1) { revert(add(answer, 32), 160) }
+            if eq(w, 4) { invalid() }
+            return(add(answer, 32), length)
+        }
     }
 }
 

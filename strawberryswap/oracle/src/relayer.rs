@@ -7,7 +7,8 @@
 //!    ([`crate::notaries`]).
 //! 2. Check them as the contract will: provider, canonical body, commitment, a registered notary's low-s signature. Go on
 //!    with the first ones that signed the same body.
-//! 3. Skip if the feed already holds this observation or a newer one.
+//! 3. Skip if the feed already holds this observation or a newer one, or if its own check says that the quote asset is
+//!    not worth a dollar: nobody could use the price, and the push costs gas.
 //! 4. Prove (Groth16, ~1 s); the prover checks its five public signals against the attestation.
 //! 5. Preflight `submit` with an eth_call; push it only if it would be accepted (waiting up to 4 s for the chain's
 //!    clock to reach the observation's timestamp).
@@ -52,6 +53,8 @@ pub enum Outcome {
     },
     /// The feed already holds this observation or a newer one.
     NothingNew { observed_at: u64, latest: u64 },
+    /// The feed gives nobody a price until Chainlink says that its quote asset is worth a dollar again.
+    QuoteOff { observed_at: u64 },
     /// A notary's answer was refused and the others were not enough, or the feed's preflight refused this observation.
     Refused(String),
     /// Something failed on the way (too few notaries, prover, RPC).
@@ -74,6 +77,10 @@ impl fmt::Display for Outcome {
             Self::NothingNew { observed_at, latest } => {
                 write!(f, "NOTHING_NEW observedAt={observed_at} latest={latest}")
             }
+            Self::QuoteOff { observed_at } => write!(
+                f,
+                "QUOTE_OFF observedAt={observed_at}: not pushed, because the feed gives no price while its quote asset is off the dollar"
+            ),
             Self::Refused(m) => write!(f, "REFUSED {m}"),
             Self::Failed(m) => write!(f, "FAILED {m}"),
         }
@@ -114,12 +121,15 @@ pub async fn cycle<C: FeedChain>(
         Err(e) => return Outcome::Failed(e.to_string()),
     };
     let body = &attested.body;
-    let latest = match chain.latest().await {
-        Ok((_, at)) => at,
+    let held = match chain.held().await {
+        Ok(held) => held,
         Err(e) => return Outcome::Failed(e.to_string()),
     };
-    if body.observed_at() <= latest {
-        return Outcome::NothingNew { observed_at: body.observed_at(), latest };
+    if body.observed_at() <= held.observed_at {
+        return Outcome::NothingNew { observed_at: body.observed_at(), latest: held.observed_at };
+    }
+    if !held.quote_ok {
+        return Outcome::QuoteOff { observed_at: body.observed_at() };
     }
 
     let word = |b: B256| U256::from_be_bytes(b.0);
@@ -176,6 +186,7 @@ pub struct Stats {
     pub cycles: u64,
     pub pushed: u64,
     pub nothing_new: u64,
+    pub quote_off: u64,
     pub refused: u64,
     pub failed: u64,
 }
@@ -206,6 +217,7 @@ pub async fn run<C: FeedChain>(
         match &outcome {
             Outcome::Pushed { .. } => stats.pushed += 1,
             Outcome::NothingNew { .. } => stats.nothing_new += 1,
+            Outcome::QuoteOff { .. } => stats.quote_off += 1,
             Outcome::Refused(_) => stats.refused += 1,
             Outcome::Failed(_) => stats.failed += 1,
         }

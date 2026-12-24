@@ -9,6 +9,7 @@ import {SearcherExecutor} from "../src/periphery/SearcherExecutor.sol";
 import {ZkDecoOracle} from "../src/oracle/ZkDecoOracle.sol";
 import {ZkPriceFeed} from "../src/oracle/ZkPriceFeed.sol";
 import {IZKDecoOracle} from "../src/interfaces/IZKDecoOracle.sol";
+import {IChainlinkFeed} from "../src/interfaces/IChainlinkFeed.sol";
 import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
 import {IPoseidonHasher} from "../src/interfaces/IPoseidonHasher.sol";
 import {PoseidonHasherAdapter, JoinSplitVerifierAdapter} from "../src/verifiers/Groth16Adapters.sol";
@@ -93,6 +94,7 @@ abstract contract TestnetChecks is ClaimList, ChainScript {
         require(address(feed.verifier()) == d.notaryRegistry, "the feed's notary registry");
         require(feed.providerId() == d.providerId, "the feed's provider");
         require(feed.queryCommitment() == d.queryCommitment, "the feed's instrument");
+        require(address(feed.quoteFeed()) == address(0), "nobody publishes a price of tUSD: the feed's check of it is off");
         ZkDecoOracle registry = ZkDecoOracle(d.notaryRegistry);
         address[] memory notaries = registry.notariesOf(d.providerId);
         require(
@@ -138,7 +140,7 @@ abstract contract TestnetChecks is ClaimList, ChainScript {
 ///         * tWETH and tUSD: faucet-capped 18-decimal test tokens; tWETH is token0 (its address is the lower one).
 ///         * The DEV-key verifiers (join-split, batch, oracle) behind their production adapters, and Poseidon.
 ///         * ZkDecoOracle, the notary registry, with the notary's KMS address alone (mainnet takes 2 out of 3); ZkPriceFeed
-///           for ETHUSD.
+///           for ETHUSD, without its check that the quote asset is worth a dollar: nobody publishes a price of tUSD.
 ///         * Berrycoin, which mints all 21,000,000 BERRY to its FairLaunch: the Merkle root comes from the claim list
 ///           FAIRLAUNCH_LIST (default fairlaunch/testnet.json, built by `npm run fairlaunch` in frontend/).
 ///         * Treasury, which takes its share of fees and pays relayers their gas in tUSD; DarkPool at the starting price, with BERRY as its private-only asset (token2);
@@ -380,7 +382,10 @@ contract DeployTestnet is TestnetChecks {
                     queryCommitment: c.queryCommitment,
                     maxSubmissionDelay: c.feedMaxDelay,
                     minPrice: c.feedMinPrice,
-                    maxPrice: c.feedMaxPrice
+                    maxPrice: c.feedMaxPrice,
+                    quoteFeed: IChainlinkFeed(address(0)),
+                    quoteBandBps: 0,
+                    quoteMaxAge: 0
                 })
             )
         );
@@ -484,6 +489,7 @@ contract DeployTestnet is TestnetChecks {
         vm.serializeString(r, "initialPrice", vm.toString(d.price));
         vm.serializeUint(r, "batchSize", BATCH_SIZE);
         vm.serializeBool(r, "devKeyVerifiers", true);
+        vm.serializeBool(r, "quoteCheck", false);
         vm.serializeBytes32(r, "fairLaunchRoot", d.fairLaunchRoot);
         string memory root = vm.serializeString(r, "contracts", contracts);
         vm.writeJson(root, path);

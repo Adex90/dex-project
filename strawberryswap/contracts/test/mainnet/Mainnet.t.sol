@@ -13,7 +13,8 @@ import {JoinSplitGroth16Verifier} from "../fixtures/JoinSplitGroth16Verifier.dev
 import {BatchSwapGroth16Verifier} from "../fixtures/BatchSwapGroth16Verifier.dev.sol";
 import {OracleGroth16Verifier} from "../fixtures/OracleGroth16Verifier.dev.sol";
 import {ZkDecoOracle} from "../../src/oracle/ZkDecoOracle.sol";
-import {MockERC20} from "../mocks/Mocks.sol";
+import {ZkPriceFeed} from "../../src/oracle/ZkPriceFeed.sol";
+import {MockERC20, MockChainlink} from "../mocks/Mocks.sol";
 import {MerkleBuilder} from "../utils/MerkleBuilder.sol";
 
 /// @notice script/DeployMainnet.s.sol, from an explicit configuration: BERRY reaches mainnet only through a fair launch.
@@ -58,6 +59,8 @@ contract DeployMainnetTest is Test {
         c.feedMaxDelay = 30;
         c.feedMinPrice = 1;
         c.feedMaxPrice = 1e24; // the most ZkPriceFeed takes (DarkPool.MAX_PRICE), as in ops/mainnet/*.env.example
+        c.quoteFeed = address(new MockChainlink(string.concat(MockERC20(c.token1).symbol(), " / USD")));
+        c.quoteMaxAge = 25 hours;
         // no manifest: an empty path writes none
     }
 
@@ -249,6 +252,52 @@ contract DeployMainnetTest is Test {
         MockERC20(c.token1).mint(c.deployer, c.virtual1);
         c.release = "with the right three";
         script.deploy(c);
+    }
+
+    /// The pool has no price while token1 is off the dollar, by Chainlink's feed of that very coin.
+    function test_theFeedChecksTheQuoteAsset() public {
+        DeployMainnet.Config memory c = cfg();
+        ZkPriceFeed feed = ZkPriceFeed(script.deploy(c).feed);
+        assertEq(address(feed.quoteFeed()), c.quoteFeed);
+        assertEq(feed.quoteBandBps(), 200, "2 %: docs/DECISIONS.md, 2");
+        assertEq(feed.quoteMaxAge(), 25 hours);
+
+        string memory coin = MockERC20(c.token1).symbol();
+        address its = c.quoteFeed;
+        c = _again(c);
+        c.quoteFeed = address(new MockChainlink("ETH / USD"));
+        vm.expectRevert(bytes(string.concat("QUOTE_FEED is the feed of ETH / USD, and token1 needs ", coin, " / USD")));
+        script.deploy(c);
+        c.quoteFeed = makeAddr("nothing there");
+        vm.expectRevert(bytes("QUOTE_FEED: there is no contract at that address"));
+        script.deploy(c);
+        c.quoteFeed = address(0);
+        vm.expectRevert(bytes("QUOTE_FEED: there is no contract at that address"));
+        script.deploy(c);
+        c.quoteFeed = its;
+        script.deploy(c);
+    }
+
+    function test_noDeploymentWhileTheQuoteAssetIsOffTheDollar() public {
+        DeployMainnet.Config memory c = cfg();
+        MockChainlink(c.quoteFeed).set(0.975e8, block.timestamp);
+        vm.expectRevert(ZkPriceFeed.QuoteNotADollar.selector);
+        script.deploy(c);
+    }
+
+    function test_theAgeOfItsPriceIsInSeconds() public {
+        DeployMainnet.Config memory c = cfg();
+        c.quoteMaxAge = 25; // hours, by mistake
+        vm.expectRevert(ZkPriceFeed.BadConfig.selector);
+        script.deploy(c);
+    }
+
+    /// The same settings for another deployment.
+    function _again(DeployMainnet.Config memory c) internal returns (DeployMainnet.Config memory) {
+        MockERC20(c.token0).mint(c.deployer, c.virtual0);
+        MockERC20(c.token1).mint(c.deployer, c.virtual1);
+        c.release = "another";
+        return c;
     }
 
     /// A verifier of another circuit (this one is the join-split's) would leave a pool that never settles a batch.

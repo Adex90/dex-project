@@ -207,8 +207,8 @@ async fn main() -> ExitCode {
     )
     .await;
     eprintln!(
-        "relayer stopped: {} cycles, {} pushed, {} nothing new, {} refused, {} failed",
-        stats.cycles, stats.pushed, stats.nothing_new, stats.refused, stats.failed
+        "relayer stopped: {} cycles, {} pushed, {} nothing new, {} with the quote asset off, {} refused, {} failed",
+        stats.cycles, stats.pushed, stats.nothing_new, stats.quote_off, stats.refused, stats.failed
     );
     ExitCode::SUCCESS
 }
