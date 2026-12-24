@@ -231,8 +231,9 @@ The amounts are of 24 December 2026, from [DefiLlama](https://defillama.com/stab
 are larger than DAI there; each has an issuer behind it, and none was checked.
 
 **USDC in this pool.** One call from Circle, with the pool's address, would freeze half of the liquidity *and every private
-note in USDC*, of all users at once. A wrapper does not help: its address can be frozen too. It has happened: on 8 August
-2022, the day the United States sanctioned Tornado Cash (it lifted that in 2025),
+note in USDC*, of all users at once. Batches would not see it, so until the price fell those notes could be traded for the
+LPs' WETH (`docs/INVARIANTS.md`, I-EXIT). A wrapper does not help: its address can be frozen too. It has happened: on 8
+August 2022, the day the United States sanctioned Tornado Cash (it lifted that in 2025),
 [Circle froze the USDC in its contracts](https://www.theblock.co/post/162172/circle-freezes-usdc-funds-in-tornado-cashs-us-treasury-sanctioned-wallets).
 A pool that promises that nobody can stop it cannot be quoted in an asset that somebody can stop.
 
@@ -266,13 +267,14 @@ local copy of the chain the relay destroyed all the DAI of somebody else's pool 
 was refused. A vote takes effect 48 hours later (`MCD_PAUSE.delay()`), in public. Whether it has ever been used like that
 was not checked. On Ethereum not even an account with power over DAI can take somebody else's.
 
-**Today that would lock the whole pool, not only its DAI.** After every withdrawal `DarkPool` checks that it holds enough of
-its three tokens. With one wei of DAI missing, nobody could take out WETH, BERRY or liquidity either, for ever (tested;
-`docs/INVARIANTS.md`, finding 11). That has to be fixed in the contract before the audit, whatever the quote asset is.
+**It would not reach the rest of the pool** (`docs/INVARIANTS.md`, I-EXIT). Trading would end. Everything else would get
+out: notes in WETH and BERRY in full, the LPs' WETH in full, and every order as a refund. What were left of the DAI would go
+to the notes in it first, and to the LPs what is above them. Until 24 December this was not so: every withdrawal asked for
+all three tokens, and a large loss of DAI would have locked them all (finding 11 there).
 
-With that fixed, a vote could still empty the pool of its DAI, private notes included. That is slower and more public than
-what Circle can do with USDC, one call and no notice, and it leaves 48 hours to withdraw, which nobody can stop. It is still
-not what a pool promises when it says that nobody can stop it.
+**A vote could still empty the pool of its DAI**, private notes included. That is slower and more public than what Circle
+can do with USDC, one call and no notice, and it leaves 48 hours to withdraw, which nobody can stop. It is still not what a
+pool promises when it says that nobody can stop it.
 
 **To decide again**, because the way out that was written here is gone too: LUSD has no market on this chain (§4.2).
 

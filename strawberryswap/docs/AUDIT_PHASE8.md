@@ -1067,15 +1067,20 @@ now a regression test that **passes only while the attack stays blocked**.
 | H-7 | **Fixed** (new keys) | intent nullifier keyed by `destBlinding` | `circuits/test/batch.test.mjs` (`H-7: …`), golden vectors (JS, Go, wallet) |
 | M-1 | **Fixed** | pro-rata exits (demand and, found during the merge, TimeDeposits HOLD) | `testFuzz_demand_shortfallIsSharedProRataInAnyOrder`, `test_time_holdShortfallIsSharedProRata` |
 | M-2 | **Fixed** | pro-rata pay-outs; solvency required on inflows | `test_M2_*` |
+| M-3 | **Half fixed** | `removeLiquidity` takes the least of each token that the LP accepts. `addLiquidity` still has no minimum; `LiquidityRewards.deposit`, the way in for LPs, has one | `test_anLpSetsTheLeastOfEach` |
 | M-4 | **Fixed** (batch v2) | the wallet derives `maxSlipBps` from the order's own price impact, so a skewed pool cannot widen it | `frontend/ui-tests/orderUx.test.ts` (`[M-4]`) |
 | M-6 | **Fixed** (new keys, batch v2) | no swap or at least `MIN_SWAPS` = 2, in the proof | `circuits/test/batch.test.mjs` (`M-6`), mutation M10. An Automator can still pair a user with an order of its own |
 | L-1 | **Fixed** | zero entries rejected | `test_L1_zeroEntriesAreRejected` |
+| L-2 | **Half fixed** | what leaves custody is compared before it is cast | `test_nobodyTakesOutMoreThanTheNotes` |
 | Q-3, Q-4, Q-5 | **Fixed** | closed-form planner, flat tick book, fixed-buffer calldata | `selftest` (incl. differential book test, Q-3 regression), `bench/` |
-| M-3, M-5, M-7, L-2 … L-6, Q-2, Q-6 … Q-9, I-1 | **Open** | see the findings above | — |
+| M-5, M-7, L-3 … L-6, Q-2, Q-6 … Q-9, I-1 | **Open** | see the findings above | — |
 | C-0 | **Open — mainnet blocker** | multi-party ceremony | — |
 
 **Found or decided during the merge**
 
+* **`DarkPool` had the freeze of M-1 and M-2 too, and across tokens** (found on 24 December 2026): a loss in one of its
+  three locked all of them. Now a way out needs its own token and nothing else, with the same pro-rata rule
+  (`docs/INVARIANTS.md`, I-EXIT).
 * **TimeDeposits HOLD mode had the M-1 freeze too** (global `balance ≥ heldInContract` checks). Same pro-rata fix; local
   outflow checks in `open`/`settle`.
 * **The wallet sorted `NoteInserted` events by leaf index.** After a rollover, indices restart at 0, which would have
