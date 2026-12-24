@@ -1,7 +1,7 @@
 //! End to end, every piece real but the exchanges and KMS: the three binaries and the relayer vault as separate
 //! processes, the dev Groth16 verifier, ZkDecoOracle and ZkPriceFeed deployed on anvil, and the relayer's pushes,
-//! signed by the relayer vault with the relayer's KMS key, landing on chain. Once with one notary, as on the testnet, and
-//! once with three of which two have to sign, as on mainnet.
+//! signed by the relayer vault with the relayer's KMS key, landing on chain. Once as on the testnet, with one notary and the
+//! price in dollars. And once as on mainnet: three notaries of which two have to sign, and the price in DAI.
 //!
 //! ```text
 //! stand-in exchanges ─► price-endpoint ─► notaries (KMS) ─► relayer (proof) ─► relayer vault (KMS) ─► ZkPriceFeed
@@ -29,7 +29,7 @@ use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::rpc::types::{Filter, TransactionRequest};
 use alloy::sol;
 use alloy::sol_types::{SolCall, SolConstructor, SolEvent};
-use common::{FakeExchanges, FakeKms, address_of, ethusd_commitment, provider_id, salt, test_key};
+use common::{FakeExchanges, FakeKms, address_of, commitment_to, provider_id, salt, test_key};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
@@ -235,6 +235,7 @@ async fn next_line(lines: &mut Lines<BufReader<ChildStdout>>) -> Option<String> 
 
 /// Everything up to the relayer, on a fresh anvil: the contracts, with one notary registered per key, and the services.
 struct Stack {
+    symbol: &'static str,
     rpc: String,
     provider: DynProvider,
     kms: FakeKms,
@@ -260,8 +261,8 @@ impl Drop for Stack {
 }
 
 impl Stack {
-    /// The exchanges start at 3,456.70, 3,456.78 and 3,456.90.
-    async fn start(notary_keys: &[&str], threshold: u64) -> Self {
+    /// ETH starts at 3,456.70, 3,456.78 and 3,456.90 dollars, and DAI at 0.9990.
+    async fn start(symbol: &'static str, notary_keys: &[&str], threshold: u64) -> Self {
         let (anvil, rpc) = start_anvil().await;
         let provider = ProviderBuilder::new().connect_http(rpc.parse().unwrap()).erased();
         let deployer = provider.get_accounts().await.unwrap()[0];
@@ -294,7 +295,7 @@ impl Stack {
             c: ZkPriceFeed::Config {
                 verifier: oracle,
                 providerId: provider_id(),
-                queryCommitment: ethusd_commitment(),
+                queryCommitment: commitment_to(symbol),
                 maxSubmissionDelay: 30,
                 minPrice: wad("100"),
                 maxPrice: wad("100000"),
@@ -306,9 +307,10 @@ impl Stack {
         // The services.
         let exchanges = FakeExchanges::start().await;
         exchanges.set_all(Some("3456.70"), Some("3456.78"), Some("3456.90"));
-        let sources = ["coinbase", "kraken", "bitstamp"].map(|e| format!("{e}={}", exchanges.base)).join(",");
+        exchanges.set_dai(Some("0.9990"), Some("0.9990"), Some("0.9990"));
+        let sources = exchanges.list(symbol);
         let mut command = service(env!("CARGO_BIN_EXE_price-endpoint"));
-        command.args(["--listen", "127.0.0.1:0", "--sources", &sources, "--poll-ms", "200"]);
+        command.args(["--listen", "127.0.0.1:0", "--symbol", symbol, "--sources", &sources, "--poll-ms", "200"]);
         let (endpoint, endpoint_url) = listening(command).await;
         let mut notaries = Vec::new();
         for (id, key) in &keys {
@@ -317,7 +319,9 @@ impl Stack {
                 "--listen",
                 "127.0.0.1:0",
                 "--provider-url",
-                &format!("{endpoint_url}/v1/ETHUSD"),
+                &format!("{endpoint_url}/v1/{symbol}"),
+                "--symbol",
+                symbol,
                 "--provider-id",
                 &provider_id().to_string(),
                 "--kms-key-id",
@@ -336,11 +340,13 @@ impl Stack {
         let socket = dir.join("vault").join("relayer.sock");
         let vault = relayer_vault(&rpc, feed, &kms, &socket).await;
         let running = vec![anvil, endpoint, vault];
-        Self { rpc, provider, kms, exchanges, feed, relayer, notaries, dir, socket, _running: running }
+        Self { symbol, rpc, provider, kms, exchanges, feed, relayer, notaries, dir, socket, _running: running }
     }
 
     fn relayer(&self, notaries: &[&str], salt_file: &Path, cycles: u64) -> Command {
-        relayer(&self.rpc, self.feed, notaries, salt_file, &self.socket, cycles)
+        let mut command = relayer(&self.rpc, self.feed, notaries, salt_file, &self.socket, cycles);
+        command.args(["--symbol", self.symbol]);
+        command
     }
 
     /// What a relayer says when it does not start.
@@ -379,7 +385,7 @@ fn wad(price: &str) -> U256 {
 #[tokio::test]
 #[ignore = "needs anvil and the contracts' forge build: CI runs it with --ignored"]
 async fn the_pipeline_keeps_the_feed_fresh_on_chain() {
-    let s = Stack::start(&["notary-key"], 1).await;
+    let s = Stack::start("ETHUSD", &["notary-key"], 1).await;
     assert_eq!(s.on_chain().await, ((0, U256::ZERO), vec![]));
     let notary = s.notaries[0].url.as_str();
 
@@ -430,12 +436,12 @@ async fn the_pipeline_keeps_the_feed_fresh_on_chain() {
     assert!(signed.iter().any(|(key, _)| key == "notary-key"));
 }
 
-/// Mainnet's oracle. With one of the three notaries killed the prices go on, signed by the other two. With another one
+/// Mainnet's oracle, for a pool quoted in DAI. With one of the three notaries killed the prices go on, signed by the other two. With another one
 /// gone they stop: the feed keeps its last price until it is too old, whatever the market does.
 #[tokio::test]
 #[ignore = "needs anvil and the contracts' forge build: CI runs it with --ignored"]
 async fn one_notary_of_three_can_be_lost_and_two_cannot() {
-    let mut s = Stack::start(&["notary-1", "notary-2", "notary-3"], 2).await;
+    let mut s = Stack::start("ETHDAI", &["notary-1", "notary-2", "notary-3"], 2).await;
     let urls: Vec<String> = s.notaries.iter().map(|n| n.url.clone()).collect();
     let urls: Vec<&str> = urls.iter().map(String::as_str).collect();
     let salt = salt_file(&s.dir, "salt", salt());
@@ -491,7 +497,7 @@ async fn one_notary_of_three_can_be_lost_and_two_cannot() {
 
     let (latest, events) = s.on_chain().await;
     assert_eq!(latest, pushes[2]);
-    assert_eq!(latest.1, wad("3456.78"), "9,000 never got in");
+    assert_eq!(latest.1, wad("3460.2402402402"), "3,456.78 dollars in DAI at 0.9990; 9,000 never got in");
     assert_eq!(events.len(), 3);
     let mut left = [s.notaries[1].address, s.notaries[2].address];
     left.sort();

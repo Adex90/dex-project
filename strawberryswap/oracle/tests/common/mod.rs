@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
 use axum::Router;
 use axum::body::Bytes as Body;
-use axum::extract::{Request, State};
+use axum::extract::{RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -29,7 +29,7 @@ use zk_oracle::commit::{det, query_commitment};
 use zk_oracle::kms::{self, KmsConfig};
 use zk_oracle::notary_service::{self, Notary, NotaryConfig};
 use zk_oracle::prover::Prover;
-use zk_oracle::sources::Exchange;
+use zk_oracle::sources::{CHAINLINK_DAI_USD, Market, PYTH_DAI_USD, Source};
 use zk_oracle::unix_now;
 
 /// The testnet fixtures' provider id and query salt (circuits/scripts/gen-feed-fixtures.mjs).
@@ -42,7 +42,11 @@ pub fn salt() -> U256 {
 }
 
 pub fn ethusd_commitment() -> B256 {
-    query_commitment(b"ETHUSD", salt()).unwrap()
+    commitment_to("ETHUSD")
+}
+
+pub fn commitment_to(symbol: &str) -> B256 {
+    query_commitment(symbol.as_bytes().try_into().unwrap(), salt()).unwrap()
 }
 
 /// Serves `app` on a free local port until the test's runtime ends.
@@ -185,57 +189,119 @@ async fn kms_api(State(state): State<Arc<KmsState>>, headers: HeaderMap, body: B
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Exchanges
+// The endpoint's sources
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// The three exchanges' public ETH-USD tickers, on one local server. An exchange without a price answers 503.
+type Prices = Arc<Mutex<HashMap<(Market, Source), String>>>;
+
+/// All the public sources of the endpoint on one local server: three exchanges' tickers, Pyth, and a chain's RPC with
+/// Chainlink's DAI / USD. One without a price answers 503.
 #[derive(Clone)]
 pub struct FakeExchanges {
     pub base: String,
-    prices: Arc<Mutex<HashMap<Exchange, String>>>,
+    prices: Prices,
+}
+
+/// A price with eight decimals, as an integer.
+fn eight_decimals(price: &str) -> u128 {
+    Price::parse_quote(price).unwrap().units() / 100
+}
+
+async fn quote(prices: Prices, market: Market, source: Source) -> Response {
+    let Some(price) = prices.lock().unwrap().get(&(market, source)).cloned() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "down").into_response();
+    };
+    axum::Json(match source {
+        Source::Coinbase => json!({ "price": price, "time": "2026-11-16T00:00:00Z" }),
+        Source::Kraken => json!({ "error": [], "result": { "PAIR": { "c": [price, "0.010"] } } }),
+        Source::Bitstamp => json!({ "last": price, "timestamp": "1779000000" }),
+        Source::Pyth => {
+            let price = eight_decimals(&price).to_string();
+            let price = json!({ "price": price, "conf": "45000", "expo": -8, "publish_time": unix_now() });
+            json!({ "parsed": [{ "id": PYTH_DAI_USD, "price": price }] })
+        }
+        Source::Chainlink => {
+            let words = [1, eight_decimals(&price), 1, unix_now().into(), 1].map(|w| U256::from(w).to_be_bytes::<32>());
+            json!({ "jsonrpc": "2.0", "id": 1, "result": alloy::hex::encode_prefixed(words.concat()) })
+        }
+    })
+    .into_response()
+}
+
+/// A string as a contract returns it (at most 32 bytes).
+pub fn abi_string(text: &str) -> String {
+    format!("0x{:064x}{:064x}{:0<64}", 32, text.len(), alloy::hex::encode(text))
+}
+
+/// `eth_call` to Chainlink's feed, which is the only contract there.
+async fn rpc(State(prices): State<Prices>, axum::Json(request): axum::Json<Value>) -> Response {
+    let call = &request["params"][0];
+    let there = call["to"].as_str().and_then(|to| to.parse().ok()) == Some(CHAINLINK_DAI_USD);
+    let result = match call["data"].as_str() {
+        Some("0xfeaf968c") if there => return quote(prices, Market::DaiUsd, Source::Chainlink).await,
+        Some("0x7284e416") if there => abi_string("DAI / USD"),
+        Some("0x313ce567") if there => format!("0x{:064x}", 8),
+        _ => "0x".to_string(),
+    };
+    axum::Json(json!({ "jsonrpc": "2.0", "id": 1, "result": result })).into_response()
 }
 
 impl FakeExchanges {
     pub async fn start() -> Self {
-        let prices: Arc<Mutex<HashMap<Exchange, String>>> = Arc::default();
-        let quote = |exchange: Exchange| {
-            move |State(prices): State<Arc<Mutex<HashMap<Exchange, String>>>>| async move {
-                let Some(price) = prices.lock().unwrap().get(&exchange).cloned() else {
-                    return (StatusCode::SERVICE_UNAVAILABLE, "down").into_response();
-                };
-                axum::Json(match exchange {
-                    Exchange::Coinbase => json!({ "price": price, "time": "2026-11-16T00:00:00Z" }),
-                    Exchange::Kraken => json!({ "error": [], "result": { "XETHZUSD": { "c": [price, "0.010"] } } }),
-                    Exchange::Bitstamp => json!({ "last": price, "timestamp": "1779000000" }),
-                })
-                .into_response()
-            }
+        let prices = Prices::default();
+        let eth = |source| get(move |State(prices): State<Prices>| quote(prices, Market::EthUsd, source));
+        let kraken = async |State(prices): State<Prices>, RawQuery(query): RawQuery| match query.as_deref() {
+            Some("pair=ETHUSD") => quote(prices, Market::EthUsd, Source::Kraken).await,
+            Some("pair=DAIUSD") => quote(prices, Market::DaiUsd, Source::Kraken).await,
+            _ => axum::Json(json!({ "error": ["EQuery:Unknown asset pair"] })).into_response(),
+        };
+        let pyth = async |State(prices): State<Prices>, RawQuery(query): RawQuery| {
+            assert!(query.unwrap().contains(PYTH_DAI_USD));
+            quote(prices, Market::DaiUsd, Source::Pyth).await
         };
         let app = Router::new()
-            .route("/products/ETH-USD/ticker", get(quote(Exchange::Coinbase)))
-            .route("/0/public/Ticker", get(quote(Exchange::Kraken)))
-            .route("/api/v2/ticker/ethusd/", get(quote(Exchange::Bitstamp)))
+            .route("/products/ETH-USD/ticker", eth(Source::Coinbase))
+            .route("/0/public/Ticker", get(kraken))
+            .route("/api/v2/ticker/ethusd/", eth(Source::Bitstamp))
+            .route("/v2/updates/price/latest", get(pyth))
+            .route("/rpc", post(rpc))
             .with_state(Arc::clone(&prices));
         let address = serve(app).await;
         Self { base: format!("http://{address}"), prices }
     }
 
-    pub fn set(&self, exchange: Exchange, price: Option<&str>) {
+    pub fn set(&self, market: Market, source: Source, price: Option<&str>) {
         let mut prices = self.prices.lock().unwrap();
         match price {
-            Some(p) => prices.insert(exchange, p.to_string()),
-            None => prices.remove(&exchange),
+            Some(p) => prices.insert((market, source), p.to_string()),
+            None => prices.remove(&(market, source)),
         };
     }
 
+    /// ETH, in dollars.
     pub fn set_all(&self, coinbase: Option<&str>, kraken: Option<&str>, bitstamp: Option<&str>) {
-        self.set(Exchange::Coinbase, coinbase);
-        self.set(Exchange::Kraken, kraken);
-        self.set(Exchange::Bitstamp, bitstamp);
+        for (source, price) in [(Source::Coinbase, coinbase), (Source::Kraken, kraken), (Source::Bitstamp, bitstamp)] {
+            self.set(Market::EthUsd, source, price);
+        }
     }
 
-    pub fn sources(&self) -> Vec<(Exchange, String)> {
-        Exchange::ALL.iter().map(|&e| (e, self.base.clone())).collect()
+    pub fn set_dai(&self, kraken: Option<&str>, pyth: Option<&str>, chainlink: Option<&str>) {
+        for (source, price) in [(Source::Kraken, kraken), (Source::Pyth, pyth), (Source::Chainlink, chainlink)] {
+            self.set(Market::DaiUsd, source, price);
+        }
+    }
+
+    pub fn sources(&self) -> Vec<(Source, String)> {
+        let base = |source| if source == Source::Chainlink { format!("{}/rpc", self.base) } else { self.base.clone() };
+        Source::ALL.iter().map(|&source| (source, base(source))).collect()
+    }
+
+    /// For the endpoint's `--sources`, the ones of its symbol.
+    pub fn list(&self, symbol: &str) -> String {
+        let instrument = zk_oracle::sources::Instrument::from_symbol(symbol).unwrap();
+        let needed = |source: Source| instrument.markets().iter().any(|&market| source.quotes(market));
+        let list = self.sources().into_iter().filter(|(source, _)| needed(*source));
+        list.map(|(source, base)| format!("{}={base}", source.name())).collect::<Vec<_>>().join(",")
     }
 }
 

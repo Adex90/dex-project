@@ -195,21 +195,26 @@ admin owns it.
 * **18 decimals.** `DarkPool`'s constructor refuses anything else. USDC and USDT have 6: they would need a wrapper or
   another version of the pool.
 * **A price in the quote asset, not in dollars.** `ZkPriceFeed` holds one number and assumes that it is WETH in `token1`.
-  Today's sources only know ETH-USD (`oracle/src/sources.rs`), so the feed takes for granted that `token1` is worth one
-  dollar. **Nothing checks that.** `minPrice` and `maxPrice` are limits against typing errors, not against a depeg.
+  `minPrice` and `maxPrice` are limits against typing errors, not against a depeg.
 
-What happens without that check is not theoretical. LUSD is at $1.03 today **[live]**. WETH is then worth 1,472 LUSD while a
-feed in dollars says 1,515. Whoever notices sells WETH until the pool is at 1,472, and from there hardly anybody can trade:
-a seller of WETH gets 2.8 % less than the feed says, more than the bound of a normal order allows, and a buyer is refused
-because the pool would be selling below its oracle (`ValueLeak`). Orders end in refunds until the two agree again.
+A pool quoted in DAI with a price in dollars would take for granted that DAI is worth one. What happens when it is not is no
+theory. LUSD is at $1.03 today **[live]**. WETH is then worth 1,472 LUSD while a feed in dollars says 1,515. Whoever notices
+sells WETH until the pool is at 1,472, and from there hardly anybody can trade: a seller of WETH gets 2.8 % less than the
+feed says, more than the bound of a normal order allows, and a buyer is refused because the pool would be selling below its
+oracle (`ValueLeak`). Orders end in refunds until the two agree again.
 
-**What has to be built, all of it outside the contracts:**
+**So the price is in DAI, and there is none while DAI is not a dollar.** Built on 24 December 2026, all of it outside the
+contracts:
 
-1. The price endpoint computes WETH in the quote asset: ETH-USD divided by quote-USD, each a median of at least two
-   independent sources. The circuit takes symbols of six characters: `ETHDAI` fits, `ETHLUSD` needs another code.
-2. It stops serving when quote-USD leaves a band around one dollar (proposal: 2 %) or its sources disagree. After 60 seconds
-   the pool has no price and stops batches and rebalances. Withdrawals and refunds go on.
-3. The site says why it has stopped.
+1. **The price endpoint** serves `ETHDAI`: ETH-USD divided by DAI-USD, each the median of three public sources, of which two
+   have to be there and agree (`oracle/src/sources.rs`).
+2. **It stops** when DAI is more than 2 % away from a dollar, or when its sources disagree. After 60 seconds the pool has no
+   price, and batches and rebalances end. Withdrawals and refunds go on.
+3. **The site says why.** It reads what DAI is worth from Chainlink's feed, on the chain itself, so it needs no server.
+
+**The drill**, in CI, with the real pool and every service as its own process
+(`bots/hft-engine-rust/tests/live_e2e.rs`): DAI falls to $0.975, the prices stop, and the pool refuses as soon as the last
+one is 60 seconds old. DAI comes back to $0.999, and so does the pool, at 3,503.50 DAI for an ETH of 3,500 dollars.
 
 ### 4.2 Candidates on Arbitrum One **[live]**
 
@@ -217,9 +222,32 @@ because the pool would be selling below its oracle (`ValueLeak`). Orders end in 
 |---|---|---|---|---|
 | **LUSD** | 18 | No function for it. ETH-backed, immutable on Ethereum | About $0.2M in all. [Aave voted to wind it down there](https://messari.io/project/liquity-usd) for lack of liquidity | The best properties and no market. The planned liquidity would be larger than everything there is |
 | **BOLD** | 18 | No | [About 700 BOLD](https://www.diadata.org/map/global-stablecoins/stablecoin/bold-liquity/) | Not there yet |
-| **DAI** | 18 | [No freeze function](https://achivx.org/stablecoins/dai/) in the Arbitrum token. Sky's governance controls it, and part of its backing is USDC | About $15M | **The only one that fits today's code and has a market.** Its weak point is its governance |
+| **DAI** | 18 | [No freeze function](https://achivx.org/stablecoins/dai/) in the Arbitrum token. Sky's governance controls it, and part of its backing is USDC | About $15M | **Chosen, if it passes §4.3.** The only one that fits today's code and is not tiny. But its markets are closing, as below, and its governance is a weak point |
 | **crvUSD** | 18 | Not checked | [About $1.1M](https://cryptonist.co/data/stablecoins/crvusd/) | Thin |
 | **USDC** | 6 | **Yes, by address** | Billions | By far the most liquid. See below |
+
+**DAI is leaving the exchanges [live].** Found on 24 December 2026 through a search engine, without being able to open the
+pages: confirm each one before deciding on it.
+
+| Where | What it says |
+|---|---|
+| Coinbase | [Turned DAI into USDS](https://help.coinbase.com/en/coinbase/trading-and-funding/sending-or-receiving-cryptocurrency/token-migrations), Sky's newer coin, on 4–6 May 2026 |
+| Bitstamp | [Closed its trading](https://status.bitstamp.net/history.rss) on 10 August 2026 |
+| Binance | [Removed its DAI pairs](https://bitcoinethereumnews.com/tech/binance-completes-dai-to-usds-token-swap-what-changed-and-why-it-matters/) on 7 April 2026 |
+| Kraken | Dropped it in [Europe](https://support.kraken.com/articles/dai-update-for-eea-clients) and in [the Emirates](https://support.kraken.com/ca/articles/notice-of-delistings-uae). Elsewhere it seems to go on |
+| Arbitrum One | The pools found hold little: [$263,000 with USDT](https://www.geckoterminal.com/arbitrum/pools/0x7f580f8a02b759c350e6b8340e7c2d4b8162b6a9), and [$27,000](https://www.geckoterminal.com/arbitrum/pools/0xf0428617433652c9dc6d1093a42adfbf30d29f74) and [$49,000](https://www.geckoterminal.com/arbitrum/pools/0xd37af656abf91c7f548fffc0133175b5e4d3d5e6) with USDC. The figures have no date |
+
+What that changes:
+
+* **Its price is still known.** [Chainlink](https://data.chain.link/feeds/arbitrum/mainnet/dai-usd) publishes it on Arbitrum
+  One and [Pyth](https://app.pyth.com/explore/Crypto.DAI%2FUSD) off it, each from many places. They are the endpoint's
+  sources for DAI, with Kraken as the third.
+* **Its market here is in doubt.** Trading $50,000 for less than 30 bps (§4.3) looks unlikely in pools of that size.
+* **It can still be turned into USDS,** one for one and without a fee,
+  [says Sky](https://developers.skyeco.com/protocol/tokens/usds/). USDS is where the market is going, and it is no way out
+  for this pool: its governance can change its code, also to freeze.
+
+**Run §4.3 before anything else that depends on DAI.** It can fail.
 
 **USDC in this pool.** One call from Circle, with the pool's address, would freeze half of the liquidity *and every private
 note in USDC*, of all users at once. A wrapper does not help: its address can be frozen too. It has happened: on 8 August
@@ -245,7 +273,8 @@ An asset is accepted only if every answer is yes. Verify each one live, on the d
 - [ ] Two independent sources for its price in dollars, neither of them this chain's own thin market.
 - [ ] Over the last 365 days it has not been more than 2 % away from a dollar for longer than a day.
 - [ ] Its backing is known, with the part of it that somebody could freeze.
-- [ ] §4.1 is built and tested, with a drill: the quote asset leaves the band and the pool stops.
+- [x] §4.1 is built and tested, with a drill: the quote asset leaves the band and the pool stops. *Done on 24 December
+  2026.*
 
 **Decided:** WETH/DAI, if it passes. The way out if it does not: WETH/LUSD, if the project's own liquidity providers bring
 LUSD from Ethereum, where there is some $26–40M of it **[live]**, and accept being the whole market. Not USDC. A pool is
@@ -253,15 +282,15 @@ immutable but not unique: another one with another quote asset can follow.
 
 ## 5. Decisions
 
-The fifth is open. The eighth was taken on 24 December 2026, and the others the day before.
+The fifth and the eighth were taken on 24 December 2026, and the others the day before.
 
 | # | Decision | Chosen |
 |---|---|---|
 | 1 | The rules and numbers of §2.2, before anyone outside hears of them | As written |
 | 2 | Genesis incentive (A) at launch, or the whole list for users | A, if its contract is in this audit; otherwise the whole list |
 | 3 | The split of the supply, and whether the team has an entry | §3; no entry |
-| 4 | Quote asset | DAI if it passes §4.3 |
-| 5 | How far from a dollar the quote asset may go before the feed stops | *Open.* Proposal: 2 % |
+| 4 | Quote asset | DAI if it passes §4.3. **It may not:** its markets are closing (§4.2) |
+| 5 | How far from a dollar the quote asset may go before the feed stops | 2 %, on either side (§4.1) |
 | 6 | Who runs the second, independent build of the list | Someone outside the project, named in advance. **The name is missing** |
 | 7 | Lawyer: sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |
 | 8 | The target of the LPs' contract: from how much liquidity on all of its BERRY is paid | $1M, turned into shares at the price of ETH at the snapshot block (§3.1) |
