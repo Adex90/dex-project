@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {ZkPriceFeed} from "../src/oracle/ZkPriceFeed.sol";
 import {IZKDecoOracle} from "../src/interfaces/IZKDecoOracle.sol";
+import {IChainlinkFeed} from "../src/interfaces/IChainlinkFeed.sol";
 
 /// @dev A verifier whose answer the test sets; it counts nothing (it is called with STATICCALL).
 contract SwitchVerifier is IZKDecoOracle {
@@ -29,7 +30,7 @@ contract WritingVerifier {
 }
 
 /// @notice ZkPriceFeed's rules, one by one, against a verifier the test controls. The real proof system is exercised
-///         in ZkPriceFeedIntegration.t.sol.
+///         in ZkPriceFeedIntegration.t.sol, and the check of the quote asset, which is off here, in ZkPriceFeedQuote.t.sol.
 contract ZkPriceFeedTest is Test {
     bytes32 constant PROVIDER = keccak256("test provider");
     bytes32 constant QUERY = keccak256("test ETHUSD query");
@@ -57,7 +58,10 @@ contract ZkPriceFeedTest is Test {
             queryCommitment: QUERY,
             maxSubmissionDelay: DELAY,
             minPrice: MIN,
-            maxPrice: MAX
+            maxPrice: MAX,
+            quoteFeed: IChainlinkFeed(address(0)),
+            quoteBandBps: 0,
+            quoteMaxAge: 0
         });
     }
 

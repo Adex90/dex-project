@@ -3,9 +3,8 @@
 Three decisions that have to be taken before the first mainnet deployment, because none of them can be changed after it.
 
 **Status: specification.** The founder decided it on 23 and 24 December 2026 (§5, `docs/DECISIONS.md`), except what is
-marked as a proposal. The contracts exist and are tested, except for one thing that is now required: the price feed's own
-check that the quote asset is worth a dollar (§4.1). No list has been made. Market numbers are from December 2026, marked
-**[live]**: verify them live before mainnet.
+marked as a proposal. The contracts exist and are tested. No list has been made. Market numbers are from December 2026,
+marked **[live]**: verify them live before mainnet.
 
 ## 1. What the contracts already fix
 
@@ -218,48 +217,48 @@ Whoever notices sells WETH until the pool is at 1,472, and from there hardly any
 less than the feed says, more than the bound of a normal order allows, and a buyer is refused because the pool would be
 selling below its oracle (`ValueLeak`). Orders end in refunds until the two agree again.
 
-**So the price is in DAI, and there is none while DAI is not a dollar.** Built on 24 December 2026, all of it outside the
-contracts:
+**So the price is in DAI, and there is none while DAI is not a dollar.** Two checks see to that, built on 24 December 2026.
+Each stops trading by itself, and lets everything out: withdrawals and refunds need no price.
 
-1. **The price endpoint** serves `ETHDAI`: ETH-USD divided by DAI-USD, each the median of three public sources, of which two
-   have to be there and agree (`oracle/src/sources.rs`).
-2. **It stops** when DAI is more than 2 % away from a dollar, or when its sources disagree. What Chainlink says is enough by
-   itself, because an exchange that halts goes on answering with its last trade. After 60 seconds the pool has no price, and
-   batches and rebalances end. Withdrawals and refunds go on.
-3. **The site says why.** It reads what DAI is worth from Chainlink's feed, on the chain itself, so it needs no server.
+**In the price service**, which looks at the market (`oracle/src/sources.rs`):
 
-**It has to be in `ZkPriceFeed` as well. Required, and not built yet.** What exists stops the price where it is made. If
-that service were wrong, or two of the three notaries signed what they should not, nothing on the chain would notice. So the
-contract asks for itself:
+* It serves `ETHDAI`: ETH-USD divided by DAI-USD, each the median of three public sources, of which two have to be there and
+  agree.
+* It stops when DAI is more than 2 % away from a dollar, or when its sources disagree. What Chainlink says is enough by
+  itself, because an exchange that halts goes on answering with its last trade. After 60 seconds the pool has no price.
 
-* `ZkPriceFeed` gets three more values, fixed when it is deployed: Chainlink's price of the quote asset in dollars on the
-  same chain, the band (2 %), and how old that price may be. The service allows 25 hours, because the feed writes at least
-  once a day. Chainlink
+**In `ZkPriceFeed`**, the contract that the pool reads. If the service were wrong, or two of the three notaries signed what
+they should not, nothing else on the chain would notice.
+
+* It asks Chainlink's feed of the quote asset, on the same chain. While that says more than 2 % away from a dollar, or
+  nothing, or nothing recent, `ZkPriceFeed` has no price, just as before its first one. It asks when a price is used and not
+  when it is pushed, so trading ends at once, and comes back by itself. **The pool did not change.**
+* **Its settings are for good:** which feed (`QUOTE_FEED`), the 2 %, and how old its answer may be (`QUOTE_MAX_AGE`).
+  `DeployMainnet` refuses a feed that is not that asset's, by its name. The contract refuses to be deployed while the asset
+  is off the dollar.
+* **How old:** 25 hours, because Chainlink writes at least once a day. It
   [announced in April](https://dev.chain.link/changelog/lower-heartbeat-and-deviation-thresholds-on-select-arbitrum-data-feeds)
-  that DAI's would write more often: look up how often before fixing this one for good **[live]**.
-* `latestVerifiedPrice`, which the pool calls for every batch with a swap and every rebalance, gives its price a time of
-  zero when Chainlink's is missing, too old, or further from a dollar than the band. `DarkPool` takes that for a stale price
-  and does not trade. It looks when a price is used and not when it is pushed, so it stops at once. **The pool does not
-  change.** Withdrawals and refunds never ask the feed.
-* The relay, the searcher and the site read the same function, and already take a time of zero for no price. The relayer
-  asks it whether it has something newer, and would go on paying for prices that nobody can use: it needs the stored time
-  from somewhere else.
-* `DeployMainnet` does not deploy without it, and checks by its name and decimals that the feed at that address is that
-  asset's, as the service does. The testnet's coin has no such feed: there the check is off, and the manifest says so.
+  that it would write DAI's more often: look up how often before the launch, and set the age to a little more **[live]**.
+* The relayer does not pay for a push while nobody could use it.
+* The testnet's coin has no such feed. There the check is off, and the manifest says so (`quoteCheck`).
+
+**The site says why** there is no price: what DAI is worth, or that Chainlink has no recent price of it. It asks the pool's
+own price feed where to look, so the reason is the contract's, and no build can get it wrong.
 
 What it costs: trading needs one party more, for good. Chainlink could stop it, by mistake or on purpose, and could do
 nothing else: the pool's price does not come from there, and withdrawals do not ask. The feed's address is in the contract,
 and Chainlink [retires feeds](https://docs.chain.link/data-feeds/deprecating-feeds), on Arbitrum too. The day it retired
-this one, this pool would trade for the last time, and everything in it could be taken out. The check could lapse after a
-month of silence instead, and leave the pool to the service's word. *Proposal: let it stop.* A dollar that nobody prices any
-more is not one to trade against.
+this one, this pool would trade for the last time, and everything in it could be taken out. The check could have lapsed
+after a month of silence instead, and left the pool to the service's word. **Decided: it stops.** A dollar that nobody
+prices any more is not one to trade against.
 
 For LUSD the band needs another look first. Its price may stay above a dollar for long, and it was at $1.017 on 24 December:
 with 2 % on either side the pool would stop again and again.
 
-**The drill**, in CI, with the real pool and every service as its own process
-(`bots/hft-engine-rust/tests/live_e2e.rs`): DAI falls to $0.975, the prices stop, and the pool refuses as soon as the last
-one is 60 seconds old. DAI comes back to $0.999, and so does the pool, at 3,503.50 DAI for an ETH of 3,500 dollars.
+**The drill**, in CI, with the real pool and every service as its own process (`bots/hft-engine-rust/tests/live_e2e.rs`).
+First DAI falls to $0.975 for Chainlink alone: the service goes on signing prices, and the pool refuses at once, with one a
+few seconds old. Then it falls everywhere: the prices stop, and the pool refuses as soon as the last one is 60 seconds old.
+DAI comes back to $0.999, and so does the pool, at 3,503.50 DAI for an ETH of 3,500 dollars.
 
 ### 4.2 Candidates on Arbitrum One **[live]**
 
@@ -303,7 +302,7 @@ interfaces, with nothing signed or sent:
 | 5 | Two independent sources for its price in dollars, neither of them this chain's own thin market, and one of them a feed that a contract on this chain can read | **Yes.** Chainlink's feed, and Kraken, where only $21,700 a day are traded. Coinbase has closed DAI and trades USDS, which Sky's fixed converter turns into DAI one for one. Bitstamp has neither. Pyth asks for a key since August |
 | 6 | Over the last 365 days it has not been more than 2 % away from a dollar for longer than a day | **Yes.** In 702 rounds of Chainlink's feed it was between $0.9931 and $1.0062, and more than half a cent away only for minutes |
 | 7 | Its backing is known, with the part of it that somebody could freeze | **Yes.** $9.65 billion of debt stand behind DAI and USDS. $3.52 billion of that, 36 %, are USDC at one address, which Circle could freeze. The rest was not broken down |
-| 8 | §4.1 is built and tested, in the service and in `ZkPriceFeed`, with a drill: the quote asset leaves the band and the pool stops | In the service, **yes**. In the contract, **not yet** |
+| 8 | §4.1 is built and tested, in the service and in `ZkPriceFeed`, with a drill: the quote asset leaves the band and the pool stops | **Yes** |
 
 **What Sky can do.** Two accounts have power over DAI on Arbitrum One: Sky's bridge
 (`0x467194771dAe2967Aef3ECbEDD3Bf9a310C76C65`) and the relay of its governance
@@ -369,7 +368,7 @@ The third, the sixth and the seventh were taken on 23 December 2026, and the oth
 | 2 | What BERRY is for | In version 1, nothing but the reward itself, with three rules for every version (§3). In version 2, a bond for relays (`BERRY_V2_BOND.md`) |
 | 3 | Whether the team has an entry | No entry |
 | 4 | Quote asset | A dollar that nobody can freeze: LUSD or an equivalent if one passes §4.3, and until then DAI, with its three conditions. Not USDC. **The name is missing** of who watches Sky's votes |
-| 5 | How far from a dollar the quote asset may go before the feed stops | 2 %, on either side, in the service and in `ZkPriceFeed` (§4.1). **To build in the contract** |
+| 5 | How far from a dollar the quote asset may go before the feed stops | 2 %, on either side, in the service and in `ZkPriceFeed` (§4.1) |
 | 6 | Who checks the list a second time | Someone outside the project, named in advance. **The name is missing** |
 | 7 | Lawyer: paying for work in a token, sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |
 | 8 | The target of the LPs' contract: from how much liquidity on all of its BERRY is paid | $1M, turned into shares at the price of ETH at the snapshot block (§3.1) |

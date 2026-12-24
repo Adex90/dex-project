@@ -44,8 +44,17 @@ export const darkPoolAbi = parseAbi([
   "event Rebalanced(address indexed searcher, uint256 harvest, uint256 lpsPaid, uint256 treasuryPaid, uint256 priceBefore)",
 ]);
 
-/** contracts/src/interfaces/IZKOracle.sol: the price DarkPool checks every value-moving batch against. */
-export const zkOracleAbi = parseAbi(["function latestVerifiedPrice() view returns (uint256 price1e18, uint64 updatedAt)"]);
+/**
+ * contracts/src/interfaces/IZKOracle.sol: the price DarkPool checks every value-moving batch against. The rest is only in
+ * contracts/src/oracle/ZkPriceFeed.sol: the last price pushed, usable or not, and what it asks of the quote asset.
+ */
+export const zkOracleAbi = parseAbi([
+  "function latestVerifiedPrice() view returns (uint256 price1e18, uint64 updatedAt)",
+  "function lastObservation() view returns (uint256 price1e18, uint64 observedAt)",
+  "function quoteFeed() view returns (address)",
+  "function quoteBandBps() view returns (uint256)",
+  "function quoteMaxAge() view returns (uint256)",
+]);
 
 /** A Chainlink feed in dollars: `answer` has 8 decimals. */
 export const chainlinkAbi = parseAbi([

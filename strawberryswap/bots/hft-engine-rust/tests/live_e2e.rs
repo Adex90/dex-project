@@ -16,7 +16,8 @@
 //! the pool is now 1.25 % below it, and the engine rebalances it through the operator vault. The test checks the
 //! rebalance on chain (the operator key signed it, the pool moved toward the oracle, the Treasury was paid), that
 //! nothing reverted, the vaults' windows and audit logs, and scans memory for the operator key while the engine trades:
-//! it is in the KMS stand-in (the positive control), and in neither the vault nor the engine.
+//! it is in the KMS stand-in (the positive control), and in neither the vault nor the engine. Then DAI leaves the dollar,
+//! twice: by Chainlink's feed on the chain alone, so that ZkPriceFeed has to stop the pool by itself, and everywhere.
 //!
 //! CI only (`--ignored`): it needs anvil (ANVIL, default `anvil`), the contracts' forge build (contracts/out), node with
 //! circuits/node_modules (the relayer's prover), the oracle crate's binaries and its `stand_ins` example
@@ -33,8 +34,9 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use alloy::consensus::{SignableTransaction, TxEip1559};
+use alloy::eips::BlockNumberOrTag;
 use alloy::network::TransactionBuilder;
-use alloy::primitives::{Address, B256, TxKind, U256, b256, hex, keccak256};
+use alloy::primitives::{Address, B256, I256, TxKind, U256, b256, hex, keccak256};
 use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::rpc::types::{Filter, TransactionRequest};
 use alloy::sol;
@@ -87,10 +89,20 @@ sol! {
             uint64 maxSubmissionDelay;
             uint256 minPrice;
             uint256 maxPrice;
+            address quoteFeed;
+            uint256 quoteBandBps;
+            uint256 quoteMaxAge;
         }
 
         constructor(Config c);
         function latestVerifiedPrice() external view returns (uint256 price1e18, uint64 updatedAt);
+        function lastObservation() external view returns (uint256 price1e18, uint64 observedAt);
+    }
+
+    #[sol(rpc)]
+    contract MockChainlink {
+        constructor(string description_);
+        function set(int256 usd_, uint256 at_) external;
     }
 
     #[sol(rpc)]
@@ -119,6 +131,16 @@ sol! {
     contract SearcherExecutor {
         constructor(address operator_, address pool_);
     }
+}
+
+/// What the price endpoint answers.
+fn price_at(endpoint_url: &str) -> String {
+    let answer = Command::new("curl")
+        .args(["-s", "--noproxy", "*"])
+        .arg(format!("{endpoint_url}/v1/{SYMBOL}"))
+        .output()
+        .unwrap();
+    String::from_utf8(answer.stdout).unwrap()
 }
 
 fn wad(tokens: u64) -> U256 {
@@ -479,6 +501,19 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         .concat(),
     )
     .await;
+    let chainlink = deploy(
+        &provider,
+        deployer,
+        [
+            bytecode("Mocks.sol", "MockChainlink"),
+            MockChainlink::constructorCall {
+                description_: "DAI / USD".into(),
+            }
+            .abi_encode(),
+        ]
+        .concat(),
+    )
+    .await;
     let args = ZkPriceFeed::constructorCall {
         c: ZkPriceFeed::Config {
             verifier: zkdeco,
@@ -487,6 +522,9 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
             maxSubmissionDelay: 30,
             minPrice: wad(100),
             maxPrice: wad(100_000),
+            quoteFeed: chainlink,
+            quoteBandBps: U256::from(200u64),
+            quoteMaxAge: U256::from(25 * 3_600u64),
         },
     };
     let feed = deploy(
@@ -944,19 +982,55 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     );
     // ---- the drill: DAI leaves the dollar, so there is no price, and the pool stops with it (docs/FAIRLAUNCH_SPEC.md, 4.1)
     let feed = ZkPriceFeed::new(feed, &provider);
+    let stale = alloy::hex::encode(DarkPool::StaleOracle::SELECTOR);
+    let chainlink_says = async |usd: u64| -> u64 {
+        let latest = provider.get_block_by_number(BlockNumberOrTag::Latest);
+        let at = latest.await.unwrap().unwrap().header.timestamp;
+        let call = MockChainlink::setCall {
+            usd_: I256::from_raw(U256::from(usd)),
+            at_: U256::from(at),
+        };
+        transact(&provider, deployer, chainlink, call.abi_encode()).await;
+        at
+    };
+    // First by Chainlink's feed on the chain and by nothing else, as if the price service and the notaries were wrong. The
+    // prices go on, signed, and the feed gives none to the pool from that very moment, however new the last one is.
+    relayer_proc.wait_for(Duration::from_secs(30), |l| l.starts_with("PUSHED "));
+    darkpool.extractableValue().call().await.unwrap();
+    let at = chainlink_says(97_500_000).await;
+    let refused = darkpool.extractableValue().call().await.unwrap_err();
+    assert!(refused.to_string().contains(&stale), "{refused}");
+    let given = feed.latestVerifiedPrice().call().await.unwrap();
+    assert_eq!((given.price1e18, given.updatedAt), (U256::ZERO, 0));
+    let held = feed.lastObservation().call().await.unwrap();
+    assert!(
+        held.observedAt + 30 > at,
+        "the last price is of {}, and it is {at}",
+        held.observedAt
+    );
+    // The service noticed nothing, and the relayer did: nobody pays for a push that is no use.
+    let quote_off = |l: &str| l.starts_with("QUOTE_OFF observedAt=");
+    relayer_proc.wait_for(Duration::from_secs(30), quote_off);
+    let held = feed.lastObservation().call().await.unwrap();
+    let answer = price_at(&endpoint_url);
+    assert!(answer.contains(SYMBOL), "{answer}");
+    relayer_proc.wait_for(Duration::from_secs(30), quote_off);
+    assert_eq!(
+        feed.lastObservation().call().await.unwrap().observedAt,
+        held.observedAt
+    );
+    chainlink_says(99_900_000).await;
+    relayer_proc.wait_for(Duration::from_secs(30), |l| l.starts_with("PUSHED "));
+    darkpool.extractableValue().call().await.unwrap();
+    // And then everywhere: the service itself has no price any more.
     tell(&admin, "dai", "0.9750");
     for _ in 0..2 {
         relayer_proc.wait_for(Duration::from_secs(30), |l| {
             l.starts_with("FAILED 0 of the 1 signatures needed")
         });
     }
-    let answer = Command::new("curl")
-        .args(["-s", "--noproxy", "*"])
-        .arg(format!("{endpoint_url}/v1/{SYMBOL}"))
-        .output()
-        .unwrap();
     assert_eq!(
-        String::from_utf8(answer.stdout).unwrap(),
+        price_at(&endpoint_url),
         "no price: DAI is at $0.975, more than 2 % away from a dollar"
     );
     let last = feed.latestVerifiedPrice().call().await.unwrap();
@@ -968,7 +1042,6 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     let refused = extractable_at(&provider, pool, last.updatedAt + 61)
         .await
         .unwrap_err();
-    let stale = alloy::hex::encode(DarkPool::StaleOracle::SELECTOR);
     assert!(refused.contains(&stale), "{refused}");
     // It comes back, and so does the pool. One ETH is now worth a few more DAI than dollars: 3500 / 0.999.
     tell(&admin, "dai", "0.9990");

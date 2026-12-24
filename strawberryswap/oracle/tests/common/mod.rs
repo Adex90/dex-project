@@ -24,7 +24,7 @@ use k256::ecdsa::{Signature, SigningKey};
 use k256::pkcs8::EncodePublicKey;
 use serde_json::{Value, json};
 use zk_oracle::body::{CanonicalBody, Price};
-use zk_oracle::chain::{Attestation, ChainError, FeedChain, FeedSetup, Pushed};
+use zk_oracle::chain::{Attestation, ChainError, FeedChain, FeedSetup, Held, Pushed};
 use zk_oracle::commit::{det, query_commitment};
 use zk_oracle::kms::{self, KmsConfig};
 use zk_oracle::notary_service::{self, Notary, NotaryConfig};
@@ -494,7 +494,7 @@ pub fn read(path: &Path) -> String {
 /// A chain that records what the relayer does. Preflight answers are scripted (default: accepted).
 pub struct MockChain {
     pub setup: FeedSetup,
-    pub latest: Mutex<(U256, u64)>,
+    pub held: Mutex<Held>,
     pub preflight_answers: Mutex<VecDeque<Result<(), ChainError>>>,
     pub preflights: AtomicUsize,
     pub submitted: Mutex<Vec<(Attestation, Bytes)>>,
@@ -510,7 +510,7 @@ impl MockChain {
                 threshold: U256::from(1),
                 max_submission_delay: 30,
             },
-            latest: Mutex::new((U256::ZERO, 0)),
+            held: Mutex::new(Held { observed_at: 0, quote_ok: true }),
             preflight_answers: Mutex::new(VecDeque::new()),
             preflights: AtomicUsize::new(0),
             submitted: Mutex::new(Vec::new()),
@@ -531,8 +531,8 @@ impl FeedChain for MockChain {
         Ok(self.setup.clone())
     }
 
-    async fn latest(&self) -> Result<(U256, u64), ChainError> {
-        Ok(*self.latest.lock().unwrap())
+    async fn held(&self) -> Result<Held, ChainError> {
+        Ok(*self.held.lock().unwrap())
     }
 
     async fn preflight(&self, _: &Attestation, _: &Bytes) -> Result<(), ChainError> {
@@ -543,7 +543,7 @@ impl FeedChain for MockChain {
     async fn submit(&self, attestation: &Attestation, proof: &Bytes) -> Result<Pushed, ChainError> {
         let mut submitted = self.submitted.lock().unwrap();
         submitted.push((attestation.clone(), proof.clone()));
-        *self.latest.lock().unwrap() = (attestation.price, attestation.observedAt);
+        self.held.lock().unwrap().observed_at = attestation.observedAt;
         Ok(Pushed { tx_hash: keccak256(proof), gas_used: 259_974, block: submitted.len() as u64 })
     }
 }

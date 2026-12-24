@@ -171,6 +171,28 @@ async fn nothing_is_pushed_that_the_feed_would_refuse() {
     assert!(chain.submitted().is_empty() && impostor.submitted().is_empty());
 }
 
+/// While the feed's own check of its quote asset fails nobody gets a price from it, so a push would only cost gas.
+#[tokio::test]
+async fn nothing_is_paid_for_while_the_quote_asset_is_off_the_dollar() {
+    let p = pipeline("relayer test: quote asset").await;
+    p.provider.live("3456.78");
+    let chain = MockChain::new(p.notary);
+    chain.held.lock().unwrap().quote_ok = false;
+    let outcome = p.cycle(&chain).await;
+    assert!(matches!(outcome, Outcome::QuoteOff { .. }), "{outcome}");
+    assert!(outcome.to_string().starts_with("QUOTE_OFF observedAt="), "{outcome}");
+    let once =
+        || relayer::run(&p.config, &chain.setup, &chain, &p.notaries, &p.prover, Some(1), std::future::pending());
+    let stats = once().await;
+    assert_eq!((stats.cycles, stats.quote_off, stats.pushed), (1, 1, 0), "{stats:?}");
+    assert_eq!(chain.preflights.load(Ordering::SeqCst), 0);
+    assert!(chain.submitted().is_empty());
+
+    chain.held.lock().unwrap().quote_ok = true;
+    let stats = once().await;
+    assert_eq!((stats.cycles, stats.quote_off, stats.pushed), (1, 0, 1), "and it goes on when it is back: {stats:?}");
+}
+
 #[tokio::test]
 async fn the_cycle_waits_for_the_chains_clock_then_pushes() {
     let p = pipeline("relayer test: clock").await;

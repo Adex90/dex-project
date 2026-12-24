@@ -9,6 +9,7 @@ import {SearcherExecutor, IDarkPoolSearcher} from "../src/periphery/SearcherExec
 import {ZkDecoOracle, IGroth16Verifier5} from "../src/oracle/ZkDecoOracle.sol";
 import {ZkPriceFeed} from "../src/oracle/ZkPriceFeed.sol";
 import {IZKDecoOracle} from "../src/interfaces/IZKDecoOracle.sol";
+import {IChainlinkFeed} from "../src/interfaces/IChainlinkFeed.sol";
 import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
 import {IZKVerifier} from "../src/interfaces/IZKVerifier.sol";
 import {IPoseidonHasher} from "../src/interfaces/IPoseidonHasher.sol";
@@ -24,6 +25,10 @@ import {LiquidityRewards} from "../src/tokens/LiquidityRewards.sol";
 import {Math} from "../src/utils/Math.sol";
 import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 
+interface ISymbol {
+    function symbol() external view returns (string memory);
+}
+
 /// @notice The pool on Arbitrum One or Ethereum, from the environment (ops/mainnet/*.env.example).
 ///         BERRY, the pool's private-only asset (token2), is a new Berrycoin whose 21,000,000 BERRY all go to its
 ///         FairLaunch: nobody, the treasury included, gets a share outside the claim list FAIRLAUNCH_LIST
@@ -35,12 +40,17 @@ import {PoseidonT3Code} from "../test/fixtures/PoseidonT3Code.sol";
 ///         With REWARDS_ETH_PRICE, 30 % of BERRY goes to LiquidityRewards, which pays it to the LPs over a year: all of it
 ///         from a million dollars of liquidity on. It is an entry of the claim list, so the list needs its address before
 ///         any of this exists: `forTheList` prints it.
+///         token1 is a dollar, and QUOTE_FEED is Chainlink's price of it on this chain: without it, or with another coin's,
+///         nothing is deployed. Send it with `--slow`, so that a step that fails stops the ones after it.
 contract DeployMainnet is ClaimList, ChainScript {
     bytes32 internal constant POSEIDON_1_2 = 0x115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a;
 
     /// @dev Every price needs two of the provider's three notaries (docs/ORACLE.md, "Trust model").
     uint256 internal constant NOTARIES = 3;
     uint256 internal constant NOTARY_THRESHOLD = 2;
+    /// @dev How far from a dollar token1 may be before the feed has no price (docs/DECISIONS.md, 2). The price service has
+    ///      the same limit: BAND_BPS in oracle/src/sources.rs.
+    uint256 internal constant QUOTE_BAND_BPS = 200;
     /// @dev The LPs' BERRY: 30 % of the supply, and the liquidity in dollars from which all of it is paid out
     ///      (docs/DECISIONS.md, 5).
     uint256 internal constant REWARDS = 6_300_000e18;
@@ -54,6 +64,7 @@ contract DeployMainnet is ClaimList, ChainScript {
         uint256 batchSize; bytes32 providerId; bytes32 queryCommitment;
         uint256 gasPerBatch; uint256 gasPerDay;
         uint256 virtual0; uint256 virtual1; uint64 feedMaxDelay; uint256 feedMinPrice; uint256 feedMaxPrice;
+        address quoteFeed; uint256 quoteMaxAge;
         string manifest;
     }
 
@@ -143,6 +154,8 @@ contract DeployMainnet is ClaimList, ChainScript {
         c.feedMaxDelay = uint64(vm.envOr("FEED_MAX_DELAY", uint256(30)));
         c.feedMinPrice = vm.envUint("FEED_MIN_PRICE");
         c.feedMaxPrice = vm.envUint("FEED_MAX_PRICE");
+        c.quoteFeed = vm.envAddress("QUOTE_FEED");
+        c.quoteMaxAge = vm.envOr("QUOTE_MAX_AGE", uint256(25 hours));
         c.manifest = vm.envOr("MANIFEST", string.concat("deployments/", vm.toString(block.chainid), ".json"));
     }
 
@@ -176,6 +189,7 @@ contract DeployMainnet is ClaimList, ChainScript {
         }
         require(c.token0 < c.token1 && c.token0.code.length > 0 && c.token1.code.length > 0, "invalid tokens");
         require(IERC20Min(c.token0).decimals() == 18 && IERC20Min(c.token1).decimals() == 18, "18 decimals required");
+        _checkQuoteFeed(c);
         if (c.token2 != address(0)) {
             require(c.token2 != c.token0 && c.token2 != c.token1 && c.token2.code.length > 0, "invalid token2");
             require(IERC20Min(c.token2).decimals() == 18, "token2 18 decimals required");
@@ -204,6 +218,18 @@ contract DeployMainnet is ClaimList, ChainScript {
         require(c.joinSplitGroth16.code.length > 0 && c.batchGroth16.code.length > 0 && c.oracleVerifier.code.length > 0, "missing verifier");
         require(c.batchSize >= 4 && c.batchSize <= 64, "invalid batchSize");
         require(_takesInputs(c.batchGroth16, 13 + 2 * c.batchSize), "BATCH_GROTH16 is not of this batch circuit");
+    }
+
+    /// @dev The feed of another coin would stop the pool for no reason, or not when it should, and nobody could change it.
+    ///      Its decimals, its age and that the coin is worth a dollar today are ZkPriceFeed's own conditions.
+    function _checkQuoteFeed(Config memory c) internal view {
+        require(c.quoteFeed.code.length > 0, "QUOTE_FEED: there is no contract at that address");
+        string memory wanted = string.concat(ISymbol(c.token1).symbol(), " / USD");
+        string memory found = IChainlinkFeed(c.quoteFeed).description();
+        require(
+            keccak256(bytes(found)) == keccak256(bytes(wanted)),
+            string.concat("QUOTE_FEED is the feed of ", found, ", and token1 needs ", wanted)
+        );
     }
 
     /// @dev FairLaunch's own check of the rewards' entry, before anything is sent.
@@ -242,7 +268,21 @@ contract DeployMainnet is ClaimList, ChainScript {
         bytes32[] memory provs = new bytes32[](1); provs[0] = c.providerId;
         address[][] memory nots = new address[][](1); nots[0] = c.notaries;
         d.reg = address(new ZkDecoOracle(IGroth16Verifier5(c.oracleVerifier), 600_000, NOTARY_THRESHOLD, provs, nots));
-        d.feed = address(new ZkPriceFeed(ZkPriceFeed.Config(IZKDecoOracle(d.reg), c.providerId, c.queryCommitment, c.feedMaxDelay, c.feedMinPrice, c.feedMaxPrice)));
+        d.feed = address(
+            new ZkPriceFeed(
+                ZkPriceFeed.Config({
+                    verifier: IZKDecoOracle(d.reg),
+                    providerId: c.providerId,
+                    queryCommitment: c.queryCommitment,
+                    maxSubmissionDelay: c.feedMaxDelay,
+                    minPrice: c.feedMinPrice,
+                    maxPrice: c.feedMaxPrice,
+                    quoteFeed: IChainlinkFeed(c.quoteFeed),
+                    quoteBandBps: QUOTE_BAND_BPS,
+                    quoteMaxAge: c.quoteMaxAge
+                })
+            )
+        );
         d.treasury = address(new Treasury(c.treasuryAdmin, c.gasPerBatch, c.gasPerDay));
         d.token2 = c.token2;
         if (c.token2 == address(0)) {
@@ -306,6 +346,7 @@ contract DeployMainnet is ClaimList, ChainScript {
         vm.serializeAddress(k, "oracleVerifier", c.oracleVerifier);
         vm.serializeAddress(k, "notaryRegistry", d.reg);
         vm.serializeAddress(k, "feed", d.feed);
+        vm.serializeAddress(k, "quoteFeed", c.quoteFeed);
         vm.serializeAddress(k, "treasury", d.treasury);
         vm.serializeAddress(k, "pool", d.pool);
         string memory cs = vm.serializeAddress(k, "executor", d.executor);
@@ -315,6 +356,7 @@ contract DeployMainnet is ClaimList, ChainScript {
         vm.serializeBool(r, "devKeyVerifiers", false);
         vm.serializeAddress(r, "notaries", c.notaries);
         vm.serializeUint(r, "notaryThreshold", NOTARY_THRESHOLD);
+        vm.serializeBool(r, "quoteCheck", true);
         if (d.fairLaunch != address(0)) vm.serializeBytes32(r, "fairLaunchRoot", c.fairLaunchRoot);
         vm.writeJson(vm.serializeString(r, "contracts", cs), c.manifest);
     }

@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use alloy::consensus::Transaction as _;
 use alloy::network::TransactionBuilder;
-use alloy::primitives::{Address, B256, U256};
+use alloy::primitives::{Address, B256, Bytes, U256, address};
 use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::rpc::types::{Filter, TransactionRequest};
 use alloy::sol;
@@ -52,6 +52,9 @@ sol! {
             uint64 maxSubmissionDelay;
             uint256 minPrice;
             uint256 maxPrice;
+            address quoteFeed;
+            uint256 quoteBandBps;
+            uint256 quoteMaxAge;
         }
 
         constructor(Config c);
@@ -61,6 +64,18 @@ sol! {
 }
 
 const CHAIN_ID: u64 = 421_614; // Arbitrum Sepolia's id, as the testnet relayer runs with
+const QUOTE_FEED: Address = address!("0x0000000000000000000000000000000000001a7c");
+
+/// The code of a contract that gives Chainlink's answer to every call: a round (8, usd, 0, now, 0), and 8 decimals.
+fn chainlink(usd: u32) -> Bytes {
+    [
+        &[0x60, 8, 0x5f, 0x52, 0x63][..],
+        &usd.to_be_bytes(),
+        &[0x60, 0x20, 0x52, 0x42, 0x60, 0x60, 0x52, 0x60, 0xa0, 0x5f, 0xf3],
+    ]
+    .concat()
+    .into()
+}
 
 fn contracts_out() -> PathBuf {
     common::crate_dir().join("../contracts/out")
@@ -291,6 +306,12 @@ impl Stack {
         let oracle =
             deploy(&provider, deployer, [bytecode("ZkDecoOracle.sol", "ZkDecoOracle"), args.abi_encode()].concat())
                 .await;
+        // As on mainnet, a feed in DAI asks Chainlink's what DAI is worth. One in tUSD has nobody to ask.
+        let in_dai = symbol == "ETHDAI";
+        if in_dai {
+            let _: Value =
+                provider.raw_request("anvil_setCode".into(), (QUOTE_FEED, chainlink(99_900_000))).await.unwrap();
+        }
         let args = ZkPriceFeed::constructorCall {
             c: ZkPriceFeed::Config {
                 verifier: oracle,
@@ -299,6 +320,9 @@ impl Stack {
                 maxSubmissionDelay: 30,
                 minPrice: wad("100"),
                 maxPrice: wad("100000"),
+                quoteFeed: if in_dai { QUOTE_FEED } else { Address::ZERO },
+                quoteBandBps: U256::from(if in_dai { 200 } else { 0 }),
+                quoteMaxAge: U256::from(if in_dai { 25 * 3_600 } else { 0 }),
             },
         };
         let feed =

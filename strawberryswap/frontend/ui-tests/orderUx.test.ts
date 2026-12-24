@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { followStep, FOLLOW_TRIES, type FollowMark } from "../src/lib/chainFollow";
 import { CUTOFF_SEC, mmss, nextCutoff, toCutoff, utcClock } from "../src/lib/cutoff";
 import { duration } from "../src/lib/format";
-import { compareToOracle, edgePct, isFresh, NO_ORACLE_BOUND, offTheDollar, oracleBound, signedEdgePct, spotGap, withinBound, type BatchRules } from "../src/lib/oracleCheck";
+import { compareToOracle, edgePct, isFresh, NO_ORACLE_BOUND, oracleBound, quoteOff, signedEdgePct, spotGap, withinBound, type BatchRules } from "../src/lib/oracleCheck";
 
 const WAD = 10n ** 18n;
 const utc = (h: number, m: number, s: number): number => Date.UTC(2026, 11, 8, h, m, s) / 1000;
@@ -228,12 +228,25 @@ test("freshness mirrors DarkPool._freshPrice", () => {
   assert.equal(isFresh(WAD, now + 2, now, 60, max), true); // reads straddling a block: age 0, not "from the future"
 });
 
-test("the quote asset is a dollar up to 2 % away, as for the price endpoint", () => {
-  // The edges are those of oracle/src/sources.rs: the site must not give a reason that is not the endpoint's.
-  const sources = readFileSync(new URL("../../oracle/src/sources.rs", import.meta.url), "utf8");
-  assert.equal(sources.match(/pub const BAND_BPS: u128 = (\d+);/)?.[1], "200");
-  for (const usd of [98_000_000n, 99_987_654n, 100_000_000n, 102_000_000n]) assert.equal(offTheDollar(usd), false, String(usd));
-  for (const usd of [97_999_999n, 102_000_001n, 0n, -1n, 300_000_000n]) assert.equal(offTheDollar(usd), true, String(usd));
+test("the quote asset is a dollar within the limits of the pool's price feed, and the reason is the feed's own", () => {
+  // The cases of contracts/test/ZkPriceFeedQuote.t.sol, with mainnet's limits: a band of 2 %, and 25 hours.
+  const limits = { bandBps: 200n, maxAge: 90_000n };
+  const now = 1_798_800_000n;
+  const off = (usd: bigint, at = now) => quoteOff(usd, at, now, limits);
+  for (const usd of [98_000_000n, 99_987_654n, 100_000_000n, 102_000_000n]) assert.equal(off(usd), undefined, String(usd));
+  for (const usd of [97_999_999n, 102_000_001n, 0n, -1n, 300_000_000n]) assert.equal(off(usd), usd, String(usd));
+  assert.equal(off(100_000_000n, now - 90_000n), undefined);
+  assert.equal(off(100_000_000n, now - 90_001n), "unknown");
+  assert.equal(off(97_000_000n, now - 90_001n), "unknown", "what it was worth then is no reason now");
+  assert.equal(off(100_000_000n, 0n), "unknown", "a round without an answer yet");
+  assert.equal(off(100_000_000n, now + 1n), undefined, "read from the next block");
+  assert.equal(quoteOff(97_000_000n, now, now, { ...limits, bandBps: 300n }), undefined, "the band is the feed's");
+});
+
+test("mainnet's feed and the price endpoint stop at the same distance from a dollar", () => {
+  const constant = (path: string, re: RegExp) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").match(re)?.[1];
+  assert.equal(constant("oracle/src/sources.rs", /pub const BAND_BPS: u128 = (\d+);/), "200");
+  assert.equal(constant("contracts/script/DeployMainnet.s.sol", /QUOTE_BAND_BPS = (\d+);/), "200");
 });
 
 test("ages read in one rounded unit", () => {

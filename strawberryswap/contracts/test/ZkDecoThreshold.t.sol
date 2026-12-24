@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {ZkDecoOracle, IGroth16Verifier5} from "../src/oracle/ZkDecoOracle.sol";
 import {ZkPriceFeed} from "../src/oracle/ZkPriceFeed.sol";
+import {IChainlinkFeed} from "../src/interfaces/IChainlinkFeed.sol";
 import {IZKDecoOracle} from "../src/interfaces/IZKDecoOracle.sol";
 import {OracleGroth16Verifier} from "./fixtures/OracleGroth16Verifier.dev.sol";
 import {FeedFixtures} from "./fixtures/FeedFixtures.sol";
@@ -184,7 +185,8 @@ contract ZkDecoThresholdTest is Test {
         vm.warp(f.observedAt + 2);
         return new ZkPriceFeed(
             ZkPriceFeed.Config(
-                IZKDecoOracle(address(oracle)), FeedFixtures.PROVIDER_ID, FeedFixtures.ETHUSD_QUERY_COMMITMENT, 30, 100e18, 100_000e18
+                IZKDecoOracle(address(oracle)), FeedFixtures.PROVIDER_ID, FeedFixtures.ETHUSD_QUERY_COMMITMENT, 30, 100e18, 100_000e18,
+                IChainlinkFeed(address(0)), 0, 0
             )
         );
     }

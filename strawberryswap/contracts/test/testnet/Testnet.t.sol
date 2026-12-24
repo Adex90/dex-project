@@ -333,6 +333,7 @@ contract DeployTestnetTest is Test {
         assertEq(checked.fairLaunchRoot, c.fairLaunchRoot);
         assertEq(vm.parseJsonUint(vm.readFile(path), ".batchSize"), 4);
         assertEq(vm.parseJsonBool(vm.readFile(path), ".devKeyVerifiers"), true);
+        assertEq(vm.parseJsonBool(vm.readFile(path), ".quoteCheck"), false, "nobody publishes a price of tUSD");
         vm.removeFile(path);
     }
 }

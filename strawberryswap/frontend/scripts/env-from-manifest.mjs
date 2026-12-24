@@ -20,11 +20,6 @@ export const CHAINS = {
   31337: { name: "Anvil", rpc: "http://127.0.0.1:8545", explorer: "", testnet: true },
 };
 
-/** Chainlink's feed in dollars of each quote asset, by its address: the site says why trading stops when it leaves a dollar. */
-const QUOTE_FEEDS = {
-  "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1": "0xc5C8E77B397E531B8EC06BFb0048328B30E9eCfB", // DAI on Arbitrum One: DAI / USD
-};
-
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const SAFE_VALUE = /^[^\s"'`$\\#]*$/; // one dotenv token, nothing to expand or comment out
 
@@ -76,7 +71,6 @@ export function envFromManifest(manifest, { rpcUrl, automatorUrl, automatorPubke
     ["NEXT_PUBLIC_AUTOMATOR_PUBKEY", relayKey],
     ["NEXT_PUBLIC_DEPLOY_BLOCK", String(deployBlock)],
     ["NEXT_PUBLIC_LOG_CHUNK", "50000"],
-    ["NEXT_PUBLIC_QUOTE_FEED", (chainId === 42161 && QUOTE_FEEDS[address(manifest, "token1").toLowerCase()]) || ""],
     ["NEXT_PUBLIC_TESTNET", chain.testnet ? "1" : "0"],
     ["NEXT_PUBLIC_EXPLORER_URL", chain.explorer],
     ["NEXT_PUBLIC_DISCLOSURE_ADDRESS", chain.testnet ? address(manifest, "disclosure") : ""],

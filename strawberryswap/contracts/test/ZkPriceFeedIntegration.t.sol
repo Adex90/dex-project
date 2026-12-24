@@ -16,7 +16,7 @@ import {OracleGroth16Verifier} from "./fixtures/OracleGroth16Verifier.dev.sol";
 import {FeedFixtures} from "./fixtures/FeedFixtures.sol";
 import {Fixtures} from "./fixtures/Fixtures.sol";
 import {Notaries} from "./utils/Notaries.sol";
-import {MockVerifier, MockHasher, MockERC20, MockTreasury, MockSearcher} from "./mocks/Mocks.sol";
+import {MockVerifier, MockHasher, MockERC20, MockTreasury, MockSearcher, MockChainlink} from "./mocks/Mocks.sol";
 
 /// @notice End to end: REAL zk-DECO attestations (Groth16 proofs of circuits/zkdeco_oracle for an ETHUSD series 15 s
 ///         apart, signed by a test notary) pushed to ZkPriceFeed, read by a real DarkPool: freshness, the series,
@@ -28,6 +28,7 @@ contract ZkPriceFeedIntegrationTest is Test {
 
     ZkDecoOracle oracle;
     ZkPriceFeed feed;
+    MockChainlink chainlink; // of token1, in dollars
     DarkPool pool;
     MockERC20 token0; // the ETH side (18 decimals, as DarkPool requires)
     MockERC20 token1; // the USD side (18 decimals, as DarkPool requires)
@@ -41,6 +42,8 @@ contract ZkPriceFeedIntegrationTest is Test {
         oracle = new ZkDecoOracle(
             IGroth16Verifier5(address(new OracleGroth16Verifier())), 600_000, 1, ids, Notaries.only(vm.addr(NOTARY_PK))
         );
+        vm.warp(FeedFixtures.ethusd(0).observedAt);
+        chainlink = new MockChainlink("USD / USD");
         feed = new ZkPriceFeed(
             ZkPriceFeed.Config({
                 verifier: IZKDecoOracle(address(oracle)),
@@ -48,7 +51,10 @@ contract ZkPriceFeedIntegrationTest is Test {
                 queryCommitment: FeedFixtures.ETHUSD_QUERY_COMMITMENT,
                 maxSubmissionDelay: DELAY,
                 minPrice: 100e18,
-                maxPrice: 100_000e18
+                maxPrice: 100_000e18,
+                quoteFeed: chainlink,
+                quoteBandBps: 200,
+                quoteMaxAge: 25 hours
             })
         );
 
@@ -140,6 +146,20 @@ contract ZkPriceFeedIntegrationTest is Test {
         vm.warp(f.observedAt + 61);
         vm.expectRevert(DarkPool.StaleOracle.selector);
         pool.extractableValue();
+    }
+
+    /// A real price, two seconds old, signed and proven: it is no price once Chainlink has token1 off the dollar.
+    function test_theCoinsOwnPriceStopsARealOne() public {
+        FeedFixtures.Attested memory f = _push0();
+        assertGt(pool.extractableValue(), 0);
+        chainlink.set(0.975e8, block.timestamp);
+        vm.expectRevert(DarkPool.StaleOracle.selector);
+        pool.extractableValue();
+        (uint256 price, uint64 updatedAt) = feed.lastObservation();
+        assertEq(price, f.price);
+        assertEq(updatedAt, f.observedAt);
+        chainlink.set(0.999e8, block.timestamp);
+        assertGt(pool.extractableValue(), 0);
     }
 
     function test_theFeedFollowsTheSeries_15sApart() public {

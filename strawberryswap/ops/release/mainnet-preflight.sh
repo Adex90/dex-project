@@ -35,7 +35,7 @@ b32_re = re.compile(r"^0x[0-9a-fA-F]{64}$")
 hex64_re = re.compile(r"^[0-9a-fA-F]{64}$")
 
 for k in ["TREASURY_ADMIN", "OPERATOR_ADDRESS", "RELAYER_ADDRESS", "AUTOMATOR_ADDRESS",
-          "TOKEN0_ADDRESS", "TOKEN1_ADDRESS", "JOINSPLIT_GROTH16", "BATCH_GROTH16", "ORACLE_VERIFIER"]:
+          "TOKEN0_ADDRESS", "TOKEN1_ADDRESS", "JOINSPLIT_GROTH16", "BATCH_GROTH16", "ORACLE_VERIFIER", "QUOTE_FEED"]:
     v = vals.get(k, "")
     if not addr_re.match(v) or v == "0x" + "0" * 40:
         errors.append(f"{k}: invalid or missing address")
@@ -80,6 +80,12 @@ v0, v1 = vals.get("VIRTUAL0", ""), vals.get("VIRTUAL1", "")
 if not (v0.isdigit() and v1.isdigit() and int(v0) and int(v1)):
     errors.append("VIRTUAL0, VIRTUAL1: the first deposit, in wei")
 
+# Chainlink's price of token1 in dollars, which the feed looks at (QUOTE_FEED), and how old it may be. The limits are
+# ZkPriceFeed's; that it is the feed of that very coin is checked by the deployment itself.
+age = vals.get("QUOTE_MAX_AGE", "") or "90000"
+if not (age.isdigit() and 3_600 <= int(age) <= 7 * 86_400):
+    errors.append("QUOTE_MAX_AGE: in seconds, from an hour to a week")
+
 # The LPs' part of BERRY, all of it paid out from a million dollars of liquidity on (script/DeployMainnet.s.sol). The setting
 # is ETH's price at the list's snapshot block; empty for none. The script itself checks that the claim list pays it.
 price = vals.get("REWARDS_ETH_PRICE", "")
@@ -94,6 +100,7 @@ if errors:
         print("  -", e)
     sys.exit(1)
 print("OK: env file validated:", p)
+print(f"CHECK BY HAND: no price while token1 is more than 2 % away from a dollar by {vals['QUOTE_FEED']}, or that is more than {int(age) / 3600:g} hours old: Chainlink has to write more often than that")
 print(f"CHECK BY HAND: the pool opens at {int(v1) / int(v0):,.6g} of token1 for one of token0, with a first deposit of {int(v0) / 1e18:,.6g} and {int(v1) / 1e18:,.6g} from the deployer")
 if price:
     # One of the two tokens is ETH and the other a dollar, in either order. The target was turned into shares at `price`.

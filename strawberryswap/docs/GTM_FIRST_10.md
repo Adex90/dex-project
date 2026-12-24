@@ -228,8 +228,8 @@ If only one can be watched, watch the fourth. The other three explain it.
 - [ ] External audit of the contracts and the circuits, its findings fixed (`docs/MAINNET_DECENTRALIZATION.md`).
 - [ ] The public ceremony, checked by people from outside (`docs/CEREMONY_C0_RUNBOOK.md`).
 - [ ] The quote asset, DAI: its checklist run again, 45 days before and on the day, and the name of who watches Sky's votes
-  (`docs/FAIRLAUNCH_SPEC.md` §4.3). The check that it is worth a dollar is done in the price service; `ZkPriceFeed` still
-  has to get its own (§4.1 there).
+  (`docs/FAIRLAUNCH_SPEC.md` §4.3). The check that it is worth a dollar is done, in the price service and in the contract
+  that the pool reads (§4.1 there).
 - [x] Who gets the harvest of the rebalances: 70 % returns to the LPs, who used to get none, and without LPs there is no
   pool (`ops/economics/README.md`).
 - [ ] A refund that needs no relay; orders and withdrawals sent through a relay, so that the chain does not show whose they
