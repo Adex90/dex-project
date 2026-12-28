@@ -234,7 +234,18 @@ pub fn router(estado: AppState) -> Router {
         .layer(middleware::from_fn_with_state(peticion, tiempo_maximo))
         .layer(TraceLayer::new_for_http())
         .layer(cors)
+        .layer(middleware::map_response(politica_de_contenido))
         .with_state(estado)
+}
+
+/// La política de una respuesta que nunca es una página: no carga nada ni se
+/// deja enmarcar. Los bordes (nginx, ALB) ya no ponen la suya encima: la de las
+/// páginas es la del frontend, con su nonce.
+pub const CSP_API: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+async fn politica_de_contenido(mut respuesta: Response) -> Response {
+    respuesta.headers_mut().entry(header::CONTENT_SECURITY_POLICY).or_insert(HeaderValue::from_static(CSP_API));
+    respuesta
 }
 
 async fn ruta_inexistente() -> AppError {

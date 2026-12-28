@@ -117,8 +117,8 @@ services:
       # Runs once, on an empty volume.
       - ./deploy/postgres/10-schema-owner.sh:/docker-entrypoint-initdb.d/10-schema-owner.sh:ro
     tmpfs:
-      - /var/run/postgresql:uid=70,gid=70,mode=0775,size=8m
-      - /tmp:uid=70,gid=70,mode=0700,size=64m
+      - /var/run/postgresql:uid=70,gid=70,mode=0775,size=8m,noexec,nosuid,nodev
+      - /tmp:uid=70,gid=70,mode=0700,size=64m,noexec,nosuid,nodev
     shm_size: 256m
     networks: [data]
     healthcheck:
@@ -284,7 +284,7 @@ services:
     user: "65532:65532"
     init: true
     tmpfs:
-      - /app/.next/cache:uid=65532,gid=65532,mode=0700,size=64m
+      - /app/.next/cache:uid=65532,gid=65532,mode=0700,size=64m,noexec,nosuid,nodev
     networks: [web]
     stop_grace_period: 15s
     deploy:
@@ -294,7 +294,9 @@ services:
   nginx:
     <<: *hardening
     image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
-    user: "101:101"
+    # NGINX_UID: an id no host account uses (DEPLOYMENT.md §5.2); it also owns the
+    # logs directory and the TLS key.
+    user: "${NGINX_UID:-101}:${NGINX_UID:-101}"
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?set PUBLIC_HOST}
       NGINX_ENVSUBST_FILTER: ^PUBLIC_HOST$$
@@ -307,7 +309,7 @@ services:
       - ./nginx/snippets:/etc/nginx/snippets:ro
       - ./nginx/templates:/etc/nginx/templates:ro
       - ./nginx/allowlist:/etc/nginx/allowlist:ro
-      # fullchain.pem + privkey.pem, readable by uid 101 (certbot deploy hook or
+      # fullchain.pem + privkey.pem, readable by NGINX_UID (certbot deploy hook or
       # scripts/dev-certs.sh for testing).
       - ${CERTS_DIR:-./certs}:/etc/nginx/certs:ro
       # ACME http-01 webroot written by certbot on the host.
@@ -315,8 +317,10 @@ services:
       # Access and error logs, read by the host's fail2ban (scripts/hardening.sh).
       - ${NGINX_LOG_DIR:-./logs/nginx}:/var/log/nginx
     tmpfs:
-      - /tmp:uid=101,gid=101,mode=0700,size=128m
-      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755,size=1m
+      # /tmp holds request bodies being received (KYC uploads, up to 13 MB each). It
+      # counts against the memory limit below: raise both together (DEPLOYMENT.md §5.3).
+      - /tmp:uid=${NGINX_UID:-101},gid=${NGINX_UID:-101},mode=0700,size=${NGINX_TMP_SIZE:-128m},noexec,nosuid,nodev
+      - /etc/nginx/conf.d:uid=${NGINX_UID:-101},gid=${NGINX_UID:-101},mode=0755,size=1m,noexec,nosuid,nodev
     networks: [edge, web, api]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-salud"]
@@ -327,7 +331,7 @@ services:
     stop_grace_period: 15s
     deploy:
       resources:
-        limits: {cpus: "1.0", memory: 256m, pids: 128}
+        limits: {cpus: "1.0", memory: "${NGINX_MEMORY_LIMIT:-256m}", pids: 128}
 
 networks:
   edge:

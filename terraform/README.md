@@ -192,9 +192,17 @@ the runbook; `scripts/db-tunnel.sh` opens the tunnel.
 
 ## Edge
 
-- ALB: TLS policy `alb_ssl_policy` (TLS 1.3 only by default), HSTS/CSP/nosniff/DENY
-  added by the listener (the same values as the nginx edge; the ALB cannot add
-  Referrer-Policy, Permissions-Policy, COOP or CORP, so pages get the first two from
+- ALB: TLS policy `alb_ssl_policy` (TLS 1.3 only by default), HSTS/nosniff/DENY
+  added by the listener (the same values as the nginx edge). No Content-Security-Policy:
+  a listener's replaces the target's, so the pages keep the frontend's (scripts need that
+  response's nonce; styles keep `'unsafe-inline'`) and the API the backend's. **A
+  listener applied before this keeps its old policy**, because Terraform cannot clear it
+  (`apply` reports no change). Remove it once, after the current backend and frontend run:
+  ```bash
+  aws elbv2 modify-listener-attributes --listener-arn <https listener arn> \
+    --attributes 'Key=routing.http.response.content_security_policy.header_value,Value='
+  ```
+  The ALB cannot add Referrer-Policy, Permissions-Policy, COOP or CORP, so pages get the first two from
   `next.config.ts` and API answers get none), `Server` header removed, invalid headers dropped, strictest
   desync mitigation, X-Forwarded-For appended (the backend runs with
   `HTTP_PROXY_CONFIABLE=true`). Idle timeout (90 s) exceeds the backend's request

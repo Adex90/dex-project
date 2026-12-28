@@ -29,8 +29,8 @@ const CANDADO_LOGIN: i64 = 0x5343_5F41_5050_4C47;
 pub async fn ejecutar(pool: &PgPool, cfg: &Config) -> AppResult<()> {
     verificar_codificacion(pool).await?;
     asegurar_infraestructura(pool, cfg).await?;
-    if let (Some(email), Some(pw)) = (&cfg.operador_email, &cfg.operador_password) {
-        asegurar_operador(pool, email, pw).await?;
+    if let Some(email) = &cfg.operador_email {
+        operador_inicial(pool, email, cfg.operador_password.as_deref()).await?;
     }
     if cfg.modo_demo {
         if let Some(pw) = &cfg.pld.bootstrap_password {
@@ -162,6 +162,37 @@ async fn asegurar_oro_de_demostracion(pool: &PgPool) -> AppResult<()> {
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// El primer operador. La contraseña de arranque sirve una vez, para crearlo:
+/// después nada la vuelve a aplicar.
+///
+/// - Sin contraseña y sin la cuenta, `migrar` falla: antes no hacía nada y el
+///   despliegue quedaba sin operador sin que nadie lo supiera.
+/// - Si la cuenta ya existía y aún entra con la de arranque, lo avisa en la
+///   bitácora (`ALERTA:`) para que la cambien.
+pub async fn operador_inicial(pool: &PgPool, email: &str, pw: Option<&str>) -> AppResult<()> {
+    let hash: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT cr.password_hash FROM kyc.clientes c LEFT JOIN kyc.credenciales cr ON cr.cliente_id = c.id \
+          WHERE lower(c.email) = $1",
+    )
+    .bind(email.trim().to_lowercase())
+    .fetch_optional(pool)
+    .await?;
+    match (hash, pw) {
+        (None, Some(pw)) => asegurar_operador(pool, email, pw).await,
+        (None, None) => Err(anyhow::anyhow!(
+            "BOOTSTRAP_OPERADOR_EMAIL no tiene cuenta y falta BOOTSTRAP_OPERADOR_PASSWORD (o su archivo está vacío)"
+        )
+        .into()),
+        (Some(Some(hash)), Some(pw)) => {
+            if password::verificar(pw.to_owned(), hash).await? {
+                tracing::warn!("ALERTA: el operador inicial sigue con la contraseña de arranque; cámbiala");
+            }
+            Ok(())
+        }
+        (Some(_), _) => Ok(()),
+    }
 }
 
 /// Crea (o deja intacto) un operador. Solo el dueño del esquema puede asignar

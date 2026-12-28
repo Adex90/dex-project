@@ -1372,6 +1372,18 @@ jobs:
           retention-days: 7
 
   # ---------------------------------------------------------------------------
+  # The single-host deployment's opt-in pieces against real containers: nginx's
+  # configuration, the egress rules, the database TLS and pgaudit compose profiles.
+  single-host:
+    name: Single-host profiles (nginx, egress, database TLS, pgaudit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo scripts/check-single-host-profiles.sh
+
   docker:
     name: Docker image (${{ matrix.image }})
     runs-on: ubuntu-24.04
@@ -1699,7 +1711,7 @@ jobs:
   ci-ok:
     name: CI result
     if: ${{ always() }}
-    needs: [frontend, backend, contracts, testnet-release, soak-harness, hft-engine, threshold-signer, oracle, system-e2e, automator, swap-wallet, circuits, swap-e2e, sql-suites, price-relay, e2e, docker, iac-and-scripts]
+    needs: [frontend, backend, contracts, testnet-release, soak-harness, hft-engine, threshold-signer, oracle, system-e2e, automator, swap-wallet, circuits, swap-e2e, sql-suites, price-relay, e2e, single-host, docker, iac-and-scripts]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

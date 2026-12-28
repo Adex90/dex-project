@@ -131,10 +131,12 @@ resource "aws_lb_listener" "https" {
   ssl_policy        = var.alb_ssl_policy
   certificate_arn   = local.certificate_arn
 
-  # Security headers on every response (the nginx edge sets the same ones).
+  # Security headers on every response (the nginx edge sets the same ones). No
+  # Content-Security-Policy: a listener value replaces the target's, and only the app
+  # knows the nonce of each page (frontend/src/middleware.ts; the backend sends its
+  # own). A listener that already has one keeps it after `apply`: see terraform/README.md.
   routing_http_response_server_enabled                         = false
   routing_http_response_strict_transport_security_header_value = var.strict_transport_security
-  routing_http_response_content_security_policy_header_value   = var.content_security_policy
   routing_http_response_x_content_type_options_header_value    = "nosniff"
   routing_http_response_x_frame_options_header_value           = "DENY"
 

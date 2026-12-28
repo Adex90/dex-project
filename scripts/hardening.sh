@@ -45,6 +45,7 @@ SKIP_DOCKER=0
 SSH_PORT=22
 DEPLOY_DIR=/opt/synthetic-capital
 NGINX_UID=101          # nginx user of the official nginx image (see --nginx-uid)
+NGINX_UID_GIVEN=0
 ADMIN_USERS=()
 SSH_ALLOW=()
 
@@ -66,7 +67,7 @@ while [[ $# -gt 0 ]]; do
     --ssh-allow) [[ $# -ge 2 ]] || die "--ssh-allow needs a value"; mapfile -t -O "${#SSH_ALLOW[@]}" SSH_ALLOW < <(split_csv "$2"); shift 2 ;;
     --ssh-port) [[ $# -ge 2 ]] || die "--ssh-port needs a value"; SSH_PORT="$2"; shift 2 ;;
     --deploy-dir) [[ $# -ge 2 ]] || die "--deploy-dir needs a value"; DEPLOY_DIR="${2%/}"; shift 2 ;;
-    --nginx-uid) [[ $# -ge 2 ]] || die "--nginx-uid needs a value"; NGINX_UID="$2"; shift 2 ;;
+    --nginx-uid) [[ $# -ge 2 ]] || die "--nginx-uid needs a value"; NGINX_UID="$2"; NGINX_UID_GIVEN=1; shift 2 ;;
     --allow-password-auth) ALLOW_PASSWORD=1; shift ;;
     --skip-docker) SKIP_DOCKER=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
@@ -201,6 +202,11 @@ step "Preflight"
 [[ ${#SSH_ALLOW[@]} -gt 0 ]] || { usage >&2; die "--ssh-allow is required (SSH is never opened to everyone by default)"; }
 { [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] && (( SSH_PORT >= 1 && SSH_PORT <= 65535 )); } || die "--ssh-port must be 1-65535"
 [[ "$DEPLOY_DIR" == /?* ]] || die "--deploy-dir must be an absolute path other than /"
+# Without --nginx-uid, the NGINX_UID compose runs nginx with (deploy/compose.env).
+if [[ $NGINX_UID_GIVEN -eq 0 && -r "$DEPLOY_DIR/deploy/compose.env" ]]; then
+  env_uid="$(sed -n 's/^NGINX_UID=\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$DEPLOY_DIR/deploy/compose.env" | tail -n 1)"
+  NGINX_UID="${env_uid:-$NGINX_UID}"
+fi
 { [[ "$NGINX_UID" =~ ^[0-9]{1,7}$ ]] && (( NGINX_UID > 0 )); } || die "--nginx-uid must be a positive number"
 NGINX_GID="$NGINX_UID"
 if [[ $EUID -ne 0 ]]; then
@@ -636,7 +642,7 @@ NGINX_LOG_DIR="$DEPLOY_DIR/logs/nginx"
 # Bind mounts keep numeric ids: whatever host account has the nginx uid can read the logs
 # and the TLS key. Prefer a uid no host account uses (then set it in compose too).
 if host_account="$(getent passwd "$NGINX_UID" | cut -d: -f1)" && [[ -n "$host_account" ]]; then
-  warn "uid $NGINX_UID (nginx in the container) is the host account '$host_account', which can therefore read the nginx logs and TLS key; consider --nginx-uid with an unused uid and the same user: in docker-compose.yml"
+  warn "uid $NGINX_UID (nginx in the container) is the host account '$host_account', which can therefore read the nginx logs and TLS key; consider an unused uid: NGINX_UID in deploy/compose.env"
 fi
 first_admin="${ADMIN_USERS[0]}"
 admin_group="$(id -gn "$first_admin")"

@@ -564,8 +564,10 @@ sudo scripts/hardening.sh --admin-user alice --ssh-allow 203.0.113.0/24 --yes
 
 - **nginx uid collision:** uid 101, nginx's uid in its image, maps to a host account
   (`sshd` on Ubuntu 24.04). That account could read the nginx logs and the TLS key. The
-  script warns about this; consider `--nginx-uid` with an unused uid, and set the same
-  `user:` in `docker-compose.yml`.
+  script warns about this. Set `NGINX_UID` in `deploy/compose.env` to an unused uid:
+  compose runs nginx with it, and `hardening.sh` and the certbot hook read it from there
+  (`--nginx-uid` overrides it). Create the placeholder certificate with
+  `--owner <uid>:<uid>` (§5.5).
 - **IPv6:** clients reach the published ports over IPv6 only if IPv6 is enabled on the
   edge network. Without it, do not publish an AAAA record.
 
@@ -586,6 +588,11 @@ cp deploy/compose.env.example deploy/compose.env   # PUBLIC_HOST, CLABE_PREFIJO,
   - `MODO_DEMO=false` (the default);
   - `PUBLIC_HOST`: one host name;
   - `DB_OWNER` and `POSTGRES_DB`: fixed once the volume is initialised.
+- **Upload buffer.** nginx receives each request body whole before passing it on, KYC
+  photos (up to 13 MB, 2 at a time per address) in its `/tmp`, a memory-backed
+  filesystem mounted `noexec,nosuid,nodev`. `NGINX_TMP_SIZE` (128m) bounds it, and
+  `NGINX_MEMORY_LIMIT` (256m) is the container's limit, which includes it. 128m holds
+  about nine uploads at once: raise both together with traffic.
 - **Directories:** `scripts/hardening.sh` creates `logs/nginx` (owned by the nginx uid),
   `certs/` and `acme/`. Without it (a throwaway staging VM, say), create them yourself.
   Otherwise Docker creates them root-owned and nginx cannot open its logs:
@@ -672,6 +679,7 @@ $C ps -a                                   # migrate: Exited (0); the others: he
 curl -sS https://bank.example.mx/salud     # {"base_de_datos":"ok","estado":"ok"}
 curl -sS -o /dev/null -w '%{http_code}\n' --tlsv1.2 --tls-max 1.2 https://bank.example.mx/  # fails: TLS 1.3 only
 curl -sSI https://bank.example.mx/ | grep -iE 'strict-transport|content-security|x-frame'
+# content-security-policy of a page: script-src with 'nonce-...', never 'unsafe-inline'
 $C exec nginx sh -c 'nc -z -w 3 db 5432 && echo REACHABLE || echo isolated'   # isolated
 $C exec frontend /nodejs/bin/node -e "require('dns').lookup('backend',e=>console.log(e?'isolated':'REACHABLE'))"  # isolated
 $C logs migrate | tail -3                  # "migraciones y arranque completos"
@@ -688,6 +696,10 @@ $C logs migrate | tail -3                  # "migraciones y arranque completos"
   is set. Its initial password is in `secrets/bootstrap_operador_password`. Hand it
   over through a secure channel. That address must be a real mailbox the operator
   reads, and email must be in service (§10.10): the first sign-in sends a code there.
+- **The bootstrap password works once.** It creates the account and is never applied
+  again. `migrate` fails if the account does not exist and the secret is empty. While
+  the operator still signs in with it, each `migrate` run logs `ALERTA: el operador
+  inicial sigue con la contraseña de arranque`: have them change it (the reset link).
 - **Compliance officers and auditors:** provision them as in §10.3.
 
 ### 5.9 Backups and restore
@@ -751,21 +763,24 @@ outbound HTTPS, and so may the biometric provider. Open only their API ranges:
    EGRESS_NETWORK_INTERNAL=false
    EGRESS_BRIDGE_NAME=sc-egress     # fixed host interface name for the firewall rules
    ```
-2. **Restrict the destinations in Docker's `DOCKER-USER` chain**, before any traffic.
-   Each `-I` inserts at the top, so the reject rule goes in first:
+2. **Restrict the destinations**, before any traffic, with `scripts/egress-firewall.sh`
+   (TCP 443 to the networks listed, everything else from the bridge refused):
    ```bash
-   sudo iptables -I DOCKER-USER -i sc-egress -j REJECT
-   sudo iptables -I DOCKER-USER -i sc-egress -p tcp --dport 443 -d 203.0.113.0/24 -j RETURN   # STP
-   sudo iptables -I DOCKER-USER -i sc-egress -p tcp --dport 443 -d 192.0.2.0/24 -j RETURN     # email provider
-   sudo iptables -I DOCKER-USER -i sc-egress -p tcp --dport 443 -d "$RELAY_CIDR" -j RETURN    # price relay (its range)
-   sudo iptables -I DOCKER-USER -i sc-egress -p tcp --dport 443 -d 198.51.100.0/24 -j RETURN  # biometric provider
+   sudo scripts/egress-firewall.sh --dry-run --allow 203.0.113.0/24   # review
+   # in order: STP, the email provider, the price relay (its range), the biometric provider
+   sudo scripts/egress-firewall.sh --allow 203.0.113.0/24 --allow 192.0.2.0/24 \
+     --allow "$RELAY_CIDR" --allow 198.51.100.0/24
    ```
-   - **STP's test environment** listens on port 7024 (`demo.stpmex.com:7024`, §10.9):
-     open that port, to that range only, on staging.
+   - Its rules live in their own chain, `SC-EGRESS`, replaced in one step on each run.
+     A host set up with the hand-written `DOCKER-USER` rules of an earlier release:
+     delete those (`iptables -L DOCKER-USER --line-numbers`).
+   - **Single-host staging only:** STP's test environment listens on port 7024
+     (`demo.stpmex.com:7024`, §10.9). Add `--stp-staging <range>`; production STP uses
+     443, and AWS opens nothing else.
    - **The backend connects directly**, without an HTTP proxy: the rules must allow
      the providers' addresses themselves.
-   - **Persist the rules** (`netfilter-persistent save`), and re-apply them whenever
-     Docker recreates the chain.
+   - **Persist the rules** (`netfilter-persistent save`), and run the script again
+     whenever Docker recreates the chain.
    - **DNS is not affected.** Docker's embedded resolver queries from the host, not
      through the bridge.
 3. **Recreate the networks:**
@@ -783,6 +798,65 @@ outbound HTTPS, and so may the biometric provider. Open only their API ranges:
 If a provider cannot publish stable ranges (an API behind a CDN, as email providers
 often are), filter by name with a transparent egress proxy that allows by TLS SNI,
 instead of opening 443 to everything: the backend has no HTTP proxy setting.
+
+### 5.12 Database TLS (opt-in)
+
+By default the backend reaches PostgreSQL over the internal `data` network without TLS.
+Turn it on when the host is shared or a policy asks for encryption in transit:
+
+1. In `deploy/compose.env`:
+   ```bash
+   DB_TLS=true
+   COMPOSE_FILE=docker-compose.yml:docker-compose.db-tls.yml
+   ```
+   With `COMPOSE_FILE` there, every `docker compose --env-file deploy/compose.env`
+   command includes the profile. Without it, pass both files with `-f` every time: a
+   command that omits the profile recreates the database without TLS, and the backend
+   then fails to connect.
+2. `sudo scripts/generate-secrets.sh --env-file deploy/compose.env`: it creates a private
+   CA and a certificate for the name `db` (825 days), and switches both connection URLs
+   to `sslmode=verify-full`.
+3. `sudo docker compose --env-file deploy/compose.env up -d --wait`.
+
+- **What it enforces:** TLS 1.3; the backend and `migrate` verify the CA and the name;
+  `deploy/postgres/pg_hba.tls.conf` refuses plaintext over the network. The local socket
+  (healthcheck, `db-client.sh`) is unchanged.
+- **Renewal**, before the certificate expires
+  (`sudo openssl x509 -enddate -noout -in secrets/db_tls_cert`; put it in the calendar,
+  nothing warns):
+  ```bash
+  sudo scripts/generate-secrets.sh --env-file deploy/compose.env --rotate db-tls
+  sudo docker compose --env-file deploy/compose.env up -d --force-recreate db migrate backend
+  ```
+- **Back to plaintext:** `DB_TLS=false`, remove `COMPOSE_FILE`, then steps 2 and 3.
+
+### 5.13 pgaudit (opt-in)
+
+`docker-compose.pgaudit.yml` builds PostgreSQL 16 from the same pinned base image with
+`pgaudit` compiled from its source release (pinned by checksum;
+`deploy/postgres/pgaudit.Dockerfile`). The build needs Alpine's package mirror.
+
+1. Add the file to `COMPOSE_FILE` in `deploy/compose.env`
+   (`docker-compose.yml:docker-compose.pgaudit.yml`, with `:docker-compose.db-tls.yml`
+   if you use TLS).
+2. `sudo docker compose --env-file deploy/compose.env up -d --build --wait`. From now on
+   role and DDL changes by anyone are logged.
+3. Log the data changes of the administrators' roles too, once (not of the
+   application's: its writes are the business ledger):
+   ```bash
+   sudo scripts/db-client.sh --superuser -- -c "ALTER ROLE postgres SET pgaudit.log = 'write,role,ddl'" \
+     -c "ALTER ROLE synthetic_owner SET pgaudit.log = 'write,role,ddl'"
+   ```
+   `synthetic_owner` is `DB_OWNER`; `migrate` runs as it, so migrations are logged too.
+4. Verify: `docker compose ... logs db | grep AUDIT:`. Each line starts with the user and
+   database. Statement parameters are not logged.
+
+- **Limits.** A superuser can turn their own logging off (`SET pgaudit.log`), so ship the
+  log off the host (§5.10). No `CREATE EXTENSION` is run: session logging does not need
+  it, and a dump stays restorable on the plain image.
+- **Updates.** Keep the base digest equal to `docker-compose.yml`'s when you bump it. The
+  image contains the same `gosu` (Appendix C, dated exceptions); CI builds and exercises
+  it, but the security workflow does not scan it.
 
 ---
 
@@ -2621,10 +2695,19 @@ A provider with another contract needs its own implementation of `ProveedorCorre
 
 The clients' gold (§6.4; README, "Allocated gold in a fideicomiso") stays closed in
 production until three things exist: a signed trust with its bars registered, the
-fiduciary's attestation, and a live price. None has a console screen or an API route:
+fiduciary's attestation, and a live price. Nothing in the application can write them:
 the schema owner registers them through the DBA path, with a ticket, a second approver,
 and the statement and its output attached (as in §10.3). The database refuses what does
 not hold.
+
+> **Bars, withdrawals and attestations: run only the SQL the console generates**
+> (`/admin/operaciones`, **Gold custody**; an operator checks the batch there). That
+> includes taking out a single bar. The database compares the clients' gold with the bars
+> at COMMIT without taking a lock, so a hand-written `UPDATE` can race a purchase and
+> leave gold without a bar behind it. The console's statement locks the trust as a
+> purchase does and commits only if the inventory is the one checked. This stays until a
+> migration (`0039` or later) makes the database take the lock. The SQL below shows what
+> each row holds; only the trust's `INSERT` (step 1) is written by hand.
 
 1. **The trust.** An irrevocable *fideicomiso de administración y custodia* signed with
    a fiduciary institution, with the vault operator and the insurer of the bars (§2.2).
@@ -2959,20 +3042,20 @@ to the specific provisions.
 | 1 | **Closed by the transactional email provider (`CorreoHttp`, `backend/src/auth/correo.rs`).** Password-reset email was simulated: outside `MODO_DEMO` the link was neither sent nor logged | none left in code. Until `CORREO_*` is configured, `forgot` answers 503 `CORREO_NO_DISPONIBLE` for every address alike, and no new staff member can enroll (item 3); the provider receives the client's address and the link | the link goes out over HTTPS (Resend's contract, an idempotency key, 3 tries in the background, at most 64 in flight); the token travels only in the link's fragment, is stored hashed and is never logged; the 202 is the same for unknown addresses; startup refuses an incomplete set, a provider with `MODO_DEMO` and an `http://` frontend (§10.10) | choose a provider that meets the data-residency requirement, verify the sending domain and send the go-live test (§9) (operations, compliance) |
 | 2 | Staff two-step verification is TOTP only (passkeys and recovery codes are for clients, migration `0027`), and a client's TOTP device is still moved by support | a staff member's lost phone needs a DBA reset (identity check, second approver); a TOTP code can be phished in real time | replay protection, account lock after 5 failed codes or passwords, staff sessions of at most 30 minutes, every enrollment, code and reset in the immutable audit table; clients can add phishing-resistant passkeys and keep recovery codes (a lost phone no longer blocks their checks); a client can sign out any device at once from the Security page | passkeys for staff with attestation of approved authenticator models, and moving a client's TOTP device without support (security, backend) |
 | 3 | **Closed in code:** the first authenticator app or passkey also needs a code sent to the account's email | someone with both the password and the mailbox could still bind their own authenticator; for a client with neither factor the mailbox alone is enough, since it also resets the password | without an email provider nobody enrolls (503); staff who have not enrolled cannot reset their password by email; a secret not confirmed in 15 minutes expires; promotion and enrollment in the same ticket (§10.3); the audit table records each enrollment's IP | deliver initial credentials out of band; check the `MFA_ACTIVADO` event |
-| 4 | PostgreSQL logs DDL but not the data changes a DBA makes through the tunnel (for example a role change) | the database itself keeps no record of who changed what | CloudTrail and the connection log show who connected and when (§4.1); the ticket holds each statement and its output | pgaudit for the master user (database) |
-| 5 | Single-host topology: no high availability; recovery point = backup interval | an outage, or data loss since the last dump | encrypted daily dumps, off-site copies, tested restore | use AWS for production; WAL archiving (e.g. pgBackRest) if the single host must carry production |
-| 6 | Single host: once egress is enabled, its restriction is a host firewall rule set (§5.11), not code | a mistake in the rules opens more than the providers | rules reviewed in the change ticket; default stays no egress | manage the rules with configuration management |
-| 7 | Single host: `sslmode=disable` between backend and database | traffic in clear on the host's internal bridge | internal network, same host, no other tenants | TLS in the PostgreSQL container if the host is shared |
+| 4 | **Narrowed on a single host** by the opt-in pgaudit profile (§5.13). Otherwise PostgreSQL logs DDL but not the data changes a DBA makes (for example a role change); AWS has no pgaudit | where it is off, the database itself keeps no record of who changed what; where it is on, a superuser can still turn their own logging off | pgaudit for the `postgres` and owner roles; on AWS, CloudTrail and the connection log show who connected and when (§4.1) and the ticket holds each statement and its output | pgaudit for the RDS master user; ship the single host's log off the host (database, operations) |
+| 5 | Single-host topology: no high availability, a limit of the topology that no setting removes; recovery point = backup interval | an outage, or data loss since the last dump | encrypted daily dumps, off-site copies, tested restore | use AWS for production; WAL archiving (e.g. pgBackRest) if the single host must carry production |
+| 6 | **Narrowed:** once egress is enabled, a host firewall restricts it (`scripts/egress-firewall.sh`, §5.11): TCP 443 to the listed ranges (7024 for STP on a staging host) | the rules filter by address, so a provider behind a CDN needs broad ranges; nothing re-applies them if Docker recreates the chain | the script refuses anything wider than /8 and replaces its chain atomically; default stays no egress | persist and apply the rules with configuration management (operations) |
+| 7 | **Closed where it is turned on:** TLS between backend and database is an opt-in profile (`DB_TLS`, §5.12). By default it is `sslmode=disable` | with the default, traffic is in clear on the host's internal bridge | internal network, same host; the profile verifies the CA and name and refuses plaintext | turn it on for a shared host (operations) |
 | 8 | Fargate cannot set `no-new-privileges` | — | non-root, no capabilities, distroless (nothing to escalate to) | none (platform limit) |
 | 9 | The ALB cannot add Referrer-Policy, Permissions-Policy, COOP or CORP | headers missing on API responses on AWS | pages get the first two from `next.config.ts` | add them in the backend (backend) |
 | 10 | RDS Proxy pins every backend connection (session `SET`, prepared statements, `SET LOCAL ROLE`) | no multiplexing | the proxy still gives failover, a connection cap and a public-CA certificate | size `backend_max_tasks × backend_db_max_connections` under the proxy cap |
 | 11 | Migrations run with `statement_timeout = 30s` | a long migration statement fails | per-migration `SET LOCAL` (§6) | none |
 | 12 | Third-party image findings: `gosu` (Go stdlib) in postgres; curl and brotli in nginx | none reachable: gosu never runs (db starts as uid 70); nginx never invokes curl | path-scoped, dated exception for the CRITICAL gosu finding; weekly scan | take Dependabot's digest bumps (infrastructure) |
-| 13 | Single host: nginx uid 101 maps to a host account | that account can read the nginx logs and TLS key | warning from `hardening.sh` | `--nginx-uid` with an unused uid (§5.2) |
-| 14 | Single host: buffered KYC uploads (up to 13 MB) use nginx's 128 MB `/tmp` tmpfs | many simultaneous uploads could exhaust it (413 or 500) | 2 concurrent uploads per address | raise the tmpfs and the container memory with traffic |
-| 15 | Bootstrap operator password is a generated secret file | must be handed over securely | 0400 root-readable file; the operator must enroll two-step verification at the first sign-in | change it through the reset flow once item 1 is resolved |
+| 13 | Single host: nginx's default uid 101 maps to a host account | with the default, that account can read the nginx logs and TLS key | warning from `hardening.sh`; `NGINX_UID` sets the uid in one place (§5.2) | set an unused uid at deployment (operations) |
+| 14 | Single host: buffered KYC uploads (up to 13 MB) use nginx's memory-backed `/tmp`, 128 MB by default | many simultaneous uploads could exhaust it (413 or 500) | 2 concurrent uploads per address; mounted `noexec,nosuid,nodev`; its size and the memory limit are settings (§5.3) | raise `NGINX_TMP_SIZE` and `NGINX_MEMORY_LIMIT` with traffic |
+| 15 | Bootstrap operator password is a generated secret file | must be handed over securely; nothing forces the operator to change it | 0400 root-readable file; it only creates the account; `migrate` logs `ALERTA:` while it still works (§5.8); the operator must enroll two-step verification at the first sign-in | a forced change at first sign-in (backend, frontend) |
 | 16 | WAF blocks Tor and anonymising proxies (`waf_block_anonymous_ips`) | some legitimate users cannot connect | — | business confirmation |
-| 17 | **Narrowed:** a browser's session JWT is now in an HttpOnly, `SameSite=Strict` cookie that no script can read (`backend/src/auth/cookie.rs`), and the frontend sends a nonce-based CSP (`frontend/src/middleware.ts`). **Both edges still replace that policy with their own, which allows `'unsafe-inline'` scripts** (`nginx/snippets/security-headers.conf`, `content_security_policy` in Terraform) | behind either edge, an XSS bug could not steal the session but could still act in the page while it is open | the cookie authenticates nothing unless the request also names its session (`X-Sesion-Id`), which another site cannot send; React escapes all output; the frontend has no raw-HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`, `eval`); `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'` | let the frontend's policy through both edges, after the release that sends it is running behind them (infrastructure) |
+| 17 | **Closed for scripts:** neither edge replaces the app's Content-Security-Policy. Pages carry the frontend's: scripts run only with the response's nonce; **styles keep `'unsafe-inline'`** (Next.js's own pages need it). The API carries `default-src 'none'`. The session is in an HttpOnly, `SameSite=Strict` cookie (`__Host-sc_sesion_<id>`) | an injected style could restyle a page, not run code. **The cookie needs the app and the API on the same site:** one host, or `app.` and `api.` under one registrable domain; two `*.vercel.app` hosts are different sites and sign-in fails | React escapes all output; no raw-HTML sinks; `frame-ancestors 'none'`; the cookie authenticates nothing without `X-Sesion-Id`. An ALB listener applied before this keeps its old policy until it is removed by hand (`terraform/README.md`, Edge). Release the backend and frontend with or before the edge: an older frontend that sends no policy would get nginx's, which loads nothing | drop `'unsafe-inline'` styles when Next.js allows it (frontend) |
 | 18 | **Narrowed:** for every image it builds, CI writes an SPDX SBOM (the backend's crates come from `Cargo.lock`) and SLSA provenance, kept as a 30-day artifact; on pushes to `main` it also signs them without a key (`ci.yml`, job `attest`). **The images that run are not those:** release images are still built and pushed by hand (§3), with no SBOM or signature, and nothing verifies one at deploy time | registry tampering is not detected at deploy time | digest pinning end to end; ECR tags are immutable | build, push and sign the release images in CI, and verify the signature before deploy (infrastructure) |
 | 19 | The `dba-tunnel` policy restricts DBAs, not account administrators: a principal allowed `ssm:StartSession` on every instance could open a shell on the bastion | a shell inside the VPC with a path to the database port, still without the owner password | the instance role holds only `AmazonSSMManagedInstanceCore`, and the bastion holds no secret | an SCP that denies shell sessions on instances tagged `Component = dba-access` (account baseline) |
 | 20 | **Narrowed:** the per-IP limiter sits behind a trait (`AlmacenLimites`) and trusts `X-Forwarded-For` only from the proxy's networks (`HTTP_PROXY_REDES`), but it still counts in each process | with N tasks behind the ALB, an address can make up to N times the quota | the WAF's rate-based rules are global per IP; nginx counts once on a single host; the account lockout is in the database | a shared store (Redis or ElastiCache) behind the trait, if exact global limits are needed (backend, platform) |
@@ -3017,7 +3100,7 @@ to the specific provisions.
 | 59 | The operating account that pays the cents is outside the client ledger: its balance, the participant's fees and the returned cents are reconciled by the treasury, not by the database | an empty account makes every verification fail; a cent nobody reconciles goes unnoticed | one row per cent in `ifpe.verificaciones_clabe` (tracking key, date, result) to reconcile against the participant's statement; at most 5 cents per client a day; a returned cent comes back to the account (§6.2) | an alert on the account's balance and a monthly reconciliation in the treasury's routine (treasury) |
 | 60 | STP's notifications and each cent's CEP reach the backend through a relay the institution runs: STP does not sign its notifications with HMAC, and `consultaOrden` documents no CEP | while the relay is down, deposits are not credited and cents are not verified; the relay holds the webhook secret; it translates STP's notifications into this backend's contract (§10.9), which no STP document fixes: `causaDevolucion`, for one, is not in STP's SDK, so it is accepted as a number or as numeric text | outbound orders are followed by `consultaOrden` without the relay; every webhook is signed, time-limited, idempotent and allowlisted; a verification without its CEP fails after `SPEI_VERIFICACION_ESPERA_HORAS` and the client tries again; a malformed notification is quarantined (§10.9) | build the relay with STP's notification contract, certify it with the gateway, alert on its lag, and reconcile deposits daily against STP's statement (operations, backend) |
 | 61 | **Closed in code by the price oracle (`OraculoPreciosHttp`, role `sc_oraculo`, migration `0037`, §10.13).** Allocated gold (migration `0036`) ran on a simulated price: no XAU/MXN feed was integrated | none left in code. Until the relay is in service, outside `MODO_DEMO` gold does not quote (503 `ORO_NO_DISPONIBLE`) | the oracle polls the institution's relay over HTTPS with an API key, checks each observation in Rust and again in the database (fresh, at most 5 s in the future, newer than the last, the three quotes coherent within 0.5 %, no jump of more than 10 % against a price in force) and writes it through `sc_oraculo`, which can insert observations and nothing else; the database derives the price per gram; a price older than its maximum age stops quoting, `operable` halts it at once, and an ERROR alert repeats while no fresh price arrives; the observations are an immutable history | before gold is offered: the relay in service with its market data provider under contract (a liquidity provider or a published fixing), `ORACULO_*` configured and the alert paged (§9) (operations, treasury) |
-| 62 | Trusts, bars and the fiduciary's attestations are registered by the schema owner through the DBA path, with no console screen; the only trust today is the demo one (`MODO_DEMO`), whose bars do not exist; neither the product nor its structure has had a legal review | without a signed trust there is no real backing, yet the Vault's gold card already describes the trust; a mistyped bar or attestation stays in the record (rows cannot be edited; a bar can only be taken out) | every row is checked (format, fineness, weight, one serial per refiner) and immutable; the database keeps the clients' gold within the bars in custody at every COMMIT and refuses to take out a bar that backs it; each cut publishes the bars and the inventory hash; demo trusts are ignored outside `MODO_DEMO` and marked `DEMOSTRACION` in the inventory; §10.11 asks for a ticket and a second approver | a legal review (whether the institution may offer allocated gold, and a trust that keeps the bars outside its balance sheet and estate), the signed trust, a console screen with four-eyes for bars and attestations, and a reconciliation with the fiduciary's inventory at each attestation (legal, treasury, backend, frontend) — **blocker for offering gold** |
+| 62 | **Narrowed:** operators check bars, withdrawals and attestations in a read-only console that generates the SQL (`/admin/operaciones`, [#80](https://github.com/Adex90/dex-project/pull/80)); the schema owner still runs it. **Run only that SQL, even to retire one bar** (§10.11): the database takes no lock at COMMIT, so a hand-written statement can race a purchase. The only trust today is the demo one (`MODO_DEMO`), whose bars do not exist; no legal review | without a signed trust there is no real backing, yet the Vault's gold card already describes the trust; a mistyped bar or attestation stays in the record (rows cannot be edited; a bar can only be taken out); a hand-written withdrawal could leave clients' gold without a bar | every row is checked and immutable; the database checks the clients' gold against the bars at every COMMIT; the generated statement locks the trust and commits only if the inventory is the one checked; each cut publishes the bars and the inventory hash; demo trusts are ignored outside `MODO_DEMO`; §10.11 asks for a ticket and a second approver | a lock in the database and four-eyes registration from the console (migration `0039` or later); a legal review, the signed trust and a reconciliation at each attestation (legal, treasury, backend) — **blocker for offering gold** |
 | 63 | An operation uses one trust: a purchase goes to the first active trust with free gold, a sale or a fee comes from the first with enough of its clients' gold | with several trusts, a sale larger than any one trust's clients' gold is refused (503 `ORO_NO_DISPONIBLE`) even when the sum covers it | one trust is expected at launch; the refusal moves nothing and is logged (`ningún fideicomiso tiene el oro de la operación`) | split an operation across trusts, or rebalance the clients' gold between trusts with the fiduciary (backend, treasury) |
 | 64 | No physical delivery: neither the API nor a console deposits or redeems bars for a client; the ledger's `DEPOSITO_ORO` and `RETIRO_ORO` are reserved to the schema owner and have no AML evaluation | a client can sell their gold or transfer it to another client, but cannot take the metal | the API's role cannot write them (`tx_oro_sin_fisicos`), and §10.11 forbids using them for clients | design delivery with the vault operator: minimum weights, fees, logistics, the withdrawal's KYC and AML evaluation, and its tax lot (product, compliance, backend) |
 | 65 | The gold's tax lots give the nominal result only: the weighted-average cost and the gain or loss of each disposition, with no inflation adjustment (INPC), no withholding and no CFDI | a client's annual return may need figures the platform does not compute; if the law requires the institution to withhold on, or report, an individual's disposition, it is not done | triggers write the lots from the ledger, and they add up to each gold account at COMMIT; the Tax Center, the CSV and the Constancia show the nominal figures and say they are not a tax determination | tax counsel's opinion on the gold's treatment (the real gain with the INPC, and any withholding, report or CFDI the institution owes), then compute it (tax, backend) |
@@ -3034,7 +3117,7 @@ to the specific provisions.
 
 On 2026-12-22 the code was frozen at tag `freeze-boveda-8360044` ([`docs/PACTUM_ROADMAP.md`](docs/PACTUM_ROADMAP.md)). The freeze closes nothing, and `main` has moved on since (below). Before the Warehouse operates again, these remain open:
 
-- **Risk 4:** no `pgaudit` for the data changes a DBA makes.
+- **Risk 4:** no `pgaudit` on AWS; on a single host it is opt-in (§5.13).
 - **Biometric KYC:** no provider is integrated (`ProveedorNoConfigurado`, so onboarding answers 503). It is an external prerequisite (§2.2), not a numbered row above.
 - **Risks 61 and 71:** the price oracle and the price relay are both in the repository, but no market data provider is chosen or contracted, so no real gold price runs.
 - **Risk 62:** no signed fiduciary trust, real bars or legal review.
@@ -3101,6 +3184,8 @@ These belong to a separate product in a separate repository. They are not residu
   (21600 by default; 0 turns them off), explained in §10.7.
 - **Setting either of those two:** `app_environment` on AWS, `deploy/compose.env` on a
   single host.
+- **Single host only** (`deploy/compose.env`): `NGINX_UID`, `NGINX_TMP_SIZE` and
+  `NGINX_MEMORY_LIMIT` (§5.2, §5.3); `DB_TLS` and `COMPOSE_FILE` (§5.12, §5.13).
 - **Linking bank accounts (migration `0034`):** `SPEI_VERIFICACION_CLABE`,
   `SPEI_VERIFICACION_NOMBRE`, `SPEI_VERIFICACION_RFC` and
   `SPEI_VERIFICACION_ESPERA_HORAS`, explained in §6.2 (`app_environment` on AWS,
