@@ -144,6 +144,17 @@ impl FeeCaps {
     /// prices the calldata's L1 cost, which moves with L1 fees: 2 M gas at up to 2 gwei bounds a push at 0.004 ETH.
     pub const TESTNET: Self =
         Self { max_fee_per_gas: 2_000_000_000, max_priority_fee_per_gas: 100_000_000, gas_limit: 2_000_000 };
+
+    /// What a push offers, from the node's estimate of the max fee and of the tip that is in it: the tip up to its cap, on top
+    /// of the part for the base fee. So a base fee that does not fit stops a push, and what others tip does not.
+    fn offer(&self, max_fee: u128, tip: u128) -> Result<(u128, u128), ChainError> {
+        let priority = tip.min(self.max_priority_fee_per_gas);
+        let max_fee = max_fee.saturating_sub(tip) + priority;
+        if max_fee > self.max_fee_per_gas {
+            return Err(ChainError::FeesAboveCap { max_fee, cap: self.max_fee_per_gas });
+        }
+        Ok((max_fee, priority))
+    }
 }
 
 /// The feed over JSON-RPC, pushing with the relayer's signer (the relayer vault).
@@ -268,22 +279,14 @@ impl RpcFeed {
         let feed = IZkPriceFeed::new(self.feed, &self.provider);
         let call = feed.submit(attestation.clone(), proof.clone()).from(self.relayer);
         let fees = self.provider.estimate_eip1559_fees().await.map_err(rpc)?;
-        if fees.max_fee_per_gas > self.caps.max_fee_per_gas {
-            return Err(ChainError::FeesAboveCap { max_fee: fees.max_fee_per_gas, cap: self.caps.max_fee_per_gas });
-        }
+        let (max_fee, priority) = self.caps.offer(fees.max_fee_per_gas, fees.max_priority_fee_per_gas)?;
         let estimate = call.estimate_gas().await.map_err(revert)?;
         if estimate > self.caps.gas_limit {
             return Err(ChainError::GasAboveCap { estimate, cap: self.caps.gas_limit });
         }
         let gas = (estimate.saturating_mul(6) / 5).min(self.caps.gas_limit);
-        let priority = fees.max_priority_fee_per_gas.min(self.caps.max_priority_fee_per_gas).min(fees.max_fee_per_gas);
-        let pending = call
-            .gas(gas)
-            .max_fee_per_gas(fees.max_fee_per_gas)
-            .max_priority_fee_per_gas(priority)
-            .send()
-            .await
-            .map_err(revert)?;
+        let pending =
+            call.gas(gas).max_fee_per_gas(max_fee).max_priority_fee_per_gas(priority).send().await.map_err(revert)?;
         let receipt = pending.with_timeout(Some(self.receipt_timeout)).get_receipt().await.map_err(rpc)?;
         if !receipt.status() {
             return Err(ChainError::Reverted(format!("transaction {} reverted on chain", receipt.transaction_hash)));
@@ -317,6 +320,24 @@ impl FeedChain for RpcFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_strangers_tip_does_not_stop_a_push_and_a_high_base_fee_does() {
+        let gwei = 1_000_000_000;
+        let caps = FeeCaps { max_fee_per_gas: gwei / 2, max_priority_fee_per_gas: 0, gas_limit: 2_000_000 };
+        // The estimate is twice the base fee and the tip that others pay: here 0.02 gwei, and 1 gwei.
+        assert_eq!(caps.offer(40_000_000 + gwei, gwei).unwrap(), (40_000_000, 0));
+        assert_eq!(caps.offer(40_000_000, 0).unwrap(), (40_000_000, 0));
+        assert_eq!(caps.offer(gwei / 2, 0).unwrap(), (gwei / 2, 0));
+        assert!(
+            matches!(caps.offer(gwei / 2 + 1, 0), Err(ChainError::FeesAboveCap { max_fee, cap }) if (max_fee, cap) == (gwei / 2 + 1, gwei / 2))
+        );
+        // A tip within its cap is paid, and counts.
+        let tipping = FeeCaps { max_priority_fee_per_gas: 100_000_000, ..caps };
+        assert_eq!(tipping.offer(40_000_000 + gwei, gwei).unwrap(), (140_000_000, 100_000_000));
+        assert_eq!(tipping.offer(40_000_000 + 7, 7).unwrap(), (40_000_007, 7));
+        assert!(tipping.offer(gwei / 2 + gwei, gwei).is_err());
+    }
 
     #[test]
     fn errors_never_carry_the_rpc_urls_credentials() {
