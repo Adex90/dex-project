@@ -61,7 +61,13 @@ class Template(unittest.TestCase):
     def test_the_machine(self):
         settings = self.block("MachineSettings")
         self.assertIn("HttpTokens: required, HttpPutResponseHopLimit: 1", settings)
-        self.assertIn("Encrypted: true", settings)
+        machine = self.block("Machine")
+        self.assertIn("Encrypted: true", machine)
+        # Its only way to the world is the door, which has the firewall and the fixed address before the machine starts
+        self.assertIn('NetworkInterfaces: [{ DeviceIndex: "0", NetworkInterfaceId: !Ref Door }]', machine)
+        self.assertIn("GroupSet: [!GetAtt Firewall.GroupId]", self.block("Door"))
+        self.assertIn("AddressOfDoor", re.search(r"DependsOn: \[(.*)\]", machine)[1])
+        self.assertNotIn("MapPublicIpOnLaunch: true", self.text)
         self.assertNotIn("KeyName", self.text)  # no way in with a password or a key
         # It may become its four signers, and nothing else: not whoever deploys
         may = re.findall(r"Resource: \[(.*)\]", self.block("MachineMaySign"))

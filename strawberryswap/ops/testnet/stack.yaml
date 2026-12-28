@@ -34,7 +34,7 @@ Resources:
     Properties:
       VpcId: !Ref Network
       CidrBlock: 10.73.0.0/24
-      MapPublicIpOnLaunch: true
+      MapPublicIpOnLaunch: false
       Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
   Gateway:
     Type: AWS::EC2::InternetGateway
@@ -65,6 +65,9 @@ Resources:
           ToPort: 8088
           SourcePrefixListId: !Ref CloudFrontAddresses
       SecurityGroupEgress:
+        # To any address, and that is accepted, as in infra/terraform: the chain's node, the exchanges, Systems Manager and the
+        # packages are behind networks whose addresses change, and a gateway that filters by name costs more than the machine.
+        #trivy:ignore:AWS-0104
         - Description: The chain, the exchanges, AWS and the packages, whose addresses change
           IpProtocol: tcp
           FromPort: 443
@@ -287,6 +290,17 @@ Resources:
             Resource: "*"
 
   # ---------------------------------------------------------------- the machine
+  # Its public address is there before it starts and stays if it stops or is replaced: CloudFront goes by its name.
+  Address:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayInNetwork
+    Properties: { Domain: vpc }
+  Door:
+    Type: AWS::EC2::NetworkInterface
+    Properties: { SubnetId: !Ref Subnet, GroupSet: [!GetAtt Firewall.GroupId] }
+  AddressOfDoor:
+    Type: AWS::EC2::EIPAssociation
+    Properties: { AllocationId: !GetAtt Address.AllocationId, NetworkInterfaceId: !Ref Door }
   # A template of its own because it is what can ask for the second version of the metadata service, one hop away at most.
   MachineSettings:
     Type: AWS::EC2::LaunchTemplate
@@ -294,9 +308,6 @@ Resources:
       LaunchTemplateData:
         IamInstanceProfile: { Arn: !GetAtt MachineProfile.Arn }
         MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1, HttpEndpoint: enabled }
-        BlockDeviceMappings:
-          - DeviceName: /dev/xvda
-            Ebs: { VolumeType: gp3, VolumeSize: 20, Encrypted: true, DeleteOnTermination: true }
         TagSpecifications:
           - ResourceType: instance
             Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
@@ -304,18 +315,15 @@ Resources:
             Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
   Machine:
     Type: AWS::EC2::Instance
-    DependsOn: [RouteOut, RoutesOfSubnet, MachineMaySign]
+    DependsOn: [RouteOut, RoutesOfSubnet, AddressOfDoor, MachineMaySign]
     Properties:
       ImageId: !Ref ImageId
       InstanceType: !Ref InstanceType
       LaunchTemplate: { LaunchTemplateId: !Ref MachineSettings, Version: !GetAtt MachineSettings.LatestVersionNumber }
-      SubnetId: !Ref Subnet
-      SecurityGroupIds: [!GetAtt Firewall.GroupId]
-  # Its address stays the same when it stops and starts: CloudFront goes by its name.
-  Address:
-    Type: AWS::EC2::EIP
-    DependsOn: GatewayInNetwork
-    Properties: { Domain: vpc, InstanceId: !Ref Machine }
+      NetworkInterfaces: [{ DeviceIndex: "0", NetworkInterfaceId: !Ref Door }]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeType: gp3, VolumeSize: 20, Encrypted: true, DeleteOnTermination: true }
 
 Outputs:
   Machine: { Value: !Ref Machine }
