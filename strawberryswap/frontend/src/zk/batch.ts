@@ -1,6 +1,6 @@
 import type { Hex } from "viem";
 import { H } from "./poseidon";
-import { refundOutputCommitment, type IntentTerms } from "./notes";
+import { maskAmount, refundOutputCommitment, type IntentTerms } from "./notes";
 import type { NoteTree } from "./tree";
 
 /** What the pool ties a batch proof to: its state, its rules, and the chain's clock. */
@@ -49,6 +49,8 @@ export interface BatchWitness {
   publicSignals: bigint[];
   nullifiers: bigint[];
   commitments: bigint[];
+  /** The amount of each output, masked for its owner. */
+  masked: bigint[];
 }
 
 const WAD = 10n ** 18n;
@@ -74,11 +76,12 @@ export function buildRefundWitness(tree: NoteTree, orders: readonly ExpiredOrder
   const none = new Array<string>(c.size).fill("0"); // what only a swap has
   const nullifiers = orders.map(intentNullifier);
   const commitments = orders.map((o) => refundOutputCommitment(o.terms));
+  const masked = orders.map((o, i) => maskAmount(o.terms.destBlinding, commitments[i] as bigint, o.terms.value));
   const root = tree.root;
   const input = {
     root: s(root), tNow: s(c.now), X: s(c.x), Y: s(c.y), netIn0: "0", netIn1: "0", netOut0: "0", netOut1: "0",
     P: "0", feeBps: s(c.feeBps), feeOut0: "0", feeOut1: "0", minSwaps: s(c.minSwaps),
-    nullifier: [...nullifiers, ...empty].map(s), commitment: [...commitments, ...empty].map(s),
+    nullifier: [...nullifiers, ...empty].map(s), commitment: [...commitments, ...empty].map(s), masked: [...masked, ...empty].map(s),
     isSwap: none, isRefund: slots(() => 1n), dir: slots((o) => BigInt(o.terms.dir)), value: slots((o) => o.terms.value),
     outValue: none, rem: none, fee: none, feeRem: none,
     destPubKey: slots((o) => o.terms.destPubKey), refundPubKey: slots((o) => o.terms.refundPubKey), destBlinding: slots((o) => o.terms.destBlinding),
@@ -88,7 +91,7 @@ export function buildRefundWitness(tree: NoteTree, orders: readonly ExpiredOrder
     pLo: s((WAD * c.y) / c.x), pRem: s((WAD * c.y) % c.x), F0: "0", F1: "0", F0rem: "0", F1rem: "0",
   };
   return {
-    input, nullifiers, commitments,
-    publicSignals: [root, c.now, c.x, c.y, 0n, 0n, 0n, 0n, 0n, c.feeBps, 0n, 0n, c.minSwaps, ...nullifiers, ...empty, ...commitments, ...empty],
+    input, nullifiers, commitments, masked,
+    publicSignals: [root, c.now, c.x, c.y, 0n, 0n, 0n, 0n, 0n, c.feeBps, 0n, 0n, c.minSwaps, ...nullifiers, ...empty, ...commitments, ...empty, ...masked, ...empty],
   };
 }

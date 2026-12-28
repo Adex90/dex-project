@@ -11,7 +11,7 @@ import * as snarkjs from "snarkjs";
 import type { Hex } from "viem";
 import { ZkEngine, type Groth16Prover, type JoinSplitCall } from "../src/zk/engine";
 import { proofToHex } from "../src/zk/format";
-import { ALICE, FakeChain, RecordingProver, SIG_A, U, sealLikeAutomator } from "./helpers";
+import { ALICE, FakeChain, maskLikeTheProof, RecordingProver, SIG_A, U } from "./helpers";
 import { buildJoinSplitWitness } from "../src/zk/joinsplit";
 import { makeNote, swapOutputCommitment } from "../src/zk/notes";
 import { NoteTree } from "../src/zk/tree";
@@ -65,10 +65,10 @@ test("deposit → intent → withdraw: every browser-engine proof verifies again
   chain.pushPair(intent.js.commitments, intent.js.encryptedNotes);
   await eng.addLeaves(chain.leaves);
 
-  // pretend the Automator settled it: the sealed output becomes a spendable note, which we withdraw
+  // pretend the Automator settled it: the batch's output becomes a spendable note, which we withdraw
   const pub = eng.state().pubKey as bigint;
   const terms = { dir: 0 as const, value: 400n * U, destPubKey: pub, refundPubKey: pub, destBlinding: BigInt(intent.opening.destBlinding), minOut: 790n * U, maxSlipBps: 100n, deadline: 1_900_000_000n };
-  chain.push(swapOutputCommitment(terms, 799n * U), await sealLikeAutomator(terms.destBlinding, 1, 799n * U));
+  chain.push(swapOutputCommitment(terms, 799n * U), maskLikeTheProof(terms.destBlinding, swapOutputCommitment(terms, 799n * U), 799n * U));
   const st = await eng.addLeaves(chain.leaves);
   const out = st.notes.find((n) => n.assetId === 1n);
   assert.ok(out && out.value === 799n * U);

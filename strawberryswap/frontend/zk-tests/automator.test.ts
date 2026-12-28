@@ -26,7 +26,7 @@ const relay: Relay = { url: "https://relay.example", key: parseKeyConfig(`070010
 const opening: IntentOpening = { dir: 0, value: "1000", destPubKey: "11", refundPubKey: "22", destBlinding: "33", minOut: "5", maxSlipBps: 85, deadline: 1_800_000_000 };
 const receipt = "ab".repeat(16);
 const info = { batchSize: 4, minSwaps: 2, epochSeconds: 60, batchPubKey: BATCH_PUBKEY.toString() };
-const told = { version: 2, ...info }; // what the relay answers
+const told = { version: 3, ...info }; // what the relay answers
 
 /** A binary HTTP response of known length, padded like the relay's. */
 function response(status: number, json: unknown): Buffer {
@@ -89,9 +89,11 @@ test("the relay's refusals keep their meaning", async () => {
 
 test("a relay of another batch version is refused before anything is spent", async () => {
   serve(() => [200, info]); // batch v1 says no version
-  await assert.rejects(fetchInfo(relay), /settles batches of version 1, and this site makes orders for version 2/);
-  serve(() => [200, { ...told, version: 3 }]);
-  await assert.rejects(fetchInfo(relay), /settles batches of version 3/);
+  await assert.rejects(fetchInfo(relay), /settles batches of version 1, and this site makes orders for version 3/);
+  for (const version of [2, 4]) {
+    serve(() => [200, { ...told, version }]);
+    await assert.rejects(fetchInfo(relay), new RegExp(`settles batches of version ${version}`));
+  }
 });
 
 test("an answer the relay did not seal is never taken for one", async () => {

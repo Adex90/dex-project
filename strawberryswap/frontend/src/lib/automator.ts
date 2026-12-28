@@ -27,7 +27,7 @@ export interface AutomatorInfo {
 export type AutomatorIntentState = "queued" | "inflight" | "settled" | "refunded" | "dropped";
 
 /** The batches this build makes orders for (contracts/src/dex/DarkPool.sol, bots/automator service.ProtocolVersion). */
-export const BATCH_VERSION = 2;
+export const BATCH_VERSION = 3;
 
 export class NoteNotYetKnown extends Error {
   constructor() {
@@ -88,7 +88,7 @@ export async function fetchInfo(relay: Relay): Promise<AutomatorInfo> {
   if (status !== 200 || !isRecord(json)) throw new Error(`Automator info failed (${status})`);
   const { version, batchSize, minSwaps, epochSeconds, batchPubKey } = json;
   if (typeof batchSize !== "number" || typeof minSwaps !== "number" || typeof epochSeconds !== "number" || typeof batchPubKey !== "string") throw new Error("Automator info malformed");
-  // Another version commits an order to other terms: it would take the note and could never settle it.
+  // Another version proves something else: it would take the note and could never settle it.
   if (version !== BATCH_VERSION) throw new Error(`this Automator settles batches of version ${typeof version === "number" ? version : 1}, and this site makes orders for version ${BATCH_VERSION} — refusing`);
   // The batch key defines which notes are intent notes. A relay with another key would be asking us to lock funds
   // under rules this app's circuits do not implement — refuse before anything is spent.

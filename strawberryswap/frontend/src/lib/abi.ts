@@ -22,6 +22,7 @@ export const darkPoolAbi = parseAbi([
   "function invariantK() view returns (uint256)",
   "function getAmountOut(uint256 amountIn, bool zeroForOne) view returns (uint256)",
   "function extractableValue() view returns (uint256)",
+  "function BATCH_VERSION() view returns (uint256)",
   "function FEE_BPS() view returns (uint256)",
   "function TREASURY_FEE_SHARE_BPS() view returns (uint256)",
   "function MIN_SWAPS() view returns (uint256)",

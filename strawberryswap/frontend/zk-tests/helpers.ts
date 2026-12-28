@@ -1,4 +1,5 @@
-import { toBytes32 } from "../src/zk/field";
+import { poseidon2 } from "poseidon-lite";
+import { bigintToHex32, FIELD, toBytes32 } from "../src/zk/field";
 import type { Groth16Prover, LeafEvent } from "../src/zk/engine";
 import type { Hex } from "viem";
 
@@ -32,7 +33,10 @@ export class FakeChain {
   }
 }
 
-/** Same format as Go `intent.Seal`: AES-256-GCM, key = SHA-256("StrawberrySwap.outnote.v1" ‖ blinding32), nonce ‖ ct(asset ‖ value) ‖ tag. */
+/** What a batch publishes with an output: its amount plus Poseidon(destBlinding, commitment) (circuits/batch_swap, S5). */
+export const maskLikeTheProof = (destBlinding: bigint, commitment: bigint, value: bigint): Hex => bigintToHex32((value + poseidon2([destBlinding, commitment])) % FIELD);
+
+/** What a relay sealed before batch v3 (Go `intent.Seal` then): AES-256-GCM, key = SHA-256("StrawberrySwap.outnote.v1" ‖ blinding32), nonce ‖ ct(asset ‖ value) ‖ tag. */
 export async function sealLikeAutomator(destBlinding: bigint, assetOut: 0 | 1, value: bigint): Promise<Hex> {
   const key = await crypto.subtle.importKey(
     "raw", await crypto.subtle.digest("SHA-256", new Uint8Array([...new TextEncoder().encode("StrawberrySwap.outnote.v1"), ...toBytes32(destBlinding)])), "AES-GCM", false, ["encrypt"],

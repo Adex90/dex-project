@@ -1,6 +1,7 @@
 // The empty notes that the wallet spends beside its real ones. A proof of innocence (docs/POI_DESIGN.md) has to show that
 // they were empty, so the wallet must be able to make every one of them again from the chain and the user's signature alone.
-// The path below is also recorded in circuits/test/wallet-path.golden.json, where the circuits' tests prove it:
+// The path below is also recorded in circuits/test/wallet-path.golden.json, where the circuits' tests prove it. That one is of a
+// pool from before batch v3, so between the two every way to read what an order was paid is covered:
 //   UPDATE_GOLDEN=1 npx tsx --test zk-tests/padding.test.ts     records a new one (only if the derivation is meant to change,
 //   which breaks proofs of innocence for every transaction made before)
 import assert from "node:assert/strict";
@@ -9,9 +10,9 @@ import { test } from "node:test";
 import type { Hex } from "viem";
 import { ZkEngine, type JoinSplitCall, type IntentBundle } from "../src/zk/engine";
 import { FIELD } from "../src/zk/field";
-import { deriveKeys, makeNote, nullifierOf, openSealedOutput, openSelf, paddingNote, swapOutputCommitment, type Note } from "../src/zk/notes";
+import { deriveKeys, makeNote, nullifierOf, openSelf, paddingNote, readOutput, swapOutputCommitment, type Note } from "../src/zk/notes";
 import { H } from "../src/zk/poseidon";
-import { ALICE, FakeChain, RecordingProver, SIG_A, SIG_B, U, sealLikeAutomator } from "./helpers";
+import { ALICE, FakeChain, maskLikeTheProof, RecordingProver, SIG_A, SIG_B, U } from "./helpers";
 
 /** The pool's events, in chain order, as JSON keeps them: numbers of the field as decimal strings. */
 type PoolEvent =
@@ -55,7 +56,7 @@ async function record(): Promise<PoolEvent[]> {
   const firstLeaf = chain.leaves.length;
   for (const { b, dir, payout } of orders) {
     const terms = { dir, value: 0n, destPubKey: BigInt(b.opening.destPubKey), refundPubKey: 0n, destBlinding: BigInt(b.opening.destBlinding), minOut: 0n, maxSlipBps: 0n, deadline: 0n };
-    insert(swapOutputCommitment(terms, payout), await sealLikeAutomator(terms.destBlinding, (1 - dir) as 0 | 1, payout));
+    insert(swapOutputCommitment(terms, payout), maskLikeTheProof(terms.destBlinding, swapOutputCommitment(terms, payout), payout));
   }
   events.push({ name: "BatchSettled", firstLeaf });
   await sync();
@@ -96,10 +97,11 @@ async function recover(events: PoolEvent[], signature: Hex) {
   }
   const blinding = BigInt(out.order?.destBlinding ?? 0);
   for (const e of inserted) {
-    const paid = await openSealedOutput(blinding, e.encryptedNote);
+    const may = await readOutput(blinding, BigInt(e.commitment), e.encryptedNote);
+    const paid = may.map((o) => makeNote(BigInt(o.assetOut), o.value, pubKey, blinding)).find((n) => n.commitment.toString() === e.commitment);
     if (!paid) continue;
     out.payout = e.leafIndex;
-    spentWithEmpty(makeNote(BigInt(paid.assetOut), paid.value, pubKey, blinding), e.leafIndex);
+    spentWithEmpty(paid, e.leafIndex);
   }
   return { deposits, ...out, empties };
 }

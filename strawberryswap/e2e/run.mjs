@@ -220,7 +220,7 @@ async function main() {
   assert.ok(!automator.logs().includes("its orders are queued again"), "not while it could still settle");
   await rpc("evm_increaseTime", [301]);
 
-  // --- the Go Automator proves and settles the batch; the browser then recovers the sealed outputs
+  // --- the Go Automator proves and settles the batch; the browser then reads from the chain what each was paid
   log("the first batch failed on the chain; waiting for the Automator to settle another (Go prover) …");
   await page.locator("li", { hasText: "→ ≥" }).getByText("settled", { exact: true }).nth(1).waitFor({ timeout: 480_000 });
   assert.match(automator.logs(), /its orders are queued again" orders=2/, "both went back to the queue");

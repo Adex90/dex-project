@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { zeroAddress, type Address, type Block } from "viem";
 import { chainlinkAbi, darkPoolAbi, zkOracleAbi } from "@/lib/abi";
+import { BATCH_VERSION } from "@/lib/automator";
 import { isAbsent, oncePerAddress, publicClient, symbolOf } from "@/lib/clients";
 import { config } from "@/lib/config";
 import { isFresh, quoteOff, type BatchRules, type QuoteLimits, type QuoteOff } from "@/lib/oracleCheck";
@@ -35,7 +36,7 @@ export interface PoolState {
   spot: bigint; // token1 per token0, 1e18
   k: bigint;
   extractable: bigint | undefined; // undefined when the zk oracle is stale (view reverts)
-  rules: BatchRules | undefined; // undefined on a pool from before batch v2: this build can withdraw from it, not order
+  rules: BatchRules | undefined; // undefined on a pool of another batch version: this build can withdraw from it, not order
   extractionBps: bigint; // of what a rebalance takes out of the pool, what the searcher pays back ...
   treasuryHarvestBps: bigint; // ... and the part of it that goes to the Treasury; the rest stays with the LPs
   oracle: OracleReading | undefined; // undefined when it could not be read
@@ -53,16 +54,17 @@ const poolOracle = oncePerAddress(async (pool) => {
   return { oracle, maxAge: Number(maxAge), maxPrice };
 });
 
-/** The constants its batches follow. */
-const poolRules = oncePerAddress(async (pool): Promise<BatchRules | undefined> => {
+/** The constants its batches follow, if they are of this build's version. A pool from before batch v3 does not say its own. */
+export const poolRules = oncePerAddress(async (pool): Promise<BatchRules | undefined> => {
   const c = { address: pool, abi: darkPoolAbi } as const;
   try {
-    const [feeBps, treasuryShareBps, minSwaps] = await Promise.all([
+    const [version, feeBps, treasuryShareBps, minSwaps] = await Promise.all([
+      publicClient.readContract({ ...c, functionName: "BATCH_VERSION" }),
       publicClient.readContract({ ...c, functionName: "FEE_BPS" }),
       publicClient.readContract({ ...c, functionName: "TREASURY_FEE_SHARE_BPS" }),
       publicClient.readContract({ ...c, functionName: "MIN_SWAPS" }),
     ]);
-    return { feeBps, treasuryShareBps, minSwaps: Number(minSwaps) };
+    return version === BigInt(BATCH_VERSION) ? { feeBps, treasuryShareBps, minSwaps: Number(minSwaps) } : undefined;
   } catch (e) {
     if (isAbsent(e)) return undefined;
     throw e;

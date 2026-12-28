@@ -6,7 +6,7 @@ import { ZkEngine } from "../src/zk/engine";
 import { BATCH_PUBKEY, bigintToHex32 } from "../src/zk/field";
 import { extHashNoAddress, extHashWithAddress, makeIntentNote, refundOutputCommitment, sealSelf, swapOutputCommitment } from "../src/zk/notes";
 import { H } from "../src/zk/poseidon";
-import { ALICE, FakeChain, RecordingProver, SIG_A, SIG_B, U, sealLikeAutomator } from "./helpers";
+import { ALICE, FakeChain, RecordingProver, SIG_A, SIG_B, U, sealLikeAutomator, maskLikeTheProof } from "./helpers";
 
 async function funded(amount = 1000n * U, asset = 0n) {
   const prover = new RecordingProver();
@@ -89,7 +89,7 @@ test("an older pool: what a batch v1 order was paid can still be withdrawn, and 
   chain.push(v1, await sealSelf(priv, { kind: "intent", dir: 0, value: terms.value, destBlinding: 77n, minOut: terms.minOut, maxSlipBps: 0n, deadline: terms.deadline }));
   let st = await eng.addLeaves(chain.leaves);
   assert.deepEqual([st.intents.length, st.intents[0]?.state, st.intents[0]?.commitment], [1, "created", v1]);
-  assert.deepEqual(eng.pendingOpenings(), [], "a relay of batch v2 could not settle it");
+  assert.deepEqual(eng.pendingOpenings(), [], "a later relay could not settle it");
   chain.push(swapOutputCommitment(terms, 799n * U), await sealLikeAutomator(77n, 1, 799n * U));
   st = await eng.addLeaves(chain.leaves);
   assert.equal(st.intents[0]?.state, "settled");
@@ -114,7 +114,8 @@ test("insufficient funds and double use of one note are refused", async () => {
   await assert.rejects(eng.proveIntent({ dir: 0, amount: 10n * U, minOut: 0n, maxSlipBps: 100n, deadline: 2n }), /no single shielded note/, "the note is reserved until the first tx resolves");
 });
 
-test("the Automator's sealed output is detected as settled — but only if it matches the on-chain leaf", async () => {
+for (const how of ["masked by the proof", "sealed by the relay, in an older pool"]) test(`what an order was paid is found, ${how}, but only if it matches the on-chain leaf`, async () => {
+  const say = async (blinding: bigint, commitment: bigint, value: bigint) => (how.startsWith("masked") ? maskLikeTheProof(blinding, commitment, value) : sealLikeAutomator(blinding, 1, value));
   const { eng, chain } = await funded();
   const b = await eng.proveIntent({ dir: 0, amount: 400n * U, minOut: 790n * U, maxSlipBps: 100n, deadline: 1_900_000_000n });
   chain.pushPair(b.js.commitments, b.js.encryptedNotes);
@@ -123,16 +124,29 @@ test("the Automator's sealed output is detected as settled — but only if it ma
   assert.equal(makeIntentNote(terms).commitment, b.intentCommitment);
 
   // a forged blob: opens under the right key but its value does not hash to the leaf => ignored
-  chain.push(swapOutputCommitment(terms, 799n * U), await sealLikeAutomator(terms.destBlinding, 1, 12345n));
+  const paid = swapOutputCommitment(terms, 799n * U);
+  chain.push(paid, await say(terms.destBlinding, paid, 12345n));
   let st = await eng.addLeaves(chain.leaves);
   assert.equal(st.intents[0]?.state, "created");
   assert.ok(!st.notes.some((n) => n.assetId === 1n));
 
   // the genuine output
-  chain.push(swapOutputCommitment(terms, 799n * U), await sealLikeAutomator(terms.destBlinding, 1, 799n * U));
+  chain.push(paid, await say(terms.destBlinding, paid, 799n * U));
   st = await eng.addLeaves(chain.leaves);
   assert.equal(st.intents[0]?.state, "settled");
   assert.equal(st.notes.find((n) => n.assetId === 1n)?.value, 799n * U);
+});
+
+test("an order whose owner would take anything, and was paid nothing, is closed and leaves no empty note", async () => {
+  const { eng, chain } = await funded();
+  const b = await eng.proveIntent({ dir: 0, amount: 1n, minOut: 0n, maxSlipBps: 10_000n, deadline: 1_900_000_000n });
+  chain.pushPair(b.js.commitments, b.js.encryptedNotes);
+  await eng.addLeaves(chain.leaves);
+  const pub = eng.state().pubKey as bigint, blinding = BigInt(b.opening.destBlinding), nothing = H(1n, 0n, pub, blinding);
+  chain.push(nothing, maskLikeTheProof(blinding, nothing, 0n));
+  const st = await eng.addLeaves(chain.leaves);
+  assert.equal(st.intents[0]?.state, "settled");
+  assert.ok(st.notes.every((n) => n.value > 0n));
 });
 
 test("a refund is recognised as a refund", async () => {
@@ -142,7 +156,7 @@ test("a refund is recognised as a refund", async () => {
   await eng.addLeaves(chain.leaves);
   const pub = eng.state().pubKey as bigint;
   const terms = { dir: 0 as const, value: 250n * U, destPubKey: pub, refundPubKey: pub, destBlinding: BigInt(b.opening.destBlinding), minOut: 0n, maxSlipBps: 100n, deadline: 5n };
-  chain.push(refundOutputCommitment(terms), await sealLikeAutomator(terms.destBlinding, 0, 250n * U));
+  chain.push(refundOutputCommitment(terms), maskLikeTheProof(terms.destBlinding, refundOutputCommitment(terms), 250n * U));
   const st = await eng.addLeaves(chain.leaves);
   assert.equal(st.intents[0]?.state, "refunded");
   assert.equal(st.notes.filter((n) => n.assetId === 0n && n.value === 250n * U).length, 1);

@@ -9,10 +9,10 @@ import { darkPoolAbi } from "../src/lib/abi";
 import { buildRefundWitness, intentNullifier, type BatchContext, type ExpiredOrder } from "../src/zk/batch";
 import { ZkEngine } from "../src/zk/engine";
 import { BATCH_PUBKEY, bigintToHex32 } from "../src/zk/field";
-import { makeIntentNote, openSealedOutput, refundOutputCommitment, SEALED_OUTPUT_LEN, sealOutput, sealSelf, type IntentTerms } from "../src/zk/notes";
+import { makeIntentNote, readOutput, refundOutputCommitment, SEALED_OUTPUT_LEN, sealSelf, type IntentTerms } from "../src/zk/notes";
 import { H } from "../src/zk/poseidon";
 import { NoteTree } from "../src/zk/tree";
-import { ALICE, FakeChain, RecordingProver, SIG_A, SIG_B, U, sealLikeAutomator } from "./helpers";
+import { ALICE, FakeChain, maskLikeTheProof, RecordingProver, SIG_A, SIG_B, U, sealLikeAutomator } from "./helpers";
 
 const T = 1_900_000_000n; // when the orders below expire, one second after each other
 const at = (now: bigint): BatchContext => ({ x: 3_000_000n * U, y: 6_000_001n * U, feeBps: 5n, minSwaps: 2n, size: 4, now });
@@ -58,11 +58,10 @@ test("orders come back once they have expired, up to a batch at a time, each who
     assert.deepEqual([b.in0, b.in1, b.out0, b.out1, b.P, b.feeOut0, b.feeOut1, b.tNow, b.X, b.Y], [0n, 0n, 0n, 0n, 0n, 0n, 0n, now, 3_000_000n * U, 6_000_001n * U]);
     const zeros = new Array<bigint>(4 - wanted.length).fill(0n);
     const big = (hs: readonly Hex[]) => [...hs.map(BigInt), ...zeros];
-    assert.deepEqual(batch.calls.at(-1)?.pub, [BigInt(b.root), b.tNow, b.X, b.Y, 0n, 0n, 0n, 0n, 0n, 5n, 0n, 0n, 2n, ...big(b.nullifiers), ...big(b.commitments)]);
+    assert.deepEqual(batch.calls.at(-1)?.pub, [BigInt(b.root), b.tNow, b.X, b.Y, 0n, 0n, 0n, 0n, 0n, 5n, 0n, 0n, 2n, ...big(b.nullifiers), ...big(b.commitments), ...big(b.encryptedNotes)]);
     assert.equal(BigInt(b.root), eng.state().root);
-    // Sealed as the relay would, though this wallet does not need it to find them.
-    const sealed = await Promise.all(wanted.map((c, i) => openSealedOutput(blinding(c), b.encryptedNotes[i] as Hex)));
-    assert.deepEqual(sealed, wanted.map((c) => ({ assetOut: orders.indexOf(c) % 2, value: BigInt(10 + orders.indexOf(c)) * U })));
+    // Each says its amount like any output, though this wallet does not need that to find a refund.
+    assert.deepEqual(b.encryptedNotes, wanted.map((c, i) => maskLikeTheProof(blinding(c), BigInt(b.commitments[i] as Hex), BigInt(10 + orders.indexOf(c)) * U)));
     b.commitments.forEach((c, i) => chain.push(BigInt(c), b.encryptedNotes[i] as Hex));
     await eng.addLeaves(chain.leaves);
   }
@@ -89,7 +88,7 @@ test("only orders that are still open and of this version: not one that a relay 
   const pub = eng.state().pubKey as bigint;
   const opening = eng.pendingOpenings().find((o) => o.commitment === orders[1])!.opening;
   const terms: IntentTerms = { dir: 1, value: 11n * U, destPubKey: pub, refundPubKey: pub, destBlinding: BigInt(opening.destBlinding), minOut: 790n * U, maxSlipBps: 100n, deadline: T + 1n };
-  chain.push(refundOutputCommitment(terms), await sealLikeAutomator(terms.destBlinding, 1, terms.value)); // the relay was faster
+  chain.push(refundOutputCommitment(terms), maskLikeTheProof(terms.destBlinding, refundOutputCommitment(terms), terms.value)); // the relay was faster
   chain.push(H(0n, 7n * U, BATCH_PUBKEY, H(pub, pub, 77n, 0n, 5n)), await sealSelf(priv, { kind: "intent", dir: 0, value: 7n * U, destBlinding: 77n, minOut: 0n, maxSlipBps: 0n, deadline: 5n }));
   const st = await eng.addLeaves(chain.leaves);
   assert.deepEqual(st.intents.map((i) => i.state), ["created", "refunded", "created", "created"]);
@@ -106,9 +105,11 @@ test("a refund is found by what it is, whatever was sealed with it: a relay cann
     nothing: "0x",
     noise: `0x${"5a".repeat(SEALED_OUTPUT_LEN)}`,
     "another of the wallet's own": chain.leaves[0]!.encryptedNote,
-    "sealed for another": await sealOutput(destBlinding + 1n, 0, terms.value),
-    "a false amount": await sealOutput(destBlinding, 0, 1n),
-    "a false asset": await sealOutput(destBlinding, 1, terms.value),
+    "sealed for another": await sealLikeAutomator(destBlinding + 1n, 0, terms.value),
+    "a false amount": await sealLikeAutomator(destBlinding, 0, 1n),
+    "a false asset": await sealLikeAutomator(destBlinding, 1, terms.value),
+    "masked for another": maskLikeTheProof(destBlinding + 1n, refundOutputCommitment(terms), terms.value),
+    "a false amount, masked": maskLikeTheProof(destBlinding, refundOutputCommitment(terms), 1n),
   };
   for (const [what, blob] of Object.entries(blobs)) {
     const fresh = new ZkEngine(new RecordingProver());
@@ -122,12 +123,13 @@ test("a refund is found by what it is, whatever was sealed with it: a relay cann
   }
 });
 
-test("a lesser note, from somebody who knows the order's terms, does not make it look closed", async () => {
+for (const how of ["masked", "sealed, in an older pool"]) test(`a lesser note, from somebody who knows the order's terms, does not make it look closed (${how})`, async () => {
   const { eng, batch, chain, orders } = await withOrders(1);
   const pub = eng.state().pubKey as bigint;
   const destBlinding = BigInt(eng.pendingOpenings()[0]!.opening.destBlinding);
   const send = async (assetOut: 0 | 1, value: bigint) => {
-    chain.push(H(BigInt(assetOut), value, pub, destBlinding), await sealLikeAutomator(destBlinding, assetOut, value));
+    const commitment = H(BigInt(assetOut), value, pub, destBlinding);
+    chain.push(commitment, how === "masked" ? maskLikeTheProof(destBlinding, commitment, value) : await sealLikeAutomator(destBlinding, assetOut, value));
     return eng.addLeaves(chain.leaves);
   };
   for (const [assetOut, value] of [[1, 1n], [0, 1n], [1, 790n * U - 1n], [0, 791n * U]] as const) {
@@ -215,12 +217,13 @@ test("refuses what the circuit would: an order in time, no order, or more than f
   assert.throws(() => buildRefundWitness(tree, [order], { ...c, x: 0n }), /no reserves/);
 });
 
-test("the output is sealed as the relay seals it: the owner finds it, and nobody else", async () => {
-  const blob = await sealOutput(77n, 1, 5n * U);
-  assert.equal((blob.length - 2) / 2, SEALED_OUTPUT_LEN);
-  assert.deepEqual(await openSealedOutput(77n, blob), { assetOut: 1, value: 5n * U });
-  assert.equal(await openSealedOutput(78n, blob), undefined);
-  assert.notEqual(blob, await sealOutput(77n, 1, 5n * U), "another nonce each time");
+test("an amount is there for the owner alone, and only as the proof writes it", async () => {
+  const terms = relayed().order.terms, commitment = refundOutputCommitment(terms);
+  const right = maskLikeTheProof(terms.destBlinding, commitment, terms.value);
+  assert.deepEqual((await readOutput(terms.destBlinding, commitment, right)).map((o) => o.value), [terms.value, terms.value]);
+  const other = 1n << 112n; // no note holds that much
+  for (const blob of [maskLikeTheProof(terms.destBlinding + 1n, commitment, terms.value), maskLikeTheProof(terms.destBlinding, commitment, other), `${right}00`, right.slice(0, -2), "0x"])
+    assert.deepEqual(await readOutput(terms.destBlinding, commitment, blob as Hex), []);
 });
 
 test("settleBatch takes the batch as the relay encodes it", async () => {

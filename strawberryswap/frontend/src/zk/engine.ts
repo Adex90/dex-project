@@ -3,8 +3,8 @@ import { buildRefundWitness, type BatchCall, type BatchContext, type ExpiredOrde
 import { DEPTH, bigintToHex32, randomField } from "./field";
 import { buildJoinSplitWitness, type SpendInput } from "./joinsplit";
 import {
-  deriveKeys, extHashNoAddress, extHashWithAddress, makeIntentNote, makeIntentNoteV1, makeNote, nullifierOf, openSealedOutput, openSelf, paddingCiphertext,
-  sealOutput, sealSelf, toOpening, type IntentOpening, type IntentTerms, type Note, type ShieldedKeys,
+  deriveKeys, extHashNoAddress, extHashWithAddress, makeIntentNote, makeIntentNoteV1, makeNote, nullifierOf, openSelf, paddingCiphertext, readOutput,
+  sealSelf, toOpening, type IntentOpening, type IntentTerms, type Note, type ShieldedKeys,
 } from "./notes";
 import { NoteTree } from "./tree";
 
@@ -128,9 +128,9 @@ export class ZkEngine {
    * pool's first block. Events must arrive in CHAIN order: after the on-chain tree rolls over (it was full), indices
    * restart at 0 in a fresh tree.
    *
-   * Whoever sends a batch chooses what it seals with each output, and no proof covers that. So a refund is known by its
-   * commitment alone; and an order counts as settled only if it was paid its minimum, as the circuit makes sure: someone who
-   * knows its terms could send a lesser note to make it look closed.
+   * What an order was paid is read from the chain with the order's own secret, whatever its relay does (`readOutput`). A
+   * refund is known by its commitment alone. And an order counts as settled only if it was paid its minimum, as the circuit
+   * makes sure: someone who knows its terms could send a lesser note to make it look closed.
    */
   async addLeaves(leaves: LeafEvent[]): Promise<WalletState> {
     const { pubKey, privKey } = this.k();
@@ -170,12 +170,11 @@ export class ZkEngine {
       } else {
         for (const rec of this.intents.values()) {
           if (rec.state !== "created") continue;
-          const out = await openSealedOutput(rec.terms.destBlinding, leaf.encryptedNote);
-          if (!out) continue;
-          const n = makeNote(BigInt(out.assetOut), out.value, pubKey, rec.terms.destBlinding);
-          if (n.commitment !== leaf.commitment) continue; // a blob that opens but does not match the leaf: ignore, never trust it
-          this.owned.set(n.commitment, { note: n, index: idx, tree, spent: false });
-          if (out.assetOut !== rec.terms.dir && out.value >= rec.terms.minOut) rec.state = "settled";
+          const may = await readOutput(rec.terms.destBlinding, leaf.commitment, leaf.encryptedNote);
+          const n = may.map((o) => makeNote(BigInt(o.assetOut), o.value, pubKey, rec.terms.destBlinding)).find((x) => x.commitment === leaf.commitment);
+          if (!n) continue; // what does not match the leaf is never trusted
+          if (n.value > 0n) this.owned.set(n.commitment, { note: n, index: idx, tree, spent: false });
+          if (n.assetId !== BigInt(rec.terms.dir) && n.value >= rec.terms.minOut) rec.state = "settled";
           break;
         }
       }
@@ -281,11 +280,10 @@ export class ZkEngine {
     if (tree === undefined) return undefined;
     const orders: ExpiredOrder[] = expired.filter(([, r]) => r.tree === tree).slice(0, c.size).map(([commitment, r]) => ({ terms: r.terms, commitment, index: r.index }));
     const w = buildRefundWitness(tree < this.trees.length ? (this.trees[tree] as NoteTree) : this.tree, orders, c);
-    const encryptedNotes = await Promise.all(orders.map((o) => sealOutput(o.terms.destBlinding, o.terms.dir, o.terms.value)));
     const proof = await batchProver.prove(w.input, w.publicSignals);
     return {
       batch: {
-        proof, root: bigintToHex32(w.publicSignals[0] as bigint), tNow: c.now, nullifiers: w.nullifiers.map(bigintToHex32), commitments: w.commitments.map(bigintToHex32), encryptedNotes,
+        proof, root: bigintToHex32(w.publicSignals[0] as bigint), tNow: c.now, nullifiers: w.nullifiers.map(bigintToHex32), commitments: w.commitments.map(bigintToHex32), encryptedNotes: w.masked.map(bigintToHex32),
         in0: 0n, in1: 0n, out0: 0n, out1: 0n, X: c.x, Y: c.y, P: 0n, feeOut0: 0n, feeOut1: 0n,
       },
       orders: orders.map((o) => o.commitment),

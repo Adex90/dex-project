@@ -139,7 +139,7 @@ async function aesKey(domain: string, secret: bigint): Promise<CryptoKey> {
 /** Self-encrypted payloads are fixed length so notes created by this wallet are indistinguishable from padding. */
 export const SELF_PLAINTEXT_LEN = 1 + 5 * 32;
 export const SELF_CIPHERTEXT_LEN = 12 + SELF_PLAINTEXT_LEN + 16;
-export const SEALED_OUTPUT_LEN = 12 + 33 + 16; // produced by the Automator (Go intent.Seal)
+export const SEALED_OUTPUT_LEN = 12 + 33 + 16; // what a relay sealed for an order's owner, before batch v3
 
 export type SelfPayload =
   | { kind: "note"; assetId: bigint; value: bigint; blinding: bigint }
@@ -180,20 +180,29 @@ export async function openSelf(privKey: bigint, blob: Hex): Promise<SelfPayload 
   return undefined;
 }
 
+// ============================================================================================ what an order was paid
+
+const TWO_112 = 1n << 112n;
+
 /**
- * Seals an order's output as the Automator does (Go `intent.Seal`): a refund that this wallet makes by itself looks like any
- * other on the chain, and whoever looks for what was sealed with it finds it.
+ * Since batch v3 the proof publishes each output's amount, masked with Poseidon(destBlinding, commitment): only the owner and
+ * whoever holds the opening can take the mask off, and nobody can publish another amount (circuits/batch_swap).
  */
-export async function sealOutput(destBlinding: bigint, assetOut: 0 | 1, value: bigint): Promise<Hex> {
-  const nonce = randomBytes(12);
-  const pt = new Uint8Array([assetOut, ...toBytes32(value)]);
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, await aesKey("StrawberrySwap.outnote.v1", destBlinding), pt));
-  return bytesToHex(new Uint8Array([...nonce, ...ct]));
+export const maskAmount = (destBlinding: bigint, commitment: bigint, amount: bigint): bigint => (amount + H(destBlinding, commitment)) % FIELD;
+
+/**
+ * The notes that an output may be, if it is that of the order with this `destBlinding`, from what goes with it on the chain. The
+ * caller must still check that one of them has the output's commitment. A pool from before batch v3 has what its relay sealed.
+ */
+export async function readOutput(destBlinding: bigint, commitment: bigint, blob: Hex): Promise<{ assetOut: 0 | 1; value: bigint }[]> {
+  if (blob.length !== 2 + 64) return openSealedOutput(destBlinding, blob).then((o) => (o ? [o] : []));
+  const value = (BigInt(blob) - H(destBlinding, commitment) + FIELD) % FIELD;
+  return value < TWO_112 ? [{ assetOut: 0, value }, { assetOut: 1, value }] : [];
 }
 
 /**
- * Opens the output blob the Automator seals for the intent's owner (AES-256-GCM, key = SHA-256("…outnote.v1" ‖ destBlinding)).
- * Format identical to Go `intent.Seal`: nonce(12) ‖ ct(assetOut(1) ‖ value(32)) ‖ tag(16).
+ * In a pool from before batch v3: opens what its relay sealed for the order's owner (AES-256-GCM, key = SHA-256("…outnote.v1" ‖
+ * destBlinding)): nonce(12) ‖ ct(assetOut(1) ‖ value(32)) ‖ tag(16).
  */
 export async function openSealedOutput(destBlinding: bigint, blob: Hex): Promise<{ assetOut: 0 | 1; value: bigint } | undefined> {
   const b = hexToBytes(blob);

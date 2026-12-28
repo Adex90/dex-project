@@ -93,7 +93,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
   const poolLoading = !ps && pool.configured && !pool.error;
 
   const unavailable = !config.darkPool || !proofsAvailable;
-  const oldPool = !!ps && !ps.rules; // from before batch v2: notes can be withdrawn from it, orders are for the new pool
+  const oldPool = !!ps && !ps.rules; // of another batch version: notes can be withdrawn from it, orders are for the new pool
   const unlocked = w.phase === "ready" || w.phase === "syncing";
   const other: 0 | 1 = dir === 0 ? 1 : 0;
   const tokenOptions = [

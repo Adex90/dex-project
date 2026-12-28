@@ -13,7 +13,7 @@
 const WAD = 10n ** 18n;
 const BPS = 10_000n;
 
-/** DarkPool's constants for a batch. A pool from before batch v2 has none of them: it takes orders this build cannot make. */
+/** DarkPool's constants for a batch. For a pool of another batch version there are none: it takes orders this build cannot make. */
 export interface BatchRules {
   /** Fee on what a batch takes out of the pool net. Orders that offset each other pay nothing. */
   feeBps: bigint;
