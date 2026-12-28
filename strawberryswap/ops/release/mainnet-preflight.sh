@@ -10,6 +10,10 @@ node -e '
     console.error("PREFLIGHT FAIL: manifest.generated.json still has devKeys !== false");
     process.exit(1);
   }
+  if (!zk.batch) {
+    console.error("PREFLIGHT FAIL: the site has no batch proving key: without a relay nobody could take an expired order back");
+    process.exit(1);
+  }
 ' "$ROOT/frontend/src/zk/manifest.generated.json"
 
 # The contracts, the wallet, the relay and the oracle: one key per circuit, from the public phase 1 (docs/CEREMONY_C0_RUNBOOK.md).

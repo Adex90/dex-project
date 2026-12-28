@@ -6,10 +6,14 @@ import { darkPoolAbi, erc20Abi } from "@/lib/abi";
 import { fetchInfo, getIntentStatus, NoteNotYetKnown, submitIntent, type AutomatorIntentState, type Relay } from "@/lib/automator";
 import { confirmTx, getWalletClient, publicClient } from "@/lib/clients";
 import { chain, config } from "@/lib/config";
+import { isExpired } from "@/lib/cutoff";
 import { errMsg } from "@/lib/format";
-import { NO_ORACLE_BOUND, oracleBound } from "@/lib/oracleCheck";
+import { NO_ORACLE_BOUND, oracleBound, type BatchRules } from "@/lib/oracleCheck";
+import { takeBack } from "@/lib/refund";
 import { applyRelayStates, browserStore, dropClosedOnChain, editQueue, isOpenRelayState, moves, nowSec, queueKey, scheduleSettleSync, upsertOrder } from "@/lib/relayQueue";
-import { chainHead, toJoinSplitArg } from "@/lib/shielded";
+import { chainHead, spentAmong, toJoinSplitArg } from "@/lib/shielded";
+import { refunds } from "@/zk/availability";
+import type { BatchContext } from "@/zk/batch";
 import { bigintToHex32 } from "@/zk/field";
 import type { IntentState } from "@/zk/engine";
 import type { IntentOpening } from "@/zk/notes";
@@ -43,6 +47,16 @@ async function marketBounds(pool: Address, dir: 0 | 1, amount: bigint, slippageB
   return { minOut: (quote * (10_000n - slippageBps)) / 10_000n, maxSlipBps: oracleBound(dir, amount, quote, spot, slippageBps) };
 }
 
+/** What the proof of a batch says of the pool as it is now (DarkPool.settleBatch). */
+async function batchContext(pool: Address, rules: BatchRules, now: bigint): Promise<BatchContext> {
+  const c = { address: pool, abi: darkPoolAbi } as const;
+  const [[x, y], size] = await Promise.all([
+    publicClient.readContract({ ...c, functionName: "effectiveReserves" }),
+    publicClient.readContract({ ...c, functionName: "batchSize" }),
+  ]);
+  return { x, y, feeBps: rules.feeBps, minSwaps: BigInt(rules.minSwaps), size: Number(size), now };
+}
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export interface SwapRequest {
@@ -74,6 +88,8 @@ export interface TwapRequest {
  *   deposit  : approve → proof → DarkPool.depositNote
  *   swap     : check Automator → proof → DarkPool.transferNote (creates the INTENT NOTE) → POST opening → poll
  *   withdraw : proof → DarkPool.withdrawNote
+ *   refund   : proof of a batch with expired orders alone → DarkPool.settleBatch. The relay's part of a swap that ended
+ *              without one, for when there is no relay.
  */
 export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeof useShieldedWallet>, pool: PoolState | undefined) {
   const poolAddr = config.darkPool;
@@ -358,6 +374,32 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     [freshState, guard, requireReady, step, w],
   );
 
+  // -------------------------------------------------------------------------------- refund
+  /** Every expired order back to this wallet (lib/refund). Neither a relay nor a price is needed. */
+  const refund = useCallback(
+    () =>
+      guard(async () => {
+        const { wc, poolAddr: pa, account: acct, pool: ps } = requireReady();
+        const { rules } = ps;
+        if (!rules || !refunds) return;
+        const client = await w.prover.ensureReady();
+        await step(`Loading the batch proving key (${(refunds.bytes / 1e6).toFixed(0)} MB, the first time only)`, () => client.call("prepareRefunds", {}));
+        const lost = await takeBack({
+          sync: async () => (await freshState()).intents,
+          now: async () => (await chainHead()).timestamp,
+          prove: (now, closed) => step("Generating the refund's zero-knowledge proof (in your browser)", async () => client.call("proveRefunds", { ...(await batchContext(pa, rules, now)), closed })),
+          spent: (nullifiers) => spentAmong(pa, nullifiers),
+          send: (batch) =>
+            step("Sending settleBatch (confirm it within five minutes)", async () => {
+              const h = await wc.writeContract({ account: acct, address: pa, abi: darkPoolAbi, functionName: "settleBatch", args: [batch] });
+              await confirmTx(h);
+            }),
+        });
+        if (lost > 0) end(begin("Finding what came of the rest"), "error", `the pool has already closed ${lost} of these orders, but this wallet cannot find the result`);
+      }),
+    [begin, end, freshState, guard, requireReady, step, w],
+  );
+
   // -------------------------------------------------------------------------------- relay status across reloads
   // Orders the relay accepted are kept in localStorage until they close (lib/relayQueue). Expired records go at load.
   useEffect(() => {
@@ -443,7 +485,7 @@ export function usePrivateSwap(account: Address | undefined, w: ReturnType<typeo
     return () => clearInterval(t);
   }, [tracked, w.phase, qKey]);
 
-  return { steps, busy, tracked, deposit, swap, limit, twap, withdraw, resubmit, clearSteps: () => setSteps([]) };
+  return { steps, busy, tracked, deposit, swap, limit, twap, withdraw, refund, resubmit, clearSteps: () => setSteps([]) };
 }
 
 export type PrivateSwap = ReturnType<typeof usePrivateSwap>;

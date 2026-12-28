@@ -561,7 +561,10 @@ function ZkStatus() {
   const status = w.prover.status;
   const proving = swapper.busy && swapper.steps.some((s) => s.state === "active" && s.label.toLowerCase().includes("proof"));
   const elapsed = useElapsed(proving);
-  const pct = status.phase === "loading" && status.total > 1 ? Math.min(100, Math.round((status.loaded / status.total) * 100)) : 0;
+  // The first load; or the batch circuit's key, which comes the first time that an order is taken back without a relay.
+  const p = w.prover.progress;
+  const loading = status.phase === "loading" ? status : swapper.busy && (p?.phase === "download" || p?.phase === "verify") ? p : undefined;
+  const pct = loading && loading.total > 1 ? Math.min(100, Math.round((loading.loaded / loading.total) * 100)) : 0;
   const last = swapper.steps.at(-1);
 
   return (
@@ -587,16 +590,16 @@ function ZkStatus() {
       ) : null}
       {status.phase === "error" ? <p className="mt-2 text-xs text-berry-soft">{status.message}</p> : null}
 
-      {status.phase === "loading" ? (
+      {loading ? (
         <div className="mt-3">
           <div className="mb-1 flex justify-between text-xs text-lavender">
-            <span>{status.label}</span>
+            <span>{loading.label}</span>
             <span className="num">
-              {Math.round(status.loaded / 1e5) / 10} / {Math.round(status.total / 1e5) / 10} MB
+              {Math.round(loading.loaded / 1e5) / 10} / {Math.round(loading.total / 1e5) / 10} MB
             </span>
           </div>
           <div role="progressbar" aria-label={t("swap.zkDownloading")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="progress-track">
-            {status.total > 1 ? <div className="progress-fill transition-[width] duration-300" style={{ width: `${pct}%` }} /> : <div className="progress-fill w-1/3 animate-indeterminate" />}
+            {loading.total > 1 ? <div className="progress-fill transition-[width] duration-300" style={{ width: `${pct}%` }} /> : <div className="progress-fill w-1/3 animate-indeterminate" />}
           </div>
         </div>
       ) : null}

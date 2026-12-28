@@ -12,7 +12,7 @@
 import { execFile } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import * as snarkjs from "snarkjs";
@@ -85,11 +85,14 @@ const solidityOf = (at, c) => join(at, "contracts/src/verifiers", `${SHIPS[c][0]
 
 /** What would be shipped today: contracts, wallet, relay and oracle, one key per circuit. `at` is strawberryswap/. */
 async function release(r, { at = root, phase = PUBLIC_PHASE1, circuits = Object.keys(SHIPS) } = {}) {
+  const manifest = readJson(join(at, "frontend/src/zk/manifest.generated.json"));
+  const pins = (set, fileOf) => { const { size, ...files } = set ?? {}, all = Object.values(files); return all.length === 3 && all.every((a) => existsSync(fileOf(a)) && hashFile(fileOf(a)) === a.sha256); };
   if (circuits.includes("joinsplit")) {
-    const manifest = readJson(join(at, "frontend/src/zk/manifest.generated.json")), pinned = Object.values(manifest.artifacts ?? {}).map((a) => [join(at, "frontend/public", a.path), a.sha256]);
     r.ok(manifest.devKeys === false, "wallet: devKeys is false");
-    r.ok(pinned.length > 0 && pinned.every(([f, sha256]) => existsSync(f) && hashFile(f) === sha256), "wallet: the bundle pins the files it ships");
+    r.ok(pins(manifest.artifacts, (a) => join(at, "frontend/public", a.path)), "wallet: the bundle pins the files it ships");
   }
+  // The build copies them from the relay's: with them a wallet takes its expired orders back by itself.
+  if (circuits.includes("batch_swap_n4")) r.ok(pins(manifest.batch, (a) => join(at, "bots/automator/zk", basename(a.path))), "wallet: the batch key that it refunds orders with is the relay's");
   for (const c of circuits) await keys(c, { zkey: zkeyOf(at, c), vkey: zkeyOf(at, c).replace(/zkey$/, "vkey.json"), solidity: solidityOf(at, c) }, r, phase);
 }
 

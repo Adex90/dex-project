@@ -4,8 +4,8 @@ import { useState } from "react";
 import { chain, config } from "@/lib/config";
 import { fmt, isUsdSymbol } from "@/lib/format";
 import { proofsAvailable } from "@/zk/availability";
-import { useApp, useAssets, useShieldedBalances, useSymbols } from "@/components/AppState";
-import { IntentRow, NoteRow } from "@/components/trade/OrdersCard";
+import { useApp, useAssets, useCanAct, useShieldedBalances, useSymbols } from "@/components/AppState";
+import { ExpiredOrders, IntentRow, NoteRow } from "@/components/trade/OrdersCard";
 import { IconLock, IconPortfolio, IconWallet } from "@/components/ui/icons";
 import { Mascot } from "@/components/ui/Mascot";
 import { Addr, Card, CardHeader, Loading, Notice, Reveal, Segmented, Skeleton, TabPanel, TokenIcon } from "@/components/ui/primitives";
@@ -147,11 +147,11 @@ function OptionsPositions() {
 }
 
 export function PortfolioCard() {
-  const { wallet, ready, shielded: w, swapper } = useApp();
+  const { wallet, shielded: w, swapper } = useApp();
   const { t } = useSettings();
   const { openWallet } = useWalletModal();
   const [tab, setTab] = useState<Tab>("overview");
-  const canAct = ready && w.phase === "ready" && w.inSync !== false && !swapper.busy;
+  const canAct = useCanAct();
   const notes = (w.wallet?.notes ?? []).filter((n) => !n.spent);
   const intents = w.wallet?.intents ?? [];
 
@@ -234,6 +234,7 @@ export function PortfolioCard() {
         <div className="space-y-5">
           <section>
             <h3 className="eyebrow mb-2">{t("portfolio.privateSwaps")}</h3>
+            <ExpiredOrders className="mb-2" />
             {w.phase === "locked" || w.phase === "error" ? (
               <Empty>{t("portfolio.unlockIntents")}</Empty>
             ) : !w.wallet ? (

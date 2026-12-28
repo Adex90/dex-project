@@ -8,6 +8,7 @@
 //                                                   ── write ─► OptionsMarket
 //                 token1 is destroyed in the pool: orders come back, and the token0 in them is withdrawn
 //                 token1 leaves the dollar: ZkPriceFeed gives no price, and the page says why
+//                 the relay is gone and there is no price: the browser takes two expired orders back by itself
 //
 // Needs: anvil/forge/cast, solc 0.8.26 (set SOLC), the Go binary (AUTOMATOR_BIN), Node + playwright (PLAYWRIGHT_MODULE),
 // and snarkjs in circuits/node_modules. The proving artifacts are the committed dev keys, which match the verifiers
@@ -317,6 +318,37 @@ async function main() {
   extractable();
   await status("fresh");
   log(`with ${s1} at $0.9712, and then without a price of it, the pool stopped at once and the page said why`);
+
+  // --- the relay is gone for good, and there is no price either: two orders whose time is over come back from the browser
+  // alone, in one batch that the user's own account sends (docs/MAINNET_DECENTRALIZATION.md, 4.5)
+  await chainlink(undefined);
+  await status(`stopped: no price of ${s1}`);
+  for (const symbol of [s0, s1]) await order(symbol, "73");
+  automator.kill("SIGKILL");
+  await until("the relay to be gone", () => fetch(`${RELAY}/healthz`).then(() => false, () => true));
+  const settled = () => events(addr.POOL, "BatchSettled(uint256,uint256,uint256,uint256,uint32)");
+  const batchesBefore = (await settled()).length;
+  const refunded = page.locator("li", { hasText: "→ ≥" }).getByText("refunded", { exact: true });
+  const refundedBefore = await refunded.count();
+  assert.equal(await page.getByTestId("expired-orders").count(), 0, "nothing to take back while their time runs");
+  await rpc("evm_increaseTime", [3_700]);
+  const expired = page.getByTestId("expired-orders");
+  await expired.getByText("2 orders have expired", { exact: true }).waitFor({ timeout: 60_000 });
+  const batchKey = () => requests.filter((r) => r.url.startsWith(`${SITE}/zk/batch/`)).length;
+  assert.equal(batchKey(), 0, "its proving key is not downloaded before it is needed");
+  const t2 = Date.now();
+  await expired.getByRole("button", { name: "Take back without a relay" }).click();
+  await refunded.nth(refundedBefore + 1).waitFor({ timeout: 240_000 });
+  const took = ((Date.now() - t2) / 1000).toFixed(1);
+  await expired.waitFor({ state: "detached", timeout: 30_000 });
+  assert.equal(batchKey(), 3, "the witness generator, the proving key and the verification key, once");
+  const own = (await settled()).slice(batchesBefore);
+  assert.deepEqual(own.map((b) => b.words.slice(0, 4)), [[0n, 0n, 0n, 0n]], "one batch for both, which moved nothing in the pool");
+  const sent = await rpc("eth_getTransactionReceipt", [own[0].tx]);
+  assert.equal(sent.from.toLowerCase(), USER.toLowerCase(), "sent by the user's own account");
+  assert.equal(await withdraw(s0, addr.TOKEN0, "73"), 73n * U, "to the wei");
+  assert.equal(await withdraw(s1, addr.TOKEN1, "73"), 73n * U, "to the wei");
+  log(`with no relay and no price, the browser took two expired orders back in ${took} s with ${BigInt(sent.gasUsed)} gas, and both were withdrawn`);
 
   // ------------------------------------------------------------------------------------------ privacy assertions on everything the page sent
   const hosts = new Set(requests.map((r) => new URL(r.url).host));

@@ -181,6 +181,17 @@ export async function openSelf(privKey: bigint, blob: Hex): Promise<SelfPayload 
 }
 
 /**
+ * Seals an order's output as the Automator does (Go `intent.Seal`): a refund that this wallet makes by itself looks like any
+ * other on the chain, and whoever looks for what was sealed with it finds it.
+ */
+export async function sealOutput(destBlinding: bigint, assetOut: 0 | 1, value: bigint): Promise<Hex> {
+  const nonce = randomBytes(12);
+  const pt = new Uint8Array([assetOut, ...toBytes32(value)]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, await aesKey("StrawberrySwap.outnote.v1", destBlinding), pt));
+  return bytesToHex(new Uint8Array([...nonce, ...ct]));
+}
+
+/**
  * Opens the output blob the Automator seals for the intent's owner (AES-256-GCM, key = SHA-256("…outnote.v1" ‖ destBlinding)).
  * Format identical to Go `intent.Seal`: nonce(12) ‖ ct(assetOut(1) ‖ value(32)) ‖ tag(16).
  */

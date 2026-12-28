@@ -1,9 +1,10 @@
 import type { Address, Hex } from "viem";
+import { buildRefundWitness, type BatchCall, type BatchContext, type ExpiredOrder } from "./batch";
 import { DEPTH, bigintToHex32, randomField } from "./field";
 import { buildJoinSplitWitness, type SpendInput } from "./joinsplit";
 import {
   deriveKeys, extHashNoAddress, extHashWithAddress, makeIntentNote, makeIntentNoteV1, makeNote, nullifierOf, openSealedOutput, openSelf, paddingCiphertext,
-  sealSelf, toOpening, type IntentOpening, type IntentTerms, type Note, type ShieldedKeys,
+  sealOutput, sealSelf, toOpening, type IntentOpening, type IntentTerms, type Note, type ShieldedKeys,
 } from "./notes";
 import { NoteTree } from "./tree";
 
@@ -65,12 +66,14 @@ export interface JoinSplitCall {
 export interface DepositBundle { assetId: bigint; amount: bigint; js: JoinSplitCall }
 export interface IntentBundle { assetId: bigint; js: JoinSplitCall; opening: IntentOpening; intentCommitment: bigint; spentCommitment: bigint }
 export interface WithdrawBundle { assetId: bigint; amount: bigint; recipient: Address; js: JoinSplitCall; spentCommitment: bigint }
+/** The orders that `batch` gives back, by their commitments. */
+export interface RefundBundle { batch: BatchCall; orders: bigint[] }
 
 const TWO_112 = 1n << 112n;
 
 // `tree` is the ordinal of the (rolled-over) on-chain tree that holds the leaf; `index` is the position inside it.
 interface Owned { note: Note; index: number; tree: number; spent: boolean }
-interface IntentRec { terms: IntentTerms; index: number; tree: number; state: IntentState; v1?: true }
+interface IntentRec { terms: IntentTerms; index: number; tree: number; state: IntentState; refund: Note; v1?: true }
 
 /**
  * The shielded wallet. Everything secret — the derived key, note openings, intent terms — lives in this object, and
@@ -85,6 +88,8 @@ export class ZkEngine {
   private lastSeq = -1n;
   private owned = new Map<bigint, Owned>();
   private intents = new Map<bigint, IntentRec>();
+  /** The same orders by the commitment that their refund will have: nothing in it depends on who refunds them. */
+  private refunds = new Map<bigint, IntentRec>();
   private reserved = new Set<bigint>();
 
   /** `depth` must equal NoteTree.DEPTH on-chain; tests use smaller trees to exercise rollover. */
@@ -107,6 +112,7 @@ export class ZkEngine {
     this.lastSeq = -1n;
     this.owned.clear();
     this.intents.clear();
+    this.refunds.clear();
     this.reserved.clear();
   }
 
@@ -118,9 +124,13 @@ export class ZkEngine {
   // ------------------------------------------------------------------------------------------ chain sync
   /**
    * Appends NoteInserted events IN ORDER and recovers whatever belongs to this wallet: notes and intents it sealed
-   * to itself, and the sealed outputs the Automator produced for its intents. Throws on an index gap — the caller
-   * must then resync from the pool's first block. Events must arrive in CHAIN order: after the on-chain tree rolls
-   * over (it was full), indices restart at 0 in a fresh tree.
+   * to itself, and what a batch paid for its intents. Throws on an index gap — the caller must then resync from the
+   * pool's first block. Events must arrive in CHAIN order: after the on-chain tree rolls over (it was full), indices
+   * restart at 0 in a fresh tree.
+   *
+   * Whoever sends a batch chooses what it seals with each output, and no proof covers that. So a refund is known by its
+   * commitment alone; and an order counts as settled only if it was paid its minimum, as the circuit makes sure: someone who
+   * knows its terms could send a lesser note to make it look closed.
    */
   async addLeaves(leaves: LeafEvent[]): Promise<WalletState> {
     const { pubKey, privKey } = this.k();
@@ -138,15 +148,25 @@ export class ZkEngine {
       const idx = this.tree.insert(leaf.commitment);
       const tree = this.trees.length;
 
+      const back = this.refunds.get(leaf.commitment);
+      if (back?.state === "created") {
+        this.owned.set(leaf.commitment, { note: back.refund, index: idx, tree, spent: false });
+        back.state = "refunded";
+        continue;
+      }
       const own = await openSelf(privKey, leaf.encryptedNote);
       if (own?.kind === "note") {
         const n = makeNote(own.assetId, own.value, pubKey, own.blinding);
         if (n.commitment === leaf.commitment && n.value > 0n) this.owned.set(n.commitment, { note: n, index: idx, tree, spent: false });
       } else if (own?.kind === "intent") {
         const terms: IntentTerms = { dir: own.dir, value: own.value, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: own.destBlinding, minOut: own.minOut, maxSlipBps: own.maxSlipBps, deadline: own.deadline };
-        if (makeIntentNote(terms).commitment === leaf.commitment) this.intents.set(leaf.commitment, { terms, index: idx, tree, state: "created" });
         // An order of batch v1, on an older pool: what it was paid is found through it, so it must still be read.
-        else if (terms.maxSlipBps === 0n && makeIntentNoteV1(terms).commitment === leaf.commitment) this.intents.set(leaf.commitment, { terms, index: idx, tree, state: "created", v1: true });
+        const v1 = terms.maxSlipBps === 0n && makeIntentNoteV1(terms).commitment === leaf.commitment;
+        if (!v1 && makeIntentNote(terms).commitment !== leaf.commitment) continue;
+        const refund = makeNote(BigInt(terms.dir), terms.value, pubKey, terms.destBlinding);
+        const rec: IntentRec = { terms, index: idx, tree, state: "created", refund, ...(v1 ? { v1 } : {}) };
+        this.intents.set(leaf.commitment, rec);
+        this.refunds.set(refund.commitment, rec);
       } else {
         for (const rec of this.intents.values()) {
           if (rec.state !== "created") continue;
@@ -155,7 +175,7 @@ export class ZkEngine {
           const n = makeNote(BigInt(out.assetOut), out.value, pubKey, rec.terms.destBlinding);
           if (n.commitment !== leaf.commitment) continue; // a blob that opens but does not match the leaf: ignore, never trust it
           this.owned.set(n.commitment, { note: n, index: idx, tree, spent: false });
-          rec.state = out.assetOut === rec.terms.dir ? "refunded" : "settled";
+          if (out.assetOut !== rec.terms.dir && out.value >= rec.terms.minOut) rec.state = "settled";
           break;
         }
       }
@@ -246,6 +266,30 @@ export class ZkEngine {
       this.reserved.delete(args.commitment);
       throw e;
     }
+  }
+
+  /**
+   * Expired orders back to their owner without a relay: a batch with those refunds and nothing else, which anybody may send
+   * to DarkPool.settleBatch. As many as fit go in one; they have to be in the same tree. Undefined if none has expired by
+   * the chain's clock. Orders of batch v1 are left out: only an older pool has them, and its circuit is another one. So are
+   * those in `closed`, which the pool says are spent already: one of them would spoil the batch for the others.
+   */
+  async proveRefunds(c: BatchContext, batchProver: Groth16Prover, closed: readonly bigint[] = []): Promise<RefundBundle | undefined> {
+    this.k();
+    const expired = [...this.intents].filter(([commitment, r]) => r.state === "created" && !r.v1 && r.terms.deadline < c.now && !closed.includes(commitment));
+    const tree = expired[0]?.[1].tree;
+    if (tree === undefined) return undefined;
+    const orders: ExpiredOrder[] = expired.filter(([, r]) => r.tree === tree).slice(0, c.size).map(([commitment, r]) => ({ terms: r.terms, commitment, index: r.index }));
+    const w = buildRefundWitness(tree < this.trees.length ? (this.trees[tree] as NoteTree) : this.tree, orders, c);
+    const encryptedNotes = await Promise.all(orders.map((o) => sealOutput(o.terms.destBlinding, o.terms.dir, o.terms.value)));
+    const proof = await batchProver.prove(w.input, w.publicSignals);
+    return {
+      batch: {
+        proof, root: bigintToHex32(w.publicSignals[0] as bigint), tNow: c.now, nullifiers: w.nullifiers.map(bigintToHex32), commitments: w.commitments.map(bigintToHex32), encryptedNotes,
+        in0: 0n, in1: 0n, out0: 0n, out1: 0n, X: c.x, Y: c.y, P: 0n, feeOut0: 0n, feeOut1: 0n,
+      },
+      orders: orders.map((o) => o.commitment),
+    };
   }
 
   /**

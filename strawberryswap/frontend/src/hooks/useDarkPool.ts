@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { zeroAddress, type Address } from "viem";
+import { zeroAddress, type Address, type Block } from "viem";
 import { chainlinkAbi, darkPoolAbi, zkOracleAbi } from "@/lib/abi";
 import { isAbsent, oncePerAddress, publicClient, symbolOf } from "@/lib/clients";
 import { config } from "@/lib/config";
@@ -39,6 +39,7 @@ export interface PoolState {
   extractionBps: bigint; // of what a rebalance takes out of the pool, what the searcher pays back ...
   treasuryHarvestBps: bigint; // ... and the part of it that goes to the Treasury; the rest stays with the LPs
   oracle: OracleReading | undefined; // undefined when it could not be read
+  time: number | undefined; // the latest block's, unix seconds: what has expired, by the pool's own clock
 }
 
 /** The pool's oracle and the bounds it accepts a price within. */
@@ -109,12 +110,12 @@ async function loadQuoteOff(oracle: Address, now: bigint): Promise<QuoteOff | un
 }
 
 /** latestVerifiedPrice(), aged against the chain's own clock (the latest block), not this device's. */
-async function loadOracle(pool: Address): Promise<OracleReading> {
+async function loadOracle(pool: Address, latest: Promise<Block>): Promise<OracleReading> {
   const { oracle, maxAge, maxPrice } = await poolOracle(pool);
   const c = { address: oracle, abi: zkOracleAbi } as const;
   const [given, block] = await Promise.all([
     publicClient.readContract({ ...c, functionName: "latestVerifiedPrice" }),
-    publicClient.getBlock({ blockTag: "latest" }),
+    latest,
   ]);
   const now = Number(block.timestamp);
   const fresh = isFresh(given[0], Number(given[1]), now, maxAge, maxPrice);
@@ -131,10 +132,12 @@ async function loadPool(pool: Address): Promise<PoolState> {
   const c = { address: pool, abi: darkPoolAbi } as const;
   // The market state stands without these, so a failure is "unknown", not an error: extractableValue() reverts while the
   // zk oracle is stale, the oracle may be unreadable, and so may whether the pool takes BERRY.
+  const latest = publicClient.getBlock({ blockTag: "latest" });
   const optional = Promise.all([
     publicClient.readContract({ ...c, functionName: "extractableValue" }).catch(() => undefined),
-    loadOracle(pool).catch(() => undefined),
+    loadOracle(pool, latest).catch(() => undefined),
     poolBerry(pool).catch(() => undefined),
+    latest.then((b) => Number(b.timestamp)).catch(() => undefined),
   ]);
   const [token0, token1, reserve0, reserve1, virtual0, virtual1, spot, k, rules, extractionBps, treasuryHarvestBps] = await Promise.all([
     publicClient.readContract({ ...c, functionName: "token0" }),
@@ -150,8 +153,8 @@ async function loadPool(pool: Address): Promise<PoolState> {
     publicClient.readContract({ ...c, functionName: "TREASURY_HARVEST_BPS" }),
   ]);
   const [symbol0, symbol1] = await Promise.all([symbolOf(token0), symbolOf(token1)]);
-  const [extractable, oracle, berry] = await optional;
-  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, rules, extractionBps, treasuryHarvestBps, oracle };
+  const [extractable, oracle, berry, time] = await optional;
+  return { token0, token1, symbol0, symbol1, ...berry, reserve0, reserve1, virtual0, virtual1, spot, k, extractable, rules, extractionBps, treasuryHarvestBps, oracle, time };
 }
 
 /**

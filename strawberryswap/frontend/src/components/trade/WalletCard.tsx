@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { fmt, parseAmount } from "@/lib/format";
 import { devKeys, proofsAvailable } from "@/zk/availability";
-import { useApp, useAssets, useShieldedBalances, useSymbols } from "@/components/AppState";
+import { useApp, useAssets, useCanAct, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
 import { IconInfo, IconLock, IconRefresh, IconShield } from "@/components/ui/icons";
 import { IssuerNote } from "@/components/ui/IssuerNote";
@@ -14,7 +14,7 @@ import type { AssetId } from "@/hooks/useDarkPool";
 const span = (a: AssetId) => (a === 2 ? "col-span-2" : "");
 
 export function WalletCard({ className = "" }: { className?: string }) {
-  const { ready, shielded: w, swapper } = useApp();
+  const { shielded: w, swapper } = useApp();
   const { t } = useSettings();
   const sym = useSymbols();
   const assets = useAssets();
@@ -23,7 +23,7 @@ export function WalletCard({ className = "" }: { className?: string }) {
   const [depAmount, setDepAmount] = useState("");
   const depAmt = parseAmount(depAmount);
 
-  const canAct = ready && w.phase === "ready" && w.inSync !== false && !swapper.busy;
+  const canAct = useCanAct();
   const unlocked = w.phase === "ready" || w.phase === "syncing";
   const firstSync = unlocked && !w.wallet;
 
