@@ -2,7 +2,7 @@
 import * as snarkjs from "snarkjs";
 import { init, Tree, stringify, FIELD, rand } from "./lib.mjs";
 import { keccak256, toBytes } from "viem";
-import { intentNote, buildBatchInput, clear, withinSlip, WAD, BPS, FEE_BPS } from "./batch.lib.mjs";
+import { intentNote, buildBatchInput, clear, maskAmount, unmask, withinSlip, WAD, BPS, FEE_BPS } from "./batch.lib.mjs";
 
 const N = Number(process.env.BATCH_N ?? 4);
 const WASM = process.env.BATCH_WASM ?? `build/batch_swap_n${N}/main_n${N}_js/main_n${N}.wasm`;
@@ -126,6 +126,9 @@ console.log("v2: the bound against the oracle [P-9]");
   await accepts("refund of an order with both bounds out of range", B([item(mk({ ...wild, deadline: PAST }), "refund")]));
   await rejects("such an order as a swap", B([item(mk(wild))])); }
 
+/** Pays the owner of slot i another amount, and tells them so: whoever attacks keeps the output and its mask consistent. */
+const pay = (g, i, n, amount) => { g.commitment[i] = h(BigInt(1 - n.dir), amount, n.destPubKey, n.destBlinding); g.masked[i] = maskAmount(h, n.destBlinding, g.commitment[i], amount); };
+
 console.log("v2: the fee");
 { const c = clear(X, Y, [sell0a]);
   const at = (minOut) => { const n = mk({ dir: 0, value: 1_000n * E, minOut }); return B([item(n)]); };
@@ -152,11 +155,67 @@ for (const [k, pair] of [[1, [sell0a, sell0b]], [0, [sell1a, sell1b]]]) {
   { // 1 wei of fee moved from one user to the other: the total is right, the shares are not
     const g = B(items);
     g.fee[0] += 1n; g.fee[1] -= 1n;
-    pair.forEach((n, i) => { g.commitment[i] = h(BigInt(k), g.outValue[i] - g.fee[i], n.destPubKey, n.destBlinding); });
+    pair.forEach((n, i) => pay(g, i, n, g.outValue[i] - g.fee[i]));
     await rejects(`1 wei of fee moved from one user to another ${on}`, g); }
 }
 { const g = B([item(sell0a), item(expired, "refund")]); g.fee[1] = 1n;         await rejects("a fee on a refund", g); }
 { const g = B([item(sell0a)]); g.fee[3] = 1n; g.outValue[3] = 1n;              await rejects("a fee on an empty slot", g); }
+
+console.log("v3: what each owner was paid");
+{ // the owner's side: with the order's own secret and what is public, each reads the exact amount of their note
+  const items = [item(sell0a), item(sell1a), item(sell0b), item(expired, "refund")], g = B(items);
+  await accepts("three swaps and a refund, each with its amount", g);
+  const c = clear(X, Y, [sell0a, sell1a, sell0b]), paid = [...c.out.map((o) => o.net), expired.value];
+  const read = items.map(({ note }, i) => unmask(h, note.destBlinding, g.commitment[i], g.masked[i]));
+  const right = read.every((v, i) => v === paid[i]) && c.out[0].fee > 0n && c.out[1].fee === 0n; // one that pays part of the fee, and one that does not
+  if (right) { pass++; console.log("  ok   every owner reads their amount, to the wei"); } else { fail++; console.log("  FAIL every owner reads their amount", read, paid); } }
+const slots = [[0, "swap"], [1, "refund"]], mixed = () => B([item(sell0a), item(expired, "refund")]);
+for (const [i, what] of slots) {
+  const n = [sell0a, expired][i];
+  for (const [how, change] of [
+    ["nothing at all", () => 0n], ["1 wei more", (m) => m + 1n], ["1 wei less", (m) => m - 1n], ["noise", () => rand()],
+    ["the amount in the clear", (m, c) => unmask(h, n.destBlinding, c, m)],
+    ["masked with another order's secret", (m, c) => maskAmount(h, sell1a.destBlinding, c, unmask(h, n.destBlinding, c, m))],
+    ["masked without the output", (m, c) => maskAmount(h, n.destBlinding, 0n, unmask(h, n.destBlinding, c, m))],
+  ]) { const g = mixed(); g.masked[i] = change(g.masked[i], g.commitment[i]);  await rejects(`the owner of a ${what} told: ${how}`, g); }
+}
+{ const g = mixed(), n = sell0a, c = clear(X, Y, [sell0a]);
+  g.masked[0] = maskAmount(h, n.destBlinding, g.commitment[0], c.out[0].o);    await rejects("the owner of a swap told the payout before the fee", g); }
+{ const g = B([item(sell0a), item(sell1a)]); [g.masked[0], g.masked[1]] = [g.masked[1], g.masked[0]]; await rejects("two owners told each other's amount", g); }
+{ const g = B([item(sell0a)]); g.masked[2] = 5n;                               await rejects("something said in an empty slot", g); }
+
+console.log("v3: the checks that were written twice, at their edges");
+{ // the deadline: its last second is still the swap's, and the next one the refund's
+  const at = (deadline) => mk({ dir: 0, value: 10n * E, deadline });
+  await accepts("swap in the deadline's own second", B([item(at(NOW))]));
+  await rejects("refund in the deadline's own second", B([item(at(NOW), "refund")]));
+  await accepts("refund a second after the deadline", B([item(at(NOW - 1n), "refund")]));
+  await rejects("swap a second after the deadline", B([item(at(NOW - 1n))]));
+  await accepts("swap with the latest deadline a wallet can write", B([item(at((1n << 64n) - 1n))]));
+  await rejects("its refund", B([item(at((1n << 64n) - 1n), "refund")]));
+  await rejects("swap with a deadline that is no time at all", B([item(at(FIELD - 1n))])); }
+{ // the minimum: equal to what is paid it is met, and 1 wei more it is not, however large
+  const c = clear(X, Y, [sell0a]), at = (minOut, mode) => B([item(mk({ dir: 0, value: 1_000n * E, minOut, ...(mode ? { deadline: PAST } : {}) }), mode)]);
+  await accepts("exactly the minimum", at(c.out[0].net));
+  for (const [how, m] of [["1 wei under the minimum", c.out[0].net + 1n], ["a minimum of 2^112", 1n << 112n], ["the largest minimum there is", FIELD / 2n]]) await rejects(how, at(m));
+  await accepts("and its refund", at(FIELD / 2n, "refund")); }
+{ // the fee: a negative one would pay somebody more than the price, at another's cost. Everything that depends on it is made
+  // consistent: both remainders, both outputs with their masks, and the sum, which is what it was.
+  const mod = (x) => ((x % FIELD) + FIELD) % FIELD;
+  for (const [what, who, k] of [["where there is a fee", [sell0a, sell0b], 1], ["where there is none", [sell1a, sell1b, sell0a], 0]]) {
+    const g = B(who.map((n) => item(n))), c = clear(X, Y, who), G = [c.O0, c.O1][k], F = [c.F0, c.F1][k];
+    [-1n, g.fee[0] + g.fee[1] + 1n].forEach((fee, i) => { g.fee[i] = mod(fee); g.feeRem[i] = mod(fee * G - F * g.outValue[i]); pay(g, i, who[i], g.outValue[i] - fee); });
+    await rejects(`a fee of -1 wei that another order makes up for, ${what}`, g); }
+  // no fee at all: what each one owes goes into a remainder below zero. With small orders, only the remainder's range stops it.
+  const small = (dir) => [mk({ dir, value: E / 1000n }), mk({ dir, value: E / 2000n })];
+  for (const [k, size, who] of [[1, "large", [sell0a, sell0b]], [0, "large", [sell1a, sell1b]], [1, "small", small(0)], [0, "small", small(1)]]) {
+    const g = B(who.map((n) => item(n))), F = g[`F${k}`];
+    if (F === 0n) throw new Error("bad test: nothing is owed");
+    who.forEach((n, i) => { g.fee[i] = 0n; g.feeRem[i] = mod(-F * g.outValue[i]); pay(g, i, n, g.outValue[i]); });
+    g[`netOut${k}`] += g[`feeOut${k}`]; g[`feeOut${k}`] = 0n;
+    await rejects(`no fee, with remainders below zero (${size} orders, in token${k})`, g); }
+  // and one larger than the payout would leave a note of less than nothing
+  const g = B([item(sell0a), item(sell0b)]); g.fee[0] = g.outValue[0] + 1n; pay(g, 0, sell0a, FIELD - 1n); await rejects("a fee larger than the payout", g); }
 
 // ---- property test (pure BigInt, no circuit): K never decreases at the clearing price, for ANY batch
 let kChecked = 0;

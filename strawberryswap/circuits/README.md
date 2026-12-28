@@ -4,7 +4,7 @@
 |---|---|---|---|
 | `joinsplit/joinsplit.circom` | 12,596 | 9 | complete; 20 adversarial witness tests; real proofs verified on-chain |
 | `zkdeco_oracle/zkdeco_oracle.circom` | 7,164 | 5 | **skeleton** (see trust boundary); canonical single-object layout; 30 witness tests; real proof verified on-chain |
-| `batch_swap/` | N=2: 17,352 · N=4: 32,614 · N=8: 63,138 · N=16: 124,186 | 13 + 2N | complete; 81 adversarial witness tests; **real proof settled on-chain end-to-end**; 31 circuit mutations (see below) |
+| `batch_swap/` | N=2: 17,250 · N=4: 32,410 · N=8: 62,730 · N=16: 123,370 | 13 + 3N | complete; 120 adversarial witness tests; **real proof settled on-chain end-to-end**; 41 circuit mutations (see below) |
 | `poi/` | `poi`: 7,669 · `poi_path`: 32,229 | 4 · 5 | **prototype**, not deployed: proofs of innocence (`docs/POI_DESIGN.md`); 59 checks; 12 circuit mutations |
 
 `npm run scan` runs `scripts/scan-underconstrained.mjs`: an exact single-wire analysis of the compiled R1CS (every
@@ -31,9 +31,11 @@ Prices must contain a decimal point. Details in the circuit header.
 ## batch_swap
 Aggregates N shielded swap intents into one net state transition at a single closed-form clearing price (header of
 `batch_swap/batch_swap.circom`; full design and security argument in `docs/BATCH_SETTLEMENT.md`). Public inputs:
-`[root, tNow, X, Y, netIn0, netIn1, netOut0, netOut1, P, feeBps, feeOut0, feeOut1, minSwaps, nullifier[N], commitment[N]]`.
+`[root, tNow, X, Y, netIn0, netIn1, netOut0, netOut1, P, feeBps, feeOut0, feeOut1, minSwaps, nullifier[N], commitment[N],
+masked[N]]`.
 `main_n{2,4,8,16}.circom` are the instantiations; N must equal `DarkPool.batchSize` and the verifier key. What v2 added (the
-floor of two swaps, the bound against the oracle price `P`, the fee on the net flow) is explained in `docs/BATCH_V2.md`.
+floor of two swaps, the bound against the oracle price `P`, the fee on the net flow) is explained in `docs/BATCH_V2.md`, and
+what v3 added (what each owner was paid, masked for them) in `docs/BATCH_V3.md`.
 `scripts/mutate-batch.sh` mutates the circuit one line at a time (drop `minOut`, deadline, net-flow, nullifier,
 membership, remainder bounds, the floor, the oracle bound, each equation of the fee, …) and requires the adversarial suite
 to fail for each; the first run found two survivors (remainder bounds) which led to the *consistent-remainder* attack

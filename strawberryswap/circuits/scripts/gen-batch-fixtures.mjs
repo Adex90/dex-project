@@ -2,7 +2,7 @@
 //
 //   users (JS, JoinSplit proofs) : depositNote -> transferNote(into an INTENT NOTE)
 //   Automator (Go)               : batch-witness (selection, clearing price, witness)  ->  prove (SnarkJS wrapper)
-//   users (JS, JoinSplit proofs) : withdrawNote of the batch outputs
+//   users (JS, JoinSplit proofs) : withdrawNote of the batch outputs, whose amounts they read from the proof's public inputs
 //
 // Output: contracts/test/fixtures/BatchFixtures.sol (+ BatchSwapGroth16Verifier.dev.sol).
 // Requires: AUTOMATOR_BIN (built Go binary) and the dev keys from `setup-dev.mjs batch_swap_n4`.
@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { keccak256, toBytes, getAddress } from "viem";
 import { init, Tree, makeNote, buildInput, extDataHash, extDataHashNoAddr, stringify, FIELD } from "../test/lib.mjs";
-import { intentNote, NO_ORACLE_BOUND } from "../test/batch.lib.mjs";
+import { intentNote, NO_ORACLE_BOUND, unmask } from "../test/batch.lib.mjs";
 
 const OUT = "../contracts/test/fixtures";
 mkdirSync(OUT, { recursive: true });
@@ -100,8 +100,8 @@ const plan = JSON.parse(readFileSync("build/e2e/witness.json", "utf8"));
 const bproof = JSON.parse(readFileSync("build/e2e/proof.json", "utf8"));
 const root = BigInt(plan.public[0]);
 if (root !== T.root) throw new Error("Go's tree root differs from the JS mirror");
-// public layout: [root, tNow, X, Y, in0, in1, out0, out1, P, feeBps, feeOut0, feeOut1, minSwaps, nullifiers(N), commitments(N)]
-const nullifiers = plan.public.slice(13, 13 + N), commitments = plan.public.slice(13 + N, 13 + 2 * N);
+// public layout: [root, tNow, X, Y, in0, in1, out0, out1, P, feeBps, feeOut0, feeOut1, minSwaps, nullifiers(N), commitments(N), masked(N)]
+const [nullifiers, commitments, masked] = [0, 1, 2].map((k) => plan.public.slice(13 + k * N, 13 + (k + 1) * N));
 const userOf = (slot) => users.find((u) => u.intentIndex === slot.leafIndex); // slot -> user via the intent note's leaf index
 const slots = plan.slots.map((s) => ({ ...s, user: userOf(s) }));
 // the contract inserts the batch's commitments in slot order
@@ -109,10 +109,12 @@ const slotIdx = slots.map((s) => T.insert(BigInt(s.commitment)));
 
 // ---- 4. users withdraw what the batch produced
 for (const [i, s] of slots.entries()) {
-  const u = s.user;
-  const outNote = { assetId: BigInt(s.assetOut), value: BigInt(s.valueOut), privKey: u.priv, pubKey: u.pub, blinding: BigInt(s.destBlinding), commitment: BigInt(s.commitment) };
+  const u = s.user, blinding = det(u.label + ".dest"); // their order's own secret: nothing here comes from the Automator
+  const value = unmask(h, blinding, BigInt(commitments[i]), masked[i]);
+  if (value !== BigInt(s.valueOut)) throw new Error(`${u.label} reads ${value} and was paid ${s.valueOut}`);
+  const outNote = { assetId: BigInt(s.assetOut), value, privKey: u.priv, pubKey: u.pub, blinding, commitment: BigInt(s.commitment) };
   const encs = [enc(0x3000 + ++k), enc(0x3000 + ++k)];
-  await proveJS("withdraw", u, { assetId: s.assetOut, ins: [{ note: outNote, index: slotIdx[i] }, null], outs: [dummy(u.label + ".d3", s.assetOut), dummy(u.label + ".d4", s.assetOut)], publicOut: BigInt(s.valueOut), encs, ext: extDataHash(u.addr, encs[0], encs[1]) });
+  await proveJS("withdraw", u, { assetId: s.assetOut, ins: [{ note: outNote, index: slotIdx[i] }, null], outs: [dummy(u.label + ".d3", s.assetOut), dummy(u.label + ".d4", s.assetOut)], publicOut: value, encs, ext: extDataHash(u.addr, encs[0], encs[1]) });
 }
 
 // ---- Solidity
@@ -157,6 +159,18 @@ ${nullifiers.slice(0, slots.length).map((x, i) => `        a[${i}] = ${hex32(x)}
     function batchCommitments() internal pure returns (bytes32[] memory a) {
         a = new bytes32[](${N});
 ${commitments.slice(0, slots.length).map((x, i) => `        a[${i}] = ${hex32(x)};`).join("\n")}
+    }
+
+    /// each output's amount as the proof publishes it, for its owner alone
+    function batchNotes() internal pure returns (bytes[] memory a) {
+        a = new bytes[](${N});
+${masked.slice(0, slots.length).map((x, i) => `        a[${i}] = abi.encode(${hex32(x)});`).join("\n")}
+    }
+
+    /// the secret of the order in each slot, which its owner has
+    function destBlinding(uint256 i) internal pure returns (uint256) {
+${slots.map((s, i) => `        if (i == ${i}) return ${BigInt(s.destBlinding)};`).join("\n")}
+        revert();
     }
 
     // expected results per slot (computed by the Go Automator): who gets which asset and how much

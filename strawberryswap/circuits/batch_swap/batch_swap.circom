@@ -40,16 +40,23 @@ include "../lib/merkle.circom";
  *  fee on each order's size would let anyone solve for each side's total.
  *
  * ═══ PRIVACY BOUNDARY ═════════════════════════════════════════════════════════════════════════════
- *  Public: root, tNow, X, Y, the oracle price, the NET flow and fee per asset, one opaque nullifier and one opaque
- *  output commitment per intent. Private: every individual size, owner, destination, bound and deadline, and the GROSS
- *  volumes A0/A1/O0/O1 (only their per-asset net is revealed). Leaks that remain, by arithmetic: the net imbalance. A
- *  batch has no swap or at least minSwaps, so no lone swap shows its size [audit M-6]; whoever runs the Automator can
- *  still pair somebody with an order of their own.
+ *  Public: root, tNow, X, Y, the oracle price, the NET flow and fee per asset, and per intent one opaque nullifier, one
+ *  opaque output commitment and one masked amount. Private: every individual size, owner, destination, bound and
+ *  deadline, and the GROSS volumes A0/A1/O0/O1 (only their per-asset net is revealed). Leaks that remain, by
+ *  arithmetic: the net imbalance. A batch has no swap or at least minSwaps, so no lone swap shows its size [audit M-6];
+ *  whoever runs the Automator can still pair somebody with an order of their own.
+ *
+ * ═══ WHAT EACH OWNER WAS PAID ═════════════════════════════════════════════════════════════════════
+ *  Without the exact amount of a note nobody can spend it, and the share of the fee depends on the other orders, so an
+ *  owner cannot work it out. Whoever sends the batch must not be the one who tells them: it could tell them nothing. So
+ *  the proof does. masked = amount + Poseidon(destBlinding, commitment), and only who knows the order's destBlinding can
+ *  take the mask off. It is another one for every other amount, because the commitment is: an order that is tried again
+ *  at another price gives nothing away. A refund looks like a swap.
  *
  * ═══ PUBLIC INPUTS — ORDER = DarkPool.settleBatch ═════════════════════════════════════════════════════
  *  [0] root  [1] tNow  [2] X  [3] Y  [4] netIn0  [5] netIn1  [6] netOut0  [7] netOut1
  *  [8] P  [9] feeBps  [10] feeOut0  [11] feeOut1  [12] minSwaps
- *  [13 .. 13+N)  nullifier[i]      [13+N .. 13+2N)  commitment[i]       (0 in padding slots)
+ *  [13 .. 13+N)  nullifier[i]   [13+N .. 13+2N)  commitment[i]   [13+2N .. 13+3N)  masked[i]   (0 in padding slots)
  *  netInK = value the POOL receives of asset K, netOutK = value the pool pays, after the fee (at most one is non-zero).
  *  P = token0 priced in token1 by the oracle, 1e18; it is 0 exactly when the batch has no swap. The contract checks that
  *  it is the oracle's, and that feeBps and minSwaps are its own.
@@ -61,7 +68,8 @@ include "../lib/merkle.circom";
  *   S2 swap  : tNow <= deadline, payout o = ⌊value·num/den⌋ (division verified with remainder), o' = o - fee >= minOut,
  *              o' at most maxSlipBps below value at P [audit P-9], output = Poseidon(1-dir, o', destPubKey, destBlinding);
  *   S3 refund: tNow > deadline,  output = Poseidon(dir, value, refundPubKey, destBlinding)  (same asset, full value);
- *   S4 padding: nullifier = commitment = 0.
+ *   S4 padding: nullifier = commitment = masked = 0;
+ *   S5 active: masked = the amount in the output + Poseidon(destBlinding, commitment).
  *  Refund slots contribute nothing to the aggregates (custody <-> custody), so they cannot move the price.
  *
  * KNOWN LIMITS: duplicate use of one intent note inside a batch is rejected by the contract's nullifier set, not here
@@ -82,6 +90,7 @@ template BatchSlot(levels) {
     // ---- public per-slot values
     signal input nullifier;
     signal input commitment;
+    signal input masked;
     // ---- private witness
     signal input isSwap;
     signal input isRefund;
@@ -114,23 +123,13 @@ template BatchSlot(levels) {
     signal active;
     active <== isSwap + isRefund;
 
-    // The user's bounds count for swaps only: a refund depends on the deadline alone, whatever else the note says.
-    signal least;
-    signal slip;
-    least <== isSwap * minOut;
-    slip <== isSwap * maxSlipBps;
-
     // ranges (keep every product far below the field order)
     component rV = Num2Bits(112);  rV.in <== value;
     component rO = Num2Bits(112);  rO.in <== outValue;
-    component rM = Num2Bits(112);  rM.in <== least;
-    component rD = Num2Bits(64);   rD.in <== deadline;
     component rR = Num2Bits(128);  rR.in <== rem;
-    component rS = Num2Bits(14);   rS.in <== slip;
-    component rF = Num2Bits(112);  rF.in <== fee;
     signal net;
     net <== outValue - fee;                               // what a swap is paid
-    component rN = Num2Bits(112);  rN.in <== net;         // so fee <= outValue
+    component rN = Num2Bits(112);  rN.in <== net;         // so fee <= outValue; and fee >= 0: see its share in BatchSwap
     component vz = IsZero();       vz.in <== value;
     active * vz.out === 0;        // an active slot moves a non-zero amount
 
@@ -162,12 +161,10 @@ template BatchSlot(levels) {
     nf.inputs[2] <== destBlinding;                       // secret nullifier key [audit H-7]
     nullifier === active * nf.out;                       // S4: padding => 0
 
-    // deadline vs clock
-    component expired = LessThan(64);
-    expired.in[0] <== deadline;
-    expired.in[1] <== tNow;                               // expired = deadline < tNow
-    isSwap * expired.out === 0;                           // S2: swaps only before the deadline
-    isRefund * (1 - expired.out) === 0;                   // S3: refunds only after it
+    // S2: a swap only up to the deadline (deadline - tNow >= 0); S3: a refund only after it (tNow - deadline - 1 >= 0)
+    signal left;
+    left <== (isSwap - isRefund) * (deadline - tNow);
+    component rD = Num2Bits(64);   rD.in <== left - isRefund;
 
     // S2: o = floor(value * num / den) with (num, den) = dir ? (WAD, pHi) : (pLo, WAD)
     signal num;
@@ -183,13 +180,17 @@ template BatchSlot(levels) {
     remLt.in[0] <== rem;
     remLt.in[1] <== den;
     isSwap * (1 - remLt.out) === 0;                       // 0 <= rem < den  ⇒  o is exactly the floor
-    component ge = LessEqThan(112);
-    ge.in[0] <== least;
-    ge.in[1] <== net;
-    isSwap * (1 - ge.out) === 0;                          // the user's absolute bound
+
+    // The user's bounds count for swaps only: a refund depends on the deadline alone, whatever else the note says.
+    signal above;
+    above <== isSwap * (net - minOut);
+    component rM = Num2Bits(112);  rM.in <== above;       // the user's absolute bound: net - minOut >= 0
 
     // S2: the user's bound against the oracle [audit P-9]
     //   token0 seller: net·WAD·10⁴ >= value·P·(10⁴ - slip)      token1 seller: net·P·10⁴ >= value·WAD·(10⁴ - slip)
+    signal slip;
+    slip <== isSwap * maxSlipBps;
+    component rS = Num2Bits(14);   rS.in <== slip;
     component slipOk = LessEqThan(14);
     slipOk.in[0] <== slip;
     slipOk.in[1] <== 10000;
@@ -225,6 +226,12 @@ template BatchSlot(levels) {
     cmOut.inputs[3] <== destBlinding;
     commitment === active * cmOut.out;
 
+    // S5: its amount, for its owner
+    component mask = Poseidon(2);
+    mask.inputs[0] <== destBlinding;
+    mask.inputs[1] <== cmOut.out;
+    masked === active * (sv + rv + mask.out);
+
     // aggregates
     signal f0;
     signal f1;
@@ -256,6 +263,7 @@ template BatchSwap(levels, N) {
     signal input minSwaps;
     signal input nullifier[N];
     signal input commitment[N];
+    signal input masked[N];
 
     // ---- private
     signal input isSwap[N];
@@ -318,6 +326,7 @@ template BatchSwap(levels, N) {
         slot[i].P <== P;
         slot[i].nullifier <== nullifier[i];
         slot[i].commitment <== commitment[i];
+        slot[i].masked <== masked[i];
         slot[i].isSwap <== isSwap[i];
         slot[i].isRefund <== isRefund[i];
         slot[i].dir <== dir[i];
@@ -380,7 +389,7 @@ template BatchSwap(levels, N) {
         shareOk[i] = LessThan(120);
         shareOk[i].in[0] <== feeRem[i];
         shareOk[i].in[1] <== G[i];
-        isSwap[i] * (1 - shareOk[i].out) === 0;             // 0 <= feeRem < G  ⇒  fee is exactly the ceiling
+        isSwap[i] * (1 - shareOk[i].out) === 0;             // 0 <= feeRem < G  ⇒  fee is exactly the ceiling, so >= 0
     }
     feeOut0 === sG0[N];
     feeOut1 === sG1[N];

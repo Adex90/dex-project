@@ -26,6 +26,14 @@ export function intentNote(h, { dir, value, destPubKey, refundPubKey, destBlindi
 export const nullifierOf = (h, commitment, leafIndex, destBlinding) => h(commitment, BigInt(leafIndex), destBlinding);
 
 /**
+ * What an output's owner was paid, as the proof publishes it: masked with a hash that only they and whoever holds the opening
+ * can compute, another one for every other amount, because the commitment is.
+ */
+export const maskOf = (h, destBlinding, commitment) => h(destBlinding, commitment);
+export const maskAmount = (h, destBlinding, commitment, amount) => (amount + maskOf(h, destBlinding, commitment)) % FIELD;
+export const unmask = (h, destBlinding, commitment, masked) => (BigInt(masked) - maskOf(h, destBlinding, commitment) + FIELD) % FIELD;
+
+/**
  * Pure clearing maths. swaps: [{dir, value}] -> price, payouts, fee, nets. Mirrors the circuit and the Go batcher.
  * The fee is F = floor(feeBps * Z / 10^4) of the net amount Z the pool pays, shared by the swaps paid in that asset in
  * proportion to their payouts, each share rounded up.
@@ -90,20 +98,21 @@ export function buildBatchInput(h, tree, items, { X, Y, tNow, N, P = (Y * WAD) /
     const outAsset = isSwap ? BigInt(1 - n.dir) : BigInt(n.dir);
     const outValue = isSwap ? net : n.value;
     const outPub = isSwap ? n.destPubKey : n.refundPubKey;
+    const commitment = h(outAsset, outValue, outPub, n.destBlinding);
     return {
       isSwap: isSwap ? 1n : 0n, isRefund: isSwap ? 0n : 1n, dir: BigInt(n.dir), value: n.value, outValue: o, rem, fee, feeRem,
       destPubKey: n.destPubKey, refundPubKey: n.refundPubKey, destBlinding: n.destBlinding, minOut: n.minOut, maxSlipBps: n.maxSlipBps, deadline: n.deadline,
       pathElements: path.pathElements, pathIndices: path.pathIndices.map(BigInt),
-      nullifier: nf, commitment: h(outAsset, outValue, outPub, n.destBlinding),
+      nullifier: nf, commitment, masked: maskAmount(h, n.destBlinding, commitment, outValue),
     };
   });
   const zeroPath = { pathElements: Array(DEPTH).fill(0n), pathIndices: Array(DEPTH).fill(0n) };
-  while (slots.length < N) slots.push({ isSwap: 0n, isRefund: 0n, dir: 0n, value: 0n, outValue: 0n, rem: 0n, fee: 0n, feeRem: 0n, destPubKey: 0n, refundPubKey: 0n, destBlinding: 0n, minOut: 0n, maxSlipBps: 0n, deadline: 0n, ...zeroPath, nullifier: 0n, commitment: 0n });
+  while (slots.length < N) slots.push({ isSwap: 0n, isRefund: 0n, dir: 0n, value: 0n, outValue: 0n, rem: 0n, fee: 0n, feeRem: 0n, destPubKey: 0n, refundPubKey: 0n, destBlinding: 0n, minOut: 0n, maxSlipBps: 0n, deadline: 0n, ...zeroPath, nullifier: 0n, commitment: 0n, masked: 0n });
   const col = (k) => slots.map((s) => s[k]);
   return {
     root: tree.root, tNow: BigInt(tNow), X, Y, netIn0: c.netIn0, netIn1: c.netIn1, netOut0: c.netOut0, netOut1: c.netOut1,
     P: swaps.length ? P : 0n, feeBps, feeOut0: c.feeOut0, feeOut1: c.feeOut1, minSwaps,
-    nullifier: col("nullifier"), commitment: col("commitment"),
+    nullifier: col("nullifier"), commitment: col("commitment"), masked: col("masked"),
     isSwap: col("isSwap"), isRefund: col("isRefund"), dir: col("dir"), value: col("value"), outValue: col("outValue"), rem: col("rem"), fee: col("fee"), feeRem: col("feeRem"),
     destPubKey: col("destPubKey"), refundPubKey: col("refundPubKey"), destBlinding: col("destBlinding"), minOut: col("minOut"), maxSlipBps: col("maxSlipBps"), deadline: col("deadline"),
     pathElements: col("pathElements"), pathIndices: col("pathIndices"),
