@@ -32,6 +32,7 @@ Two more were taken the same day: a standalone proof of innocence, which leaves 
 wallet derives its empty notes from the user's key, so that deposits can be proven later (`POI_DESIGN.md` §9). Both are
 done. On 24 December came the $1M of row 5, all of row 2 and rows 9, 16, 17 and 18.
 
-**Still open**, each in its own document: who watches Sky's votes (`FAIRLAUNCH_SPEC.md` §4.3); the names for the ceremony
-and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS name, the refund from the browser and the other relays
-(`MAINNET_DECENTRALIZATION.md` §8); and the first clients (`GTM_FIRST_10.md` §6).
+**Still open**, each in its own document: whether to close, before the audit, the one way that a relay has to lock what a
+swap paid (`BATCH_SETTLEMENT.md` §6: it takes a new version of the batch circuit); who watches Sky's votes
+(`FAIRLAUNCH_SPEC.md` §4.3); the names for the ceremony and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS name and the
+other relays (`MAINNET_DECENTRALIZATION.md` §8); and the first clients (`GTM_FIRST_10.md` §6).

@@ -123,6 +123,9 @@ both tokens in one go: a frozen one would hold the other there, a destroyed one 
 | No batch with a lone swap; no swap without a fresh oracle price; no flow without a swap | the circuit's floor, `P`, `_batchPrice` | `circuits/test/batch.test.mjs` (floor), `test_swapsNeedAFreshOracle`, `test_withoutAPriceNothingMoves` |
 | The price in a proof is the oracle's within 10 bps | `_batchPrice` | `testFuzz_thePriceInTheProofIsTheOraclesWithinTheMargin`, `test_theMarginIsExact` |
 | An order whose batch did not settle goes in the next one, or is refunded if its time is over; one that settled is never sent again; and a restart changes neither | `reconcileLocked` in the relay: every block that could take the batch has been read | `bots/automator/internal/service/retry_test.go`; with a transaction that fails on the chain, `e2e/run.mjs` |
+| The other orders of a batch keep their turn when somebody else closes one of them while it is proven: another relay, or its owner | `Tick` in the relay makes the batch again at once without that one, twice at most | `TestTheOthersKeepTheirTurnWhenAnOrderInTheirBatchIsGone` |
+| An expired order comes back whole, to its owner, without a relay, a price or anybody else | the pool takes a batch with refunds only from anyone and asks for nothing more; the wallet proves it with the relay's own circuit | `frontend/zk-tests/refund.test.ts`, `proving.test.ts` (real proofs), `ui-tests/refund.test.tsx`; with the relay killed and no price, `e2e/run.mjs` |
+| No relay can keep a refund from its owner's wallet, or make an open order look closed for less than its minimum | the wallet knows a refund by its commitment; the circuit never pays a swap less than `minOut` | `frontend/zk-tests/refund.test.ts` |
 | Relayers are paid at most what they spent, within the limits, and a failing Treasury voids nothing | `Treasury.reimburseRelayer`, `try/catch` | `Treasury.t.sol`, `test_aBrokenTreasuryNeverVoidsABatch`; with receipts, `e2e/run.mjs` |
 | Rebalance must move toward the oracle, counting the LPs' part, which is token1 and lifts the price a little (4.6 bps after a 5 % gap) | I3a | `test_flashRebalance_movingAwayFromOracleReverts`, `test_theFinalReservesHaveToBeCloserToTheOracle` |
 | Pool fully backed (balance ≥ reserve + custody) | `_requireWhole`, for each token that enters or trades; in a rebalance, the reserves are the balances and the LPs' part is checked on arrival | `invariant_poolIsFullyBacked`, `test_theLpsPartHasToArrive`, `test_whatEntersOrTradesNeedsItsOwnTokensWhole` |
@@ -195,6 +198,14 @@ batch does not settle, 12 changes, all caught, one of them only once the tests h
 again, at once, a second early or much later · the clock not kept, not saved or not loaded · not knowing up to when it has
 read · an order that another relay took, or that settled, sent again · naming the transaction that failed · not saving it.
 
+An order taken back without a relay, 64 changes to the wallet and its page, all caught, six of them only once the tests had
+been completed: a second too early, or by another clock · another leaf, tree, key or amount · swaps or empty slots passed off
+as refunds · the pool's reserves, fee or minimum left out or swapped · an order of an older pool, or one that is closed · not
+asking the pool before sending, giving up the others because of one, one batch and no more, not saying what is lost · a refund
+known only by its seal, any note taken for an order's result · the button too soon, or while something else runs. And 6 to the
+relay, all caught: the others never again, once, or three times · only the first order looked at · refunds that no longer go
+alone.
+
 The LPs' contract, 32 changes to `LiquidityRewards`, 31 caught: a small deposit that takes everything · the same for each
 share beyond the target · after the end, or for half a year · rounded up · not worked out before a deposit or a withdrawal ·
 claims that repeat, stay owed or go to whoever asks · burning what is owed, or too early · shares or their sum not kept · no
@@ -259,3 +270,8 @@ and all 31 mutations are killed.
     which that can happen, when the oracle moves or another relay is faster, say. Now a batch has as long as its proof is
     good for, five minutes from its clock (`BATCH_CLOCK_WINDOW`): once the relay has read every block up to then and the
     notes are not there, no block can take it any more, and its orders go in the next one.
+14. **The wallet found a refund only through what the relay had sealed with it (fixed).** Nothing proves that part of a
+    batch. A relay that sealed anything else, by mistake or on purpose, gave the money back without its owner ever seeing
+    it; and one that sent a note of 1 wei, sealed as the order's result, made an open order look closed. The wallet now
+    works a refund's commitment out by itself, and takes nothing under the order's minimum for its result. **Still open:**
+    what a swap paid depends on what was sealed, and a relay can lock it that way (`docs/BATCH_SETTLEMENT.md` §6).

@@ -23,6 +23,8 @@ states what runs where, what is guaranteed by code, what is only *argued*, and w
   response type, so the compiler checks every call site. Requests are processed one at a time.
 * **Proving never blocks the UI**: downloading ≈11.5 MB, WASM witness generation and Groth16 proving all happen in the
   worker (`snarkjs` additionally spawns its own helper workers for multi-threaded MSM/FFT).
+* **It proves the relay's circuit too**, for one thing: to take an expired order back without a relay (§5). Those files,
+  ≈26 MB more, are downloaded when the user asks for that and not before.
 * **Static-export friendly**: the worker is emitted as a static chunk (`new Worker(new URL(...))`), the proving
   artifacts are copied into `public/zk/`, and their SHA-256 hashes are compiled into the bundle (see §3).
 
@@ -45,7 +47,8 @@ funds (`docs/BATCH_SETTLEMENT.md` §1). A CDN in front of the Automator is the o
 and when it asks, never the intent.
 
 ## 3. Integrity of the proving artifacts
-`scripts/prepare-zk.mjs` copies `joinsplit.wasm`, `joinsplit.zkey` and `joinsplit.vkey.json` into `public/zk/` and writes
+`scripts/prepare-zk.mjs` copies `joinsplit.wasm`, `joinsplit.zkey` and `joinsplit.vkey.json` into `public/zk/`, and the
+batch circuit's three files, which the relay proves with (`bots/automator/zk/`), into `public/zk/batch/`. It writes
 `src/zk/manifest.generated.json` (SHA-256 + size). The manifest is imported by the worker, so it is **part of the JS
 bundle**: the site's content hash (its IPFS CID) commits to the exact keys. The worker:
 1. downloads each file (streaming progress),
@@ -64,6 +67,11 @@ Automator's outputs are sealed under the intent's `destBlinding`, which the wall
 ciphertext. A fresh session therefore restores balances, pending intents (so they can be resubmitted) and settled
 outputs from the chain alone (`engine.test.ts: a fresh session recovers …`).
 
+**What a relay seals is not proven**, so the wallet relies on it as little as it can. A refund's commitment follows from the
+order, so the wallet knows its refund by that, whatever was sealed with it. And a swap pays at least the order's `minOut`: a
+lesser note, which anybody who knows the order's terms could send, does not make the order look closed. What is left is in
+§8.
+
 **Safety rule: the signature must be deterministic.** ECDSA with RFC 6979 (MetaMask, most software wallets, anvil) is
 deterministic; a wallet that randomises signatures would derive a *different key every time* and strand any funds
 shielded under the first one. Unlock therefore asks for the signature twice and refuses to proceed unless both are
@@ -79,8 +87,14 @@ identical — before any value is shielded.
   2. the JoinSplit proof moves funds into an *intent note* owned by the unspendable batch key (+ change note);
   3. only after the transaction is mined is the opening sent (retrying while the relay syncs the chain);
   4. if step 3 fails the funds are **not lost**: the intent is recoverable from the chain and can be resubmitted, and after
-     its deadline it can be refunded by any batch.
+     its deadline any batch can refund it, the wallet's own included.
 * **Withdraw** `proof → withdrawNote`: the recipient is bound into the proof so a relayer cannot redirect it.
+* **Take an order back** `load the batch key → proof → settleBatch`: for expired orders, by the chain's clock. A batch with
+  up to four refunds and nothing else, as the relay builds it (`src/zk/batch.ts`), repeated while there are more. The user's
+  account sends it. It needs no relay, no price and no second order. A relay may close one of the orders in the meantime,
+  and the pool would then refuse the whole batch: so the wallet asks the pool first, and goes on without that one
+  (`src/lib/refund.ts`).
+
 A note used by an in-flight bundle is *reserved* (cannot be double-spent by a second click) and released if the
 transaction fails.
 
@@ -103,9 +117,9 @@ or version is refused. **Use Tor Browser for `.onion` relays.** A normal browser
 `http://*.onion` URL is blocked as mixed content outside Tor Browser.
 
 ## 7. Measured (headless Chromium, local chain)
-First load: ≈11.5 MB of artifacts (then cached). Deposit proof + tx ≈ 10 s; intent proof + tx + relay hand-over ≈ 21 s;
-Go batch proof + settlement ≈ one epoch + ≈ 40 s. Browser, wallet, chain and Automator all ran in
-`e2e/run.mjs`, including the final withdrawal.
+First load: ≈11.5 MB of artifacts (then cached). Deposit proof + tx ≈ 10 s; intent proof + tx + relay hand-over ≈ 21 s; Go
+batch proof + settlement ≈ one epoch + ≈ 40 s. Two expired orders taken back without a relay ≈ 8 s, the 26 MB from
+the same machine included. Browser, wallet, chain and Automator all ran in `e2e/run.mjs`, including the final withdrawal.
 
 ## 8. Known limits (read before trusting it)
 * **DEV proving keys** (single-party setup): a holder of that setup could forge proofs. The UI says so while the manifest
@@ -117,6 +131,9 @@ Go batch proof + settlement ≈ one epoch + ≈ 40 s. Browser, wallet, chain and
   checkpoint or an indexer (an indexer would learn which tree the user is interested in, not which notes). Events are
   applied in CHAIN order (block, log index): when the on-chain tree rolls over, leaf indices restart at 0 and the wallet
   starts a new tree, proving older notes against their completed tree's final root.
+* **What a swap paid is only in what the relay sealed.** A relay that seals something else leaves its owner with a note that
+  they cannot spend for want of its exact amount (`docs/BATCH_SETTLEMENT.md` §6), and with an order that the wallet goes on
+  showing as open.
 * The `transferNote` that creates an intent is sent from the user's own address, which links the intent's creation to
   that address; relaying it is required for unlinkability (the batch itself no longer links a slot to its intent: the
   intent nullifier is keyed by the secret `destBlinding`).

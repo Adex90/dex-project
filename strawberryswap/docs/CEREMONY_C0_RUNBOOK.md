@@ -168,7 +168,7 @@ never by replacing them on `main`.
 | From the ceremony | To | Read by |
 |---|---|---|
 | `joinsplit.prod.zkey`, `.prod.vkey.json` | `npm run build` in `frontend/`, with `ZK_PRODUCTION_KEYS=1` and `ZK_SRC=<build/joinsplit>` exported, puts them in `public/zk/`, and writes `devKeys: false` and their hashes into the bundle | The wallet |
-| `batch_swap_n4.prod.zkey`, `.prod.vkey.json` | `bots/automator/zk/`, without `.prod`, and new `SHA256SUMS` | Every relay |
+| `batch_swap_n4.prod.zkey`, `.prod.vkey.json` | `bots/automator/zk/`, without `.prod`, and new `SHA256SUMS`. **Before the site is built:** the build takes its copy from there | Every relay, and the wallet that takes an order back without one |
 | `zkdeco_oracle.prod.zkey`, `.prod.vkey.json` | `oracle/zk/`, without `.prod`, and new `SHA256SUMS` | The price relayer |
 | Each `ProdVerifier.sol` | `contracts/src/verifiers/`, with the contract renamed: `JoinSplitGroth16Verifier`, `BatchSwapN4Groth16Verifier`, `ZkDecoOracleGroth16Verifier` | `DeployVerifiers.s.sol` |
 

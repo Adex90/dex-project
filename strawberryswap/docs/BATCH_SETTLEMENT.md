@@ -20,6 +20,7 @@ known Poseidon pre-image: **no JoinSplit can spend it** (that circuit needs `Pos
 circuit that can is `batch_swap`, which (a) pays `destPubKey` at least `minOut`, and at most `maxSlipBps` below the
 oracle's price, before `deadline`, or (b) after the deadline returns the full amount to `refundPubKey`. The terms are fixed because they are hashed into the note's
 blinding. Consequence: **the Automator learns an intent but cannot spend, redirect, delay-and-keep, or alter it.**
+(What it paid is another matter: §6.)
 It *can* choose when to settle it and with which other intents, including its own, but only within both bounds (Phase-8
 audit H-4). `maxSlipBps` follows the market, so moving the pool first gains nothing beyond it; and the on-chain value guard
 (§4, I5) rejects any batch that moves the pool toward the oracle, so the unwind leg must go through `flashRebalance` and
@@ -80,6 +81,8 @@ own, can still subtract them. Deposits and withdrawals (`depositNote`/`withdrawN
 | " | settle against an old pool state | `(X, Y)` travel with the batch and are accepted only if they were the pool's state within `STATE_WINDOW_BLOCKS` (64); K and I5 are checked against the CURRENT state — `test_proofIsBoundToPoolState`, `test_H5_*` |
 | " / arbitrageur | arbitrage the pool through batches without paying the Treasury | I5: `(in0 − out0)·P + (in1 − out1) ≥ 0` at the fresh oracle price, the Treasury's share counted as paid out; refund-only batches are exempt — `test_C1_*` |
 | " | settle while the oracle is stale | value-moving batches need a fresh oracle (`StaleOracle`); refunds never do |
+| " | keep orders by not refunding them | anyone may send the batch: once an order has expired, its owner's browser does (`docs/CLIENT_SIDE_PROVING.md` §5) — `e2e/run.mjs`, with no relay |
+| " | seal something else with an output, which no proof covers, so that its owner does not find it | a refund is known by its commitment — `frontend/zk-tests/refund.test.ts`. **A swap's payout is not covered** (§6) |
 | chain observer | link a batch slot to the wallet that created the intent | secret nullifier key — `circuits/test/batch.test.mjs` (H-7) |
 | " | replay | nullifier set — `test_batchCannotBeReplayed` |
 | " | execute after a deadline / refund early | in-circuit clock + contract window — circuit tests, `test_clockWindow` |
@@ -105,6 +108,14 @@ and the relayer's payment). **The proof is not the bottleneck:** ≈2.6M is four
   implemented. An order that finds no other before its deadline is refunded.
 * Deadlines stretch by `BATCH_CLOCK_WINDOW` (300 s) and the prover's choice of `tNow` decides swap vs refund near the
   deadline (audit M-5).
+* **An aggregator can hide what a swap paid.** The owner learns it only from what the aggregator sealed with the output,
+  which no proof covers, and needs it to the wei to spend the note. The price is public, but not the order's share of the
+  fee: that depends on what the others on its side were paid. (With nobody else on that side the share is the whole fee,
+  which is public.) So a dishonest aggregator that was sent an order cannot take its payout, but it can lock it, and ask for
+  something in return for the number. Refunds are safe: their amount is the order's. To be closed before the audit, because
+  the contracts cannot change after it: the proof has to publish each payout masked with something that only its owner can
+  work out. The hash that makes the nullifier can give that mask for nothing: a trial took 4 constraints and 4 public inputs
+  more (32,618 of the 32,768 that fit), and new keys.
 * The transaction that creates an intent note is public; the wallet sends it from the user's own address. Relaying it
   is required for unlinkability of the deposit edge.
 * An adverse state change while a proof is generated (a large withdrawal, a rebalance against the batch) still fails

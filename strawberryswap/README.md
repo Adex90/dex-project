@@ -197,7 +197,7 @@ gas at N=4, dominated by on-chain Merkle insertions (SNARK verification is 297k)
 | 23 | `prover.worker.ts` + typed `protocol.ts` / `client.ts` — Web Worker doing download, hash-verification, witness, proving; keys and notes never on the UI thread | static export builds clean; artifacts hash-pinned into the bundle |
 | 24 | Hooks `useProver`, `useShieldedWallet`, `usePrivateSwap`; `PrivateSwapPanel` (§ 3); legacy plaintext intent path removed | typechecks strictly |
 | 25 | `lib/automator.ts` — secure transport (URL policy, no credentials/referrer/redirects, batch-key check); Automator gains CORS. Every request is sealed to the relay's key (`lib/ohttp.ts`, `bots/automator/internal/ohttp`), so a CDN in front of it reads nothing | unit-tested, also against the RFCs' examples; Go server tests; e2e |
-| 26 | `e2e/run.mjs` — anvil + real contracts + static site in real Chromium (mock wallet) + the Go Automator, through to withdrawal | passes: browser proofs accepted on-chain; Automator settles; payout received |
+| 26 | `e2e/run.mjs` — anvil + real contracts + static site in real Chromium (mock wallet) + the Go Automator, through to withdrawal | passes: browser proofs accepted on-chain; Automator settles; payout received; with the Automator killed, the browser takes two expired orders back |
 | 27 | `docs/CLIENT_SIDE_PROVING.md` | — |
 
 ```bash
@@ -236,6 +236,9 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
    `docs/DECISIONS.md`. The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
    (operator sandwich residual, oracle-relative slippage, anonymity floor on-chain, deadline window, intent relaying,
    searcher RPC architecture, among others).
+4. **A relay can lock what a swap paid.** Its owner learns the exact amount only from what the relay seals with it, which no
+   proof covers, and cannot spend the note without it. Refunds are safe. It takes a new version of the batch circuit, before
+   the audit (`docs/BATCH_SETTLEMENT.md` §6).
 
 ## Frontend — the app shell
 
@@ -243,7 +246,7 @@ Three screens, mobile first: Trade, Options and Portfolio.
 
 | Route | Screen |
 |---|---|
-| `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw); live pool stats; the market: the pool next to its price oracle, and the pool's chart |
+| `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw, and expired orders taken back without a relay); live pool stats; the market: the pool next to its price oracle, and the pool's chart |
 | `/options/` | European calls and puts on the pool's pair, 100 % collateral: write, exercise, claim. The form is ready before the list of series, which comes from the chain's events. Says so when the build has no options address |
 | `/portfolio/` | Overview, Notes and History tabs over the shielded wallet, the swaps and the options; BERRY's fair launch: your allocation, the deadline, the claim, and the way to hold what you claimed privately |
 

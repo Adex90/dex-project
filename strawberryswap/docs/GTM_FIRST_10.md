@@ -204,7 +204,7 @@ they looked.
 | "What does my auditor see?" | Your own notes, with your key: every deposit, order and withdrawal. Exporting them as a statement is not built yet |
 | "Is there a token?" | There is one, and it gives you nothing here. Do not come for it |
 | "Can anybody take my money?" | Your DAI, Sky can: by a public vote, with two days' notice, on Arbitrum as a whole and not only here. Hold it for as long as you need it, and no longer. Your ETH, only whoever can change Arbitrum itself, as anywhere on that chain |
-| "What if you disappear?" | Withdrawals go on: they need nobody. An open order needs some relay to refund it, and we want to remove that before mainnet |
+| "What if you disappear?" | Withdrawals go on: they need nobody. An order that nobody fills comes back too: once its time is over, your browser can take it back by itself, for the gas |
 
 **Never promise:** an allocation of BERRY, a yield, a minimum volume, or anonymity towards an authority.
 
@@ -232,8 +232,9 @@ If only one can be watched, watch the fourth. The other three explain it.
   that the pool reads (§4.1 there).
 - [x] Who gets the harvest of the rebalances: 70 % returns to the LPs, who used to get none, and without LPs there is no
   pool (`ops/economics/README.md`).
-- [ ] A refund that needs no relay; orders and withdrawals sent through a relay, so that the chain does not show whose they
-  are; and withdrawals of part of a note.
+- [x] A refund that needs no relay (`docs/MAINNET_DECENTRALIZATION.md` §4.5).
+- [ ] Orders and withdrawals sent through a relay, so that the chain does not show whose they are; and withdrawals of part
+  of a note.
 
 ## 6. To decide
 
