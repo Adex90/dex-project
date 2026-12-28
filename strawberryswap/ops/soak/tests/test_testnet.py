@@ -124,6 +124,7 @@ class Services(unittest.TestCase):
 STAND_IN = r"""#!/bin/bash
 # Answers what the test wrote down, and notes what was asked
 echo "$*" >>"$NOTES"
+echo "$AWS_REGION $AWS_DEFAULT_REGION" >>"$NOTES.regions"
 case "$1 $2" in
   "cloudfront get-distribution") [ "$HERE" = 1 ] && echo site.example || { echo "NoSuchDistribution" >&2; exit 254; } ;;
   "cloudfront get-distribution-config") cat "$CONFIG" ;;
@@ -180,6 +181,12 @@ class CloudShell(unittest.TestCase):
             self.assertIn("RESULT: WRONG ACCOUNT", done.stdout, step)
             self.assertEqual(done.returncode, 1)
             self.assertEqual([a.split(" --")[0] for a in self.asked], ["cloudfront get-distribution"], step)
+
+    def test_wherever_cloudshell_was_opened_it_works_in_one_region(self):
+        """CloudShell sets AWS_REGION to the region of its page, and the CLI prefers it to AWS_DEFAULT_REGION."""
+        self.run_step("use", COMMIT, AWS_REGION="eu-west-3", AWS_DEFAULT_REGION="eu-west-3")
+        self.run_step("create", typed="yes\n", AWS_REGION="eu-west-3", AWS_DEFAULT_REGION="eu-west-3")
+        self.assertEqual(set((self.at / "notes.regions").read_text().splitlines()), {"us-east-1 us-east-1"})
 
     def test_create_shows_everything_and_a_no_creates_nothing(self):
         self.assertIn("RESULT: RIGHT ACCOUNT 111122223333", self.run_step("use", COMMIT).stdout)

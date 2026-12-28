@@ -18,8 +18,9 @@
 # Each step checks the account before anything else, does only what is missing when it is repeated, and ends with a line that
 # starts with RESULT. If CloudShell closes in the middle, run the same line again. ops/testnet/README.md has the rest.
 set -uo pipefail
-export AWS_PAGER="" AWS_DEFAULT_OUTPUT=text AWS_DEFAULT_REGION=${REGION:-us-east-1}
-REGION=$AWS_DEFAULT_REGION
+REGION=${REGION:-us-east-1}
+# CloudShell has AWS_REGION, the one of the page it was opened from, and that one wins over AWS_DEFAULT_REGION.
+export AWS_PAGER="" AWS_DEFAULT_OUTPUT=text AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
 SITE=${SITE:-d3eqtt7ix25roo.cloudfront.net} DISTRIBUTION=${DISTRIBUTION:-E1D3G6VJII55M6} BUCKET=${BUCKET:-strawberryswap-web-321918867670}
 STACK=strawberryswap-testnet
 RAW=${RAW:-https://raw.githubusercontent.com/Adex90/dex-project} SOURCE=${SOURCE:-https://codeload.github.com/Adex90/dex-project/tar.gz}
@@ -166,10 +167,17 @@ deploy() {
   deployer=$(key_address "$key") operator=$(key_address "$(output Operator | cut -d' ' -f1)") relayer=$(key_address "$(output Relayer | cut -d' ' -f1)")
   automator=$(key_address "$(output Automator | cut -d' ' -f1)") notary=$(key_address "$(output Notary | cut -d' ' -f1)")
   [[ "$deployer$operator$relayer$automator$notary" =~ ^(0x[0-9a-fA-F]{40}){5}$ ]] || stop "A KEY DID NOT ANSWER" "Run the same line again."
-  if [ ! -s "$KEPT/deploy.env" ]; then
+  # What it still needs: gas for the bots that do not have theirs yet, and for itself.
+  local has bot needs=0.005
+  has=$(balance "$deployer") || stop "THE CHAIN DID NOT ANSWER" "Run the same line again."
+  for bot in "$operator" "$relayer" "$automator"; do needs=$(awk "BEGIN{h = $BOT_GAS - $(balance "$bot"); print $needs + (h > 0 ? h : 0)}"); done
+  if [ ! -s "$KEPT/421614.json" ] && awk "BEGIN{exit !($has < $needs - 0.001)}"; then
+    stop "SEND IT $needs TEST ETH" "The deployer has $has. On Arbitrum Sepolia, send $needs test ETH to:" "$deployer" "$EXPLORER/$deployer" "Then run the same line again."
+  fi
+  if [ ! -s "$KEPT/started.json" ]; then
     machine public || { told; stop "THE MACHINE IS NOT READY" "First: bash ~/testnet create"; }
     grep -qix "NOTARY=$notary" <<<"$said" || { told; stop "THE NOTARY SIGNS WITH ANOTHER KEY" "Nothing was deployed."; }
-    # Kept, because a deployment that stops half way goes on only with the same numbers.
+    # Today's price. From the trial on they are kept: a deployment that stops half way goes on only with the same numbers.
     {
       grep -E '^(QUERY_COMMITMENT|PROVIDER_ID)=0x[0-9a-f]{64}$' <<<"$said"
       echo "INITIAL_PRICE=$("$W/bin/cast" to-wei "$(sed -n 's/^PRICE=//p' <<<"$said")")"
@@ -178,13 +186,6 @@ deploy() {
     } >"$KEPT/deploy.new"
     [ "$(wc -l <"$KEPT/deploy.new")" = 8 ] || stop "THE MACHINE DID NOT SAY EVERYTHING" "Run the same line again."
     mv "$KEPT/deploy.new" "$KEPT/deploy.env"
-  fi
-  # What it still needs: gas for the bots that do not have theirs yet, and for itself.
-  local has bot needs=0.005
-  has=$(balance "$deployer") || stop "THE CHAIN DID NOT ANSWER" "Run the same line again."
-  for bot in "$operator" "$relayer" "$automator"; do needs=$(awk "BEGIN{h = $BOT_GAS - $(balance "$bot"); print $needs + (h > 0 ? h : 0)}"); done
-  if [ ! -s "$KEPT/421614.json" ] && awk "BEGIN{exit !($has < $needs - 0.001)}"; then
-    stop "SEND IT $needs TEST ETH" "The deployer has $has. On Arbitrum Sepolia, send $needs test ETH to:" "$deployer" "$EXPLORER/$deployer" "Then run the same line again."
   fi
   # First without sending anything. That run also writes the manifest, with the block to read the pool's events from: kept
   # here, so that a deployment that is cut off and goes on later has the block of the first time.
