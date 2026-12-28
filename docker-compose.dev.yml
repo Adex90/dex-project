@@ -34,8 +34,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     tmpfs:
-      - /var/run/postgresql:uid=70,gid=70,mode=0775,size=8m
-      - /tmp:uid=70,gid=70,mode=0700,size=64m
+      - /var/run/postgresql:uid=70,gid=70,mode=0775,size=8m,noexec,nosuid,nodev
+      - /tmp:uid=70,gid=70,mode=0700,size=64m,noexec,nosuid,nodev
     shm_size: 128m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]

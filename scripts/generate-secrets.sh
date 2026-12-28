@@ -23,6 +23,7 @@
 #                                 then --clear-previous mfa.
 #                      owner      schema owner password (+ database_url_owner)
 #                      superuser  postgres superuser password (break-glass only)
+#                      db-tls     the database's CA and certificate (DB_TLS=true)
 #                    owner and superuser also live in the database: when its volume exists,
 #                    the db container must be running, and the new password is set there
 #                    first (psql \password, authenticated with the old one).
@@ -30,6 +31,11 @@
 #                    signs with the new secret (mfa: once migrate re-encrypted with the new key)
 #   --dev            local testing without root: files are 0444 instead of being owned by
 #                    the container users (world-readable on this host; never in production)
+#
+# With DB_TLS=true (docker-compose.db-tls.yml, DEPLOYMENT.md §5.12) it also creates a
+# private CA and the database's certificate (CN db, 825 days; the CA's key is discarded,
+# so renewing means --rotate db-tls, which replaces both) and writes the connection URLs
+# with sslmode=verify-full. Without it they say sslmode=disable.
 #
 # Production (as root): every file is mode 0400 and owned by the uid that reads it
 # inside its container: 70 (postgres) for postgres_password and db_owner_password,
@@ -104,6 +110,9 @@ superuser="postgres"
 project="${COMPOSE_PROJECT_NAME:-synthetic-capital}"
 db_host="db"
 app_user="sc_app"
+db_tls="$(env_value DB_TLS false)"
+[[ "$db_tls" == true || "$db_tls" == false ]] || die "DB_TLS must be true or false: $db_tls"
+[[ -z "$rotate" || ",$rotate," != *,db-tls,* || "$db_tls" == true ]] || die "--rotate db-tls needs DB_TLS=true"
 
 [[ "$owner_user" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "DB_OWNER must match [a-z_][a-z0-9_]*: $owner_user"
 [[ "$db_name" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "POSTGRES_DB must match [a-z_][a-z0-9_]*: $db_name"
@@ -121,8 +130,8 @@ if [[ -n "$rotate" ]]; then
   IFS=',' read -r -a items <<<"$rotate"
   for item in "${items[@]}"; do
     case "$item" in
-      app|jwt|spei|kyc|mfa|owner|superuser) rotating[$item]=1 ;;
-      *) die "unknown secret to rotate: $item (app, jwt, spei, kyc, mfa, owner, superuser)" ;;
+      app|jwt|spei|kyc|mfa|owner|superuser|db-tls) rotating[$item]=1 ;;
+      *) die "unknown secret to rotate: $item (app, jwt, spei, kyc, mfa, owner, superuser, db-tls)" ;;
     esac
   done
 fi
@@ -288,14 +297,49 @@ done
 ensure bootstrap_operador_password 24 none
 ensure bootstrap_cumplimiento_password 24 none
 
+# The database's private CA and server certificate. All three change together.
+tls_files=(db_ca db_tls_cert db_tls_key)
+uid_of[db_ca]=65532
+uid_of[db_tls_cert]=70
+uid_of[db_tls_key]=70
+if [[ $db_tls == true ]]; then
+  if [[ -s "$dir/db_ca" && -s "$dir/db_tls_cert" && -s "$dir/db_tls_key" && -z "${rotating[db-tls]:-}" ]]; then
+    for name in "${tls_files[@]}"; do estado[$name]=kept; done
+  else
+    command -v openssl >/dev/null 2>&1 || die "openssl is required for DB_TLS=true"
+    tls_tmp="$(mktemp -d "$dir/.tls.XXXXXX")"
+    trap 'if [[ -n "$pending" ]]; then rm -f "$pending"; fi; rm -rf "$tls_tmp"' EXIT
+    printf '%s\n' '[req]' 'distinguished_name=dn' '[dn]' '[ca]' 'basicConstraints=critical,CA:TRUE,pathlen:0' \
+      'keyUsage=critical,keyCertSign,cRLSign' 'subjectKeyIdentifier=hash' > "$tls_tmp/openssl.cnf"
+    printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature' \
+      'extendedKeyUsage=serverAuth' "subjectAltName=DNS:${db_host}" 'authorityKeyIdentifier=keyid' > "$tls_tmp/server.ext"
+    openssl req -x509 -config "$tls_tmp/openssl.cnf" -extensions ca -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+      -nodes -days 825 -subj "/CN=synthetic-capital database CA" -keyout "$tls_tmp/ca.key" -out "$tls_tmp/ca.crt" 2>/dev/null
+    openssl req -config "$tls_tmp/openssl.cnf" -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+      -subj "/CN=${db_host}" -keyout "$tls_tmp/server.key" -out "$tls_tmp/server.csr" 2>/dev/null
+    openssl x509 -req -in "$tls_tmp/server.csr" -CA "$tls_tmp/ca.crt" -CAkey "$tls_tmp/ca.key" -set_serial "0x$(random_hex 16)" \
+      -days 825 -extfile "$tls_tmp/server.ext" -out "$tls_tmp/server.crt" 2>/dev/null
+    write_secret db_ca "$(cat "$tls_tmp/ca.crt")"
+    write_secret db_tls_cert "$(cat "$tls_tmp/server.crt")"
+    write_secret db_tls_key "$(cat "$tls_tmp/server.key")"
+    rm -rf "$tls_tmp"
+    for name in "${tls_files[@]}"; do estado[$name]=generated; done
+  fi
+  files+=("${tls_files[@]}")
+  url_tls="sslmode=verify-full&sslrootcert=/run/secrets/db_ca"
+else
+  url_tls="sslmode=disable"
+fi
+
 # Connection URLs are derived from the passwords, so they are rebuilt whenever a password
 # changed (or the database name, owner or file is missing). Inside the internal `data`
-# network the traffic never leaves the host: sslmode=disable (see DEPLOYMENT.md).
+# network the traffic never leaves the host: sslmode=disable, unless DB_TLS=true
+# (see DEPLOYMENT.md §5.12).
 owner_password="$(read_secret db_owner_password)"
 app_password="$(read_secret db_app_password)"
 declare -A url=(
-  [database_url_owner]="postgres://${owner_user}:${owner_password}@${db_host}:5432/${db_name}?sslmode=disable"
-  [database_url]="postgres://${app_user}:${app_password}@${db_host}:5432/${db_name}?sslmode=disable"
+  [database_url_owner]="postgres://${owner_user}:${owner_password}@${db_host}:5432/${db_name}?${url_tls}"
+  [database_url]="postgres://${app_user}:${app_password}@${db_host}:5432/${db_name}?${url_tls}"
 )
 for name in database_url_owner database_url; do
   current=""

@@ -73,6 +73,14 @@ map $uri $edge_cache_control {
     /salud  $api_cache_control;
 }
 
+# Never replace an upstream's Content-Security-Policy (risk 17): the frontend's names
+# the nonce of its scripts. Without one (static files, nginx's own answers) the edge
+# sends a policy that loads nothing. Used by snippets/security-headers.conf.
+map $upstream_http_content_security_policy $edge_csp {
+    ""      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+    default "";
+}
+
 # /_next/static/ holds content-hashed, immutable files: cached for a year when served,
 # never on errors (a 404 for a chunk during a deploy must not stick in caches).
 map $status $static_cache_control {
