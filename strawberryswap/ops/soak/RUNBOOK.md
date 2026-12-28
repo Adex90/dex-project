@@ -32,7 +32,7 @@ The deployment is `docs/TESTNET.md`. Before starting the clock, check each of th
 * [ ] Every contract is source-verified on the explorer (`contracts/script/verify-testnet.sh`).
 * [ ] The frontend's release is on IPFS (`ops/release/publish-ipfs.sh`), and its banner shows on every page.
 * [ ] Each vault has started and named its role, its KMS key and its address. Each address matches the manifest:
-  the operator is `SearcherExecutor.operator()`, and the notary is `ZkDecoOracle.notaryOf(providerId)`.
+  the operator is `SearcherExecutor.operator()`, and the notary is the only one of `ZkDecoOracle.notariesOf(providerId)`.
 * [ ] The engine runs with these settings:
   * `--json --metrics-every 10 --log-txs`: a snapshot every second, and the raw bytes of each transaction, which the
     reorg recovery needs;
@@ -185,7 +185,7 @@ Its plan follows DarkPool's rules:
 
 * the invariant never falls;
 * the contract's integer deviation strictly falls;
-* the Treasury is paid exactly `quoteMinPayment`.
+* the pool pulls exactly `quoteMinPayment`.
 
 | expected | signal |
 | --- | --- |

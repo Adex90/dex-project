@@ -5,7 +5,7 @@ pragma solidity ^0.8.24;
 /// @notice Verifier of zero-knowledge proofs that a number was served over TLS by a specific, registered
 ///         data provider (DECO / zk-DECO / TLSNotary family). The consumer never trusts the relayer that
 ///         submits the data. What it DOES trust depends on the implementation: the proof system, the provider
-///         registry and — in the current `ZkDecoOracle` — a registered notary per provider (see its trust
+///         registry and — in the current `ZkDecoOracle` — the registered notaries of each provider (see its trust
 ///         model). In-circuit TLS verification would remove the notary assumption.
 ///
 /// HOW A PRICE REACHES THE CHAIN

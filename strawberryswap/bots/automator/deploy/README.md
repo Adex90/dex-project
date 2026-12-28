@@ -53,6 +53,20 @@ system the new space, without a restart. It creates `AUTOMATOR_OHTTP_KEY` in
 not answer, the previous binary goes back. A restart forgets the orders held in memory (unless `stateFile` is set): their
 owners can send them again.
 
+## Update the relay behind the public site, and publish
+Run from AWS CloudShell in the account that holds the site. `ops/aws/inventory.sh` only reads: it says which account that
+is, which machine runs the relay, whether Systems Manager reaches it and who can reach port 22.
+
+1. **Relay.** `deploy/update-from-cloudshell.sh` finds the machine, runs `update.sh` on it, adds 10 GB to its disk if there
+   is no room, and checks the result from outside. It ends with the public key. From here until step 3 the published site
+   refuses private orders before anything is spent.
+2. **Key.** Set the repository **variable** `AUTOMATOR_PUBKEY` (GitHub: Settings, Secrets and variables, Actions, Variables)
+   to that public key. "Deploy Frontend to S3 & CloudFront" stops while it is empty. It is not a secret; the private half,
+   `AUTOMATOR_OHTTP_KEY`, never leaves `/etc/automator/ohttp.env` on the machine.
+3. **Site.** Run that workflow.
+4. **Proof.** From `frontend/`: `npx tsx ../ops/release/verify-live.mts https://SITE PUBLIC_KEY`. It sends a real check and
+   an order for a note that does not exist, looks at them from the wire, and times the Options page.
+
 ## Behind a CDN or a reverse proxy
 A relay that ordinary browsers reach needs a public HTTPS name, and whoever terminates that TLS sees every connection.
 Forward `POST /v1/ohttp` (with its `Content-Type`) and `GET /healthz`, cache nothing, and that is all it handles:
@@ -77,12 +91,13 @@ sudo -u automator curl -m 5 https://example.com                          # → f
 ## What this does NOT protect (read this)
 * A user's **own ISP** can see that they use Tor (use bridges if that matters).
 * A **global passive adversary** correlating timing between a user's Tor traffic and on-chain batches could narrow an
-  anonymity set: keep `intervalSeconds`/`jitterSeconds` large and `minSwaps` ≥ the anonymity set you promise.
+  anonymity set: keep `intervalSeconds`/`jitterSeconds` large and `minSwaps` ≥ the anonymity set you promise (the pool
+  itself never settles fewer than 2 swaps together).
 * The Automator **sees intent contents** (it must, to prove them). Choose an operator accordingly, or run your own.
 * The relay's key is long-lived: whoever obtains it can open the requests they recorded before. Changing it (above) limits
   how far back that goes.
-* On-chain privacy leaks by arithmetic exist regardless of the network layer: the NET flow per asset is public, and a
-  batch with one real swap would reveal its size (hence `minSwaps`).
+* On-chain privacy leaks by arithmetic exist regardless of the network layer: the NET flow per asset is public, so
+  whoever knows the other orders of a batch can work out the last one.
 * The deposit and withdrawal edges (`depositNote`/`withdrawNote`) reveal their amounts and the calling address.
 * Operator mistakes (e.g. `devAllowDirectEgress`, `devAllowClearnetListen`) are privacy downgrades by design; they
   print a warning and exist only for local development.

@@ -6,7 +6,7 @@
 //!                                                                    │
 //!                                                                    ▼
 //!  engine ── one batched read per tick ──► anvil: ZkPriceFeed ◄─ ZkDecoOracle ◄─ dev Groth16 verifier
-//!    │ └── eth_call simulation                  DarkPool (WETH/tUSD) ◄── SearcherExecutor (operator: the KMS key)
+//!    │ └── eth_call simulation                  DarkPool (WETH/DAI) ◄── SearcherExecutor (operator: the KMS key)
 //!    └── unsigned EIP-1559 ──► operator vault (KMS key; rebalance only) ──► signed ──► eth_sendRawTransaction
 //! ```
 //!
@@ -16,7 +16,8 @@
 //! the pool is now 1.25 % below it, and the engine rebalances it through the operator vault. The test checks the
 //! rebalance on chain (the operator key signed it, the pool moved toward the oracle, the Treasury was paid), that
 //! nothing reverted, the vaults' windows and audit logs, and scans memory for the operator key while the engine trades:
-//! it is in the KMS stand-in (the positive control), and in neither the vault nor the engine.
+//! it is in the KMS stand-in (the positive control), and in neither the vault nor the engine. Then DAI leaves the dollar,
+//! twice: by Chainlink's feed on the chain alone, so that ZkPriceFeed has to stop the pool by itself, and everywhere.
 //!
 //! CI only (`--ignored`): it needs anvil (ANVIL, default `anvil`), the contracts' forge build (contracts/out), node with
 //! circuits/node_modules (the relayer's prover), the oracle crate's binaries and its `stand_ins` example
@@ -33,24 +34,25 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use alloy::consensus::{SignableTransaction, TxEip1559};
+use alloy::eips::BlockNumberOrTag;
 use alloy::network::TransactionBuilder;
-use alloy::primitives::{Address, B256, TxKind, U256, b256, hex, keccak256};
+use alloy::primitives::{Address, B256, I256, TxKind, U256, b256, hex, keccak256};
 use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::rpc::types::{Filter, TransactionRequest};
 use alloy::sol;
-use alloy::sol_types::{SolCall, SolConstructor, SolEvent};
+use alloy::sol_types::{SolCall, SolConstructor, SolError, SolEvent};
 use common::{
     Proc, STARTUP, TempDir, VAULT_TIMEOUT_MS, key_encodings_of, scan_memory, summary, vault_binary,
 };
 use serde_json::Value;
 
 const CHAIN_ID: u64 = 421_614;
-/// The testnet fixtures' provider and ETHUSD instrument (contracts/test/fixtures/FeedFixtures.sol).
+/// The testnet fixtures' provider (contracts/test/fixtures/FeedFixtures.sol).
 const PROVIDER_ID: B256 =
     b256!("0x08abf07e8766aa49bf37ef22bd0341a2953a237b4933784bd9fee44bda8be771");
-const ETHUSD_QUERY_COMMITMENT: B256 =
-    b256!("0x16deddae37e6a51b4a9b7e8ee87c29e94b8f38e75a2ad04d1d883956ffe5a162");
-const SALT_LABEL: &str = "StrawberrySwap.testnet.ETHUSD.salt";
+/// Mainnet's instrument: the pool is quoted in DAI, so its price is ETH's in DAI, not in dollars.
+const SYMBOL: &str = "ETHDAI";
+const SALT_LABEL: &str = "StrawberrySwap.e2e.ETHDAI.salt";
 /// BN254's scalar field: the salt is keccak256(label) reduced into it.
 const BN254_R: U256 = U256::from_limbs([
     0x43e1f593f0000001,
@@ -75,7 +77,7 @@ sol! {
 
     #[sol(rpc)]
     contract ZkDecoOracle {
-        constructor(address verifier_, uint256 verifierGas_, bytes32[] providerIds, address[] notaries);
+        constructor(address verifier_, uint256 verifierGas_, uint256 threshold_, bytes32[] providerIds, address[][] notaries);
     }
 
     #[sol(rpc)]
@@ -87,10 +89,20 @@ sol! {
             uint64 maxSubmissionDelay;
             uint256 minPrice;
             uint256 maxPrice;
+            address quoteFeed;
+            uint256 quoteBandBps;
+            uint256 quoteMaxAge;
         }
 
         constructor(Config c);
         function latestVerifiedPrice() external view returns (uint256 price1e18, uint64 updatedAt);
+        function lastObservation() external view returns (uint256 price1e18, uint64 observedAt);
+    }
+
+    #[sol(rpc)]
+    contract MockChainlink {
+        constructor(string description_);
+        function set(int256 usd_, uint256 at_) external;
     }
 
     #[sol(rpc)]
@@ -110,13 +122,25 @@ sol! {
         );
         function addLiquidity(uint256 amount0, uint256 amount1, address to) external returns (uint256 minted);
         function spotPrice() external view returns (uint256);
-        event Rebalanced(address indexed searcher, uint256 harvest, uint256 treasuryPaid, uint256 priceBefore);
+        function extractableValue() external view returns (uint256);
+        error StaleOracle();
+        event Rebalanced(address indexed searcher, uint256 harvest, uint256 lpsPaid, uint256 treasuryPaid, uint256 priceBefore);
     }
 
     #[sol(rpc)]
     contract SearcherExecutor {
         constructor(address operator_, address pool_);
     }
+}
+
+/// What the price endpoint answers.
+fn price_at(endpoint_url: &str) -> String {
+    let answer = Command::new("curl")
+        .args(["-s", "--noproxy", "*"])
+        .arg(format!("{endpoint_url}/v1/{SYMBOL}"))
+        .output()
+        .unwrap();
+    String::from_utf8(answer.stdout).unwrap()
 }
 
 fn wad(tokens: u64) -> U256 {
@@ -293,6 +317,31 @@ fn sign_request(to: Address, input: Vec<u8>) -> Value {
     serde_json::json!({ "id": 1, "method": "sign_transaction", "params": { "tx": hex::encode_prefixed(payload) } })
 }
 
+/// Sets what the stand-in sources say ("price": ETH in dollars; "dai": DAI in dollars).
+fn tell(admin: &str, what: &str, value: &str) {
+    let url = format!("{admin}/{what}");
+    let sent = Command::new("curl")
+        .args(["-s", "--noproxy", "*", "-X", "POST", "-d", value, &url])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+}
+
+/// `extractableValue()` as it would answer in a block with this time. It needs a fresh price, like every batch and every
+/// rebalance.
+async fn extractable_at(provider: &DynProvider, pool: Address, time: u64) -> Result<Value, String> {
+    let data = alloy::hex::encode_prefixed(DarkPool::extractableValueCall {}.abi_encode());
+    let call = serde_json::json!({ "to": pool, "data": data });
+    let block = serde_json::json!({ "time": format!("{time:#x}") });
+    provider
+        .raw_request(
+            "eth_call".into(),
+            (call, "latest", serde_json::json!({}), block),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tokio::test]
 #[ignore = "needs anvil, the forge build, node, the oracle binaries and the vault: CI runs it with --ignored"]
 async fn the_engine_rebalances_the_live_pool_through_the_vault() {
@@ -366,6 +415,30 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         field(&listening, "admin"),
     );
 
+    // ---- the instrument: ETH in DAI, hidden behind a salt
+    let salt = U256::from_be_bytes(keccak256(SALT_LABEL).0) % BN254_R;
+    let salt_file = dir.0.join("ethdai.salt");
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&salt_file)
+        .unwrap();
+    writeln!(file, "{salt:#x}").unwrap();
+    drop(file);
+    let commitment = service(oracle_bin("query-commitment"))
+        .args(["--symbol", SYMBOL, "--salt-file"])
+        .arg(&salt_file)
+        .output()
+        .unwrap();
+    let commitment = String::from_utf8(commitment.stdout).unwrap();
+    let query_commitment: B256 = commitment
+        .lines()
+        .find_map(|line| line.strip_prefix("QUERY_COMMITMENT="))
+        .expect("query-commitment prints it")
+        .parse()
+        .unwrap();
+
     // ---- the contracts
     let token_a = deploy(
         &provider,
@@ -382,14 +455,14 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         deployer,
         [
             bytecode("Mocks.sol", "MockERC20"),
-            MockERC20::constructorCall { n: "tUSD".into() }.abi_encode(),
+            MockERC20::constructorCall { n: "DAI".into() }.abi_encode(),
         ]
         .concat(),
     )
     .await;
-    // The oracle prices token0 in token1, so WETH must sort first (Phase 5 must deploy tUSD above WETH's address).
-    assert!(token_a < token_b, "WETH must be token0 for an ETHUSD price");
-    let (weth, tusd) = (token_a, token_b);
+    // The oracle prices token0 in token1, so WETH must sort first, as it does on Arbitrum One.
+    assert!(token_a < token_b, "WETH must be token0 for an ETHDAI price");
+    let (weth, dai) = (token_a, token_b);
     let treasury = deploy(&provider, deployer, bytecode("Mocks.sol", "MockTreasury")).await;
     let accept = MockVerifier::constructorCall { accept_: true }.abi_encode();
     let join_split = deploy(
@@ -414,8 +487,9 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     let args = ZkDecoOracle::constructorCall {
         verifier_: verifier,
         verifierGas_: U256::from(600_000u64),
+        threshold_: U256::from(1u64),
         providerIds: vec![PROVIDER_ID],
-        notaries: vec![notary],
+        notaries: vec![vec![notary]],
     };
     let zkdeco = deploy(
         &provider,
@@ -427,14 +501,30 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         .concat(),
     )
     .await;
+    let chainlink = deploy(
+        &provider,
+        deployer,
+        [
+            bytecode("Mocks.sol", "MockChainlink"),
+            MockChainlink::constructorCall {
+                description_: "DAI / USD".into(),
+            }
+            .abi_encode(),
+        ]
+        .concat(),
+    )
+    .await;
     let args = ZkPriceFeed::constructorCall {
         c: ZkPriceFeed::Config {
             verifier: zkdeco,
             providerId: PROVIDER_ID,
-            queryCommitment: ETHUSD_QUERY_COMMITMENT,
+            queryCommitment: query_commitment,
             maxSubmissionDelay: 30,
             minPrice: wad(100),
             maxPrice: wad(100_000),
+            quoteFeed: chainlink,
+            quoteBandBps: U256::from(200u64),
+            quoteMaxAge: U256::from(25 * 3_600u64),
         },
     };
     let feed = deploy(
@@ -457,10 +547,10 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         .concat(),
     )
     .await;
-    // The pool at the starting price: 1000 WETH and 3,456,780 tUSD, real and virtual alike.
+    // The pool at the starting price: 1000 WETH and 3,456,780 DAI, real and virtual alike.
     let args = DarkPool::constructorCall {
         token0_: weth,
-        token1_: tusd,
+        token1_: dai,
         token2_: berry,
         virtual0_: wad(1_000),
         virtual1_: wad(3_456_780),
@@ -491,7 +581,7 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         .concat(),
     )
     .await;
-    for (token, amount) in [(weth, wad(1_000)), (tusd, wad(3_456_780))] {
+    for (token, amount) in [(weth, wad(1_000)), (dai, wad(3_456_780))] {
         transact(
             &provider,
             deployer,
@@ -521,7 +611,7 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         to: deployer,
     };
     transact(&provider, deployer, pool, add.abi_encode()).await;
-    // The executor's inventory: 20 WETH and 100,000 tUSD. Gas for the operator's and the relayer's addresses.
+    // The executor's inventory: 20 WETH and 100,000 DAI. Gas for the operator's and the relayer's addresses.
     transact(
         &provider,
         deployer,
@@ -536,7 +626,7 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     transact(
         &provider,
         deployer,
-        tusd,
+        dai,
         MockERC20::mintCall {
             to: executor,
             a: wad(100_000),
@@ -555,13 +645,20 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     assert_eq!(spot_before, U256::from(3_456_780_000_000_000_000_000u128));
 
     // ---- the oracle pipeline: endpoint, notary, relayer (a push every 2 s)
-    let sources = ["coinbase", "kraken", "bitstamp"]
-        .map(|e| format!("{e}={exchanges}"))
-        .join(",");
+    let sources = [
+        ("coinbase", ""),
+        ("kraken", ""),
+        ("bitstamp", ""),
+        ("chainlink", "/rpc"),
+    ]
+    .map(|(source, path)| format!("{source}={exchanges}{path}"))
+    .join(",");
     let mut command = service(oracle_bin("price-endpoint"));
     command.args([
         "--listen",
         "127.0.0.1:0",
+        "--symbol",
+        SYMBOL,
         "--sources",
         &sources,
         "--poll-ms",
@@ -578,7 +675,9 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         "--listen",
         "127.0.0.1:0",
         "--provider-url",
-        &format!("{endpoint_url}/v1/ETHUSD"),
+        &format!("{endpoint_url}/v1/{SYMBOL}"),
+        "--symbol",
+        SYMBOL,
         "--provider-id",
         &PROVIDER_ID.to_string(),
         "--kms-key-id",
@@ -595,17 +694,6 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         "http://{}",
         notary_line.trim_start_matches("LISTENING ").trim()
     );
-
-    let salt = U256::from_be_bytes(keccak256(SALT_LABEL).0) % BN254_R;
-    let salt_file = dir.0.join("ethusd.salt");
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&salt_file)
-        .unwrap();
-    writeln!(file, "{salt:#x}").unwrap();
-    drop(file);
     // The relayer vault: the relayer's key, ZkPriceFeed.submit only; its key must not be the executor's operator.
     let relayer_socket = dir.0.join("relayer.sock");
     let mut relayer_vault = spawn_kms_vault(
@@ -635,6 +723,8 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         &feed.to_string(),
         "--notary-url",
         &notary_url,
+        "--symbol",
+        SYMBOL,
         "--salt-file",
         salt_file.to_str().unwrap(),
         "--vault-socket",
@@ -773,20 +863,7 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     );
 
     // ---- the market moves to 3500: the relayer proves and pushes it, the engine rebalances the pool toward it
-    let moved = Command::new("curl")
-        .args([
-            "-s",
-            "--noproxy",
-            "*",
-            "-X",
-            "POST",
-            "-d",
-            "3500.00",
-            &format!("{admin}/price"),
-        ])
-        .status()
-        .unwrap();
-    assert!(moved.success());
+    tell(&admin, "price", "3500.00");
     relayer_proc.wait_for(Duration::from_secs(60), |l| {
         l.starts_with("PUSHED ") && l.contains("price=3500000000000000000000")
     });
@@ -854,7 +931,13 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
     for log in &rebalanced {
         let event = log.log_decode::<DarkPool::Rebalanced>().unwrap().inner.data;
         assert_eq!(event.searcher, executor);
-        assert!(event.treasuryPaid > U256::ZERO);
+        assert!(
+            event.treasuryPaid > U256::ZERO && event.treasuryPaid == event.harvest / U256::from(10)
+        );
+        assert_eq!(
+            event.lpsPaid + event.treasuryPaid,
+            event.harvest * U256::from(8) / U256::from(10)
+        );
     }
     let spot_after = darkpool.spotPrice().call().await.unwrap();
     let oracle = wad(3_500);
@@ -863,7 +946,7 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         gap(spot_after) < gap(spot_before),
         "the pool moved toward the oracle: {spot_before} → {spot_after}"
     );
-    let paid = MockERC20::new(tusd, &provider)
+    let paid = MockERC20::new(dai, &provider)
         .balanceOf(treasury)
         .call()
         .await
@@ -897,6 +980,83 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         "live engine: {} sent, {} mined, {} beaten; spot {spot_before} → {spot_after}; treasury paid {paid}",
         s["sent"], s["mined"], s["beaten"]
     );
+    // ---- the drill: DAI leaves the dollar, so there is no price, and the pool stops with it (docs/FAIRLAUNCH_SPEC.md, 4.1)
+    let feed = ZkPriceFeed::new(feed, &provider);
+    let stale = alloy::hex::encode(DarkPool::StaleOracle::SELECTOR);
+    let chainlink_says = async |usd: u64| -> u64 {
+        let latest = provider.get_block_by_number(BlockNumberOrTag::Latest);
+        let at = latest.await.unwrap().unwrap().header.timestamp;
+        let call = MockChainlink::setCall {
+            usd_: I256::from_raw(U256::from(usd)),
+            at_: U256::from(at),
+        };
+        transact(&provider, deployer, chainlink, call.abi_encode()).await;
+        at
+    };
+    // First by Chainlink's feed on the chain and by nothing else, as if the price service and the notaries were wrong. The
+    // prices go on, signed, and the feed gives none to the pool from that very moment, however new the last one is.
+    relayer_proc.wait_for(Duration::from_secs(30), |l| l.starts_with("PUSHED "));
+    darkpool.extractableValue().call().await.unwrap();
+    let at = chainlink_says(97_500_000).await;
+    let refused = darkpool.extractableValue().call().await.unwrap_err();
+    assert!(refused.to_string().contains(&stale), "{refused}");
+    let given = feed.latestVerifiedPrice().call().await.unwrap();
+    assert_eq!((given.price1e18, given.updatedAt), (U256::ZERO, 0));
+    let held = feed.lastObservation().call().await.unwrap();
+    assert!(
+        held.observedAt + 30 > at,
+        "the last price is of {}, and it is {at}",
+        held.observedAt
+    );
+    // The service noticed nothing, and the relayer did: nobody pays for a push that is no use.
+    let quote_off = |l: &str| l.starts_with("QUOTE_OFF observedAt=");
+    relayer_proc.wait_for(Duration::from_secs(30), quote_off);
+    let held = feed.lastObservation().call().await.unwrap();
+    let answer = price_at(&endpoint_url);
+    assert!(answer.contains(SYMBOL), "{answer}");
+    relayer_proc.wait_for(Duration::from_secs(30), quote_off);
+    assert_eq!(
+        feed.lastObservation().call().await.unwrap().observedAt,
+        held.observedAt
+    );
+    chainlink_says(99_900_000).await;
+    relayer_proc.wait_for(Duration::from_secs(30), |l| l.starts_with("PUSHED "));
+    darkpool.extractableValue().call().await.unwrap();
+    // And then everywhere: the service itself has no price any more.
+    tell(&admin, "dai", "0.9750");
+    for _ in 0..2 {
+        relayer_proc.wait_for(Duration::from_secs(30), |l| {
+            l.starts_with("FAILED 0 of the 1 signatures needed")
+        });
+    }
+    assert_eq!(
+        price_at(&endpoint_url),
+        "no price: DAI is at $0.975, more than 2 % away from a dollar"
+    );
+    let last = feed.latestVerifiedPrice().call().await.unwrap();
+    assert!(
+        extractable_at(&provider, pool, last.updatedAt + 60)
+            .await
+            .is_ok()
+    );
+    let refused = extractable_at(&provider, pool, last.updatedAt + 61)
+        .await
+        .unwrap_err();
+    assert!(refused.contains(&stale), "{refused}");
+    // It comes back, and so does the pool. One ETH is now worth a few more DAI than dollars: 3500 / 0.999.
+    tell(&admin, "dai", "0.9990");
+    relayer_proc.wait_for(Duration::from_secs(60), |l| {
+        l.starts_with("PUSHED ") && l.contains("price=3503503503503500000000")
+    });
+    let back = feed.latestVerifiedPrice().call().await.unwrap();
+    assert!(back.updatedAt > last.updatedAt);
+    darkpool.extractableValue().call().await.unwrap();
+    eprintln!(
+        "drill: no price for {} s while DAI was at $0.975, and then {} DAI for one ETH",
+        back.updatedAt - last.updatedAt,
+        back.price1e18
+    );
+
     // The operator vault counted the rebalance in its window. Its nonce view is its last chain read, made at the next
     // signature or by its idle check (every 10 s): once that read sees the rebalance mined, it has verified the spent
     // nonce against the rebalance's receipt (its own transaction), and nothing stopped it.

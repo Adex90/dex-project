@@ -23,24 +23,25 @@ class SimChain final : public IChain {
     U128 a[5];
     if (!decode(cd, a)) return false;
     const double o0 = fromWei(a[0]), o1 = fromWei(a[1]), p0 = fromWei(a[2]), p1 = fromWei(a[3]), tr = fromWei(a[4]);
-    // the executor must hold the repayment and the Treasury allowance it grants (the pool pulls up to `tr`)
+    // the executor must hold the repayment and the allowance it grants (the pool pulls up to `tr`)
     if (o0 >= pool.r0 || o1 >= pool.r1 || p0 > inv.token0 + o0 || p1 + tr > inv.token1 + o1) return false;
     return chainRules(pool, oracle.price, o0, o1, p0, p1, tr).all();
   }
 
-  /// DarkPool semantics: the pool PULLS exactly the cut (80 % of the harvest at the oracle price), never the allowance.
+  /// DarkPool semantics: the pool PULLS exactly the cut (80 % of the harvest at the oracle price), never the allowance. 70 %
+  /// stays in its reserves and 10 % goes to the Treasury.
   std::optional<std::string> send(std::string_view cd) override {
     U128 a[5];
     if (!decode(cd, a)) return std::nullopt;
     const double o0 = fromWei(a[0]), o1 = fromWei(a[1]), p0 = fromWei(a[2]), p1 = fromWei(a[3]), tr = fromWei(a[4]);
-    const double cut = chainRules(pool, oracle.price, o0, o1, p0, p1, tr).cut;
-    pool.r0 += p0 - o0; pool.r1 += p1 - o1;
-    inv.token0 += o0 - p0; inv.token1 += o1 - p1 - cut;
-    treasury += cut;
+    const RuleCheck r = chainRules(pool, oracle.price, o0, o1, p0, p1, tr);
+    pool.r0 += p0 - o0; pool.r1 += p1 - o1 + r.lps;
+    inv.token0 += o0 - p0; inv.token1 += o1 - p1 - r.cut;
+    treasury += r.cut - r.lps;
     return "0xsim" + std::to_string(++sent);
   }
 
-  double treasury = 0;  // token1 the pool pulled for the Treasury
+  double treasury = 0;  // token1 the Treasury got
 
  private:
   static bool decode(std::string_view cd, U128 (&out)[5]) {

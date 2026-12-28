@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
 	"testing"
 	"time"
 
+	"strawberryswap/automator/internal/batcher"
 	"strawberryswap/automator/internal/chain"
 	"strawberryswap/automator/internal/field"
 	"strawberryswap/automator/internal/intent"
@@ -31,18 +33,24 @@ type fakeChain struct {
 	block     uint64
 	ts        uint64
 	pool      chain.PoolState
+	rules     chain.Rules
+	rulesErr  error // a pool that does not have them (batch v1), or a node that is down
 	spent     map[string]bool
 	submitted [][]byte
 	failNext  bool
+	refuse    func(swaps bool) error // what the pool says to a batch, with swaps or without
+	tried     int
 }
 
 func newFake() *fakeChain { return newFakeDepth(notetree.Depth) }
 
-// newFakeDepth: spot = (R1+V1)/(R0+V0) = 2.0 and a fresh oracle at that price.
+// newFakeDepth: spot = (R1+V1)/(R0+V0) = 2.0 and a fresh oracle at that price. The pool's floor is 1 so that a case about
+// one swap is about that swap; the floor has its own cases.
 func newFakeDepth(depth int) *fakeChain {
 	return &fakeChain{tree: notetree.New(depth), depth: depth, block: 1, ts: 1_800_000_000, spent: map[string]bool{},
 		oracle: chain.OraclePrice{Price: tok(2), UpdatedAt: 1_800_000_000},
-		pool:   chain.PoolState{R0: tok(1_000_000), R1: tok(2_000_000), V0: tok(2_000_000), V1: tok(4_000_000), BatchSize: 4}}
+		pool:   chain.PoolState{R0: tok(1_000_000), R1: tok(2_000_000), V0: tok(2_000_000), V1: tok(4_000_000), BatchSize: 4},
+		rules:  chain.Rules{FeeBps: 5, TreasuryShareBps: 2_000, MinSwaps: 1, OracleMarginBps: 10}}
 }
 
 func (f *fakeChain) addLeaf(c *big.Int) {
@@ -64,6 +72,7 @@ func (f *fakeChain) Pool(context.Context) (chain.PoolState, error) {
 	p.TreeID = uint64(len(f.done))
 	return p, nil
 }
+func (f *fakeChain) Rules(context.Context) (chain.Rules, error)        { return f.rules, f.rulesErr }
 func (f *fakeChain) Oracle(context.Context) (chain.OraclePrice, error) { return f.oracle, nil }
 func (f *fakeChain) Leaves(_ context.Context, from, to uint64) ([]chain.Leaf, error) {
 	var out []chain.Leaf
@@ -77,6 +86,18 @@ func (f *fakeChain) Leaves(_ context.Context, from, to uint64) ([]chain.Leaf, er
 func (f *fakeChain) Spent(_ context.Context, n *big.Int) (bool, error) {
 	return f.spent[n.String()], nil
 }
+
+// hasSwaps: its P is not zero, the word after the selector, the tuple's offset and twelve more.
+func hasSwaps(settleBatch []byte) bool {
+	return new(big.Int).SetBytes(settleBatch[4+13*32:4+14*32]).Sign() != 0
+}
+func (f *fakeChain) Try(_ context.Context, cd []byte) error {
+	f.tried++
+	if f.refuse == nil {
+		return nil
+	}
+	return f.refuse(hasSwaps(cd))
+}
 func (f *fakeChain) Submit(_ context.Context, cd []byte) (string, error) {
 	if f.failNext {
 		f.failNext = false
@@ -87,7 +108,7 @@ func (f *fakeChain) Submit(_ context.Context, cd []byte) (string, error) {
 }
 
 func mkIntent(i int, dir int, value *big.Int, minOut int64) *intent.Intent {
-	return &intent.Intent{Dir: dir, Value: value, MinOut: tok(minOut), Deadline: 1_800_003_600,
+	return &intent.Intent{Dir: dir, Value: value, MinOut: tok(minOut), MaxSlipBps: 100, Deadline: 1_800_003_600,
 		DestPubKey: big.NewInt(int64(100 + i)), RefundPubKey: big.NewInt(int64(200 + i)), DestBlinding: big.NewInt(int64(300 + i))}
 }
 
@@ -116,6 +137,19 @@ func setup(t *testing.T, minSwaps int) (*Service, *fakeChain, *captureProver, []
 	return svc, fc, cp, ints
 }
 
+// notesOf reads the notes in a settleBatch call: the sixth field of its tuple.
+func notesOf(settleBatch []byte) [][]byte {
+	word := func(b []byte) int { return int(new(big.Int).SetBytes(b[:32]).Int64()) }
+	tuple := settleBatch[4+32:]
+	list := tuple[word(tuple[5*32:]):]
+	notes, at := make([][]byte, word(list)), list[32:]
+	for i := range notes {
+		e := at[word(at[32*i:]):]
+		notes[i] = e[32 : 32+word(e)]
+	}
+	return notes
+}
+
 func TestEndToEndEpoch(t *testing.T) {
 	svc, fc, cp, ints := setup(t, 2)
 	var receipts []string
@@ -133,7 +167,7 @@ func TestEndToEndEpoch(t *testing.T) {
 		t.Fatalf("want 1 batch submitted, got %d", len(fc.submitted))
 	}
 	cd := fc.submitted[0]
-	if sel := chain.Selector("settleBatch((bytes,bytes32,uint64,bytes32[],bytes32[],bytes[],uint256,uint256,uint256,uint256,uint256,uint256))"); !bytes.Equal(cd[:4], sel[:]) {
+	if sel := chain.Selector("settleBatch((bytes,bytes32,uint64,bytes32[],bytes32[],bytes[],uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256))"); !bytes.Equal(cd[:4], sel[:]) {
 		t.Fatal("wrong function selector")
 	}
 	tuple := cd[4+32:]
@@ -143,6 +177,19 @@ func TestEndToEndEpoch(t *testing.T) {
 	p, _ := fc.Pool(context.Background())
 	if !bytes.Equal(tuple[320:352], field.Bytes32Slice(p.X())) || !bytes.Equal(tuple[352:384], field.Bytes32Slice(p.Y())) {
 		t.Fatal("batch does not carry the (X, Y) it was proven against")
+	}
+	if !bytes.Equal(tuple[384:416], field.Bytes32Slice(tok(2))) || bytes.Equal(tuple[448:480], make([]byte, 32)) || cp.w["feeOut1"] != new(big.Int).SetBytes(tuple[448:480]).String() {
+		t.Fatal("batch does not carry the oracle price and the fee it was proven with")
+	}
+	// What each owner was paid goes with it as the proof says it: nothing in it is up to the relay.
+	notes, masked := notesOf(cd), cp.w["masked"].([]string)
+	if len(notes) != len(ints) || masked[3] != "0" {
+		t.Fatalf("%d notes for %d orders, and %s in the empty slot", len(notes), len(ints), masked[3])
+	}
+	for i, n := range notes {
+		if len(n) != 32 || new(big.Int).SetBytes(n).String() != masked[i] {
+			t.Fatalf("note %d is %x, and the proof says %s", i, n, masked[i])
+		}
 	}
 	for _, r := range receipts {
 		if st, _ := svc.Status(r); st.State != Inflight {
@@ -220,6 +267,81 @@ func TestSubmitFailureKeepsIntentsQueued(t *testing.T) {
 	}
 	if err := svc.Tick(context.Background()); err != nil || len(fc.submitted) != 1 {
 		t.Fatalf("retry failed: %v", err)
+	}
+}
+
+// A pool that lost part of one of its tokens refuses every trade and gives every order back. The one whose time is over goes
+// back in the same epoch. The others wait, and settle when the pool takes them again.
+func TestRefundsDoNotWaitForSwapsThatThePoolRefuses(t *testing.T) {
+	svc, fc, _, ints := setup(t, 2)
+	late := mkIntent(3, 0, tok(77), 0)
+	late.Deadline = fc.ts - 1
+	fc.addLeaf(late.Commitment())
+	if err := svc.SyncTree(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var rs []string
+	for _, in := range append(ints, late) {
+		r, err := svc.Submit(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rs = append(rs, r)
+	}
+	fc.refuse = func(swaps bool) error {
+		if swaps {
+			return fmt.Errorf("%w: BalanceMismatch", chain.ErrRefused)
+		}
+		return nil
+	}
+	if err := svc.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fc.submitted) != 1 || hasSwaps(fc.submitted[0]) {
+		t.Fatalf("want one batch without swaps, got %d", len(fc.submitted))
+	}
+	for i, want := range []State{Queued, Queued, Queued, Inflight} {
+		if st, _ := svc.Status(rs[i]); st.State != want {
+			t.Fatalf("order %d is %s, want %s", i, st.State, want)
+		}
+	}
+	fc.refuse = nil
+	if err := svc.Tick(context.Background()); err != nil || len(fc.submitted) != 2 || !hasSwaps(fc.submitted[1]) {
+		t.Fatalf("the swaps did not settle once the pool took them: %v", err)
+	}
+}
+
+// What the pool refuses is not sent, and is not proven twice for nothing.
+func TestARefusedBatchIsNotSent(t *testing.T) {
+	refused := fmt.Errorf("%w: StaleState", chain.ErrRefused)
+	down := errors.New("rpc eth_call: -32005 limit exceeded")
+	for _, c := range []struct {
+		what  string
+		late  bool  // the orders are to be refunded
+		says  error // what comes of trying the batch
+		want  error // of the epoch
+		tried int
+	}{
+		{"swaps, and nothing to refund", false, refused, nil, 1},
+		{"refunds", true, refused, chain.ErrRefused, 1},
+		{"swaps, and a node that does not know", false, down, down, 1},
+	} {
+		svc, fc, _, ints := setup(t, 2)
+		r := ""
+		for _, in := range ints {
+			r, _ = svc.Submit(in)
+		}
+		if c.late {
+			fc.ts = ints[0].Deadline + 1
+			fc.oracle.UpdatedAt = fc.ts
+		}
+		fc.refuse = func(bool) error { return c.says }
+		if err := svc.Tick(context.Background()); !errors.Is(err, c.want) {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		if st, _ := svc.Status(r); len(fc.submitted) != 0 || fc.tried != c.tried || st.State != Queued {
+			t.Fatalf("%s: sent %d, tried %d, the order is %s", c.what, len(fc.submitted), fc.tried, st.State)
+		}
 	}
 }
 
@@ -315,18 +437,80 @@ func (m *oracleMover) Prove(_ context.Context, _ map[string]any, exp []*big.Int)
 // The batch is re-checked against the oracle right before submission: if it would now trip DarkPool's value guard
 // it is held back instead of burning gas on a revert.
 func TestOracleMoveDuringProvingHoldsTheBatch(t *testing.T) {
+	for _, c := range []struct {
+		permille int64 // the new price, in thousandths of the old one
+		want     error
+	}{{500, batcher.ErrPriceMoved}, {1_002, batcher.ErrPriceMoved}, {1_000, nil}} {
+		fc := newFake()
+		in := mkIntent(0, 0, tok(1000), 0)
+		fc.addLeaf(in.Commitment())
+		to := new(big.Int).Div(new(big.Int).Mul(tok(2), big.NewInt(c.permille)), big.NewInt(1_000))
+		svc := New(Config{N: 4, MinSwaps: 1, Interval: time.Second, MaxPending: 8}, fc, &oracleMover{fc: fc, to: to}, quiet())
+		if _, err := svc.Submit(in); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Tick(context.Background()); !errors.Is(err, c.want) {
+			t.Fatalf("oracle at %d/1000: want %v, got %v", c.permille, c.want, err)
+		}
+		if held := len(fc.submitted) == 0; held != (c.want != nil) {
+			t.Fatalf("oracle at %d/1000: %d batches submitted", c.permille, len(fc.submitted))
+		}
+	}
+}
+
+// Inside the price margin the pool still refuses to lose value: sellers of token0 paid above the new oracle price.
+func TestSmallOracleDropThatLeaksValueHoldsTheBatch(t *testing.T) {
 	fc := newFake()
-	in := mkIntent(0, 0, tok(1000), 0) // sells token0: leaks value if the oracle drops below the clearing price
+	in := mkIntent(0, 0, tok(10), 0) // hardly moves the price: only the fee is between it and the oracle
 	fc.addLeaf(in.Commitment())
-	svc := New(Config{N: 4, MinSwaps: 1, Interval: time.Second, MaxPending: 8}, fc, &oracleMover{fc: fc, to: tok(1)}, quiet())
+	to := new(big.Int).Div(new(big.Int).Mul(tok(2), big.NewInt(9_993)), big.NewInt(10_000))
+	svc := New(Config{N: 4, MinSwaps: 1, Interval: time.Second, MaxPending: 8}, fc, &oracleMover{fc: fc, to: to}, quiet())
 	if _, err := svc.Submit(in); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Tick(context.Background()); !errors.Is(err, ErrValueLeak) {
-		t.Fatalf("want ErrValueLeak, got %v", err)
+	if err := svc.Tick(context.Background()); !errors.Is(err, batcher.ErrValueLeak) || len(fc.submitted) != 0 {
+		t.Fatalf("want ErrValueLeak and nothing submitted, got %v", err)
 	}
-	if len(fc.submitted) != 0 {
-		t.Fatal("submitted a batch that would revert")
+}
+
+// The floor is the pool's constant: an operator can raise it, not lower it.
+func TestThePoolsFloorIsTheLeast(t *testing.T) {
+	for _, c := range []struct{ configured, want int }{{0, 2}, {1, 2}, {3, 3}} {
+		fc := newFake()
+		fc.rules.MinSwaps = 2
+		svc := New(Config{N: 4, MinSwaps: c.configured}, fc, &prover.Mock{}, quiet())
+		if err := svc.Connect(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if i := svc.Info(); i.MinSwaps != c.want || i.Version != 3 {
+			t.Fatalf("configured %d: clients are told %d (version %d), want %d", c.configured, i.MinSwaps, i.Version, c.want)
+		}
+	}
+	fc := newFake()
+	fc.rules.MinSwaps = 5
+	if err := New(Config{N: 4}, fc, &prover.Mock{}, quiet()).Connect(context.Background()); err == nil {
+		t.Fatal("a floor above the slots can never be met")
+	}
+}
+
+// A pool of another batch version is not read as one of this: nothing is proven for it, and the next epoch asks again.
+func TestAPoolOfAnotherVersionIsRefused(t *testing.T) {
+	svc, fc, cp, ints := setup(t, 1)
+	for _, in := range ints {
+		if _, err := svc.Submit(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fc.rulesErr = errors.New("call FEE_BPS() failed")
+	if err := svc.Connect(context.Background()); err == nil {
+		t.Fatal("connected to a pool without the constants")
+	}
+	if err := svc.Tick(context.Background()); err == nil || cp.w != nil || len(fc.submitted) != 0 {
+		t.Fatalf("proved for a pool of another version: %v", err)
+	}
+	fc.rulesErr = nil
+	if err := svc.Tick(context.Background()); err != nil || len(fc.submitted) != 1 {
+		t.Fatalf("the node came back: %v", err)
 	}
 }
 

@@ -22,8 +22,12 @@ export const darkPoolAbi = parseAbi([
   "function invariantK() view returns (uint256)",
   "function getAmountOut(uint256 amountIn, bool zeroForOne) view returns (uint256)",
   "function extractableValue() view returns (uint256)",
-  "function RETAIL_FEE_BPS() view returns (uint256)",
+  "function BATCH_VERSION() view returns (uint256)",
+  "function FEE_BPS() view returns (uint256)",
+  "function TREASURY_FEE_SHARE_BPS() view returns (uint256)",
+  "function MIN_SWAPS() view returns (uint256)",
   "function EXTRACTION_BPS() view returns (uint256)",
+  "function TREASURY_HARVEST_BPS() view returns (uint256)",
   "function oracle() view returns (address)",
   "function MAX_ORACLE_AGE() view returns (uint256)",
   "function MAX_PRICE() view returns (uint256)",
@@ -31,17 +35,35 @@ export const darkPoolAbi = parseAbi([
   "function depositNote(uint256 assetId, uint256 amount, JoinSplit js)",
   "function transferNote(uint256 assetId, JoinSplit js)",
   "function withdrawNote(uint256 assetId, uint256 amount, address recipient, JoinSplit js)",
+  "struct Batch { bytes proof; bytes32 root; uint64 tNow; bytes32[] nullifiers; bytes32[] commitments; bytes[] encryptedNotes; uint256 in0; uint256 in1; uint256 out0; uint256 out1; uint256 X; uint256 Y; uint256 P; uint256 feeOut0; uint256 feeOut1; }",
+  "function settleBatch(Batch b)",
+  "function effectiveReserves() view returns (uint256 x, uint256 y)",
   "function currentRoot() view returns (bytes32)",
   "function nullifierSpent(bytes32) view returns (bool)",
   "function nextLeafIndex() view returns (uint32)",
   "function batchSize() view returns (uint256)",
   "event NoteInserted(uint32 indexed leafIndex, bytes32 commitment, bytes encryptedNote)",
+  "event BatchFee(uint256 feeOut0, uint256 feeOut1, uint256 treasury0, uint256 treasury1)",
   "event BatchSettled(uint256 in0, uint256 in1, uint256 out0, uint256 out1, uint32 firstLeaf)",
-  "event Rebalanced(address indexed searcher, uint256 harvest, uint256 treasuryPaid, uint256 priceBefore)",
+  "event Rebalanced(address indexed searcher, uint256 harvest, uint256 lpsPaid, uint256 treasuryPaid, uint256 priceBefore)",
 ]);
 
-/** contracts/src/interfaces/IZKOracle.sol: the price DarkPool checks every value-moving batch against. */
-export const zkOracleAbi = parseAbi(["function latestVerifiedPrice() view returns (uint256 price1e18, uint64 updatedAt)"]);
+/**
+ * contracts/src/interfaces/IZKOracle.sol: the price DarkPool checks every value-moving batch against. The rest is only in
+ * contracts/src/oracle/ZkPriceFeed.sol: the last price pushed, usable or not, and what it asks of the quote asset.
+ */
+export const zkOracleAbi = parseAbi([
+  "function latestVerifiedPrice() view returns (uint256 price1e18, uint64 updatedAt)",
+  "function lastObservation() view returns (uint256 price1e18, uint64 observedAt)",
+  "function quoteFeed() view returns (address)",
+  "function quoteBandBps() view returns (uint256)",
+  "function quoteMaxAge() view returns (uint256)",
+]);
+
+/** A Chainlink feed in dollars: `answer` has 8 decimals. */
+export const chainlinkAbi = parseAbi([
+  "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
+]);
 
 /** contracts/src/tokens/Berrycoin.sol: a plain ERC-20 whose constructor minted the whole supply to its fair launch. */
 export const berrycoinAbi = parseAbi(["function fairLaunch() view returns (address)"]);

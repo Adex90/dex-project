@@ -8,6 +8,7 @@ import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
 import {ZkDecoOracle, IGroth16Verifier5} from "../src/oracle/ZkDecoOracle.sol";
 import {OracleGroth16Verifier} from "./fixtures/OracleGroth16Verifier.dev.sol";
 import {Fixtures} from "./fixtures/Fixtures.sol";
+import {Notaries} from "./utils/Notaries.sol";
 import {MockERC20} from "./mocks/Mocks.sol";
 
 /// @notice End-to-end: a REAL zk-DECO attestation (Groth16 proof from circuits/zkdeco_oracle + notary
@@ -28,10 +29,8 @@ contract ZkDecoIntegrationTest is Test {
     function setUp() public {
         OracleGroth16Verifier v = new OracleGroth16Verifier();
         bytes32[] memory ids = new bytes32[](1);
-        address[] memory notaries = new address[](1);
         ids[0] = Fixtures.ORACLE_PROVIDER_ID;
-        notaries[0] = vm.addr(NOTARY_PK);
-        oracle = new ZkDecoOracle(IGroth16Verifier5(address(v)), 600_000, ids, notaries);
+        oracle = new ZkDecoOracle(IGroth16Verifier5(address(v)), 600_000, 1, ids, Notaries.only(vm.addr(NOTARY_PK)));
         rwa = new SyntheticRWA(IZKDecoOracle(address(oracle)));
         usd = new MockERC20("USD");
 
@@ -178,8 +177,12 @@ contract ZkDecoIntegrationTest is Test {
     }
 
     function test_oracleRegistryIsImmutableAndRejectsUnknownProvider() public view {
-        assertEq(oracle.notaryOf(Fixtures.ORACLE_PROVIDER_ID), vm.addr(NOTARY_PK));
-        assertEq(oracle.notaryOf(bytes32(uint256(1))), address(0));
+        assertEq(oracle.notariesOf(Fixtures.ORACLE_PROVIDER_ID).length, 1);
+        assertEq(oracle.notariesOf(Fixtures.ORACLE_PROVIDER_ID)[0], vm.addr(NOTARY_PK));
+        assertEq(oracle.notariesOf(bytes32(uint256(1))).length, 0);
+        IZKDecoOracle.Attestation memory a = _attestation();
+        a.providerId = bytes32(uint256(1));
+        assertFalse(oracle.verifyAttestation(a, _proof()));
     }
 
     function test_settleOutsideWindowReverts() public {

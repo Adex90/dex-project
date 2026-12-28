@@ -295,6 +295,7 @@ jobs:
       QUERY_COMMITMENT: "0x16deddae37e6a51b4a9b7e8ee87c29e94b8f38e75a2ad04d1d883956ffe5a162"
       INITIAL_PRICE: "3456780000000000000000"
       BOT_GAS_WEI: "100000000000000000"
+      GIT_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -331,7 +332,15 @@ jobs:
             exit 1
           fi
           timeout 300 forge script script/DeployTestnet.s.sol:CheckTestnet --rpc-url "$RPC"
-          jq -e '.chainId == 31337 and .devKeyVerifiers == true and .batchSize == 4 and .operator == env.OPERATOR_ADDRESS' deployments/31337.json
+          jq -e '.chainId == 31337 and .devKeyVerifiers == true and .batchSize == 4 and .operator == env.OPERATOR_ADDRESS and .commit == env.GIT_COMMIT' deployments/31337.json
+          # Every address depends only on the inputs (CREATE2), so running it again sends nothing and writes the same manifest.
+          cp deployments/31337.json "${RUNNER_TEMP}/first.json"
+          nonce=$(cast nonce --rpc-url "$RPC" "$DEPLOYER")
+          timeout 300 forge script script/DeployTestnet.s.sol:DeployTestnet --rpc-url "$RPC" --unlocked --sender "$DEPLOYER" --broadcast --slow
+          if [ "$(cast nonce --rpc-url "$RPC" "$DEPLOYER")" != "$nonce" ] || ! cmp "${RUNNER_TEMP}/first.json" deployments/31337.json; then
+            echo "::error::running the deployment again changed it"
+            exit 1
+          fi
           # The executor answers to the operator's key, and each bot got its gas.
           executor=$(jq -r .contracts.executor deployments/31337.json)
           got=$(cast call --rpc-url "$RPC" "$executor" 'operator()(address)')

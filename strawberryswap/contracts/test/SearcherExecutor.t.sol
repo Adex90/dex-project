@@ -6,7 +6,7 @@ import {DarkPool} from "../src/dex/DarkPool.sol";
 import {SearcherExecutor, IDarkPoolSearcher} from "../src/periphery/SearcherExecutor.sol";
 import {IERC20Min} from "../src/interfaces/IERC20Min.sol";
 
-/// @notice The on-chain half of the searcher bot against the real DarkPool: the pool pulls the exact Treasury cut,
+/// @notice The on-chain half of the searcher bot against the real DarkPool: the pool pulls exactly 80 % of the harvest,
 ///         `treasuryPay` caps it, and nobody but the operator (through the pool) can make the executor move funds.
 contract SearcherExecutorTest is SecurityBase {
     DarkPool p;
@@ -34,10 +34,11 @@ contract SearcherExecutorTest is SecurityBase {
         t0.mint(address(ex), a0);
         vm.prank(operator);
         ex.rebalance(0, o1, a0, 0, required + 1e18); // the cap may exceed the cut: only the cut is pulled
-        assertEq(t1.balanceOf(address(treasury)), required);
         assertEq(t1.balanceOf(address(ex)), o1 - required, "the searcher keeps its 20 %");
+        assertApproxEqAbs(t1.balanceOf(address(treasury)), required / 8, 1);
         assertEq(t1.allowance(address(ex), address(p)), 0);
-        assertApproxEqRel(p.spotPrice(), P, 1e12);
+        assertGt(p.spotPrice(), P, "the LPs' part, in token1, leaves the pool a little above the oracle ...");
+        assertApproxEqRel(p.spotPrice(), P, 5e14, "... by 5 bps, after a gap of 5 %");
     }
 
     function test_treasuryPayIsAHardCap() public {

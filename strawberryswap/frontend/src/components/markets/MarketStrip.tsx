@@ -7,6 +7,7 @@ import { PAIR_FALLBACK } from "@/components/appStateContext";
 import { useSettings } from "@/components/settings/Settings";
 import { IconShield } from "@/components/ui/icons";
 import { Flash } from "@/components/ui/motion";
+import { OracleStatus } from "@/components/ui/OracleStatus";
 import { Loading, Row, Skeleton, Sparkline, StatusDot, Tag, TokenIcon } from "@/components/ui/primitives";
 import { duration } from "@/lib/format";
 import { signedEdgePct, spotGap } from "@/lib/oracleCheck";
@@ -96,8 +97,8 @@ function OracleCard() {
           <IconShield className="h-5 w-5 text-lavender" />
           <span className="font-semibold">{t("markets.oracle")}</span>
         </span>
-        {o ? (
-          <StatusDot tone={o.fresh ? "ok" : "warn"} className="!text-xs">{t(o.fresh ? "ticker.fresh" : "ticker.stale")}</StatusDot>
+        {s?.oracle ? (
+          <OracleStatus pool={s} className="!text-xs" />
         ) : !pool.configured ? (
           <Tag>{t("ticker.prelaunch")}</Tag>
         ) : null}

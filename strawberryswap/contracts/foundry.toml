@@ -11,11 +11,12 @@ optimizer_runs = 200
 via_ir = true
 bytecode_hash = "none"     # reproducible builds (verifiable against IPFS-published artifacts)
 # Read: the fixtures, and the fair-launch claim lists (fairlaunch/<network>.json: DeployTestnet takes the root from there,
-# test/FairLaunchList.t.sol claims every allocation). Read-write: the testnet deployment manifests (DeployTestnet,
-# CheckTestnet).
+# test/FairLaunchList.t.sol claims every allocation), and the ceremony's verifiers with their record (DeployVerifiers).
+# Read-write: the testnet deployment manifests (DeployTestnet, CheckTestnet).
 fs_permissions = [
   { access = "read", path = "./test/fixtures" },
   { access = "read", path = "./fairlaunch" },
+  { access = "read", path = "./src/verifiers" },
   { access = "read-write", path = "./deployments" },
 ]
 

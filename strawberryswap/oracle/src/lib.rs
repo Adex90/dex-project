@@ -2,7 +2,7 @@
 //! that keeps `ZkPriceFeed` fresh. See docs/ORACLE.md for the design and the trust model.
 //!
 //! ```text
-//! exchanges ─► price-endpoint ─TLS─► notary (KMS signs the body's commitment) ─► relayer: Groth16 proof,
+//! exchanges ─► price-endpoint ─TLS─► notaries (KMS signs the body's commitment) ─► relayer: Groth16 proof,
 //!                                     ZkPriceFeed.submit every ~15 s, signed by the relayer vault (its key in KMS)
 //! ```
 
@@ -14,6 +14,7 @@ pub mod cli;
 pub mod commit;
 pub mod endpoint;
 pub mod kms;
+pub mod notaries;
 pub mod notary;
 pub mod notary_service;
 pub mod prover;

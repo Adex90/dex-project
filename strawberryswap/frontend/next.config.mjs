@@ -15,11 +15,37 @@
 // the ROOT of an origin: ipfs:// via a local node / IPFS Companion, a subdomain gateway
 // (<cid>.ipfs.<gateway>), or an ENS/DNSLink name. They do NOT work from a path gateway
 // (https://gateway/ipfs/<cid>/), because /_next then resolves against the gateway root.
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 // snarkjs' `exports` map lists the Node entry before the browser entry and webpack picks the former, dragging in
 // Node-only code (web-worker's node variant). Point the client bundle at the browser ESM build explicitly.
 const snarkjsBrowser = fileURLToPath(new URL("./node_modules/snarkjs/build/browser.esm.js", import.meta.url));
+
+// Next numbers modules by a hash of their identifiers, and some of those carry the absolute path of this folder: the same
+// commit built elsewhere would get other files, and another CID. This numbers them by the same identifiers without the path.
+const root = fileURLToPath(new URL("../", import.meta.url));
+class ModuleIdsWithoutPaths {
+  apply(compiler) {
+    compiler.hooks.compilation.tap("ModuleIdsWithoutPaths", (compilation) => {
+      compilation.hooks.moduleIds.tap("ModuleIdsWithoutPaths", (modules) => {
+        const graph = compilation.chunkGraph, used = new Set(), named = [];
+        for (const m of modules) {
+          const id = graph.getModuleId(m);
+          if (id !== null) used.add(String(id));
+          else if (m.needId && graph.getNumberOfModuleChunks(m) > 0) named.push([m.identifier().replaceAll(root, "").replaceAll(encodeURIComponent(root), ""), m]);
+        }
+        named.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+        for (const [name, m] of named) {
+          let id = createHash("sha256").update(name).digest().readUInt32BE() % 1_000_000;
+          while (used.has(String(id))) id++;
+          used.add(String(id));
+          graph.setModuleId(m, id);
+        }
+      });
+    });
+  }
+}
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -32,7 +58,11 @@ const nextConfig = {
   // Reproducible releases: the same commit and configuration give the same files, so the same IPFS CID
   // (ops/release/publish-ipfs.sh). Next's build id is otherwise random per build; NEXT_BUILD_ID pins it.
   generateBuildId: async () => process.env.NEXT_BUILD_ID || null,
-  webpack(config, { isServer }) {
+  webpack(config, { isServer, dev }) {
+    if (!dev) {
+      config.optimization.moduleIds = false;
+      config.plugins.push(new ModuleIdsWithoutPaths());
+    }
     // `web-worker` (an ffjavascript dependency) has a Node variant with a dynamic require. Only the SERVER pass
     // (prerendering) resolves it; that code never runs there, and the client pass uses the browser variant
     // (scripts/verify-static.mjs checks the client output for Node-only code). Silence exactly that warning.

@@ -5,11 +5,12 @@ import { formatUnits } from "viem";
 import { useElapsed } from "@/hooks/useProver";
 import { config } from "@/lib/config";
 import { bpsToPct, duration, fmt, parseAmount } from "@/lib/format";
-import { compareToOracle, edgePct, signedEdgePct } from "@/lib/oracleCheck";
+import { compareToOracle, edgePct, oracleBound, signedEdgePct, withinBound } from "@/lib/oracleCheck";
 import { proofsAvailable, zkeyBytes } from "@/zk/availability";
 import { useApp, useShieldedBalances, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
 import { IconFlip, IconSettings, IconShield, IconZap } from "@/components/ui/icons";
+import { IssuerNote } from "@/components/ui/IssuerNote";
 import { Card, Notice, Row, Segmented, Skeleton, StatusDot, TabPanel, Tag, TokenSelect } from "@/components/ui/primitives";
 import { useWalletModal } from "@/components/wallet/WalletModal";
 import { useGlider, usePresence } from "@/hooks/useMotion";
@@ -92,6 +93,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
   const poolLoading = !ps && pool.configured && !pool.error;
 
   const unavailable = !config.darkPool || !proofsAvailable;
+  const oldPool = !!ps && !ps.rules; // of another batch version: notes can be withdrawn from it, orders are for the new pool
   const unlocked = w.phase === "ready" || w.phase === "syncing";
   const other: 0 | 1 = dir === 0 ? 1 : 0;
   const tokenOptions = [
@@ -124,17 +126,27 @@ export function SwapCard({ className = "" }: { className?: string }) {
 
   const oracle = ps?.oracle;
   const quoted = swapAmt && answered?.amount && answered.dir === dir ? answered.amount : undefined;
-  const check = quoted && pool.quote !== undefined && oracle?.fresh ? compareToOracle(dir, quoted, pool.quote, oracle.price) : undefined;
+  const check = quoted && pool.quote !== undefined && oracle?.fresh ? compareToOracle(dir, quoted, pool.quote, oracle.price, ps?.rules) : undefined;
+  // The pool is further below the oracle than this order accepts: it would wait for the pool to come closer.
+  const tooFar =
+    !!check && !!quoted && !!ps && pool.quote !== undefined && !!oracle &&
+    !withinBound(dir, quoted, pool.quote, oracle.price, oracleBound(dir, quoted, pool.quote, ps.spot, slipBps));
   const deadlineMin = Math.round(validity / 60);
   let oracleNote: React.ReactNode = null;
   if (orderType === "swap") {
     if (swapAmt && oracle && !oracle.fresh) {
       oracleNote =
-        oracle.updatedAt === 0
-          ? t("swap.oracleUnpublished", { min: String(deadlineMin) })
-          : t("swap.oracleStale", { age: duration(oracle.age), maxAge: String(oracle.maxAge), min: String(deadlineMin) });
+        oracle.quoteOff === "unknown"
+          ? t("swap.quoteUnknown", { sym: ps.symbol1, min: String(deadlineMin) })
+          : oracle.quoteOff !== undefined
+            ? t("swap.quoteOff", { sym: ps.symbol1, usd: fmt(oracle.quoteOff, 8), min: String(deadlineMin) })
+            : oracle.updatedAt === 0
+              ? t("swap.oracleUnpublished", { min: String(deadlineMin) })
+              : t("swap.oracleStale", { age: duration(oracle.age), maxAge: String(oracle.maxAge), min: String(deadlineMin) });
     } else if (check?.leaks) {
       oracleNote = t("swap.oracleLeak", { edge: edgePct(check), min: String(deadlineMin) });
+    } else if (check && tooFar) {
+      oracleNote = t("swap.oracleFar", { edge: edgePct(check), slip: bpsToPct(slipBps), min: String(deadlineMin) });
     }
   } else if (orderType === "limit" && swapAmt && limitOut && limitOut > 0n) {
     oracleNote = t("swap.limitInfo");
@@ -152,6 +164,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
   else if (w.phase === "unlocking") cta = { label: t("swap.ctaUnlocking"), disabled: true };
   else if (w.phase === "syncing") cta = { label: t("swap.ctaSyncing"), disabled: true };
   else if (w.inSync === false) cta = { label: t("swap.ctaResync"), onClick: () => void w.sync() };
+  else if (oldPool) cta = { label: t("swap.ctaOldPool"), disabled: true };
   else if (swapper.busy) cta = { label: t("swap.ctaProving"), disabled: true };
   else if (!swapAmt) cta = { label: t("common.enterAmount"), disabled: true };
   else if (swapAmt > balances[dir]) cta = { label: t("swap.ctaInsufficient", { sym: sym(dir) }), disabled: true };
@@ -207,7 +220,9 @@ export function SwapCard({ className = "" }: { className?: string }) {
           }))}
         />
         <div className="flex items-center gap-2">
-          <span className="num hidden text-sm text-haze sm:inline">{t("swap.fee", { fee: ps ? bpsToPct(ps.feeBps) : "0.00%" })}</span>
+          {ps?.rules ? (
+            <span className="num hidden text-sm text-haze sm:inline" title={t("swap.feeTip")}>{t("swap.fee", { fee: bpsToPct(ps.rules.feeBps) })}</span>
+          ) : null}
           {orderType === "swap" ? (
             <button
               type="button"
@@ -224,6 +239,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
       </header>
       <p className="mb-4 px-1 text-sm text-lavender">{orderTypes.find((o) => o.value === orderType)?.subtitle}</p>
       {config.relayKeyMissing ? <Notice tone="warn" className="mb-4">{t("swap.relayKeyMissing")}</Notice> : null}
+      {oldPool ? <Notice tone="warn" className="mb-4">{t("swap.oldPool")}</Notice> : null}
 
       {orderType === "swap" && settingsPanel.mounted ? (
         <div id="swap-settings" data-state={settingsPanel.state} className="reveal card-inset mb-4 space-y-3">
@@ -260,6 +276,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
               <span className="text-xs text-haze">{t("swap.min")}</span>
             </label>
           </div>
+          <p className="text-xs text-haze">{t("swap.slippageTip")}</p>
           {slipBps > 100n ? (
             <Notice tone="warn">{t("swap.highSlippage", { pct: bpsToPct(slipBps) })}</Notice>
           ) : null}
@@ -520,6 +537,7 @@ export function SwapCard({ className = "" }: { className?: string }) {
           <Notice tone="warn">{oracleNote}</Notice>
         </div>
       ) : null}
+      <IssuerNote asset={other} className="mt-4" />
       <button
         type="button"
         className="btn-primary mt-4 w-full rounded-xl py-3.5 text-base"
@@ -530,7 +548,9 @@ export function SwapCard({ className = "" }: { className?: string }) {
         {cta.isSwap ? <IconZap className="h-5 w-5" /> : null}
         {cta.label}
       </button>
-      <p className="mt-3 text-center text-xs leading-relaxed text-haze">{t("swap.footerNote")}</p>
+      <p className="mt-3 text-center text-xs leading-relaxed text-haze">
+        {t("swap.footerNote")} {ps?.rules ? t("swap.floorNote", { n: String(ps.rules.minSwaps) }) : null}
+      </p>
     </Card>
   );
 }
@@ -541,7 +561,10 @@ function ZkStatus() {
   const status = w.prover.status;
   const proving = swapper.busy && swapper.steps.some((s) => s.state === "active" && s.label.toLowerCase().includes("proof"));
   const elapsed = useElapsed(proving);
-  const pct = status.phase === "loading" && status.total > 1 ? Math.min(100, Math.round((status.loaded / status.total) * 100)) : 0;
+  // The first load; or the batch circuit's key, which comes the first time that an order is taken back without a relay.
+  const p = w.prover.progress;
+  const loading = status.phase === "loading" ? status : swapper.busy && (p?.phase === "download" || p?.phase === "verify") ? p : undefined;
+  const pct = loading && loading.total > 1 ? Math.min(100, Math.round((loading.loaded / loading.total) * 100)) : 0;
   const last = swapper.steps.at(-1);
 
   return (
@@ -567,16 +590,16 @@ function ZkStatus() {
       ) : null}
       {status.phase === "error" ? <p className="mt-2 text-xs text-berry-soft">{status.message}</p> : null}
 
-      {status.phase === "loading" ? (
+      {loading ? (
         <div className="mt-3">
           <div className="mb-1 flex justify-between text-xs text-lavender">
-            <span>{status.label}</span>
+            <span>{loading.label}</span>
             <span className="num">
-              {Math.round(status.loaded / 1e5) / 10} / {Math.round(status.total / 1e5) / 10} MB
+              {Math.round(loading.loaded / 1e5) / 10} / {Math.round(loading.total / 1e5) / 10} MB
             </span>
           </div>
           <div role="progressbar" aria-label={t("swap.zkDownloading")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="progress-track">
-            {status.total > 1 ? <div className="progress-fill transition-[width] duration-300" style={{ width: `${pct}%` }} /> : <div className="progress-fill w-1/3 animate-indeterminate" />}
+            {loading.total > 1 ? <div className="progress-fill transition-[width] duration-300" style={{ width: `${pct}%` }} /> : <div className="progress-fill w-1/3 animate-indeterminate" />}
           </div>
         </div>
       ) : null}

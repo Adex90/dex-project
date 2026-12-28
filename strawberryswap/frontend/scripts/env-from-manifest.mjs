@@ -10,6 +10,8 @@
 // shows the trusted-bootstrap banner; a mainnet one (Ethereum, Arbitrum One) only without them. The RPC URL ships in the
 // bundle: never pass a URL with an API key in it (the default is the chain's public endpoint). The relay's URL and the
 // public key its requests are sealed to (`automator pubkey` prints it) go together: the wallet sends nothing in the clear.
+//
+// The pool must settle the batches that this site makes orders for: on another one it would take no orders from anybody.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -19,6 +21,9 @@ export const CHAINS = {
   421614: { name: "Arbitrum Sepolia", rpc: "https://sepolia-rollup.arbitrum.io/rpc", explorer: "https://sepolia.arbiscan.io", testnet: true },
   31337: { name: "Anvil", rpc: "http://127.0.0.1:8545", explorer: "", testnet: true },
 };
+
+/** The version of the batches that this site makes orders for: src/lib/automator.ts, where the wallet has it. */
+export const BATCH_VERSION = Number(readFileSync(new URL("../src/lib/automator.ts", import.meta.url), "utf8").match(/export const BATCH_VERSION = (\d+);/)?.[1]);
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const SAFE_VALUE = /^[^\s"'`$\\#]*$/; // one dotenv token, nothing to expand or comment out
@@ -58,6 +63,8 @@ export function envFromManifest(manifest, { rpcUrl, automatorUrl, automatorPubke
   if (!chain) throw new Error(`manifest: unsupported chain ${manifest.chainId}`);
   if (chain.testnet && manifest.devKeyVerifiers !== true) throw new Error("manifest: testnet requires devKeyVerifiers === true");
   if (!chain.testnet && manifest.devKeyVerifiers !== false) throw new Error("manifest: mainnet requires devKeyVerifiers === false");
+  if (!BATCH_VERSION) throw new Error("src/lib/automator.ts has no BATCH_VERSION");
+  if (manifest.batchVersion !== BATCH_VERSION) throw new Error(`manifest: the pool settles batches of ${manifest.batchVersion === undefined ? "an earlier version" : `version ${manifest.batchVersion}`}, and this site makes orders for version ${BATCH_VERSION}`);
   const deployBlock = Number(manifest.deployBlock);
   if (!Number.isSafeInteger(deployBlock) || deployBlock < 0) throw new Error("manifest: deployBlock is not a block number");
   const live = chainId !== 31337;

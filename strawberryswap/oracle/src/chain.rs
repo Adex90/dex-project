@@ -23,7 +23,8 @@ alloy::sol! {
         }
 
         function submit(Attestation calldata a, bytes calldata proof) external;
-        function latestVerifiedPrice() external view returns (uint256 price1e18, uint64 updatedAt);
+        function lastObservation() external view returns (uint256 price1e18, uint64 observedAt);
+        function quoteOk() external view returns (bool);
         function providerId() external view returns (bytes32);
         function queryCommitment() external view returns (bytes32);
         function verifier() external view returns (address);
@@ -42,20 +43,32 @@ alloy::sol! {
     #[sol(rpc)]
     #[derive(Debug, PartialEq, Eq)]
     interface IZkDecoRegistry {
-        function notaryOf(bytes32 providerId) external view returns (address);
+        function threshold() external view returns (uint256);
+        function notariesOf(bytes32 providerId) external view returns (address[] memory);
     }
 }
 
 pub use IZkPriceFeed::Attestation;
 
 /// What the feed is configured to accept, read once at start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeedSetup {
     pub provider_id: B256,
     pub query_commitment: B256,
-    /// The notary ZkDecoOracle registered for the provider.
-    pub notary: Address,
+    /// The notaries ZkDecoOracle registered for the provider, and how many of them have to sign the same body.
+    pub notaries: Vec<Address>,
+    pub threshold: U256,
     pub max_submission_delay: u64,
+}
+
+/// What the feed holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    /// The time of the newest observation that was pushed, 0 before the first one. `latestVerifiedPrice` would not do:
+    /// it answers 0 as well while the feed's quote asset is off the dollar.
+    pub observed_at: u64,
+    /// The feed's own check of its quote asset, against Chainlink. While it fails nobody gets a price from the feed.
+    pub quote_ok: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,8 +118,7 @@ impl fmt::Display for ChainError {
 /// The chain operations the relayer needs (a trait, so the cycle can be tested without a chain).
 pub trait FeedChain: Sync {
     fn setup(&self) -> impl Future<Output = Result<FeedSetup, ChainError>> + Send;
-    /// The stored price and observation time.
-    fn latest(&self) -> impl Future<Output = Result<(U256, u64), ChainError>> + Send;
+    fn held(&self) -> impl Future<Output = Result<Held, ChainError>> + Send;
     /// `submit` as an eth_call from the relayer: Ok if the push would be accepted now.
     fn preflight(
         &self,
@@ -234,13 +246,17 @@ impl RpcFeed {
         let query_commitment = feed.queryCommitment().call().await.map_err(rpc)?;
         let max_submission_delay = feed.maxSubmissionDelay().call().await.map_err(rpc)?;
         let verifier = feed.verifier().call().await.map_err(rpc)?;
-        let notary = IZkDecoRegistry::new(verifier, &self.provider).notaryOf(provider_id).call().await.map_err(rpc)?;
-        Ok(FeedSetup { provider_id, query_commitment, notary, max_submission_delay })
+        let registry = IZkDecoRegistry::new(verifier, &self.provider);
+        let notaries = registry.notariesOf(provider_id).call().await.map_err(rpc)?;
+        let threshold = registry.threshold().call().await.map_err(rpc)?;
+        Ok(FeedSetup { provider_id, query_commitment, notaries, threshold, max_submission_delay })
     }
 
-    async fn latest_unredacted(&self) -> Result<(U256, u64), ChainError> {
-        let latest = IZkPriceFeed::new(self.feed, &self.provider).latestVerifiedPrice().call().await.map_err(rpc)?;
-        Ok((latest.price1e18, latest.updatedAt))
+    async fn held_unredacted(&self) -> Result<Held, ChainError> {
+        let feed = IZkPriceFeed::new(self.feed, &self.provider);
+        let observed_at = feed.lastObservation().call().await.map_err(rpc)?.observedAt;
+        let quote_ok = feed.quoteOk().call().await.map_err(rpc)?;
+        Ok(Held { observed_at, quote_ok })
     }
 
     async fn preflight_unredacted(&self, attestation: &Attestation, proof: &Bytes) -> Result<(), ChainError> {
@@ -285,8 +301,8 @@ impl FeedChain for RpcFeed {
         self.setup_unredacted().await.map_err(|e| redact(e, &self.secrets))
     }
 
-    async fn latest(&self) -> Result<(U256, u64), ChainError> {
-        self.latest_unredacted().await.map_err(|e| redact(e, &self.secrets))
+    async fn held(&self) -> Result<Held, ChainError> {
+        self.held_unredacted().await.map_err(|e| redact(e, &self.secrets))
     }
 
     async fn preflight(&self, attestation: &Attestation, proof: &Bytes) -> Result<(), ChainError> {

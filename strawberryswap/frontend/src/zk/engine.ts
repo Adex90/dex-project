@@ -1,8 +1,9 @@
 import type { Address, Hex } from "viem";
+import { buildRefundWitness, type BatchCall, type BatchContext, type ExpiredOrder } from "./batch";
 import { DEPTH, bigintToHex32, randomField } from "./field";
 import { buildJoinSplitWitness, type SpendInput } from "./joinsplit";
 import {
-  deriveKeys, extHashNoAddress, extHashWithAddress, makeIntentNote, makeNote, nullifierOf, openSealedOutput, openSelf, paddingCiphertext,
+  deriveKeys, extHashNoAddress, extHashWithAddress, makeIntentNote, makeIntentNoteV1, makeNote, nullifierOf, openSelf, paddingCiphertext, readOutput,
   sealSelf, toOpening, type IntentOpening, type IntentTerms, type Note, type ShieldedKeys,
 } from "./notes";
 import { NoteTree } from "./tree";
@@ -65,12 +66,14 @@ export interface JoinSplitCall {
 export interface DepositBundle { assetId: bigint; amount: bigint; js: JoinSplitCall }
 export interface IntentBundle { assetId: bigint; js: JoinSplitCall; opening: IntentOpening; intentCommitment: bigint; spentCommitment: bigint }
 export interface WithdrawBundle { assetId: bigint; amount: bigint; recipient: Address; js: JoinSplitCall; spentCommitment: bigint }
+/** The orders that `batch` gives back, by their commitments. */
+export interface RefundBundle { batch: BatchCall; orders: bigint[] }
 
 const TWO_112 = 1n << 112n;
 
 // `tree` is the ordinal of the (rolled-over) on-chain tree that holds the leaf; `index` is the position inside it.
 interface Owned { note: Note; index: number; tree: number; spent: boolean }
-interface IntentRec { terms: IntentTerms; index: number; tree: number; state: IntentState }
+interface IntentRec { terms: IntentTerms; index: number; tree: number; state: IntentState; refund: Note; v1?: true }
 
 /**
  * The shielded wallet. Everything secret — the derived key, note openings, intent terms — lives in this object, and
@@ -85,6 +88,8 @@ export class ZkEngine {
   private lastSeq = -1n;
   private owned = new Map<bigint, Owned>();
   private intents = new Map<bigint, IntentRec>();
+  /** The same orders by the commitment that their refund will have: nothing in it depends on who refunds them. */
+  private refunds = new Map<bigint, IntentRec>();
   private reserved = new Set<bigint>();
 
   /** `depth` must equal NoteTree.DEPTH on-chain; tests use smaller trees to exercise rollover. */
@@ -107,6 +112,7 @@ export class ZkEngine {
     this.lastSeq = -1n;
     this.owned.clear();
     this.intents.clear();
+    this.refunds.clear();
     this.reserved.clear();
   }
 
@@ -118,9 +124,13 @@ export class ZkEngine {
   // ------------------------------------------------------------------------------------------ chain sync
   /**
    * Appends NoteInserted events IN ORDER and recovers whatever belongs to this wallet: notes and intents it sealed
-   * to itself, and the sealed outputs the Automator produced for its intents. Throws on an index gap — the caller
-   * must then resync from the pool's first block. Events must arrive in CHAIN order: after the on-chain tree rolls
-   * over (it was full), indices restart at 0 in a fresh tree.
+   * to itself, and what a batch paid for its intents. Throws on an index gap — the caller must then resync from the
+   * pool's first block. Events must arrive in CHAIN order: after the on-chain tree rolls over (it was full), indices
+   * restart at 0 in a fresh tree.
+   *
+   * What an order was paid is read from the chain with the order's own secret, whatever its relay does (`readOutput`). A
+   * refund is known by its commitment alone. And an order counts as settled only if it was paid its minimum, as the circuit
+   * makes sure: someone who knows its terms could send a lesser note to make it look closed.
    */
   async addLeaves(leaves: LeafEvent[]): Promise<WalletState> {
     const { pubKey, privKey } = this.k();
@@ -138,22 +148,33 @@ export class ZkEngine {
       const idx = this.tree.insert(leaf.commitment);
       const tree = this.trees.length;
 
+      const back = this.refunds.get(leaf.commitment);
+      if (back?.state === "created") {
+        this.owned.set(leaf.commitment, { note: back.refund, index: idx, tree, spent: false });
+        back.state = "refunded";
+        continue;
+      }
       const own = await openSelf(privKey, leaf.encryptedNote);
       if (own?.kind === "note") {
         const n = makeNote(own.assetId, own.value, pubKey, own.blinding);
         if (n.commitment === leaf.commitment && n.value > 0n) this.owned.set(n.commitment, { note: n, index: idx, tree, spent: false });
       } else if (own?.kind === "intent") {
-        const terms: IntentTerms = { dir: own.dir, value: own.value, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: own.destBlinding, minOut: own.minOut, deadline: own.deadline };
-        if (makeIntentNote(terms).commitment === leaf.commitment) this.intents.set(leaf.commitment, { terms, index: idx, tree, state: "created" });
+        const terms: IntentTerms = { dir: own.dir, value: own.value, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: own.destBlinding, minOut: own.minOut, maxSlipBps: own.maxSlipBps, deadline: own.deadline };
+        // An order of batch v1, on an older pool: what it was paid is found through it, so it must still be read.
+        const v1 = terms.maxSlipBps === 0n && makeIntentNoteV1(terms).commitment === leaf.commitment;
+        if (!v1 && makeIntentNote(terms).commitment !== leaf.commitment) continue;
+        const refund = makeNote(BigInt(terms.dir), terms.value, pubKey, terms.destBlinding);
+        const rec: IntentRec = { terms, index: idx, tree, state: "created", refund, ...(v1 ? { v1 } : {}) };
+        this.intents.set(leaf.commitment, rec);
+        this.refunds.set(refund.commitment, rec);
       } else {
         for (const rec of this.intents.values()) {
           if (rec.state !== "created") continue;
-          const out = await openSealedOutput(rec.terms.destBlinding, leaf.encryptedNote);
-          if (!out) continue;
-          const n = makeNote(BigInt(out.assetOut), out.value, pubKey, rec.terms.destBlinding);
-          if (n.commitment !== leaf.commitment) continue; // a blob that opens but does not match the leaf: ignore, never trust it
-          this.owned.set(n.commitment, { note: n, index: idx, tree, spent: false });
-          rec.state = out.assetOut === rec.terms.dir ? "refunded" : "settled";
+          const may = await readOutput(rec.terms.destBlinding, leaf.commitment, leaf.encryptedNote);
+          const n = may.map((o) => makeNote(BigInt(o.assetOut), o.value, pubKey, rec.terms.destBlinding)).find((x) => x.commitment === leaf.commitment);
+          if (!n) continue; // what does not match the leaf is never trusted
+          if (n.value > 0n) this.owned.set(n.commitment, { note: n, index: idx, tree, spent: false });
+          if (n.assetId !== BigInt(rec.terms.dir) && n.value >= rec.terms.minOut) rec.state = "settled";
           break;
         }
       }
@@ -192,7 +213,7 @@ export class ZkEngine {
     const enc0 = await sealSelf(privKey, { kind: "note", assetId: note.assetId, value: note.value, blinding: note.blinding });
     const enc1 = paddingCiphertext();
     const ext = extHashWithAddress(args.caller, enc0, enc1);
-    const js = await this.proveJoinSplit({ assetId: args.assetId, ins: [undefined, undefined], outs: [note, padNote], publicIn: args.amount, publicOut: 0n, ext }, [enc0, enc1]);
+    const js = await this.proveJoinSplit({ assetId: args.assetId, privKey, ins: [undefined, undefined], outs: [note, padNote], publicIn: args.amount, publicOut: 0n, ext }, [enc0, enc1]);
     return { assetId: args.assetId, amount: args.amount, js };
   }
 
@@ -201,23 +222,24 @@ export class ZkEngine {
    * receives; it contains no key. The intent's terms are also sealed to ourselves on-chain so a lost session can
    * recover (and resubmit) them from the chain alone.
    */
-  async proveIntent(args: { dir: 0 | 1; amount: bigint; minOut: bigint; deadline: bigint; inputCommitment?: bigint }): Promise<IntentBundle> {
+  async proveIntent(args: { dir: 0 | 1; amount: bigint; minOut: bigint; maxSlipBps: bigint; deadline: bigint; inputCommitment?: bigint }): Promise<IntentBundle> {
     const { pubKey, privKey } = this.k();
     if (args.amount <= 0n || args.amount >= TWO_112 || args.minOut < 0n || args.minOut >= TWO_112) throw new Error("amount or minOut out of range");
+    if (args.maxSlipBps < 0n || args.maxSlipBps > 10_000n) throw new Error("the bound against the oracle is out of range");
     const input = this.pickInput(BigInt(args.dir), args.amount, args.inputCommitment);
 
-    const terms: IntentTerms = { dir: args.dir, value: args.amount, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: randomField(), minOut: args.minOut, deadline: args.deadline };
+    const terms: IntentTerms = { dir: args.dir, value: args.amount, destPubKey: pubKey, refundPubKey: pubKey, destBlinding: randomField(), minOut: args.minOut, maxSlipBps: args.maxSlipBps, deadline: args.deadline };
     const intentNote = makeIntentNote(terms);
     const changeValue = input.note.value - args.amount;
     const change = makeNote(BigInt(args.dir), changeValue, pubKey, randomField());
-    const enc0 = await sealSelf(privKey, { kind: "intent", dir: args.dir, value: args.amount, destBlinding: terms.destBlinding, minOut: args.minOut, deadline: args.deadline });
+    const enc0 = await sealSelf(privKey, { kind: "intent", dir: args.dir, value: args.amount, destBlinding: terms.destBlinding, minOut: args.minOut, maxSlipBps: args.maxSlipBps, deadline: args.deadline });
     const enc1 = changeValue > 0n ? await sealSelf(privKey, { kind: "note", assetId: change.assetId, value: change.value, blinding: change.blinding }) : paddingCiphertext();
     const ext = extHashNoAddress(enc0, enc1);
 
     this.reserved.add(input.note.commitment);
     try {
       const spend: SpendInput = { note: input.note, index: input.index, privKey };
-      const js = await this.proveJoinSplit({ assetId: BigInt(args.dir), ins: [spend, undefined], outs: [intentNote, change], publicIn: 0n, publicOut: 0n, ext }, [enc0, enc1], input.tree);
+      const js = await this.proveJoinSplit({ assetId: BigInt(args.dir), privKey, ins: [spend, undefined], outs: [intentNote, change], publicIn: 0n, publicOut: 0n, ext }, [enc0, enc1], input.tree);
       return { assetId: BigInt(args.dir), js, opening: toOpening(terms), intentCommitment: intentNote.commitment, spentCommitment: input.note.commitment };
     } catch (e) {
       this.reserved.delete(input.note.commitment);
@@ -237,7 +259,7 @@ export class ZkEngine {
     const ext = extHashWithAddress(args.recipient, enc0, enc1);
     this.reserved.add(args.commitment);
     try {
-      const js = await this.proveJoinSplit({ assetId: o.note.assetId, ins: [{ note: o.note, index: o.index, privKey }, undefined], outs: [z0, z1], publicIn: 0n, publicOut: o.note.value, ext }, [enc0, enc1], o.tree);
+      const js = await this.proveJoinSplit({ assetId: o.note.assetId, privKey, ins: [{ note: o.note, index: o.index, privKey }, undefined], outs: [z0, z1], publicIn: 0n, publicOut: o.note.value, ext }, [enc0, enc1], o.tree);
       return { assetId: o.note.assetId, amount: o.note.value, recipient: args.recipient, js, spentCommitment: args.commitment };
     } catch (e) {
       this.reserved.delete(args.commitment);
@@ -245,9 +267,35 @@ export class ZkEngine {
     }
   }
 
-  /** Openings of intents that exist on-chain but are still unsettled — lets the user resubmit after a lost session. */
+  /**
+   * Expired orders back to their owner without a relay: a batch with those refunds and nothing else, which anybody may send
+   * to DarkPool.settleBatch. As many as fit go in one; they have to be in the same tree. Undefined if none has expired by
+   * the chain's clock. Orders of batch v1 are left out: only an older pool has them, and its circuit is another one. So are
+   * those in `closed`, which the pool says are spent already: one of them would spoil the batch for the others.
+   */
+  async proveRefunds(c: BatchContext, batchProver: Groth16Prover, closed: readonly bigint[] = []): Promise<RefundBundle | undefined> {
+    this.k();
+    const expired = [...this.intents].filter(([commitment, r]) => r.state === "created" && !r.v1 && r.terms.deadline < c.now && !closed.includes(commitment));
+    const tree = expired[0]?.[1].tree;
+    if (tree === undefined) return undefined;
+    const orders: ExpiredOrder[] = expired.filter(([, r]) => r.tree === tree).slice(0, c.size).map(([commitment, r]) => ({ terms: r.terms, commitment, index: r.index }));
+    const w = buildRefundWitness(tree < this.trees.length ? (this.trees[tree] as NoteTree) : this.tree, orders, c);
+    const proof = await batchProver.prove(w.input, w.publicSignals);
+    return {
+      batch: {
+        proof, root: bigintToHex32(w.publicSignals[0] as bigint), tNow: c.now, nullifiers: w.nullifiers.map(bigintToHex32), commitments: w.commitments.map(bigintToHex32), encryptedNotes: w.masked.map(bigintToHex32),
+        in0: 0n, in1: 0n, out0: 0n, out1: 0n, X: c.x, Y: c.y, P: 0n, feeOut0: 0n, feeOut1: 0n,
+      },
+      orders: orders.map((o) => o.commitment),
+    };
+  }
+
+  /**
+   * Openings of intents that exist on-chain but are still unsettled — lets the user resubmit after a lost session. Not
+   * those of batch v1: a relay this build talks to could not settle them.
+   */
   pendingOpenings(): { commitment: bigint; opening: IntentOpening; deadline: bigint }[] {
-    return [...this.intents].filter(([, r]) => r.state === "created").map(([commitment, r]) => ({ commitment, opening: toOpening(r.terms), deadline: r.terms.deadline }));
+    return [...this.intents].filter(([, r]) => r.state === "created" && !r.v1).map(([commitment, r]) => ({ commitment, opening: toOpening(r.terms), deadline: r.terms.deadline }));
   }
 
   // ------------------------------------------------------------------------------------------ internals
