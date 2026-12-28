@@ -248,6 +248,10 @@ class CloudShell(unittest.TestCase):
         moved = {**self.old, "DomainName": "ec2-198-51-100-7.compute-1.amazonaws.com", "CustomOriginConfig": {"HTTPPort": 8088, "HTTPSPort": 443, "OriginProtocolPolicy": "http-only"}}
         self.assertEqual(now, {**self.config, "Origins": {"Quantity": 2, "Items": [self.config["Origins"]["Items"][0], moved]}})
 
+        # without the key that `relay` said there is nothing to compare with, so nothing is changed
+        (self.kept / "relay.key").unlink()
+        self.assertIn("DOES NOT KNOW THE RELAY'S KEY", self.run_step("switch", typed="yes\n", **public).stdout)
+        self.assertFalse(any(a.startswith("cloudfront update") for a in self.asked))
         # another relay's key on the public address is not taken for ours
         (self.kept / "relay.key").write_text("cd" * 74)
         self.assertIn("IS NOT WHAT ANSWERS", self.run_step("switch", typed="yes\n", **public).stdout)

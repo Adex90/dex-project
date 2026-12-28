@@ -249,6 +249,7 @@ switch() {
   machine_there && deployed
   machine status || { told; stop "THE MACHINE DOES NOT ANSWER" "Nothing was changed."; }
   grep -q '^relay: answers' <<<"$said" || { told; stop "THE RELAY IS NOT ON" "First: bash ~/testnet relay"; }
+  [ -s "$KEPT/relay.key" ] || stop "THIS CLOUDSHELL DOES NOT KNOW THE RELAY'S KEY" "Nothing was changed. First: bash ~/testnet relay"
   if [ ! -e "$KEPT/site-v1.done" ]; then
     say "a copy of today's site, for \`back\`"
     aws s3 sync "s3://$BUCKET" "$KEPT/site-v1" --only-show-errors || stop "THE SITE COULD NOT BE COPIED" "Nothing was changed."
