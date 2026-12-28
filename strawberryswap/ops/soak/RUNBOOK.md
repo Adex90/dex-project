@@ -41,7 +41,8 @@ The deployment is `docs/TESTNET.md`. Before starting the clock, check each of th
 * [ ] The proxy runs as `rpc_failover.py --upstreams /etc/strawberryswap/rpc-upstreams --drills`:
   * the upstreams file is mode 0600 and lists at least two providers, in priority order, as `label URL` lines;
   * `curl -s 127.0.0.1:8547/status` shows every provider up.
-* [ ] The operator, relayer and automator each hold gas for 72 h: at least 0.05 testnet ETH, and no
+* [ ] The operator, relayer and automator each hold gas for 72 h: at least 0.1 testnet ETH for the relayer (a price every
+  15 s costs 0.03 a day at 0.02 gwei), 0.05 for the others, and no
   `low_gas_balance` alert.
 * [ ] No alert is active: `jq .alerts` of the engine's last snapshot is `[]`.
 * [ ] `ops/soak/collect.sh start` is running, and `ops/soak/collect.sh status` counts snapshots.

@@ -1,0 +1,9 @@
+[Unit]
+Description=StrawberrySwap testnet: the price of ETH in dollars, from Coinbase, Kraken and Bitstamp
+
+[Service]
+User=price-endpoint
+ExecStart=/opt/strawberryswap/current/bin/price-endpoint --listen 127.0.0.1:8080
+
+[Install]
+WantedBy=multi-user.target

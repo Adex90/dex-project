@@ -1,0 +1,14 @@
+[Unit]
+Description=StrawberrySwap testnet: proves each signed price and pushes it to ZkPriceFeed
+Wants=strawberryswap-vault@relayer.service
+After=strawberryswap-vault@relayer.service strawberryswap-notary.service
+
+[Service]
+User=price-relayer
+SupplementaryGroups=vault-relayer
+EnvironmentFile=/etc/strawberryswap/deployment.env
+# Every 30 s and not every 15: DarkPool takes prices up to 60 s old, and it costs half the gas.
+ExecStart=/opt/strawberryswap/current/bin/relayer --rpc-url ${RPC_URL} --chain-id ${CHAIN_ID} --feed ${FEED} --notary-url http://127.0.0.1:8090 --salt-file /etc/strawberryswap/relayer.salt --vault-socket /run/strawberryswap-vault-relayer/relayer.sock --interval-ms 30000 --max-fee-wei 500000000 --max-priority-fee-wei 0 --gas-limit 2000000 --zk-dir /opt/strawberryswap/current/oracle-zk --node /usr/bin/node --prover-script /opt/strawberryswap/current/circuits/scripts/prove-zkdeco.mjs
+
+[Install]
+WantedBy=multi-user.target
