@@ -44,6 +44,8 @@ without revealing which one was yours. You would make it, on your own machine, f
 **What you should know before you say yes.**
 
 * It is on a testnet. It has not been audited, and mainnet waits for that and for a public key ceremony.
+* Which chain mainnet will run on, and which dollar ETH will trade against, is not decided. This page describes Arbitrum with
+  DAI, the provisional answer.
 * The pool is small. An order that meets nobody pays its full impact: on $2M of depth, about 500 bps for $50,000. **It is
   only worth your while if there is flow against yours.** Bringing that together is our job in the first months.
 * A batch has up to four orders. In a batch of two, each side can work out the size of the other.
@@ -227,7 +229,9 @@ If only one can be watched, watch the fourth. The other three explain it.
 
 - [ ] External audit of the contracts and the circuits, its findings fixed (`docs/MAINNET_DECENTRALIZATION.md`).
 - [ ] The public ceremony, checked by people from outside (`docs/CEREMONY_C0_RUNBOOK.md`).
-- [ ] The quote asset, DAI: its checklist run again, 45 days before and on the day, and the name of who watches Sky's votes
+- [ ] The chain, the quote asset and the three notaries: open (`docs/FAIRLAUNCH_SPEC.md` §4.5). This plan speaks of Arbitrum
+  and DAI because they are the provisional answer: promise neither to anybody, and correct the brief when it is settled.
+- [ ] The quote asset: its checklist run again, 45 days before and on the day; and with DAI, the name of who watches Sky's votes
   (`docs/FAIRLAUNCH_SPEC.md` §4.3). The check that it is worth a dollar is done, in the price service and in the contract
   that the pool reads (§4.1 there).
 - [x] Who gets the harvest of the rebalances: 70 % returns to the LPs, who used to get none, and without LPs there is no

@@ -89,7 +89,7 @@ little else would have changed.
 
 | When | What |
 |---|---|
-| T − 45 days | The checklist of the quote asset is run again, and has to pass (§4.3). Rules, amounts and code are published. The *snapshot block* is the first one of Arbitrum One on this day (UTC): the price of ETH there gives the LPs' target (§3.1). The account that will deploy is fixed too: the address of the LPs' contract, an entry of the list, follows from it (§3.2) |
+| T − 45 days | The checklist of the quote asset is run again, and has to pass (§4.3). Rules, amounts and code are published. The chain and the quote asset are chosen by now (§4.5). The *snapshot block* is the first one of that chain on this day (UTC): the price of ETH there gives the LPs' target (§3.1). The account that will deploy is fixed too: the address of the LPs' contract, an entry of the list, follows from it (§3.2) |
 | Until T − 14 | The ceremony ends, and its record is published. Reports are taken and graded |
 | T − 14 | Final list and root. The second person's check |
 | **T** | The checklist of §4.3 once more, and then the deployment. The 90 days start |
@@ -201,12 +201,15 @@ admin owns it.
    another that answers the same questions as well.
 2. **Never in USDC.** If there is ever a pool in USDC, it is another one, apart (§4.4).
 3. **The price feed's contract itself checks** that the asset is worth a dollar (§4.1).
-4. It has a market on Arbitrum, looked up live before mainnet (§4.3).
+4. It has a market on the pool's own chain, looked up live before mainnet (§4.3).
 
-**Today that gives DAI.** LUSD comes first and fails the fourth: there were $68,000 of it on all of Arbitrum on 24 December
-**[live]**, and the pool asks for some $10M. DAI passes, nobody can freeze it, and Sky can destroy it: the founder kept it
-that day, knowing that. The order stays. Forty-five days before the launch the checklist begins with LUSD and its like, and
-DAI is the answer only if none of them passes.
+**Which asset, and on which chain, is open.** Arbitrum One with DAI is provisional. It is what this section was written and
+tried with, and not the last word: Ethereum, with BOLD or LUSD, has to be compared with it first (§4.5).
+
+**On Arbitrum the rule gives DAI.** LUSD comes first and fails the fourth: there were $68,000 of it on all of Arbitrum on 24
+December **[live]**, and the pool asks for some $10M. DAI passes, nobody can freeze it, and Sky can destroy it. If the pool
+goes there, the checklist begins with LUSD and its like 45 days before the launch, and DAI is the answer only if none of them
+passes.
 
 ### 4.1 What the code asks for
 
@@ -324,16 +327,16 @@ all three tokens, and a large loss of DAI would have locked them all (finding 11
 can do with USDC, one call and no notice, and it leaves 48 hours to withdraw, which nobody can stop. It is still not what a
 pool promises when it says that nobody can stop it.
 
-**Decided on 24 December 2026: DAI, until something better passes.** The other ways were worse, or not there: LUSD, which
-comes first (§4), has no market on this chain.
+**Provisional since 24 December 2026: DAI, if the pool goes to Arbitrum One and nothing better passes there.** LUSD, which
+comes first (§4), has no market on this chain. The other chain is open again (§4.5).
 
 | | For it | Against it |
 |---|---|---|
-| **DAI, and telling users what Sky can do** (chosen) | It works today, and nothing on this chain comes closer to the promise | The promise needs that sentence. And DAI is leaving: at the pace since November, question 3 fails before the launch |
+| **DAI, and telling users what Sky can do** (provisional) | It works today, and nothing on this chain comes closer to the promise | The promise needs that sentence. And DAI is leaving: at the pace since November, question 3 fails before the launch |
 | **USDC** | $1.9 billion on this chain | One company can freeze the pool and every note in USDC, at once. Ruled out for this pool (§4.4) |
-| **Another chain** | On Ethereum nobody can touch somebody's DAI, and there are $4.2 billion of it | A price every 15 seconds costs too much there (`ORACLE.md`) |
+| **Another chain** (open, §4.5) | On Ethereum nobody can touch somebody's DAI, and there are $4.2 billion of it. LUSD and BOLD live there | A price every 15 seconds costs too much there (`ORACLE.md`) |
 
-Three things go with it:
+Three things go with DAI:
 
 1. **Users are told, in plain words, before they hold it.** The site says it in the two forms after which somebody has DAI
    in the pool, a deposit of it and an order that pays it out, and on its front page. It recognises DAI by the address that
@@ -362,16 +365,45 @@ the warning in front.
   that pool's contract and another audit. Otherwise whoever holds frozen USDC trades it for the LPs' WETH (`INVARIANTS.md`,
   I-EXIT).
 
+### 4.5 Open before mainnet: which chain, which dollar, and who signs the prices
+
+Reopened by the founder on 28 December 2026. Until the three are settled, *Arbitrum One with DAI* is a placeholder. No text for
+clients may promise it, and nothing in the contracts depends on it: `DeployMainnet` runs on Ethereum too, and the coin, its
+feed and the three notaries are settings (`ops/mainnet/`).
+
+**1. The chain, and the coin that goes with it.** Everything here is to be looked up live, on the same day for both columns.
+
+| | Arbitrum One, WETH/DAI (provisional) | Ethereum, WETH/BOLD or WETH/LUSD |
+|---|---|---|
+| Who can freeze or destroy the coin | Sky, by a vote, with 48 hours' notice (§4.3) | According to the project, nobody: LUSD and BOLD have no function for it. Read both contracts, and what BOLD's backing depends on **[live]** |
+| Is there a market for a pool of $1M | $10.95M in all on 24 December, half of a year before | To look up: how much circulates, and what trading $50,000 costs (§4.3, questions 3 and 4) **[live]** |
+| Does it stay at a dollar | Yes, a whole year (§4.3, question 6) | LUSD stays above for long, and 2 % on either side would stop the pool again and again (§4.1): it needs another band. BOLD is young: look up its whole history **[live]** |
+| Can a contract there read its price | Yes, Chainlink's DAI / USD | LUSD / USD, and whether there is one of BOLD **[live]** |
+| Who can stop the chain | One sequencer delays, and a filter by address exists, switched off (§4.2) | Nobody alone |
+| A batch of four, 3.17M gas | $0.096 (`ops/economics/README.md`) | $4.80 for each gwei that gas costs, with ETH at $1,515 **[live]** |
+| A price every 15 seconds, 1.5 billion gas a day | About $47 a day | $2,300 a day for each gwei: only possible with prices on demand, right before a batch, which is a change to the relayer |
+
+**2. What somebody could do to the coin.** Whichever wins, §4.3 is answered for it in full on its own chain: freezing,
+destroying, who can change its code or its bridge, and how much of its backing a company could freeze.
+
+**3. The three notaries.** Three operators, by name, independent of each other and of the project: another company, another
+country and another cloud for each, a key of their own that nobody else can use, and a written answer to what they do if
+somebody orders them to stop. Two of them are enough to sign a wrong price or to stop trading, and `ZkDecoOracle` fixes them
+for good (`ORACLE.md`). None can touch a withdrawal.
+
+**Before the audit**, because the answer changes what is audited: the feed's band, and the relayer if prices go on demand.
+
 ## 5. Decisions
 
-The third, the sixth and the seventh were taken on 23 December 2026, and the others the day after.
+The third, the sixth and the seventh were taken on 23 December 2026, and the others the day after. The fourth is open again
+since the 28th.
 
 | # | Decision | Chosen |
 |---|---|---|
 | 1 | Who is on the list | 30 % genesis LPs, 5 % contributors to C-0, up to 5 % reviewers, and nobody else: the rest burns (§2.1, §2.3) |
 | 2 | What BERRY is for | In version 1, nothing but the reward itself, with three rules for every version (§3). In version 2, a bond for relays (`BERRY_V2_BOND.md`) |
 | 3 | Whether the team has an entry | No entry |
-| 4 | Quote asset | A dollar that nobody can freeze: LUSD or an equivalent if one passes §4.3, and until then DAI, with its three conditions. Not USDC. **The name is missing** of who watches Sky's votes |
+| 4 | Chain and quote asset | **Open (§4.5).** Decided: a dollar that nobody can freeze, LUSD or an equivalent first, and not USDC. Provisional: Arbitrum One with DAI and its three conditions, among them **the name** of who watches Sky's votes |
 | 5 | How far from a dollar the quote asset may go before the feed stops | 2 %, on either side, in the service and in `ZkPriceFeed` (§4.1) |
 | 6 | Who checks the list a second time | Someone outside the project, named in advance. **The name is missing** |
 | 7 | Lawyer: paying for work in a token, sanctioned addresses in the list, securities, tax, the founder's own liability | Before T − 45. **The name is missing** |

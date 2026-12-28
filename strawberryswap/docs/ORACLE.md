@@ -28,7 +28,8 @@ relayer: Groth16 proof of circuits/zkdeco_oracle ──submit──► ZkPriceFe
 ```
 
 1. **The endpoint** serves the circuit's canonical object, `{"symbol":"ETHUSD","price":3456.789012,"ts":1767225600}`,
-   which must fit in 96 bytes. On mainnet the symbol is `ETHDAI`: the pool's price is in its quote asset, not in dollars.
+   which must fit in 96 bytes. On mainnet the price is in the pool's quote asset, not in dollars. With DAI, which is
+   provisional (`docs/DECISIONS.md`, 2), the symbol is `ETHDAI`.
 2. **The notary** signs `(providerId, bodyCommitment)` for that response. The testnet has one. On mainnet there are three,
    and two of them have to sign the same response ([below](#two-notaries-out-of-three)).
 3. **The relayer** proves that the committed body contains the hidden instrument, the price and the timestamp. Proving
@@ -57,10 +58,10 @@ Bitstamp ┘   GET /v1/ETHUSD           POST /v1/attest    Groth16 proof (snarkj
 
 * **Sources.** It polls the public ETH-USD tickers of Coinbase, Kraken and Bitstamp every 2 s. Their prices are
   strings, parsed exactly: no floating point anywhere.
-* **In DAI.** With `--symbol ETHDAI`, as on mainnet, it also polls DAI-USD every 4 s, and serves one divided by the other.
-  Coinbase and Bitstamp no longer trade DAI. So its sources are Kraken; Coinbase's market of USDS, which Sky's converter
-  turns into DAI one for one; and Chainlink's feed on Arbitrum One, which it reads through an RPC. At start it checks that
-  the contract at that address is that feed.
+* **In DAI,** the provisional quote asset of mainnet. With `--symbol ETHDAI` it also polls DAI-USD every 4 s, and serves
+  one divided by the other. Coinbase and Bitstamp no longer trade DAI. So its sources are Kraken; Coinbase's market of
+  USDS, which Sky's converter turns into DAI one for one; and Chainlink's feed on Arbitrum One, which it reads through
+  an RPC. At start it checks that the contract at that address is that feed.
 * **The rule.** Quotes received in the last 10 s count. The endpoint takes their median, drops any quote more than
   1 % away from it, and needs **two** quotes left. The price is the median of those.
 * **DAI has to be a dollar.** While it is more than 2 % away from one there is no price, however well its sources agree
@@ -248,8 +249,9 @@ first push. It never reverts, whatever Chainlink's contract does.
 ### Before mainnet
 
 * **Independent providers.** Each has its own pinned response template. The feed takes a median across k of n.
-* **Three notaries in different hands** (below). In-circuit TLS verification would remove
-  them one day. `IZKDecoOracle`'s public inputs are designed so that this swap needs no contract change.
+* **Three notaries in different hands** (below), by name: who they are is open (`docs/FAIRLAUNCH_SPEC.md` §4.5).
+  In-circuit TLS verification would remove them one day. `IZKDecoOracle`'s public inputs are designed so that this swap
+  needs no contract change.
 * **A multi-party trusted-setup ceremony** for every circuit (audit item C-0).
 * **An external audit.**
 

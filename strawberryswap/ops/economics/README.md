@@ -14,7 +14,8 @@ The clearing is the pool's own integer arithmetic. The tests check it to the wei
 constants against `DarkPool.sol`, and the closed forms against simulations. CI does not run them: that takes one more line
 in `.github/workflows/ci.yml`, outside this folder.
 
-**Verify live before mainnet.** Three inputs are market numbers of 23 December 2026: ETH at $1,515, its volatility at 62 % a
+**Verify live before mainnet**, on the chain that is chosen: Arbitrum One is provisional (`docs/FAIRLAUNCH_SPEC.md` §4.5), and
+on Ethereum gas is another number. Three inputs are market numbers of 23 December 2026: ETH at $1,515, its volatility at 62 % a
 year (77 % over the last 30 days), and Arbitrum One's floor of 0.02 gwei. That floor went from 0.01 to 0.02 in January 2026,
 and since August it can be set anywhere from 0.01 to 0.10
 ([Arbitrum](https://docs.arbitrum.io/run-arbitrum-node/arbos-releases/arbos61)). At those numbers a full batch (3.17 M gas)

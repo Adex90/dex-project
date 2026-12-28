@@ -7,12 +7,15 @@ somebody, and what an auditor has to read before real money goes in.
 **Status: specification.** The pieces marked *exists* are in the repository and tested; the rest is to be written. Facts
 about other services are of December 2026: verify them live before mainnet.
 
+**The chain, the quote asset and the three notaries are open** (`docs/DECISIONS.md`, `docs/FAIRLAUNCH_SPEC.md` §4.5). Where
+this document says Arbitrum One or DAI, it is the provisional answer, not a decision.
+
 ## 1. What depends on whom
 
 | Piece | Today (testnet) | If it disappears | Mainnet |
 |---|---|---|---|
 | Contracts | Nobody can change or pause them | – | The same |
-| The coin that ETH trades against | A test token | – | DAI, unless LUSD or its like has a market by then. A public vote of Sky's can destroy DAI on Arbitrum, with two days' notice, the pool's too. Everything else gets out (`docs/FAIRLAUNCH_SPEC.md` §4.3) |
+| The coin that ETH trades against | A test token | – | **Open.** Provisionally DAI, on Arbitrum One. A public vote of Sky's can destroy DAI there, with two days' notice, the pool's too. Everything else gets out (`docs/FAIRLAUNCH_SPEC.md` §4.3) |
 | Site | S3 and CloudFront, one account | Users cannot reach the pool with a click. Funds are safe | IPFS and ENS (§2, §3) |
 | Relay | One, its address and key built into the site | No orders are filled. Each one waits until its deadline, and then its owner takes it back (§4.5) | Any number (§4) |
 | Way out without a relay | The browser: withdrawals at any time, and an order's refund once it has expired (§4.5) | – | The same |
@@ -194,6 +197,9 @@ change to the contracts or the circuits.
 
 ## 6. The chain underneath
 
+Which one is open: Arbitrum One is provisional, and Ethereum has to be compared with it first (`docs/FAIRLAUNCH_SPEC.md`
+§4.5). What follows is about Arbitrum One, and is part of that comparison.
+
 * **Arbitrum's sequencer** can delay a transaction but not refuse it for ever: sent through Ethereum, it can be
   [forced in after about a day](https://docs.arbitrum.io/sequencer). The site should link to how to do that with a
   withdrawal.
@@ -252,8 +258,8 @@ contracts do. A focused review, before large amounts.
 | `TestToken`, `TestnetDisclosure`; the bank, fund and RWA modules in `contracts/src` | Not part of the pool, and not deployed |
 
 **What had to be frozen before the audit was decided on 23 December 2026** (`docs/DECISIONS.md`): the split of the rebalance
-harvest, 70 % to the LPs; the quote asset, DAI unless one that nobody can touch passes the same checklist by then; four
-orders per batch; two notaries out of three.
+harvest, 70 % to the LPs; four orders per batch; two notaries out of three. **Not yet frozen**, and to settle before the
+audit: the chain and the quote asset, because the price feed's band and perhaps the price relayer depend on them.
 
 ## 8. Decisions
 

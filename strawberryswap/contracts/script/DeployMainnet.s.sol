@@ -29,7 +29,8 @@ interface ISymbol {
     function symbol() external view returns (string memory);
 }
 
-/// @notice The pool on Arbitrum One or Ethereum, from the environment (ops/mainnet/*.env.example).
+/// @notice The pool on Arbitrum One or Ethereum, from the environment (ops/mainnet/*.env.example). Which of the two, with which
+///         dollar and which three notaries, is open (docs/DECISIONS.md, 2 and 4): this script takes none of them for granted.
 ///         BERRY, the pool's private-only asset (token2), is a new Berrycoin whose 21,000,000 BERRY all go to its
 ///         FairLaunch: nobody, the treasury included, gets a share outside the claim list FAIRLAUNCH_LIST
 ///         (`npm run fairlaunch -- --network mainnet` in frontend/). Or it is an existing token, TOKEN2_ADDRESS: BERRY

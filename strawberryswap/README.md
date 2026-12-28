@@ -236,6 +236,9 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
    `docs/DECISIONS.md`. The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
    (operator sandwich residual, oracle-relative slippage, anonymity floor on-chain, deadline window, intent relaying,
    searcher RPC architecture, among others).
+4. **The chain, the quote asset and the three notaries are open** (`docs/DECISIONS.md`). Arbitrum One with DAI is provisional:
+   Ethereum with WETH/BOLD or WETH/LUSD has to be compared with it, what a governance or a company could do to the coin
+   verified, and three independent operators named (`docs/FAIRLAUNCH_SPEC.md` §4.5).
 
 ## Frontend — the app shell
 
@@ -419,8 +422,8 @@ cd vaults/threshold-signer && cargo test     # 38 tests: policies, rules, KMS (l
 
 * **`price-endpoint`** serves `GET /v1/ETHUSD`: the circuit's canonical body of the median of Coinbase, Kraken and
   Bitstamp. It needs two quotes within 1 % of each other and no older than 10 s; otherwise it answers 503 (fail
-  closed). For mainnet it serves `ETHDAI`, the price in the pool's quote asset, and none while DAI is more than 2 % away
-  from a dollar.
+  closed). It can also serve `ETHDAI`, the price in the quote asset that is provisional for mainnet, and none while DAI is
+  more than 2 % away from a dollar.
 * **`notary`** fetches that body itself over HTTPS and checks it byte for byte. It then has **AWS KMS** sign
   `ZkDecoOracle`'s digest of its commitment, and checks that the signature recovers to it before handing it out.
 * **`relayer`** runs every ~15 s. It asks every notary at once and takes the signatures of as many as the oracle wants (one
