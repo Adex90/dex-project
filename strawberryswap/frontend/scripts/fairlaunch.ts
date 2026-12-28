@@ -7,13 +7,14 @@
 // The output depends only on the allocations (sorted by address), so anyone can rebuild it and compare the root.
 //
 //   npm run fairlaunch                       # testnet: write contracts/fairlaunch/testnet.json
-//   npm run fairlaunch -- --network mainnet  # another allocation file (never with anvil's public accounts in it)
+//   npm run fairlaunch -- --network mainnet  # another allocation file: never with anvil's public accounts in it, and only
+//                                            # with the split that was decided (docs/FAIRLAUNCH_SPEC.md, 2.3)
 //   npm run fairlaunch -- --check            # CI: exit 1 if the committed claim list is not this file's output
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatUnits } from "viem";
-import { buildClaimList, DECIMALS, MAX_SUPPLY, parseAllocations, provesAgainst, refuseDevAccounts, serializeClaimList } from "../src/lib/fairlaunch";
+import { checkSplit, claimListFor, DECIMALS, MAX_SUPPLY, provesAgainst, serializeClaimList } from "../src/lib/fairlaunch";
 
 const args = process.argv.slice(2);
 const check = args.includes("--check");
@@ -25,14 +26,14 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "../../contracts/fairl
 const source = `allocations.${network}.json`;
 const target = join(dir, `${network}.json`);
 
-const allocations = parseAllocations(JSON.parse(readFileSync(join(dir, source), "utf8")));
-if (network !== "testnet") refuseDevAccounts(allocations);
-const list = buildClaimList(allocations);
+const allocations = JSON.parse(readFileSync(join(dir, source), "utf8"));
+const list = claimListFor(network, allocations);
 for (const c of list.claims) if (!provesAgainst(c, list.root)) throw new Error(`fairlaunch: the proof of claim ${c.index} does not verify`);
 const json = serializeClaimList(list, source);
 
 const berry = (wei: bigint) => `${formatUnits(wei, DECIMALS)} BERRY`;
-const summary = `${list.claims.length} allocations, ${berry(list.total)}; ${berry(MAX_SUPPLY - list.total)} unallocated (burned after the window); root ${list.root}`;
+const uses = network === "testnet" ? "" : ` (${Object.entries(checkSplit(allocations)).map(([use, wei]) => `${use} ${formatUnits(wei, DECIMALS)}`).join(", ")})`;
+const summary = `${list.claims.length} allocations, ${berry(list.total)}${uses}; ${berry(MAX_SUPPLY - list.total)} unallocated (burned after the window); root ${list.root}`;
 
 if (check) {
   let committed = "";

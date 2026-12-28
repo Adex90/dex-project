@@ -60,8 +60,8 @@ recognise them by. This is worth having even if no bond ever burns.
 
 **Why an amount of BERRY and not of dollars.** A bond in dollars needs a price for BERRY, and there will be none that is
 hard to move (`FAIRLAUNCH_SPEC.md` §3, rule 2). An amount is a part of a supply that cannot grow: 21,000 is a thousandth of
-it, so there can never be more than a thousand places. It is also what a contributor to the key ceremony gets, if the
-proposal for version 1 stands: those who made the keys can run the first relays.
+it, so there can never be more than a thousand places. It is also what a contributor to the key ceremony gets in version 1
+(`FAIRLAUNCH_SPEC.md` §2.3): those who made the keys can run the first relays.
 
 **What that is worth at the start: next to nothing.** As much as BERRY, that is. So nothing may count on it. The site's own
 list stays the one it shows first until a bond costs more than being on the list many times is worth to somebody. That is a

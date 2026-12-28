@@ -34,8 +34,9 @@ the connected address up on the device, so the site never learns who is asking. 
 reads.
 
 **The testnet list holds anvil's ten public development accounts**, whose keys everyone knows. Put real testers' addresses
-in it before deploying to Arbitrum Sepolia. There is no mainnet list yet, and the generator refuses those ten accounts for
-any network but `testnet`.
+in it before deploying to Arbitrum Sepolia. There is no mainnet list yet. For any network but `testnet` the generator
+refuses those ten accounts, and any split but the one decided: 30 % for the LPs, 5 % for the key ceremony's contributors, up
+to 5 % for reviewers, and the rest burns (`docs/FAIRLAUNCH_SPEC.md` §2.3).
 
 ## Phase 1 deliverables
 

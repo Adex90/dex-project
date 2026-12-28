@@ -2,9 +2,9 @@
 
 Three decisions that have to be taken before the first mainnet deployment, because none of them can be changed after it.
 
-**Status: specification.** The founder decided it on 23 and 24 December 2026 (§5, `docs/DECISIONS.md`), except what is
-marked as a proposal. The contracts exist and are tested. No list has been made. Market numbers are from December 2026,
-marked **[live]**: verify them live before mainnet.
+**Status: specification.** The founder decided it on 23 and 24 December 2026 (§5, `docs/DECISIONS.md`). The contracts exist
+and are tested. No list has been made. Market numbers are from December 2026, marked **[live]**: verify them live before
+mainnet.
 
 ## 1. What the contracts already fix
 
@@ -41,7 +41,7 @@ last year (they are in this file's history, at `6325d29`).
 
 ### 2.2 Principles
 
-The third was decided on 23 December. The others are proposed together with the amounts of §2.3.
+The third was decided on 23 December 2026. The others go with the amounts of §2.3.
 
 1. **Only what was done.** Every entry points to something that anybody can look up. There is none for a promise, for being
    known, or for activity on the testnet, which costs nothing and says nothing.
@@ -55,27 +55,31 @@ The third was decided on 23 December. The others are proposed together with the 
 
 ### 2.3 Amounts
 
-The founder decided the first line. **The other three are a proposal:**
+**Decided on 24 December 2026:**
 
-| | BERRY | Of the supply | |
-|---|---:|---:|---|
-| Genesis LPs | 6,300,000 | 30 % | Decided (§3.1) |
-| C-0: 21,000 each, for the first 50 from outside | 1,050,000 | 5 % | Proposal |
-| Reviewers: at most | 1,050,000 | 5 % | Proposal |
-| Nobody. It stays in `FairLaunch`, and burns after the 90 days | 12,600,000 | 60 % | Proposal |
+| | BERRY | Of the supply |
+|---|---:|---:|
+| Genesis LPs (§3.1) | 6,300,000 | 30 % |
+| C-0: 21,000 each, for the first 50 from outside | 1,050,000 | 5 % |
+| Reviewers: at most | 1,050,000 | 5 % |
+| Nobody: at least. It stays in `FairLaunch`, and burns after the 90 days | 12,600,000 | 60 % |
 
 **Reviewers**, by the grade of what they found: critical 105,000 · high 42,000 · medium 10,500 · low 2,100. A check done
 again: 21,000. Of two who report the same fault, the first. If all of it adds up to more than the limit, everybody gets less
 in the same proportion.
 
-**The other way** is to give the LPs the 60 % too. It would pay three times as much BERRY for the same liquidity, out of a
-supply two and a half times as large. Their part of all the BERRY that ever moves goes from 75 % to 90 %, and little else
-changes. It takes another constant in `DeployMainnet`, and its tests. Burning takes nothing: the contracts already do it.
+**Not chosen:** the 60 % for the LPs as well. It would have paid three times as much BERRY for the same liquidity, out of a
+supply two and a half times as large. Their part of all the BERRY that ever moves would have gone from 75 % to 90 %, and
+little else would have changed.
 
 ### 2.4 How it is made
 
-* `allocations.mainnet.json` has one entry for each contributor and reviewer, and one for the LPs' contract. Its `note` says
-  what proves it.
+* `allocations.mainnet.json` has one entry for each contributor and reviewer, and one for the LPs' contract. In each, `for`
+  says which of the three it is (`ceremony`, `review` or `liquidity`), and `note` what proves it. An address can be there
+  once: whoever is on the list twice gives two.
+* **The tool that turns it into the claim list refuses one that breaks §2.3** (`checkSplit` in
+  `frontend/src/lib/fairlaunch.ts`), and so does CI from the day the file is there. It cannot tell who is from outside, nor
+  whether a note is true.
 * **Somebody from outside the project checks it again**, by name: every entry against its proof, and the same root out of
   `npm run fairlaunch -- --network mainnet`. The deployment waits for that.
 * **Published with it:** the entries and their proofs, how much each group gets, and how much nobody gets.
@@ -173,7 +177,7 @@ follows from the launcher's, and the launcher's from the account that deploys. B
 1. **Before the list is final**, four things are fixed: the account that will deploy, `RELEASE`, the price of ETH that turns
    the target into shares (§3.1), and the commit. `forge script script/DeployMainnet.s.sol --sig 'forTheList()'` then prints
    the contract's address.
-2. That address goes into `allocations.mainnet.json` with 6300000 BERRY, like any other entry.
+2. That address goes into `allocations.mainnet.json` with 6300000 BERRY, `for` liquidity (§2.4).
 3. **On the day**, `DeployMainnet` checks that the list pays that address before it sends anything. It deploys BERRY,
    launches the pool, claims the entry, and deploys the contract on top of its BERRY.
 4. If it stops half way, anybody can finish it within the 90 days: `--sig 'finishRewards()'`.
@@ -364,7 +368,7 @@ The third, the sixth and the seventh were taken on 23 December 2026, and the oth
 
 | # | Decision | Chosen |
 |---|---|---|
-| 1 | Who is on the list | Contributors to C-0, reviewers and genesis LPs, and nobody else (§2.1). **The amounts of §2.3 are a proposal, except the LPs'** |
+| 1 | Who is on the list | 30 % genesis LPs, 5 % contributors to C-0, up to 5 % reviewers, and nobody else: the rest burns (§2.1, §2.3) |
 | 2 | What BERRY is for | In version 1, nothing but the reward itself, with three rules for every version (§3). In version 2, a bond for relays (`BERRY_V2_BOND.md`) |
 | 3 | Whether the team has an entry | No entry |
 | 4 | Quote asset | A dollar that nobody can freeze: LUSD or an equivalent if one passes §4.3, and until then DAI, with its three conditions. Not USDC. **The name is missing** of who watches Sky's votes |

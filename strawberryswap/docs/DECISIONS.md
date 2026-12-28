@@ -15,7 +15,7 @@ change it here in the same pull request as what depends on it.
 | 7 | `OptionsMarket` in the first version | Left out | `DeployMainnet` does not deploy it | Done |
 | 8 | People in the ceremony | At least 10, and 7 of them from outside | `MIN_CONTRIBUTORS`; `CEREMONY_C0_RUNBOOK.md` §3 | The tools ask for 10. Who is from outside is for people to check |
 | | **Before the fair launch list** | | | |
-| 9 | Who gets BERRY | Contributors to the ceremony (C-0), reviewers and genesis LPs, and nobody else. This replaces the scoring rules of the day before, for whoever had traded on Arbitrum | `FAIRLAUNCH_SPEC.md` §2 | Fixed. **To confirm:** how much the first two get, and that what nobody earns burns (§2.3 there) |
+| 9 | Who gets BERRY | 30 % genesis LPs (row 5), 5 % contributors to the ceremony (C-0), 21,000 for each of the first 50 from outside, and up to 5 % reviewers, by what they found. Nobody else: the other 60 %, and whatever of this is not earned, burns. This replaces the scoring rules of the day before, for whoever had traded on Arbitrum | `FAIRLAUNCH_SPEC.md` §2; `checkSplit` in `frontend/src/lib/fairlaunch.ts` | Fixed. The tool that builds the mainnet list refuses another split |
 | 10 | An entry for the team | None, not even for their part in the ceremony | `FAIRLAUNCH_SPEC.md` §2.2 | Fixed |
 | 11 | Who checks the list a second time | Somebody from outside the project, by name | `FAIRLAUNCH_SPEC.md` §2.4 | **Needs the name** |
 | 12 | Lawyer: paying for work in a token, sanctions, securities, tax | Before the rules are published, 45 days or more ahead of the launch | `FAIRLAUNCH_SPEC.md` §2.6 | **Needs the name** |
@@ -32,7 +32,6 @@ Two more were taken the same day: a standalone proof of innocence, which leaves 
 wallet derives its empty notes from the user's key, so that deposits can be proven later (`POI_DESIGN.md` §9). Both are
 done. On 24 December came the $1M of row 5, all of row 2 and rows 9, 16, 17 and 18.
 
-**Still open**, each in its own document: who watches Sky's votes (`FAIRLAUNCH_SPEC.md` §4.3); the amounts for contributors
-and reviewers (§2.3 there); the names for the ceremony and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS name, the
-refund from the browser and the other relays (`MAINNET_DECENTRALIZATION.md` §8); and the first clients (`GTM_FIRST_10.md`
-§6).
+**Still open**, each in its own document: who watches Sky's votes (`FAIRLAUNCH_SPEC.md` §4.3); the names for the ceremony
+and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS name, the refund from the browser and the other relays
+(`MAINNET_DECENTRALIZATION.md` §8); and the first clients (`GTM_FIRST_10.md` §6).
