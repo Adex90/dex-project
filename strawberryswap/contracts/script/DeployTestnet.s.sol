@@ -217,7 +217,7 @@ contract DeployTestnet is TestnetChecks {
         c.feedMaxPrice = vm.envOr("FEED_MAX_PRICE", uint256(100_000e18));
         c.botGasWei = vm.envOr("BOT_GAS_WEI", uint256(0));
         c.fairLaunchRoot = claimListRoot(vm.envOr("FAIRLAUNCH_LIST", TESTNET_CLAIM_LIST));
-        c.release = vm.envOr("RELEASE", string("batch-v2"));
+        c.release = vm.envOr("RELEASE", string("batch-v3"));
         c.commit = vm.envOr("GIT_COMMIT", string(""));
         c.manifest = vm.envOr("MANIFEST", string.concat("deployments/", vm.toString(block.chainid), ".json"));
     }

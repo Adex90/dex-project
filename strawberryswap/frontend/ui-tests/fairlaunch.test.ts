@@ -72,9 +72,12 @@ test("allocations: refuses what FairLaunch could not pay as written", () => {
 });
 
 test("allocations: outside the testnets, none to anvil's development accounts", () => {
-  const testnet = parseAllocations(JSON.parse(readFileSync(new URL("../../contracts/fairlaunch/allocations.testnet.json", import.meta.url), "utf8")));
-  assert.equal(testnet.length, 10);
-  for (const a of testnet) assert.throws(() => refuseDevAccounts([a]), /its key is public/, a.account);
+  const testnet = JSON.parse(readFileSync(new URL("../../contracts/fairlaunch/allocations.testnet.json", import.meta.url), "utf8")) as { allocations: Entry[] };
+  const those = (anvils: boolean) => parseAllocations({ allocations: testnet.allocations.filter((a) => String(a.note).startsWith("anvil") === anvils) });
+  const [development, testers] = [those(true), those(false)];
+  assert.equal(development.length, 10);
+  for (const a of development) assert.throws(() => refuseDevAccounts([a]), /its key is public/, a.account);
+  assert.doesNotThrow(() => refuseDevAccounts(testers));
   assert.doesNotThrow(() => refuseDevAccounts(parseAllocations(alloc([A, "1"], [B, "2"]))));
 });
 
