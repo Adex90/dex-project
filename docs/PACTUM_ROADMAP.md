@@ -1,6 +1,7 @@
 # Pactum Clearing roadmap (Path B)
 
 > **Repository decision.** The next iteration, **Pactum Clearing**, lives in an **independent repository**. It is not mixed into `main` and does not sit alongside `StrawberrySwap`. `Adex90/dex-project` stays frozen at `freeze-boveda-8360044` (commit `8360044116975b96a972aa25e8ad089a0853b810`, migrations `0001`–`0037`).
+> The freeze covers the bank only: `strawberryswap/` and its two workflows (`ci.yml`, `deploy-frontend.yml`) continue in this repository.
 
 The reasoning and the three-perimeter boundary are in [`SYSTEM_SPEC.md` §1.3](SYSTEM_SPEC.md#13-theoretical-synthesis-and-three-perimeter-separation-strategic-decision).
 
