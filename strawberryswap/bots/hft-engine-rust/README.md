@@ -28,7 +28,7 @@ cargo run --release -- --rpc-url <RPC> --chain-id 421614 --executor 0x<SearcherE
 # or on the mock chain
 cargo run --release -- --ticks 300 --log-txs
 
-cargo test                    # 57 unit tests and 4 end-to-end tests with the vault binary
+cargo test                    # 60 unit tests and 4 end-to-end tests with the vault binary
 cargo test --test live_e2e -- --ignored   # the live end to end: anvil, contracts, oracle pipeline, two vaults (CI runs it)
 ```
 
@@ -37,7 +37,8 @@ cargo test --test live_e2e -- --ignored   # the live end to end: anvil, contract
 | `--rpc-url URL` | the chain's JSON-RPC: live mode. Never printed, and redacted from every error |
 | `--feed ADDRESS` | live: the ZkPriceFeed the pool must read, checked at start |
 | `--vault-socket PATH` | the operator vault's socket. Default: the vault's own default, `$XDG_RUNTIME_DIR/strawberryswap-vault/operator.sock` |
-| `--vault-timeout-ms MS` | deadline of each signature, from connecting to the checked reply. Default 80, the tick's budget: a KMS signature (10 to 20 ms in-region) and, for a new nonce, the vault's chain read. Longer slows the loop when the vault is slow |
+| `--tick-ms MS` | live: one batched read every MS, 100 (the default) to 10,000. A public node refuses ten a second (Arbitrum Sepolia's answered 2 of 50 with something else than *too many requests*, and every one at one a second). Reads, simulations and broadcasts then get four fifths of the tick, up to 2 s |
+| `--vault-timeout-ms MS` | deadline of each signature, from connecting to the checked reply. Default: the tick's budget, 80 at 100 ms: a KMS signature (10 to 20 ms in-region) and, for a new nonce, the vault's chain read. Longer slows the loop when the vault is slow |
 | `--chain-id ID` | chain id of the transactions. Default 31337 |
 | `--executor ADDRESS` | the SearcherExecutor. Default `0x5FbDB2315678afecb367f032d93F642f64180aa3` |
 | `--target-token0 TOKENS` | the executor's token0 target; the model's inventory q is the balance minus it. Default 20000 |
