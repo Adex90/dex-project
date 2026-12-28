@@ -217,7 +217,7 @@ contract DeployMainnet is ClaimList, ChainScript {
         );
         require(c.joinSplitGroth16.code.length > 0 && c.batchGroth16.code.length > 0 && c.oracleVerifier.code.length > 0, "missing verifier");
         require(c.batchSize >= 4 && c.batchSize <= 64, "invalid batchSize");
-        require(_takesInputs(c.batchGroth16, 13 + 2 * c.batchSize), "BATCH_GROTH16 is not of this batch circuit");
+        require(takesInputs(c.batchGroth16, batchInputs(c.batchSize)), "BATCH_GROTH16 is not of this batch circuit");
     }
 
     /// @dev The feed of another coin would stop the pool for no reason, or not when it should, and nobody could change it.
@@ -244,14 +244,6 @@ contract DeployMainnet is ClaimList, ChainScript {
         return node == c.fairLaunchRoot;
     }
 
-    /// @dev Whether a snarkjs verifier answers for `n` public inputs. One made for another circuit (batch v1 had 5 fewer) has
-    ///      no such function, and a pool on it could never settle a batch.
-    function _takesInputs(address verifier, uint256 n) internal view returns (bool) {
-        bytes4 selector = bytes4(keccak256(bytes(string.concat("verifyProof(uint256[2],uint256[2][2],uint256[2],uint256[", vm.toString(n), "])"))));
-        (bool ok, bytes memory answer) = verifier.staticcall(bytes.concat(selector, new bytes(32 * (8 + n))));
-        return ok && answer.length == 32;
-    }
-
     function _deployVerifiers(Config memory c, Deployed memory d) internal {
         bytes memory code = PoseidonT3Code.CODE;
         address p;
@@ -261,7 +253,7 @@ contract DeployMainnet is ClaimList, ChainScript {
         d.hasher = address(new PoseidonHasherAdapter(IPoseidonT3(p)));
         require(IPoseidonHasher(d.hasher).poseidon(bytes32(uint256(1)), bytes32(uint256(2))) == POSEIDON_1_2, "bad poseidon");
         d.jsVer = address(new JoinSplitVerifierAdapter(IGroth16Verifier9(c.joinSplitGroth16), 600_000));
-        d.bVer = address(new GenericGroth16Adapter(c.batchGroth16, 13 + 2 * c.batchSize, 1_200_000));
+        d.bVer = address(new GenericGroth16Adapter(c.batchGroth16, batchInputs(c.batchSize), 1_200_000));
     }
 
     function _deployCore(Config memory c, Deployed memory d) internal {
@@ -356,6 +348,7 @@ contract DeployMainnet is ClaimList, ChainScript {
         vm.serializeBool(r, "devKeyVerifiers", false);
         vm.serializeAddress(r, "notaries", c.notaries);
         vm.serializeUint(r, "notaryThreshold", NOTARY_THRESHOLD);
+        vm.serializeUint(r, "batchVersion", DarkPool(d.pool).BATCH_VERSION());
         vm.serializeBool(r, "quoteCheck", true);
         if (d.fairLaunch != address(0)) vm.serializeBytes32(r, "fairLaunchRoot", c.fairLaunchRoot);
         vm.writeJson(vm.serializeString(r, "contracts", cs), c.manifest);

@@ -98,6 +98,7 @@ abstract contract SecurityBase is Test {
         b.commitments = new bytes32[](1);
         b.commitments[0] = _fresh();
         b.encryptedNotes = new bytes[](1);
+        b.encryptedNotes[0] = abi.encode(_fresh());
         uint256 fee = gross * p.FEE_BPS() / 10_000;
         if (sell0) (b.in0, b.out1, b.feeOut1) = (amountIn, gross - fee, fee);
         else (b.in1, b.out0, b.feeOut0) = (amountIn, gross - fee, fee);

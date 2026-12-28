@@ -334,6 +334,18 @@ contract DeployTestnetTest is Test {
         assertEq(vm.parseJsonUint(vm.readFile(path), ".batchSize"), 4);
         assertEq(vm.parseJsonBool(vm.readFile(path), ".devKeyVerifiers"), true);
         assertEq(vm.parseJsonBool(vm.readFile(path), ".quoteCheck"), false, "nobody publishes a price of tUSD");
+        assertEq(vm.parseJsonUint(vm.readFile(path), ".batchVersion"), DarkPool(d.pool).BATCH_VERSION());
+
+        // The site is built from this file, for the batches that it names. And a verifier of another circuit would not be noticed
+        // before the first batch, which would fail like all the others after it.
+        CheckTestnet again = new CheckTestnet();
+        vm.writeJson("2", path, ".batchVersion");
+        vm.expectRevert(bytes("the pool's batch version"));
+        again.checkManifest(path);
+        vm.writeJson("3", path, ".batchVersion");
+        vm.etch(d.batchGroth16, d.joinSplitGroth16.code);
+        vm.expectRevert(bytes("the batch verifier is of another circuit: no batch would ever settle"));
+        again.checkManifest(path);
         vm.removeFile(path);
     }
 }

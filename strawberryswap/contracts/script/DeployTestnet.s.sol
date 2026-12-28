@@ -63,7 +63,7 @@ struct Deployed {
 ///         time later, from the manifest).
 abstract contract TestnetChecks is ClaimList, ChainScript {
     uint256 internal constant ARBITRUM_SEPOLIA = 421_614;
-    /// @dev The dev batch verifier is batch_swap with N = 4: 13 + 2·4 public inputs.
+    /// @dev The dev batch verifier is batch_swap with N = 4.
     uint256 internal constant BATCH_SIZE = 4;
     /// @dev What the Treasury may pay relayers back for gas, in tUSD. A batch costs a few cents on Arbitrum Sepolia.
     uint256 internal constant GAS_PER_BATCH = 2e18;
@@ -87,6 +87,10 @@ abstract contract TestnetChecks is ClaimList, ChainScript {
         require(address(pool.treasury()) == d.treasury, "the pool pays the treasury");
         require(pool.batchSize() == BATCH_SIZE, "the pool's batch size is the dev batch verifier's");
         require(address(pool.batchVerifier()) == d.batchVerifier, "the pool's batch verifier");
+        require(
+            GenericGroth16Adapter(d.batchVerifier).nPublic() == batchInputs(BATCH_SIZE) && takesInputs(d.batchGroth16, batchInputs(BATCH_SIZE)),
+            "the batch verifier is of another circuit: no batch would ever settle"
+        );
         require(address(pool.joinSplitVerifier()) == d.joinSplitVerifier, "the pool's join-split verifier");
         require(IPoseidonHasher(d.hasher).poseidon(bytes32(uint256(1)), bytes32(uint256(2))) == POSEIDON_1_2, "Poseidon");
 
@@ -347,7 +351,7 @@ contract DeployTestnet is TestnetChecks {
             c,
             "GenericGroth16Adapter",
             type(GenericGroth16Adapter).creationCode,
-            abi.encode(d.batchGroth16, 13 + 2 * BATCH_SIZE, BATCH_GAS)
+            abi.encode(d.batchGroth16, batchInputs(BATCH_SIZE), BATCH_GAS)
         );
         d.oracleVerifier = at(c, "OracleGroth16Verifier", type(OracleGroth16Verifier).creationCode, "");
     }
@@ -488,6 +492,7 @@ contract DeployTestnet is TestnetChecks {
         vm.serializeBytes32(r, "queryCommitment", d.queryCommitment);
         vm.serializeString(r, "initialPrice", vm.toString(d.price));
         vm.serializeUint(r, "batchSize", BATCH_SIZE);
+        vm.serializeUint(r, "batchVersion", DarkPool(d.pool).BATCH_VERSION());
         vm.serializeBool(r, "devKeyVerifiers", true);
         vm.serializeBool(r, "quoteCheck", false);
         vm.serializeBytes32(r, "fairLaunchRoot", d.fairLaunchRoot);
@@ -537,6 +542,7 @@ contract CheckTestnet is TestnetChecks {
         d.berrycoin = vm.parseJsonAddress(json, ".contracts.berrycoin");
         d.fairLaunch = vm.parseJsonAddress(json, ".contracts.fairLaunch");
         d.optionsMarket = vm.parseJsonAddress(json, ".contracts.optionsMarket");
+        require(DarkPool(d.pool).BATCH_VERSION() == vm.parseJsonUint(json, ".batchVersion"), "the pool's batch version");
         check(d);
         console2.log("CHECKED", d.pool);
     }

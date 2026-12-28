@@ -42,6 +42,8 @@ import {IFlashRebalancer} from "../interfaces/IFlashRebalancer.sol";
 ///   opaque nullifiers/commitments. Intent nullifiers are keyed by a secret of the intent [audit H-7], so a
 ///   spent intent cannot be linked to the transaction that created it.
 ///   A batch has no swap or at least MIN_SWAPS, checked in the proof [audit M-6].
+///   What each owner was paid is in the proof too, masked so that only they can read it: nobody can spend a note without
+///   its exact amount, so whoever sends a batch must not be able to keep it to themselves.
 ///   LIMITATIONS: small batches still leak by arithmetic to whoever knows the other orders, and the Automator can
 ///   add its own; the transaction that CREATES an intent note is public, so it must be relayed, not sent from
 ///   the user's own address; whoever holds an intent's opening can order batches around it, within its minOut and
@@ -83,6 +85,9 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     uint256 public constant TREASURY_FEE_SHARE_BPS = 2_000;
     /// @notice A batch settles no swap or at least this many [audit M-6]. Public input of the batch proof.
     uint256 public constant MIN_SWAPS = 2;
+    /// @notice What a batch has to prove and publish here; relays and wallets ask before they make anything for a pool.
+    ///         2: MIN_SWAPS, FEE_BPS and the oracle's bound. 3: what each owner was paid. Earlier pools do not have this.
+    uint256 public constant BATCH_VERSION = 3;
     /// @notice How far the price in a batch proof may be from the oracle's when it settles. A user's worst price against
     ///         the oracle is their own bound plus this [audit P-9].
     uint256 public constant ORACLE_MARGIN_BPS = 10;
@@ -96,7 +101,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     uint256 public constant MAX_PRICE = 1e24;
     uint256 public constant MAX_ORACLE_AGE = 60; // seconds
     uint256 public constant MINIMUM_LIQUIDITY = 1_000;
-    /// @notice Hard ceiling on the circuit's slot count (public inputs = 13 + 2·batchSize).
+    /// @notice Hard ceiling on the circuit's slot count (public inputs = 13 + 3·batchSize).
     uint256 public constant MAX_BATCH_SIZE = 64;
     /// @notice A batch proof carries a coarse prover-supplied clock `tNow` (deadline checks happen in-circuit).
     ///         It must satisfy  tNow <= block.timestamp <= tNow + BATCH_CLOCK_WINDOW.
@@ -139,7 +144,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         uint64 tNow; // prover's clock, see BATCH_CLOCK_WINDOW
         bytes32[] nullifiers; // spent intent notes, active slots first, <= batchSize
         bytes32[] commitments; // new output notes (one per intent), same length as nullifiers
-        bytes[] encryptedNotes; // one ciphertext per commitment (stealth-addressed)
+        bytes[] encryptedNotes; // each note's amount, 32 bytes: plus Poseidon(destBlinding, commitment), as the proof says
         uint256 in0;
         uint256 in1;
         uint256 out0;
@@ -495,12 +500,12 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
     // ================================================================== private batch settlement
     /// @notice Settles an off-chain batch of shielded swap intents with ONE proof (`circuits/batch_swap`).
-    /// @dev    Public inputs, in the order the circuit declares them (13 + 2·batchSize):
+    /// @dev    Public inputs, in the order the circuit declares them (13 + 3·batchSize):
     ///           [root, tNow, X, Y, in0, in1, out0, out1, P, FEE_BPS, feeOut0, feeOut1, MIN_SWAPS,
-    ///            nullifier[0..N), commitment[0..N)]
+    ///            nullifier[0..N), commitment[0..N), encryptedNote[0..N)]
     ///         with (X, Y) = the effective reserves the proof was generated against, accepted if they are the current
-    ///         state or stopped being current at most STATE_WINDOW_BLOCKS ago [audit H-5], and nullifier/commitment
-    ///         arrays zero-padded to N. NO hashing of the arrays: putting them straight into the public inputs costs ~7k
+    ///         state or stopped being current at most STATE_WINDOW_BLOCKS ago [audit H-5], and the three arrays
+    ///         zero-padded to N. NO hashing of the arrays: putting them straight into the public inputs costs ~7k
     ///         verifier gas each instead of ~100k SNARK constraints each.
     ///         The proof establishes (see the circuit header): every intent note exists under `root`; each user is paid
     ///         ⌊value·price⌋ at the ONE uniform curve price implied by (X, Y, gross flows), less their share of the fee
@@ -508,9 +513,9 @@ contract DarkPool is NoteTree, ReentrancyGuard {
     ///         committed to (or refunded after their deadline). There is no swap or at least MIN_SWAPS, and the NET flow
     ///         equals gross-in minus gross-out. This contract independently enforces, against the CURRENT state, the
     ///         pool's economics (I1: K' >= K; I5: no value leaves the pool at the oracle price), that P is the oracle's
-    ///         within ORACLE_MARGIN_BPS, and full backing (I2). An aggregator cannot redirect or keep funds; one that
-    ///         knows intent openings can still choose WHEN and in which order to settle them, within each user's bounds
-    ///         [audit H-4].
+    ///         within ORACLE_MARGIN_BPS, and full backing (I2). An aggregator cannot redirect or keep funds, nor keep from
+    ///         their owner what they were paid, which the event carries; one that knows intent openings can still choose
+    ///         WHEN and in which order to settle them, within each user's bounds [audit H-4].
     function settleBatch(Batch calldata b) external nonReentrant {
         uint256 gasStart = gasleft();
         _validateBatch(b);
@@ -583,7 +588,7 @@ contract DarkPool is NoteTree, ReentrancyGuard {
 
     function _batchInputs(Batch calldata b) private view returns (uint256[] memory pub) {
         uint256 size = batchSize;
-        pub = new uint256[](13 + 2 * size);
+        pub = new uint256[](13 + 3 * size);
         pub[0] = uint256(b.root);
         pub[1] = b.tNow;
         pub[2] = b.X;
@@ -599,8 +604,10 @@ contract DarkPool is NoteTree, ReentrancyGuard {
         pub[12] = MIN_SWAPS;
         uint256 n = b.nullifiers.length;
         for (uint256 i; i < n; ++i) {
+            if (b.encryptedNotes[i].length != 32) revert BadBatch();
             pub[13 + i] = uint256(b.nullifiers[i]);
             pub[13 + size + i] = uint256(b.commitments[i]);
+            pub[13 + 2 * size + i] = uint256(bytes32(b.encryptedNotes[i]));
         } // remaining entries stay 0 = padding slots
     }
 

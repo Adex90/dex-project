@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {console2} from "forge-std/Script.sol";
+import {ChainScript} from "./ChainScript.sol";
 import {ClaimList} from "./ClaimList.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
 import {OptionsMarket} from "../src/derivatives/OptionsMarket.sol";
@@ -27,7 +28,7 @@ import {Berrycoin} from "../src/tokens/Berrycoin.sol";
 ///         The Poseidon contract's bytecode cannot be deployed with `new`, so e2e/run.mjs deploys it first and passes
 ///         its address in $POSEIDON.
 /// Usage: POSEIDON=0x… USER=0x… forge script script/DeployLocal.s.sol --rpc-url … --private-key … --broadcast
-contract DeployLocal is ClaimList {
+contract DeployLocal is ClaimList, ChainScript {
     function run() external {
         require(block.chainid == 31_337, "anvil only");
         address poseidon = vm.envAddress("POSEIDON");
@@ -42,7 +43,7 @@ contract DeployLocal is ClaimList {
         (MockERC20 t0, MockERC20 t1) = inOrder ? (a, b) : (b, a);
 
         IZKVerifier joinSplit = new JoinSplitVerifierAdapter(IGroth16Verifier9(address(new JoinSplitGroth16Verifier())), 600_000);
-        IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), 21, 900_000); // 13 + 2*4 public inputs
+        IZKVerifier batch = new GenericGroth16Adapter(address(new BatchSwapGroth16Verifier()), batchInputs(4), 900_000);
         IPoseidonHasher hasher = new PoseidonHasherAdapter(IPoseidonT3(poseidon));
 
         Berrycoin berry = new Berrycoin(claimListRoot(TESTNET_CLAIM_LIST));

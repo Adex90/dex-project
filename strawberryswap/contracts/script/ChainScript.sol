@@ -4,8 +4,8 @@ pragma solidity ^0.8.24;
 import {Script} from "forge-std/Script.sol";
 
 /// @title ChainScript
-/// @notice What the deployment scripts share: addresses that depend only on what is deployed, and the chain's own block
-///         number.
+/// @notice What the deployment scripts share: addresses that depend only on what is deployed, what the batch circuit's
+///         verifier takes, and the chain's own block number.
 abstract contract ChainScript is Script {
     /// @dev The deterministic deployment proxy (github.com/Arachnid/deterministic-deployment-proxy), at this address on
     ///      Arbitrum Sepolia, on anvil and on most chains.
@@ -25,6 +25,19 @@ abstract contract ChainScript is Script {
 
     function create2Address(bytes32 salt, bytes memory initCode) internal pure returns (address) {
         return vm.computeCreate2Address(salt, keccak256(initCode), CREATE2_PROXY);
+    }
+
+    /// @notice The public inputs of the batch circuit with room for `slots` orders: what DarkPool gives its verifier.
+    function batchInputs(uint256 slots) internal pure returns (uint256) {
+        return 13 + 3 * slots;
+    }
+
+    /// @notice Whether a snarkjs verifier answers for `n` public inputs. One of another circuit, or of an earlier version of it,
+    ///         has no such function, and a pool on it could never settle a batch.
+    function takesInputs(address verifier, uint256 n) internal view returns (bool) {
+        bytes4 selector = bytes4(keccak256(bytes(string.concat("verifyProof(uint256[2],uint256[2][2],uint256[2],uint256[", vm.toString(n), "])"))));
+        (bool ok, bytes memory answer) = verifier.staticcall(bytes.concat(selector, new bytes(32 * (8 + n))));
+        return ok && answer.length == 32;
     }
 
     /// @notice The chain's own height, which is what eth_getLogs takes and what a manifest's deployBlock must be. On

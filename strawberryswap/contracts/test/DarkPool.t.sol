@@ -409,11 +409,13 @@ contract DarkPoolTest is DarkPoolBase {
         b.encryptedNotes = new bytes[](2);
         (b.nullifiers[0], b.nullifiers[1]) = (bytes32(uint256(11)), bytes32(uint256(12)));
         (b.commitments[0], b.commitments[1]) = (bytes32(uint256(21)), bytes32(uint256(22)));
-        uint256[] memory e = new uint256[](21); // 13 + 2*4
+        (b.encryptedNotes[0], b.encryptedNotes[1]) = (abi.encode(uint256(31)), abi.encode(uint256(32)));
+        uint256[] memory e = new uint256[](25); // 13 + 3*4
         e[0] = uint256(b.root); e[1] = b.tNow; e[2] = 1e24 + V0; e[3] = 2e24 + V1;
         e[4] = 1e20; e[5] = 0; e[6] = 0; e[7] = 7;
         e[8] = b.P; e[9] = 5; e[10] = 0; e[11] = 9; e[12] = 2;
         e[13] = 11; e[14] = 12; /* e[15], e[16] = 0 padding */ e[17] = 21; e[18] = 22; /* e[19], e[20] = 0 */
+        e[21] = 31; e[22] = 32; /* e[23], e[24] = 0 */
         ev.expect(e);
         p.settleBatch(b); // reverts InvalidProof if ANY public input differs from the circuit's order
 
@@ -461,6 +463,14 @@ contract DarkPoolTest is DarkPoolBase {
         b.encryptedNotes = new bytes[](n);
         vm.expectRevert(DarkPool.BadBatch.selector);
         pool.settleBatch(b);
+        uint256[4] memory lengths = [uint256(0), 31, 33, 61]; // an amount takes 32 bytes, and nothing else is one
+        for (uint256 i; i < lengths.length; ++i) {
+            b = _batch(1e20, 0, 0, 1);
+            b.encryptedNotes[0] = new bytes(lengths[i]);
+            vm.expectRevert(DarkPool.BadBatch.selector);
+            pool.settleBatch(b);
+        }
+        pool.settleBatch(_batch(1e20, 0, 0, 1));
     }
 
     function test_donationCannotBrickPool() public {

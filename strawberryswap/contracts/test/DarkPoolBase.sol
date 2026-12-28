@@ -113,7 +113,7 @@ abstract contract DarkPoolBase is Test {
         b.commitments = new bytes32[](1);
         b.commitments[0] = _fresh();
         b.encryptedNotes = new bytes[](1);
-        b.encryptedNotes[0] = "";
+        b.encryptedNotes[0] = abi.encode(_fresh());
         (b.in0, b.in1, b.out0, b.out1) = (in0, in1, out0, out1);
         (b.X, b.Y) = pool.effectiveReserves(); // [audit H-5]
         // [audit C-1] The oracle agrees with the pool: it reports the spot y/x as a 1e18-scaled integer, rounded in
