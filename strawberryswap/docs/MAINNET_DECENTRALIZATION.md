@@ -97,9 +97,8 @@ publish at least two ways in, say which one trusts whom, and never use a DNS nam
 
 * The wallet knows **one** relay. Its address and key are in the build (`NEXT_PUBLIC_AUTOMATOR_URL`, `…_PUBKEY`), and
   requests are sealed to that key (*exists*).
-* A relay cannot steal, change an order or invent one: the proof decides. It can read the orders sent to it, delay them, and
-  choose which to put together. **And today it can lock what a swap paid**, by not telling its owner the exact amount
-  (`docs/BATCH_SETTLEMENT.md` §6). That has to be closed before relays that nobody knows are invited.
+* A relay cannot steal, change an order, invent one, or keep from an owner what they were paid: the proof decides. It can read
+  the orders sent to it, delay them, and choose which to put together.
 * **Nobody has to be authorised.** `settleBatch` takes a batch from anyone. An operator needs the code, a key with some ETH
   for gas, and the committed proving key.
 * `POST /v1/relay` sends a proven withdrawal or transfer from the relay's account (*exists*). **It is not usable yet:** the
@@ -177,7 +176,7 @@ change to the contracts or the circuits.
 
 * **When:** from the order's deadline on. Until then the order is a promise that nobody can take back, its owner included. A
   relay gives expired orders back with its next batch, so this is for when none does, or for who would rather not wait.
-* **What it costs:** the gas, 1.85 million for two orders, because the Treasury pays for batches with swaps only. And 26 MB the
+* **What it costs:** the gas, 1.87 million for two orders, because the Treasury pays for batches with swaps only. And 26 MB the
   first time: the batch circuit's key and program, the same that every relay uses, checked against the hashes in the bundle.
 * **What it shows:** that this account took back so many orders. Not which ones, of what asset, or how much.
 * **What it needs:** the site, from wherever it came, some node of the chain, and a little ETH in the account.
@@ -211,7 +210,7 @@ Lines of code without comments or blank lines, measured on this commit.
 
 | | Lines |
 |---|---:|
-| `DarkPool.sol` | 516 |
+| `DarkPool.sol` | 519 |
 | `NoteTree.sol` (notes, nullifiers, tree) | 132 |
 | `Treasury.sol` | 95 |
 | `ZkDecoOracle.sol`, `ZkPriceFeed.sol` | 185 |
@@ -220,13 +219,13 @@ Lines of code without comments or blank lines, measured on this commit.
 | `PoolLauncher.sol` (the pool and its first deposit; used once) | 37 |
 | `Groth16Adapters.sol`, `GenericGroth16Adapter.sol` | 77 |
 | `Math`, `SafeTransfer`, `ReentrancyGuard`, interfaces | 131 |
-| **Solidity** | **1,400** |
-| `batch_swap.circom` (N = 4) | 301 |
+| **Solidity** | **1,403** |
+| `batch_swap.circom` (N = 4) | 300 |
 | `joinsplit.circom` | 129 |
 | `zkdeco_oracle.circom` | 150 |
 | `merkle.circom` | 22 |
 | `poi.circom`, `poi_path.circom` and what they share | 231 |
-| **Circom** | **833** |
+| **Circom** | **832** |
 
 The proof-of-innocence circuits move no funds and the pool does not depend on them. They are here because they share the
 ceremony, and because a mistake in them would let somebody pass off a bad origin as a good one.
@@ -238,7 +237,7 @@ bugs live in between.
 
 ### Next in line: it cannot take the pool's funds, but it can lose a user's
 
-The wallet's core, `frontend/src/zk` (901 lines of TypeScript): how keys come from a signature, how notes are encrypted
+The wallet's core, `frontend/src/zk` (902 lines of TypeScript): how keys come from a signature, how notes are encrypted
 and found again, and how an order is taken back without a relay. A mistake there loses notes for ever, whatever the
 contracts do. A focused review, before large amounts.
 

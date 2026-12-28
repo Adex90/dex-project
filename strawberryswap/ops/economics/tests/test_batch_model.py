@@ -78,7 +78,7 @@ class Treasury(unittest.TestCase):
         self.assertEqual([round(m.break_even_net(c)) for c in m.COSTS], [500, 1_000, 5_000, 10_000])
 
     def test_gas(self):
-        self.assertAlmostEqual(m.gas_usd(m.BATCH_GAS, 0.02, 1_515), 0.0948, places=4)
+        self.assertAlmostEqual(m.gas_usd(m.BATCH_GAS, 0.02, 1_515), 0.0960, places=4)
         for c in m.COSTS:
             self.assertAlmostEqual(m.gas_usd(m.BATCH_GAS, m.gwei_at(c, 1_515), 1_515), c)
 

@@ -27,7 +27,7 @@ The registry is a second list, on the chain, that asks nobody. That leaves two p
 
 ## 2. Three pieces
 
-Each one is of use without the next. None of them touches `DarkPool`, `batch_swap` v2, the price feed or BERRY itself.
+Each one is of use without the next. None of them touches `DarkPool`, `batch_swap`, the price feed or BERRY itself.
 
 | | What | Where |
 |---|---|---|

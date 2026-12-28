@@ -14,7 +14,7 @@ theirs. **It is enough that one of them does.** This document says how to hold i
 | Circuit | Constraints | Domain | Who verifies its proofs | What the secret would allow |
 |---|---:|---|---|---|
 | `joinsplit` | 12,596 | 2^14 | `DarkPool`, `OptionsMarket` | Withdrawing everything in custody |
-| `batch_swap_n4` (v2) | 32,614 | 2^15 | `DarkPool` | The same: notes out of nothing, and then withdrawing them |
+| `batch_swap_n4` (v3) | 32,410 | 2^15 | `DarkPool` | The same: notes out of nothing, and then withdrawing them |
 | `zkdeco_oracle` | 7,164 | 2^13 | `ZkDecoOracle` | Any price, on top of any signature the notary ever gave |
 | `poi`, `poi_path` | 7,669 · 32,229 | 2^13 · 2^15 | Nobody on the chain | Lying to whoever reads a proof. No funds |
 

@@ -125,7 +125,9 @@ both tokens in one go: a frozen one would hold the other there, a destroyed one 
 | An order whose batch did not settle goes in the next one, or is refunded if its time is over; one that settled is never sent again; and a restart changes neither | `reconcileLocked` in the relay: every block that could take the batch has been read | `bots/automator/internal/service/retry_test.go`; with a transaction that fails on the chain, `e2e/run.mjs` |
 | The other orders of a batch keep their turn when somebody else closes one of them while it is proven: another relay, or its owner | `Tick` in the relay makes the batch again at once without that one, twice at most | `TestTheOthersKeepTheirTurnWhenAnOrderInTheirBatchIsGone` |
 | An expired order comes back whole, to its owner, without a relay, a price or anybody else | the pool takes a batch with refunds only from anyone and asks for nothing more; the wallet proves it with the relay's own circuit | `frontend/zk-tests/refund.test.ts`, `proving.test.ts` (real proofs), `ui-tests/refund.test.tsx`; with the relay killed and no price, `e2e/run.mjs` |
-| No relay can keep a refund from its owner's wallet, or make an open order look closed for less than its minimum | the wallet knows a refund by its commitment; the circuit never pays a swap less than `minOut` | `frontend/zk-tests/refund.test.ts` |
+| Every owner can read what they were paid from the chain, whatever the relay does, and nobody else can | the amount is a public input of the proof, masked with Poseidon(destBlinding, commitment) (`docs/BATCH_V3.md`) | `test_everyOwnerReadsTheirPayoutFromTheChain`, `test_aggregatorCannotHideWhatAnOwnerWasPaid` (real proofs); `circuits/test/batch.test.mjs`, mutations M35–M41; `frontend/zk-tests/golden.test.ts` |
+| No relay can make an open order look closed for less than its minimum | the circuit never pays a swap less than `minOut`, so the wallet takes nothing less for its result | `frontend/zk-tests/refund.test.ts` |
+| A pool, its verifier, its relay and its site are of the same batch version | `BATCH_VERSION`; the deployment scripts share one definition of the circuit's public inputs and check the verifier against it; the manifest says the version | `test_theBatchVerifierMustBeOfThisCircuit`, `test_the_manifest_is_checked_back`, `TestAPoolSaysWhichBatchesItSettles`, `env-from-manifest.test.mjs` |
 | Relayers are paid at most what they spent, within the limits, and a failing Treasury voids nothing | `Treasury.reimburseRelayer`, `try/catch` | `Treasury.t.sol`, `test_aBrokenTreasuryNeverVoidsABatch`; with receipts, `e2e/run.mjs` |
 | Rebalance must move toward the oracle, counting the LPs' part, which is token1 and lifts the price a little (4.6 bps after a 5 % gap) | I3a | `test_flashRebalance_movingAwayFromOracleReverts`, `test_theFinalReservesHaveToBeCloserToTheOracle` |
 | Pool fully backed (balance ≥ reserve + custody) | `_requireWhole`, for each token that enters or trades; in a rebalance, the reserves are the balances and the LPs' part is checked on arrival | `invariant_poolIsFullyBacked`, `test_theLpsPartHasToArrive`, `test_whatEntersOrTradesNeedsItsOwnTokensWhole` |
@@ -206,6 +208,13 @@ known only by its seal, any note taken for an order's result · the button too s
 relay, all caught: the others never again, once, or three times · only the first order looked at · refunds that no longer go
 alone.
 
+What each owner was paid (batch v3), 50 changes outside the circuit, all caught, one of them only once the tests had been
+completed: the mask without the output or without the secret, the amount in the clear, before the fee, of another order, or
+outside the field · any number taken for an amount, or for one coin only · the leaf not checked · older pools forgotten · notes
+of any length, left out of the proof, in another place, or not what the event says · the relay sending something else, or
+nothing · orders for another version, or for any pool or relay · a site built for them · two public numbers for each order
+instead of three, and a deployment that does not look.
+
 The LPs' contract, 32 changes to `LiquidityRewards`, 31 caught: a small deposit that takes everything · the same for each
 share beyond the target · after the end, or for half a year · rounded up · not worked out before a deposit or a withdrawal ·
 claims that repeat, stay owed or go to whoever asks · burning what is owed, or too early · shares or their sum not kept · no
@@ -221,11 +230,12 @@ fee equal gross-in − gross-out; and `K' >= K`. Proof of the last claim and the
 §2, §4. The contract still > re-checks `K' >= K` and full backing independently, so these hold even if the circuit were
 unsound.
 
-Circuit mutation testing (`circuits/scripts/mutate-batch.sh`, 31 mutations) keeps finding gaps in the tests rather than in
+Circuit mutation testing (`circuits/scripts/mutate-batch.sh`, 41 mutations) keeps finding gaps in the tests rather than in
 the circuit. In v1 it left two survivors, the two remainder bounds, because no test tried an attacker who shifts the
 remainder to keep every equation consistent. In v2 it first left seven: attacks tried on one asset only, or that broke an
-equation a real attacker would have fixed up too. Those attacks are now in `circuits/test/batch.test.mjs`, on both assets,
-and all 31 mutations are killed.
+equation a real attacker would have fixed up too. In v3 it left one, which was in v2 as well: a remainder of the fee below
+zero, which pays no fee, and which only its own range stops when the orders are of a thousandth of a token. Those attacks are
+now in `circuits/test/batch.test.mjs`, on both assets, and all 41 mutations are killed.
 
 ## Findings made while testing (kept, not hidden)
 
@@ -244,7 +254,7 @@ and all 31 mutations are killed.
    `wasm`/`zkey` paths no longer resolved. Found by the end-to-end fixture run, not by a unit test — hence the E2E.
 6. **IPv6 scrubbing gap (fixed).** A regex cannot recognise compressed IPv6 (`2001:db8::1`); the log scrubber now
    validates candidate tokens with `net.ParseIP`, without redacting times (`12:30:45`) or MAC addresses.
-7. **Settlement gas is dominated by Merkle insertions, not the proof** (≈2.6M of 3.13M at N=4; verification 331k).
+7. **Settlement gas is dominated by Merkle insertions, not the proof** (≈2.6M of 3.17M at N=4; verification 358k).
 8. **Phase-8 adversarial audit** (`docs/AUDIT_PHASE8.md`): every confirmed exploit is now a regression test
    (`test/security/`, `SovereignBank.t.sol`, `OptionsMarket.t.sol`, circuit suites) that passes only while the attack
    stays blocked.
@@ -273,5 +283,7 @@ and all 31 mutations are killed.
 14. **The wallet found a refund only through what the relay had sealed with it (fixed).** Nothing proves that part of a
     batch. A relay that sealed anything else, by mistake or on purpose, gave the money back without its owner ever seeing
     it; and one that sent a note of 1 wei, sealed as the order's result, made an open order look closed. The wallet now
-    works a refund's commitment out by itself, and takes nothing under the order's minimum for its result. **Still open:**
-    what a swap paid depends on what was sealed, and a relay can lock it that way (`docs/BATCH_SETTLEMENT.md` §6).
+    works a refund's commitment out by itself, and takes nothing under the order's minimum for its result.
+15. **A relay could lock what a swap paid (fixed: batch v3).** The same message was the only place where an owner could learn the
+    exact amount, and nobody can spend a note without it. The amount is now in the proof, masked for its owner, and nothing is
+    sealed any more (`docs/BATCH_V3.md`).

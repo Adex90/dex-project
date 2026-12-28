@@ -236,9 +236,6 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
    `docs/DECISIONS.md`. The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
    (operator sandwich residual, oracle-relative slippage, anonymity floor on-chain, deadline window, intent relaying,
    searcher RPC architecture, among others).
-4. **A relay can lock what a swap paid.** Its owner learns the exact amount only from what the relay seals with it, which no
-   proof covers, and cannot spend the note without it. Refunds are safe. It takes a new version of the batch circuit, before
-   the audit (`docs/BATCH_SETTLEMENT.md` §6).
 
 ## Frontend — the app shell
 

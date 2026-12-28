@@ -4,6 +4,9 @@ Design of PR D. It closes audit findings **M-6** (the anonymity floor was only a
 intent had no oracle-relative price bound), charges the first protocol fee, and settles the `TODO` that
 `DarkPool.settleBatch` had: the relayer's gas. The wallet's side of the bound also closes **M-4**.
 
+**One thing has changed since: `docs/BATCH_V3.md`.** What each order was paid is now in the proof, masked for its
+owner, instead of in a message from the relay. The rest of this document stands.
+
 It needs new proving keys, a new pool and a new Automator. **A v1 pool cannot settle v2 orders, nor the other way round**
 (§7).
 

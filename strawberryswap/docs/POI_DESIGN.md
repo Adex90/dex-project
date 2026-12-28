@@ -29,16 +29,16 @@ two with room for the constraints, the public inputs and one more row.
 | Circuit | Constraints | Public inputs | Domain | Rows left |
 |---|---:|---:|---|---:|
 | `joinsplit` | 12,596 | 9 | 2^14 = 16,384 | 3,778 |
-| `batch_swap`, N = 2 | 17,352 | 17 | 2^15 = 32,768 | 15,398 |
-| **`batch_swap`, N = 4** (the one in use) | 32,614 | 21 | 2^15 = 32,768 | **132** |
-| `batch_swap`, N = 8 | 63,138 | 29 | 2^16 = 65,536 | 2,368 |
-| `batch_swap`, N = 16 | 124,186 | 45 | 2^17 = 131,072 | 6,840 |
+| `batch_swap`, N = 2 | 17,250 | 19 | 2^15 = 32,768 | 15,498 |
+| **`batch_swap`, N = 4** (the one in use) | 32,410 | 25 | 2^15 = 32,768 | **332** |
+| `batch_swap`, N = 8 | 62,730 | 37 | 2^16 = 65,536 | 2,768 |
+| `batch_swap`, N = 16 | 123,370 | 61 | 2^17 = 131,072 | 7,640 |
 | `zkdeco_oracle` | 7,164 | 5 | 2^13 = 8,192 | 1,022 |
 | `poi` (prototype) | 7,669 | 4 | 2^13 = 8,192 | 518 |
 | `poi_path` (prototype, 4 steps) | 32,229 | 5 | 2^15 = 32,768 | 533 |
 
-**The batch circuit is full.** Adding one field to every note takes N = 4 to 32,806 constraints, and snarkjs refuses the
-2^15 setup.
+**The batch circuit is nearly full.** Before batch v3 (`BATCH_V3.md`) it had 132 rows left, and one more field in every note did
+not fit in 2^15. Now it would, and take it to 32,602 constraints, with 140 rows left.
 
 Proving time, measured in headless Chromium 158 with snarkjs in a Web Worker, as the wallet proves
 (`scripts/bench-browser.mjs`; cloud machine, Xeon at 2.8 GHz, artifacts already downloaded):
@@ -160,8 +160,8 @@ middle:
 | | A path through the history (prototype) | A list that grows | A label in every note |
 |---|---|---|---|
 | How | The user proves that recorded steps lead from an approved deposit to the note | Each time a note moves, its owner proves it to a publisher, who adds the new notes. RAILGUN works like this | The deposit's label is copied into each note that comes from it |
-| Cost | 32,229 constraints | One `poi` at every hop | `joinsplit` 12,692; `batch_swap` N = 4 32,806, which no longer fits 2^15 |
-| Pool | No change | No change | New pool, new keys, a batch proof about twice as slow |
+| Cost | 32,229 constraints | One `poi` at every hop | `joinsplit` 12,692; `batch_swap` N = 4 32,602, which leaves it 140 rows for anything else |
+| Pool | No change | No change | New pool, new keys |
 | Limit | 4 steps | The user must be online at every hop, and one gap breaks the chain | Notes with different labels cannot be merged |
 
 **Recommendation: the path.** An order and its settlement are two steps; ordering again from the change of an order adds

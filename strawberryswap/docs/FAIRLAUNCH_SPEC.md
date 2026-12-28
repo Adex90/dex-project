@@ -113,8 +113,8 @@ withdrawn as notes. Batches trade `token0` and `token1` only. It gives no vote, 
 1. **No governance.** BERRY never gives a vote. There is nothing to vote on: no contract has an owner or a setting.
 2. **No collateral that a price feed can liquidate**, as long as BERRY has no deep market outside this project. In a thin
    token, whoever moves the price for a minute takes the collateral.
-3. **No change to `batch_swap` v2.** It has 132 rows left of 32,768 (`POI_DESIGN.md`). A use for BERRY has to work without
-   the pool's circuits, and without the pool.
+3. **No change to `batch_swap` for BERRY.** It has 332 rows left of 32,768 (`POI_DESIGN.md`), and they are for the pool's own
+   safety, like batch v3 was. A use for BERRY has to work without the pool's circuits, and without the pool.
 
 | Option | What it would take | Judgement |
 |---|---|---|
@@ -123,7 +123,7 @@ withdrawn as notes. Batches trade `token0` and `token1` only. It gives no vote, 
 | **C. Collateral in `OptionsMarket`** | Nothing in the contract: it takes any plain ERC-20, so covered calls on BERRY can be written today. The site's form only offers the pool's pair | **Yes, for the cost of a form.** Always 100 % collateralised, with no feed and no liquidation, so rule 2 does not touch it. Somebody has to want to buy the calls |
 | **D. Collateral for loans** ("Lombard") | A lending module, which this folder does not have, liquidations, and a price feed for BERRY that is hard to manipulate | **No**, by rule 2. A new and thin token is the worst collateral there is. One bad debt would be the end of it |
 | **E. A share of fees or of the Treasury** | A staking contract and a change to the Treasury | **Not without a lawyer.** It is what most looks like a security |
-| **F. A discount on the fee** | A proof of ownership inside the batch circuit, which has 132 rows left | **No**, by rule 3 |
+| **F. A discount on the fee** | A proof of ownership inside the batch circuit, which has 332 rows left | **No**, by rule 3 |
 
 **Decided:** A at launch. If its contract were not in this audit, the launch would wait for it or go without: there is
 nobody else to give that part to. B is for the second version; D, E and F no. C waits for `OptionsMarket`, which is not in

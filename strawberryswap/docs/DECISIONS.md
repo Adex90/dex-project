@@ -8,7 +8,7 @@ change it here in the same pull request as what depends on it.
 | | **Before the audit and the ceremony** | | | |
 | 1 | Who gets what a rebalance harvests | 70 % the LPs, 10 % the Treasury, 20 % the searcher | `DarkPool.EXTRACTION_BPS`, `TREASURY_HARVEST_BPS`; the numbers in `ops/economics/README.md` | Done in the contracts |
 | 2 | Quote asset | A dollar that nobody can freeze: LUSD or an equivalent, if one passes the checklist. None does today, for lack of a market on Arbitrum, so DAI, knowing that Sky's governance can destroy it there with 48 hours' notice. Not USDC. And no price while it is more than 2 % away from a dollar, by the service and by `ZkPriceFeed` itself | `FAIRLAUNCH_SPEC.md` §4; `BAND_BPS` in `oracle/src/sources.rs`; `ZkPriceFeed.quoteOk`, `DeployMainnet.QUOTE_BAND_BPS`; `frontend/src/lib/issuerNote.ts` | The service stops and so does the contract, the pool gives back whatever is not in DAI (`INVARIANTS.md`, I-EXIT), and the site warns whoever is about to hold it. The checklist is run again 45 days before the launch and on the day, beginning with LUSD, and if a number fails there is no launch. **Needs the name** of who watches Sky's votes |
-| 3 | Orders per batch | 4 | `batch_swap`, N = 4 | Done: the ceremony and the deployment scripts take that circuit |
+| 3 | Orders per batch | 4 | `batch_swap`, N = 4 (`BATCH_V3.md`) | Done: the ceremony and the deployment scripts take that circuit |
 | 4 | Notaries that sign a price | 2 out of 3 | `ZkDecoOracle.threshold`, `DeployMainnet`, `oracle/src/notaries.rs`; `ORACLE.md` | Done in the contracts and in the services. **Needs the names** of who runs the three |
 | 5 | BERRY for liquidity providers | 30 %, through a contract of its own that pays all of it from $1M of liquidity on, if that contract is in this audit | `LiquidityRewards.sol`, `DeployMainnet.REWARDS_TARGET`; `FAIRLAUNCH_SPEC.md` §3.1 | Written, to be audited with the rest |
 | 6 | Proof-of-innocence circuits | In this audit and in this ceremony | `POI_DESIGN.md`, `MAINNET_DECENTRALIZATION.md` §7 | To freeze with the rest |
@@ -25,14 +25,17 @@ change it here in the same pull request as what depends on it.
 | 15 | Smallest crowd the wallet accepts | It refuses to hide somebody among fewer than 10 deposits, and warns under 50. Those that could have paid for the withdrawal count, not the length of the list | `POI_DESIGN.md` §7 | The same |
 | | **For later versions** | | | |
 | 16 | A pool in USDC | Only as another pool, apart from this one, and with Circle's power to freeze said before anybody holds it | `FAIRLAUNCH_SPEC.md` §4.4 | Not planned |
-| 17 | What BERRY may be used for | No governance, ever. No collateral that a price feed can liquidate, as long as it has no deep market outside. No change to `batch_swap` v2 | `FAIRLAUNCH_SPEC.md` §3 | Fixed |
+| 17 | What BERRY may be used for | No governance, ever. No collateral that a price feed can liquidate, as long as it has no deep market outside. No change to `batch_swap` for it | `FAIRLAUNCH_SPEC.md` §3 | Fixed |
 | 18 | BERRY, version 2 | A bond for relays that nobody else holds, against one person being many. It burns only for a lie that the relay's own signatures prove, never for a claim of censorship | `BERRY_V2_BOND.md` | Specified. The amounts are proposals |
 
 Two more were taken the same day: a standalone proof of innocence, which leaves the pool alone (option B), and that the
 wallet derives its empty notes from the user's key, so that deposits can be proven later (`POI_DESIGN.md` §9). Both are
 done. On 24 December came the $1M of row 5, all of row 2 and rows 9, 16, 17 and 18.
 
-**Still open**, each in its own document: whether to close, before the audit, the one way that a relay has to lock what a
-swap paid (`BATCH_SETTLEMENT.md` §6: it takes a new version of the batch circuit); who watches Sky's votes
-(`FAIRLAUNCH_SPEC.md` §4.3); the names for the ceremony and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS name and the
-other relays (`MAINNET_DECENTRALIZATION.md` §8); and the first clients (`GTM_FIRST_10.md` §6).
+On 28 December: that the wallet refunds an expired order without a relay (`MAINNET_DECENTRALIZATION.md` §4.5), and that the
+one way a relay had to lock what a swap paid is closed before the audit, with a new version of the batch circuit
+(`BATCH_V3.md`). Both are done.
+
+**Still open**, each in its own document: who watches Sky's votes (`FAIRLAUNCH_SPEC.md` §4.3); the names for the ceremony
+and its beacon (`CEREMONY_C0_RUNBOOK.md` §10); the ENS name and the other relays (`MAINNET_DECENTRALIZATION.md` §8); and the
+first clients (`GTM_FIRST_10.md` §6).

@@ -62,15 +62,14 @@ bundle**: the site's content hash (its IPFS CID) commits to the exact keys. The 
 `privKey = keccak256(signature) mod p`, where `signature` is a wallet signature over a fixed message that includes the
 chain id and pool address (`keyDerivationMessage`). Nothing is stored: reloading forgets everything, and signing again
 re-derives the key. **Notes are recovered from the chain**: every note and intent this wallet creates carries an
-AES-256-GCM ciphertext (key = SHA-256 of the private key, fixed length 189 B) in the `NoteInserted` event, and the
-Automator's outputs are sealed under the intent's `destBlinding`, which the wallet re-learns from its own intent
-ciphertext. A fresh session therefore restores balances, pending intents (so they can be resubmitted) and settled
+AES-256-GCM ciphertext (key = SHA-256 of the private key, fixed length 189 B) in the `NoteInserted` event. What a batch paid
+is there too, masked with the intent's `destBlinding`, which the wallet re-learns from its own intent ciphertext. A fresh session therefore restores balances, pending intents (so they can be resubmitted) and settled
 outputs from the chain alone (`engine.test.ts: a fresh session recovers …`).
 
-**What a relay seals is not proven**, so the wallet relies on it as little as it can. A refund's commitment follows from the
-order, so the wallet knows its refund by that, whatever was sealed with it. And a swap pays at least the order's `minOut`: a
-lesser note, which anybody who knows the order's terms could send, does not make the order look closed. What is left is in
-§8.
+**Nothing of that depends on the relay.** The amount is in the batch's proof, so nobody can publish another one
+(`docs/BATCH_V3.md`). A refund's commitment follows from the order, so the wallet knows its refund by that alone. And a swap
+pays at least the order's `minOut`: a lesser note, which anybody who knows the order's terms could send, does not make the
+order look closed. In a pool from before batch v3 the amount is what its relay sealed, and the wallet still reads that.
 
 **Safety rule: the signature must be deterministic.** ECDSA with RFC 6979 (MetaMask, most software wallets, anvil) is
 deterministic; a wallet that randomises signatures would derive a *different key every time* and strand any funds
@@ -118,22 +117,19 @@ or version is refused. **Use Tor Browser for `.onion` relays.** A normal browser
 
 ## 7. Measured (headless Chromium, local chain)
 First load: ≈11.5 MB of artifacts (then cached). Deposit proof + tx ≈ 10 s; intent proof + tx + relay hand-over ≈ 21 s; Go
-batch proof + settlement ≈ one epoch + ≈ 40 s. Two expired orders taken back without a relay ≈ 8 s, the 26 MB from
+batch proof + settlement ≈ one epoch + ≈ 40 s. Two expired orders taken back without a relay ≈ 5 to 8 s, the 26 MB from
 the same machine included. Browser, wallet, chain and Automator all ran in `e2e/run.mjs`, including the final withdrawal.
 
 ## 8. Known limits (read before trusting it)
 * **DEV proving keys** (single-party setup): a holder of that setup could forge proofs. The UI says so while the manifest
   has `devKeys: true`.
 * One key per wallet; one input note per swap (no automatic merging); the fixed-length self-ciphertext (189 B) differs
-  from the Automator's sealed output (61 B), so an observer can tell the two kinds of output apart.
+  from what a batch publishes with an output (32 B), so an observer can tell the two kinds of output apart.
 * Deposit and withdrawal edges reveal amount and caller by construction.
 * The wallet scans `NoteInserted` from the pool's deployment block on every unlock; for a busy pool this needs either a
   checkpoint or an indexer (an indexer would learn which tree the user is interested in, not which notes). Events are
   applied in CHAIN order (block, log index): when the on-chain tree rolls over, leaf indices restart at 0 and the wallet
   starts a new tree, proving older notes against their completed tree's final root.
-* **What a swap paid is only in what the relay sealed.** A relay that seals something else leaves its owner with a note that
-  they cannot spend for want of its exact amount (`docs/BATCH_SETTLEMENT.md` §6), and with an order that the wallet goes on
-  showing as open.
 * The `transferNote` that creates an intent is sent from the user's own address, which links the intent's creation to
   that address; relaying it is required for unlinkability (the batch itself no longer links a slot to its intent: the
   intent nullifier is keyed by the secret `destBlinding`).

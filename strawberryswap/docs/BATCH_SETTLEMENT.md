@@ -10,7 +10,7 @@ user:   note ──JoinSplit(own key)──► INTENT NOTE   (owner = BATCH_PUBK
 user  ► Automator (over Tor): the intent's opening          (the Automator never gets a spending key)
 Automator: pick feasible intents → uniform price → payouts → NET flow → witness → batch_swap proof
 chain:  settleBatch(proof, nullifiers[], commitments[], net flows, fee, oracle price)   → K and value checks, custody/reserve update
-user:   scan NoteInserted, open the sealed output, JoinSplit(own key) → withdrawNote
+user:   scan NoteInserted, take the mask off the amount, JoinSplit(own key) → withdrawNote
 ```
 
 ### Why an intent note
@@ -19,8 +19,8 @@ private key itself. So the user first moves funds into a note whose owner key is
 known Poseidon pre-image: **no JoinSplit can spend it** (that circuit needs `Poseidon(privKey) = pubKey`). The only
 circuit that can is `batch_swap`, which (a) pays `destPubKey` at least `minOut`, and at most `maxSlipBps` below the
 oracle's price, before `deadline`, or (b) after the deadline returns the full amount to `refundPubKey`. The terms are fixed because they are hashed into the note's
-blinding. Consequence: **the Automator learns an intent but cannot spend, redirect, delay-and-keep, or alter it.**
-(What it paid is another matter: §6.)
+blinding. Consequence: **the Automator learns an intent but cannot spend, redirect, delay-and-keep, or alter it,**
+nor keep from its owner what it was paid (`docs/BATCH_V3.md`).
 It *can* choose when to settle it and with which other intents, including its own, but only within both bounds (Phase-8
 audit H-4). `maxSlipBps` follows the market, so moving the pool first gains nothing beyond it; and the on-chain value guard
 (§4, I5) rejects any batch that moves the pool toward the oracle, so the unwind leg must go through `flashRebalance` and
@@ -60,7 +60,7 @@ alternatives: `docs/BATCH_V2.md`.
 |---|---|
 | root, `tNow`, `X`, `Y`, the oracle price | every individual trade size, direction, owner, destination, `minOut`, `maxSlipBps`, deadline |
 | **net** flow and fee per asset (`netIn/netOut`, `feeOut`) | **gross** volumes `A0, A1, O0, O1` (only their difference leaks) |
-| one opaque nullifier + one opaque output commitment per intent | the clearing price is *derivable* from `(X, Y, net)`, nothing more |
+| one opaque nullifier + one opaque output commitment + one masked amount per intent | the clearing price is *derivable* from `(X, Y, net)`, nothing more |
 | the *number* of intents in the batch | which intents / who |
 
 **Leaks that remain by arithmetic:** the net imbalance. A batch has no swap or at least two (`DarkPool.MIN_SWAPS`, proved in
@@ -82,7 +82,7 @@ own, can still subtract them. Deposits and withdrawals (`depositNote`/`withdrawN
 | " / arbitrageur | arbitrage the pool through batches without paying the Treasury | I5: `(in0 − out0)·P + (in1 − out1) ≥ 0` at the fresh oracle price, the Treasury's share counted as paid out; refund-only batches are exempt — `test_C1_*` |
 | " | settle while the oracle is stale | value-moving batches need a fresh oracle (`StaleOracle`); refunds never do |
 | " | keep orders by not refunding them | anyone may send the batch: once an order has expired, its owner's browser does (`docs/CLIENT_SIDE_PROVING.md` §5) — `e2e/run.mjs`, with no relay |
-| " | seal something else with an output, which no proof covers, so that its owner does not find it | a refund is known by its commitment — `frontend/zk-tests/refund.test.ts`. **A swap's payout is not covered** (§6) |
+| " | keep an owner from knowing what they were paid, without which nobody can spend the note | the amount is in the proof, masked for them (`docs/BATCH_V3.md`) — `test_aggregatorCannotHideWhatAnOwnerWasPaid`, circuit tests, mutations M35–M41 |
 | chain observer | link a batch slot to the wallet that created the intent | secret nullifier key — `circuits/test/batch.test.mjs` (H-7) |
 | " | replay | nullifier set — `test_batchCannotBeReplayed` |
 | " | execute after a deadline / refund early | in-circuit clock + contract window — circuit tests, `test_clockWindow` |
@@ -90,13 +90,13 @@ own, can still subtract them. Deposits and withdrawals (`depositNote`/`withdrawN
 | anyone | spend an intent note with JoinSplit | needs a pre-image of `BATCH_PUBKEY` (infeasible) |
 
 ## 5. Costs (measured)
-Circuit constraints: N=2 **17,352** · N=4 **32,614** · N=8 **63,138** · N=16 **124,186** (≈7.6k per slot, of which
+Circuit constraints: N=2 **17,250** · N=4 **32,410** · N=8 **62,730** · N=16 **123,370** (≈7.6k per slot, of which
 ≈5k is the 20-level Poseidon Merkle path). Design choices that kept it down: closed-form price (computed once, shared by
 all slots), one muxed division gadget per slot, no hashing of the public arrays (they are public inputs instead:
-≈2N extra verifier inputs ≈ 7k gas each, versus ≈300k constraints for SHA-256 over `abi.encode(arrays)`).
+≈3N extra verifier inputs ≈ 7k gas each, versus ≈300k constraints for SHA-256 over `abi.encode(arrays)`).
 
-Gas, N=4 real batch: SNARK verification **331k** · `settleBatch` total **3.13M** (2.96M without the fee, the oracle price
-and the relayer's payment). **The proof is not the bottleneck:** ≈2.6M is four on-chain Poseidon Merkle insertions (≈650k each;
+Gas, N=4 real batch: SNARK verification **358k** · `settleBatch` total **3.17M** (2.96M before v2's fee, oracle price and
+payment to the relayer, and v3's amounts). **The proof is not the bottleneck:** ≈2.6M is four on-chain Poseidon Merkle insertions (≈650k each;
 `NoteTree` hashes 20 levels per leaf with the circomlib contract). Obvious next optimisation (not done): insert the batch's commitments as one aligned subtree
 (compute the subtree root in the circuit, one insertion of `log2(N)`-shorter path), cutting this by roughly `N×`.
 
@@ -108,14 +108,6 @@ and the relayer's payment). **The proof is not the bottleneck:** ≈2.6M is four
   implemented. An order that finds no other before its deadline is refunded.
 * Deadlines stretch by `BATCH_CLOCK_WINDOW` (300 s) and the prover's choice of `tNow` decides swap vs refund near the
   deadline (audit M-5).
-* **An aggregator can hide what a swap paid.** The owner learns it only from what the aggregator sealed with the output,
-  which no proof covers, and needs it to the wei to spend the note. The price is public, but not the order's share of the
-  fee: that depends on what the others on its side were paid. (With nobody else on that side the share is the whole fee,
-  which is public.) So a dishonest aggregator that was sent an order cannot take its payout, but it can lock it, and ask for
-  something in return for the number. Refunds are safe: their amount is the order's. To be closed before the audit, because
-  the contracts cannot change after it: the proof has to publish each payout masked with something that only its owner can
-  work out. The hash that makes the nullifier can give that mask for nothing: a trial took 4 constraints and 4 public inputs
-  more (32,618 of the 32,768 that fit), and new keys.
 * The transaction that creates an intent note is public; the wallet sends it from the user's own address. Relaying it
   is required for unlinkability of the deposit edge.
 * An adverse state change while a proof is generated (a large withdrawal, a rebalance against the batch) still fails

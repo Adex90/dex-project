@@ -17,8 +17,8 @@ in `.github/workflows/ci.yml`, outside this folder.
 **Verify live before mainnet.** Three inputs are market numbers of 23 December 2026: ETH at $1,515, its volatility at 62 % a
 year (77 % over the last 30 days), and Arbitrum One's floor of 0.02 gwei. That floor went from 0.01 to 0.02 in January 2026,
 and since August it can be set anywhere from 0.01 to 0.10
-([Arbitrum](https://docs.arbitrum.io/run-arbitrum-node/arbos-releases/arbos61)). At those numbers a full batch (3.13 M gas)
-costs $0.095 and an order $0.049, before the L1 data fee.
+([Arbitrum](https://docs.arbitrum.io/run-arbitrum-node/arbos-releases/arbos61)). At those numbers a full batch (3.17 M gas)
+costs $0.096 and an order $0.049, before the L1 data fee.
 
 ## What it shows
 
@@ -27,10 +27,10 @@ of 5 bps). Orders matched inside the batch pay nothing, so they do not count.
 
 | Cost of a batch | Gas price it means | Net flow to break even | Gross, half of it matched | Gross, 70 % matched |
 |---|---:|---:|---:|---:|
-| $0.05 | 0.011 gwei | $500 | $1,000 | $1,667 |
+| $0.05 | 0.010 gwei | $500 | $1,000 | $1,667 |
 | $0.10 | 0.021 gwei | $1,000 | $2,000 | $3,333 |
-| $0.50 | 0.105 gwei | $5,000 | $10,000 | $16,667 |
-| $1.00 | 0.211 gwei | $10,000 | $20,000 | $33,333 |
+| $0.50 | 0.104 gwei | $5,000 | $10,000 | $16,667 |
+| $1.00 | 0.208 gwei | $10,000 | $20,000 | $33,333 |
 
 **2. The rebalance after the batch halves that.** A net flow moves the pool's price, a searcher moves it back through
 `flashRebalance`, and the Treasury takes 10 % of what that is worth. On a depth of $1M, a $0.10 batch then breaks even at
@@ -51,7 +51,7 @@ chose 70 % for the LPs, 10 % for the Treasury and 20 % for the searcher.
 | 80 % | 1.9 % | 13 % |
 
 The Treasury's 10 % is worth up to $26 a day on $1M. A batch every 15 minutes costs $9 a day, so it pays for them from a
-TVL of $346,000 on, and the fees come on top. With 80 % for the LPs it would live on the fees alone. The split is a constant
+TVL of $350,000 on, and the fees come on top. With 80 % for the LPs it would live on the fees alone. The split is a constant
 of the pool: after the deployment it cannot change.
 
 **4. An APY needs turnover, not size.** Fees alone pay the LPs 1 % a year with 6.8 % of the TVL a day in net flow, 5 % with

@@ -32,7 +32,7 @@ TREASURY_HARVEST_BPS = 1_000  # the Treasury's part of the harvest, out of that;
 BATCH_SIZE = 4
 
 # ------------------------------------------------------------------------------------------- measured on this code
-BATCH_GAS = 3_130_000  # settleBatch with four orders (2,033,149 with two)
+BATCH_GAS = 3_166_807  # settleBatch with four orders (2,053,713 with two)
 ORDER_GAS = 1_625_492  # one transferNote: an order, paid by whoever places it (docs/AUDIT_PHASE8.md)
 REPAID = 0.96  # of the receipt, what the Treasury pays back: 95 to 97 % (docs/BATCH_V2.md)
 
