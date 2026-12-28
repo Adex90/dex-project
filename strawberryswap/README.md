@@ -361,7 +361,7 @@ cd bots/hft-engine-rust && cargo test     # unit tests, plus end to end with the
 ## The Arbitrum Sepolia testnet: testnet Phase 5
 
 Deploying the whole stack on Arbitrum Sepolia, and soaking it. `docs/TESTNET.md` is the deployment, end to end;
-`ops/soak/RUNBOOK.md` is the 72-hour soak.
+`ops/soak/RUNBOOK.md` is the 72-hour soak. `ops/testnet` does all of it on one machine, one line per step.
 
 * **Keys** (`infra/terraform/modules/signing-keys`). One secp256k1 key in KMS per role (operator, relayer,
   automator, notary; optionally deployer), each signable by one IAM role only, digests only. Administrators cannot sign.
@@ -380,7 +380,7 @@ Deploying the whole stack on Arbitrum Sepolia, and soaking it. `docs/TESTNET.md`
   searcher), each judged from the engine's own events.
 
 ```bash
-python3 -m unittest discover -s ops/soak/tests -t ops/soak     # the soak harness, the proxy and the drills' scripts
+python3 -m unittest discover -s ops/soak/tests -t ops/soak     # the soak harness, the proxy, the drills' scripts, ops/testnet
 cd infra/terraform/modules/signing-keys && terraform init -backend=false && terraform test
 ```
 

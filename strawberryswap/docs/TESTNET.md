@@ -1,5 +1,8 @@
 # Deploying the Arbitrum Sepolia testnet
 
+> **The short way is `ops/testnet`:** one line per step, from AWS CloudShell, on one machine and without the database or the
+> bucket of `infra/terraform`. This guide is the long one: every step by hand, and what each is for.
+
 This guide goes from an empty AWS account to:
 
 * a verified testnet deployment;
@@ -100,7 +103,7 @@ Then deploy, from `contracts/`:
 export OPERATOR_ADDRESS=0x… NOTARY_ADDRESS=0x… RELAYER_ADDRESS=0x… AUTOMATOR_ADDRESS=0x…   # step 1
 export PROVIDER_ID=0x… QUERY_COMMITMENT=0x…                                                  # step 2
 export INITIAL_PRICE=$(cast to-wei 3456.78)        # tUSD per tWETH now: the price endpoint's median
-export BOT_GAS_WEI=$(cast to-wei 0.05)             # testnet gas for each bot, from the deployer
+export BOT_GAS_WEI=$(cast to-wei 0.1)              # testnet gas for each bot, from the deployer: 3 days of prices
 export GIT_COMMIT=$(git rev-parse HEAD)            # recorded in the manifest
 read -rs ARBITRUM_SEPOLIA_RPC_URL && read -rs ETHERSCAN_API_KEY   # typed without echo: never in shell history
 export ARBITRUM_SEPOLIA_RPC_URL ETHERSCAN_API_KEY                 # read from the environment, never printed

@@ -63,6 +63,8 @@ use crate::vault::{SignedTx, TxSigner, VaultClient, VaultError};
 pub(crate) const TICK: Duration = Duration::from_millis(100);
 /// Budget of a tick's reads, of a simulation and of a broadcast. A late read skips the tick.
 pub(crate) const FETCH_BUDGET: Duration = Duration::from_millis(80);
+/// The longest budget of a slower tick (--tick-ms): a node that takes longer is as good as down.
+const LONGEST_BUDGET: Duration = Duration::from_secs(2);
 /// Default deadline of a signature: the tick's budget, so that a slow or silent vault never slows the 100 ms loop. The
 /// vault is local, but its key is in AWS KMS (a Sign call takes 10 to 20 ms in-region) and, for a new nonce, it reads
 /// the chain first (its nonce rule): 20 to 60 ms in all with a node nearby. A late signature withdraws the rebalance,
@@ -374,6 +376,8 @@ impl TickReport {
 /// How the loop runs.
 #[derive(Clone, Copy, Debug)]
 struct RunOptions {
+    /// The pace of the loop: TICK, or a slower one for a node that does not serve ten reads a second.
+    tick: Duration,
     /// Stop after this many ticks (None: until shutdown).
     max_ticks: Option<u64>,
     /// Deadline of each signature.
@@ -390,6 +394,18 @@ struct RunOptions {
     json: bool,
 }
 
+impl RunOptions {
+    /// Deadline of a tick's reads, of a simulation and of a broadcast.
+    fn budget(&self) -> Duration {
+        budget_of(self.tick)
+    }
+}
+
+/// Four fifths of the tick, as FETCH_BUDGET is of TICK, up to LONGEST_BUDGET.
+fn budget_of(tick: Duration) -> Duration {
+    (tick * 4 / 5).min(LONGEST_BUDGET)
+}
+
 /// One tick: read, settle the transaction in flight, decide, simulate, sign within the deadline, check, broadcast.
 async fn tick<C: Chain, S: TxSigner>(
     state: &mut HFTState,
@@ -400,10 +416,11 @@ async fn tick<C: Chain, S: TxSigner>(
     let mut report = TickReport::new();
     let watch = state.in_flight.map(|flight| flight.hash);
     let started = Instant::now();
-    let reads = match time::timeout(FETCH_BUDGET, chain.read(watch)).await {
+    let budget = opts.budget();
+    let reads = match time::timeout(budget, chain.read(watch)).await {
         Ok(Ok(reads)) => reads,
         Ok(Err(e)) => return report.with(Outcome::Skipped(e)),
-        Err(_) => return report.with(Outcome::Skipped(EngineError::Timeout)),
+        Err(_) => return report.with(Outcome::Skipped(EngineError::Timeout(budget))),
     };
     report.read = Some(started.elapsed());
 
@@ -492,7 +509,7 @@ async fn tick<C: Chain, S: TxSigner>(
     // 5. The simulation, from the vault's address: a rebalance that would revert is never signed.
     if let Some(from) = signer.address() {
         let started = Instant::now();
-        let simulated = time::timeout(FETCH_BUDGET, chain.simulate(from, &order.tx)).await;
+        let simulated = time::timeout(budget, chain.simulate(from, &order.tx)).await;
         report.simulate = Some(started.elapsed());
         match simulated {
             Ok(Ok(())) => {}
@@ -500,7 +517,7 @@ async fn tick<C: Chain, S: TxSigner>(
                 return report.with(Outcome::Beaten { nonce, reason });
             }
             Ok(Err(e)) => return report.with(Outcome::Skipped(e)),
-            Err(_) => return report.with(Outcome::Skipped(EngineError::Timeout)),
+            Err(_) => return report.with(Outcome::Skipped(EngineError::Timeout(budget))),
         }
     }
 
@@ -522,7 +539,7 @@ async fn tick<C: Chain, S: TxSigner>(
 
     // 7. The broadcast.
     let started = Instant::now();
-    let sent = time::timeout(FETCH_BUDGET, chain.send_raw_transaction(&signed.raw)).await;
+    let sent = time::timeout(budget, chain.send_raw_transaction(&signed.raw)).await;
     report.broadcast = Some(started.elapsed());
     match sent {
         Ok(Ok(hash)) => {
@@ -875,7 +892,7 @@ fn print_line(line: &Line, json: bool) {
     }
 }
 
-/// The event loop: a tick every TICK until `max_ticks` or `shutdown`. A tick that overruns skips the ticks it missed
+/// The event loop: a tick every `opts.tick` until `max_ticks` or `shutdown`. A tick that overruns skips the ticks it missed
 /// instead of bunching them. Repeated identical notes (the same skip or withdrawal reason) are printed once.
 async fn run<C: Chain, S: TxSigner>(
     state: &mut HFTState,
@@ -884,7 +901,7 @@ async fn run<C: Chain, S: TxSigner>(
     opts: RunOptions,
     shutdown: impl Future<Output = ()>,
 ) {
-    let mut interval = time::interval(TICK);
+    let mut interval = time::interval(opts.tick);
     interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
     tokio::pin!(shutdown);
     let start = Instant::now();
@@ -975,9 +992,9 @@ const USAGE: &str = "usage: hft-engine [--rpc-url URL] [--feed ADDRESS] [--vault
                   [--chain-id ID] [--executor ADDRESS] [--target-token0 TOKENS] [--calibration PATH]
                   [--gas-limit GAS] [--max-fee-wei WEI] [--priority-fee-wei WEI] [--gas-cost TOKENS1]
                   [--min-net TOKENS1] [--ticks N] [--json] [--metrics-every TICKS] [--log-txs]
-                  [--mid PRICE] [--seed N]
+                  [--tick-ms MS] [--mid PRICE] [--seed N]
 
-Runs the Avellaneda–Stoikov engine (100 ms ticks). Every rebalance is simulated, then signed by the
+Runs the Avellaneda–Stoikov engine (100 ms ticks, or slower ones). Every rebalance is simulated, then signed by the
 threshold vault over its Unix socket; the engine holds no key. A rebalance that would revert is never
 signed; one the vault does not sign within the deadline is withdrawn. One transaction is in flight at
 a time.
@@ -987,9 +1004,12 @@ a time.
   --feed ADDRESS          live: the ZkPriceFeed the pool must read (checked at start)
   --vault-socket PATH     the operator vault's socket (default: the vault's own default,
                           $XDG_RUNTIME_DIR/strawberryswap-vault/operator.sock)
+  --tick-ms MS            live: one batched read every MS (default: 100; at most 10000). A public
+                          node refuses ten a second. Reads, simulations and broadcasts then get four
+                          fifths of it, up to 2 s
   --vault-timeout-ms MS   deadline of each signature: a KMS call, and a chain read by the vault
-                          for a new nonce (default: 80, the tick's budget; longer slows the loop
-                          when the vault is slow)
+                          for a new nonce (default: the tick's budget, 80 for 100 ms; longer slows
+                          the loop when the vault is slow)
   --chain-id ID           chain id of the transactions (default: 31337)
   --executor ADDRESS      the SearcherExecutor contract (default: 0x5FbDB2315678afecb367f032d93F642f64180aa3)
   --target-token0 TOKENS  the executor's token0 target; the model's inventory is the balance minus it
@@ -1022,7 +1042,9 @@ struct Args {
     rpc_url: Option<String>,
     feed: Option<Address>,
     vault_socket: Option<PathBuf>,
+    /// The tick's budget, unless given.
     vault_timeout: Duration,
+    tick: Duration,
     chain_id: u64,
     executor: Address,
     target_token0: f64,
@@ -1069,6 +1091,7 @@ impl Args {
             feed: None,
             vault_socket: None,
             vault_timeout: VAULT_TIMEOUT,
+            tick: TICK,
             chain_id: 31_337,
             executor: MOCK_EXECUTOR,
             target_token0: 20_000.0,
@@ -1085,6 +1108,7 @@ impl Args {
             mid: None,
             seed: None,
         };
+        let mut vault_timeout = None;
         while let Some(flag) = it.next() {
             match flag.as_str() {
                 "-h" | "--help" => return Err(None),
@@ -1110,7 +1134,14 @@ impl Args {
                     if !(1..=10_000).contains(&ms) {
                         return Err(Some("--vault-timeout-ms must be in [1, 10000]".into()));
                     }
-                    args.vault_timeout = Duration::from_millis(ms);
+                    vault_timeout = Some(Duration::from_millis(ms));
+                }
+                "--tick-ms" => {
+                    let ms: u64 = number(&flag, &value)?;
+                    if !(100..=10_000).contains(&ms) {
+                        return Err(Some("--tick-ms must be in [100, 10000]".into()));
+                    }
+                    args.tick = Duration::from_millis(ms);
                 }
                 "--chain-id" => args.chain_id = number(&flag, &value)?,
                 "--executor" => args.executor = address(&flag, &value)?,
@@ -1138,6 +1169,12 @@ impl Args {
                 "--seed" => args.seed = Some(number(&flag, &value)?),
                 other => return Err(Some(format!("unknown argument {other}"))),
             }
+        }
+        args.vault_timeout = vault_timeout.unwrap_or(budget_of(args.tick));
+        if args.rpc_url.is_none() && args.tick != TICK {
+            return Err(Some(
+                "--tick-ms is for a live chain: the mock moves by 100 ms a tick".into(),
+            ));
         }
         if args.priority_fee_per_gas > args.max_fee_per_gas {
             return Err(Some(
@@ -1255,6 +1292,7 @@ async fn main() -> ExitCode {
         .unwrap_or_else(default_vault_socket);
     let mut vault = VaultClient::new(socket.clone(), args.vault_timeout);
     let opts = RunOptions {
+        tick: args.tick,
         max_ticks: args.ticks,
         vault_timeout: args.vault_timeout,
         log_every: 10,
@@ -1303,8 +1341,8 @@ async fn main() -> ExitCode {
         println!(
             "hft-engine: LIVE on chain {}, one batched read per {} ms tick ({} ms budget); no key in this process",
             deployment.chain_id,
-            TICK.as_millis(),
-            FETCH_BUDGET.as_millis()
+            opts.tick.as_millis(),
+            opts.budget().as_millis()
         );
         println!(
             "vault: {} · signer {operator} = the executor's operator · {} ms deadline · policy: gas ≤ {}, max fee ≤ {} wei",
@@ -1573,6 +1611,7 @@ mod tests {
 
     fn quiet(max_ticks: u64) -> RunOptions {
         RunOptions {
+            tick: TICK,
             max_ticks: Some(max_ticks),
             vault_timeout: VAULT_TIMEOUT,
             log_every: 0,
@@ -1973,6 +2012,40 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_slower_tick_has_its_own_pace_and_budget() {
+        let slow = |max_ticks| RunOptions {
+            tick: Duration::from_secs(3),
+            ..quiet(max_ticks)
+        };
+        assert_eq!(quiet(0).budget(), FETCH_BUDGET);
+        assert_eq!(slow(0).budget(), Duration::from_secs(2)); // not 2.4 s
+        for (latency, skipped) in [(1_900, 0), (2_100, 10)] {
+            let (mut state, mut chain, mut signer) =
+                (mock_state(), mock_chain(7), InProcessSigner::new());
+            chain.latency = Duration::from_millis(latency);
+            let start = Instant::now();
+            run(
+                &mut state,
+                &mut chain,
+                &mut signer,
+                slow(10),
+                std::future::pending(),
+            )
+            .await;
+            assert_eq!(start.elapsed().as_secs() / 3, 9);
+            assert_eq!(
+                (state.stats.ticks, state.stats.skipped),
+                (10, skipped),
+                "reads of {latency} ms"
+            );
+        }
+        assert_eq!(
+            EngineError::Timeout(slow(0).budget()).to_string(),
+            "reads missed the 2000 ms budget"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn shutdown_stops_the_loop() {
         let (mut state, mut chain, mut signer) =
             (mock_state(), mock_chain(7), InProcessSigner::new());
@@ -2184,7 +2257,19 @@ mod tests {
         );
         assert!(!defaults.log_txs && !defaults.json && defaults.vault_socket.is_none());
         assert_eq!(defaults.rpc_url, None);
+        assert_eq!(defaults.tick, TICK);
         assert_eq!(defaults.tx_config(), fixtures::CONFIG);
+        // A slower pace gives the signature more time too, unless told otherwise, and is for a live chain only.
+        let live = |more: &[&str]| parse(&[&["--rpc-url", "http://node"], more].concat());
+        let slow = live(&["--tick-ms", "1000"]).unwrap();
+        assert_eq!(
+            (slow.tick, slow.vault_timeout),
+            (Duration::from_secs(1), Duration::from_millis(800))
+        );
+        let both = live(&["--vault-timeout-ms", "300", "--tick-ms", "1000"]).unwrap();
+        assert_eq!(both.vault_timeout, Duration::from_millis(300));
+        assert!(live(&["--tick-ms", "99"]).is_err() && live(&["--tick-ms", "10001"]).is_err());
+        assert!(parse(&["--tick-ms", "1000"]).is_err() && parse(&["--tick-ms", "100"]).is_ok());
         let args = parse(&[
             "--vault-socket",
             "/run/v.sock",

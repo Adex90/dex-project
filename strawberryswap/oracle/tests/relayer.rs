@@ -232,6 +232,21 @@ async fn the_loop_pushes_on_its_heartbeat_and_stops_on_shutdown() {
     assert_eq!(stats.cycles, 1, "{stats:?}");
 }
 
+/// With a price every minute, one that is missed would leave the pool without any for a while: it is worth another try soon.
+#[tokio::test]
+async fn a_price_that_did_not_get_through_is_tried_again_soon() {
+    let p = pipeline("relayer test: again").await;
+    p.provider.live("3456.78");
+    let chain = MockChain::new(p.notary);
+    chain.answer_preflight(Err(ChainError::Reverted("not this one".into())));
+    let config = RelayerConfig { interval: Duration::from_secs(60), ..p.config.clone() };
+    let started = Instant::now();
+    let stats =
+        relayer::run(&config, &chain.setup, &chain, &p.notaries, &p.prover, Some(2), std::future::pending()).await;
+    assert_eq!((stats.cycles, stats.refused, stats.pushed), (2, 1, 1), "{stats:?}");
+    assert!((5..30).contains(&started.elapsed().as_secs()), "{:?}", started.elapsed());
+}
+
 #[tokio::test]
 async fn the_prover_checks_its_public_signals_and_its_deadline() {
     let prover = common::prover();

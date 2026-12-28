@@ -44,27 +44,20 @@ The signing key is NOT on this host. Either of two signers holds it:
   public mempool before inclusion). It is exclusive with `vaultSocket`.
 
 ## Update a node that systemd runs
-`sudo bash deploy/update.sh [https://PUBLIC_RELAY_URL]` brings a running node to the commit the script names. It builds in
-a temporary directory with its own Go, so the host needs no compiler. It takes 360 MB of disk
-and 320 MB of memory; with a nearly full disk it builds in memory (580 MB), and with little memory it uses a temporary
-swap file (1000 MB of disk). After enlarging the cloud volume, `--grow-disk` as second argument gives the root file
-system the new space, without a restart. It creates `AUTOMATOR_OHTTP_KEY` in
-`/etc/automator/ohttp.env` unless that file exists, restarts the service and prints the public key. If the new relay does
-not answer, the previous binary goes back. A restart forgets the orders held in memory (unless `stateFile` is set): their
-owners can send them again.
+The relay, its proving key and the pool belong to one version of the batches. Take `automator` and `zk/` from the same
+commit, replace both, point `pool` and `deployBlock` to that version's deployment, and restart. A relay does not start on a
+pool of another version. A restart forgets the orders held in memory, unless `stateFile` is set: their owners can send them
+again.
 
-## Update the relay behind the public site, and publish
-Run from AWS CloudShell in the account that holds the site. `ops/aws/inventory.sh` only reads: it says which account that
-is, which machine runs the relay, whether Systems Manager reaches it and who can reach port 22.
+## The public testnet's relay
+`ops/testnet` installs it on a machine of its own, with the prices, and moves the public site's address to it and back: one
+line per step, from AWS CloudShell. The site is published after that:
 
-1. **Relay.** `deploy/update-from-cloudshell.sh` finds the machine, runs `update.sh` on it, adds 10 GB to its disk if there
-   is no room, and checks the result from outside. It ends with the public key. From here until step 3 the published site
-   refuses private orders before anything is spent.
-2. **Key.** Set the repository **variable** `AUTOMATOR_PUBKEY` (GitHub: Settings, Secrets and variables, Actions, Variables)
-   to that public key. "Deploy Frontend to S3 & CloudFront" stops while it is empty. It is not a secret; the private half,
-   `AUTOMATOR_OHTTP_KEY`, never leaves `/etc/automator/ohttp.env` on the machine.
-3. **Site.** Run that workflow.
-4. **Proof.** From `frontend/`: `npx tsx ../ops/release/verify-live.mts https://SITE PUBLIC_KEY`. It sends a real check and
+1. **Key.** Set the repository **variable** `AUTOMATOR_PUBKEY` (GitHub: Settings, Secrets and variables, Actions, Variables)
+   to the relay's public key. "Deploy Frontend to S3 & CloudFront" stops while it is empty. It is not a secret; the private
+   half, `AUTOMATOR_OHTTP_KEY`, never leaves `/etc/strawberryswap/relay.env` on the machine.
+2. **Site.** Merge the deployment's manifest, `contracts/deployments/421614.json`: that runs the workflow.
+3. **Proof.** From `frontend/`: `npx tsx ../ops/release/verify-live.mts https://SITE PUBLIC_KEY`. It sends a real check and
    an order for a note that does not exist, looks at them from the wire, and times the Options page.
 
 ## Behind a CDN or a reverse proxy

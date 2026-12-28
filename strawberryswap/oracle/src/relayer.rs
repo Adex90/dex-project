@@ -191,8 +191,12 @@ pub struct Stats {
     pub failed: u64,
 }
 
+/// How soon it tries again after a cycle that was refused or failed. The pool takes no price older than 60 s, so with a long
+/// interval one that is missed would already stop it.
+const TRY_AGAIN: Duration = Duration::from_secs(5);
+
 /// Cycles every `interval` until `max_cycles` or `shutdown`, printing one line per cycle. A slow cycle delays the
-/// next one rather than bunching them.
+/// next one rather than bunching them, and one without a price is followed by another TRY_AGAIN later.
 pub async fn run<C: FeedChain>(
     config: &RelayerConfig,
     setup: &FeedSetup,
@@ -222,6 +226,9 @@ pub async fn run<C: FeedChain>(
             Outcome::Failed(_) => stats.failed += 1,
         }
         println!("{outcome}");
+        if matches!(outcome, Outcome::Refused(_) | Outcome::Failed(_)) {
+            tick.reset_after(TRY_AGAIN.min(config.interval));
+        }
     }
     stats
 }

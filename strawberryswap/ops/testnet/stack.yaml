@@ -1,0 +1,335 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  StrawberrySwap's testnet machine (Arbitrum Sepolia): the relay, the ETH/USD price services and the rebalancing bot, with one
+  KMS key for each of those who sign. cloudshell.sh creates it. Its rules are those of infra/terraform, without the database
+  and the bucket that no service here uses.
+
+Parameters:
+  ImageId:
+    Type: AWS::EC2::Image::Id
+    Description: Amazon Linux 2023, x86_64. Another image replaces the machine, so cloudshell.sh looks it up once.
+  CloudFrontAddresses:
+    Type: String
+    AllowedPattern: "^pl-[0-9a-f]+$"
+    Description: AWS's own list of the addresses that CloudFront calls from (com.amazonaws.global.cloudfront.origin-facing).
+  Deployer:
+    Type: String
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:(root|(user|role)/.+)$"
+    Description: Who runs cloudshell.sh. Nobody else can sign with the deployer's key.
+  InstanceType:
+    Type: String
+    Default: t3.small
+
+Resources:
+  # ---------------------------------------------------------------- the network: one public subnet, nothing else in it
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.73.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.73.0.0/24
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayInNetwork:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Network, InternetGatewayId: !Ref Gateway }
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Network }
+  RouteOut:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayInNetwork
+    Properties: { RouteTableId: !Ref Routes, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Gateway }
+  RoutesOfSubnet:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { RouteTableId: !Ref Routes, SubnetId: !Ref Subnet }
+
+  # Only CloudFront gets in, and only to the relay's front door. There is no port 22: Systems Manager goes out over 443.
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: "StrawberrySwap testnet: CloudFront to the relay, and out over HTTPS"
+      VpcId: !Ref Network
+      SecurityGroupIngress:
+        - Description: The relay, from CloudFront only
+          IpProtocol: tcp
+          FromPort: 8088
+          ToPort: 8088
+          SourcePrefixListId: !Ref CloudFrontAddresses
+      SecurityGroupEgress:
+        # To any address, and that is accepted, as in infra/terraform: the chain's node, the exchanges, Systems Manager and the
+        # packages are behind networks whose addresses change, and a gateway that filters by name costs more than the machine.
+        #trivy:ignore:AWS-0104
+        - Description: The chain, the exchanges, AWS and the packages, whose addresses change
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+  # ---------------------------------------------------------------- who may sign: a role and a key for each signer
+  MachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: "The testnet machine: reached by Systems Manager, and may become one of its four signers"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: "sts:AssumeRole" }]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+  MachineMaySign:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: become-the-signers
+      Roles: [!Ref MachineRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: "sts:AssumeRole"
+            Resource: [!GetAtt OperatorRole.Arn, !GetAtt RelayerRole.Arn, !GetAtt AutomatorRole.Arn, !GetAtt NotaryRole.Arn]
+  MachineProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref MachineRole] }
+
+  # The four signers. None has a policy of its own: what each may do is in its key, and nowhere else.
+  OperatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { AWS: !GetAtt MachineRole.Arn }, Action: "sts:AssumeRole" }]
+  RelayerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { AWS: !GetAtt MachineRole.Arn }, Action: "sts:AssumeRole" }]
+  AutomatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { AWS: !GetAtt MachineRole.Arn }, Action: "sts:AssumeRole" }]
+  NotaryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { AWS: !GetAtt MachineRole.Arn }, Action: "sts:AssumeRole" }]
+
+  # Every key has the same four rules. The account's administrators manage it. Nobody but its signer signs with it, whatever
+  # other permissions they have. The signer signs 32-byte digests, and reads the public half. The private half never leaves
+  # KMS. The deployer's is for whoever runs cloudshell.sh, and the machine cannot use it: it deploys the contracts, and is the
+  # admin of the Treasury and of the test tokens.
+  OperatorKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: "StrawberrySwap testnet: rebalances the pool"
+      KeySpec: ECC_SECG_P256K1
+      KeyUsage: SIGN_VERIFY
+      PendingWindowInDays: 7
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AdministratorsManageIt
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: NobodyElseSigns
+            Effect: Deny
+            Principal: "*"
+            Action: ["kms:Sign", "kms:CreateGrant"]
+            Resource: "*"
+            Condition: { ArnNotEquals: { "aws:PrincipalArn": !GetAtt OperatorRole.Arn } }
+          - Sid: ItsSignerSignsDigests
+            Effect: Allow
+            Principal: { AWS: !GetAtt OperatorRole.Arn }
+            Action: "kms:Sign"
+            Resource: "*"
+            Condition: { StringEquals: { "kms:SigningAlgorithm": ECDSA_SHA_256, "kms:MessageType": DIGEST } }
+          - Sid: AndReadsThePublicHalf
+            Effect: Allow
+            Principal: { AWS: !GetAtt OperatorRole.Arn }
+            Action: ["kms:GetPublicKey", "kms:DescribeKey"]
+            Resource: "*"
+  RelayerKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: "StrawberrySwap testnet: pays for the prices"
+      KeySpec: ECC_SECG_P256K1
+      KeyUsage: SIGN_VERIFY
+      PendingWindowInDays: 7
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AdministratorsManageIt
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: NobodyElseSigns
+            Effect: Deny
+            Principal: "*"
+            Action: ["kms:Sign", "kms:CreateGrant"]
+            Resource: "*"
+            Condition: { ArnNotEquals: { "aws:PrincipalArn": !GetAtt RelayerRole.Arn } }
+          - Sid: ItsSignerSignsDigests
+            Effect: Allow
+            Principal: { AWS: !GetAtt RelayerRole.Arn }
+            Action: "kms:Sign"
+            Resource: "*"
+            Condition: { StringEquals: { "kms:SigningAlgorithm": ECDSA_SHA_256, "kms:MessageType": DIGEST } }
+          - Sid: AndReadsThePublicHalf
+            Effect: Allow
+            Principal: { AWS: !GetAtt RelayerRole.Arn }
+            Action: ["kms:GetPublicKey", "kms:DescribeKey"]
+            Resource: "*"
+  AutomatorKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: "StrawberrySwap testnet: settles the batches"
+      KeySpec: ECC_SECG_P256K1
+      KeyUsage: SIGN_VERIFY
+      PendingWindowInDays: 7
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AdministratorsManageIt
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: NobodyElseSigns
+            Effect: Deny
+            Principal: "*"
+            Action: ["kms:Sign", "kms:CreateGrant"]
+            Resource: "*"
+            Condition: { ArnNotEquals: { "aws:PrincipalArn": !GetAtt AutomatorRole.Arn } }
+          - Sid: ItsSignerSignsDigests
+            Effect: Allow
+            Principal: { AWS: !GetAtt AutomatorRole.Arn }
+            Action: "kms:Sign"
+            Resource: "*"
+            Condition: { StringEquals: { "kms:SigningAlgorithm": ECDSA_SHA_256, "kms:MessageType": DIGEST } }
+          - Sid: AndReadsThePublicHalf
+            Effect: Allow
+            Principal: { AWS: !GetAtt AutomatorRole.Arn }
+            Action: ["kms:GetPublicKey", "kms:DescribeKey"]
+            Resource: "*"
+  NotaryKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: "StrawberrySwap testnet: vouches for the prices"
+      KeySpec: ECC_SECG_P256K1
+      KeyUsage: SIGN_VERIFY
+      PendingWindowInDays: 7
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AdministratorsManageIt
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: NobodyElseSigns
+            Effect: Deny
+            Principal: "*"
+            Action: ["kms:Sign", "kms:CreateGrant"]
+            Resource: "*"
+            Condition: { ArnNotEquals: { "aws:PrincipalArn": !GetAtt NotaryRole.Arn } }
+          - Sid: ItsSignerSignsDigests
+            Effect: Allow
+            Principal: { AWS: !GetAtt NotaryRole.Arn }
+            Action: "kms:Sign"
+            Resource: "*"
+            Condition: { StringEquals: { "kms:SigningAlgorithm": ECDSA_SHA_256, "kms:MessageType": DIGEST } }
+          - Sid: AndReadsThePublicHalf
+            Effect: Allow
+            Principal: { AWS: !GetAtt NotaryRole.Arn }
+            Action: ["kms:GetPublicKey", "kms:DescribeKey"]
+            Resource: "*"
+  DeployerKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: "StrawberrySwap testnet: deploys the contracts"
+      KeySpec: ECC_SECG_P256K1
+      KeyUsage: SIGN_VERIFY
+      PendingWindowInDays: 7
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AdministratorsManageIt
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: NobodyElseSigns
+            Effect: Deny
+            Principal: "*"
+            Action: ["kms:Sign", "kms:CreateGrant"]
+            Resource: "*"
+            Condition: { ArnNotEquals: { "aws:PrincipalArn": !Ref Deployer } }
+          - Sid: ItsSignerSignsDigests
+            Effect: Allow
+            Principal: { AWS: !Ref Deployer }
+            Action: "kms:Sign"
+            Resource: "*"
+            Condition: { StringEquals: { "kms:SigningAlgorithm": ECDSA_SHA_256, "kms:MessageType": DIGEST } }
+          - Sid: AndReadsThePublicHalf
+            Effect: Allow
+            Principal: { AWS: !Ref Deployer }
+            Action: ["kms:GetPublicKey", "kms:DescribeKey"]
+            Resource: "*"
+
+  # ---------------------------------------------------------------- the machine
+  # Its public address is there before it starts and stays if it stops or is replaced: CloudFront goes by its name.
+  Address:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayInNetwork
+    Properties: { Domain: vpc }
+  Door:
+    Type: AWS::EC2::NetworkInterface
+    Properties: { SubnetId: !Ref Subnet, GroupSet: [!GetAtt Firewall.GroupId] }
+  AddressOfDoor:
+    Type: AWS::EC2::EIPAssociation
+    Properties: { AllocationId: !GetAtt Address.AllocationId, NetworkInterfaceId: !Ref Door }
+  # A template of its own because it is what can ask for the second version of the metadata service, one hop away at most.
+  MachineSettings:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        IamInstanceProfile: { Arn: !GetAtt MachineProfile.Arn }
+        MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1, HttpEndpoint: enabled }
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+          - ResourceType: volume
+            Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  Machine:
+    Type: AWS::EC2::Instance
+    DependsOn: [RouteOut, RoutesOfSubnet, AddressOfDoor, MachineMaySign]
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      LaunchTemplate: { LaunchTemplateId: !Ref MachineSettings, Version: !GetAtt MachineSettings.LatestVersionNumber }
+      NetworkInterfaces: [{ DeviceIndex: "0", NetworkInterfaceId: !Ref Door }]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeType: gp3, VolumeSize: 20, Encrypted: true, DeleteOnTermination: true }
+
+Outputs:
+  Machine: { Value: !Ref Machine }
+  Address: { Value: !Ref Address }
+  Operator: { Value: !Sub "${OperatorKey.Arn} ${OperatorRole.Arn}" }
+  Relayer: { Value: !Sub "${RelayerKey.Arn} ${RelayerRole.Arn}" }
+  Automator: { Value: !Sub "${AutomatorKey.Arn} ${AutomatorRole.Arn}" }
+  Notary: { Value: !Sub "${NotaryKey.Arn} ${NotaryRole.Arn}" }
+  Deployer: { Value: !GetAtt DeployerKey.Arn }

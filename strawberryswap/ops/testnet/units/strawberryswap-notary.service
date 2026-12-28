@@ -1,0 +1,16 @@
+[Unit]
+Description=StrawberrySwap testnet: the notary, which signs what the price endpoint says
+
+[Service]
+User=signer-notary
+Environment=HOME=/var/lib/signer-notary
+# The system's authorities, for AWS, and the one that signed this machine's own certificate, for the endpoint.
+Environment=SSL_CERT_FILE=/etc/pki/tls/certs/ca-bundle.crt SSL_CERT_DIR=/etc/strawberryswap/tls/authority
+EnvironmentFile=/etc/strawberryswap/keys.env
+EnvironmentFile=/etc/strawberryswap/feed.env
+# Only where AWS answers at another address, as in a rehearsal.
+EnvironmentFile=-/etc/strawberryswap/aws.env
+ExecStart=/opt/strawberryswap/current/bin/notary --provider-url https://localhost:8443/v1/ETHUSD --provider-id ${PROVIDER_ID} --kms-key-id ${NOTARY_KEY} --kms-region ${REGION} --listen 127.0.0.1:8090
+
+[Install]
+WantedBy=multi-user.target

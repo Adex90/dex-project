@@ -1,0 +1,42 @@
+{
+  "label": "eth-testnet",
+  "data": {
+    "first_day": "2026-12-08",
+    "last_day": "2026-12-28",
+    "bars": 28780,
+    "episodes": 21,
+    "timezone": "UTC",
+    "mid": "close of each 1-minute bar",
+    "synthetic": false
+  },
+  "sigma": {
+    "per_minute": 1.1250668803037285,
+    "sigma2_per_minute": 1.265775485156364,
+    "sigma2_per_sec": 0.0210962580859394,
+    "mode": "ewma",
+    "ewma_halflife_minutes": 30.0,
+    "in_sample_per_minute": 1.3955866538178865
+  },
+  "arrivals": {
+    "A_per_minute": 0.892669029209608,
+    "k_per_price": 1.1406654625601866,
+    "method": "touch fit (upper bound)"
+  },
+  "horizon": {
+    "mode": "rolling",
+    "tau_ref_minutes": 1.0
+  },
+  "gamma": {
+    "tested": [
+      0.0041
+    ],
+    "gamma_star": 0.6926040515365599,
+    "best_sharpe_inventory": 0.0041
+  },
+  "engine": {
+    "gamma": 0.0041,
+    "horizonSec": 60.0,
+    "sigma2PerSec": 0.0210962580859394,
+    "kappa": 1.1406654625601866
+  }
+}

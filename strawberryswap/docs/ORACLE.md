@@ -119,7 +119,9 @@ Every 15 s, one cycle:
    | priority fee | 0.1 gwei |
    | gas | 2 M, which covers Arbitrum's L1 data cost on top of ~260 k execution gas |
 
-   Above a cap, it does not push.
+   When twice the base fee is above the cap, it does not push. What others tip never stops it: the tip is cut to its own cap
+   first.
+7. **Try again.** After a cycle that was refused or failed, the next one comes 5 seconds later instead of a whole interval.
 
 **At start**, the relayer checks three things and refuses to run on any mismatch:
 
