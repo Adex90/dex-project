@@ -1,12 +1,12 @@
 package intent
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"math/big"
-	"os"
 	"strings"
 	"testing"
+
+	"strawberryswap/automator/internal/field"
 )
 
 func valid() Intent {
@@ -81,59 +81,32 @@ func TestCommitmentBindsEveryTerm(t *testing.T) {
 	}
 }
 
-func TestSealedOutputOnlyOpensWithTheOwnersKey(t *testing.T) {
+// The amount is there for who knows the order's secret, and for nobody else. Another amount has another mask, so an order that
+// is tried twice at different prices does not give away the difference.
+func TestOnlyTheOwnerReadsWhatTheyWerePaid(t *testing.T) {
 	in := valid()
-	blob, err := in.Seal(1, big.NewInt(1234567))
-	if err != nil {
-		t.Fatal(err)
+	read := func(blinding, commitment, masked *big.Int) *big.Int {
+		v := new(big.Int).Sub(masked, field.MustHash(blinding, commitment))
+		return v.Mod(v, field.Prime)
 	}
-	asset, v, err := OpenOutput(in.DestBlinding, blob)
-	if err != nil || asset != 1 || v.Int64() != 1234567 {
-		t.Fatalf("owner could not open: %v %d %v", err, asset, v)
+	paid, less := big.NewInt(1_234_567), big.NewInt(1_234_566)
+	c, m := in.SwapOutputCommitment(paid), in.Mask(in.SwapOutputCommitment(paid), paid)
+	if !field.InField(m) || read(in.DestBlinding, c, m).Cmp(paid) != 0 {
+		t.Fatalf("the owner reads %s", read(in.DestBlinding, c, m))
 	}
-	if _, _, err := OpenOutput(big.NewInt(99), blob); err == nil {
-		t.Fatal("a different key must not open the blob")
+	if read(big.NewInt(99), c, m).BitLen() < 112 {
+		t.Fatal("somebody else reads an amount")
 	}
-	b2, _ := in.Seal(1, big.NewInt(1234567))
-	if string(b2) == string(blob) {
-		t.Fatal("sealing must be randomised")
+	m2 := in.Mask(in.SwapOutputCommitment(less), less)
+	if d := new(big.Int).Sub(m, m2); d.Abs(d).BitLen() < 112 {
+		t.Fatalf("two attempts at the same order differ by %s: the masks are the same", d)
 	}
-}
-
-// A sealed output produced by THIS code must stay openable by the browser wallet (frontend/src/zk/notes.ts
-// `openSealedOutput`). testdata/sealed.golden.json is read by both test suites; regenerate with UPDATE_GOLDEN=1.
-func TestSealedGoldenForTheBrowserWallet(t *testing.T) {
-	const path = "../../testdata/sealed.golden.json"
-	type golden struct {
-		Blinding string `json:"blinding"`
-		AssetOut int    `json:"assetOut"`
-		Value    string `json:"value"`
-		Blob     string `json:"blob"`
+	// where the sum passes the end of the field, it starts again: a number outside it would be refused
+	if last := new(big.Int).Sub(field.Prime, big.NewInt(1)); !field.InField(in.Mask(c, last)) || read(in.DestBlinding, c, in.Mask(c, last)).Cmp(last) != 0 {
+		t.Fatal("the mask leaves the field")
 	}
-	if os.Getenv("UPDATE_GOLDEN") != "" {
-		in := valid()
-		in.DestBlinding, _ = new(big.Int).SetString("123456789012345678901234567890123456789", 10)
-		blob, err := in.Seal(1, big.NewInt(1999433000000000000))
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _ := json.MarshalIndent(golden{in.DestBlinding.String(), 1, "1999433000000000000", "0x" + hex.EncodeToString(blob)}, "", " ")
-		if err := os.WriteFile(path, b, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("missing golden (run with UPDATE_GOLDEN=1): %v", err)
-	}
-	var g golden
-	if err := json.Unmarshal(raw, &g); err != nil {
-		t.Fatal(err)
-	}
-	blinding, _ := new(big.Int).SetString(g.Blinding, 10)
-	blob, _ := hex.DecodeString(strings.TrimPrefix(g.Blob, "0x"))
-	asset, v, err := OpenOutput(blinding, blob)
-	if err != nil || asset != g.AssetOut || v.String() != g.Value {
-		t.Fatalf("golden does not open: %v %d %v", err, asset, v)
+	r := in.RefundOutputCommitment()
+	if read(in.DestBlinding, r, in.Mask(r, in.Value)).Cmp(in.Value) != 0 {
+		t.Fatal("a refund does not say its amount")
 	}
 }

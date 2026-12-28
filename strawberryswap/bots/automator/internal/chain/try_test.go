@@ -54,3 +54,45 @@ func TestTryTellsARefusalFromTheNodesTrouble(t *testing.T) {
 		}
 	}
 }
+
+// Each batch version proves something else, so a batch for a pool of another one would never settle: the node has to know before
+// it takes an order. Version 1 had none of these constants, and version 2 did not say that it was version 2.
+func TestAPoolSaysWhichBatchesItSettles(t *testing.T) {
+	word := func(v uint64) string { return fmt.Sprintf(`"result":"0x%064x"`, v) }
+	v2 := map[string]uint64{"FEE_BPS()": 5, "TREASURY_FEE_SHARE_BPS()": 2_000, "MIN_SWAPS()": 2, "ORACLE_MARGIN_BPS()": 10}
+	with := func(version uint64) map[string]uint64 {
+		m := map[string]uint64{"BATCH_VERSION()": version}
+		for k, v := range v2 {
+			m[k] = v
+		}
+		return m
+	}
+	for _, c := range []struct {
+		name string
+		has  map[string]uint64
+		says string // empty: it is taken
+	}{{"v1", nil, "must be of batch v3"}, {"v2", v2, "must be of batch v3"}, {"v3", with(3), ""}, {"v4", with(4), "of batch v4, and this node of v3"}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Params []json.RawMessage `json:"params"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			reply := `"error":{"code":3,"message":"execution reverted"}`
+			for sig, v := range c.has {
+				if sel := Selector(sig); strings.Contains(string(req.Params[0]), fmt.Sprintf("0x%x", sel)) {
+					reply = word(v)
+				}
+			}
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,%s}`, reply)
+		}))
+		r, err := (&RPC{URL: srv.URL, Pool_: pool, HTTP: srv.Client()}).Rules(context.Background())
+		srv.Close()
+		if c.says != "" {
+			if err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("%s: %v", c.name, err)
+			}
+		} else if want := (Rules{FeeBps: 5, TreasuryShareBps: 2_000, MinSwaps: 2, OracleMarginBps: 10}); err != nil || r != want {
+			t.Errorf("%s: %+v, %v", c.name, r, err)
+		}
+	}
+}

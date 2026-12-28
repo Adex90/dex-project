@@ -25,6 +25,9 @@ type PoolState struct {
 	TreeID         uint64 // NoteTree.treeId(): increments when a full tree rolls over
 }
 
+// BatchVersion is DarkPool.BATCH_VERSION: what a batch has to prove and to publish. This node speaks no other.
+const BatchVersion = 3
+
 // Rules are the DarkPool constants a batch must follow. Fee and floor are public inputs of its proof.
 type Rules struct {
 	FeeBps           uint64 `json:"feeBps"`           // on the net amount a batch takes out of the pool
@@ -225,21 +228,26 @@ func (c *RPC) Pool(ctx context.Context) (PoolState, error) {
 	return p, nil
 }
 
-// Rules reads the pool's constants. A pool of batch v1 has none of them: its proofs take other public inputs.
+// Rules reads the pool's constants. A pool of an earlier batch version does not say which it is of, or has none of them: its
+// proofs take other public inputs.
 func (c *RPC) Rules(ctx context.Context) (Rules, error) {
 	var r Rules
+	var version uint64
 	for _, f := range []struct {
 		sig string
 		dst *uint64
-	}{{"FEE_BPS()", &r.FeeBps}, {"TREASURY_FEE_SHARE_BPS()", &r.TreasuryShareBps}, {"MIN_SWAPS()", &r.MinSwaps}, {"ORACLE_MARGIN_BPS()", &r.OracleMarginBps}} {
+	}{{"BATCH_VERSION()", &version}, {"FEE_BPS()", &r.FeeBps}, {"TREASURY_FEE_SHARE_BPS()", &r.TreasuryShareBps}, {"MIN_SWAPS()", &r.MinSwaps}, {"ORACLE_MARGIN_BPS()", &r.OracleMarginBps}} {
 		v, err := c.callUint(ctx, f.sig)
 		if err != nil {
-			return r, fmt.Errorf("%w: the pool must be of batch v2", err)
+			return r, fmt.Errorf("%w: the pool must be of batch v%d", err, BatchVersion)
 		}
 		if !v.IsUint64() || v.Uint64() > 10_000 {
 			return r, fmt.Errorf("%s out of range", f.sig)
 		}
 		*f.dst = v.Uint64()
+	}
+	if version != BatchVersion {
+		return r, fmt.Errorf("the pool is of batch v%d, and this node of v%d", version, BatchVersion)
 	}
 	return r, nil
 }

@@ -137,6 +137,19 @@ func setup(t *testing.T, minSwaps int) (*Service, *fakeChain, *captureProver, []
 	return svc, fc, cp, ints
 }
 
+// notesOf reads the notes in a settleBatch call: the sixth field of its tuple.
+func notesOf(settleBatch []byte) [][]byte {
+	word := func(b []byte) int { return int(new(big.Int).SetBytes(b[:32]).Int64()) }
+	tuple := settleBatch[4+32:]
+	list := tuple[word(tuple[5*32:]):]
+	notes, at := make([][]byte, word(list)), list[32:]
+	for i := range notes {
+		e := at[word(at[32*i:]):]
+		notes[i] = e[32 : 32+word(e)]
+	}
+	return notes
+}
+
 func TestEndToEndEpoch(t *testing.T) {
 	svc, fc, cp, ints := setup(t, 2)
 	var receipts []string
@@ -167,6 +180,16 @@ func TestEndToEndEpoch(t *testing.T) {
 	}
 	if !bytes.Equal(tuple[384:416], field.Bytes32Slice(tok(2))) || bytes.Equal(tuple[448:480], make([]byte, 32)) || cp.w["feeOut1"] != new(big.Int).SetBytes(tuple[448:480]).String() {
 		t.Fatal("batch does not carry the oracle price and the fee it was proven with")
+	}
+	// What each owner was paid goes with it as the proof says it: nothing in it is up to the relay.
+	notes, masked := notesOf(cd), cp.w["masked"].([]string)
+	if len(notes) != len(ints) || masked[3] != "0" {
+		t.Fatalf("%d notes for %d orders, and %s in the empty slot", len(notes), len(ints), masked[3])
+	}
+	for i, n := range notes {
+		if len(n) != 32 || new(big.Int).SetBytes(n).String() != masked[i] {
+			t.Fatalf("note %d is %x, and the proof says %s", i, n, masked[i])
+		}
 	}
 	for _, r := range receipts {
 		if st, _ := svc.Status(r); st.State != Inflight {
@@ -459,7 +482,7 @@ func TestThePoolsFloorIsTheLeast(t *testing.T) {
 		if err := svc.Connect(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if i := svc.Info(); i.MinSwaps != c.want || i.Version != 2 {
+		if i := svc.Info(); i.MinSwaps != c.want || i.Version != 3 {
 			t.Fatalf("configured %d: clients are told %d (version %d), want %d", c.configured, i.MinSwaps, i.Version, c.want)
 		}
 	}
@@ -470,7 +493,7 @@ func TestThePoolsFloorIsTheLeast(t *testing.T) {
 	}
 }
 
-// A pool of batch v1 has none of the constants: nothing is proven for it, and the next epoch asks again.
+// A pool of another batch version is not read as one of this: nothing is proven for it, and the next epoch asks again.
 func TestAPoolOfAnotherVersionIsRefused(t *testing.T) {
 	svc, fc, cp, ints := setup(t, 1)
 	for _, in := range ints {

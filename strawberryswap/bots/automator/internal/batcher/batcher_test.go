@@ -192,15 +192,22 @@ func TestPublicInputsLayout(t *testing.T) {
 	pool := testPool()
 	p, _ := Build(pool, cands, now, Config{N: 4, MinSwaps: 1})
 	pub := p.PublicInputs(big.NewInt(7), now, pool, 4)
-	if len(pub) != 13+2*4 {
-		t.Fatalf("want 21 public inputs, got %d", len(pub))
+	if len(pub) != 13+3*4 {
+		t.Fatalf("want 25 public inputs, got %d", len(pub))
 	}
 	if pub[8].Cmp(pool.Price) != 0 || pub[9].Int64() != 5 || pub[10].Cmp(p.FeeOut[0]) != 0 || pub[11].Cmp(p.FeeOut[1]) != 0 || pub[12].Int64() != 1 {
 		t.Fatal("want P, feeBps, feeOut0, feeOut1, minSwaps at [8..13)")
 	}
 	outs := p.Outputs()
-	if pub[13].Cmp(outs[0].Nullifier) != 0 || pub[17].Cmp(outs[0].Commitment) != 0 || pub[15].Sign() != 0 || pub[19].Sign() != 0 {
-		t.Fatal("nullifiers/commitments must be at [13..17) / [17..21) and zero-padded")
+	for i, o := range outs {
+		if pub[13+i].Cmp(o.Nullifier) != 0 || pub[17+i].Cmp(o.Commitment) != 0 || pub[21+i].Cmp(o.Masked) != 0 {
+			t.Fatal("nullifiers, commitments and amounts must be at [13..17), [17..21) and [21..25)")
+		}
+	}
+	for _, i := range []int{15, 16, 19, 20, 23, 24} {
+		if pub[i].Sign() != 0 {
+			t.Fatalf("public input %d of an empty slot is %s", i, pub[i])
+		}
 	}
 }
 

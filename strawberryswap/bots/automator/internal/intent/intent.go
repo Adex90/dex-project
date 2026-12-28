@@ -1,12 +1,8 @@
-// Package intent defines the shielded swap intent, its note commitments and nullifier, and the sealed output
-// blob only the intent's owner can open. Mirrors circuits/batch_swap (header) and circuits/test/batch.lib.mjs.
+// Package intent defines the shielded swap intent, its note commitments and nullifier, and the mask over what its owner was
+// paid. Mirrors circuits/batch_swap (header) and circuits/test/batch.lib.mjs.
 package intent
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,7 +26,7 @@ type Intent struct {
 	Value        *big.Int `json:"value"`               // amount sold
 	DestPubKey   *big.Int `json:"destPubKey"`          // receives the payout
 	RefundPubKey *big.Int `json:"refundPubKey"`        // receives the refund after the deadline
-	DestBlinding *big.Int `json:"destBlinding"`        // blinding of the output note; also the key sealing the result
+	DestBlinding *big.Int `json:"destBlinding"`        // blinding of the output note; also the key of the mask over its amount
 	MinOut       *big.Int `json:"minOut"`              // least payout, after the fee
 	MaxSlipBps   uint64   `json:"maxSlipBps"`          // most the payout may be below the oracle's price, in bps [audit P-9]
 	Deadline     uint64   `json:"deadline"`            // unix seconds
@@ -187,45 +183,12 @@ func truncate(s string) string {
 	return s
 }
 
-// ---------------------------------------------------------------- sealed output (stealth delivery of the result)
+// ---------------------------------------------------------------- what the owner was paid
 
-// Seal encrypts the output opening for the intent's owner with AES-256-GCM under a key derived from DestBlinding —
-// a secret only the owner and the Automator know. It is published as the note's `encryptedNote` on-chain; the
-// owner finds it by scanning NoteInserted events and trying their key. Everyone else sees random-looking bytes.
-func (i *Intent) Seal(assetOut int, value *big.Int) ([]byte, error) {
-	aead, err := newAEAD(i.DestBlinding)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	pt := append([]byte{byte(assetOut)}, field.Bytes32Slice(value)...)
-	return aead.Seal(nonce, nonce, pt, nil), nil
-}
-
-// OpenOutput is the owner-side inverse of Seal.
-func OpenOutput(destBlinding *big.Int, blob []byte) (assetOut int, value *big.Int, err error) {
-	aead, err := newAEAD(destBlinding)
-	if err != nil {
-		return 0, nil, err
-	}
-	if len(blob) < aead.NonceSize() {
-		return 0, nil, errors.New("blob too short")
-	}
-	pt, err := aead.Open(nil, blob[:aead.NonceSize()], blob[aead.NonceSize():], nil)
-	if err != nil || len(pt) != 33 {
-		return 0, nil, errors.New("not sealed for this key")
-	}
-	return int(pt[0]), new(big.Int).SetBytes(pt[1:]), nil
-}
-
-func newAEAD(blinding *big.Int) (cipher.AEAD, error) {
-	k := sha256.Sum256(append([]byte("StrawberrySwap.outnote.v1"), field.Bytes32Slice(blinding)...))
-	blk, err := aes.NewCipher(k[:])
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(blk)
+// Mask hides the amount of an output from everybody but its owner and whoever holds the opening: Poseidon(destBlinding,
+// commitment), another one for every other amount, because the commitment is. The proof publishes the amount with it added
+// (batch v3), so the owner reads it from the chain whatever this node does or says.
+func (i *Intent) Mask(commitment, amount *big.Int) *big.Int {
+	m := new(big.Int).Add(field.MustHash(i.DestBlinding, commitment), amount)
+	return m.Mod(m, field.Prime)
 }

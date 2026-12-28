@@ -145,7 +145,7 @@ func boolU(b bool) uint64 {
 	return 0
 }
 
-// Connect reads the pool's constants, once. The node serves batch v2 pools only: another one would revert every proof.
+// Connect reads the pool's constants, once. The node serves pools of its own batch version only: another one would revert every proof.
 func (s *Service) Connect(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -173,9 +173,9 @@ func (s *Service) connectLocked(ctx context.Context) error {
 	return nil
 }
 
-// ProtocolVersion is the batch format wallets must build their intents for: 2 commits each order to its bound against the
-// oracle. A wallet of another version stops before it moves funds.
-const ProtocolVersion = 2
+// ProtocolVersion is the batch format wallets must build their intents for: 3 tells each owner what they were paid in the proof
+// itself. A wallet of another version stops before it moves funds.
+const ProtocolVersion = chain.BatchVersion
 
 // Info is public, non-identifying configuration clients need to build intent notes.
 type Info struct {
@@ -424,14 +424,10 @@ func (s *Service) settle(ctx context.Context, epoch int, swaps bool) error {
 	b := &chain.Batch{Proof: proof.Bytes, TNow: head.Timestamp, In0: plan.NetIn0, In1: plan.NetIn1, Out0: plan.NetOut0, Out1: plan.NetOut1,
 		X: bp.X, Y: bp.Y, P: plan.P, FeeOut0: plan.FeeOut[0], FeeOut1: plan.FeeOut[1]}
 	b.Root = field.Bytes32(tree.Root())
-	for i, o := range outs {
-		sealed, err := plan.Slots[i].Cand.Intent.Seal(o.AssetOut, o.ValueOut)
-		if err != nil {
-			return err
-		}
+	for _, o := range outs {
 		b.Nullifiers = append(b.Nullifiers, field.Bytes32(o.Nullifier))
 		b.Commitments = append(b.Commitments, field.Bytes32(o.Commitment))
-		b.EncryptedNotes = append(b.EncryptedNotes, sealed)
+		b.EncryptedNotes = append(b.EncryptedNotes, field.Bytes32Slice(o.Masked))
 	}
 	calldata := chain.EncodeSettleBatch(b)
 	// A batch that fails on the chain costs its gas and settles nothing.

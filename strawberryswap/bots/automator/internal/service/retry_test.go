@@ -272,7 +272,7 @@ func TestARestartDoesNotForgetABatchOnItsWay(t *testing.T) {
 	}
 }
 
-// The two constants of the pool that the relay does not read from it.
+// The constants of the pool that the relay does not read from it, and the batch version that it checks.
 func TestTheMirroredConstantsAreThePools(t *testing.T) {
 	src, err := os.ReadFile("../../../../contracts/src/dex/DarkPool.sol")
 	if err != nil {
@@ -280,7 +280,7 @@ func TestTheMirroredConstantsAreThePools(t *testing.T) {
 	}
 	var cfg Config
 	cfg.defaults()
-	for name, ours := range map[string]uint64{"MAX_ORACLE_AGE": cfg.MaxOracleAge, "BATCH_CLOCK_WINDOW": cfg.ClockWindow} {
+	for name, ours := range map[string]uint64{"MAX_ORACLE_AGE": cfg.MaxOracleAge, "BATCH_CLOCK_WINDOW": cfg.ClockWindow, "BATCH_VERSION": chain.BatchVersion} {
 		m := regexp.MustCompile(`uint256 public constant ` + name + ` = (\d+);`).FindSubmatch(src)
 		if m == nil || string(m[1]) != strconv.FormatUint(ours, 10) {
 			t.Errorf("%s: the relay has %d, the pool %q", name, ours, m)

@@ -381,9 +381,10 @@ func largest(swaps []Candidate, dir int) int {
 
 // ---------------------------------------------------------------- outputs
 
-// Output is the per-slot data that goes on-chain (opaque) plus what the owner needs to read it.
+// Output is the per-slot data that goes on-chain (opaque), and what it stands for.
 type Output struct {
 	Nullifier, Commitment *big.Int
+	Masked                *big.Int // ValueOut, for its owner
 	AssetOut              int
 	ValueOut              *big.Int
 }
@@ -398,6 +399,7 @@ func (p *Plan) Outputs() []Output {
 		} else {
 			o.AssetOut, o.ValueOut, o.Commitment = in.Dir, in.Value, in.RefundOutputCommitment()
 		}
+		o.Masked = in.Mask(o.Commitment, o.ValueOut)
 		outs[i] = o
 	}
 	return outs
@@ -407,19 +409,18 @@ func (p *Plan) Outputs() []Output {
 const publicHead = 13
 
 // PublicInputs is the exact vector DarkPool.settleBatch passes to the batch verifier: [root, tNow, X, Y, in0, in1, out0,
-// out1, P, feeBps, feeOut0, feeOut1, minSwaps, nullifier[0..N), commitment[0..N)] with zero padding.
+// out1, P, feeBps, feeOut0, feeOut1, minSwaps, nullifier[0..N), commitment[0..N), masked[0..N)] with zero padding.
 func (p *Plan) PublicInputs(root *big.Int, tNow uint64, pool Pool, n int) []*big.Int {
 	pub := []*big.Int{root, new(big.Int).SetUint64(tNow), pool.X, pool.Y, p.NetIn0, p.NetIn1, p.NetOut0, p.NetOut1,
 		p.P, new(big.Int).SetUint64(pool.Rules.FeeBps), p.FeeOut[0], p.FeeOut[1], new(big.Int).SetUint64(pool.Rules.MinSwaps)}
-	nul := make([]*big.Int, n)
-	com := make([]*big.Int, n)
-	for i := range nul {
-		nul[i], com[i] = new(big.Int), new(big.Int)
+	perSlot := make([]*big.Int, 3*n)
+	for i := range perSlot {
+		perSlot[i] = new(big.Int)
 	}
 	for i, o := range p.Outputs() {
-		nul[i], com[i] = o.Nullifier, o.Commitment
+		perSlot[i], perSlot[n+i], perSlot[2*n+i] = o.Nullifier, o.Commitment, o.Masked
 	}
-	return append(append(pub, nul...), com...)
+	return append(pub, perSlot...)
 }
 
 // Witness builds the snarkjs input for circuits/batch_swap (decimal strings, as snarkjs expects).
@@ -439,7 +440,8 @@ func (p *Plan) Witness(tree *notetree.Tree, tNow uint64, pool Pool, n int) (map[
 		}
 		return o
 	}
-	w["nullifier"], w["commitment"] = strs(pub[publicHead:publicHead+n]), strs(pub[publicHead+n:])
+	slots := pub[publicHead:]
+	w["nullifier"], w["commitment"], w["masked"] = strs(slots[:n]), strs(slots[n:2*n]), strs(slots[2*n:])
 
 	cols := map[string][]string{}
 	add := func(k string, v *big.Int) { cols[k] = append(cols[k], field.Dec(v)) }
