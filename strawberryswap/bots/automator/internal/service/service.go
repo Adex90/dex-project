@@ -29,7 +29,11 @@ var (
 	ErrStaleOracle = errors.New("oracle price went stale while proving; batch held back")
 
 	errSwapsRefused = errors.New("batch with swaps held back")
+	errOrderGone    = errors.New("somebody else closed an order in it")
 )
+
+// maxAgain: how often in an epoch a batch is proven again because an order in it was gone. Each one costs a proof.
+const maxAgain = 2
 
 type State string
 
@@ -290,14 +294,20 @@ func (s *Service) syncLocked(ctx context.Context) error {
 	return nil
 }
 
-// Tick runs one epoch. If the pool does not take the swaps, the refunds go without them: a pool that lost part of one of
-// its tokens refuses every trade, but gives every order back, and those orders must not wait for the trades.
+// Tick runs one epoch. While a batch is proven somebody else may close an order in it: another relay, or its owner, who can
+// take it back once it has expired. The others then go again at once without it, a few times at most.
+//
+// If the pool does not take the swaps, the refunds go without them: a pool that lost part of one of its tokens refuses every
+// trade, but gives every order back, and those orders must not wait for the trades.
 func (s *Service) Tick(ctx context.Context) error {
 	s.mu.Lock()
 	s.epoch++
 	epoch := s.epoch
 	s.mu.Unlock()
 	err := s.settle(ctx, epoch, true)
+	for again := 0; again < maxAgain && errors.Is(err, errOrderGone); again++ {
+		err = s.settle(ctx, epoch, true)
+	}
 	if errors.Is(err, errSwapsRefused) {
 		s.log.Warn("refunds only this epoch", "err", err.Error())
 		err = s.settle(ctx, epoch, false)
@@ -425,9 +435,18 @@ func (s *Service) settle(ctx context.Context, epoch int, swaps bool) error {
 	}
 	calldata := chain.EncodeSettleBatch(b)
 	// A batch that fails on the chain costs its gas and settles nothing.
-	if err := s.ch.Try(ctx, calldata); errors.Is(err, chain.ErrRefused) && plan.Swaps > 0 {
-		return fmt.Errorf("%w: %w", errSwapsRefused, err)
-	} else if err != nil {
+	if err := s.ch.Try(ctx, calldata); err != nil {
+		if errors.Is(err, chain.ErrRefused) {
+			for _, o := range outs {
+				if spent, e := s.ch.Spent(ctx, o.Nullifier); e == nil && spent {
+					err = fmt.Errorf("%w: %w", errOrderGone, err)
+					break
+				}
+			}
+			if plan.Swaps > 0 {
+				err = fmt.Errorf("%w: %w", errSwapsRefused, err)
+			}
+		}
 		return err
 	}
 	tx, err := s.ch.Submit(ctx, calldata)

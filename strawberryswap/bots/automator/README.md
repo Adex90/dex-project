@@ -23,14 +23,18 @@ and `x/crypto` for Keccak.
 **Trust:** the Automator learns each intent (it must, to prove it) but can *never* spend, redirect or keep a user's
 funds — the circuit only pays `destPubKey`, at least `minOut` and at most `maxSlipBps` below the oracle, before the
 deadline, or refunds `refundPubKey` after it. It can censor; any user can then run `automator batch-witness`/`prove` over
-their own intents (two or more: a batch with swaps has no fewer) or wait for the deadline and be refunded.
+their own intents (two or more: a batch with swaps has no fewer), or wait for the deadline and take the order back from
+their browser, without any Automator. **One thing is open:** it can hide the exact amount that a swap paid, and nobody can
+spend that note without it (`docs/BATCH_SETTLEMENT.md` §6).
 
 **Batches (v2, `docs/BATCH_V2.md`):** at least two swaps, or refunds only; a fee of 5 bps on the net flow. Fee, floor and
 price margin are the pool's constants: the node reads them when it starts, and does not start on a pool without them. A
 batch with swaps pays for its own gas: the pool's Treasury pays it back to the account that sends it. The node tries each
-batch on the latest state before it sends it. If the pool refuses the swaps, because one of its tokens lost part of the
-balance, say, the refunds go without them. If a batch fails on the chain all the same, or gets lost, its orders go in the
-next one: a proof is good for five minutes, and after that they are `queued` again.
+batch on the latest state before it sends it. If the pool refuses it because somebody else has closed one of its orders in
+the meantime, the others go again at once without that one, twice at most in an epoch. If it refuses the swaps for another
+reason, because one of its tokens lost part of the balance, say, the refunds go without them. If a batch fails on the chain
+all the same, or gets lost, its orders go in the next one: a proof is good for five minutes, and after that they are
+`queued` again.
 
 ## Packages
 

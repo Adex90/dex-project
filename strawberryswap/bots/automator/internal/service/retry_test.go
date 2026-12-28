@@ -3,14 +3,18 @@ package service
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"testing"
+	"time"
 
+	"strawberryswap/automator/internal/chain"
 	"strawberryswap/automator/internal/intent"
+	"strawberryswap/automator/internal/prover"
 )
 
 // inOneBatch submits the orders and has them sent, at fc.ts.
@@ -127,6 +131,82 @@ func TestTheOthersGoOnWithoutTheOneThatAnotherRelayTook(t *testing.T) {
 	states(t, svc, receipts[1:], Settled)
 	if len(fc.submitted) != 2 {
 		t.Fatalf("%d batches sent", len(fc.submitted))
+	}
+}
+
+// slowProver: something happens while it proves.
+type slowProver struct {
+	captureProver
+	proofs int
+	during func(proof int)
+}
+
+func (p *slowProver) Prove(ctx context.Context, w map[string]any, exp []*big.Int) (*prover.Proof, error) {
+	p.proofs++
+	p.during(p.proofs)
+	return p.captureProver.Prove(ctx, w, exp)
+}
+
+// While the relay proves a batch, the owners of some orders in it take them back (or another relay is faster), and the pool
+// refuses it. The others do not lose their turn: they go in the same epoch, without those. But no epoch goes on for ever.
+func TestTheOthersKeepTheirTurnWhenAnOrderInTheirBatchIsGone(t *testing.T) {
+	const I, Q, D = Inflight, Queued, Dropped
+	for _, c := range []struct {
+		gone         []int // the order that goes during each proof
+		proofs, sent int
+		want         [5]State // three swaps, then two orders to refund: a batch takes both of these and two swaps
+	}{
+		{nil, 1, 1, [5]State{I, I, Q, I, I}},
+		{[]int{3}, 2, 1, [5]State{I, I, I, D, I}},
+		{[]int{0}, 2, 1, [5]State{D, I, I, I, I}},
+		{[]int{3, 4}, 3, 1, [5]State{I, I, I, D, D}},
+		{[]int{3, 4, 0}, 3, 0, [5]State{D, Q, Q, D, D}},
+		{[]int{3, 0, 1}, 4, 1, [5]State{D, D, Q, D, I}}, // the last try is for the refund alone
+	} {
+		fc := newFake()
+		orders := []*intent.Intent{mkIntent(0, 0, tok(1000), 1900), mkIntent(1, 1, tok(800), 390), mkIntent(2, 0, tok(250), 0), mkIntent(3, 0, tok(77), 0), mkIntent(4, 1, tok(78), 0)}
+		p := &slowProver{during: func(proof int) {
+			if proof <= len(c.gone) {
+				fc.spent[orders[c.gone[proof-1]].Nullifier(c.gone[proof-1]).String()] = true
+				fc.addLeaf(big.NewInt(int64(9_000 + proof))) // what it paid
+			}
+		}}
+		fc.refuse = func(bool) error {
+			for _, n := range p.w["nullifier"].([]string) {
+				if fc.spent[n] {
+					return fmt.Errorf("%w: NullifierAlreadySpent", chain.ErrRefused)
+				}
+			}
+			return nil
+		}
+		for i, in := range orders {
+			in.Deadline += uint64(i) // the earliest goes first
+			if i > 2 {
+				in.Deadline = fc.ts - 10 + uint64(i)
+			}
+			fc.addLeaf(in.Commitment())
+		}
+		svc := New(Config{N: 4, MinSwaps: 2, Interval: time.Second, MaxPending: 8}, fc, p, quiet())
+		if err := svc.SyncTree(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		var receipts []string
+		for _, in := range orders {
+			r, err := svc.Submit(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipts = append(receipts, r)
+		}
+		tick(t, svc)
+		var got [5]State
+		for i, r := range receipts {
+			st, _ := svc.Status(r)
+			got[i] = st.State
+		}
+		if got != c.want || p.proofs != c.proofs || len(fc.submitted) != c.sent {
+			t.Fatalf("gone %v: %v after %d proofs, %d sent; want %v, %d, %d", c.gone, got, p.proofs, len(fc.submitted), c.want, c.proofs, c.sent)
+		}
 	}
 }
 
