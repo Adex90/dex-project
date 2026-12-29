@@ -26,6 +26,7 @@ STACK=strawberryswap-testnet
 RAW=${RAW:-https://raw.githubusercontent.com/Adex90/dex-project} SOURCE=${SOURCE:-https://codeload.github.com/Adex90/dex-project/tar.gz}
 RPC_URL=${RPC_URL:-https://sepolia-rollup.arbitrum.io/rpc} EXPLORER=https://sepolia.arbiscan.io/address
 BOT_GAS=0.02 # test ETH for each of the three that send transactions
+KIND=t3.small # the machine: 2 processors and 2 GB
 KEPT=$HOME/.strawberryswap # the commit, the deployment, and what `back` needs. CloudShell keeps this folder
 
 say() { echo "* $*"; }
@@ -77,20 +78,24 @@ who_am_i() { # as IAM names this role: a session's own name leaves out the role'
 }
 
 create() {
-  local state template=$KEPT/stack.yaml me image list online=""
+  local state template=$KEPT/stack.yaml me image list zone online=""
   state=$(stack_state)
   if [ -z "$state" ]; then
     curl -fsSL --retry 5 "$RAW/$V/strawberryswap/ops/testnet/stack.yaml" -o "$template" || stop "GITHUB DID NOT ANSWER" "Run the same line again."
     me=$(who_am_i)
     image=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 --query Parameter.Value)
     list=$(aws ec2 describe-managed-prefix-lists --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing --query "PrefixLists[0].PrefixListId")
-    [[ "$me $image $list" =~ ^arn:aws:iam::[^\ ]+\ ami-[0-9a-f]+\ pl-[0-9a-f]+$ ]] || stop "THIS ROLE CANNOT DO IT" "It could not read who it is, the machine's image or CloudFront's addresses."
+    # Not every zone has every machine, and AWS picks any zone when nobody says which.
+    zone=$(aws ec2 describe-instance-type-offerings --location-type availability-zone --filters "Name=instance-type,Values=$KIND" \
+      --query "InstanceTypeOfferings[].Location" | tr '\t' '\n' | grep -xE "${REGION}[a-z]" | sort | head -1)
+    [[ "$me $image $list $zone" =~ ^arn:aws:iam::[^\ ]+\ ami-[0-9a-f]+\ pl-[0-9a-f]+\ ${REGION}[a-z]$ ]] || stop "THIS ROLE CANNOT DO IT" "It could not read who it is, the machine's image, a zone that has it, or CloudFront's addresses. Nothing was created."
     echo "This creates, in account $(aws sts get-caller-identity --query Account), $REGION:"
     sed -n '/^Resources:/,/^Outputs:/s/^ *Type: AWS:://p' "$template" | sort | uniq -c
     echo "It costs about \$28 a month while it is there. The version 1 machine is not touched."
     yes ""
     aws cloudformation create-stack --stack-name "$STACK" --template-body "file://$template" --capabilities CAPABILITY_IAM \
       --parameters "ParameterKey=ImageId,ParameterValue=$image" "ParameterKey=CloudFrontAddresses,ParameterValue=$list" "ParameterKey=Deployer,ParameterValue=$me" \
+      "ParameterKey=Zone,ParameterValue=$zone" "ParameterKey=InstanceType,ParameterValue=$KIND" \
       --query StackId >/dev/null || stop "AWS DID NOT CREATE IT" "Nothing was created. The lines above say why."
   fi
   say "keys, firewall and machine"
