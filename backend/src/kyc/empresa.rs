@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{controladores, email_valido, rfc, texto};
+use super::{controladores, email_valido, representante, rfc, texto};
 use crate::{
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
@@ -184,7 +184,7 @@ fn texto_libre(campo: &str, v: &str, max: usize) -> AppResult<String> {
 /// Un número de escritura, de fedatario o un folio, como los CHECK de la
 /// tabla: empieza con una letra o un dígito; sin espacios; los signos de
 /// `signos`; hasta `max` caracteres.
-fn clave(campo: &str, v: &str, signos: &str, max: usize) -> AppResult<String> {
+pub(crate) fn clave(campo: &str, v: &str, signos: &str, max: usize) -> AppResult<String> {
     let t = v.trim();
     let mut c = t.chars();
     let valida = c.next().is_some_and(|p| p.is_ascii_alphanumeric())
@@ -200,7 +200,7 @@ fn clave(campo: &str, v: &str, signos: &str, max: usize) -> AppResult<String> {
     Ok(t.to_owned())
 }
 
-fn email_de(campo: &str, v: &str) -> AppResult<String> {
+pub(crate) fn email_de(campo: &str, v: &str) -> AppResult<String> {
     let email = v.trim().to_lowercase();
     if email.len() > 254 || !email_valido(&email) {
         return Err(AppError::validacion(format!("{campo} inválido")));
@@ -261,7 +261,7 @@ fn solo_persona_moral() -> AppError {
     )
 }
 
-fn persona_invalida(quien: &str) -> AppError {
+pub(crate) fn persona_invalida(quien: &str) -> AppError {
     AppError::negocio(
         "PERSONA_NO_REGISTRADA",
         format!("{quien} debe tener su propia cuenta de persona física registrada con ese correo"),
@@ -285,7 +285,7 @@ pub(crate) async fn exigir_persona_moral(tx: &mut Tx, cliente_id: Uuid) -> AppRe
 
 /// El cliente persona física (con acceso de cliente, no personal interno)
 /// de ese correo.
-async fn persona_fisica(tx: &mut Tx, email: &str) -> AppResult<Option<Uuid>> {
+pub(crate) async fn persona_fisica(tx: &mut Tx, email: &str) -> AppResult<Option<Uuid>> {
     Ok(sqlx::query_scalar(
         "SELECT c.id FROM kyc.clientes c \
           WHERE lower(c.email) = $1 AND c.tipo_persona = 'FISICA' \
@@ -1131,7 +1131,8 @@ pub async fn revocar(pool: &PgPool, empresa_id: Uuid, papel_id: Uuid) -> AppResu
     if es_representante {
         return Err(AppError::negocio(
             "REPRESENTANTE_LEGAL",
-            "el representante legal se cambia en el expediente de la empresa; ya verificada, con la mesa de KYC",
+            "el representante legal se cambia en el expediente de la empresa; ya verificada, con un cambio de \
+             representante",
         ));
     }
     match estado {
@@ -1221,10 +1222,13 @@ pub struct CasoEmpresa {
     pub usuarios: Vec<PapelEnEmpresa>,
     /// Sus beneficiarios controladores, vigentes y dados de baja (0037).
     pub beneficiarios_controladores: controladores::VistaBeneficiarios,
+    /// Sus documentos y los cambios de su representante legal (0039).
+    pub documentos: Vec<representante::Documento>,
+    pub cambios_representante: Vec<representante::VistaCambio>,
     pub advertencias: Vec<String>,
 }
 
-async fn caso_tx(tx: &mut Tx, empresa_id: Uuid) -> AppResult<CasoEmpresa> {
+async fn caso_tx(tx: &mut Tx, empresa_id: Uuid, operador_id: Uuid) -> AppResult<CasoEmpresa> {
     let fila = fila_expediente(tx, empresa_id)
         .await?
         .ok_or_else(|| AppError::no_encontrado("expediente de empresa no encontrado"))?;
@@ -1235,6 +1239,8 @@ async fn caso_tx(tx: &mut Tx, empresa_id: Uuid) -> AppResult<CasoEmpresa> {
             .await?;
     let usuarios = papeles_de_empresa(tx, empresa_id).await?.into_iter().map(|f| f.en_empresa(true)).collect();
     let beneficiarios_controladores = controladores::de_empresa(tx, empresa_id).await?;
+    let documentos = representante::documentos_tx(tx, empresa_id).await?;
+    let cambios_representante = representante::del_caso(tx, empresa_id, operador_id).await?;
     Ok(CasoEmpresa {
         cliente_id: empresa_id,
         email,
@@ -1252,14 +1258,16 @@ async fn caso_tx(tx: &mut Tx, empresa_id: Uuid) -> AppResult<CasoEmpresa> {
         revisado_por: fila.revisado_por,
         usuarios,
         beneficiarios_controladores,
+        documentos,
+        cambios_representante,
         advertencias: advertencias(&fila.datos.rfc, fila.datos.fecha_constitucion),
     })
 }
 
 /// El caso de la empresa `empresa_id` (consola de operaciones).
-pub async fn caso(pool: &PgPool, empresa_id: Uuid) -> AppResult<CasoEmpresa> {
+pub async fn caso(pool: &PgPool, empresa_id: Uuid, operador_id: Uuid) -> AppResult<CasoEmpresa> {
     let mut tx = db::begin_lectura(pool, Rol::KycVerificador).await?;
-    let caso = caso_tx(&mut tx, empresa_id).await?;
+    let caso = caso_tx(&mut tx, empresa_id, operador_id).await?;
     tx.commit().await?;
     Ok(caso)
 }
@@ -1398,7 +1406,7 @@ pub async fn dictaminar(
         .bind(motivo)
         .execute(&mut *tx)
         .await?;
-    let caso = caso_tx(&mut tx, empresa_id).await?;
+    let caso = caso_tx(&mut tx, empresa_id, operador_id).await?;
     tx.commit().await?;
     tracing::info!(empresa = %empresa_id, operador = %operador_id, estado = ?d.estado, "expediente de empresa dictaminado");
     Ok(caso)

@@ -156,6 +156,20 @@ const OPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   CONSTANCIA_DUPLICADA: "This trust already has an attestation of that date or a later one.",
   FIDEICOMISO_DE_DEMOSTRACION: "Demo and live gold cannot be mixed: check the trust and the serial numbers (DEMO-…).",
   FIDEICOMISO_INACTIVO: "This trust is not active: it takes no new bars or attestations.",
+  // Four eyes in the console (migration 0039).
+  CUATRO_OJOS: "Two different operators are needed: whoever requested or reviewed this cannot decide it too.",
+  RETIRO_SIN_RESPALDO:
+    "Clients' gold needs those bars now, so nothing was taken out. Reject this request and check again which bars can leave.",
+  CUSTODIA_ORO_NO_PENDIENTE: "This request was already decided. The list was reloaded.",
+  CUSTODIA_ORO_VENCIDA: "This request expired after 72 hours. Check the change and request it again.",
+  CUSTODIA_ORO_DISTINTA: "What was on your screen is not what was requested. It was reloaded: review it again.",
+  CUSTODIA_ORO_DESACTUALIZADA:
+    "The inventory changed after this was requested, so nothing was registered. Reject it, check the change again and request it anew.",
+  CAMBIO_REPRESENTANTE_CERRADO: "This change was already decided. The list was reloaded.",
+  CAMBIO_REPRESENTANTE_DISTINTO: "What was on your screen is not what the company requested. It was reloaded: review it again.",
+  CAMBIO_REPRESENTANTE_SIN_REVISAR: "Another operator has to review this change before it is approved.",
+  REPRESENTANTE_SIN_ACEPTAR: "The person named has not accepted yet.",
+  REPRESENTANTE_SIN_KYC: "The person named cannot take this role right now. Nothing changed.",
   NO_ENCONTRADO: "That record was not found. It may have been removed; reload the queue.",
 };
 

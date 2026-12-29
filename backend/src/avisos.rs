@@ -57,6 +57,10 @@ pub enum Cambio {
     CuentaRetirada {
         terminacion: String,
     },
+    /// La empresa pidió relevar a su representante legal: a ella y a quien releva (0039).
+    RepresentantePedido,
+    /// Dos operadores aprobaron el relevo.
+    RepresentanteCambiado,
 }
 
 impl Cambio {
@@ -66,6 +70,8 @@ impl Cambio {
             Cambio::VinculacionPedida { .. } => "A bank account is being linked to your account",
             Cambio::CuentaVinculada { .. } => "A bank account was linked to your account",
             Cambio::CuentaRetirada { .. } => "A bank account was removed from your account",
+            Cambio::RepresentantePedido => "A change of legal representative was requested",
+            Cambio::RepresentanteCambiado => "A company's legal representative was changed",
         }
     }
 
@@ -81,6 +87,12 @@ impl Cambio {
             }
             Cambio::CuentaRetirada { terminacion } => {
                 format!("The bank account ending in {terminacion} was removed: withdrawals can no longer go to it.")
+            }
+            Cambio::RepresentantePedido => "A company you represent, or your company, asked to replace its legal \
+                                            representative. Nothing changes until we review it."
+                .into(),
+            Cambio::RepresentanteCambiado => {
+                "The change of legal representative was approved and is now in force.".into()
             }
         }
     }

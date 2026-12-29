@@ -87,6 +87,9 @@ async fn servir() -> anyhow::Result<()> {
 
     let bind = cfg.bind_addr;
     let limites = cfg.http.clone();
+    if let Err(err) = synthetic_capital::kyc::contratos::avisar_sin_publicar(&pool, &cfg).await {
+        tracing::error!(codigo = err.codigo(), error = %err.detalle(), "no se pudieron revisar los contratos vigentes");
+    }
     let estado = AppState::nuevo(pool.clone(), cfg);
     tareas::lanzar(estado.clone());
     // Los avisos de PostgreSQL que alimentan los WebSocket de la bóveda.

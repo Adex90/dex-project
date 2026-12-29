@@ -18,7 +18,7 @@ use crate::{
     auth::Usuario,
     db,
     error::AppResult,
-    kyc::aprobaciones::Pedido,
+    kyc::{aprobaciones::Pedido, contratos},
     oro::{
         self,
         conversion::{self, Direccion, ReciboConversionOro, SolicitudConversionOro},
@@ -94,6 +94,7 @@ async fn convertir(
     Json(s): Json<SolicitudConversionHttp>,
 ) -> AppResult<(StatusCode, Json<ReciboConversionOro>)> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_ORO).await?;
     let solicitud = SolicitudConversionOro {
         cliente_id: u.cliente_id,
         cotizacion_id: s.quote_id,
@@ -128,6 +129,7 @@ async fn transferir(
     Json(s): Json<SolicitudTransferenciaHttp>,
 ) -> AppResult<RespuestaPago<ReciboTransferenciaOro>> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_ORO).await?;
     // El oro sale de la cuenta: verificación reforzada (0022).
     u.exigir_step_up()?;
     let t = TransferenciaOro {

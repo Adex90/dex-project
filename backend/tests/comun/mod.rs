@@ -1180,6 +1180,18 @@ pub async fn token_verificado(estado: &synthetic_capital::AppState, app: &axum::
     token
 }
 
+/// La sesión del token, con su ventana de verificación reforzada abierta, sin
+/// pasar por la API: también la del personal, que verifica con su TOTP.
+pub async fn abrir_ventana(pool: &PgPool, estado: &synthetic_capital::AppState, token: &str) -> Uuid {
+    let sesion = estado.jwt.validar(token).unwrap().sid.unwrap();
+    sqlx::query("UPDATE kyc.sesiones SET step_up_valido_hasta = now() WHERE id = $1")
+        .bind(sesion)
+        .execute(pool)
+        .await
+        .unwrap();
+    sesion
+}
+
 /// La cookie (`nombre=valor`) con la que un navegador manda ese token.
 pub fn cookie_de(token: &str) -> String {
     format!("sc_sesion_{}={token}", sesion_de(token).replace('-', ""))

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stack for e2e/aml.mjs: a fresh database, the backend on :8080 (MODO_DEMO, two
-# CUMPLIMIENTO officers, an operator and an auditor) and `next start` on :3000.
+# CUMPLIMIENTO officers, two operators and an auditor) and `next start` on :3000.
 # Staff enroll two-step verification on their first sign-in (aml.mjs does it).
 #
 #   e2e/aml-stack.sh start   # SKIP_FRONTEND_BUILD=1 reuses frontend/.next from the same commit
@@ -66,12 +66,15 @@ ENV
   for _ in $(seq 1 120); do curl -sf http://127.0.0.1:8080/salud >/dev/null && break; sleep 1; done
   curl -sf http://127.0.0.1:8080/salud >/dev/null || { echo "backend did not start; see $DIR/backend.log" >&2; exit 1; }
 
-  # Auditor: the bootstrap only creates officers and the operator, so register a
-  # client and promote it as the schema owner.
-  curl -sf -X POST http://127.0.0.1:8080/api/v1/auth/registro -H 'content-type: application/json' \
-    -d '{"tipo_persona":"FISICA","nombre":"Auditoria","apellido_paterno":"Interna","email":"auditor@synthetic.mx","password":"auditor-e2e-2026"}' >/dev/null
-  psql -d "$DB" -v ON_ERROR_STOP=1 -q -c \
-    "UPDATE kyc.credenciales SET rol = 'AUDITOR' WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'auditor@synthetic.mx')"
+  # Auditor and second operator (four eyes, 0039): the bootstrap only creates officers
+  # and one operator, so register clients and promote them as the schema owner.
+  for who in "AUDITOR auditor@synthetic.mx auditor-e2e-2026" "OPERADOR operador2@synthetic.mx operador-e2e-2026"; do
+    read -r rol email password <<< "$who"
+    curl -sf -X POST http://127.0.0.1:8080/api/v1/auth/registro -H 'content-type: application/json' \
+      -d "{\"tipo_persona\":\"FISICA\",\"nombre\":\"Personal\",\"apellido_paterno\":\"Interno\",\"email\":\"$email\",\"password\":\"$password\"}" >/dev/null
+    psql -d "$DB" -v ON_ERROR_STOP=1 -q -c \
+      "UPDATE kyc.credenciales SET rol = '$rol' WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = '$email')"
+  done
 
   # An operator the way DEPLOYMENT.md §10.3 makes one: they register with their own
   # password and are promoted, so nothing asks them to change it (risk 15).

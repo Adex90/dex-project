@@ -3,15 +3,12 @@
 //! fiduciaria y las tarifas de custodia; y la revisión de un lote de lingotes o
 //! de una constancia **antes** de registrarlos.
 //!
-//! **Nada se escribe aquí.** Ningún rol de la aplicación puede insertar ni
-//! cambiar un fideicomiso, un lingote, una constancia o una tarifa (0036: son
-//! del dueño del esquema), y la base de datos no guarda quién los registra. Un
-//! registro desde la consola necesita una migración con esos permisos, su
-//! bitácora y cuatro ojos. Mientras tanto, [`revisar_lote`], [`revisar_retiro`]
-//! y [`revisar_constancia`] comprueban lo que se va a registrar contra el
-//! inventario vivo y devuelven la sentencia para el procedimiento del DBA
-//! (DEPLOYMENT.md §10.11): un renglón mal escrito ya no se corrige, así que se
-//! revisa antes.
+//! **Registrar, con cuatro ojos** (0039, [`super::registros`]): un operador pide
+//! el cambio y otro lo aprueba. Aquí se comprueba contra el inventario vivo lo
+//! que se va a registrar ([`revisar`]), al revisarlo y otra vez al pedirlo: un
+//! renglón mal escrito ya no se corrige. La revisión también da la sentencia
+//! para el dueño del esquema, por si la consola no sirve (DEPLOYMENT.md §10.11).
+//! Dar de alta un fideicomiso o una tarifa sigue siendo suyo.
 //!
 //! La sentencia no confía en que nada cambió desde la revisión: bloquea los
 //! lingotes, y solo confirma si el hash del inventario es el que se revisó. Lo
@@ -23,13 +20,14 @@
 //! [`crate::reserva`]: los mismos que publica un corte.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fmt::Write,
 };
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
@@ -58,7 +56,7 @@ const LEY: Decimal = Decimal::from_parts(9999, 0, 0, false, 1);
 pub struct ConsolaOro {
     /// Con MODO_DEMO, el fideicomiso de demostración sirve para operar.
     pub modo_demo: bool,
-    /// Siempre `false`: registrar es del dueño del esquema (ver el módulo).
+    /// Los lingotes y las constancias se registran aquí, con cuatro ojos (0039).
     pub registro_en_consola: bool,
     pub clientes_mg: Decimal,
     pub reserva_100: bool,
@@ -244,7 +242,7 @@ pub async fn consola(pool: &PgPool, config: &Config) -> AppResult<ConsolaOro> {
         ultimas.into_iter().map(|f| (f.reserva_oro_id, f.constancia)).collect();
     Ok(ConsolaOro {
         modo_demo: config.modo_demo,
-        registro_en_consola: false,
+        registro_en_consola: true,
         clientes_mg: dinero::con_escala(pasivo),
         reserva_100: pasivo == activo,
         num_lingotes: lingotes.len(),
@@ -359,6 +357,65 @@ pub struct ConstanciaNueva {
 #[serde(deny_unknown_fields)]
 pub struct RetiroNuevo {
     pub lingotes: Vec<Uuid>,
+}
+
+/// Un cambio del oro en custodia: lo que se revisa, se pide y se aprueba.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "tipo", content = "datos", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Cambio {
+    AltaLingotes(LoteNuevo),
+    RetiroLingotes(RetiroNuevo),
+    Constancia(ConstanciaNueva),
+}
+
+impl Cambio {
+    /// `ifpe.solicitudes_custodia_oro.tipo`.
+    pub fn tipo(&self) -> &'static str {
+        match self {
+            Cambio::AltaLingotes(_) => "ALTA_LINGOTES",
+            Cambio::RetiroLingotes(_) => "RETIRO_LINGOTES",
+            Cambio::Constancia(_) => "CONSTANCIA",
+        }
+    }
+
+    /// Lo que se registra, normalizado, con los pesos como texto. El mismo
+    /// cambio da siempre la misma carga.
+    pub fn carga(&self) -> AppResult<Value> {
+        Ok(match self {
+            Cambio::AltaLingotes(lote) => json!({
+                "lingotes": normalizar_lote(lote)?.iter().map(|l| json!({
+                    "numero_serie": l.numero_serie,
+                    "refinador": l.refinador,
+                    "ley": l.ley.to_string(),
+                    "peso_fino_mg": l.peso_fino_mg.normalize().to_string(),
+                    "ubicacion_boveda": l.ubicacion_boveda,
+                })).collect::<Vec<_>>(),
+            }),
+            Cambio::RetiroLingotes(retiro) => json!({
+                "lingotes": lingotes_que_salen(retiro)?.iter().map(|id| json!({ "id": id })).collect::<Vec<_>>(),
+            }),
+            Cambio::Constancia(c) => {
+                let c = normalizar_constancia(c)?;
+                json!({
+                    "fecha_constancia": c.fecha_constancia,
+                    "num_lingotes": c.num_lingotes,
+                    "peso_fino_total_mg": c.peso_fino_total_mg.normalize().to_string(),
+                    "hash_inventario": c.hash_inventario,
+                    "documento_sha256": c.documento_sha256,
+                    "referencia_documento": c.referencia_documento,
+                })
+            }
+        })
+    }
+}
+
+/// Revisa el cambio contra el inventario vivo, sin escribir nada.
+pub async fn revisar(pool: &PgPool, config: &Config, id: Uuid, cambio: &Cambio) -> AppResult<Revision> {
+    match cambio {
+        Cambio::AltaLingotes(lote) => revisar_lote(pool, config, id, lote).await,
+        Cambio::RetiroLingotes(retiro) => revisar_retiro(pool, id, retiro).await,
+        Cambio::Constancia(c) => revisar_constancia(pool, config, id, c).await,
+    }
 }
 
 /// Un registro revisado, todavía sin hacer.
@@ -493,11 +550,8 @@ fn revision(f: &FilaFideicomiso, inventario: &[LingoteCorte], que: &str, cambio:
     })
 }
 
-/// `POST /operaciones/oro/fideicomisos/{id}/lingotes/revision`: el lote tiene
-/// la forma que exige la base de datos, ninguna serie se repite (ni en el lote
-/// ni con un lingote registrado, aunque ya haya salido), y cuadra con los
-/// totales de la fiduciaria.
-pub async fn revisar_lote(pool: &PgPool, config: &Config, id: Uuid, lote: &LoteNuevo) -> AppResult<Revision> {
+/// El lote con la forma que exige la base de datos, y sus sumas las de la fiduciaria.
+fn normalizar_lote(lote: &LoteNuevo) -> AppResult<Vec<LingoteNuevo>> {
     if lote.lingotes.is_empty() || lote.lingotes.len() > MAX_LOTE {
         return Err(AppError::validacion(format!("un lote lleva de 1 a {MAX_LOTE} lingotes")));
     }
@@ -527,7 +581,15 @@ pub async fn revisar_lote(pool: &PgPool, config: &Config, id: Uuid, lote: &LoteN
             lote.peso_fino_total_mg
         )));
     }
+    Ok(nuevos)
+}
 
+/// `POST /operaciones/oro/fideicomisos/{id}/lingotes/revision`: el lote tiene
+/// la forma que exige la base de datos, ninguna serie se repite (ni en el lote
+/// ni con un lingote registrado, aunque ya haya salido), y cuadra con los
+/// totales de la fiduciaria.
+pub async fn revisar_lote(pool: &PgPool, config: &Config, id: Uuid, lote: &LoteNuevo) -> AppResult<Revision> {
+    let nuevos = normalizar_lote(lote)?;
     let mut tx = db::begin_lectura_instantanea(pool, Rol::Auditor).await?;
     let f = fideicomiso(&mut tx, id).await?;
     exigir_registrable(&f, config)?;
@@ -607,14 +669,20 @@ pub async fn revisar_lote(pool: &PgPool, config: &Config, id: Uuid, lote: &LoteN
     Ok(r)
 }
 
+/// Los lingotes de un retiro, en orden y sin repetir.
+fn lingotes_que_salen(retiro: &RetiroNuevo) -> AppResult<BTreeSet<Uuid>> {
+    let salen: BTreeSet<Uuid> = retiro.lingotes.iter().copied().collect();
+    if salen.is_empty() || salen.len() != retiro.lingotes.len() || salen.len() > MAX_LOTE {
+        return Err(AppError::validacion(format!("un retiro lleva de 1 a {MAX_LOTE} lingotes, sin repetir")));
+    }
+    Ok(salen)
+}
+
 /// `POST /operaciones/oro/fideicomisos/{id}/retiros/revision`: los lingotes
 /// están en custodia en este fideicomiso y los que quedan respaldan todo el oro
 /// de sus clientes. Vale también en un fideicomiso inactivo, que se vacía.
 pub async fn revisar_retiro(pool: &PgPool, id: Uuid, retiro: &RetiroNuevo) -> AppResult<Revision> {
-    let salen: HashSet<Uuid> = retiro.lingotes.iter().copied().collect();
-    if salen.is_empty() || salen.len() != retiro.lingotes.len() || salen.len() > MAX_LOTE {
-        return Err(AppError::validacion(format!("un retiro lleva de 1 a {MAX_LOTE} lingotes, sin repetir")));
-    }
+    let salen = lingotes_que_salen(retiro)?;
     let mut tx = db::begin_lectura_instantanea(pool, Rol::Auditor).await?;
     let f = fideicomiso(&mut tx, id).await?;
     let mut inventario = en_custodia(&mut tx).await?;
@@ -627,8 +695,7 @@ pub async fn revisar_retiro(pool: &PgPool, id: Uuid, retiro: &RetiroNuevo) -> Ap
             "algún lingote ya no está en custodia en este fideicomiso; recarga el inventario",
         ));
     }
-    let mut ids: Vec<String> = salen.iter().map(|l| format!("'{l}'")).collect();
-    ids.sort_unstable();
+    let ids: Vec<String> = salen.iter().map(|l| format!("'{l}'")).collect();
     let cambio = format!(
         "UPDATE ifpe.lingotes_fideicomiso SET estado = 'RETIRADO'\n \
           WHERE reserva_oro_id = '{}' AND estado = 'EN_CUSTODIA' AND id IN (\n    {});",
@@ -638,16 +705,24 @@ pub async fn revisar_retiro(pool: &PgPool, id: Uuid, retiro: &RetiroNuevo) -> Ap
     revision(&f, &inventario, &format!("Retiro de {} lingotes", salen.len()), &cambio)
 }
 
+fn normalizar_constancia(c: &ConstanciaNueva) -> AppResult<ConstanciaNueva> {
+    if c.fecha_constancia > hoy_cdmx() {
+        return Err(AppError::validacion("fecha_constancia: no puede ser futura"));
+    }
+    Ok(ConstanciaNueva {
+        documento_sha256: sha256_hex("documento_sha256", &c.documento_sha256)?,
+        referencia_documento: texto("referencia_documento", &c.referencia_documento, 120)?,
+        hash_inventario: c.hash_inventario.as_deref().map(|h| sha256_hex("hash_inventario", h)).transpose()?,
+        ..c.clone()
+    })
+}
+
 /// `POST /operaciones/oro/fideicomisos/{id}/constancias/revision`: la
 /// constancia declara lo que hay en custodia. Si no, no es un error de captura
 /// que se corrija registrándola: es un incidente con la fiduciaria.
 pub async fn revisar_constancia(pool: &PgPool, config: &Config, id: Uuid, c: &ConstanciaNueva) -> AppResult<Revision> {
-    let documento = sha256_hex("documento_sha256", &c.documento_sha256)?;
-    let referencia = texto("referencia_documento", &c.referencia_documento, 120)?;
-    let hash = c.hash_inventario.as_deref().map(|h| sha256_hex("hash_inventario", h)).transpose()?;
-    if c.fecha_constancia > hoy_cdmx() {
-        return Err(AppError::validacion("fecha_constancia: no puede ser futura"));
-    }
+    let c = &normalizar_constancia(c)?;
+    let (documento, referencia, hash) = (&c.documento_sha256, &c.referencia_documento, &c.hash_inventario);
     let mut tx = db::begin_lectura_instantanea(pool, Rol::Auditor).await?;
     let f = fideicomiso(&mut tx, id).await?;
     exigir_registrable(&f, config)?;
@@ -676,7 +751,7 @@ pub async fn revisar_constancia(pool: &PgPool, config: &Config, id: Uuid, c: &Co
         c.num_lingotes,
         c.peso_fino_total_mg,
         hash.as_deref().map_or("NULL".to_owned(), literal),
-        literal(&referencia)
+        literal(referencia)
     );
     let r = revision(&f, &inventario, "Constancia de la fiduciaria", &cambio)?;
     if c.num_lingotes != r.num_lingotes || c.peso_fino_total_mg != r.lingotes_mg {
@@ -688,7 +763,7 @@ pub async fn revisar_constancia(pool: &PgPool, config: &Config, id: Uuid, c: &Co
             r.lingotes_mg.normalize()
         )));
     }
-    if hash.is_some_and(|h| h != r.hash_fideicomiso) {
+    if hash.as_ref().is_some_and(|h| *h != r.hash_fideicomiso) {
         return Err(no_cuadra(format!(
             "el hash de los lingotes en custodia es {}, no el de la constancia",
             r.hash_fideicomiso

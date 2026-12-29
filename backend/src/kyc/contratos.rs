@@ -21,15 +21,21 @@
 //!   aceptación), que dibuja el PDF ([`pdf`], `GET /wealth/contratos/{id}/pdf`)
 //!   sellado con el SHA-256 de ese JSON en `X-Document-Digest`.
 //!
-//! Aceptar un contrato no condiciona todavía ninguna operación: queda
-//! registrado y descargable (ver DEPLOYMENT.md).
+//! - [`exigir`] (riesgo 72, 0039): con `CONTRATOS_EXIGIR_ACEPTACION`, mover
+//!   dinero u oro y operar en el mercado piden haber aceptado la versión vigente
+//!   de su contrato: si no, 403 `CONTRATO_PENDIENTE`. Apagado por omisión, hasta
+//!   que el área legal publique sus textos: uno sin versión vigente no se pide
+//!   (no hay qué aceptar) y el arranque lo avisa ([`avisar_sin_publicar`]).
+//!   [`pendientes`] (`GET /legal/contratos/pendientes`) dice cuáles faltan.
 
+use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    config::Config,
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
     ledger::hash::sha256_hex,
@@ -215,6 +221,110 @@ pub async fn aceptar(
     tx.commit().await?;
     tracing::info!(cliente = %cliente_id, contrato = codigo.como_str(), version = %contrato.version, "contrato aceptado");
     Ok(Aceptado { aceptacion, creada: true })
+}
+
+// -----------------------------------------------------------------------------
+// Lo que hace falta aceptar para operar (0039)
+// -----------------------------------------------------------------------------
+
+/// Lo que pide mover pesos o dólares, el oro, operar en el mercado e invertir en la SOFOM.
+pub const PARA_PESOS: &[CodigoContrato] = &[CodigoContrato::IfpeCuenta];
+pub const PARA_ORO: &[CodigoContrato] = &[CodigoContrato::IfpeCuenta, CodigoContrato::FideicomisoOro];
+pub const PARA_MERCADO: &[CodigoContrato] = &[CodigoContrato::IfpeCuenta, CodigoContrato::BrokerMercado];
+pub const PARA_SOFOM: &[CodigoContrato] = &[CodigoContrato::IfpeCuenta, CodigoContrato::SofomMutuo];
+
+/// Los contratos que condicionan operaciones. El aviso de privacidad no: se
+/// informa, no condiciona el dinero del cliente. Los del mercado y la SOFOM,
+/// solo si esos módulos existen.
+fn exigibles(prototipo: bool) -> &'static [CodigoContrato] {
+    use CodigoContrato::*;
+    if prototipo {
+        &[IfpeCuenta, FideicomisoOro, BrokerMercado, SofomMutuo]
+    } else {
+        &[IfpeCuenta, FideicomisoOro]
+    }
+}
+
+/// Un contrato vigente que el cliente no ha aceptado.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct ContratoPendiente {
+    pub contrato_id: Uuid,
+    pub codigo: CodigoContrato,
+    pub version: String,
+    pub titulo: String,
+}
+
+/// `GET /legal/contratos/pendientes`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Pendientes {
+    /// Sin aceptarlos no se opera (`CONTRATOS_EXIGIR_ACEPTACION`).
+    pub exigidos: bool,
+    pub pendientes: Vec<ContratoPendiente>,
+}
+
+async fn sin_aceptar(
+    pool: &PgPool,
+    modo_demo: bool,
+    cliente_id: Uuid,
+    codigos: &[CodigoContrato],
+) -> AppResult<Vec<ContratoPendiente>> {
+    let codigos: Vec<&str> = codigos.iter().map(|c| c.como_str()).collect();
+    let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
+    let filas = sqlx::query_as("SELECT contrato_id, codigo, version, titulo FROM kyc.contratos_pendientes($1, $2, $3)")
+        .bind(cliente_id)
+        .bind(codigos)
+        .bind(modo_demo)
+        .fetch_all(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(filas)
+}
+
+/// Los que le faltan al cliente. Sin exigirlos, la lista sale vacía: no hay nada que pedirle.
+pub async fn pendientes(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult<Pendientes> {
+    let pendientes = if config.contratos_exigidos {
+        sin_aceptar(pool, config.modo_demo, cliente_id, exigibles(config.modulos_prototipo)).await?
+    } else {
+        Vec::new()
+    };
+    Ok(Pendientes { exigidos: config.contratos_exigidos, pendientes })
+}
+
+/// Antes de mover dinero u oro o de operar: el cliente (una empresa, por su
+/// ADMIN_TESORERIA) aceptó la versión vigente de cada uno de `codigos`.
+pub async fn exigir(pool: &PgPool, config: &Config, cliente_id: Uuid, codigos: &[CodigoContrato]) -> AppResult<()> {
+    if !config.contratos_exigidos {
+        return Ok(());
+    }
+    let faltan = sin_aceptar(pool, config.modo_demo, cliente_id, codigos).await?;
+    if faltan.is_empty() {
+        return Ok(());
+    }
+    let cuales: Vec<String> = faltan.iter().map(|f| format!("{} {}", f.codigo.como_str(), f.version)).collect();
+    Err(AppError::peticion(
+        StatusCode::FORBIDDEN,
+        "CONTRATO_PENDIENTE",
+        format!("antes de esta operación lee y acepta la versión vigente de: {}", cuales.join(", ")),
+    ))
+}
+
+/// Al arrancar con la exigencia encendida: lo que no tiene versión vigente no se
+/// puede exigir, y eso no debe pasar inadvertido.
+pub async fn avisar_sin_publicar(pool: &PgPool, config: &Config) -> AppResult<Vec<CodigoContrato>> {
+    if !config.contratos_exigidos {
+        return Ok(Vec::new());
+    }
+    let publicados: Vec<CodigoContrato> =
+        vigentes(pool, config.modo_demo).await?.into_iter().map(|c| c.codigo).collect();
+    let faltan: Vec<CodigoContrato> =
+        exigibles(config.modulos_prototipo).iter().copied().filter(|c| !publicados.contains(c)).collect();
+    if !faltan.is_empty() {
+        tracing::error!(
+            contratos = ?faltan,
+            "ALERTA: CONTRATOS_EXIGIR_ACEPTACION está encendido y estos contratos no tienen versión vigente: no se exigen"
+        );
+    }
+    Ok(faltan)
 }
 
 // -----------------------------------------------------------------------------

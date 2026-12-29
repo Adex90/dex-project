@@ -9,8 +9,9 @@ import type { EmpresaEnRevision } from "@/lib/api/types";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { AclaracionEnCola, ExpedienteEnRevision } from "@/types/operations";
+import type { RepresentativeChange } from "@/types/representative";
 
-/** How often the console reloads both queues while its tab is visible. */
+/** How often the console reloads its queues while its tab is visible. */
 export const OPS_POLL_MS = 30_000;
 /** The longest wait between attempts while the API keeps failing. */
 const OPS_MAX_BACKOFF_MS = 120_000;
@@ -22,12 +23,14 @@ export interface OpsQueues {
   clarifications: AclaracionEnCola[] | null;
   /** Company records in review (personas morales), oldest submission first; null until the first answer. */
   companies: EmpresaEnRevision[] | null;
-  /** Date.now() of the last load where both queues answered. */
+  /** Changes of legal representative to review or approve, oldest first; null until the first answer. */
+  representatives: RepresentativeChange[] | null;
+  /** Date.now() of the last load where all queues answered. */
   lastUpdated: number | null;
   loading: boolean;
-  /** The last failure (null once both queues answer again). */
+  /** The last failure (null once every queue answers again). */
   error: unknown;
-  /** Loads both queues now (after an action, or the Refresh button). */
+  /** Loads the queues now (after an action, or the Refresh button). */
   refresh: () => void;
 }
 
@@ -36,7 +39,7 @@ function isAbort(error: unknown): boolean {
 }
 
 /**
- * The three queues of the operations console, loaded together and reloaded
+ * The queues of the operations console, loaded together and reloaded
  * every OPS_POLL_MS (doubling up to two minutes while the API fails; paused
  * while the tab is hidden). A refused session (401, or a staff session
  * without two-step verification) ends it and goes to the sign-in page.
@@ -46,6 +49,7 @@ export function useOpsQueues(token: string | null): OpsQueues {
   const [kyc, setKyc] = useState<ExpedienteEnRevision[] | null>(null);
   const [clarifications, setClarifications] = useState<AclaracionEnCola[] | null>(null);
   const [companies, setCompanies] = useState<EmpresaEnRevision[] | null>(null);
+  const [representatives, setRepresentatives] = useState<RepresentativeChange[] | null>(null);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -77,10 +81,11 @@ export function useOpsQueues(token: string | null): OpsQueues {
       const current = new AbortController();
       controller = current;
       setLoading(true);
-      const [files, cases, records] = await Promise.allSettled([
+      const [files, cases, records, changes] = await Promise.allSettled([
         api.opsKycQueue(auth, current.signal),
         api.opsClarifications(auth, current.signal),
         api.opsCompanyQueue(auth, current.signal),
+        api.opsRepresentatives(auth, current.signal),
       ]);
       // A newer load (or the unmount) took over.
       if (!alive || controller !== current) return;
@@ -88,7 +93,8 @@ export function useOpsQueues(token: string | null): OpsQueues {
       if (files.status === "fulfilled") setKyc(files.value);
       if (cases.status === "fulfilled") setClarifications(cases.value);
       if (records.status === "fulfilled") setCompanies(records.value);
-      const failure = [files, cases, records].find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (changes.status === "fulfilled") setRepresentatives(changes.value);
+      const failure = [files, cases, records, changes].find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failure && !isAbort(failure.reason)) {
         if (failure.reason instanceof ApiError && failure.reason.isUnauthorized) {
           alive = false;
@@ -126,5 +132,5 @@ export function useOpsQueues(token: string | null): OpsQueues {
 
   const refresh = useCallback(() => refreshRef.current(), []);
 
-  return { kyc, clarifications, companies, lastUpdated, loading, error, refresh };
+  return { kyc, clarifications, companies, representatives, lastUpdated, loading, error, refresh };
 }

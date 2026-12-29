@@ -3,7 +3,14 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import type { ContratoLegal, SignedAgreement } from "./api/types.ts";
-import { acceptCheck, agreementStatuses, sha256Hex, signedPdfName, textMatchesDigest } from "./legal.ts";
+import {
+  acceptCheck,
+  agreementStatuses,
+  pendingAgreementsText,
+  sha256Hex,
+  signedPdfName,
+  textMatchesDigest,
+} from "./legal.ts";
 
 const TEXTO = "CONTRATO DE LA CUENTA (TEXTO DE DEMOSTRACIÓN)\n\nCláusula única: ñandú.";
 
@@ -67,4 +74,15 @@ test("the check and the file name say which agreement", () => {
     cancelled: "Not confirmed: the agreement was not accepted.",
   });
   assert.equal(signedPdfName(signed()), "synthetic-capital-ifpe_cuenta-2026-12.pdf");
+});
+
+test("the agreements notice shows only what blocks operating", () => {
+  const pending = (codigo: "IFPE_CUENTA" | "FIDEICOMISO_ORO") => ({ contrato_id: codigo, codigo, version: "2026-12", titulo: "" });
+  assert.equal(pendingAgreementsText({ exigidos: false, pendientes: [pending("IFPE_CUENTA")] }), null);
+  assert.equal(pendingAgreementsText({ exigidos: true, pendientes: [] }), null);
+  assert.match(pendingAgreementsText({ exigidos: true, pendientes: [pending("FIDEICOMISO_ORO")] })!, /agreement is still .*: Gold custody trust\./);
+  assert.match(
+    pendingAgreementsText({ exigidos: true, pendientes: [pending("IFPE_CUENTA"), pending("FIDEICOMISO_ORO")] })!,
+    /2 agreements .*Electronic payment funds account, Gold custody trust\./,
+  );
 });

@@ -16,10 +16,12 @@ use uuid::Uuid;
 use super::status_de;
 use crate::{
     auth::Usuario,
+    avisos::{self, Cambio},
     error::{AppError, AppResult},
     kyc::{
         self,
         empresa::{self, CasoEmpresa, DictamenEmpresa, EmpresaEnRevision},
+        representante::{self, VistaCambio},
         DictamenKyc,
     },
     ledger::{self, Movimiento},
@@ -27,7 +29,10 @@ use crate::{
         kyc::ClienteVista,
         sofom::{Credito, TransaccionSofom},
     },
-    oro::fideicomisos::{self, ConsolaOro, ConstanciaNueva, DetalleFideicomiso, LoteNuevo, RetiroNuevo, Revision},
+    oro::{
+        fideicomisos::{self, ConsolaOro, ConstanciaNueva, DetalleFideicomiso, LoteNuevo, RetiroNuevo, Revision},
+        registros::{self, SolicitudRegistro, VistaRegistro},
+    },
     patrimonio::aclaraciones::{self, AclaracionEnCola, AclaracionOperador, CasoAclaracion, EstadoAclaracion},
     routes::extraccion::{Json, Path, Query},
     sofom::{
@@ -62,6 +67,15 @@ pub fn rutas(prototipo: bool) -> Router<AppState> {
         .route("/operaciones/kyc/{cliente_id}", get(caso_kyc).post(dictamen_kyc))
         .route("/operaciones/kyc/empresas/pendientes", get(empresas_pendientes))
         .route("/operaciones/kyc/empresas/{cliente_id}", get(caso_empresa).post(dictamen_empresa))
+        .route("/operaciones/kyc/representantes", get(representantes_pendientes))
+        .route("/operaciones/kyc/representantes/{id}/revisar", post(revisar_representante))
+        .route("/operaciones/kyc/representantes/{id}/aprobar", post(aprobar_representante))
+        .route("/operaciones/kyc/representantes/{id}/rechazar", post(rechazar_representante))
+        .route("/operaciones/oro/solicitudes", get(registros_oro))
+        .route("/operaciones/oro/solicitudes/{id}/aprobar", post(aprobar_registro_oro))
+        .route("/operaciones/oro/solicitudes/{id}/rechazar", post(rechazar_registro_oro))
+        .route("/operaciones/oro/solicitudes/{id}/cancelar", post(cancelar_registro_oro))
+        .route("/operaciones/oro/fideicomisos/{id}/solicitudes", post(solicitar_registro_oro))
         .route("/operaciones/oro/fideicomisos", get(consola_oro))
         .route("/operaciones/oro/fideicomisos/{id}", get(fideicomiso_oro))
         .route("/operaciones/oro/fideicomisos/{id}/lingotes/revision", post(revisar_lingotes))
@@ -286,6 +300,109 @@ async fn revisar_constancia(
     Ok(Json(r?))
 }
 
+/// Los registros pedidos, por decidir y decididos (0039): también los lee un auditor.
+async fn registros_oro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(f): Query<FiltroPendientes>,
+) -> AppResult<Json<Vec<VistaRegistro>>> {
+    u.exigir_operador_o_auditor()?;
+    Ok(Json(registros::lista(&e.pool, &u, f.limite.unwrap_or(50)).await?))
+}
+
+/// Pide un alta, un retiro o una constancia ya revisados: 201; 200 si repite la clave.
+async fn solicitar_registro_oro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(s): Json<SolicitudRegistro>,
+) -> AppResult<(StatusCode, Json<VistaRegistro>)> {
+    u.exigir_operador()?;
+    let (vista, nueva) = registros::solicitar(&e.pool, &e.config, &u, id, &s).await?;
+    Ok((status_de(!nueva), Json(vista)))
+}
+
+/// Lo que el operador tiene en pantalla al decidir.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Huella {
+    huella: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Motivo {
+    motivo: String,
+}
+
+/// Otro operador lo aprueba y queda registrado, con verificación reforzada (la
+/// base de datos la exige con su sesión, después de comprobar que no lo pidió él).
+async fn aprobar_registro_oro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(h): Json<Huella>,
+) -> AppResult<Json<VistaRegistro>> {
+    Ok(Json(registros::aprobar(&e.pool, &u, id, &h.huella).await?))
+}
+
+async fn rechazar_registro_oro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(m): Json<Motivo>,
+) -> AppResult<Json<VistaRegistro>> {
+    Ok(Json(registros::cerrar(&e.pool, &u, id, Some(&m.motivo)).await?))
+}
+
+async fn cancelar_registro_oro(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<VistaRegistro>> {
+    Ok(Json(registros::cerrar(&e.pool, &u, id, None).await?))
+}
+
+/// Los cambios de representante que esperan a la mesa de KYC (0039).
+async fn representantes_pendientes(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<VistaCambio>>> {
+    u.exigir_operador()?;
+    Ok(Json(representante::pendientes(&e.pool, u.cliente_id).await?))
+}
+
+async fn revisar_representante(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(h): Json<Huella>,
+) -> AppResult<Json<VistaCambio>> {
+    Ok(Json(representante::revisar(&e.pool, &u, id, &h.huella).await?))
+}
+
+/// Otro operador lo aprueba y se hace; a la empresa se le avisa por correo.
+async fn aprobar_representante(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(h): Json<Huella>,
+) -> AppResult<Json<VistaCambio>> {
+    let vista = avisos::hasta_el_final(async move {
+        let vista = representante::aprobar(&e.pool, &u, id, &h.huella).await?;
+        avisos::cambio_de_cuenta(&e, vista.empresa_id, Cambio::RepresentanteCambiado, None).await;
+        Ok(vista)
+    })
+    .await?;
+    Ok(Json(vista))
+}
+
+async fn rechazar_representante(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(m): Json<Motivo>,
+) -> AppResult<Json<VistaCambio>> {
+    Ok(Json(representante::rechazar(&e.pool, &u, id, &m.motivo).await?))
+}
+
 fn registrar_revision(que: &str, u: &Usuario, fideicomiso: Uuid, r: &AppResult<Revision>) {
     let (resultado, hash) = match r {
         Ok(r) => ("cuadra", r.hash_inventario.as_str()),
@@ -333,7 +450,7 @@ async fn caso_empresa(
     Path(cliente_id): Path<Uuid>,
 ) -> AppResult<Json<CasoEmpresa>> {
     u.exigir_operador()?;
-    Ok(Json(empresa::caso(&e.pool, cliente_id).await?))
+    Ok(Json(empresa::caso(&e.pool, cliente_id, u.cliente_id).await?))
 }
 
 /// VERIFICADA o RECHAZADA (con motivo), sobre el envío que el operador revisó.

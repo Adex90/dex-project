@@ -59,6 +59,8 @@ const OFFICER1 = { email: "oficial1@cumplimiento.mx", password: "cumplimiento-e2
 const OFFICER2 = { email: "oficial2@cumplimiento.mx", password: "cumplimiento-e2e-2026" };
 const AUDITOR = { email: "auditor@synthetic.mx", password: "auditor-e2e-2026" };
 const OPERATOR = { email: "operador@synthetic.mx", password: "operador-e2e-2026" };
+/** The second pair of eyes (migration 0039); e2e/aml-stack.sh creates it. */
+const OPERATOR2 = { email: "operador2@synthetic.mx", password: "operador-e2e-2026" };
 /** Registered with their own password, then promoted (e2e/aml-stack.sh). */
 const PROMOTED_OPERATOR = { email: "operador-alta@synthetic.mx", password: "operador-alta-e2e-2026" };
 const GENERIC = "This operation is not available right now. If you need help, please contact support.";
@@ -1908,20 +1910,137 @@ try {
   check(
     valid === 200 &&
       (await op.getByTestId("ops-gold-statement").count()) === 0 &&
-      (await op.getByTestId("ops-gold-copy").isDisabled()),
-    `a valid batch passes; its statement waits for the confirmation (${valid})`,
+      (await op.getByTestId("ops-gold-request-submit").isDisabled()),
+    `a valid batch passes; requesting it waits for the confirmation (${valid})`,
   );
   await goldDialog.getByLabel(/I compared every serial number/).check();
   const statement = (await op.getByTestId("ops-gold-statement").textContent().catch(() => null)) ?? "";
   check(
-    statement.includes(`DEMO-${runId}`) && statement.includes("hash_inventario_lingotes") && (await op.getByTestId("ops-gold-copy").isEnabled()),
-    "confirmed, the statement for the database owner can be copied",
+    statement.includes(`DEMO-${runId}`) && statement.includes("hash_inventario_lingotes") && (await op.getByTestId("ops-gold-request-submit").isEnabled()),
+    "confirmed, it can be requested; the statement for the database owner is there for when the console cannot be used",
   );
   await shot(op, "ops-gold-batch-checked");
-  await op.keyboard.press("Escape");
-  await op.goto(`${BASE}/admin/operaciones?tab=oro`);
-  await goldBars.first().waitFor({ timeout: 15_000 }).catch(() => undefined);
-  check((await goldBars.count()) === barsBefore, "checking a batch registers nothing");
+
+  // Four eyes (migration 0039): requesting registers nothing, whoever requested cannot approve, and a second
+  // operator does, from their own sign-in and after confirming it's them.
+  const goldRequest = await withResponse(
+    op,
+    (x) => x.request().method() === "POST" && x.url().endsWith("/solicitudes"),
+    () => op.getByTestId("ops-gold-request-submit").click(),
+  );
+  const requested = await goldRequest.json();
+  const ownRequest = op.locator(`[data-testid=ops-gold-request][data-id="${requested.id}"]`);
+  await ownRequest.waitFor({ timeout: 15_000 });
+  check(
+    goldRequest.status() === 201 &&
+      (await goldBars.count()) === barsBefore &&
+      (await ownRequest.getByTestId("ops-gold-request-approve").count()) === 0 &&
+      (await ownRequest.getByTestId("ops-gold-request-cancel").count()) === 1,
+    `the batch is requested, nothing is registered, and whoever requested it can only cancel it (${goldRequest.status()})`,
+  );
+  await shot(op, "ops-gold-requested");
+  const approvePath = `/api/v1/operaciones/oro/solicitudes/${requested.id}/aprobar`;
+  const selfApproval = await apiCall("POST", approvePath, { token: opSession.token, body: { huella: requested.huella } });
+  check(
+    selfApproval.status === 403 && selfApproval.body?.error?.codigo === "CUATRO_OJOS",
+    `the server refuses their approval too (${selfApproval.status} ${selfApproval.body?.error?.codigo})`,
+  );
+
+  const op2Ctx = await newContext("operator2");
+  const op2 = await op2Ctx.newPage();
+  await uiLogin(op2, OPERATOR2);
+  await op2.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
+  /** Clicks what needs a fresh check, answers it with the authenticator, and returns the final answer. */
+  const stepUpThen = async (page, email, path, click) => {
+    const done = page.waitForResponse((x) => x.url().endsWith(path) && x.status() !== 403, { timeout: 90_000 });
+    await click();
+    const code = page.getByTestId("step-up-code");
+    await Promise.race([code.waitFor({ timeout: 15_000 }), done]).catch(() => undefined);
+    if (await code.isVisible()) {
+      await code.fill(await nextCode(email));
+      // A complete code may submit by itself.
+      await page.getByTestId("step-up-submit").click({ timeout: 2_000 }).catch(() => undefined);
+    }
+    return done;
+  };
+  await op2.goto(`${BASE}/admin/operaciones?tab=oro`);
+  const theirs = op2.locator(`[data-testid=ops-gold-request][data-id="${requested.id}"]`);
+  await theirs.waitFor({ timeout: 15_000 });
+  check((await theirs.innerText()).includes(`DEMO-${runId}`), "the second operator sees the bars requested, by serial number");
+  await theirs.getByTestId("ops-gold-request-approve").click();
+  await shot(op2, "ops-gold-approve");
+  const goldApproved = await stepUpThen(op2, OPERATOR2.email, approvePath, () =>
+    op2.getByTestId("ops-gold-decision-button").click(),
+  );
+  await theirs.waitFor({ state: "detached", timeout: 15_000 }).catch(() => undefined);
+  const bars2 = op2.locator("[data-testid=ops-gold-bar][data-estado=EN_CUSTODIA]");
+  await bars2.nth(barsBefore).waitFor({ timeout: 15_000 }).catch(() => undefined);
+  await op2.locator("[data-testid=ops-gold-hash-check][data-ok=true]").waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check(
+    goldApproved.status() === 200 &&
+      (await bars2.count()) === barsBefore + 1 &&
+      (await op2.getByTestId("ops-gold-inventory-hash").textContent()) === requested.hash_inventario &&
+      (await op2.getByTestId("ops-gold-hash-check").getAttribute("data-ok")) === "true",
+    `approved by the second operator, the bar is registered and the inventory is the one checked (${goldApproved.status()})`,
+  );
+  await shot(op2, "ops-gold-registered");
+
+  // The company verified above names a new legal representative (0039): they accept, one operator reviews, the
+  // other approves. The roles are swapped here on purpose: this time the second operator goes first.
+  const successor = await apiOnboard(op, runId + 7, `e2e-rep2-${runId}@example.mx`);
+  await apiCall("POST", "/api/v1/auth/step-up", { token: companyToken, body: { password: client.password } });
+  const power = await apiCall("POST", "/api/v1/kyc/empresa/documentos", {
+    token: companyToken,
+    body: { tipo: "PODER_NOTARIAL", nombre_archivo: "poder.pdf", mime: "application/pdf", tamano_bytes: 1024, sha256: "ab".repeat(32) },
+  });
+  const change = await apiCall("POST", "/api/v1/kyc/empresa/representante", {
+    token: companyToken,
+    body: { email: successor.email, poder_numero_escritura: "99001/1", poder_fecha: "2026-06-01", documento_poder_id: power.body?.id },
+  });
+  await apiCall("POST", "/api/v1/auth/step-up", { token: successor.token, body: { password: client.password } });
+  const agreed = await apiCall("POST", `/api/v1/empresa/representaciones/${change.body?.id}/aceptar`, { token: successor.token });
+  check(
+    power.status === 201 && change.status === 201 && agreed.status === 200,
+    `a new legal representative is requested with their power of attorney, and accepts (${power.status}, ${change.status}, ${agreed.status})`,
+    JSON.stringify([power.body, change.body, agreed.body]),
+  );
+  const changePath = `/api/v1/operaciones/kyc/representantes/${change.body?.id}`;
+  await op2.goto(`${BASE}/admin/operaciones?tab=empresas`);
+  const changeRow = (page) => page.locator(`[data-testid=ops-representative][data-id="${change.body?.id}"]`);
+  await changeRow(op2).getByTestId("ops-representative-review").click();
+  const reviewed = await stepUpThen(op2, OPERATOR2.email, `${changePath}/revisar`, () =>
+    op2.getByTestId("ops-representative-decision-button").click(),
+  );
+  await changeRow(op2).getByTestId("ops-representative-review").waitFor({ state: "detached", timeout: 15_000 }).catch(() => undefined);
+  check(
+    reviewed.status() === 200 &&
+      (await changeRow(op2).getByTestId("ops-representative-approve").count()) === 0 &&
+      (await changeRow(op2).innerText()).includes("another operator has to approve it"),
+    `reviewed: whoever reviewed it cannot approve it (${reviewed.status()})`,
+  );
+  await shot(op2, "ops-representative-reviewed");
+  await op.goto(`${BASE}/admin/operaciones?tab=empresas`);
+  await changeRow(op).getByTestId("ops-representative-approve").click();
+  const replaced = await stepUpThen(op, OPERATOR.email, `${changePath}/aprobar`, () =>
+    op.getByTestId("ops-representative-decision-button").click(),
+  );
+  const roles = (await apiCall("GET", "/api/v1/empresa/usuarios", { token: companyToken })).body?.usuarios ?? [];
+  const role = (email, estado) => roles.some((u) => u.persona.email === email && u.es_representante && u.estado === estado);
+  check(
+    replaced.status() === 200 && role(successor.email, "ACTIVO") && role(representative.email, "REVOCADO"),
+    `approved by the other operator: the new representative is in effect and the previous one stays on record (${replaced.status()})`,
+  );
+  await changeRow(op).waitFor({ state: "detached", timeout: 15_000 }).catch(() => undefined);
+  await op.goto(`${BASE}/admin/operaciones?tab=empresas&empresa=${companyId}`);
+  await op.getByTestId("ops-company-changes").waitFor({ timeout: 15_000 }).catch(() => undefined);
+  const history = (await op.getByTestId("ops-company-changes").innerText().catch(() => "")) ?? "";
+  check(
+    [representative.email, successor.email, OPERATOR.email, OPERATOR2.email].every((e) => history.includes(e)),
+    "the company's case keeps both representatives and who took each step",
+    history,
+  );
+  await shot(op, "ops-company-changes");
+  await op2Ctx.close();
 
   // =========================================================================
   phase("8-officer2-approves");

@@ -2637,7 +2637,10 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
   mercantil, the representative, the treasury roles and the beneficial
   owners, and the operator verifies it or asks for corrections with a
   neutral reason (`ifpe.nota_neutral`). Verify stays off until the
-  representative accepted and one beneficial owner is declared.
+  representative accepted and one beneficial owner is declared. Since `0039`
+  the tab also lists the changes of legal representative (one operator reviews,
+  another approves), and a case shows the registered documents and the history
+  of representatives.
 - **SPEI clarifications** (`?tab=aclaraciones`):
   - `GET /api/v1/operaciones/spei/aclaraciones`: the active ones, oldest
     first, now with the transfer's amount and direction, the client's name
@@ -2843,6 +2846,18 @@ never lent: the database refuses any COMMIT in which it is not fully backed.
   the trust, never client money. The allocation is pooled: each client's
   milligrams are an undivided share of the trust's identified bars, not a
   bar per client.
+- **Who changes the bars** (`0039`). No role of the application writes them. In
+  the operations console (`?tab=oro`) an operator checks and requests bars in,
+  bars out or a fiduciary attestation (`ifpe.solicitudes_custodia_oro`, with
+  the SHA-256 of what is registered), and **another** operator approves it from
+  their own session, after a step-up. The function that approves registers
+  exactly the stored copy in the same transaction, and only if the inventory
+  ends with the hash that was checked. A request lasts 72 hours, and
+  `nucleo.pasos_cuatro_ojos` keeps who took each step.
+- **Bars against purchases** (`0039`). Every bar that enters or leaves writes
+  its trust's row, the one each purchase locks and updates, so the two always
+  go one after the other, hand-written SQL included. Before, a bar taken out
+  while a purchase committed could leave a client's gold without a bar.
 - **Accounts and ledger.** `ifpe.cuentas_oro`: one per client, tied to their
   MXN vault, in milligrams with 3 decimals (1 µg). `ifpe.transacciones_oro`:
   immutable and chained by SHA-256 with its own head (`SC-ORO-v1`), with
@@ -3096,6 +3111,20 @@ and its treasury roles.
   - The database enforces it: a trigger on each SPEI order, peso transfer and
     gold transfer refuses a company's payment without its pending request, a
     different approver and the same data (`ifpe.fn_salida_autorizada`).
+- **Documents** (`0039`, `/dashboard/treasury`, "Documents & representative").
+  `kyc.documentos_empresa` keeps each document's type, name, format (PDF, JPEG
+  or PNG), size (up to 20 MB) and SHA-256, append-only. The browser computes
+  the SHA-256; **the file is not uploaded**: this system has no file storage
+  yet, so it reaches the KYC desk by the agreed channel, and the console
+  compares it with the registered digest. The storage key
+  (`clave_almacenamiento`) is reserved, set by the database, never by the client.
+- **A new legal representative** (`0039`). A verified company, or its treasury
+  admin, names an individual and the registered power of attorney; that person
+  accepts from their own account; an operator reviews it and **another** one
+  approves it. In that transaction the previous representative's role is
+  revoked and the new one's becomes active. The previous representative and
+  their power stay in `kyc.cambios_representante`, with every step. Until then
+  the current one keeps acting. A request lasts 30 days.
 - **The session behind each payment** (`0038`). SPEI orders, transfers in pesos
   and in gold, and payments with gold record the session that asked for them
   (`sesion_id`; for a company, the approver's). Every function that writes one
@@ -3103,7 +3132,9 @@ and its treasury roles.
   database requires it to belong to that person and to have an open step-up
   window. Payments made before `0038` have none.
 
-Tests: the 0036, 0037 and 0038 suites, `backend/tests/empresa.rs` (registration,
+Tests: the 0036, 0037 and 0038 suites (0039 is tested in
+`backend/tests/empresa.rs`, `fideicomisos.rs` and `migraciones.rs`),
+`backend/tests/empresa.rs` (registration,
 the record, the representative, a rejection and its correction, a verified
 company that receives a SPEI and buys gold, roles with step-up, the
 beneficial owners, each role acting for the company with its own
@@ -3181,8 +3212,17 @@ local TLS server: a GET with the Bearer key, no body, and a relay answering
 - **The pages.** `/dashboard/agreements` shows each text in full, checks it
   against its digest in the browser (Web Crypto), accepts it and downloads
   the PDF; the registration page and the onboarding review show the same
-  texts. Operating does not require the latest version yet (`DEPLOYMENT.md`
-  §12, item 72).
+  texts.
+- **Before operating** (`0039`). With `CONTRATOS_EXIGIR_ACEPTACION=true`
+  (**off by default**), moving pesos, gold or dollars and trading answer 403
+  `CONTRATO_PENDIENTE` until the client accepts the version in force of
+  `IFPE_CUENTA` and of the operation's own agreement (`FIDEICOMISO_ORO`,
+  `BROKER_MERCADO`, `SOFOM_MUTUO`). A company's is accepted by its treasury
+  admin, and is checked again when a payment is approved. Reading and receiving
+  money never depend on it, nor does the privacy notice gate anything. An
+  agreement with no published text is not asked for, and the backend logs an
+  `ALERTA:` line at startup. The dashboard shows what is pending and takes the
+  client to `/dashboard/agreements`.
 
 Tests: the 0037 suite, `backend/tests/contratos.rs` (publication, the
 acceptance and its refusals, the demonstration rule outside `MODO_DEMO`,
@@ -3314,7 +3354,7 @@ The backend uses two database identities:
 | Identity | Variable | Used by |
 |---|---|---|
 | Schema owner (needs `CREATEROLE` the first time; on RDS, the master user) | `DATABASE_URL_PROPIETARIO` | only the one-shot `synthetic-capital migrar` |
-| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente`, `sc_mercado`, `sc_divisas`, `sc_oro` and `sc_oraculo` | `DATABASE_URL` | the long-running service |
+| App login `sc_app`: `NOINHERIT`, member of `sc_ifpe`, `sc_sofom`, `sc_puente`, `sc_auditor`, `sc_kyc`, `sc_kyc_verificador`, `sc_spei`, `sc_aml`, `sc_auth`, `sc_cliente`, `sc_mercado`, `sc_divisas`, `sc_oro`, `sc_oraculo` and `sc_custodia` | `DATABASE_URL` | the long-running service |
 
 The owner can disable triggers; the app login has no privileges of its own and
 acts only through `SET LOCAL ROLE` to one `sc_*` role per transaction. By
@@ -3378,6 +3418,8 @@ GRANT sc_divisas TO sc_app WITH INHERIT FALSE, SET TRUE;
 GRANT sc_oro TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- The price oracle: it only inserts observations of gold and the dollar (0037).
 GRANT sc_oraculo TO sc_app WITH INHERIT FALSE, SET TRUE;
+-- The gold registry: it only runs the functions two operators need to change it (0039).
+GRANT sc_custodia TO sc_app WITH INHERIT FALSE, SET TRUE;
 -- Optional: an external job that re-verifies the whole AML audit log
 -- (SELECT * FROM aml.verificar_bitacora(1)) and can do nothing else.
 CREATE ROLE audit_job LOGIN PASSWORD '...';
@@ -3471,6 +3513,12 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/empresa/usuarios/{id}/revocar` | the company, with a step-up window: revokes a role (never the legal representative's) |
 | GET, POST | `/api/v1/kyc/empresa/beneficiarios-controladores` | a company, or its treasury admin acting for it: its beneficial owners (current and removed) and the ownership declared; POST registers one (201; step-up window; 422 `BENEFICIARIOS_CONTROLADORES_PORCENTAJE` above 100 %) |
 | POST | `/api/v1/kyc/empresa/beneficiarios-controladores/{id}/baja` | the same, with a step-up window: removes one with its reason (a verified company keeps at least one) |
+| GET, POST | `/api/v1/kyc/empresa/documentos` | a company, or whoever acts for it: its documents' type, name, format, size and SHA-256, never the files; POST registers one (treasury admin or the company, step-up window; 409 `DOCUMENTO_REGISTRADO`) |
+| GET, POST | `/api/v1/kyc/empresa/representante` | the same: the changes of its legal representative; POST requests one on a verified company (step-up window; 409 `CAMBIO_REPRESENTANTE_ACTIVO`, 422 `REPRESENTANTE_INVALIDO`) |
+| POST | `/api/v1/kyc/empresa/representante/{id}/cancelar` | the same, with a step-up window, while it waits |
+| GET | `/api/v1/empresa/representaciones` | an individual: the changes that name them a company's representative |
+| POST | `/api/v1/empresa/representaciones/{id}/aceptar`, `/declinar` | that individual, from their own session (accepting needs a verified KYC and a step-up window) |
+| GET | `/api/v1/legal/contratos/pendientes` | client, or whoever acts for a company: the agreements in force still to be accepted, and whether operating depends on them |
 | GET | `/api/v1/empresa/actuacion` | a person acting for a company (`X-Empresa-Id`): the company, their role, what it allows, a payments operator's limits and what is left today |
 | GET | `/api/v1/empresa/operaciones` | a company: what each person did for it from their own sign-in (who, the role, the action, the amount) |
 | GET | `/api/v1/empresa/aprobaciones`, `/api/v1/empresa/aprobaciones/{id}` | a company, or whoever acts for it: its payments waiting for a second person, then the decided ones |
@@ -3487,6 +3535,12 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operator: `VERIFICADA` or `RECHAZADA` with a reason the company reads (422 `KYC_MOTIVO` if it is not neutral), on the submission reviewed (409 `KYC_DICTAMEN_DESACTUALIZADO`); verifying needs the representative's acceptance and KYC |
 | GET | `/api/v1/operaciones/oro/fideicomisos`, `/api/v1/operaciones/oro/fideicomisos/{id}` | operator or auditor: the gold trusts, the live inventory and its hash, the custody fee; one trust with its bars (vault location too) and attestations |
 | POST | `/api/v1/operaciones/oro/fideicomisos/{id}/lingotes/revision`, `.../retiros/revision`, `.../constancias/revision` | operator: checks bars in, bars out or an attestation without registering anything; answers the projected totals and hashes and the statement for the database owner (409 `LINGOTE_DUPLICADO`, `LINGOTE_FUERA_DE_CUSTODIA`, `CONSTANCIA_DUPLICADA`; 422 `INVENTARIO_NO_CUADRA`, `LINGOTES_RESPALDO_100`, `FIDEICOMISO_DE_DEMOSTRACION`, `FIDEICOMISO_INACTIVO`) |
+| POST | `/api/v1/operaciones/oro/fideicomisos/{id}/solicitudes` | operator: requests a checked change (`{ cambio: { tipo, datos }, hash_inventario, clave_idempotencia }`; 201, 200 when the key repeats). Nothing is registered |
+| GET | `/api/v1/operaciones/oro/solicitudes` | operator or auditor: the changes requested, waiting and decided, with who took each step |
+| POST | `/api/v1/operaciones/oro/solicitudes/{id}/aprobar`, `/rechazar` | **another** operator: registers what is on screen (`{ "huella": … }`, step-up window; 403 `CUATRO_OJOS`, 409 `CUSTODIA_ORO_DESACTUALIZADA`, 422 `RETIRO_SIN_RESPALDO`) or rejects it (`{ "motivo": … }`) |
+| POST | `/api/v1/operaciones/oro/solicitudes/{id}/cancelar` | whoever requested it, while it waits |
+| GET | `/api/v1/operaciones/kyc/representantes` | operator: the changes of legal representative that the person named accepted |
+| POST | `/api/v1/operaciones/kyc/representantes/{id}/revisar`, `/aprobar`, `/rechazar` | operator: one reviews and **another** approves (`{ "huella": … }`, step-up window; 403 `CUATRO_OJOS`), or rejects with a reason the company reads (422 `KYC_MOTIVO`) |
 | POST | `/api/v1/operaciones/kyc/{cliente_id}` | operator: verify (the submission reviewed: 409 `KYC_DICTAMEN_DESACTUALIZADO` if another came) / reject (with a reason the client reads: 422 `KYC_MOTIVO` if it is not neutral) / reopen, risk level (not lowered while the client is under AML review); answers the client projection, without risk fields; an empty dictamen is 400 |
 | GET | `/api/v1/tablero` | client: vault + investment + live reserve |
 | GET | `/api/v1/vault` | client: Sovereign Vault snapshot (balance, reserve proof, holdings) |

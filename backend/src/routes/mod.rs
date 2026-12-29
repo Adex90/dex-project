@@ -38,6 +38,10 @@
 //! | POST | `/api/v1/reserva/cortes` | operador / auditor |
 //! | GET  | `/api/v1/operaciones/oro/fideicomisos`, `/api/v1/operaciones/oro/fideicomisos/{id}` | operador / auditor: los fideicomisos del oro, sus lingotes, constancias y tarifas |
 //! | POST | `/api/v1/operaciones/oro/fideicomisos/{id}/lingotes/revision`, `.../retiros/revision`, `.../constancias/revision` | operador: revisa un registro sin hacerlo; devuelve la sentencia para el DBA |
+//! | POST | `/api/v1/operaciones/oro/fideicomisos/{id}/solicitudes` | operador: pide el alta, el retiro o la constancia que revisó (0039) |
+//! | GET  | `/api/v1/operaciones/oro/solicitudes` | operador / auditor: lo pedido, por decidir y decidido |
+//! | POST | `/api/v1/operaciones/oro/solicitudes/{id}/aprobar`, `/rechazar` | otro operador: lo registra (con verificación reforzada) o lo rechaza |
+//! | POST | `/api/v1/operaciones/oro/solicitudes/{id}/cancelar` | quien lo pidió, mientras espera |
 //! | GET  | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas,oro}` | operador / auditor |
 //! | GET  | `/api/v1/market/assets` | cualquier sesión: el catálogo que hoy se cotiza y se opera |
 //! | GET  | `/api/v1/market/quote/{ticker}` | cualquier sesión: el activo y su historial de precios |
@@ -88,6 +92,14 @@
 //! | GET  | `/api/v1/operaciones/kyc/empresas/pendientes` | operador: expedientes de empresa en revisión (0036) |
 //! | GET  | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operador: el expediente de la empresa, su representante legal y sus papeles |
 //! | POST | `/api/v1/operaciones/kyc/empresas/{cliente_id}` | operador: VERIFICADA o RECHAZADA (con motivo), sobre el envío revisado |
+//! | GET  | `/api/v1/operaciones/kyc/representantes` | operador: los cambios de representante legal ya aceptados por la persona nombrada (0039) |
+//! | POST | `/api/v1/operaciones/kyc/representantes/{id}/revisar`, `/aprobar`, `/rechazar` | operador, con verificación reforzada para revisar y aprobar: uno revisa y otro aprueba |
+//! | GET, POST | `/api/v1/kyc/empresa/documentos` | persona moral o quien actúa por ella: los datos de sus documentos, nunca los archivos (0039) |
+//! | GET, POST | `/api/v1/kyc/empresa/representante` | persona moral o su ADMIN_TESORERIA: los cambios de su representante legal; pide uno |
+//! | POST | `/api/v1/kyc/empresa/representante/{id}/cancelar` | la empresa, mientras espera |
+//! | GET  | `/api/v1/empresa/representaciones` | persona física: los cambios que la nombran representante |
+//! | POST | `/api/v1/empresa/representaciones/{id}/aceptar`, `/declinar` | esa persona, desde su propia sesión |
+//! | GET  | `/api/v1/legal/contratos/pendientes` | cliente: los contratos vigentes que faltan por aceptar para operar |
 //! | GET/POST | `/api/v1/operaciones/creditos` | operador |
 //! | POST | `/api/v1/operaciones/creditos/{id}/pagos` | operador |
 //! | POST | `/api/v1/operaciones/capital` | operador |
@@ -310,6 +322,16 @@ pub(crate) fn exigir_spei(e: &AppState) -> Result<(), AppError> {
         "SPEI_NO_DISPONIBLE",
         "los envíos SPEI no están disponibles por ahora; tu dinero sigue en tu bóveda",
     ))
+}
+
+/// Antes de mover dinero u oro o de operar (riesgo 72): el cliente aceptó la
+/// versión vigente de esos contratos, si se exigen (`kyc::contratos::exigir`).
+pub(crate) async fn exigir_contratos(
+    e: &AppState,
+    u: &crate::auth::Usuario,
+    codigos: &[crate::kyc::contratos::CodigoContrato],
+) -> Result<(), AppError> {
+    crate::kyc::contratos::exigir(&e.pool, &e.config, u.cliente_id, codigos).await
 }
 
 /// La respuesta de una ruta que saca dinero: el recibo del pago o, a nombre de

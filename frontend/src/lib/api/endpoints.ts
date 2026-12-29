@@ -14,10 +14,18 @@ import type {
   AttestationInput,
   BarBatchInput,
   CustodyConsole,
+  CustodyRequest,
+  CustodyRequestInput,
   CustodyReview,
   CustodyTrustDetail,
   WithdrawalInput,
 } from "@/types/gold-custody";
+import type {
+  CompanyDocument,
+  CompanyDocumentInput,
+  RepresentativeChange,
+  RepresentativeChangeInput,
+} from "@/types/representative";
 import { ACTIVITY_PAGE } from "@/lib/activity";
 import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
 import type { ActivityFilter } from "@/types/activity";
@@ -65,6 +73,7 @@ import type {
   CasoEmpresa,
   CodigoContrato,
   ContratoLegal,
+  PendingAgreements,
   DictamenEmpresaInput,
   EmpresaEnRevision,
   OperacionDelegada,
@@ -784,6 +793,42 @@ export const api = {
       body: { version, hash_contenido: hash },
     }),
 
+  /** What the client has still to accept, and whether operating depends on it (migration 0039). */
+  pendingAgreements: (token: string, signal?: AbortSignal) =>
+    request<PendingAgreements>("/api/v1/legal/contratos/pendientes", { token, signal }),
+
+  // A company's documents and legal representative (migration 0039).
+
+  /** The company's registered documents: their metadata, never the files. */
+  companyDocuments: (token: string, signal?: AbortSignal) =>
+    request<CompanyDocument[]>("/api/v1/kyc/empresa/documentos", { token, signal }),
+
+  /** Registers a file's name, format, size and SHA-256. Needs a fresh check. */
+  registerCompanyDocument: (token: string, body: CompanyDocumentInput) =>
+    request<CompanyDocument>("/api/v1/kyc/empresa/documentos", { method: "POST", token, body }),
+
+  representativeChanges: (token: string, signal?: AbortSignal) =>
+    request<RepresentativeChange[]>("/api/v1/kyc/empresa/representante", { token, signal }),
+
+  /** Needs a fresh check. */
+  requestRepresentative: (token: string, body: RepresentativeChangeInput) =>
+    request<RepresentativeChange>("/api/v1/kyc/empresa/representante", { method: "POST", token, body }),
+
+  /** Needs a fresh check. */
+  cancelRepresentative: (token: string, id: Uuid) =>
+    request<RepresentativeChange>(`/api/v1/kyc/empresa/representante/${encodeURIComponent(id)}/cancelar`, { method: "POST", token }),
+
+  /** The changes that name the signed-in person as a company's representative. */
+  representations: (token: string, signal?: AbortSignal) =>
+    request<RepresentativeChange[]>("/api/v1/empresa/representaciones", { token, signal }),
+
+  /** Accepting needs a verified identity and a fresh check. */
+  answerRepresentation: (token: string, id: Uuid, accept: boolean) =>
+    request<RepresentativeChange>(
+      `/api/v1/empresa/representaciones/${encodeURIComponent(id)}/${accept ? "aceptar" : "declinar"}`,
+      { method: "POST", token },
+    ),
+
   /** The agreements the client accepted, newest first. */
   signedAgreements: (token: string, signal?: AbortSignal) =>
     request<SignedAgreement[]>("/api/v1/wealth/contratos", { token, signal }),
@@ -1000,6 +1045,34 @@ export const api = {
   /** Checks an attestation against the bars in custody. Registers nothing. */
   opsGoldCheckAttestation: (token: string, id: Uuid, body: AttestationInput) =>
     request<CustodyReview>(`${OPS}/oro/fideicomisos/${encodeURIComponent(id)}/constancias/revision`, { method: "POST", token, body }),
+
+  /** The changes requested (migration 0039), newest first. */
+  opsGoldRequests: (token: string, signal?: AbortSignal) => request<CustodyRequest[]>(`${OPS}/oro/solicitudes`, { token, signal }),
+
+  /** Requests a checked change: another operator approves it. */
+  opsGoldRequest: (token: string, trustId: Uuid, body: CustodyRequestInput) =>
+    request<CustodyRequest>(`${OPS}/oro/fideicomisos/${encodeURIComponent(trustId)}/solicitudes`, { method: "POST", token, body }),
+
+  /** Approves and registers what is on screen (its digest). Not by whoever requested it; needs a fresh check. */
+  opsGoldApprove: (token: string, id: Uuid, huella: string) =>
+    request<CustodyRequest>(`${OPS}/oro/solicitudes/${encodeURIComponent(id)}/aprobar`, { method: "POST", token, body: { huella } }),
+
+  opsGoldReject: (token: string, id: Uuid, motivo: string) =>
+    request<CustodyRequest>(`${OPS}/oro/solicitudes/${encodeURIComponent(id)}/rechazar`, { method: "POST", token, body: { motivo } }),
+
+  opsGoldCancel: (token: string, id: Uuid) =>
+    request<CustodyRequest>(`${OPS}/oro/solicitudes/${encodeURIComponent(id)}/cancelar`, { method: "POST", token }),
+
+  /** The changes of legal representative their person accepted, oldest first (0039). */
+  opsRepresentatives: (token: string, signal?: AbortSignal) =>
+    request<RepresentativeChange[]>(`${OPS}/kyc/representantes`, { token, signal }),
+
+  /** First pair of eyes, then a different operator's. Both need a fresh check. */
+  opsRepresentativeDecide: (token: string, id: Uuid, step: "revisar" | "aprobar", huella: string) =>
+    request<RepresentativeChange>(`${OPS}/kyc/representantes/${encodeURIComponent(id)}/${step}`, { method: "POST", token, body: { huella } }),
+
+  opsRepresentativeReject: (token: string, id: Uuid, motivo: string) =>
+    request<RepresentativeChange>(`${OPS}/kyc/representantes/${encodeURIComponent(id)}/rechazar`, { method: "POST", token, body: { motivo } }),
 };
 
 /** KYC files the review queue loads (the API allows up to 500). */

@@ -27,7 +27,7 @@ use crate::{
     avisos::{self, Cambio},
     db,
     error::{AppError, AppResult},
-    kyc::aprobaciones::Pedido,
+    kyc::{aprobaciones::Pedido, contratos},
     patrimonio::verificacion::{self, VerificacionClabe},
     routes::extraccion::{Cuerpo, Json, Query},
     spei::{
@@ -483,6 +483,7 @@ async fn transferir(
     Json(s): Json<SolicitudTransferencia>,
 ) -> AppResult<RespuestaPago<ResultadoOrden>> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_PESOS).await?;
     if !e.config.spei.transferencias_terceros {
         return Err(outbound::terceros_no_disponibles());
     }

@@ -5,11 +5,13 @@ import { BadgeCheck, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { StepUpProvider } from "@/components/security/step-up-provider";
 import { GuardMessage, StaffHeader } from "@/components/admin/staff-header";
 import { ADMIN_OPS_PATH, homeForStaff, resolveClientHome } from "@/hooks/use-client-home";
 import { useSession } from "@/hooks/use-session";
 import { api } from "@/lib/api/endpoints";
-import { CHANGE_PASSWORD_PATH } from "@/lib/session";
+import { CHANGE_PASSWORD_PATH, EXPIRED_LOGIN_PATH, LOCKED_LOGIN_PATH } from "@/lib/session";
+import { useAuthStore } from "@/store/auth";
 
 /**
  * Client-side guard of the operations console: operators (OPERADOR) only,
@@ -28,6 +30,13 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
   const signOut = () => {
     logout();
     router.replace("/auth/login");
+  };
+
+  // Approving asks to confirm it's you: a lockout there ends the session, and the sign-in page says why.
+  const endStepUpSession = (reason: "locked" | "expired") => {
+    if (reason === "locked") useAuthStore.getState().expireLocked();
+    else useAuthStore.getState().expire();
+    router.replace(reason === "locked" ? LOCKED_LOGIN_PATH : EXPIRED_LOGIN_PATH);
   };
 
   // Nothing of the console loads until the server says the password is the operator's own.
@@ -68,7 +77,7 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
     return () => controller.abort();
   }, [valid, token, role, router]);
 
-  if (!hydrated || !valid) {
+  if (!hydrated || !valid || !token) {
     return (
       <GuardMessage>
         <span className="flex items-center text-muted">
@@ -115,7 +124,9 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
         email={email}
         onSignOut={signOut}
       />
-      {children}
+      <StepUpProvider token={token} onSessionEnded={endStepUpSession}>
+        {children}
+      </StepUpProvider>
     </div>
   );
 }

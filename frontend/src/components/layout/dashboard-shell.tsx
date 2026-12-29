@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ActingForBanner } from "@/components/company/acting-for-banner";
 import { TreasuryInvitations } from "@/components/company/treasury-invitations";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
+import { AgreementsGate } from "@/components/legal/agreements-gate";
 import { KycBanner, isKycLocked } from "@/components/dashboard/kyc-status";
 import { AccountLinks, Navigation, activeItem, navFor, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
 import { FollowingSync } from "@/components/markets/following-sync";
@@ -237,6 +238,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             ) : null}
             {acting ? <ActingForBanner token={context.token} acting={acting} /> : null}
             {client && kycLocked && !verifying && !acting ? <KycBanner client={client} token={context.token} /> : null}
+            {client && !kycLocked ? <AgreementsGate token={context.token} forCompany={company || isActing} /> : null}
             {client && !acting && MODULOS_PROTOTIPO ? <PriceTargetNotices key={client.id} clientId={client.id} /> : null}
             {/* Its own key: siblings keyed alike (the notices above) would be duplicated or dropped. */}
             {client && !company && !acting ? (

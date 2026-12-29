@@ -30,6 +30,7 @@ pub mod empresa;
 pub mod expediente;
 pub mod ine;
 pub mod perfil_inversionista;
+pub mod representante;
 pub mod rfc;
 pub mod texto;
 pub mod verificacion;

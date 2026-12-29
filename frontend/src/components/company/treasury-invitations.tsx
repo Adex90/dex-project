@@ -8,6 +8,8 @@ import { ArrowRight, Building2 } from "lucide-react";
 import { api } from "@/lib/api/endpoints";
 import type { PapelPropio } from "@/lib/api/types";
 import { ROLE_LABELS, TREASURY_PATH } from "@/lib/company";
+import { isOpenChange } from "@/lib/representative";
+import type { RepresentativeChange } from "@/types/representative";
 
 /*
  * An individual's waiting invitations to companies' treasuries (migration
@@ -20,6 +22,8 @@ export function TreasuryInvitations({ token }: { token: string }) {
   const pathname = usePathname();
   const onTreasury = pathname === TREASURY_PATH;
   const [pending, setPending] = useState<PapelPropio[]>([]);
+  // Verified companies that named them their new legal representative (0039).
+  const [named, setNamed] = useState<RepresentativeChange[]>([]);
 
   useEffect(() => {
     if (onTreasury) return;
@@ -29,14 +33,21 @@ export function TreasuryInvitations({ token }: { token: string }) {
       // Optional: the treasury page itself says why the roles could not be read.
       () => undefined,
     );
+    api.representations(token, controller.signal).then(
+      (rows) => setNamed(rows.filter((c) => isOpenChange(c) && c.aceptada_en === null)),
+      () => undefined,
+    );
     return () => controller.abort();
   }, [token, onTreasury]);
 
-  if (onTreasury || pending.length === 0) return null;
+  const total = pending.length + named.length;
+  if (onTreasury || total === 0) return null;
   const [first] = pending;
   const text =
-    pending.length > 1 || !first
-      ? `${pending.length} companies invited you to take part in their treasury.`
+    total > 1 || !first
+      ? total === 1 && named[0]
+        ? `${named[0].razon_social} named you its new legal representative.`
+        : `${total} requests from companies wait for your answer.`
       : first.es_representante
         ? `${first.empresa.razon_social} named you its legal representative.`
         : `${first.empresa.razon_social} invited you to its treasury as ${ROLE_LABELS[first.rol]}.`;

@@ -473,6 +473,7 @@ fn toda_ruta_de_escritura_exige_step_up_o_dice_por_que_no() {
         ("/kyc/investor-profile", "cuestionario; no mueve dinero"),
         ("/empresa/usuarios/{id}/aceptar", "la persona acepta un rol que un administrador le dio con step-up"),
         ("/empresa/usuarios/{id}/rechazar", "renuncia a un rol"),
+        ("/empresa/representaciones/{id}/declinar", "no acepta representar a una empresa"),
         ("/empresa/aprobaciones/{id}/rechazar", "rechaza un pago: no sale dinero"),
         ("/empresa/aprobaciones/{id}/cancelar", "cancela un pago propio: no sale dinero"),
         ("/ifpe/oro/convertir", "el valor no sale de la bóveda"),
@@ -518,5 +519,5 @@ fn toda_ruta_de_escritura_exige_step_up_o_dice_por_que_no() {
         }
     }
     assert!(faltan.is_empty(), "{faltan:#?}");
-    assert_eq!(exigen, 15, "las rutas de docs/SYSTEM_SPEC.md §5.1");
+    assert_eq!(exigen, 19, "las rutas de docs/SYSTEM_SPEC.md §5.1");
 }

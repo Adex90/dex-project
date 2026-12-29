@@ -5,6 +5,7 @@
  */
 
 import type { LinkedAccount } from "../../types/wealth.ts";
+import type { CompanyDocument, RepresentativeChange } from "../../types/representative.ts";
 
 export type Decimal = string;
 export type Uuid = string;
@@ -1024,6 +1025,9 @@ export interface CasoEmpresa {
   usuarios: PapelEnEmpresa[];
   beneficiarios_controladores: VistaBeneficiariosControladores;
   advertencias: string[];
+  /** Its documents' metadata and every change of representative (0039). */
+  documentos: CompanyDocument[];
+  cambios_representante: RepresentativeChange[];
 }
 
 /** POST /operaciones/kyc/empresas/{id}: on the submission the operator reviewed. */
@@ -1034,6 +1038,13 @@ export interface DictamenEmpresaInput {
 }
 
 export type CodigoContrato = "IFPE_CUENTA" | "FIDEICOMISO_ORO" | "BROKER_MERCADO" | "SOFOM_MUTUO" | "AVISO_PRIVACIDAD";
+
+/** GET /legal/contratos/pendientes (migration 0039). */
+export interface PendingAgreements {
+  /** Money and gold do not move until they are accepted (`CONTRATOS_EXIGIR_ACEPTACION`). */
+  exigidos: boolean;
+  pendientes: { contrato_id: Uuid; codigo: CodigoContrato; version: string; titulo: string }[];
+}
 
 /** GET /legal/contratos: the version in force of each agreement, in full. */
 export interface ContratoLegal {
