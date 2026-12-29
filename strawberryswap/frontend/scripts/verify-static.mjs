@@ -32,8 +32,9 @@ for (const f of files.filter((f) => f.includes("_next/static") && f.endsWith(".j
 // If the build claims proving is available, the pinned artifacts must be in the export and match their hashes.
 import { createHash } from "node:crypto";
 const manifest = JSON.parse(readFileSync("src/zk/manifest.generated.json", "utf8"));
-if (manifest.artifacts) {
-  for (const [name, e] of Object.entries(manifest.artifacts)) {
+const { size, ...batch } = manifest.batch ?? {}; // the batch circuit's, for refunds without a relay
+for (const set of [manifest.artifacts ?? {}, batch]) {
+  for (const [name, e] of Object.entries(set)) {
     const p = join(OUT, e.path);
     if (!existsSync(p)) { problems.push(`zk artifact ${name} missing from export (${e.path})`); continue; }
     if (createHash("sha256").update(readFileSync(p)).digest("hex") !== e.sha256) problems.push(`zk artifact ${name} does not match its pinned hash`);

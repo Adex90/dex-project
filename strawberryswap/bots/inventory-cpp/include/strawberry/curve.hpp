@@ -18,7 +18,8 @@ struct PoolState {
 };
 
 struct PlannerParams {
-  double extractionBps = 8000;      // DarkPool.EXTRACTION_BPS: the pool PULLS exactly this share of the harvest
+  double extractionBps = 8000;      // DarkPool.EXTRACTION_BPS: the pool PULLS exactly this share of the harvest (for its
+                                    // LPs and the Treasury)
   double treasuryMarginBps = 5;     // headroom on the allowance (the cap) in case the oracle ticks before inclusion
   double gasCostQuote = 0;          // expected gas in token1 units
   double minNet = 0;                // minimum expected profit worth the risk
@@ -114,18 +115,20 @@ inline Plan plan(const PoolState& s, double oracleP, double bid, double ask, con
 
 /// Independent re-implementation of the three DarkPool.flashRebalance acceptance rules (I1, I3a, I3b),
 /// used by tests and by the dry-run mock chain. Inputs are the amounts that will actually be sent.
-/// `cut` is what DarkPool pulls (80 % of the harvest at P); treasuryOk = the allowance (`treasuryPaid`) covers it.
-struct RuleCheck { bool kOk, deviationOk, treasuryOk; double cut; bool all() const { return kOk && deviationOk && treasuryOk; } };
+/// `cut` is what DarkPool pulls (80 % of the harvest at P); treasuryOk = the allowance (`treasuryPaid`) covers it. An
+/// eighth of it goes to the Treasury and the rest, `lps`, stays in the reserves, where I3a counts it.
+struct RuleCheck { bool kOk, deviationOk, treasuryOk; double cut, lps; bool all() const { return kOk && deviationOk && treasuryOk; } };
 
 inline RuleCheck chainRules(const PoolState& s, double oracleP, double out0, double out1, double in0, double in1, double treasuryPaid) {
   const double n0 = s.r0 - out0 + in0, n1 = s.r1 - out1 + in1;
   const double x = n0 + s.v0, y = n1 + s.v1;
   RuleCheck r{};
   r.kOk = x * y >= s.k() * (1.0 - 1e-12);  // tolerance for double rounding; chain is exact
-  const double devBefore = std::fabs(s.spot() - oracleP) / oracleP, devAfter = std::fabs(y / x - oracleP) / oracleP;
-  r.deviationOk = devAfter < devBefore;
   const double valueBefore = s.x() * oracleP + s.y(), valueAfter = x * oracleP + y;
   r.cut = std::max(0.0, valueBefore - valueAfter) * 0.8;
+  r.lps = r.cut * 0.875;
+  const double devBefore = std::fabs(s.spot() - oracleP) / oracleP, devAfter = std::fabs((y + r.lps) / x - oracleP) / oracleP;
+  r.deviationOk = devAfter < devBefore;
   r.treasuryOk = treasuryPaid >= r.cut * (1.0 - 1e-12);
   return r;
 }

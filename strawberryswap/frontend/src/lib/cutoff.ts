@@ -21,5 +21,12 @@ export function mmss(sec: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/**
+ * Whether an order's time is over: from then on it can only be refunded. By the chain's clock (the latest block's time), which
+ * is the one that counts; undefined while that is not known.
+ */
+export const isExpired = (order: { state: string; deadline: bigint }, chainTime: number | undefined): boolean =>
+  order.state === "created" && chainTime !== undefined && order.deadline < BigInt(chainTime);
+
 /** A unix time as a UTC clock time: "14:30 UTC". */
 export const utcClock = (unixSec: number): string => `${new Date(unixSec * 1000).toISOString().slice(11, 16)} UTC`;

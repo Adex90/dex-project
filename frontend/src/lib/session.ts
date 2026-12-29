@@ -11,6 +11,8 @@
  */
 
 export const LOGIN_PATH = "/auth/login";
+/** Where an operator replaces the password their account was provisioned with (risk 15). */
+export const CHANGE_PASSWORD_PATH = "/auth/change-password";
 export const EXPIRED_LOGIN_PATH = "/auth/login?expired=1";
 /** Signed out by the inactivity timeout the client chose (Security page): the sign-in page says so. */
 export const IDLE_LOGIN_PATH = "/auth/login?expired=idle";

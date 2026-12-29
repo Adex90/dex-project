@@ -6,6 +6,7 @@ import { PAIR_FALLBACK } from "@/components/appStateContext";
 import { useSettings } from "@/components/settings/Settings";
 import { IconPause, IconPlay, IconZap } from "@/components/ui/icons";
 import { Flash } from "@/components/ui/motion";
+import { OracleStatus } from "@/components/ui/OracleStatus";
 import { Skeleton, StatusDot, TokenIcon } from "@/components/ui/primitives";
 import { useReducedMotion } from "@/hooks/useUi";
 import { bpsToPct, fmt } from "@/lib/format";
@@ -69,7 +70,7 @@ function Items() {
             ) : (
               <span className="text-haze">—</span>
             )}
-            {oracle ? <StatusDot tone={oracle.fresh ? "ok" : "warn"}>{t(oracle.fresh ? "ticker.fresh" : "ticker.stale")}</StatusDot> : null}
+            <OracleStatus pool={ps} />
           </Item>
           {gap ? (
             <Item label={t("ticker.gap")}>
@@ -81,9 +82,11 @@ function Items() {
               {fmt(ps.reserve0, 18, 0)} {ps.symbol0} · {fmt(ps.reserve1, 18, 0)} {ps.symbol1}
             </span>
           </Item>
-          <Item label={t("ticker.fee")}>
-            <span className="num text-lavender">{bpsToPct(ps.feeBps)}</span>
-          </Item>
+          {ps.rules ? (
+            <Item label={t("ticker.fee")}>
+              <span className="num text-lavender">{bpsToPct(ps.rules.feeBps)}</span>
+            </Item>
+          ) : null}
         </>
       ) : null}
     </>

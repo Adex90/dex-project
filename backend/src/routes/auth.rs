@@ -14,6 +14,7 @@ use crate::{
         cookie::{self, Navegador},
         llaves::{self, Ceremonia, ListaLlaves, LlaveVista},
         mfa::{self, SegundoPaso},
+        password_inicial,
         primer_factor::{self, CodigoEnviado, PruebaCorreo},
         recuperacion::{self, CodigosNuevos, EstadoCodigos},
         restablecimiento,
@@ -62,6 +63,7 @@ pub fn rutas(limites: &Limitadores) -> Router<AppState> {
     Router::new()
         .merge(limites::aplicar(acceso, &limites.auth))
         .route("/yo", get(yo))
+        .route("/auth/password/status", get(estado_password))
         .route("/tablero", get(tablero))
         .route("/auth/logout", post(cerrar_sesion))
         .route("/auth/sessions", get(listar_sesiones))
@@ -259,6 +261,13 @@ async fn cambiar_password(
     let n = seguridad::cambiar_password(&e, &u, &c.password_actual, &c.password_nueva, c.codigo.as_deref(), &origen)
         .await?;
     Ok(Json(json!({ "estado": "OK", "sesiones_revocadas": n })))
+}
+
+/// Si el operador de la sesión debe cambiar su contraseña inicial antes de
+/// escribir (riesgo 15); nadie más.
+async fn estado_password(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Value>> {
+    let requerido = u.rol == RolUsuario::Operador && password_inicial::pendiente(&e.pool, u.cliente_id).await?;
+    Ok(Json(json!({ "cambio_requerido": requerido })))
 }
 
 /// Lo que devuelve el navegador al terminar una ceremonia WebAuthn.

@@ -17,5 +17,23 @@
       "sha256": "27df09c725c1b1b315d60205a7087bd49c3b5127f60f13862ef74ae1466664a3",
       "bytes": 4393
     }
+  },
+  "batch": {
+    "size": 4,
+    "wasm": {
+      "path": "zk/batch/main_n4.wasm",
+      "sha256": "4982d03c592f6e1658fe29b89f6fd05bb0478e9bd2e6afdc04fb9b40e9c49567",
+      "bytes": 3930428
+    },
+    "zkey": {
+      "path": "zk/batch/batch_swap_n4.zkey",
+      "sha256": "bfc5a252d54799cbb27aa903bd5597ae56ffbdfdd9bc29ab5fab1e68a62b7bca",
+      "bytes": 21744621
+    },
+    "vkey": {
+      "path": "zk/batch/batch_swap_n4.vkey.json",
+      "sha256": "021d86b791d9336347fe44c3ccaaff2f0a24f86bde5fba68255ca128cdb95208",
+      "bytes": 7311
+    }
   }
 }

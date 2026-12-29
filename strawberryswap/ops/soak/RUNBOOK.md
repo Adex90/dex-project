@@ -32,7 +32,7 @@ The deployment is `docs/TESTNET.md`. Before starting the clock, check each of th
 * [ ] Every contract is source-verified on the explorer (`contracts/script/verify-testnet.sh`).
 * [ ] The frontend's release is on IPFS (`ops/release/publish-ipfs.sh`), and its banner shows on every page.
 * [ ] Each vault has started and named its role, its KMS key and its address. Each address matches the manifest:
-  the operator is `SearcherExecutor.operator()`, and the notary is `ZkDecoOracle.notaryOf(providerId)`.
+  the operator is `SearcherExecutor.operator()`, and the notary is the only one of `ZkDecoOracle.notariesOf(providerId)`.
 * [ ] The engine runs with these settings:
   * `--json --metrics-every 10 --log-txs`: a snapshot every second, and the raw bytes of each transaction, which the
     reorg recovery needs;
@@ -41,7 +41,8 @@ The deployment is `docs/TESTNET.md`. Before starting the clock, check each of th
 * [ ] The proxy runs as `rpc_failover.py --upstreams /etc/strawberryswap/rpc-upstreams --drills`:
   * the upstreams file is mode 0600 and lists at least two providers, in priority order, as `label URL` lines;
   * `curl -s 127.0.0.1:8547/status` shows every provider up.
-* [ ] The operator, relayer and automator each hold gas for 72 h: at least 0.05 testnet ETH, and no
+* [ ] The operator, relayer and automator each hold gas for 72 h: at least 0.1 testnet ETH for the relayer (a price every
+  15 s costs 0.03 a day at 0.02 gwei), 0.05 for the others, and no
   `low_gas_balance` alert.
 * [ ] No alert is active: `jq .alerts` of the engine's last snapshot is `[]`.
 * [ ] `ops/soak/collect.sh start` is running, and `ops/soak/collect.sh status` counts snapshots.
@@ -185,7 +186,7 @@ Its plan follows DarkPool's rules:
 
 * the invariant never falls;
 * the contract's integer deviation strictly falls;
-* the Treasury is paid exactly `quoteMinPayment`.
+* the pool pulls exactly `quoteMinPayment`.
 
 | expected | signal |
 | --- | --- |

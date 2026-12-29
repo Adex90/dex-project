@@ -1194,3 +1194,17 @@ pub fn sesion_de(token: &str) -> String {
     let claims: serde_json::Value = serde_json::from_slice(&json).unwrap();
     claims["sid"].as_str().expect("un token de acceso con sesión").to_owned()
 }
+
+/// Un operador de arranque que ya cambió su contraseña inicial (riesgo 15): lo
+/// que dice la bitácora después de `POST /auth/password/change`.
+pub async fn operador_en_servicio(pool: &PgPool, email: &str, password: &str) {
+    synthetic_capital::bootstrap::asegurar_operador(pool, email, password).await.unwrap();
+    sqlx::query(
+        "INSERT INTO kyc.eventos_autenticacion (cliente_id, evento) \
+         SELECT id, 'CONTRASENA_CAMBIADA' FROM kyc.clientes WHERE lower(email) = lower($1)",
+    )
+    .bind(email)
+    .execute(pool)
+    .await
+    .unwrap();
+}

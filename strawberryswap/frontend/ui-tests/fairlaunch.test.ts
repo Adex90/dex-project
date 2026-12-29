@@ -2,13 +2,16 @@
 // claim list's round trip, and the committed testnet list being this code's output. Run: npm run test:unit
 // (contracts/test/FairLaunchList.t.sol checks the same list against the contract, in Solidity.)
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { getAddress, keccak256, parseUnits, type Address, type Hex } from "viem";
 import {
   BURN_ADDRESS,
   buildClaimList,
+  checkSplit,
+  claimListFor,
   claimOf,
+  CONTRIBUTORS,
   FORMAT,
   hashPair,
   leaf,
@@ -20,6 +23,7 @@ import {
   provesAgainst,
   refuseDevAccounts,
   serializeClaimList,
+  SPLIT,
   verify,
 } from "../src/lib/fairlaunch";
 
@@ -68,10 +72,72 @@ test("allocations: refuses what FairLaunch could not pay as written", () => {
 });
 
 test("allocations: outside the testnets, none to anvil's development accounts", () => {
-  const testnet = parseAllocations(JSON.parse(readFileSync(new URL("../../contracts/fairlaunch/allocations.testnet.json", import.meta.url), "utf8")));
-  assert.equal(testnet.length, 10);
-  for (const a of testnet) assert.throws(() => refuseDevAccounts([a]), /its key is public/, a.account);
+  const testnet = JSON.parse(readFileSync(new URL("../../contracts/fairlaunch/allocations.testnet.json", import.meta.url), "utf8")) as { allocations: Entry[] };
+  const those = (anvils: boolean) => parseAllocations({ allocations: testnet.allocations.filter((a) => String(a.note).startsWith("anvil") === anvils) });
+  const [development, testers] = [those(true), those(false)];
+  assert.equal(development.length, 10);
+  for (const a of development) assert.throws(() => refuseDevAccounts([a]), /its key is public/, a.account);
+  assert.doesNotThrow(() => refuseDevAccounts(testers));
   assert.doesNotThrow(() => refuseDevAccounts(parseAllocations(alloc([A, "1"], [B, "2"]))));
+});
+
+// ---------------------------------------------------------------------------------------------- mainnet's split
+
+const BERRY = 10n ** 18n;
+interface Entry {
+  account: Address;
+  amount: string;
+  for?: unknown;
+  note?: unknown;
+}
+const lps = (): Entry => ({ account: addr(0), amount: "6300000", for: "liquidity", note: "LiquidityRewards" });
+const contributor = (i: number): Entry => ({ account: addr(1000 + i), amount: "21000", for: "ceremony", note: `step ${i}` });
+const reviewer = (i: number, amount: string): Entry => ({ account: addr(2000 + i), amount, for: "review", note: `report ${i}` });
+const file = (...allocations: Entry[]) => ({ allocations });
+const fifty = () => Array.from({ length: 50 }, (_, i) => contributor(i));
+
+test("split: the four parts are the ones decided, and add up to the supply", () => {
+  assert.deepEqual(SPLIT, { liquidity: 6_300_000n * BERRY, ceremony: 1_050_000n * BERRY, review: 1_050_000n * BERRY });
+  assert.equal(SPLIT.ceremony / CONTRIBUTORS, 21_000n * BERRY);
+  assert.equal(MAX_SUPPLY - SPLIT.liquidity - SPLIT.ceremony - SPLIT.review, 12_600_000n * BERRY, "what burns at least");
+  // What the LPs' contract is deployed with is what the list has to pay it.
+  const script = readFileSync(new URL("../../contracts/script/DeployMainnet.s.sol", import.meta.url), "utf8");
+  assert.equal(script.match(/uint256 internal constant REWARDS = ([\d_]+)e18;/)?.[1], "6_300_000");
+});
+
+test("split: a mainnet list with all of it, with part of it, and with the LPs alone", () => {
+  const full = file(reviewer(0, "1000000"), ...fifty(), lps(), reviewer(1, "49999.999999999999999999"), reviewer(2, "0.000000000000000001"));
+  assert.deepEqual(checkSplit(full), SPLIT);
+  assert.equal(claimListFor("mainnet", full).total, 8_400_000n * BERRY);
+  assert.deepEqual(checkSplit(file(lps(), contributor(1), reviewer(1, "2100"))), { ...SPLIT, ceremony: 21_000n * BERRY, review: 2_100n * BERRY });
+  assert.deepEqual(checkSplit(file(lps())), { ...SPLIT, ceremony: 0n, review: 0n });
+});
+
+test("split: refuses a mainnet list that breaks it", () => {
+  const with_ = (e: Entry, change: Partial<Entry>): Entry => ({ ...e, ...change });
+  const bad: [string, { allocations: Entry[] }, RegExp][] = [
+    ["nobody says what for", file(lps(), with_(contributor(1), { for: undefined })), /allocation 1: `for` has to be one of liquidity, ceremony, review/],
+    ["the team", file(lps(), with_(contributor(1), { for: "team" })), /`for` has to be one of/],
+    ["a name that every object has", file(lps(), with_(contributor(1), { for: "toString" })), /`for` has to be one of/],
+    ["no proof", file(lps(), with_(contributor(1), { note: undefined })), /`note` has to say what proves it/],
+    ["an empty proof", file(lps(), with_(contributor(1), { note: "  " })), /`note` has to say what proves it/],
+    ["no LPs", file(contributor(1)), /the LPs' contract is not in the file/],
+    ["the LPs twice", file(lps(), with_(lps(), { account: addr(7) })), /12600000 BERRY for liquidity, and the most is 6300000 BERRY/],
+    ["a wei less for the LPs", file(with_(lps(), { amount: "6299999.999999999999999999" })), /for liquidity it is 6300000 BERRY/],
+    ["the LPs' 60 % too", file(with_(lps(), { amount: "18900000" })), /for liquidity it is 6300000 BERRY, and not 18900000 BERRY/],
+    ["a contributor with more", file(lps(), with_(contributor(1), { amount: "42000" })), /for ceremony it is 21000 BERRY, and not 42000 BERRY/],
+    ["a contributor with less", file(lps(), with_(contributor(1), { amount: "20999" })), /for ceremony it is 21000 BERRY/],
+    ["51 contributors", file(lps(), ...fifty(), contributor(50)), /allocation 51: with it there are 1071000 BERRY for ceremony, and the most is 1050000 BERRY/],
+    ["a wei too much for reviewers", file(lps(), reviewer(1, "1050000"), reviewer(2, "0.000000000000000001")), /1050000.000000000000000001 BERRY for review/],
+  ];
+  for (const [what, raw, why] of bad) {
+    assert.throws(() => checkSplit(raw), why, what);
+    assert.throws(() => claimListFor("mainnet", raw), why, what);
+    assert.throws(() => claimListFor("arbitrum", raw), why, `${what}, under another name`);
+    assert.doesNotThrow(() => claimListFor("testnet", raw), what);
+  }
+  const dev = file(lps(), with_(contributor(1), { account: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" }));
+  assert.throws(() => claimListFor("mainnet", dev), /its key is public/);
 });
 
 test("tree: a single allocation is its own root, with an empty proof", () => {
@@ -141,14 +207,19 @@ test("claim list: refuses a malformed file", () => {
   assert.throws(() => parseClaimList(null), /expected format/);
 });
 
-test("the committed testnet claim list is the output of its allocation file", () => {
+test("every committed claim list is the output of its allocation file, and mainnet's keeps the split from the day it is there", () => {
   const dir = new URL("../../contracts/fairlaunch/", import.meta.url);
-  const allocations = parseAllocations(JSON.parse(readFileSync(new URL("allocations.testnet.json", dir), "utf8")));
-  const committed = readFileSync(new URL("testnet.json", dir), "utf8");
-  assert.equal(committed, serializeClaimList(buildClaimList(allocations), "allocations.testnet.json"));
-  const list = parseClaimList(JSON.parse(committed));
-  assert.equal(JSON.parse(committed).format, FORMAT);
-  for (const c of list.claims) assert.ok(provesAgainst(c, list.root as Hex));
+  const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
+  const networks = readdirSync(dir).flatMap((name) => name.match(/^allocations\.(.+)\.json$/)?.[1] ?? []);
+  assert.ok(networks.includes("testnet"));
+  for (const network of networks) {
+    const source = `allocations.${network}.json`;
+    const committed = read(`${network}.json`);
+    assert.equal(committed, serializeClaimList(claimListFor(network, JSON.parse(read(source))), source));
+    const list = parseClaimList(JSON.parse(committed));
+    assert.equal(JSON.parse(committed).format, FORMAT);
+    for (const c of list.claims) assert.ok(provesAgainst(c, list.root as Hex));
+  }
   // The browser e2e's user (anvil #1) has an allocation to claim.
-  assert.ok(claimOf(list, "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"));
+  assert.ok(claimOf(parseClaimList(JSON.parse(read("testnet.json"))), "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"));
 });

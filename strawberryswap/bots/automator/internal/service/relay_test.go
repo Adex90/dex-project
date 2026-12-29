@@ -18,6 +18,7 @@ type relayChain struct {
 
 func (r *relayChain) Head(context.Context) (chain.Head, error)      { return chain.Head{}, nil }
 func (r *relayChain) Pool(context.Context) (chain.PoolState, error) { return chain.PoolState{}, nil }
+func (r *relayChain) Rules(context.Context) (chain.Rules, error)    { return chain.Rules{}, nil }
 func (r *relayChain) Oracle(context.Context) (chain.OraclePrice, error) {
 	return chain.OraclePrice{}, nil
 }
@@ -25,6 +26,7 @@ func (r *relayChain) Leaves(context.Context, uint64, uint64) ([]chain.Leaf, erro
 func (r *relayChain) Spent(_ context.Context, n *big.Int) (bool, error) {
 	return r.spent[n.String()], nil
 }
+func (r *relayChain) Try(context.Context, []byte) error { return nil }
 func (r *relayChain) Submit(_ context.Context, d []byte) (string, error) {
 	r.submitted = append(r.submitted, d)
 	return "0xdeadbeef", nil

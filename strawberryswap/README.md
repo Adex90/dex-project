@@ -34,8 +34,9 @@ the connected address up on the device, so the site never learns who is asking. 
 reads.
 
 **The testnet list holds anvil's ten public development accounts**, whose keys everyone knows. Put real testers' addresses
-in it before deploying to Arbitrum Sepolia. There is no mainnet list yet, and the generator refuses those ten accounts for
-any network but `testnet`.
+in it before deploying to Arbitrum Sepolia. There is no mainnet list yet. For any network but `testnet` the generator
+refuses those ten accounts, and any split but the one decided: 30 % for the LPs, 5 % for the key ceremony's contributors, up
+to 5 % for reviewers, and the rest burns (`docs/FAIRLAUNCH_SPEC.md` §2.3).
 
 ## Phase 1 deliverables
 
@@ -66,7 +67,7 @@ strawberryswap/
 │   ├── foundry.toml
 │   ├── src/
 │   │   ├── interfaces/             # IZKVerifier, IPoseidonHasher, IZKOracle, ITreasury,
-│   │   │                           #   IFlashRebalancer, IERC20Min
+│   │   │                           #   IFlashRebalancer, IERC20Min, IChainlinkFeed
 │   │   ├── privacy/NoteTree.sol    # incremental Poseidon Merkle tree + nullifiers + join-split gate
 │   │   ├── utils/                  # ReentrancyGuard, SafeTransfer, Math
 │   │   ├── tokens/                 # MODULE 1  Berrycoin (fixed supply, no mint) + FairLaunch (90-day claims, then burn)
@@ -106,10 +107,13 @@ strawberryswap/
 |---|---|---|
 | Fixed supply, no mint | `Berrycoin` | `MAX_SUPPLY` constant credited only in the constructor; no mint/burn/owner/proxy |
 | Nobody starts with BERRY | `FairLaunch` | receives the whole supply at genesis; pays a fixed Merkle list for 90 days, then only burns; no owner |
+| BERRY for LPs, on mainnet | `LiquidityRewards` | one entry of that list, 30 %; pays by amount and time for a year; no owner; nothing about it can hold liquidity back |
+| Nobody comes before the first deposit | `PoolLauncher` | creates the pool and makes that deposit in one transaction, because it fixes how much of the reserves is virtual, for good |
 | Supply cannot be inflated even by a broken circuit | `Berrycoin`, `DarkPool` | the token has no shielded domain; a forged proof can take at most the BERRY the pool holds (`custody2`) |
-| 100% backing | `DarkPool._checkBalances` | token balance ≥ reserve + note custody after every entrypoint |
-| 0% retail fee | `DarkPool.RETAIL_FEE_BPS = 0` | curve rounds in the pool's favour so K never decreases |
-| Gas subsidy via MEV | `DarkPool.flashRebalance` | searcher must pay ≥ 80% of harvested value to the Treasury in-tx |
+| 100% backing | `DarkPool._requireWhole` | token balance ≥ reserve + note custody, for each token that enters or trades |
+| One token's failure stays in it | `DarkPool._takeOut`, `_payLp` | whatever leaves needs its own token and nothing else; if its issuer destroys part of it, the LPs' reserve bears the loss first, and then its notes in proportion |
+| A fee on net flow only | `DarkPool.FEE_BPS = 5` | orders matched inside a batch pay nothing; 80 % stays with LPs, 20 % goes to the Treasury; the curve rounds in the pool's favour, so K never decreases |
+| MEV goes back to the LPs | `DarkPool.flashRebalance`, `Treasury` | the searcher pays exactly 80 % of what a rebalance takes out of the pool, in the same transaction: 70 % stays in the reserves, 10 % goes to the Treasury, which pays back the gas of whoever settles a batch, within its limits |
 | No naked options | `OptionsMarket.mintOptionToken` | only mint path; pulls 100 % collateral, verified by balance delta; solvency check `balance >= liabilities` |
 | Demand money can never be lent | `DemandDeposits` (frozen) | separate contract; only external calls are the custodied ERC-20's; no owner/approve/adapter hook (opcode-scanned: no DELEGATECALL/CALLCODE/SELFDESTRUCT/CREATE) |
 | Only time deposits earn yield | `TimeDeposits` (frozen) | no early-withdrawal function; routing is per-deposit, exact amount, no standing allowance |
@@ -193,7 +197,7 @@ gas at N=4, dominated by on-chain Merkle insertions (SNARK verification is 297k)
 | 23 | `prover.worker.ts` + typed `protocol.ts` / `client.ts` — Web Worker doing download, hash-verification, witness, proving; keys and notes never on the UI thread | static export builds clean; artifacts hash-pinned into the bundle |
 | 24 | Hooks `useProver`, `useShieldedWallet`, `usePrivateSwap`; `PrivateSwapPanel` (§ 3); legacy plaintext intent path removed | typechecks strictly |
 | 25 | `lib/automator.ts` — secure transport (URL policy, no credentials/referrer/redirects, batch-key check); Automator gains CORS. Every request is sealed to the relay's key (`lib/ohttp.ts`, `bots/automator/internal/ohttp`), so a CDN in front of it reads nothing | unit-tested, also against the RFCs' examples; Go server tests; e2e |
-| 26 | `e2e/run.mjs` — anvil + real contracts + static site in real Chromium (mock wallet) + the Go Automator, through to withdrawal | passes: browser proofs accepted on-chain; Automator settles; payout received |
+| 26 | `e2e/run.mjs` — anvil + real contracts + static site in real Chromium (mock wallet) + the Go Automator, through to withdrawal | passes: browser proofs accepted on-chain; Automator settles; payout received; with the Automator killed, the browser takes two expired orders back |
 | 27 | `docs/CLIENT_SIDE_PROVING.md` | — |
 
 ```bash
@@ -221,14 +225,20 @@ Test totals: Foundry 134, circuits 89 witness tests, Go all packages, wallet 17,
 
 ### Mainnet blockers (not solved by this phase)
 1. **Trusted setup.** Every verifier is built from single-party DEV keys; a public multi-party ceremony is required.
-2. **No production price source yet.** `ZkPriceFeed` (Phase 1, `docs/ORACLE.md`) implements `IZKOracle`: it keeps the
-   newest zk-DECO-attested price, with strict ordering and freshness rules. The pipeline that feeds it (Phase 2,
-   `oracle/`) is built and tested end to end on anvil. Testnet runs it as a **trusted bootstrap**: we operate the
-   endpoint and the notary, and this is disclosed. Mainnet needs independent providers and a decentralized notary (or
-   in-circuit TLS). Batches and rebalances depend on the price being fresh (≤ 60 s).
-3. **No external audit.** The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
+2. **No production price source yet.** `ZkPriceFeed` (Phase 1, `docs/ORACLE.md`) implements `IZKOracle`: it keeps the newest
+   zk-DECO-attested price, with strict ordering and freshness rules. The pipeline that feeds it (Phase 2, `oracle/`) is
+   built and tested end to end on anvil. Testnet runs it as a **trusted bootstrap**: we operate the endpoint and the notary,
+   and this is disclosed. Mainnet needs independent providers and three notaries in different hands: the contracts and the
+   services already take the signatures of two of them for each price. Batches and rebalances depend on the price being
+   fresh (≤ 60 s). On mainnet they also depend on Chainlink's price of the quote asset: `ZkPriceFeed` gives none while
+   that is not a dollar (`docs/FAIRLAUNCH_SPEC.md` §4.1).
+3. **No external audit.** What it will cover is in `docs/MAINNET_DECENTRALIZATION.md` §7, and what was decided before it in
+   `docs/DECISIONS.md`. The Phase-8 review is internal; open items are listed in `docs/AUDIT_PHASE8.md` §7
    (operator sandwich residual, oracle-relative slippage, anonymity floor on-chain, deadline window, intent relaying,
    searcher RPC architecture, among others).
+4. **The chain, the quote asset and the three notaries are open** (`docs/DECISIONS.md`). Arbitrum One with DAI is provisional:
+   Ethereum with WETH/BOLD or WETH/LUSD has to be compared with it, what a governance or a company could do to the coin
+   verified, and three independent operators named (`docs/FAIRLAUNCH_SPEC.md` §4.5).
 
 ## Frontend — the app shell
 
@@ -236,7 +246,7 @@ Three screens, mobile first: Trade, Options and Portfolio.
 
 | Route | Screen |
 |---|---|
-| `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw); live pool stats; the market: the pool next to its price oracle, and the pool's chart |
+| `/trade/` | Swap card (from/to token rows, flip, one primary action that names the next step, ending in **Shield & Swap (ZK)**) with the prover as a nested mini-card (real download progress, a progress bar while proving, every step); shielded wallet + shield form; private orders (intents, notes, withdraw, and expired orders taken back without a relay); live pool stats; the market: the pool next to its price oracle, and the pool's chart |
 | `/options/` | European calls and puts on the pool's pair, 100 % collateral: write, exercise, claim. The form is ready before the list of series, which comes from the chain's events. Says so when the build has no options address |
 | `/portfolio/` | Overview, Notes and History tabs over the shielded wallet, the swaps and the options; BERRY's fair launch: your allocation, the deadline, the claim, and the way to hold what you claimed privately |
 
@@ -351,7 +361,7 @@ cd bots/hft-engine-rust && cargo test     # unit tests, plus end to end with the
 ## The Arbitrum Sepolia testnet: testnet Phase 5
 
 Deploying the whole stack on Arbitrum Sepolia, and soaking it. `docs/TESTNET.md` is the deployment, end to end;
-`ops/soak/RUNBOOK.md` is the 72-hour soak.
+`ops/soak/RUNBOOK.md` is the 72-hour soak. `ops/testnet` does all of it on one machine, one line per step.
 
 * **Keys** (`infra/terraform/modules/signing-keys`). One secp256k1 key in KMS per role (operator, relayer,
   automator, notary; optionally deployer), each signable by one IAM role only, digests only. Administrators cannot sign.
@@ -370,7 +380,7 @@ Deploying the whole stack on Arbitrum Sepolia, and soaking it. `docs/TESTNET.md`
   searcher), each judged from the engine's own events.
 
 ```bash
-python3 -m unittest discover -s ops/soak/tests -t ops/soak     # the soak harness, the proxy and the drills' scripts
+python3 -m unittest discover -s ops/soak/tests -t ops/soak     # the soak harness, the proxy, the drills' scripts, ops/testnet
 cd infra/terraform/modules/signing-keys && terraform init -backend=false && terraform test
 ```
 
@@ -412,12 +422,14 @@ cd vaults/threshold-signer && cargo test     # 38 tests: policies, rules, KMS (l
 
 * **`price-endpoint`** serves `GET /v1/ETHUSD`: the circuit's canonical body of the median of Coinbase, Kraken and
   Bitstamp. It needs two quotes within 1 % of each other and no older than 10 s; otherwise it answers 503 (fail
-  closed).
+  closed). It can also serve `ETHDAI`, the price in the quote asset that is provisional for mainnet, and none while DAI is
+  more than 2 % away from a dollar.
 * **`notary`** fetches that body itself over HTTPS and checks it byte for byte. It then has **AWS KMS** sign
   `ZkDecoOracle`'s digest of its commitment, and checks that the signature recovers to it before handing it out.
-* **`relayer`** runs every ~15 s. It checks the attestation as the contract will and proves it (Groth16, the committed
-  DEV keys in `oracle/zk/`). It preflights `submit`, then pushes an EIP-1559 transaction, with capped fees, signed by
-  the relayer vault (Phase 4): the relayer holds no key.
+* **`relayer`** runs every ~15 s. It asks every notary at once and takes the signatures of as many as the oracle wants (one
+  on the testnet, two out of three on mainnet) over the same body. It checks them as the contract will and proves the body
+  (Groth16, the committed DEV keys in `oracle/zk/`). It preflights `submit`, then pushes an EIP-1559 transaction, with
+  capped fees, signed by the relayer vault (Phase 4): the relayer holds no key.
 
 No process holds key material: the notary's key and the relayer's (behind its vault) are KMS keys, the interim custody
 until the MPC vault. The tests run the production KMS signer against a stand-in that speaks KMS's protocol, and real

@@ -609,14 +609,14 @@ PR #45's local validation ran on a fresh stack with Playwright 1.56.1: smoke 523
   - Safari's tap rule is covered by tests that simulate it, not yet by a real iPhone or Mac (49);
   - devices and IPs are self-reported (27).
 - **Data and infrastructure:**
-  - no pgaudit for the DBA's data changes (4);
-  - single host: no high availability, firewall-based egress, `sslmode=disable`, nginx uid, tmpfs (5–7, 13, 14);
+  - no pgaudit for the DBA's data changes on AWS; opt-in on a single host (4);
+  - single host: no high availability; egress firewall by address; database TLS is opt-in; default nginx uid; bounded upload tmpfs (5–7, 13, 14);
   - Fargate cannot set `no-new-privileges` (8);
   - the ALB cannot add Referrer-Policy, Permissions-Policy, COOP or CORP headers (9);
   - RDS Proxy pinning (10);
   - migrations run with a 30 s `statement_timeout` (11);
   - findings in third-party images (12);
-  - both edges still send a CSP with `'unsafe-inline'` instead of the frontend's nonces (17);
+  - the pages' policy keeps `'unsafe-inline'` styles; app and API must share a site for the session cookie (17);
   - unsigned images without an SBOM (18);
   - the account-admin SSM gap (19);
   - per-process rate limits: the shared store is a trait without an implementation (20);
@@ -648,7 +648,7 @@ PR #45's local validation ran on a fresh stack with Playwright 1.56.1: smoke 523
   - the yearly ISR rate must be loaded from each published LIF (§10.8). It is not assumed for 2027: payment answers `ISR_TASA_NO_PUBLICADA` until it is loaded.
 - **Allocated gold, prices and Business Treasury (`0036`, `0037`):**
   - the price relay is the institution's component, outside this repository, with no market data provider chosen yet; the database refuses stale, incoherent and jumping observations, not a wrong price within 10 % of the last (71);
-  - trusts, bars and fiduciary attestations are registered by the schema owner, with no console; the demo trust is not real (62);
+  - trusts, bars and fiduciary attestations are registered by the schema owner; the console only checks them and writes the SQL, which is the only SQL to run; the demo trust is not real (62);
   - an operation uses one trust: with several, a sale larger than any one trust is refused even if the sum covers it (63);
   - no physical delivery: neither the API nor the console deposits or redeems bars for a client (64);
   - the gold's tax lots give the nominal result only: no inflation adjustment, no withholding, no CFDI (65);

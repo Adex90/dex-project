@@ -1,5 +1,5 @@
 //! Local stand-ins for the oracle pipeline's outside services, for end-to-end tests of whole stacks (the engine's live
-//! end to end in CI): AWS KMS, over its wire protocol, and the three exchanges' tickers, with an admin endpoint that
+//! end to end in CI): AWS KMS, over its wire protocol, and the price endpoint's sources, with an admin endpoint that
 //! moves the market. They are this crate's test stand-ins (tests/common), served as one process.
 //!
 //! **Tests only.** The KMS keys are derived from public labels; nothing here is a key anyone should use. It is an
@@ -11,7 +11,8 @@
 //! LISTENING kms=http://127.0.0.1:… exchanges=http://127.0.0.1:… admin=http://127.0.0.1:…
 //! ```
 //!
-//! `POST <admin>/price` with a decimal body (e.g. `3500.00`) sets all three exchanges' price.
+//! `POST <admin>/price` with a decimal body (e.g. `3500.00`) sets the price of ETH in dollars at all its sources, and
+//! `POST <admin>/dai`, that of DAI, which starts at 1.00.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -29,6 +30,15 @@ async fn set_price(State(exchanges): State<FakeExchanges>, body: String) -> Stat
         return StatusCode::BAD_REQUEST;
     }
     exchanges.set_all(Some(price), Some(price), Some(price));
+    StatusCode::NO_CONTENT
+}
+
+async fn set_dai(State(exchanges): State<FakeExchanges>, body: String) -> StatusCode {
+    let price = body.trim();
+    if Price::parse_quote(price).is_err() {
+        return StatusCode::BAD_REQUEST;
+    }
+    exchanges.set_dai(Some(price), Some(price), Some(price));
     StatusCode::NO_CONTENT
 }
 
@@ -51,7 +61,9 @@ async fn main() {
     let kms = FakeKms::start(&signing).await;
     let exchanges = FakeExchanges::start().await;
     exchanges.set_all(Some(&price), Some(&price), Some(&price));
-    let admin = serve(Router::new().route("/price", post(set_price)).with_state(exchanges.clone())).await;
+    exchanges.set_dai(Some("1.00"), Some("1.00"), Some("1.00"));
+    let admin = Router::new().route("/price", post(set_price)).route("/dai", post(set_dai));
+    let admin = serve(admin.with_state(exchanges.clone())).await;
     for (id, key) in &signing {
         println!("KEY {id} {}", address_of(key));
     }

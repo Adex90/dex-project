@@ -125,9 +125,7 @@ const CLABE_BBVA: &str = "012180001234567899";
 
 /// El operador SPEI, con su segundo factor (como en tests/aclaraciones.rs).
 async fn token_operador_spei(pool: &PgPool, estado: &AppState) -> String {
-    synthetic_capital::bootstrap::asegurar_operador(pool, "operador@synthetic.mx", "operador-de-pruebas-123")
-        .await
-        .unwrap();
+    operador_en_servicio(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await;
     let id: Uuid = sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'operador@synthetic.mx'")
         .fetch_one(pool)
         .await

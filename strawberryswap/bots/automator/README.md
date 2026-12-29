@@ -16,21 +16,32 @@ and `x/crypto` for Keccak.
                                       prover:  batch_swap Groth16 proof (private tmpfs, wiped)
                                       chain:   settleBatch(calldata) ─► automator vault (local, KMS key) ─► tx
                                                                       or ─(Tor)─► signer gateway ─► tx
- 3. scan NoteInserted, open sealed output (AES-GCM under destBlinding) ─────────  payout note
+ 3. scan NoteInserted, take the mask off its amount (keyed by destBlinding) ────  payout note
  4. JoinSplit proof (own key): withdrawNote ───────────────────────────────────►  tokens
 ```
 
 **Trust:** the Automator learns each intent (it must, to prove it) but can *never* spend, redirect or keep a user's
-funds — the circuit only pays `destPubKey` ≥ `minOut` before the deadline, or refunds `refundPubKey` after it. It
-can censor; any user can then run `automator batch-witness`/`prove` over their own intent (a batch of one) or
-simply wait for the deadline and be refunded.
+funds — the circuit only pays `destPubKey`, at least `minOut` and at most `maxSlipBps` below the oracle, before the
+deadline, or refunds `refundPubKey` after it. It can censor; any user can then run `automator batch-witness`/`prove` over
+their own intents (two or more: a batch with swaps has no fewer), or wait for the deadline and take the order back from
+their browser, without any Automator. Nor can it keep from an owner what they were paid: that is in the proof, masked for
+them alone (`docs/BATCH_V3.md`).
+
+**Batches (v3, `docs/BATCH_V2.md` and `docs/BATCH_V3.md`):** at least two swaps, or refunds only; a fee of 5 bps on
+the net flow. Fee, floor and price margin are the pool's constants: the node reads them when it starts, and does not
+start on a pool of another batch version. A batch with swaps pays for its own gas: the pool's Treasury pays it back to
+the account that sends it. The node tries each batch on the latest state before it sends it. If the pool refuses it
+because somebody else has closed one of its orders in the meantime, the others go again at once without that one,
+twice at most in an epoch. If it refuses the swaps for another reason, because one of its tokens lost part of the
+balance, say, the refunds go without them. If a batch fails on the chain all the same, or gets lost, its orders go in
+the next one: a proof is good for five minutes, and after that they are `queued` again.
 
 ## Packages
 
 | package | role | verified by |
 |---|---|---|
 | `field`, `notetree` | BN254/Poseidon, incremental tree mirroring `NoteTree.sol` | golden vectors from the JS reference |
-| `intent` | intent terms, note commitment/nullifier, sealed outputs | unit tests + golden |
+| `intent` | intent terms, note commitment/nullifier, the mask over what was paid | unit tests + golden |
 | `batcher` | selection, closed-form clearing price, payouts, nets, witness | golden (entire witness), property test K'≥K, scenario tests |
 | `prover` | `snarkjs` wrapper (private tmpfs, process-group kill, public-signal check) | fake-prover tests + **real proof settled on-chain** |
 | `chain` | ABI encoder (== `cast`), JSON-RPC reader, the automator vault's client (EIP-1559 RLP, capped fees, broadcast) or the remote-signer client | `cast calldata` golden; the EIP-1559 payload == alloy's (`testdata/eip1559.vault.json`, also checked by the vault); stand-in vault and node |
@@ -44,7 +55,8 @@ encrypted to the relay's public key (HPKE with P-256, HKDF-SHA256 and AES-128-GC
 request, both padded to 1 KiB blocks. Inside:
 
 * `POST /v1/intents` (JSON, ≤2 KiB, big integers as strings) → `202 {receipt}`; `GET /v1/intents/{receipt}` →
-  `{state: queued|inflight|settled|refunded|dropped, txHash}`; `GET /v1/info`;
+  `{state: queued|inflight|settled|refunded|dropped, txHash}`; `GET /v1/info`, whose `version` is the batch format
+  (3): a wallet made for another one refuses before it moves funds;
 * `POST /v1/relay` (JSON, ≤32 KiB) → `202 {txHash}`: a proven withdrawal or transfer, sent from the relay's account.
 
 A note must exist in the tree before its intent is accepted — that is the anti-spam rule, because per-IP limits are

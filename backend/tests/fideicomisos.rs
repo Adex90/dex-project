@@ -13,7 +13,6 @@ use rust_decimal::Decimal;
 use serde_json::{json, Value};
 use sqlx::{Connection, Executor, PgConnection, PgPool};
 use synthetic_capital::{
-    bootstrap,
     config::Config,
     db::Rol,
     models::{ifpe::LingoteCorte, kyc::RolUsuario},
@@ -70,7 +69,7 @@ impl Consola {
 
 async fn operador(pool: &PgPool, usuario: &str) -> Uuid {
     let email = format!("{usuario}@synthetic.mx");
-    bootstrap::asegurar_operador(pool, &email, "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(pool, &email, "operador-de-pruebas-123").await;
     sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = $1").bind(email).fetch_one(pool).await.unwrap()
 }
 

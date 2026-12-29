@@ -1,5 +1,6 @@
 import type { Address } from "viem";
-import type { DepositBundle, IntentBundle, LeafEvent, WalletState, WithdrawBundle } from "./engine";
+import type { BatchContext } from "./batch";
+import type { DepositBundle, IntentBundle, LeafEvent, RefundBundle, WalletState, WithdrawBundle } from "./engine";
 import type { IntentOpening } from "./notes";
 
 /**
@@ -18,8 +19,11 @@ export interface Api {
   state: { req: Record<string, never>; res: WalletState };
   pendingOpenings: { req: Record<string, never>; res: { commitment: bigint; opening: IntentOpening; deadline: bigint }[] };
   proveDeposit: { req: { assetId: bigint; amount: bigint; caller: Address }; res: DepositBundle };
-  proveIntent: { req: { dir: 0 | 1; amount: bigint; minOut: bigint; deadline: bigint }; res: IntentBundle };
+  proveIntent: { req: { dir: 0 | 1; amount: bigint; minOut: bigint; maxSlipBps: bigint; deadline: bigint }; res: IntentBundle };
   proveWithdraw: { req: { commitment: bigint; recipient: Address }; res: WithdrawBundle };
+  /** Download + hash-verify the batch circuit's artifacts (cached): only a wallet that takes an order back by itself needs them. */
+  prepareRefunds: { req: Record<string, never>; res: Record<string, never> };
+  proveRefunds: { req: BatchContext & { closed: bigint[] }; res: RefundBundle | undefined };
 }
 
 export type ApiKey = keyof Api;
@@ -46,9 +50,17 @@ export interface ArtifactEntry {
   bytes: number;
 }
 
+export interface ArtifactSet {
+  wasm: ArtifactEntry;
+  zkey: ArtifactEntry;
+  vkey: ArtifactEntry;
+}
+
 export interface ZkManifest {
   circuit: "joinsplit";
   /** true while the keys come from a single-party local setup (never for production). */
   devKeys: boolean;
-  artifacts: { wasm: ArtifactEntry; zkey: ArtifactEntry; vkey: ArtifactEntry } | null;
+  artifacts: ArtifactSet | null;
+  /** The relay's batch circuit, with `size` slots: with it a wallet refunds its expired orders by itself. */
+  batch: (ArtifactSet & { size: number }) | null;
 }

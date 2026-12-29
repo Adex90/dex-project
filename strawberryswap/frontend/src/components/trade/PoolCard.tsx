@@ -23,9 +23,9 @@ export function PoolCard({ className = "" }: { className?: string }) {
         right={
           loading ? (
             <Skeleton className="h-4 w-28" />
-          ) : (
-            <span className="num text-sm text-haze">{t("pool.retailFee", { fee: s ? bpsToPct(s.feeBps) : "0.00%" })}</span>
-          )
+          ) : s?.rules ? (
+            <span className="num text-sm text-haze">{t("pool.netFee", { fee: bpsToPct(s.rules.feeBps) })}</span>
+          ) : null
         }
       />
       {!pool.configured ? (
@@ -47,7 +47,7 @@ export function PoolCard({ className = "" }: { className?: string }) {
             <StatTile
               label={t("pool.mevBounty")}
               value={!s ? "—" : s.extractable === undefined ? t("pool.oracleStale") : fmt(s.extractable)}
-              sub={s ? t("pool.toTreasury", { pct: String(Number(s.extractionBps) / 100) }) : undefined}
+              sub={s ? t("pool.mevSplit", { lps: String(Number(s.extractionBps - s.treasuryHarvestBps) / 100), pct: String(Number(s.treasuryHarvestBps) / 100) }) : undefined}
               tone="mint"
               loading={loading}
             />

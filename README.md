@@ -3451,6 +3451,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/auth/logout` | any session: ends this session on the server (204) |
 | GET | `/api/v1/auth/sessions` | any session: its person's active sessions (device, sign-in IP, times, `actual`) and the inactivity timeout |
 | POST | `/api/v1/auth/sessions/{id}/revoke`, `/api/v1/auth/sessions/revoke-others` | any session: sign out one session of its person (404 if not theirs or already ended), or every other |
+| GET | `/api/v1/auth/password/status` | any session: whether an operator must still replace the password their account was provisioned with; until then their writes outside `/auth/*` answer 403 `CAMBIO_CONTRASENA_REQUERIDO` |
 | POST | `/api/v1/auth/password/change` | any session: current password (+ TOTP code if on; with only a passkey, a step-up window); counts toward the sign-in lockout; signs out the other sessions |
 | GET | `/api/v1/auth/step-up` | any session: how it confirms a sensitive action (`metodo`, and every accepted one in `metodos`: `PASSKEY`, `TOTP`, `CODIGO_RECUPERACION`, `CONTRASENA`) and its open window, if any |
 | POST | `/api/v1/auth/step-up` | any session: one of `{ "codigo" }`, `{ "codigo_recuperacion" }`, `{ "password" }` or `{ "passkey": { ceremony_id, credential } }`, the strongest the person has; opens a 5-minute window on this session; a code or password counts toward the sign-in lockout (422 with `intentos_restantes`, 423 `SESION_BLOQUEADA` when it locks) |

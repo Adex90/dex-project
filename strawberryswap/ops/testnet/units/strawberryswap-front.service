@@ -1,0 +1,12 @@
+[Unit]
+Description=StrawberrySwap testnet: what CloudFront reaches of the relay, and the price endpoint's certificate
+
+[Service]
+User=front
+SupplementaryGroups=automator
+RuntimeDirectory=strawberryswap-front
+ExecStart=/usr/sbin/nginx -e stderr -c /opt/strawberryswap/current/nginx.conf -g "daemon off;"
+ExecReload=/bin/kill -HUP $MAINPID
+
+[Install]
+WantedBy=multi-user.target

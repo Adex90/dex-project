@@ -25,6 +25,17 @@ type PoolState struct {
 	TreeID         uint64 // NoteTree.treeId(): increments when a full tree rolls over
 }
 
+// BatchVersion is DarkPool.BATCH_VERSION: what a batch has to prove and to publish. This node speaks no other.
+const BatchVersion = 3
+
+// Rules are the DarkPool constants a batch must follow. Fee and floor are public inputs of its proof.
+type Rules struct {
+	FeeBps           uint64 `json:"feeBps"`           // on the net amount a batch takes out of the pool
+	TreasuryShareBps uint64 `json:"treasuryShareBps"` // the Treasury's part of that fee, which leaves the reserves
+	MinSwaps         uint64 `json:"minSwaps"`         // a batch settles no swap or at least this many
+	OracleMarginBps  uint64 `json:"oracleMarginBps"`  // how far the proof's price may be from the oracle's when the batch settles
+}
+
 // OraclePrice is DarkPool's zk-oracle reading (token1 per token0, 1e18-scaled) and its timestamp. settleBatch
 // requires it to be fresh whenever a batch moves value, and never to lose pool value at that price.
 type OraclePrice struct {
@@ -52,11 +63,17 @@ type Head struct {
 type Chain interface {
 	Head(ctx context.Context) (Head, error)
 	Pool(ctx context.Context) (PoolState, error)
+	Rules(ctx context.Context) (Rules, error)
 	Oracle(ctx context.Context) (OraclePrice, error)
 	Leaves(ctx context.Context, from, to uint64) ([]Leaf, error)
 	Spent(ctx context.Context, nullifier *big.Int) (bool, error)
+	// Try runs a call to the pool on the latest state without sending it: ErrRefused if the pool would revert it.
+	Try(ctx context.Context, calldata []byte) error
 	Submit(ctx context.Context, calldata []byte) (txHash string, err error)
 }
+
+// ErrRefused is the pool's answer to a call that it would revert.
+var ErrRefused = errors.New("the pool refuses it")
 
 // Signer signs and broadcasts a transaction. The Automator NEVER holds a key: production points this at an
 // MPC/TSS signing gateway (ideally one that broadcasts through a private relay to avoid the public mempool).
@@ -93,17 +110,36 @@ func (c *RPC) call(ctx context.Context, method string, params ...any) (json.RawM
 	var out struct {
 		Result json.RawMessage `json:"result"`
 		Error  *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
+			Code    int             `json:"code"`
+			Message string          `json:"message"`
+			Data    json.RawMessage `json:"data"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, fmt.Errorf("rpc %s: bad response", method)
 	}
 	if out.Error != nil {
+		if method == "eth_call" && (out.Error.Code == 3 || strings.Contains(strings.ToLower(out.Error.Message), "revert")) {
+			return nil, fmt.Errorf("%w: %s", ErrRefused, revertReason(out.Error.Data))
+		}
 		return nil, fmt.Errorf("rpc %s: %d %s", method, out.Error.Code, out.Error.Message)
 	}
 	return out.Result, nil
+}
+
+// revertReason names the error of settleBatch that a node returned, or gives its selector.
+func revertReason(data json.RawMessage) string {
+	var s string
+	if json.Unmarshal(data, &s) != nil || len(s) < 10 {
+		return "no reason given"
+	}
+	for _, name := range []string{"BadBatch", "BadPrice", "BalanceMismatch", "InvalidProof", "InvariantBroken", "NullifierReuse", "PriceMoved",
+		"ReserveOverflow", "StaleBatchClock", "StaleOracle", "StaleState", "TransferFailed", "UnknownRoot", "ValueLeak"} {
+		if sel := Selector(name + "()"); strings.EqualFold(s[2:10], hex.EncodeToString(sel[:])) {
+			return name
+		}
+	}
+	return s[:10]
 }
 
 // scrubErr drops the URL (and therefore any host/credentials) that net/http embeds in transport errors.
@@ -192,6 +228,30 @@ func (c *RPC) Pool(ctx context.Context) (PoolState, error) {
 	return p, nil
 }
 
+// Rules reads the pool's constants. A pool of an earlier batch version does not say which it is of, or has none of them: its
+// proofs take other public inputs.
+func (c *RPC) Rules(ctx context.Context) (Rules, error) {
+	var r Rules
+	var version uint64
+	for _, f := range []struct {
+		sig string
+		dst *uint64
+	}{{"BATCH_VERSION()", &version}, {"FEE_BPS()", &r.FeeBps}, {"TREASURY_FEE_SHARE_BPS()", &r.TreasuryShareBps}, {"MIN_SWAPS()", &r.MinSwaps}, {"ORACLE_MARGIN_BPS()", &r.OracleMarginBps}} {
+		v, err := c.callUint(ctx, f.sig)
+		if err != nil {
+			return r, fmt.Errorf("%w: the pool must be of batch v%d", err, BatchVersion)
+		}
+		if !v.IsUint64() || v.Uint64() > 10_000 {
+			return r, fmt.Errorf("%s out of range", f.sig)
+		}
+		*f.dst = v.Uint64()
+	}
+	if version != BatchVersion {
+		return r, fmt.Errorf("the pool is of batch v%d, and this node of v%d", version, BatchVersion)
+	}
+	return r, nil
+}
+
 // Oracle reads DarkPool.oracle().latestVerifiedPrice().
 func (c *RPC) Oracle(ctx context.Context) (OraclePrice, error) {
 	addr, err := c.callUint(ctx, "oracle()")
@@ -258,6 +318,12 @@ func (c *RPC) Leaves(ctx context.Context, from, to uint64) ([]Leaf, error) {
 		out = append(out, Leaf{Index: idx, Commitment: new(big.Int).SetBytes(data[:32]), Block: blk})
 	}
 	return out, nil
+}
+
+func (c *RPC) Try(ctx context.Context, calldata []byte) error {
+	call := map[string]string{"to": c.Pool_, "data": "0x" + hex.EncodeToString(calldata), "gas": fmt.Sprintf("0x%x", c.GasLimit)}
+	_, err := c.call(ctx, "eth_call", call, "latest")
+	return err
 }
 
 func (c *RPC) Submit(ctx context.Context, calldata []byte) (string, error) {

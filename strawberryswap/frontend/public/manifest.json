@@ -1,7 +1,7 @@
 {
   "name": "StrawberrySwap",
   "short_name": "StrawberrySwap",
-  "description": "Private swaps on a zero-fee dark pool. 100% reserve. Proofs are generated on your device.",
+  "description": "Private swaps in batches at one price, with a fee on the net flow only. 100% reserve. Proofs are generated on your device.",
   "id": "/",
   "start_url": "/trade/",
   "scope": "/",

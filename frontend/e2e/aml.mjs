@@ -59,6 +59,8 @@ const OFFICER1 = { email: "oficial1@cumplimiento.mx", password: "cumplimiento-e2
 const OFFICER2 = { email: "oficial2@cumplimiento.mx", password: "cumplimiento-e2e-2026" };
 const AUDITOR = { email: "auditor@synthetic.mx", password: "auditor-e2e-2026" };
 const OPERATOR = { email: "operador@synthetic.mx", password: "operador-e2e-2026" };
+/** Registered with their own password, then promoted (e2e/aml-stack.sh). */
+const PROMOTED_OPERATOR = { email: "operador-alta@synthetic.mx", password: "operador-alta-e2e-2026" };
 const GENERIC = "This operation is not available right now. If you need help, please contact support.";
 const DEPOSIT = process.env.DEPOSIT_AMOUNT ?? "140000"; // in the R05 band (>= 0.80 x 150,000) and under the 150,000 threshold
 
@@ -1412,7 +1414,34 @@ try {
   const opCtx = await newContext("operator");
   const op = await opCtx.newPage();
   await uiLogin(op, OPERATOR);
+  // Risk 15: the bootstrap operator still has the password someone else chose.
+  await op.waitForURL("**/auth/change-password", { timeout: 15_000 }).catch(() => undefined);
+  check(
+    new URL(op.url()).pathname === "/auth/change-password",
+    `the bootstrap operator is sent to change their password first (at ${new URL(op.url()).pathname})`,
+  );
+  await op.getByTestId("initial-password").waitFor({ timeout: 15_000 });
+  await shot(op, "operator-initial-password");
+  const unchanged = await apiLogin(OPERATOR);
+  const writeBefore = await apiCall("POST", "/api/v1/operaciones/depositos", { token: unchanged.token, body: {} });
+  check(
+    writeBefore.status === 403 && writeBefore.body?.error?.codigo === "CAMBIO_CONTRASENA_REQUERIDO",
+    `before the change the API refuses their writes (${writeBefore.status} ${writeBefore.body?.error?.codigo})`,
+  );
+  const ownPassword = "operador-propia-e2e-2026";
+  await op.fill("#current-password", OPERATOR.password);
+  await op.fill("#new-password", ownPassword);
+  await op.fill("#confirm-password", ownPassword);
+  await op.fill("#password-code", await nextCode(OPERATOR.email));
+  await op.getByTestId("password-submit").click();
   await op.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
+  OPERATOR.password = ownPassword;
+  const changed = await apiLogin(OPERATOR);
+  const writeAfter = await apiCall("POST", "/api/v1/operaciones/depositos", { token: changed.token, body: {} });
+  check(
+    writeAfter.body?.error?.codigo !== "CAMBIO_CONTRASENA_REQUERIDO" && writeAfter.status !== 403,
+    `after the change the same write reaches the console's own checks (${writeAfter.status})`,
+  );
   check(
     new URL(op.url()).pathname === "/admin/operaciones",
     `OPERADOR sign-in lands on the operations console (at ${new URL(op.url()).pathname})`,
@@ -1434,6 +1463,17 @@ try {
   check((await op.getByRole("link", { name: "Open the operations console" }).count()) === 1, "the notice points the operator to their own console");
   check(!traffic.slice(beforeOp).some((e) => e.label === "operator" && e.path.startsWith("/api/v1/aml")), "OPERADOR page makes no /aml request");
   await shot(op, "operador-admin-blocked");
+
+  const promotedCtx = await newContext("operator-promoted");
+  const promoted = await promotedCtx.newPage();
+  await uiLogin(promoted, PROMOTED_OPERATOR);
+  await promoted.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
+  await promoted.getByTestId("ops-refresh").waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check(
+    new URL(promoted.url()).pathname === "/admin/operaciones" && (await promoted.getByTestId("ops-refresh").count()) === 1,
+    "an operator who chose their own password goes straight to the console",
+  );
+  await promotedCtx.close();
   const opAml = await pageFetch(op, "GET", "/api/v1/aml/resumen");
   check(opAml.status === 403, `OPERADOR GET /aml/resumen answered ${opAml.status}`);
 

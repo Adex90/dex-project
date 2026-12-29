@@ -2,10 +2,11 @@
 
 import type { AutomatorIntentState } from "@/lib/automator";
 import { config } from "@/lib/config";
-import { mmss, nextCutoff, utcClock } from "@/lib/cutoff";
+import { isExpired, mmss, nextCutoff, utcClock } from "@/lib/cutoff";
 import { fmt } from "@/lib/format";
+import { refunds } from "@/zk/availability";
 import type { IntentState, IntentView, OwnedNoteView } from "@/zk/engine";
-import { useApp, useSymbols } from "@/components/AppState";
+import { useApp, useCanAct, useSymbols } from "@/components/AppState";
 import { useSettings } from "@/components/settings/Settings";
 import { IconClock, IconLock } from "@/components/ui/icons";
 import { Card, CardHeader, Loading, Skeleton, Tag, TokenIcon, type TagTone } from "@/components/ui/primitives";
@@ -48,19 +49,43 @@ function CutoffCountdown() {
   );
 }
 
-function PendingLine({ relay }: { relay: AutomatorIntentState | undefined }) {
+function PendingLine({ relay, expired }: { relay: AutomatorIntentState | undefined; expired: boolean }) {
   const { t } = useSettings();
   if (relay === "inflight") return <span className="truncate text-[11px] text-lavender">{t("orders.batchSettling")}</span>;
   if (relay === "settled" || relay === "refunded") return <span className="truncate text-[11px] text-lavender">{t("orders.updatingBalance", { state: relay })}</span>;
+  if (expired) return <span className="truncate text-[11px] text-haze">{t("orders.expiredLine")}</span>;
   return <CutoffCountdown />;
 }
 
+/**
+ * Orders whose time is over. A relay gives them back with its next batch; this is the way that needs none: the browser proves
+ * that batch, and the user's own account sends it.
+ */
+export function ExpiredOrders({ className = "" }: { className?: string }) {
+  const { pool, shielded: w, swapper } = useApp();
+  const { t } = useSettings();
+  const canAct = useCanAct();
+  const n = (w.wallet?.intents ?? []).filter((i) => isExpired(i, pool.state?.time)).length;
+  if (n === 0 || !refunds || !pool.state?.rules) return null;
+  return (
+    <div className={`card-inset space-y-2 ${className}`} data-testid="expired-orders">
+      <p className="text-sm font-semibold">{n === 1 ? t("orders.expiredOne") : t("orders.expiredMany", { n: String(n) })}</p>
+      <p className="text-xs leading-relaxed text-lavender">{t("orders.expiredBody", { mb: (refunds.bytes / 1e6).toFixed(0) })}</p>
+      <button type="button" className="btn-secondary !px-3 !py-1.5 text-xs" disabled={!canAct} onClick={() => void swapper.refund()}>
+        {t("orders.takeBack")}
+      </button>
+    </div>
+  );
+}
+
 export function IntentRow({ i, state }: { i: IntentView; state?: PresenceState }) {
-  const { swapper } = useApp();
+  const { pool, swapper } = useApp();
   const { t: tr } = useSettings();
   const sym = useSymbols();
   const t = swapper.tracked.find((x) => x.commitment === i.commitment);
-  const label = i.state === "created" ? (t ? `relay: ${t.state}` : tr("orders.notSentRelay")) : i.state;
+  // Expired, unless the relay has already done something about it.
+  const expired = isExpired(i, pool.state?.time) && (t === undefined || t.state === "queued" || t.state === "dropped");
+  const label = i.state !== "created" ? i.state : expired ? tr("orders.expired") : t ? `relay: ${t.state}` : tr("orders.notSentRelay");
   const deadline = when(i.deadline);
   return (
     <RowShell state={state}>
@@ -70,11 +95,11 @@ export function IntentRow({ i, state }: { i: IntentView; state?: PresenceState }
           <span className="num truncate text-sm">
             {fmt(i.value)} {sym(i.dir)} → ≥ {fmt(i.minOut)} {sym(i.dir === 0 ? 1 : 0)}
           </span>
-          {i.state === "created" ? <PendingLine relay={t?.state} /> : null}
+          {i.state === "created" ? <PendingLine relay={t?.state} expired={expired} /> : null}
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.5">
-        <Tag tone={STATE_TONE[i.state] ?? "neutral"}>{label}</Tag>
+        <Tag tone={expired ? "blush" : (STATE_TONE[i.state] ?? "neutral")}>{label}</Tag>
         <span className="num flex items-center gap-1 text-[11px] text-haze" title={`${tr("common.until")} ${deadline}`}>
           <IconClock className="h-3 w-3" />
           {i.state === "created" ? (
@@ -129,10 +154,10 @@ function useJustClosed(intents: readonly IntentView[] | undefined): readonly Int
 }
 
 export function OrdersCard({ className = "" }: { className?: string }) {
-  const { ready, shielded: w, swapper } = useApp();
+  const { shielded: w, swapper } = useApp();
   const { t } = useSettings();
   const sym = useSymbols();
-  const canAct = ready && w.phase === "ready" && w.inSync !== false && !swapper.busy;
+  const canAct = useCanAct();
   const unlocked = w.phase === "ready" || w.phase === "syncing";
   const unspent = (w.wallet?.notes ?? []).filter((n) => !n.spent);
   const intents = w.wallet?.intents ?? [];
@@ -174,6 +199,7 @@ export function OrdersCard({ className = "" }: { className?: string }) {
         <div className="space-y-5 animate-fade-in">
           <section>
             <h3 className="eyebrow mb-2">{t("orders.intents")}</h3>
+            <ExpiredOrders className="mb-2" />
             {intentRows.length > 0 ? (
               <ul>
                 {intentRows.map(({ key, item, state }) => (

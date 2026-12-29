@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test, stdError} from "forge-std/Test.sol";
+import {Test} from "forge-std/Test.sol";
 import {DarkPool} from "../src/dex/DarkPool.sol";
 import {NoteTree} from "../src/privacy/NoteTree.sol";
 import {Berrycoin} from "../src/tokens/Berrycoin.sol";
@@ -110,7 +110,7 @@ contract DarkPoolRelayAndBerryTest is Test {
         vm.stopPrank();
         js = _js();
         assertGe(token.balanceOf(address(pool)), held + extra, "the pool does have the tokens");
-        vm.expectRevert(stdError.arithmeticError);
+        vm.expectRevert(DarkPool.InsufficientLiquidity.selector);
         vm.prank(rel);
         if (way == 0) pool.withdrawNote(id, held + extra, bob, js);
         else if (way == 1) pool.withdrawNoteRelayed(id, held + extra, bob, rel, 0, js);

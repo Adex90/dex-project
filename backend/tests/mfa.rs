@@ -209,7 +209,7 @@ async fn oficial_sin_segundo_factor_no_entra_a_la_consola_pld(pool: PgPool) {
     let token = token_de(&b.estado, aud, RolUsuario::Auditor, false).await;
     let (s, v) = b.llamar("GET", "/api/v1/aml/alertas", Some(&token), None).await;
     assert_eq!((s, codigo_de_error(&v)), (StatusCode::FORBIDDEN, Some("MFA_REQUERIDO")), "{v}");
-    bootstrap::asegurar_operador(&pool, "operador@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(&pool, "operador@synthetic.mx", "operador-de-pruebas-123").await;
     let op: Uuid = sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'operador@synthetic.mx'")
         .fetch_one(&pool)
         .await

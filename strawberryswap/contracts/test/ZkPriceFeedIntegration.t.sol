@@ -15,7 +15,8 @@ import {Math} from "../src/utils/Math.sol";
 import {OracleGroth16Verifier} from "./fixtures/OracleGroth16Verifier.dev.sol";
 import {FeedFixtures} from "./fixtures/FeedFixtures.sol";
 import {Fixtures} from "./fixtures/Fixtures.sol";
-import {MockVerifier, MockHasher, MockERC20, MockTreasury, MockSearcher} from "./mocks/Mocks.sol";
+import {Notaries} from "./utils/Notaries.sol";
+import {MockVerifier, MockHasher, MockERC20, MockTreasury, MockSearcher, MockChainlink} from "./mocks/Mocks.sol";
 
 /// @notice End to end: REAL zk-DECO attestations (Groth16 proofs of circuits/zkdeco_oracle for an ETHUSD series 15 s
 ///         apart, signed by a test notary) pushed to ZkPriceFeed, read by a real DarkPool: freshness, the series,
@@ -27,6 +28,7 @@ contract ZkPriceFeedIntegrationTest is Test {
 
     ZkDecoOracle oracle;
     ZkPriceFeed feed;
+    MockChainlink chainlink; // of token1, in dollars
     DarkPool pool;
     MockERC20 token0; // the ETH side (18 decimals, as DarkPool requires)
     MockERC20 token1; // the USD side (18 decimals, as DarkPool requires)
@@ -36,10 +38,12 @@ contract ZkPriceFeedIntegrationTest is Test {
 
     function setUp() public {
         bytes32[] memory ids = new bytes32[](1);
-        address[] memory notaries = new address[](1);
         ids[0] = FeedFixtures.PROVIDER_ID;
-        notaries[0] = vm.addr(NOTARY_PK);
-        oracle = new ZkDecoOracle(IGroth16Verifier5(address(new OracleGroth16Verifier())), 600_000, ids, notaries);
+        oracle = new ZkDecoOracle(
+            IGroth16Verifier5(address(new OracleGroth16Verifier())), 600_000, 1, ids, Notaries.only(vm.addr(NOTARY_PK))
+        );
+        vm.warp(FeedFixtures.ethusd(0).observedAt);
+        chainlink = new MockChainlink("USD / USD");
         feed = new ZkPriceFeed(
             ZkPriceFeed.Config({
                 verifier: IZKDecoOracle(address(oracle)),
@@ -47,7 +51,10 @@ contract ZkPriceFeedIntegrationTest is Test {
                 queryCommitment: FeedFixtures.ETHUSD_QUERY_COMMITMENT,
                 maxSubmissionDelay: DELAY,
                 minPrice: 100e18,
-                maxPrice: 100_000e18
+                maxPrice: 100_000e18,
+                quoteFeed: chainlink,
+                quoteBandBps: 200,
+                quoteMaxAge: 25 hours
             })
         );
 
@@ -141,6 +148,20 @@ contract ZkPriceFeedIntegrationTest is Test {
         pool.extractableValue();
     }
 
+    /// A real price, two seconds old, signed and proven: it is no price once Chainlink has token1 off the dollar.
+    function test_theCoinsOwnPriceStopsARealOne() public {
+        FeedFixtures.Attested memory f = _push0();
+        assertGt(pool.extractableValue(), 0);
+        chainlink.set(0.975e8, block.timestamp);
+        vm.expectRevert(DarkPool.StaleOracle.selector);
+        pool.extractableValue();
+        (uint256 price, uint64 updatedAt) = feed.lastObservation();
+        assertEq(price, f.price);
+        assertEq(updatedAt, f.observedAt);
+        chainlink.set(0.999e8, block.timestamp);
+        assertGt(pool.extractableValue(), 0);
+    }
+
     function test_theFeedFollowsTheSeries_15sApart() public {
         for (uint256 i; i < FeedFixtures.COUNT; ++i) {
             (, FeedFixtures.Attested memory f) = _attestation(i);
@@ -225,7 +246,7 @@ contract ZkPriceFeedIntegrationTest is Test {
     // ------------------------------------------------------------------ economics at the attested price
 
     /// A searcher sells token0 into the pool (3500) down to the attested price (3456.789012): K does not fall, the
-    /// pool lands on the oracle, and the Treasury is paid 80 % of the harvest measured at the attested price.
+    /// pool lands on the oracle, and the searcher pays 80 % of the harvest measured at the attested price.
     function test_aFlashRebalanceSettlesAtTheAttestedPrice() public {
         FeedFixtures.Attested memory f = _push0();
         uint256 p = f.price;
@@ -235,18 +256,20 @@ contract ZkPriceFeedIntegrationTest is Test {
         uint256 in0 = Math.sqrt(k * WAD / p) - x;
         uint256 yNew = (k + (x + in0) - 1) / (x + in0); // ceil
         uint256 out1 = y - yNew;
-        uint256 cut = ((x * p / WAD + y) - ((x + in0) * p / WAD + yNew)) * 8_000 / 10_000;
+        uint256 harvest = (x * p / WAD + y) - ((x + in0) * p / WAD + yNew);
+        uint256 cut = harvest * 8_000 / 10_000;
         assertEq(pool.quoteMinPayment(uint256(pool.reserve0()) + in0, uint256(pool.reserve1()) - out1), cut);
 
         MockSearcher s = new MockSearcher(token0, token1, address(pool), address(treasury));
         token0.mint(address(s), in0);
-        s.configure(in0, 0, 0); // repays token0 in the callback; the pool pulls the Treasury's cut in token1
+        s.configure(in0, 0, 0); // repays token0 in the callback; the pool pulls what is due in token1
         uint256 kBefore = pool.invariantK();
         s.go(abi.encodeCall(DarkPool.flashRebalance, (0, out1, address(s), "")));
 
         assertGe(pool.invariantK(), kBefore, "I1: K does not fall");
-        assertApproxEqRel(pool.spotPrice(), p, 1e9, "the pool now prices token0 at the attested price");
-        assertApproxEqAbs(token1.balanceOf(address(treasury)), cut, 1, "80 % of the harvest");
+        assertApproxEqRel(pool.spotPrice(), p, 3e13, "the pool now prices token0 at the attested price, within 0.3 bps");
+        assertEq(token1.balanceOf(address(s)), out1 - cut, "80 % of the harvest");
+        assertEq(token1.balanceOf(address(treasury)), harvest / 10, "10 % for the Treasury, the rest for the LPs");
         assertEq(treasury.recorded(), token1.balanceOf(address(treasury)));
     }
 
