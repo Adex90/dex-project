@@ -111,6 +111,12 @@ test("the relay's URL and the key its requests are sealed to go together", () =>
   const none = Object.fromEntries(envFromManifest(manifest()));
   assert.equal(none.NEXT_PUBLIC_AUTOMATOR_URL, "");
   assert.equal(none.NEXT_PUBLIC_AUTOMATOR_PUBKEY, "");
+  for (const pasted of [`${automatorPubkey}\r\n`, `${automatorPubkey}\n`, ` ${automatorPubkey} `]) {
+    const again = Object.fromEntries(envFromManifest(manifest(), { automatorUrl: "https://relay.example/", automatorPubkey: pasted }));
+    assert.equal(again.NEXT_PUBLIC_AUTOMATOR_PUBKEY, automatorPubkey, "what comes along when a key is pasted is not part of it");
+  }
+  assert.throws(() => envFromManifest(manifest(), { automatorUrl: "https://relay.example", automatorPubkey: "\r\n" }), /go together/, "a line break alone is no key");
+  assert.throws(() => envFromManifest(manifest(), { automatorUrl: "https://relay.example", automatorPubkey: `${automatorPubkey.slice(0, 20)}\n${automatorPubkey.slice(20)}` }), /not hex/, "nor is one in the middle left out");
   assert.throws(() => envFromManifest(manifest(), { automatorUrl: "https://relay.example" }), /go together/);
   assert.throws(() => envFromManifest(manifest(), { automatorPubkey }), /go together/);
   assert.throws(() => envFromManifest(manifest(), { automatorUrl: "https://relay.example", automatorPubkey: "$KEY" }), /not hex/);

@@ -4,6 +4,7 @@ import { useContext, useMemo, type ReactNode } from "react";
 import { AppStateContext, PAIR_FALLBACK } from "@/components/appStateContext";
 import { useDarkPool, type AssetId } from "@/hooks/useDarkPool";
 import { useFairLaunch } from "@/hooks/useFairLaunch";
+import { useFaucets } from "@/hooks/useFaucets";
 import { useOptionsMarket } from "@/hooks/useOptionsMarket";
 import { usePrivateSwap } from "@/hooks/usePrivateSwap";
 import { useShieldedWallet } from "@/hooks/useShieldedWallet";
@@ -22,7 +23,8 @@ function useAppStateValue() {
   const swapper = usePrivateSwap(wallet.account, shielded, pool.state);
   const options = useOptionsMarket(wallet.account, pool.state);
   const fairLaunch = useFairLaunch(wallet.account);
-  return { wallet, ready, pool, shielded, swapper, options, fairLaunch };
+  const faucets = useFaucets(wallet.account);
+  return { wallet, ready, pool, shielded, swapper, options, fairLaunch, faucets };
 }
 
 export type AppState = ReturnType<typeof useAppStateValue>;

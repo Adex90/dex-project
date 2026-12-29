@@ -67,12 +67,12 @@ export const config = {
    * always a testnet build, whatever NEXT_PUBLIC_TESTNET says; NEXT_PUBLIC_TESTNET=1 marks any other chain as one.
    */
   testnet: TEST_CHAINS.has(chain.id) || env.testnet === "1",
-  /** Block explorer (https only), for the disclosure contract and the faucets. */
+  /** Block explorer (https only), for the disclosure contract. */
   explorerUrl: httpsUrl(env.explorer),
   /** contracts/src/testnet/TestnetDisclosure.sol: the same disclosure, on chain, with every address of the deployment. */
   disclosure: addr(env.disclosure),
   /** BERRY (contracts/src/tokens/Berrycoin.sol), the pool's private-only asset. Its fair launch is read from it. */
   berry: addr(env.berry),
-  /** The faucet tokens (contracts/src/testnet/TestToken.sol): `faucet()` pays 1 tWETH or 5,000 tUSD a day per address. */
+  /** The pair's tokens. A testnet's have a faucet each (src/lib/faucet.ts), which pays 1 tWETH or 5,000 tUSD a day per address. */
   faucets: { tWETH: addr(env.tWETH), tUSD: addr(env.tUSD) },
 } as const;

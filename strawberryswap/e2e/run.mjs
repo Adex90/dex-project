@@ -89,11 +89,18 @@ async function main() {
     (await rpc("eth_getLogs", [{ address, topics: [cast("keccak", signature)], fromBlock: "0x0", toBlock: "latest" }]))
       .map((l) => ({ tx: l.transactionHash, words: (l.data.slice(2).match(/.{64}/g) ?? []).map((w) => BigInt(`0x${w}`)) }));
 
+  // The testnet's own tokens, only for their faucets: the pool of this test has others, that anybody can mint
+  const DEPLOYER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"; // anvil #0
+  const faucetToken = (symbol, amount) => JSON.parse(sh("forge", ["create", "src/testnet/TestToken.sol:TestToken", "--rpc-url", RPC, "--private-key", PK0, "--broadcast", "--json", ...(SOLC ? ["--use", SOLC] : []),
+    "--constructor-args", symbol, symbol, DEPLOYER, String(amount * U), "86400", String(100n * amount * U)], { cwd: join(root, "contracts"), env: { ...env, FOUNDRY_OFFLINE: "true" } })).deployedTo;
+  const faucets = { tWETH: faucetToken("tWETH", 1n), tUSD: faucetToken("tUSD", 5_000n) };
+
   // ------------------------------------------------------------------------------------------ frontend (static export)
   log("building the static frontend …");
   sh("npm", ["run", "build"], {
     cwd: join(root, "frontend"),
     env: { ...env, NEXT_TELEMETRY_DISABLED: "1", REQUIRE_ZK: "1", NEXT_PUBLIC_CHAIN_ID: "31337", NEXT_PUBLIC_CHAIN_NAME: "Local", NEXT_PUBLIC_RPC_URL: RPC,
+      NEXT_PUBLIC_TWETH_ADDRESS: faucets.tWETH, NEXT_PUBLIC_TUSD_ADDRESS: faucets.tUSD,
       NEXT_PUBLIC_DARKPOOL_ADDRESS: addr.POOL, NEXT_PUBLIC_BERRY_ADDRESS: addr.BERRY, NEXT_PUBLIC_OPTIONS_ADDRESS: addr.OPTIONS, NEXT_PUBLIC_DEPLOY_BLOCK: startBlock,
       NEXT_PUBLIC_AUTOMATOR_URL: RELAY, NEXT_PUBLIC_AUTOMATOR_PUBKEY: sh(AUTOMATOR_BIN, ["pubkey"], { env: RELAY_ENV }).trim() },
   });
@@ -171,6 +178,21 @@ async function main() {
     const [card, header] = ["#shielded-wallet", "header"].map((q) => document.querySelector(q).getBoundingClientRect());
     return card.top >= header.bottom && card.top < innerHeight; // in view, and not under the fixed header
   });
+
+  // --- test tokens, from any page: the banner's link leads to the card, and each faucet pays once a day
+  await page.getByRole("link", { name: "Get test tokens" }).click();
+  await page.waitForURL(`${SITE}/trade/#test-tokens`);
+  const tokens = page.locator("#test-tokens");
+  for (const [symbol, amount, text] of [["tWETH", 1n, "Get 1 tWETH"], ["tUSD", 5_000n, "Get 5,000 tUSD"]]) {
+    const row = tokens.locator("li", { hasText: symbol });
+    await row.getByRole("button", { name: text }).click({ timeout: 30_000 });
+    await tokens.getByText(`${text} confirmed`, { exact: false }).waitFor({ timeout: 30_000 });
+    assert.equal(bal(faucets[symbol], USER), amount * U, `the faucet paid ${amount} ${symbol}`);
+    await row.getByRole("button", { name: "Again in 24 h" }).waitFor({ timeout: 10_000 });
+    assert.ok(await row.getByRole("button").isDisabled(), "a second time on the same day would revert");
+    await row.getByText(`in your wallet: ${amount.toLocaleString("en")}`, { exact: true }).waitFor({ timeout: 10_000 });
+  }
+  log("got 1 tWETH and 5,000 tUSD from their faucets");
 
   await page.getByRole("button", { name: "Unlock shielded wallet" }).click();
   log("unlocking (downloads + verifies ~11 MB of proving artifacts, then scans the chain) …");

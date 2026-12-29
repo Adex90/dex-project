@@ -124,8 +124,8 @@ AWS_PROFILE=strawberryswap-deployer AWS_KMS_KEY_ID=alias/strawberryswap/deployer
 
 The script deploys, in one broadcast:
 
-* tWETH and tUSD. Each is faucet-capped: 1 tWETH or 5,000 tUSD a day per address, with global caps. tWETH is token0,
-  through its lower address.
+* tWETH and tUSD. Each is faucet-capped: 1 tWETH or 5,000 tUSD a day per address, with global caps. The site's Trade page
+  gets them ("Test tokens", linked from the banner). tWETH is token0, through its lower address.
 * The dev-key verifiers behind their adapters.
 * Poseidon, checked against `Poseidon(1, 2)`.
 * `ZkDecoOracle`, with the notary's address and a threshold of one (mainnet: two out of three).

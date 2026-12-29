@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { FAUCETS } from "@/hooks/useFaucets";
 import { chain, config } from "@/lib/config";
 import { useSettings } from "@/components/settings/Settings";
 import { Tooltip } from "@/components/ui/motion";
@@ -8,19 +10,15 @@ import { Tooltip } from "@/components/ui/motion";
  * The trusted-bootstrap disclosure, at the top of every page of a testnet build (config.testnet). It cannot be
  * dismissed: whoever lands on any page sees, before anything else, that the price is only as honest as the operator's
  * endpoint and notary, that the verifiers' keys come from a single-party setup, and that the tokens have no value.
- * The same text stands on chain in TestnetDisclosure (linked when the build knows its address and an explorer).
+ * The same text stands on chain in TestnetDisclosure (linked when the build knows its address and an explorer). The other
+ * link leads to the tokens (components/trade/TestTokensCard.tsx).
  */
 export function TestnetBanner() {
   const { t } = useSettings();
   if (!config.testnet) return null;
 
-  const explorer = config.explorerUrl;
-  const at = (address: string | undefined, tab: string) => (explorer && address ? `${explorer}/address/${address}${tab}` : undefined);
-  const links = [
-    { href: at(config.disclosure, "#readContract"), label: t("testnet.disclosure") },
-    { href: at(config.faucets.tWETH, "#writeContract"), label: t("testnet.faucet", { token: "tWETH" }) },
-    { href: at(config.faucets.tUSD, "#writeContract"), label: t("testnet.faucet", { token: "tUSD" }) },
-  ].filter((l): l is { href: string; label: string } => l.href !== undefined);
+  const disclosure = config.explorerUrl && config.disclosure ? `${config.explorerUrl}/address/${config.disclosure}#readContract` : undefined;
+  const link = "focus-ring rounded font-semibold underline underline-offset-2 hover:text-ink";
 
   return (
     <aside aria-label={t("testnet.region")} data-testid="testnet-banner" className="border-b border-blush/25 bg-blush/[0.08] text-blush">
@@ -34,13 +32,18 @@ export function TestnetBanner() {
           <p className="mt-0.5 text-blush/90">
             {t("testnet.oracle")} {t("testnet.keys")} {t("testnet.tokens")}
           </p>
-          {links.length > 0 ? (
+          {disclosure || FAUCETS.length > 0 ? (
             <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-              {links.map((l) => (
-                <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="focus-ring rounded font-semibold underline underline-offset-2 hover:text-ink">
-                  {l.label} ↗
+              {FAUCETS.length > 0 ? (
+                <Link href="/trade/#test-tokens" className={link}>
+                  {t("testnet.getTokens")}
+                </Link>
+              ) : null}
+              {disclosure ? (
+                <a href={disclosure} target="_blank" rel="noopener noreferrer" className={link}>
+                  {t("testnet.disclosure")} ↗
                 </a>
-              ))}
+              ) : null}
             </p>
           ) : null}
         </div>
