@@ -123,6 +123,7 @@ export default function VaultPage() {
               onBuy={() => goldTrade.open("MXN_TO_GOLD")}
               onSell={() => goldTrade.open("GOLD_TO_MXN")}
               onPay={goldPayment.open}
+              companySignIn={goldPayment.companySignIn}
             />
           ) : (
             <div className="h-64 border border-border bg-surface motion-safe:animate-pulse" aria-hidden />

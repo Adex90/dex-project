@@ -1,6 +1,10 @@
 //! Migraciones sobre bases de datos con datos heredados.
 
+mod comun;
+
+use comun::*;
 use sqlx::PgPool;
+use synthetic_capital::{ledger, reserva};
 
 const M0001: &str = include_str!("../../migrations/0001_initial_schema.sql");
 const M0002: &str = include_str!("../../migrations/0002_kyc_capital_y_cortes.sql");
@@ -432,4 +436,64 @@ async fn migracion_0009_sobre_alertas_heredadas(pool: PgPool) {
     let ultima: i64 =
         sqlx::query_scalar("SELECT ultima_secuencia_ifpe FROM aml.monitoreo_estado").fetch_one(&pool).await.unwrap();
     assert!(ultima > 0, "el ledger heredado tiene movimientos");
+}
+
+/// 0038 sobre una bóveda de 0037 que ya pagó: los pagos anteriores siguen igual,
+/// sin sesión; el ledger, su cadena y la reserva no cambian; se publica un corte;
+/// y lo nuevo ya lleva la sesión que lo ordena.
+#[sqlx::test(migrations = false)]
+async fn migracion_0038_conserva_los_pagos_anteriores_y_la_reserva(pool: PgPool) {
+    let todas = sqlx::migrate!("../migrations");
+    let antes_de_0038 = sqlx::migrate::Migrator {
+        migrations: todas.iter().filter(|m| m.version < 38).cloned().collect::<Vec<_>>().into(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    antes_de_0038.run(&pool).await.unwrap();
+    let cfg = preparar(&pool).await;
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let pago = |monto: &str| ledger::Transferencia {
+        cliente_origen_id: ana.cliente.id,
+        clabe_destino: beto.cuenta_ifpe.clabe.clone(),
+        monto: d(monto),
+        concepto: None,
+        clave_idempotencia: clave(),
+    };
+    transferir_mxn(&pool, &cfg.pld, &pago("100")).await.unwrap();
+    retirar(&pool, &cfg, ana.cliente.id, "200", "012180001234567899", None, &clave()).await.unwrap();
+    let foto =
+        "SELECT string_agg(concat_ws('|', secuencia, tipo, monto, hash_anterior, tx_hash), ',' ORDER BY secuencia) \
+                  FROM ifpe.transacciones";
+    let ledger_antes: String = sqlx::query_scalar(foto).fetch_one(&pool).await.unwrap();
+    let reserva_antes = reserva::estado_actual(&pool).await.unwrap();
+
+    todas.run(&pool).await.expect("0038 se aplica sobre 0037 con pagos");
+    // El backend nuevo arranca con conexiones nuevas: las de antes tienen planes de las tablas sin la columna.
+    let pool = sqlx::postgres::PgPoolOptions::new().connect_with((*pool.connect_options()).clone()).await.unwrap();
+
+    assert_eq!(sqlx::query_scalar::<_, String>(foto).fetch_one(&pool).await.unwrap(), ledger_antes);
+    let despues = reserva::estado_actual(&pool).await.unwrap();
+    assert!(despues.reserva_100 && despues.oro.reserva_100);
+    assert_eq!(
+        (despues.pasivo_clientes, despues.activo_reserva, &despues.ledger.ultimo_hash),
+        (reserva_antes.pasivo_clientes, reserva_antes.activo_reserva, &reserva_antes.ledger.ultimo_hash)
+    );
+    let sin_sesion = "SELECT (SELECT count(*) FROM ifpe.spei_outbound WHERE sesion_id IS NULL) \
+                             + (SELECT count(*) FROM ifpe.transacciones WHERE sesion_id IS NULL AND tipo <> 'DEPOSITO')";
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(sin_sesion).fetch_one(&pool).await.unwrap(),
+        3,
+        "los anteriores, sin sesión"
+    );
+    reserva::generar_corte(&pool).await.unwrap();
+
+    // Lo nuevo: con su sesión; sin ella, no sale.
+    transferir_mxn(&pool, &cfg.pld, &pago("50")).await.unwrap();
+    assert!(ledger::transferir(&pool, &cfg.pld, &pago("50")).await.is_err());
+    assert_eq!(sqlx::query_scalar::<_, i64>(sin_sesion).fetch_one(&pool).await.unwrap(), 3);
+    let cadena = ledger::hash::verificar_cadena_ifpe(&pool).await.unwrap();
+    assert!(cadena.valido, "{cadena:?}");
+    reserva::generar_corte(&pool).await.unwrap();
+    verificar_invariantes(&pool).await;
 }

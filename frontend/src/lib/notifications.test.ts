@@ -287,6 +287,28 @@ test("the transfers, with their counterparty and no cause", () => {
   assert.equal(notificationTitle(aclaracion), "Clarification #1 resolved");
 });
 
+test("a company's payment says the amount and the company, and leads to Treasury", () => {
+  const base = {
+    id: "pe-1",
+    category: "TRANSFERS",
+    occurred_at: "2026-12-23T18:00:00Z",
+    read: false,
+    amount: "250.50",
+    name: "Dorado Comercial, S.A. de C.V.",
+    reference_id: "7a000000-0000-4000-8000-000000000001",
+  };
+  const waiting = say({ ...base, kind: "PAYMENT_NEEDS_APPROVAL" });
+  assert.equal(notificationTitle(waiting), "A payment was submitted for your approval");
+  assert.equal(notificationDetail(waiting), "$250.50 · Dorado Comercial, S.A. de C.V.");
+  for (const kind of ["COMPANY_PAYMENT_REJECTED", "COMPANY_PAYMENT_EXPIRED", "COMPANY_PAYMENT_FAILED"]) {
+    assert.match(notificationDetail(say({ ...base, kind })), /nothing was paid$/);
+  }
+  for (const kind of ["PAYMENT_NEEDS_APPROVAL", "COMPANY_PAYMENT_APPROVED", "COMPANY_PAYMENT_FAILED"]) {
+    assert.deepEqual(notificationLink(say({ ...base, kind })), { href: "/dashboard/treasury", label: "Open Treasury" });
+    assert.equal(parseNotification({ ...base, kind, name: null }), null, "without its company it is not shown");
+  }
+});
+
 test("the security changes say the device, the IP and what is left", () => {
   const base = { category: "SECURITY", ticker: null, price: null, target_price: null, reference_id: null };
   const dispositivo = say({

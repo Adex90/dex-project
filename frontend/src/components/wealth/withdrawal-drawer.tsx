@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 
+import { SecondApprovalNote, SubmittedForApproval } from "@/components/company/payment-approvals";
 import { cx } from "@/components/ui/primitives";
 import { LinkAccountForm } from "@/components/wealth/link-account-form";
 import {
@@ -28,6 +29,7 @@ import {
 } from "@/components/wealth/linked-account-parts";
 import { ApiError, describeError } from "@/lib/api/client";
 import { newIdempotencyKey } from "@/lib/api/endpoints";
+import type { SolicitudPago } from "@/lib/api/types";
 import { formatAmount, formatMoney, toUnits } from "@/lib/decimal";
 import {
   accountLabel,
@@ -87,6 +89,10 @@ import type { ClabeVerification, LinkedAccount, LinkedAccounts, Withdrawal, With
  *   other reason is the API's neutral message (lib/api/client.ts).
  */
 
+export type WithdrawalOutcome =
+  | { withdrawal: Withdrawal; approval?: undefined }
+  | { approval: SolicitudPago; withdrawal?: undefined };
+
 export interface WithdrawalDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -109,7 +115,10 @@ export interface WithdrawalDrawerProps {
    * Sends the withdrawal to `account`: resolves with it, or rejects with the
    * error to show. It may first ask the person to confirm it's them (step-up).
    */
-  onConfirm: (request: WithdrawalRequest, account: LinkedAccount) => Promise<Withdrawal>;
+  /** The receipt or, for a company, the payment that now waits for a second person. */
+  onConfirm: (request: WithdrawalRequest, account: LinkedAccount) => Promise<WithdrawalOutcome>;
+  /** The vault is a company's: a second person approves the withdrawal (migration 0038). */
+  needsApproval?: boolean;
 }
 
 export function WithdrawalDrawer(props: WithdrawalDrawerProps) {
@@ -155,6 +164,7 @@ function WithdrawalDialog({
   onLink,
   holderName,
   onConfirm,
+  needsApproval = false,
 }: Omit<WithdrawalDrawerProps, "open">) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -169,7 +179,7 @@ function WithdrawalDialog({
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [receipt, setReceipt] = useState<Withdrawal | null>(null);
+  const [outcome, setOutcome] = useState<WithdrawalOutcome | null>(null);
 
   const accounts = linked?.accounts ?? null;
   // The chosen account, else the first: an account that was unlinked meanwhile is never kept.
@@ -267,7 +277,7 @@ function WithdrawalDialog({
     setBusy(true);
     setError(null);
     try {
-      setReceipt(await onConfirm(withdrawalRequest(selected.id, amount, attempt.current.key), selected));
+      setOutcome(await onConfirm(withdrawalRequest(selected.id, amount, attempt.current.key), selected));
       setStep("done");
     } catch (cause) {
       setError(cause);
@@ -329,8 +339,10 @@ function WithdrawalDialog({
         {step === "done" ? null : <Progress step={step === "link" ? "account" : step} />}
       </header>
 
-      {step === "done" && receipt ? (
-        <Receipt withdrawal={receipt} doneRef={doneRef} onDone={requestClose} />
+      {step === "done" && outcome?.approval ? (
+        <SubmittedForApproval payment={outcome.approval} onDone={requestClose} />
+      ) : step === "done" && outcome?.withdrawal ? (
+        <Receipt withdrawal={outcome.withdrawal} doneRef={doneRef} onDone={requestClose} />
       ) : step === "link" && linked ? (
         // Its own form: never inside the withdrawal's.
         <div className="px-5 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]" data-testid="withdraw-step-link">
@@ -564,10 +576,16 @@ function WithdrawalDialog({
                 <SummaryRow label="Fee" value="$0.00" strong />
                 <SummaryRow label="Available after" value={formatMoney(assessment.remaining)} testId="withdraw-after" />
               </dl>
-              <p className="mt-4 text-center text-xs leading-relaxed text-muted">
-                It leaves your available cash now and shows as processing until the SPEI network settles it. If the bank
-                returns it, it comes back to your vault.
-              </p>
+              {needsApproval ? (
+                <div className="mt-4">
+                  <SecondApprovalNote />
+                </div>
+              ) : (
+                <p className="mt-4 text-center text-xs leading-relaxed text-muted">
+                  It leaves your available cash now and shows as processing until the SPEI network settles it. If the
+                  bank returns it, it comes back to your vault.
+                </p>
+              )}
             </div>
           ) : null}
 
@@ -597,7 +615,7 @@ function WithdrawalDialog({
             {step === "review" ? (
               <button type="submit" disabled={!canContinue || busy} className={PRIMARY} data-testid="withdraw-confirm">
                 {busy ? <Loader2 className="size-5 animate-spin" aria-hidden /> : null}
-                {busy ? "Sending…" : "Confirm withdrawal"}
+                {busy ? "Sending…" : needsApproval ? "Submit for approval" : "Confirm withdrawal"}
               </button>
             ) : (
               <button type="submit" disabled={!canContinue} className={PRIMARY} data-testid="withdraw-continue">

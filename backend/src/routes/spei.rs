@@ -21,11 +21,13 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::status_de;
+use super::{por_aprobar, status_de, RespuestaPago};
 use crate::{
     auth::Usuario,
     avisos::{self, Cambio},
+    db,
     error::{AppError, AppResult},
+    kyc::aprobaciones::Pedido,
     patrimonio::verificacion::{self, VerificacionClabe},
     routes::extraccion::{Cuerpo, Json, Query},
     spei::{
@@ -479,7 +481,7 @@ async fn transferir(
     State(e): State<AppState>,
     u: Usuario,
     Json(s): Json<SolicitudTransferencia>,
-) -> AppResult<(StatusCode, Json<ResultadoOrden>)> {
+) -> AppResult<RespuestaPago<ResultadoOrden>> {
     u.exigir_cliente()?;
     if !e.config.spei.transferencias_terceros {
         return Err(outbound::terceros_no_disponibles());
@@ -498,8 +500,12 @@ async fn transferir(
         clave_idempotencia: u.clave(&s.clave_idempotencia)?,
         cuenta_vinculada_id: None,
     };
-    let r = outbound::solicitar(&e.pool, &e.config.pld, &e.config.spei, &solicitud).await?;
-    Ok((status_de(r.idempotente), Json(r)))
+    if let Some(r) = por_aprobar(&e, &u, &solicitud.clave_idempotencia, || Pedido::Spei(solicitud.clone())).await? {
+        return Ok(r);
+    }
+    let r =
+        db::con_sesion(u.sesion_id, outbound::solicitar(&e.pool, &e.config.pld, &e.config.spei, &solicitud)).await?;
+    Ok(RespuestaPago::Hecho(status_de(r.idempotente), r))
 }
 
 #[derive(Deserialize)]

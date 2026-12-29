@@ -10,6 +10,10 @@
 //! | POST | `/empresa/usuarios/{id}/rechazar` | persona física: rechaza un papel pendiente |
 //! | POST | `/empresa/usuarios/{id}/revocar` | persona moral, con verificación reforzada: revoca un papel pendiente o aceptado (no el del representante legal) |
 //! | GET  | `/empresa/actuacion` | quien actúa por una persona moral (`X-Empresa-Id`, 0037): la empresa, su papel, lo que le permite y sus límites con lo usado hoy |
+//! | GET  | `/empresa/aprobaciones`, `/empresa/aprobaciones/{id}` | persona moral (o quien actúa por ella): los pagos que esperan a una segunda persona y los ya decididos (0038) |
+//! | POST | `/empresa/aprobaciones/{id}/aprobar` | otra persona con papel ADMIN_TESORERIA, con verificación reforzada: aprueba lo que tiene en pantalla (`huella`) y lo paga |
+//! | POST | `/empresa/aprobaciones/{id}/rechazar` | otra persona con papel ADMIN_TESORERIA: lo rechaza, con su motivo |
+//! | POST | `/empresa/aprobaciones/{id}/cancelar` | quien lo pidió: lo cancela mientras está pendiente |
 //! | GET  | `/empresa/operaciones` | persona moral (o quien actúa por ella): la bitácora de lo que cada persona hizo por la empresa desde su propia sesión |
 //!
 //! Con `X-Empresa-Id` ([`super::actuacion`]), el ADMIN_TESORERIA de la empresa
@@ -29,6 +33,7 @@ use uuid::Uuid;
 use crate::{
     auth::Usuario,
     error::{AppError, AppResult},
+    kyc::aprobaciones::{self, VistaPago},
     kyc::empresa::{
         self, OperacionDelegada, PapelEnEmpresa, PapelPropio, SolicitudPapel, VistaActuacion, VistaUsuarios,
     },
@@ -41,6 +46,11 @@ pub fn rutas() -> Router<AppState> {
         .route("/empresa/usuarios", get(ver).post(otorgar))
         .route("/empresa/actuacion", get(actuacion))
         .route("/empresa/operaciones", get(operaciones))
+        .route("/empresa/aprobaciones", get(aprobaciones_de_pagos))
+        .route("/empresa/aprobaciones/{id}", get(aprobacion))
+        .route("/empresa/aprobaciones/{id}/aprobar", post(aprobar_pago))
+        .route("/empresa/aprobaciones/{id}/rechazar", post(rechazar_pago))
+        .route("/empresa/aprobaciones/{id}/cancelar", post(cancelar_pago))
         .route("/empresa/usuarios/{id}/aceptar", post(aceptar))
         .route("/empresa/usuarios/{id}/rechazar", post(rechazar))
         .route("/empresa/usuarios/{id}/revocar", post(revocar))
@@ -68,6 +78,60 @@ async fn operaciones(
 ) -> AppResult<Json<Vec<OperacionDelegada>>> {
     u.exigir_cliente()?;
     Ok(Json(empresa::operaciones(&e.pool, u.cliente_id, p.limite.unwrap_or(100)).await?))
+}
+
+async fn aprobaciones_de_pagos(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(p): Query<Limite>,
+) -> AppResult<Json<Vec<VistaPago>>> {
+    u.exigir_cliente()?;
+    Ok(Json(aprobaciones::lista(&e.pool, &u, p.limite.unwrap_or(50)).await?))
+}
+
+async fn aprobacion(State(e): State<AppState>, u: Usuario, Path(id): Path<Uuid>) -> AppResult<Json<VistaPago>> {
+    u.exigir_cliente()?;
+    Ok(Json(aprobaciones::ver(&e.pool, &u, id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Aprobar {
+    /// La `huella` de la solicitud que el aprobador tiene en pantalla.
+    huella: String,
+}
+
+/// El dinero sale con esta petición: verificación reforzada (0022).
+async fn aprobar_pago(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(a): Json<Aprobar>,
+) -> AppResult<Json<VistaPago>> {
+    u.exigir_cliente()?;
+    u.exigir_step_up()?;
+    Ok(Json(aprobaciones::aprobar(&e, &u, id, &a.huella).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rechazar {
+    motivo: String,
+}
+
+async fn rechazar_pago(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(r): Json<Rechazar>,
+) -> AppResult<Json<VistaPago>> {
+    u.exigir_cliente()?;
+    Ok(Json(aprobaciones::rechazar(&e.pool, &u, id, &r.motivo).await?))
+}
+
+async fn cancelar_pago(State(e): State<AppState>, u: Usuario, Path(id): Path<Uuid>) -> AppResult<Json<VistaPago>> {
+    u.exigir_cliente()?;
+    Ok(Json(aprobaciones::cancelar(&e.pool, &u, id).await?))
 }
 
 async fn ver(State(e): State<AppState>, u: Usuario) -> AppResult<Json<VistaUsuarios>> {

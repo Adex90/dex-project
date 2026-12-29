@@ -13,10 +13,12 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::status_de;
+use super::{por_aprobar, status_de, RespuestaPago};
 use crate::{
     auth::Usuario,
+    db,
     error::AppResult,
+    kyc::aprobaciones::Pedido,
     oro::{
         self,
         conversion::{self, Direccion, ReciboConversionOro, SolicitudConversionOro},
@@ -124,7 +126,7 @@ async fn transferir(
     State(e): State<AppState>,
     u: Usuario,
     Json(s): Json<SolicitudTransferenciaHttp>,
-) -> AppResult<(StatusCode, Json<ReciboTransferenciaOro>)> {
+) -> AppResult<RespuestaPago<ReciboTransferenciaOro>> {
     u.exigir_cliente()?;
     // El oro sale de la cuenta: verificación reforzada (0022).
     u.exigir_step_up()?;
@@ -135,6 +137,9 @@ async fn transferir(
         concepto: s.concept,
         clave_idempotencia: u.clave(&s.idempotency_key)?,
     };
-    let r = transferencias::transferir(&e.pool, &e.config, &t).await?;
-    Ok((status_de(r.idempotente), Json(r.recibo)))
+    if let Some(r) = por_aprobar(&e, &u, &t.clave_idempotencia, || Pedido::TransferenciaOro(t.clone())).await? {
+        return Ok(r);
+    }
+    let r = db::con_sesion(u.sesion_id, transferencias::transferir(&e.pool, &e.config, &t)).await?;
+    Ok(RespuestaPago::Hecho(status_de(r.idempotente), r.recibo))
 }

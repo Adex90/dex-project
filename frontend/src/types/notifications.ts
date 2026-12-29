@@ -49,6 +49,11 @@ export const NOTIFICATION_KINDS = [
   "CLARIFICATION_IN_REVIEW",
   "CLARIFICATION_RESOLVED",
   "CLARIFICATION_REJECTED",
+  "PAYMENT_NEEDS_APPROVAL",
+  "COMPANY_PAYMENT_APPROVED",
+  "COMPANY_PAYMENT_REJECTED",
+  "COMPANY_PAYMENT_EXPIRED",
+  "COMPANY_PAYMENT_FAILED",
   "NEW_DEVICE_SIGN_IN",
   "PASSWORD_CHANGED",
   "PASSWORD_RESET",
@@ -118,7 +123,7 @@ export interface Notification {
   /** MXN: charged, sent or received. */
   amount?: DecimalString;
   detail?: NotificationDetail;
-  /** The other side of a SPEI, or the device of a security event. */
+  /** The other side of a SPEI, the company of a payment, or the device of a security event. */
   name?: string;
   /** The counterparty's bank: "012 · BBVA México", or just its code. */
   bank?: string;
@@ -128,7 +133,7 @@ export interface Notification {
   /** A clarification's case number, or an event's detail (sessions signed out, codes left, minutes). */
   count?: number;
   reason?: SkipReason;
-  /** What to open: the price target, the plan, the SPEI or the clarification. */
+  /** What to open: the price target, the plan, the SPEI, the clarification or the payment request. */
   reference_id?: string;
 }
 

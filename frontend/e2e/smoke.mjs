@@ -283,6 +283,53 @@ async function apiRegister(emailAddress, secret) {
   return response.status;
 }
 
+/** An individual registered and verified through the API (simulated provider); returns their token. */
+async function apiOnboard(page, identitySeed, emailAddress, secret) {
+  const id = sampleIdentity(identitySeed % SAMPLE_IDENTITY_SPACE, todayInMexicoCity());
+  const call = async (method, path, body, token) => {
+    const response = await fetch(`${API}/api/v1${path}`, {
+      method,
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const answer = await response.json();
+    if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  const { nombres, apellido_paterno } = id.profile;
+  const { sesion } = await call("POST", "/auth/registro", {
+    tipo_persona: "FISICA",
+    nombre: nombres,
+    apellido_paterno,
+    email: emailAddress,
+    password: secret,
+  });
+  await call("POST", "/kyc/perfil", id.profile, sesion.token);
+  const images = [];
+  for (const [label, hue] of [["INE F", 200], ["INE R", 20], ["S1", 90], ["S2", 130], ["S3", 170]]) {
+    const jpeg = await renderJpeg(page, `${label} ${identitySeed}`, hue);
+    images.push(`data:image/jpeg;base64,${jpeg.toString("base64")}`);
+  }
+  const { contratos_vigentes } = await call("GET", "/kyc/expediente", null, sesion.token);
+  const { resultado } = await call(
+    "POST",
+    "/kyc/verificar",
+    {
+      ine: { ...id.credential, frente: images[0], reverso: images[1] },
+      selfie: { frames: images.slice(2) },
+      consentimiento_biometrico: true,
+      declaraciones: { ocupacion: "Tesorera", origen_recursos: "SALARIO", declara_pep: false },
+      contratos: {
+        version: contratos_vigentes,
+        documentos: ["CONTRATO_CUENTA", "AVISO_PRIVACIDAD", "DECLARACION_VERACIDAD"],
+      },
+    },
+    sesion.token,
+  );
+  if (resultado?.estado_kyc !== "VERIFICADO") throw new Error(`${emailAddress} was not verified`);
+  return sesion.token;
+}
+
 /** A demo SPEI deposit through the API (MODO_DEMO), not through this browser. */
 async function apiDeposit(token, monto) {
   const response = await fetch(`${API}/api/v1/ifpe/depositos/simulados`, {
@@ -2664,7 +2711,70 @@ try {
           (await companyPage.getByTestId("delegated-activity").count()) === 1,
         "the company's Treasury shows its beneficial owners and its delegated activity",
       );
-      await companyPage.close();
+
+      // Migration 0038: the company's own sign-in sends no payments. It can buy gold (nothing leaves), but every
+      // screen that would send money says who does it, and the server refuses it on its own.
+      const companyCash = async () => (await asCompany("/api/v1/ifpe/cuenta")).saldo_disponible;
+      const confirmOn = async (somePage) => {
+        const modal = somePage.getByTestId("step-up-modal");
+        await modal.getByTestId("step-up-password").waitFor();
+        const action = flat(await modal.getByTestId("step-up-action").innerText());
+        await modal.getByTestId("step-up-password").fill(password);
+        await modal.getByTestId("step-up-submit").click();
+        await modal.waitFor({ state: "detached" });
+        return action;
+      };
+      const post = async (token, path, body, headers = {}) => {
+        const response = await fetch(`${API}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...headers },
+          body: JSON.stringify(body),
+        });
+        return { status: response.status, body: await response.json() };
+      };
+      check((await apiDeposit(companyToken, "5000.00")) === 201, "the company receives a deposit of 5,000.00");
+      const companyQuote = await asCompany("/api/v1/ifpe/oro/cotizacion");
+      const companyUg = (200_000n * 100_000_000n) / BigInt(companyQuote.ask.replace(".", ""));
+      const companyGold = await post(companyToken, "/api/v1/ifpe/oro/convertir", {
+        quote_id: companyQuote.quote_id,
+        direction: "MXN_TO_GOLD",
+        amount: "2000.00",
+        expected_credit: `${companyUg / 1000n}.${String(companyUg % 1000n).padStart(3, "0")}`,
+        idempotency_key: crypto.randomUUID(),
+      });
+      check(companyGold.status === 201, `the company buys gold on its own: a conversion takes nothing out (${companyGold.status})`);
+      const blockedScreens = [];
+      for (const [path, button] of [
+        ["/dashboard", "gold-pay"],
+        ["/dashboard/account", "withdraw-locked"],
+        ["/dashboard/transfers", null],
+        ["/dashboard/treasury", null],
+      ]) {
+        await companyPage.goto(`${BASE}${path}`);
+        const notice = companyPage.getByTestId("company-sign-in-notice");
+        await notice.waitFor();
+        const says = flat(await notice.innerText()).includes("This sign-in cannot send payments");
+        const off = button === null || (await companyPage.getByTestId(button).isDisabled());
+        if (says && off) blockedScreens.push(path);
+        if (path === "/dashboard/account") await shot(companyPage, "company-sign-in-cannot-pay");
+      }
+      check(
+        blockedScreens.length === 4 && (await companyPage.getByTestId("withdraw-open").count()) === 0,
+        `signed in as the company, the Vault, Account, Transfers and Treasury say it cannot send payments (${blockedScreens.join(", ")})`,
+      );
+      await post(companyToken, "/api/v1/auth/step-up", { password });
+      const companyAccounts = (await asCompany("/api/v1/wealth/linked-accounts")).accounts;
+      const refusedPayment = await post(companyToken, "/api/v1/wealth/withdraw", {
+        linked_account_id: companyAccounts[0].id,
+        amount: "250.50",
+        idempotency_key: crypto.randomUUID(),
+      });
+      check(
+        refusedPayment.status === 403 &&
+          refusedPayment.body.error?.codigo === "EMPRESA_NO_PIDE_PAGOS" &&
+          (await asCompany("/api/v1/empresa/aprobaciones")).length === 0,
+        `the server refuses it too, even after confirming its identity (${refusedPayment.status} ${refusedPayment.body.error?.codigo})`,
+      );
 
       // Migration 0037: the legal representative (a treasury admin) acts for the company from their own
       // sign-in: "Operate as this company" opens the company's vault with a banner naming the company and
@@ -2748,6 +2858,7 @@ try {
           companySigned[0]?.accepted_by?.email === email,
         `the company's agreement is accepted by its treasury admin, with a signed PDF (${signedPdf.suggestedFilename()})`,
       );
+      const actingToken = await pageToken(actingPage);
       let rolesRead = 0;
       const countRoles = (r) => {
         if (r.method() === "GET" && r.url() === `${API}/api/v1/empresa/usuarios`) rolesRead += 1;
@@ -2758,6 +2869,210 @@ try {
       await actingPage.waitForTimeout(3000);
       actingPage.off("request", countRoles);
       check(rolesRead <= 2, `acting for a company, Treasury reads its data once, not in a loop (${rolesRead} reads in 3 s)`);
+
+      // The representative submits a withdrawal, a payment with gold and another withdrawal. Alone, they cannot:
+      // no one else could approve them. With a second treasury admin, they wait.
+      const submitWithdrawal = async (amount) => {
+        await actingPage.goto(`${BASE}/dashboard/account`);
+        await actingPage.getByTestId("withdraw-open").click();
+        const drawer = actingPage.getByTestId("withdrawal-drawer");
+        await drawer.getByTestId("withdraw-account").first().waitFor();
+        await drawer.getByTestId("withdraw-continue").click();
+        await drawer.getByTestId("withdraw-amount").fill(amount);
+        await drawer.getByTestId("withdraw-continue").click();
+        await drawer.getByTestId("second-approval-note").waitFor();
+        await drawer.getByTestId("withdraw-confirm").click();
+        return drawer;
+      };
+      expectFailure("/api/v1/wealth/withdraw");
+      const lonelyDrawer = await submitWithdrawal("10.00");
+      await lonelyDrawer.getByRole("alert").filter({ hasText: "This payment needs a second person" }).waitFor();
+      check(true, "the only treasury admin cannot submit a payment that no one else could approve");
+      await lonelyDrawer.getByRole("button", { name: "Close" }).click();
+      await lonelyDrawer.waitFor({ state: "detached" });
+
+      const treasurerEmail = `e2e-${runId}-treasurer@example.mx`;
+      const treasurerToken = await apiOnboard(actingPage, seed + 7, treasurerEmail, password);
+      const invited = await post(companyToken, "/api/v1/empresa/usuarios", {
+        email: treasurerEmail,
+        rol: "ADMIN_TESORERIA",
+      });
+      const accepted = await post(treasurerToken, `/api/v1/empresa/usuarios/${invited.body.id}/aceptar`, {});
+      check(
+        invited.status === 201 && accepted.status === 200,
+        `a second verified individual becomes treasury admin (${invited.status}, ${accepted.status})`,
+      );
+
+      sql(`UPDATE kyc.sesiones SET step_up_valido_hasta = NULL WHERE id = '${sidOf(actingToken)}'`);
+      expectFailure("/api/v1/wealth/withdraw");
+      const firstDrawer = await submitWithdrawal("250.50");
+      await confirmOn(actingPage);
+      const submitted = firstDrawer.getByTestId("approval-submitted");
+      await submitted.waitFor();
+      check(
+        flat(await submitted.innerText()).includes("Submitted for second approval") &&
+          flat(await submitted.innerText()).includes("$250.50 MXN") &&
+          Number(await companyCash()) === 3000,
+        "a company's withdrawal says Submitted for second approval, and nothing leaves its vault",
+      );
+      await shot(actingPage, "company-withdrawal-submitted", { fullPage: false });
+      await submitted.getByTestId("approval-submitted-done").click();
+      await firstDrawer.waitFor({ state: "detached" });
+      await actingPage.goto(`${BASE}/dashboard`);
+      await actingPage.getByTestId("gold-pay").click();
+      const companyPay = actingPage.getByTestId("gold-pay-drawer");
+      await companyPay.getByTestId("gold-quote").waitFor();
+      await companyPay.getByTestId("gold-pay-amount").fill("100");
+      const capBefore = companyPay.getByTestId("gold-cap-note");
+      await capBefore.waitFor();
+      await companyPay.getByTestId("gold-pay-confirm").scrollIntoViewIfNeeded();
+      check(
+        /submit for approval/i.test(await companyPay.getByTestId("gold-pay-confirm").innerText()) &&
+          /never more than [\d.]+ mg \(0\.5% above\).*submitted again at the current quote/.test(flat(await capBefore.innerText())),
+        `before submitting a payment with gold, the drawer shows the 0.5% cap (${flat(await capBefore.innerText())})`,
+      );
+      await shot(actingPage, "company-gold-cap", { fullPage: false });
+      await companyPay.getByTestId("gold-pay-confirm").click();
+      const goldSubmitted = companyPay.getByTestId("approval-submitted");
+      await goldSubmitted.waitFor();
+      const goldRequest = (await asCompany("/api/v1/empresa/aprobaciones")).find((r) => r.tipo === "PAGO_ORO_SPEI");
+      const [shown, most] = [goldRequest.carga.oro_esperado_mg, goldRequest.carga.oro_maximo_mg].map((mg) => BigInt(mg.replace(".", "")));
+      check(
+        most === (shown * 10_050n) / 10_000n && flat(await goldSubmitted.innerText()).includes(`never more than ${goldRequest.carga.oro_maximo_mg} mg`),
+        `the server keeps the same cap (${goldRequest.carga.oro_esperado_mg} to ${goldRequest.carga.oro_maximo_mg} mg)`,
+      );
+      await goldSubmitted.getByTestId("approval-submitted-done").click();
+      await companyPay.waitFor({ state: "detached" });
+      await (await submitWithdrawal("75.00")).getByTestId("approval-submitted-done").click();
+
+      await actingPage.goto(`${BASE}/dashboard/treasury`);
+      const waitingPayment = (queue, amount) => queue.getByTestId("payment-approval").filter({ hasText: amount });
+      const ownQueue = actingPage.getByTestId("payment-approvals");
+      const own = waitingPayment(ownQueue, "$250.50 MXN");
+      await own.waitFor();
+      check(
+        (await ownQueue.getByTestId("payment-approval").count()) === 3 &&
+          (await own.getByTestId("approval-approve").isDisabled()) &&
+          (await own.getByTestId("approval-reject").count()) === 0 &&
+          (await own.getByTestId("approval-block").innerText()).includes("someone else has to approve it"),
+        "the three payments wait in Treasury; whoever submitted one cannot approve it, only cancel it",
+      );
+      await shot(actingPage, "treasury-approvals-own");
+      const requests = await asCompany("/api/v1/empresa/aprobaciones");
+      const selfApproval = await post(
+        actingToken,
+        `/api/v1/empresa/aprobaciones/${requests[0].id}/aprobar`,
+        { huella: requests[0].huella },
+        { "x-empresa-id": companyId },
+      );
+      check(
+        selfApproval.status === 403 && selfApproval.body.error?.codigo === "CUATRO_OJOS",
+        `the server refuses it too, without the page (${selfApproval.status} ${selfApproval.body.error?.codigo})`,
+      );
+
+      // The second treasury admin learns of them in the app, with no email set up, and decides from their own sign-in.
+      const treasurerPage = await devicePage("treasurer");
+      await treasurerPage.goto(`${BASE}/auth/login`);
+      await treasurerPage.fill("#email", treasurerEmail);
+      await treasurerPage.fill("#password", password);
+      await treasurerPage.click("button[type=submit]");
+      await treasurerPage.waitForURL("**/dashboard");
+      await treasurerPage.waitForFunction(
+        () => Number(document.querySelector("[data-testid=notification-bell]")?.getAttribute("data-unread")) >= 3,
+      );
+      await treasurerPage.goto(`${BASE}/dashboard/notifications`);
+      const waitingNotices = treasurerPage
+        .getByTestId("notification-row")
+        .filter({ hasText: "A payment was submitted for your approval" });
+      await waitingNotices.first().waitFor();
+      check(
+        (await waitingNotices.count()) === 3 &&
+          flat(await waitingNotices.filter({ hasText: "$250.50" }).innerText()).includes(razonSocial) &&
+          (await waitingNotices.first().getByRole("link").getAttribute("href")) === "/dashboard/treasury",
+        "the other treasury admin has a notification for each payment, with the company, the amount and the way to Treasury",
+      );
+      await shot(treasurerPage, "approval-notifications");
+      await treasurerPage.goto(`${BASE}/dashboard/treasury`);
+      const treasurerRole = treasurerPage.getByTestId("company-active-role").filter({ hasText: razonSocial });
+      await treasurerRole.getByTestId("company-act-as").click();
+      await treasurerPage.waitForURL("**/dashboard");
+      await treasurerPage.getByTestId("acting-for-banner").waitFor();
+      await treasurerPage.goto(`${BASE}/dashboard/treasury`);
+      const queue = treasurerPage.getByTestId("payment-approvals");
+      const toApprove = waitingPayment(queue, "$250.50 MXN");
+      await toApprove.waitFor();
+      const facts = flat(await toApprove.innerText());
+      check(
+        /CLABE \d{3} \d{3} \d{11} \d/.test(facts) &&
+          /Expires in 2[34] h/.test(facts) &&
+          (await toApprove.getByTestId("approval-approve").isEnabled()),
+        `the queue shows the exact amount, the full CLABE, who submitted it and when it expires (${facts.slice(0, 120)}…)`,
+      );
+      const goldToApprove = waitingPayment(queue, "$100.00 MXN");
+      await goldToApprove.getByTestId("approval-approve").click();
+      check(
+        flat(await goldToApprove.getByTestId("approval-amount-note").innerText()).includes(`never more than ${goldRequest.carga.oro_maximo_mg} mg (0.5% above)`),
+        "when approving a payment with gold, its card shows the 0.5% cap",
+      );
+      await shot(treasurerPage, "treasury-approvals");
+      await goldToApprove.getByRole("button", { name: "Go back" }).click();
+      const treasurerSession = await pageToken(treasurerPage);
+      const approving = requests.find((r) => Number(r.carga.monto) === 250.5).id;
+      expectFailure(`/api/v1/empresa/aprobaciones/${approving}/aprobar`);
+      await toApprove.getByTestId("approval-approve").click();
+      await toApprove.getByTestId("approval-approve-confirm").click();
+      const approvalAction = await confirmOn(treasurerPage);
+      await queue.getByTestId("approval-outcome").filter({ hasText: "Approved and paid" }).waitFor();
+      await toApprove.waitFor({ state: "detached" });
+      const paidOrder = sql(
+        `SELECT o.monto::numeric(18,2) || '|' || s.estado || '|' || (o.sesion_id = '${sidOf(treasurerSession)}') || '|' ||
+                (s.sesion_creacion_id = '${sidOf(actingToken)}')
+           FROM kyc.solicitudes_pago_empresa s JOIN ifpe.spei_outbound o ON o.id = s.spei_outbound_id
+          WHERE s.id = '${approving}'`,
+      ).trim();
+      check(
+        approvalAction.includes("Approve and pay $250.50 MXN") &&
+          paidOrder === "250.50|EJECUTADA|true|true" &&
+          Number(await companyCash()) === 5000 - 2000 - 250.5,
+        `approving asks to confirm it's you, pays it once, and records both sessions (${paidOrder})`,
+      );
+      const toReject = waitingPayment(queue, "$75.00 MXN");
+      await toReject.getByTestId("approval-reject").click();
+      await toReject.getByTestId("approval-reject-confirm").click();
+      check(
+        flat(await toReject.innerText()).includes("Say why, in 3 to 300 characters."),
+        "a rejection needs its reason",
+      );
+      await toReject.getByTestId("approval-reason").fill("We do not need this one");
+      await toReject.getByTestId("approval-reject-confirm").click();
+      await toReject.waitFor({ state: "detached" });
+      await actingPage.reload();
+      const payWithGoldRow = waitingPayment(ownQueue, "$100.00 MXN");
+      await payWithGoldRow.getByTestId("approval-cancel").click();
+      await payWithGoldRow.getByTestId("approval-cancel-confirm").click();
+      await payWithGoldRow.waitFor({ state: "detached" });
+      const history = ownQueue.getByTestId("payment-approvals-history");
+      await history.locator("summary").click();
+      const decidedStates = await history
+        .getByTestId("payment-decided")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-status")).sort());
+      check(
+        decidedStates.join() === "CANCELADA,EJECUTADA,RECHAZADA" &&
+          flat(await history.innerText()).includes("Reason: We do not need this one") &&
+          Number(await companyCash()) === 2749.5,
+        `each decision stays in the history, and only the approved one was paid (${decidedStates.join(", ")})`,
+      );
+      await shot(actingPage, "treasury-approvals-decided");
+      const makerNotices = (
+        await (await fetch(`${API}/api/v1/wealth/notifications`, { headers: { authorization: `Bearer ${actingToken}` } })).json()
+      ).notifications.filter((n) => n.name === razonSocial);
+      check(
+        makerNotices.map((n) => n.kind).join() === "COMPANY_PAYMENT_REJECTED,COMPANY_PAYMENT_APPROVED",
+        `whoever submitted them is told what happened: approved, then rejected (${makerNotices.map((n) => n.kind).join(", ")})`,
+      );
+      await treasurerPage.close();
+      await companyPage.close();
+
       recordingActing = false;
       const ownSession = (route) => route === "/yo" || route.startsWith("/auth/");
       const wrongHeader = actingCalls.filter(

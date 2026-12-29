@@ -93,6 +93,31 @@ pub struct ResultadoRetiro {
     pub idempotente: bool,
 }
 
+/// La cuenta vinculada de un retiro y la orden SPEI que lo hace.
+pub(crate) async fn orden_de_retiro(
+    pool: &PgPool,
+    config: &Config,
+    s: &SolicitudRetiro,
+) -> AppResult<(modelos::CuentaVinculada, SolicitudSpei)> {
+    let cuenta = vinculadas::del_cliente(pool, s.cliente_id, s.cuenta_vinculada_id).await?;
+    if !config.modo_demo && cuenta.es_demo() {
+        // La base de datos también la rechaza (0034).
+        return Err(outbound::cuenta_no_vinculada());
+    }
+    let orden = SolicitudSpei {
+        cliente_id: s.cliente_id,
+        clabe_destino: cuenta.clabe.trim().to_owned(),
+        beneficiario_nombre: None,
+        beneficiario_rfc_curp: None,
+        monto: s.monto,
+        concepto: Some(CONCEPTO_RETIRO.into()),
+        referencia_numerica: None,
+        clave_idempotencia: s.clave_idempotencia.clone(),
+        cuenta_vinculada_id: Some(cuenta.id),
+    };
+    Ok((cuenta, orden))
+}
+
 /// Retira efectivo disponible a una cuenta vinculada. La cuenta se busca
 /// entre las del cliente (una ajena o inexistente: 404); el motor SPEI exige
 /// que siga activa y a su nombre (`CUENTA_NO_VINCULADA`), el saldo
@@ -100,28 +125,8 @@ pub struct ResultadoRetiro {
 /// repetición con la misma clave devuelve el mismo retiro en su estado
 /// actual.
 pub async fn retirar(pool: &PgPool, config: &Config, s: &SolicitudRetiro) -> AppResult<ResultadoRetiro> {
-    let cuenta = vinculadas::del_cliente(pool, s.cliente_id, s.cuenta_vinculada_id).await?;
-    if !config.modo_demo && cuenta.es_demo() {
-        // La base de datos también la rechaza (0034).
-        return Err(outbound::cuenta_no_vinculada());
-    }
-    let r = outbound::solicitar(
-        pool,
-        &config.pld,
-        &config.spei,
-        &SolicitudSpei {
-            cliente_id: s.cliente_id,
-            clabe_destino: cuenta.clabe.trim().to_owned(),
-            beneficiario_nombre: None,
-            beneficiario_rfc_curp: None,
-            monto: s.monto,
-            concepto: Some(CONCEPTO_RETIRO.into()),
-            referencia_numerica: None,
-            clave_idempotencia: s.clave_idempotencia.clone(),
-            cuenta_vinculada_id: Some(cuenta.id),
-        },
-    )
-    .await?;
+    let (cuenta, orden) = orden_de_retiro(pool, config, s).await?;
+    let r = outbound::solicitar(pool, &config.pld, &config.spei, &orden).await?;
     Ok(ResultadoRetiro {
         recibo: ReciboRetiro {
             retiro: VistaRetiro {

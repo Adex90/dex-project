@@ -235,7 +235,7 @@ fn externa(n: u64) -> String {
 }
 
 async fn transferir(pool: &PgPool, cfg: &Config, origen: Uuid, clabe_destino: &str, monto: &str) {
-    ledger::transferir(
+    transferir_mxn(
         pool,
         &cfg.pld,
         &ledger::Transferencia {
@@ -488,7 +488,7 @@ async fn websocket_de_principio_a_fin(pool: PgPool) {
     //    banco, el reembolso llega como transferencia saliente devuelta.
     let destino = externa(1);
     pasarela.programar(&destino, Comportamiento::RechazarAlRegistrar { causa: 1 });
-    let orden = outbound::solicitar(
+    let orden = solicitar_spei(
         &pool,
         &cfg.pld,
         &cfg.spei,
@@ -1125,16 +1125,20 @@ async fn el_oro_llega_por_el_socket_aunque_no_mueva_pesos(pool: PgPool) {
     nada_mas(&mut ws, Duration::from_millis(300)).await;
 
     // Transferir oro: sin pesos de por medio, el oro nuevo llega a las dos bóvedas.
-    transferencias::transferir(
-        &pool,
-        &cfg,
-        &TransferenciaOro {
-            cliente_origen_id: ana.cliente.id,
-            clabe_destino: beto.cuenta_ifpe.clabe.clone(),
-            monto_mg: d("23.414"),
-            concepto: None,
-            clave_idempotencia: clave(),
-        },
+    let sesion = sesion_verificada(&pool, ana.cliente.id).await;
+    synthetic_capital::db::con_sesion(
+        sesion,
+        transferencias::transferir(
+            &pool,
+            &cfg,
+            &TransferenciaOro {
+                cliente_origen_id: ana.cliente.id,
+                clabe_destino: beto.cuenta_ifpe.clabe.clone(),
+                monto_mg: d("23.414"),
+                concepto: None,
+                clave_idempotencia: clave(),
+            },
+        ),
     )
     .await
     .unwrap();

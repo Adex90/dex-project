@@ -19,6 +19,7 @@
 //! Una persona moral (0036) no pasa por la biometría: captura el expediente
 //! de su empresa y lo dictamina la mesa de KYC ([`empresa`]).
 
+pub mod aprobaciones;
 pub mod beneficiarios;
 pub mod biometria;
 pub mod contratos;

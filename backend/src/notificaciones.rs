@@ -22,7 +22,7 @@
 //!
 //! Nada se copia: cada notificación se proyecta del hecho que ya está
 //! registrado (un objetivo de precio, una compra de un plan, un SPEI, una
-//! aclaración, la bitácora de seguridad). Nada de prevención de lavado de
+//! aclaración, la bitácora de seguridad, los avisos de los pagos de una empresa). Nada de prevención de lavado de
 //! dinero sale por aquí: la vista no lee esas tablas ni esas columnas (aviso
 //! indebido, art. 115 de la Ley de Instituciones de Crédito), así que un
 //! cliente con la cuenta congelada ve sus notificaciones como cualquier otro.
@@ -65,7 +65,8 @@ pub enum Categoria {
     /// Objetivos de precio alcanzados y compras de planes de ahorro.
     #[serde(rename = "MARKET")]
     Mercado,
-    /// SPEI liquidados, devueltos o recibidos, y los pasos de una aclaración.
+    /// SPEI liquidados, devueltos o recibidos, los pasos de una aclaración y los
+    /// pagos de una empresa que esperan a esta persona o que pidió ella (0038).
     #[serde(rename = "TRANSFERS")]
     Transferencias,
     /// Inicios de sesión desde un dispositivo nuevo y cambios de la cuenta.
@@ -144,7 +145,7 @@ pub struct Notificacion {
     /// Hacia dónde iba el precio, la frecuencia del plan o la clase del SPEI.
     #[serde(rename = "detail", skip_serializing_if = "Option::is_none")]
     pub sentido: Option<Detalle>,
-    /// La contraparte del SPEI, o el dispositivo de un evento de seguridad.
+    /// La contraparte del SPEI, la empresa de un pago o el dispositivo de un evento de seguridad.
     #[serde(rename = "name", skip_serializing_if = "Option::is_none")]
     pub nombre: Option<String>,
     /// El banco de la contraparte: su clave de 3 dígitos y su nombre.
@@ -163,7 +164,7 @@ pub struct Notificacion {
     /// Por qué no se hizo una compra programada, en código.
     #[serde(rename = "reason", skip_serializing_if = "Option::is_none")]
     pub motivo: Option<Motivo>,
-    /// A qué llevar al cliente: el objetivo, el plan, el SPEI o la aclaración.
+    /// A qué llevar al cliente: el objetivo, el plan, el SPEI, la aclaración o la solicitud de pago.
     #[serde(rename = "reference_id", skip_serializing_if = "Option::is_none")]
     pub referencia: Option<Uuid>,
 }
@@ -221,6 +222,18 @@ pub enum Tipo {
     AclaracionResuelta,
     #[serde(rename = "CLARIFICATION_REJECTED")]
     AclaracionRechazada,
+    /// Un pago de una empresa que esta persona puede aprobar (0038).
+    #[serde(rename = "PAYMENT_NEEDS_APPROVAL")]
+    PagoPorAprobar,
+    /// Lo que pasó con el pago de una empresa que pidió esta persona.
+    #[serde(rename = "COMPANY_PAYMENT_APPROVED")]
+    PagoEmpresaAprobado,
+    #[serde(rename = "COMPANY_PAYMENT_REJECTED")]
+    PagoEmpresaRechazado,
+    #[serde(rename = "COMPANY_PAYMENT_EXPIRED")]
+    PagoEmpresaVencido,
+    #[serde(rename = "COMPANY_PAYMENT_FAILED")]
+    PagoEmpresaFallido,
     // Seguridad y cuenta
     #[serde(rename = "NEW_DEVICE_SIGN_IN")]
     InicioNuevoDispositivo,
@@ -272,6 +285,11 @@ impl Tipo {
             "ACLARACION_EN_REVISION" => Tipo::AclaracionEnRevision,
             "ACLARACION_RESUELTA" => Tipo::AclaracionResuelta,
             "ACLARACION_RECHAZADA" => Tipo::AclaracionRechazada,
+            "PAGO_POR_APROBAR" => Tipo::PagoPorAprobar,
+            "PAGO_EMPRESA_APROBADO" => Tipo::PagoEmpresaAprobado,
+            "PAGO_EMPRESA_RECHAZADO" => Tipo::PagoEmpresaRechazado,
+            "PAGO_EMPRESA_VENCIDO" => Tipo::PagoEmpresaVencido,
+            "PAGO_EMPRESA_FALLIDO" => Tipo::PagoEmpresaFallido,
             "INICIO_NUEVO_DISPOSITIVO" => Tipo::InicioNuevoDispositivo,
             "CONTRASENA_CAMBIADA" => Tipo::ContrasenaCambiada,
             "CONTRASENA_RESTABLECIDA" => Tipo::ContrasenaRestablecida,

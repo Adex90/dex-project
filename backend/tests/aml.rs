@@ -253,7 +253,7 @@ async fn notificaciones_de(pool: &PgPool, cliente: Uuid) -> Vec<String> {
 
 /// Transferencia entre clientes de la bóveda (camino del cliente).
 async fn transferir(pool: &PgPool, cfg: &Config, de: &Registro, a: &Registro, monto: &str) -> AppResult<Movimiento> {
-    ledger::transferir(
+    transferir_mxn(
         pool,
         &cfg.pld,
         &ledger::Transferencia {

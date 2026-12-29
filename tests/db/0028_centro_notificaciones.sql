@@ -258,8 +258,10 @@ SELECT pg_temp.exigir('la vista no lee ninguna tabla de prevención de lavado de
   SELECT bool_and(format('%s.%s', table_schema, table_name) IN (
            'mercado.alertas_precio', 'mercado.eventos_plan', 'mercado.planes_ahorro', 'mercado.ordenes',
            'ifpe.spei_outbound', 'ifpe.spei_inbound', 'ifpe.cuentas', 'ifpe.aclaraciones_spei',
-           'kyc.eventos_autenticacion', 'kyc.notificaciones_leidas'))
-     AND count(*) = 10
+           'kyc.eventos_autenticacion', 'kyc.notificaciones_leidas',
+           -- Los pagos de una empresa (0038): empresa, importe y resultado, sin el motivo de una falla.
+           'kyc.avisos_pago_empresa'))
+     AND count(*) = 11
     FROM information_schema.view_table_usage WHERE view_schema = 'kyc' AND view_name = 'v_notificaciones'));
 SELECT pg_temp.exigir('ni la causa o el motivo de una devolución, la nota o la descripción de una aclaración, el estado de la cuenta o quién registró', (
   SELECT NOT bool_or(format('%s.%s.%s', table_schema, table_name, column_name) IN (

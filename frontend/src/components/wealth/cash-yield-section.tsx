@@ -47,12 +47,16 @@ export interface CashYieldSectionProps {
   onWithdraw?: () => void;
   /** Identity not verified yet: Withdraw is disabled, with the reason. */
   withdrawLocked?: boolean;
+  /** The company's own sign-in, which sends no payments: Withdraw is disabled, with the reason. */
+  companySignIn?: boolean;
 }
 
-export function CashYieldSection({ className, onWithdraw, withdrawLocked = false }: CashYieldSectionProps) {
+export function CashYieldSection({ className, onWithdraw, withdrawLocked = false, companySignIn = false }: CashYieldSectionProps) {
   const titleId = useId();
   const available = useVaultStore((s) => s.balance?.available_cash ?? null);
-  const action = onWithdraw ? <WithdrawAction onWithdraw={onWithdraw} locked={withdrawLocked} /> : null;
+  const action = onWithdraw ? (
+    <WithdrawAction onWithdraw={onWithdraw} locked={withdrawLocked} companySignIn={companySignIn} />
+  ) : null;
 
   return (
     <section

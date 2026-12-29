@@ -503,14 +503,16 @@ export const ROLE_LABELS: Readonly<Record<RolEmpresa, string>> = {
 
 export const ROLE_DESCRIPTIONS: Readonly<Record<RolEmpresa, string>> = {
   ADMIN_TESORERIA: "Runs the company's treasury and who takes part in it.",
-  OPERADOR_PAGOS: "Sends the company's payments and conversions, within their limits.",
+  OPERADOR_PAGOS: "Submits the company's payments for approval and makes conversions, within their limits.",
   AUDITOR_EXTERNO: "Reviews balances, statements and the ledger; moves nothing.",
 };
 
 /** What each role may do when acting for the company from their own sign-in (migration 0037). */
 export const ROLE_RESTRICTIONS: Readonly<Record<RolEmpresa, string>> = {
-  ADMIN_TESORERIA: "Everything: payments, conversions, roles, beneficial owners and agreements.",
-  OPERADOR_PAGOS: "Payments and conversions within their limits; no changes to users or beneficial owners.",
+  ADMIN_TESORERIA:
+    "Everything: payments, conversions, roles, beneficial owners and agreements. Approves the payments others submit.",
+  OPERADOR_PAGOS:
+    "Submits payments and makes conversions within their limits; no approvals, no changes to users or beneficial owners.",
   AUDITOR_EXTERNO: "Read only: the vault, Proof of Reserve and the Tax Center.",
 };
 
@@ -535,6 +537,11 @@ const ACTIONS: Readonly<Record<string, string>> = {
   USD_COMPRA_DIVISAS: "Dollar purchase (dollars in)",
   USD_VENTA_DIVISAS: "Dollar sale",
   MXN_VENTA_DIVISAS: "Dollar sale (pesos in)",
+  PAGO_SOLICITADO: "Payment submitted for approval",
+  PAGO_APROBADO: "Payment approved",
+  PAGO_RECHAZADO: "Payment rejected",
+  PAGO_CANCELADO: "Payment cancelled",
+  PAGO_FALLIDO: "Payment approved, but not made",
   PAPEL_OTORGADO: "Role granted",
   PAPEL_REVOCADO: "Role revoked",
   BENEFICIARIO_ALTA: "Beneficial owner registered",

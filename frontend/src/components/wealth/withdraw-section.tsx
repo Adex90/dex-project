@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { ArrowUpRight } from "lucide-react";
 
+import { CompanySignInNotice } from "@/components/company/payment-approvals";
 import { KycLockNote } from "@/components/dashboard/kyc-status";
 import { cx } from "@/components/ui/primitives";
 import { formatMoney } from "@/lib/decimal";
@@ -12,16 +13,19 @@ import { useVaultStore } from "@/store/vault";
  * Withdraw: the off-ramp to a linked bank account in the client's own name
  * (components/wealth/withdrawal-drawer.tsx, opened by the page), and the cash
  * it can draw on. Until the identity is verified it is visibly disabled and
- * says why, like the deposit.
+ * says why, like the deposit; so it is for the company's own sign-in, which
+ * sends no payments (migration 0038).
  */
 export function WithdrawSection({
   className,
   onWithdraw,
   locked = false,
+  companySignIn = false,
 }: {
   className?: string;
   onWithdraw: () => void;
   locked?: boolean;
+  companySignIn?: boolean;
 }) {
   const titleId = useId();
   const available = useVaultStore((s) => s.balance?.available_cash ?? null);
@@ -38,7 +42,7 @@ export function WithdrawSection({
         {available === null ? "…" : formatMoney(available)}
       </p>
       <div className="mt-5">
-        <WithdrawAction onWithdraw={onWithdraw} locked={locked} />
+        <WithdrawAction onWithdraw={onWithdraw} locked={locked} companySignIn={companySignIn} />
       </div>
     </section>
   );
@@ -47,12 +51,20 @@ export function WithdrawSection({
 const WITHDRAW_BUTTON =
   "inline-flex h-12 w-full items-center justify-center gap-2 bg-synthetic-yellow px-7 text-sm font-bold tracking-[0.2em] text-black uppercase transition-colors hover:bg-synthetic-yellow-hover active:bg-synthetic-yellow-pressed focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none @2xl:w-auto";
 
-/** The off-ramp's door: gold and square; disabled, but focusable, until the identity is verified. */
-export function WithdrawAction({ onWithdraw, locked }: { onWithdraw: () => void; locked: boolean }) {
+/** The off-ramp's door: gold and square; disabled, but focusable, until the identity is verified or for the company's own sign-in. */
+export function WithdrawAction({
+  onWithdraw,
+  locked,
+  companySignIn = false,
+}: {
+  onWithdraw: () => void;
+  locked: boolean;
+  companySignIn?: boolean;
+}) {
   const noteId = useId();
-  if (locked) {
+  if (locked || companySignIn) {
     return (
-      <div className="space-y-2 @2xl:max-w-60">
+      <div className={cx("space-y-2", locked && "@2xl:max-w-60")}>
         <button
           type="button"
           aria-disabled="true"
@@ -63,7 +75,11 @@ export function WithdrawAction({ onWithdraw, locked }: { onWithdraw: () => void;
           <ArrowUpRight className="size-4" aria-hidden />
           Withdraw
         </button>
-        <KycLockNote id={noteId}>Withdrawals unlock once your identity is verified.</KycLockNote>
+        {locked ? (
+          <KycLockNote id={noteId}>Withdrawals unlock once your identity is verified.</KycLockNote>
+        ) : (
+          <CompanySignInNotice id={noteId} />
+        )}
       </div>
     );
   }

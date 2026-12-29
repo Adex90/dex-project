@@ -398,7 +398,7 @@ async fn un_mes_suelto_da_las_mismas_cifras_que_el_historial_completo(pool: PgPo
         concepto: None,
         clave_idempotencia: clave(),
     };
-    synthetic_capital::ledger::transferir(&pool, &cfg.pld, &t).await.unwrap();
+    transferir_mxn(&pool, &cfg.pld, &t).await.unwrap();
     let r = synthetic_capital::ledger::Retencion {
         cuenta_id: ana.cuenta_ifpe.id,
         monto: "111".parse().unwrap(),

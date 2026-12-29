@@ -107,6 +107,12 @@ pub const RUTAS: &[(&str, &str, Permiso)] = &[
     ("POST", "/empresa/usuarios/{id}/revocar", Permiso::Administracion),
     ("GET", "/empresa/actuacion", Permiso::Lectura),
     ("GET", "/empresa/operaciones", Permiso::Lectura),
+    // Los pagos que esperan a una segunda persona (0038).
+    ("GET", "/empresa/aprobaciones", Permiso::Lectura),
+    ("GET", "/empresa/aprobaciones/{id}", Permiso::Lectura),
+    ("POST", "/empresa/aprobaciones/{id}/aprobar", Permiso::Administracion),
+    ("POST", "/empresa/aprobaciones/{id}/rechazar", Permiso::Administracion),
+    ("POST", "/empresa/aprobaciones/{id}/cancelar", Permiso::Operacion),
     // Los contratos de la empresa.
     ("GET", "/legal/contratos", Permiso::Lectura),
     ("POST", "/legal/contratos/{codigo}/aceptar", Permiso::Administracion),
@@ -175,6 +181,8 @@ mod pruebas {
         assert_eq!(permiso(&Method::POST, "/api/v1/spei/transfer"), Some(Permiso::Operacion));
         assert_eq!(permiso(&Method::GET, "/ifpe/oro/cotizacion"), Some(Permiso::Operacion));
         assert_eq!(permiso(&Method::POST, "/api/v1/empresa/usuarios"), Some(Permiso::Administracion));
+        let aprobar = "/api/v1/empresa/aprobaciones/{id}/aprobar";
+        assert_eq!(permiso(&Method::POST, aprobar), Some(Permiso::Administracion));
         // Lo de la persona, las cuentas vinculadas, el mercado y las consolas: nunca a nombre de la empresa.
         for (m, r) in [
             (Method::POST, "/api/v1/auth/step-up"),
