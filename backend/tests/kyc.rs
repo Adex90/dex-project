@@ -124,7 +124,7 @@ async fn registrar_http(api: &Api, nombre: &str) -> (String, Uuid) {
 }
 
 async fn operador(pool: &PgPool) -> Uuid {
-    bootstrap::asegurar_operador(pool, "cumplimiento@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(pool, "cumplimiento@synthetic.mx", "operador-de-pruebas-123").await;
     sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'cumplimiento@synthetic.mx'")
         .fetch_one(pool)
         .await

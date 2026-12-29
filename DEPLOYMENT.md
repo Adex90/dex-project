@@ -696,6 +696,13 @@ $C logs migrate | tail -3                  # "migraciones y arranque completos"
   is set. Its initial password is in `secrets/bootstrap_operador_password`. Hand it
   over through a secure channel. That address must be a real mailbox the operator
   reads, and email must be in service (§10.10): the first sign-in sends a code there.
+- **The operator has to change it** (risk 15). Until they do, the API refuses every
+  write outside `/auth/*` with 403 `CAMBIO_CONTRASENA_REQUERIDO`, and the console sends
+  them to `/auth/change-password` right after the first sign-in. It applies to any
+  `OPERADOR` whose account was created already verified (the bootstrap, or an insert by
+  the schema owner) and has no password change or reset in its security log. Staff who
+  registered and were promoted (§10.3) are not asked. No migration: both facts are
+  already in append-only tables.
 - **The bootstrap password works once.** It creates the account and is never applied
   again. `migrate` fails if the account does not exist and the secret is empty. While
   the operator still signs in with it, each `migrate` run logs `ALERTA: el operador
@@ -1530,7 +1537,7 @@ code, and closes part of risks 67 and 68 (§12). What it changes:
 | `JWT_SECRET` | Secrets Manager | `jwt_secret` | backend | 90 days (signs every session out) |
 | SPEI / KYC webhook HMAC keys | Secrets Manager (+ `*_ANTERIOR`) | `*_webhook_secret` (+ `*_previous`) | backend; shared with the provider | per contract, at least yearly |
 | `MFA_CLAVE_CIFRADO` (encrypts the staff's TOTP secrets) | Secrets Manager (+ `MFA_CLAVE_CIFRADO_ANTERIOR` during a rotation) | `mfa_encryption_key` (+ `_previous`) | backend; migrate during a rotation | yearly, or at once if exposed |
-| Bootstrap operator password | Secrets Manager | `bootstrap_operador_password` | migrate (first creation only) | hand over; the operator enrolls two-step verification at first sign-in (with email in service, §10.10) and only then changes the password with the reset flow |
+| Bootstrap operator password | Secrets Manager | `bootstrap_operador_password` | migrate (first creation only) | hand over; the operator enrolls two-step verification at first sign-in (with email in service, §10.10) and is then required to change the password before making any change (§5.8) |
 | STP signing key, its passphrase and certificate (`STP_LLAVE_PRIVADA_PEM`, `STP_CLAVE_PRIVADA_PASS`, `STP_CERTIFICADO_PEM`) | Secrets Manager, with `enable_stp` | `stp_private_key`, `stp_private_key_passphrase`, `stp_certificate` (filled by hand, §5.4) | backend | with STP, before the certificate expires, or at once if exposed (§10.9) |
 | Email provider API key (`CORREO_API_KEY`) | Secrets Manager, with `enable_email_provider` | `email_api_key` (filled by hand, §5.4) | backend | yearly, or at once if exposed (§10.10) |
 | Price relay API key (`ORACULO_PRECIOS_API_KEY`) | Secrets Manager, with `enable_price_oracle` | `price_oracle_api_key` (filled by hand, §5.4) | backend | yearly, or at once if exposed (§10.13) |
@@ -1637,7 +1644,8 @@ link).
 - [ ] At least two `CUMPLIMIENTO` users and one `AUDITOR` provisioned (§10.3), with
       the ticket and the second approver recorded.
 - [ ] Bootstrap operator password handed over and the hand-over recorded; the operator
-      enrolled two-step verification at the first sign-in.
+      enrolled two-step verification at the first sign-in and chose their own password
+      (the console requires it, §5.8).
 - [ ] Operators trained on the operations console (§10.7): the KYC review rules, the
       neutral wording of reasons and notes, reporting suspicions to compliance only, and
       the 45-day clarification target with its reminders.
@@ -3053,7 +3061,7 @@ to the specific provisions.
 | 12 | Third-party image findings: `gosu` (Go stdlib) in postgres; curl and brotli in nginx | none reachable: gosu never runs (db starts as uid 70); nginx never invokes curl | path-scoped, dated exception for the CRITICAL gosu finding; weekly scan | take Dependabot's digest bumps (infrastructure) |
 | 13 | Single host: nginx's default uid 101 maps to a host account | with the default, that account can read the nginx logs and TLS key | warning from `hardening.sh`; `NGINX_UID` sets the uid in one place (§5.2) | set an unused uid at deployment (operations) |
 | 14 | Single host: buffered KYC uploads (up to 13 MB) use nginx's memory-backed `/tmp`, 128 MB by default | many simultaneous uploads could exhaust it (413 or 500) | 2 concurrent uploads per address; mounted `noexec,nosuid,nodev`; its size and the memory limit are settings (§5.3) | raise `NGINX_TMP_SIZE` and `NGINX_MEMORY_LIMIT` with traffic |
-| 15 | Bootstrap operator password is a generated secret file | must be handed over securely; nothing forces the operator to change it | 0400 root-readable file; it only creates the account; `migrate` logs `ALERTA:` while it still works (§5.8); the operator must enroll two-step verification at the first sign-in | a forced change at first sign-in (backend, frontend) |
+| 15 | **Closed in code:** the operator provisioned with a generated password must replace it before writing anything (§5.8) | the password still has to be handed over securely, and until it is changed whoever holds it and the mailbox can sign in and read the operations console | 0400 root-readable file; it only creates the account; two-step verification at the first sign-in; 403 `CAMBIO_CONTRASENA_REQUERIDO` on every operator write until changed; `migrate` logs `ALERTA:` while it still works | none planned (the rule covers operators; compliance and audit accounts are provisioned by promotion, §10.3) |
 | 16 | WAF blocks Tor and anonymising proxies (`waf_block_anonymous_ips`) | some legitimate users cannot connect | — | business confirmation |
 | 17 | **Closed for scripts:** neither edge replaces the app's Content-Security-Policy. Pages carry the frontend's: scripts run only with the response's nonce; **styles keep `'unsafe-inline'`** (Next.js's own pages need it). The API carries `default-src 'none'`. The session is in an HttpOnly, `SameSite=Strict` cookie (`__Host-sc_sesion_<id>`) | an injected style could restyle a page, not run code. **The cookie needs the app and the API on the same site:** one host, or `app.` and `api.` under one registrable domain; two `*.vercel.app` hosts are different sites and sign-in fails | React escapes all output; no raw-HTML sinks; `frame-ancestors 'none'`; the cookie authenticates nothing without `X-Sesion-Id`. An ALB listener applied before this keeps its old policy until it is removed by hand (`terraform/README.md`, Edge). Release the backend and frontend with or before the edge: an older frontend that sends no policy would get nginx's, which loads nothing | drop `'unsafe-inline'` styles when Next.js allows it (frontend) |
 | 18 | **Narrowed:** for every image it builds, CI writes an SPDX SBOM (the backend's crates come from `Cargo.lock`) and SLSA provenance, kept as a 30-day artifact; on pushes to `main` it also signs them without a key (`ci.yml`, job `attest`). **The images that run are not those:** release images are still built and pushed by hand (§3), with no SBOM or signature, and nothing verifies one at deploy time | registry tampering is not detected at deploy time | digest pinning end to end; ECR tags are immutable | build, push and sign the release images in CI, and verify the signature before deploy (infrastructure) |

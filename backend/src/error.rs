@@ -53,6 +53,10 @@ pub enum AppError {
     /// `POST /auth/step-up`.
     #[error("esta operación pide verificar de nuevo tu identidad: el código de tu app autenticadora o tu contraseña")]
     StepUpRequerido,
+    /// Un operador que aún usa la contraseña con la que lo aprovisionaron
+    /// (riesgo 15) intentó escribir: antes, `POST /auth/password/change`.
+    #[error("cambia tu contraseña inicial antes de hacer cambios")]
+    CambioPasswordRequerido,
     /// Actuar por una persona moral (0037): el papel de la persona en la
     /// tesorería de la empresa no permite esta ruta u operación (o no tiene uno
     /// activo). Antes de tocar nada; la base de datos lo repite.
@@ -138,6 +142,7 @@ impl AppError {
             Self::PasskeyRechazada => "PASSKEY_RECHAZADA",
             Self::CodigoRecuperacionInvalido => "CODIGO_RECUPERACION_INVALIDO",
             Self::StepUpRequerido => "STEP_UP_REQUERIDO",
+            Self::CambioPasswordRequerido => "CAMBIO_CONTRASENA_REQUERIDO",
             Self::RolEmpresaInsuficiente => "ROL_EMPRESA_INSUFICIENTE",
             Self::CredencialRechazada { codigo, .. } => codigo,
             Self::NoEncontrado(_) => "NO_ENCONTRADO",
@@ -161,9 +166,11 @@ impl AppError {
             | Self::DesafioVencido
             | Self::PasskeyRechazada
             | Self::CodigoRecuperacionInvalido => StatusCode::UNAUTHORIZED,
-            Self::Prohibido | Self::MfaRequerido | Self::StepUpRequerido | Self::RolEmpresaInsuficiente => {
-                StatusCode::FORBIDDEN
-            }
+            Self::Prohibido
+            | Self::MfaRequerido
+            | Self::StepUpRequerido
+            | Self::CambioPasswordRequerido
+            | Self::RolEmpresaInsuficiente => StatusCode::FORBIDDEN,
             Self::NoEncontrado(_) => StatusCode::NOT_FOUND,
             Self::Validacion(_) => StatusCode::BAD_REQUEST,
             Self::Negocio { .. } | Self::CredencialRechazada { .. } | Self::OperacionNoDisponible => {

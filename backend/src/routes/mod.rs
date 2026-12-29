@@ -11,6 +11,7 @@
 //! | POST | `/api/v1/auth/mfa/enable` | token de inscripción o sesión: primer código; activa el segundo factor |
 //! | POST | `/api/v1/auth/password/forgot` | público: enlace de restablecimiento (siempre 202) |
 //! | POST | `/api/v1/auth/password/reset` | público: token del enlace + contraseña nueva; revoca las sesiones |
+//! | GET  | `/api/v1/auth/password/status` | cualquier sesión: si un operador debe cambiar su contraseña inicial antes de escribir (hasta entonces, sus escrituras fuera de `/auth/*` responden 403 `CAMBIO_CONTRASENA_REQUERIDO`) |
 //! | GET  | `/api/v1/auth/step-up` | cualquier sesión: con qué se verifica (código TOTP o contraseña) y si tiene una ventana abierta |
 //! | POST | `/api/v1/auth/step-up` | cualquier sesión: verificación reforzada (0022), abre una ventana de 5 minutos; cuenta en el bloqueo del inicio de sesión |
 //! | GET  | `/api/v1/yo` | cualquier rol (sin nivel de riesgo PLD) |
