@@ -40,11 +40,15 @@ async fn escenario(pool: &PgPool) -> Escenario {
 }
 
 async fn contar(tx: &mut db::Tx, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&mut **tx).await.unwrap_or_else(|e| panic!("{sql}: {e}"))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&mut **tx).await.unwrap_or_else(|e| panic!("{sql}: {e}"))
 }
 
 async fn contar_con(tx: &mut db::Tx, sql: &str, id: Uuid) -> i64 {
-    sqlx::query_scalar(sql).bind(id).fetch_one(&mut **tx).await.unwrap_or_else(|e| panic!("{sql}: {e}"))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+        .unwrap_or_else(|e| panic!("{sql}: {e}"))
 }
 
 #[sqlx::test(migrations = "../migrations")]
@@ -147,7 +151,7 @@ async fn el_rol_del_cliente_solo_lee(pool: PgPool) {
     // Ni las tablas que no son del cliente.
     for tabla in ["kyc.credenciales", "sofom.creditos", "ifpe.reserva_custodia", "aml.alertas"] {
         let mut tx = db::begin_lectura_cliente(&pool, e.ana).await.unwrap();
-        let r = sqlx::query(&format!("SELECT 1 FROM {tabla}")).execute(&mut *tx).await;
+        let r = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT 1 FROM {tabla}"))).execute(&mut *tx).await;
         let error = r.err().map(|e| e.to_string()).unwrap_or_default();
         assert!(error.contains("permission denied"), "{tabla}: {error}");
     }

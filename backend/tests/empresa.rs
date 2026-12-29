@@ -240,7 +240,7 @@ fn expediente(rfc: &str, constitucion: &str, representante: &str) -> Value {
 }
 
 async fn columna(pool: &PgPool, sql: &str, id: Uuid) -> Option<String> {
-    sqlx::query_scalar(sql).bind(id).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(id).fetch_one(pool).await.unwrap()
 }
 
 /// El nombre de una persona como lo dejó su KYC.

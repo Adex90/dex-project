@@ -2,9 +2,17 @@
 name = "synthetic-capital-backend"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+# El que pide sqlx 0.9.
+rust-version = "1.94"
 description = "Synthetic Capital — motor transaccional con reserva del 100% (IFPE) y crédito con calce de plazos (SOFOM)"
 publish = false
+
+# Estilo que Clippy propone desde que `rust-version` es 1.94: otra forma de decir lo mismo.
+# Se adopta aparte, para no tocar la reserva ni los impuestos al subir sqlx.
+[lints.clippy]
+manual_is_multiple_of = "allow"
+manual_repeat_n = "allow"
+unnecessary_map_or = "allow"
 
 [lib]
 name = "synthetic_capital"
@@ -33,7 +41,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 webpki-roots = "1"
 
 # Base de datos
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",
     "tls-rustls",
     "postgres",

@@ -534,8 +534,10 @@ pub async fn responder(
             "verifica tu identidad (KYC) para responder el perfil de inversionista",
         ));
     }
-    let vigentes: Vec<Fila> =
-        sqlx::query_as(&format!("{VERSIONES} DESC LIMIT 1")).bind(cliente_id).fetch_all(&mut *tx).await?;
+    let vigentes: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{VERSIONES} DESC LIMIT 1")))
+        .bind(cliente_id)
+        .fetch_all(&mut *tx)
+        .await?;
     if let Some(vigente) = vigentes.first() {
         if a_version(vigente)?.answers == *respuestas {
             tx.rollback().await?;

@@ -690,13 +690,13 @@ async fn inicia_sesion_con_una_llave_sin_correo_ni_contrasena(pool: PgPool) {
     let (s, v) = b.registrar(token_llave, &mut segunda, "Pixel").await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     // El espejo KYC de 0006 pide el expediente RECHAZADO junto con el cliente SUSPENDIDO.
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "BEGIN; \
          UPDATE kyc.kyc_perfiles SET estado_kyc = 'RECHAZADO', motivo_rechazo = 'Lista de Personas Bloqueadas' \
           WHERE cliente_id = '{ana}'; \
          UPDATE kyc.clientes SET en_lista_bloqueadas = TRUE, estatus_kyc = 'SUSPENDIDO' WHERE id = '{ana}'; \
          COMMIT;"
-    ))
+    )))
     .execute(&pool)
     .await
     .unwrap();

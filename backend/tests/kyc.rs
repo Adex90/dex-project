@@ -166,7 +166,7 @@ async fn estado(pool: &PgPool, cliente_id: Uuid) -> (String, String, i16) {
 }
 
 async fn contar(pool: &PgPool, sql: &str, id: Uuid) -> i64 {
-    sqlx::query_scalar(sql).bind(id).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(id).fetch_one(pool).await.unwrap()
 }
 
 /// Paso 1 + envío (sin procesar el resultado: proveedor asíncrono).

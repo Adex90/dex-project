@@ -272,10 +272,10 @@ async fn leer(pool: &PgPool, cliente_id: Uuid) -> AppResult<Datos> {
             .await?;
     let movimientos: Vec<Movimiento> = match cuenta {
         Some(c) => {
-            sqlx::query_as(&format!(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT {COLUMNAS_MOVIMIENTO} FROM ifpe.transacciones \
                  WHERE cuenta_origen_id = $1 OR cuenta_destino_id = $1 ORDER BY secuencia"
-            ))
+            )))
             .bind(c)
             .fetch_all(&mut *tx)
             .await?
