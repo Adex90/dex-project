@@ -50,6 +50,7 @@ pub mod conversion;
 pub mod custodia;
 pub mod fideicomisos;
 pub mod pago_spei;
+pub mod registros;
 pub mod transferencias;
 
 use axum::http::StatusCode;

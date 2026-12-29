@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { Facts, MxTime, Section } from "@/components/admin/aml/parts";
 import { CustodyCheckDialog, type CustodyCheck } from "@/components/admin/ops/gold-custody-dialog";
+import { GoldRequests } from "@/components/admin/ops/gold-requests";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
 import { Alert, Badge, Button, Skeleton, cx } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api/client";
@@ -202,10 +203,12 @@ function TrustDetail({
   trustId,
   token,
   version,
+  onRequested,
 }: {
   trustId: Uuid;
   token: string;
   version: unknown;
+  onRequested: () => void;
 }) {
   const load = useCallback((signal: AbortSignal) => api.opsGoldTrust(token, trustId, signal), [token, trustId]);
   const { data, error } = useLoaded(load, version);
@@ -303,7 +306,19 @@ function TrustDetail({
       >
         <Attestations rows={data.constancias} />
       </Section>
-      {check ? <CustodyCheckDialog trust={data} check={check} token={token} onClose={() => setCheck(null)} /> : null}
+      {check ? (
+        <CustodyCheckDialog
+          trust={data}
+          check={check}
+          token={token}
+          onClose={() => setCheck(null)}
+          onRequested={() => {
+            setCheck(null);
+            setSelected(new Set());
+            onRequested();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -353,10 +368,10 @@ function Summary({ data }: { data: CustodyConsole }) {
 
 /**
  * The gold custody tab of the operations console (risk 62): the trusts with
- * their bars, their fiduciary's attestations and the fee, all read-only, and
- * the check of a change before it is registered. The console registers
- * nothing: no role of the application may write these tables, so a check
- * that passes ends in the statement the schema owner runs.
+ * their bars, their fiduciary's attestations and the fee, and the changes to
+ * them. A change is checked, then requested by one operator and approved by
+ * another one (migration 0039): only the database's own functions write these
+ * tables, and only with two different people and sessions.
  */
 export function GoldCustodyDesk({
   token,
@@ -370,8 +385,18 @@ export function GoldCustodyDesk({
   selectedId: string | null;
   onSelect: (id: Uuid) => void;
 }) {
+  // A request or a decision reloads the tab without waiting for the console's next refresh.
+  const [changes, setChanges] = useState(0);
+  const [requested, setRequested] = useState(false);
+  const reload = useCallback(() => {
+    setRequested(false);
+    setChanges((n) => n + 1);
+  }, []);
+  const loadVersion = `${String(version)}:${changes}`;
   const load = useCallback((signal: AbortSignal) => api.opsGoldCustody(token, signal), [token]);
-  const { data, error } = useLoaded(load, version);
+  const { data, error } = useLoaded(load, loadVersion);
+  const loadRequests = useCallback((signal: AbortSignal) => api.opsGoldRequests(token, signal), [token]);
+  const requests = useLoaded(loadRequests, loadVersion);
 
   if (data === null) {
     return error ? (
@@ -392,11 +417,18 @@ export function GoldCustodyDesk({
     <div data-testid="ops-gold-custody">
       <div className="space-y-2 px-5 pt-4">
         {error ? <Alert tone="warning">Showing the last data received. {opsMessage(error)}</Alert> : null}
-        <Alert tone="info" title="This console checks changes; it does not register them">
-          Bars and attestations are registered by the database owner, with a ticket and a second approver. A check that
-          passes gives you the exact statement for them.
+        <Alert tone="info" title="Every change needs two operators">
+          One operator checks and requests a change to the bars or attestations; another one approves it from their own
+          sign-in, and only then is it registered.
         </Alert>
+        {requested ? (
+          <Alert tone="success">
+            <span data-testid="ops-gold-requested">Requested. Another operator has to approve it before anything is registered.</span>
+          </Alert>
+        ) : null}
+        {requests.error ? <Alert tone="warning">Could not load the requests. {opsMessage(requests.error)}</Alert> : null}
       </div>
+      {requests.data ? <GoldRequests rows={requests.data} token={token} onChanged={reload} /> : null}
       <Summary data={data} />
       {current === null ? (
         <p className="px-5 py-10 text-center text-sm text-muted">No trust is registered.</p>
@@ -434,7 +466,11 @@ export function GoldCustodyDesk({
             key={current.id}
             trustId={current.id}
             token={token}
-            version={version}
+            version={loadVersion}
+            onRequested={() => {
+              reload();
+              setRequested(true);
+            }}
           />
         </>
       )}

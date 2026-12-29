@@ -20,6 +20,7 @@ use super::status_de;
 use crate::{
     auth::Usuario,
     error::{AppError, AppResult},
+    kyc::contratos,
     mercado::{
         self,
         alertas::{self, Alertas, Direccion, SolicitudAlerta, VistaAlerta},
@@ -121,6 +122,7 @@ async fn orden(
     Json(s): Json<SolicitudOrdenHttp>,
 ) -> AppResult<(StatusCode, Json<RespuestaOrden>)> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_MERCADO).await?;
     let clave_idempotencia = u.clave(&s.idempotency_key)?;
     if s.order_type == TipoOrdenHttp::PlanDeAhorro {
         if s.limit_price.is_some() || s.stop_price.is_some() {
@@ -208,6 +210,8 @@ async fn pausar_plan(State(e): State<AppState>, u: Usuario, Path(id): Path<Uuid>
 
 /// Reanuda un plan de ahorro pausado: compra en la siguiente fecha de su calendario.
 async fn reanudar_plan(State(e): State<AppState>, u: Usuario, Path(id): Path<Uuid>) -> AppResult<Json<VistaPlan>> {
+    u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_MERCADO).await?;
     cambiar_plan(&e, &u, id, Cambio::Reanudar).await
 }
 

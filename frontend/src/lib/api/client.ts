@@ -2,6 +2,7 @@ import { companyHeaderFor } from "../acting-for";
 import { GENERIC_UNAVAILABLE_MESSAGE } from "../aml";
 import { API_URL } from "../config";
 import { kycMessageInEnglish } from "../kyc";
+import { AGREEMENTS_REQUIRED_EVENT } from "../legal";
 import type { ApiErrorBody } from "./types";
 
 /** Error returned by the backend ({ error: { codigo, mensaje } }) or by the network. */
@@ -68,6 +69,10 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
 
 function apiError(status: number, body: ApiErrorBody): ApiError {
   const left = body.error.intentos_restantes;
+  // The dashboard asks to accept them, above whatever is open (components/legal/agreements-gate.tsx).
+  if (body.error.codigo === "CONTRATO_PENDIENTE" && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AGREEMENTS_REQUIRED_EVENT));
+  }
   const remaining = typeof left === "number" && Number.isSafeInteger(left) && left >= 0 ? left : null;
   return new ApiError(status, body.error.codigo, body.error.mensaje, remaining);
 }
@@ -314,6 +319,15 @@ const MESSAGES: Record<string, string> = {
     "The company needs at least one current beneficial owner: register the new one before removing the last.",
   BENEFICIARIOS_CONTROLADORES_MAXIMO: "A company registers up to 50 current beneficial owners.",
   BENEFICIARIO_CONTROLADOR_DADO_DE_BAJA: "That beneficial owner was already removed.",
+  // A company's documents and representative (migration 0039).
+  DOCUMENTO_REGISTRADO: "That file is already registered with that type.",
+  DOCUMENTOS_LIMITE: "The company reached the limit of registered documents. Contact our KYC desk.",
+  CAMBIO_REPRESENTANTE_ACTIVO: "There is already a change of legal representative in progress. Cancel it to request another.",
+  CAMBIO_REPRESENTANTE_CERRADO: "That change was already decided. Reload to see how it ended.",
+  REPRESENTANTE_INVALIDO:
+    "That change cannot be requested: check that the person is someone else with their own individual account, and that the power of attorney is one of the company's registered documents.",
+  REPRESENTANTE_SIN_KYC: "Verify your identity first; then you can accept.",
+  CONTRATO_PENDIENTE: "Nothing was done: first accept the current version of your agreements, on the Agreements page.",
   CONTRATO_DESACTUALIZADO: "This agreement's text changed since you opened it. Reload it and read it again.",
   CORTE_EN_CURSO: "A reserve snapshot is being generated right now. Please try again in a moment.",
   SPEI_DUPLICADO: "That SPEI transfer was already credited.",

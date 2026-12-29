@@ -20,6 +20,8 @@ const stack: { panel: () => HTMLElement | null; close: () => void }[] = [];
 function onDocumentKeyDown(event: globalThis.KeyboardEvent) {
   const top = stack[stack.length - 1];
   if (!top || event.defaultPrevented) return;
+  // "Confirm it's you" (a native modal <dialog>) is above every dialog here and handles its own keys.
+  if (document.querySelector("dialog:modal")) return;
   if (event.key === "Escape") {
     event.preventDefault();
     top.close();

@@ -650,6 +650,12 @@ pub async fn aprobar(e: &AppState, u: &Usuario, id: Uuid, huella: &str) -> AppRe
         Ok(())
     })
     .await?;
+    // El contrato pudo cambiar desde que se pidió el pago: la empresa acepta el nuevo antes de pagar.
+    let contratos = match previa.pago {
+        Pago::PagoOroSpei { .. } | Pago::TransferenciaOro { .. } => super::contratos::PARA_ORO,
+        _ => super::contratos::PARA_PESOS,
+    };
+    super::contratos::exigir(&e.pool, &e.config, u.cliente_id, contratos).await?;
     if !matches!(previa.pago, Pago::TransferenciaMxn { .. } | Pago::TransferenciaOro { .. }) {
         crate::routes::exigir_spei(e)?;
     }

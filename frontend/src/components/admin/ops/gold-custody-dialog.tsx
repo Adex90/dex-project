@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { Dialog } from "@/components/admin/aml/dialog";
 import { Checkbox, Facts, Textarea } from "@/components/admin/aml/parts";
@@ -10,7 +10,7 @@ import { api } from "@/lib/api/endpoints";
 import { writeToClipboard } from "@/lib/clipboard";
 import { formatGrams } from "@/lib/gold";
 import { BAR_COLUMNS, parseAttestation, parseBatch, type Parsed } from "@/lib/gold-custody";
-import type { CustodyBar, CustodyReview, CustodyTrustDetail } from "@/types/gold-custody";
+import type { CustodyBar, CustodyChange, CustodyRequest, CustodyReview, CustodyTrustDetail } from "@/types/gold-custody";
 
 export type CustodyCheck = { kind: "batch" } | { kind: "attestation" } | { kind: "withdrawal"; bars: CustodyBar[] };
 
@@ -31,43 +31,71 @@ type Form = typeof EMPTY;
 
 /**
  * Checks a change to a trust's bars or attestations with the API, which
- * writes nothing, and then hands over the statement for the schema owner once
- * the operator confirms what cannot be undone.
+ * writes nothing, and then requests it once the operator confirms what cannot
+ * be undone: another operator has to approve it (migration 0039). The
+ * statement for the schema owner stays at hand for when the console cannot be
+ * used.
  */
 export function CustodyCheckDialog({
   trust,
   check,
   token,
   onClose,
+  onRequested,
 }: {
   trust: CustodyTrustDetail;
   check: CustodyCheck;
   token: string;
   onClose: () => void;
+  onRequested: (request: CustodyRequest) => void;
 }) {
   const { kind } = check;
   const [form, setForm] = useState<Form>(EMPTY);
   const [review, setReview] = useState<CustodyReview | null>(null);
+  const [change, setChange] = useState<CustodyChange | null>(null);
+  // One key per checked change: a repeated click or a lost answer never requests it twice.
+  const key = useRef("");
   const [confirmed, setConfirmed] = useState(false);
   const [copied, setCopied] = useState<boolean | null>(null);
   const { busy, error, setError, run } = useOpsSubmit();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const send = <T,>(parsed: Parsed<T>, action: (value: T) => Promise<CustodyReview>) => {
+    const send = async <T,>(
+      parsed: Parsed<T>,
+      action: (value: T) => Promise<CustodyReview>,
+      asChange: (datos: T) => CustodyChange,
+    ) => {
       if (!parsed.ok) {
         setError(parsed.error);
-        return Promise.resolve(null);
+        return;
       }
-      return run(() => action(parsed.value));
+      const result = await run(() => action(parsed.value));
+      if (!result) return;
+      key.current = crypto.randomUUID();
+      setChange(asChange(parsed.value));
+      setReview(result);
     };
-    const result =
-      check.kind === "batch"
-        ? await send(parseBatch(form), (body) => api.opsGoldCheckBars(token, trust.id, body))
-        : check.kind === "attestation"
-          ? await send(parseAttestation(form), (body) => api.opsGoldCheckAttestation(token, trust.id, body))
-          : await run(() => api.opsGoldCheckWithdrawal(token, trust.id, { lingotes: check.bars.map((b) => b.id) }));
-    if (result) setReview(result);
+    if (check.kind === "batch") {
+      await send(parseBatch(form), (b) => api.opsGoldCheckBars(token, trust.id, b), (datos) => ({ tipo: "ALTA_LINGOTES", datos }));
+    } else if (check.kind === "attestation") {
+      await send(parseAttestation(form), (b) => api.opsGoldCheckAttestation(token, trust.id, b), (datos) => ({ tipo: "CONSTANCIA", datos }));
+    } else {
+      const bars = { ok: true as const, value: { lingotes: check.bars.map((b) => b.id) } };
+      await send(bars, (b) => api.opsGoldCheckWithdrawal(token, trust.id, b), (datos) => ({ tipo: "RETIRO_LINGOTES", datos }));
+    }
+  };
+
+  const request = async () => {
+    if (!review || !change) return;
+    const done = await run(() =>
+      api.opsGoldRequest(token, trust.id, {
+        cambio: change,
+        hash_inventario: review.hash_inventario,
+        clave_idempotencia: key.current,
+      }),
+    );
+    if (done) onRequested(done);
   };
 
   const input = (name: keyof Form, label: string, hint?: string, type = "text") => (
@@ -98,7 +126,9 @@ export function CustodyCheckDialog({
             <Button
               variant="secondary"
               size="sm"
+              disabled={busy}
               onClick={() => {
+                setError(null);
                 setReview(null);
                 setConfirmed(false);
                 setCopied(null);
@@ -109,10 +139,11 @@ export function CustodyCheckDialog({
             <Button
               size="sm"
               disabled={!confirmed}
-              onClick={() => void writeToClipboard(review.sentencia).then(setCopied)}
-              data-testid="ops-gold-copy"
+              loading={busy}
+              onClick={() => void request()}
+              data-testid="ops-gold-request-submit"
             >
-              Copy the statement
+              Request approval
             </Button>
           </>
         ) : (
@@ -144,11 +175,21 @@ export function CustodyCheckDialog({
             ]}
           />
           <Checkbox id="gold-confirm" checked={confirmed} onChange={setConfirmed} label={CONFIRM[kind]} />
+          <p className="text-[13px] text-ink-2">
+            Another operator has to approve it within 72 hours. If the inventory changes before then, it has to be checked
+            and requested again.
+          </p>
+          {error ? (
+            <div data-testid="ops-gold-error">
+              <Alert tone="error">{error}</Alert>
+            </div>
+          ) : null}
           {confirmed ? (
-            <>
-              <p className="text-[13px] text-ink-2">
-                Attach this to the ticket for the database owner. It registers nothing if the inventory has changed since
-                this check.
+            <details className="space-y-2 text-[13px]">
+              <summary className="cursor-pointer text-muted">If the console cannot be used</summary>
+              <p className="text-ink-2">
+                Attach this statement to the ticket for the database owner, with its second approver. It registers nothing if
+                the inventory has changed since this check.
               </p>
               <pre
                 className="max-h-64 overflow-auto border border-border bg-surface-2 p-3 font-mono text-xs text-ink"
@@ -158,7 +199,15 @@ export function CustodyCheckDialog({
               >
                 {review.sentencia}
               </pre>
-            </>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void writeToClipboard(review.sentencia).then(setCopied)}
+                data-testid="ops-gold-copy"
+              >
+                Copy the statement
+              </Button>
+            </details>
           ) : null}
           <p aria-live="polite" className="text-xs text-muted">
             {copied === true ? "Copied." : copied === false ? "Could not copy it: select the text instead." : null}

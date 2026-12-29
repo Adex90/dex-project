@@ -6,8 +6,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { inventoryHash } from "./gold-reserve.ts";
-import { inventoryFields, parseAttestation, parseBars, parseBatch, trustKind } from "./gold-custody.ts";
-import type { CustodyBar } from "../types/gold-custody.ts";
+import {
+  approveRequestCheck,
+  inventoryFields,
+  parseAttestation,
+  parseBars,
+  parseBatch,
+  requestCount,
+  splitRequests,
+  trustKind,
+} from "./gold-custody.ts";
+import type { CustodyBar, CustodyRequest } from "../types/gold-custody.ts";
 
 const LINE = "AB1001; Refinadora Uno; 999.9; 1000.125; Vault 1, shelf 2";
 const HASH = "ab".repeat(32);
@@ -96,4 +105,25 @@ test("a demo trust is never labelled live", () => {
     }
   }
   assert.equal(trustKind({ es_demostracion: false, en_uso: true, activo: true }).label, "Live");
+});
+
+test("requests: the oldest waiting one first, and the check names what gets registered", () => {
+  const request = (id: string, estado: CustodyRequest["estado"], creada_en: string) =>
+    ({
+      id,
+      estado,
+      creada_en,
+      tipo: "ALTA_LINGOTES",
+      lingotes: [{ numero_serie: "AB1001" }],
+      constancia: null,
+      institucion_fiduciaria: "Fiduciaria",
+      folio_fideicomiso: "FID-1",
+    }) as unknown as CustodyRequest;
+  const rows = [request("b", "PENDIENTE", "2026-12-02"), request("x", "EJECUTADA", "2026-12-03"), request("a", "PENDIENTE", "2026-12-01")];
+  const { waiting, decided } = splitRequests(rows);
+  assert.deepEqual([waiting.map((r) => r.id), decided.map((r) => r.id)], [["a", "b"], ["x"]]);
+  const check = approveRequestCheck(rows[0]!);
+  assert.equal(check.action, "Approve: new bars (1 bar)");
+  assert.equal(check.detail, "Fiduciaria, FID-1");
+  assert.equal(requestCount({ lingotes: [], constancia: { num_lingotes: 3 } as CustodyRequest["constancia"] }), "3 bars");
 });

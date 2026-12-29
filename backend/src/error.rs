@@ -301,6 +301,8 @@ fn es_invariante(codigo: &str) -> bool {
             | "APROBACION_REQUERIDA"
             | "PAGO_EMPRESA_INCOHERENTE"
             | "PAGO_EMPRESA_SESION"
+            // 0039: el cambio aprobado se hace en la misma transacción.
+            | "CAMBIO_REPRESENTANTE_INCOHERENTE"
     ) || codigo.ends_with("_INMUTABLE")
 }
 
@@ -322,6 +324,16 @@ fn es_conflicto_aml(codigo: &str) -> bool {
             | "PAGO_EMPRESA_NO_PENDIENTE"
             | "PAGO_EMPRESA_VENCIDO"
             | "PAGO_EMPRESA_DISTINTO"
+            // Lo mismo con el oro en custodia y el representante de una empresa (0039).
+            | "CUSTODIA_ORO_NO_PENDIENTE"
+            | "CUSTODIA_ORO_VENCIDA"
+            | "CUSTODIA_ORO_DISTINTA"
+            | "CUSTODIA_ORO_DESACTUALIZADA"
+            | "CONSTANCIA_DUPLICADA"
+            | "CAMBIO_REPRESENTANTE_ACTIVO"
+            | "CAMBIO_REPRESENTANTE_CERRADO"
+            | "CAMBIO_REPRESENTANTE_DISTINTO"
+            | "CAMBIO_REPRESENTANTE_SIN_REVISAR"
     )
 }
 
@@ -346,7 +358,10 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             return Some(AppError::Integridad(format!("SC_{codigo}: {detalle}")));
         }
         match codigo {
-            "AML_NO_AUTORIZADO" => return Some(AppError::Prohibido),
+            "AML_NO_AUTORIZADO" | "OPERADOR_NO_AUTORIZADO" => return Some(AppError::Prohibido),
+            "CUSTODIA_ORO_NO_ENCONTRADA" | "CAMBIO_REPRESENTANTE_NO_ENCONTRADO" => {
+                return Some(AppError::no_encontrado(detalle))
+            }
             // La designación de beneficiarios exige la ventana de su sesión (0022).
             "STEP_UP_REQUERIDO" => return Some(AppError::StepUpRequerido),
             // El papel de quien actúa por la empresa no alcanza (0037).
@@ -423,7 +438,17 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             AppError::negocio("RESTRICCION_VIOLADA", format!("la operación viola la restricción {restriccion}"))
         }),
         // unique_violation
-        "23505" => Some(if restriccion.starts_with("ux_ifpe_conversiones_cotizacion") {
+        "23505" => Some(if restriccion.starts_with("ux_lingotes_serie") {
+            AppError::conflicto("LINGOTE_DUPLICADO", "algún número de serie ya está registrado")
+        } else if restriccion.starts_with("ux_documentos_empresa_archivo") {
+            // El mismo archivo dos veces (0039).
+            AppError::conflicto("DOCUMENTO_REGISTRADO", "ese archivo ya está registrado con ese tipo")
+        } else if restriccion.starts_with("ux_cambio_representante_activo") {
+            AppError::conflicto(
+                "CAMBIO_REPRESENTANTE_ACTIVO",
+                "la empresa ya tiene un cambio de representante en curso",
+            )
+        } else if restriccion.starts_with("ux_ifpe_conversiones_cotizacion") {
             // Dos conversiones con la misma cotización: gana una (0030).
             AppError::conflicto("FX_COTIZACION_USADA", "esa cotización ya se usó; pide una nueva")
         } else if restriccion.starts_with("ux_ifpe_conversiones_oro_cotizacion") {

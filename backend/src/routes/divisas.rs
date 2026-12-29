@@ -18,6 +18,7 @@ use crate::{
     auth::Usuario,
     divisas::{self, ReciboConversion, Sentido, SolicitudConversion, VistaCotizacion},
     error::AppResult,
+    kyc::contratos,
     routes::extraccion::Json,
     state::AppState,
 };
@@ -56,6 +57,7 @@ async fn convertir(
     Json(s): Json<SolicitudConversionHttp>,
 ) -> AppResult<(StatusCode, Json<ReciboConversion>)> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_PESOS).await?;
     let solicitud = SolicitudConversion {
         cliente_id: u.cliente_id,
         cotizacion_id: s.quote_id,

@@ -2,14 +2,16 @@
  * The gold custody tab of the operations console
  * (backend/src/oro/fideicomisos.rs, `/api/v1/operaciones/oro/*`): the trusts,
  * their bars and their fiduciary's attestations, and the check of a change
- * before the schema owner registers it. No route here writes anything.
+ * before it is requested. One operator requests it and another one approves it
+ * (migration 0039); only then is it registered.
  */
+import type { AuditStep, Person } from "./representative.ts";
 import type { ConstanciaFiduciaria, Decimal, IsoDateTime, Uuid } from "../lib/api/types.ts";
 
 export interface CustodyConsole {
   /** The API runs with MODO_DEMO: the demo trust is in use. */
   modo_demo: boolean;
-  /** Always false: registering is the schema owner's (DEPLOYMENT.md §10.11). */
+  /** Changes are requested and approved here, by two operators (0039). */
   registro_en_consola: boolean;
   clientes_mg: Decimal;
   reserva_100: boolean;
@@ -115,6 +117,47 @@ export interface CustodyReview {
   libre_mg: Decimal;
   hash_fideicomiso: string;
   hash_inventario: string;
-  /** The statement for the schema owner. */
+  /** The statement for the schema owner, for when the console cannot be used (DEPLOYMENT.md §10.11). */
   sentencia: string;
+}
+
+/** A change as the API takes it. */
+export type CustodyChange =
+  | { tipo: "ALTA_LINGOTES"; datos: BarBatchInput }
+  | { tipo: "RETIRO_LINGOTES"; datos: WithdrawalInput }
+  | { tipo: "CONSTANCIA"; datos: AttestationInput };
+
+export interface CustodyRequestInput {
+  cambio: CustodyChange;
+  /** The digest the check gave for the inventory once the change is in. */
+  hash_inventario: string;
+  clave_idempotencia: string;
+}
+
+export type CustodyRequestState = "PENDIENTE" | "EJECUTADA" | "RECHAZADA" | "CANCELADA" | "VENCIDA";
+
+/** A change requested by one operator, for another one to decide. */
+export interface CustodyRequest {
+  id: Uuid;
+  fideicomiso_id: Uuid;
+  institucion_fiduciaria: string;
+  folio_fideicomiso: string;
+  es_demostracion: boolean;
+  tipo: CustodyChange["tipo"];
+  lingotes: Pick<CustodyBar, "numero_serie" | "refinador" | "peso_fino_mg" | "ubicacion_boveda">[];
+  peso_fino_total_mg: Decimal;
+  constancia: AttestationInput | null;
+  hash_inventario: string;
+  /** SHA-256 of what is registered: approving sends back the one on screen. */
+  huella: string;
+  estado: CustodyRequestState;
+  creada_por: Person;
+  creada_en: IsoDateTime;
+  expira_en: IsoDateTime;
+  cerrada_por: Person | null;
+  cerrada_en: IsoDateTime | null;
+  motivo: string | null;
+  pasos: AuditStep[];
+  puede_decidir: boolean;
+  puede_cancelar: boolean;
 }

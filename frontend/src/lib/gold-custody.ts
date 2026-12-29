@@ -7,7 +7,16 @@
  */
 import { scaled, unscaled } from "./gold.ts";
 import type { BarFields } from "./gold-reserve.ts";
-import type { AttestationInput, BarBatchInput, CustodyBar, CustodyTrust, NewBar } from "../types/gold-custody.ts";
+import type {
+  AttestationInput,
+  BarBatchInput,
+  CustodyBar,
+  CustodyRequest,
+  CustodyRequestState,
+  CustodyTrust,
+  NewBar,
+} from "../types/gold-custody.ts";
+import type { StepUpRequest } from "../types/step-up.ts";
 
 /** Bars per batch, as the API (`MAX_LOTE`). */
 export const MAX_BATCH = 200;
@@ -140,6 +149,43 @@ export function inventoryFields(
       peso_fino_mg: b.peso_fino_mg,
       es_demostracion: b.es_demostracion,
     }));
+}
+
+export const REQUEST_LABELS: Readonly<Record<CustodyRequest["tipo"], string>> = {
+  ALTA_LINGOTES: "New bars",
+  RETIRO_LINGOTES: "Bars taken out",
+  CONSTANCIA: "Fiduciary attestation",
+};
+
+export const REQUEST_STATE_LABELS: Readonly<Record<CustodyRequestState, string>> = {
+  PENDIENTE: "Waiting for a second operator",
+  EJECUTADA: "Approved and registered",
+  RECHAZADA: "Rejected",
+  CANCELADA: "Cancelled",
+  VENCIDA: "Expired",
+};
+
+/** "2 bars": how much a request moves or attests to. */
+export function requestCount(request: Pick<CustodyRequest, "lingotes" | "constancia">): string {
+  const n = request.constancia?.num_lingotes ?? request.lingotes.length;
+  return `${n} ${n === 1 ? "bar" : "bars"}`;
+}
+
+/** The waiting requests first, oldest first; then the decided ones as the API orders them. */
+export function splitRequests(rows: readonly CustodyRequest[]): { waiting: CustodyRequest[]; decided: CustodyRequest[] } {
+  return {
+    waiting: rows.filter((r) => r.estado === "PENDIENTE").sort((a, b) => a.creada_en.localeCompare(b.creada_en)),
+    decided: rows.filter((r) => r.estado !== "PENDIENTE"),
+  };
+}
+
+/** The check before approving: what gets registered, and where. */
+export function approveRequestCheck(request: CustodyRequest): StepUpRequest {
+  return {
+    action: `Approve: ${REQUEST_LABELS[request.tipo].toLowerCase()} (${requestCount(request)})`,
+    detail: `${request.institucion_fiduciaria}, ${request.folio_fideicomiso}`,
+    cancelled: "Not confirmed: nothing was registered.",
+  };
 }
 
 /** What a trust is, in one badge: demo is never shown as live. */

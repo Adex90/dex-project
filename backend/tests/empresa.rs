@@ -2050,3 +2050,395 @@ async fn una_persona_fisica_paga_sola_y_su_sesion_queda_registrada(pool: PgPool)
     assert_eq!(e.codigo(), "STEP_UP_REQUERIDO");
     verificar_invariantes(&pool).await;
 }
+
+// -----------------------------------------------------------------------------
+// Documentos y cambio de representante (0039)
+// -----------------------------------------------------------------------------
+
+const DOCUMENTOS: &str = "/api/v1/kyc/empresa/documentos";
+const REPRESENTANTE: &str = "/api/v1/kyc/empresa/representante";
+const PROPUESTAS: &str = "/api/v1/empresa/representaciones";
+const RELEVOS: &str = "/api/v1/operaciones/kyc/representantes";
+
+/// Los datos de un poder notarial en PDF.
+fn poder(sha: char) -> Value {
+    json!({ "tipo": "PODER_NOTARIAL", "nombre_archivo": "poder-2026.pdf", "mime": "application/pdf",
+            "tamano_bytes": 482_113, "sha256": sha.to_string().repeat(64) })
+}
+
+/// Un operador más de la mesa, con su ventana de verificación reforzada abierta.
+async fn de_la_mesa(api: &Api, pool: &PgPool, nombre: &str) -> (Uuid, String) {
+    let email = format!("{nombre}@synthetic.mx");
+    bootstrap::asegurar_operador(pool, &email, "operador-de-pruebas-123").await.unwrap();
+    let id: Uuid =
+        sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = $1").bind(&email).fetch_one(pool).await.unwrap();
+    activar_mfa(&api.estado, id).await;
+    let token = token_de(&api.estado, id, RolUsuario::Operador, true).await;
+    abrir_ventana(pool, &api.estado, &token).await;
+    (id, token)
+}
+
+/// (c) La empresa pide, la persona acepta, un operador revisa y OTRO aprueba. El
+/// anterior deja de mandar en ese instante, y todo queda en la historia.
+#[sqlx::test(migrations = "../migrations")]
+async fn cambiar_al_representante_pide_dos_operadores_y_deja_historia(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let op = api.operador(&pool).await;
+    let rosa = persona(&api, &pool, &cfg, "Rosa").await;
+    let nora = persona(&api, &pool, &cfg, "Nora").await;
+    let luis = persona(&api, &pool, &cfg, "Luis").await;
+    let e = api.empresa_verificada(&op, "tesoreria@dorado.mx", &rfc_moral("DCO150302AB"), "2015-03-02", &rosa).await;
+    api.delegar(&e, &nora, json!({ "rol": "AUDITOR_EXTERNO" })).await;
+    let empresa = api.token(e.id).await;
+    let cambio = |email: &str, documento: &Value| json!({ "email": email, "poder_numero_escritura": "777/1", "poder_fecha": "2026-05-04", "documento_poder_id": documento });
+
+    // El documento: con verificación reforzada, sin archivo, y la base de datos pone dónde se guarda.
+    assert_eq!(api.rechazo(&empresa, "POST", DOCUMENTOS, Some(poder('a'))).await.1, "STEP_UP_REQUERIDO");
+    verificar_de_nuevo(&api.app, &empresa).await;
+    let (s, doc) = api.post(&empresa, DOCUMENTOS, poder('a')).await;
+    assert_eq!(s, StatusCode::CREATED, "{doc}");
+    assert_eq!(api.rechazo(&empresa, "POST", DOCUMENTOS, Some(poder('a'))).await.1, "DOCUMENTO_REGISTRADO");
+    let mut ajeno = poder('b');
+    ajeno["clave_almacenamiento"] = json!("../../otra");
+    assert_eq!(api.rechazo(&empresa, "POST", DOCUMENTOS, Some(ajeno)).await.0, StatusCode::BAD_REQUEST);
+    let guardado: String =
+        sqlx::query_scalar("SELECT clave_almacenamiento FROM kyc.documentos_empresa").fetch_one(&pool).await.unwrap();
+    assert_eq!(guardado, format!("empresas/{}/documentos/{}", e.id, doc["id"].as_str().unwrap()));
+    for sql in ["UPDATE kyc.documentos_empresa SET sha256 = repeat('0', 64)", "DELETE FROM kyc.documentos_empresa"] {
+        let err = sqlx::query(sql).execute(&pool).await.expect_err(sql).to_string();
+        assert!(err.contains("SC_LEDGER_INMUTABLE"), "{err}");
+    }
+
+    // La pide la empresa; el nombrado no es el actual ni alguien sin cuenta, y el poder es suyo.
+    assert_eq!(
+        api.rechazo(&empresa, "POST", REPRESENTANTE, Some(cambio(&rosa.email, &doc["id"]))).await.1,
+        "REPRESENTANTE_INVALIDO"
+    );
+    assert_eq!(
+        api.rechazo(&empresa, "POST", REPRESENTANTE, Some(cambio("nadie@example.mx", &doc["id"]))).await.1,
+        "PERSONA_NO_REGISTRADA"
+    );
+    assert_eq!(
+        api.rechazo(&empresa, "POST", REPRESENTANTE, Some(cambio(&nora.email, &json!(Uuid::new_v4())))).await.1,
+        "REPRESENTANTE_INVALIDO"
+    );
+    let (s, v) = api.post(&empresa, REPRESENTANTE, cambio(&nora.email, &doc["id"])).await;
+    assert_eq!(
+        (s, &v["estado"], &v["nuevo"]["nombre"]),
+        (StatusCode::CREATED, &json!("SOLICITADA"), &json!("")),
+        "{v}"
+    );
+    assert_eq!(
+        api.rechazo(&empresa, "POST", REPRESENTANTE, Some(cambio(&luis.email, &doc["id"]))).await.1,
+        "CAMBIO_REPRESENTANTE_ACTIVO"
+    );
+    let (id, huella) = (v["id"].as_str().unwrap().to_owned(), json!({ "huella": v["huella"] }));
+    let ruta = |que: &str| format!("{RELEVOS}/{id}/{que}");
+
+    // Sin su aceptación no llega a la mesa; y solo ella la da.
+    let (ana_id, ana) = de_la_mesa(&api, &pool, "ana.mesa").await;
+    let (beto_id, beto) = de_la_mesa(&api, &pool, "beto.mesa").await;
+    assert_eq!(api.get(&ana, RELEVOS).await, json!([]));
+    assert_eq!(api.rechazo(&ana, "POST", &ruta("revisar"), Some(huella.clone())).await.1, "REPRESENTANTE_SIN_ACEPTAR");
+    verificar_de_nuevo(&api.app, &luis.token).await;
+    assert_eq!(
+        api.rechazo(&luis.token, "POST", &format!("{PROPUESTAS}/{id}/aceptar"), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(api.get(&luis.token, PROPUESTAS).await, json!([]));
+    verificar_de_nuevo(&api.app, &nora.token).await;
+    let (s, v) = api.llamar("POST", &format!("{PROPUESTAS}/{id}/aceptar"), &nora.token, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    // Aprobar pide que otro lo haya revisado; quien revisó no aprueba.
+    assert_eq!(
+        api.rechazo(&beto, "POST", &ruta("aprobar"), Some(huella.clone())).await.1,
+        "CAMBIO_REPRESENTANTE_SIN_REVISAR"
+    );
+    assert_eq!(api.rechazo(&op, "POST", &ruta("revisar"), Some(huella.clone())).await.1, "STEP_UP_REQUERIDO");
+    let (s, v) = api.post(&ana, &ruta("revisar"), huella.clone()).await;
+    assert_eq!((s, &v["estado"], &v["puede_aprobar"]), (StatusCode::OK, &json!("REVISADA"), &json!(false)), "{v}");
+    assert_eq!(
+        api.rechazo(&ana, "POST", &ruta("aprobar"), Some(huella.clone())).await,
+        (StatusCode::FORBIDDEN, "CUATRO_OJOS".into())
+    );
+    let otra_de_ana = token_de(&api.estado, ana_id, RolUsuario::Operador, true).await;
+    let sesion = abrir_ventana(&pool, &api.estado, &otra_de_ana).await;
+    assert_eq!(api.rechazo(&otra_de_ana, "POST", &ruta("aprobar"), Some(huella.clone())).await.1, "CUATRO_OJOS");
+    // Ni el dueño del esquema: la restricción no lo admite, y el expediente no cambia por otro camino.
+    for (sql, dice) in [
+        (
+            format!("UPDATE kyc.cambios_representante SET estado = 'APROBADA', cerrada_por = '{ana_id}', sesion_cierre_id = '{sesion}', cerrada_en = now()"),
+            "ck_cambio_representante_cuatro_ojos",
+        ),
+        (format!("UPDATE kyc.empresas_perfil SET representante_cliente_id = '{}'", nora.id), "SC_EMPRESA_INVALIDA"),
+        ("UPDATE kyc.usuarios_empresa SET estado = 'REVOCADO', revocado_por = empresa_id WHERE es_representante".into(), "SC_EMPRESA_INVALIDA"),
+        ("UPDATE kyc.cambios_representante SET poder_numero_escritura = '1'".into(), "SC_CAMBIO_REPRESENTANTE_INMUTABLE"),
+        ("DELETE FROM kyc.cambios_representante".into(), "SC_CAMBIO_REPRESENTANTE_INMUTABLE"),
+    ] {
+        let err = sqlx::query(&sql).execute(&pool).await.expect_err(&sql).to_string();
+        assert!(err.contains(dice), "{sql}: {err}");
+    }
+    assert_eq!(api.get(&rosa.token, USUARIOS).await["papeles"][0]["estado"], "ACTIVO");
+
+    let (s, v) = api.post(&beto, &ruta("aprobar"), huella.clone()).await;
+    assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("EJECUTADA")), "{v}");
+    assert_eq!(api.rechazo(&beto, "POST", &ruta("aprobar"), Some(huella)).await.1, "CAMBIO_REPRESENTANTE_CERRADO");
+
+    // Nora manda y Rosa no; la empresa sigue operando, y nadie borró a Rosa.
+    let x = api.get(&empresa, EXPEDIENTE).await["expediente"]["representante"].clone();
+    assert_eq!(
+        (&x["email"], &x["poder_numero_escritura"], &x["aceptacion"]),
+        (&json!(nora.email), &json!("777/1"), &json!("ACTIVO"))
+    );
+    let papeles = api.get(&empresa, USUARIOS).await["usuarios"].clone();
+    let estados: Vec<(String, bool, String)> = papeles
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let t = |c: &str| p[c].as_str().unwrap().to_owned();
+            (p["persona"]["email"].as_str().unwrap().to_owned(), p["es_representante"] == true, t("estado"))
+        })
+        .collect();
+    assert_eq!(
+        estados,
+        [
+            (rosa.email.clone(), true, "REVOCADO".to_owned()),
+            (nora.email.clone(), false, "REVOCADO".to_owned()),
+            (nora.email.clone(), true, "ACTIVO".to_owned()),
+        ]
+    );
+    let por = |t: String| {
+        let app = api.app.clone();
+        async move { llamar_por_empresa(&app, "GET", "/api/v1/empresa/actuacion", &t, &e.id.to_string(), None).await.0 }
+    };
+    assert_eq!((por(rosa.token.clone()).await, por(nora.token.clone()).await), (StatusCode::FORBIDDEN, StatusCode::OK));
+    let opera: bool = sqlx::query_scalar("SELECT kyc.puede_operar($1)").bind(e.id).fetch_one(&pool).await.unwrap();
+    assert!(opera);
+    let h = &api.get(&empresa, REPRESENTANTE).await[0];
+    assert_eq!((&h["anterior"]["email"], &h["poder_anterior_numero"]), (&json!(rosa.email), &json!("12345/2")));
+    let pasos: Vec<(String, Option<Uuid>)> =
+        sqlx::query_as("SELECT paso, persona_id FROM nucleo.pasos_cuatro_ojos ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        pasos,
+        [
+            ("SOLICITADA".to_owned(), Some(e.id)),
+            ("ACEPTADA".to_owned(), Some(nora.id)),
+            ("REVISADA".to_owned(), Some(ana_id)),
+            ("EJECUTADA".to_owned(), Some(beto_id)),
+        ]
+    );
+    let caso = api.get(&ana, &format!("{MESA}/{}", e.id)).await;
+    assert_eq!(
+        (caso["documentos"].as_array().unwrap().len(), caso["cambios_representante"].as_array().unwrap().len()),
+        (1, 1)
+    );
+
+    // Otro cambio, rechazado: el motivo lo lee la empresa y no delata nada; el expediente queda igual.
+    let (s, v) = api.post(&empresa, REPRESENTANTE, cambio(&luis.email, &doc["id"])).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let rechazar = format!("{RELEVOS}/{}/rechazar", v["id"].as_str().unwrap());
+    assert_eq!(
+        api.rechazo(&ana, "POST", &rechazar, Some(json!({ "motivo": "alerta de lavado de dinero" }))).await.1,
+        "KYC_MOTIVO"
+    );
+    let (s, v) = api.post(&ana, &rechazar, json!({ "motivo": "El poder no trae la fecha de la escritura." })).await;
+    assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("RECHAZADA")), "{v}");
+    assert_eq!(api.get(&empresa, EXPEDIENTE).await["expediente"]["representante"]["email"], json!(nora.email));
+    api.sin_avisos();
+}
+
+// -----------------------------------------------------------------------------
+// Los contratos vigentes, antes de operar (0039, riesgo 72)
+// -----------------------------------------------------------------------------
+
+/// Publica una versión nueva, como lo hace el dueño del esquema.
+async fn publicar(pool: &PgPool, codigo: &str, version: &str) {
+    sqlx::query(
+        "INSERT INTO kyc.contratos_legales (codigo, version, titulo, texto, vigente_desde, es_demostracion) \
+         VALUES ($1, $2, 'Contrato de prueba', repeat('Texto de prueba del contrato. ', 10) || $2, now(), FALSE)",
+    )
+    .bind(codigo)
+    .bind(version)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Acepta la versión vigente de `codigo` con la sesión de `token`.
+async fn aceptar_contrato(app: &axum::Router, token: &str, codigo: &str, empresa: Option<Uuid>) {
+    let (_, v) = llamar_json(app, "GET", "/api/v1/legal/contratos", None, None).await;
+    let c = v.as_array().unwrap().iter().find(|c| c["codigo"] == codigo).unwrap();
+    let ruta = format!("/api/v1/legal/contratos/{codigo}/aceptar");
+    let cuerpo = Some(json!({ "version": c["version"], "hash_contenido": c["hash_contenido"] }));
+    let (s, v) = match empresa {
+        Some(e) => llamar_por_empresa(app, "POST", &ruta, token, &e.to_string(), cuerpo).await,
+        None => llamar_json(app, "POST", &ruta, Some(token), cuerpo).await,
+    };
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+/// (d) Con la exigencia encendida, sin la versión vigente aceptada no se mueve
+/// dinero ni se opera; al aceptarla, sí; y una versión nueva vuelve a pedirla.
+#[sqlx::test(migrations = "../migrations")]
+async fn sin_aceptar_el_contrato_vigente_no_se_opera(pool: PgPool) {
+    let mut cfg = preparar(&pool).await;
+    cfg.contratos_exigidos = true;
+    cfg.spei.transferencias_terceros = true;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let token = token_verificado(&api.estado, &api.app, ana.cliente.id).await;
+    let transferir = || json!({ "clabe_destino": beto.cuenta_ifpe.clabe, "monto": "10.00", "clave_idempotencia": Uuid::new_v4().to_string() });
+    const TRANSFERIR: &str = "/api/v1/ifpe/transferencias";
+    const PENDIENTES: &str = "/api/v1/legal/contratos/pendientes";
+
+    // Sin un texto del área legal (los de demostración no cuentan fuera de MODO_DEMO) no hay qué
+    // aceptar: no se pide, y el arranque lo grita.
+    use synthetic_capital::kyc::contratos;
+    let mut sin_demo = cfg.clone();
+    sin_demo.modo_demo = false;
+    let faltan = contratos::avisar_sin_publicar(&pool, &sin_demo).await.unwrap();
+    assert_eq!(faltan.len(), 4, "{faltan:?}");
+    contratos::exigir(&pool, &sin_demo, ana.cliente.id, contratos::PARA_ORO).await.unwrap();
+    assert!(contratos::exigir(&pool, &cfg, ana.cliente.id, contratos::PARA_ORO).await.is_err());
+    for codigo in ["IFPE_CUENTA", "FIDEICOMISO_ORO", "BROKER_MERCADO", "SOFOM_MUTUO", "AVISO_PRIVACIDAD"] {
+        publicar(&pool, codigo, "2026-01").await;
+    }
+    let v = api.get(&token, PENDIENTES).await;
+    assert_eq!(
+        (&v["exigidos"], v["pendientes"].as_array().unwrap().len()),
+        (&json!(true), 4),
+        "sin el aviso de privacidad: {v}"
+    );
+
+    // Cada ruta que mueve dinero u oro, o que opera. Ninguna llega a mirar nada más.
+    let id = Uuid::new_v4();
+    let (pesos, oro) = (json!({ "amount": "10.00", "idempotency_key": "x-0001" }), json!({ "quote_id": id }));
+    let con = |base: &Value, mas: Value| {
+        let mut v = base.clone();
+        v.as_object_mut().unwrap().extend(mas.as_object().unwrap().clone());
+        v
+    };
+    let rutas = [
+        (TRANSFERIR, transferir()),
+        (
+            "/api/v1/ifpe/retiros",
+            json!({ "clabe_destino": "012180001234567899", "monto": "10.00", "clave_idempotencia": "x-0001" }),
+        ),
+        (
+            "/api/v1/spei/transfer",
+            json!({ "clabe_destino": "012180001234567899", "beneficiario_nombre": "Beto", "monto": "10.00", "clave_idempotencia": "x-0001" }),
+        ),
+        ("/api/v1/wealth/withdraw", con(&pesos, json!({ "linked_account_id": id }))),
+        (
+            "/api/v1/wealth/gold/pay-spei",
+            con(&pesos, json!({ "quote_id": id, "expected_gold_mg": "1", "linked_account_id": id })),
+        ),
+        (
+            "/api/v1/wealth/fx/convert",
+            con(&pesos, json!({ "quote_id": id, "direction": "MXN_TO_USD", "expected_credit": "1" })),
+        ),
+        (
+            "/api/v1/ifpe/oro/convertir",
+            con(&con(&pesos, oro), json!({ "direction": "MXN_TO_GOLD", "expected_credit": "1" })),
+        ),
+        (
+            "/api/v1/ifpe/oro/transferencias",
+            json!({ "destination_clabe": beto.cuenta_ifpe.clabe, "amount_mg": "1", "idempotency_key": "x-0001" }),
+        ),
+        (
+            "/api/v1/market/order",
+            json!({ "ticker": "AUG1", "side": "buy", "amount": "10.00", "idempotency_key": "x-0001" }),
+        ),
+        ("/api/v1/sofom/mutuos", json!({ "monto": "1000.00", "plazo_dias": 28, "clave_idempotencia": "x-0001" })),
+    ];
+    for (ruta, cuerpo) in &rutas {
+        let r = api.rechazo(&token, "POST", ruta, Some(cuerpo.clone())).await;
+        assert_eq!(r, (StatusCode::FORBIDDEN, "CONTRATO_PENDIENTE".into()), "{ruta}");
+    }
+    let plan = format!("/api/v1/market/savings-plans/{id}/resume");
+    assert_eq!(api.rechazo(&token, "POST", &plan, None).await.1, "CONTRATO_PENDIENTE");
+    // Leer, y el dinero que llega, nunca lo piden.
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "100").await;
+    api.get(&token, "/api/v1/ifpe/cuenta").await;
+
+    // Aceptado el de la cuenta, el dinero se mueve; el oro pide además el suyo.
+    aceptar_contrato(&api.app, &token, "IFPE_CUENTA", None).await;
+    assert_eq!(api.post(&token, TRANSFERIR, transferir()).await.0, StatusCode::CREATED);
+    for (ruta, cuerpo) in &rutas[6..] {
+        assert_eq!(api.rechazo(&token, "POST", ruta, Some(cuerpo.clone())).await.1, "CONTRATO_PENDIENTE", "{ruta}");
+    }
+    for codigo in ["FIDEICOMISO_ORO", "BROKER_MERCADO", "SOFOM_MUTUO"] {
+        aceptar_contrato(&api.app, &token, codigo, None).await;
+    }
+    for (ruta, cuerpo) in &rutas {
+        assert_ne!(api.rechazo(&token, "POST", ruta, Some(cuerpo.clone())).await.1, "CONTRATO_PENDIENTE", "{ruta}");
+    }
+    assert_eq!(api.get(&token, PENDIENTES).await["pendientes"], json!([]));
+
+    // Una versión nueva: otra vez, hasta aceptarla.
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    publicar(&pool, "IFPE_CUENTA", "2026-02").await;
+    let v = api.get(&token, PENDIENTES).await;
+    assert_eq!(
+        (&v["pendientes"][0]["codigo"], &v["pendientes"][0]["version"]),
+        (&json!("IFPE_CUENTA"), &json!("2026-02"))
+    );
+    assert_eq!(api.rechazo(&token, "POST", TRANSFERIR, Some(transferir())).await.1, "CONTRATO_PENDIENTE");
+    aceptar_contrato(&api.app, &token, "IFPE_CUENTA", None).await;
+    assert_eq!(api.post(&token, TRANSFERIR, transferir()).await.0, StatusCode::CREATED);
+
+    // Apagada (como nace), nadie lo pide.
+    cfg.contratos_exigidos = false;
+    let libre = Api::nueva(&pool, cfg.clone());
+    let de_beto = token_verificado(&libre.estado, &libre.app, beto.cliente.id).await;
+    assert_eq!(libre.get(&de_beto, PENDIENTES).await, json!({ "exigidos": false, "pendientes": [] }));
+    let regreso = json!({ "clabe_destino": ana.cuenta_ifpe.clabe, "monto": "5.00", "clave_idempotencia": Uuid::new_v4().to_string() });
+    assert_eq!(libre.post(&de_beto, TRANSFERIR, regreso).await.0, StatusCode::CREATED);
+}
+
+/// Una empresa: lo acepta su ADMIN_TESORERIA por ella, y si el contrato cambia
+/// entre pedir y aprobar un pago, el pago espera; no se pierde.
+#[sqlx::test(migrations = "../migrations")]
+async fn la_empresa_acepta_antes_de_pedir_y_de_aprobar(pool: PgPool) {
+    let t = Tesoreria::nueva(pool.clone()).await;
+    let mut cfg = t.cfg.clone();
+    cfg.contratos_exigidos = true;
+    let app = Api::nueva(&pool, cfg).app;
+    let empresa = t.empresa.id.to_string();
+    let por = async |token: &str, ruta: &str, cuerpo: Value| {
+        llamar_por_empresa(&app, "POST", ruta, token, &empresa, Some(cuerpo)).await
+    };
+    publicar(&pool, "IFPE_CUENTA", "2026-01").await;
+    let pago = json!({ "clabe_destino": t.beto.cuenta_ifpe.clabe, "monto": "100.00", "clave_idempotencia": llave() });
+    let (s, v) = por(&t.ana.token, "/api/v1/ifpe/transferencias", pago.clone()).await;
+    assert_eq!((s, codigo_de(&v)), (StatusCode::FORBIDDEN, "CONTRATO_PENDIENTE"));
+    // Que Ana lo acepte para sí misma no obliga a la empresa; y por ella solo acepta quien administra.
+    aceptar_contrato(&app, &t.ana.token, "IFPE_CUENTA", None).await;
+    assert_eq!(
+        codigo_de(&por(&t.ana.token, "/api/v1/ifpe/transferencias", pago.clone()).await.1),
+        "CONTRATO_PENDIENTE"
+    );
+    aceptar_contrato(&app, &t.elena.token, "IFPE_CUENTA", Some(t.empresa.id)).await;
+    let (s, v) = por(&t.ana.token, "/api/v1/ifpe/transferencias", pago).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+
+    let a = v["aprobacion"].clone();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    publicar(&pool, "IFPE_CUENTA", "2026-02").await;
+    let aprobar = format!("{APROBACIONES}/{}/aprobar", a["id"].as_str().unwrap());
+    let huella = json!({ "huella": a["huella"] });
+    assert_eq!(codigo_de(&por(&t.rosa.token, &aprobar, huella.clone()).await.1), "CONTRATO_PENDIENTE");
+    assert_eq!(t.estado(&a).await["estado"], "PENDIENTE");
+    aceptar_contrato(&app, &t.rosa.token, "IFPE_CUENTA", Some(t.empresa.id)).await;
+    let (s, v) = por(&t.rosa.token, &aprobar, huella).await;
+    assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("EJECUTADA")), "{v}");
+    verificar_invariantes(&pool).await;
+}

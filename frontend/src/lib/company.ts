@@ -52,7 +52,7 @@ export const COMPANY_MESSAGES = {
     "No individual account uses that email. Your legal representative opens their own individual account with it (and verifies their identity) first.",
   rfcTaken: "That RFC is already registered to another account.",
   alreadyVerified:
-    "Your company's record is already verified. To change its details or its legal representative, contact our KYC desk.",
+    "Your company's record is already verified. Change its legal representative in Treasury; for its other details, contact our KYC desk.",
   companyOnly: "Only a company's own account files a company record and delegates its treasury.",
 } as const;
 
@@ -655,7 +655,7 @@ export function treasuryProblem(code: string, message: string): string | null {
     case "PAPEL_RESPONDIDO":
       return ANSWERED[message] ?? "This role was already answered. Reload to see where it stands.";
     case "REPRESENTANTE_LEGAL":
-      return "Your legal representative's role changes with your company's record before it is verified, and through our KYC desk after.";
+      return "Your legal representative's role changes with your company's record before it is verified, and from Documents & representative after.";
     case "KYC_NO_VERIFICADO":
       return "Verify your identity first: accepting a role in a company needs it.";
     case "EMPRESA_SOLO_PERSONA_MORAL":

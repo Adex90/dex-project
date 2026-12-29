@@ -12,6 +12,7 @@ import { CompanyQueue } from "@/components/admin/ops/company-queue";
 import { GoldCustodyDesk } from "@/components/admin/ops/gold-custody-desk";
 import { KycCaseDrawer } from "@/components/admin/ops/kyc-case-drawer";
 import { KycQueue } from "@/components/admin/ops/kyc-queue";
+import { RepresentativeDesk } from "@/components/admin/ops/representative-desk";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
 import { Alert, Button, Card, Skeleton, cx } from "@/components/ui/primitives";
 import { useOpsQueues } from "@/hooks/use-ops-queues";
@@ -139,8 +140,9 @@ function Tile({
  * The operations console (/admin/operaciones): the KYC review queue (files the
  * provider sent to human review, with the client's PEP declaration), the
  * corporate KYC queue (company records with their deed, legal representative
- * and beneficial owners), the SPEI clarifications desk (45-day answers) and
- * the gold in custody (trusts, bars and attestations).
+ * and beneficial owners, and the changes of legal representative, which two
+ * operators approve), the SPEI clarifications desk (45-day answers) and
+ * the gold in custody (trusts, bars and attestations, changed by two operators).
  * The tab and the open record live in the URL
  * (`?tab=&expediente=&empresa=&aclaracion=&fideicomiso=`) so any view is deep-linkable.
  * Operators never see the compliance determination here: no risk level set by
@@ -249,7 +251,7 @@ function OperationsConsole() {
           onSelect={selectTab}
           badges={{
             kyc: queues.kyc?.length,
-            empresas: queues.companies?.length,
+            empresas: (queues.companies?.length ?? 0) + (queues.representatives?.length ?? 0),
             aclaraciones: summary ? summary.open + summary.inReview : undefined,
           }}
         />
@@ -257,6 +259,9 @@ function OperationsConsole() {
           <KycQueue rows={queues.kyc} selectedId={expediente} onOpen={openFile} now={now} />
         </TabPanel>
         <TabPanel id="empresas" tab={tab}>
+          {queues.representatives ? (
+            <RepresentativeDesk rows={queues.representatives} token={token} onChanged={refresh} />
+          ) : null}
           <CompanyQueue rows={queues.companies} selectedId={empresa} onOpen={openCompany} now={now} />
         </TabPanel>
         <TabPanel id="aclaraciones" tab={tab}>

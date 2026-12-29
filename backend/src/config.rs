@@ -56,6 +56,10 @@ pub struct Config {
     /// de inversionista) y sus tareas. Apagado, sus rutas no existen (404). Es solo para bases sin
     /// mutuos, posiciones ni saldos en dólares: no habría cómo sacarlos.
     pub modulos_prototipo: bool,
+    /// `CONTRATOS_EXIGIR_ACEPTACION` (riesgo 72): sin aceptar la versión vigente
+    /// de su contrato, un cliente no mueve dinero ni opera ([`crate::kyc::contratos::exigir`]).
+    /// Apagado por omisión, hasta que el área legal publique sus textos.
+    pub contratos_exigidos: bool,
     pub migrar_al_inicio: bool,
     /// Tareas de arranque ([`crate::bootstrap::ejecutar`]) al iniciar el
     /// servidor. En producción las hace `synthetic-capital migrar` y el
@@ -1065,6 +1069,7 @@ impl Config {
             )?,
             modo_demo,
             modulos_prototipo: var_o("MODULOS_PROTOTIPO", false)?,
+            contratos_exigidos: var_o("CONTRATOS_EXIGIR_ACEPTACION", false)?,
             migrar_al_inicio: var_o("MIGRAR_AL_INICIO", true)?,
             arranque_al_inicio: var_o("ARRANQUE_AL_INICIO", true)?,
             clabe_prefijo,
@@ -1235,6 +1240,7 @@ impl Config {
             modo_demo: true,
             // Las pruebas ejercen todos los módulos; tests/modulos.rs los apaga.
             modulos_prototipo: true,
+            contratos_exigidos: false,
             migrar_al_inicio: false,
             arranque_al_inicio: false,
             clabe_prefijo: "999180".into(),

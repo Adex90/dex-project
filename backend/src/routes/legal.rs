@@ -4,6 +4,7 @@
 //! | Método | Ruta | Acceso |
 //! |---|---|---|
 //! | GET  | `/legal/contratos` | público: la versión vigente de cada contrato, con su texto completo y su SHA-256 |
+//! | GET  | `/legal/contratos/pendientes` | cliente (o quien actúa por una empresa): los vigentes que faltan por aceptar para operar, si se exigen (`CONTRATOS_EXIGIR_ACEPTACION`) |
 //! | POST | `/legal/contratos/{codigo}/aceptar` | cliente (o, por una persona moral, su ADMIN_TESORERIA), con verificación reforzada: acepta la versión vigente devolviendo su versión y el SHA-256 de su texto (201; 200 si ya la había aceptado; 409 si el texto cambió) |
 //! | GET  | `/wealth/contratos` | cliente: sus contratos aceptados |
 //! | GET  | `/wealth/contratos/{id}` | cliente: el acuerdo firmado (texto completo y aceptación) |
@@ -22,8 +23,8 @@ use crate::{
     auth::Usuario,
     error::{AppError, AppResult},
     kyc::contratos::{
-        self, Aceptacion, CodigoContrato, Contrato, OrigenAceptacion, SignedAgreement, SignedAgreementDocument,
-        SolicitudAceptacion,
+        self, Aceptacion, CodigoContrato, Contrato, OrigenAceptacion, Pendientes, SignedAgreement,
+        SignedAgreementDocument, SolicitudAceptacion,
     },
     patrimonio::pdf::CABECERA_RESUMEN,
     routes::extraccion::{IpCliente, Json, Path},
@@ -33,6 +34,7 @@ use crate::{
 pub fn rutas() -> Router<AppState> {
     Router::new()
         .route("/legal/contratos", get(vigentes))
+        .route("/legal/contratos/pendientes", get(pendientes))
         .route("/legal/contratos/{codigo}/aceptar", post(aceptar))
         .route("/wealth/contratos", get(firmados))
         .route("/wealth/contratos/{id}", get(documento))
@@ -41,6 +43,11 @@ pub fn rutas() -> Router<AppState> {
 
 async fn vigentes(State(e): State<AppState>) -> AppResult<Json<Vec<Contrato>>> {
     Ok(Json(contratos::vigentes(&e.pool, e.config.modo_demo).await?))
+}
+
+async fn pendientes(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Pendientes>> {
+    u.exigir_cliente()?;
+    Ok(Json(contratos::pendientes(&e.pool, &e.config, u.cliente_id).await?))
 }
 
 /// Aceptar pide verificación reforzada (la base de datos la repite con la sesión).

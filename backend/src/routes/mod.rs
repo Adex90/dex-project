@@ -300,6 +300,16 @@ pub(crate) fn exigir_spei(e: &AppState) -> Result<(), AppError> {
     ))
 }
 
+/// Antes de mover dinero u oro o de operar (riesgo 72): el cliente aceptó la
+/// versión vigente de esos contratos, si se exigen (`kyc::contratos::exigir`).
+pub(crate) async fn exigir_contratos(
+    e: &AppState,
+    u: &crate::auth::Usuario,
+    codigos: &[crate::kyc::contratos::CodigoContrato],
+) -> Result<(), AppError> {
+    crate::kyc::contratos::exigir(&e.pool, &e.config, u.cliente_id, codigos).await
+}
+
 /// La respuesta de una ruta que saca dinero: el recibo del pago o, a nombre de
 /// una empresa, 202 con la solicitud que espera a una segunda persona (0038).
 pub(crate) enum RespuestaPago<T> {

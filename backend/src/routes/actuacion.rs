@@ -102,6 +102,12 @@ pub const RUTAS: &[(&str, &str, Permiso)] = &[
     ("GET", "/kyc/empresa/beneficiarios-controladores", Permiso::Lectura),
     ("POST", "/kyc/empresa/beneficiarios-controladores", Permiso::Administracion),
     ("POST", "/kyc/empresa/beneficiarios-controladores/{id}/baja", Permiso::Administracion),
+    // Sus documentos y el cambio de su representante legal (0039).
+    ("GET", "/kyc/empresa/documentos", Permiso::Lectura),
+    ("POST", "/kyc/empresa/documentos", Permiso::Administracion),
+    ("GET", "/kyc/empresa/representante", Permiso::Lectura),
+    ("POST", "/kyc/empresa/representante", Permiso::Administracion),
+    ("POST", "/kyc/empresa/representante/{id}/cancelar", Permiso::Administracion),
     ("GET", "/empresa/usuarios", Permiso::Lectura),
     ("POST", "/empresa/usuarios", Permiso::Administracion),
     ("POST", "/empresa/usuarios/{id}/revocar", Permiso::Administracion),
@@ -115,6 +121,7 @@ pub const RUTAS: &[(&str, &str, Permiso)] = &[
     ("POST", "/empresa/aprobaciones/{id}/cancelar", Permiso::Operacion),
     // Los contratos de la empresa.
     ("GET", "/legal/contratos", Permiso::Lectura),
+    ("GET", "/legal/contratos/pendientes", Permiso::Lectura),
     ("POST", "/legal/contratos/{codigo}/aceptar", Permiso::Administracion),
     ("GET", "/wealth/contratos", Permiso::Lectura),
     ("GET", "/wealth/contratos/{id}", Permiso::Lectura),

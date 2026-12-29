@@ -497,3 +497,76 @@ async fn migracion_0038_conserva_los_pagos_anteriores_y_la_reserva(pool: PgPool)
     reserva::generar_corte(&pool).await.unwrap();
     verificar_invariantes(&pool).await;
 }
+
+/// (e) 0039 sobre una bóveda de 0038 con oro de clientes, un corte y pagos: los
+/// dos ledgers, el inventario y sus hashes no cambian, y la Proof of Reserve sigue.
+#[sqlx::test(migrations = false)]
+async fn migracion_0039_conserva_el_oro_y_la_reserva(pool: PgPool) {
+    use synthetic_capital::oro::{self, conversion};
+
+    let todas = sqlx::migrate!("../migrations");
+    let antes_de_0039 = sqlx::migrate::Migrator {
+        migrations: todas.iter().filter(|m| m.version < 39).cloned().collect::<Vec<_>>().into(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    antes_de_0039.run(&pool).await.unwrap();
+    let cfg = preparar(&pool).await;
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let comprar = async |pool: &PgPool| {
+        let q = oro::cotizar(pool, &cfg, ana.cliente.id).await.unwrap();
+        let mg = (d("1000") * d("1000000") / q.venta).floor() / d("1000");
+        let s = conversion::SolicitudConversionOro {
+            cliente_id: ana.cliente.id,
+            cotizacion_id: q.id,
+            cotizacion_divisas_id: None,
+            direccion: serde_json::from_value(serde_json::json!("MXN_TO_GOLD")).unwrap(),
+            monto: d("1000"),
+            esperado: mg,
+            clave_idempotencia: clave(),
+        };
+        conversion::convertir(pool, &cfg, &s).await.unwrap();
+    };
+    comprar(&pool).await;
+    let t = ledger::Transferencia {
+        cliente_origen_id: ana.cliente.id,
+        clabe_destino: beto.cuenta_ifpe.clabe.clone(),
+        monto: d("100"),
+        concepto: None,
+        clave_idempotencia: clave(),
+    };
+    transferir_mxn(&pool, &cfg.pld, &t).await.unwrap();
+    let corte_antes = reserva::generar_corte(&pool).await.unwrap().oro.unwrap();
+    let foto = "SELECT concat_ws('#', \
+        (SELECT string_agg(concat_ws('|', secuencia, tipo, monto, hash_anterior, tx_hash), ',' ORDER BY secuencia) FROM ifpe.transacciones), \
+        (SELECT string_agg(concat_ws('|', secuencia, tipo, monto_mg, hash_anterior, tx_hash), ',' ORDER BY secuencia) FROM ifpe.transacciones_oro), \
+        (SELECT string_agg(concat_ws('|', id, numero_serie, peso_fino_mg, estado), ',' ORDER BY id) FROM ifpe.lingotes_fideicomiso), \
+        ifpe.hash_inventario_lingotes())";
+    let antes: String = sqlx::query_scalar(foto).fetch_one(&pool).await.unwrap();
+
+    let reloj = std::time::Instant::now();
+    todas.run(&pool).await.expect("0039 se aplica sobre 0038");
+    assert!(reloj.elapsed().as_secs() < 10, "muy por debajo de los 30 s del statement_timeout: {:?}", reloj.elapsed());
+    let pool = sqlx::postgres::PgPoolOptions::new().connect_with((*pool.connect_options()).clone()).await.unwrap();
+
+    assert_eq!(sqlx::query_scalar::<_, String>(foto).fetch_one(&pool).await.unwrap(), antes);
+    let corte = reserva::generar_corte(&pool).await.unwrap().oro.unwrap();
+    assert_eq!(
+        (&corte.hash_inventario, corte.total_pasivo_mg, corte.total_lingotes_mg),
+        (&corte_antes.hash_inventario, corte_antes.total_pasivo_mg, corte_antes.total_lingotes_mg)
+    );
+    // Lo de antes no salió de una solicitud; y la bóveda sigue operando.
+    let sin_origen: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ifpe.lingotes_fideicomiso WHERE solicitud_alta_id IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(sin_origen, 0);
+    comprar(&pool).await;
+    let estado = reserva::estado_actual(&pool).await.unwrap();
+    assert!(estado.reserva_100 && estado.oro.reserva_100);
+    assert!(ledger::hash::verificar_cadena_ifpe(&pool).await.unwrap().valido);
+    reserva::generar_corte(&pool).await.unwrap();
+    verificar_invariantes(&pool).await;
+}

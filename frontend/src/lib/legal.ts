@@ -7,10 +7,13 @@
  * with no legal effect, and say so.
  */
 
-import type { CodigoContrato, ContratoLegal, SignedAgreement } from "./api/types.ts";
+import type { CodigoContrato, ContratoLegal, PendingAgreements, SignedAgreement } from "./api/types.ts";
 import type { StepUpRequest } from "../types/step-up.ts";
 
 export const AGREEMENTS_PATH = "/dashboard/agreements";
+
+/** Announced in the page when the server refuses an operation with CONTRATO_PENDIENTE. */
+export const AGREEMENTS_REQUIRED_EVENT = "sc:agreements-required";
 
 export const CONTRACT_NAMES: Readonly<Record<CodigoContrato, string>> = {
   IFPE_CUENTA: "Electronic payment funds account",
@@ -19,6 +22,15 @@ export const CONTRACT_NAMES: Readonly<Record<CodigoContrato, string>> = {
   SOFOM_MUTUO: "Mutuum with the credit division",
   AVISO_PRIVACIDAD: "Privacy notice",
 };
+
+/** What blocks operating, in a sentence; null when nothing does (or the server does not require it). */
+export function pendingAgreementsText(view: PendingAgreements): string | null {
+  if (!view.exigidos || view.pendientes.length === 0) return null;
+  const names = view.pendientes.map((c) => CONTRACT_NAMES[c.codigo]);
+  return names.length === 1
+    ? `The current version of an agreement is still to be accepted: ${names[0]}.`
+    : `The current versions of ${names.length} agreements are still to be accepted: ${names.join(", ")}.`;
+}
 
 /** The order the agreements are listed in. */
 export const CONTRACT_ORDER: readonly CodigoContrato[] = [

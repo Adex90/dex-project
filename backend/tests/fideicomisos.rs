@@ -193,6 +193,10 @@ async fn ningun_rol_de_la_aplicacion_registra(pool: PgPool) {
             "INSERT INTO ifpe.constancias_fideicomiso (num_lingotes) VALUES (1)",
             "DELETE FROM ifpe.constancias_fideicomiso",
             "INSERT INTO ifpe.tarifas_custodia (tasa_anual_pb) VALUES (1)",
+            // Ni las solicitudes: solo por las funciones, y solo sc_custodia (0039).
+            "INSERT INTO ifpe.solicitudes_custodia_oro (tipo) VALUES ('CONSTANCIA')",
+            "UPDATE ifpe.solicitudes_custodia_oro SET estado = 'EJECUTADA'",
+            "DELETE FROM nucleo.pasos_cuatro_ojos",
         ] {
             let e = como(&pool, rol, sql).await.expect_err(sql);
             assert!(e.contains("permission denied"), "{}: {sql}: {e}", rol.nombre());
@@ -346,7 +350,7 @@ async fn lo_revisado_se_registra_y_el_corte_de_reserva_pasa(pool: PgPool) {
 
     // Y la consola lo muestra todo.
     let v = c.ver(FIDEICOMISOS).await;
-    assert_eq!((&v["registro_en_consola"], &v["reserva_100"]), (&json!(false), &json!(true)));
+    assert_eq!((&v["registro_en_consola"], &v["reserva_100"]), (&json!(true), &json!(true)));
     assert_eq!(v["hash_inventario"], json!(oro.hash_inventario));
     assert_eq!((&v["ultimo_corte"]["id"], &v["ultimo_corte"]["coincide"]), (&json!(corte.id), &json!(true)));
     assert_eq!(v["tarifas"], json!([{ "tasa_anual_pb": 40, "vigente_desde": "2026-01-01", "vigente": true }]));
@@ -465,4 +469,306 @@ async fn lo_de_demostracion_no_se_confunde_con_lo_real(pool: PgPool) {
     let (s, codigo, _) =
         con_demo.rechazo(real, "lingotes", lote(&[lingote("AB1001", "Refinadora Uno", "1")], 1, "1")).await;
     assert_eq!((s, codigo.as_str()), (422, "FIDEICOMISO_INACTIVO"));
+}
+
+// -----------------------------------------------------------------------------
+// Cuatro ojos (0039)
+// -----------------------------------------------------------------------------
+
+const SOLICITUDES: &str = "/api/v1/operaciones/oro/solicitudes";
+
+impl Consola {
+    /// Otro operador, con su segundo factor: (id, token).
+    async fn otro(&self, pool: &PgPool, nombre: &str) -> (Uuid, String) {
+        let id = operador(pool, nombre).await;
+        activar_mfa(&self.estado, id).await;
+        (id, token_de(&self.estado, id, RolUsuario::Operador, true).await)
+    }
+
+    /// El operador de la consola revisa y pide el cambio.
+    async fn pedir(&self, id: Uuid, tipo: &str, datos: Value) -> Value {
+        let que = match tipo {
+            "ALTA_LINGOTES" => "lingotes",
+            "RETIRO_LINGOTES" => "retiros",
+            _ => "constancias",
+        };
+        let r = self.revisado(id, que, datos.clone()).await;
+        let cuerpo = json!({ "cambio": { "tipo": tipo, "datos": datos }, "hash_inventario": r["hash_inventario"],
+                             "clave_idempotencia": Uuid::new_v4().to_string() });
+        let ruta = format!("{FIDEICOMISOS}/{id}/solicitudes");
+        let (s, v) = llamar_json(&self.app, "POST", &ruta, Some(&self.operador), Some(cuerpo.clone())).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        // La misma clave: la misma solicitud.
+        let (s, otra) = llamar_json(&self.app, "POST", &ruta, Some(&self.operador), Some(cuerpo)).await;
+        assert_eq!((s, &otra["id"]), (StatusCode::OK, &v["id"]), "{otra}");
+        v
+    }
+
+    async fn decidir(&self, token: &str, s: &Value, que: &str, cuerpo: Value) -> (u16, String, Value) {
+        let ruta = format!("{SOLICITUDES}/{}/{que}", s["id"].as_str().unwrap());
+        let (s, v) = llamar_json(&self.app, "POST", &ruta, Some(token), Some(cuerpo)).await;
+        (s.as_u16(), v["error"]["codigo"].as_str().unwrap_or_default().to_owned(), v)
+    }
+
+    async fn aprobar(&self, token: &str, s: &Value) -> (u16, String, Value) {
+        self.decidir(token, s, "aprobar", json!({ "huella": s["huella"] })).await
+    }
+}
+
+/// Lo que respalda cada fideicomiso: ninguno con más oro de clientes que lingotes.
+async fn sin_respaldo(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM ifpe.reserva_oro r WHERE r.saldo_mg > (SELECT coalesce(sum(l.peso_fino_mg), 0) \
+           FROM ifpe.lingotes_fideicomiso l WHERE l.reserva_oro_id = r.id AND l.estado = 'EN_CUSTODIA')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Alta, constancia y retiro desde la consola: los pide uno y los aprueba otro.
+/// Los hashes son los de siempre y el corte de reserva pasa.
+#[sqlx::test(migrations = "../migrations")]
+async fn un_operador_pide_y_otro_registra(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let c = Consola::nueva(&pool, cfg).await;
+    let (_, blanca) = c.otro(&pool, "blanca").await;
+    let id = fideicomiso(&pool, "FID-1").await;
+    let antes = filas(&pool).await;
+    let barras = [lingote("AB1001", "Órfebres D'Or", "999900"), lingote("AB1002", "Refinadora Uno", "2000.125")];
+    let s = c.pedir(id, "ALTA_LINGOTES", lote(&barras, 2, "1001900.125")).await;
+    assert_eq!(filas(&pool).await, antes, "pedir no registra nada");
+    assert_eq!(
+        (&s["estado"], &s["puede_decidir"], &s["puede_cancelar"]),
+        (&json!("PENDIENTE"), &json!(false), &json!(true))
+    );
+
+    // Quien lo pidió no lo aprueba, ni con otra sesión suya recién verificada.
+    abrir_ventana(&pool, &c.estado, &c.operador).await;
+    let (st, codigo, _) = c.aprobar(&c.operador, &s).await;
+    assert_eq!((st, codigo.as_str()), (403, "CUATRO_OJOS"));
+    let yo = c.estado.jwt.validar(&c.operador).unwrap().sub;
+    let otra_mia = token_de(&c.estado, yo, RolUsuario::Operador, true).await;
+    abrir_ventana(&pool, &c.estado, &otra_mia).await;
+    assert_eq!(c.aprobar(&otra_mia, &s).await.1, "CUATRO_OJOS");
+    assert_eq!(c.decidir(&c.operador, &s, "rechazar", json!({ "motivo": "me arrepentí" })).await.1, "CUATRO_OJOS");
+
+    // Otro sí, con verificación reforzada y sobre lo que tiene en pantalla.
+    assert_eq!(c.aprobar(&blanca, &s).await.1, "STEP_UP_REQUERIDO");
+    abrir_ventana(&pool, &c.estado, &blanca).await;
+    assert_eq!(c.decidir(&blanca, &s, "aprobar", json!({ "huella": OTRO_HASH })).await.1, "CUSTODIA_ORO_DISTINTA");
+    assert_eq!(c.decidir(&blanca, &s, "cancelar", json!({})).await.1, "CUATRO_OJOS", "cancelar es de quien lo pidió");
+    assert_eq!(filas(&pool).await, antes);
+    let (st, _, v) = c.aprobar(&blanca, &s).await;
+    assert_eq!(
+        (st, &v["estado"], &v["cerrada_por"]["email"]),
+        (200, &json!("EJECUTADA"), &json!("blanca@synthetic.mx")),
+        "{v}"
+    );
+    let pasos: Vec<&str> = v["pasos"].as_array().unwrap().iter().map(|p| p["paso"].as_str().unwrap()).collect();
+    assert_eq!(pasos, ["SOLICITADA", "EJECUTADA"]);
+    assert_eq!(filas(&pool).await, (antes.0, antes.1 + 2, antes.2));
+    assert_eq!(json!(hash_de_la_base(&pool).await), s["hash_inventario"], "el inventario que se revisó");
+    // Una sola vez.
+    let (st, codigo, _) = c.aprobar(&blanca, &s).await;
+    assert_eq!((st, codigo.as_str()), (409, "CUSTODIA_ORO_NO_PENDIENTE"));
+
+    let k = c.pedir(id, "CONSTANCIA", constancia("2026-01-31", 2, "1001900.125", None)).await;
+    assert_eq!(c.aprobar(&blanca, &k).await.0, 200);
+    let corte = reserva::generar_corte(&pool).await.unwrap();
+    let publicado = reserva::inventario_de_corte(&pool, corte.id).await.unwrap();
+    let f = publicado.fideicomisos.iter().find(|f| f.folio_fideicomiso == "FID-1").unwrap();
+    assert_eq!(f.constancia_coincide, Some(true));
+    assert_eq!(corte.oro.unwrap().hash_inventario, hash_de_la_base(&pool).await);
+
+    // Dos retiros pedidos sobre el mismo inventario: hecho uno, el otro ya no vale.
+    let v = c.ver(&format!("{FIDEICOMISOS}/{id}")).await;
+    let ids: Vec<Value> = v["lingotes"].as_array().unwrap().iter().map(|l| l["id"].clone()).collect();
+    let a = c.pedir(id, "RETIRO_LINGOTES", json!({ "lingotes": [ids[0]] })).await;
+    let b = c.pedir(id, "RETIRO_LINGOTES", json!({ "lingotes": [ids[1]] })).await;
+    assert_eq!(a["lingotes"].as_array().unwrap().len(), 1, "{a}");
+    assert_eq!(c.aprobar(&blanca, &a).await.0, 200);
+    let (st, codigo, _) = c.aprobar(&blanca, &b).await;
+    assert_eq!((st, codigo.as_str()), (409, "CUSTODIA_ORO_DESACTUALIZADA"));
+    assert_eq!(c.decidir(&blanca, &b, "rechazar", json!({ "motivo": "ya cambió" })).await.2["estado"], "RECHAZADA");
+    // El renglón dice de qué solicitud salió.
+    let origen: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ifpe.lingotes_fideicomiso WHERE solicitud_alta_id = $1 AND solicitud_retiro_id = $2",
+    )
+    .bind(s["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+    .bind(a["id"].as_str().unwrap().parse::<Uuid>().unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(origen, 1);
+    reserva::generar_corte(&pool).await.unwrap();
+    verificar_invariantes(&pool).await;
+}
+
+/// La base de datos por sí sola: ni el dueño del esquema deja la misma persona
+/// en los dos lados, y ni la solicitud ni sus pasos cambian.
+#[sqlx::test(migrations = "../migrations")]
+async fn la_base_de_datos_exige_los_cuatro_ojos(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let c = Consola::nueva(&pool, cfg).await;
+    let (blanca_id, blanca) = c.otro(&pool, "blanca").await;
+    let id = fideicomiso(&pool, "FID-1").await;
+    let s = c.pedir(id, "ALTA_LINGOTES", lote(&[lingote("AB1001", "R", "1000")], 1, "1000")).await;
+    let yo = c.estado.jwt.validar(&c.operador).unwrap().sub;
+    let sesion = abrir_ventana(&pool, &c.estado, &c.operador).await;
+    let suya = abrir_ventana(&pool, &c.estado, &blanca).await;
+    let (sid, huella) = (s["id"].as_str().unwrap(), s["huella"].as_str().unwrap());
+    let aprobar = |quien: Uuid, sesion: Uuid| {
+        format!("SELECT ifpe.aprobar_custodia_oro('{sid}', '{quien}', '{sesion}', '{huella}')")
+    };
+    for (rol, sql, dice) in [
+        (Rol::Custodia, aprobar(yo, sesion), "SC_CUATRO_OJOS"),
+        // Con la sesión de otro, tampoco.
+        (Rol::Custodia, aprobar(blanca_id, sesion), "SC_OPERADOR_NO_AUTORIZADO"),
+        (Rol::Oro, aprobar(blanca_id, suya), "permission denied"),
+        (Rol::Kyc, aprobar(blanca_id, suya), "permission denied"),
+    ] {
+        let e = como(&pool, rol, &sql).await.expect_err(&sql);
+        assert!(e.contains(dice), "{sql}: {e}");
+    }
+    for (sql, dice) in [
+        (
+            format!("UPDATE ifpe.solicitudes_custodia_oro SET estado = 'EJECUTADA', cerrada_por = '{yo}', sesion_cierre_id = '{suya}'"),
+            "ck_custodia_oro_cuatro_ojos",
+        ),
+        (
+            format!("UPDATE ifpe.solicitudes_custodia_oro SET estado = 'EJECUTADA', cerrada_por = '{blanca_id}', sesion_cierre_id = '{sesion}'"),
+            "ck_custodia_oro_cuatro_ojos",
+        ),
+        ("UPDATE ifpe.solicitudes_custodia_oro SET carga = '{\"lingotes\": [1]}'".into(), "SC_CUSTODIA_ORO_INMUTABLE"),
+        ("DELETE FROM ifpe.solicitudes_custodia_oro".into(), "SC_CUSTODIA_ORO_INMUTABLE"),
+        ("UPDATE nucleo.pasos_cuatro_ojos SET persona_id = NULL".into(), "SC_LEDGER_INMUTABLE"),
+        ("DELETE FROM nucleo.pasos_cuatro_ojos".into(), "SC_LEDGER_INMUTABLE"),
+    ] {
+        let e = sqlx::query(&sql).execute(&pool).await.expect_err(&sql).to_string();
+        assert!(e.contains(dice), "{sql}: {e}");
+    }
+    // Vencida, ya no se aprueba.
+    sqlx::raw_sql(
+        "ALTER TABLE ifpe.solicitudes_custodia_oro DISABLE TRIGGER trg_custodia_oro_proteger; \
+         UPDATE ifpe.solicitudes_custodia_oro SET creada_en = now() - interval '4 days', expira_en = now() - interval '1 day'; \
+         ALTER TABLE ifpe.solicitudes_custodia_oro ENABLE TRIGGER trg_custodia_oro_proteger;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (st, codigo, _) = c.aprobar(&blanca, &s).await;
+    assert_eq!((st, codigo.as_str()), (409, "CUSTODIA_ORO_VENCIDA"));
+    assert_eq!(c.ver(SOLICITUDES).await[0]["estado"], "VENCIDA");
+}
+
+/// Ana compra `mxn` pesos de oro por la API.
+async fn comprar(c: &Consola, token: &str, mxn: &str) -> (StatusCode, Value) {
+    let (_, q) = llamar_json(&c.app, "GET", "/api/v1/ifpe/oro/cotizacion", Some(token), None).await;
+    let mg = (d(mxn) * d("1000000") / d(q["ask"].as_str().unwrap())).floor() / d("1000");
+    let compra = json!({ "quote_id": q["quote_id"], "direction": "MXN_TO_GOLD", "amount": mxn,
+                         "expected_credit": format!("{mg:.3}"), "idempotency_key": Uuid::new_v4().to_string() });
+    llamar_json(&c.app, "POST", "/api/v1/ifpe/oro/convertir", Some(token), Some(compra)).await
+}
+
+/// (a) Una compra y un retiro a la vez van uno después del otro, en cualquier
+/// orden: el oro de un cliente nunca queda sin lingote.
+#[sqlx::test(migrations = "../migrations")]
+async fn una_compra_y_un_retiro_a_la_vez_no_dejan_oro_sin_lingote(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "20000").await;
+    let c = Consola::nueva(&pool, cfg).await;
+    let (_, blanca) = c.otro(&pool, "blanca").await;
+    abrir_ventana(&pool, &c.estado, &blanca).await;
+    let token = token_de(&c.estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+
+    // 1. SQL a mano, como en una emergencia: con el retiro sin confirmar, la compra espera y después no encuentra oro.
+    let cerrar = "UPDATE ifpe.reserva_oro SET activa = FALSE";
+    sqlx::query(cerrar).execute(&pool).await.unwrap();
+    let id = fideicomiso(&pool, "FID-0").await;
+    let s = c.pedir(id, "ALTA_LINGOTES", lote(&[lingote("AA00", "R", "1000")], 1, "1000")).await;
+    assert_eq!(c.aprobar(&blanca, &s).await.0, 200);
+    let mut a_mano = pool.begin().await.unwrap();
+    sqlx::query("UPDATE ifpe.lingotes_fideicomiso SET estado = 'RETIRADO' WHERE numero_serie = 'AA00'")
+        .execute(&mut *a_mano)
+        .await
+        .unwrap();
+    let compra = comprar(&c, &token, "1000.00");
+    tokio::pin!(compra);
+    let espera = tokio::time::timeout(std::time::Duration::from_millis(700), &mut compra).await;
+    assert!(espera.is_err(), "la compra no esperó al retiro");
+    a_mano.commit().await.unwrap();
+    let (st, v) = compra.await;
+    assert_eq!((st.as_u16(), v["error"]["codigo"].as_str()), (422, Some("ORO_SIN_EXISTENCIAS")), "{v}");
+    assert_eq!(sin_respaldo(&pool).await, 0);
+
+    // 2. A la vez, muchas rondas: en cada una gana exactamente uno.
+    let (mut compras, mut retiros) = (0, 0);
+    for n in 1..=12 {
+        sqlx::query(cerrar).execute(&pool).await.unwrap();
+        let id = fideicomiso(&pool, &format!("FID-{n}")).await;
+        let barra = format!("AA{n:02}");
+        let s = c.pedir(id, "ALTA_LINGOTES", lote(&[lingote(&barra, "R", "1000")], 1, "1000")).await;
+        assert_eq!(c.aprobar(&blanca, &s).await.0, 200);
+        let v = c.ver(&format!("{FIDEICOMISOS}/{id}")).await;
+        let s = c.pedir(id, "RETIRO_LINGOTES", json!({ "lingotes": [v["lingotes"][0]["id"]] })).await;
+        // Unas rondas sale antes el retiro y otras la compra.
+        let pausa = |ms: u64| tokio::time::sleep(std::time::Duration::from_millis(ms));
+        let ((st_retiro, codigo, _), (st_compra, v)) = tokio::join!(
+            async {
+                pausa(if n % 2 == 0 { n } else { 0 }).await;
+                c.aprobar(&blanca, &s).await
+            },
+            async {
+                pausa(if n % 2 == 0 { 0 } else { n }).await;
+                comprar(&c, &token, "500.00").await
+            }
+        );
+        match (st_retiro, st_compra.as_u16()) {
+            (200, 422) => {
+                assert_eq!(v["error"]["codigo"], "ORO_SIN_EXISTENCIAS", "{v}");
+                retiros += 1;
+            }
+            (422, 201) => {
+                assert_eq!(codigo, "RETIRO_SIN_RESPALDO");
+                compras += 1;
+            }
+            otro => panic!("ronda {n}: {otro:?} {codigo} {v}"),
+        }
+        assert_eq!(sin_respaldo(&pool).await, 0, "ronda {n}");
+    }
+    assert_eq!(compras + retiros, 12);
+    let corte = reserva::generar_corte(&pool).await.unwrap();
+    let oro = corte.oro.unwrap();
+    assert!(oro.total_lingotes_mg >= oro.total_reserva_mg && oro.total_reserva_mg == oro.total_pasivo_mg);
+    verificar_invariantes(&pool).await;
+}
+
+/// Una transacción con una foto anterior al retiro no compra contra lo que ya no
+/// está. (Sin el candado de 0039, esto confirmaba oro sin lingote.)
+#[sqlx::test(migrations = "../migrations")]
+async fn una_foto_anterior_no_se_salta_el_candado(pool: PgPool) {
+    preparar(&pool).await;
+    let id = fideicomiso(&pool, "FID-1").await;
+    let sql = "INSERT INTO ifpe.lingotes_fideicomiso (reserva_oro_id, institucion_fiduciaria, folio_fideicomiso, \
+                      numero_serie, refinador, peso_fino_mg, ubicacion_boveda) \
+               SELECT id, institucion_fiduciaria, folio_fideicomiso, 'AA01', 'R', 1000, 'B' FROM ifpe.reserva_oro WHERE id = $1";
+    sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
+    let mut vieja = pool.begin().await.unwrap();
+    sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM ifpe.lingotes_fideicomiso")
+        .execute(&mut *vieja)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ifpe.lingotes_fideicomiso SET estado = 'RETIRADO' WHERE numero_serie = 'AA01'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let e = sqlx::query("SELECT 1 FROM ifpe.reserva_oro WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *vieja)
+        .await
+        .expect_err("la foto es anterior al retiro")
+        .to_string();
+    assert!(e.contains("could not serialize"), "{e}");
 }

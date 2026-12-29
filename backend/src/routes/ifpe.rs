@@ -13,7 +13,7 @@ use crate::{
     auth::Usuario,
     db,
     error::{AppError, AppResult},
-    kyc::aprobaciones::Pedido,
+    kyc::{aprobaciones::Pedido, contratos},
     ledger::{self, Movimiento},
     models::ifpe::{CuentaIfpe, TransaccionIfpe},
     routes::extraccion::{Json, Query},
@@ -74,6 +74,7 @@ async fn transferir(
     Json(s): Json<SolicitudTransferencia>,
 ) -> AppResult<RespuestaPago<Movimiento>> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_PESOS).await?;
     // El dinero sale de la cuenta: verificación reforzada (0022).
     u.exigir_step_up()?;
     let t = ledger::Transferencia {
@@ -108,6 +109,7 @@ async fn retirar(
     Json(s): Json<SolicitudRetiro>,
 ) -> AppResult<RespuestaPago<ResultadoOrden>> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_PESOS).await?;
     super::exigir_spei(&e)?;
     u.exigir_step_up()?;
     let solicitud = SolicitudSpei {

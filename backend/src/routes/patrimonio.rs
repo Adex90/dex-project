@@ -26,6 +26,7 @@ use crate::{
     kyc::{
         aprobaciones::{self, Pedido},
         beneficiarios::Autor,
+        contratos,
     },
     notificaciones::{self, Categoria, Lectura, Notificaciones, SolicitudLectura},
     oro::pago_spei::{self, DestinoPago, ReciboPagoOro, SolicitudPagoOro, VistaPreviaPagoOro},
@@ -463,6 +464,7 @@ async fn retirar(
     Json(s): Json<SolicitudRetiroHttp>,
 ) -> AppResult<RespuestaPago<ReciboRetiro>> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_PESOS).await?;
     super::exigir_spei(&e)?;
     // El dinero sale de la cuenta: verificación reforzada (0022).
     u.exigir_step_up()?;
@@ -524,6 +526,7 @@ async fn pagar_con_oro(
     Json(s): Json<SolicitudPagoOroHttp>,
 ) -> AppResult<RespuestaPago<ReciboPagoOro>> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_ORO).await?;
     let destino = match (s.linked_account_id, s.beneficiary) {
         (Some(id), None) => DestinoPago::Vinculada(id),
         (None, Some(b)) => DestinoPago::Tercero { clabe: b.clabe, nombre: b.name, rfc_curp: b.rfc_curp },

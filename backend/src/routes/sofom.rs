@@ -12,6 +12,7 @@ use super::status_de;
 use crate::{
     auth::Usuario,
     error::{AppError, AppResult},
+    kyc::contratos,
     models::kyc::RolUsuario,
     routes::extraccion::{Json, Path},
     sofom::{
@@ -58,6 +59,7 @@ async fn invertir(
     Json(s): Json<SolicitudInversion>,
 ) -> AppResult<(StatusCode, Json<ResultadoMutuo>)> {
     u.exigir_cliente()?;
+    super::exigir_contratos(&e, &u, contratos::PARA_SOFOM).await?;
     let solicitud = puente::SolicitudMutuo {
         cliente_id: u.cliente_id,
         monto: s.monto,

@@ -521,7 +521,7 @@ function StageSummary({
       icon: <ShieldCheck className="size-5" aria-hidden />,
       title: "Your company is verified",
       body: (
-        <>Your vault is unlocked. To change the record or the legal representative from now on, contact our KYC desk.</>
+        <>Your vault is unlocked. To change the legal representative from now on, use Treasury; for the rest of the record, contact our KYC desk.</>
       ),
     },
     rejected: {
