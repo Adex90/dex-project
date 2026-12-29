@@ -10,6 +10,16 @@ export const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ]);
 
+/** contracts/src/testnet/TestToken.sol: a token of the testnet, and the faucet in it. */
+export const testTokenAbi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function faucet()",
+  "function faucetAmount() view returns (uint256)",
+  "function faucetCap() view returns (uint256)",
+  "function faucetMinted() view returns (uint256)",
+  "function nextFaucetAt(address) view returns (uint256)",
+]);
+
 export const darkPoolAbi = parseAbi([
   "function token0() view returns (address)",
   "function token1() view returns (address)",
