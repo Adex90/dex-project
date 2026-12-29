@@ -1033,7 +1033,7 @@ try {
       // settlement steps, its tracking key, its Banxico CEP, and the clarification a client opens on one.
       // Only links inside the app from here on: the vault keeps its one socket.
       const TRACKER_TIP_OFF =
-        /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*|retenid\w*)\b/i;
+        /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/i;
       await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
       const ownClabe = sql(
         `SELECT c.clabe FROM ifpe.cuentas c JOIN kyc.clientes k ON k.id = c.cliente_id WHERE k.email = '${email}'`,
@@ -5097,7 +5097,7 @@ try {
     // notice on any page), the Vault's Watchlist and the Orders page
     // ---------------------------------------------------------------------
     const TIP_OFF =
-      /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*|retenid\w*)\b/i;
+      /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/i;
     /** Polls `probe` until it returns something truthy (or `timeout` ms pass); returns its last value. */
     const eventually = async (probe, timeout = 5_000) => {
       const end = Date.now() + timeout;

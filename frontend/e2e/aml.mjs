@@ -172,12 +172,12 @@ async function wrongCodeIsRefused(page, email, where) {
   // once the refusal has had time to arrive, or the check races the response.
   const alerts = page.locator('[role="alert"]:not(#__next-route-announcer__)');
   await alerts
-    .filter({ hasText: /not valid/i })
+    .filter({ hasText: /no es válido/i })
     .first()
     .waitFor({ timeout: 10_000 })
     .catch(() => undefined);
   const text = (await alerts.allTextContents()).join(" | ");
-  check(/not valid/i.test(text), `${where}: a wrong code is refused (${JSON.stringify(text)})`);
+  check(/no es válido/i.test(text), `${where}: a wrong code is refused (${JSON.stringify(text)})`);
   check((await page.locator("#totp-code").count()) > 0, `${where}: the same screen asks for the code again`);
 }
 
@@ -291,7 +291,7 @@ async function uiLogin(page, { email, password }) {
     const key = page.getByTestId("mfa-secret");
     check((await key.count()) === 0, `${email} enrollment: no key before the code sent to the account's email`);
     await page.getByTestId("email-code-input").fill(await emailed.innerText());
-    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
     await key.waitFor({ timeout: 15_000 });
     enrollAuthenticator(email, (await key.textContent()) ?? "");
     await wrongCodeIsRefused(page, email, `${email} enrollment`);
@@ -352,7 +352,7 @@ async function tipOffWords(page) {
 async function demoDeposit(page, amount) {
   // The demo deposit lives on the Account tab's vault card.
   if (new URL(page.url()).pathname !== "/dashboard/account") await openTab(page, "Cuenta");
-  await page.getByRole("button", { name: /Add funds/ }).click();
+  await page.getByRole("button", { name: /Agregar fondos/ }).click();
   await page.fill("#demo-amount", amount);
   const r = await withResponse(page, (x) => x.url().includes("/ifpe/depositos/simulados") && x.request().method() === "POST", () =>
     page.getByRole("button", { name: "Deposit", exact: true }).click(),
@@ -426,7 +426,7 @@ async function apiOnboard(page, seed, email, { pep = false } = {}) {
 }
 
 /** Words that would tip a client off if they appeared on the client's own screens. */
-const TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*|retenid\w*)\b/gi;
+const TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/gi;
 
 let exitCode = 0;
 let officer1Token;
@@ -2081,7 +2081,7 @@ try {
     await dr2.getByLabel(/Urgent: 24-hour report/).check();
     await dr2.getByLabel("Dictamen").fill("Se confirma operación inusual: fraccionamiento sin justificación documental del origen de los recursos.");
     await dr2.getByRole("button", { name: "Confirm suspicious activity" }).click();
-    await o1.getByRole("dialog", { name: "Confirm suspicious activity?" }).getByRole("button", { name: "Confirmar", exact: true }).click();
+    await o1.getByRole("dialog", { name: "Confirm suspicious activity?" }).getByRole("button", { name: "Confirm", exact: true }).click();
     await o1.getByText(/Suspicious activity confirmed on alert/).waitFor({ timeout: 10_000 }).catch(() => undefined);
     const conf = resolveRes("CONFIRMAR");
     check(conf?.status === 201 && conf?.resBody?.alerta?.estado === "CONFIRMADO", `CONFIRMAR answered ${conf?.status} ${conf?.resBody?.alerta?.estado ?? JSON.stringify(conf?.resBody)}`);

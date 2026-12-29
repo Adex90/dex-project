@@ -168,7 +168,7 @@ try {
   await visit("/dashboard/account", page.getByTestId("vault-available"));
   check((await count("account-currencies")) === 0, "the Account tab has no dollars or conversion");
   check((await count("cash-yield")) + (await count("card-management")) === 0, "nor a yield or a card");
-  await page.getByRole("button", { name: /Add funds/ }).click();
+  await page.getByRole("button", { name: /Agregar fondos/ }).click();
   await page.fill("#demo-amount", "1000");
   await page.getByRole("button", { name: "Deposit", exact: true }).click();
   await page.getByTestId("vault-available").filter({ hasText: "1,000.00" }).waitFor();
