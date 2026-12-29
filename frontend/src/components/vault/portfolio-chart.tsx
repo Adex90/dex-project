@@ -124,8 +124,14 @@ export function PortfolioChart({
       <p className="sr-only">
         {empty || !latest || !shown[0]
           ? t("dashboard.chart.no_history")
-          : `${title} over ${rangeInfo.name}: ${formatMoney(shown[0].value)} MXN on ${readoutDate(shown[0].at)}, ` +
-            `${formatMoney(latest.value)} MXN on ${readoutDate(latest.at)}.`}
+          : t("dashboard.chart.summary", {
+              title,
+              range: rangeInfo.name,
+              first: formatMoney(shown[0].value),
+              firstOn: readoutDate(shown[0].at),
+              last: formatMoney(latest.value),
+              lastOn: readoutDate(latest.at),
+            })}
       </p>
 
       <TrendChart

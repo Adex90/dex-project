@@ -42,4 +42,5 @@ export const SHELL = {
   "shell.header.seconds_ago": { en: "{seconds}s ago", es: "hace {seconds} s" },
   "shell.console_ops": { en: "operations console", es: "consola de operaciones" },
   "shell.console_aml": { en: "compliance console", es: "consola de cumplimiento" },
+  "shell.back_to": { en: "Back to {section}", es: "Volver a {section}" },
 } as const;

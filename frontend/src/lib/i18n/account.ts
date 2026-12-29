@@ -190,4 +190,9 @@ export const ACCOUNT = {
   "account.withdrawal.title_processing": { en: "Withdrawal processing", es: "Retiro en proceso" },
   "account.withdrawal.title_settled": { en: "Withdrawal settled", es: "Retiro liquidado" },
   "account.withdrawal.title_returned": { en: "Withdrawal returned", es: "Retiro devuelto" },
+  "account.vault.held_orders": { en: "{amount} MXN held for open orders", es: "{amount} MXN apartados para órdenes abiertas" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "account.vault.custody_cash": { en: "Cash in custody" },
+  "account.vault.height": { en: "Ledger height #{n}", es: "Altura del libro #{n}" },
+  "account.drawer.held": { en: "{amount} held by your open orders stays with them until they fill or you cancel them.", es: "{amount} apartados por tus órdenes abiertas se quedan con ellas hasta que se ejecuten o las canceles." },
 } as const;

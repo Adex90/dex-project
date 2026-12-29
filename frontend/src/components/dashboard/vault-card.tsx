@@ -66,7 +66,7 @@ export function VaultCard({
               </p>
               {account.saldo_comprometido && !isZero(account.saldo_comprometido) ? (
                 <p className="mt-1 text-xs text-muted" data-testid="vault-held-for-orders">
-                  {formatMoney(account.saldo_comprometido)} MXN held for open orders
+                  {t("account.vault.held_orders", { amount: formatMoney(account.saldo_comprometido) })}
                 </p>
               ) : null}
               {/* Neutral wording: a hold must never disclose why it exists (no tipping off). */}
@@ -115,11 +115,11 @@ export function VaultCard({
               <span className="font-medium text-ink-2 tabular-nums">{formatMoney(reserve.pasivo_clientes)}</span>
             </p>
             <p className="flex justify-between gap-2">
-              <span>Cash in custody{reserve.custodia[0] ? ` · ${reserve.custodia[0].institucion}` : ""}</span>
+              <span>{t("account.vault.custody_cash")}{reserve.custodia[0] ? ` · ${reserve.custodia[0].institucion}` : ""}</span>
               <span className="font-medium text-ink-2 tabular-nums">{formatMoney(reserve.activo_reserva)}</span>
             </p>
             <p className="flex items-center justify-between gap-2">
-              <span>Ledger height #{reserve.ledger.ultima_secuencia}</span>
+              <span>{t("account.vault.height", { n: reserve.ledger.ultima_secuencia })}</span>
               <HashText value={reserve.ledger.ultimo_hash} head={8} tail={6} label={t("account.vault.head_hash")} className="text-[11px]" />
             </p>
           </div>

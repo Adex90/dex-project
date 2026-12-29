@@ -163,7 +163,7 @@ export function AllocatedGoldCard({
             {price ? (
               <>
                 {" "}
-                · buy {formatGoldPrice(price.ask)} · sell {formatGoldPrice(price.bid)}
+                · {t("dashboard.gold.quote", { ask: formatGoldPrice(price.ask), bid: formatGoldPrice(price.bid) })}
               </>
             ) : null}
           </>

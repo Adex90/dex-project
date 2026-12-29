@@ -49,7 +49,7 @@ const CARD =
 function goldHint(balance: VaultBalance, price: GoldPriceState): string {
   if (isZero(balance.gold_mg)) return t("dashboard.balance.no_gold");
   if (price === "live") return `≈ ${formatMoney(balance.gold_mxn)} MXN`;
-  if (price === "last-known") return `≈ ${formatMoney(balance.gold_mxn)} MXN at the last price`;
+  if (price === "last-known") return t("dashboard.balance.last_price", { amount: formatMoney(balance.gold_mxn) });
   return price === "loading" ? t("dashboard.balance.reading") : t("dashboard.balance.no_price");
 }
 
@@ -149,7 +149,7 @@ export function SovereignBalance({
       {/* Still the client's and in custody: counted in the total, not in Cash. The link jumps to the orders. */}
       {!isZero(balance.held_cash) ? (
         <p className="mt-3 text-xs text-muted tabular-nums" data-testid="vault-held-cash">
-          {formatMoney(balance.held_cash)} MXN held for{" "}
+          {t("dashboard.balance.held_for", { amount: formatMoney(balance.held_cash) })}{" "}
           <a
             href="#open-orders"
             className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"

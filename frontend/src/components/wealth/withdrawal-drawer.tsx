@@ -513,7 +513,7 @@ function WithdrawalDialog({
                 </p>
                 {heldSome ? (
                   <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-muted" data-testid="withdraw-held">
-                    {formatMoney(held)} held by your open orders stays with them until they fill or you cancel them.
+                    {t("account.drawer.held", { amount: formatMoney(held) })}
                   </p>
                 ) : null}
               </div>

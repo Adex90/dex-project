@@ -320,9 +320,9 @@ function PartRow({
 /** What the cash is made of: all of it available, or how much is held for open orders and on hold. */
 function cashDescription(balance: VaultBalance): string {
   const { available, held, onHold } = cashBreakdown(balance);
-  const pieces = [`${formatMoney(available)} available`];
-  if (!isZero(held)) pieces.push(`${formatMoney(held)} held for orders`);
-  if (!isZero(onHold)) pieces.push(`${formatMoney(onHold)} on hold`);
+  const pieces = [t("dashboard.allocation.part_available", { amount: formatMoney(available) })];
+  if (!isZero(held)) pieces.push(t("dashboard.allocation.part_held", { amount: formatMoney(held) }));
+  if (!isZero(onHold)) pieces.push(t("dashboard.allocation.part_on_hold", { amount: formatMoney(onHold) }));
   return pieces.length === 1 ? t("dashboard.allocation.available") : pieces.join(" · ");
 }
 

@@ -154,9 +154,9 @@ try {
   await page.waitForURL("**/dashboard");
   await page.getByTestId("gold-card").waitFor();
   await page.waitForLoadState("networkidle");
-  const nav = await page.getByRole("navigation", { name: "Main" }).first().innerText();
+  const nav = await page.getByRole("navigation", { name: "Principal" }).first().innerText();
   check(
-    nav.includes("Vault") && nav.includes("Reserve") && !/Discover|Invest/.test(nav),
+    nav.includes("Vault") && nav.includes("Reserva") && !/Discover|Invest/.test(nav),
     "the navigation offers the Vault, the Account and the Reserve, not Discover, Invest or the investor profile",
   );
   for (const testId of ["vault-watchlist", "savings-plans", "open-orders", "vault-fx-convert", "vault-usd", "asset-list"]) {
@@ -274,7 +274,7 @@ try {
 
   // Halted on a simulated price, as a database before the oracle's first price: no price at all.
   setGoldPrice("fuente = 'SIMULADO', precio_en = now(), operable = false");
-  await card.getByTestId("gold-price").filter({ hasText: "No gold price right now." }).waitFor({ timeout: 25_000 });
+  await card.getByTestId("gold-price").filter({ hasText: "Sin precio del oro por ahora." }).waitFor({ timeout: 25_000 });
   check(
     (await text("gold-value-mxn")) === "—" &&
       (await disabled("gold-buy", "gold-sell", "gold-pay")) &&

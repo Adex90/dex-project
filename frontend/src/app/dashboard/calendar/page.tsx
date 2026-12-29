@@ -32,6 +32,7 @@ import {
   type CorporateEvent,
   type CorporateEventType,
 } from "@/types/calendar";
+import { t } from "@/lib/i18n";
 
 /*
  * Corporate calendar: /dashboard/calendar (roadmap item 12). The market's
@@ -122,7 +123,7 @@ export default function CalendarPage() {
         data-testid="calendar-back"
       >
         <ArrowLeft className="size-4" aria-hidden />
-        Back to {back.label.toLowerCase()}
+        {t("shell.back_to", { section: back.label })}
       </Link>
       <header className="space-y-1">
         <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">

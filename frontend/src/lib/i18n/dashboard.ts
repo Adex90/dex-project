@@ -87,7 +87,7 @@ export const DASHBOARD = {
   "dashboard.gold.held": { en: "Held as segregated, numbered bars by an irrevocable custody trust (fideicomiso), outside our balance sheet." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.gold.fee": { en: "Custody fee (storage and insurance):" },
-  "dashboard.gold.on_gold": { en: "on the gold held each day, charged in gold at each month's close.", es: "sobre el oro que mantienes cada día, cobrada en oro al cierre de cada mes." },
+  "dashboard.gold.on_gold": { en: "on the gold held each day, charged in gold at each month's close." },
   "dashboard.gold.verify": { en: "Verify the bars", es: "Verificar los lingotes" },
   "dashboard.gold.last_price": { en: "Last price {price} / g, {when}. Not for trading.", es: "Último precio {price} / g, {when}. No es para operar." },
   "dashboard.gold.mid": { en: "Mid {price} / g", es: "Medio {price} / g" },
@@ -113,7 +113,7 @@ export const DASHBOARD = {
   "dashboard.home.orders": { en: "Order history", es: "Historial de órdenes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.home.open_after": { en: "Deposits open once you're verified" },
-  "dashboard.home.returned": { en: "Until your identity is verified, SPEI transfers to your CLABE are returned to the sender." },
+  "dashboard.home.returned": { en: "Until your identity is verified, SPEI transfers to your CLABE are returned to the sender.", es: "Mientras no se verifique tu identidad, las transferencias SPEI a tu CLABE se devuelven al remitente." },
   "dashboard.home.continue": { en: "Continue verification", es: "Continuar la verificación" },
   "dashboard.home.loading": { en: "Loading your balance history…", es: "Cargando el historial de tu saldo…" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
@@ -140,4 +140,11 @@ export const DASHBOARD = {
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.chart.first": { en: "Your first deposit starts the line." },
   "dashboard.chart.aria": { en: "{title} chart. Use the arrow keys to read each point.", es: "Gráfica de {title}. Usa las flechas para leer cada punto." },
+  "dashboard.balance.held_for": { en: "{amount} MXN held for", es: "{amount} MXN apartados para" },
+  "dashboard.balance.last_price": { en: "≈ {amount} MXN at the last price", es: "≈ {amount} MXN al último precio" },
+  "dashboard.gold.quote": { en: "buy {ask} · sell {bid}", es: "compra {ask} · venta {bid}" },
+  "dashboard.allocation.part_available": { en: "{amount} available", es: "{amount} disponibles" },
+  "dashboard.allocation.part_held": { en: "{amount} held for orders", es: "{amount} apartados para órdenes" },
+  "dashboard.allocation.part_on_hold": { en: "{amount} on hold", es: "{amount} en espera" },
+  "dashboard.chart.summary": { en: "{title} over {range}: {first} MXN on {firstOn}, {last} MXN on {lastOn}.", es: "{title} en {range}: {first} MXN el {firstOn}, {last} MXN el {lastOn}." },
 } as const;

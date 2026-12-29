@@ -10,6 +10,7 @@ import { OpenOrdersList } from "@/components/markets/open-orders-list";
 import { OrderHistoryList } from "@/components/markets/order-history-list";
 import { SegmentedControl, type SegmentOption } from "@/components/ui/segmented-control";
 import { ordersPath, ordersTab, type OrdersTab } from "@/lib/order-history";
+import { t } from "@/lib/i18n";
 
 /*
  * Orders: /dashboard/orders, every order the client has placed, linked from
@@ -55,7 +56,7 @@ export default function OrdersPage() {
         data-testid="orders-back"
       >
         <ArrowLeft className="size-4" aria-hidden />
-        Back to {back.label.toLowerCase()}
+        {t("shell.back_to", { section: back.label })}
       </Link>
 
       <header className="flex flex-wrap items-end justify-between gap-4">
