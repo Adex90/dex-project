@@ -2192,9 +2192,11 @@ try {
   const templateApproved = await stepUpThen(o2, OFFICER2.email, "/api/v1/aml/notas/plantillas", () =>
     o2.getByTestId("aml-template-approve").click(),
   );
-  await o2.getByTestId("aml-note-template").waitFor({ timeout: 10_000 }).catch(() => undefined);
+  // By its text: the smoke test, on the same database, leaves another one.
+  const approvedText = o2.getByTestId("aml-note-template").filter({ hasText: TEMPLATE });
+  await approvedText.waitFor({ timeout: 10_000 }).catch(() => undefined);
   check(
-    [200, 201].includes(templateApproved.status()) && (await o2.getByTestId("aml-note-template").count()) === 1,
+    [200, 201].includes(templateApproved.status()) && (await approvedText.count()) === 1,
     `an officer approves a text for clients (${templateApproved.status()})`,
     await templateApproved.json().catch(() => null),
   );
@@ -2203,7 +2205,7 @@ try {
   await op.goto(`${BASE}/admin/operaciones?tab=aclaraciones&reclamo=${claimId}`);
   const claimCase = op.getByTestId("ops-claim-case");
   await claimCase.getByRole("radio", { name: /^Not found/ }).check();
-  await claimCase.getByTestId("ops-claim-note-template").click();
+  await claimCase.getByTestId("ops-claim-note-template").filter({ hasText: TEMPLATE }).click();
   await shot(op, "ops-claim-case");
   const claimClosed = await withResponse(
     op,
