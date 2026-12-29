@@ -4,7 +4,7 @@
 //! from public labels: nothing here is a key anyone should use.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use alloy_primitives::{Address, B256, keccak256};
@@ -41,6 +41,8 @@ struct KmsState {
     keys: HashMap<String, SigningKey>,
     /// Answer with the high-s twin of each signature, as KMS may: the signer must normalize it.
     high_s: AtomicBool,
+    /// How many Sign requests it takes from now on without ever answering them.
+    silent: AtomicUsize,
     signed: Mutex<Vec<(String, B256)>>,
 }
 
@@ -52,6 +54,7 @@ impl FakeKms {
                 .map(|(id, key)| (id.to_string(), key.clone()))
                 .collect(),
             high_s: AtomicBool::new(false),
+            silent: AtomicUsize::new(0),
             signed: Mutex::new(Vec::new()),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -78,6 +81,10 @@ impl FakeKms {
 
     pub fn set_high_s(&self, on: bool) {
         self.state.high_s.store(on, Ordering::SeqCst);
+    }
+
+    pub fn set_silent(&self, requests: usize) {
+        self.state.silent.store(requests, Ordering::SeqCst);
     }
 
     /// The digests signed so far, with the key that signed each.
@@ -143,6 +150,13 @@ async fn kms(State(state): State<Arc<KmsState>>, headers: HeaderMap, body: Body)
             )
         }
         "TrentService.Sign" => {
+            let left = |requests: usize| requests.checked_sub(1);
+            if (state.silent)
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, left)
+                .is_ok()
+            {
+                std::future::pending::<()>().await;
+            }
             if request["MessageType"] != "DIGEST" || request["SigningAlgorithm"] != "ECDSA_SHA_256"
             {
                 return kms_error(
