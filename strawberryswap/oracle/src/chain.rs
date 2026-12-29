@@ -196,13 +196,15 @@ fn redact(error: ChainError, secrets: &[String]) -> ChainError {
 }
 
 impl RpcFeed {
-    /// Connects and checks the chain id (the vault refuses a transaction for another chain as well).
+    /// Connects and checks the chain id (the vault refuses a transaction for another chain as well). `timeout` is each
+    /// request's.
     pub async fn connect<S>(
         rpc_url: &str,
         feed: Address,
         signer: S,
         chain_id: u64,
         caps: FeeCaps,
+        timeout: Duration,
     ) -> Result<Self, ChainError>
     where
         S: TxSigner<Signature> + Send + Sync + 'static,
@@ -212,7 +214,16 @@ impl RpcFeed {
             .parse()
             .map_err(|_| ChainError::Rpc("the RPC URL does not parse (not shown: it may hold a key)".into()))?;
         let secrets = url_secrets(rpc_url, &url);
-        let provider = ProviderBuilder::new().wallet(EthereumWallet::from(signer)).connect_http(url).erased();
+        let client = reqwest::Client::builder().timeout(timeout).build().map_err(|e| redact(rpc(e), &secrets))?;
+        // Each push asks the chain for its nonce. The provider's own way is to count, and it counts a push that was never
+        // sent as well: every one after that would be ahead of the chain, and the vault signs none of those.
+        let provider = ProviderBuilder::new()
+            .disable_recommended_fillers()
+            .with_simple_nonce_management()
+            .with_chain_id(chain_id)
+            .wallet(EthereumWallet::from(signer))
+            .connect_reqwest(client, url)
+            .erased();
         let actual = provider.get_chain_id().await.map_err(|e| redact(rpc(e), &secrets))?;
         if actual != chain_id {
             return Err(ChainError::Rpc(format!("chain id {actual}, expected {chain_id}")));

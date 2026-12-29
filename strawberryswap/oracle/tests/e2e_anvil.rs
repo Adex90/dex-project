@@ -29,7 +29,7 @@ use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::rpc::types::{Filter, TransactionRequest};
 use alloy::sol;
 use alloy::sol_types::{SolCall, SolConstructor, SolEvent};
-use common::{FakeExchanges, FakeKms, address_of, commitment_to, provider_id, salt, test_key};
+use common::{FakeExchanges, FakeKms, Trouble, address_of, commitment_to, provider_id, salt, test_key};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
@@ -359,7 +359,8 @@ impl Stack {
             let (process, url) = listening(command).await;
             notaries.push(Notary { process, url, address: address_of(key) });
         }
-        let dir = std::env::temp_dir().join(format!("zk-oracle-e2e-{}-{}", std::process::id(), notary_keys.len()));
+        let port = rpc.rsplit(':').next().unwrap(); // anvil's: no other stack has it
+        let dir = std::env::temp_dir().join(format!("zk-oracle-e2e-{}-{port}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("vault").join("relayer.sock");
         let vault = relayer_vault(&rpc, feed, &kms, &socket).await;
@@ -458,6 +459,39 @@ async fn the_pipeline_keeps_the_feed_fresh_on_chain() {
     let by_relayer = signed.iter().filter(|(key, _)| key == "relayer-key").count();
     assert_eq!(by_relayer, pushes.len());
     assert!(signed.iter().any(|(key, _)| key == "notary-key"));
+}
+
+/// Public nodes fail now and then. A price that does not get through is lost, and the next one gets there all the same.
+#[tokio::test]
+#[ignore = "needs anvil and the contracts' forge build: CI runs it with --ignored"]
+async fn a_push_that_fails_does_not_stop_the_next_ones() {
+    let s = Stack::start("ETHUSD", &["notary-key"], 1).await;
+    let send = "eth_sendRawTransaction";
+    let node = common::gateway(&s.rpc, &[(send, Trouble::Refused), (send, Trouble::Lost)]).await;
+    let salt = salt_file(&s.dir, "salt", salt());
+    let run = async |command: &mut Command| {
+        let output = tokio::time::timeout(Duration::from_secs(120), command.stderr(Stdio::piped()).output());
+        let output = output.await.expect("the relayer did not end").unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        let (said, errors) = (text(output.stdout), text(output.stderr));
+        println!("{said}{errors}");
+        (output.status, said, errors)
+    };
+    let start = |cycles| relayer(&node, s.feed, &[&s.notaries[0].url], &salt, &s.socket, cycles);
+
+    let (status, said, _) = run(&mut start(5)).await;
+    assert!(status.success());
+    let (failed, pushes) = said.lines().partition::<Vec<_>, _>(|line| pushed(line).is_none());
+    assert!(failed.iter().all(|line| line.starts_with("FAILED rpc: ") && line.contains("502")), "{failed:?}");
+    assert_eq!((failed.len(), pushes.len()), (2, 3));
+    // The one that the node took is on the chain too, although the relayer never heard.
+    let (latest, events) = s.on_chain().await;
+    assert_eq!((latest, events.len()), (pushed(pushes[2]).unwrap(), 4), "{events:?}");
+
+    // Without prices it does not go on for ever: it ends with an error, and what runs it starts it afresh.
+    s.exchanges.set_all(None, None, None);
+    let (status, _, errors) = run(start(1_000).args(["--give-up-after-secs", "1"])).await;
+    assert!(status.code() == Some(1) && errors.contains("error: 1 s of trying, and no price"));
 }
 
 /// Mainnet's oracle, for a pool quoted in DAI. With one of the three notaries killed the prices go on, signed by the other two. With another one

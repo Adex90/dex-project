@@ -11,8 +11,8 @@ The vault that signs StrawberrySwap's transactions on the testnet. This is **ite
 The clients hold no key and no KMS permission. They build transactions and ask over a local Unix socket.
 
 ```bash
-cargo test                                   # 38 tests, offline (a local KMS stand-in and a mock chain)
-cargo test --features insecure-test-key      # 39: also the test-key loader
+cargo test                                   # 39 tests, offline (a local KMS stand-in and a mock chain)
+cargo test --features insecure-test-key      # 40: also the test-key loader
 cargo run --release -- --role operator --chain-id 421614 --rpc-url "$RPC" --kms-key-id "$OPERATOR_KEY" \
   --executor 0x<SearcherExecutor> --max-fee-eth-per-window 0.5 \
   --max-volume0-per-window 50e18 --max-volume1-per-window 175000e18
@@ -113,7 +113,9 @@ configuration against the `policy` method at start:
 * **Spec.** `KeySpec ECC_SECG_P256K1`, `KeyUsage SIGN_VERIFY`, origin `AWS_KMS`. The key is generated in KMS's
   FIPS 140-validated HSMs and cannot be exported.
 * **Signing.** KMS signs the transaction's 32-byte signing hash (`MessageType DIGEST`, `ECDSA_SHA_256`) and returns DER.
-  alloy's `AwsSigner` normalizes the signature to low s and recovers the parity against the key's public key.
+  alloy's `AwsSigner` normalizes the signature to low s and recovers the parity against the key's public key. A request
+  that KMS does not answer is sent again after 2 s, and after 4.5 s the client gets an error: the vault signs one thing at a
+  time, and nothing may hold up the next one.
 * **One key per role.** The operator, relayer and automator keys are separate KMS keys. The notary's attestation key is
   a fourth one, used by the notary itself: it signs attestations, not transactions.
 * **Least privilege.** Each vault's principal may use its own key only. The clients get no KMS permission at all.
@@ -240,6 +242,7 @@ Credentials and region come from the standard AWS chain: on EC2, the instance ro
 * **KMS:**
   * The vault signs through `AwsSigner` against a local stand-in for KMS that speaks its wire protocol, high-s
     signatures included. Each signature is exactly one KMS `Sign` of the signing hash.
+  * One that does not answer is asked again, and not for ever.
   * A key that does not exist fails at start.
 * **The chain client:**
   * Batched reads, with replies matched by id.

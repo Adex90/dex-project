@@ -956,6 +956,24 @@ mod tests {
         );
     }
 
+    /// The vault signs one thing at a time: what KMS never answers must not hold up everything after it.
+    #[tokio::test]
+    async fn a_kms_that_does_not_answer_is_not_waited_for() {
+        let kms = FakeKms::start(&[("operator-key", test_key("vault test: silence"))]).await;
+        let signer = kms::signer(&kms.config("operator-key")).await.unwrap();
+        let sign = async |silent| {
+            kms.set_silent(silent);
+            let signing = signer.sign_hash(&B256::ZERO);
+            let patience = Duration::from_secs(5); // the clients'
+            tokio::time::timeout(patience, signing)
+                .await
+                .expect("it waits")
+        };
+        assert!(sign(1).await.is_ok(), "it asks again");
+        assert!(sign(9).await.is_err());
+        assert!(sign(0).await.is_ok());
+    }
+
     #[tokio::test]
     async fn a_kms_key_that_does_not_exist_fails_at_start() {
         let kms = FakeKms::start(&[("operator-key", test_key("vault test: operator"))]).await;

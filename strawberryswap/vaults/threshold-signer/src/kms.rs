@@ -6,7 +6,10 @@
 //! This is the testnet's interim custody: a threshold (MPC) signer replaces it before mainnet, behind the same
 //! `alloy_signer::Signer` trait, so neither the policy nor the socket protocol changes.
 
+use std::time::Duration;
+
 use alloy_signer_aws::AwsSigner;
+use aws_config::timeout::TimeoutConfig;
 use aws_config::{BehaviorVersion, Region};
 use aws_sdk_kms::config::Credentials;
 
@@ -26,7 +29,12 @@ pub struct KmsConfig {
 /// A signer for the key. Reads the public key (`GetPublicKey`) once, so a wrong key id, a missing permission or a key
 /// of the wrong type fails at start.
 pub async fn signer(config: &KmsConfig) -> Result<AwsSigner, String> {
-    let mut loader = aws_config::defaults(BehaviorVersion::latest());
+    // By itself the SDK limits how long it takes to connect, and nothing after that. The vault signs one thing at a time,
+    // so a Sign that KMS never answers would be its last one. The clients wait 5 s.
+    let limits = TimeoutConfig::builder()
+        .operation_attempt_timeout(Duration::from_secs(2))
+        .operation_timeout(Duration::from_millis(4_500));
+    let mut loader = aws_config::defaults(BehaviorVersion::latest()).timeout_config(limits.build());
     if let Some(region) = &config.region {
         loader = loader.region(Region::new(region.clone()));
     }

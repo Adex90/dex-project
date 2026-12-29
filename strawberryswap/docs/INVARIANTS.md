@@ -145,6 +145,7 @@ both tokens in one go: a frozen one would hold the other there, a destroyed one 
 | A token-side shortfall never freezes an options series | pro-rata pay-out; solvency required on inflows | `test_M2_*` |
 | A price needs the signatures of `threshold` different notaries of the provider over the same body: two out of three on mainnet | `ZkDecoOracle._signed`, `DeployMainnet` | `test/ZkDecoThreshold.t.sol`, `test_twoOfThreeNotaries` |
 | With one notary of three lost, hung or stolen, the prices go on and are the provider's; with two there are none | the endpoint has one body a second; the relayer takes `threshold` signatures over the same one | `oracle/tests/notaries.rs`, `one_notary_of_three_can_be_lost_and_two_cannot` |
+| A push that fails, or a node or a KMS that does not answer, costs that price at most and none of the next ones | the nonce is the chain's, asked for each push; every request has a limit, the vault's to KMS too, and after 3 minutes in vain the relayer starts afresh | `a_push_that_fails_does_not_stop_the_next_ones` (with the real vault), `a_node_that_does_not_answer_is_not_waited_for`, `it_leaves_after_trying_in_vain_for_long_enough`; in the vault, `a_kms_that_does_not_answer_is_not_waited_for` |
 | The pool's price is in its quote asset, and there is none while that is more than 2 % away from a dollar or nobody knows what it is worth | `Instrument::price` in `oracle/src/sources.rs` | `the_price_is_in_dai_and_there_is_none_when_dai_is_not_a_dollar`, `in_dai_it_stops_when_dai_is_not_a_dollar`, and the drill in `live_e2e.rs` |
 | The contract that the pool reads sees to that by itself, whatever the price service and its notaries say, and nothing stays in because of it | `ZkPriceFeed.quoteOk`: Chainlink's feed on the chain, asked whenever the price is | `test/ZkPriceFeedQuote.t.sol`, `testFuzz_theRule`, `test_tradingStopsAtOnceAndEverythingGetsOut`; with every service running, `live_e2e.rs` |
 | The LPs' BERRY: everybody can always be paid what they have earned, all of them together never more than there is for the time gone by, and what nobody earned burns to the last few wei | `LiquidityRewards._sinceUpdate` rounds down; what is owed is added up exactly | `test/LiquidityRewards.invariant.t.sol`, `testFuzz_everybodyEarnsWhatTheFormulaSays` |
@@ -176,6 +177,10 @@ the services, 26 changes to the endpoint and the relayer, all caught: signatures
 is enough · a stranger's, or one notary's twice · another order · waiting for one that hangs · never asking again, or before
 there is anything new · asking when a second is about to end · more than one body in a second, or always the same · not
 saying that one is lost, or saying it in every cycle · every check at start.
+
+The relayer in trouble, 9 changes, all caught: counting its own pushes, sent or not · no limit for the node · never leaving,
+or without an error, or without saying so · the time between two good prices counted as trying · in the vault, no limit for
+KMS, none for each attempt, or none for all of them.
 
 The price in DAI, 28 changes to the endpoint and its sources, all caught: no band, on one side only, wider, narrower or
 closed at its edge · the price in dollars, multiplied, or rounded up · sources that disagree, too few, or of another market
