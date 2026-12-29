@@ -467,7 +467,7 @@ try {
   await cp.fill("#municipio", d.municipio);
   await cp.fill("#estado", d.estado);
   await cp.fill("#codigo-postal", d.codigo_postal);
-  await cp.getByTestId("onboarding-step-1").getByText("Dígito verificador correcto").waitFor();
+  await cp.getByTestId("onboarding-step-1").getByText("Check digit OK").waitFor();
   await cp.getByRole("button", { name: "Save and continue" }).click();
   const step2 = cp.getByTestId("onboarding-step-2");
   await step2.waitFor();
@@ -484,7 +484,7 @@ try {
   await cp.fill("#emision", String(c.emision));
   await cp.fill("#vigencia", String(c.vigencia));
   await step2.getByText("Birth date and sex match your CURP").waitFor();
-  await step2.getByRole("button", { name: "Continuar" }).click();
+  await step2.getByRole("button", { name: "Continue" }).click();
   const step3 = cp.getByTestId("onboarding-step-3");
   await step3.waitFor();
   await cp.check("#consentimiento");
