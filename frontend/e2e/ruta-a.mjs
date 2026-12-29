@@ -262,9 +262,9 @@ try {
   await page.screenshot({ path: join(OUT, "ruta-a-drawer-stale.png") });
   await page.keyboard.press("Escape");
 
-  await card.getByTestId("gold-price").filter({ hasText: "Last price" }).waitFor({ timeout: 25_000 });
+  await card.getByTestId("gold-price").filter({ hasText: "Último precio" }).waitFor({ timeout: 25_000 });
   check(
-    (await text("gold-price")).includes("Not for trading") &&
+    (await text("gold-price")).includes("No es para operar") &&
       (await text("gold-value-usd")) === "—" &&
       (await disabled("gold-buy", "gold-sell", "gold-pay")) &&
       (await count("vault-gold-price-note")) === 1,
@@ -292,7 +292,7 @@ try {
 
   setGoldPrice("operable = true, precio_en = now()");
   await visit("/dashboard", page.getByTestId("gold-card"));
-  await card.getByTestId("gold-price").filter({ hasText: "Mid " }).waitFor();
+  await card.getByTestId("gold-price").filter({ hasText: "Medio " }).waitFor();
   await page.getByTestId("gold-buy").and(page.locator(":enabled")).waitFor();
   check(failures.length === 0, `trading returns with the price, and nothing else failed: ${JSON.stringify(failures)}`);
 
