@@ -140,6 +140,33 @@ resource "aws_db_parameter_group" "postgres16" {
     apply_method = "immediate"
   }
 
+  # --- pgaudit (risk 4): who changed roles and schema, as AUDIT: lines in the log -------
+  # Static: a running instance loads the library only after a reboot (DEPLOYMENT.md §4.2).
+  # pg_stat_statements is RDS's default library and stays for Performance Insights.
+  parameter {
+    name         = "shared_preload_libraries"
+    value        = "pg_stat_statements,pgaudit"
+    apply_method = "pending-reboot"
+  }
+
+  parameter {
+    name         = "pgaudit.log"
+    value        = var.db_pgaudit_log
+    apply_method = "immediate"
+  }
+
+  parameter {
+    name         = "pgaudit.log_parameter" # never log bind values (customer data)
+    value        = "0"
+    apply_method = "immediate"
+  }
+
+  parameter {
+    name         = "pgaudit.log_catalog" # skip statements that only touch the catalog (client tools)
+    value        = "0"
+    apply_method = "immediate"
+  }
+
   # --- Backstop for sessions that leave a transaction open (the backend sets 60s) ------
   parameter {
     name         = "idle_in_transaction_session_timeout" # ms
