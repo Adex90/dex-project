@@ -27,12 +27,18 @@ test("each regulated message is marked for legal review in the source", () => {
       if (key && lines[i - 1]?.includes("[LEGAL_REVIEW] art. 105 LIC (Risk 70)")) marked.add(key);
     });
   }
-  const expected = messages.filter(([, m]) => REGULATED.test(m.en)).map(([key]) => key);
+  // The agreements are legal wording as a whole.
+  const legal = (key: string, m: Message) => REGULATED.test(m.en) || key.startsWith("agreements.");
+  const expected = messages.filter(([key, m]) => legal(key, m)).map(([key]) => key);
   assert.deepEqual([...marked].sort(), expected.sort());
 });
 
 test("the Spanish keeps the placeholders of the English", () => {
   for (const [key, message] of messages) if (message.es !== undefined) assert.equal(holes(message.es), holes(message.en), key);
+});
+
+test("the agreements stay word for word in English", () => {
+  for (const [key, message] of messages) if (key.startsWith("agreements.")) assert.equal(message.es, undefined, key);
 });
 
 test("es-MX is the default, English the fallback", () => {

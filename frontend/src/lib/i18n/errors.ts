@@ -79,7 +79,7 @@ export const ERRORS = {
   "error.MERCADO_NO_DISPONIBLE": { en: "The market opens once live prices are connected. No order was placed.", es: "El mercado abre cuando se conecten los precios en vivo. No se colocó ninguna orden." },
   "error.MERCADO_CERRADO": { en: "This asset is not trading right now. No order was placed.", es: "Este activo no se está negociando. No se colocó ninguna orden." },
   "error.MONTO_INSUFICIENTE": { en: "That amount is too small to buy the smallest unit of this asset.", es: "Ese monto es muy pequeño para comprar la unidad mínima de este activo." },
-  "error.POSICION_INSUFICIENTE": { en: "That is more than the units you can sell are worth. Units held by open orders cannot be sold.", es: "Es más de lo que valen las unidades que puedes vender. Las unidades retenidas por órdenes abiertas no se pueden vender." },
+  "error.POSICION_INSUFICIENTE": { en: "That is more than the units you can sell are worth. Units held by open orders cannot be sold.", es: "Es más de lo que valen las unidades que puedes vender. Las unidades apartadas por órdenes abiertas no se pueden vender." },
   "error.PRECIO_STOP_INVALIDO": { en: "The price has already reached that stop. A buy stop goes above the current price, a sell stop below it.", es: "El precio ya llegó a ese stop. Un stop de compra va por encima del precio actual y uno de venta por debajo." },
   "error.LIMITE_ORDENES_PENDIENTES": { en: "You have the maximum of 50 open orders. Cancel one to place another.", es: "Tienes el máximo de 50 órdenes abiertas. Cancela una para colocar otra." },
   "error.ORDEN_NO_PENDIENTE": { en: "This order is no longer open: it has already filled or was rejected.", es: "Esta orden ya no está abierta: ya se ejecutó o se rechazó." },
