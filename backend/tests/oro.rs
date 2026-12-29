@@ -1226,9 +1226,15 @@ async fn una_hoja_del_oro_o_un_lingote_alterados_despues_se_detectan(pool: PgPoo
     // Como dueño del esquema, sin el trigger que lo impide.
     async fn alterar(pool: &PgPool, tabla: &str, trigger: &str, sql: &str, corte: Uuid) {
         let mut tx = pool.begin().await.unwrap();
-        sqlx::query(&format!("ALTER TABLE ifpe.{tabla} DISABLE TRIGGER {trigger}")).execute(&mut *tx).await.unwrap();
-        sqlx::query(sql).bind(corte).execute(&mut *tx).await.unwrap();
-        sqlx::query(&format!("ALTER TABLE ifpe.{tabla} ENABLE TRIGGER {trigger}")).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE ifpe.{tabla} DISABLE TRIGGER {trigger}")))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql)).bind(corte).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE ifpe.{tabla} ENABLE TRIGGER {trigger}")))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
     }
     let prueba = || async { reserva::prueba_de_cliente(&pool, &Default::default(), ana.cliente.id, 0).await };

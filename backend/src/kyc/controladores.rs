@@ -301,7 +301,11 @@ impl From<Fila> for BeneficiarioControlador {
 }
 
 async fn uno(tx: &mut Tx, id: Uuid) -> AppResult<BeneficiarioControlador> {
-    Ok(sqlx::query_as::<_, Fila>(&format!("{CONSULTA} WHERE b.id = $1")).bind(id).fetch_one(&mut **tx).await?.into())
+    Ok(sqlx::query_as::<_, Fila>(sqlx::AssertSqlSafe(format!("{CONSULTA} WHERE b.id = $1")))
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?
+        .into())
 }
 
 /// Los beneficiarios de la empresa, vigentes y dados de baja.
@@ -311,11 +315,12 @@ pub(crate) async fn de_empresa(tx: &mut Tx, empresa_id: Uuid) -> AppResult<Vista
             .bind(empresa_id)
             .fetch_optional(&mut **tx)
             .await?;
-    let filas: Vec<Fila> =
-        sqlx::query_as(&format!("{CONSULTA} WHERE b.empresa_id = $1 ORDER BY b.registrado_en, b.id"))
-            .bind(empresa_id)
-            .fetch_all(&mut **tx)
-            .await?;
+    let filas: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONSULTA} WHERE b.empresa_id = $1 ORDER BY b.registrado_en, b.id"
+    )))
+    .bind(empresa_id)
+    .fetch_all(&mut **tx)
+    .await?;
     let (mut bajas, vigentes): (Vec<BeneficiarioControlador>, Vec<BeneficiarioControlador>) =
         filas.into_iter().map(BeneficiarioControlador::from).partition(|b| b.baja.is_some());
     bajas.sort_by(|a, b| b.baja.as_ref().map(|x| x.registrado_en).cmp(&a.baja.as_ref().map(|x| x.registrado_en)));

@@ -285,8 +285,8 @@ impl VistaPlan {
 /// Los planes que cumplen `condicion` (sobre `p`, con el parámetro `$2`) y su
 /// compra más reciente. Las fechas las calcula la base de datos con el mismo
 /// calendario que las fija.
-async fn vistas(tx: &mut Tx, condicion: &str, valor: Uuid) -> AppResult<Vec<VistaPlan>> {
-    let filas: Vec<FilaPlan> = sqlx::query_as(&format!(
+async fn vistas(tx: &mut Tx, condicion: &'static str, valor: Uuid) -> AppResult<Vec<VistaPlan>> {
+    let filas: Vec<FilaPlan> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.*, \
                 CASE WHEN p.estado = 'ACTIVO' THEN \
                      ARRAY[p.proxima_ejecucion_en] || ARRAY( \
@@ -304,7 +304,7 @@ async fn vistas(tx: &mut Tx, condicion: &str, valor: Uuid) -> AppResult<Vec<Vist
                  WHERE e.plan_id = p.id AND e.evento IN ('EJECUTADO', 'OMITIDO')) s \
           WHERE {condicion} \
           ORDER BY p.creado_en DESC, p.id DESC"
-    ))
+    )))
     .bind(PROXIMAS)
     .bind(valor)
     .fetch_all(&mut **tx)

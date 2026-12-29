@@ -366,7 +366,7 @@ impl VistaExpediente {
 }
 
 pub(crate) async fn cargar(tx: &mut Tx, cliente_id: Uuid) -> AppResult<Expediente> {
-    sqlx::query_as(&format!("SELECT {COLUMNAS} FROM kyc.kyc_perfiles WHERE cliente_id = $1"))
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {COLUMNAS} FROM kyc.kyc_perfiles WHERE cliente_id = $1")))
         .bind(cliente_id)
         .fetch_optional(&mut **tx)
         .await?
@@ -556,11 +556,11 @@ pub async fn guardar_datos(
     let mut tx = db::begin(pool, Rol::Kyc).await?;
     exigir_persona_fisica(&mut tx, cliente_id).await?;
     let domicilio = serde_json::to_value(&v.domicilio).map_err(|e| AppError::Interno(e.into()))?;
-    let expediente: Option<Expediente> = sqlx::query_as(&format!(
+    let expediente: Option<Expediente> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE kyc.kyc_perfiles SET nombres = $2, apellido_paterno = $3, apellido_materno = $4, curp = $5, rfc = $6, \
                 fecha_nacimiento = $7, sexo = $8, entidad_nacimiento = $9, domicilio = $10 \
          WHERE cliente_id = $1 RETURNING {COLUMNAS}"
-    ))
+    )))
     .bind(cliente_id)
     .bind(&v.nombres)
     .bind(&v.apellido_paterno)
@@ -843,12 +843,13 @@ pub async fn enviar(
     }
     // Bloquea el expediente: la credencial se valida contra la CURP que se
     // envía, no contra una que /kyc/perfil cambie en paralelo.
-    let actual: Expediente =
-        sqlx::query_as(&format!("SELECT {COLUMNAS} FROM kyc.kyc_perfiles WHERE cliente_id = $1 FOR UPDATE"))
-            .bind(cliente_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| no_editable(EstadoKyc::EnRevision))?;
+    let actual: Expediente = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNAS} FROM kyc.kyc_perfiles WHERE cliente_id = $1 FOR UPDATE"
+    )))
+    .bind(cliente_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| no_editable(EstadoKyc::EnRevision))?;
     let curp = actual
         .curp
         .as_deref()
@@ -907,9 +908,9 @@ pub async fn enviar(
     if n == 0 {
         return Err(no_editable(EstadoKyc::EnRevision));
     }
-    let expediente: Expediente = sqlx::query_as(&format!(
+    let expediente: Expediente = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE kyc.kyc_perfiles SET estado_kyc = 'EN_REVISION' WHERE cliente_id = $1 RETURNING {COLUMNAS}"
-    ))
+    )))
     .bind(cliente_id)
     .fetch_optional(&mut *tx)
     .await?

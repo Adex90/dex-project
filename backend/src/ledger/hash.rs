@@ -349,9 +349,9 @@ impl Reproduccion {
     }
 }
 
-async fn conteo_ledger(tx: &mut db::Tx, tabla: &str) -> AppResult<(i64, Option<i64>)> {
+async fn conteo_ledger(tx: &mut db::Tx, tabla: &'static str) -> AppResult<(i64, Option<i64>)> {
     let sql = format!("SELECT count(*), min(secuencia) FROM {tabla}");
-    Ok(sqlx::query_as(&sql).fetch_one(&mut **tx).await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql)).fetch_one(&mut **tx).await?)
 }
 
 fn verificar_conteo(r: &mut ResultadoVerificacion, conteo: (i64, Option<i64>), cabeza: &LedgerCabeza) {

@@ -239,16 +239,22 @@ async fn orden_de_hojas_cambia_entre_cortes(pool: PgPool) {
 /// alguien con acceso directo a la base de datos).
 async fn como_dueno(pool: &PgPool, tabla: &str, trigger: &str, sentencias: &[(&str, Vec<uuid::Uuid>)]) {
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query(&format!("ALTER TABLE {tabla} DISABLE TRIGGER {trigger}")).execute(&mut *tx).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE {tabla} DISABLE TRIGGER {trigger}")))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     for (sql, ids) in sentencias {
-        let mut q = sqlx::query(sql);
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(*sql));
         for id in ids {
             q = q.bind(*id);
         }
         q.execute(&mut *tx).await.unwrap();
     }
     sqlx::query("SET CONSTRAINTS ALL IMMEDIATE").execute(&mut *tx).await.unwrap();
-    sqlx::query(&format!("ALTER TABLE {tabla} ENABLE TRIGGER {trigger}")).execute(&mut *tx).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE {tabla} ENABLE TRIGGER {trigger}")))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 

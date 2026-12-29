@@ -221,7 +221,7 @@ async fn liberar_turno(pool: &PgPool, turno: Uuid, c: &Ciclo) -> AppResult<()> {
 
 /// Una función entera con el instante opcional como único parámetro, en su
 /// propia transacción.
-async fn escalar_i32(pool: &PgPool, sql: &str, ahora: Option<DateTime<Utc>>) -> AppResult<i32> {
+async fn escalar_i32(pool: &PgPool, sql: &'static str, ahora: Option<DateTime<Utc>>) -> AppResult<i32> {
     let mut tx = db::begin(pool, Rol::Aml).await?;
     let n: i32 = sqlx::query_scalar(sql).bind(ahora).fetch_one(&mut *tx).await?;
     tx.commit().await?;

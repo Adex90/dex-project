@@ -536,11 +536,12 @@ fn vista(f: Fila, u: &Usuario, vinculadas: &[CuentaVinculada]) -> VistaPago {
 
 async fn por_clave(pool: &PgPool, empresa_id: Uuid, clave: &str) -> AppResult<Option<Fila>> {
     let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
-    let fila = sqlx::query_as(&format!("{FILAS} WHERE s.empresa_id = $1 AND s.clave_idempotencia = $2"))
-        .bind(empresa_id)
-        .bind(clave)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let fila =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{FILAS} WHERE s.empresa_id = $1 AND s.clave_idempotencia = $2")))
+            .bind(empresa_id)
+            .bind(clave)
+            .fetch_optional(&mut *tx)
+            .await?;
     tx.commit().await?;
     Ok(fila)
 }
@@ -558,11 +559,12 @@ async fn cuentas_vinculadas(pool: &PgPool, empresa_id: Uuid) -> AppResult<Vec<Cu
 /// `GET /empresa/aprobaciones/{id}`; una de otra empresa no existe.
 pub async fn ver(pool: &PgPool, u: &Usuario, id: Uuid) -> AppResult<VistaPago> {
     let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
-    let fila: Option<Fila> = sqlx::query_as(&format!("{FILAS} WHERE s.empresa_id = $1 AND s.id = $2"))
-        .bind(u.cliente_id)
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let fila: Option<Fila> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{FILAS} WHERE s.empresa_id = $1 AND s.id = $2")))
+            .bind(u.cliente_id)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
     tx.commit().await?;
     let fila = fila.ok_or_else(|| AppError::no_encontrado("la solicitud de pago no existe"))?;
     Ok(vista(fila, u, &cuentas_vinculadas(pool, u.cliente_id).await?))
@@ -572,11 +574,11 @@ pub async fn ver(pool: &PgPool, u: &Usuario, id: Uuid) -> AppResult<VistaPago> {
 /// arriba) y después la historia, lo más reciente primero.
 pub async fn lista(pool: &PgPool, u: &Usuario, limite: i64) -> AppResult<Vec<VistaPago>> {
     let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
-    let filas: Vec<Fila> = sqlx::query_as(&format!(
+    let filas: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM ({FILAS} WHERE s.empresa_id = $1) x \
           ORDER BY x.estado = 'PENDIENTE' DESC, CASE WHEN x.estado = 'PENDIENTE' THEN x.expira_en END, \
                    x.creada_en DESC LIMIT $2"
-    ))
+    )))
     .bind(u.cliente_id)
     .bind(limite.clamp(1, 200))
     .fetch_all(&mut *tx)

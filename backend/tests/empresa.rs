@@ -250,7 +250,7 @@ fn expediente(rfc: &str, constitucion: &str, representante: &str) -> Value {
 }
 
 async fn columna(pool: &PgPool, sql: &str, id: Uuid) -> Option<String> {
-    sqlx::query_scalar(sql).bind(id).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(id).fetch_one(pool).await.unwrap()
 }
 
 /// El nombre de una persona como lo dejó su KYC.
@@ -1738,7 +1738,7 @@ async fn lo_pedido_no_cambia_antes_de_pagarse(pool: PgPool) {
         assert!(como(&pool, rol, &cambio).await.unwrap_err().contains("permission denied"));
     }
     for sql in [cambio.clone(), format!("DELETE FROM kyc.solicitudes_pago_empresa WHERE id = '{id}'")] {
-        let e = sqlx::raw_sql(&sql).execute(&pool).await.unwrap_err().to_string();
+        let e = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str())).execute(&pool).await.unwrap_err().to_string();
         assert!(e.contains("SC_PAGO_EMPRESA_INMUTABLE"), "{e}");
     }
     let mut otra = a.clone();
@@ -1746,10 +1746,10 @@ async fn lo_pedido_no_cambia_antes_de_pagarse(pool: PgPool) {
     let (s, v) = t.aprobar(&t.elena.token, &otra).await;
     assert_eq!((s, codigo_de(&v)), (StatusCode::CONFLICT, "PAGO_EMPRESA_DISTINTO"), "{v}");
     // Aunque el dueño del esquema la alterara saltándose el trigger, su huella ya no cuadra: no se paga.
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "BEGIN; ALTER TABLE kyc.solicitudes_pago_empresa DISABLE TRIGGER trg_pago_empresa_proteger; {cambio}; \
          SET CONSTRAINTS ALL IMMEDIATE; ALTER TABLE kyc.solicitudes_pago_empresa ENABLE TRIGGER trg_pago_empresa_proteger; COMMIT;"
-    ))
+    )))
     .execute(&pool)
     .await
     .unwrap();
@@ -1815,13 +1815,13 @@ async fn aprobar_a_la_vez_paga_una_sola_vez(pool: PgPool) {
 
 /// Pasan 24 horas para la solicitud (el dueño del esquema mueve sus fechas).
 async fn adelantar_un_dia(pool: &PgPool, a: &Value) {
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "BEGIN; ALTER TABLE kyc.solicitudes_pago_empresa DISABLE TRIGGER trg_pago_empresa_proteger; \
          UPDATE kyc.solicitudes_pago_empresa SET creada_en = creada_en - interval '24 hours', \
                 expira_en = expira_en - interval '24 hours' WHERE id = '{}'; \
          SET CONSTRAINTS ALL IMMEDIATE; ALTER TABLE kyc.solicitudes_pago_empresa ENABLE TRIGGER trg_pago_empresa_proteger; COMMIT;",
         a["id"].as_str().unwrap()
-    ))
+    )))
     .execute(pool)
     .await
     .unwrap();
@@ -1881,10 +1881,12 @@ async fn al_aprobar_se_revisa_todo_otra_vez(pool: PgPool) {
     let precio = |expresion: &'static str| {
         let pool = pool.clone();
         async move {
-            sqlx::query(&format!("UPDATE ifpe.precios_oro SET {expresion}, precio_en = now() WHERE metal = 'XAU'"))
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE ifpe.precios_oro SET {expresion}, precio_en = now() WHERE metal = 'XAU'"
+            )))
+            .execute(&pool)
+            .await
+            .unwrap();
         }
     };
 

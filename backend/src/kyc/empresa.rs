@@ -318,9 +318,9 @@ pub async fn guardar(pool: &PgPool, empresa_id: Uuid, d: &DatosEmpresa, hoy: Nai
     datos.representante_cliente_id =
         persona_fisica(&mut tx, &email).await?.ok_or_else(|| persona_invalida("el representante legal"))?;
 
-    let actual: Option<(EstadoEmpresa, Datos)> = sqlx::query_as::<_, FilaEstado>(&format!(
+    let actual: Option<(EstadoEmpresa, Datos)> = sqlx::query_as::<_, FilaEstado>(sqlx::AssertSqlSafe(format!(
         "SELECT estado, {COLUMNAS_DATOS} FROM kyc.empresas_perfil WHERE cliente_id = $1 FOR UPDATE"
-    ))
+    )))
     .bind(empresa_id)
     .fetch_optional(&mut *tx)
     .await?
@@ -347,10 +347,10 @@ pub async fn guardar(pool: &PgPool, empresa_id: Uuid, d: &DatosEmpresa, hoy: Nai
     let creado = actual.is_none();
     match actual {
         None => {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO kyc.empresas_perfil (cliente_id, {COLUMNAS_DATOS}) \
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"
-            ))
+            )))
             .bind(empresa_id)
             .bind(&datos.rfc)
             .bind(&datos.razon_social)
@@ -768,14 +768,19 @@ impl FilaPapel {
 }
 
 async fn papeles_de_empresa(tx: &mut Tx, empresa_id: Uuid) -> AppResult<Vec<FilaPapel>> {
-    Ok(sqlx::query_as(&format!("{CONSULTA_PAPELES} WHERE u.empresa_id = $1 ORDER BY u.otorgado_en, u.id"))
-        .bind(empresa_id)
-        .fetch_all(&mut **tx)
-        .await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONSULTA_PAPELES} WHERE u.empresa_id = $1 ORDER BY u.otorgado_en, u.id"
+    )))
+    .bind(empresa_id)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 async fn papel(tx: &mut Tx, id: Uuid) -> AppResult<FilaPapel> {
-    Ok(sqlx::query_as(&format!("{CONSULTA_PAPELES} WHERE u.id = $1")).bind(id).fetch_one(&mut **tx).await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("{CONSULTA_PAPELES} WHERE u.id = $1")))
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?)
 }
 
 /// Los papeles de la sesión: los de su empresa (sesión de una persona moral)
@@ -800,9 +805,9 @@ pub async fn usuarios(pool: &PgPool, cliente_id: Uuid) -> AppResult<VistaUsuario
             VistaUsuarios { empresa, usuarios, papeles: Vec::new() }
         }
         TipoPersona::Fisica => {
-            let papeles: Vec<FilaPapel> = sqlx::query_as(&format!(
+            let papeles: Vec<FilaPapel> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "{CONSULTA_PAPELES} WHERE u.usuario_id = $1 ORDER BY u.otorgado_en DESC, u.id"
-            ))
+            )))
             .bind(cliente_id)
             .fetch_all(&mut *tx)
             .await?;

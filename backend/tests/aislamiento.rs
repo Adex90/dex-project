@@ -16,7 +16,7 @@ use synthetic_capital::db::{self, Rol};
 
 async fn ejecutar_como(pool: &PgPool, rol: Rol, sql: &str) -> Result<(), String> {
     let mut tx = db::begin(pool, rol).await.unwrap();
-    let r = sqlx::query(sql).execute(&mut *tx).await;
+    let r = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await;
     tx.rollback().await.unwrap();
     r.map(|_| ()).map_err(|e| e.to_string())
 }
@@ -163,10 +163,14 @@ async fn usuario_sin_privilegios_opera_pero_no_altera(pool: PgPool) {
     let ana = cliente(&pool, &cfg, "Ana").await;
 
     let login = format!("sc_app_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
-    pool.execute(format!("CREATE ROLE {login} LOGIN PASSWORD 'clave-de-prueba' NOINHERIT").as_str()).await.unwrap();
-    pool.execute(format!("GRANT sc_ifpe, sc_sofom, sc_puente, sc_auditor, sc_kyc, sc_spei TO {login}").as_str())
+    pool.execute(sqlx::AssertSqlSafe(format!("CREATE ROLE {login} LOGIN PASSWORD 'clave-de-prueba' NOINHERIT")))
         .await
         .unwrap();
+    pool.execute(sqlx::AssertSqlSafe(format!(
+        "GRANT sc_ifpe, sc_sofom, sc_puente, sc_auditor, sc_kyc, sc_spei TO {login}"
+    )))
+    .await
+    .unwrap();
     let opciones = pool.connect_options().as_ref().clone().username(&login).password("clave-de-prueba");
     let app = PgPoolOptions::new().max_connections(2).connect_with(opciones).await.unwrap();
 
@@ -185,7 +189,7 @@ async fn usuario_sin_privilegios_opera_pero_no_altera(pool: PgPool) {
         assert!(e.contains("must be owner") || e.contains("permission denied"), "{sql}: {e}");
     }
     app.close().await;
-    pool.execute(format!("DROP ROLE {login}").as_str()).await.unwrap();
+    pool.execute(sqlx::AssertSqlSafe(format!("DROP ROLE {login}"))).await.unwrap();
 }
 
 // -----------------------------------------------------------------------------

@@ -126,8 +126,8 @@ async fn repetir_rota_la_contrasena(pool: PgPool) {
 async fn corrige_un_login_que_heredaba(pool: PgPool) {
     let login = LoginTemporal::nuevo(&pool);
     let usuario = login.usuario.as_str();
-    pool.execute(format!("CREATE ROLE \"{usuario}\" LOGIN INHERIT").as_str()).await.unwrap();
-    pool.execute(format!("GRANT sc_ifpe, sc_sofom TO \"{usuario}\"").as_str()).await.unwrap();
+    pool.execute(sqlx::AssertSqlSafe(format!("CREATE ROLE \"{usuario}\" LOGIN INHERIT"))).await.unwrap();
+    pool.execute(sqlx::AssertSqlSafe(format!("GRANT sc_ifpe, sc_sofom TO \"{usuario}\""))).await.unwrap();
     assert_eq!(relacion(&pool, usuario, "sc_ifpe").await, (true, true), "punto de partida: hereda");
 
     let pw = password();
@@ -143,7 +143,7 @@ async fn corrige_un_login_que_heredaba(pool: PgPool) {
 async fn no_aprovisiona_un_login_privilegiado(pool: PgPool) {
     let login = LoginTemporal::nuevo(&pool);
     let usuario = login.usuario.as_str();
-    pool.execute(format!("CREATE ROLE \"{usuario}\" LOGIN CREATEDB").as_str()).await.unwrap();
+    pool.execute(sqlx::AssertSqlSafe(format!("CREATE ROLE \"{usuario}\" LOGIN CREATEDB"))).await.unwrap();
     let pw = password();
     let e = format!("{:#}", asegurar(&pool, usuario, &pw).await.unwrap_err());
     assert!(e.contains("CREATEDB"), "{e}");
