@@ -572,9 +572,9 @@ const EN_COLA: &str = "\
 /// Las aclaraciones activas, la más antigua primero.
 pub async fn cola(pool: &PgPool) -> AppResult<Vec<AclaracionEnCola>> {
     let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
-    let filas = sqlx::query_as(&format!(
+    let filas = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{EN_COLA} WHERE a.estado IN ('ABIERTA', 'EN_REVISION') ORDER BY a.creada_en, a.id LIMIT 500"
-    ))
+    )))
     .bind(PLAZO_RESPUESTA_DIAS)
     .fetch_all(&mut *tx)
     .await?;
@@ -610,7 +610,7 @@ pub async fn plazos(pool: &PgPool) -> AppResult<Plazos> {
 /// Una aclaración, abierta o cerrada, con su SPEI y su bitácora del personal.
 pub async fn caso(pool: &PgPool, pasarela_simulada: bool, id: Uuid) -> AppResult<CasoAclaracion> {
     let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
-    let aclaracion: AclaracionEnCola = sqlx::query_as(&format!("{EN_COLA} WHERE a.id = $2"))
+    let aclaracion: AclaracionEnCola = sqlx::query_as(sqlx::AssertSqlSafe(format!("{EN_COLA} WHERE a.id = $2")))
         .bind(PLAZO_RESPUESTA_DIAS)
         .bind(id)
         .fetch_optional(&mut *tx)

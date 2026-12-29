@@ -255,10 +255,10 @@ pub async fn procesar(
     let firma = cabecera.unwrap_or_default().chars().take(512).collect::<String>();
 
     let mut tx = db::begin(pool, Rol::KycVerificador).await?;
-    let e: expediente::Expediente = sqlx::query_as(&format!(
+    let e: expediente::Expediente = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM kyc.kyc_perfiles WHERE cliente_id = $1 FOR UPDATE",
         expediente::COLUMNAS
-    ))
+    )))
     .bind(r.cliente_id)
     .fetch_optional(&mut *tx)
     .await?

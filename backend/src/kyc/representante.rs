@@ -90,10 +90,12 @@ const DOCUMENTOS: &str = "SELECT d.id, d.tipo, d.nombre_archivo, d.mime, d.taman
 
 /// Los documentos de la empresa, el más reciente primero.
 pub(crate) async fn documentos_tx(tx: &mut Tx, empresa_id: Uuid) -> AppResult<Vec<Documento>> {
-    Ok(sqlx::query_as(&format!("{DOCUMENTOS} WHERE d.empresa_id = $1 ORDER BY d.registrado_en DESC, d.id"))
-        .bind(empresa_id)
-        .fetch_all(&mut **tx)
-        .await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{DOCUMENTOS} WHERE d.empresa_id = $1 ORDER BY d.registrado_en DESC, d.id"
+    )))
+    .bind(empresa_id)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 pub async fn documentos(pool: &PgPool, empresa_id: Uuid) -> AppResult<Vec<Documento>> {
@@ -160,7 +162,10 @@ pub async fn registrar_documento(pool: &PgPool, u: &Usuario, d: &DocumentoNuevo)
     .bind(u.sesion_id)
     .fetch_one(&mut *tx)
     .await?;
-    let documento = sqlx::query_as(&format!("{DOCUMENTOS} WHERE d.id = $1")).bind(id).fetch_one(&mut *tx).await?;
+    let documento = sqlx::query_as(sqlx::AssertSqlSafe(format!("{DOCUMENTOS} WHERE d.id = $1")))
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(documento)
 }
@@ -340,11 +345,13 @@ impl Fila {
     }
 }
 
-async fn filas(tx: &mut Tx, condicion: &str, id: Uuid) -> AppResult<Vec<Fila>> {
-    Ok(sqlx::query_as(&format!("{FILAS} WHERE {condicion} ORDER BY c.solicitada_en DESC, c.id LIMIT 200"))
-        .bind(id)
-        .fetch_all(&mut **tx)
-        .await?)
+async fn filas(tx: &mut Tx, condicion: &'static str, id: Uuid) -> AppResult<Vec<Fila>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{FILAS} WHERE {condicion} ORDER BY c.solicitada_en DESC, c.id LIMIT 200"
+    )))
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 async fn uno(pool: &PgPool, rol: Rol, id: Uuid, lector: Lector) -> AppResult<VistaCambio> {
@@ -374,10 +381,10 @@ pub async fn de_la_persona(pool: &PgPool, persona_id: Uuid) -> AppResult<Vec<Vis
 /// `GET /operaciones/kyc/representantes`: los que esperan a la mesa de KYC, el más antiguo primero.
 pub async fn pendientes(pool: &PgPool, operador_id: Uuid) -> AppResult<Vec<VistaCambio>> {
     let mut tx = db::begin_lectura(pool, Rol::KycVerificador).await?;
-    let lista: Vec<Fila> = sqlx::query_as(&format!(
+    let lista: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{FILAS} WHERE c.estado IN ('SOLICITADA', 'REVISADA') AND c.aceptada_en IS NOT NULL \
           AND c.expira_en > clock_timestamp() ORDER BY c.aceptada_en, c.id LIMIT 200"
-    ))
+    )))
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -461,7 +468,7 @@ pub async fn rechazar(pool: &PgPool, u: &Usuario, id: Uuid, motivo: &str) -> App
     decidir(pool, u, id, "SELECT kyc.rechazar_cambio_representante($1, $2, $3, $4)", &motivo).await
 }
 
-async fn decidir(pool: &PgPool, u: &Usuario, id: Uuid, sql: &str, ultimo: &str) -> AppResult<VistaCambio> {
+async fn decidir(pool: &PgPool, u: &Usuario, id: Uuid, sql: &'static str, ultimo: &str) -> AppResult<VistaCambio> {
     u.exigir_operador()?;
     let mut tx = db::begin(pool, Rol::KycVerificador).await?;
     sqlx::query(sql).bind(id).bind(u.cliente_id).bind(u.sesion_id).bind(ultimo).execute(&mut *tx).await?;

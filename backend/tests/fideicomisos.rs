@@ -102,7 +102,11 @@ fn constancia(fecha: &str, n: usize, mg: &str, hash: Option<&str>) -> Value {
 /// La sentencia, como la corre el DBA: su propia conexión de dueño del esquema.
 async fn correr(pool: &PgPool, revision: &Value) -> Result<(), String> {
     let mut con: PgConnection = PgConnection::connect_with(&pool.connect_options()).await.unwrap();
-    let r = con.execute(revision["sentencia"].as_str().unwrap()).await.map(|_| ()).map_err(|e| e.to_string());
+    let r = con
+        .execute(sqlx::AssertSqlSafe(revision["sentencia"].as_str().unwrap()))
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string());
     con.close().await.unwrap();
     r
 }
@@ -644,7 +648,7 @@ async fn la_base_de_datos_exige_los_cuatro_ojos(pool: PgPool) {
         ("UPDATE nucleo.pasos_cuatro_ojos SET persona_id = NULL".into(), "SC_LEDGER_INMUTABLE"),
         ("DELETE FROM nucleo.pasos_cuatro_ojos".into(), "SC_LEDGER_INMUTABLE"),
     ] {
-        let e = sqlx::query(&sql).execute(&pool).await.expect_err(&sql).to_string();
+        let e = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).execute(&pool).await.expect_err(&sql).to_string();
         assert!(e.contains(dice), "{sql}: {e}");
     }
     // Vencida, ya no se aprueba.

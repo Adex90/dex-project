@@ -9,6 +9,10 @@
 //! que reutilice la conexión del pool.
 //!
 //! Este es el único módulo que abre transacciones (lo comprueba una prueba).
+//!
+//! `sqlx::AssertSqlSafe` marca el SQL que se arma al vuelo: solo con constantes
+//! del código (listas de columnas, consultas base, nombres de tabla). Un valor
+//! que viene de fuera va siempre en un `bind`.
 
 use std::{future::Future, time::Duration};
 
@@ -322,13 +326,13 @@ pub async fn begin_administrativa(pool: &PgPool) -> Result<Tx, sqlx::Error> {
 /// `BEGIN`, a salvo de cancelaciones.
 ///
 /// Un handler se abandona en el `.await` en que esté cuando el cliente se
-/// desconecta o vence el tiempo de la petición. Si es el del `BEGIN`, sqlx 0.8
-/// no lo revierte, porque no da la transacción por abierta hasta recibir la
-/// respuesta, y la conexión vuelve al pool con ella abierta. La siguiente
-/// petición la hereda, con el `now()` de la abandonada, y PostgreSQL avisa
-/// «there is already a transaction in progress». Por eso el `BEGIN` va en su
+/// desconecta o vence el tiempo de la petición. Si es el del `BEGIN`, la
+/// conexión no debe volver al pool con la transacción abierta: la siguiente
+/// petición la heredaría, con el `now()` de la abandonada, y PostgreSQL
+/// avisaría «there is already a transaction in progress». sqlx 0.8 lo permitía
+/// y sqlx 0.9.1 lo corrige (transact-rs/sqlx#4394); aun así el `BEGIN` va en su
 /// propia tarea, que termina aunque ya nadie la espere: la `Tx` se suelta ahí
-/// mismo y se revierte. (sqlx 0.9.1 ya lo corrige, pero pide Rust 1.94.)
+/// mismo y se revierte, sin depender de la versión.
 async fn abrir(pool: &PgPool) -> Result<Tx, sqlx::Error> {
     // Esperar una conexión sí se puede cancelar: una petición abandonada deja su turno.
     let conexion = pool.acquire().await?;

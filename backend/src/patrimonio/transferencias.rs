@@ -469,11 +469,11 @@ pub async fn listar(
     }
     let desde = cursor.map(leer_cursor).transpose()?;
     let mut tx = db::begin_lectura_cliente(pool, cliente_id).await?;
-    let mut filas: Vec<Fila> = sqlx::query_as(&format!(
+    let mut filas: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM ({SPEI_DEL_CLIENTE}) s \
           WHERE $2::timestamptz IS NULL OR (s.iniciada_en, s.id) < ($2, $3) \
           ORDER BY s.iniciada_en DESC, s.id DESC LIMIT $4"
-    ))
+    )))
     .bind(cliente_id)
     .bind(desde.map(|(en, _)| en))
     .bind(desde.map(|(_, id)| id))
@@ -510,10 +510,10 @@ pub(crate) async fn buscar(
     pasarela_simulada: bool,
     id: Uuid,
 ) -> AppResult<Transferencia> {
-    let fila: Option<Fila> = sqlx::query_as(&format!(
+    let fila: Option<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM ({SPEI_DEL_CLIENTE}) s WHERE s.id = $2 OR s.tx_id = $2 OR s.tx_reverso_id = $2 \
           ORDER BY (s.id = $2) DESC LIMIT 1"
-    ))
+    )))
     .bind(cliente_id)
     .bind(id)
     .fetch_optional(&mut **tx)

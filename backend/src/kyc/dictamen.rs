@@ -186,7 +186,7 @@ pub struct PendienteRevision {
 pub async fn pendientes(pool: &PgPool, limite: i64) -> AppResult<Vec<PendienteRevision>> {
     let columnas = expediente::COLUMNAS.split(", ").map(|c| format!("p.{}", c.trim())).collect::<Vec<_>>().join(", ");
     let mut tx = db::begin_lectura(pool, Rol::KycVerificador).await?;
-    let filas = sqlx::query_as(&format!(
+    let filas = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {columnas}, c.email, a.resultado, a.score_similitud, a.prueba_vida_exitosa, a.documento_valido, \
                 a.coincide_identidad, a.detalles_fallo, a.\"timestamp\" AS evaluado_en \
          FROM kyc.kyc_perfiles p \
@@ -195,7 +195,7 @@ pub async fn pendientes(pool: &PgPool, limite: i64) -> AppResult<Vec<PendienteRe
          WHERE p.estado_kyc = 'EN_REVISION' \
          ORDER BY p.enviado_en \
          LIMIT $1"
-    ))
+    )))
     .bind(limite.clamp(1, 500))
     .fetch_all(&mut *tx)
     .await?;

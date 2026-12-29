@@ -190,9 +190,9 @@ fn vista(f: Fila, u: &Usuario) -> AppResult<VistaRegistro> {
 /// `GET /operaciones/oro/solicitudes`: las pendientes primero, y la historia después.
 pub async fn lista(pool: &PgPool, u: &Usuario, limite: i64) -> AppResult<Vec<VistaRegistro>> {
     let mut tx = db::begin_lectura(pool, Rol::Auditor).await?;
-    let filas: Vec<Fila> = sqlx::query_as(&format!(
+    let filas: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM ({FILAS}) x ORDER BY x.estado = 'PENDIENTE' DESC, x.creada_en DESC LIMIT $1"
-    ))
+    )))
     .bind(limite.clamp(1, 200))
     .fetch_all(&mut *tx)
     .await?;
@@ -200,10 +200,12 @@ pub async fn lista(pool: &PgPool, u: &Usuario, limite: i64) -> AppResult<Vec<Vis
     filas.into_iter().map(|f| vista(f, u)).collect()
 }
 
-async fn una(pool: &PgPool, columna: &str, valor: &str) -> AppResult<Option<Fila>> {
+async fn una(pool: &PgPool, columna: &'static str, valor: &str) -> AppResult<Option<Fila>> {
     let mut tx = db::begin_lectura(pool, Rol::Auditor).await?;
-    let fila =
-        sqlx::query_as(&format!("{FILAS} WHERE s.{columna}::text = $1")).bind(valor).fetch_optional(&mut *tx).await?;
+    let fila = sqlx::query_as(sqlx::AssertSqlSafe(format!("{FILAS} WHERE s.{columna}::text = $1")))
+        .bind(valor)
+        .fetch_optional(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(fila)
 }

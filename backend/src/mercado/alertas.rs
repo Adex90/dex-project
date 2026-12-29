@@ -354,9 +354,9 @@ const DISPARABLE: &str = "a.estado = 'ACTIVA' AND act.ticker = a.ticker \
 /// que se ofrecen), cliente por cliente.
 pub async fn evaluar(pool: &PgPool, config: &Config) -> AppResult<ResumenAlertas> {
     let mut tx = db::begin_lectura(pool, Rol::Mercado).await?;
-    let clientes: Vec<Uuid> = sqlx::query_scalar(&format!(
+    let clientes: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT a.cliente_id FROM mercado.alertas_precio a, mercado.activos act WHERE {DISPARABLE} LIMIT $2"
-    ))
+    )))
     .bind(config.modo_demo)
     .bind(LOTE_CLIENTES)
     .fetch_all(&mut *tx)
@@ -384,10 +384,10 @@ async fn disparar_de(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppRes
     let mut tx = db::begin(pool, Rol::Mercado).await?;
     let cuenta_id = ledger::id_cuenta_ifpe_de_cliente(&mut tx, cliente_id).await?;
     ledger::bloquear_cuenta_ifpe(&mut tx, cuenta_id).await?;
-    let disparadas: Vec<(Uuid, String)> = sqlx::query_as(&format!(
+    let disparadas: Vec<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE mercado.alertas_precio a SET estado = 'DISPARADA' FROM mercado.activos act \
           WHERE a.cliente_id = $2 AND {DISPARABLE} RETURNING a.id, a.ticker"
-    ))
+    )))
     .bind(config.modo_demo)
     .bind(cliente_id)
     .fetch_all(&mut *tx)

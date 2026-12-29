@@ -417,7 +417,7 @@ async fn saldo_sin_movimiento_en_ledger_rechazado(pool: PgPool) {
         async move {
             let mut tx = db::begin(&pool, rol).await.unwrap();
             for s in &sentencias {
-                sqlx::query(s).execute(&mut *tx).await.unwrap();
+                sqlx::query(sqlx::AssertSqlSafe(s.as_str())).execute(&mut *tx).await.unwrap();
             }
             tx.commit().await.map_err(|e| e.to_string())
         }

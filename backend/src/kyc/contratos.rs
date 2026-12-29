@@ -191,12 +191,13 @@ pub async fn aceptar(
     if contrato.version != s.version.trim() || contrato.hash_contenido != hash {
         return Err(desactualizado());
     }
-    let previa: Option<Aceptacion> =
-        sqlx::query_as(&format!("{CONSULTA_ACEPTACION} WHERE a.cliente_id = $1 AND a.contrato_id = $2"))
-            .bind(cliente_id)
-            .bind(contrato.id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let previa: Option<Aceptacion> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONSULTA_ACEPTACION} WHERE a.cliente_id = $1 AND a.contrato_id = $2"
+    )))
+    .bind(cliente_id)
+    .bind(contrato.id)
+    .fetch_optional(&mut *tx)
+    .await?;
     if let Some(aceptacion) = previa {
         tx.commit().await?;
         return Ok(Aceptado { aceptacion, creada: false });
@@ -213,8 +214,10 @@ pub async fn aceptar(
     .bind(navegador(origen.user_agent.as_deref()))
     .fetch_one(&mut *tx)
     .await?;
-    let aceptacion =
-        sqlx::query_as(&format!("{CONSULTA_ACEPTACION} WHERE a.id = $1")).bind(id).fetch_one(&mut *tx).await?;
+    let aceptacion = sqlx::query_as(sqlx::AssertSqlSafe(format!("{CONSULTA_ACEPTACION} WHERE a.id = $1")))
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
     tracing::info!(cliente = %cliente_id, contrato = codigo.como_str(), version = %contrato.version, "contrato aceptado");
     Ok(Aceptado { aceptacion, creada: true })
@@ -479,11 +482,12 @@ impl FilaFirmada {
 /// Los contratos que aceptó el cliente, el más reciente primero.
 pub async fn firmados(pool: &PgPool, cliente_id: Uuid) -> AppResult<Vec<SignedAgreement>> {
     let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
-    let filas: Vec<FilaFirmada> =
-        sqlx::query_as(&format!("{CONSULTA_FIRMADOS} WHERE a.cliente_id = $1 ORDER BY a.aceptado_en DESC, a.id"))
-            .bind(cliente_id)
-            .fetch_all(&mut *tx)
-            .await?;
+    let filas: Vec<FilaFirmada> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{CONSULTA_FIRMADOS} WHERE a.cliente_id = $1 ORDER BY a.aceptado_en DESC, a.id"
+    )))
+    .bind(cliente_id)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(filas.iter().map(FilaFirmada::resumen).collect())
 }
@@ -491,12 +495,13 @@ pub async fn firmados(pool: &PgPool, cliente_id: Uuid) -> AppResult<Vec<SignedAg
 /// El acuerdo firmado `id` del cliente (uno ajeno no existe).
 pub async fn documento(pool: &PgPool, cliente_id: Uuid, id: Uuid) -> AppResult<SignedAgreementDocument> {
     let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
-    let fila: FilaFirmada = sqlx::query_as(&format!("{CONSULTA_FIRMADOS} WHERE a.id = $1 AND a.cliente_id = $2"))
-        .bind(id)
-        .bind(cliente_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| AppError::no_encontrado("contrato firmado no encontrado"))?;
+    let fila: FilaFirmada =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{CONSULTA_FIRMADOS} WHERE a.id = $1 AND a.cliente_id = $2")))
+            .bind(id)
+            .bind(cliente_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| AppError::no_encontrado("contrato firmado no encontrado"))?;
     tx.commit().await?;
     Ok(fila.documento())
 }

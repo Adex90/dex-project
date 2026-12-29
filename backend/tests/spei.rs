@@ -209,7 +209,7 @@ async fn reserva_total(pool: &PgPool) -> Decimal {
 }
 
 async fn contar(pool: &PgPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(pool).await.unwrap()
 }
 
 // -----------------------------------------------------------------------------
@@ -715,7 +715,7 @@ async fn despachadores_concurrentes(pool: PgPool) {
 
 async fn como(pool: &PgPool, rol: Rol, sql: &str) -> Result<(), String> {
     let mut tx = db::begin(pool, rol).await.unwrap();
-    let r = sqlx::query(sql).execute(&mut *tx).await;
+    let r = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await;
     let r = match r {
         Ok(_) => tx.commit().await.map_err(|e| e.to_string()),
         Err(e) => Err(e.to_string()),
