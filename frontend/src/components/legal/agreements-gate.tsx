@@ -78,7 +78,7 @@ export function AgreementsGate({ token, forCompany }: { token: string; forCompan
           Accept the current agreements first
         </h2>
         <p className="mt-2 text-sm text-ink-2">
-          Nothing was done. An agreement this operation depends on has a version that is still to be accepted. {who}
+          Nothing was done. The current versions of the agreements this operation depends on are still to be accepted. {who}
         </p>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Button type="button" size="sm" variant="secondary" onClick={() => dialog.current?.close()}>

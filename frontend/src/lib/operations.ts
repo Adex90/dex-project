@@ -169,7 +169,7 @@ const OPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   CAMBIO_REPRESENTANTE_DISTINTO: "What was on your screen is not what the company requested. It was reloaded: review it again.",
   CAMBIO_REPRESENTANTE_SIN_REVISAR: "Another operator has to review this change before it is approved.",
   REPRESENTANTE_SIN_ACEPTAR: "The person named has not accepted yet.",
-  REPRESENTANTE_SIN_KYC: "The person named does not have a verified identity right now.",
+  REPRESENTANTE_SIN_KYC: "The person named cannot take this role right now. Nothing changed.",
   NO_ENCONTRADO: "That record was not found. It may have been removed; reload the queue.",
 };
 

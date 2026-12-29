@@ -2239,6 +2239,17 @@ async fn cambiar_al_representante_pide_dos_operadores_y_deja_historia(pool: PgPo
         (1, 1)
     );
 
+    // La consola dice quién dio cada paso; la empresa no sabe qué operador fue.
+    let quienes = |v: &Value| -> Vec<Option<String>> {
+        v["pasos"].as_array().unwrap().iter().map(|p| p["persona"].as_str().map(str::to_owned)).collect()
+    };
+    let de = |email: &str| Some(email.to_owned());
+    assert_eq!(
+        quienes(&caso["cambios_representante"][0]),
+        [de("tesoreria@dorado.mx"), de(&nora.email), de("ana.mesa@synthetic.mx"), de("beto.mesa@synthetic.mx")]
+    );
+    assert_eq!(quienes(h), [None, de(&nora.email), None, None]);
+
     // Otro cambio, rechazado: el motivo lo lee la empresa y no delata nada; el expediente queda igual.
     let (s, v) = api.post(&empresa, REPRESENTANTE, cambio(&luis.email, &doc["id"])).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");

@@ -2712,6 +2712,35 @@ try {
         "the company's Treasury shows its beneficial owners and its delegated activity",
       );
 
+      // Migration 0039: a document is registered by its fingerprint, computed in the browser; the file never leaves it.
+      await companyPage.getByTestId("treasury-tab-records").click();
+      const records = companyPage.getByTestId("company-records");
+      await records.waitFor();
+      const powerText = `poder notarial ${runId}`;
+      await records.locator("#document-file").setInputFiles({ name: "poder.pdf", mimeType: "application/pdf", buffer: Buffer.from(powerText) });
+      closeCompanyStepUp();
+      expectFailure("/api/v1/kyc/empresa/documentos");
+      const registering = companyPage.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/kyc/empresa/documentos"));
+      await records.getByTestId("company-document-register").click();
+      const registered = (await registering).postData() ?? "";
+      const documentCheck = companyPage.getByTestId("step-up-modal");
+      await documentCheck.getByTestId("step-up-password").fill(password);
+      await documentCheck.getByTestId("step-up-submit").click();
+      await documentCheck.waitFor({ state: "detached" });
+      await records.getByTestId("company-document").waitFor();
+      const fingerprint = createHash("sha256").update(powerText).digest("hex");
+      check(
+        registered.includes(fingerprint) &&
+          !registered.includes(powerText) &&
+          (await records.getByTestId("company-document").innerText()).includes(fingerprint) &&
+          (await records.getByTestId("representative-current").innerText()) === email,
+        "a power of attorney is registered by its SHA-256, without uploading the file, beside the current representative",
+      );
+      await records.getByTestId("representative-form").waitFor();
+      await shot(companyPage, "treasury-records");
+      await companyPage.getByTestId("treasury-tab-treasury").click();
+      await companyPage.getByTestId("beneficial-owners").waitFor();
+
       // Migration 0038: the company's own sign-in sends no payments. It can buy gold (nothing leaves), but every
       // screen that would send money says who does it, and the server refuses it on its own.
       const companyCash = async () => (await asCompany("/api/v1/ifpe/cuenta")).saldo_disponible;

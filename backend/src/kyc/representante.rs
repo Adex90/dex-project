@@ -240,6 +240,10 @@ struct Fila {
     revisada_en: Option<DateTime<Utc>>,
     cerrada_en: Option<DateTime<Utc>>,
     motivo: Option<String>,
+    /// Quién lo pidió, lo revisó y lo cerró: solo para la consola.
+    pidio: Option<String>,
+    reviso: Option<String>,
+    cerro: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -268,7 +272,10 @@ const FILAS: &str = "\
               FROM kyc.documentos_empresa d JOIN kyc.clientes p ON p.id = d.registrado_por \
              WHERE d.id = c.documento_poder_id) AS documento, \
            c.huella::text AS huella, c.solicitada_en, c.expira_en, c.aceptada_en, c.revisada_por, c.revisada_en, \
-           c.cerrada_en, c.motivo \
+           c.cerrada_en, c.motivo, \
+           (SELECT p.email FROM kyc.clientes p WHERE p.id = c.solicitada_por) AS pidio, \
+           (SELECT p.email FROM kyc.clientes p WHERE p.id = c.revisada_por) AS reviso, \
+           (SELECT p.email FROM kyc.clientes p WHERE p.id = c.cerrada_por) AS cerro \
       FROM kyc.cambios_representante c JOIN kyc.empresas_perfil e ON e.cliente_id = c.empresa_id \
       JOIN kyc.clientes a ON a.id = c.representante_anterior_id JOIN kyc.clientes n ON n.id = c.representante_nuevo_id";
 
@@ -286,12 +293,13 @@ impl Fila {
             en.map(|ocurrido_en| Paso { paso: paso.to_owned(), persona, ocurrido_en })
         };
         // Antes de aceptar, la empresa no conoce el nombre de la persona: solo el correo que escribió.
+        let interna = |persona: Option<String>| persona.filter(|_| operador);
         let nombre = if operador || self.aceptada_en.is_some() { self.nuevo_nombre } else { String::new() };
         let pasos = [
-            paso("SOLICITADA", None, Some(self.solicitada_en)),
+            paso("SOLICITADA", interna(self.pidio), Some(self.solicitada_en)),
             paso("ACEPTADA", Some(self.nuevo_email.clone()), self.aceptada_en),
-            paso("REVISADA", None, self.revisada_en),
-            paso(&self.estado, None, self.cerrada_en),
+            paso("REVISADA", interna(self.reviso), self.revisada_en),
+            paso(&self.estado, interna(self.cerro), self.cerrada_en),
         ];
         VistaCambio {
             puede_revisar: operador && self.estado == "SOLICITADA" && self.aceptada_en.is_some(),

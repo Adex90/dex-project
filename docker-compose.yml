@@ -196,6 +196,8 @@ services:
       SPEI_DESPACHO_INTERVALO_MS: ${SPEI_DESPACHO_INTERVALO_MS:-1000}
       SPEI_HORA_CORTE: ${SPEI_HORA_CORTE:-17:30}
       SPEI_TRANSFERENCIAS_TERCEROS: ${SPEI_TRANSFERENCIAS_TERCEROS:-false}
+      # Agreements accepted before operating (DEPLOYMENT.md §10.14); off unless the env file says true.
+      CONTRATOS_EXIGIR_ACEPTACION: ${CONTRATOS_EXIGIR_ACEPTACION:-false}
       # The 1-cent check that links a client's bank account (migration 0034); empty: 503.
       SPEI_VERIFICACION_CLABE: ${SPEI_VERIFICACION_CLABE:-}
       SPEI_VERIFICACION_NOMBRE: ${SPEI_VERIFICACION_NOMBRE:-}

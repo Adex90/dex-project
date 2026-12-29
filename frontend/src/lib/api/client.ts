@@ -326,7 +326,6 @@ const MESSAGES: Record<string, string> = {
   CAMBIO_REPRESENTANTE_CERRADO: "That change was already decided. Reload to see how it ended.",
   REPRESENTANTE_INVALIDO:
     "That change cannot be requested: check that the person is someone else with their own individual account, and that the power of attorney is one of the company's registered documents.",
-  REPRESENTANTE_SIN_KYC: "Verify your identity first; then you can accept.",
   CONTRATO_PENDIENTE: "Nothing was done: first accept the current version of your agreements, on the Agreements page.",
   CONTRATO_DESACTUALIZADO: "This agreement's text changed since you opened it. Reload it and read it again.",
   CORTE_EN_CURSO: "A reserve snapshot is being generated right now. Please try again in a moment.",
