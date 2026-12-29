@@ -2110,6 +2110,9 @@ try {
   const lostCtx = await newContext("lost-client");
   const lostPage = await lostCtx.newPage();
   await uiLogin(lostPage, lost);
+  // The sign-in lands here: opening another page before it would abort it.
+  await lostPage.waitForURL("**/dashboard", { timeout: 15_000 });
+  await apiQuiet(lostPage, "lost-client");
   await lostPage.goto(`${BASE}/dashboard/security`);
   const recovery = lostPage.getByTestId("factor-recovery-notice");
   await recovery.waitFor({ timeout: 15_000 }).catch(() => undefined);
