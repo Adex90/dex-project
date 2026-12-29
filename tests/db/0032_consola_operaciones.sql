@@ -32,6 +32,7 @@
 SET client_min_messages = notice;
 
 BEGIN;
+\ir comun/fixtures_0040.sql
 
 CREATE FUNCTION pg_temp.debe_fallar(prueba TEXT, sentencias TEXT[], patron TEXT) RETURNS void
 LANGUAGE plpgsql AS $$

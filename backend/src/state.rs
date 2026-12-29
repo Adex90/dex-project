@@ -11,7 +11,6 @@ use crate::{
     config::Config,
     crypto::cifrado::Cifrador,
     kyc::biometria::{ProveedorBiometrico, ProveedorNoConfigurado, ProveedorSimulado},
-    patrimonio::actividad::CacheTotales,
     reserva::CacheCortes,
     spei::{
         pasarela::{Pasarela, PasarelaNoConfigurada, PasarelaSimulada},
@@ -44,8 +43,6 @@ pub struct AppState {
     /// Los WebSocket de la bóveda abiertos en esta tarea y los avisos de
     /// PostgreSQL que los alimentan (`boveda::central::escuchar`).
     pub boveda: Arc<CentralBoveda>,
-    /// Los totales de la actividad de cada cliente, ya sumados en este proceso.
-    pub totales: Arc<CacheTotales>,
 }
 
 impl AppState {
@@ -92,18 +89,7 @@ impl AppState {
         };
         let config = Arc::new(config);
         let boveda = CentralBoveda::nueva(pool.clone(), Arc::clone(&config));
-        Self {
-            pool,
-            config,
-            jwt: Arc::new(jwt),
-            mfa,
-            correo,
-            cortes: Arc::default(),
-            pasarela,
-            biometria,
-            boveda,
-            totales: Arc::default(),
-        }
+        Self { pool, config, jwt: Arc::new(jwt), mfa, correo, cortes: Arc::default(), pasarela, biometria, boveda }
     }
 
     /// Sustituye el proveedor biométrico (pruebas).

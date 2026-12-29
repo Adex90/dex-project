@@ -100,6 +100,13 @@ const ICONS: Readonly<Record<NotificationKind, LucideIcon>> = {
   BENEFICIARIES_UPDATED: LockKeyhole,
   W8BEN_CERTIFIED: LockKeyhole,
   INVESTOR_PROFILE_UPDATED: Gauge,
+  BANK_ACCOUNT_LINK_REQUESTED: Landmark,
+  BANK_ACCOUNT_LINKED: Landmark,
+  BANK_ACCOUNT_REMOVED: Landmark,
+  FACTOR_REMOVAL_REQUESTED: LockKeyhole,
+  FACTOR_REMOVAL_DECIDED: LockKeyhole,
+  FACTOR_REMOVAL_CANCELLED: LockKeyhole,
+  FACTORS_REMOVED: LockKeyhole,
 };
 
 /** The fetchers the store needs, bound to the session's token. */

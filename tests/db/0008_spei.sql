@@ -16,6 +16,7 @@
 SET client_min_messages = notice;
 
 BEGIN;
+\ir comun/fixtures_0040.sql
 
 -- Las sentencias corren en una subtransacción (bloque EXCEPTION): sus filas
 -- tienen otro xmin que las de la transacción principal.

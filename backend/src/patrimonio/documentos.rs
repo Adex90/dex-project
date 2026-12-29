@@ -10,10 +10,10 @@
 //! dónde pedir la siguiente (`?before=AAAA-MM`). Las cifras y la referencia son
 //! las mismas que con el historial completo (`tests/documentos.rs`).
 //!
-//! Ningún documento se guarda aparte: cada uno se deriva, al leerlo, de los
-//! ledgers encadenados por hash, que son inmutables. Así un comprobante y el
-//! estado de cuenta de un mes cerrado salen idénticos cada vez, cifra por
-//! cifra, y su referencia lo demuestra:
+//! Todo se deriva de los ledgers encadenados por hash, que son inmutables. El estado de
+//! cuenta de un mes cerrado se guarda la primera vez que se lee (`ifpe.estados_cuenta`,
+//! 0040): la base de datos recalcula su referencia y sus saldos antes de aceptarlo, y
+//! desde entonces se lee tal cual, sin volver a sumar la historia. Su referencia:
 //!
 //! - **Comprobante de operación** (`co_<orden>`, folio `CO-<secuencia>`): uno
 //!   por orden ejecutada en `mercado.ordenes` (de mercado, o límite o stop al
@@ -41,12 +41,12 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, TimeZone, Utc};
 use rust_decimal::Decimal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    db::{self, Rol},
+    db::{self, Rol, Tx},
     error::{AppError, AppResult},
     ledger::hash::sha256_hex,
 };
@@ -58,6 +58,11 @@ pub const MESES_EN_LISTA: u32 = 60;
 /// Desfase de la Ciudad de México (sin horario de verano desde 2022), como `spei::hoy_cdmx`.
 const DESFASE_CDMX_HORAS: i64 = 6;
 const VERSION_ESTADO: &str = "SC-EDC-v1";
+/// Lo que se espera después del fin de mes para guardar su estado de cuenta (la base de datos
+/// pide lo mismo): un movimiento toma su fecha un instante antes de confirmar.
+const MARGEN_CIERRE_HORAS: i64 = 1;
+/// Meses que guarda una lectura de la lista, a lo más: los que falten, la siguiente.
+const MESES_POR_LECTURA: usize = 12;
 
 // -----------------------------------------------------------------------------
 // Lo que se lee de los ledgers
@@ -150,6 +155,37 @@ struct OrdenesAnteriores {
     cantidad: Decimal,
 }
 
+/// Las órdenes ejecutadas del cliente, la más reciente primero.
+async fn leer_ordenes(
+    tx: &mut Tx,
+    cliente_id: Uuid,
+    orden_id: Option<Uuid>,
+    desde: Option<DateTime<Utc>>,
+    hasta: Option<DateTime<Utc>>,
+    limite: usize,
+) -> AppResult<Vec<Orden>> {
+    Ok(sqlx::query_as(
+        "SELECT o.id, o.secuencia, o.ticker, a.nombre AS nombre_activo, o.lado, o.monto_solicitado, o.cantidad, \
+                o.precio, o.monto, o.comision, o.costo_liberado, o.fuente_precio, o.tx_hash, o.hash_anterior, \
+                o.creado_en, p.tipo AS tipo_pendiente, p.precio_limite, p.precio_stop, \
+                t.secuencia AS secuencia_ifpe, t.tx_hash AS hash_ifpe \
+         FROM mercado.ordenes o \
+         JOIN mercado.activos a ON a.ticker = o.ticker \
+         LEFT JOIN mercado.ordenes_pendientes p ON p.orden_ejecutada_id = o.id \
+         LEFT JOIN ifpe.transacciones t ON t.id = o.tx_ifpe_id \
+         WHERE o.cliente_id = $1 AND ($2::uuid IS NULL OR o.id = $2) \
+           AND ($3::timestamptz IS NULL OR o.creado_en >= $3) AND ($4::timestamptz IS NULL OR o.creado_en < $4) \
+         ORDER BY o.secuencia DESC LIMIT $5",
+    )
+    .bind(cliente_id)
+    .bind(orden_id)
+    .bind(desde)
+    .bind(hasta)
+    .bind(i64::try_from(limite).unwrap_or(i64::MAX))
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 async fn leer(pool: &PgPool, cliente_id: Uuid, alcance: Alcance) -> AppResult<Datos> {
     let (orden_id, desde, hasta) = match alcance {
         Alcance::Orden(id) => (Some(id), None, None),
@@ -194,25 +230,8 @@ async fn leer(pool: &PgPool, cliente_id: Uuid, alcance: Alcance) -> AppResult<Da
         }
         _ => Vec::new(),
     };
-    let ordenes: Vec<Orden> = sqlx::query_as(
-        "SELECT o.id, o.secuencia, o.ticker, a.nombre AS nombre_activo, o.lado, o.monto_solicitado, o.cantidad, \
-                o.precio, o.monto, o.comision, o.costo_liberado, o.fuente_precio, o.tx_hash, o.hash_anterior, \
-                o.creado_en, p.tipo AS tipo_pendiente, p.precio_limite, p.precio_stop, \
-                t.secuencia AS secuencia_ifpe, t.tx_hash AS hash_ifpe \
-         FROM mercado.ordenes o \
-         JOIN mercado.activos a ON a.ticker = o.ticker \
-         LEFT JOIN mercado.ordenes_pendientes p ON p.orden_ejecutada_id = o.id \
-         LEFT JOIN ifpe.transacciones t ON t.id = o.tx_ifpe_id \
-         WHERE o.cliente_id = $1 AND ($2::uuid IS NULL OR o.id = $2) \
-           AND ($3::timestamptz IS NULL OR o.creado_en >= $3) AND ($4::timestamptz IS NULL OR o.creado_en < $4) \
-         ORDER BY o.secuencia",
-    )
-    .bind(cliente_id)
-    .bind(orden_id)
-    .bind(desde)
-    .bind(hasta)
-    .fetch_all(&mut *tx)
-    .await?;
+    let mut ordenes = leer_ordenes(&mut tx, cliente_id, orden_id, desde, hasta, usize::MAX).await?;
+    ordenes.reverse();
     let anteriores: Vec<OrdenesAnteriores> = match desde {
         Some(desde) => {
             sqlx::query_as(
@@ -283,7 +302,7 @@ fn nombre_periodo(periodo: &str) -> String {
 // -----------------------------------------------------------------------------
 
 /// `StatementEntryKind`: qué fue un movimiento que cambia el saldo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TipoAsiento {
     Deposit,
@@ -483,15 +502,73 @@ fn titulo_orden(o: &Orden) -> String {
     format!("{lado} {} {}", o.cantidad.normalize(), o.ticker)
 }
 
+/// Lo de la lista que no hace falta volver a sumar.
+#[derive(sqlx::FromRow)]
+struct Guardado {
+    periodo: String,
+    contenido: sqlx::types::Json<EstadoCuenta>,
+}
+
 /// Los documentos del cliente en una ventana de meses: los estados de cuenta de
-/// cada mes con actividad y los comprobantes más recientes.
+/// cada mes con actividad y los comprobantes más recientes. Los meses cerrados que ya
+/// se guardaron se leen así; del primero sin guardar en adelante, de los ledgers.
 pub async fn listar(pool: &PgPool, cliente_id: Uuid, antes_de: Option<&str>) -> AppResult<Documentos> {
     let ahora = Utc::now();
     let (desde, hasta) = ventana(antes_de, ahora)?;
-    let datos = leer(pool, cliente_id, Alcance::Ventana { desde, hasta }).await?;
-    let hay_anteriores = !datos.anteriores.is_empty() || datos.movimientos.iter().any(|m| m.creado_en < desde);
-    let mut documentos: Vec<ResumenDocumento> = estados(&datos, cliente_id, ahora)
-        .into_iter()
+    let mut tx = db::begin_lectura_instantanea_cliente(pool, cliente_id).await?;
+    let guardados: Vec<Guardado> = sqlx::query_as(
+        "SELECT periodo::text AS periodo, contenido FROM ifpe.estados_cuenta \
+          WHERE cliente_id = $1 AND periodo >= $2 AND periodo < $3 ORDER BY periodo",
+    )
+    .bind(cliente_id)
+    .bind(periodo_de(desde))
+    .bind(periodo_de(hasta))
+    .fetch_all(&mut *tx)
+    .await?;
+    // El primer mes con actividad que no está guardado, y si hay algo antes de la ventana.
+    let (sin_guardar, hay_anteriores, ordenes_anteriores): (Option<DateTime<Utc>>, bool, bool) = sqlx::query_as(
+        "WITH cuenta AS (SELECT id FROM ifpe.cuentas WHERE cliente_id = $1 AND moneda = 'MXN'), \
+              ordenes_antes AS (SELECT EXISTS (SELECT 1 FROM mercado.ordenes WHERE cliente_id = $1 AND creado_en < $2) AS hay) \
+         SELECT (SELECT min(m) FROM generate_series($2::timestamptz AT TIME ZONE 'UTC', \
+                                                    $3::timestamptz AT TIME ZONE 'UTC' - interval '1 month', interval '1 month') g, \
+                        LATERAL (SELECT g AT TIME ZONE 'UTC' AS m, (g + interval '1 month') AT TIME ZONE 'UTC' AS fin) l \
+                  WHERE to_char(g, 'YYYY-MM') <> ALL ($4) \
+                    AND (EXISTS (SELECT 1 FROM ifpe.transacciones t, cuenta c \
+                                  WHERE t.cuenta_origen_id = c.id AND t.creado_en >= m AND t.creado_en < fin) \
+                         OR EXISTS (SELECT 1 FROM ifpe.transacciones t, cuenta c \
+                                     WHERE t.cuenta_destino_id = c.id AND t.creado_en >= m AND t.creado_en < fin) \
+                         OR EXISTS (SELECT 1 FROM mercado.ordenes o \
+                                     WHERE o.cliente_id = $1 AND o.creado_en >= m AND o.creado_en < fin))), \
+                o.hay OR EXISTS (SELECT 1 FROM ifpe.transacciones t, cuenta c \
+                                  WHERE (t.cuenta_origen_id = c.id OR t.cuenta_destino_id = c.id) AND t.creado_en < $2), \
+                o.hay \
+           FROM ordenes_antes o",
+    )
+    .bind(cliente_id)
+    .bind(desde)
+    .bind(hasta)
+    .bind(guardados.iter().map(|g| g.periodo.clone()).collect::<Vec<_>>())
+    .fetch_one(&mut *tx)
+    .await?;
+    // Uno de más dice si quedan fuera.
+    let mut ordenes =
+        leer_ordenes(&mut tx, cliente_id, None, Some(desde), Some(hasta), COMPROBANTES_EN_LISTA + 1).await?;
+    tx.commit().await?;
+
+    let mut estados_cuenta: Vec<EstadoCuenta> = Vec::new();
+    if let Some(primero) = sin_guardar {
+        let datos = leer(pool, cliente_id, Alcance::Ventana { desde: primero, hasta }).await?;
+        estados_cuenta = estados(&datos, cliente_id, ahora);
+        let faltan = |e: &&EstadoCuenta| !guardados.iter().any(|g| g.periodo == e.period);
+        for e in estados_cuenta.iter().filter(faltan).take(MESES_POR_LECTURA) {
+            guardar(pool, cliente_id, e, ahora).await;
+        }
+    }
+    let primero = estados_cuenta.first().map(|e| e.period.clone());
+    let anteriores = guardados.into_iter().filter(|g| primero.as_ref().map_or(true, |p| g.periodo < *p));
+    let mut documentos: Vec<ResumenDocumento> = anteriores
+        .map(|g| g.contenido.0)
+        .chain(estados_cuenta)
         .map(|e| ResumenDocumento {
             id: format!("ec_{}", e.period),
             kind: "account_statement",
@@ -503,8 +580,9 @@ pub async fn listar(pool: &PgPool, cliente_id: Uuid, antes_de: Option<&str>) -> 
             provisional: e.provisional,
         })
         .collect();
-    let truncated = datos.ordenes.len() > COMPROBANTES_EN_LISTA || !datos.anteriores.is_empty();
-    documentos.extend(datos.ordenes.iter().rev().take(COMPROBANTES_EN_LISTA).map(|o| ResumenDocumento {
+    let truncated = ordenes.len() > COMPROBANTES_EN_LISTA || ordenes_anteriores;
+    ordenes.truncate(COMPROBANTES_EN_LISTA);
+    documentos.extend(ordenes.iter().map(|o| ResumenDocumento {
         id: format!("co_{}", o.id),
         kind: "trade_confirmation",
         folio: folio_orden(o),
@@ -519,6 +597,51 @@ pub async fn listar(pool: &PgPool, cliente_id: Uuid, antes_de: Option<&str>) -> 
     Ok(Documentos { documents: documentos, truncated, older_statements_before })
 }
 
+/// Guarda el estado de cuenta de un mes cerrado. Quien lo pidió ya lo tiene: que no se pueda
+/// guardar queda en la bitácora y se intenta la próxima vez.
+async fn guardar(pool: &PgPool, cliente_id: Uuid, e: &EstadoCuenta, ahora: DateTime<Utc>) {
+    if e.provisional || e.period_end + Duration::hours(MARGEN_CIERRE_HORAS) > ahora {
+        return;
+    }
+    let resultado: AppResult<()> = async {
+        let contenido = serde_json::to_value(e).map_err(anyhow::Error::from)?;
+        let mut tx = db::begin(pool, Rol::Ifpe).await?;
+        sqlx::query(
+            "INSERT INTO ifpe.estados_cuenta (cliente_id, periodo, contenido, referencia, secuencia_ifpe, secuencia_mercado) \
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (cliente_id, periodo) DO NOTHING",
+        )
+        .bind(cliente_id)
+        .bind(&e.period)
+        .bind(contenido)
+        .bind(&e.reference)
+        .bind(e.secuencia_ifpe)
+        .bind(e.secuencia_mercado)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    if let Err(err) = resultado {
+        tracing::error!(%cliente_id, periodo = e.period, codigo = err.codigo(), error = %err.detalle(),
+            "no se guardó un estado de cuenta");
+    }
+}
+
+/// El de un mes cerrado, si ya se guardó.
+async fn guardado(pool: &PgPool, cliente_id: Uuid, periodo: &str) -> AppResult<Option<EstadoCuenta>> {
+    let mut tx = db::begin_lectura_cliente(pool, cliente_id).await?;
+    let fila: Option<(sqlx::types::Json<EstadoCuenta>, i64, i64)> = sqlx::query_as(
+        "SELECT contenido, secuencia_ifpe, secuencia_mercado FROM ifpe.estados_cuenta WHERE cliente_id = $1 AND periodo = $2",
+    )
+    .bind(cliente_id)
+    .bind(periodo)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(fila.map(|(e, secuencia_ifpe, secuencia_mercado)| EstadoCuenta { secuencia_ifpe, secuencia_mercado, ..e.0 }))
+}
+
 fn folio_orden(o: &Orden) -> String {
     format!("CO-{:08}", o.secuencia)
 }
@@ -528,7 +651,7 @@ fn folio_orden(o: &Orden) -> String {
 // -----------------------------------------------------------------------------
 
 /// `Holder`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Titularidad {
     pub name: String,
     pub rfc: Option<String>,
@@ -627,7 +750,7 @@ async fn comprobante(pool: &PgPool, datos: &Datos, orden_id: Uuid) -> AppResult<
 // -----------------------------------------------------------------------------
 
 /// `StatementEntry`: un movimiento que cambió el saldo.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Asiento {
     pub date: DateTime<Utc>,
     pub kind: TipoAsiento,
@@ -645,7 +768,7 @@ pub struct Asiento {
 }
 
 /// `ClosingBreakdown`: el saldo final, por disponibilidad.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Desglose {
     pub available: Decimal,
     pub on_hold: Decimal,
@@ -653,7 +776,7 @@ pub struct Desglose {
 }
 
 /// `TradeSummary`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResumenOperaciones {
     pub buys: usize,
     pub bought: Decimal,
@@ -663,7 +786,7 @@ pub struct ResumenOperaciones {
 }
 
 /// `PositionLine`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Posicion {
     pub ticker: String,
     pub asset_name: String,
@@ -671,9 +794,10 @@ pub struct Posicion {
 }
 
 /// `AccountStatement`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EstadoCuenta {
     pub id: String,
+    #[serde(skip_deserializing, default = "clase_estado")]
     pub kind: &'static str,
     pub folio: String,
     /// "2026-11".
@@ -699,7 +823,12 @@ pub struct EstadoCuenta {
     secuencia_ifpe: i64,
     #[serde(skip)]
     secuencia_mercado: i64,
+    #[serde(skip_deserializing)]
     pub reserve_seal: Option<SelloReserva>,
+}
+
+fn clase_estado() -> &'static str {
+    "account_statement"
 }
 
 fn sumar_hasta<'a>(movs: impl Iterator<Item = &'a Movimiento>, tipos: (&str, &str)) -> Decimal {
@@ -830,7 +959,7 @@ fn estados(datos: &Datos, cliente_id: Uuid, ahora: DateTime<Utc>) -> Vec<EstadoC
 
             Some(EstadoCuenta {
                 id: format!("ec_{periodo}"),
-                kind: "account_statement",
+                kind: clase_estado(),
                 folio: format!("EC-{periodo}-{final_clabe}"),
                 period_start: inicio,
                 period_end: if provisional { ahora.min(fin) } else { fin },
@@ -876,11 +1005,19 @@ pub async fn obtener(pool: &PgPool, cliente_id: Uuid, id: &str) -> AppResult<Doc
     }
     if let Some(periodo) = id.strip_prefix("ec_") {
         let (desde, hasta) = limites(periodo).ok_or_else(no_encontrado)?;
-        let datos = leer(pool, cliente_id, Alcance::Ventana { desde, hasta }).await?;
-        let mut estado = estados(&datos, cliente_id, Utc::now())
-            .into_iter()
-            .find(|e| e.period == periodo)
-            .ok_or_else(no_encontrado)?;
+        let mut estado = match guardado(pool, cliente_id, periodo).await? {
+            Some(e) => e,
+            None => {
+                let ahora = Utc::now();
+                let datos = leer(pool, cliente_id, Alcance::Ventana { desde, hasta }).await?;
+                let e = estados(&datos, cliente_id, ahora)
+                    .into_iter()
+                    .find(|e| e.period == periodo)
+                    .ok_or_else(no_encontrado)?;
+                guardar(pool, cliente_id, &e, ahora).await;
+                e
+            }
+        };
         estado.reserve_seal = Some(sello(pool, estado.secuencia_ifpe, estado.secuencia_mercado).await?);
         return Ok(Documento::EstadoCuenta(Box::new(estado)));
     }

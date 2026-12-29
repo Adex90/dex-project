@@ -6,12 +6,15 @@ import { RefreshCw } from "lucide-react";
 
 import { useNow } from "@/components/admin/aml/parts";
 import { ClarificationDrawer } from "@/components/admin/ops/clarification-drawer";
+import { ClaimsDesk } from "@/components/admin/ops/claims-desk";
 import { ClarificationsDesk } from "@/components/admin/ops/clarifications-desk";
 import { CompanyCaseDrawer } from "@/components/admin/ops/company-case-drawer";
 import { CompanyQueue } from "@/components/admin/ops/company-queue";
+import { FactorRemovals } from "@/components/admin/ops/factor-removals";
 import { GoldCustodyDesk } from "@/components/admin/ops/gold-custody-desk";
 import { KycCaseDrawer } from "@/components/admin/ops/kyc-case-drawer";
 import { KycQueue } from "@/components/admin/ops/kyc-queue";
+import { NotesDesk } from "@/components/admin/ops/notes-desk";
 import { RepresentativeDesk } from "@/components/admin/ops/representative-desk";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
 import { Alert, Button, Card, Skeleton, cx } from "@/components/ui/primitives";
@@ -21,17 +24,18 @@ import type { Uuid } from "@/lib/api/types";
 import { formatMexicoCity } from "@/lib/aml";
 import { deskSummary } from "@/lib/operations";
 
-type OpsTab = "kyc" | "empresas" | "aclaraciones" | "oro";
+type OpsTab = "kyc" | "empresas" | "aclaraciones" | "oro" | "factores";
 
 const TABS: { id: OpsTab; label: string }[] = [
   { id: "kyc", label: "KYC & PEP reviews" },
   { id: "empresas", label: "Corporate KYC (Personas Morales)" },
   { id: "aclaraciones", label: "SPEI clarifications" },
   { id: "oro", label: "Gold custody" },
+  { id: "factores", label: "Lost sign-in factors" },
 ];
 
 function parseTab(value: string | null): OpsTab {
-  return value === "aclaraciones" || value === "empresas" || value === "oro" ? value : "kyc";
+  return TABS.some((t) => t.id === value) ? (value as OpsTab) : "kyc";
 }
 
 /** How long a page-level confirmation stays on screen. */
@@ -141,10 +145,13 @@ function Tile({
  * provider sent to human review, with the client's PEP declaration), the
  * corporate KYC queue (company records with their deed, legal representative
  * and beneficial owners, and the changes of legal representative, which two
- * operators approve), the SPEI clarifications desk (45-day answers) and
- * the gold in custody (trusts, bars and attestations, changed by two operators).
+ * operators approve), the SPEI clarifications desk (45-day answers) with the
+ * claims for deposits that never arrived and the notes waiting for a second
+ * operator, the gold in custody (trusts, bars and attestations, changed by two
+ * operators) and the removal of the sign-in factors a client lost (two
+ * operators and 24 hours).
  * The tab and the open record live in the URL
- * (`?tab=&expediente=&empresa=&aclaracion=&fideicomiso=`) so any view is deep-linkable.
+ * (`?tab=&expediente=&empresa=&aclaracion=&reclamo=&fideicomiso=`) so any view is deep-linkable.
  * Operators never see the compliance determination here: no risk level set by
  * compliance, no alerts, no restrictions.
  */
@@ -252,7 +259,9 @@ function OperationsConsole() {
           badges={{
             kyc: queues.kyc?.length,
             empresas: (queues.companies?.length ?? 0) + (queues.representatives?.length ?? 0),
-            aclaraciones: summary ? summary.open + summary.inReview : undefined,
+            aclaraciones: summary
+              ? summary.open + summary.inReview + (queues.claims?.length ?? 0) + (queues.notes?.length ?? 0)
+              : undefined,
           }}
         />
         <TabPanel id="kyc" tab={tab}>
@@ -265,12 +274,23 @@ function OperationsConsole() {
           <CompanyQueue rows={queues.companies} selectedId={empresa} onOpen={openCompany} now={now} />
         </TabPanel>
         <TabPanel id="aclaraciones" tab={tab}>
+          {queues.notes ? <NotesDesk rows={queues.notes} token={token} onChanged={refresh} /> : null}
           <ClarificationsDesk
             rows={queues.clarifications}
             selectedId={aclaracion}
             onOpen={openClarification}
             now={now}
           />
+          <ClaimsDesk
+            rows={queues.claims}
+            token={token}
+            selectedId={params.get("reclamo")}
+            onSelect={(id) => updateQuery({ reclamo: id })}
+            onChanged={refresh}
+          />
+        </TabPanel>
+        <TabPanel id="factores" tab={tab}>
+          <FactorRemovals token={token} />
         </TabPanel>
         <TabPanel id="oro" tab={tab}>
           <GoldCustodyDesk

@@ -18,9 +18,9 @@
 //!   ([`FORMATOS_ATESTACION`]): `none`, con su declaración vacía, y la
 //!   autoatestación `packed` (la que un navegador puede dejar pasar aunque no se
 //!   pida), con su firma verificada con la propia llave. Una atestación con
-//!   certificados, o de otro formato, se rechaza: no guardamos raíces de
-//!   fabricantes con qué verificarla, y no se acepta lo que no se verifica. El
-//!   `aaguid` es informativo.
+//!   certificados, o de otro formato, se rechaza. El `aaguid` es informativo.
+//! - **El personal** (0040) es al revés: solo vale `packed` con los certificados de
+//!   su fabricante, verificados hasta una raíz conocida ([`super::atestacion`]).
 //!
 //! **Uso** (`navigator.credentials.get`, §7.2): tipo `webauthn.get`, desafío y
 //! origen como arriba; el hash del RP ID, presencia y verificación de la
@@ -41,7 +41,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use super::cbor::{self, ErrorCbor, Valor};
+use rustls::pki_types::UnixTime;
+
+use super::{
+    atestacion,
+    cbor::{self, ErrorCbor, Valor},
+};
 use crate::config::ConfigWebauthn;
 
 /// COSE: ECDSA P-256 con SHA-256.
@@ -232,7 +237,7 @@ pub fn descriptor(credencial: &[u8], transportes: &[String]) -> DescriptorJson {
 }
 
 /// Registro: una credencial descubrible (la llave sabe de quién es), con
-/// verificación de la persona y sin atestación. `excluir`: las llaves activas
+/// verificación de la persona y sin atestación (al personal se le pide). `excluir`: las llaves activas
 /// del cliente, para que un autenticador no registre dos veces la misma.
 pub fn opciones_registro(
     rp: &ConfigWebauthn,
@@ -241,6 +246,7 @@ pub fn opciones_registro(
     nombre: &str,
     nombre_visible: &str,
     excluir: Vec<DescriptorJson>,
+    personal: bool,
 ) -> OpcionesRegistro {
     OpcionesRegistro {
         challenge: b64url(desafio),
@@ -254,7 +260,7 @@ pub fn opciones_registro(
             require_resident_key: true,
             user_verification: "required",
         },
-        attestation: "none",
+        attestation: if personal { "direct" } else { "none" },
     }
 }
 
@@ -606,6 +612,27 @@ impl ClavePublica {
 // Registro
 // -----------------------------------------------------------------------------
 
+/// Con qué respaldo nació una llave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Atestacion {
+    Ninguna,
+    /// `packed` firmada por la propia llave.
+    Propia,
+    /// `packed` con los certificados del fabricante; el SHA-256 de su raíz.
+    Fabricante([u8; 32]),
+}
+
+impl Atestacion {
+    /// `kyc.credenciales_webauthn.atestacion`.
+    pub fn bd(self) -> &'static str {
+        match self {
+            Self::Ninguna => "none",
+            Self::Propia => "packed-self",
+            Self::Fabricante(_) => "packed-x5c",
+        }
+    }
+}
+
 /// Una llave verificada, lista para guardarse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registro {
@@ -616,6 +643,7 @@ pub struct Registro {
     pub aaguid: [u8; 16],
     pub respaldo_elegible: bool,
     pub respaldada: bool,
+    pub atestacion: Atestacion,
     /// Los que anunció el navegador, conocidos, sin repetir.
     pub transportes: Vec<String>,
 }
@@ -643,10 +671,12 @@ fn verificar_autoatestacion(
 }
 
 /// Verifica la respuesta de `navigator.credentials.create` al desafío `desafio`.
+/// `personal`: exige la atestación del fabricante.
 pub fn verificar_registro(
     rp: &ConfigWebauthn,
     desafio: &[u8],
     r: &RespuestaCreacion,
+    personal: bool,
 ) -> Result<Registro, ErrorWebauthn> {
     let credencial = id_credencial(&r.id, r.raw_id.as_deref(), &r.tipo)?;
     let datos_cliente = de_b64url(&r.response.client_data_json, "clientDataJSON", MAX_DATOS_CLIENTE)?;
@@ -673,9 +703,25 @@ pub fn verificar_registro(
         return Err(ErrorWebauthn::Credencial);
     }
     let (clave, algoritmo) = ClavePublica::de_cose(&atestada.clave_cose)?;
-    if formato == "packed" {
+    let atestacion = if personal {
+        if formato != "packed" {
+            return Err(ErrorWebauthn::Atestacion("el personal registra solo llaves atestadas por su fabricante"));
+        }
+        let ahora = UnixTime::now();
+        Atestacion::Fabricante(atestacion::verificar_x5c(
+            declaracion,
+            &atestada.aaguid,
+            firmados,
+            &hash,
+            &rp.raices,
+            ahora,
+        )?)
+    } else if formato == "packed" {
         verificar_autoatestacion(declaracion, &clave, algoritmo, firmados, &hash)?;
-    }
+        Atestacion::Propia
+    } else {
+        Atestacion::Ninguna
+    };
 
     let mut transportes: Vec<String> = Vec::new();
     for t in &r.response.transports {
@@ -691,6 +737,7 @@ pub fn verificar_registro(
         aaguid: atestada.aaguid,
         respaldo_elegible: datos.respaldo_elegible(),
         respaldada: datos.respaldada(),
+        atestacion,
         transportes,
     })
 }
@@ -802,6 +849,7 @@ pub(crate) mod pruebas {
             rp_id: "localhost".into(),
             rp_nombre: "Synthetic Capital".into(),
             origenes: vec!["http://localhost:3000".into()],
+            raices: Vec::new(),
         }
     }
 
@@ -1000,7 +1048,7 @@ pub(crate) mod pruebas {
     fn registro(a: &Autenticador, desafio: &[u8]) -> Result<Registro, ErrorWebauthn> {
         let r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(desafio), "http://localhost:3000")).unwrap();
-        verificar_registro(&rp(), desafio, &r)
+        verificar_registro(&rp(), desafio, &r, false)
     }
 
     fn uso(r: serde_json::Value, desafio: &[u8], guardada: &Registro) -> Result<UsoVerificado, ErrorWebauthn> {
@@ -1072,10 +1120,10 @@ pub(crate) mod pruebas {
         let a = Autenticador::es256();
         let d = desafio();
         let r: RespuestaCreacion = serde_json::from_value(a.registrar(&b64url(&d), "https://evil.example")).unwrap();
-        assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Origen("https://evil.example".into())));
+        assert_eq!(verificar_registro(&rp(), &d, &r, false), Err(ErrorWebauthn::Origen("https://evil.example".into())));
         let r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&desafio()), "http://localhost:3000")).unwrap();
-        assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Desafio));
+        assert_eq!(verificar_registro(&rp(), &d, &r, false), Err(ErrorWebauthn::Desafio));
 
         let guardada = registro(&a, &d).unwrap();
         // Una respuesta de registro presentada como uso: otro tipo de ceremonia.
@@ -1115,7 +1163,7 @@ pub(crate) mod pruebas {
         ajena.origenes = vec!["http://localhost:3000".into()];
         let d = desafio();
         let r: RespuestaCreacion = serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
-        assert_eq!(verificar_registro(&ajena, &d, &r), Err(ErrorWebauthn::RpId));
+        assert_eq!(verificar_registro(&ajena, &d, &r, false), Err(ErrorWebauthn::RpId));
     }
 
     /// La respuesta de registro de `a` con otra atestación.
@@ -1141,7 +1189,7 @@ pub(crate) mod pruebas {
             let mensaje = [a.datos_autenticador("localhost", true), Sha256::digest(&datos_cliente).to_vec()].concat();
             let firma = || (C::T("sig"), C::B(a.firmar(&mensaje)));
             let algoritmo = || (C::T("alg"), C::I(alg));
-            let verificar = |fmt, campos| verificar_registro(&rp(), &d, &con_atestacion(&a, &d, fmt, campos));
+            let verificar = |fmt, campos| verificar_registro(&rp(), &d, &con_atestacion(&a, &d, fmt, campos), false);
 
             assert!(verificar("none", vec![]).is_ok());
             assert_eq!(verificar("packed", vec![algoritmo(), firma()]).unwrap().credencial, a.credencial);
@@ -1181,21 +1229,24 @@ pub(crate) mod pruebas {
         ])
         .cbor();
         r.response.attestation_object = b64url(&con_declaracion);
-        assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Atestacion("\"none\" con declaración")));
+        assert_eq!(
+            verificar_registro(&rp(), &d, &r, false),
+            Err(ErrorWebauthn::Atestacion("\"none\" con declaración"))
+        );
 
         let mut r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         r.id = b64url(&[9u8; 32]);
         r.raw_id = None;
-        assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Credencial));
+        assert_eq!(verificar_registro(&rp(), &d, &r, false), Err(ErrorWebauthn::Credencial));
         let mut r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         r.raw_id = Some(b64url(&[9u8; 32]));
-        assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Credencial));
+        assert_eq!(verificar_registro(&rp(), &d, &r, false), Err(ErrorWebauthn::Credencial));
         let mut r: RespuestaCreacion =
             serde_json::from_value(a.registrar(&b64url(&d), "http://localhost:3000")).unwrap();
         r.tipo = "password".into();
-        assert_eq!(verificar_registro(&rp(), &d, &r), Err(ErrorWebauthn::Formato("type")));
+        assert_eq!(verificar_registro(&rp(), &d, &r, false), Err(ErrorWebauthn::Formato("type")));
     }
 
     #[test]
@@ -1209,7 +1260,7 @@ pub(crate) mod pruebas {
         r["response"]["authenticatorData"] = json!("AA");
         r["clientExtensionResults"] = json!({"credProps": {"rk": true}});
         let leida: RespuestaCreacion = serde_json::from_value(r.clone()).unwrap();
-        assert!(verificar_registro(&rp(), &d, &leida).is_ok());
+        assert!(verificar_registro(&rp(), &d, &leida, false).is_ok());
         // Un campo inyectado, en cualquier nivel, no.
         for (ruta, valor) in [
             ("/cliente_id", json!("00000000-0000-0000-0000-000000000000")),
@@ -1358,9 +1409,16 @@ pub(crate) mod pruebas {
     #[test]
     fn las_opciones_siguen_el_formato_json_de_webauthn() {
         let excluir = vec![descriptor(&[1u8; 16], &["internal".into()]), descriptor(&[2u8; 16], &[])];
-        let o =
-            serde_json::to_value(opciones_registro(&rp(), &[7u8; 32], &[9u8; 32], "ana@example.mx", "Ana", excluir))
-                .unwrap();
+        let o = serde_json::to_value(opciones_registro(
+            &rp(),
+            &[7u8; 32],
+            &[9u8; 32],
+            "ana@example.mx",
+            "Ana",
+            excluir,
+            false,
+        ))
+        .unwrap();
         assert_eq!(o["challenge"], "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc");
         assert_eq!(o["rp"], json!({"id": "localhost", "name": "Synthetic Capital"}));
         assert_eq!(o["user"]["displayName"], "Ana");

@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::expediente::{self, EstadoDeclaraciones, EstadoKyc, Expediente};
+use super::expediente::{self, DeclaracionComplementaria, EstadoDeclaraciones, EstadoKyc, Expediente};
 use crate::{
     db::{self, Rol},
     error::{AppError, AppResult},
@@ -280,6 +280,8 @@ pub struct CasoKyc {
     pub historial: Vec<PasoKyc>,
     /// Si se verificó sin declarar ocupación, origen de recursos y PEP (antes de 0017).
     pub declaraciones: EstadoDeclaraciones,
+    /// Las que hizo después, sin reabrir el expediente (0040).
+    pub declaraciones_complementarias: Option<DeclaracionComplementaria>,
 }
 
 /// Resultados del proveedor que muestra un expediente, a lo más.
@@ -318,10 +320,12 @@ pub async fn caso(pool: &PgPool, cliente_id: Uuid) -> AppResult<CasoKyc> {
     .bind(cliente_id)
     .fetch_all(&mut *tx)
     .await?;
+    let (declaraciones, declaraciones_complementarias) =
+        expediente::declaraciones_de(&mut tx, &expediente, tipo_persona).await?;
     tx.commit().await?;
-    let declaraciones = EstadoDeclaraciones::de(&expediente, tipo_persona);
     Ok(CasoKyc {
         declaraciones,
+        declaraciones_complementarias,
         expediente,
         email,
         tipo_persona,

@@ -44,7 +44,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{
-    llaves::{self, Proposito},
+    llaves::{self, Proposito, SIRVE},
     mfa, password, rechazar_en_sesion, recuperacion,
     sesiones::Origen,
     webauthn::{Asercion, ErrorWebauthn, RespuestaUso},
@@ -67,7 +67,7 @@ pub enum Metodo {
     Contrasena,
 }
 
-/// Lo que la persona tiene inscrito (las llaves y los códigos, solo un cliente).
+/// Lo que la persona tiene inscrito y puede usar (los códigos, solo un cliente).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Factores {
     pub passkeys: bool,
@@ -103,20 +103,19 @@ impl Factores {
 
 /// Los factores de la persona, leídos en `tx` (rol sc_auth).
 pub(crate) async fn factores(tx: &mut Tx, cliente_id: Uuid, rol: RolUsuario) -> AppResult<Factores> {
-    let (totp, passkeys, codigos): (bool, bool, bool) = sqlx::query_as(
+    let (totp, passkeys, codigos): (bool, bool, bool) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT cr.mfa_enabled, \
-                EXISTS (SELECT 1 FROM kyc.credenciales_webauthn p \
-                         WHERE p.cliente_id = cr.cliente_id AND p.revocada_en IS NULL), \
+                EXISTS (SELECT 1 FROM kyc.credenciales_webauthn p WHERE p.cliente_id = cr.cliente_id AND {SIRVE}), \
                 EXISTS (SELECT 1 FROM kyc.codigos_recuperacion c \
                           JOIN kyc.lotes_recuperacion l ON l.id = c.lote_id \
                          WHERE c.cliente_id = cr.cliente_id AND c.usado_en IS NULL AND l.reemplazado_en IS NULL) \
          FROM kyc.credenciales cr WHERE cr.cliente_id = $1",
-    )
+    )))
     .bind(cliente_id)
     .fetch_one(&mut **tx)
     .await?;
     let cliente = rol == RolUsuario::Cliente;
-    Ok(Factores { passkeys: passkeys && cliente, totp, codigos: codigos && cliente })
+    Ok(Factores { passkeys, totp, codigos: codigos && cliente })
 }
 
 /// `GET /auth/step-up`: con qué se verifica esta sesión y si ya tiene una
@@ -389,7 +388,8 @@ async fn verificar_con_llave(
 ) -> AppResult<VentanaStepUp> {
     let asercion = Asercion::leer(respuesta);
     let desafio =
-        llaves::gastar_desafio(&estado.pool, ceremonia, Proposito::StepUp, Some((u.cliente_id, u.sesion_id))).await?;
+        llaves::gastar_desafio(&estado.pool, ceremonia, Proposito::StepUp, Some((u.cliente_id, Some(u.sesion_id))))
+            .await?;
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
     // Una cuenta bloqueada no verifica nada (como con los secretos).
     let bloqueada: bool = sqlx::query_scalar(

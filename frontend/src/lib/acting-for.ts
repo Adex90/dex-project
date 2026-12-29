@@ -47,6 +47,7 @@ export const COMPANY_ROUTES: readonly (readonly [method: "GET" | "POST", route: 
   ["GET", "/wealth/spei/transfers", "read"],
   ["GET", "/wealth/spei/transfers/{id}", "read"],
   ["GET", "/wealth/spei/disputes", "read"],
+  ["GET", "/wealth/spei/deposit-claims", "read"],
   ["GET", "/wealth/activity", "read"],
   ["GET", "/wealth/notifications", "read"],
   ["GET", "/vault", "read"],

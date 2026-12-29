@@ -39,8 +39,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::transferencias::{self, Direccion, Transferencia};
+use super::{
+    notas::{self, Cambio, Caso, Nota},
+    transferencias::{self, Direccion, Transferencia},
+};
 use crate::{
+    auth::Usuario,
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
     ledger,
@@ -607,6 +611,43 @@ pub async fn plazos(pool: &PgPool) -> AppResult<Plazos> {
     Ok(plazos)
 }
 
+/// Los plazos que ya se cruzaron y no se han recordado: la aclaración y su umbral actual.
+pub async fn por_recordar(pool: &PgPool) -> AppResult<Vec<(Uuid, String)>> {
+    let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
+    let nuevos = sqlx::query_as(
+        "SELECT a.id, a.umbral \
+           FROM (SELECT id, CASE WHEN vence_en <= now() THEN 'VENCIDA' WHEN vence_en <= now() + interval '1 day' THEN '1_DIA' \
+                                 ELSE '7_DIAS' END AS umbral \
+                   FROM (SELECT id, creada_en + make_interval(days => $1) AS vence_en FROM ifpe.aclaraciones_spei \
+                          WHERE estado IN ('ABIERTA', 'EN_REVISION')) v \
+                  WHERE vence_en <= now() + make_interval(days => $2)) a \
+          WHERE NOT EXISTS (SELECT 1 FROM ifpe.aclaraciones_recordatorios r \
+                             WHERE r.aclaracion_id = a.id AND r.umbral = a.umbral)",
+    )
+    .bind(PLAZO_RESPUESTA_DIAS)
+    .bind(AVISO_DIAS)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(nuevos)
+}
+
+/// Deja dicho que se enviaron (`ifpe.aclaraciones_recordatorios`, 0040).
+pub async fn registrar_recordatorios(pool: &PgPool, enviados: &[(Uuid, String)]) -> AppResult<()> {
+    let (ids, umbrales): (Vec<Uuid>, Vec<String>) = enviados.iter().cloned().unzip();
+    let mut tx = db::begin(pool, Rol::Spei).await?;
+    sqlx::query(
+        "INSERT INTO ifpe.aclaraciones_recordatorios (aclaracion_id, umbral) \
+         SELECT * FROM unnest($1::uuid[], $2::text[]) ON CONFLICT DO NOTHING",
+    )
+    .bind(ids)
+    .bind(umbrales)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// Una aclaración, abierta o cerrada, con su SPEI y su bitácora del personal.
 pub async fn caso(pool: &PgPool, pasarela_simulada: bool, id: Uuid) -> AppResult<CasoAclaracion> {
     let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
@@ -636,31 +677,57 @@ pub async fn caso(pool: &PgPool, pasarela_simulada: bool, id: Uuid) -> AppResult
 }
 
 /// La pasa a EN_REVISION, RESUELTA o RECHAZADA, en nombre del operador (queda
-/// en la bitácora del personal). Cerrarla lleva nota.
+/// en la bitácora del personal). Cerrarla lleva nota: de una plantilla cambia ya;
+/// de texto libre espera a otro operador y la aclaración sigue como estaba ([`notas`]).
 pub async fn cambiar_estado(
     pool: &PgPool,
-    operador_id: Uuid,
+    u: &Usuario,
     id: Uuid,
     nuevo: EstadoAclaracion,
+    plantilla: Option<&str>,
     nota: Option<&str>,
-) -> AppResult<AclaracionOperador> {
-    let nota = nota
-        .filter(|n| !n.trim().is_empty())
-        .map(|n| crate::texto::nota_para_cliente("la nota para el cliente", n, 10, MAXIMO_TEXTO))
-        .transpose()
-        .map_err(AppError::validacion)?;
-    if !nuevo.activa() && nota.is_none() {
-        return Err(AppError::validacion("cerrar una aclaración lleva una nota para el cliente (10 a 500 caracteres)"));
-    }
-    if let Some(n) = nota.as_deref() {
-        if !es_nota_neutral(pool, n).await? {
-            return Err(AppError::negocio(
-                "ACLARACION_NOTA",
-                "la nota la lee el cliente: no puede nombrar revisiones internas; usa una redacción neutral",
-            ));
+) -> AppResult<Cambio<AclaracionOperador>> {
+    let nota = match Nota::leer(pool, plantilla, nota).await? {
+        Nota::Libre(nota) => {
+            exigir_paso(pool, id, nuevo).await?;
+            let nota_por_aprobar = notas::proponer(pool, u, Caso::Aclaracion(id), nuevo.bd(), None, &nota).await?;
+            return Ok(Cambio::PorAprobar { nota_por_aprobar });
         }
+        Nota::Ninguna if !nuevo.activa() => {
+            return Err(AppError::validacion(
+                "cerrar una aclaración lleva una nota para el cliente (10 a 500 caracteres)",
+            ))
+        }
+        Nota::Ninguna => None,
+        Nota::Plantilla { codigo, texto } => Some((codigo, texto)),
+    };
+    let nota = nota.as_ref().map(|(codigo, texto)| (codigo.as_str(), texto.as_str()));
+    Ok(Cambio::Hecho(db::con_reintentos(|| cambiar_estado_tx(pool, u.cliente_id, id, nuevo, nota)).await?))
+}
+
+/// Proponer una nota para un paso que ya no se puede dar no sirve: lo dice antes.
+async fn exigir_paso(pool: &PgPool, id: Uuid, nuevo: EstadoAclaracion) -> AppResult<()> {
+    let mut tx = db::begin_lectura(pool, Rol::Spei).await?;
+    let actual: Option<String> = sqlx::query_scalar("SELECT estado FROM ifpe.aclaraciones_spei WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let actual = actual.ok_or_else(|| AppError::no_encontrado("la aclaración no existe"))?;
+    paso_valido(EstadoAclaracion::de_bd(&actual)?, nuevo)
+}
+
+fn paso_valido(actual: EstadoAclaracion, nuevo: EstadoAclaracion) -> AppResult<()> {
+    if !actual.activa() {
+        return Err(AppError::conflicto("ACLARACION_CERRADA", "la aclaración ya se cerró"));
     }
-    db::con_reintentos(|| cambiar_estado_tx(pool, operador_id, id, nuevo, nota.as_deref())).await
+    if !actual.puede_pasar_a(nuevo) {
+        return Err(AppError::conflicto(
+            "ACLARACION_TRANSICION",
+            format!("la aclaración no pasa de {} a {}", actual.bd(), nuevo.bd()),
+        ));
+    }
+    Ok(())
 }
 
 /// La regla de la nota neutral (`ifpe.nota_neutral`) sobre el texto plegado:
@@ -679,7 +746,7 @@ async fn cambiar_estado_tx(
     operador_id: Uuid,
     id: Uuid,
     nuevo: EstadoAclaracion,
-    nota: Option<&str>,
+    nota: Option<(&str, &str)>,
 ) -> AppResult<AclaracionOperador> {
     let mut tx = db::begin(pool, Rol::Spei).await?;
     // Quién da el paso: la base de datos lo exige y lo deja en la bitácora del personal (0032).
@@ -699,24 +766,17 @@ async fn cambiar_estado_tx(
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
-    let actual = EstadoAclaracion::de_bd(&actual)?;
-    if !actual.activa() {
-        return Err(AppError::conflicto("ACLARACION_CERRADA", "la aclaración ya se cerró"));
-    }
-    if !actual.puede_pasar_a(nuevo) {
-        return Err(AppError::conflicto(
-            "ACLARACION_TRANSICION",
-            format!("la aclaración no pasa de {} a {}", actual.bd(), nuevo.bd()),
-        ));
-    }
+    paso_valido(EstadoAclaracion::de_bd(&actual)?, nuevo)?;
     let fila: AclaracionOperador = sqlx::query_as(
-        "UPDATE ifpe.aclaraciones_spei SET estado = $2, nota_resolucion = coalesce($3, nota_resolucion) WHERE id = $1 \
+        "UPDATE ifpe.aclaraciones_spei SET estado = $2, nota_resolucion = coalesce($3, nota_resolucion), \
+                plantilla_nota = coalesce($4, plantilla_nota) WHERE id = $1 \
          RETURNING id, cliente_id, numero, spei_outbound_id, spei_inbound_id, clave_rastreo, motivo, descripcion, \
                    estado, nota_resolucion, creada_en, actualizada_en, cerrada_en",
     )
     .bind(id)
     .bind(nuevo.bd())
-    .bind(nota)
+    .bind(nota.map(|(_, texto)| texto))
+    .bind(nota.map(|(codigo, _)| codigo))
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;

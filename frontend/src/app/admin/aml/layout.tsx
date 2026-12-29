@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { GuardMessage, StaffHeader } from "@/components/admin/staff-header";
+import { StepUpProvider } from "@/components/security/step-up-provider";
 import { ADMIN_AML_PATH, ADMIN_OPS_PATH } from "@/hooks/use-client-home";
 import { useSession } from "@/hooks/use-session";
 import { isComplianceRole } from "@/lib/aml";
+import { EXPIRED_LOGIN_PATH, LOCKED_LOGIN_PATH } from "@/lib/session";
+import { useAuthStore } from "@/store/auth";
 
 /**
  * Client-side guard of the compliance console: compliance officers
@@ -18,14 +21,21 @@ import { isComplianceRole } from "@/lib/aml";
  */
 export default function AmlLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { hydrated, valid, role, email, logout } = useSession({ redirect: true });
+  const { hydrated, valid, token, role, email, logout } = useSession({ redirect: true });
 
   const signOut = () => {
     logout();
     router.replace("/auth/login");
   };
 
-  if (!hydrated || !valid) {
+  // Approving a text for clients asks to confirm it's you: a lockout there ends the session.
+  const endStepUpSession = (reason: "locked" | "expired") => {
+    if (reason === "locked") useAuthStore.getState().expireLocked();
+    else useAuthStore.getState().expire();
+    router.replace(reason === "locked" ? LOCKED_LOGIN_PATH : EXPIRED_LOGIN_PATH);
+  };
+
+  if (!hydrated || !valid || !token) {
     return (
       <GuardMessage>
         <span className="flex items-center text-muted">
@@ -62,7 +72,9 @@ export default function AmlLayout({ children }: { children: React.ReactNode }) {
         email={email}
         onSignOut={signOut}
       />
-      {children}
+      <StepUpProvider token={token} onSessionEnded={endStepUpSession}>
+        {children}
+      </StepUpProvider>
     </div>
   );
 }

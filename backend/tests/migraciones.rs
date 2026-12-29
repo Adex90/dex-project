@@ -570,3 +570,85 @@ async fn migracion_0039_conserva_el_oro_y_la_reserva(pool: PgPool) {
     reserva::generar_corte(&pool).await.unwrap();
     verificar_invariantes(&pool).await;
 }
+
+/// 0040 sobre datos reales: una orden SPEI de antes de 0038 (sin sesión) y pagos de 0039. Nada
+/// del ledger ni de la reserva cambia, lo anterior queda como estaba y la orden vieja, que
+/// sigue en vuelo, se puede liquidar y devolver.
+#[sqlx::test(migrations = false)]
+async fn migracion_0040_conserva_los_pagos_en_vuelo_y_la_reserva(pool: PgPool) {
+    use synthetic_capital::{
+        patrimonio::actividad::{self, Filtro},
+        spei::outbound::{self, Evento},
+    };
+
+    let todas = sqlx::migrate!("../migrations");
+    let hasta = |v: i64| sqlx::migrate::Migrator {
+        migrations: todas.iter().filter(|m| m.version <= v).cloned().collect::<Vec<_>>().into(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    hasta(37).run(&pool).await.unwrap();
+    let cfg = preparar(&pool).await;
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let beto = cliente(&pool, &cfg, "Beto").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "5000").await;
+    let vieja = retirar(&pool, &cfg, ana.cliente.id, "200", "012180001234567899", None, &clave()).await.unwrap();
+    hasta(39).run(&pool).await.unwrap();
+    let pool = sqlx::postgres::PgPoolOptions::new().connect_with((*pool.connect_options()).clone()).await.unwrap();
+    let pago = |monto: &str| ledger::Transferencia {
+        cliente_origen_id: ana.cliente.id,
+        clabe_destino: beto.cuenta_ifpe.clabe.clone(),
+        monto: d(monto),
+        concepto: None,
+        clave_idempotencia: clave(),
+    };
+    transferir_mxn(&pool, &cfg.pld, &pago("100")).await.unwrap();
+    reserva::generar_corte(&pool).await.unwrap();
+    let foto =
+        "SELECT string_agg(concat_ws('|', secuencia, tipo, monto, sesion_id, hash_anterior, tx_hash), ',' ORDER BY secuencia) \
+                  FROM ifpe.transacciones";
+    let antes: String = sqlx::query_scalar(foto).fetch_one(&pool).await.unwrap();
+    let reserva_antes = reserva::estado_actual(&pool).await.unwrap();
+
+    let reloj = std::time::Instant::now();
+    todas.run(&pool).await.expect("0040 se aplica sobre 0039");
+    assert!(reloj.elapsed().as_secs() < 10, "muy por debajo de los 30 s del statement_timeout: {:?}", reloj.elapsed());
+    let pool = sqlx::postgres::PgPoolOptions::new().connect_with((*pool.connect_options()).clone()).await.unwrap();
+
+    assert_eq!(sqlx::query_scalar::<_, String>(foto).fetch_one(&pool).await.unwrap(), antes);
+    let despues = reserva::estado_actual(&pool).await.unwrap();
+    assert!(despues.reserva_100 && despues.oro.reserva_100);
+    assert_eq!(
+        (despues.pasivo_clientes, despues.activo_reserva, &despues.ledger.ultimo_hash),
+        (reserva_antes.pasivo_clientes, reserva_antes.activo_reserva, &reserva_antes.ledger.ultimo_hash)
+    );
+
+    // La orden sin sesión sigue su camino hasta la devolución.
+    let sin_sesion: Option<uuid::Uuid> = sqlx::query_scalar("SELECT sesion_id FROM ifpe.spei_outbound WHERE id = $1")
+        .bind(vieja.orden.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(sin_sesion, None);
+    let hoy = Some(synthetic_capital::spei::hoy_cdmx());
+    for evento in [
+        Evento::Aceptada { id_proveedor: Some("P-1".into()), fecha_operacion: hoy },
+        Evento::Liquidada { fecha_operacion: hoy },
+        Evento::Devuelta { causa: 1, motivo: "cuenta inexistente".into() },
+    ] {
+        outbound::aplicar(&pool, &cfg.spei, vieja.orden.id, &evento).await.unwrap();
+    }
+
+    // Lo nuevo exige su sesión; y los totales de las cuentas anteriores se siembran después.
+    transferir_mxn(&pool, &cfg.pld, &pago("50")).await.unwrap();
+    assert!(ledger::transferir(&pool, &cfg.pld, &pago("50")).await.is_err());
+    let totales = async || {
+        serde_json::to_value(actividad::listar(&pool, ana.cliente.id, Filtro::Todo, None, None).await.unwrap().totals)
+            .unwrap()
+    };
+    let sin_sembrar = totales().await;
+    assert_eq!(actividad::sembrar_totales(&pool).await.unwrap(), 2, "Ana y Beto");
+    assert_eq!(totales().await, sin_sembrar);
+    assert!(ledger::hash::verificar_cadena_ifpe(&pool).await.unwrap().valido);
+    reserva::generar_corte(&pool).await.unwrap();
+    verificar_invariantes(&pool).await;
+}

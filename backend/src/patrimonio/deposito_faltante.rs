@@ -1,9 +1,9 @@
 //! Un depósito que el cliente no ve (riesgo 46): «me mandaron un SPEI y no
 //! aparece».
 //!
-//! Una aclaración (0025) es de un SPEI que tenemos; de uno que nunca llegó no hay
-//! nada de qué abrirla, y guardar el reclamo necesita una tabla nueva. Mientras
-//! tanto, `POST /wealth/spei/missing-deposits` responde lo que se puede saber:
+//! Una aclaración (0025) es de un SPEI que tenemos; de uno que nunca llegó se abre un
+//! reclamo ([`super::reclamos`], 0040), que empieza por esta búsqueda.
+//! `POST /wealth/spei/missing-deposits` solo busca:
 //!
 //! - valida lo que el banco de origen da para rastrearlo: la clave de rastreo, la
 //!   fecha (no futura, a lo más [`aclaraciones::PLAZO_DIAS`] días), el monto en
@@ -64,7 +64,7 @@ pub struct ResultadoDepositoFaltante {
     pub transfer_id: Option<Uuid>,
     /// Siempre la misma para los mismos datos.
     pub reference: String,
-    /// Esto no abre un caso: si no aparece, hay que escribir a soporte.
+    /// Esto no abre un caso: si no aparece, se abre un reclamo (`/wealth/spei/deposit-claims`).
     pub case_opened: bool,
 }
 
@@ -98,6 +98,11 @@ fn validar(s: &SolicitudDepositoFaltante, hoy: NaiveDate) -> AppResult<Datos> {
         ));
     }
     Ok(Datos { clave_rastreo, monto, banco })
+}
+
+/// La clave de rastreo, el banco y el monto, ya validados (para guardarlos en un reclamo).
+pub(super) fn normalizar(s: &SolicitudDepositoFaltante) -> AppResult<(String, String, Decimal)> {
+    validar(s, spei::hoy_cdmx()).map(|d| (d.clave_rastreo, d.banco, d.monto))
 }
 
 /// `DF-` y 12 dígitos hexadecimales: ni la cuenta ni el monto se leen en ella.

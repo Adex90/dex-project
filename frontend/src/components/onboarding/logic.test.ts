@@ -112,6 +112,8 @@ function vista(overrides: Partial<VistaExpediente> = {}): VistaExpediente {
     intentos_restantes: 3,
     bloqueo: null,
     ultimo_resultado: null,
+    declaraciones: "SIN_ENVIAR",
+    declaraciones_complementarias: null,
     ...overrides,
   };
 }

@@ -1,10 +1,14 @@
 "use client";
 
 import { LogOut } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Brand } from "@/components/brand";
 import { Badge, Button, type Tone } from "@/components/ui/primitives";
+
+/** Where any staff member manages their passkeys (migration 0040). */
+export const STAFF_SECURITY_PATH = "/admin/security";
 
 /**
  * The sticky header of a staff console (compliance or operations): the brand
@@ -40,6 +44,13 @@ export function StaffHeader({
             {roleLabel}
           </Badge>
           {email ? <span className="hidden text-xs text-muted md:inline">{email}</span> : null}
+          <Link
+            href={STAFF_SECURITY_PATH}
+            className="text-xs font-medium text-ink-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+            data-testid="staff-security-link"
+          >
+            Your sign-in
+          </Link>
           <Button variant="secondary" size="sm" onClick={onSignOut}>
             <LogOut className="size-3.5" aria-hidden />
             <span className="hidden sm:inline">Sign out</span>

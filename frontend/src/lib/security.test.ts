@@ -11,6 +11,7 @@ import {
   inactivityLabel,
   isIdle,
   parseDeviceSessions,
+  parseFactorRecovery,
   parseRevokedCount,
   parseSecurityEvents,
   parseSecurityPreferences,
@@ -369,4 +370,16 @@ test("passkey readiness in words", () => {
   assert.match(passkeyStatus("ready").detail, /Face ID, Touch ID, Windows Hello/);
   assert.equal(passkeyStatus("unsupported").label, "Not supported here");
   assert.equal(passkeyStatus("no-authenticator").label, "No built-in authenticator");
+});
+
+test("a removal of lost factors support has open", () => {
+  const open = { recovery_id: "11111111-1111-4111-8111-111111111111", scope: "TODOS", requested_at: "2026-12-29T10:00:00Z" };
+  assert.deepEqual(parseFactorRecovery({ ...open, effective_at: null }), { id: open.recovery_id, effectiveAt: null });
+  assert.equal(
+    parseFactorRecovery({ ...open, effective_at: "2026-12-30T10:00:00Z" })?.effectiveAt,
+    "2026-12-30T10:00:00Z",
+  );
+  for (const none of [null, {}, { ...open, recovery_id: "" }, { ...open, effective_at: "soon" }]) {
+    assert.equal(parseFactorRecovery(none), null);
+  }
 });

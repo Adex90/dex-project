@@ -7,6 +7,7 @@
 //! | POST | `/api/v1/auth/registro` | público |
 //! | POST | `/api/v1/auth/login` | público: `OK`, `2FA_REQUIRED` (desafío) o `MFA_ENROLLMENT_REQUIRED` (personal sin segundo factor) |
 //! | POST | `/api/v1/auth/verify-mfa` | desafío de `login` + código TOTP: la sesión |
+//! | POST | `/api/v1/auth/mfa/passkey` | desafío de `login`: ceremonia de llave para el segundo paso (0040); se responde en `verify-mfa` |
 //! | POST | `/api/v1/auth/mfa/setup` | token de inscripción o sesión: secreto TOTP, URL otpauth y QR |
 //! | POST | `/api/v1/auth/mfa/enable` | token de inscripción o sesión: primer código; activa el segundo factor |
 //! | POST | `/api/v1/auth/password/forgot` | público: enlace de restablecimiento (siempre 202) |
@@ -14,6 +15,8 @@
 //! | GET  | `/api/v1/auth/password/status` | cualquier sesión: si un operador debe cambiar su contraseña inicial antes de escribir (hasta entonces, sus escrituras fuera de `/auth/*` responden 403 `CAMBIO_CONTRASENA_REQUERIDO`) |
 //! | GET  | `/api/v1/auth/step-up` | cualquier sesión: con qué se verifica (código TOTP o contraseña) y si tiene una ventana abierta |
 //! | POST | `/api/v1/auth/step-up` | cualquier sesión: verificación reforzada (0022), abre una ventana de 5 minutos; cuenta en el bloqueo del inicio de sesión |
+//! | GET  | `/api/v1/auth/factor-recovery` | cliente: el retiro abierto de sus factores perdidos (0040), o null |
+//! | POST | `/api/v1/auth/factor-recovery/{id}/cancel` | cliente: lo cancela |
 //! | GET  | `/api/v1/yo` | cualquier rol (sin nivel de riesgo PLD) |
 //! | GET  | `/api/v1/kyc/expediente` | cliente: estado del onboarding |
 //! | POST | `/api/v1/kyc/perfil` | cliente: datos personales (paso 1) |
@@ -76,6 +79,7 @@
 //! | POST | `/api/v1/ifpe/oro/transferencias` | cliente con verificación reforzada: oro a otro cliente de la bóveda por su CLABE, sin comisión |
 //! | GET  | `/api/v1/kyc/expediente` | cliente: estado, intentos, bloqueo y último resultado |
 //! | POST | `/api/v1/kyc/perfil` | cliente: datos personales y domicilio |
+//! | POST | `/api/v1/kyc/declaraciones` | cliente verificado antes de 0017: las declaraciones que faltan en su expediente, una vez |
 //! | POST | `/api/v1/kyc/verificar` | cliente: INE + selfie (hasta 12 MB) |
 //! | POST | `/api/v1/kyc/webhook` | proveedor biométrico (firma HMAC `X-Kyc-Firma`) |
 //! | GET  | `/api/v1/kyc/empresa` | persona moral: el expediente de su empresa, su estado y su representante legal (0036) |
@@ -114,6 +118,12 @@
 //! | GET  | `/api/v1/operaciones/spei/aclaraciones` | operador: las aclaraciones SPEI activas, la más antigua primero (monto, cliente, revisor, fecha objetivo) |
 //! | GET  | `/api/v1/operaciones/spei/aclaraciones/{id}` | operador: una aclaración con su SPEI y la bitácora del personal |
 //! | POST | `/api/v1/operaciones/spei/aclaraciones/{id}` | operador: pasa una aclaración a EN_REVISION, RESUELTA o RECHAZADA (con nota para el cliente) |
+//! | GET  | `/api/v1/operaciones/spei/reclamos-deposito` | operador: los reclamos activos de depósitos que no llegaron |
+//! | GET, POST | `/api/v1/operaciones/spei/reclamos-deposito/{id}` | operador: un reclamo; lo pasa a EN_REVISION, LOCALIZADO o NO_LOCALIZADO |
+//! | GET  | `/api/v1/operaciones/notas`, `…/notas/plantillas` | operador: notas por aprobar; textos aprobados por cumplimiento |
+//! | POST | `/api/v1/operaciones/notas/{id}/aprobar`, `…/rechazar` | otro operador aprueba la nota tal como se escribió; o se rechaza |
+//! | GET, POST | `/api/v1/operaciones/factores` | operador: retiros de factores perdidos; pide uno (verificación reforzada) |
+//! | POST | `/api/v1/operaciones/factores/{id}/decidir`, `…/cancelar` | otro operador decide (verificación reforzada); cualquiera cancela |
 //!
 //! El personal interno (operador, auditor, cumplimiento) solo opera con una
 //! sesión que verificó el segundo factor (`MFA_REQUERIDO` si no).
@@ -133,6 +143,8 @@
 //! | POST | `/api/v1/aml/solicitudes/{id}/decision` | cumplimiento, distinto del solicitante: aprueba o rechaza |
 //! | GET  | `/api/v1/aml/notificaciones` | cumplimiento / auditor: bandeja de salida de avisos PLD |
 //! | GET  | `/api/v1/aml/reglas` | cumplimiento / auditor: parámetros, matriz de riesgo y propuestas pendientes |
+//! | GET, POST | `/api/v1/aml/notas/plantillas` | cumplimiento: textos para clientes; el oficial aprueba uno (verificación reforzada) |
+//! | POST | `/api/v1/aml/notas/plantillas/{codigo}/retirar` | oficial: retira un texto (verificación reforzada) |
 //! | GET/POST | `/api/v1/aml/propuestas` | cumplimiento / auditor (GET); cumplimiento propone cambios (POST) |
 //! | POST | `/api/v1/aml/propuestas/{id}/decision` | cumplimiento, distinto del proponente: aprueba o rechaza |
 //! | GET  | `/api/v1/aml/relevantes` | cumplimiento / auditor: registro trimestral de operaciones relevantes |

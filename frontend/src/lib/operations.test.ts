@@ -10,6 +10,8 @@ import { test } from "node:test";
 
 import type { CasoKyc, ResultadoBiometrico } from "../types/operations.ts";
 import {
+  isOpenRemoval,
+  waitsForApproval,
   CLIENT_TEXT_MAX,
   NOTE_TEMPLATES,
   REJECTION_TEMPLATES,
@@ -216,6 +218,8 @@ function caso(over: Partial<CasoKyc> = {}, result: Partial<ResultadoBiometrico> 
     umbrales: UMBRALES,
     resultados: result === null ? [] : [resultado(result)],
     historial: [],
+    declaraciones: "COMPLETAS",
+    declaraciones_complementarias: null,
     ...over,
   };
 }
@@ -332,4 +336,16 @@ test("the desk summary counts states and dates", () => {
     now,
   );
   assert.deepEqual(summary, { open: 2, inReview: 1, overdue: 1, dueSoon: 1 });
+});
+
+test("a change with free text waits for a second operator; one with an approved text does not", () => {
+  assert.equal(waitsForApproval({ nota_por_aprobar: { id: "n" } }), true);
+  for (const done of [{ id: "a", estado: "RESUELTA" }, null, undefined, "ok"]) assert.equal(waitsForApproval(done), false);
+});
+
+test("a removal of lost factors is open until it is decided against, cancelled or done", () => {
+  assert.deepEqual(
+    (["SOLICITADO", "EN_ESPERA", "RECHAZADO", "CANCELADO", "EJECUTADO"] as const).filter(isOpenRemoval),
+    ["SOLICITADO", "EN_ESPERA"],
+  );
 });

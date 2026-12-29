@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { stopActingFor } from "@/lib/acting-for";
-import { api } from "@/lib/api/endpoints";
+import { api, type SecondStep } from "@/lib/api/endpoints";
 import type { ConfiguracionMfa, RegistroInput, RegistroRespuesta, ResultadoLogin, Rol, Sesion } from "@/lib/api/types";
 import type { EmailProof } from "@/lib/first-factor";
 import { CeremonyStore, promptPasskey } from "@/lib/passkey-prompt";
@@ -18,6 +18,15 @@ export const passkeySignIn = new CeremonyStore(async () => {
   return ceremony;
 });
 
+/** The same for the second step, which belongs to whoever just typed their password. */
+export const passkeySecondStep: CeremonyStore<PublicKeyCredentialRequestOptions> = new CeremonyStore(async () => {
+  const pending = useAuthStore.getState().pending;
+  if (pending?.kind !== "verify") throw new Error("Sign in again to use your passkey.");
+  const ceremony = parseCeremony(await api.mfaPasskeyStart(pending.token), parseRequestOptions);
+  if (!ceremony) throw new Error("Your passkey could not be asked for. Please try again.");
+  return ceremony;
+});
+
 /**
  * A sign-in that still needs its second step: the authenticator code
  * ("verify"), or setting up two-step verification first ("enroll", staff
@@ -28,6 +37,8 @@ export interface PendingSignIn {
   token: string;
   expiresAt: string;
   email: string;
+  /** "verify": a passkey completes it too (migration 0040). */
+  passkey?: boolean;
 }
 
 /**
@@ -54,7 +65,7 @@ interface AuthState {
   /** First step: a session, or the second step still to complete (see `pending`). */
   login: (email: string, password: string) => Promise<Sesion | PendingSignIn>;
   /** Second step: the code from the authenticator app, or a recovery code when the app is out of reach. */
-  verifyMfa: (second: { code: string } | { recoveryCode: string }) => Promise<Sesion>;
+  verifyMfa: (second: SecondStep) => Promise<Sesion>;
   /**
    * Signs in with a passkey (migration 0027): no email or password, the
    * device offers the passkeys it holds for this site. Rejects with the
@@ -62,6 +73,8 @@ interface AuthState {
    * with `passkeySignIn` warm, the prompt opens before anything is awaited.
    */
   loginWithPasskey: () => Promise<Sesion>;
+  /** Second step with a passkey instead of a code. Call it straight from the tap, with `passkeySecondStep` warm. */
+  verifyWithPasskey: () => Promise<Sesion>;
   /** Emails the code a first factor needs; validate with `parseEmailCodeSent`. */
   sendEmailCode: () => Promise<unknown>;
   /** Generates the secret for the authenticator app (with the enrollment token, or the session). */
@@ -136,7 +149,7 @@ export const useAuthStore = create<AuthState>()(
           }
           const pending: PendingSignIn =
             result.estado === "2FA_REQUIRED"
-              ? { kind: "verify", token: result.token_mfa, expiresAt: result.expira_en, email: normalized }
+              ? { kind: "verify", token: result.token_mfa, expiresAt: result.expira_en, email: normalized, passkey: result.passkey }
               : { kind: "enroll", token: result.token_inscripcion, expiresAt: result.expira_en, email: normalized };
           set({ ...EMPTY, expired: false, idle: false, locked: false, pending });
           return pending;
@@ -148,6 +161,13 @@ export const useAuthStore = create<AuthState>()(
           const session = sessionOf(await api.verifyMfa(pending.token, second));
           start(session, pending.email);
           return session;
+        },
+
+        verifyWithPasskey: async () => {
+          const { ceremonyId, answer } = await promptPasskey(passkeySecondStep, (publicKey, signal) =>
+            navigator.credentials.get({ publicKey, signal }),
+          );
+          return get().verifyMfa({ ceremonyId, credential: assertionToJSON(answer as unknown as CredentialLike) });
         },
 
         loginWithPasskey: async () => {

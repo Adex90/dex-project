@@ -27,6 +27,7 @@ use super::{
     rfc, texto,
 };
 use crate::{
+    auth::sesiones::Origen,
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
     models::kyc::{EstatusKyc, TipoPersona},
@@ -280,8 +281,10 @@ async fn bloqueo(tx: &mut Tx, e: &Expediente, max_intentos: i16) -> AppResult<Op
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum EstadoDeclaraciones {
     Completas,
-    /// Se verificó sin ellas (antes de 0017): cumplimiento se las debe pedir.
+    /// Se verificó sin ellas (antes de 0017) y no las ha declarado: cumplimiento se las debe pedir.
     Faltantes,
+    /// Se verificó sin ellas y las declaró después, sin reabrir su expediente (0040).
+    Complementarias,
     /// Todavía no las envía: el envío las exige.
     SinEnviar,
     /// Una empresa: las suyas van en su propio expediente (0036).
@@ -300,6 +303,74 @@ impl EstadoDeclaraciones {
             Self::SinEnviar
         }
     }
+}
+
+/// Lo que declaró un cliente que se verificó antes de 0017 (`kyc.declaraciones_complementarias`).
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct DeclaracionComplementaria {
+    pub ocupacion: String,
+    pub origen_recursos: OrigenRecursos,
+    pub declara_pep: bool,
+    pub creada_en: DateTime<Utc>,
+}
+
+/// El estado de las declaraciones y, si las hizo después, cuáles son.
+pub(crate) async fn declaraciones_de(
+    tx: &mut Tx,
+    e: &Expediente,
+    tipo: TipoPersona,
+) -> AppResult<(EstadoDeclaraciones, Option<DeclaracionComplementaria>)> {
+    let estado = EstadoDeclaraciones::de(e, tipo);
+    if estado != EstadoDeclaraciones::Faltantes {
+        return Ok((estado, None));
+    }
+    let complementaria: Option<DeclaracionComplementaria> = sqlx::query_as(
+        "SELECT ocupacion, origen_recursos, declara_pep, creada_en FROM kyc.declaraciones_complementarias \
+          WHERE cliente_id = $1",
+    )
+    .bind(e.cliente_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok((if complementaria.is_some() { EstadoDeclaraciones::Complementarias } else { estado }, complementaria))
+}
+
+/// `POST /kyc/declaraciones`: las guarda una sola vez, con la sesión, la IP y el dispositivo.
+/// La base de datos exige que le falten; un cliente PEP pasa a riesgo ALTO, como al verificarse.
+pub async fn declarar_faltantes(
+    pool: &PgPool,
+    cliente_id: Uuid,
+    sesion_id: Uuid,
+    origen: &Origen,
+    d: &Declaraciones,
+) -> AppResult<VistaExpediente> {
+    let ocupacion = validar_declaraciones(d)?;
+    if !(3..=80).contains(&ocupacion.chars().count()) {
+        return Err(AppError::validacion("ocupacion: de 3 a 80 caracteres"));
+    }
+    let mut tx = db::begin(pool, Rol::Kyc).await?;
+    let ya: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM kyc.declaraciones_complementarias WHERE cliente_id = $1)")
+            .bind(cliente_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if ya {
+        return Err(AppError::conflicto("DECLARACION_NO_APLICA", "ya enviaste tus declaraciones"));
+    }
+    sqlx::query(
+        "INSERT INTO kyc.declaraciones_complementarias (cliente_id, ocupacion, origen_recursos, declara_pep, sesion_id, ip, \
+                                                        dispositivo) VALUES ($1, $2, $3, $4, $5, $6::inet, $7)",
+    )
+    .bind(cliente_id)
+    .bind(&ocupacion)
+    .bind(d.origen_recursos)
+    .bind(d.declara_pep)
+    .bind(sesion_id)
+    .bind(origen.ip.map(|ip| ip.to_string()))
+    .bind(&origen.dispositivo)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    vista(pool, cliente_id).await
 }
 
 /// Un cliente verificado sin declaraciones, para que cumplimiento se las pida.
@@ -323,6 +394,7 @@ pub async fn sin_declaraciones(pool: &PgPool, limite: i64) -> AppResult<(Vec<Sin
            JOIN kyc.credenciales cr ON cr.cliente_id = p.cliente_id \
           WHERE p.estado_kyc = 'VERIFICADO' AND c.tipo_persona = 'FISICA' AND cr.rol = 'CLIENTE' \
             AND (p.ocupacion IS NULL OR p.origen_recursos IS NULL OR p.declara_pep IS NULL) \
+            AND NOT EXISTS (SELECT 1 FROM kyc.declaraciones_complementarias d WHERE d.cliente_id = p.cliente_id) \
           ORDER BY p.verificado_en NULLS FIRST, p.cliente_id LIMIT $1",
     )
     .bind(limite.clamp(1, 500))
@@ -352,6 +424,8 @@ pub struct VistaExpediente {
     pub bloqueo: Option<Bloqueo>,
     pub ultimo_resultado: Option<ResumenResultado>,
     pub declaraciones: EstadoDeclaraciones,
+    /// Las que hizo después de verificarse, si es el caso.
+    pub declaraciones_complementarias: Option<DeclaracionComplementaria>,
 }
 
 impl VistaExpediente {
@@ -394,10 +468,12 @@ pub async fn vista(pool: &PgPool, cliente_id: Uuid) -> AppResult<VistaExpediente
     .bind(cliente_id)
     .fetch_optional(&mut *tx)
     .await?;
+    let (declaraciones, declaraciones_complementarias) = declaraciones_de(&mut tx, &expediente, tipo_persona).await?;
     tx.commit().await?;
     let intentos_restantes = if bloqueo.is_some() { 0 } else { (max_intentos - expediente.intentos).max(0) };
     Ok(VistaExpediente {
-        declaraciones: EstadoDeclaraciones::de(&expediente, tipo_persona),
+        declaraciones,
+        declaraciones_complementarias,
         expediente,
         tipo_persona,
         estatus_cliente,

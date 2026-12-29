@@ -25,10 +25,7 @@
 use std::{sync::Arc, time::Duration};
 
 use crate::{
-    aml,
-    avisos::{self, Cambio},
-    kyc::aprobaciones,
-    mercado, oraculo, oro, patrimonio, reserva, sofom, spei,
+    aml, auth::retiros, avisos, kyc::aprobaciones, mercado, oraculo, oro, patrimonio, reserva, sofom, spei,
     state::AppState,
 };
 
@@ -84,10 +81,7 @@ pub fn lanzar(estado: AppState) {
                             errores = d.errores,
                             "despacho de verificaciones de CLABE"
                         );
-                        for (cliente_id, terminacion) in d.vinculadas {
-                            avisos::cambio_de_cuenta(&e, cliente_id, Cambio::CuentaVinculada { terminacion }, None)
-                                .await;
-                        }
+                        avisos::despachar_ya(&e);
                     }
                     Ok(_) => {}
                     Err(err) => tracing::error!(
@@ -99,6 +93,32 @@ pub fn lanzar(estado: AppState) {
             }
         });
     }
+    // La bandeja de salida de correos y los retiros de factores que cumplieron su espera (0040).
+    let e = estado.clone();
+    tokio::spawn(async move {
+        let mut intervalo = tokio::time::interval(Duration::from_secs(30));
+        intervalo.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            intervalo.tick().await;
+            if let Err(err) = retiros::ejecutar_vencidos(&e).await {
+                tracing::error!(target: "auth", codigo = err.codigo(), error = %err.detalle(), "falló el retiro de factores");
+            }
+            if let Err(err) = avisos::despachar(&e).await {
+                tracing::error!(target: "correo", codigo = err.codigo(), error = %err.detalle(), "falló la bandeja de salida");
+            }
+        }
+    });
+    // Los totales de actividad de las cuentas anteriores a 0040, una por transacción.
+    let e = estado.clone();
+    tokio::spawn(async move {
+        match patrimonio::actividad::sembrar_totales(&e.pool).await {
+            Ok(0) => {}
+            Ok(cuentas) => tracing::info!(cuentas, "totales de actividad sembrados"),
+            Err(err) => {
+                tracing::error!(codigo = err.codigo(), error = %err.detalle(), "falló la siembra de los totales de actividad")
+            }
+        }
+    });
     let recordatorio_seg = estado.config.aclaraciones_recordatorio_intervalo_seg;
     if recordatorio_seg > 0 {
         let e = estado.clone();

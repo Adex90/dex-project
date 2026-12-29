@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 import { CompanySignInNotice } from "@/components/company/payment-approvals";
 import { useDashboard } from "@/components/layout/dashboard-shell";
@@ -12,6 +13,7 @@ import { useSignOutOn401 } from "@/hooks/use-sign-out-on-401";
 import { actingFor } from "@/lib/acting-for";
 import { api } from "@/lib/api/endpoints";
 import { paymentDesk } from "@/lib/approvals";
+import { DEPOSIT_CLAIMS_PATH } from "@/lib/deposit-claims";
 import {
   activeClarifications,
   parseClarification,
@@ -148,7 +150,10 @@ export default function TransfersPage() {
           <h2 className="text-2xl font-semibold tracking-tight text-ink">Transfers</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted">
             Every SPEI transfer in and out of your vault: where it is, its tracking key and its Banxico receipt (CEP).
-            Something wrong? Open a clarification from the transfer.
+            Something wrong? Open a clarification from the transfer.{" "}
+            <Link href={DEPOSIT_CLAIMS_PATH} className="font-medium text-accent hover:underline" data-testid="deposit-claims-link">
+              A deposit is missing?
+            </Link>
           </p>
         </div>
         <SegmentedControl

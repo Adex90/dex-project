@@ -43,7 +43,8 @@ export interface Sesion {
 export type ResultadoLogin =
   | ({ estado: "OK" } & Sesion)
   /** Password accepted; the authenticator code is still missing (POST /auth/verify-mfa). */
-  | { estado: "2FA_REQUIRED"; token_mfa: string; expira_en: IsoDateTime }
+  /** `passkey`: a passkey completes it too (POST /auth/mfa/passkey, 0040). */
+  | { estado: "2FA_REQUIRED"; token_mfa: string; expira_en: IsoDateTime; passkey: boolean }
   /** Staff without two-step verification: enroll it first (mfa/setup, mfa/enable). */
   | { estado: "MFA_ENROLLMENT_REQUIRED"; token_inscripcion: string; expira_en: IsoDateTime };
 
@@ -635,6 +636,14 @@ export type BloqueoKyc =
   /** The CURP has rejected verifications in other accounts (30 days). */
   | "IDENTIDAD_BLOQUEADA";
 
+/** The client's answers about occupation, funds and PEP (0017, 0040). */
+export type EstadoDeclaraciones = "COMPLETAS" | "FALTANTES" | "COMPLEMENTARIAS" | "SIN_ENVIAR" | "NO_APLICA";
+
+/** The answers a client verified before 0017 gave afterwards, without reopening their file. */
+export interface DeclaracionComplementaria extends Declaraciones {
+  creada_en: IsoDateTime;
+}
+
 export interface VistaExpediente extends ExpedienteKyc {
   tipo_persona: TipoPersona;
   /** The account status (`estatus_kyc` of the client): mirrors the file, except SUSPENDIDO. */
@@ -646,6 +655,9 @@ export interface VistaExpediente extends ExpedienteKyc {
   intentos_restantes: number;
   bloqueo: BloqueoKyc | null;
   ultimo_resultado: ResumenResultado | null;
+  /** FALTANTES: verified before these answers were asked for; the client can give them now (0040). */
+  declaraciones: EstadoDeclaraciones;
+  declaraciones_complementarias: DeclaracionComplementaria | null;
 }
 
 /** Response of POST /kyc/perfil. */

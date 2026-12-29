@@ -92,6 +92,13 @@ test("creation options that weaken the passkey or are malformed are refused", ()
   assert.equal(parseCreationOptions(null), null);
 });
 
+test("staff are asked to show the maker of their authenticator; clients never are", () => {
+  const direct = { ...creation(), attestation: "direct" };
+  assert.equal(parseCreationOptions(direct, "direct")?.attestation, "direct");
+  assert.equal(parseCreationOptions(direct), null);
+  assert.equal(parseCreationOptions(creation(), "direct"), null);
+});
+
 test("request options: discoverable for sign-in, the client's passkeys for a step-up", () => {
   const signIn = parseRequestOptions({
     challenge: CHALLENGE,
@@ -236,6 +243,10 @@ test("the client's passkeys, validated whole", () => {
     null,
   );
   assert.equal(parsePasskeyList({ passkeys: [], max: 0 }), null);
+  // Staff: the models they may add.
+  assert.deepEqual(parsePasskeyList({ passkeys: [], max: 10, approved_models: ["Key"] })?.approvedModels, ["Key"]);
+  assert.equal(parsePasskeyList({ passkeys: [], max: 10 })?.approvedModels, undefined);
+  assert.equal(parsePasskeyList({ passkeys: [], max: 10, approved_models: [1] }), null);
 });
 
 test("names, suggestions and kinds", () => {

@@ -86,6 +86,13 @@ const KIND_CATEGORY: Readonly<Record<NotificationKind, NotificationGroup>> = {
   BENEFICIARIES_UPDATED: "SECURITY",
   W8BEN_CERTIFIED: "SECURITY",
   INVESTOR_PROFILE_UPDATED: "SECURITY",
+  BANK_ACCOUNT_LINK_REQUESTED: "SECURITY",
+  BANK_ACCOUNT_LINKED: "SECURITY",
+  BANK_ACCOUNT_REMOVED: "SECURITY",
+  FACTOR_REMOVAL_REQUESTED: "SECURITY",
+  FACTOR_REMOVAL_DECIDED: "SECURITY",
+  FACTOR_REMOVAL_CANCELLED: "SECURITY",
+  FACTORS_REMOVED: "SECURITY",
 };
 
 /** A company's payment (migration 0038): read, and decided, in Treasury. */
@@ -95,6 +102,13 @@ const COMPANY_PAYMENTS: ReadonlySet<NotificationKind> = new Set([
   "COMPANY_PAYMENT_REJECTED",
   "COMPANY_PAYMENT_EXPIRED",
   "COMPANY_PAYMENT_FAILED",
+]);
+
+/** Where withdrawals can go (migration 0040): each names the account's last four digits. */
+const BANK_ACCOUNTS: ReadonlySet<NotificationKind> = new Set([
+  "BANK_ACCOUNT_LINK_REQUESTED",
+  "BANK_ACCOUNT_LINKED",
+  "BANK_ACCOUNT_REMOVED",
 ]);
 
 function isCount(value: unknown): value is number {
@@ -153,6 +167,8 @@ export function parseNotification(value: unknown): Notification | null {
   if (kind === "SAVINGS_PLAN_PURCHASE" && (quantity === undefined || price === undefined)) return null;
   if ((kind === "SAVINGS_PLAN_SKIPPED") !== (reason !== undefined)) return null;
   if (COMPANY_PAYMENTS.has(kind) && (amount === undefined || name === undefined)) return null;
+  if (BANK_ACCOUNTS.has(kind) && account_last4 === undefined) return null;
+  if (kind === "FACTOR_REMOVAL_DECIDED" && count !== 0 && count !== 1) return null;
 
   return {
     id,
@@ -355,6 +371,22 @@ export function notificationTitle(n: Notification): string {
       return "W-8BEN certified";
     case "INVESTOR_PROFILE_UPDATED":
       return "Investor profile updated";
+    case "BANK_ACCOUNT_LINK_REQUESTED":
+      return "A bank account is being linked";
+    case "BANK_ACCOUNT_LINKED":
+      return "A bank account was linked";
+    case "BANK_ACCOUNT_REMOVED":
+      return "A bank account was removed";
+    case "FACTOR_REMOVAL_REQUESTED":
+      return "Support was asked to remove your sign-in verification";
+    case "FACTOR_REMOVAL_DECIDED":
+      return n.count === 1
+        ? "Your sign-in verification will be removed in 24 hours"
+        : "Your sign-in verification stays as it is";
+    case "FACTOR_REMOVAL_CANCELLED":
+      return "The removal of your sign-in verification was cancelled";
+    case "FACTORS_REMOVED":
+      return "Your sign-in verification was removed";
   }
 }
 
@@ -415,6 +447,18 @@ export function notificationDetail(n: Notification): string {
       return n.count === undefined ? "" : `${n.count} ${n.count === 1 ? "session" : "sessions"}`;
     case "IDLE_TIMEOUT_UPDATED":
       return n.count === undefined ? "" : `After ${n.count} minutes without activity`;
+    case "BANK_ACCOUNT_LINK_REQUESTED":
+    case "BANK_ACCOUNT_LINKED":
+    case "BANK_ACCOUNT_REMOVED":
+      return [`Ending in ${n.account_last4 ?? ""}`, n.name, n.ip].filter(Boolean).join(" · ");
+    case "FACTOR_REMOVAL_REQUESTED":
+      return "Not you? Cancel it in Security.";
+    case "FACTOR_REMOVAL_DECIDED":
+      return n.count === 1 ? "Not you? Cancel it in Security before then." : "Nothing changed.";
+    case "FACTOR_REMOVAL_CANCELLED":
+      return "Nothing changed.";
+    case "FACTORS_REMOVED":
+      return "Set up a passkey or two-step verification again in Security.";
     case "BENEFICIARIES_UPDATED":
     case "W8BEN_CERTIFIED":
     case "INVESTOR_PROFILE_UPDATED":

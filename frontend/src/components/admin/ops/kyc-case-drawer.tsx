@@ -207,16 +207,22 @@ function IdentitySection({ caso }: { caso: CasoKyc }) {
 }
 
 function DeclarationsSection({ caso }: { caso: CasoKyc }) {
+  // A client verified before they were asked for may have answered afterwards (0040).
+  const late = caso.declaraciones_complementarias;
+  const { ocupacion, origen_recursos, declara_pep } = late ?? caso;
   return (
     <Section title="The client's declarations" icon={<ScrollText className="size-3.5" aria-hidden />}>
       <Facts
         rows={[
-          ["Occupation", caso.ocupacion],
-          ["Source of funds", caso.origen_recursos ? sourceOfFundsLabel(caso.origen_recursos) : null],
+          ["Occupation", ocupacion],
+          ["Source of funds", origen_recursos ? sourceOfFundsLabel(origen_recursos) : null],
           [
             "Politically exposed person",
-            caso.declara_pep === null ? null : caso.declara_pep ? <PepBadge /> : "No (declared)",
+            declara_pep === null ? null : declara_pep ? <PepBadge /> : "No (declared)",
           ],
+          ...(late
+            ? ([["Answered after verification", <MxTime key="late" at={late.creada_en} />]] as [string, ReactNode][])
+            : []),
           [
             "Agreements",
             caso.contratos_version ? (

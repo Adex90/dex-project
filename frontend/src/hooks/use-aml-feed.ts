@@ -19,7 +19,7 @@ import {
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 
-export type ConsoleTab = "alertas" | "aprobaciones" | "congelamientos";
+export type ConsoleTab = "alertas" | "aprobaciones" | "congelamientos" | "textos";
 export type FreezeListState = "ACTIVO" | "LEVANTADO" | "TODOS";
 
 /** How long a row updated by a poll stays highlighted. */

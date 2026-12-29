@@ -31,13 +31,22 @@ import { NOTIFICATIONS_PAGE } from "@/lib/notifications";
 import type { ActivityFilter } from "@/types/activity";
 import type { InvestorProfileAnswers } from "@/types/investor-profile";
 import type { MarkReadRequest, NotificationCategory } from "@/types/notifications";
+import type { DepositClaimRequest } from "@/types/deposit-claims";
 import type {
   AclaracionEnCola,
   CambioAclaracionInput,
+  CambioPorAprobar,
+  CambioReclamoInput,
   CasoAclaracion,
   CasoKyc,
+  CasoReclamo,
   DictamenKycInput,
   ExpedienteEnRevision,
+  NotaPorAprobar,
+  PlantillaNota,
+  ReclamoDeposito,
+  RetiroFactor,
+  RetiroFactorInput,
 } from "@/types/operations";
 import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { LinkAccountRequest, WithdrawalRequest } from "@/types/wealth";
@@ -56,6 +65,7 @@ import type {
   DecisionInput,
   DecisionLevantamientoAml,
   DecisionPropuestaAml,
+  Declaraciones,
   DetalleAlertaAml,
   EnvioVerificacion,
   EstadoReservaVista,
@@ -119,6 +129,9 @@ const OPS = "/api/v1/operaciones";
 /** Orders per page of the order history (the backend allows 1 to 100). */
 export const ORDER_HISTORY_PAGE = 25;
 
+/** What completes a sign-in after the password. */
+export type SecondStep = { code: string } | { recoveryCode: string } | { ceremonyId: string; credential: AssertionJSON };
+
 /** One function per backend route used by the client app (see backend/src/routes). */
 export const api = {
   register: (input: RegistroInput) =>
@@ -127,15 +140,31 @@ export const api = {
   login: (email: string, password: string) =>
     request<ResultadoLogin>("/api/v1/auth/login", { method: "POST", body: { email, password } }),
 
-  /** The sign-in's second step: the authenticator code, or a recovery code (migration 0027). */
-  verifyMfa: (tokenMfa: string, second: { code: string } | { recoveryCode: string }) =>
+  /** The sign-in's second step: the authenticator code, a recovery code (migration 0027) or a passkey (0040). */
+  verifyMfa: (tokenMfa: string, second: SecondStep) =>
     request<ResultadoLogin>("/api/v1/auth/verify-mfa", {
       method: "POST",
-      body:
-        "code" in second
-          ? { token_mfa: tokenMfa, codigo: second.code }
-          : { token_mfa: tokenMfa, codigo_recuperacion: second.recoveryCode },
+      body: {
+        token_mfa: tokenMfa,
+        ...("code" in second
+          ? { codigo: second.code }
+          : "recoveryCode" in second
+            ? { codigo_recuperacion: second.recoveryCode }
+            : { passkey: { ceremony_id: second.ceremonyId, credential: second.credential } }),
+      },
     }),
+
+  /** Opens the second step with a passkey; validate with `parseCeremony`. */
+  mfaPasskeyStart: (tokenMfa: string) =>
+    request<unknown>("/api/v1/auth/mfa/passkey", { method: "POST", body: { token_mfa: tokenMfa } }),
+
+  /** The removal of lost sign-in factors support is processing, or null (migration 0040). */
+  factorRecovery: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/auth/factor-recovery", { token, signal }),
+
+  /** The account's owner stops it: their factors stay as they are (204). */
+  cancelFactorRecovery: (token: string, id: string) =>
+    request<null>(`/api/v1/auth/factor-recovery/${encodeURIComponent(id)}/cancel`, { method: "POST", token }),
 
   // Passkeys and recovery codes (migration 0027). Each ceremony is validated
   // with `parseCeremony` before its options reach `navigator.credentials`.
@@ -576,6 +605,19 @@ export const api = {
   openSpeiClarification: (token: string, body: SpeiClarificationRequest) =>
     request<unknown>("/api/v1/wealth/spei/disputes", { method: "POST", token, body }),
 
+  /** The client's claims for deposits that never arrived, newest first. Validate with `parseDepositClaims`. */
+  depositClaims: (token: string, signal?: AbortSignal) =>
+    request<unknown>("/api/v1/wealth/spei/deposit-claims", { token, signal }),
+
+  /**
+   * Looks for the deposit in the client's account and, if it is not there,
+   * opens a claim (201; 200 when found or when the key repeats one). 409
+   * `RECLAMO_ACTIVO` when that deposit already has one. Validate with
+   * `parseDepositClaimResult`.
+   */
+  openDepositClaim: (token: string, body: DepositClaimRequest) =>
+    request<unknown>("/api/v1/wealth/spei/deposit-claims", { method: "POST", token, body }),
+
   /**
    * The Document Inbox: monthly account statements and a trade confirmation
    * for every executed order, derived from the hash-chained ledgers, newest
@@ -693,6 +735,10 @@ export const api = {
     request<VistaExpediente>("/api/v1/kyc/expediente", { token, signal }),
 
   /** Step 1: personal data and address (only while the file is PENDIENTE). */
+  /** The answers missing from a file verified before 0017 (201); 409 when none is missing. */
+  kycDeclare: (token: string, body: Declaraciones) =>
+    request<VistaExpediente>("/api/v1/kyc/declaraciones", { method: "POST", token, body }),
+
   kycSaveProfile: (token: string, body: DatosPersonalesInput) =>
     request<DatosGuardados>("/api/v1/kyc/perfil", { method: "POST", token, body }),
 
@@ -1022,9 +1068,62 @@ export const api = {
   opsClarification: (token: string, id: Uuid, signal?: AbortSignal) =>
     request<CasoAclaracion>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { token, signal }),
 
-  /** Moves a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing takes a note for the client). */
+  /**
+   * Moves a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing takes a
+   * note for the client). With free text nothing moves yet: 202 and the note
+   * another operator has to approve.
+   */
   opsChangeClarification: (token: string, id: Uuid, body: CambioAclaracionInput) =>
-    request<unknown>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { method: "POST", token, body }),
+    request<unknown | CambioPorAprobar>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { method: "POST", token, body }),
+
+  /** The claims for deposits that never arrived (migration 0040), oldest first. */
+  opsDepositClaims: (token: string, signal?: AbortSignal) =>
+    request<ReclamoDeposito[]>(`${OPS}/spei/reclamos-deposito`, { token, signal }),
+
+  opsDepositClaim: (token: string, id: Uuid, signal?: AbortSignal) =>
+    request<CasoReclamo>(`${OPS}/spei/reclamos-deposito/${encodeURIComponent(id)}`, { token, signal }),
+
+  /** Like `opsChangeClarification`: 202 when the note waits for another operator. */
+  opsChangeDepositClaim: (token: string, id: Uuid, body: CambioReclamoInput) =>
+    request<unknown>(`${OPS}/spei/reclamos-deposito/${encodeURIComponent(id)}`, { method: "POST", token, body }),
+
+  /** Free-text notes waiting for a second operator, oldest first. */
+  opsPendingNotes: (token: string, signal?: AbortSignal) => request<NotaPorAprobar[]>(`${OPS}/notas`, { token, signal }),
+
+  /** The texts compliance approved for clients. */
+  opsNoteTemplates: (token: string, signal?: AbortSignal) =>
+    request<PlantillaNota[]>(`${OPS}/notas/plantillas`, { token, signal }),
+
+  /** Approves another operator's note as it is on screen: the case moves and the client reads it. */
+  opsApproveNote: (token: string, id: Uuid, huella: string) =>
+    request<null>(`${OPS}/notas/${encodeURIComponent(id)}/aprobar`, { method: "POST", token, body: { huella } }),
+
+  /** Rejects another operator's note, or withdraws one's own. */
+  opsRejectNote: (token: string, id: Uuid) =>
+    request<null>(`${OPS}/notas/${encodeURIComponent(id)}/rechazar`, { method: "POST", token }),
+
+  /** Removals of lost sign-in factors (migration 0040), the open ones first. */
+  opsFactorRemovals: (token: string, signal?: AbortSignal) => request<RetiroFactor[]>(`${OPS}/factores`, { token, signal }),
+
+  /** Asks for one; needs a fresh check. Another operator decides. */
+  opsRequestFactorRemoval: (token: string, body: RetiroFactorInput) =>
+    request<RetiroFactor>(`${OPS}/factores`, { method: "POST", token, body }),
+
+  opsDecideFactorRemoval: (token: string, id: Uuid, aprobar: boolean, huella: string) =>
+    request<RetiroFactor>(`${OPS}/factores/${encodeURIComponent(id)}/decidir`, { method: "POST", token, body: { aprobar, huella } }),
+
+  opsCancelFactorRemoval: (token: string, id: Uuid) =>
+    request<RetiroFactor>(`${OPS}/factores/${encodeURIComponent(id)}/cancelar`, { method: "POST", token }),
+
+  /** The texts for clients, on the compliance side: an officer approves and withdraws them. */
+  amlNoteTemplates: (token: string, signal?: AbortSignal) =>
+    request<PlantillaNota[]>("/api/v1/aml/notas/plantillas", { token, signal }),
+
+  amlApproveNoteTemplate: (token: string, body: { codigo: string; texto: string }) =>
+    request<PlantillaNota[]>("/api/v1/aml/notas/plantillas", { method: "POST", token, body }),
+
+  amlWithdrawNoteTemplate: (token: string, codigo: string) =>
+    request<PlantillaNota[]>(`/api/v1/aml/notas/plantillas/${encodeURIComponent(codigo)}/retirar`, { method: "POST", token }),
 
   /** The gold trusts, the live bar inventory and the custody fee (read-only). */
   opsGoldCustody: (token: string, signal?: AbortSignal) =>

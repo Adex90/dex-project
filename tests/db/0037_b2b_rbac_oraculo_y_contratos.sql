@@ -36,6 +36,7 @@
 SET client_min_messages = notice;
 
 BEGIN;
+\ir comun/fixtures_0040.sql
 
 -- Los pagos de una empresa piden una segunda persona desde 0038
 -- (tests/db/0038_four_eyes_and_order_session.sql). Aquí se prueban las demás

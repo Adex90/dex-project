@@ -74,3 +74,10 @@ const INSTITUTIONS: Readonly<Record<string, string>> = {
 export function institutionName(code: string): string | null {
   return /^\d{3}$/.test(code) ? (INSTITUTIONS[code] ?? null) : null;
 }
+
+/** The catalog, by name, to choose from. */
+export function institutions(): { code: string; name: string }[] {
+  return Object.entries(INSTITUTIONS)
+    .map(([code, name]) => ({ code, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}

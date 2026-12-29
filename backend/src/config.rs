@@ -18,7 +18,10 @@ use rust_decimal::Decimal;
 use zeroize::Zeroizing;
 
 use crate::{
-    auth::correo::{validar_remitente, ConfigCorreo},
+    auth::{
+        atestacion::{self, Raiz},
+        correo::{validar_remitente, ConfigCorreo},
+    },
     crypto::cifrado::Clave,
     db::Rol,
     https::{ClienteHttps, Limites, LlaveApi, UrlHttps},
@@ -132,6 +135,9 @@ pub struct ConfigWebauthn {
     /// (`WEBAUTHN_ORIGENES`, separados por comas; por omisión,
     /// `FRONTEND_ORIGIN`). Su host es el RP ID o un subdominio suyo.
     pub origenes: Vec<String>,
+    /// Las raíces con que se verifica la atestación de las llaves del personal
+    /// (`WEBAUTHN_RAICES_ATESTACION_FILE`, PEM). Vacía: el personal no registra llaves.
+    pub raices: Vec<Raiz>,
 }
 
 impl ConfigWebauthn {
@@ -179,7 +185,7 @@ impl ConfigWebauthn {
         if rp_nombre.chars().count() > 64 || rp_nombre.chars().any(char::is_control) {
             bail!("WEBAUTHN_RP_NOMBRE: de 1 a 64 caracteres, sin caracteres de control");
         }
-        Ok(Self { rp_id, rp_nombre: rp_nombre.to_owned(), origenes: normalizados })
+        Ok(Self { rp_id, rp_nombre: rp_nombre.to_owned(), origenes: normalizados, raices: Vec::new() })
     }
 }
 
@@ -1061,12 +1067,21 @@ impl Config {
                 ConfigMfa { clave, clave_anterior }
             },
             frontend_origin: frontend_origin.clone(),
-            webauthn: ConfigWebauthn::nueva(
-                &frontend_origin,
-                var("WEBAUTHN_RP_ID")?.as_deref(),
-                var("WEBAUTHN_ORIGENES")?.as_deref(),
-                var("WEBAUTHN_RP_NOMBRE")?.as_deref(),
-            )?,
+            webauthn: ConfigWebauthn {
+                raices: match var("WEBAUTHN_RAICES_ATESTACION_FILE")? {
+                    Some(ruta) => std::fs::read(&ruta)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|pem| atestacion::leer_raices(&pem))
+                        .with_context(|| format!("WEBAUTHN_RAICES_ATESTACION_FILE ({ruta})"))?,
+                    None => Vec::new(),
+                },
+                ..ConfigWebauthn::nueva(
+                    &frontend_origin,
+                    var("WEBAUTHN_RP_ID")?.as_deref(),
+                    var("WEBAUTHN_ORIGENES")?.as_deref(),
+                    var("WEBAUTHN_RP_NOMBRE")?.as_deref(),
+                )?
+            },
             modo_demo,
             modulos_prototipo: var_o("MODULOS_PROTOTIPO", false)?,
             contratos_exigidos: var_o("CONTRATOS_EXIGIR_ACEPTACION", false)?,
@@ -1236,6 +1251,7 @@ impl Config {
                 rp_id: "localhost".into(),
                 rp_nombre: "Synthetic Capital".into(),
                 origenes: vec!["http://localhost:3000".into()],
+                raices: Vec::new(),
             },
             modo_demo: true,
             // Las pruebas ejercen todos los módulos; tests/modulos.rs los apaga.

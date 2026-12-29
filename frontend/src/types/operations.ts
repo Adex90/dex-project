@@ -21,7 +21,9 @@
 
 import type {
   Decimal,
+  DeclaracionComplementaria,
   DetalleKyc,
+  EstadoDeclaraciones,
   EstadoKyc,
   EstatusKyc,
   ExpedienteKyc,
@@ -113,6 +115,9 @@ export interface CasoKyc extends ExpedienteKyc {
   umbrales: UmbralesKyc;
   resultados: ResultadoBiometrico[];
   historial: PasoKyc[];
+  /** FALTANTES: verified before these answers were asked for; COMPLEMENTARIAS: given afterwards (0040). */
+  declaraciones: EstadoDeclaraciones;
+  declaraciones_complementarias: DeclaracionComplementaria | null;
 }
 
 /**
@@ -187,8 +192,119 @@ export interface CasoAclaracion extends AclaracionEnCola {
   pasos: PasoPersonal[];
 }
 
-/** Body of a status change. Closing it takes a note for the client (10 to 500 characters). */
-export interface CambioAclaracionInput {
-  estado: Exclude<EstadoAclaracion, "ABIERTA">;
-  nota?: string;
+/**
+ * What the client reads (migration 0040): the code of a text compliance
+ * approved, or free text (10 to 500 characters) that a second operator
+ * approves before anything changes.
+ */
+export type NotaParaCliente = { plantilla: string } | { nota: string };
+
+/** Body of a status change. Closing it takes a note for the client. */
+export type CambioAclaracionInput = { estado: Exclude<EstadoAclaracion, "ABIERTA"> } & Partial<
+  Record<"plantilla" | "nota", string>
+>;
+
+/** A text for clients that compliance approved (`ifpe.plantillas_nota`). */
+export interface PlantillaNota {
+  codigo: string;
+  texto: string;
+  aprobada_en: IsoDateTime;
+}
+
+/** Free text waiting for a second operator. The client does not see it. */
+export interface NotaPorAprobar {
+  id: Uuid;
+  aclaracion_id: Uuid | null;
+  reclamo_id: Uuid | null;
+  /** The case number. */
+  numero: number;
+  /** Where the case goes once it is approved. */
+  estado_final: Exclude<EstadoAclaracion, "ABIERTA"> | Exclude<EstadoReclamo, "ABIERTO">;
+  nota: string;
+  /** SHA-256 of what was written: approving names the one on screen. */
+  huella: string;
+  propuesta_por: string;
+  propuesta_en: IsoDateTime;
+  /** False for whoever wrote it. */
+  puede_aprobar: boolean;
+}
+
+/** The answer to a change with free text (202): the case did not move yet. */
+export interface CambioPorAprobar {
+  nota_por_aprobar: NotaPorAprobar;
+}
+
+// -----------------------------------------------------------------------------
+// Deposits that never arrived (migration 0040)
+// -----------------------------------------------------------------------------
+
+export type EstadoReclamo = "ABIERTO" | "EN_REVISION" | "LOCALIZADO" | "NO_LOCALIZADO";
+
+export interface ReclamoDeposito {
+  id: Uuid;
+  cliente_id: Uuid;
+  cliente_nombre: string;
+  cliente_email: string;
+  numero: number;
+  clave_rastreo: string;
+  enviado_el: string;
+  monto: Decimal;
+  banco_emisor: string;
+  estado: EstadoReclamo;
+  spei_inbound_id: Uuid | null;
+  nota_resolucion: string | null;
+  creado_en: IsoDateTime;
+  cerrado_en: IsoDateTime | null;
+  /** A notice with that tracking key waits in the SPEI review queue. The client is not told. */
+  en_cola_de_revision: boolean;
+}
+
+export interface CasoReclamo extends ReclamoDeposito {
+  /** The client's own deposits with that tracking key and amount. */
+  coincidencias: { id: Uuid; estado: "ABONADO" | "DEVUELTO"; monto: Decimal; recibido_en: IsoDateTime }[];
+  pasos: {
+    estado_anterior: EstadoReclamo | null;
+    estado_nuevo: EstadoReclamo;
+    nota: string | null;
+    operador_email: string | null;
+    ocurrido_en: IsoDateTime;
+  }[];
+}
+
+export type CambioReclamoInput = { estado: Exclude<EstadoReclamo, "ABIERTO">; spei_inbound_id?: Uuid } & Partial<
+  Record<"plantilla" | "nota", string>
+>;
+
+// -----------------------------------------------------------------------------
+// Lost sign-in factors (migration 0040)
+// -----------------------------------------------------------------------------
+
+export type AlcanceRetiro = "PASSKEYS" | "TOTP" | "TODOS";
+export type EstadoRetiro = "SOLICITADO" | "EN_ESPERA" | "RECHAZADO" | "CANCELADO" | "EJECUTADO";
+
+/** Removing the factors a client lost: one operator asks, another decides, 24 hours pass. */
+export interface RetiroFactor {
+  id: Uuid;
+  cliente_id: Uuid;
+  cliente_email: string;
+  alcance: AlcanceRetiro;
+  /** How their identity was checked. The client never reads it. */
+  evidencia: string;
+  estado: EstadoRetiro;
+  solicitado_por: string;
+  solicitado_en: IsoDateTime;
+  decidido_por: string | null;
+  decidido_en: IsoDateTime | null;
+  efectivo_desde: IsoDateTime | null;
+  ejecutado_en: IsoDateTime | null;
+  cancelado_en: IsoDateTime | null;
+  cancelado_por: string | null;
+  huella: string;
+  puede_decidir: boolean;
+}
+
+export interface RetiroFactorInput {
+  email: string;
+  alcance: AlcanceRetiro;
+  evidencia: string;
 }

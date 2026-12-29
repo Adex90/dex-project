@@ -401,6 +401,14 @@ test("no word a client reads could tip anyone off", () => {
       count: 2,
     },
     { id: "ev-2", category: "SECURITY", kind: "SIGN_IN_PAUSED", ticker: null, price: null, target_price: null },
+    ...["FACTOR_REMOVAL_REQUESTED", "FACTOR_REMOVAL_CANCELLED", "FACTORS_REMOVED"].map((kind) => ({
+      id: "ev-3",
+      category: "SECURITY",
+      kind,
+      ticker: null,
+      price: null,
+      target_price: null,
+    })),
   ];
   for (const overrides of kinds) {
     const n = say(overrides);

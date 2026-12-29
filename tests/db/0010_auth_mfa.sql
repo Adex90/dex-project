@@ -205,8 +205,9 @@ SELECT pg_temp.debe_fallar('un evento no se corrige', ARRAY[
 SELECT pg_temp.debe_fallar('un evento no se borra', ARRAY[
   'DELETE FROM kyc.eventos_autenticacion'
 ], 'SC_LEDGER_INMUTABLE');
+-- CASCADE: desde 0040 la bandeja de correos la referencia, y sin él PostgreSQL se niega antes.
 SELECT pg_temp.debe_fallar('la bitácora no se vacía', ARRAY[
-  'TRUNCATE kyc.eventos_autenticacion'
+  'TRUNCATE kyc.eventos_autenticacion CASCADE'
 ], 'SC_LEDGER_INMUTABLE');
 SELECT pg_temp.debe_fallar('solo eventos del catálogo', ARRAY[
   $q$INSERT INTO kyc.eventos_autenticacion (cliente_id, evento) VALUES ('a0000000-0000-0000-0000-00000000000a', 'LOGIN')$q$

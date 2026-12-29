@@ -1283,8 +1283,12 @@ try {
       const resolution = "The receiving bank confirmed the credit to your account. No further action is needed.";
       asOperator(`UPDATE ifpe.aclaraciones_spei SET estado = 'EN_REVISION' WHERE id = '${clarificationId}'`);
       await withdrawalListed.getByTestId("clarification-status").and(page.locator("[data-status=in_review]")).waitFor();
+      // With a text compliance approved (migration 0040): free text would wait for a second operator.
+      sql(
+        `INSERT INTO ifpe.plantillas_nota (codigo, texto, aprobada_por) SELECT 'SMOKE_CREDIT_CONFIRMED', '${resolution}', cliente_id FROM kyc.credenciales WHERE rol = 'CUMPLIMIENTO' ORDER BY cliente_id LIMIT 1 ON CONFLICT DO NOTHING`,
+      );
       asOperator(
-        `UPDATE ifpe.aclaraciones_spei SET estado = 'RESUELTA', nota_resolucion = '${resolution}' WHERE id = '${clarificationId}'`,
+        `UPDATE ifpe.aclaraciones_spei SET estado = 'RESUELTA', plantilla_nota = 'SMOKE_CREDIT_CONFIRMED', nota_resolucion = '${resolution}' WHERE id = '${clarificationId}'`,
       );
       await withdrawalListed.getByTestId("clarification-status").and(page.locator("[data-status=resolved]")).waitFor();
       check(true, "the row follows the clarification live: in review, then resolved");
@@ -1317,6 +1321,33 @@ try {
       );
       await page.keyboard.press("Escape");
       await inspector.waitFor({ state: "detached" });
+
+      // A deposit that never arrived (risk 46, migration 0040): what the sender's receipt says, checked before
+      // it is sent; it is not in the account, so a claim opens, and the same deposit cannot be claimed twice.
+      await mainNav(page).getByRole("link", { name: "Transfers", exact: true }).click();
+      await page.getByTestId("deposit-claims-link").click();
+      await page.waitForURL("**/dashboard/transfers/deposit-claims");
+      await page.getByText("You have no claims.").waitFor();
+      await page.getByTestId("deposit-claim-submit").click();
+      check(
+        (await page.getByTestId("deposit-claims-page").locator("[aria-invalid=true]").count()) === 4,
+        "the claim says what is missing before it is sent",
+      );
+      await page.getByLabel("Tracking key (clave de rastreo)").fill("perdidosmoke");
+      await page.getByLabel("Amount (MXN)").fill("1,250.50");
+      await page.getByLabel("Sent on").fill(new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10));
+      await page.getByLabel("Sending bank").fill("012");
+      await page.getByTestId("deposit-claim-submit").click();
+      await page.getByTestId("deposit-claim-opened").waitFor();
+      const claimRow = page.locator("[data-testid=deposit-claim][data-status=open]");
+      await claimRow.waitFor();
+      check(
+        flat(await claimRow.innerText()).includes("#1 · $1,250.50 MXN") &&
+          (await claimRow.innerText()).includes("PERDIDOSMOKE") &&
+          !TRACKER_TIP_OFF.test(await page.getByTestId("deposit-claims-page").innerText()),
+        "the claim opens as #1 with the receipt's details, and nothing on the page tips anything off",
+      );
+      await shot(page, "deposit-claims-desktop");
 
       // Every step is in the client's security log, the institution's ones without a device or an IP.
       await mainNav(page).getByRole("link", { name: "Security", exact: true }).click();

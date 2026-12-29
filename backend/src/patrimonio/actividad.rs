@@ -21,8 +21,6 @@
 //! los lee (aviso indebido, art. 115 de la Ley de Instituciones de Crédito),
 //! así que un cliente con la cuenta congelada ve su actividad como cualquiera.
 
-use std::{collections::HashMap, sync::Mutex};
-
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -31,7 +29,7 @@ use uuid::Uuid;
 
 use super::vinculadas::nombre_banco;
 use crate::{
-    db::{self, Tx},
+    db::{self, Rol, Tx},
     dinero,
     error::{AppError, AppResult},
 };
@@ -420,7 +418,9 @@ struct FilaTotal {
 }
 
 fn totales(filas: &[FilaTotal]) -> AppResult<Totales> {
-    let mut t = Totales::default();
+    let cero =
+        Total { count: 0, inflow: dinero::con_escala(Decimal::ZERO), outflow: dinero::con_escala(Decimal::ZERO) };
+    let mut t = Totales { all: cero, deposits: cero, withdrawals: cero, trades: cero, rendimiento: cero };
     for f in filas {
         let total =
             Total { count: f.cuantos, inflow: dinero::con_escala(f.entradas), outflow: dinero::con_escala(f.salidas) };
@@ -438,98 +438,46 @@ fn totales(filas: &[FilaTotal]) -> AppResult<Totales> {
     Ok(t)
 }
 
-/// Clientes que recuerda la caché de totales, a lo más.
-const CLIENTES_EN_CACHE: usize = 10_000;
-
-/// Los totales de la actividad de cada cliente hasta un movimiento del ledger.
-///
-/// El ledger no cambia ni inserta hacia atrás (la secuencia se asigna bajo el
-/// candado de su cabeza, hasta el COMMIT): lo sumado hasta una secuencia vale para
-/// siempre, y cada lectura suma solo lo que llegó después. La primera de cada
-/// proceso sí recorre todo el historial; guardarlos con el ledger necesita una
-/// migración. En memoria y por proceso: si se pierde, se vuelve a sumar.
-#[derive(Debug, Default)]
-pub struct CacheTotales {
-    clientes: Mutex<HashMap<Uuid, Acumulado>>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct Acumulado {
-    /// El último movimiento sumado.
-    hasta: i64,
-    por_categoria: Vec<FilaTotal>,
-}
-
-impl CacheTotales {
-    fn clientes(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Acumulado>> {
-        self.clientes.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn leer(&self, cliente_id: Uuid) -> Acumulado {
-        self.clientes().get(&cliente_id).cloned().unwrap_or_default()
-    }
-
-    fn guardar(&self, cliente_id: Uuid, nuevo: Acumulado) {
-        let mut clientes = self.clientes();
-        if clientes.len() >= CLIENTES_EN_CACHE && !clientes.contains_key(&cliente_id) {
-            clientes.clear();
-        }
-        // Otra petición pudo ver un ledger más nuevo: no se retrocede.
-        if clientes.get(&cliente_id).map_or(true, |c| c.hasta < nuevo.hasta) {
-            clientes.insert(cliente_id, nuevo);
-        }
-    }
-}
-
-/// Los totales a la fecha de la foto: lo recordado más los movimientos nuevos.
-async fn totales_al_dia(tx: &mut Tx, cache: &CacheTotales, cliente_id: Uuid) -> AppResult<Vec<FilaTotal>> {
-    let ultima: i64 = sqlx::query_scalar(
-        // Un extremo de cada índice (cuenta, secuencia): no recorre el historial.
-        "SELECT coalesce(max(greatest( \
-                    (SELECT max(t.secuencia) FROM ifpe.transacciones t WHERE t.cuenta_origen_id = c.id), \
-                    (SELECT max(t.secuencia) FROM ifpe.transacciones t WHERE t.cuenta_destino_id = c.id))), 0) \
-           FROM ifpe.cuentas c WHERE c.cliente_id = $1",
+/// Los totales a la fecha de la foto: los guardados con el ledger (0040) más los
+/// movimientos posteriores a ellos, si los hay. Un cliente que todavía no los tiene
+/// ([`sembrar_totales`]) suma todo su historial, como si fueran cero.
+async fn totales_al_dia(tx: &mut Tx, cliente_id: Uuid) -> AppResult<Vec<FilaTotal>> {
+    Ok(sqlx::query_as(
+        "WITH guardados AS (SELECT categoria, cuantos, entradas, salidas, hasta FROM ifpe.totales_actividad \
+                             WHERE cliente_id = $1) \
+         SELECT categoria, sum(cuantos)::bigint AS cuantos, sum(entradas) AS entradas, sum(salidas) AS salidas \
+           FROM (SELECT categoria, cuantos, entradas, salidas FROM guardados \
+                 UNION ALL \
+                 SELECT categoria, 1, CASE sentido WHEN 'ENTRADA' THEN monto ELSE 0 END, \
+                        CASE sentido WHEN 'SALIDA' THEN monto ELSE 0 END \
+                   FROM ifpe.v_actividad \
+                  WHERE cliente_id = $1 AND secuencia > coalesce((SELECT min(hasta) FROM guardados), 0)) t \
+          GROUP BY categoria",
     )
     .bind(cliente_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    let mut acumulado = cache.leer(cliente_id);
-    if acumulado.hasta > ultima {
-        // La foto es anterior a lo recordado: se suma aparte, sin tocar la caché.
-        acumulado = Acumulado::default();
-    }
-    if acumulado.hasta < ultima {
-        let nuevos: Vec<FilaTotal> = sqlx::query_as(
-            "SELECT categoria, count(*) AS cuantos, \
-                    coalesce(sum(monto) FILTER (WHERE sentido = 'ENTRADA'), 0) AS entradas, \
-                    coalesce(sum(monto) FILTER (WHERE sentido = 'SALIDA'), 0) AS salidas \
-               FROM ifpe.v_actividad WHERE cliente_id = $1 AND secuencia > $2 GROUP BY categoria",
-        )
-        .bind(cliente_id)
-        .bind(acumulado.hasta)
-        .fetch_all(&mut **tx)
-        .await?;
-        for n in nuevos {
-            match acumulado.por_categoria.iter_mut().find(|t| t.categoria == n.categoria) {
-                Some(t) => {
-                    t.cuantos += n.cuantos;
-                    t.entradas += n.entradas;
-                    t.salidas += n.salidas;
-                }
-                None => acumulado.por_categoria.push(n),
-            }
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// Suma una vez el historial de las cuentas abiertas antes de 0040, una por
+/// transacción; devuelve cuántas. Las demás nacen en cero y las mueve el ledger.
+pub async fn sembrar_totales(pool: &PgPool) -> AppResult<usize> {
+    let mut n = 0;
+    loop {
+        let mut tx = db::begin(pool, Rol::Ifpe).await?;
+        let cliente: Option<Uuid> = sqlx::query_scalar("SELECT ifpe.sembrar_totales()").fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        if cliente.is_none() {
+            return Ok(n);
         }
-        acumulado.hasta = ultima;
-        cache.guardar(cliente_id, acumulado.clone());
+        n += 1;
     }
-    Ok(acumulado.por_categoria)
 }
 
 /// Una página de la actividad del cliente, de lo más reciente a lo más
 /// antiguo, y los totales de toda su actividad, de una sola foto.
 pub async fn listar(
     pool: &PgPool,
-    cache: &CacheTotales,
     cliente_id: Uuid,
     filtro: Filtro,
     limite: Option<i64>,
@@ -558,7 +506,7 @@ pub async fn listar(
     .bind(limite + 1)
     .fetch_all(&mut *tx)
     .await?;
-    let por_categoria = totales_al_dia(&mut tx, cache, cliente_id).await?;
+    let por_categoria = totales_al_dia(&mut tx, cliente_id).await?;
     tx.commit().await?;
 
     // Uno de más dice si hay otra página.

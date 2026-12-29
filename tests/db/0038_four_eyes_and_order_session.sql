@@ -28,6 +28,7 @@
 SET client_min_messages = notice;
 
 BEGIN;
+\ir comun/fixtures_0040.sql
 
 CREATE FUNCTION pg_temp.debe_fallar(prueba TEXT, sentencias TEXT[], patron TEXT) RETURNS void
 LANGUAGE plpgsql AS $$
@@ -528,10 +529,12 @@ SELECT pg_temp.exigir('ningún rol escribe los avisos', (
 -- -----------------------------------------------------------------------------
 -- 7. Las personas físicas y la sesión de cada salida
 -- -----------------------------------------------------------------------------
--- Que cada salida nueva lleve su sesión lo exige el backend (db::exigir_sesion_de_salida, tests/empresa.rs).
-SELECT pg_temp.debe_pasar('Rosa paga 10 desde su bóveda sin aprobación; la columna admite NULL, como las filas anteriores', ARRAY[
-  format('SELECT pg_temp.transferir(%L, %L, %L, 10)', '7a000000-0000-0000-0000-000000000006', pg_temp.mxn('Rosa'), pg_temp.mxn('Beto'))]);
-SELECT pg_temp.debe_pasar('y 20 con su sesión', ARRAY[
+-- Desde 0040 también la base de datos exige la sesión: aquí ya no la pone el dato de prueba.
+DROP TRIGGER aaa_prueba_sesion ON ifpe.transacciones;
+SELECT pg_temp.debe_fallar('Rosa no paga 10 sin su sesión', ARRAY[
+  format('SELECT pg_temp.transferir(%L, %L, %L, 10)', '7a000000-0000-0000-0000-000000000006', pg_temp.mxn('Rosa'), pg_temp.mxn('Beto'))],
+  'ck_ifpe_tx_sesion');
+SELECT pg_temp.debe_pasar('paga 20 con su sesión, sin aprobación', ARRAY[
   format($q$SELECT set_config('sc.sesion_actual', %L, true)$q$, pg_temp.ses('Rosa')),
   format('SELECT pg_temp.transferir(%L, %L, %L, 20)', '7a000000-0000-0000-0000-000000000007', pg_temp.mxn('Rosa'), pg_temp.mxn('Beto'))]);
 SELECT pg_temp.debe_fallar('no con la sesión de otra persona', ARRAY[
@@ -540,7 +543,7 @@ SELECT pg_temp.debe_fallar('no con la sesión de otra persona', ARRAY[
   'SC_STEP_UP_REQUERIDO');
 SELECT set_config('sc.sesion_actual', '', true);
 SELECT pg_temp.exigir('cada movimiento con la suya', (
-  SELECT array_agg(sesion_id ORDER BY id) = ARRAY[pg_temp.elena(), pg_temp.ses('Rosa'), NULL, pg_temp.ses('Rosa')]
+  SELECT array_agg(sesion_id ORDER BY id) = ARRAY[pg_temp.elena(), pg_temp.ses('Rosa'), pg_temp.ses('Rosa')]
     FROM ifpe.transacciones WHERE tipo = 'TRANSFERENCIA'));
 
 -- -----------------------------------------------------------------------------

@@ -664,6 +664,27 @@ pub async fn verificar_invariantes(pool: &PgPool) {
     .unwrap();
     assert_eq!(mal_calzados, 0, "hay créditos fondeados con mutuos de menor plazo");
 
+    // Los totales de actividad de cada cliente (0040), los de sumar su actividad.
+    if sqlx::query_scalar::<_, bool>("SELECT to_regclass('ifpe.totales_actividad') IS NOT NULL")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    {
+        let distintos: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ifpe.totales_actividad t \
+               LEFT JOIN (SELECT cliente_id, categoria, count(*) AS cuantos, \
+                                 sum(monto) FILTER (WHERE sentido = 'ENTRADA') AS entradas, \
+                                 sum(monto) FILTER (WHERE sentido = 'SALIDA') AS salidas \
+                            FROM ifpe.v_actividad GROUP BY 1, 2) a USING (cliente_id, categoria) \
+              WHERE (t.cuantos, t.entradas, t.salidas) \
+                    <> (coalesce(a.cuantos, 0), coalesce(a.entradas, 0), coalesce(a.salidas, 0))",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(distintos, 0, "hay totales de actividad que no son los del ledger");
+    }
+
     // Cadenas de hash íntegras.
     let ifpe = hash::verificar_cadena_ifpe(pool).await.unwrap();
     assert!(ifpe.valido, "cadena IFPE inválida: {ifpe:?}");
@@ -1219,4 +1240,43 @@ pub async fn operador_en_servicio(pool: &PgPool, email: &str, password: &str) {
     .execute(pool)
     .await
     .unwrap();
+}
+
+/// Un segundo operador aprueba la nota de texto libre que dejó otro (0040): `respuesta`
+/// es el 202 de cambiar el caso.
+pub async fn aprobar_nota(estado: &synthetic_capital::AppState, app: &axum::Router, respuesta: &serde_json::Value) {
+    let email = "segundo@operaciones.mx";
+    let buscar = "SELECT id FROM kyc.clientes WHERE email = $1";
+    let ya: Option<Uuid> = sqlx::query_scalar(buscar).bind(email).fetch_optional(&estado.pool).await.unwrap();
+    let id = match ya {
+        Some(id) => id,
+        None => {
+            operador_en_servicio(&estado.pool, email, "operador-de-pruebas-123").await;
+            let id = sqlx::query_scalar(buscar).bind(email).fetch_one(&estado.pool).await.unwrap();
+            activar_mfa(estado, id).await;
+            id
+        }
+    };
+    let token = token_de(estado, id, RolUsuario::Operador, true).await;
+    let nota = &respuesta["nota_por_aprobar"];
+    let ruta = format!("/api/v1/operaciones/notas/{}/aprobar", nota["id"].as_str().expect("una nota por aprobar"));
+    let cuerpo = serde_json::json!({ "huella": nota["huella"] });
+    let (s, v) = llamar_json(app, "POST", &ruta, Some(&token), Some(cuerpo)).await;
+    assert_eq!(s, axum::http::StatusCode::NO_CONTENT, "{v}");
+}
+
+/// Los correos de un cambio no hacen esperar a la petición (0040): hasta 5 s a que la
+/// bandeja de salida quede vacía.
+pub async fn correos_enviados(pool: &PgPool) {
+    for _ in 0..500 {
+        let pendientes: i64 = sqlx::query_scalar("SELECT count(*) FROM kyc.avisos_correo WHERE enviado_en IS NULL")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        if pendientes == 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("quedaron correos sin enviar");
 }

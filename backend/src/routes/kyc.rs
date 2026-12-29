@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::{sesiones::Origen, Usuario},
-    avisos::{self, Cambio},
+    avisos,
     error::AppResult,
     kyc::{
         self,
@@ -40,7 +40,9 @@ use crate::{
             VistaBeneficiarios as VistaControladores,
         },
         empresa::{self, DatosEmpresa, VistaEmpresa},
-        expediente::{self, DatosGuardados, DatosPersonales, OrigenEnvio, SolicitudVerificacion, VistaExpediente},
+        expediente::{
+            self, DatosGuardados, DatosPersonales, Declaraciones, OrigenEnvio, SolicitudVerificacion, VistaExpediente,
+        },
         perfil_inversionista::{self, Respuestas, VistaPerfil},
         verificacion::{self, ResultadoVerificacion},
         EnvioVerificacion,
@@ -72,6 +74,7 @@ pub fn rutas(limites: &Limitadores, prototipo: bool) -> Router<AppState> {
     let rutas = Router::new()
         .route("/kyc/expediente", get(ver_expediente))
         .route("/kyc/perfil", post(guardar_perfil))
+        .route("/kyc/declaraciones", post(declarar_faltantes))
         .route("/kyc/beneficiarios", get(ver_beneficiarios).post(designar_beneficiarios))
         .route("/kyc/empresa", get(ver_empresa).post(guardar_empresa))
         .route("/kyc/empresa/beneficiarios-controladores", get(ver_controladores).post(registrar_controlador))
@@ -100,6 +103,19 @@ async fn ver_beneficiarios(State(e): State<AppState>, u: Usuario) -> AppResult<J
     Ok(Json(beneficiarios::consultar(&e.pool, u.cliente_id).await?))
 }
 
+/// Las declaraciones que le faltan a quien se verificó antes de que se pidieran (0040): una
+/// sola vez y sin reabrir su expediente. 201 con el expediente; 409 si no le falta ninguna.
+async fn declarar_faltantes(
+    State(e): State<AppState>,
+    u: Usuario,
+    origen: Origen,
+    Json(d): Json<Declaraciones>,
+) -> AppResult<(StatusCode, Json<VistaExpediente>)> {
+    u.exigir_cliente()?;
+    let v = expediente::declarar_faltantes(&e.pool, u.cliente_id, u.sesion_id, &origen, &d).await?;
+    Ok((StatusCode::CREATED, Json(v.para_cliente())))
+}
+
 /// Guarda la designación completa como una versión nueva (201). La suma de
 /// 100% y lo demás también lo comprueba la base de datos al COMMIT.
 async fn designar_beneficiarios(
@@ -112,13 +128,9 @@ async fn designar_beneficiarios(
     // Verificación reforzada (0022); la base de datos la exige de nuevo a la
     // sesión que guarda la versión.
     u.exigir_step_up()?;
-    let vista = avisos::hasta_el_final(async move {
-        let autor = Autor { sesion_id: Some(u.sesion_id), ip: origen.ip, dispositivo: Some(&origen.dispositivo) };
-        let vista = beneficiarios::designar(&e.pool, u.cliente_id, &s, &autor, spei::hoy_cdmx()).await?;
-        avisos::cambio_de_cuenta(&e, u.cliente_id, Cambio::Beneficiarios, Some(&origen)).await;
-        Ok(vista)
-    })
-    .await?;
+    let autor = Autor { sesion_id: Some(u.sesion_id), ip: origen.ip, dispositivo: Some(&origen.dispositivo) };
+    let vista = beneficiarios::designar(&e.pool, u.cliente_id, &s, &autor, spei::hoy_cdmx()).await?;
+    avisos::despachar_ya(&e);
     Ok((StatusCode::CREATED, Json(vista)))
 }
 

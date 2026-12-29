@@ -33,6 +33,8 @@ export interface PasskeyList {
   passkeys: Passkey[];
   /** At most this many active at once (10). */
   max: number;
+  /** Staff only: the authenticators they may add (migration 0040). Empty: none yet. */
+  approvedModels?: string[];
 }
 
 /** GET /api/v1/auth/recovery-codes. */

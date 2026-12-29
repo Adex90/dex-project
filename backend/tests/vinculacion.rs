@@ -805,6 +805,7 @@ async fn los_webhooks_del_proveedor(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
+    correos_enviados(&pool).await;
     assert_eq!(b.estado.correo.cuantos_para(&email), ids.len() + 1);
     let correo = b.estado.correo.ultimo_para(&email).unwrap();
     assert!(correo.asunto.contains("was linked") && correo.texto.contains(&clabes[0][14..]), "{}", correo.texto);
@@ -1202,6 +1203,7 @@ async fn retirar_una_cuenta_vinculada(pool: PgPool) {
     assert!(eventos(&pool, ana.cliente.id).await.is_empty());
 
     // La baja; repetida, la misma respuesta y un solo evento.
+    correos_enviados(&pool).await;
     let correos = b.estado.correo.cuantos_para(&correo_de(&pool, ana.cliente.id).await);
     let (s, r) = b.retirar_cuenta(&token, &cuenta["id"]).await;
     assert_eq!(s, StatusCode::OK, "{r}");
@@ -1210,6 +1212,7 @@ async fn retirar_una_cuenta_vinculada(pool: PgPool) {
     let (s, otra) = b.retirar_cuenta(&token, &cuenta["id"]).await;
     // Un correo por la baja (riesgo 30); repetirla no manda otro.
     let email = correo_de(&pool, ana.cliente.id).await;
+    correos_enviados(&pool).await;
     assert_eq!(b.estado.correo.cuantos_para(&email), correos + 1);
     assert!(b.estado.correo.ultimo_para(&email).unwrap().asunto.contains("was removed"));
     assert_eq!((s, &otra), (StatusCode::OK, &r));
