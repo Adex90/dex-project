@@ -48,8 +48,12 @@ function url(value, flag, { httpsOnly }) {
   return value.replace(/\/$/, "");
 }
 
-/** The relay's URL and public key, or neither. The build checks the key itself (src/lib/config.ts). */
-function relay(automatorUrl, automatorPubkey) {
+/**
+ * The relay's URL and public key, or neither. The build checks the key itself (src/lib/config.ts). A line break after the key
+ * is not part of it: GitHub keeps the one that comes along when a variable is pasted.
+ */
+function relay(automatorUrl, pasted) {
+  const automatorPubkey = pasted?.trim();
   if (!automatorUrl !== !automatorPubkey) throw new Error("--automator-url and --automator-pubkey go together: without the relay's key the wallet sends it nothing");
   if (!automatorUrl) return ["", ""];
   if (!/^([0-9a-f]{2})+$/.test(automatorPubkey)) throw new Error("--automator-pubkey: not hex (print it with: automator pubkey)");
