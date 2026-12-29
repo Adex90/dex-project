@@ -1,0 +1,167 @@
+# Route A: builds the backend and frontend release images and pushes them to the ECR
+# repositories of terraform/, in mx-central-1. Manual only, and only from main.
+#
+# It does not roll anything out: `terraform apply` with the new image tags does
+# (DEPLOYMENT.md §4.3 and §10.2), so Terraform stays the one owner of the task
+# definitions and this workflow's role can do nothing but push images.
+#
+# No stored AWS keys: the job gets a short-lived role through GitHub OIDC
+# (terraform/github_oidc.tf). It is unrelated to deploy-frontend.yml.
+#
+# Actions are pinned to full commit SHAs here, because this workflow holds cloud
+# credentials. Dependabot updates them.
+name: Deploy Route A (AWS images)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-route-a-aws
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  AWS_REGION: mx-central-1
+  DEPLOY_ENVIRONMENT: route-a-production
+
+jobs:
+  # Runs without credentials and fails closed. A job that names an environment nobody
+  # configured would create it with no protection at all, so this checks first.
+  preflight:
+    name: Branch, environment protection and green checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Only from main
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::run this workflow from main, not ${GITHUB_REF}"
+            exit 1
+          fi
+
+      - name: The environment requires an approval and admits only main
+        run: |
+          api="repos/${GITHUB_REPOSITORY}/environments/${DEPLOY_ENVIRONMENT}"
+          if ! environment=$(gh api "${api}"); then
+            echo "::error::the environment ${DEPLOY_ENVIRONMENT} does not exist or cannot be read (DEPLOYMENT.md §4.3)"
+            exit 1
+          fi
+          if ! jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length) > 0)' <<<"${environment}" >/dev/null; then
+            echo "::error::${DEPLOY_ENVIRONMENT} has no required reviewers"
+            exit 1
+          fi
+          if ! jq -e '.deployment_branch_policy.custom_branch_policies == true' <<<"${environment}" >/dev/null; then
+            echo "::error::${DEPLOY_ENVIRONMENT} must restrict deployments to selected branches"
+            exit 1
+          fi
+          branches=$(gh api "${api}/deployment-branch-policies" --jq '[.branch_policies[] | "\(.type // "branch"):\(.name)"] | join(",")')
+          if [ "${branches}" != "branch:main" ]; then
+            echo "::error::${DEPLOY_ENVIRONMENT} must admit the branch main and nothing else (it admits: ${branches})"
+            exit 1
+          fi
+
+      - name: CI and Security passed on this commit
+        run: |
+          for check in "CI result" "Security result"; do
+            conclusion=$(gh api --method GET "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+              -f check_name="${check}" -f filter=latest -f app_id=15368 \
+              --jq '[.check_runs[].conclusion] | if length > 0 and all(. == "success") then "success" else "not green" end')
+            if [ "${conclusion}" != "success" ]; then
+              echo "::error::'${check}' has not passed on ${GITHUB_SHA}"
+              exit 1
+            fi
+          done
+
+  images:
+    name: Build and push the release images
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # The approval happens here: the job waits for a required reviewer.
+    environment: route-a-production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      ECR_BACKEND_REPOSITORY: ${{ vars.ECR_BACKEND_REPOSITORY }}
+      ECR_FRONTEND_REPOSITORY: ${{ vars.ECR_FRONTEND_REPOSITORY }}
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+      NEXT_PUBLIC_COMPLIANCE_EMAIL: ${{ vars.NEXT_PUBLIC_COMPLIANCE_EMAIL }}
+    steps:
+      - name: Require the environment's variables
+        run: |
+          missing=0
+          for name in AWS_DEPLOY_ROLE_ARN ECR_BACKEND_REPOSITORY ECR_FRONTEND_REPOSITORY NEXT_PUBLIC_API_URL NEXT_PUBLIC_COMPLIANCE_EMAIL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::set the variable ${name} on the environment (terraform output github_deploy_variables)"
+              missing=1
+            fi
+          done
+          exit "${missing}"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Assume the deploy role (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: route-a-${{ github.run_id }}
+
+      - name: Sign in to ECR
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${registry}"
+          echo "REGISTRY=${registry}" >>"${GITHUB_ENV}"
+
+      # ECR tags are immutable and the tag is the commit: a tag already there is this
+      # commit's image, so a second run has nothing to push.
+      - name: Backend image
+        run: |
+          if aws ecr describe-images --repository-name "${ECR_BACKEND_REPOSITORY}" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "already in ECR: ${ECR_BACKEND_REPOSITORY}:${GITHUB_SHA}"
+            exit 0
+          fi
+          image="${REGISTRY}/${ECR_BACKEND_REPOSITORY}:${GITHUB_SHA}"
+          docker build -f backend/Dockerfile --build-arg REVISION="${GITHUB_SHA}" -t "${image}" .
+          docker push "${image}"
+
+      # NEXT_PUBLIC_* are compiled into the bundle: one image per public origin. The
+      # prototype modules are not passed, so the build keeps them off.
+      - name: Frontend image
+        run: |
+          if aws ecr describe-images --repository-name "${ECR_FRONTEND_REPOSITORY}" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "already in ECR: ${ECR_FRONTEND_REPOSITORY}:${GITHUB_SHA}"
+            exit 0
+          fi
+          image="${REGISTRY}/${ECR_FRONTEND_REPOSITORY}:${GITHUB_SHA}"
+          docker build --build-arg REVISION="${GITHUB_SHA}" \
+            --build-arg NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL}" \
+            --build-arg NEXT_PUBLIC_COMPLIANCE_EMAIL="${NEXT_PUBLIC_COMPLIANCE_EMAIL}" \
+            -t "${image}" frontend/
+          docker push "${image}"
+
+      - name: Next step
+        run: |
+          {
+            echo "Images pushed with the tag \`${GITHUB_SHA}\`."
+            echo
+            echo "Roll out with Terraform (DEPLOYMENT.md §10.2): set \`backend_image_tag\` and \`frontend_image_tag\` to it."
+            echo "If this release has new migrations, run the migrate task first."
+          } >>"${GITHUB_STEP_SUMMARY}"

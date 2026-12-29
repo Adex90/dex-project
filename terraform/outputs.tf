@@ -179,3 +179,13 @@ output "security_group_ids" {
     dba_bastion = one(aws_security_group.dba_bastion[*].id)
   }
 }
+
+output "github_deploy_variables" {
+  description = "Variables to set on the GitHub environment used by deploy-route-a-aws.yml (none is secret). Null while github_deploy_enabled is false."
+  value = var.github_deploy_enabled ? {
+    AWS_DEPLOY_ROLE_ARN     = aws_iam_role.github_deploy[0].arn
+    ECR_BACKEND_REPOSITORY  = aws_ecr_repository.this["backend"].name
+    ECR_FRONTEND_REPOSITORY = aws_ecr_repository.this["frontend"].name
+    NEXT_PUBLIC_API_URL     = local.public_url
+  } : null
+}

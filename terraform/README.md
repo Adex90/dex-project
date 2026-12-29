@@ -42,6 +42,9 @@ resets) and `enable_price_oracle` (gold and dollar prices), with their settings 
 `app_environment` (Secrets, below).
 See `terraform.tfvars.example`. No secret is ever a variable.
 
+Optional: `github_deploy_enabled` creates the GitHub OIDC role that pushes release images
+(DEPLOYMENT.md §4.3). `db_pgaudit_log` sets what pgaudit logs for every session (§4.2).
+
 ## Deploying (summary)
 
 1. Account baseline and state bucket in place (below). `cp backend.hcl.example backend.hcl`,

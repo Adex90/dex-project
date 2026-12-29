@@ -97,3 +97,8 @@ tags = {
 # backend_memory             = 1024
 # backend_max_tasks          = 6
 # backend_db_max_connections = 20
+
+# GitHub Actions deploy role (OIDC, no stored keys): set up the GitHub environment first
+# (DEPLOYMENT.md §4.3). Set github_oidc_provider_arn if the account already has the provider.
+# github_deploy_enabled    = true
+# github_oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"

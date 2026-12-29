@@ -964,3 +964,76 @@ variable "alb_log_retention_days" {
     error_message = "alb_log_retention_days must be between 30 and 3653."
   }
 }
+
+# -----------------------------------------------------------------------------------------
+# GitHub Actions deploy role (github_oidc.tf)
+# -----------------------------------------------------------------------------------------
+
+variable "github_deploy_enabled" {
+  description = "Create the IAM role that .github/workflows/deploy-route-a-aws.yml assumes through GitHub OIDC to push images to ECR. Set up the GitHub environment first (DEPLOYMENT.md §4.3)."
+  type        = bool
+  default     = false
+}
+
+variable "github_repository" {
+  description = "The only repository, as owner/name with GitHub's capitalization, whose workflows may assume the deploy role."
+  type        = string
+  default     = "Adex90/dex-project"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", var.github_repository))
+    error_message = "github_repository must be owner/name, without wildcards."
+  }
+}
+
+variable "github_deploy_environment" {
+  description = "The only GitHub environment whose jobs may assume the deploy role. The workflow names route-a-production."
+  type        = string
+  default     = "route-a-production"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+$", var.github_deploy_environment))
+    error_message = "github_deploy_environment must be an environment name without spaces or wildcards."
+  }
+}
+
+variable "github_oidc_subject" {
+  description = "Override of the token subject the role trusts, for a repository that issues immutable subjects (owner@id/repo@id). Null: repo:<github_repository>:environment:<github_deploy_environment>."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.github_oidc_subject == null || can(regex("^repo:[^*?]+:environment:[^*?:]+$", var.github_oidc_subject))
+    error_message = "github_oidc_subject must be repo:...:environment:<name>, without wildcards."
+  }
+}
+
+variable "github_oidc_provider_arn" {
+  description = "ARN of the account's existing GitHub OIDC provider (an account holds only one). Null: create it."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.github_oidc_provider_arn == null || can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:oidc-provider/token\\.actions\\.githubusercontent\\.com$", var.github_oidc_provider_arn))
+    error_message = "github_oidc_provider_arn must be the ARN of the token.actions.githubusercontent.com provider."
+  }
+}
+
+# -----------------------------------------------------------------------------------------
+# Database audit (rds.tf)
+# -----------------------------------------------------------------------------------------
+
+variable "db_pgaudit_log" {
+  description = "pgaudit.log for every session: what the server audits by default. write is not here on purpose (it would log every ledger write of the application); the DBA turns it on for the owner role (DEPLOYMENT.md §4.2)."
+  type        = string
+  default     = "role,ddl"
+
+  validation {
+    condition = alltrue([
+      for c in ["role", "ddl"] : contains(split(",", var.db_pgaudit_log), c)
+      ]) && alltrue([
+      for c in split(",", var.db_pgaudit_log) : contains(["ddl", "function", "misc", "read", "role", "write"], c)
+    ])
+    error_message = "db_pgaudit_log must be a comma-separated list of pgaudit classes, without spaces, that includes role and ddl."
+  }
+}

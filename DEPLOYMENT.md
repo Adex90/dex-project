@@ -489,8 +489,9 @@ person's email, so with `CORREO_*` missing a new staff member cannot sign in at 
 | CloudWatch Logs `/aws/rds/instance/<project>-<environment>-postgres/postgresql` | `connection authorized` for the master user from the bastion's address; every DDL statement |
 | `kyc.eventos_autenticacion` | each officer's enrollment |
 
-PostgreSQL does not log ordinary data changes such as the `UPDATE` above
-(`log_statement = ddl`). The ticket keeps them (§12).
+With the owner role's pgaudit setting (§4.2), the `UPDATE` above is logged as an `AUDIT:`
+line. Without it, PostgreSQL does not log ordinary data changes (`log_statement = ddl`),
+and only the ticket keeps them (§12).
 
 **Patching and switching it off.**
 
@@ -511,6 +512,88 @@ PostgreSQL does not log ordinary data changes such as the `UPDATE` above
 | `127.0.0.1:5432 is already in use` | `--local-port 15432` |
 | `certificate verify failed` | a stale CA bundle (delete `~/.cache/synthetic-capital/rds-ca-<region>.pem`) or a wrong endpoint; never lower `sslmode` |
 | every session fails, and the account's Session Manager preferences encrypt with KMS | set `dba_session_kms_key_arn` to that key and apply |
+
+### 4.2 Database audit (pgaudit)
+
+The RDS parameter group (`terraform/rds.tf`) loads `pgaudit`
+(`shared_preload_libraries = pg_stat_statements,pgaudit`) and audits role and schema
+changes for every session (`pgaudit.log = role,ddl`, variable `db_pgaudit_log`).
+Bind parameters are never logged (`pgaudit.log_parameter = 0`), and `rds.force_ssl`
+stays on. Writes are not audited globally: the application's writes are the business
+ledger, and logging each would flood the log. The DBA turns them on for the owner role,
+which is the one administrators use.
+
+1. **Reboot, on an instance that already existed.** `shared_preload_libraries` is static:
+   `terraform apply` leaves it `pending-reboot`. A new deployment (§4) starts with it.
+   In a maintenance window:
+   ```bash
+   DB=synthetic-capital-prod-postgres   # <project>-<environment>-postgres
+   aws rds reboot-db-instance --region mx-central-1 --db-instance-identifier "$DB" --force-failover
+   aws rds wait db-instance-available --region mx-central-1 --db-instance-identifier "$DB"
+   ```
+   Without Multi-AZ, omit `--force-failover` and expect a short outage.
+2. **Post-apply commands**, once, as the master user through the tunnel (§4.1), in the
+   application database:
+   ```bash
+   ./scripts/db-tunnel.sh --outputs dba-tunnel.json --psql -- -v ON_ERROR_STOP=1 \
+     -c "CREATE EXTENSION IF NOT EXISTS pgaudit" \
+     -c "ALTER ROLE CURRENT_USER SET pgaudit.log = 'write,role,ddl'"
+   ```
+   The role setting applies to new sessions. It covers the owner's sessions, the migrate
+   task's included, and not the application login.
+3. **Verify**, in a new session:
+   ```bash
+   ./scripts/db-tunnel.sh --outputs dba-tunnel.json --psql -- -c "
+   SELECT current_setting('shared_preload_libraries') AS libraries,
+          current_setting('pgaudit.log') AS audit_classes,
+          current_setting('pgaudit.log_parameter') AS log_parameter,
+          current_setting('rds.force_ssl') AS force_ssl,
+          (SELECT extversion FROM pg_extension WHERE extname = 'pgaudit') AS extension"
+   ```
+   Expected: `libraries` contains `pgaudit`, `audit_classes` is `write,role,ddl`,
+   `log_parameter` is `off`, `force_ssl` is `on`, and `extension` has a version. Then run
+   a change and find its `AUDIT: SESSION` line:
+   ```bash
+   ./scripts/db-tunnel.sh --outputs dba-tunnel.json --psql -- -c "CREATE TABLE public.pgaudit_probe(); DROP TABLE public.pgaudit_probe"
+   aws logs filter-log-events --region mx-central-1 \
+     --log-group-name "/aws/rds/instance/$DB/postgresql" \
+     --filter-pattern '"AUDIT: SESSION" "pgaudit_probe"' --query 'events[].message'
+   ```
+4. **Record it** in the ticket.
+
+**Limits.** The master user can turn its own logging off (`SET pgaudit.log`, or
+`ALTER ROLE ... RESET`); both leave a line in CloudWatch, which the database cannot edit.
+
+### 4.3 Release images from GitHub Actions
+
+`.github/workflows/deploy-route-a-aws.yml` builds both images and pushes them to ECR in
+`mx-central-1`, tagged with the commit. It is run by hand, from `main`, and needs an
+approval. It does **not** roll the release out: that stays `terraform apply` (§10.2), so
+its AWS role can only push images. It stores no AWS key (GitHub OIDC), and it is
+unrelated to `deploy-frontend.yml`.
+
+1. **GitHub environment first** (repository Settings, Environments): create
+   `route-a-production` with
+   - **Required reviewers**, at least one, with "Prevent self-review" on;
+   - **Deployment branches and tags:** selected branches, `main` and nothing else.
+
+   The token's subject names the environment and not the branch, so these two settings are
+   what limit the role to reviewed runs of `main`. The workflow refuses to run without
+   them.
+2. **Role:** set `github_deploy_enabled = true` and apply. If the account already has the
+   GitHub OIDC provider, set `github_oidc_provider_arn`. The role
+   `<project>-<environment>-github-deploy` trusts only
+   `repo:Adex90/dex-project:environment:route-a-production`. If GitHub issues this
+   repository immutable subjects (`owner@id/repo@id`), set `github_oidc_subject`.
+3. **Variables of the environment** (none is a secret): the four of
+   `terraform output github_deploy_variables`, plus `NEXT_PUBLIC_COMPLIANCE_EMAIL`.
+4. **Run it:** Actions, "Deploy Route A (AWS images)", Run workflow on `main`. It checks
+   that "CI result" and "Security result" passed on that commit, waits for the approval,
+   and pushes. An image already in ECR under that tag is left as it is.
+5. **Roll out** with the commit as the image tags: §10.2, or for a release with
+   migrations `terraform/README.md`, "Deploying (summary)".
+
+`mx-central-1` must be enabled in the account (it is an opt-in region).
 
 ---
 
@@ -3050,7 +3133,7 @@ to the specific provisions.
 | 1 | **Closed by the transactional email provider (`CorreoHttp`, `backend/src/auth/correo.rs`).** Password-reset email was simulated: outside `MODO_DEMO` the link was neither sent nor logged | none left in code. Until `CORREO_*` is configured, `forgot` answers 503 `CORREO_NO_DISPONIBLE` for every address alike, and no new staff member can enroll (item 3); the provider receives the client's address and the link | the link goes out over HTTPS (Resend's contract, an idempotency key, 3 tries in the background, at most 64 in flight); the token travels only in the link's fragment, is stored hashed and is never logged; the 202 is the same for unknown addresses; startup refuses an incomplete set, a provider with `MODO_DEMO` and an `http://` frontend (§10.10) | choose a provider that meets the data-residency requirement, verify the sending domain and send the go-live test (§9) (operations, compliance) |
 | 2 | Staff two-step verification is TOTP only (passkeys and recovery codes are for clients, migration `0027`), and a client's TOTP device is still moved by support | a staff member's lost phone needs a DBA reset (identity check, second approver); a TOTP code can be phished in real time | replay protection, account lock after 5 failed codes or passwords, staff sessions of at most 30 minutes, every enrollment, code and reset in the immutable audit table; clients can add phishing-resistant passkeys and keep recovery codes (a lost phone no longer blocks their checks); a client can sign out any device at once from the Security page | passkeys for staff with attestation of approved authenticator models, and moving a client's TOTP device without support (security, backend) |
 | 3 | **Closed in code:** the first authenticator app or passkey also needs a code sent to the account's email | someone with both the password and the mailbox could still bind their own authenticator; for a client with neither factor the mailbox alone is enough, since it also resets the password | without an email provider nobody enrolls (503); staff who have not enrolled cannot reset their password by email; a secret not confirmed in 15 minutes expires; promotion and enrollment in the same ticket (§10.3); the audit table records each enrollment's IP | deliver initial credentials out of band; check the `MFA_ACTIVADO` event |
-| 4 | **Narrowed on a single host** by the opt-in pgaudit profile (§5.13). Otherwise PostgreSQL logs DDL but not the data changes a DBA makes (for example a role change); AWS has no pgaudit | where it is off, the database itself keeps no record of who changed what; where it is on, a superuser can still turn their own logging off | pgaudit for the `postgres` and owner roles; on AWS, CloudTrail and the connection log show who connected and when (§4.1) and the ticket holds each statement and its output | pgaudit for the RDS master user; ship the single host's log off the host (database, operations) |
+| 4 | **Narrowed:** pgaudit is configured on RDS (§4.2) and opt-in on a single host (§5.13). It takes effect on AWS only after the reboot (existing instance) and the DBA's post-apply commands; without them PostgreSQL logs DDL but not the data changes a DBA makes (for example a role change) | where it is off, the database itself keeps no record of who changed what; where it is on, a superuser (on RDS, the master user) can still turn their own logging off | role and DDL changes audited for every session, writes for the owner roles; bind values never logged; CloudWatch keeps the RDS log outside the database's reach; CloudTrail and the connection log show who connected and when (§4.1) | run §4.2 on the first deployment and record it; ship the single host's log off the host (database, operations) |
 | 5 | Single-host topology: no high availability, a limit of the topology that no setting removes; recovery point = backup interval | an outage, or data loss since the last dump | encrypted daily dumps, off-site copies, tested restore | use AWS for production; WAL archiving (e.g. pgBackRest) if the single host must carry production |
 | 6 | **Narrowed:** once egress is enabled, a host firewall restricts it (`scripts/egress-firewall.sh`, §5.11): TCP 443 to the listed ranges (7024 for STP on a staging host) | the rules filter by address, so a provider behind a CDN needs broad ranges; nothing re-applies them if Docker recreates the chain | the script refuses anything wider than /8 and replaces its chain atomically; default stays no egress | persist and apply the rules with configuration management (operations) |
 | 7 | **Closed where it is turned on:** TLS between backend and database is an opt-in profile (`DB_TLS`, §5.12). By default it is `sslmode=disable` | with the default, traffic is in clear on the host's internal bridge | internal network, same host; the profile verifies the CA and name and refuses plaintext | turn it on for a shared host (operations) |
@@ -3125,7 +3208,7 @@ to the specific provisions.
 
 On 2026-12-22 the code was frozen at tag `freeze-boveda-8360044` ([`docs/PACTUM_ROADMAP.md`](docs/PACTUM_ROADMAP.md)). The freeze closes nothing, and `main` has moved on since (below). Before the Warehouse operates again, these remain open:
 
-- **Risk 4:** no `pgaudit` on AWS; on a single host it is opt-in (§5.13).
+- **Risk 4:** `pgaudit` is configured for RDS (§4.2) but never applied to a live account; on a single host it is opt-in (§5.13).
 - **Biometric KYC:** no provider is integrated (`ProveedorNoConfigurado`, so onboarding answers 503). It is an external prerequisite (§2.2), not a numbered row above.
 - **Risks 61 and 71:** the price oracle and the price relay are both in the repository, but no market data provider is chosen or contracted, so no real gold price runs.
 - **Risk 62:** no signed fiduciary trust, real bars or legal review.
