@@ -28,7 +28,9 @@ test("each regulated message is marked for legal review in the source", () => {
     });
   }
   // The agreements are legal wording as a whole.
-  const legal = (key: string, m: Message) => REGULATED.test(m.en) || key.startsWith("agreements.");
+  // And the second half of the custody fee's sentence, which carries no such word on its own.
+  const legal = (key: string, m: Message) =>
+    REGULATED.test(m.en) || key.startsWith("agreements.") || key === "dashboard.gold.on_gold";
   const expected = messages.filter(([key, m]) => legal(key, m)).map(([key]) => key);
   assert.deepEqual([...marked].sort(), expected.sort());
 });

@@ -87,6 +87,7 @@ export const DASHBOARD = {
   "dashboard.gold.held": { en: "Held as segregated, numbered bars by an irrevocable custody trust (fideicomiso), outside our balance sheet." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.gold.fee": { en: "Custody fee (storage and insurance):" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.gold.on_gold": { en: "on the gold held each day, charged in gold at each month's close." },
   "dashboard.gold.verify": { en: "Verify the bars", es: "Verificar los lingotes" },
   "dashboard.gold.last_price": { en: "Last price {price} / g, {when}. Not for trading.", es: "Último precio {price} / g, {when}. No es para operar." },
