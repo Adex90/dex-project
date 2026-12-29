@@ -11,7 +11,7 @@ use comun::*;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use synthetic_capital::{bootstrap, routes, AppState};
+use synthetic_capital::{routes, AppState};
 use tower::ServiceExt;
 
 struct Api {
@@ -65,7 +65,7 @@ impl Api {
 
 async fn api(pool: &PgPool) -> Api {
     let cfg = preparar(pool).await;
-    bootstrap::asegurar_operador(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await;
     Api { app: routes::router(AppState::nuevo(pool.clone(), cfg)) }
 }
 
@@ -271,7 +271,7 @@ async fn operador_deposita_por_spei_y_origina_credito(pool: PgPool) {
     assert_eq!(s, StatusCode::CREATED, "{r}");
 
     // Un segundo operador registra el mismo SPEI: no se acredita otra vez.
-    bootstrap::asegurar_operador(&pool, "operador2@synthetic.mx", "operador-de-pruebas-456").await.unwrap();
+    operador_en_servicio(&pool, "operador2@synthetic.mx", "operador-de-pruebas-456").await;
     let sesion2 = iniciar_sesion(&api.app, &totp, "operador2@synthetic.mx", "operador-de-pruebas-456").await;
     let (s, r2) = api
         .llamar(

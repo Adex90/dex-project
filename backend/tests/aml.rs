@@ -120,7 +120,7 @@ async fn api(pool: &PgPool) -> (Api, Config) {
 async fn api_con(pool: &PgPool, ajustar: impl FnOnce(&mut Config)) -> (Api, Config) {
     let mut cfg = preparar(pool).await;
     ajustar(&mut cfg);
-    bootstrap::asegurar_operador(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await;
     (Api { app: routes::router(AppState::nuevo(pool.clone(), cfg.clone())), totp: Autenticadora::default() }, cfg)
 }
 
@@ -200,7 +200,7 @@ async fn usuario_oficial(pool: &PgPool, nombre: &str) -> Usuario {
 
 /// Operador de mesa (capturas, correcciones, retenciones).
 async fn operador_id(pool: &PgPool) -> Uuid {
-    bootstrap::asegurar_operador(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await;
     sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'operador@synthetic.mx'")
         .fetch_one(pool)
         .await
