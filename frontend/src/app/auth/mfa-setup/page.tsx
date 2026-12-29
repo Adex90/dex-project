@@ -17,6 +17,7 @@ import { formatSecretForManualEntry, isTotpCode, normalizeTotpInput } from "@/li
 import { SECURITY_PATH, TWO_STEP_ON_PATH } from "@/lib/security";
 import { EXPIRED_LOGIN_PATH, LOCKED_LOGIN_PATH } from "@/lib/session";
 import { isPendingUsable, useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
 
 /**
  * Two-step verification enrollment, two ways in:
@@ -92,12 +93,12 @@ function MfaSetup() {
     try {
       const answer = parseEmailCodeSent(
         await guard(sendEmailCode, {
-          action: "Turn on two-step verification",
-          detail: "With an authenticator app",
-          cancelled: "Not confirmed: two-step verification is still off.",
+          action: t("auth.mfa.action"),
+          detail: t("auth.mfa.detail"),
+          cancelled: t("auth.mfa.not_confirmed"),
         }),
       );
-      if (!answer) throw new Error("Two-step verification could not start. Please try again.");
+      if (!answer) throw new Error(t("auth.mfa.could_not"));
       if (answer === "not-needed") setConfig(await setupMfa());
       else setSent(answer);
     } catch (e) {
@@ -157,11 +158,11 @@ function MfaSetup() {
   if (notice) {
     return (
       <div className="space-y-5">
-        <Alert tone="success" title="Two-step verification is on">
+        <Alert tone="success" title={t("auth.mfa.on")}>
           {notice}
         </Alert>
         <Link href="/auth/login" className="block text-center text-sm font-medium text-accent hover:underline">
-          Back to sign in
+          {t("auth.mfa.back")}
         </Link>
       </div>
     );
@@ -169,7 +170,7 @@ function MfaSetup() {
 
   if (!hydrated && !config) {
     return (
-      <div className="space-y-3" aria-busy="true" aria-label="Loading">
+      <div className="space-y-3" aria-busy="true" aria-label={t("auth.mfa.loading")}>
         <Skeleton className="h-6 w-2/3" />
         <Skeleton className="mx-auto size-48" />
       </div>
@@ -180,12 +181,12 @@ function MfaSetup() {
     return (
       <div className="space-y-5">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">Set up two-step verification</h1>
-          <p className="text-sm text-muted">Sign in first: staff set up two-step verification as part of signing in.</p>
+          <h1 className="text-xl font-semibold tracking-tight">{t("auth.mfa.title")}</h1>
+          <p className="text-sm text-muted">{t("auth.mfa.sign_first")}</p>
         </div>
         {error ? <Alert tone="error">{error}</Alert> : null}
         <Link href="/auth/login" className="block text-center text-sm font-medium text-accent hover:underline">
-          Go to sign in
+          {t("auth.mfa.go")}
         </Link>
       </div>
     );
@@ -194,16 +195,15 @@ function MfaSetup() {
   return (
     <div className="space-y-5">
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">Set up two-step verification</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{t("auth.mfa.title")}</h1>
         <p className="text-sm text-muted">
           {fromSecurity
-            ? "Every sign-in will also ask for a code from your phone. "
-            : "Your role requires a code from your phone every time you sign in. "}
-          Set it up once with an authenticator app such as Google Authenticator, Microsoft Authenticator or
-          1Password.
+            ? `${t("auth.mfa.also")} `
+            : `${t("auth.mfa.role")} `}
+          {t("auth.mfa.once")}
         </p>
         {fromSecurity ? (
-          <p className="text-xs text-muted">Turning it on signs out every other device.</p>
+          <p className="text-xs text-muted">{t("auth.mfa.signs_out")}</p>
         ) : null}
       </div>
 
@@ -221,13 +221,13 @@ function MfaSetup() {
         <>
           <section className="space-y-3" aria-labelledby="mfa-scan">
             <h2 id="mfa-scan" className="text-sm font-medium">
-              1. Scan this QR code with the app
+              {t("auth.mfa.scan")}
             </h2>
             <div className="flex justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element -- SVG data URL from the API, nothing to optimize */}
               <img
                 src={config.qr_svg}
-                alt="QR code that adds your Synthetic Capital account to an authenticator app"
+                alt={t("auth.mfa.qr_alt")}
                 width={192}
                 height={192}
                 className="rounded-lg border border-border bg-white p-2"
@@ -235,7 +235,7 @@ function MfaSetup() {
               />
             </div>
             <div className="space-y-1.5">
-              <p className="text-xs text-muted">Cannot scan it? Add a time-based account with this key:</p>
+              <p className="text-xs text-muted">{t("auth.mfa.cannot")}</p>
               <code
                 data-testid="mfa-secret"
                 className="block break-all rounded-lg bg-surface-2 px-3 py-2 text-center font-mono text-sm tracking-wider text-ink"
@@ -249,7 +249,7 @@ function MfaSetup() {
           </section>
 
           <form onSubmit={onSubmit} className="space-y-4" noValidate>
-            <Field label="2. Enter the 6-digit code the app shows" htmlFor="totp-code" hint="The code changes every 30 seconds.">
+            <Field label={t("auth.mfa.enter")} htmlFor="totp-code" hint={t("auth.mfa.changes")}>
               <Input
                 id="totp-code"
                 name="totp-code"
@@ -266,16 +266,16 @@ function MfaSetup() {
             </Field>
             <Button type="submit" className="w-full" size="lg" loading={submitting} disabled={!isTotpCode(code)}>
               <ShieldCheck className="size-4" aria-hidden />
-              Turn on two-step verification
+              {t("auth.mfa.action")}
             </Button>
           </form>
         </>
       ) : error ? (
         <Button variant="secondary" className="w-full" onClick={() => void begin()} data-testid="mfa-retry">
-          Try again
+          {t("auth.mfa.again")}
         </Button>
       ) : (
-        <div className="space-y-3" aria-busy="true" aria-label="Preparing your authenticator key">
+        <div className="space-y-3" aria-busy="true" aria-label={t("auth.mfa.preparing")}>
           <Skeleton className="mx-auto size-48" />
           <Skeleton className="h-9 w-full" />
         </div>
@@ -287,7 +287,7 @@ function MfaSetup() {
           className="block text-center text-sm font-medium text-accent hover:underline"
           data-testid="mfa-back-to-security"
         >
-          Back to Security
+          {t("auth.mfa.back_security")}
         </Link>
       ) : null}
     </div>

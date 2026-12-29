@@ -5,6 +5,7 @@
  * units of 10^-8. Floating point is never used for money.
  */
 
+import { integerFormat } from "./i18n/format.ts";
 export const SCALE = 8;
 const UNIT = 10n ** BigInt(SCALE);
 /** Largest amount representable in NUMERIC(18, 8): 9 999 999 999.99999999 */
@@ -64,7 +65,7 @@ export function parseAmountInput(raw: string): AmountParse {
   return { ok: true, value: fromUnits(units), units };
 }
 
-const grouping = new Intl.NumberFormat("en-US");
+const grouping = integerFormat;
 
 /**
  * Formats an amount for display, rounding to `decimals` places (half-even)

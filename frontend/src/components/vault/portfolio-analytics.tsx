@@ -10,6 +10,7 @@ import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { formatMoney, isZero } from "@/lib/decimal";
 import { assetPath } from "@/lib/market-data";
 import type { Holding, VaultBalance } from "@/types/vault";
+import { t } from "@/lib/i18n";
 
 /*
  * Portfolio Analytics: where the vault's money sits, as one segmented bar
@@ -80,9 +81,9 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
             </span>
             <div className="min-w-0">
               <h2 id={titleId} className="text-base font-semibold tracking-tight">
-                Allocation
+                {t("dashboard.allocation.title")}
               </h2>
-              <p className="mt-0.5 text-sm text-muted">Your vault, part by part.</p>
+              <p className="mt-0.5 text-sm text-muted">{t("dashboard.allocation.subtitle")}</p>
             </div>
           </header>
 
@@ -90,7 +91,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
             {empty ? null : (
               <dl className="flex gap-8" data-testid="allocation-split">
                 <Headline term="Invested" value={formatShare(invested)} />
-                <Headline term="Cash" value={formatShare(split.cashBasisPoints)} gold />
+                <Headline term={t("dashboard.allocation.cash")} value={formatShare(split.cashBasisPoints)} gold />
               </dl>
             )}
 
@@ -116,10 +117,10 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
                   <span className="font-semibold text-ink">{formatShare(focus.basisPoints, focus.value)}</span>
                 </>
               ) : empty ? (
-                <span>Your allocation appears with your first deposit.</span>
+                <span>{t("dashboard.allocation.first")}</span>
               ) : (
                 <>
-                  <span>Total</span>
+                  <span>{t("dashboard.allocation.total")}</span>
                   <span className="font-semibold text-ink">{formatMoney(split.total)} MXN</span>
                   <span>
                     · {split.parts.length} {split.parts.length === 1 ? "part" : "parts"}
@@ -144,7 +145,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
                     part.kind === "cash"
                       ? cashDescription(balance)
                       : part.kind === "gold" && goldAtLastPrice
-                        ? "Allocated gold at its last stored price"
+                        ? t("dashboard.allocation.stale")
                         : part.detail
                   }
                   lit={hovered === part.key}
@@ -155,12 +156,12 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
             </ul>
             {allCash && MODULOS_PROTOTIPO ? (
               <p className="mt-3 text-xs text-muted" data-testid="allocation-all-cash">
-                Everything is in cash.{" "}
+                {t("dashboard.allocation.all_cash")}{" "}
                 <Link
                   href="/dashboard/discover"
                   className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                 >
-                  Discover assets
+                  {t("dashboard.allocation.discover")}
                 </Link>
               </p>
             ) : null}
@@ -207,7 +208,7 @@ function AllocationBar({
   const drawn = parts.map((part, i) => ({ part, swatch: swatches[i]! })).filter(({ part }) => part.basisPoints > 0);
   const name =
     parts.length === 0
-      ? "Allocation: nothing yet"
+      ? t("dashboard.allocation.nothing_label")
       : `Allocation: ${parts.map((part) => `${part.label} ${formatShare(part.basisPoints, part.value)}`).join(", ")}`;
   return (
     <div
@@ -322,7 +323,7 @@ function cashDescription(balance: VaultBalance): string {
   const pieces = [`${formatMoney(available)} available`];
   if (!isZero(held)) pieces.push(`${formatMoney(held)} held for orders`);
   if (!isZero(onHold)) pieces.push(`${formatMoney(onHold)} on hold`);
-  return pieces.length === 1 ? "Available to invest or withdraw" : pieces.join(" · ");
+  return pieces.length === 1 ? t("dashboard.allocation.available") : pieces.join(" · ");
 }
 
 function EmptyParts() {
@@ -332,8 +333,8 @@ function EmptyParts() {
       data-testid="allocation-empty"
     >
       <div>
-        <p className="text-sm font-medium text-ink">Nothing to allocate yet</p>
-        <p className="mt-1 text-xs text-muted">Cash and investments appear here as your vault fills.</p>
+        <p className="text-sm font-medium text-ink">{t("dashboard.allocation.nothing")}</p>
+        <p className="mt-1 text-xs text-muted">{t("dashboard.allocation.appear")}</p>
       </div>
     </div>
   );
@@ -343,7 +344,7 @@ function EmptyParts() {
 export function PortfolioAnalyticsSkeleton({ className }: { className?: string }) {
   return (
     <div className={cx(CARD, className)} role="status">
-      <span className="sr-only">Loading your allocation…</span>
+      <span className="sr-only">{t("dashboard.allocation.loading")}</span>
       <div
         aria-hidden
         className="grid gap-6 motion-safe:animate-pulse xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-10"

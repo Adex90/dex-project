@@ -6,6 +6,7 @@ import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { consoleNameForStaff, homeForStaff } from "@/hooks/use-client-home";
 import { useSession } from "@/hooks/use-session";
+import { t } from "@/lib/i18n";
 
 /**
  * Client-side guard: only authenticated account holders see the dashboard,
@@ -17,7 +18,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (!hydrated || !valid) {
     return (
       <div className="flex min-h-dvh items-center justify-center text-sm text-muted">
-        <Loader2 className="mr-2 size-4 animate-spin text-synthetic-yellow" aria-hidden /> Checking your session…
+        <Loader2 className="mr-2 size-4 animate-spin text-synthetic-yellow" aria-hidden /> {t("shell.checking_session")}
       </div>
     );
   }
@@ -28,16 +29,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 px-5 text-center text-sm">
         {staffHome && consoleName ? (
           <>
-            <p className="text-ink-2">This dashboard is for account holders. Staff work in their own console.</p>
+            <p className="text-ink-2">{t("shell.holders_only_staff")}</p>
             <Link href={staffHome} className="font-medium text-accent hover:underline">
-              Open the {consoleName}
+              {t("shell.open_console", { console: consoleName })}
             </Link>
           </>
         ) : (
           <>
-            <p className="text-ink-2">This dashboard is for account holders.</p>
+            <p className="text-ink-2">{t("shell.holders_only")}</p>
             <Link href="/auth/login" onClick={logout} className="font-medium text-accent hover:underline">
-              Sign in with a client account
+              {t("shell.sign_in_client")}
             </Link>
           </>
         )}

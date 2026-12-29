@@ -10,6 +10,7 @@ import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { PASSWORD_MIN_LENGTH, newPasswordProblem, resetTokenFromHash } from "@/lib/mfa";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
 
 /**
  * Chooses a new password with the emailed link. The token travels in the
@@ -32,7 +33,7 @@ export default function ResetPasswordPage() {
   }, []);
 
   const problem = newPasswordProblem(password, confirmation);
-  const hint = `${PASSWORD_MIN_LENGTH}+ characters`;
+  const hint = t("auth.register.password_hint", { min: PASSWORD_MIN_LENGTH });
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -58,14 +59,14 @@ export default function ResetPasswordPage() {
     return (
       <div className="space-y-5">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">Reset your password</h1>
+          <h1 className="text-xl font-semibold tracking-tight">{t("auth.reset.title")}</h1>
         </div>
         <Alert tone="error">
-          {error ?? "This reset link is invalid or incomplete. Open the latest link from your email, or request a new one."}
+          {error ?? t("auth.reset.invalid")}
         </Alert>
         <p className="text-center text-sm text-muted">
           <Link href="/auth/forgot-password" className="font-medium text-accent hover:underline">
-            Request a new link
+            {t("auth.reset.request")}
           </Link>
         </p>
       </div>
@@ -75,15 +76,15 @@ export default function ResetPasswordPage() {
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">Choose a new password</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{t("auth.reset.choose")}</h1>
         <p className="text-sm text-muted">
-          Changing it signs you out everywhere. If you use two-step verification, you will still enter your code.
+          {t("auth.reset.signs_out")}
         </p>
       </div>
 
       {error ? <Alert tone="error">{error}</Alert> : null}
 
-      <Field label="New password" htmlFor="password" hint={hint}>
+      <Field label={t("auth.reset.new")} htmlFor="password" hint={hint}>
         <Input
           id="password"
           type="password"
@@ -94,7 +95,7 @@ export default function ResetPasswordPage() {
           aria-describedby={fieldDescribedBy("password", null, hint)}
         />
       </Field>
-      <Field label="Repeat the new password" htmlFor="confirmation" error={touched ? problem : null}>
+      <Field label={t("auth.reset.repeat")} htmlFor="confirmation" error={touched ? problem : null}>
         <Input
           id="confirmation"
           type="password"
@@ -109,7 +110,7 @@ export default function ResetPasswordPage() {
 
       <Button type="submit" className="w-full" size="lg" loading={submitting} disabled={!password || !confirmation}>
         <KeyRound className="size-4" aria-hidden />
-        Change password
+        {t("auth.reset.change")}
       </Button>
     </form>
   );

@@ -20,7 +20,8 @@ import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { Cliente, EstatusKyc, TipoPersona, VistaExpediente } from "@/lib/api/types";
 import { COMPLIANCE_EMAIL } from "@/lib/config";
-import { ESTADO_KYC_LABELS, describeKycMessage, lockMessage } from "@/lib/kyc";
+import { describeKycMessage, lockMessage } from "@/lib/kyc";
+import { t } from "@/lib/i18n";
 
 /**
  * KYC gating on the dashboard. Until the client's identity is VERIFICADO the
@@ -30,12 +31,12 @@ import { ESTADO_KYC_LABELS, describeKycMessage, lockMessage } from "@/lib/kyc";
  */
 
 const STATUS: Record<EstatusKyc, { label: string; tone: Tone; icon: LucideIcon }> = {
-  PENDIENTE: { label: ESTADO_KYC_LABELS.PENDIENTE, tone: "warning", icon: ShieldAlert },
-  EN_REVISION: { label: ESTADO_KYC_LABELS.EN_REVISION, tone: "info", icon: Hourglass },
-  VERIFICADO: { label: ESTADO_KYC_LABELS.VERIFICADO, tone: "verified", icon: ShieldCheck },
-  RECHAZADO: { label: ESTADO_KYC_LABELS.RECHAZADO, tone: "danger", icon: ShieldX },
+  PENDIENTE: { label: t("dashboard.kyc.state_pending"), tone: "warning", icon: ShieldAlert },
+  EN_REVISION: { label: t("dashboard.kyc.state_review"), tone: "info", icon: Hourglass },
+  VERIFICADO: { label: t("dashboard.kyc.state_verified"), tone: "verified", icon: ShieldCheck },
+  RECHAZADO: { label: t("dashboard.kyc.state_rejected"), tone: "danger", icon: ShieldX },
   // Compliance measure that predates the KYC file (its file reads RECHAZADO).
-  SUSPENDIDO: { label: "Suspended", tone: "danger", icon: ShieldOff },
+  SUSPENDIDO: { label: t("dashboard.kyc.suspended"), tone: "danger", icon: ShieldOff },
 };
 
 /** True when money movements are locked by KYC (the status is known and is not VERIFICADO). */
@@ -61,11 +62,11 @@ export function KycHeaderBadge({ status }: { status: EstatusKyc }) {
   const { label, tone, icon: Icon } = STATUS[status];
   const badge = (
     <Badge tone={tone} icon={<Icon className="size-3" aria-hidden />}>
-      <span className="sr-only">Identity verification: </span>
+      <span className="sr-only">{t("dashboard.kyc.badge_prefix")}: </span>
       {label}
     </Badge>
   );
-  const title = `Identity verification: ${label}`;
+  const title = `${t("dashboard.kyc.badge_prefix")}: ${label}`;
   if (status === "VERIFICADO") {
     return (
       <span className="inline-flex" data-testid="kyc-header-badge" data-status={status} title={title}>
@@ -79,7 +80,7 @@ export function KycHeaderBadge({ status }: { status: EstatusKyc }) {
       className="inline-flex rounded-sm focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
       data-testid="kyc-header-badge"
       data-status={status}
-      title={`${title}. Open verification`}
+      title={`${title}. ${t("dashboard.kyc.open")}`}
     >
       {badge}
     </Link>
@@ -112,56 +113,43 @@ interface BannerCopy {
 }
 
 /** Why movements are locked at all (shown with the pending copy). */
-const REGULATORY_REASON =
-  "Mexican anti-money-laundering rules require us to identify our clients before moving their money.";
-
 function bannerCopy(status: Exclude<EstatusKyc, "VERIFICADO">, tipo: TipoPersona): BannerCopy {
   switch (status) {
     case "PENDIENTE":
       if (tipo === "MORAL") {
         return {
           tone: "warning",
-          title: "Verify your company to unlock your account",
-          body:
-            "Deposits, transfers and fixed-term investments are locked until our KYC desk verifies your company's record. " +
-            `${REGULATORY_REASON} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account.`,
-          cta: "Verify your company",
+          title: t("dashboard.kyc.company_title"),
+          body: t("dashboard.kyc.company_body", { reason: t("dashboard.kyc.regulatory") }),
+          cta: t("dashboard.kyc.verify_company"),
         };
       }
       return {
         tone: "warning",
-        title: "Verify your identity to unlock your account",
-        body:
-          "Deposits, transfers and fixed-term investments are locked until your identity verification is complete. " +
-          `${REGULATORY_REASON} It takes a few minutes: your personal details, both sides of your INE voting credential and a short selfie.`,
-        cta: "Complete verification",
+        title: t("dashboard.kyc.id_title"),
+        body: t("dashboard.kyc.person_body", { reason: t("dashboard.kyc.regulatory") }),
+        cta: t("dashboard.kyc.complete"),
       };
     case "EN_REVISION":
       return {
         tone: "info",
-        title: "Your identity is being reviewed",
-        body:
-          "We received your documents and are checking them. Deposits, transfers and " +
-          "fixed-term investments unlock as soon as your identity is verified; this page updates on its own.",
-        cta: "View verification status",
+        title: t("dashboard.kyc.review_title"),
+        body: t("dashboard.kyc.review_body"),
+        cta: t("dashboard.kyc.view_status"),
       };
     case "RECHAZADO":
       return {
         tone: "danger",
-        title: "We could not verify your identity",
-        body:
-          "Deposits, transfers and fixed-term investments remain locked on this account. " +
-          "If you believe this is a mistake, contact our compliance team:",
-        cta: "View verification details",
+        title: t("dashboard.kyc.reason_retry"),
+        body: t("dashboard.kyc.rejected_body"),
+        cta: t("dashboard.kyc.view_details"),
       };
     case "SUSPENDIDO":
       return {
         tone: "danger",
-        title: "Your account is suspended",
-        body:
-          "Operations on this account are suspended for compliance reasons: deposits, transfers and fixed-term " +
-          "investments are locked. For details, contact our compliance team:",
-        cta: "View verification details",
+        title: t("dashboard.kyc.suspended_title"),
+        body: t("dashboard.kyc.suspended_body"),
+        cta: t("dashboard.kyc.view_details"),
       };
   }
 }
@@ -181,7 +169,7 @@ function fileDetails(status: EstatusKyc, file: VistaExpediente | null): ReactNod
     if (reason) {
       lines.push(
         <span key="reason" data-testid="kyc-rejection-reason">
-          <span className="font-semibold">Reason:</span> {reason}
+          <span className="font-semibold">{t("dashboard.kyc.reason")}</span> {reason}
         </span>,
       );
     }
@@ -199,7 +187,7 @@ function fileDetails(status: EstatusKyc, file: VistaExpediente | null): ReactNod
       const reason = lastFailure(file);
       lines.push(
         <span key="retry">
-          <span className="font-semibold">Your last attempt was not approved{reason ? ":" : "."}</span>
+          <span className="font-semibold">{t("dashboard.kyc.not_approved")}{reason ? ":" : "."}</span>
           {reason ? ` ${reason}` : null}
         </span>,
       );
@@ -208,14 +196,14 @@ function fileDetails(status: EstatusKyc, file: VistaExpediente | null): ReactNod
       const left = file.intentos_restantes;
       lines.push(
         <span key="left">
-          You have {left} of {file.max_intentos} verification {file.max_intentos === 1 ? "attempt" : "attempts"} left.
+          {t("dashboard.kyc.attempts_left", { left, max: file.max_intentos })}
         </span>,
       );
     } else if (file.curp) {
-      lines.push(<span key="next">Your personal details are saved. Next: photos of your INE and a selfie.</span>);
+      lines.push(<span key="next">{t("dashboard.kyc.saved")}</span>);
     }
   } else if (status === "EN_REVISION" && file.enviado_en) {
-    lines.push(<span key="sent">Submitted {formatDateTime(file.enviado_en)}.</span>);
+    lines.push(<span key="sent">{t("dashboard.kyc.submitted", { when: formatDateTime(file.enviado_en) })}</span>);
   }
   return lines;
 }
@@ -283,9 +271,9 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
           ) : null}
           <ul
             className="flex flex-wrap gap-1.5 pt-1"
-            aria-label={client.tipo_persona === "MORAL" ? "Locked until your company is verified" : "Locked until your identity is verified"}
+            aria-label={client.tipo_persona === "MORAL" ? t("dashboard.kyc.locked_company") : t("dashboard.kyc.locked_identity")}
           >
-            {["Deposits", "Transfers", "Fixed-term investments"].map((feature) => (
+            {[t("dashboard.kyc.deposits"), t("dashboard.kyc.transfers"), t("dashboard.kyc.fixed_term")].map((feature) => (
               <li key={feature}>
                 <Badge tone="neutral" icon={<Lock className="size-3" aria-hidden />}>
                   {feature}
@@ -294,7 +282,7 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
             ))}
           </ul>
           <p className="text-xs text-ink-2">
-            You can still see your balances and ledger, and collect matured contracts.
+            {t("dashboard.kyc.balances")}
           </p>
         </div>
         <Link
@@ -329,7 +317,7 @@ export function KycLockNote({ id, children }: { id: string; children: ReactNode 
       <span>
         {children}{" "}
         <Link href={ONBOARDING_PATH} className={cx(linkClass, "text-accent")}>
-          Complete verification
+          {t("dashboard.kyc.complete")}
         </Link>
       </span>
     </p>
@@ -344,10 +332,10 @@ export function MovementErrorAlert({ error }: { error: unknown }) {
   const code = kycBlockCode(error);
   if (code === "KYC_NO_VERIFICADO") {
     return (
-      <Alert tone="warning" title="Identity verification required">
+      <Alert tone="warning" title={t("dashboard.kyc.required")}>
         {describeError(error)}{" "}
         <Link href={ONBOARDING_PATH} className={linkClass}>
-          Complete verification
+          {t("dashboard.kyc.complete")}
         </Link>
       </Alert>
     );

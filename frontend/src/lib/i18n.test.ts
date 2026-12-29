@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { test } from "node:test";
+
+import { CATALOG, t, type Message } from "./i18n/index.ts";
+
+/** Wording that regulation reserves: its Spanish is for legal to approve (art. 105 LIC, risk 70). */
+const REGULATED =
+  /\b(vaults?|custody|custodian|trust|fideicomiso|IFPE|SOFOM|deposits?|deposited|savings|credit(ed|s)?|yield|b[oó]veda|custodia|dep[oó]sito|ahorro|cr[eé]dito|rendimiento)\b/i;
+
+const messages = Object.entries(CATALOG) as [string, Message][];
+const holes = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join();
+
+test("regulated wording is left in English until legal reviews it", () => {
+  for (const [key, message] of messages) {
+    if (REGULATED.test(message.en) || REGULATED.test(message.es ?? "")) assert.equal(message.es, undefined, key);
+  }
+});
+
+test("each regulated message is marked for legal review in the source", () => {
+  const dir = new URL("./i18n/", import.meta.url);
+  const marked = new Set<string>();
+  for (const file of readdirSync(dir)) {
+    const lines = readFileSync(new URL(file, dir), "utf8").split("\n");
+    lines.forEach((line, i) => {
+      const key = /^\s*"([\w.]+)":/.exec(line)?.[1];
+      if (key && lines[i - 1]?.includes("[LEGAL_REVIEW] art. 105 LIC (Risk 70)")) marked.add(key);
+    });
+  }
+  const expected = messages.filter(([, m]) => REGULATED.test(m.en)).map(([key]) => key);
+  assert.deepEqual([...marked].sort(), expected.sort());
+});
+
+test("the Spanish keeps the placeholders of the English", () => {
+  for (const [key, message] of messages) if (message.es !== undefined) assert.equal(holes(message.es), holes(message.en), key);
+});
+
+test("es-MX is the default, English the fallback", () => {
+  assert.equal(t("shell.nav.transfers"), "Transferencias");
+  assert.equal(t("shell.nav.vault"), "Vault");
+  assert.equal(t("account.linked.count", { n: 1, max: 3 }), "1 de 3 cuentas vinculadas");
+});
+
+test("no client wording in Spanish tips anyone off", () => {
+  // The API error texts for compliance staff (AML_*) name alerts; no client can receive them.
+  const tipOff = /congel|retenid|retenci[oó]n preventiva|sospech|\bUIF\b|\bPLD\b|lavado|alerta/i;
+  for (const [key, message] of messages) {
+    // And the general statement of why identification is required, shown to everyone alike.
+    if (key.startsWith("error.AML_") || key === "error.RETENCION_PROTEGIDA" || key === "dashboard.kyc.regulatory") continue;
+    assert.doesNotMatch(message.es ?? "", tipOff, key);
+  }
+});

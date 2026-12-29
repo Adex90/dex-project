@@ -12,6 +12,7 @@ import { api } from "@/lib/api/endpoints";
 import { parseRevokedCount } from "@/lib/security";
 import { LOGIN_PATH } from "@/lib/session";
 import type { PasswordChange } from "@/types/security";
+import { t } from "@/lib/i18n";
 
 /**
  * An operator replaces the password their account was provisioned with (risk
@@ -30,7 +31,7 @@ export default function ChangePasswordPage() {
   if (!hydrated || !valid || !token || role !== "OPERADOR") {
     return (
       <p className="flex items-center justify-center text-sm text-muted">
-        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden /> Checking your session…
+        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden /> {t("auth.change.checking")}
       </p>
     );
   }
@@ -43,8 +44,8 @@ export default function ChangePasswordPage() {
 
   return (
     <div className="space-y-4" data-testid="initial-password">
-      <Alert tone="info" title="Choose your own password">
-        Someone else set the password of this account. Change it to start working in the operations console.
+      <Alert tone="info" title={t("auth.change.choose")}>
+        {t("auth.change.set_by_other")}
       </Alert>
       <PasswordCard twoStepEnabled onSubmit={change} />
       <Button
@@ -55,7 +56,7 @@ export default function ChangePasswordPage() {
           router.replace(LOGIN_PATH);
         }}
       >
-        Sign out
+        {t("auth.change.sign_out")}
       </Button>
     </div>
   );

@@ -27,6 +27,7 @@ import {
   type ParsedCurp,
 } from "@/lib/kyc";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
 
 const MIN_PASSWORD = 12;
 
@@ -52,8 +53,8 @@ const FIELD_ORDER: Readonly<Record<TipoPersona, readonly (keyof FormState)[]>> =
 
 /** The two kinds of account holder, as the selector offers them. */
 const HOLDER_TYPES: readonly { value: TipoPersona; label: string; legal: string }[] = [
-  { value: "FISICA", label: "Individual", legal: "Persona física" },
-  { value: "MORAL", label: "Business Treasury", legal: "Persona moral" },
+  { value: "FISICA", label: t("auth.register.individual"), legal: "Persona física" },
+  { value: "MORAL", label: t("auth.register.business"), legal: "Persona moral" },
 ];
 
 interface IdCheck {
@@ -110,20 +111,20 @@ function checkIds(f: FormState, today: string): IdCheck {
 /** Under the company's RFC: what it holds, then the incorporation date it carries once it is valid. */
 function companyRfcHint(rfc: string, today: string): string {
   const valid = validateCompanyRfc(rfc);
-  if (!valid.ok) return "12 characters: 3 letters, the incorporation date (YYMMDD) and the homoclave";
+  if (!valid.ok) return t("auth.register.check_rfc");
   const dates = rfcDates(valid.value).filter((d) => d <= today);
-  return dates.length === 1 ? `Check digit OK · incorporated ${formatDate(dates[0] ?? "")}` : "Check digit OK";
+  return dates.length === 1 ? t("auth.register.check_incorporated", { date: formatDate(dates[0] ?? "") }) : t("auth.register.check_ok");
 }
 
 function validate(f: FormState, ids: IdCheck): Errors {
   const e: Errors = {};
-  if (!f.nombre.trim()) e.nombre = f.tipo === "FISICA" ? "Enter your given name." : "Enter the company's razón social.";
-  if (f.tipo === "FISICA" && !f.paterno.trim()) e.paterno = "Enter your paternal surname.";
+  if (!f.nombre.trim()) e.nombre = f.tipo === "FISICA" ? t("auth.register.given") : t("auth.register.legal_name");
+  if (f.tipo === "FISICA" && !f.paterno.trim()) e.paterno = t("auth.register.paternal");
   // A company's record starts from its RFC: it is required for a Business Treasury account.
-  if (f.tipo === "MORAL" && !f.rfc.trim()) e.rfc = "Enter the company's RFC.";
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = "Enter a valid email address.";
-  if ([...f.password].length < MIN_PASSWORD) e.password = `Use at least ${MIN_PASSWORD} characters.`;
-  if (f.confirm !== f.password) e.confirm = "Passwords do not match.";
+  if (f.tipo === "MORAL" && !f.rfc.trim()) e.rfc = t("auth.register.company_rfc_req");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = t("auth.register.valid_email");
+  if ([...f.password].length < MIN_PASSWORD) e.password = t("auth.register.min_password", { min: MIN_PASSWORD });
+  if (f.confirm !== f.password) e.confirm = t("auth.register.mismatch");
   if (ids.curp) e.curp = ids.curp;
   if (ids.rfc) e.rfc = ids.rfc;
   return e;
@@ -198,18 +199,18 @@ export default function RegisterPage() {
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">Open an account</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{t("auth.register.open")}</h1>
         <p className="text-sm text-muted">
           {form.tipo === "MORAL"
-            ? "Your company gets a vault account with its own CLABE right away. Next, file its record (acta constitutiva, folio mercantil and legal representative): deposits, transfers and investments unlock once our KYC desk verifies it."
-            : "You get a vault account with its own CLABE right away. Next, verify your identity to unlock deposits, transfers and investments."}
+            ? t("auth.register.intro_company")
+            : t("auth.register.intro_person")}
         </p>
       </div>
 
       {error ? <Alert tone="error">{error}</Alert> : null}
 
       <fieldset className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-2 p-1" data-testid="register-holder-type">
-        <legend className="sr-only">Account holder type</legend>
+        <legend className="sr-only">{t("auth.register.holder_type")}</legend>
         {HOLDER_TYPES.map(({ value, label, legal }) => (
           <label
             key={value}
@@ -233,10 +234,10 @@ export default function RegisterPage() {
       </fieldset>
 
       <Field
-        label={form.tipo === "FISICA" ? "Given name(s)" : "Razón social"}
+        label={form.tipo === "FISICA" ? t("auth.register.given_names") : t("auth.register.legal")}
         htmlFor="nombre"
         error={errors.nombre}
-        hint={form.tipo === "MORAL" ? "The company's legal name, as on its acta constitutiva." : undefined}
+        hint={form.tipo === "MORAL" ? t("auth.register.legal_hint") : undefined}
       >
         <Input
           id="nombre"
@@ -249,7 +250,7 @@ export default function RegisterPage() {
       </Field>
 
       {form.tipo === "MORAL" ? (
-        <Field label="Company RFC" htmlFor="rfc" error={errors.rfc} hint={companyRfcHint(form.rfc, todayInMexicoCity())}>
+        <Field label={t("auth.register.company_rfc")} htmlFor="rfc" error={errors.rfc} hint={companyRfcHint(form.rfc, todayInMexicoCity())}>
           <Input
             id="rfc"
             autoComplete="off"
@@ -266,7 +267,7 @@ export default function RegisterPage() {
 
       {form.tipo === "FISICA" ? (
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Paternal surname" htmlFor="paterno" error={errors.paterno}>
+          <Field label={t("auth.register.paterno")} htmlFor="paterno" error={errors.paterno}>
             <Input
               id="paterno"
               autoComplete="family-name"
@@ -276,7 +277,7 @@ export default function RegisterPage() {
             aria-describedby={fieldDescribedBy("paterno", errors.paterno, undefined)}
             />
           </Field>
-          <Field label="Maternal surname" htmlFor="materno" hint="Optional">
+          <Field label={t("auth.register.materno")} htmlFor="materno" hint={t("auth.register.optional")}>
             <Input
               id="materno"
               value={form.materno}
@@ -287,7 +288,7 @@ export default function RegisterPage() {
         </div>
       ) : null}
 
-      <Field label="Email" htmlFor="email" error={errors.email}>
+      <Field label={t("auth.register.email")} htmlFor="email" error={errors.email}>
         <Input
           id="email"
           type="email"
@@ -300,7 +301,7 @@ export default function RegisterPage() {
       </Field>
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Password" htmlFor="password" error={errors.password} hint={`${MIN_PASSWORD}+ characters`}>
+        <Field label={t("auth.register.password")} htmlFor="password" error={errors.password} hint={t("auth.register.password_hint", { min: MIN_PASSWORD })}>
           <Input
             id="password"
             type="password"
@@ -308,10 +309,10 @@ export default function RegisterPage() {
             value={form.password}
             onChange={(e) => set("password", e.target.value)}
             invalid={Boolean(errors.password)}
-            aria-describedby={fieldDescribedBy("password", errors.password, `${MIN_PASSWORD}+ characters`)}
+            aria-describedby={fieldDescribedBy("password", errors.password, t("auth.register.password_hint", { min: MIN_PASSWORD }))}
           />
         </Field>
-        <Field label="Confirm password" htmlFor="confirm" error={errors.confirm}>
+        <Field label={t("auth.register.confirm")} htmlFor="confirm" error={errors.confirm}>
           <Input
             id="confirm"
             type="password"
@@ -330,7 +331,7 @@ export default function RegisterPage() {
           open={idsOpen}
           onToggle={(e) => setIdsOpen(e.currentTarget.open)}
         >
-          <summary className="cursor-pointer text-ink-2 select-none">Tax and identity IDs (optional)</summary>
+          <summary className="cursor-pointer text-ink-2 select-none">{t("auth.register.ids")}</summary>
           {/* One column: an 18-character CURP does not fit in half of the card. */}
           <div className="mt-3 grid gap-3">
             <Field
@@ -339,8 +340,8 @@ export default function RegisterPage() {
               error={errors.curp}
               hint={
                 ids.parsed && !allErrors.curp
-                  ? `Born ${formatDate(ids.parsed.fechaNacimiento)} · ${SEXO_LABELS[ids.parsed.sexo]} · ${entidadName(ids.parsed.entidad) ?? ids.parsed.entidad}`
-                  : "18 characters, as on your INE"
+                  ? `${t("auth.register.born")} ${formatDate(ids.parsed.fechaNacimiento)} · ${SEXO_LABELS[ids.parsed.sexo]} · ${entidadName(ids.parsed.entidad) ?? ids.parsed.entidad}`
+                  : t("auth.register.curp_hint")
               }
             >
               <Input
@@ -356,7 +357,7 @@ export default function RegisterPage() {
                 className="font-mono uppercase"
               />
             </Field>
-            <Field label="RFC" htmlFor="rfc" error={errors.rfc} hint="13 characters, with homoclave">
+            <Field label="RFC" htmlFor="rfc" error={errors.rfc} hint={t("auth.register.rfc_hint")}>
               <Input
                 id="rfc"
                 autoComplete="off"
@@ -382,8 +383,7 @@ export default function RegisterPage() {
                   <p key={w}>{w}</p>
                 ))}
                 <p>
-                  You can still open the account, but your identity verification will be reviewed by a person instead of
-                  being approved automatically. Check for typos first.
+                  {t("auth.register.manual_review")}
                 </p>
               </div>
             </div>
@@ -393,12 +393,11 @@ export default function RegisterPage() {
 
       <Button type="submit" className="w-full" size="lg" loading={submitting}>
         <UserPlus className="size-4" aria-hidden />
-        Create account
+        {t("auth.register.create")}
       </Button>
 
       <p className="text-xs leading-relaxed text-ink-2">
-        Synthetic Capital is responsible for the personal data you give here (name, email, CURP, RFC). To get our full
-        privacy notice (aviso de privacidad integral) or exercise your ARCO rights, write to{" "}
+        {t("auth.register.privacy")}{" "}
         <a href={`mailto:${COMPLIANCE_EMAIL}`} className="font-medium break-all text-accent hover:underline">
           {COMPLIANCE_EMAIL}
         </a>
@@ -406,12 +405,12 @@ export default function RegisterPage() {
       </p>
 
       {/* Migration 0037: the full, versioned texts, with their SHA-256. */}
-      <PublishedAgreements title="Our agreements, in full" />
+      <PublishedAgreements title={t("auth.register.agreements")} />
 
       <p className="text-center text-sm text-muted">
-        Already a client?{" "}
+        {t("auth.register.already")}{" "}
         <Link href="/auth/login" className="font-medium text-accent hover:underline">
-          Sign in
+          {t("auth.register.sign_in")}
         </Link>
       </p>
     </form>

@@ -32,6 +32,7 @@ import type {
   LinkingLimits,
   RetiredAccount,
 } from "../types/wealth.ts";
+import { t } from "./i18n/index.ts";
 
 const SOURCES: readonly LinkedAccountSource[] = ["verified", "demo"];
 const STATUSES: readonly ClabeVerificationStatus[] = ["sending", "verifying", "verified", "name_mismatch", "failed"];
@@ -191,11 +192,11 @@ export function legalName(client: {
 
 /** The badge of each status. */
 export const VERIFICATION_LABELS: Record<ClabeVerificationStatus, string> = {
-  sending: "Sending 1¢",
-  verifying: "Verifying",
-  verified: "Linked",
-  name_mismatch: "Not in your name",
-  failed: "Not verified",
+  sending: t("account.link_status.sending"),
+  verifying: t("account.link_status.verifying"),
+  verified: t("account.link_status.verified"),
+  name_mismatch: t("account.link_status.mismatch"),
+  failed: t("account.link_status.failed"),
 };
 
 /** A badge's look: in progress (gold), done well (green), or not linked. */
@@ -219,15 +220,15 @@ export function verificationTone(status: ClabeVerificationStatus): VerificationT
 export function verificationMessage(status: ClabeVerificationStatus): string {
   switch (status) {
     case "sending":
-      return "We're sending 1 cent (MXN 0.01) to this account. Your balance doesn't change.";
+      return t("account.link_status.m_sending");
     case "verifying":
-      return "The cent was sent. The bank is confirming who holds the account; this usually takes a minute.";
+      return t("account.link_status.m_verifying");
     case "verified":
-      return "The bank confirmed the account is in your name. It's linked, and withdrawals can go to it.";
+      return t("account.link_status.m_verified");
     case "name_mismatch":
-      return "The bank reports this account is not in your name, so it was not linked. Withdrawals go only to accounts in your own name.";
+      return t("account.link_status.m_mismatch");
     case "failed":
-      return "The bank couldn't confirm this account, so it was not linked. Check the CLABE and try again.";
+      return t("account.link_status.m_failed");
   }
 }
 

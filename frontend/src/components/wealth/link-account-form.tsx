@@ -9,6 +9,7 @@ import { describeError } from "@/lib/api/client";
 import { clabeDigits, clabeEntryProblem, clabeInstitution } from "@/lib/clabe";
 import { accountLabel, isInFlight, verificationMessage } from "@/lib/linked-accounts";
 import type { ClabeVerification, LinkingLimits } from "@/types/wealth";
+import { t } from "@/lib/i18n";
 
 /*
  * Link a bank account (migration 0034): the client types the 18-digit CLABE
@@ -52,10 +53,10 @@ const SECONDARY =
 
 /** The CLABE's four groups and how many digits each takes. */
 const GROUPS = [
-  { label: "Bank", from: 0, to: 3 },
-  { label: "Plaza", from: 3, to: 6 },
-  { label: "Account", from: 6, to: 17 },
-  { label: "Check", from: 17, to: 18 },
+  { label: t("account.link.bank"), from: 0, to: 3 },
+  { label: t("account.link.plaza"), from: 3, to: 6 },
+  { label: t("account.link.account"), from: 6, to: 17 },
+  { label: t("account.link.check"), from: 17, to: 18 },
 ] as const;
 
 export function LinkAccountForm({
@@ -151,7 +152,7 @@ export function LinkAccountForm({
           </p>
           {done ? null : (
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              You can close this: the verification carries on, and its status shows with your linked bank accounts.
+              {t("account.link.carries_on")}
             </p>
           )}
         </div>
@@ -171,13 +172,13 @@ export function LinkAccountForm({
                 className={done ? SECONDARY : cx(SECONDARY, "flex-1")}
                 data-testid="link-close"
               >
-                Close
+                {t("account.link.close")}
               </button>
             ) : null}
             {done ? (
               <button type="button" onClick={another} className={PRIMARY} data-testid="link-try-another">
                 <RotateCcw className="size-4" aria-hidden />
-                Try another CLABE
+                {t("account.link.another")}
               </button>
             ) : null}
           </div>
@@ -191,7 +192,7 @@ export function LinkAccountForm({
       <div>
         <div className="flex items-baseline justify-between gap-3">
           <label htmlFor={inputId} className="text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">
-            CLABE · 18 digits
+            {t("account.link.label")}
           </label>
           <span className="font-mono text-[11px] text-muted tabular-nums" aria-hidden data-testid="link-count">
             {digits.length}/18
@@ -205,7 +206,7 @@ export function LinkAccountForm({
           inputMode="numeric"
           autoComplete="off"
           spellCheck={false}
-          placeholder="18 digits"
+          placeholder={t("account.link.digits")}
           aria-describedby={hintId}
           aria-invalid={showProblem || undefined}
           readOnly={busy}
@@ -220,20 +221,20 @@ export function LinkAccountForm({
         <p id={hintId} className="mt-3 min-h-5 text-sm" data-testid="link-bank" aria-live="polite">
           {institution ? (
             <span className="inline-flex flex-wrap items-baseline gap-x-2">
-              <span className="font-semibold text-ink">{institution.name ?? `Bank ${institution.code}`}</span>
+              <span className="font-semibold text-ink">{institution.name ?? t("account.link.bank_n", { code: institution.code })}</span>
               <span className="font-mono text-xs text-muted">
-                {institution.name ? `Banxico code ${institution.code}` : "Not in our list: any bank in Mexico works"}
+                {institution.name ? t("account.link.banxico", { code: institution.code }) : t("account.link.not_listed")}
               </span>
             </span>
           ) : (
-            <span className="text-xs text-muted">The first 3 digits name the bank.</span>
+            <span className="text-xs text-muted">{t("account.link.first_three")}</span>
           )}
         </p>
         {showProblem ? (
           <p className="mt-1 text-sm font-medium text-danger" data-testid="link-problem">
             {problem === "incomplete"
-              ? `A CLABE has 18 digits; this one has ${digits.length}.`
-              : "That isn't a valid CLABE: the last digit doesn't match. Check for a mistyped digit."}
+              ? t("account.link.incomplete", { n: digits.length })
+              : t("account.link.bad")}
           </p>
         ) : null}
       </div>
@@ -241,20 +242,19 @@ export function LinkAccountForm({
       <div className="flex items-start gap-2.5 border border-border bg-surface-2 px-3.5 py-3 text-xs leading-relaxed text-ink-2">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
         <p>
-          To confirm the account is yours, we send it 1 cent (MXN 0.01) by SPEI and your bank reports who holds it. It
-          links only if the holder is you
+          {t("account.link.how")}
           {holderName ? (
             <>
               , <span className="font-semibold text-ink">{holderName}</span>
             </>
           ) : null}
-          . Your balance doesn&apos;t change.
+          . {t("account.link.unchanged")}
         </p>
       </div>
 
       {limits ? (
         <p className="text-[11px] text-muted tabular-nums" data-testid="link-attempts">
-          {limits.attempts_left} of {limits.attempts_per_day} verifications left in 24 hours
+          {t("account.linked.attempts", { left: limits.attempts_left, max: limits.attempts_per_day })}
         </p>
       ) : null}
 
@@ -271,12 +271,12 @@ export function LinkAccountForm({
       <div className="flex gap-2">
         {onCancel ? (
           <button type="button" onClick={onCancel} disabled={busy} className={SECONDARY}>
-            Cancel
+            {t("account.link.cancel")}
           </button>
         ) : null}
         <button type="submit" disabled={busy || problem === "empty"} className={PRIMARY} data-testid="link-submit">
           {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-          {busy ? "Sending…" : "Verify with 1¢"}
+          {busy ? t("account.link.sending") : t("account.link.verify")}
         </button>
       </div>
     </form>
@@ -298,7 +298,7 @@ function ClabeGroups({
       {GROUPS.map((group) => {
         const part = digits.slice(group.from, group.to);
         const full = part.length === group.to - group.from;
-        const check = group.label === "Check" && full;
+        const check = group.label === t("account.link.check") && full;
         return (
           <div
             key={group.label}
@@ -308,7 +308,7 @@ function ClabeGroups({
                 ? "border-verified/50"
                 : check
                   ? "border-danger/60"
-                  : group.label === "Bank" && full && recognized
+                  : group.label === t("account.link.bank") && full && recognized
                     ? "border-synthetic-yellow/60"
                     : full
                       ? "border-border-strong"
