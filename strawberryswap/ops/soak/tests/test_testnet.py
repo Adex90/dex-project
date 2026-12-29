@@ -69,6 +69,9 @@ class Template(unittest.TestCase):
         self.assertIn("AddressOfDoor", re.search(r"DependsOn: \[(.*)\]", machine)[1])
         self.assertNotIn("MapPublicIpOnLaunch: true", self.text)
         self.assertNotIn("KeyName", self.text)  # no way in with a password or a key
+        # In a zone that somebody chose: AWS picks any, and one of us-east-1's does not have this machine
+        self.assertIn("AvailabilityZone: !Ref Zone", self.block("Subnet"))
+        self.assertNotIn("Default", self.block("Zone"))
         # It may become its four signers, and nothing else: not whoever deploys
         may = re.findall(r"Resource: \[(.*)\]", self.block("MachineMaySign"))
         self.assertEqual(may, [", ".join(f"!GetAtt {signer}Role.Arn" for signer in ("Operator", "Relayer", "Automator", "Notary"))])
@@ -140,6 +143,7 @@ case "$1 $2" in
   "iam get-role") echo arn:aws:iam::111122223333:role/path/Admin ;;
   "ssm get-parameter") echo ami-0123456789abcdef0 ;;
   "ec2 describe-managed-prefix-lists") echo pl-3b927c52 ;;
+  "ec2 describe-instance-type-offerings") printf '%b\n' "${ZONES-us-east-1f\\tus-east-1-bos-1a\\tus-east-1b}" ;;
   "cloudformation describe-stacks")
     [ "$CREATED" = 1 ] || exit 254
     case "$*" in *StackStatus*) echo CREATE_COMPLETE ;; *Address*) echo 198.51.100.7 ;; *Machine*) echo i-0123456789abcdef0 ;; esac ;;
@@ -207,6 +211,17 @@ class CloudShell(unittest.TestCase):
         created = [a for a in self.asked if a.startswith("cloudformation create-stack")]
         self.assertEqual(len(created), 1)
         self.assertIn("ParameterKey=Deployer,ParameterValue=arn:aws:iam::111122223333:role/path/Admin", created[0])
+        # and the machine goes to a zone that has its type: an ordinary one of the region, not a local one
+        asked = next(a for a in self.asked if a.startswith("ec2 describe-instance-type-offerings"))
+        kind = re.search(r"Values=(\S+)", asked)[1]
+        self.assertIn(f"ParameterKey=Zone,ParameterValue=us-east-1b ParameterKey=InstanceType,ParameterValue={kind} ", created[0])
+
+    def test_without_a_zone_that_has_the_machine_nothing_is_created(self):
+        self.run_step("use", COMMIT)
+        for zones in ("", "None", "us-east-1-bos-1a"):
+            done = self.run_step("create", typed="yes\n", ZONES=zones)
+            self.assertIn("RESULT: THIS ROLE CANNOT DO IT", done.stdout, zones)
+            self.assertEqual(self.wrote(), [], zones)
 
     def test_switch_moves_one_origin_and_back_returns_it(self):
         key = "ab" * 74

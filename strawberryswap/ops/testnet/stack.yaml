@@ -16,6 +16,9 @@ Parameters:
     Type: String
     AllowedPattern: "^arn:aws:iam::[0-9]{12}:(root|(user|role)/.+)$"
     Description: Who runs cloudshell.sh. Nobody else can sign with the deployer's key.
+  Zone:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Description: One that has this type of machine. When nobody says which, AWS picks any, and us-east-1 has one without it.
   InstanceType:
     Type: String
     Default: t3.small
@@ -34,6 +37,7 @@ Resources:
     Properties:
       VpcId: !Ref Network
       CidrBlock: 10.73.0.0/24
+      AvailabilityZone: !Ref Zone
       MapPublicIpOnLaunch: false
       Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
   Gateway:
