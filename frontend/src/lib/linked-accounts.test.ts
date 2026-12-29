@@ -203,11 +203,11 @@ test("legalName: the verified name, its parts trimmed and joined", () => {
 
 test("each status: a badge, a tone and a sentence", () => {
   assert.deepEqual(VERIFICATION_LABELS, {
-    sending: "Sending 1¢",
-    verifying: "Verifying",
-    verified: "Linked",
-    name_mismatch: "Not in your name",
-    failed: "Not verified",
+    sending: "Enviando 1¢",
+    verifying: "Verificando",
+    verified: "Vinculada",
+    name_mismatch: "No está a tu nombre",
+    failed: "No verificada",
   });
   assert.deepEqual(
     STATUSES.map((s) => verificationTone(s)),
@@ -219,8 +219,8 @@ test("each status: a badge, a tone and a sentence", () => {
     assert.doesNotMatch(`${VERIFICATION_LABELS[status]} ${message}`, TIP_OFF, status);
   }
   // Not in the client's name: it says so, and never whose it is.
-  assert.match(verificationMessage("name_mismatch"), /not in your name/);
-  assert.doesNotMatch(verificationMessage("name_mismatch"), /holder is|belongs to/i);
+  assert.match(verificationMessage("name_mismatch"), /no está a tu nombre/);
+  assert.doesNotMatch(verificationMessage("name_mismatch"), /el titular es|pertenece a/i);
 });
 
 test("isInFlight and openVerifications: the rows worth showing", () => {

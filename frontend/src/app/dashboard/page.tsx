@@ -27,6 +27,7 @@ import { ordersPath } from "@/lib/order-history";
 import { cashBalanceHistory } from "@/lib/portfolio";
 import { useDashboardStore } from "@/store/dashboard";
 import { useVaultStore } from "@/store/vault";
+import { t } from "@/lib/i18n";
 
 /*
  * Vault: the dashboard's home. The Sovereign Vault snapshot
@@ -87,15 +88,15 @@ export default function VaultPage() {
   return (
     <div className="space-y-6">
       {status === "error" && !loaded ? (
-        <Alert tone="error" title="Could not load your vault">
+        <Alert tone="error" title={t("dashboard.home.load_failed")}>
           {describeError(error)}{" "}
           <Button variant="ghost" size="sm" onClick={() => void refresh()}>
-            Retry
+            {t("dashboard.home.retry")}
           </Button>
         </Alert>
       ) : null}
       {error && loaded ? (
-        <Alert tone="warning">Showing the last vault data received. {describeError(error)}</Alert>
+        <Alert tone="warning">{t("dashboard.home.stale")} {describeError(error)}</Alert>
       ) : null}
 
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-3">
@@ -142,8 +143,8 @@ export default function VaultPage() {
             <PortfolioChart
               points={history}
               now={lastUpdated ?? Date.now()}
-              title="Cash balance"
-              caption="Your vault account over time, movement by movement."
+              title={t("dashboard.home.cash")}
+              caption={t("dashboard.home.cash_caption")}
             />
           ) : (
             <ChartSkeleton />
@@ -210,7 +211,7 @@ function OrderHistoryLink() {
     >
       <span className="inline-flex items-center gap-2">
         <History className="size-4" aria-hidden />
-        Order history
+        {t("dashboard.home.orders")}
       </span>
       <ArrowRight className="size-4" aria-hidden />
     </Link>
@@ -234,10 +235,10 @@ function DepositLocked() {
         </span>
         <div className="min-w-0">
           <h2 id="deposit-locked-title" className="text-base font-semibold tracking-tight">
-            Deposits open once you&apos;re verified
+            {t("dashboard.home.open_after")}
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Until your identity is verified, SPEI transfers to your CLABE are returned to the sender.
+            {t("dashboard.home.returned")}
           </p>
         </div>
       </div>
@@ -245,7 +246,7 @@ function DepositLocked() {
         href={ONBOARDING_PATH}
         className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-synthetic-yellow px-4 text-sm font-semibold text-black transition hover:bg-synthetic-yellow-hover focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none active:bg-synthetic-yellow-pressed"
       >
-        Continue verification
+        {t("dashboard.home.continue")}
       </Link>
     </section>
   );
@@ -254,7 +255,7 @@ function DepositLocked() {
 function ChartSkeleton() {
   return (
     <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6" role="status">
-      <span className="sr-only">Loading your balance history…</span>
+      <span className="sr-only">{t("dashboard.home.loading")}</span>
       <div aria-hidden className="motion-safe:animate-pulse">
         <div className="flex items-center justify-between gap-3">
           <div className="h-4 w-32 rounded-sm bg-surface-2" />

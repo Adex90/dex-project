@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { ActivityLedger } from "@/components/activity/activity-ledger";
 import { tabFor, useNavOrigin } from "@/components/layout/navigation";
+import { t } from "@/lib/i18n";
 
 /*
  * Activity: /dashboard/activity (roadmap item 23). Every money movement of
@@ -25,7 +26,7 @@ export default function ActivityPage() {
         data-testid="activity-back"
       >
         <ArrowLeft className="size-4" aria-hidden />
-        Back to {back.label.toLowerCase()}
+        {t("shell.back_to", { section: back.label })}
       </Link>
       <header className="space-y-1">
         <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Activity</p>

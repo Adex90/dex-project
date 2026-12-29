@@ -22,6 +22,7 @@
 //! misma redacción neutral (el saldo retenido es «Funds on hold (still fully
 //! backed)»), y nada más.
 
+use crate::plantillas::pdf as t;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -134,8 +135,8 @@ fn opcional(v: Option<&str>) -> String {
 
 fn pais(codigo: &str) -> String {
     match codigo {
-        "MX" => "Mexico (MX)".to_owned(),
-        "US" => "United States (US)".to_owned(),
+        "MX" => t::PAIS_MX.to_owned(),
+        "US" => t::PAIS_US.to_owned(),
         otro => otro.to_owned(),
     }
 }
@@ -146,40 +147,33 @@ fn pais(codigo: &str) -> String {
 
 fn sello(d: &mut pdf::Documento, s: &SelloReserva) {
     let mut lineas = vec![(
-        "Status".to_owned(),
-        if s.status == "sealed" {
-            "Sealed: a published reserve cut covers this document".to_owned()
-        } else {
-            "Pending: the next published reserve cut will cover this document".to_owned()
-        },
+        t::ESTADO.to_owned(),
+        if s.status == "sealed" { t::SELLADO.to_owned() } else { t::SELLO_PENDIENTE.to_owned() },
     )];
     if let Some(root) = &s.root {
-        lineas.push(("Merkle root".to_owned(), root.clone()));
+        lineas.push((t::RAIZ_MERKLE.to_owned(), root.clone()));
     }
     if let Some(id) = s.snapshot_id {
-        lineas.push(("Reserve cut".to_owned(), id.to_string()));
+        lineas.push((t::CORTE.to_owned(), id.to_string()));
     }
     if let Some(t) = s.taken_at {
-        lineas.push(("Published".to_owned(), fecha_hora(t)));
+        lineas.push((t::PUBLICADO.to_owned(), fecha_hora(t)));
     }
     if let Some(r) = &s.reserve_ratio {
-        lineas.push(("Reserve / liabilities".to_owned(), format!("{r}%")));
+        lineas.push((t::RESERVA_PASIVOS.to_owned(), format!("{r}%")));
     }
     if let Some(a) = s.ledger_anchor {
         let mercado = s.market_anchor.map_or_else(|| "-".to_owned(), |m| format!("#{m}"));
-        lineas.push(("Cut anchors".to_owned(), format!("cash ledger #{a}, market ledger {mercado}")));
+        lineas.push((t::ANCLAS.to_owned(), t::anclas(a, &mercado)));
     }
-    lineas.push((
-        "Covers up to".to_owned(),
-        format!("cash ledger #{}, market ledger #{}", s.covers_ledger_sequence, s.covers_market_sequence),
-    ));
-    d.recuadro("PROOF OF RESERVE SEAL", &lineas);
+    lineas.push((t::CUBRE_HASTA.to_owned(), t::cubre(s.covers_ledger_sequence, s.covers_market_sequence)));
+    d.recuadro(t::SELLO_RESERVA, &lineas);
 }
 
 fn resumen_del_documento(d: &mut pdf::Documento, resumen: &str, fuente_json: &str) {
     d.recuadro(
-        "DOCUMENT DIGEST",
-        &[("SHA-256".to_owned(), resumen.to_owned()), ("Of the JSON document".to_owned(), fuente_json.to_owned())],
+        t::HUELLA_DOCUMENTO,
+        &[("SHA-256".to_owned(), resumen.to_owned()), (t::DEL_JSON.to_owned(), fuente_json.to_owned())],
     );
     d.parrafo(
         "To verify: request the JSON document above, compute the SHA-256 of its bytes and compare it with this \
@@ -195,65 +189,54 @@ fn resumen_del_documento(d: &mut pdf::Documento, resumen: &str, fuente_json: &st
 // -----------------------------------------------------------------------------
 
 fn pdf_comprobante(c: &Comprobante, resumen: &str) -> Vec<u8> {
-    let lado = if c.side == "sell" { "Sell" } else { "Buy" };
+    let lado = if c.side == "sell" { t::VENTA } else { t::COMPRA };
     let mut d = pdf::Documento::nuevo(
-        &format!("Trade confirmation {}", c.folio),
-        &format!("Trade confirmation · {}", c.folio),
+        &t::confirmacion_folio(&c.folio),
+        &t::confirmacion_cabecera(&c.folio),
         &format!("SHA-256 {resumen}"),
         NOTA_PIE,
     );
     d.titulo(
-        "Trade confirmation",
-        &[&format!("Folio {} · {lado} {}", c.folio, c.ticker), &format!("Executed {}", fecha_hora(c.executed_at))],
+        t::CONFIRMACION,
+        &[&format!("Folio {} · {lado} {}", c.folio, c.ticker), &t::ejecutada(&fecha_hora(c.executed_at))],
     );
 
-    d.seccion("Account holder");
-    d.campo("Name", &c.holder.name, Fuente::Normal);
+    d.seccion(t::TITULAR);
+    d.campo(t::NOMBRE, &c.holder.name, Fuente::Normal);
     d.campo("RFC", &opcional(c.holder.rfc.as_deref()), Fuente::Mono);
     d.campo(
-        "Account (CLABE)",
-        &c.account_clabe_last4.as_deref().map_or_else(|| "-".to_owned(), |u| format!("ending {u}")),
+        t::CUENTA_CLABE,
+        &c.account_clabe_last4.as_deref().map_or_else(|| "-".to_owned(), t::terminacion),
         Fuente::Mono,
     );
 
-    d.seccion("Order");
-    d.campo("Side", lado, Fuente::Normal);
-    d.campo("Asset", &format!("{} · {}", c.ticker, c.asset_name), Fuente::Normal);
+    d.seccion(t::ORDEN);
+    d.campo(t::SENTIDO, lado, Fuente::Normal);
+    d.campo(t::ACTIVO, &format!("{} · {}", c.ticker, c.asset_name), Fuente::Normal);
     let tipo = match (c.order_type, c.limit_price, c.stop_price) {
-        ("limit", Some(p), _) => format!("Limit at {} MXN", pesos(p)),
-        ("stop", _, Some(p)) => format!("Stop at {} MXN", pesos(p)),
-        _ => "Market".to_owned(),
+        ("limit", Some(p), _) => t::limite(&pesos(p)),
+        ("stop", _, Some(p)) => t::stop(&pesos(p)),
+        _ => t::A_MERCADO.to_owned(),
     };
-    d.campo("Order type", &tipo, Fuente::Normal);
-    d.campo("Requested amount (MXN)", &pesos(c.requested_amount), Fuente::Mono);
-    d.campo("Quantity", &cantidad(c.quantity), Fuente::Mono);
-    d.campo("Price (MXN)", &pesos(c.price), Fuente::Mono);
-    d.campo("Gross amount (MXN)", &pesos(c.gross_amount), Fuente::Mono);
-    d.campo("Commission (MXN)", &pesos(c.commission), Fuente::Mono);
-    d.campo_total(
-        if c.side == "sell" { "Net credited to your vault (MXN)" } else { "Net debited from your vault (MXN)" },
-        &pesos(c.net_amount),
-    );
+    d.campo(t::TIPO_ORDEN, &tipo, Fuente::Normal);
+    d.campo(t::MONTO_SOLICITADO, &pesos(c.requested_amount), Fuente::Mono);
+    d.campo(t::CANTIDAD, &cantidad(c.quantity), Fuente::Mono);
+    d.campo(t::PRECIO, &pesos(c.price), Fuente::Mono);
+    d.campo(t::IMPORTE_BRUTO, &pesos(c.gross_amount), Fuente::Mono);
+    d.campo(t::COMISION, &pesos(c.commission), Fuente::Mono);
+    d.campo_total(if c.side == "sell" { t::NETO_ABONADO } else { t::NETO_CARGADO }, &pesos(c.net_amount));
     if let (Some(costo), Some(resultado)) = (c.cost_basis, c.realized_pnl) {
-        d.campo("Average cost of the shares sold (MXN)", &pesos(costo), Fuente::Mono);
-        d.campo("Realized result (MXN)", &con_signo(resultado), Fuente::Mono);
+        d.campo(t::COSTO_PROMEDIO, &pesos(costo), Fuente::Mono);
+        d.campo(t::RESULTADO_REALIZADO, &con_signo(resultado), Fuente::Mono);
     }
-    d.campo(
-        "Price source",
-        if c.price_source == "oracle" { "Market oracle" } else { "Simulated (demonstration)" },
-        Fuente::Normal,
-    );
+    d.campo(t::FUENTE_PRECIO, if c.price_source == "oracle" { t::ORACULO } else { t::SIMULADO }, Fuente::Normal);
 
-    d.seccion("Ledger evidence");
-    d.campo("Market ledger sequence", &format!("#{}", c.market_sequence), Fuente::Mono);
-    d.campo("Order hash", &c.reference, Fuente::Mono);
-    d.campo("Previous hash", &c.previous_hash, Fuente::Mono);
-    d.campo(
-        "Settlement (cash ledger)",
-        &c.settlement_sequence.map_or_else(|| "-".to_owned(), |s| format!("#{s}")),
-        Fuente::Mono,
-    );
-    d.campo("Settlement hash", &opcional(c.settlement_hash.as_deref()), Fuente::Mono);
+    d.seccion(t::EVIDENCIA);
+    d.campo(t::SECUENCIA_MERCADO, &format!("#{}", c.market_sequence), Fuente::Mono);
+    d.campo(t::HASH_ORDEN, &c.reference, Fuente::Mono);
+    d.campo(t::HASH_ANTERIOR, &c.previous_hash, Fuente::Mono);
+    d.campo(t::LIQUIDACION, &c.settlement_sequence.map_or_else(|| "-".to_owned(), |s| format!("#{s}")), Fuente::Mono);
+    d.campo(t::HASH_LIQUIDACION, &opcional(c.settlement_hash.as_deref()), Fuente::Mono);
 
     sello(&mut d, &c.reserve_seal);
     resumen_del_documento(&mut d, resumen, &format!("GET /api/v1/wealth/documentos/{}", c.id));
@@ -266,55 +249,55 @@ fn pdf_comprobante(c: &Comprobante, resumen: &str) -> Vec<u8> {
 
 fn descripcion(tipo: TipoAsiento, ticker: Option<&str>) -> String {
     match tipo {
-        TipoAsiento::Deposit => "Deposit (SPEI)".to_owned(),
-        TipoAsiento::Withdrawal => "Withdrawal (SPEI)".to_owned(),
-        TipoAsiento::TransferIn => "Transfer received".to_owned(),
-        TipoAsiento::TransferOut => "Transfer sent".to_owned(),
-        TipoAsiento::ToFixedTerm => "To fixed term".to_owned(),
-        TipoAsiento::FromFixedTerm => "From fixed term (net)".to_owned(),
-        TipoAsiento::MarketBuy => format!("Buy {}", ticker.unwrap_or("")),
-        TipoAsiento::MarketSell => format!("Sell {}", ticker.unwrap_or("")),
-        TipoAsiento::FxToUsd => "Pesos to dollars".to_owned(),
-        TipoAsiento::FxToMxn => "Dollars to pesos".to_owned(),
-        TipoAsiento::GoldBuy => "Pesos to allocated gold".to_owned(),
-        TipoAsiento::GoldSell => "Allocated gold to pesos".to_owned(),
+        TipoAsiento::Deposit => t::DEPOSITO_SPEI.to_owned(),
+        TipoAsiento::Withdrawal => t::RETIRO_SPEI.to_owned(),
+        TipoAsiento::TransferIn => t::TRANSFERENCIA_RECIBIDA.to_owned(),
+        TipoAsiento::TransferOut => t::TRANSFERENCIA_ENVIADA.to_owned(),
+        TipoAsiento::ToFixedTerm => t::A_PLAZO.to_owned(),
+        TipoAsiento::FromFixedTerm => t::DE_PLAZO.to_owned(),
+        TipoAsiento::MarketBuy => t::compra_de(ticker.unwrap_or("")),
+        TipoAsiento::MarketSell => t::venta_de(ticker.unwrap_or("")),
+        TipoAsiento::FxToUsd => t::PESOS_A_DOLARES.to_owned(),
+        TipoAsiento::FxToMxn => t::DOLARES_A_PESOS.to_owned(),
+        TipoAsiento::GoldBuy => t::PESOS_A_ORO.to_owned(),
+        TipoAsiento::GoldSell => t::ORO_A_PESOS.to_owned(),
     }
 }
 
 fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
     let periodo = nombre_periodo(&e.period);
     let mut d = pdf::Documento::nuevo(
-        &format!("Account statement {}", e.folio),
-        &format!("Account statement · {}", e.folio),
+        &t::estado_folio(&e.folio),
+        &t::estado_cabecera(&e.folio),
         &format!("SHA-256 {resumen}"),
         NOTA_PIE,
     );
     let mut subtitulos = vec![
         format!("{periodo} · Folio {}", e.folio),
-        format!("From {} to {}", fecha_hora(e.period_start), fecha_hora(e.period_end)),
+        t::del_al(&fecha_hora(e.period_start), &fecha_hora(e.period_end)),
     ];
     if e.provisional {
-        subtitulos.push("Provisional: the month is in progress; the figures change until it closes.".to_owned());
+        subtitulos.push(t::PROVISIONAL.to_owned());
     }
     let subtitulos: Vec<&str> = subtitulos.iter().map(String::as_str).collect();
-    d.titulo("Account statement", &subtitulos);
+    d.titulo(t::ESTADO_CUENTA, &subtitulos);
 
-    d.seccion("Account holder");
-    d.campo("Name", &e.holder.name, Fuente::Normal);
+    d.seccion(t::TITULAR);
+    d.campo(t::NOMBRE, &e.holder.name, Fuente::Normal);
     d.campo("RFC", &opcional(e.holder.rfc.as_deref()), Fuente::Mono);
-    d.campo("Account (CLABE)", &e.account_clabe, Fuente::Mono);
+    d.campo(t::CUENTA_CLABE, &e.account_clabe, Fuente::Mono);
 
-    d.seccion("Summary (MXN)");
-    d.campo("Opening balance", &pesos(e.opening_balance), Fuente::Mono);
-    d.campo("Credits", &pesos(e.credits), Fuente::Mono);
-    d.campo("Debits", &pesos(e.debits), Fuente::Mono);
-    d.campo_total("Closing balance", &pesos(e.closing_balance));
+    d.seccion(t::RESUMEN);
+    d.campo(t::SALDO_INICIAL, &pesos(e.opening_balance), Fuente::Mono);
+    d.campo(t::ABONOS, &pesos(e.credits), Fuente::Mono);
+    d.campo(t::CARGOS, &pesos(e.debits), Fuente::Mono);
+    d.campo_total(t::SALDO_FINAL, &pesos(e.closing_balance));
     d.espacio(4.0);
-    d.campo("Available", &pesos(e.closing_breakdown.available), Fuente::Mono);
-    d.campo("Funds on hold (still fully backed)", &pesos(e.closing_breakdown.on_hold), Fuente::Mono);
-    d.campo("Held for open orders", &pesos(e.closing_breakdown.held_for_orders), Fuente::Mono);
+    d.campo(t::DISPONIBLE, &pesos(e.closing_breakdown.available), Fuente::Mono);
+    d.campo(t::EN_ESPERA, &pesos(e.closing_breakdown.on_hold), Fuente::Mono);
+    d.campo(t::PARA_ORDENES, &pesos(e.closing_breakdown.held_for_orders), Fuente::Mono);
 
-    d.seccion("Movements");
+    d.seccion(t::MOVIMIENTOS);
     let filas: Vec<Vec<String>> = e
         .entries
         .iter()
@@ -331,31 +314,31 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
         .collect();
     d.tabla(
         &[
-            Columna::mono("Date (CDMX)", 0.16),
-            Columna::texto("Description", 0.22),
-            Columna::mono("Tracking key / hash", 0.17),
-            Columna::mono("Ledger", 0.07),
-            Columna::cifra("Amount", 0.19),
-            Columna::cifra("Balance", 0.19),
+            Columna::mono(t::FECHA_CDMX, 0.16),
+            Columna::texto(t::DESCRIPCION, 0.22),
+            Columna::mono(t::RASTREO_HASH, 0.17),
+            Columna::mono(t::LIBRO, 0.07),
+            Columna::cifra(t::MONTO, 0.19),
+            Columna::cifra(t::SALDO, 0.19),
         ],
         &filas,
     );
 
-    d.seccion("Trades");
-    d.campo(&format!("Buys ({})", e.trades.buys), &pesos(e.trades.bought), Fuente::Mono);
-    d.campo(&format!("Sells ({})", e.trades.sells), &pesos(e.trades.sold), Fuente::Mono);
-    d.campo("Commissions", &pesos(e.trades.commission), Fuente::Mono);
+    d.seccion(t::OPERACIONES);
+    d.campo(&t::compras(e.trades.buys), &pesos(e.trades.bought), Fuente::Mono);
+    d.campo(&t::ventas(e.trades.sells), &pesos(e.trades.sold), Fuente::Mono);
+    d.campo(t::COMISIONES, &pesos(e.trades.commission), Fuente::Mono);
 
-    d.seccion("Positions at the close of the period");
+    d.seccion(t::POSICIONES);
     let posiciones: Vec<Vec<String>> =
         e.positions.iter().map(|p| vec![p.ticker.clone(), p.asset_name.clone(), cantidad(p.quantity)]).collect();
     d.tabla(
-        &[Columna::mono("Ticker", 0.15), Columna::texto("Asset", 0.55), Columna::cifra("Quantity", 0.30)],
+        &[Columna::mono("Ticker", 0.15), Columna::texto(t::ACTIVO, 0.55), Columna::cifra(t::CANTIDAD, 0.30)],
         &posiciones,
     );
 
-    d.seccion("Ledger reference");
-    d.campo("Statement reference (SHA-256, SC-EDC-v1)", &e.reference, Fuente::Mono);
+    d.seccion(t::REFERENCIA_LIBRO);
+    d.campo(t::REFERENCIA_EDC, &e.reference, Fuente::Mono);
 
     if let Some(s) = &e.reserve_seal {
         sello(&mut d, s);
@@ -366,18 +349,18 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
 
 fn nombre_periodo(periodo: &str) -> String {
     const MESES: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
+        t::ENERO,
+        t::FEBRERO,
+        t::MARZO,
+        t::ABRIL,
+        t::MAYO,
+        t::JUNIO,
+        t::JULIO,
+        t::AGOSTO,
+        t::SEPTIEMBRE,
+        t::OCTUBRE,
+        t::NOVIEMBRE,
+        t::DICIEMBRE,
     ];
     let mes: usize = periodo.get(5..7).and_then(|m| m.parse().ok()).unwrap_or(1);
     format!("{} {}", MESES[mes.clamp(1, 12) - 1], periodo.get(..4).unwrap_or(""))
@@ -406,39 +389,39 @@ fn tasa(t: Decimal) -> String {
 
 fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
     let mut d = pdf::Documento::nuevo(
-        &format!("Constancia de Retenciones {} {}", c.year, c.folio),
-        &format!("Constancia de Retenciones · {} · {}", c.year, c.folio),
+        &t::constancia_folio(c.year, &c.folio),
+        &t::constancia_cabecera(c.year, &c.folio),
         &format!("SHA-256 {resumen}"),
         NOTA_PIE,
     );
-    let estado = if c.in_progress { "Year in progress: the figures change until it closes" } else { "Year closed" };
+    let estado = if c.in_progress { t::ANIO_EN_CURSO } else { t::ANIO_CERRADO };
     d.titulo(
-        "Constancia de Retenciones",
+        t::CONSTANCIA,
         &[
-            &format!("Annual tax withholding certificate · Fiscal year {} · Folio {}", c.year, c.folio),
-            &format!("From {} to {} · {estado}", fecha(c.period_start), fecha(c.period_end)),
+            &t::certificado_anual(c.year, &c.folio),
+            &t::periodo_y_estado(&fecha(c.period_start), &fecha(c.period_end), estado),
         ],
     );
 
-    d.seccion("Withholding agent (retenedor)");
-    d.campo("Name", "Synthetic Capital (SOFOM)", Fuente::Normal);
-    d.campo("Capacity", "Member of the financial system that pays the interest", Fuente::Normal);
-    d.campo("Basis", "LISR art. 54: withholding on the capital that earns the interest", Fuente::Normal);
+    d.seccion(t::RETENEDOR);
+    d.campo(t::NOMBRE, t::RETENEDOR_NOMBRE, Fuente::Normal);
+    d.campo(t::CARACTER, t::INTEGRANTE, Fuente::Normal);
+    d.campo(t::FUNDAMENTO, t::LISR_54, Fuente::Normal);
 
-    d.seccion("Recipient (receptor)");
-    d.campo("Name", &c.recipient.name, Fuente::Normal);
+    d.seccion(t::RECEPTOR);
+    d.campo(t::NOMBRE, &c.recipient.name, Fuente::Normal);
     d.campo("RFC", &opcional(c.recipient.rfc.as_deref()), Fuente::Mono);
     d.campo("CURP", &opcional(c.recipient.curp.as_deref()), Fuente::Mono);
-    d.campo("Nationality", &pais(&c.recipient.nationality), Fuente::Normal);
-    d.campo("Tax residence", &pais(&c.recipient.tax_residence), Fuente::Normal);
+    d.campo(t::NACIONALIDAD, &pais(&c.recipient.nationality), Fuente::Normal);
+    d.campo(t::RESIDENCIA_FISCAL, &pais(&c.recipient.tax_residence), Fuente::Normal);
 
-    d.seccion("Interest · Complemento de intereses (MXN)");
-    d.campo("Nominal interest paid", &pesos(c.interest_paid), Fuente::Mono);
-    d.campo("Real interest", "Determined with the INPC when the CFDI is issued", Fuente::Normal);
-    d.campo_total("ISR withheld", &pesos(c.isr_withheld));
-    d.campo("Net interest received", &pesos(c.interest_net), Fuente::Mono);
+    d.seccion(t::INTERESES);
+    d.campo(t::INTERES_NOMINAL, &pesos(c.interest_paid), Fuente::Mono);
+    d.campo(t::INTERES_REAL, t::INTERES_REAL_INPC, Fuente::Normal);
+    d.campo_total(t::ISR_RETENIDO, &pesos(c.isr_withheld));
+    d.campo(t::INTERES_NETO, &pesos(c.interest_net), Fuente::Mono);
 
-    d.seccion(&format!("Fixed-term contracts paid in {}", c.year));
+    d.seccion(&t::contratos_a_plazo(c.year));
     let filas: Vec<Vec<String>> = c
         .contracts
         .iter()
@@ -450,21 +433,21 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
                 m.term_days.to_string(),
                 fecha(m.paid_at),
                 pesos(m.interest),
-                if m.withheld_at_payment { pesos(m.isr_withheld) } else { "not withheld".to_owned() },
+                if m.withheld_at_payment { pesos(m.isr_withheld) } else { t::NO_RETENIDO.to_owned() },
                 pesos(m.interest_net),
             ]
         })
         .collect();
     d.tabla(
         &[
-            Columna::mono("Folio", 0.07),
-            Columna::cifra("Principal", 0.15),
-            Columna::mono("Start", 0.12),
-            Columna::cifra("Days", 0.06),
-            Columna::mono("Paid", 0.12),
-            Columna::cifra("Interest", 0.15),
-            Columna::cifra("ISR withheld", 0.16),
-            Columna::cifra("Net", 0.17),
+            Columna::mono(t::FOLIO, 0.07),
+            Columna::cifra(t::CAPITAL, 0.15),
+            Columna::mono(t::INICIO, 0.12),
+            Columna::cifra(t::DIAS, 0.06),
+            Columna::mono(t::PAGADO, 0.12),
+            Columna::cifra(t::INTERES, 0.15),
+            Columna::cifra(t::ISR_RETENIDO, 0.16),
+            Columna::cifra(t::NETO, 0.17),
         ],
         &filas,
     );
@@ -478,56 +461,45 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
         })
         .collect();
     if !tramos.is_empty() {
-        d.parrafo(
-            "Withholding by fiscal year: the annual rate of each year's LIF on the capital, by days held (365).",
-            7.5,
-        );
+        d.parrafo(t::RETENCION_POR_ANIO, 7.5);
         d.tabla(
             &[
-                Columna::mono("Folio", 0.2),
-                Columna::mono("Fiscal year", 0.2),
-                Columna::cifra("Days", 0.2),
-                Columna::cifra("Annual rate on capital", 0.4),
+                Columna::mono(t::FOLIO, 0.2),
+                Columna::mono(t::EJERCICIO, 0.2),
+                Columna::cifra(t::DIAS, 0.2),
+                Columna::cifra(t::TASA_ANUAL, 0.4),
             ],
             &tramos,
         );
     }
 
-    d.seccion("Sale of shares · Complemento de enajenacion de acciones (MXN)");
-    d.campo("Gain", &pesos(c.listed_shares_gain), Fuente::Mono);
-    d.campo("Loss", &pesos(c.listed_shares_loss), Fuente::Mono);
+    d.seccion(t::ENAJENACION_ACCIONES);
+    d.campo(t::GANANCIA, &pesos(c.listed_shares_gain), Fuente::Mono);
+    d.campo(t::PERDIDA, &pesos(c.listed_shares_loss), Fuente::Mono);
 
-    d.seccion("Other results for the annual return (MXN)");
-    d.campo("Commodities and fixed income (net)", &con_signo(c.other_annual_result), Fuente::Mono);
+    d.seccion(t::OTROS_RESULTADOS);
+    d.campo(t::MATERIAS_Y_DEUDA, &con_signo(c.other_annual_result), Fuente::Mono);
 
     oro_constancia(&mut d, c);
 
-    d.seccion("Estimated ISR · not withheld (MXN)");
+    d.seccion(t::ISR_ESTIMADO);
     match (&c.estimated, &c.rates) {
         (Some(e), Some(r)) => {
             d.campo(
-                &format!("Unwithheld fixed-term interest ({} a year)", tasa(r.interest_withholding_annual)),
+                &t::interes_sin_retener(&tasa(r.interest_withholding_annual)),
                 &pesos(e.interest_withholding),
                 Fuente::Mono,
             );
-            d.campo(
-                &format!("Listed shares ({} of the net gain)", tasa(r.listed_shares)),
-                &pesos(e.listed_shares_tax),
-                Fuente::Mono,
-            );
-            d.campo_total("Estimated total", &pesos(e.total));
+            d.campo(&t::acciones_listadas(&tasa(r.listed_shares)), &pesos(e.listed_shares_tax), Fuente::Mono);
+            d.campo_total(t::TOTAL_ESTIMADO, &pesos(e.total));
             d.parrafo(&format!("{} · {}", r.interest_basis, r.listed_shares_basis), 7.0);
         }
-        _ => d.parrafo(&format!("No rates are published for {} yet, so there is no estimate.", c.year), 8.0),
+        _ => d.parrafo(&t::sin_tasas(c.year), 8.0),
     }
 
-    d.seccion("References");
-    d.campo("Tax summary reference (SHA-256, SC-FISCAL-v3)", &c.summary_reference, Fuente::Mono);
-    d.parrafo(
-        "This document is not a CFDI: the constancia with the SAT's fiscal stamp is issued once the year closes, \
-         and it reports real interest with the INPC. The estimate is a preview, not the determination of the tax.",
-        7.5,
-    );
+    d.seccion(t::REFERENCIAS);
+    d.campo(t::REFERENCIA_FISCAL, &c.summary_reference, Fuente::Mono);
+    d.parrafo(t::NO_ES_CFDI, 7.5);
 
     sello(&mut d, &c.reserve_seal);
     resumen_del_documento(&mut d, resumen, &format!("GET /api/v1/wealth/impuestos/constancia?year={}", c.year));
@@ -537,11 +509,11 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
 /// La razón de una enajenación de oro, para leerla.
 fn razon_oro(razon: &str) -> &'static str {
     match razon {
-        "sale" => "Sale",
-        "spei_payment" => "SPEI payment",
-        "custody_fee" => "Custody fee in kind",
-        "transfer_out" => "Transfer sent",
-        _ => "Other",
+        "sale" => t::ENAJENACION_VENTA,
+        "spei_payment" => t::ENAJENACION_SPEI,
+        "custody_fee" => t::ENAJENACION_CUOTA,
+        "transfer_out" => t::TRANSFERENCIA_ENVIADA,
+        _ => t::OTRO,
     }
 }
 
@@ -549,9 +521,9 @@ fn razon_oro(razon: &str) -> &'static str {
 /// contraprestación, el costo promedio que liberó y su resultado nominal.
 fn oro_constancia(d: &mut pdf::Documento, c: &Constancia) {
     let g = &c.gold;
-    d.seccion("Allocated gold · enajenacion de oro (MXN)");
+    d.seccion(t::ORO_ENAJENACION);
     if g.dispositions.is_empty() {
-        d.parrafo(&format!("No allocated gold was disposed of in {}.", c.year), 8.0);
+        d.parrafo(&t::sin_enajenacion_de_oro(c.year), 8.0);
     } else {
         let filas: Vec<Vec<String>> = g
             .dispositions
@@ -570,27 +542,23 @@ fn oro_constancia(d: &mut pdf::Documento, c: &Constancia) {
             .collect();
         d.tabla(
             &[
-                Columna::mono("Date", 0.11),
-                Columna::texto("Disposition", 0.17),
-                Columna::cifra("Gold (mg)", 0.12),
-                Columna::cifra("Price / g", 0.13),
-                Columna::cifra("Proceeds", 0.15),
-                Columna::cifra("Cost basis", 0.16),
-                Columna::cifra("Result", 0.16),
+                Columna::mono(t::FECHA, 0.11),
+                Columna::texto(t::DISPOSICION, 0.17),
+                Columna::cifra(t::ORO_MG, 0.12),
+                Columna::cifra(t::PRECIO_G, 0.13),
+                Columna::cifra(t::INGRESOS, 0.15),
+                Columna::cifra(t::COSTO, 0.16),
+                Columna::cifra(t::RESULTADO, 0.16),
             ],
             &filas,
         );
     }
-    d.campo("Proceeds", &pesos(g.proceeds), Fuente::Mono);
-    d.campo("Cost basis released (weighted average)", &pesos(g.cost_basis), Fuente::Mono);
-    d.campo("Gains", &pesos(g.gains), Fuente::Mono);
-    d.campo("Losses", &pesos(g.losses), Fuente::Mono);
-    d.campo_total("Net result (nominal)", &con_signo(g.net_result));
-    d.campo(
-        "Gold held at period end",
-        &format!("{} mg · cost {}", cantidad(g.holding_mg), pesos(g.holding_cost)),
-        Fuente::Mono,
-    );
+    d.campo(t::INGRESOS, &pesos(g.proceeds), Fuente::Mono);
+    d.campo(t::COSTO_PROMEDIO_PONDERADO, &pesos(g.cost_basis), Fuente::Mono);
+    d.campo(t::GANANCIAS, &pesos(g.gains), Fuente::Mono);
+    d.campo(t::PERDIDAS, &pesos(g.losses), Fuente::Mono);
+    d.campo_total(t::RESULTADO_NETO, &con_signo(g.net_result));
+    d.campo(t::ORO_AL_CIERRE, &t::oro_y_costo(&cantidad(g.holding_mg), &pesos(g.holding_cost)), Fuente::Mono);
     d.parrafo(
         "Nominal figures from the gold tax lots: the cost is not adjusted for inflation (INPC). A transfer sent and \
          the custody fee paid in gold are valued at the reference (mid) price.",
@@ -642,7 +610,7 @@ mod pruebas {
         let t: DateTime<Utc> = "2027-01-01T03:00:00Z".parse().unwrap();
         assert_eq!(fecha_hora(t), "2026-12-31 21:00:00 CDMX");
         assert_eq!(fecha(t), "2026-12-31");
-        assert_eq!(nombre_periodo("2026-11"), "November 2026");
+        assert_eq!(nombre_periodo("2026-11"), "noviembre 2026");
         assert_eq!(tasa(d("0.9")), "0.9000%");
     }
 }

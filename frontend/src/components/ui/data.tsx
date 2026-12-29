@@ -1,5 +1,6 @@
 "use client";
 
+import { dateFormat } from "@/lib/i18n/format";
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 
@@ -77,7 +78,7 @@ export function HashText({
   );
 }
 
-const dateTime = new Intl.DateTimeFormat("en-US", {
+const dateTime = dateFormat({
   year: "numeric",
   month: "short",
   day: "2-digit",
@@ -85,7 +86,7 @@ const dateTime = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
   second: "2-digit",
 });
-const dateOnly = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "2-digit", timeZone: "UTC" });
+const dateOnly = dateFormat({ year: "numeric", month: "short", day: "2-digit", timeZone: "UTC" });
 
 export function formatDateTime(iso: string): string {
   return dateTime.format(new Date(iso));

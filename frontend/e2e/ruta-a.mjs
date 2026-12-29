@@ -154,9 +154,9 @@ try {
   await page.waitForURL("**/dashboard");
   await page.getByTestId("gold-card").waitFor();
   await page.waitForLoadState("networkidle");
-  const nav = await page.getByRole("navigation", { name: "Main" }).first().innerText();
+  const nav = await page.getByRole("navigation", { name: "Principal" }).first().innerText();
   check(
-    nav.includes("Vault") && nav.includes("Reserve") && !/Discover|Invest/.test(nav),
+    nav.includes("Vault") && nav.includes("Reserva") && !/Discover|Invest/.test(nav),
     "the navigation offers the Vault, the Account and the Reserve, not Discover, Invest or the investor profile",
   );
   for (const testId of ["vault-watchlist", "savings-plans", "open-orders", "vault-fx-convert", "vault-usd", "asset-list"]) {
@@ -168,7 +168,7 @@ try {
   await visit("/dashboard/account", page.getByTestId("vault-available"));
   check((await count("account-currencies")) === 0, "the Account tab has no dollars or conversion");
   check((await count("cash-yield")) + (await count("card-management")) === 0, "nor a yield or a card");
-  await page.getByRole("button", { name: /Add funds/ }).click();
+  await page.getByRole("button", { name: /Agregar fondos/ }).click();
   await page.fill("#demo-amount", "1000");
   await page.getByRole("button", { name: "Deposit", exact: true }).click();
   await page.getByTestId("vault-available").filter({ hasText: "1,000.00" }).waitFor();
@@ -262,9 +262,9 @@ try {
   await page.screenshot({ path: join(OUT, "ruta-a-drawer-stale.png") });
   await page.keyboard.press("Escape");
 
-  await card.getByTestId("gold-price").filter({ hasText: "Last price" }).waitFor({ timeout: 25_000 });
+  await card.getByTestId("gold-price").filter({ hasText: "Último precio" }).waitFor({ timeout: 25_000 });
   check(
-    (await text("gold-price")).includes("Not for trading") &&
+    (await text("gold-price")).includes("No es para operar") &&
       (await text("gold-value-usd")) === "—" &&
       (await disabled("gold-buy", "gold-sell", "gold-pay")) &&
       (await count("vault-gold-price-note")) === 1,
@@ -274,7 +274,7 @@ try {
 
   // Halted on a simulated price, as a database before the oracle's first price: no price at all.
   setGoldPrice("fuente = 'SIMULADO', precio_en = now(), operable = false");
-  await card.getByTestId("gold-price").filter({ hasText: "No gold price right now." }).waitFor({ timeout: 25_000 });
+  await card.getByTestId("gold-price").filter({ hasText: "Sin precio del oro por ahora." }).waitFor({ timeout: 25_000 });
   check(
     (await text("gold-value-mxn")) === "—" &&
       (await disabled("gold-buy", "gold-sell", "gold-pay")) &&
@@ -292,7 +292,7 @@ try {
 
   setGoldPrice("operable = true, precio_en = now()");
   await visit("/dashboard", page.getByTestId("gold-card"));
-  await card.getByTestId("gold-price").filter({ hasText: "Mid " }).waitFor();
+  await card.getByTestId("gold-price").filter({ hasText: "Medio " }).waitFor();
   await page.getByTestId("gold-buy").and(page.locator(":enabled")).waitFor();
   check(failures.length === 0, `trading returns with the price, and nothing else failed: ${JSON.stringify(failures)}`);
 

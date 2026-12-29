@@ -277,7 +277,7 @@ async fn los_pdf_llevan_las_cifras_su_resumen_y_el_sello(pool: PgPool) {
     let texto = textos(&bytes).join("\n");
     for esperado in [
         folio.as_str(),
-        "Trade confirmation",
+        "Confirmación de operación",
         "AUG1",
         &orden.cantidad.normalize().to_string(),
         &pesos(orden.precio),
@@ -285,7 +285,7 @@ async fn los_pdf_llevan_las_cifras_su_resumen_y_el_sello(pool: PgPool) {
         &orden.tx_hash,
         &orden.hash_ifpe,
         &corte.merkle_root,
-        "Sealed: a published reserve cut covers this document",
+        "Sellado: un corte de reserva publicado cubre este documento",
     ] {
         assert!(texto.contains(esperado), "el comprobante dice «{esperado}»: {texto}");
     }
@@ -302,10 +302,10 @@ async fn los_pdf_llevan_las_cifras_su_resumen_y_el_sello(pool: PgPool) {
             .await
             .unwrap();
     for esperado in [
-        "Account statement".to_owned(),
+        "Estado de cuenta".to_owned(),
         "Provisional".to_owned(),
         pesos(disponible + bloqueado + comprometido),
-        "Funds on hold (still fully backed)".to_owned(),
+        "Fondos en espera (siguen totalmente respaldados)".to_owned(),
         ana.cuenta_ifpe.clabe.clone(),
         corte.merkle_root.clone(),
     ] {

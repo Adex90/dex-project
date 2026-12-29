@@ -24,6 +24,8 @@ import {
 } from "@/lib/linked-accounts";
 import type { LinkedAccountsStatus } from "@/store/linked-accounts";
 import type { ClabeVerification, LinkedAccount, LinkedAccounts, RetiredAccount } from "@/types/wealth";
+import { t } from "@/lib/i18n";
+import { dateFormat } from "@/lib/i18n/format";
 
 /*
  * Linked bank accounts (roadmap item 16, migrations 0016 and 0034): where a
@@ -34,7 +36,7 @@ import type { ClabeVerification, LinkedAccount, LinkedAccounts, RetiredAccount }
  * - The accounts, with the "In your name" seal, and the verifications in
  *   flight or that did not link an account (not in your name, not verified),
  *   with their status, live.
- * - "Link a bank account" opens the form here (components/wealth/
+ * - t("account.linked.link") opens the form here (components/wealth/
  *   link-account-form.tsx). Unlink asks first, then "Confirm it's you"; it is
  *   for good (linking the account again takes a new verification), and
  *   withdrawals already on their way still arrive.
@@ -56,7 +58,7 @@ export interface LinkedAccountsSectionProps {
   className?: string;
 }
 
-const WHEN_LINKED = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+const WHEN_LINKED = dateFormat({ month: "short", day: "numeric", year: "numeric" });
 
 export function LinkedAccountsSection({
   data,
@@ -92,7 +94,7 @@ export function LinkedAccountsSection({
     try {
       await onRetire(account);
       setConfirming(null);
-      setNotice(`${accountLabel(account)} was unlinked. Withdrawals can no longer go to it.`);
+      setNotice(t("account.linked.unlinked", { account: accountLabel(account) }));
     } catch (cause) {
       setRetireError({ id: account.id, error: cause });
     } finally {
@@ -109,9 +111,9 @@ export function LinkedAccountsSection({
     >
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Withdrawals</p>
+          <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("account.linked.eyebrow")}</p>
           <h2 id={titleId} className="mt-1 text-base font-semibold tracking-tight">
-            Linked bank accounts
+            {t("account.linked.title")}
           </h2>
         </div>
         {adding ? null : (
@@ -125,7 +127,7 @@ export function LinkedAccountsSection({
             className="inline-flex h-10 items-center gap-2 border border-synthetic-yellow px-4 text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:text-muted disabled:hover:bg-transparent"
             data-testid="linked-add"
           >
-            <Plus className="size-3.5" aria-hidden /> Link a bank account
+            <Plus className="size-3.5" aria-hidden /> {t("account.linked.link")}
           </button>
         )}
       </header>
@@ -137,13 +139,13 @@ export function LinkedAccountsSection({
           data-block={locked ? "identity" : (block ?? undefined)}
         >
           <Info className="mt-0.5 size-3.5 shrink-0 text-synthetic-yellow" aria-hidden />
-          <span>{locked ? "Verify your identity to link a bank account." : blockText}</span>
+          <span>{locked ? t("account.linked.verify_first") : blockText}</span>
         </p>
       ) : null}
 
       {adding && data ? (
         <div className="border-b border-border bg-black/40 px-5 py-5" data-testid="linked-add-panel">
-          <p className="mb-4 text-sm font-semibold">Link a bank account in your name</p>
+          <p className="mb-4 text-sm font-semibold">{t("account.linked.link_own")}</p>
           <LinkAccountForm
             onLink={onLink}
             verifications={data.verifications}
@@ -172,24 +174,23 @@ export function LinkedAccountsSection({
               onClick={onRetry}
               className="mt-2 text-xs font-semibold tracking-[0.16em] text-synthetic-yellow uppercase hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
             >
-              Try again
+              {t("account.linked.retry")}
             </button>
           </div>
         ) : (
-          <div className="h-28 motion-safe:animate-pulse" aria-busy="true" aria-label="Loading your linked accounts" />
+          <div className="h-28 motion-safe:animate-pulse" aria-busy="true" aria-label={t("account.linked.loading")} />
         )
       ) : (
         <>
           {data.accounts.length === 0 ? (
             <div className="px-5 py-6 text-center" data-testid="linked-empty">
-              <p className="text-sm font-semibold">No linked bank account yet</p>
+              <p className="text-sm font-semibold">{t("account.linked.none")}</p>
               <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted">
-                Withdrawals go only to a bank account in your own name. Link one with its CLABE: your bank confirms it
-                with a 1-cent transfer.
+                {t("account.linked.only_own")}
               </p>
             </div>
           ) : (
-            <ul className="divide-y divide-border" aria-label="Linked bank accounts">
+            <ul className="divide-y divide-border" aria-label={t("account.linked.title")}>
               {data.accounts.map((account) => (
                 <AccountRow
                   key={account.id}
@@ -215,9 +216,9 @@ export function LinkedAccountsSection({
           {open.length > 0 ? (
             <div className="border-t border-border" data-testid="linked-verifications">
               <p className="px-5 pt-4 text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">
-                Verifications
+                {t("account.linked.verifications")}
               </p>
-              <ul className="divide-y divide-border" aria-label="Bank account verifications">
+              <ul className="divide-y divide-border" aria-label={t("account.linked.verifications_aria")}>
                 {open.map((verification) => (
                   <VerificationRow key={verification.id} verification={verification} />
                 ))}
@@ -230,10 +231,10 @@ export function LinkedAccountsSection({
             data-testid="linked-limits"
           >
             <span>
-              {data.accounts.length} of {data.limits.max_accounts} accounts linked
+              {t("account.linked.count", { n: data.accounts.length, max: data.limits.max_accounts })}
             </span>
             <span>
-              {data.limits.attempts_left} of {data.limits.attempts_per_day} verifications left in 24 hours
+              {t("account.linked.attempts", { left: data.limits.attempts_left, max: data.limits.attempts_per_day })}
             </span>
           </p>
         </>
@@ -283,7 +284,7 @@ function AccountRow({
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <InYourNameSeal />
-              <span className="text-[11px] text-muted">Linked {WHEN_LINKED.format(new Date(account.linked_at))}</span>
+              <span className="text-[11px] text-muted">{t("account.linked.on", { when: WHEN_LINKED.format(new Date(account.linked_at)) })}</span>
             </span>
             {confirming ? null : (
               <button
@@ -293,7 +294,7 @@ function AccountRow({
                 data-testid="linked-unlink"
               >
                 <Unlink className="size-3.5" aria-hidden />
-                Unlink
+                {t("account.linked.unlink")}
               </button>
             )}
           </div>
@@ -301,10 +302,9 @@ function AccountRow({
       </div>
       {confirming ? (
         <div className="mt-4 border border-danger/40 bg-danger-soft/40 p-4" data-testid="linked-unlink-confirm">
-          <p className="text-sm font-semibold">Unlink {accountLabel(account)}?</p>
+          <p className="text-sm font-semibold">{t("account.linked.unlink_q", { account: accountLabel(account) })}</p>
           <p className="mt-1 text-xs leading-relaxed text-ink-2">
-            Withdrawals can no longer go to it; any already on their way still arrive. This is permanent: to use it
-            again, you&apos;d verify it again with a new 1-cent transfer.
+            {t("account.linked.permanent")}
           </p>
           {error !== null ? (
             <p role="alert" className="mt-3 text-sm text-danger" data-testid="linked-unlink-error">
@@ -318,7 +318,7 @@ function AccountRow({
               disabled={retiring}
               className="inline-flex h-10 items-center border border-border-strong px-4 text-xs font-semibold tracking-[0.14em] text-ink uppercase hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40"
             >
-              Keep it
+              {t("account.linked.keep")}
             </button>
             <button
               type="button"
@@ -328,7 +328,7 @@ function AccountRow({
               data-testid="linked-unlink-confirm-button"
             >
               {retiring ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
-              {retiring ? "Unlinking…" : "Unlink account"}
+              {retiring ? t("account.linked.unlinking") : t("account.linked.unlink_account")}
             </button>
           </div>
         </div>

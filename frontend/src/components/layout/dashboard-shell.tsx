@@ -40,6 +40,7 @@ import { useSavingsPlansStore } from "@/store/savings-plans";
 import { useSecurityStore } from "@/store/security";
 import { displayedRealtime, useVaultStore } from "@/store/vault";
 import { useWatchlistStore } from "@/store/watchlist";
+import { t } from "@/lib/i18n";
 
 /*
  * The dashboard's frame, shared by every tab (Vault, Discover, Account,
@@ -199,9 +200,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   // Not in an individual's navigation: the page of their roles in companies.
   const title = verifying
     ? company
-      ? "Verify company"
-      : "Verify identity"
-    : (section?.label ?? (pathname === TREASURY_PATH ? "Company roles" : "Dashboard"));
+      ? t("shell.verify_company")
+      : t("shell.verify_identity")
+    : (section?.label ?? (pathname === TREASURY_PATH ? t("shell.company_roles") : t("shell.title")));
   // Phones reach the account pages from the Account tab and from one another.
   const accountLinks = section?.settings === true || pathname === ACCOUNT_TAB_PATH;
 
@@ -225,15 +226,15 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           {/* Bottom padding below lg: the tab bar (and the phone's home indicator) never covers content. */}
           <main className="mx-auto max-w-7xl space-y-6 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-10">
             {error && !summary ? (
-              <Alert tone="error" title="Could not load your accounts">
+              <Alert tone="error" title={t("shell.load_failed")}>
                 {describeError(error)}{" "}
                 <Button variant="ghost" size="sm" onClick={() => void refresh()}>
-                  Retry
+                  {t("shell.retry")}
                 </Button>
               </Alert>
             ) : null}
             {error && summary ? (
-              <Alert tone="warning">Showing the last data received. {describeError(error)}</Alert>
+              <Alert tone="warning">{t("shell.stale_data")} {describeError(error)}</Alert>
             ) : null}
             {acting ? <ActingForBanner token={context.token} acting={acting} /> : null}
             {client && kycLocked && !verifying && !acting ? <KycBanner client={client} token={context.token} /> : null}

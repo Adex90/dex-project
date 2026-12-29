@@ -48,7 +48,7 @@
  * ticker, an address that is not a ticker, a market without live prices) and
  * on Discover: the catalog, its top movers and collections, its search and
  * its screener (a collection presets it, toggles narrow it), and a first buy
- * from it (a fraction of STSLA), sold back from the Vault with "Max". On AUG1 the pro chart is
+ * from it (a fraction of STSLA), sold back from the Vault with "Máximo". On AUG1 the pro chart is
  * read as a line and as candles (crosshair, legend, keyboard, ranges), and the
  * chart type it was left in is remembered on STSLA's page.
  * Second pass: signing in again lands directly on the Vault, which is live
@@ -62,7 +62,7 @@
  * its row opens the asset's page, a buy whose answer is lost is retried with
  * the same idempotency key and fills once, refusals show their reason; then,
  * on a phone-sized screen (bottom tab bar instead of the sidebar, Discover
- * included), "Max" sells the whole position. After the withdrawal, the SPEI
+ * included), "Máximo" sells the whole position. After the withdrawal, the SPEI
  * tracker: a deposit from BBVA through the provider's signed webhook, the
  * ledger's Track link to the withdrawal in the inspector (its steps, its
  * tracking key copied, no CEP yet), Report a delay opening case #1 (a second
@@ -408,13 +408,15 @@ async function streamStatus(page, status, timeout = 15_000) {
 }
 
 /** The dashboard's main navigation (the sidebar from lg up, the bottom tab bar below). */
-const mainNav = (page) => page.getByRole("navigation", { name: "Main" });
+const mainNav = (page) => page.getByRole("navigation", { name: "Principal" });
 
 /** Opens a dashboard tab from the main navigation and checks it is marked current. */
 async function openTab(page, name) {
   const link = mainNav(page).getByRole("link", { name, exact: true });
   await link.click();
-  await page.waitForURL(name === "Vault" ? "**/dashboard" : `**/dashboard/${name.toLowerCase()}`);
+  // The label is translated; the address is not.
+  const path = { Vault: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
+  await page.waitForURL(`**/dashboard${path}`);
   check((await link.getAttribute("aria-current")) === "page", `the ${name} tab is the current page`);
 }
 
@@ -525,7 +527,7 @@ try {
       await page.getByTestId("reserve-badge").and(page.locator("[data-status=verified]")).waitFor();
       check(
         // Case-blind: the seal is set in capitals by CSS, which innerText reports.
-        /100% reserve verified/i.test(await page.getByTestId("reserve-badge").innerText()),
+        /reserva del 100% verificada/i.test(await page.getByTestId("reserve-badge").innerText()),
         "the vault shows the verified reserve seal",
       );
       await page.getByTestId("kyc-header-badge").and(page.locator("[data-status=VERIFICADO]")).waitFor();
@@ -580,7 +582,7 @@ try {
       check(vaultSockets.length === 2, "after the server goes away (1001) the dashboard reconnects on its own");
       await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
 
-      await openTab(page, "Account");
+      await openTab(page, "Cuenta");
       await page.getByTestId("vault-available").filter({ hasText: "16,255.07" }).waitFor();
       check(true, "the Account tab shows the cash balance, deposit included");
       check(vaultSockets.length === 2, "switching tabs keeps the same socket");
@@ -649,7 +651,7 @@ try {
       });
       expectFailure("/api/v1/market/order");
       await checkout.getByTestId("order-confirm").click();
-      await checkout.getByRole("alert").filter({ hasText: "Cannot reach Synthetic Capital's servers" }).waitFor();
+      await checkout.getByRole("alert").filter({ hasText: "No podemos conectar con los servidores de Synthetic Capital" }).waitFor();
       await checkout.getByTestId("order-confirm").click();
       const receipt = checkout.getByTestId("order-receipt");
       await receipt.waitFor();
@@ -687,9 +689,9 @@ try {
       for (const key of ["5", "0", "0"]) await checkout.getByRole("button", { name: key, exact: true }).click();
       for (const [status, codigo, reason] of [
         [400, "VALIDACION", "Enter an amount in pesos, with at most two decimals."],
-        [409, "CLAVE_IDEMPOTENCIA_REUTILIZADA", "This request conflicts with a previous operation."],
+        [409, "CLAVE_IDEMPOTENCIA_REUTILIZADA", "Esta solicitud entra en conflicto con una operación anterior. Empieza de nuevo."],
         [422, "SALDO_INSUFICIENTE", "Insufficient available balance in your vault."],
-        [503, "MERCADO_NO_DISPONIBLE", "The market opens once live prices are connected. No order was placed."],
+        [503, "MERCADO_NO_DISPONIBLE", "El mercado abre cuando se conecten los precios en vivo. No se colocó ninguna orden."],
       ]) {
         await page.route("**/api/v1/market/order", (route) =>
           route.request().method() === "POST" ? route.fulfill(apiRefusal(status, codigo)) : route.continue(),
@@ -718,7 +720,7 @@ try {
       const tabBar = mainNav(page);
       const box = await tabBar.boundingBox();
       check(box !== null && box.y + box.height >= 844 - 1 && box.width === 390, "phones get the bottom tab bar");
-      await openTab(page, "Discover");
+      await openTab(page, "Explorar");
       await page.getByTestId("market-row").first().waitFor();
       const tabWidths = await tabBar.getByRole("link").evaluateAll((links) => links.map((l) => l.getBoundingClientRect().width));
       check(
@@ -739,7 +741,7 @@ try {
       await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
       await page.getByTestId("portfolio-line").waitFor();
       await shot(page, "vault-mobile");
-      await openTab(page, "Account");
+      await openTab(page, "Cuenta");
       await page.getByTestId("withdraw-open").waitFor();
       check(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -759,7 +761,7 @@ try {
         ownProof.corte.id === positionsCut.id && held.length > 0 && positionsCut.activos.length >= held.length,
         `the fresh snapshot has a tree per asset and this client's positions (${held.join(", ")})`,
       );
-      await openTab(page, "Reserve");
+      await openTab(page, "Reserva");
       await page.getByTestId("position-row").first().waitFor();
       const listed = await page
         .getByTestId("position-row")
@@ -795,7 +797,7 @@ try {
       await shot(page, "reserve-mobile");
       check(true, "the dashboard works on a phone-sized screen");
 
-      // On the phone: the holding's name opens its page, and "Max" in the
+      // On the phone: the holding's name opens its page, and "Máximo" in the
       // bottom sheet sells the whole position (REST for the vault blocked again).
       await page.route("**/api/v1/vault", (route) => route.abort());
       await openTab(page, "Vault");
@@ -850,18 +852,18 @@ try {
       // The ledger lists each order's cash leg: the first pass's STSLA buy and
       // sale, its two savings plans' first purchases and their sales, then this
       // pass's two gold buys and the sale.
-      await openTab(page, "Account");
-      await page.getByText("Market sale", { exact: true }).nth(3).waitFor();
+      await openTab(page, "Cuenta");
+      await page.getByText("Venta en mercado", { exact: true }).nth(3).waitFor();
       check(
-        (await page.getByText("Market buy", { exact: true }).count()) === 5 &&
-          (await page.getByText("Market sale", { exact: true }).count()) === 4,
+        (await page.getByText("Compra en mercado", { exact: true }).count()) === 5 &&
+          (await page.getByText("Venta en mercado", { exact: true }).count()) === 4,
         "the ledger lists five market buys (two of them a savings plan's) and four market sales",
       );
       // A limit buy from another device: it waits below the price with its
       // cash held, and cancelling it releases the cash. Both legs reach this
       // tab live (after the holds of the other pass's orders, if it ran first).
-      const holdRows = page.getByText("Held for order", { exact: true });
-      const releaseRows = page.getByText("Order hold released", { exact: true });
+      const holdRows = page.getByText("Apartado para una orden", { exact: true });
+      const releaseRows = page.getByText("Apartado de orden liberado", { exact: true });
       const [holdsBefore, releasesBefore] = [await holdRows.count(), await releaseRows.count()];
       const limitBuy = await apiOrder(otherDevice, {
         ticker: "AUG1",
@@ -876,7 +878,7 @@ try {
       );
       await page
         .getByTestId("vault-held-for-orders")
-        .filter({ hasText: "100.00 MXN held for open orders" })
+        .filter({ hasText: "100.00 MXN apartados para órdenes abiertas" })
         .waitFor({ timeout: 5_000 });
       await holdRows.nth(holdsBefore).waitFor({ timeout: 5_000 });
       check(true, "the Account tab shows the cash held for the order, and the hold in the ledger");
@@ -900,7 +902,7 @@ try {
         (await accountOption.count()) === 1 &&
           (await accountOption.getAttribute("data-checked")) === "true" &&
           (await accountOption.innerText()).includes("BBVA México") &&
-          /in your name/i.test(await accountOption.innerText()) &&
+          /a tu nombre/i.test(await accountOption.innerText()) &&
           (await withdrawDrawer.getByTestId("withdraw-account-clabe").innerText()) === "•••• 1234" &&
           (await withdrawDrawer.getByTestId("withdraw-account-holder").innerText()) === holder,
         `Withdraw starts at the linked account, already selected: BBVA México •••• 1234, in the client's verified name (${holder})`,
@@ -913,7 +915,7 @@ try {
       await withdrawAmount.waitFor();
       check(
         (await withdrawDrawer.getByTestId("withdraw-available").innerText()) === "$16,155.07" &&
-          (await withdrawDrawer.getByTestId("withdraw-held").innerText()).startsWith("$100.00 held by your open orders") &&
+          (await withdrawDrawer.getByTestId("withdraw-held").innerText()).startsWith("$100.00 apartados por tus órdenes abiertas") &&
           !(await withdrawContinue.isEnabled()) &&
           (await withdrawAmount.evaluate((el) => el === document.activeElement)),
         "the amount step offers only the available 16,155.07 (the 100.00 the limit buy holds stays), takes the keyboard's focus, and needs an amount",
@@ -922,12 +924,12 @@ try {
       check((await withdrawAmount.inputValue()) === "16,155.07", "Max enters all the available cash, and nothing held");
       await withdrawAmount.fill("16155.08");
       check(
-        (await withdrawDrawer.getByTestId("withdraw-amount-hint").innerText()).includes("More than your available cash") &&
+        (await withdrawDrawer.getByTestId("withdraw-amount-hint").innerText()).includes("Es más que tu efectivo disponible") &&
           !(await withdrawContinue.isEnabled()),
         "one cent more than the available cash cannot go on",
       );
       await withdrawAmount.fill("");
-      for (const key of ["1", "2", "5", "0", "Decimal point", "5"]) {
+      for (const key of ["1", "2", "5", "0", "Punto decimal", "5"]) {
         await withdrawDrawer.getByRole("button", { name: key, exact: true }).click();
       }
       check((await withdrawAmount.inputValue()) === "1,250.5", "the numpad types 1,250.5");
@@ -948,7 +950,7 @@ try {
       check(
         (await confirmWithdrawal.evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(234, 179, 8)" &&
           (await confirmWithdrawal.evaluate((el) => getComputedStyle(el).color)) === "rgb(0, 0, 0)" &&
-          /confirm withdrawal/i.test(await confirmWithdrawal.innerText()),
+          /confirmar retiro/i.test(await confirmWithdrawal.innerText()),
         "Confirm withdrawal is the stark action: black on Synthetic Capital Yellow",
       );
       await shot(page, "withdraw-review-desktop", { fullPage: false });
@@ -1010,7 +1012,7 @@ try {
       const trackingKey = await withdrawDrawer.getByTestId("withdraw-tracking-key").locator("dd").innerText();
       check(
         (await withdrawReceipt.getAttribute("data-status")) === "processing" &&
-          (await withdrawReceipt.innerText()).includes("$1,250.50 is on its way to BBVA México •••• 1234.") &&
+          (await withdrawReceipt.innerText()).includes("$1,250.50 va en camino a BBVA México •••• 1234.") &&
           /^[A-Z0-9]{10,30}$/.test(trackingKey),
         `the receipt says processing, with the SPEI tracking key (${trackingKey})`,
       );
@@ -1024,14 +1026,14 @@ try {
         await withdrawOpen.evaluate((el) => el === document.activeElement),
         "Done closes the drawer and hands the focus back to Withdraw",
       );
-      await page.getByRole("cell", { name: "Withdrawal" }).first().waitFor();
+      await page.getByRole("cell", { name: "Retiro" }).first().waitFor();
       check(true, "the ledger lists the withdrawal");
 
       // The SPEI tracker (roadmap item 17, migrations 0025 and 0026): every transfer in and out, its
       // settlement steps, its tracking key, its Banxico CEP, and the clarification a client opens on one.
       // Only links inside the app from here on: the vault keeps its one socket.
       const TRACKER_TIP_OFF =
-        /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk)\b/i;
+        /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/i;
       await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
       const ownClabe = sql(
         `SELECT c.clabe FROM ifpe.cuentas c JOIN kyc.clientes k ON k.id = c.cliente_id WHERE k.email = '${email}'`,
@@ -1062,7 +1064,7 @@ try {
         .filter({ hasText: formatAmount(toUnits(availableBefore) + toUnits("2500")) })
         .waitFor();
       // In the Account ledger, every SPEI movement links to its transfer.
-      const withdrawalRow = page.getByRole("row").filter({ hasText: "Withdrawal" }).first();
+      const withdrawalRow = page.getByRole("row").filter({ hasText: "Retiro" }).first();
       const trackWithdrawal = withdrawalRow.getByTestId("ledger-track");
       await trackWithdrawal.waitFor();
       check(
@@ -1086,7 +1088,7 @@ try {
           (await steps()) === "initiated:done sent:current settled:upcoming" &&
           (await inspector.getByTestId("cep-notice").innerText()) ===
             "Banxico issues the CEP once the transfer settles." &&
-          (await mainNav(page).getByRole("link", { name: "Transfers", exact: true }).getAttribute("aria-current")) ===
+          (await mainNav(page).getByRole("link", { name: "Transferencias", exact: true }).getAttribute("aria-current")) ===
             "page",
         "Track opens the withdrawal in the inspector: Processing, its tracking key, waiting to be sent to Banxico via STP, no CEP yet",
       );
@@ -1272,7 +1274,7 @@ try {
       await inspector.waitFor({ state: "detached" });
 
       // Every step is in the client's security log, the institution's ones without a device or an IP.
-      await mainNav(page).getByRole("link", { name: "Security", exact: true }).click();
+      await mainNav(page).getByRole("link", { name: "Seguridad", exact: true }).click();
       await page.waitForURL("**/dashboard/security");
       const caseEvents = page.getByTestId("security-event").filter({ hasText: "Case #1" });
       await caseEvents.nth(2).waitFor();
@@ -1284,28 +1286,28 @@ try {
 
       // On a phone: Transfers gold in the account pages' strip (eight links, two by two), the list fits,
       // and the inspector is a sheet along the bottom.
-      await mainNav(page).getByRole("link", { name: "Transfers", exact: true }).click();
+      await mainNav(page).getByRole("link", { name: "Transferencias", exact: true }).click();
       await page.waitForURL("**/dashboard/transfers");
       await page.getByTestId("transfer-row").first().waitFor();
       await page.setViewportSize({ width: 390, height: 844 });
-      const strip = page.getByRole("navigation", { name: "Account pages" });
-      const transfersLink = strip.getByRole("link", { name: "Transfers" });
+      const strip = page.getByRole("navigation", { name: "Páginas de la cuenta" });
+      const transfersLink = strip.getByRole("link", { name: "Transferencias" });
       await transfersLink.waitFor();
       const stripBox = await strip.boundingBox();
-      const profileBox = await strip.getByRole("link", { name: "Investor profile" }).boundingBox();
-      const securityBox = await strip.getByRole("link", { name: "Security" }).boundingBox();
-      const lastBox = await strip.getByRole("link", { name: "Notifications" }).boundingBox();
+      const profileBox = await strip.getByRole("link", { name: "Perfil de inversión" }).boundingBox();
+      const securityBox = await strip.getByRole("link", { name: "Seguridad" }).boundingBox();
+      const lastBox = await strip.getByRole("link", { name: "Notificaciones" }).boundingBox();
       check(
         JSON.stringify(await strip.getByRole("link").allInnerTexts()) ===
           JSON.stringify([
-            "Transfers",
-            "Documents",
-            "Agreements",
-            "Taxes",
-            "Beneficiaries",
-            "Investor profile",
-            "Security",
-            "Notifications",
+            "Transferencias",
+            "Documentos",
+            "Contratos",
+            "Impuestos",
+            "Beneficiarios",
+            "Perfil de inversión",
+            "Seguridad",
+            "Notificaciones",
           ]) &&
           (await settledStyle(transfersLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
           stripBox !== null &&
@@ -1335,7 +1337,7 @@ try {
       await page.keyboard.press("Escape");
       await inspector.waitFor({ state: "detached" });
       await page.setViewportSize({ width: 1440, height: 1000 });
-      await openTab(page, "Account");
+      await openTab(page, "Cuenta");
       check(vaultSockets.length === 2, "the whole tracker ran on the vault's one socket");
 
       // On a phone the drawer is a bottom sheet with a large numpad, as wide as the screen.
@@ -1411,11 +1413,11 @@ try {
         (await linkedRows.count()) === 1 &&
           (await linkedRows.first().getAttribute("data-source")) === "demo" &&
           flat(await linkedRows.first().innerText()).includes("BBVA México") &&
-          /in your name/i.test(await linkedRows.first().innerText()) &&
+          /a tu nombre/i.test(await linkedRows.first().innerText()) &&
           (await linkedRows.first().getByTestId("linked-account-clabe").innerText()) === "•••• 1234" &&
           (await linkedRows.first().getByTestId("linked-account-holder").innerText()) === holder &&
-          flat(await linkedLimits.innerText()).includes("1 of 3 accounts linked") &&
-          flat(await linkedLimits.innerText()).includes("5 of 5 verifications left in 24 hours") &&
+          flat(await linkedLimits.innerText()).includes("1 de 3 cuentas vinculadas") &&
+          flat(await linkedLimits.innerText()).includes("Quedan 5 de 5 verificaciones en 24 horas") &&
           (await linkedSection.evaluate((el) => getComputedStyle(el).borderRadius)) === "0px",
         "Account lists the linked accounts: the demo's BBVA México •••• 1234, In your name, then 1 of 3 accounts and 5 verifications left in 24 hours",
       );
@@ -1436,14 +1438,14 @@ try {
       await clabeField.pressSequentially("638");
       await linkBank.filter({ hasText: "Nu México" }).waitFor();
       check(
-        flat(await linkBank.innerText()) === "Nu México Banxico code 638",
+        flat(await linkBank.innerText()) === "Nu México Clave Banxico 638",
         "the first three digits name the bank as they are typed: 638 is Nu México in Banxico's SPEI catalog",
       );
       await clabeField.fill("032");
-      await linkBank.filter({ hasText: "Bank 032" }).waitFor();
+      await linkBank.filter({ hasText: "Banco 032" }).waitFor();
       check(
-        flat(await linkBank.innerText()) === "Bank 032 Not in our list: any bank in Mexico works",
-        "a code outside the catalog still links, as Bank 032",
+        flat(await linkBank.innerText()) === "Banco 032 No está en nuestra lista: sirve cualquier banco de México",
+        "a code outside the catalog still links, as Banco 032",
       );
       await clabeField.fill("638 180 00004567891 3");
       const linkProblem = linkPanel.getByTestId("link-problem");
@@ -1452,7 +1454,7 @@ try {
       check(
         (await clabeField.inputValue()) === "638180000045678913" &&
           (await linkPanel.getByTestId("link-count").innerText()) === "18/18" &&
-          (await linkProblem.innerText()).includes("the last digit doesn't match") &&
+          (await linkProblem.innerText()).includes("el último dígito no coincide") &&
           (await clabeField.getAttribute("aria-invalid")) === "true" &&
           (await linkPanel.getByTestId("link-following").count()) === 0 &&
           (await asLinkClient("/api/v1/wealth/linked-accounts")).verifications.length === 0,
@@ -1481,7 +1483,7 @@ try {
       await linkPanel.getByTestId("link-error").waitFor();
       check(
         (await linkPanel.getByTestId("link-error").innerText()) ===
-          "That CLABE belongs to a Synthetic Capital account. Link an account you hold at a bank." &&
+          "Esa CLABE es de una cuenta de Synthetic Capital. Vincula una cuenta tuya en un banco." &&
           (await asLinkClient("/api/v1/wealth/linked-accounts")).limits.attempts_left === 5,
         "the vault's own CLABE is refused once confirmed, and the refusal costs no verification",
       );
@@ -1496,8 +1498,8 @@ try {
       check(
         (await following.getAttribute("data-status")) === "sending" &&
           flat(await following.innerText()).includes("Nu México •••• 8912") &&
-          (await following.getByTestId("verification-badge").textContent()) === "Sending 1¢" &&
-          (await following.getByTestId("link-following-message").innerText()).includes("Your balance doesn't change") &&
+          (await following.getByTestId("verification-badge").textContent()) === "Enviando 1¢" &&
+          (await following.getByTestId("link-following-message").innerText()).includes("Tu saldo no cambia") &&
           (await page.getByTestId("step-up-modal").count()) === 0,
         "within the window Verify goes straight through: Nu México •••• 8912, sending 1 cent, the balance untouched",
       );
@@ -1510,9 +1512,9 @@ try {
       check(nuSettled.status === 200, "the provider reports the cent settled, without the holder yet (signed webhook)");
       await following.and(page.locator("[data-status=verifying]")).waitFor();
       check(
-        (await following.getByTestId("verification-badge").textContent()) === "Verifying" &&
+        (await following.getByTestId("verification-badge").textContent()) === "Verificando" &&
           (await following.getByTestId("link-following-message").innerText()).includes(
-            "confirming who holds the account",
+            "confirmando quién es el titular",
           ),
         "live: the cent arrived, and the bank is confirming who holds the account",
       );
@@ -1530,12 +1532,12 @@ try {
       const nuRow = linkedRows.filter({ hasText: "•••• 8912" });
       await nuRow.waitFor();
       check(
-        (await following.getByTestId("verification-badge").textContent()) === "Linked" &&
+        (await following.getByTestId("verification-badge").textContent()) === "Vinculada" &&
           (await following.getByTestId("link-following-message").innerText()).includes(
-            "confirmed the account is in your name",
+            "confirmó que la cuenta está a tu nombre",
           ) &&
           (await nuRow.getAttribute("data-source")) === "verified" &&
-          /in your name/i.test(await nuRow.innerText()) &&
+          /a tu nombre/i.test(await nuRow.innerText()) &&
           (await nuRow.getByTestId("linked-account-holder").innerText()) === holder,
         "live: the holder is the client, so Nu México •••• 8912 is linked, In your name",
       );
@@ -1563,8 +1565,8 @@ try {
       const listAfterMismatch = JSON.stringify(await asLinkClient("/api/v1/wealth/linked-accounts"));
       check(
         mismatch.includes("Mercado Pago •••• 9991") &&
-          (await following.getByTestId("verification-badge").textContent()) === "Not in your name" &&
-          mismatch.includes("not in your name, so it was not linked") &&
+          (await following.getByTestId("verification-badge").textContent()) === "No está a tu nombre" &&
+          mismatch.includes("no está a tu nombre, así que no se vinculó") &&
           !/otra persona/i.test(await page.content()) &&
           !/otra persona/i.test(listAfterMismatch) &&
           (await linkedRows.count()) === 2,
@@ -1593,9 +1595,9 @@ try {
       await following.and(page.locator("[data-status=failed]")).waitFor();
       check(
         flat(await following.innerText()).includes("Santander •••• 0002") &&
-          (await following.getByTestId("verification-badge").textContent()) === "Not verified" &&
+          (await following.getByTestId("verification-badge").textContent()) === "No verificada" &&
           (await following.getByTestId("link-following-message").innerText()).includes(
-            "couldn't confirm this account, so it was not linked",
+            "no pudo confirmar esta cuenta, así que no se vinculó",
           ),
         "the cent came back: Santander •••• 0002 is not verified, nor linked",
       );
@@ -1609,8 +1611,8 @@ try {
             rows.map((r) => r.querySelector("[data-testid=verification-badge]")?.getAttribute("data-status")),
           ),
         ) === JSON.stringify(["failed", "name_mismatch"]) &&
-          flat(await linkedLimits.innerText()).includes("2 of 3 accounts linked") &&
-          flat(await linkedLimits.innerText()).includes("2 of 5 verifications left in 24 hours"),
+          flat(await linkedLimits.innerText()).includes("2 de 3 cuentas vinculadas") &&
+          flat(await linkedLimits.innerText()).includes("Quedan 2 de 5 verificaciones en 24 horas"),
         "the verifications that linked nothing stay listed with their badges, newest first; 2 of 3 accounts, 2 verifications left",
       );
       await shot(page, "linked-verifications-desktop", { fullPage: false });
@@ -1621,7 +1623,7 @@ try {
       check(
         (await accountOption.count()) === 2 &&
           flat(await accountOption.nth(1).innerText()).includes("Nu México") &&
-          /in your name/i.test(await accountOption.nth(1).innerText()) &&
+          /a tu nombre/i.test(await accountOption.nth(1).innerText()) &&
           (await withdrawDrawer.getByTestId("withdraw-verifications").getByTestId("verification-row").count()) === 2,
         "Withdraw lists both linked accounts In your name, and the verifications that did not link one",
       );
@@ -1630,7 +1632,7 @@ try {
       await drawerLink.getByTestId("link-clabe").waitFor();
       check(
         (await withdrawDrawer.getAttribute("data-step")) === "link" &&
-          (await withdrawDrawer.getByRole("heading", { level: 2 }).innerText()) === "Link a bank account",
+          (await withdrawDrawer.getByRole("heading", { level: 2 }).innerText()) === "Vincular una cuenta bancaria",
         "Link another bank account opens the link step inside Withdraw",
       );
       const bbvaClabe = "012180009876543215";
@@ -1654,7 +1656,7 @@ try {
       await drawerLink.getByTestId("link-linked-action").click();
       await withdrawDrawer.getByTestId("withdraw-step-amount").waitFor();
       check(
-        flat(await withdrawDrawer.getByTestId("withdraw-step-amount").innerText()).includes("To BBVA México •••• 3215"),
+        flat(await withdrawDrawer.getByTestId("withdraw-step-amount").innerText()).includes("A BBVA México •••• 3215"),
         "Withdraw to it: the withdrawal goes on to the amount, to the account just linked",
       );
       await page.keyboard.press("Escape");
@@ -1667,8 +1669,8 @@ try {
         (await linkedAdd.isDisabled()) &&
           (await linkedBlock.getAttribute("data-block")) === "max_accounts" &&
           (await linkedBlock.innerText()).includes("maximum of 3 linked accounts") &&
-          flat(await linkedLimits.innerText()).includes("3 of 3 accounts linked") &&
-          flat(await linkedLimits.innerText()).includes("1 of 5 verifications left in 24 hours"),
+          flat(await linkedLimits.innerText()).includes("3 de 3 cuentas vinculadas") &&
+          flat(await linkedLimits.innerText()).includes("Quedan 1 de 5 verificaciones en 24 horas"),
         "with 3 accounts linked, Link a bank account waits, and says why: unlink one to add another",
       );
 
@@ -1682,8 +1684,8 @@ try {
       const unlinkConfirm = nuRow.getByTestId("linked-unlink-confirm");
       await unlinkConfirm.waitFor();
       check(
-        flat(await unlinkConfirm.innerText()).includes("Unlink Nu México •••• 8912?") &&
-          flat(await unlinkConfirm.innerText()).includes("This is permanent"),
+        flat(await unlinkConfirm.innerText()).includes("¿Desvincular Nu México •••• 8912?") &&
+          flat(await unlinkConfirm.innerText()).includes("Es permanente"),
         "Unlink asks first: for good, withdrawals on their way still arrive",
       );
       await shot(page, "linked-unlink-desktop", { fullPage: false });
@@ -1705,7 +1707,7 @@ try {
       const linkedAfter = await asLinkClient("/api/v1/wealth/linked-accounts");
       check(
         (await linkedSection.getByTestId("linked-notice").innerText()) ===
-          "Nu México •••• 8912 was unlinked. Withdrawals can no longer go to it." &&
+          "Se desvinculó Nu México •••• 8912. Ya no se podrá retirar a ella." &&
           (await nuRow.count()) === 0 &&
           (await linkedAdd.isEnabled()) &&
           linkedAfter.accounts.map((a) => a.clabe_last4).join(",") === "1234,3215",
@@ -1728,7 +1730,7 @@ try {
 
       // Each step is in the security log: started and unlinked from this device, the bank's answers
       // without a device or an IP.
-      await mainNav(page).getByRole("link", { name: "Security", exact: true }).click();
+      await mainNav(page).getByRole("link", { name: "Seguridad", exact: true }).click();
       await page.waitForURL("**/dashboard/security");
       const bankEvents = page.getByTestId("security-event").filter({ hasText: "Bank account" });
       await bankEvents.nth(8).waitFor();
@@ -1760,7 +1762,7 @@ try {
         !TRACKER_TIP_OFF.test(await page.getByTestId("security-log").innerText()),
         "the security log never tips anything off",
       );
-      await openTab(page, "Account");
+      await openTab(page, "Cuenta");
       await page.getByTestId("linked-accounts").waitFor();
       check(
         !TRACKER_TIP_OFF.test(await page.getByTestId("linked-accounts").innerText()),
@@ -1859,7 +1861,7 @@ try {
       await fxDrawer.getByTestId("fx-done").click();
       await fxDrawer.waitFor({ state: "detached" });
       await accountUsd.filter({ hasText: `$${showCents(usdBought)}` }).waitFor();
-      await page.getByText("Converted to USD", { exact: true }).first().waitFor();
+      await page.getByText("Convertido a USD", { exact: true }).first().waitFor();
       check(
         (await accountUsd.innerText()).includes(`≈ ${formatMoney(vaultAfterBuy.usd_cash_mxn)} MXN at the mid rate`) &&
           (await page.getByTestId("account-fx-mid").innerText()) === showRate(mid),
@@ -1960,7 +1962,7 @@ try {
           usdTree.num_hojas >= 1,
         `the new cut has a USD tree: ${usdTree?.num_hojas} leaves, ${usdTree?.total_pasivo} USD owed, the same in custody`,
       );
-      await openTab(page, "Reserve");
+      await openTab(page, "Reserva");
       const auditorUsd = page.getByTestId("auditor-usd");
       await auditorUsd.waitFor();
       check(
@@ -1976,7 +1978,7 @@ try {
         "the browser hashes the dollars' leaf up to the published USD root",
       );
       await shot(page, "reserve-usd");
-      await openTab(page, "Account");
+      await openTab(page, "Cuenta");
 
       // ---------------------------------------------------------------------
       // Allocated gold (migration 0036): the Vault's gold card, a buy and a
@@ -2012,7 +2014,7 @@ try {
           (await goldCard.getByTestId("gold-pay").isDisabled()) &&
           (await goldCard.getByTestId("gold-fee").innerText()) === feeLabel &&
           (await goldCard.getByTestId("gold-price").innerText()) ===
-            `Mid ${showPrice(rateSteps(goldTerms.price.mid))} / g · buy ${showPrice(rateSteps(goldTerms.price.ask))} · sell ${showPrice(rateSteps(goldTerms.price.bid))}`,
+            `Medio ${showPrice(rateSteps(goldTerms.price.mid))} / g · compra ${showPrice(rateSteps(goldTerms.price.ask))} · venta ${showPrice(rateSteps(goldTerms.price.bid))}`,
         `the Vault's gold card: no gold yet (Sell and Pay wait for some), its price per gram and the custody fee in force (${feeLabel})`,
       );
       const goldMxnBefore = toUnits((await asFxClient("/api/v1/vault")).balance.available_cash);
@@ -2284,7 +2286,7 @@ try {
           goldInventory.hash_inventario === goldTree.hash_inventario,
         `the new cut has a gold tree: ${goldTree?.num_hojas} leaves, ${goldTree?.total_pasivo_mg} mg owed, the same in trust, under ${goldTree?.num_lingotes} bars of ${goldTree?.total_lingotes_mg} mg whose published list hashes to the cut's inventory hash`,
       );
-      await openTab(page, "Reserve");
+      await openTab(page, "Reserva");
       const auditorGold = page.getByTestId("auditor-gold");
       await auditorGold.waitFor();
       check(
@@ -2319,7 +2321,7 @@ try {
 
       // The Tax Center: the year's gold from its tax lots (the purchase, the sale and the payment, at the
       // weighted-average cost the test worked out), and the CSV's gold rows reconciled before it is saved.
-      await openTab(page, "Taxes");
+      await openTab(page, "Impuestos");
       const goldTaxes = (await asFxClient("/api/v1/wealth/impuestos")).summary.gold;
       const goldProceeds = (centsFromSale + payProceeds) * 1_000_000n;
       const goldBasis = releasedBySale + releasedByPayment;
@@ -2404,7 +2406,7 @@ try {
           ),
         "the CSV reconciles its 3 gold rows before it is saved: the purchase and both dispositions in grams, with the cost released and the result of each",
       );
-      await openTab(page, "Account");
+      await openTab(page, "Cuenta");
 
       // ---------------------------------------------------------------------
       // Business Treasury (persona moral, migration 0036): a company signs up
@@ -2432,7 +2434,7 @@ try {
       const rfcBase = `TSA150302${(runId % 1296).toString(36).toUpperCase().padStart(2, "0")}`;
       const companyRfc = `${rfcBase}${rfcCheckDigit(rfcBase)}`;
       await companyPage.goto(`${BASE}/auth/register`);
-      await companyPage.getByTestId("register-holder-type").getByText("Business Treasury").click();
+      await companyPage.getByTestId("register-holder-type").getByText("Empresa").click();
       await companyPage.locator("#rfc").waitFor();
       check(
         (await companyPage.locator("label[for=nombre]").innerText()).includes("Razón social") &&
@@ -2572,7 +2574,7 @@ try {
       );
 
       // Treasury: the representative's role, and an invitation sent and withdrawn, each behind the check.
-      await openTab(companyPage, "Treasury");
+      await openTab(companyPage, "Tesorería");
       const companyToken = await pageToken(companyPage);
       const asCompany = async (path) =>
         (await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${companyToken}` } })).json();
@@ -2851,7 +2853,7 @@ try {
     const headerBadge = page.getByTestId("kyc-header-badge");
     await headerBadge.waitFor();
     check(
-      (await headerBadge.getAttribute("data-status")) === "PENDIENTE" && (await headerBadge.innerText()).includes("Pending"),
+      (await headerBadge.getAttribute("data-status")) === "PENDIENTE" && (await headerBadge.innerText()).includes("Pendiente"),
       "header badge reads Pending",
     );
     // The vault stream is live for a brand-new account: its snapshot carries version 0.
@@ -2866,7 +2868,7 @@ try {
     check((await page.getByTestId("spei-copy").count()) === 0, "the vault offers no CLABE to copy until verified");
     await shot(page, "dashboard-kyc-pending");
 
-    await openTab(page, "Account");
+    await openTab(page, "Cuenta");
     await page.getByTestId("vault-available").filter({ hasText: "0.00" }).waitFor();
     check(await page.getByText("100% Fully Backed in Custody").isVisible(), "vault shows the 100% backed badge");
     check(
@@ -2876,7 +2878,7 @@ try {
     // Playwright treats aria-disabled as disabled, so force the click to prove it does nothing.
     await page.getByTestId("deposit-locked").click({ force: true });
     check((await page.locator("#demo-amount").count()) === 0, "clicking the locked deposit control opens no deposit form");
-    await openTab(page, "Invest");
+    await openTab(page, "Invertir");
     check(await page.locator("#bridge-amount").isDisabled(), "investment amount is disabled until verified");
     check(
       await page.getByRole("button", { name: /Lock funds/ }).isDisabled(),
@@ -3245,7 +3247,7 @@ try {
       "Copy CLABE is solid Synthetic Capital Yellow",
     );
     await copy.click();
-    await copy.filter({ hasText: "Copied!" }).waitFor();
+    await copy.filter({ hasText: "¡Copiada!" }).waitFor();
     check(true, "Copy CLABE confirms the copy");
     check((await page.getByTestId("asset-list-empty").count()) === 1, "the asset list shows its empty state");
     check(
@@ -3253,7 +3255,7 @@ try {
       "with nothing held, the asset list points to Discover",
     );
 
-    await openTab(page, "Account");
+    await openTab(page, "Cuenta");
     check((await page.getByTestId("deposit-locked").count()) === 0, "deposit control is unlocked");
     check(
       (await page.getByTestId("withdraw-locked").count()) === 0 &&
@@ -3266,14 +3268,14 @@ try {
     );
 
     // Demo SPEI deposit.
-    await page.getByRole("button", { name: /Add funds/ }).click();
+    await page.getByRole("button", { name: /Agregar fondos/ }).click();
     await page.fill("#demo-amount", "25,000");
     await page.getByRole("button", { name: "Deposit", exact: true }).click();
     await page.getByTestId("vault-available").filter({ hasText: "25,000.00" }).waitFor();
     check(true, "simulated deposit credits the vault");
 
     // IFPE -> SOFOM bridge.
-    await openTab(page, "Invest");
+    await openTab(page, "Invertir");
     check(await page.locator("#bridge-amount").isEnabled(), "investment form is enabled once verified");
     check(
       await page.evaluate(() => window.__sameDocument === true),
@@ -3306,7 +3308,7 @@ try {
       `the receipt shows the gross interest, the ISR withheld at maturity (${formatMoneyExact(bridgeIsr?.isr ?? "0")}, projected) and the net, as the position projects them`,
     );
     await page.getByTestId("sofom-locked").filter({ hasText: "10,000.00" }).waitFor();
-    await openTab(page, "Account");
+    await openTab(page, "Cuenta");
     await page.getByTestId("vault-available").filter({ hasText: "15,000.00" }).waitFor();
     check(true, "bridge moves 10,000 from the vault into a mutuum contract");
 
@@ -3324,7 +3326,7 @@ try {
     // Proof of Reserve: the Solvency Explorer, on a fresh snapshot that holds
     // the deposit and the transfer to fixed term (15,000 cash, no positions).
     const snapshot = await freshCut(`e2e-${runId}-por1@example.mx`, password);
-    await openTab(page, "Reserve");
+    await openTab(page, "Reserva");
     await page.getByTestId("solvency-header").and(page.locator("[data-status=loaded]")).waitFor();
     check(
       (await page.getByTestId("reserve-root").innerText()).trim() === snapshot.merkle_root,
@@ -3415,19 +3417,19 @@ try {
     await shot(page, "reserve-verified");
 
     // Immutable ledger feed.
-    await openTab(page, "Account");
+    await openTab(page, "Cuenta");
     const rows = page.locator("tbody tr");
     await rows.nth(1).waitFor();
     check((await rows.count()) === 2, "ledger feed lists the deposit and the transfer to fixed term");
-    check(await page.getByText("To fixed term").isVisible(), "ledger labels the bridge movement");
+    check(await page.getByText("A plazo fijo").isVisible(), "ledger labels the bridge movement");
     await rows.first().click();
-    await page.getByText("Previous hash (chain link)").waitFor();
+    await page.getByText("Hash anterior (eslabón de la cadena)").waitFor();
     check(true, "ledger row expands to show the hash chain");
     await shot(page, "dashboard-account");
 
     // The Vault home after it all: 15,000 cash and 10,000 invested, and the cash line drawn in yellow.
     await openTab(page, "Vault");
-    await page.getByRole("button", { name: "Refresh balances" }).click();
+    await page.getByRole("button", { name: "Actualizar saldos" }).click();
     await page.getByTestId("vault-total").filter({ hasText: "25,000" }).waitFor();
     const line = page.getByTestId("portfolio-line");
     await line.waitFor();
@@ -3443,7 +3445,7 @@ try {
 
     // A dishonest server: a private root (differs from the public copy of the
     // cut) or a leaf for another account must both fail in the browser.
-    await openTab(page, "Reserve");
+    await openTab(page, "Reserva");
     await page.getByTestId("verify-inclusion").click();
     await page.getByTestId("proof-verdict").waitFor({ timeout: 15_000 });
     const tamper = async (pattern, edit) => {
@@ -3471,7 +3473,7 @@ try {
 
     // Overdraft attempt through the bridge is blocked client-side. Back on the
     // Invest tab the form starts fresh (the receipt stayed with the old page).
-    await openTab(page, "Invest");
+    await openTab(page, "Invertir");
     await page.fill("#bridge-amount", "15000.01");
     check(await page.getByText("More than your available vault balance.").isVisible(), "bridge blocks amounts above the balance");
 
@@ -3586,7 +3588,7 @@ try {
     // ---------------------------------------------------------------------
     // Discover: the catalog, its search, and a first buy from it.
     // ---------------------------------------------------------------------
-    await openTab(page, "Discover");
+    await openTab(page, "Explorar");
     const marketRows = page.getByTestId("market-row");
     await marketRows.first().waitFor();
     /** Waits until the list shows exactly these tickers, in this order. */
@@ -3602,7 +3604,7 @@ try {
     await listing(TRENDING);
     check(true, "Discover lists the whole catalog, most traded first (STSLA, AUG1, CETES28, AGT1, SCT28)");
     check(
-      (await page.getByRole("heading", { level: 1 }).innerText()) === "Discover" &&
+      (await page.getByRole("heading", { level: 1 }).innerText()) === "Explorar" &&
         (await page.getByTestId("market-list").getByRole("heading", { name: "Trending" }).count()) === 1 &&
         (await page.getByTestId("discover-simulated").isVisible()),
       "the Discover tab is titled, its list is Trending, and it says the prices are simulated",
@@ -3719,10 +3721,10 @@ try {
     const assetBack = page.getByTestId("asset-back");
     await page.getByTestId("asset-detail").waitFor();
     check(
-      (await mainNav(page).getByRole("link", { name: "Discover", exact: true }).getAttribute("aria-current")) === "page" &&
-        (await page.getByRole("heading", { level: 1 }).innerText()) === "Discover" &&
+      (await mainNav(page).getByRole("link", { name: "Explorar", exact: true }).getAttribute("aria-current")) === "page" &&
+        (await page.getByRole("heading", { level: 1 }).innerText()) === "Explorar" &&
         (await assetBack.getAttribute("href")) === "/dashboard/discover" &&
-        /back to discover/i.test(await assetBack.innerText()),
+        /volver a explorar/i.test(await assetBack.innerText()),
       "an asset opened from Discover stays under Discover, and its Back link returns there",
     );
     // AUG1's page was left in candles: this device remembers it.
@@ -3880,7 +3882,7 @@ try {
     check(
       (await openOrders.boundingBox()).y < (await assetList.boundingBox()).y &&
         (await openOrders.getByTestId("open-orders-held").innerText()).includes("$1,000.00") &&
-        (await page.getByTestId("vault-held-cash").innerText()).includes("1,000.00 MXN held for open orders"),
+        (await page.getByTestId("vault-held-cash").innerText()).includes("1,000.00 MXN apartados para órdenes abiertas"),
       "open orders come before the assets, and the balance says what they hold",
     );
 
@@ -3945,7 +3947,7 @@ try {
     await page.waitForURL("**/dashboard/asset/STSLA");
     await page.getByTestId("asset-detail").getByText("0.2264 STSLA", { exact: true }).waitFor();
     check(
-      (await assetBack.getAttribute("href")) === "/dashboard" && /back to vault/i.test(await assetBack.innerText()),
+      (await assetBack.getAttribute("href")) === "/dashboard" && /volver a vault/i.test(await assetBack.innerText()),
       "opened from the Vault's holdings, the asset's Back link returns to the Vault",
     );
     await page.getByRole("button", { name: "Sell", exact: true }).click();
@@ -3974,7 +3976,7 @@ try {
     await assetBack.click();
     await page.waitForURL("**/dashboard");
     await page.getByTestId("asset-list-empty").waitFor();
-    await openTab(page, "Account");
+    await openTab(page, "Cuenta");
     await page.getByTestId("vault-available").filter({ hasText: "15,000.00" }).waitFor();
     check(true, "buying and selling all of it at the same price returns exactly the cash paid (15,000.00)");
 
@@ -4010,18 +4012,18 @@ try {
       `the inbox holds a trade confirmation for each of the ${settlements.length} executed orders (one per settlement in the cash ledger) and a statement per active month, this one in progress`,
     );
 
-    await openTab(page, "Documents");
+    await openTab(page, "Documentos");
     check(
       JSON.stringify(await mainNav(page).locator("ul").nth(1).getByRole("link").allInnerTexts()) ===
         JSON.stringify([
-          "Transfers",
-          "Documents",
-          "Agreements",
-          "Taxes",
-          "Beneficiaries",
-          "Investor profile",
-          "Security",
-          "Notifications",
+          "Transferencias",
+          "Documentos",
+          "Contratos",
+          "Impuestos",
+          "Beneficiarios",
+          "Perfil de inversión",
+          "Seguridad",
+          "Notificaciones",
         ]),
       "the sidebar's Account group lists Transfers, Documents, Agreements, Taxes, Beneficiaries, Investor profile, Security and Notifications",
     );
@@ -4148,7 +4150,7 @@ try {
         (await viewer.getByTestId("document-pdf-saved").getAttribute("data-digest")) === confirmationDigest &&
         confirmationText.includes(`SHA-256 ${confirmationDigest}`) &&
         confirmationText.includes(served.folio) &&
-        confirmationText.includes("Sealed: a published reserve cut covers this document") &&
+        confirmationText.includes("Sellado: un corte de reserva publicado cubre este documento") &&
         confirmationText.includes(seal.root),
       `Download PDF saves ${pdfFile.suggestedFilename()}: the server's PDF, byte for byte on every request, printed with the SHA-256 of the JSON document (${confirmationDigest.slice(0, 12)}…) and the seal's Merkle root`,
     );
@@ -4251,20 +4253,20 @@ try {
 
     // On a phone: the account pages as a strip of links, the viewer full screen.
     await page.setViewportSize({ width: 390, height: 844 });
-    const accountPages = page.getByRole("navigation", { name: "Account pages" });
-    const documentsLink = accountPages.getByRole("link", { name: "Documents" });
+    const accountPages = page.getByRole("navigation", { name: "Páginas de la cuenta" });
+    const documentsLink = accountPages.getByRole("link", { name: "Documentos" });
     await documentsLink.waitFor();
     check(
       JSON.stringify(await accountPages.getByRole("link").allInnerTexts()) ===
         JSON.stringify([
-          "Transfers",
-          "Documents",
-          "Agreements",
-          "Taxes",
-          "Beneficiaries",
-          "Investor profile",
-          "Security",
-          "Notifications",
+          "Transferencias",
+          "Documentos",
+          "Contratos",
+          "Impuestos",
+          "Beneficiarios",
+          "Perfil de inversión",
+          "Seguridad",
+          "Notificaciones",
         ]) &&
         (await documentsLink.getAttribute("aria-current")) === "page" &&
         (await settledStyle(documentsLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
@@ -4299,7 +4301,7 @@ try {
     // 100%, saved as immutable, hash-chained versions
     // ---------------------------------------------------------------------
     const spouseCurp = `LORJ900101HDFPJS0${curpCheckDigit("LORJ900101HDFPJS0")}`;
-    await openTab(page, "Beneficiaries");
+    await openTab(page, "Beneficiarios");
     const allocationText = page.getByTestId("allocation-label");
     const allocationMeter = page.getByTestId("allocation-bar");
     const saveDesignation = page.getByTestId("save-beneficiaries");
@@ -4476,7 +4478,7 @@ try {
     check(savedElsewhere.status === 201, "meanwhile another device saves version 3");
     expectFailure("/api/v1/kyc/beneficiarios");
     await saveDesignation.click();
-    await page.getByText("Your beneficiaries were changed from another session.", { exact: false }).waitFor();
+    await page.getByText("Tus beneficiarios cambiaron desde otra sesión.", { exact: false }).waitFor();
     check(
       (await page.getByTestId("designation-version").innerText()) === "Version 3" &&
         JSON.stringify(await shares()) === JSON.stringify(["50", "50"]) &&
@@ -4529,8 +4531,8 @@ try {
 
     await page.setViewportSize({ width: 390, height: 844 });
     const beneficiariesLink = page
-      .getByRole("navigation", { name: "Account pages" })
-      .getByRole("link", { name: "Beneficiaries" });
+      .getByRole("navigation", { name: "Páginas de la cuenta" })
+      .getByRole("link", { name: "Beneficiarios" });
     await beneficiariesLink.waitFor();
     check(
       (await beneficiariesLink.getAttribute("aria-current")) === "page" &&
@@ -4625,7 +4627,7 @@ try {
         SELECT 'APORTACION_CAPITAL', id, 1000, 'Capital inicial (e2e)', 'e2e-capital-${runId}' FROM sofom.caja;
       COMMIT;`);
 
-    await openTab(page, "Invest");
+    await openTab(page, "Invertir");
     const isrRow = page.locator("li", { hasText: `#${String(isrContract.folio).padStart(6, "0")}` });
     await isrRow.getByRole("button", { name: "Collect to vault" }).click();
     await isrRow.getByText("Settled", { exact: true }).waitFor();
@@ -4687,7 +4689,7 @@ try {
         isZero(taxes.summary.isr.estimated.interest_withholding),
       `the ${fiscalYear} summary matches the cash ledger: ${sales.length} sale(s), ${purchases.length} purchase(s), zero commissions, the 182-day contract still open and the 28-day one paid, with ${formatMoneyExact(isrWithheld)} of ISR withheld (nothing left to estimate on interest)`,
     );
-    await openTab(page, "Taxes");
+    await openTab(page, "Impuestos");
     const taxSummary = page.getByTestId("tax-summary");
     await taxSummary.waitFor();
     check(
@@ -4869,7 +4871,7 @@ try {
         toUnits(constanciaJson.isr_withheld) === toUnits(isrWithheld) &&
         constanciaText.includes(formatMoneyExact(isrWithheld).slice(1)) &&
         constanciaText.includes("LISR art. 54") &&
-        constanciaText.includes("PROOF OF RESERVE SEAL"),
+        constanciaText.includes("SELLO DE PRUEBA DE RESERVA"),
       `Download PDF saves ${constanciaFile.suggestedFilename()}: the server's Constancia ${constanciaJson.folio}, the ISR withheld at payment (${formatMoneyExact(isrWithheld)}) and its contract, its SHA-256 and the reserve seal printed on it`,
     );
     await shot(page, "constancia-pdf-saved", { fullPage: false });
@@ -4878,7 +4880,7 @@ try {
 
     // On a phone: the account pages as a strip two wide (the fifth across the row), Taxes gold; the page fits.
     await page.setViewportSize({ width: 390, height: 844 });
-    const taxesLink = page.getByRole("navigation", { name: "Account pages" }).getByRole("link", { name: "Taxes" });
+    const taxesLink = page.getByRole("navigation", { name: "Páginas de la cuenta" }).getByRole("link", { name: "Impuestos" });
     await taxesLink.waitFor();
     check(
       (await taxesLink.getAttribute("aria-current")) === "page" &&
@@ -5095,7 +5097,7 @@ try {
     // notice on any page), the Vault's Watchlist and the Orders page
     // ---------------------------------------------------------------------
     const TIP_OFF =
-      /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk)\b/i;
+      /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/i;
     /** Polls `probe` until it returns something truthy (or `timeout` ms pass); returns its last value. */
     const eventually = async (probe, timeout = 5_000) => {
       const end = Date.now() + timeout;
@@ -5111,7 +5113,7 @@ try {
     check((await watchedTickers()) === "", "the watchlist starts empty");
 
     // Discover: the star on a row follows the asset without opening it.
-    await openTab(page, "Discover");
+    await openTab(page, "Explorar");
     const silverRow = page.getByTestId("market-row").and(page.locator("[data-ticker=AGT1]"));
     const silverStar = silverRow.getByTestId("watch-toggle");
     await silverStar.and(page.locator(":enabled")).waitFor();
@@ -5491,7 +5493,7 @@ try {
     check(
       (await ordersTabs.getByRole("radio", { name: "History" }).isChecked()) &&
         (await vaultTab.getAttribute("aria-current")) === "page" &&
-        (await page.getByTestId("orders-back").innerText()).toLowerCase() === "back to vault",
+        (await page.getByTestId("orders-back").innerText()).toLowerCase() === "volver a vault",
       "Order history opens the Orders page on History; the Vault stays the current tab, and Back returns to it",
     );
     const more = page.getByTestId("order-history-more");
@@ -5710,12 +5712,12 @@ try {
     await page.setViewportSize({ width: 1440, height: 1000 });
 
     // From the Account page too: its ledger card's last line, and Back returns there.
-    await openTab(page, "Account");
+    await openTab(page, "Cuenta");
     await page.getByTestId("ledger-activity").click();
     await page.waitForURL("**/dashboard/activity");
     const activityBack = page.getByTestId("activity-back");
     check(
-      (await activityBack.innerText()).toLowerCase().includes("back to account"),
+      (await activityBack.innerText()).toLowerCase().includes("volver a cuenta"),
       "opened from the Account page, the ledger belongs to it: Back to account",
     );
     await activityBack.click();
@@ -5727,7 +5729,7 @@ try {
     // My portfolio & watchlist kept in the address; a ticker to its asset,
     // whose page lists its own next dates
     // ---------------------------------------------------------------------
-    await openTab(page, "Discover");
+    await openTab(page, "Explorar");
     await page.getByTestId("discover-calendar").click();
     await page.waitForURL("**/dashboard/calendar");
     const calendarEvents = page.getByTestId("calendar-event");
@@ -5796,8 +5798,8 @@ try {
     );
     const calendarText = await page.getByTestId("calendar-page").innerText();
     check(
-      (await page.getByTestId("calendar-back").innerText()).toLowerCase().includes("back to discover") &&
-        (await mainNav(page).getByRole("link", { name: "Discover", exact: true }).getAttribute("aria-current")) ===
+      (await page.getByTestId("calendar-back").innerText()).toLowerCase().includes("volver a explorar") &&
+        (await mainNav(page).getByRole("link", { name: "Explorar", exact: true }).getAttribute("aria-current")) ===
           "page",
       "opened from Discover, the calendar belongs to it: Discover stays current and Back returns there",
     );
@@ -5870,7 +5872,7 @@ try {
     // Investor profile (roadmap item 19): five questions, the profile the
     // database computes, the guidance and the version seal
     // ---------------------------------------------------------------------
-    await mainNav(page).getByRole("link", { name: "Investor profile", exact: true }).click();
+    await mainNav(page).getByRole("link", { name: "Perfil de inversión", exact: true }).click();
     await page.waitForURL("**/dashboard/investor-profile");
     const profileStatus = page.getByTestId("profile-status");
     const profileSave = page.getByTestId("profile-save");
@@ -6013,14 +6015,14 @@ try {
 
     // On a phone: the questions fit, Investor profile gold in the account pages' strip.
     await page.setViewportSize({ width: 390, height: 844 });
-    const profileLink = page.getByRole("navigation", { name: "Account pages" }).getByRole("link", {
-      name: "Investor profile",
+    const profileLink = page.getByRole("navigation", { name: "Páginas de la cuenta" }).getByRole("link", {
+      name: "Perfil de inversión",
     });
     await profileLink.waitFor();
     check(
       (await profileLink.getAttribute("aria-current")) === "page" &&
         (await settledStyle(profileLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
-        (await page.getByRole("navigation", { name: "Account pages" }).count()) === 1 &&
+        (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 1 &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
       "on a phone the profile fits the width, gold in the one account pages' strip",
     );
@@ -6033,8 +6035,8 @@ try {
     // A phone and a work laptop sign in through the API: sessions of their own.
     const phoneToken = await apiLogin(email, password, IPHONE_UA);
     const laptopToken = await apiLogin(email, password, WINDOWS_UA);
-    await openTab(page, "Security");
-    const securityLink = mainNav(page).getByRole("link", { name: "Security", exact: true });
+    await openTab(page, "Seguridad");
+    const securityLink = mainNav(page).getByRole("link", { name: "Seguridad", exact: true });
     check(
       (await settledStyle(securityLink, "color")) === "rgb(234, 179, 8)",
       "Security sits in the sidebar's Account group, Sovereign Gold while current",
@@ -6125,7 +6127,7 @@ try {
       "the checklist shows the new password meets the rules: length, different, confirmed",
     );
     await page.getByTestId("password-submit").click();
-    await page.getByTestId("password-error").filter({ hasText: "Your current password is not correct." }).waitFor();
+    await page.getByTestId("password-error").filter({ hasText: "Tu contraseña actual no es correcta." }).waitFor();
     check(
       (await page.inputValue("#current-password")) === "" && (await page.inputValue("#new-password")) === newPassword,
       "a wrong current password is refused, and only that field clears",
@@ -6172,14 +6174,14 @@ try {
     // authenticator standing in for Touch ID. A fresh sign-in first, so the
     // security check is due when the passkey is added.
     // ---------------------------------------------------------------------
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click();
     await page.waitForURL("**/auth/login");
     const passkeySignIn = page.getByTestId("passkey-sign-in-button");
     await passkeySignIn.waitFor();
     check(
-      (await passkeySignIn.innerText()).includes("Sign in with a passkey") &&
+      (await passkeySignIn.innerText()).includes("Entrar con una llave de acceso") &&
         (await page.locator("button[type=submit]").count()) === 1,
-      'the sign-in page offers "Sign in with a passkey" below the password form (one submit button)',
+      'the sign-in page offers "Entrar con una llave de acceso" below the password form (one submit button)',
     );
     await page.fill("#email", email);
     await page.fill("#password", password);
@@ -6197,7 +6199,7 @@ try {
         automaticPresenceSimulation: true,
       },
     });
-    await openTab(page, "Security");
+    await openTab(page, "Seguridad");
     await page.getByTestId("passkeys-empty").waitFor();
     await page.getByTestId("recovery-generate").waitFor();
     check(
@@ -6227,7 +6229,7 @@ try {
     await emailCode.getByTestId("email-code-input").fill("0000-0000");
     expectFailure("/api/v1/auth/passkeys/register/start");
     await emailCode.getByRole("button", { name: "Continue" }).click();
-    await emailCode.getByText("That code is not valid or has expired.").waitFor();
+    await emailCode.getByText("Ese código no es válido o ya expiró.").waitFor();
     check(
       emailedTo.includes("e•••@example.mx") &&
         !emailedTo.includes(email) &&
@@ -6288,7 +6290,7 @@ try {
 
     // Sign in with the passkey: no email, no password. As Safari would judge it: the prompt opens
     // inside the tap itself, never after waiting for the server.
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click();
     await page.waitForURL("**/auth/login");
     await page.evaluate(() => {
       const get = navigator.credentials.get.bind(navigator.credentials);
@@ -6332,7 +6334,7 @@ try {
     );
 
     // New recovery codes need a fresh check, and the check asks for the passkey.
-    await openTab(page, "Security");
+    await openTab(page, "Seguridad");
     await page.getByTestId("recovery-generate").click();
     expectFailure("/api/v1/auth/recovery-codes/generate");
     await page.getByTestId("recovery-confirm").click();
@@ -6438,7 +6440,7 @@ try {
       (await lockButton.getAttribute("aria-current")) === "page" &&
         (await settledStyle(lockButton, "backgroundColor")) === "rgb(234, 179, 8)" &&
         (await mainNav(phonePage).getByRole("link").count()) === 5 &&
-        (await mainNav(phonePage).getByRole("link", { name: "Security" }).count()) === 0,
+        (await mainNav(phonePage).getByRole("link", { name: "Seguridad" }).count()) === 0,
       "on a phone, Security opens from the header's lock (gold while current); the tab bar keeps its five tabs",
     );
     check(
@@ -6469,7 +6471,7 @@ try {
     const authenticatorKey = base32Decode(await phonePage.getByTestId("mfa-secret").innerText());
     const enrolledStep = Math.floor(Date.now() / 30_000);
     await phonePage.fill("#totp-code", totpCode(authenticatorKey, enrolledStep));
-    await phonePage.getByRole("button", { name: "Turn on two-step verification" }).click();
+    await phonePage.getByRole("button", { name: "Activar la verificación en dos pasos" }).click();
     await phonePage.waitForURL("**/dashboard/security");
     await phonePage.getByText("Every sign-in now asks for a code from your authenticator app.").waitFor();
     await phonePage.locator("#password-code").waitFor();
@@ -6519,7 +6521,7 @@ try {
     idleSignedOut = true;
     await phonePage.clock.fastForward("02:00");
     await phonePage.waitForURL("**/auth/login?expired=idle");
-    await phonePage.getByText("Signed out after inactivity").waitFor();
+    await phonePage.getByText("Sesión cerrada por inactividad").waitFor();
     let guardedStatus = 0;
     for (let i = 0; i < 20 && guardedStatus !== 401; i++) {
       guardedStatus = await apiStatus("/api/v1/yo", guardedToken);
@@ -6533,7 +6535,7 @@ try {
     await phoneContext.close();
 
     // Sign out.
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click();
     await page.waitForURL("**/auth/login");
     check(true, "sign out returns to login");
     await context.close();

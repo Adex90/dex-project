@@ -14,11 +14,12 @@ import { formatRecoveryInput, isRecoveryCode } from "@/lib/recovery-codes";
 import { closePasskeyPrompt } from "@/lib/passkey-prompt";
 import { isPasskeyCancelled, isPasskeySupported, passkeyErrorMessage } from "@/lib/webauthn";
 import { isPendingUsable, passkeySignIn, useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
 
 /*
  * Sign in: email and password, or a passkey (roadmap item 19).
  *
- * - "Sign in with a passkey" asks the device for a passkey it holds for this
+ * - t("auth.login.passkey") asks the device for a passkey it holds for this
  *   site (Face ID, Touch ID, Windows Hello, a security key): no email, no
  *   password, no code. The fingerprint or face never leaves the device.
  * - With two-step verification on, the password leads to a second step: the
@@ -147,16 +148,16 @@ function LoginForm() {
     return (
       <form onSubmit={onVerify} className="space-y-5" noValidate data-testid="two-step-form">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">Two-step verification</h1>
+          <h1 className="text-xl font-semibold tracking-tight">{t("auth.login.two_step")}</h1>
           <p className="text-sm text-muted">
             {useRecovery ? (
               <>
-                Enter one of your recovery codes for <span className="font-medium text-ink">{pending.email}</span>. Each
-                code works once.
+                {t("auth.login.enter_recovery")} <span className="font-medium text-ink">{pending.email}</span>.{" "}
+                {t("auth.login.works_once")}
               </>
             ) : (
               <>
-                Enter the 6-digit code from your authenticator app for{" "}
+                {t("auth.login.enter_totp")}{" "}
                 <span className="font-medium text-ink">{pending.email}</span>.
               </>
             )}
@@ -167,9 +168,9 @@ function LoginForm() {
 
         {useRecovery ? (
           <Field
-            label="Recovery code"
+            label={t("auth.login.recovery_label")}
             htmlFor="recovery-code"
-            hint="16 letters and numbers, as saved: XXXX-XXXX-XXXX-XXXX."
+            hint={t("auth.login.recovery_hint")}
           >
             <Input
               ref={codeInput}
@@ -188,7 +189,7 @@ function LoginForm() {
             />
           </Field>
         ) : (
-          <Field label="Authentication code" htmlFor="totp-code" hint="The code changes every 30 seconds.">
+          <Field label={t("auth.login.auth_code")} htmlFor="totp-code" hint={t("auth.login.code_hint")}>
             <Input
               ref={codeInput}
               id="totp-code"
@@ -208,7 +209,7 @@ function LoginForm() {
 
         <Button type="submit" className="w-full" size="lg" loading={submitting} disabled={!ready}>
           <ShieldCheck className="size-4" aria-hidden />
-          Verify
+          {t("auth.login.verify")}
         </Button>
 
         <div className="flex flex-col items-center gap-2 text-sm text-muted">
@@ -222,10 +223,10 @@ function LoginForm() {
             className="font-medium text-accent hover:underline"
             data-testid="toggle-recovery"
           >
-            {useRecovery ? "Use your authenticator app instead" : "Can't use your app? Use a recovery code"}
+            {useRecovery ? t("auth.login.use_app") : t("auth.login.use_recovery")}
           </button>
           <button type="button" onClick={startOver} className="font-medium text-accent hover:underline">
-            Use a different account
+            {t("auth.login.other_account")}
           </button>
         </div>
       </form>
@@ -236,27 +237,26 @@ function LoginForm() {
     <div className="space-y-5">
       <form onSubmit={onSubmit} className="space-y-5" noValidate>
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">Sign in</h1>
-          <p className="text-sm text-muted">Access your vault and fixed-term contracts.</p>
+          <h1 className="text-xl font-semibold tracking-tight">{t("auth.login.sign_in")}</h1>
+          <p className="text-sm text-muted">{t("auth.login.access")}</p>
         </div>
 
         {params.get("expired") === "locked" ? (
-          <Alert tone="warning" title="Signed out after too many failed attempts">
-            For your security, your account is locked for 15 minutes after too many wrong codes or passwords. Sign in
-            again once it ends.
+          <Alert tone="warning" title={t("auth.login.locked_title")}>
+            {t("auth.login.locked_body")}
           </Alert>
         ) : params.get("expired") === "idle" ? (
-          <Alert tone="info" title="Signed out after inactivity">
-            For your security, you were signed out after the inactivity time set in Security. Please sign in again.
+          <Alert tone="info" title={t("auth.login.idle_title")}>
+            {t("auth.login.idle_body")}
           </Alert>
         ) : params.get("expired") ? (
-          <Alert tone="info" title="Your session expired">
-            For your security, sessions end automatically. Please sign in again.
+          <Alert tone="info" title={t("auth.login.expired_title")}>
+            {t("auth.login.expired_body")}
           </Alert>
         ) : null}
         {params.get("reset") ? (
-          <Alert tone="success" title="Password changed">
-            Sign in with your new password.
+          <Alert tone="success" title={t("auth.login.changed")}>
+            {t("auth.login.new_password")}
           </Alert>
         ) : null}
         {notice ? (
@@ -265,7 +265,7 @@ function LoginForm() {
           </Alert>
         ) : null}
 
-        <Field label="Email" htmlFor="email">
+        <Field label={t("auth.login.email")} htmlFor="email">
           <Input
             id="email"
             type="email"
@@ -276,7 +276,7 @@ function LoginForm() {
             placeholder="you@example.com"
           />
         </Field>
-        <Field label="Password" htmlFor="password">
+        <Field label={t("auth.login.password")} htmlFor="password">
           <Input
             id="password"
             type="password"
@@ -289,7 +289,7 @@ function LoginForm() {
 
         <div className="-mt-2 text-right text-sm">
           <Link href="/auth/forgot-password" className="font-medium text-accent hover:underline">
-            Forgot your password?
+            {t("auth.login.forgot")}
           </Link>
         </div>
 
@@ -301,7 +301,7 @@ function LoginForm() {
           disabled={!email || !password || passkeyBusy}
         >
           <LogIn className="size-4" aria-hidden />
-          Sign in
+          {t("auth.login.sign_in")}
         </Button>
       </form>
 
@@ -309,7 +309,7 @@ function LoginForm() {
         <div className="space-y-4" data-testid="passkey-sign-in">
           <div className="flex items-center gap-3 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
             <span className="h-px flex-1 bg-border" aria-hidden />
-            or
+            {t("auth.login.or")}
             <span className="h-px flex-1 bg-border" aria-hidden />
           </div>
           <Button
@@ -327,19 +327,19 @@ function LoginForm() {
             data-testid="passkey-sign-in-button"
           >
             {passkeyBusy ? null : <Fingerprint className="size-4 text-synthetic-yellow" aria-hidden />}
-            Sign in with a passkey
+            {t("auth.login.passkey")}
           </Button>
           <p className="flex items-start justify-center gap-1.5 text-center text-xs leading-relaxed text-muted">
             <KeyRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            Face ID, Touch ID, Windows Hello or a security key. Add one in Security once you&apos;re signed in.
+            {t("auth.login.passkey_hint")}
           </p>
         </div>
       ) : null}
 
       <p className="text-center text-sm text-muted">
-        New to Synthetic Capital?{" "}
+        {t("auth.login.new_here")}{" "}
         <Link href="/auth/register" className="font-medium text-accent hover:underline">
-          Open an account
+          {t("auth.login.open")}
         </Link>
       </p>
     </div>

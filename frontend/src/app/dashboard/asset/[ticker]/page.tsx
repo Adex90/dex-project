@@ -31,6 +31,7 @@ import { useOrdersStore } from "@/store/orders";
 import { useSavingsPlansStore } from "@/store/savings-plans";
 import { useVaultStore } from "@/store/vault";
 import type { MarketQuote, OrderRequest, PlacedOrder } from "@/types/market";
+import { t } from "@/lib/i18n";
 
 /*
  * One asset, full page: /dashboard/asset/[ticker], inside the dashboard shell
@@ -189,7 +190,7 @@ export default function AssetPage() {
           data-testid="asset-back"
         >
           <ArrowLeft className="size-4" aria-hidden />
-          Back to {back.label.toLowerCase()}
+          {t("shell.back_to", { section: back.label })}
         </Link>
         {quote.status === "ready" && quote.quote.price_source === "simulated" ? (
           <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase" data-testid="asset-simulated">

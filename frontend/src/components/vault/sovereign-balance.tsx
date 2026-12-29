@@ -6,6 +6,7 @@ import { formatMoney, isZero } from "@/lib/decimal";
 import { formatGrams, type GoldPriceState } from "@/lib/gold";
 import { moneyParts, shortHash, signedPercent, type Trend } from "@/lib/vault";
 import type { DecimalString, ReserveProof, ReserveProofStatus, VaultBalance } from "@/types/vault";
+import { t } from "@/lib/i18n";
 
 /*
  * Sovereign Balance: the hero of the Bóveda Soberana dashboard, in the
@@ -46,10 +47,10 @@ const CARD =
 
 /** The gold's value in pesos, as far as the price allows saying it. */
 function goldHint(balance: VaultBalance, price: GoldPriceState): string {
-  if (isZero(balance.gold_mg)) return "No gold yet";
+  if (isZero(balance.gold_mg)) return t("dashboard.balance.no_gold");
   if (price === "live") return `≈ ${formatMoney(balance.gold_mxn)} MXN`;
-  if (price === "last-known") return `≈ ${formatMoney(balance.gold_mxn)} MXN at the last price`;
-  return price === "loading" ? "Reading the price…" : "No price right now";
+  if (price === "last-known") return t("dashboard.balance.last_price", { amount: formatMoney(balance.gold_mxn) });
+  return price === "loading" ? t("dashboard.balance.reading") : t("dashboard.balance.no_price");
 }
 
 export function SovereignBalance({
@@ -65,17 +66,17 @@ export function SovereignBalance({
   const trend = TREND[pnl.trend];
 
   return (
-    <section aria-label="Sovereign Vault balance" className={cx(CARD, className)}>
+    <section aria-label={t("dashboard.balance.aria")} className={cx(CARD, className)}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
           {/* A gold bar, square-cut: the mark of the eyebrow. */}
           <span aria-hidden className="size-1.5 bg-synthetic-yellow" />
-          Sovereign Vault
+          {t("dashboard.balance.name")}
         </p>
         <ReserveBadge status={reserveProof.status} />
       </header>
 
-      <p className="mt-7 text-sm text-muted">Total balance</p>
+      <p className="mt-7 text-sm text-muted">{t("dashboard.balance.total")}</p>
       {/* Screen readers get one clean figure; the styled one below is visual only. */}
       <p className="sr-only">{formatMoney(balance.total_mxn)} MXN</p>
       <p aria-hidden className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1" data-testid="vault-total">
@@ -97,12 +98,12 @@ export function SovereignBalance({
       >
         <trend.Icon className="size-4" aria-hidden />
         <span>{pnl.text}</span>
-        <span className="font-normal text-muted">unrealized P&amp;L</span>
+        <span className="font-normal text-muted">{t("dashboard.balance.pnl")}</span>
       </p>
 
       {!isZero(balance.gold_mg) && (goldPrice === "last-known" || goldPrice === "none") ? (
         <p className="mt-2 text-xs text-muted" data-testid="vault-gold-price-note">
-          The total counts your gold at its last stored price. Gold isn&apos;t trading right now.
+          {t("dashboard.balance.stale_gold")}
         </p>
       ) : null}
 
@@ -113,19 +114,19 @@ export function SovereignBalance({
           MODULOS_PROTOTIPO ? "sm:grid-cols-4" : "sm:grid-cols-3",
         )}
       >
-        <BalanceStat label="Cash" value={balance.available_cash} />
-        <BalanceStat label="Invested" value={balance.invested_assets} />
+        <BalanceStat label={t("dashboard.balance.cash")} value={balance.available_cash} />
+        <BalanceStat label={t("dashboard.balance.invested")} value={balance.invested_assets} />
         {MODULOS_PROTOTIPO ? (
           <BalanceStat
             label="USD"
             value={balance.usd_cash}
             suffix="USD"
-            hint={isZero(balance.usd_cash) ? "No dollars yet" : `≈ ${formatMoney(balance.usd_cash_mxn)} MXN`}
+            hint={isZero(balance.usd_cash) ? t("dashboard.balance.no_usd") : `≈ ${formatMoney(balance.usd_cash_mxn)} MXN`}
             testId="vault-usd"
           />
         ) : null}
         <BalanceStat
-          label="Gold"
+          label={t("dashboard.balance.gold")}
           value={balance.gold_mg}
           display={formatGrams(balance.gold_mg)}
           hint={goldHint(balance, goldPrice)}
@@ -142,24 +143,24 @@ export function SovereignBalance({
           className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 border border-synthetic-yellow/60 px-4 text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:text-muted disabled:hover:bg-transparent sm:w-auto"
           data-testid="vault-fx-convert"
         >
-          <ArrowLeftRight className="size-3.5" aria-hidden /> Convert MXN / USD
+          <ArrowLeftRight className="size-3.5" aria-hidden /> {t("dashboard.balance.convert")}
         </button>
       ) : null}
       {/* Still the client's and in custody: counted in the total, not in Cash. The link jumps to the orders. */}
       {!isZero(balance.held_cash) ? (
         <p className="mt-3 text-xs text-muted tabular-nums" data-testid="vault-held-cash">
-          {formatMoney(balance.held_cash)} MXN held for{" "}
+          {t("dashboard.balance.held_for", { amount: formatMoney(balance.held_cash) })}{" "}
           <a
             href="#open-orders"
             className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
           >
-            open orders
+            {t("dashboard.balance.open_orders")}
           </a>
         </p>
       ) : null}
 
       <p className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-        <span className="font-medium tracking-[0.14em] uppercase">ZK reserve root</span>
+        <span className="font-medium tracking-[0.14em] uppercase">{t("dashboard.balance.zk")}</span>
         <code className="font-mono text-ink-2" title={reserveProof.zk_root_hash}>
           {shortHash(reserveProof.zk_root_hash)}
         </code>
@@ -177,25 +178,25 @@ const TREND: Record<Trend, { Icon: LucideIcon; className: string }> = {
 };
 
 /**
- * The badge follows `reserveProof.status`: "100% Reserve Verified" appears
+ * The badge follows `reserveProof.status`: t("dashboard.balance.reserve_ok") appears
  * only for a proof that verified, as a gold seal. A pending epoch is neutral
  * and pulses; a failed proof is red and never pulses.
  */
 const RESERVE_BADGE: Record<ReserveProofStatus, { label: string; pill: string; dot: string; pulse: boolean }> = {
   verified: {
-    label: "100% Reserve Verified",
+    label: t("dashboard.balance.reserve_ok"),
     pill: "border-synthetic-yellow/40 bg-synthetic-yellow/10 text-synthetic-yellow",
     dot: "bg-synthetic-yellow",
     pulse: true,
   },
   pending: {
-    label: "Verifying reserve",
+    label: t("dashboard.balance.reserve_checking"),
     pill: "border-border-strong/60 bg-surface-2 text-ink-2",
     dot: "bg-ink-2",
     pulse: true,
   },
   failed: {
-    label: "Reserve not verified",
+    label: t("dashboard.balance.reserve_bad"),
     pill: "border-loss/40 bg-loss/10 text-loss",
     dot: "bg-loss",
     pulse: false,
@@ -261,7 +262,7 @@ function BalanceStat({
 export function SovereignBalanceSkeleton({ className }: { className?: string }) {
   return (
     <div className={cx(CARD, className)} role="status">
-      <span className="sr-only">Loading your vault…</span>
+      <span className="sr-only">{t("dashboard.balance.loading")}</span>
       <div aria-hidden className="motion-safe:animate-pulse">
         <div className="flex items-center justify-between gap-3">
           <div className="h-3 w-28 rounded-sm bg-surface-2" />

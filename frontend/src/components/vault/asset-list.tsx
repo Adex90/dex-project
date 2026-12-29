@@ -19,6 +19,7 @@ import { addUnits, formatMoney } from "@/lib/decimal";
 import { assetPath } from "@/lib/market-data";
 import { formatShares } from "@/lib/vault";
 import type { Holding } from "@/types/vault";
+import { t } from "@/lib/i18n";
 
 /*
  * Asset List: the vault's holdings as a terminal-style table on a charcoal
@@ -59,18 +60,18 @@ export function AssetList({ holdings, footer, className }: AssetListProps) {
           </span>
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold tracking-tight">
-              Assets
+              {t("dashboard.assets.title")}
             </h2>
             <p className="text-xs text-muted">
               {holdings.length === 0
-                ? "No positions"
+                ? t("dashboard.assets.none")
                 : `${holdings.length} ${holdings.length === 1 ? "position" : "positions"}`}
             </p>
           </div>
         </div>
         {total !== null ? (
           <div className="text-right">
-            <p className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">Market value</p>
+            <p className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">{t("dashboard.assets.market")}</p>
             <p className="text-lg font-medium tracking-tight text-ink tabular-nums" data-testid="asset-total">
               {formatMoney(total)}
             </p>
@@ -82,20 +83,20 @@ export function AssetList({ holdings, footer, className }: AssetListProps) {
         <EmptyAssets />
       ) : (
         <table className="w-full border-collapse text-sm">
-          <caption className="sr-only">Assets in your vault, with their price and daily change</caption>
+          <caption className="sr-only">{t("dashboard.assets.caption")}</caption>
           <thead>
             <tr className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">
               <th scope="col" className="px-5 py-2.5 text-left font-medium sm:px-6">
-                Asset
+                {t("dashboard.assets.asset")}
               </th>
               <th scope="col" className="hidden px-3 py-2.5 text-right font-medium md:table-cell">
-                Shares
+                {t("dashboard.assets.shares")}
               </th>
               <th scope="col" className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">
-                Price
+                {t("dashboard.assets.price")}
               </th>
               <th scope="col" className="px-5 py-2.5 text-right font-medium sm:px-6">
-                Value
+                {t("dashboard.assets.value")}
               </th>
             </tr>
           </thead>
@@ -157,9 +158,9 @@ function EmptyAssets() {
       >
         <Coins className="size-5" />
       </span>
-      <p className="mt-4 text-sm font-medium text-ink">No assets yet</p>
+      <p className="mt-4 text-sm font-medium text-ink">{t("dashboard.assets.empty")}</p>
       <p className="mt-1 max-w-sm text-sm text-muted">
-        Assets you hold will be listed here with their price and daily change.
+        {t("dashboard.assets.empty_hint")}
       </p>
       <Link
         href="/dashboard/discover"
@@ -171,7 +172,7 @@ function EmptyAssets() {
         data-testid="asset-list-discover"
       >
         <Search className="size-4" aria-hidden />
-        Discover assets
+        {t("dashboard.assets.discover")}
       </Link>
     </div>
   );
@@ -179,5 +180,5 @@ function EmptyAssets() {
 
 /** Placeholder with the same footprint, for while the vault loads. */
 export function AssetListSkeleton({ className, rows = 3 }: { className?: string; rows?: number }) {
-  return <AssetTableSkeleton label="Loading your assets…" className={className} rows={rows} />;
+  return <AssetTableSkeleton label={t("dashboard.assets.loading")} className={className} rows={rows} />;
 }

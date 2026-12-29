@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/hooks/use-session";
 import { request } from "@/lib/api/client";
 import type { Cliente, EstatusKyc, Rol, Sesion } from "@/lib/api/types";
+import { t } from "@/lib/i18n";
 
 export const DASHBOARD_PATH = "/dashboard";
 export const ONBOARDING_PATH = "/dashboard/verify";
@@ -14,7 +15,7 @@ export const ADMIN_OPS_PATH = "/admin/operaciones";
 export const MFA_SETUP_PATH = "/auth/mfa-setup";
 
 /** For a signed-in role this app has no console for (none today; a role added to the API later). */
-export const NO_CONSOLE_MESSAGE = "This app has no console for this account. Sign in with a client or staff account.";
+export const NO_CONSOLE_MESSAGE = t("auth.no_console");
 
 /**
  * Where staff belong: operators go to the operations console, compliance
@@ -28,8 +29,8 @@ export function homeForStaff(role: Rol): string | null {
 
 /** The name of a staff role's console, for links ("Open the operations console"). */
 export function consoleNameForStaff(role: Rol): string | null {
-  if (role === "OPERADOR") return "operations console";
-  return role === "CUMPLIMIENTO" || role === "AUDITOR" ? "compliance console" : null;
+  if (role === "OPERADOR") return t("shell.console_ops");
+  return role === "CUMPLIMIENTO" || role === "AUDITOR" ? t("shell.console_aml") : null;
 }
 
 /**

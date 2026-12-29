@@ -18,6 +18,7 @@
  * Pure functions with relative `.ts` imports, so `node --test` runs them.
  */
 
+import { integerFormat } from "./i18n/format.ts";
 import { SCALE, toUnits } from "./decimal.ts";
 import type { DecimalString } from "../types/vault.ts";
 
@@ -100,7 +101,7 @@ export function counterDecimals(balance: DecimalString, ratePct: DecimalString =
   return Math.min(8, Math.max(4, Math.ceil(-Math.log10(perTenth))));
 }
 
-const grouping = new Intl.NumberFormat("en-US");
+const grouping = integerFormat;
 
 /** Units of 10^-8 as a peso amount with `decimals` places, rounded down: "12.345678", "1,234.5678". */
 export function formatTruncated(units: bigint, decimals: number): string {

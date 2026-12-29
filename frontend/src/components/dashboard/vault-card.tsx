@@ -11,6 +11,7 @@ import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import type { CuentaIfpe, EstadoReservaVista } from "@/lib/api/types";
 import { HOLD_COPY } from "@/lib/aml";
 import { addUnits, formatMoney, isZero, parseAmountInput } from "@/lib/decimal";
+import { t } from "@/lib/i18n";
 
 function formatClabe(clabe: string): string {
   return `${clabe.slice(0, 3)} ${clabe.slice(3, 6)} ${clabe.slice(6, 17)} ${clabe.slice(17)}`;
@@ -37,19 +38,19 @@ export function VaultCard({
     <Card className="flex flex-col" aria-labelledby="vault-title">
       <CardHeader
         icon={<Landmark className="size-4.5" aria-hidden />}
-        eyebrow="IFPE · Sight vault"
-        title={<span id="vault-title">Vault balance</span>}
+        eyebrow={t("account.vault.eyebrow")}
+        title={<span id="vault-title">{t("account.vault.title")}</span>}
         action={
           reserve ? (
             backed ? (
               <Badge tone="verified" icon={<ShieldCheck className="size-3" aria-hidden />}>
                 {/* Short label on phones: the full one does not fit next to the title. */}
-                <span className="sm:hidden">100% backed</span>
-                <span className="hidden sm:inline">100% Fully Backed in Custody</span>
+                <span className="sm:hidden">{t("account.vault.backed_short")}</span>
+                <span className="hidden sm:inline">{t("account.vault.backed")}</span>
               </Badge>
             ) : (
               <Badge tone="danger" icon={<ShieldAlert className="size-3" aria-hidden />}>
-                Reserve mismatch
+                {t("account.vault.mismatch")}
               </Badge>
             )
           ) : null
@@ -59,13 +60,13 @@ export function VaultCard({
         {account ? (
           <>
             <div>
-              <p className="text-xs text-muted">Available now, 100% liquid</p>
+              <p className="text-xs text-muted">{t("account.vault.available")}</p>
               <p className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl" data-testid="vault-available">
                 <Money value={account.saldo_disponible} currencyClassName="text-base" />
               </p>
               {account.saldo_comprometido && !isZero(account.saldo_comprometido) ? (
                 <p className="mt-1 text-xs text-muted" data-testid="vault-held-for-orders">
-                  {formatMoney(account.saldo_comprometido)} MXN held for open orders
+                  {t("account.vault.held_orders", { amount: formatMoney(account.saldo_comprometido) })}
                 </p>
               ) : null}
               {/* Neutral wording: a hold must never disclose why it exists (no tipping off). */}
@@ -78,24 +79,24 @@ export function VaultCard({
             {/* One column on phones: the CLABE must be readable in full, never ellipsized. */}
             <dl className="grid grid-cols-1 gap-4 rounded-lg bg-surface-2 p-3 sm:grid-cols-2">
               <Stat
-                label="Your CLABE"
+                label={t("account.vault.clabe")}
                 value={<span className="font-mono text-[13px]">{formatClabe(account.clabe)}</span>}
-                hint={kycLocked ? "SPEI transfers are returned to the sender until you are verified" : undefined}
+                hint={kycLocked ? t("account.vault.returned") : undefined}
               />
               <Stat
-                label="Held for you"
+                label={t("account.vault.held")}
                 value={
                   <Money
                     value={addUnits(account.saldo_disponible, account.saldo_bloqueado, account.saldo_comprometido ?? "0")}
                   />
                 }
-                hint="Matched 1:1 by cash in custody"
+                hint={t("account.vault.matched")}
               />
             </dl>
             {/* Only the disclosed legal freeze (CONGELADA) shows here: the preventive restriction arrives as ACTIVA. */}
             {account.estado !== "ACTIVA" ? (
-              <Alert tone="warning" title={`Account ${account.estado.toLowerCase()}`}>
-                Outgoing movements are disabled.
+              <Alert tone="warning" title={t("account.vault.state", { state: account.estado.toLowerCase() })}>
+                {t("account.vault.outgoing")}
               </Alert>
             ) : null}
             {kycLocked ? <LockedDeposit /> : <DemoDeposit token={token} onDone={onChanged} />}
@@ -110,16 +111,16 @@ export function VaultCard({
         {reserve ? (
           <div className="mt-auto space-y-1.5 border-t border-border pt-4 text-xs text-muted">
             <p className="flex justify-between gap-2">
-              <span>All clients&apos; deposits</span>
+              <span>{t("account.vault.clients")}</span>
               <span className="font-medium text-ink-2 tabular-nums">{formatMoney(reserve.pasivo_clientes)}</span>
             </p>
             <p className="flex justify-between gap-2">
-              <span>Cash in custody{reserve.custodia[0] ? ` · ${reserve.custodia[0].institucion}` : ""}</span>
+              <span>{t("account.vault.custody_cash")}{reserve.custodia[0] ? ` · ${reserve.custodia[0].institucion}` : ""}</span>
               <span className="font-medium text-ink-2 tabular-nums">{formatMoney(reserve.activo_reserva)}</span>
             </p>
             <p className="flex items-center justify-between gap-2">
-              <span>Ledger height #{reserve.ledger.ultima_secuencia}</span>
-              <HashText value={reserve.ledger.ultimo_hash} head={8} tail={6} label="ledger head hash" className="text-[11px]" />
+              <span>{t("account.vault.height", { n: reserve.ledger.ultima_secuencia })}</span>
+              <HashText value={reserve.ledger.ultimo_hash} head={8} tail={6} label={t("account.vault.head_hash")} className="text-[11px]" />
             </p>
           </div>
         ) : null}
@@ -144,9 +145,9 @@ function LockedDeposit() {
         aria-describedby="deposit-locked-note"
         data-testid="deposit-locked"
       >
-        <Plus className="size-3.5" aria-hidden /> Add funds (demo SPEI)
+        <Plus className="size-3.5" aria-hidden /> {t("account.vault.add")}
       </Button>
-      <KycLockNote id="deposit-locked-note">Deposits unlock once your identity is verified.</KycLockNote>
+      <KycLockNote id="deposit-locked-note">{t("account.vault.unlock")}</KycLockNote>
     </div>
   );
 }
@@ -178,7 +179,7 @@ function DemoDeposit({ token, onDone }: { token: string; onDone: () => Promise<v
       setError(
         e instanceof ApiError && e.status === 404
           ? new Error(
-              "Simulated deposits are disabled on this server (MODO_DEMO=false). Fund your account by SPEI to your CLABE.",
+              t("account.vault.disabled"),
             )
           : e instanceof Error
             ? e
@@ -194,7 +195,7 @@ function DemoDeposit({ token, onDone }: { token: string; onDone: () => Promise<v
   if (!open) {
     return (
       <Button variant="secondary" size="sm" className="self-start" onClick={() => setOpen(true)}>
-        <Plus className="size-3.5" aria-hidden /> Add funds (demo SPEI)
+        <Plus className="size-3.5" aria-hidden /> {t("account.vault.add")}
       </Button>
     );
   }
@@ -202,13 +203,13 @@ function DemoDeposit({ token, onDone }: { token: string; onDone: () => Promise<v
     <form onSubmit={submit} className="space-y-2 rounded-lg border border-dashed border-border-strong p-3">
       <div className="flex items-center justify-between">
         <label htmlFor="demo-amount" className="text-xs font-medium text-ink-2">
-          Simulated incoming SPEI transfer
+          {t("account.vault.simulated")}
         </label>
         <button
           type="button"
           onClick={() => setOpen(false)}
           className="rounded p-0.5 text-muted hover:text-ink"
-          aria-label="Close"
+          aria-label={t("account.vault.close")}
         >
           <X className="size-4" aria-hidden />
         </button>
@@ -225,10 +226,10 @@ function DemoDeposit({ token, onDone }: { token: string; onDone: () => Promise<v
           }}
         />
         <Button type="submit" loading={busy}>
-          Deposit
+          {t("account.vault.deposit")}
         </Button>
       </div>
-      <p className="text-[11px] text-muted">The cash in custody rises by the same amount, in the same transaction.</p>
+      <p className="text-[11px] text-muted">{t("account.vault.rises")}</p>
       {error ? <MovementErrorAlert error={error} /> : null}
     </form>
   );

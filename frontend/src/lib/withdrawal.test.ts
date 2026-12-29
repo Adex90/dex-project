@@ -105,7 +105,7 @@ test("withdrawalRequest: what POST /api/v1/wealth/withdraw takes", () => {
 });
 
 test("receiptTitle: one headline per status", () => {
-  assert.equal(receiptTitle({ status: "processing" }), "Withdrawal processing");
-  assert.equal(receiptTitle({ status: "settled" }), "Withdrawal settled");
-  assert.equal(receiptTitle({ status: "returned" }), "Withdrawal returned");
+  assert.equal(receiptTitle({ status: "processing" }), "Retiro en proceso");
+  assert.equal(receiptTitle({ status: "settled" }), "Retiro liquidado");
+  assert.equal(receiptTitle({ status: "returned" }), "Retiro devuelto");
 });

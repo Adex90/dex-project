@@ -10,10 +10,14 @@
  * documents of that version. Client screens never use the words of an AML
  * hold (e2e/aml.mjs TIP_OFF).
  *
+ * The wording lives in the dictionary (lib/i18n/agreements.ts), word for word:
+ * legal reviews it before any Spanish is written there (art. 105 LIC, risk 70).
+ *
  * Pure data and functions with relative `.ts` imports, so `node --test` runs them.
  */
 
 import type { AceptacionContratos, DocumentoContrato } from "../../lib/api/types.ts";
+import { t } from "../../lib/i18n/index.ts";
 
 export interface Agreement {
   id: DocumentoContrato;
@@ -27,34 +31,34 @@ export interface Agreement {
 export const AGREEMENTS: readonly Agreement[] = [
   {
     id: "CONTRATO_CUENTA",
-    title: "Account and custody agreement",
-    accept: "I accept the account and custody agreement with Synthetic Capital, S.A.P.I. de C.V.",
+    title: t("agreements.account.title"),
+    accept: t("agreements.account.accept"),
     points: [
-      "Your vault is an electronic payment funds account (IFPE) held with Synthetic Capital, S.A.P.I. de C.V.",
-      "Every peso is held 1:1 in custody and never lent. You can check the reserve at any time (Proof of Reserve).",
-      "E-money balances earn no interest. Investing is a separate contract you choose each time.",
-      "Withdrawals go only to bank accounts in your own name, by SPEI.",
-      "Statements and notices reach you electronically, in the app.",
+      t("agreements.account.point1"),
+      t("agreements.account.point2"),
+      t("agreements.account.point3"),
+      t("agreements.account.point4"),
+      t("agreements.account.point5"),
     ],
   },
   {
     id: "AVISO_PRIVACIDAD",
-    title: "Privacy notice",
-    accept: "I have read the privacy notice",
+    title: t("agreements.privacy.title"),
+    accept: t("agreements.privacy.accept"),
     points: [
-      "Your identity details, the photos of your ID and the frames of your liveness check are used only to verify who you are and to meet Mexico's financial regulation.",
-      "The law requires us to keep identification records for at least 10 years after the relationship ends.",
-      "You can exercise your ARCO rights (access, rectification, cancellation and opposition) at any time.",
+      t("agreements.privacy.point1"),
+      t("agreements.privacy.point2"),
+      t("agreements.privacy.point3"),
     ],
   },
   {
     id: "DECLARACION_VERACIDAD",
-    title: "Sworn statement",
-    accept: "I declare, under oath, that this information is true and that I act on my own behalf",
+    title: t("agreements.statement.title"),
+    accept: t("agreements.statement.accept"),
     points: [
-      "The details and documents you provided are true and are your own.",
-      "You act on your own behalf: the money in this account is yours, not anyone else's.",
-      "You will tell us if any of it changes.",
+      t("agreements.statement.point1"),
+      t("agreements.statement.point2"),
+      t("agreements.statement.point3"),
     ],
   },
 ];

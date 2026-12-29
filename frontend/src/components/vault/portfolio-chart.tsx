@@ -17,6 +17,7 @@ import {
   type ChartRangeId,
 } from "@/lib/portfolio";
 import { signedPercent, type Trend } from "@/lib/vault";
+import { t } from "@/lib/i18n";
 
 /*
  * Portfolio Chart: the trend of the client's balance, drawn in Synthetic
@@ -112,7 +113,7 @@ export function PortfolioChart({
             {focus ? (
               <p className="mt-1 text-sm text-muted tabular-nums">{readoutDate(focus.at)}</p>
             ) : noMovements ? (
-              <p className="mt-1 text-sm text-muted">No movements yet</p>
+              <p className="mt-1 text-sm text-muted">{t("dashboard.chart.no_movements")}</p>
             ) : change ? (
               <ChangeLine amount={change.amount} percent={change.percent} rangeName={rangeInfo.name} />
             ) : null}
@@ -122,20 +123,26 @@ export function PortfolioChart({
       {/* Screen readers: a summary of the range. */}
       <p className="sr-only">
         {empty || !latest || !shown[0]
-          ? "No balance history yet."
-          : `${title} over ${rangeInfo.name}: ${formatMoney(shown[0].value)} MXN on ${readoutDate(shown[0].at)}, ` +
-            `${formatMoney(latest.value)} MXN on ${readoutDate(latest.at)}.`}
+          ? t("dashboard.chart.no_history")
+          : t("dashboard.chart.summary", {
+              title,
+              range: rangeInfo.name,
+              first: formatMoney(shown[0].value),
+              firstOn: readoutDate(shown[0].at),
+              last: formatMoney(latest.value),
+              lastOn: readoutDate(latest.at),
+            })}
       </p>
 
       <TrendChart
         className="mt-4"
         points={shown}
         curve={curve}
-        label={`${title} chart. Use the arrow keys to read each point.`}
+        label={t("dashboard.chart.aria", { title })}
         active={active}
         onActiveChange={setActive}
         describe={(point) => `${formatMoney(point.value)} MXN, ${readoutDate(point.at)}`}
-        emptyText={{ title: "No balance history yet", body: "Your first deposit starts the line." }}
+        emptyText={{ title: t("dashboard.chart.no_history_title"), body: t("dashboard.chart.first") }}
         lineTestId="portfolio-line"
       />
     </section>

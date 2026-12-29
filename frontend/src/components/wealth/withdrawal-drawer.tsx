@@ -50,6 +50,7 @@ import {
 import type { LinkedAccountsStatus } from "@/store/linked-accounts";
 import type { DecimalString } from "@/types/vault";
 import type { ClabeVerification, LinkedAccount, LinkedAccounts, Withdrawal, WithdrawalRequest } from "@/types/wealth";
+import { t } from "@/lib/i18n";
 
 /*
  * Withdrawal Drawer: the fiat off-ramp, a checkout like the trading one, in
@@ -58,7 +59,7 @@ import type { ClabeVerification, LinkedAccount, LinkedAccounts, Withdrawal, With
  * 1. Account: where the money goes. Only linked bank accounts, all in the
  *    client's own name (the backend's whitelist, migration 0016); the holder
  *    is shown as the bank has it, with the mark that it is the client. With
- *    none yet, or to add one, "Link a bank account" (migration 0034): the
+ *    none yet, or to add one, t("account.drawer.link_title") (migration 0034): the
  *    CLABE, "Confirm it's you", 1 cent by SPEI and the receiving bank's
  *    holder, followed live here (components/wealth/link-account-form.tsx);
  *    once linked, the withdrawal goes on to it. Verifications in flight, or
@@ -99,7 +100,7 @@ export interface WithdrawalDrawerProps {
   linkedStatus: LinkedAccountsStatus;
   /** Why they could not be loaded, when there is nothing to show. */
   linkedError: unknown;
-  /** Loads them again: on opening, and on "Try again". */
+  /** Loads them again: on opening, and on t("account.drawer.retry"). */
   onReload: () => void;
   /** Starts verifying a CLABE (it may first ask the person to confirm it's them); rejects with the error to show. */
   onLink: (clabe: string) => Promise<ClabeVerification>;
@@ -121,12 +122,12 @@ type Step = "account" | "link" | "amount" | "review" | "done";
 type EntryStep = Exclude<Step, "done" | "link">;
 
 const STEPS: readonly { step: EntryStep; label: string; title: string }[] = [
-  { step: "account", label: "Account", title: "Where it goes" },
-  { step: "amount", label: "Amount", title: "How much" },
-  { step: "review", label: "Confirm", title: "Review and confirm" },
+  { step: "account", label: t("account.drawer.account"), title: t("account.drawer.where") },
+  { step: "amount", label: t("account.drawer.amount"), title: t("account.drawer.how_much") },
+  { step: "review", label: t("account.drawer.confirm"), title: t("account.drawer.review") },
 ];
 
-const KEY_LABELS: Partial<Record<NumpadKey, string>> = { ".": "Decimal point", back: "Delete last digit" };
+const KEY_LABELS: Partial<Record<NumpadKey, string>> = { ".": t("account.drawer.decimal"), back: t("account.drawer.delete") };
 
 /** The amount's type: the input and the invisible copy that sizes it must match to the pixel. */
 const AMOUNT_TYPE = "font-mono text-5xl font-semibold tracking-tight tabular-nums";
@@ -137,7 +138,7 @@ const QUIET_ACTION =
 const PRIMARY =
   "inline-flex h-14 min-w-0 flex-1 items-center justify-center gap-2 bg-synthetic-yellow text-base font-bold tracking-[0.18em] text-black uppercase transition-colors hover:bg-synthetic-yellow-hover active:bg-synthetic-yellow-pressed focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40";
 
-const NOT_LINKED_ANYMORE = "This bank account is no longer linked. Close Withdraw and open it again.";
+const NOT_LINKED_ANYMORE = t("account.drawer.gone");
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "NO_ENCONTRADO") return NOT_LINKED_ANYMORE;
@@ -180,9 +181,9 @@ function WithdrawalDialog({
   const pending = linked ? openVerifications(linked) : [];
   const title =
     step === "done"
-      ? "Withdrawal"
+      ? t("account.drawer.title")
       : step === "link"
-        ? "Link a bank account"
+        ? t("account.drawer.link_title")
         : (STEPS.find((s) => s.step === step)?.title ?? "");
 
   // A modal from the first frame; the page behind does not scroll meanwhile.
@@ -320,7 +321,7 @@ function WithdrawalDialog({
             type="button"
             onClick={requestClose}
             disabled={busy}
-            aria-label="Close"
+            aria-label={t("account.drawer.close")}
             className="grid size-10 shrink-0 place-items-center border border-border text-muted transition-colors hover:border-border-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40"
           >
             <X className="size-4" aria-hidden />
@@ -340,7 +341,7 @@ function WithdrawalDialog({
             limits={linked.limits}
             holderName={holderName}
             onLinked={onLinked}
-            linkedLabel="Withdraw to it"
+            linkedLabel={t("account.drawer.to_it")}
             onCancel={back}
             autoFocus
           />
@@ -353,7 +354,7 @@ function WithdrawalDialog({
                 <div role="alert" className="border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger">
                   <p>{errorMessage(linkedError)}</p>
                   <button type="button" onClick={onReload} className={cx(QUIET_ACTION, "mt-2 text-xs")}>
-                    Try again
+                    {t("account.drawer.retry")}
                   </button>
                 </div>
               ) : accounts === null || linked === null ? (
@@ -364,10 +365,9 @@ function WithdrawalDialog({
                   data-testid="withdraw-no-accounts"
                 >
                   <Landmark className="mx-auto size-6 text-muted" aria-hidden />
-                  <p className="mt-3 text-sm font-semibold">No linked bank account yet</p>
+                  <p className="mt-3 text-sm font-semibold">{t("account.drawer.none")}</p>
                   <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted">
-                    Withdrawals go only to a bank account in your own name. Link one with its CLABE: your bank confirms
-                    it with a 1-cent transfer.
+                    {t("account.drawer.only_own")}
                   </p>
                   {block === null ? (
                     <button
@@ -376,7 +376,7 @@ function WithdrawalDialog({
                       className="mt-4 inline-flex h-11 items-center gap-2 border border-synthetic-yellow px-4 text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                       data-testid="withdraw-link-account"
                     >
-                      <Plus className="size-3.5" aria-hidden /> Link a bank account
+                      <Plus className="size-3.5" aria-hidden /> {t("account.drawer.link_title")}
                     </button>
                   ) : (
                     <LinkingBlockNote linked={linked} />
@@ -385,7 +385,7 @@ function WithdrawalDialog({
               ) : (
                 <>
                   <fieldset>
-                    <legend className="sr-only">Send to</legend>
+                    <legend className="sr-only">{t("account.drawer.send_to")}</legend>
                     <div className="space-y-2">
                       {accounts.map((account) => (
                         <AccountOption
@@ -409,14 +409,14 @@ function WithdrawalDialog({
                       className={cx(QUIET_ACTION, "mt-3 inline-flex min-h-10 items-center gap-1.5 text-[11px]")}
                       data-testid="withdraw-link-another"
                     >
-                      <Plus className="size-3.5" aria-hidden /> Link another bank account
+                      <Plus className="size-3.5" aria-hidden /> {t("account.drawer.another")}
                     </button>
                   ) : null}
                 </>
               )}
               {linked !== null && pending.length > 0 ? (
                 <div className="mt-4" data-testid="withdraw-verifications">
-                  <p className="text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">Verifications</p>
+                  <p className="text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">{t("account.drawer.verifications")}</p>
                   <ul className="mt-2 divide-y divide-border border border-border">
                     {pending.map((verification) => (
                       <VerificationRow key={verification.id} verification={verification} />
@@ -426,7 +426,7 @@ function WithdrawalDialog({
               ) : null}
               <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted">
                 <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-synthetic-yellow" aria-hidden />
-                <span>Withdrawals go only to bank accounts in your own name, matching your verified identity.</span>
+                <span>{t("account.drawer.own_names")}</span>
               </p>
             </div>
           ) : null}
@@ -436,7 +436,7 @@ function WithdrawalDialog({
               {selected ? (
                 <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3 text-sm">
                   <span className="min-w-0 truncate text-muted">
-                    To <span className="font-medium text-ink">{accountLabel(selected)}</span>
+                    {t("account.drawer.to")} <span className="font-medium text-ink">{accountLabel(selected)}</span>
                   </span>
                   <button
                     type="button"
@@ -444,13 +444,13 @@ function WithdrawalDialog({
                     disabled={busy}
                     className={cx(QUIET_ACTION, "shrink-0 text-[11px]")}
                   >
-                    Change
+                    {t("account.drawer.change")}
                   </button>
                 </div>
               ) : null}
               <div className="px-5 pt-6 pb-5 text-center">
                 <label htmlFor={amountId} className="text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">
-                  Amount to withdraw
+                  {t("account.drawer.to_withdraw")}
                 </label>
                 <div className="mx-auto mt-3 flex w-fit max-w-full items-baseline justify-center gap-1.5 px-2 pb-1">
                   <span aria-hidden className="text-3xl font-semibold text-synthetic-yellow">
@@ -493,7 +493,7 @@ function WithdrawalDialog({
                   data-testid="withdraw-amount-hint"
                 >
                   {assessment.problem === "exceeds" ? (
-                    <span className="font-medium text-danger">More than your available cash.</span>
+                    <span className="font-medium text-danger">{t("account.drawer.more")}</span>
                   ) : (
                     <span className="text-muted">
                       Available: <span data-testid="withdraw-available">{formatMoney(cash)}</span>
@@ -507,13 +507,13 @@ function WithdrawalDialog({
                       className={QUIET_ACTION}
                       data-testid="withdraw-max"
                     >
-                      Max
+                      {t("account.drawer.max")}
                     </button>
                   ) : null}
                 </p>
                 {heldSome ? (
                   <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-muted" data-testid="withdraw-held">
-                    {formatMoney(held)} held by your open orders stays with them until they fill or you cancel them.
+                    {t("account.drawer.held", { amount: formatMoney(held) })}
                   </p>
                 ) : null}
               </div>
@@ -522,7 +522,7 @@ function WithdrawalDialog({
               <div
                 className="grid grid-cols-3 gap-px border-y border-border bg-border"
                 role="group"
-                aria-label="Numpad"
+                aria-label={t("account.drawer.numpad")}
               >
                 {NUMPAD_KEYS.map((key) => (
                   <button
@@ -548,7 +548,7 @@ function WithdrawalDialog({
           {step === "review" && selected ? (
             <div className="px-5 pt-6" data-testid="withdraw-step-review">
               <p className="text-center text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">
-                You withdraw
+                {t("account.drawer.you_withdraw")}
               </p>
               <p className="mt-2 flex items-baseline justify-center gap-1.5" data-testid="withdraw-review-amount">
                 <span aria-hidden className="text-3xl font-semibold text-synthetic-yellow">
@@ -558,15 +558,14 @@ function WithdrawalDialog({
                 <span className="text-xs font-semibold tracking-[0.16em] text-muted">MXN</span>
               </p>
               <dl className="mt-6 space-y-2.5 border-y border-border py-4 text-sm" data-testid="withdraw-summary">
-                <SummaryRow label="To" value={accountLabel(selected)} />
-                <SummaryRow label="Account holder" value={selected.holder_name} />
-                <SummaryRow label="Transfer" value="SPEI" />
-                <SummaryRow label="Fee" value="$0.00" strong />
-                <SummaryRow label="Available after" value={formatMoney(assessment.remaining)} testId="withdraw-after" />
+                <SummaryRow label={t("account.drawer.to")} value={accountLabel(selected)} />
+                <SummaryRow label={t("account.drawer.holder")} value={selected.holder_name} />
+                <SummaryRow label={t("account.drawer.transfer")} value="SPEI" />
+                <SummaryRow label={t("account.drawer.fee")} value="$0.00" strong />
+                <SummaryRow label={t("account.drawer.after")} value={formatMoney(assessment.remaining)} testId="withdraw-after" />
               </dl>
               <p className="mt-4 text-center text-xs leading-relaxed text-muted">
-                It leaves your available cash now and shows as processing until the SPEI network settles it. If the bank
-                returns it, it comes back to your vault.
+                {t("account.drawer.leaves")}
               </p>
             </div>
           ) : null}
@@ -587,7 +586,7 @@ function WithdrawalDialog({
                 type="button"
                 onClick={back}
                 disabled={busy}
-                aria-label="Back"
+                aria-label={t("account.drawer.back")}
                 className="grid size-14 shrink-0 place-items-center border border-border-strong text-ink transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40"
                 data-testid="withdraw-back"
               >
@@ -597,11 +596,11 @@ function WithdrawalDialog({
             {step === "review" ? (
               <button type="submit" disabled={!canContinue || busy} className={PRIMARY} data-testid="withdraw-confirm">
                 {busy ? <Loader2 className="size-5 animate-spin" aria-hidden /> : null}
-                {busy ? "Sending…" : "Confirm withdrawal"}
+                {busy ? t("account.drawer.sending") : t("account.drawer.confirm_w")}
               </button>
             ) : (
               <button type="submit" disabled={!canContinue} className={PRIMARY} data-testid="withdraw-continue">
-                Continue
+                {t("account.drawer.continue")}
               </button>
             )}
           </div>
@@ -616,7 +615,7 @@ function WithdrawalDialog({
 function Progress({ step }: { step: EntryStep }) {
   const index = STEPS.findIndex((s) => s.step === step);
   return (
-    <ol className="mt-3.5 grid grid-cols-3 gap-1.5" aria-label="Withdrawal steps">
+    <ol className="mt-3.5 grid grid-cols-3 gap-1.5" aria-label={t("account.drawer.steps")}>
       {STEPS.map((s, i) => (
         <li key={s.step} aria-current={i === index ? "step" : undefined} className="min-w-0">
           <span aria-hidden className={cx("block h-0.5", i <= index ? "bg-synthetic-yellow" : "bg-surface-2")} />
@@ -715,7 +714,7 @@ function LinkingBlockNote({ linked }: { linked: LinkedAccounts }) {
 function AccountsSkeleton() {
   return (
     <div role="status">
-      <span className="sr-only">Loading your linked accounts…</span>
+      <span className="sr-only">{t("account.drawer.loading")}</span>
       <div aria-hidden className="flex items-start gap-3.5 border border-border p-4 motion-safe:animate-pulse">
         <div className="size-10 bg-surface-2" />
         <div className="flex-1 space-y-2">
@@ -770,10 +769,10 @@ function Receipt({
   const to = accountLabel(linked_account);
   const sentence =
     status === "processing"
-      ? `${formatMoney(amount)} is on its way to ${to}.`
+      ? t("account.drawer.on_way", { amount: formatMoney(amount), to })
       : status === "settled"
-        ? `${formatMoney(amount)} reached ${to}.`
-        : `${formatMoney(amount)} came back to your vault.`;
+        ? t("account.drawer.reached", { amount: formatMoney(amount), to })
+        : t("account.drawer.came_back", { amount: formatMoney(amount) });
   return (
     <div
       className="px-5 pt-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-center"
@@ -804,22 +803,22 @@ function Receipt({
       </p>
       <p className="mt-1 text-sm text-muted">{sentence}</p>
       <dl className="mt-6 space-y-2.5 border-y border-border py-4 text-left text-sm">
-        <SummaryRow label="Amount" value={formatMoney(amount)} strong />
-        <SummaryRow label="To" value={to} />
-        <SummaryRow label="Status" value={STATUS_LABELS[status]} testId="withdraw-status" />
-        <SummaryRow label="SPEI tracking key" value={withdrawal.tracking_key} mono testId="withdraw-tracking-key" />
+        <SummaryRow label={t("account.drawer.amount")} value={formatMoney(amount)} strong />
+        <SummaryRow label={t("account.drawer.to")} value={to} />
+        <SummaryRow label={t("account.drawer.status")} value={STATUS_LABELS[status]} testId="withdraw-status" />
+        <SummaryRow label={t("account.drawer.key")} value={withdrawal.tracking_key} mono testId="withdraw-tracking-key" />
       </dl>
       <p className="mt-4 text-xs leading-relaxed text-muted">
         {status === "processing"
-          ? "Your bank can find it with the tracking key. If it is returned, the money comes back to your vault."
-          : "The tracking key identifies the transfer at both banks."}
+          ? t("account.drawer.find")
+          : t("account.drawer.identifies")}
       </p>
       <Link
         href={transfersPath({ transfer: withdrawal.id })}
         className="mt-3 inline-flex min-h-10 items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-synthetic-yellow uppercase hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
         data-testid="withdraw-track"
       >
-        Track this transfer
+        {t("account.drawer.track")}
         <ArrowRight className="size-3.5" aria-hidden />
       </Link>
       <button
@@ -829,7 +828,7 @@ function Receipt({
         className="mt-6 h-14 w-full bg-synthetic-yellow text-base font-bold tracking-[0.18em] text-black uppercase transition-colors hover:bg-synthetic-yellow-hover focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
         data-testid="withdraw-done"
       >
-        Done
+        {t("account.drawer.done")}
       </button>
     </div>
   );

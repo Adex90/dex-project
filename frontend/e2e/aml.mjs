@@ -61,7 +61,7 @@ const AUDITOR = { email: "auditor@synthetic.mx", password: "auditor-e2e-2026" };
 const OPERATOR = { email: "operador@synthetic.mx", password: "operador-e2e-2026" };
 /** Registered with their own password, then promoted (e2e/aml-stack.sh). */
 const PROMOTED_OPERATOR = { email: "operador-alta@synthetic.mx", password: "operador-alta-e2e-2026" };
-const GENERIC = "This operation is not available right now. If you need help, please contact support.";
+const GENERIC = "Esta operación no está disponible por ahora. Comunícate con soporte.";
 const DEPOSIT = process.env.DEPOSIT_AMOUNT ?? "140000"; // in the R05 band (>= 0.80 x 150,000) and under the 150,000 threshold
 
 const runId = Date.now();
@@ -172,12 +172,12 @@ async function wrongCodeIsRefused(page, email, where) {
   // once the refusal has had time to arrive, or the check races the response.
   const alerts = page.locator('[role="alert"]:not(#__next-route-announcer__)');
   await alerts
-    .filter({ hasText: /not valid/i })
+    .filter({ hasText: /no es válido/i })
     .first()
     .waitFor({ timeout: 10_000 })
     .catch(() => undefined);
   const text = (await alerts.allTextContents()).join(" | ");
-  check(/not valid/i.test(text), `${where}: a wrong code is refused (${JSON.stringify(text)})`);
+  check(/no es válido/i.test(text), `${where}: a wrong code is refused (${JSON.stringify(text)})`);
   check((await page.locator("#totp-code").count()) > 0, `${where}: the same screen asks for the code again`);
 }
 
@@ -341,8 +341,9 @@ async function withResponse(page, pred, action, timeout = 20_000) {
 }
 /** Opens a client dashboard tab from its main navigation (the sidebar at this viewport). */
 async function openTab(page, name) {
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
-  await page.waitForURL(name === "Vault" ? "**/dashboard" : `**/dashboard/${name.toLowerCase()}`);
+  await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name, exact: true }).click();
+  const path = { Vault: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
+  await page.waitForURL(`**/dashboard${path}`);
 }
 /** The tipping-off words in the text of the client page on screen. */
 async function tipOffWords(page) {
@@ -350,8 +351,8 @@ async function tipOffWords(page) {
 }
 async function demoDeposit(page, amount) {
   // The demo deposit lives on the Account tab's vault card.
-  if (new URL(page.url()).pathname !== "/dashboard/account") await openTab(page, "Account");
-  await page.getByRole("button", { name: /Add funds/ }).click();
+  if (new URL(page.url()).pathname !== "/dashboard/account") await openTab(page, "Cuenta");
+  await page.getByRole("button", { name: /Agregar fondos/ }).click();
   await page.fill("#demo-amount", amount);
   const r = await withResponse(page, (x) => x.url().includes("/ifpe/depositos/simulados") && x.request().method() === "POST", () =>
     page.getByRole("button", { name: "Deposit", exact: true }).click(),
@@ -425,7 +426,7 @@ async function apiOnboard(page, seed, email, { pep = false } = {}) {
 }
 
 /** Words that would tip a client off if they appeared on the client's own screens. */
-const TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk)\b/gi;
+const TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/gi;
 
 let exitCode = 0;
 let officer1Token;
@@ -694,7 +695,7 @@ try {
     "the deposits made while frozen are in the tracker, settled, like anyone's",
     trackerReads.transfers.body,
   );
-  await openTab(cp, "Transfers");
+  await openTab(cp, "Transferencias");
   const depositRow = cp
     .getByTestId("transfer-row")
     .and(cp.locator("[data-direction=incoming][data-status=settled]"))
@@ -763,7 +764,7 @@ try {
   check(cutReg.status === 201 && cutProof.status === 200, `a fresh reserve snapshot is cut (proof ${cutProof.status})`);
   const ownProof = await pageFetch(cp, "GET", "/api/v1/reserva/prueba");
   check(!/aml|pld|congel|alerta|cumplimiento|nivel_riesgo|es_pep|retenido/i.test(JSON.stringify(ownProof.body ?? {})), "the client's reserve proof carries no AML wording", ownProof.body);
-  await openTab(cp, "Reserve");
+  await openTab(cp, "Reserva");
   await cp.getByTestId("leaf-total").waitFor();
   const holdRow = cp.getByTestId("balance-line").and(cp.locator("[data-key=hold]"));
   const heldAtCut = Number(ownProof.body?.desglose?.bloqueado ?? 0);
@@ -780,7 +781,7 @@ try {
   // The Security tab (migration 0019): the devices, the credentials and the
   // security log tell a client under review nothing either, on screen or in
   // what the API answers.
-  await openTab(cp, "Security");
+  await openTab(cp, "Seguridad");
   await cp.getByTestId("session-row").first().waitFor();
   await cp.getByTestId("security-event").first().waitFor();
   // Passkeys and recovery codes (migration 0027) load with the rest.
@@ -814,7 +815,7 @@ try {
   // The Document Inbox and Legal Beneficiaries (migration 0020): the month's
   // statement shows held funds with the neutral copy only, and neither page,
   // nor what the API answers, tells a client under review anything.
-  await openTab(cp, "Documents");
+  await openTab(cp, "Documentos");
   const statementRow = cp.getByTestId("document-row").and(cp.locator("[data-kind=account_statement]")).first();
   await statementRow.waitFor();
   const statementId = await statementRow.getAttribute("data-id");
@@ -839,7 +840,7 @@ try {
   const statementText = await documentViewer.getByTestId("document-screen").innerText();
   check(
     Number(onHold) > 0 ? statementText.includes("Funds on hold (still fully backed)") : !statementText.includes("on hold"),
-    `the statement shows held funds only as "Funds on hold (still fully backed)" (${onHold} on hold)`,
+    `the statement shows held funds only as "Fondos en espera (siguen totalmente respaldados)" (${onHold} on hold)`,
   );
   const documentHits = await tipOffWords(cp);
   check(documentHits.length === 0, `the Documents page and its statement have no tipping-off words (${documentHits.join(", ") || "none"})`, documentHits);
@@ -858,21 +859,21 @@ try {
       frozenStatementHits.length === 0 &&
       !/congel|alerta|cumplimiento|sospech|preventiv|\buif\b|\bpld\b|\baml\b/i.test(frozenStatementText) &&
       (Number(onHold) > 0
-        ? frozenStatementText.includes("Funds on hold (still fully backed)")
-        : !/on hold/i.test(frozenStatementText)),
-    `the statement's PDF from the server says nothing either: held funds only as "Funds on hold (still fully backed)" (${frozenStatementHits.join(", ") || "no tipping-off words"})`,
+        ? frozenStatementText.includes("Fondos en espera (siguen totalmente respaldados)")
+        : !/on hold|en espera/i.test(frozenStatementText)),
+    `the statement's PDF from the server says nothing either: held funds only as "Fondos en espera (siguen totalmente respaldados)" (${frozenStatementHits.join(", ") || "no tipping-off words"})`,
     frozenStatementHits,
   );
   await cp.keyboard.press("Escape");
   await documentViewer.waitFor({ state: "detached" });
-  await openTab(cp, "Beneficiaries");
+  await openTab(cp, "Beneficiarios");
   await cp.getByTestId("designation-history").waitFor();
   const beneficiaryHits = await tipOffWords(cp);
   check(beneficiaryHits.length === 0, `the Beneficiaries page has no tipping-off words (${beneficiaryHits.join(", ") || "none"})`, beneficiaryHits);
   await shot(cp, "client-beneficiaries-frozen");
   // The Tax Center (migration 0021): the summary, the W-8BEN and the
   // accounting CSV tell a client under review nothing either.
-  await openTab(cp, "Taxes");
+  await openTab(cp, "Impuestos");
   await cp.getByTestId("tax-summary").waitFor();
   await cp.getByTestId("w8ben-panel").waitFor();
   const taxRead = await pageFetch(cp, "GET", "/api/v1/wealth/impuestos");
@@ -1068,7 +1069,7 @@ try {
   phase("4-client-operations-refused");
   // =========================================================================
   // Invest through the UI.
-  await openTab(cp, "Invest");
+  await openTab(cp, "Invertir");
   await cp.fill("#bridge-amount", "1000");
   await cp.getByText("182d").click();
   await cp.getByLabel(/no early withdrawal/).check();
@@ -1084,7 +1085,7 @@ try {
   await shot(cp, "client-invest-refused");
   // Pesos to dollars (migration 0030): the converter shows the live rate as for anyone (a quote moves no
   // money), and converting gets the same constant refusal, in the drawer, without a word about why.
-  await openTab(cp, "Account");
+  await openTab(cp, "Cuenta");
   await cp.getByTestId("account-fx-convert").click();
   const fxDrawer = cp.getByTestId("fx-drawer");
   await fxDrawer.getByTestId("fx-quote").waitFor({ timeout: 10_000 });
@@ -1966,7 +1967,7 @@ try {
   const tab2 = lastResponse((e) => e.label === "client" && e.path === "/api/v1/tablero" && e.status === 200);
   check(/^0(\.0+)?$/.test(tab2?.resBody?.boveda?.saldo_bloqueado ?? "x"), `held funds released (saldo_bloqueado ${tab2?.resBody?.boveda?.saldo_bloqueado})`);
   check((await cp.getByText(/on hold \(still fully backed\)/).count()) === 0, "no hold line on the vault after release");
-  await openTab(cp, "Invest");
+  await openTab(cp, "Invertir");
   await cp.fill("#bridge-amount", "1000");
   await cp.getByText("182d").click();
   await cp.getByLabel(/no early withdrawal/).check();
@@ -1981,7 +1982,7 @@ try {
   const tr2 = await pageFetch(cp, "POST", "/api/v1/ifpe/transferencias", { clabe_destino: internalClabe, monto: "100.00", clave_idempotencia: crypto.randomUUID() });
   check(tr2.status === 201 && tr2.body?.error?.codigo === undefined, `transfer after the approval answered ${tr2.status} ${tr2.body?.error?.codigo ?? "ok"}`, tr2.body);
   // The ledger (Account) and the Vault home, after it all.
-  await openTab(cp, "Account");
+  await openTab(cp, "Cuenta");
   await cp.getByTestId("vault-available").waitFor();
   await cp.locator("tbody tr").first().waitFor();
   const hits2 = await tipOffWords(cp);

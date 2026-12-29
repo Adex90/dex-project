@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowDownToLine, Check, Copy } from "lucide-react";
 import { cx } from "@/components/ui/primitives";
 import { formatClabe, isValidClabe } from "@/lib/clabe";
 import { writeToClipboard } from "@/lib/clipboard";
+import { t } from "@/lib/i18n";
 
 /*
  * SPEI Deposit Card: where the client sees, and copies in one tap, the CLABE
@@ -21,7 +22,7 @@ import { writeToClipboard } from "@/lib/clipboard";
  * money nowhere, so the card warns instead of offering it.
  */
 
-/** How long "Copied!" stays before the button returns to "Copy". */
+/** How long t("dashboard.spei.copied") stays before the button returns to "Copy". */
 const FEEDBACK_MS = 2000;
 
 type CopyState = "idle" | "copied" | "failed";
@@ -69,10 +70,10 @@ export function SpeiDepositCard({ clabe, bankName, className }: SpeiDepositCardP
         </span>
         <div className="min-w-0">
           <h2 id={titleId} className="text-base font-semibold tracking-tight">
-            Deposit via SPEI
+            {t("dashboard.spei.title")}
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Send pesos from any bank in Mexico. Transfers usually arrive within seconds, 24/7.
+            {t("dashboard.spei.send")}
           </p>
         </div>
       </div>
@@ -96,28 +97,28 @@ export function SpeiDepositCard({ clabe, bankName, className }: SpeiDepositCardP
         {!valid ? (
           <p className="mt-3 flex gap-2 text-xs leading-relaxed text-danger" role="alert">
             <AlertTriangle className="mt-px size-4 shrink-0" aria-hidden />
-            This CLABE failed its check-digit validation. Don&apos;t send money to it; contact support.
+            {t("dashboard.spei.bad_clabe")}
           </p>
         ) : null}
       </div>
 
       <dl className="mt-5 flex items-baseline justify-between gap-4 text-sm">
-        <dt className="text-muted">Institution</dt>
+        <dt className="text-muted">{t("dashboard.spei.institution")}</dt>
         <dd className="text-right font-medium text-ink" data-testid="spei-bank">
           {bankName}
         </dd>
       </dl>
 
       <p className="mt-4 border-t border-border pt-4 text-xs leading-relaxed text-muted">
-        Enter this CLABE as the destination account in your bank&apos;s app. Pesos (MXN) over SPEI only.
+        {t("dashboard.spei.enter")}
       </p>
 
-      {/* Announced to screen readers: the visible "Copied!" alone may not be. */}
+      {/* Announced to screen readers: the visible t("dashboard.spei.copied") alone may not be. */}
       <p className="sr-only" role="status">
         {copyState === "copied"
-          ? "CLABE copied to the clipboard."
+          ? t("dashboard.spei.copied_sr")
           : copyState === "failed"
-            ? "Couldn't copy the CLABE. Select the number and copy it."
+            ? t("dashboard.spei.copy_failed")
             : ""}
       </p>
     </section>
@@ -143,7 +144,7 @@ function CopyButton({ copied, onCopy }: { copied: boolean; onCopy: () => void })
       )}
     >
       {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      {copied ? "Copied!" : "Copy CLABE"}
+      {copied ? t("dashboard.spei.copied") : t("dashboard.spei.copy")}
     </button>
   );
 }
@@ -152,7 +153,7 @@ function CopyButton({ copied, onCopy }: { copied: boolean; onCopy: () => void })
 export function SpeiDepositCardSkeleton({ className }: { className?: string }) {
   return (
     <div className={cx("rounded-2xl border border-border bg-surface p-5 sm:p-6", className)} role="status">
-      <span className="sr-only">Loading deposit details…</span>
+      <span className="sr-only">{t("dashboard.spei.loading")}</span>
       <div aria-hidden className="motion-safe:animate-pulse">
         <div className="flex items-start gap-3">
           <div className="size-10 rounded-xl bg-surface-2" />

@@ -27,10 +27,11 @@ import { useDashboardStore } from "@/store/dashboard";
 import { useLinkedAccountsStore } from "@/store/linked-accounts";
 import { useVaultStore } from "@/store/vault";
 import type { LinkedAccount, Withdrawal, WithdrawalRequest } from "@/types/wealth";
+import { t } from "@/lib/i18n";
 
 const UNREADABLE_RECEIPT =
-  "The withdrawal was sent, but its receipt could not be read. Check your account before trying again: retrying this same withdrawal cannot send it twice.";
-const INVALID_AMOUNT = "Enter an amount in pesos, with at most two decimals.";
+  t("account.page.unreadable");
+const INVALID_AMOUNT = t("account.page.invalid_amount");
 
 /*
  * Account: the wealth and treasury dashboard, around the IFPE sight account.

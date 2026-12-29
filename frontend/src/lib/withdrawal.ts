@@ -23,15 +23,16 @@ import { amountForApi, maxAmount, orderProblem, type OrderProblem } from "./mark
 import { isOneOf, isPositive, isRecord, isText } from "./vault.ts";
 import type { DecimalString } from "../types/vault.ts";
 import type { Withdrawal, WithdrawalReceipt, WithdrawalRequest, WithdrawalStatus } from "../types/wealth.ts";
+import { t } from "./i18n/index.ts";
 
 const STATUSES: readonly WithdrawalStatus[] = ["processing", "settled", "returned"];
 /** A SPEI tracking key: up to 30 capital letters and digits. */
 const TRACKING_KEY_RE = /^[A-Z0-9]{1,30}$/;
 
 export const STATUS_LABELS: Record<WithdrawalStatus, string> = {
-  processing: "Processing",
-  settled: "Settled",
-  returned: "Returned",
+  processing: t("account.withdrawal.status_processing"),
+  settled: t("account.withdrawal.status_settled"),
+  returned: t("account.withdrawal.status_returned"),
 };
 
 function isInstant(value: unknown): value is string {
@@ -96,10 +97,10 @@ export function withdrawalRequest(accountId: string, amount: string, idempotency
 export function receiptTitle(withdrawal: Pick<Withdrawal, "status">): string {
   switch (withdrawal.status) {
     case "processing":
-      return "Withdrawal processing";
+      return t("account.withdrawal.title_processing");
     case "settled":
-      return "Withdrawal settled";
+      return t("account.withdrawal.title_settled");
     case "returned":
-      return "Withdrawal returned";
+      return t("account.withdrawal.title_returned");
   }
 }

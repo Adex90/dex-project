@@ -7,6 +7,7 @@ import { KycLockNote } from "@/components/dashboard/kyc-status";
 import { cx } from "@/components/ui/primitives";
 import { formatMoney } from "@/lib/decimal";
 import { useVaultStore } from "@/store/vault";
+import { t } from "@/lib/i18n";
 
 /*
  * Withdraw: the off-ramp to a linked bank account in the client's own name
@@ -32,7 +33,7 @@ export function WithdrawSection({
       data-testid="withdraw-section"
     >
       <h2 id={titleId} className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-        Available cash
+        {t("account.withdraw.cash")}
       </h2>
       <p className="mt-3 text-3xl font-light tracking-tight text-ink tabular-nums" data-testid="withdraw-available">
         {available === null ? "…" : formatMoney(available)}
@@ -61,16 +62,16 @@ export function WithdrawAction({ onWithdraw, locked }: { onWithdraw: () => void;
           data-testid="withdraw-locked"
         >
           <ArrowUpRight className="size-4" aria-hidden />
-          Withdraw
+          {t("account.withdraw.button")}
         </button>
-        <KycLockNote id={noteId}>Withdrawals unlock once your identity is verified.</KycLockNote>
+        <KycLockNote id={noteId}>{t("account.withdraw.unlock")}</KycLockNote>
       </div>
     );
   }
   return (
     <button type="button" onClick={onWithdraw} className={WITHDRAW_BUTTON} data-testid="withdraw-open">
       <ArrowUpRight className="size-4" aria-hidden />
-      Withdraw
+      {t("account.withdraw.button")}
     </button>
   );
 }

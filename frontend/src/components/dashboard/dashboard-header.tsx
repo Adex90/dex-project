@@ -11,6 +11,7 @@ import { Button, cx } from "@/components/ui/primitives";
 import { SECURITY_PATH } from "@/lib/security";
 import type { Cliente } from "@/lib/api/types";
 import type { RealtimeStatus } from "@/store/vault";
+import { t } from "@/lib/i18n";
 
 function useSecondsSince(timestamp: number | null): number | null {
   const [now, setNow] = useState(() => Date.now());
@@ -62,7 +63,7 @@ export function DashboardHeader({
           <LiveStatus realtime={realtime} seconds={seconds} />
           {/* The bell: on every screen, with its gold badge when something is unread. */}
           <NotificationBell />
-          <Button variant="ghost" size="sm" onClick={onRefresh} aria-label="Refresh balances" disabled={refreshing}>
+          <Button variant="ghost" size="sm" onClick={onRefresh} aria-label={t("shell.header.refresh")} disabled={refreshing}>
             <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
           </Button>
           {name ? (
@@ -75,7 +76,7 @@ export function DashboardHeader({
           {/* Below lg the sidebar is gone: Security is one tap away here, gold when current. */}
           <Link
             href={SECURITY_PATH}
-            aria-label="Security"
+            aria-label={t("shell.header.security")}
             aria-current={securityActive ? "page" : undefined}
             data-testid="header-security"
             className={cx(
@@ -89,9 +90,9 @@ export function DashboardHeader({
             <LockKeyhole className="size-4" strokeWidth={securityActive ? 2.25 : 1.75} aria-hidden />
           </Link>
           {/* Named for screen readers on phones too, where only the icon shows. */}
-          <Button variant="secondary" size="sm" onClick={onLogout} aria-label="Sign out">
+          <Button variant="secondary" size="sm" onClick={onLogout} aria-label={t("shell.header.sign_out")}>
             <LogOut className="size-3.5" aria-hidden />
-            <span className="hidden sm:inline">Sign out</span>
+            <span className="hidden sm:inline">{t("shell.header.sign_out")}</span>
           </Button>
         </div>
       </div>
@@ -100,19 +101,19 @@ export function DashboardHeader({
 }
 
 /**
- * The vault's connection, in words: "Live" while its WebSocket streams
- * changes, "Reconnecting…" while it comes back, and the age of the last
+ * The vault's connection, in words: t("shell.header.live") while its WebSocket streams
+ * changes, t("shell.header.reconnecting") while it comes back, and the age of the last
  * refresh while the dashboard falls back to polling.
  */
 function LiveStatus({ realtime, seconds }: { realtime: RealtimeStatus; seconds: number | null }) {
   const live = realtime === "live";
   const words = live
-    ? "Live"
+    ? t("shell.header.live")
     : realtime === "connecting"
-      ? "Connecting…"
+      ? t("shell.header.connecting")
       : realtime === "reconnecting"
-        ? "Reconnecting…"
-        : "Updated";
+        ? t("shell.header.reconnecting")
+        : t("shell.header.updated");
   return (
     <span
       className="hidden items-center gap-1.5 text-xs text-muted sm:inline-flex"
@@ -127,7 +128,7 @@ function LiveStatus({ realtime, seconds }: { realtime: RealtimeStatus; seconds: 
       </span>
       {/* The state is announced when it changes; the ticking age is not, every second. */}
       <span aria-live="polite">{words}</span>
-      {realtime === "offline" && seconds !== null ? <span aria-hidden>{seconds}s ago</span> : null}
+      {realtime === "offline" && seconds !== null ? <span aria-hidden>{t("shell.header.seconds_ago", { seconds })}</span> : null}
     </span>
   );
 }

@@ -1,6 +1,7 @@
 import { ShieldCheck } from "lucide-react";
 
 import { Brand } from "@/components/brand";
+import { t } from "@/lib/i18n";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -12,7 +13,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <div className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-8">{children}</div>
         <p className="flex items-center justify-center gap-1.5 text-xs text-muted">
           <ShieldCheck className="size-3.5" aria-hidden />
-          Passwords are hashed with Argon2id. Sessions expire automatically.
+          {t("auth.hashed")}
         </p>
       </div>
     </div>

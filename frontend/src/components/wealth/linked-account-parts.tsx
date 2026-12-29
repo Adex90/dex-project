@@ -13,6 +13,8 @@ import {
   type VerificationTone,
 } from "@/lib/linked-accounts";
 import type { ClabeVerification, ClabeVerificationStatus } from "@/types/wealth";
+import { t } from "@/lib/i18n";
+import { dateFormat } from "@/lib/i18n/format";
 
 /*
  * The pieces the Account page's linked-accounts section and the Withdrawal
@@ -52,7 +54,7 @@ export function InYourNameSeal() {
   return (
     <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.18em] text-gain uppercase">
       <BadgeCheck className="size-3.5" aria-hidden />
-      In your name
+      {t("account.verification.in_name")}
     </span>
   );
 }
@@ -62,9 +64,9 @@ export function DemoTag() {
   return (
     <span
       className="border border-border-strong px-1.5 py-0.5 text-[9px] font-semibold tracking-[0.18em] text-muted uppercase"
-      title="A demo account, linked automatically"
+      title={t("account.verification.demo_title")}
     >
-      Demo
+      {t("account.verification.demo")}
     </span>
   );
 }
@@ -84,7 +86,7 @@ export function BankMark({ muted = false }: { muted?: boolean }) {
   );
 }
 
-const SHORT_DATE = new Intl.DateTimeFormat("en-US", {
+const SHORT_DATE = dateFormat({
   month: "short",
   day: "numeric",
   hour: "2-digit",
@@ -113,8 +115,8 @@ export function VerificationRow({ verification }: { verification: ClabeVerificat
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-muted">{verificationMessage(status)}</p>
         <p className="mt-1 text-[11px] text-muted tabular-nums">
-          Requested {shortWhen(verification.requested_at)}
-          {verification.completed_at ? ` · Finished ${shortWhen(verification.completed_at)}` : null}
+          {t("account.verification.requested")} {shortWhen(verification.requested_at)}
+          {verification.completed_at ? ` · ${t("account.verification.finished")} ${shortWhen(verification.completed_at)}` : null}
         </p>
       </div>
     </li>
@@ -123,7 +125,7 @@ export function VerificationRow({ verification }: { verification: ClabeVerificat
 
 type StepState = "done" | "current" | "todo" | "stopped";
 
-const STEPS = ["Requested", "1¢ sent", "Holder confirmed", "Linked"] as const;
+const STEPS = [t("account.verification.requested"), t("account.verification.sent"), t("account.verification.holder"), t("account.verification.linked")] as const;
 
 function stepStates(status: ClabeVerificationStatus): StepState[] {
   switch (status) {
@@ -146,7 +148,7 @@ function stepStates(status: ClabeVerificationStatus): StepState[] {
 export function VerificationProgress({ status }: { status: ClabeVerificationStatus }) {
   const states = stepStates(status);
   return (
-    <ol className="grid grid-cols-4 gap-1.5" aria-label="Verification steps" data-testid="verification-progress">
+    <ol className="grid grid-cols-4 gap-1.5" aria-label={t("account.verification.steps")} data-testid="verification-progress">
       {STEPS.map((label, i) => {
         const state = states[i] ?? "todo";
         return (

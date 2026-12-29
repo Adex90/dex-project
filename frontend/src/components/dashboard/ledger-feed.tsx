@@ -25,6 +25,7 @@ import { Badge, Button, Card, CardHeader, Skeleton, cx, type Tone } from "@/comp
 import type { TipoTxIfpe, TransaccionIfpe } from "@/lib/api/types";
 import { CLIENT_HOLD_LABELS } from "@/lib/aml";
 import { isSpeiMovement, transfersPath } from "@/lib/transfers";
+import { t } from "@/lib/i18n";
 
 type Direction = "in" | "out" | "internal";
 
@@ -37,31 +38,31 @@ interface Kind {
 
 function describe(tx: TransaccionIfpe, accountId: string | null): Kind {
   const map: Record<TipoTxIfpe, Kind> = {
-    DEPOSITO: { label: "Deposit", icon: ArrowDownLeft, tone: "verified", direction: "in" },
-    RETIRO: { label: "Withdrawal", icon: ArrowUpRight, tone: "neutral", direction: "out" },
+    DEPOSITO: { label: t("account.ledger.deposit"), icon: ArrowDownLeft, tone: "verified", direction: "in" },
+    RETIRO: { label: t("account.ledger.withdrawal"), icon: ArrowUpRight, tone: "neutral", direction: "out" },
     TRANSFERENCIA:
       tx.cuenta_origen_id === accountId
-        ? { label: "Transfer out", icon: ArrowLeftRight, tone: "neutral", direction: "out" }
-        : { label: "Transfer in", icon: ArrowLeftRight, tone: "verified", direction: "in" },
-    TRASPASO_A_SOFOM: { label: "To fixed term", icon: Lock, tone: "accent", direction: "out" },
-    RETORNO_DE_SOFOM: { label: "Contract matured", icon: Unlock, tone: "verified", direction: "in" },
+        ? { label: t("account.ledger.out"), icon: ArrowLeftRight, tone: "neutral", direction: "out" }
+        : { label: t("account.ledger.in"), icon: ArrowLeftRight, tone: "verified", direction: "in" },
+    TRASPASO_A_SOFOM: { label: t("account.ledger.to_fixed"), icon: Lock, tone: "accent", direction: "out" },
+    RETORNO_DE_SOFOM: { label: t("account.ledger.matured"), icon: Unlock, tone: "verified", direction: "in" },
     // Neutral labels: a hold must never disclose why it exists (no tipping off).
     RETENCION: { label: CLIENT_HOLD_LABELS.RETENCION, icon: Hourglass, tone: "warning", direction: "internal" },
     LIBERACION_RETENCION: { label: CLIENT_HOLD_LABELS.LIBERACION_RETENCION, icon: Unlock, tone: "info", direction: "internal" },
     // The cash side of a market order; the asset itself is in the vault's holdings.
-    COMPRA_MERCADO: { label: "Market buy", icon: Coins, tone: "accent", direction: "out" },
-    VENTA_MERCADO: { label: "Market sale", icon: Banknote, tone: "verified", direction: "in" },
+    COMPRA_MERCADO: { label: t("account.ledger.buy"), icon: Coins, tone: "accent", direction: "out" },
+    VENTA_MERCADO: { label: t("account.ledger.sale"), icon: Banknote, tone: "verified", direction: "in" },
     // A limit or stop buy holds its cash inside the account until it fills or is cancelled.
-    COMPROMISO_ORDEN: { label: "Held for order", icon: Lock, tone: "info", direction: "internal" },
-    LIBERACION_ORDEN: { label: "Order hold released", icon: Unlock, tone: "info", direction: "internal" },
+    COMPROMISO_ORDEN: { label: t("account.ledger.held_order"), icon: Lock, tone: "info", direction: "internal" },
+    LIBERACION_ORDEN: { label: t("account.ledger.released"), icon: Unlock, tone: "info", direction: "internal" },
     // The peso side of a currency conversion; the dollars are in the vault's USD balance.
-    COMPRA_DIVISAS: { label: "Converted to USD", icon: DollarSign, tone: "accent", direction: "out" },
-    VENTA_DIVISAS: { label: "Converted from USD", icon: DollarSign, tone: "verified", direction: "in" },
+    COMPRA_DIVISAS: { label: t("account.ledger.to_usd"), icon: DollarSign, tone: "accent", direction: "out" },
+    VENTA_DIVISAS: { label: t("account.ledger.from_usd"), icon: DollarSign, tone: "verified", direction: "in" },
   };
   // A kind this build does not know yet: a plain movement, never a broken feed.
   return (
     map[tx.tipo] ?? {
-      label: "Movement",
+      label: t("account.ledger.movement"),
       icon: ArrowLeftRight,
       tone: "neutral",
       direction: tx.cuenta_destino_id !== null && tx.cuenta_destino_id === accountId ? "in" : "out",
@@ -99,8 +100,8 @@ export function LedgerFeed({
     <Card aria-labelledby="ledger-title">
       <CardHeader
         icon={<ScrollText className="size-4.5" aria-hidden />}
-        eyebrow="Immutable ledger"
-        title={<span id="ledger-title">Transaction history</span>}
+        eyebrow={t("account.ledger.eyebrow")}
+        title={<span id="ledger-title">{t("account.ledger.title")}</span>}
         action={
           <Badge tone="neutral" icon={<Link2 className="size-3" aria-hidden />}>
             SHA-256 chained · append-only
@@ -114,18 +115,18 @@ export function LedgerFeed({
           ))}
         </div>
       ) : movements.length === 0 ? (
-        <p className="p-8 text-center text-sm text-muted">No movements yet. Fund your vault to get started.</p>
+        <p className="p-8 text-center text-sm text-muted">{t("account.ledger.empty")}</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
             <thead>
               <tr className="border-b border-border bg-surface-2/60 text-[11px] tracking-wide text-muted uppercase">
-                <th scope="col" className="w-8 py-2 pl-5" aria-label="Details" />
-                <th scope="col" className="py-2 pr-3 font-medium">Seq</th>
-                <th scope="col" className="py-2 pr-3 font-medium">Time</th>
-                <th scope="col" className="py-2 pr-3 font-medium">Type</th>
-                <th scope="col" className="py-2 pr-3 font-medium">Description</th>
-                <th scope="col" className="py-2 pr-3 text-right font-medium">Amount</th>
+                <th scope="col" className="w-8 py-2 pl-5" aria-label={t("account.ledger.details")} />
+                <th scope="col" className="py-2 pr-3 font-medium">{t("account.ledger.seq")}</th>
+                <th scope="col" className="py-2 pr-3 font-medium">{t("account.ledger.time")}</th>
+                <th scope="col" className="py-2 pr-3 font-medium">{t("account.ledger.type")}</th>
+                <th scope="col" className="py-2 pr-3 font-medium">{t("account.ledger.description")}</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">{t("account.ledger.amount")}</th>
                 <th scope="col" className="py-2 pr-5 font-medium">tx_hash</th>
               </tr>
             </thead>
@@ -148,7 +149,7 @@ export function LedgerFeed({
                           type="button"
                           className="rounded p-0.5 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                           aria-expanded={open}
-                          aria-label={`${open ? "Hide" : "Show"} details for movement ${tx.secuencia}`}
+                          aria-label={t(open ? "account.ledger.hide" : "account.ledger.show", { seq: tx.secuencia })}
                           onClick={(e) => {
                             e.stopPropagation();
                             setExpanded(open ? null : tx.id);
@@ -169,11 +170,11 @@ export function LedgerFeed({
                               href={transfersPath({ transfer: tx.id })}
                               onClick={(e) => e.stopPropagation()}
                               className={TRACK_LINK}
-                              aria-label={`Track the SPEI transfer of movement ${tx.secuencia}`}
+                              aria-label={t("account.ledger.track_aria", { seq: tx.secuencia })}
                               data-testid="ledger-track"
                             >
                               <FileSearch className="size-3" aria-hidden />
-                              Track
+                              {t("account.ledger.track")}
                             </Link>
                           ) : null}
                         </span>
@@ -194,7 +195,7 @@ export function LedgerFeed({
                         />
                       </td>
                       <td className="py-2 pr-5" onClick={(e) => e.stopPropagation()}>
-                        <HashText value={tx.tx_hash} head={10} tail={6} label="transaction hash" />
+                        <HashText value={tx.tx_hash} head={10} tail={6} label={t("account.ledger.transaction_hash")} />
                       </td>
                     </tr>
                     {open ? (
@@ -215,7 +216,7 @@ export function LedgerFeed({
       {hasMore ? (
         <div className="border-t border-border p-3 text-center">
           <Button variant="ghost" size="sm" onClick={onLoadMore} loading={loadingMore}>
-            Load older movements
+            {t("account.ledger.older")}
           </Button>
         </div>
       ) : null}
@@ -240,14 +241,14 @@ function MovementDetails({ tx }: { tx: TransaccionIfpe }) {
     ]);
   }
   rows.push(
-    ["Movement ID", <span key="id" className="font-mono">{tx.id}</span>],
-    ["tx_hash", <HashText key="h" value={tx.tx_hash} head={32} tail={32} label="transaction hash" />],
-    ["Previous hash (chain link)", <HashText key="p" value={tx.hash_anterior} head={32} tail={32} label="previous hash" />],
+    [t("account.ledger.id"), <span key="id" className="font-mono">{tx.id}</span>],
+    ["tx_hash", <HashText key="h" value={tx.tx_hash} head={32} tail={32} label={t("account.ledger.transaction_hash")} />],
+    [t("account.ledger.previous_label"), <HashText key="p" value={tx.hash_anterior} head={32} tail={32} label={t("account.ledger.previous_hash")} />],
   );
-  if (tx.referencia_externa) rows.push(["External reference", <span key="r" className="font-mono">{tx.referencia_externa}</span>]);
+  if (tx.referencia_externa) rows.push([t("account.ledger.external"), <span key="r" className="font-mono">{tx.referencia_externa}</span>]);
   if (tx.ref_movimiento_espejo)
-    rows.push(["Mirror entry (SOFOM ledger)", <span key="m" className="font-mono">{tx.ref_movimiento_espejo}</span>]);
-  if (tx.reserva_id) rows.push(["Custody account moved", <span key="c" className="font-mono">{tx.reserva_id}</span>]);
+    rows.push([t("account.ledger.mirror"), <span key="m" className="font-mono">{tx.ref_movimiento_espejo}</span>]);
+  if (tx.reserva_id) rows.push([t("account.ledger.custody_moved"), <span key="c" className="font-mono">{tx.reserva_id}</span>]);
   return (
     <dl className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-[max-content_1fr]">
       {rows.map(([label, value]) => (
@@ -256,10 +257,9 @@ function MovementDetails({ tx }: { tx: TransaccionIfpe }) {
           <dd className="min-w-0 break-all text-ink-2">{value}</dd>
         </Fragment>
       ))}
-      <dt className="text-muted">Integrity</dt>
+      <dt className="text-muted">{t("account.ledger.integrity")}</dt>
       <dd className="text-ink-2">
-        tx_hash = SHA-256 of this entry&apos;s canonical fields plus the previous hash. The database computes it,
-        the backend recomputes it before commit, and edits or deletions are rejected.
+        {t("account.ledger.integrity_text")}
       </dd>
     </dl>
   );

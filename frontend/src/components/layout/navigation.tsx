@@ -39,6 +39,7 @@ import { ORDERS_PATH } from "@/lib/order-history";
 import { SECURITY_PATH } from "@/lib/security";
 import { TAXES_PATH } from "@/lib/taxes";
 import { TRANSFERS_PATH } from "@/lib/transfers";
+import { t } from "@/lib/i18n";
 
 /*
  * Dashboard navigation: one list of destinations, two presentations.
@@ -81,22 +82,22 @@ export interface NavItem {
 }
 
 const HOME = "/dashboard";
-const VAULT: NavItem = { href: HOME, label: "Vault", icon: Vault, exact: true };
+const VAULT: NavItem = { href: HOME, label: t("shell.nav.vault"), icon: Vault, exact: true };
 
 const EVERY_PAGE: readonly NavItem[] = [
   VAULT,
-  { href: "/dashboard/discover", label: "Discover", icon: Search },
-  { href: "/dashboard/account", label: "Account", icon: Landmark },
-  { href: "/dashboard/invest", label: "Invest", icon: TrendingUp },
-  { href: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck },
-  { href: TRANSFERS_PATH, label: "Transfers", icon: ArrowLeftRight, settings: true },
-  { href: DOCUMENTS_PATH, label: "Documents", icon: FileText, settings: true },
-  { href: AGREEMENTS_PATH, label: "Agreements", icon: FileSignature, settings: true },
-  { href: TAXES_PATH, label: "Taxes", icon: Receipt, settings: true },
-  { href: BENEFICIARIES_PATH, label: "Beneficiaries", icon: Users, settings: true },
-  { href: INVESTOR_PROFILE_PATH, label: "Investor profile", icon: Gauge, settings: true },
-  { href: SECURITY_PATH, label: "Security", icon: LockKeyhole, settings: true },
-  { href: NOTIFICATIONS_PATH, label: "Notifications", icon: Bell, settings: true },
+  { href: "/dashboard/discover", label: t("shell.nav.discover"), icon: Search },
+  { href: "/dashboard/account", label: t("shell.nav.account"), icon: Landmark },
+  { href: "/dashboard/invest", label: t("shell.nav.invest"), icon: TrendingUp },
+  { href: "/dashboard/reserve", label: t("shell.nav.reserve"), icon: ShieldCheck },
+  { href: TRANSFERS_PATH, label: t("shell.nav.transfers"), icon: ArrowLeftRight, settings: true },
+  { href: DOCUMENTS_PATH, label: t("shell.nav.documents"), icon: FileText, settings: true },
+  { href: AGREEMENTS_PATH, label: t("shell.nav.agreements"), icon: FileSignature, settings: true },
+  { href: TAXES_PATH, label: t("shell.nav.taxes"), icon: Receipt, settings: true },
+  { href: BENEFICIARIES_PATH, label: t("shell.nav.beneficiaries"), icon: Users, settings: true },
+  { href: INVESTOR_PROFILE_PATH, label: t("shell.nav.profile"), icon: Gauge, settings: true },
+  { href: SECURITY_PATH, label: t("shell.nav.security"), icon: LockKeyhole, settings: true },
+  { href: NOTIFICATIONS_PATH, label: t("shell.nav.notifications"), icon: Bell, settings: true },
 ];
 
 /** The pages of this build: without the prototype modules, theirs are not offered. */
@@ -105,7 +106,7 @@ export const DASHBOARD_NAV: readonly NavItem[] = EVERY_PAGE.filter(
 );
 
 /** A company's treasury users (persona moral). */
-const TREASURY: NavItem = { href: TREASURY_PATH, label: "Treasury", icon: Building2, settings: true };
+const TREASURY: NavItem = { href: TREASURY_PATH, label: t("shell.nav.treasury"), icon: Building2, settings: true };
 
 const COMPANY_NAV: readonly NavItem[] = DASHBOARD_NAV.flatMap((item) =>
   item.href === TRANSFERS_PATH ? [item, TREASURY] : [item],
@@ -206,8 +207,8 @@ export function Navigation({ items = DASHBOARD_NAV }: { items?: readonly NavItem
         <div className="flex h-16 shrink-0 items-center border-b border-border px-5">
           <Brand href="/dashboard" tagline />
         </div>
-        <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-5">
-          <p className="px-3 pb-3 text-[10px] font-semibold tracking-[0.24em] text-muted uppercase">Menu</p>
+        <nav aria-label={t("shell.main")} className="flex-1 overflow-y-auto px-3 py-5">
+          <p className="px-3 pb-3 text-[10px] font-semibold tracking-[0.24em] text-muted uppercase">{t("shell.menu")}</p>
           <ul className="space-y-1">
             {tabs.map((item) => (
               <li key={item.href}>
@@ -217,7 +218,7 @@ export function Navigation({ items = DASHBOARD_NAV }: { items?: readonly NavItem
           </ul>
           {settings.length > 0 ? (
             <>
-              <p className="px-3 pt-6 pb-3 text-[10px] font-semibold tracking-[0.24em] text-muted uppercase">Account</p>
+              <p className="px-3 pt-6 pb-3 text-[10px] font-semibold tracking-[0.24em] text-muted uppercase">{t("shell.nav.account")}</p>
               <ul className="space-y-1">
                 {settings.map((item) => (
                   <li key={item.href}>
@@ -229,13 +230,12 @@ export function Navigation({ items = DASHBOARD_NAV }: { items?: readonly NavItem
           ) : null}
         </nav>
         <p className="border-t border-border px-5 py-4 text-[11px] leading-relaxed text-muted">
-          <span className="font-semibold text-synthetic-yellow">100% reserve.</span> Every peso is held in custody,
-          never lent.
+          <span className="font-semibold text-synthetic-yellow">{t("shell.full_reserve")}</span> {t("shell.held_never_lent")}
         </p>
       </aside>
 
       <nav
-        aria-label="Main"
+        aria-label={t("shell.main")}
         className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
       >
         <ul className="mx-auto grid max-w-lg" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
@@ -321,7 +321,7 @@ export function AccountLinks({ className, items = DASHBOARD_NAV }: { className?:
   const pages = items === DASHBOARD_NAV ? ACCOUNT_PAGES : items.filter((item) => item.settings);
   const lastSpan = LAST_SPAN[4 - ((pages.length - 1) % 4)] ?? "";
   return (
-    <nav aria-label="Account pages" className={cx("lg:hidden", className)}>
+    <nav aria-label={t("shell.account_pages")} className={cx("lg:hidden", className)}>
       {/* Hairlines between the cells whatever the columns: the gaps show the border color. */}
       <ul className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4">
         {pages.map((item) => {

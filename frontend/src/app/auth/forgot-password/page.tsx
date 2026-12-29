@@ -7,6 +7,7 @@ import { Mail } from "lucide-react";
 import { Alert, Button, Field, Input } from "@/components/ui/primitives";
 import { describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
+import { t } from "@/lib/i18n";
 
 /**
  * Asks for a password reset link. The answer is the same whether or not the
@@ -36,15 +37,14 @@ export default function ForgotPasswordPage() {
     return (
       <div className="space-y-5">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">Check your email</h1>
+          <h1 className="text-xl font-semibold tracking-tight">{t("auth.forgot.check")}</h1>
         </div>
-        <Alert tone="success" title="Request received">
-          If an account exists for <span className="font-medium">{email.trim()}</span>, we sent it a link to choose a
-          new password. The link works once and expires in 30 minutes.
+        <Alert tone="success" title={t("auth.forgot.received")}>
+          {t("auth.forgot.if_exists")} <span className="font-medium">{email.trim()}</span>, {t("auth.forgot.link_sent")}
         </Alert>
         <p className="text-center text-sm text-muted">
           <Link href="/auth/login" className="font-medium text-accent hover:underline">
-            Back to sign in
+            {t("auth.forgot.back")}
           </Link>
         </p>
       </div>
@@ -54,13 +54,13 @@ export default function ForgotPasswordPage() {
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">Reset your password</h1>
-        <p className="text-sm text-muted">Enter your account&apos;s email and we will send you a link to choose a new password.</p>
+        <h1 className="text-xl font-semibold tracking-tight">{t("auth.forgot.title")}</h1>
+        <p className="text-sm text-muted">{t("auth.forgot.intro")}</p>
       </div>
 
       {error ? <Alert tone="error">{error}</Alert> : null}
 
-      <Field label="Email" htmlFor="email">
+      <Field label={t("auth.forgot.email")} htmlFor="email">
         <Input
           id="email"
           type="email"
@@ -74,13 +74,13 @@ export default function ForgotPasswordPage() {
 
       <Button type="submit" className="w-full" size="lg" loading={submitting} disabled={!email.includes("@")}>
         <Mail className="size-4" aria-hidden />
-        Send reset link
+        {t("auth.forgot.send")}
       </Button>
 
       <p className="text-center text-sm text-muted">
-        Remembered it?{" "}
+        {t("auth.forgot.remembered")}{" "}
         <Link href="/auth/login" className="font-medium text-accent hover:underline">
-          Sign in
+          {t("auth.forgot.sign_in")}
         </Link>
       </p>
     </form>
