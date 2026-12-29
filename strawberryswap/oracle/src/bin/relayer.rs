@@ -19,9 +19,9 @@ use zk_oracle::vault::VaultSigner;
 
 const USAGE: &str = "usage: relayer --rpc-url URL --chain-id ID --feed ADDRESS --notary-url URL[,URL...] --salt-file PATH
                --vault-socket PATH [--vault-timeout-ms MS] [--symbol SYMBOL]
-               [--interval-ms MS] [--max-cycles N] [--zk-dir DIR] [--node PATH] [--prover-script PATH]
-               [--prove-timeout-secs S] [--notary-timeout-ms MS] [--max-fee-wei WEI]
-               [--max-priority-fee-wei WEI] [--gas-limit GAS]
+               [--interval-ms MS] [--give-up-after-secs S] [--max-cycles N] [--zk-dir DIR] [--node PATH]
+               [--prover-script PATH] [--prove-timeout-secs S] [--notary-timeout-ms MS] [--rpc-timeout-ms MS]
+               [--max-fee-wei WEI] [--max-priority-fee-wei WEI] [--gas-limit GAS]
 
 Keeps ZkPriceFeed fresh: every interval, a body signed by as many notaries as the feed's oracle asks for, a Groth16
 proof of it, a preflight and a push signed by the relayer vault (vaults/threshold-signer --role relayer), which holds the relayer's key in AWS KMS
@@ -36,12 +36,15 @@ and signs ZkPriceFeed.submit only. The relayer holds no key. Relaying is permiss
   --vault-timeout-ms MS       deadline of each request to the vault (default 5000)
   --symbol SYMBOL             default ETHUSD
   --interval-ms MS            one cycle per interval (default 15000)
+  --give-up-after-secs S      leave with an error after S seconds of trying in vain, to be started afresh by what runs
+                              it (default 180)
   --max-cycles N              stop after N cycles (default: run until SIGTERM)
   --zk-dir DIR                zkdeco_oracle.{wasm,zkey,vkey.json} (default zk)
   --node PATH                 the node executable (default node)
   --prover-script PATH        default ../circuits/scripts/prove-zkdeco.mjs
   --prove-timeout-secs S      default 60
   --notary-timeout-ms MS      deadline of each request to a notary (default 5000)
+  --rpc-timeout-ms MS         deadline of each request to the chain's node (default 10000)
   --max-fee-wei WEI           max fee per gas cap (default 2000000000)
   --max-priority-fee-wei WEI  priority fee cap (default 100000000)
   --gas-limit GAS             gas cap, Arbitrum's L1 data cost included (default 2000000)";
@@ -56,12 +59,14 @@ const VALUED: &[&str] = &[
     "--vault-timeout-ms",
     "--symbol",
     "--interval-ms",
+    "--give-up-after-secs",
     "--max-cycles",
     "--zk-dir",
     "--node",
     "--prover-script",
     "--prove-timeout-secs",
     "--notary-timeout-ms",
+    "--rpc-timeout-ms",
     "--max-fee-wei",
     "--max-priority-fee-wei",
     "--gas-limit",
@@ -69,6 +74,7 @@ const VALUED: &[&str] = &[
 
 struct Args {
     rpc_url: String,
+    rpc_timeout: Duration,
     chain_id: u64,
     feed: Address,
     relayer: RelayerConfig,
@@ -98,6 +104,7 @@ fn parse(flags: &Flags) -> Result<Args, String> {
         symbol: cli::symbol(flags.get("--symbol").unwrap_or("ETHUSD"))?,
         salt: cli::read_salt(&salt_file)?,
         interval: Duration::from_millis(interval_ms),
+        give_up_after: Duration::from_secs(flags.parsed_or("--give-up-after-secs", 180)?),
     };
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -128,6 +135,7 @@ fn parse(flags: &Flags) -> Result<Args, String> {
     };
     Ok(Args {
         rpc_url: flags.required("--rpc-url", "the chain's JSON-RPC URL")?.to_string(),
+        rpc_timeout: Duration::from_millis(flags.parsed_or("--rpc-timeout-ms", 10_000)?),
         chain_id,
         feed,
         relayer,
@@ -167,7 +175,8 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let address = TxSigner::address(&signer);
-    let chain = match RpcFeed::connect(&args.rpc_url, args.feed, signer, args.chain_id, args.caps).await {
+    let connecting = RpcFeed::connect(&args.rpc_url, args.feed, signer, args.chain_id, args.caps, args.rpc_timeout);
+    let chain = match connecting.await {
         Ok(chain) => chain,
         Err(e) => {
             eprintln!("error: {e}");
@@ -210,5 +219,9 @@ async fn main() -> ExitCode {
         "relayer stopped: {} cycles, {} pushed, {} nothing new, {} with the quote asset off, {} refused, {} failed",
         stats.cycles, stats.pushed, stats.nothing_new, stats.quote_off, stats.refused, stats.failed
     );
+    if stats.gave_up {
+        eprintln!("error: {} s of trying, and no price", args.relayer.give_up_after.as_secs());
+        return ExitCode::FAILURE;
+    }
     ExitCode::SUCCESS
 }

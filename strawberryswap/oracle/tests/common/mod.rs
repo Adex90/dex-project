@@ -461,6 +461,48 @@ async fn behind_a_switch(State(switch): State<Arc<Mutex<Switch>>>, request: Requ
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The chain's node
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// What a public node does now and then with a request.
+#[derive(Clone, Copy, Debug)]
+pub enum Trouble {
+    /// It does not take it.
+    Refused,
+    /// It takes it, and what it answers never arrives.
+    Lost,
+    /// It never answers.
+    Silent,
+}
+
+/// What stands in front of a public node: `trouble` happens once each, in order, to the requests with that method.
+pub async fn gateway(node: &str, trouble: &[(&'static str, Trouble)]) -> String {
+    let trouble = Arc::new(Mutex::new(VecDeque::from(trouble.to_vec())));
+    let (node, http) = (node.to_string(), reqwest::Client::new());
+    let app = Router::new().route(
+        "/",
+        post(async move |request: Body| {
+            let what = {
+                let mut trouble = trouble.lock().unwrap();
+                let method = trouble.front().map(|(method, _)| format!("\"method\":\"{method}\""));
+                let hit = method.is_some_and(|method| String::from_utf8_lossy(&request).contains(&method));
+                hit.then(|| trouble.pop_front().unwrap().1)
+            };
+            match what {
+                Some(Trouble::Silent) => std::future::pending().await,
+                Some(Trouble::Refused) => return StatusCode::BAD_GATEWAY.into_response(),
+                Some(Trouble::Lost) | None => {}
+            }
+            let answer =
+                http.post(&node).header("content-type", "application/json").body(request).send().await.unwrap();
+            let answer = answer.bytes().await.unwrap();
+            if what.is_some() { StatusCode::BAD_GATEWAY.into_response() } else { answer.into_response() }
+        }),
+    );
+    format!("http://{}", serve(app).await)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Prover and chain
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -498,6 +540,8 @@ pub struct MockChain {
     pub preflight_answers: Mutex<VecDeque<Result<(), ChainError>>>,
     pub preflights: AtomicUsize,
     pub submitted: Mutex<Vec<(Attestation, Bytes)>>,
+    /// It takes questions and never answers.
+    pub stuck: AtomicBool,
 }
 
 impl MockChain {
@@ -514,6 +558,7 @@ impl MockChain {
             preflight_answers: Mutex::new(VecDeque::new()),
             preflights: AtomicUsize::new(0),
             submitted: Mutex::new(Vec::new()),
+            stuck: AtomicBool::new(false),
         }
     }
 
@@ -532,6 +577,9 @@ impl FeedChain for MockChain {
     }
 
     async fn held(&self) -> Result<Held, ChainError> {
+        if self.stuck.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         Ok(*self.held.lock().unwrap())
     }
 

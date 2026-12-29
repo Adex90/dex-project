@@ -37,6 +37,8 @@ pub struct RelayerConfig {
     pub salt: U256,
     /// The heartbeat: one cycle per interval (~15 s on testnet).
     pub interval: Duration,
+    /// How long it tries without success before it leaves, to be started afresh by whatever runs it.
+    pub give_up_after: Duration,
 }
 
 /// What one cycle did.
@@ -189,6 +191,8 @@ pub struct Stats {
     pub quote_off: u64,
     pub refused: u64,
     pub failed: u64,
+    /// It left because of `give_up_after`.
+    pub gave_up: bool,
 }
 
 /// How soon it tries again after a cycle that was refused or failed. The pool takes no price older than 60 s, so with a long
@@ -196,7 +200,8 @@ pub struct Stats {
 const TRY_AGAIN: Duration = Duration::from_secs(5);
 
 /// Cycles every `interval` until `max_cycles` or `shutdown`, printing one line per cycle. A slow cycle delays the
-/// next one rather than bunching them, and one without a price is followed by another TRY_AGAIN later.
+/// next one rather than bunching them, and one without a price is followed by another TRY_AGAIN later. It also ends after
+/// `give_up_after` of trying in vain, even in the middle of a cycle: what has got stuck in here, a new start cures.
 pub async fn run<C: FeedChain>(
     config: &RelayerConfig,
     setup: &FeedSetup,
@@ -209,6 +214,7 @@ pub async fn run<C: FeedChain>(
     let mut stats = Stats::default();
     let mut tick = tokio::time::interval(config.interval);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut trying_since = None;
     tokio::pin!(shutdown);
     while max_cycles.is_none_or(|n| stats.cycles < n) {
         tokio::select! {
@@ -216,7 +222,12 @@ pub async fn run<C: FeedChain>(
             () = &mut shutdown => break,
             _ = tick.tick() => {}
         }
-        let outcome = cycle(config, setup, chain, notaries, prover).await;
+        let deadline = *trying_since.get_or_insert_with(tokio::time::Instant::now) + config.give_up_after;
+        let attempt = cycle(config, setup, chain, notaries, prover);
+        let Ok(outcome) = tokio::time::timeout_at(deadline, attempt).await else {
+            stats.gave_up = true;
+            break;
+        };
         stats.cycles += 1;
         match &outcome {
             Outcome::Pushed { .. } => stats.pushed += 1,
@@ -228,6 +239,8 @@ pub async fn run<C: FeedChain>(
         println!("{outcome}");
         if matches!(outcome, Outcome::Refused(_) | Outcome::Failed(_)) {
             tick.reset_after(TRY_AGAIN.min(config.interval));
+        } else {
+            trying_since = None;
         }
     }
     stats

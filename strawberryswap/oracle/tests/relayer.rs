@@ -9,9 +9,12 @@ use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, U256};
 use axum::http::StatusCode;
-use common::{FakeKms, MockChain, Provider, RunningNotary, ethusd_commitment, provider_id, salt, test_key};
+use axum::routing::post;
+use axum::{Json, Router};
+use common::{FakeKms, MockChain, Provider, RunningNotary, Trouble, ethusd_commitment, provider_id, salt, test_key};
+use serde_json::{Value, json};
 use zk_oracle::body::{CanonicalBody, Price};
-use zk_oracle::chain::{ChainError, FeeCaps, RpcFeed};
+use zk_oracle::chain::{ChainError, FeeCaps, FeedChain, RpcFeed};
 use zk_oracle::commit::body_commitment;
 use zk_oracle::kms;
 use zk_oracle::notaries::Notaries;
@@ -40,7 +43,12 @@ async fn pipeline(label: &str) -> Pipeline {
         provider,
         notary: notary.address,
         notaries: notaries(&[&notary.url]),
-        config: RelayerConfig { symbol: *b"ETHUSD", salt: salt(), interval: Duration::from_millis(1_500) },
+        config: RelayerConfig {
+            symbol: *b"ETHUSD",
+            salt: salt(),
+            interval: Duration::from_millis(1_500),
+            give_up_after: Duration::from_secs(180),
+        },
         prover: common::prover(),
     }
 }
@@ -247,6 +255,60 @@ async fn a_price_that_did_not_get_through_is_tried_again_soon() {
     assert!((5..30).contains(&started.elapsed().as_secs()), "{:?}", started.elapsed());
 }
 
+/// Whatever keeps it from giving a price, a relayer that goes on for ever is one that nobody starts again.
+#[tokio::test]
+async fn it_leaves_after_trying_in_vain_for_long_enough() {
+    let p = pipeline("relayer test: leaving").await;
+    p.provider.live("3456.78");
+    let chain = MockChain::new(p.notary);
+    let run = async |interval, max_cycles| {
+        let config = RelayerConfig {
+            interval: Duration::from_millis(interval),
+            give_up_after: Duration::from_secs(1),
+            ..p.config.clone()
+        };
+        let forever = std::future::pending();
+        let run = relayer::run(&config, &chain.setup, &chain, &p.notaries, &p.prover, max_cycles, forever);
+        tokio::time::timeout(Duration::from_secs(20), run).await.expect("it did not leave")
+    };
+
+    // The time between two good cycles does not count, however long it is.
+    chain.held.lock().unwrap().observed_at = u64::MAX;
+    let stats = run(1_500, Some(2)).await;
+    assert_eq!((stats.nothing_new, stats.gave_up), (2, false), "{stats:?}");
+
+    // One failure after another.
+    p.provider.fail(StatusCode::SERVICE_UNAVAILABLE);
+    let stats = run(200, None).await;
+    assert!(stats.gave_up && stats.failed >= 2, "{stats:?}");
+
+    // A cycle that never ends.
+    p.provider.live("3456.78");
+    chain.stuck.store(true, Ordering::SeqCst);
+    let stats = run(200, None).await;
+    assert_eq!((stats.cycles, stats.gave_up), (0, true), "{stats:?}");
+}
+
+#[tokio::test]
+async fn a_node_that_does_not_answer_is_not_waited_for() {
+    let kms = FakeKms::start(&[("relayer-key", test_key("relayer test: silence"))]).await;
+    let signer = kms::signer(&kms.config("relayer-key"), Some(421_614)).await.unwrap();
+    // It says 421614 to everything, but for the second question it says nothing.
+    let node = async |Json(request): Json<Value>| {
+        Json(json!({ "jsonrpc": "2.0", "id": request["id"], "result": format!("{:#066x}", 421_614) }))
+    };
+    let node = format!("http://{}", common::serve(Router::new().route("/", post(node))).await);
+    let node = common::gateway(&node, &[("eth_call", Trouble::Silent)]).await;
+    let limit = Duration::from_millis(300);
+    let feed = RpcFeed::connect(&node, Address::ZERO, signer, 421_614, FeeCaps::TESTNET, limit).await.unwrap();
+    let held = async || tokio::time::timeout(Duration::from_secs(10), feed.held()).await.expect("it waits");
+    let error = held().await.unwrap_err();
+    assert!(matches!(&error, ChainError::Rpc(why) if !why.contains(&node)), "{error}");
+    // The next question gets its answer, such as it is.
+    let error = held().await.unwrap_err();
+    assert!(!error.to_string().contains("request"), "{error}");
+}
+
 #[tokio::test]
 async fn the_prover_checks_its_public_signals_and_its_deadline() {
     let prover = common::prover();
@@ -282,15 +344,15 @@ async fn the_prover_checks_its_public_signals_and_its_deadline() {
 async fn the_relayer_never_shows_its_rpc_url() {
     let kms = FakeKms::start(&[("relayer-key", test_key("relayer test: rpc"))]).await;
     let signer = || async { kms::signer(&kms.config("relayer-key"), Some(421_614)).await.unwrap() };
-    let feed = Address::repeat_byte(1);
+    let error = async |url| {
+        let (feed, limit) = (Address::repeat_byte(1), Duration::from_secs(5));
+        let connecting = RpcFeed::connect(url, feed, signer().await, 421_614, FeeCaps::TESTNET, limit);
+        connecting.await.err().unwrap().to_string()
+    };
     for url in ["http://127.0.0.1:9/v2/very-secret-api-key", "http://user:very-secret-api-key@127.0.0.1:9/"] {
-        let error = RpcFeed::connect(url, feed, signer().await, 421_614, FeeCaps::TESTNET).await.err().unwrap();
-        let shown = error.to_string();
+        let shown = error(url).await;
         assert!(shown.starts_with("rpc: ") && !shown.contains("very-secret-api-key"), "{shown}");
     }
-    let error = RpcFeed::connect("not a url very-secret-api-key", feed, signer().await, 421_614, FeeCaps::TESTNET)
-        .await
-        .err()
-        .unwrap();
-    assert!(!error.to_string().contains("very-secret-api-key"), "{error}");
+    let shown = error("not a url very-secret-api-key").await;
+    assert!(!shown.contains("very-secret-api-key"), "{shown}");
 }

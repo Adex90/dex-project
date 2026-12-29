@@ -34,7 +34,8 @@ nothing.
 
 **And whenever it is needed:**
 
-* `bash ~/testnet status`: every service, the price and its age, the gas that is left, memory and disk.
+* `bash ~/testnet status`: every service, the price and its age, the gas that is left, memory and disk. A service that ends is
+  started again 5 seconds later, and here it says how many times. `prices` ends by itself after 3 minutes of trying in vain.
 * `bash ~/testnet stop relay`, `start relay`, and the same with `prices`. Without prices no swap settles, and withdrawals and
   refunds go on. Without the relay the site takes no orders, and withdrawals go on.
 
