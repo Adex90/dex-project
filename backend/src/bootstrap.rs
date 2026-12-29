@@ -286,7 +286,7 @@ pub async fn asegurar_login_aplicacion(pool: &PgPool, login: &LoginAplicacion) -
     // ninguno puede cerrar las comillas. `raw_sql` usa el protocolo simple, así
     // el texto tampoco queda en la caché de sentencias preparadas.
     let accion = if existe { "ALTER" } else { "CREATE" };
-    sqlx::raw_sql(&format!("{accion} ROLE \"{usuario}\" LOGIN NOINHERIT PASSWORD '{verificador}'"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("{accion} ROLE \"{usuario}\" LOGIN NOINHERIT PASSWORD '{verificador}'")))
         .execute(&mut *tx)
         .await
         .with_context(|| format!("{accion} ROLE {usuario}"))?;
@@ -295,7 +295,7 @@ pub async fn asegurar_login_aplicacion(pool: &PgPool, login: &LoginAplicacion) -
     // concesiones anteriores del mismo otorgante.
     let roles = Rol::TODOS.map(Rol::nombre).join(", ");
     let opciones = if version >= 160_000 { " WITH INHERIT FALSE, SET TRUE" } else { "" };
-    sqlx::raw_sql(&format!("GRANT {roles} TO \"{usuario}\"{opciones}"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("GRANT {roles} TO \"{usuario}\"{opciones}")))
         .execute(&mut *tx)
         .await
         .with_context(|| format!("GRANT {roles} TO {usuario}"))?;

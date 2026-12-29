@@ -102,7 +102,11 @@ fn constancia(fecha: &str, n: usize, mg: &str, hash: Option<&str>) -> Value {
 /// La sentencia, como la corre el DBA: su propia conexión de dueño del esquema.
 async fn correr(pool: &PgPool, revision: &Value) -> Result<(), String> {
     let mut con: PgConnection = PgConnection::connect_with(&pool.connect_options()).await.unwrap();
-    let r = con.execute(revision["sentencia"].as_str().unwrap()).await.map(|_| ()).map_err(|e| e.to_string());
+    let r = con
+        .execute(sqlx::AssertSqlSafe(revision["sentencia"].as_str().unwrap()))
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string());
     con.close().await.unwrap();
     r
 }

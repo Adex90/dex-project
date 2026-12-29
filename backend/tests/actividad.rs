@@ -352,7 +352,13 @@ async fn cada_clase_de_movimiento_con_lo_que_le_da_sentido(pool: PgPool) {
     let tx_de = |orden: Uuid, columna: &str| {
         let pool = pool.clone();
         let consulta = format!("SELECT {columna} FROM ifpe.spei_outbound WHERE id = $1");
-        async move { sqlx::query_scalar::<_, Uuid>(&consulta).bind(orden).fetch_one(&pool).await.unwrap() }
+        async move {
+            sqlx::query_scalar::<_, Uuid>(sqlx::AssertSqlSafe(consulta.as_str()))
+                .bind(orden)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
     };
     let retiro = movimiento(&v, tx_de(e.retiro, "tx_retiro_id").await);
     assert_eq!(

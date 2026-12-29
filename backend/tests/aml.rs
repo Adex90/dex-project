@@ -210,7 +210,7 @@ async fn operador_id(pool: &PgPool) -> Uuid {
 /// Ejecuta `sql` como dueño del esquema y confirma; el texto del error si falla.
 async fn como_dueno(pool: &PgPool, sql: &str) -> Result<(), String> {
     let mut tx = pool.begin().await.unwrap();
-    if let Err(e) = sqlx::raw_sql(sql).execute(&mut *tx).await {
+    if let Err(e) = sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await {
         tx.rollback().await.unwrap();
         return Err(e.to_string());
     }
@@ -218,7 +218,7 @@ async fn como_dueno(pool: &PgPool, sql: &str) -> Result<(), String> {
 }
 
 async fn contar(pool: &PgPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(pool).await.unwrap()
 }
 
 /// Puntaje (texto con 2 decimales) de la alerta del cliente con la regla indicada.

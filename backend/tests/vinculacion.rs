@@ -255,7 +255,7 @@ fn otro_sexo(curp: &str) -> String {
 }
 
 async fn contar(pool: &PgPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(pool).await.unwrap()
 }
 
 type Evento = (String, Option<Uuid>, Option<String>);

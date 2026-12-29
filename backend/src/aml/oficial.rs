@@ -82,7 +82,7 @@ type Consulta<'q> = QueryScalar<'q, Postgres, Value, PgArguments>;
 /// Ejecuta una función de oficial en su propia transacción `sc_aml` (con
 /// reintentos ante contención; cada intento es una transacción nueva y la
 /// clave de idempotencia hace seguro repetirlo).
-async fn accion<'q, F>(pool: &PgPool, sql: &'q str, enlazar: F) -> AppResult<Value>
+async fn accion<'q, F>(pool: &PgPool, sql: &'static str, enlazar: F) -> AppResult<Value>
 where
     F: Fn(Consulta<'q>) -> Consulta<'q>,
 {

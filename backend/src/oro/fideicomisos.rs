@@ -216,10 +216,12 @@ pub async fn consola(pool: &PgPool, config: &Config) -> AppResult<ConsolaOro> {
             .await?;
     let lingotes = en_custodia(&mut tx).await?;
     let filas: Vec<FilaFideicomiso> =
-        sqlx::query_as(&format!("{FIDEICOMISOS} ORDER BY es_demostracion, creado_en, id")).fetch_all(&mut *tx).await?;
-    let ultimas: Vec<FilaConstancia> = sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{FIDEICOMISOS} ORDER BY es_demostracion, creado_en, id")))
+            .fetch_all(&mut *tx)
+            .await?;
+    let ultimas: Vec<FilaConstancia> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT ON (reserva_oro_id) {CONSTANCIAS} ORDER BY reserva_oro_id, fecha_constancia DESC"
-    ))
+    )))
     .fetch_all(&mut *tx)
     .await?;
     let corte: Option<(Uuid, DateTime<Utc>, String)> = sqlx::query_as(
@@ -266,7 +268,7 @@ pub async fn consola(pool: &PgPool, config: &Config) -> AppResult<ConsolaOro> {
 }
 
 async fn fideicomiso(tx: &mut Tx, id: Uuid) -> AppResult<FilaFideicomiso> {
-    sqlx::query_as(&format!("{FIDEICOMISOS} WHERE id = $1"))
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{FIDEICOMISOS} WHERE id = $1")))
         .bind(id)
         .fetch_optional(&mut **tx)
         .await?
@@ -290,11 +292,12 @@ pub async fn detalle(pool: &PgPool, config: &Config, id: Uuid) -> AppResult<Deta
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
-    let constancias: Vec<FilaConstancia> =
-        sqlx::query_as(&format!("SELECT {CONSTANCIAS} WHERE reserva_oro_id = $1 ORDER BY fecha_constancia DESC"))
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await?;
+    let constancias: Vec<FilaConstancia> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {CONSTANCIAS} WHERE reserva_oro_id = $1 ORDER BY fecha_constancia DESC"
+    )))
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
     let constancias: Vec<ConstanciaVista> = constancias.into_iter().map(|f| con_escala(f.constancia)).collect();
     Ok(DetalleFideicomiso {

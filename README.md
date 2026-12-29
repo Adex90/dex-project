@@ -3242,11 +3242,7 @@ cd frontend && npm audit --omit=dev --audit-level=moderate && node scripts/audit
   <package>` or an `overrides` entry). Never relax the gate itself.
 - **Rust exceptions** go in `ignore` in `backend/.cargo/audit.toml`, each with
   its ticket: why it does not apply, who approved it, when it expires. Today
-  there are two, and neither crate is ever compiled: RUSTSEC-2023-0071 (`rsa`),
-  in Cargo.lock only through sqlx's optional MySQL driver, and RUSTSEC-2026-0459
-  (`libsqlite3-sys`), only through its optional SQLite driver (fixed upstream in
-  sqlx 0.9; expires 2027-02-10). The backend build fails if either crate enters
-  the build graph.
+  there are none: the two that waited for sqlx 0.9 went away with it.
 - **npm exceptions** go in `frontend/audit-exceptions.json`, for dev and build
   tooling only, each with its statement, approval and expiry date. Runtime
   dependencies take none: their gate runs first and has no exception file.

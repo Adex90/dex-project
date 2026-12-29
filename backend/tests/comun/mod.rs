@@ -845,7 +845,7 @@ pub async fn vencer_plan(pool: &PgPool, plan: Uuid) {
 /// que disparan al confirmar).
 pub async fn como(pool: &PgPool, rol: db::Rol, sql: &str) -> Result<(), String> {
     let mut tx = db::begin(pool, rol).await.unwrap();
-    if let Err(e) = sqlx::raw_sql(sql).execute(&mut *tx).await {
+    if let Err(e) = sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await {
         tx.rollback().await.unwrap();
         return Err(e.to_string());
     }
@@ -877,7 +877,7 @@ impl Drop for LoginTemporal {
         let borrado = std::thread::spawn(move || {
             tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
                 let mut conexion = opciones.connect().await?;
-                conexion.execute(sql.as_str()).await.map(|_| ())
+                conexion.execute(sqlx::AssertSqlSafe(sql.as_str())).await.map(|_| ())
             })
         })
         .join();

@@ -411,7 +411,7 @@ async fn mutuos_protegidos_en_la_base_de_datos(pool: PgPool) {
         let pool = pool.clone();
         async move {
             let mut tx = db::begin(&pool, rol).await.unwrap();
-            let r = sqlx::query(&sql).execute(&mut *tx).await;
+            let r = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).execute(&mut *tx).await;
             let r = match r {
                 Ok(_) => tx.commit().await.map(|_| ()),
                 Err(e) => Err(e),
