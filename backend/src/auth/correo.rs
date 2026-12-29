@@ -27,6 +27,7 @@
 //! repiten la clave de idempotencia. Así el 202 tarda lo mismo exista o no la
 //! cuenta, y un proveedor lento o caído no retiene la petición.
 
+use crate::plantillas::correo as t;
 use std::{
     collections::VecDeque,
     fmt,
@@ -105,38 +106,41 @@ pub(crate) fn escapar_html(texto: &str) -> String {
 }
 
 impl CorreoSaliente {
-    /// El correo con el enlace para restablecer la contraseña (en inglés, como
-    /// las pantallas del cliente).
+    /// El correo con el enlace para restablecer la contraseña. Sus textos están en
+    /// `crate::plantillas::correo`.
     pub fn restablecimiento(cliente_id: Uuid, para: &str, enlace: String) -> Self {
-        let asunto = "Reset your Synthetic Capital password".to_owned();
+        let asunto = t::RESTABLECER_ASUNTO.to_owned();
+        let vigencia = t::restablecer_vigencia(MINUTOS_VIGENCIA);
         let texto = format!(
-            "Hello,\n\n\
-             We received a request to reset the password of your Synthetic Capital account. \
-             Choose a new password with this link:\n\n\
-             {enlace}\n\n\
-             The link works once and expires in {MINUTOS_VIGENCIA} minutes. Resetting your password signs you out \
-             on every device; two-step verification stays on.\n\n\
-             If you didn't ask for this, you can ignore this email: your password hasn't changed.\n\n\
-             Synthetic Capital\n\
-             Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería)\n"
+            "{}\n\n{} {}\n\n{enlace}\n\n{vigencia}\n\n{}\n\nSynthetic Capital\n{}\n",
+            t::SALUDO,
+            t::RESTABLECER_RECIBIMOS,
+            t::RESTABLECER_ELIGE_CON_ENLACE,
+            t::RESTABLECER_NO_LO_PEDISTE,
+            t::FIRMA_DESCRIPTOR,
         );
         let e = escapar_html(&enlace);
         let html = format!(
-            "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{asunto}</title></head>\
+            "<!doctype html>\n<html lang=\"{idioma}\"><head><meta charset=\"utf-8\"><title>{asunto}</title></head>\
              <body style=\"font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#111827;\
              line-height:1.5\">\
-             <p>Hello,</p>\
-             <p>We received a request to reset the password of your Synthetic Capital account.</p>\
+             <p>{saludo}</p>\
+             <p>{recibimos}</p>\
              <p><a href=\"{e}\" style=\"display:inline-block;padding:10px 16px;background:#111827;color:#ffffff;\
-             text-decoration:none;border-radius:6px\">Choose a new password</a></p>\
-             <p>The link works once and expires in {MINUTOS_VIGENCIA} minutes. Resetting your password signs you \
-             out on every device; two-step verification stays on.</p>\
-             <p>If the button doesn't work, copy this link into your browser:<br>\
+             text-decoration:none;border-radius:6px\">{boton}</a></p>\
+             <p>{vigencia}</p>\
+             <p>{si_no_funciona}<br>\
              <span style=\"word-break:break-all\">{e}</span></p>\
-             <p>If you didn't ask for this, you can ignore this email: your password hasn't changed.</p>\
+             <p>{no_pediste}</p>\
              <p>Synthetic Capital<br>\
-             <span style=\"color:#6b7280\">Custody Vault &amp; Treasury (Bóveda de Custodia Patrimonial y \
-             Tesorería)</span></p></body></html>\n"
+             <span style=\"color:#6b7280\">{firma}</span></p></body></html>\n",
+            idioma = t::IDIOMA,
+            saludo = t::SALUDO,
+            recibimos = t::RESTABLECER_RECIBIMOS,
+            boton = t::RESTABLECER_BOTON,
+            si_no_funciona = t::RESTABLECER_SI_NO_FUNCIONA,
+            no_pediste = t::RESTABLECER_NO_LO_PEDISTE,
+            firma = t::FIRMA_DESCRIPTOR_HTML,
         );
         Self { id: Uuid::new_v4(), cliente_id, para: para.to_owned(), asunto, enlace, texto, html }
     }
@@ -146,32 +150,32 @@ impl CorreoSaliente {
     /// El correo con el código para inscribir el primer factor. Dice qué hacer si
     /// no lo pidió: alguien tiene su contraseña.
     pub fn codigo_de_inscripcion(cliente_id: Uuid, para: &str, codigo: &str) -> Self {
-        let minutos = primer_factor::MINUTOS_VIGENCIA;
-        let asunto = "Your Synthetic Capital security code".to_owned();
+        let asunto = t::CODIGO_ASUNTO.to_owned();
+        let vigencia = t::codigo_vigencia(primer_factor::MINUTOS_VIGENCIA);
         let texto = format!(
-            "Hello,\n\n\
-             Someone signed in to your Synthetic Capital account is setting up its first passkey or two-step \
-             verification. If it's you, enter this code to continue:\n\n\
-             {codigo}\n\n\
-             It expires in {minutos} minutes. Never share it: we won't ask you for it.\n\n\
-             If it wasn't you, someone knows your password. Change it now and contact support.\n\n\
-             Synthetic Capital\n\
-             Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería)\n"
+            "{}\n\n{}\n\n{codigo}\n\n{vigencia}\n\n{}\n\nSynthetic Capital\n{}\n",
+            t::SALUDO,
+            t::CODIGO_MOTIVO,
+            t::CODIGO_SI_NO_FUISTE,
+            t::FIRMA_DESCRIPTOR,
         );
         let html = format!(
-            "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{asunto}</title></head>\
+            "<!doctype html>\n<html lang=\"{idioma}\"><head><meta charset=\"utf-8\"><title>{asunto}</title></head>\
              <body style=\"font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#111827;\
              line-height:1.5\">\
-             <p>Hello,</p>\
-             <p>Someone signed in to your Synthetic Capital account is setting up its first passkey or two-step \
-             verification. If it's you, enter this code to continue:</p>\
-             <p style=\"font-size:24px;font-weight:600;letter-spacing:4px\">{}</p>\
-             <p>It expires in {minutos} minutes. Never share it: we won't ask you for it.</p>\
-             <p>If it wasn't you, someone knows your password. Change it now and contact support.</p>\
+             <p>{saludo}</p>\
+             <p>{motivo}</p>\
+             <p style=\"font-size:24px;font-weight:600;letter-spacing:4px\">{codigo}</p>\
+             <p>{vigencia}</p>\
+             <p>{si_no_fuiste}</p>\
              <p>Synthetic Capital<br>\
-             <span style=\"color:#6b7280\">Custody Vault &amp; Treasury (Bóveda de Custodia Patrimonial y \
-             Tesorería)</span></p></body></html>\n",
-            escapar_html(codigo)
+             <span style=\"color:#6b7280\">{firma}</span></p></body></html>\n",
+            idioma = t::IDIOMA,
+            saludo = t::SALUDO,
+            motivo = t::CODIGO_MOTIVO,
+            si_no_fuiste = t::CODIGO_SI_NO_FUISTE,
+            firma = t::FIRMA_DESCRIPTOR_HTML,
+            codigo = escapar_html(codigo),
         );
         Self { id: Uuid::new_v4(), cliente_id, para: para.to_owned(), asunto, enlace: String::new(), texto, html }
     }
@@ -630,8 +634,8 @@ mod pruebas {
     #[test]
     fn el_enlace_va_solo_en_el_cuerpo_del_correo() {
         let c = correo();
-        assert_eq!(c.asunto, "Reset your Synthetic Capital password");
-        assert!(c.texto.contains(&enlace()) && c.texto.contains("expires in 30 minutes"), "{}", c.texto);
+        assert_eq!(c.asunto, "Restablece tu contraseña de Synthetic Capital");
+        assert!(c.texto.contains(&enlace()) && c.texto.contains("vence en 30 minutos"), "{}", c.texto);
         assert_eq!(c.html.matches(&enlace()).count(), 2, "el botón y el enlace a la vista");
         let depuracion = format!("{c:?}");
         for oculto in [TOKEN, "rosa@example.mx", "reset-password"] {

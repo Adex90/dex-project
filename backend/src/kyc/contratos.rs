@@ -24,6 +24,7 @@
 //! Aceptar un contrato no condiciona todavía ninguna operación: queda
 //! registrado y descargable (ver DEPLOYMENT.md).
 
+use crate::plantillas::pdf as t;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -407,43 +408,37 @@ pub fn pdf(d: &SignedAgreementDocument) -> AppResult<ArchivoPdf> {
     let resumen = resumen_de(d)?;
     let a = &d.agreement;
     let mut doc = pdf::Documento::nuevo(
-        &format!("Signed agreement {}", d.reference),
+        &t::contrato_firmado(&d.reference),
         &format!("{} {}", a.code.como_str(), a.version),
         &d.reference,
-        "Synthetic Capital, Bóveda de Custodia Patrimonial y Tesorería - signed agreement receipt.",
+        t::ACUSE_PIE,
     );
-    doc.titulo(&a.title, &[&format!("Version {} - in force since {}", a.version, fecha_hora(a.effective_from))]);
+    doc.titulo(&a.title, &[&t::version_vigente(&a.version.to_string(), &fecha_hora(a.effective_from))]);
     if a.demo {
-        doc.recuadro(
-            "DEMONSTRATION TEXT",
-            &[(
-                "Notice".to_owned(),
-                "Not a binding agreement: a demonstration text published only in demo mode.".to_owned(),
-            )],
-        );
+        doc.recuadro(t::DEMOSTRACION, &[(t::AVISO.to_owned(), t::DEMOSTRACION_AVISO.to_owned())]);
     }
-    doc.seccion("Parties and acceptance");
-    doc.campo("Client", &d.client.name, pdf::Fuente::Normal);
+    doc.seccion(t::PARTES);
+    doc.campo(t::CLIENTE, &d.client.name, pdf::Fuente::Normal);
     if let Some(rfc) = &d.client.rfc {
         doc.campo("RFC", rfc, pdf::Fuente::Mono);
     }
-    doc.campo("Accepted at", &fecha_hora(d.acceptance.accepted_at), pdf::Fuente::Normal);
+    doc.campo(t::ACEPTADO_EN, &fecha_hora(d.acceptance.accepted_at), pdf::Fuente::Normal);
     let por = match &d.acceptance.accepted_by.email {
-        Some(email) => format!("Treasury administrator {email}, from their own session"),
-        None => "The client, from their own session".to_owned(),
+        Some(email) => t::por_administrador(email),
+        None => t::EL_CLIENTE.to_owned(),
     };
-    doc.campo("Accepted by", &por, pdf::Fuente::Normal);
-    doc.campo("Step-up session", &d.acceptance.session_id.to_string(), pdf::Fuente::Mono);
-    doc.campo("IP address", d.acceptance.ip.as_deref().unwrap_or("-"), pdf::Fuente::Mono);
-    doc.campo("Browser", d.acceptance.user_agent.as_deref().unwrap_or("-"), pdf::Fuente::Normal);
+    doc.campo(t::ACEPTADO_POR, &por, pdf::Fuente::Normal);
+    doc.campo(t::SESION_REFORZADA, &d.acceptance.session_id.to_string(), pdf::Fuente::Mono);
+    doc.campo(t::DIRECCION_IP, d.acceptance.ip.as_deref().unwrap_or("-"), pdf::Fuente::Mono);
+    doc.campo(t::NAVEGADOR, d.acceptance.user_agent.as_deref().unwrap_or("-"), pdf::Fuente::Normal);
     doc.recuadro(
-        "AGREEMENT TEXT DIGEST",
+        t::HUELLA_TEXTO,
         &[
-            ("SHA-256 of the text".to_owned(), a.content_sha256.clone()),
-            ("Text bytes".to_owned(), format!("{} (UTF-8)", a.text.len())),
+            (t::SHA_TEXTO.to_owned(), a.content_sha256.clone()),
+            (t::BYTES_TEXTO.to_owned(), format!("{} (UTF-8)", a.text.len())),
         ],
     );
-    doc.seccion("Full text");
+    doc.seccion(t::TEXTO_COMPLETO);
     for linea in a.text.lines() {
         if linea.trim().is_empty() {
             doc.espacio(6.0);
@@ -452,17 +447,13 @@ pub fn pdf(d: &SignedAgreementDocument) -> AppResult<ArchivoPdf> {
         }
     }
     doc.recuadro(
-        "DOCUMENT DIGEST",
+        t::HUELLA_DOCUMENTO,
         &[
             ("SHA-256".to_owned(), resumen.clone()),
-            ("Of the JSON document".to_owned(), format!("GET /api/v1/wealth/contratos/{}", d.id)),
+            (t::DEL_JSON.to_owned(), format!("GET /api/v1/wealth/contratos/{}", d.id)),
         ],
     );
-    doc.parrafo(
-        "To verify: request the JSON document above and compute the SHA-256 of its bytes; compare it with this \
-         digest. The SHA-256 of the agreement text is that of the version published by the institution.",
-        7.0,
-    );
+    doc.parrafo(t::COMO_VERIFICAR, 7.0);
     let bytes = doc.terminar(&hex::decode(&resumen[..32]).unwrap_or_default());
     Ok(ArchivoPdf { nombre: format!("{}.pdf", d.reference), bytes, resumen })
 }

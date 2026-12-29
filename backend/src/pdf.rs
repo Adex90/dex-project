@@ -12,6 +12,7 @@
 //! - **Texto:** WinAnsiEncoding (CP1252): el español entra completo; un
 //!   carácter fuera de la tabla sale como `?`, nunca se descarta en silencio.
 
+use crate::plantillas::pdf as t;
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 
 /// Carta: 8.5 × 11 pulgadas, en puntos.
@@ -492,7 +493,7 @@ impl Documento {
             self.reservar(12.0);
             self.y -= 11.0;
             let y = self.y;
-            self.texto(MARGEN + 2.0, y, Fuente::Normal, tam, "None in this period.");
+            self.texto(MARGEN + 2.0, y, Fuente::Normal, tam, t::NINGUNO);
         }
         for fila in &celdas {
             if self.reservar(12.0) {
@@ -593,7 +594,7 @@ impl Documento {
             self.linea(MARGEN, DERECHA, 50.0, 0.6);
             let pie = recortar(&pie, Fuente::Mono, 6.5, DERECHA - MARGEN - 70.0);
             self.texto(MARGEN, 40.0, Fuente::Mono, 6.5, &pie);
-            self.texto_derecha(DERECHA, 40.0, Fuente::Normal, 7.0, &format!("Page {} of {total}", i + 1));
+            self.texto_derecha(DERECHA, 40.0, Fuente::Normal, 7.0, &t::pagina(i + 1, total));
             let nota = recortar(&nota, Fuente::Normal, 6.5, DERECHA - MARGEN);
             self.texto(MARGEN, 30.0, Fuente::Normal, 6.5, &nota);
             let datos = std::mem::replace(&mut self.actual, Content::new()).finish();
@@ -763,8 +764,8 @@ mod pruebas {
         assert!(textos.iter().any(|t| t == "1,069.04109589"), "{textos:?}");
         assert!(textos.iter().any(|t| t == &"f".repeat(64)));
         assert!(textos.iter().any(|t| t == "Depósito"), "el texto no ASCII se lee de vuelta");
-        assert!(textos.iter().any(|t| t == "Page 1 of 3"), "120 filas no caben en una página: {textos:?}");
-        assert!(textos.iter().any(|t| t == "Page 3 of 3"));
+        assert!(textos.iter().any(|t| t == "Página 1 de 3"), "120 filas no caben en una página: {textos:?}");
+        assert!(textos.iter().any(|t| t == "Página 3 de 3"));
         assert_eq!(textos.iter().filter(|t| *t == "SYNTHETIC CAPITAL").count(), 3, "encabezado en cada página");
         assert_eq!(textos.iter().filter(|t| *t == DESCRIPTOR).count(), 3, "con lo que es, en cada página");
         assert!(!textos.iter().any(|t| t.to_lowercase().contains("bank")), "{textos:?}");

@@ -45,6 +45,7 @@ pub mod oraculo;
 pub mod oro;
 pub mod patrimonio;
 pub mod pdf;
+pub mod plantillas;
 pub mod pld;
 pub mod reserva;
 pub mod routes;

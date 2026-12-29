@@ -2125,7 +2125,7 @@ async fn el_centro_fiscal_muestra_la_enajenacion_del_pago_con_oro(pool: PgPool) 
     assert_eq!((&c["gold"]["net_result"], &c["gold"]["holding_mg"]), (&json!("50.55042951"), &json!("3832.137")));
     let pdf = api.bytes(&token, "/api/v1/wealth/impuestos/constancia.pdf").await;
     let texto = synthetic_capital::pdf::textos(&pdf).join("\n");
-    for esperado in ["ALLOCATED GOLD", "SPEI payment", "402.011", "949.44957049", "+50.55042951", "3,832.137 mg"] {
+    for esperado in ["ORO ASIGNADO", "Pago SPEI", "402.011", "949.44957049", "+50.55042951", "3,832.137 mg"] {
         assert!(texto.contains(esperado), "la constancia dice «{esperado}»: {texto}");
     }
 }

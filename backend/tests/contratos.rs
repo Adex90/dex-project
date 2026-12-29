@@ -133,9 +133,12 @@ async fn el_cliente_lee_acepta_y_descarga_su_contrato_firmado(pool: PgPool) {
     let (_, _, otra_descarga) = crudo(&app, &token, &format!("{FIRMADOS}/{id}/pdf")).await;
     assert_eq!(pdf, otra_descarga, "determinista");
     let texto = synthetic_capital::pdf::textos(&pdf).join("\n");
-    for esperado in
-        ["DEMONSTRATION TEXT", "AGREEMENT TEXT DIGEST", "TEXTO DE DEMOSTRACIÓN", &cabecera("x-document-digest")]
-    {
+    for esperado in [
+        "TEXTO DE DEMOSTRACIÓN",
+        "HUELLA DEL TEXTO DEL CONTRATO",
+        "TEXTO DE DEMOSTRACIÓN",
+        &cabecera("x-document-digest"),
+    ] {
         assert!(texto.contains(esperado), "el PDF lleva «{esperado}»: {texto}");
     }
 

@@ -176,7 +176,7 @@ async fn el_proveedor_recibe_el_enlace_y_la_bitacora_no(pool: PgPool) {
     assert!(clave.starts_with("correo-") && Uuid::parse_str(&clave["correo-".len()..]).is_ok(), "{clave}");
     let cuerpo: Value = serde_json::from_slice(&p.cuerpo).unwrap();
     assert_eq!((cuerpo["from"].as_str(), &cuerpo["to"]), (Some(REMITENTE), &json!([email])));
-    assert_eq!(cuerpo["subject"], "Reset your Synthetic Capital password");
+    assert_eq!(cuerpo["subject"], "Restablece tu contraseña de Synthetic Capital");
     let texto = cuerpo["text"].as_str().unwrap();
     let base = format!("{FRONTEND}/auth/reset-password#token=");
     let inicio = texto.find(&base).expect("el enlace en el texto") + base.len();
