@@ -24,8 +24,7 @@ use serde_json::{json, Value};
 use super::{por_aprobar, status_de, RespuestaPago};
 use crate::{
     auth::Usuario,
-    avisos::{self, Cambio},
-    db,
+    avisos, db,
     error::{AppError, AppResult},
     kyc::{aprobaciones::Pedido, contratos},
     patrimonio::verificacion::{self, VerificacionClabe},
@@ -367,18 +366,10 @@ async fn aplicar_a_verificacion(
     v: &VerificacionClabe,
     evento: &verificacion::Evento,
 ) -> AppResult<Json<Value>> {
-    // Una repetición ya no cambia nada: el aviso va con el primer cambio, aunque el
-    // proveedor cuelgue antes de la respuesta.
-    let (estado, id, evento) = (e.clone(), v.id, evento.clone());
-    let t = avisos::hasta_el_final(async move {
-        let t = verificacion::aplicar(&estado.pool, &estado.config.spei, id, &evento).await?;
-        if t.cambio && t.verificacion.estado == "VERIFICADA" {
-            let cambio = Cambio::CuentaVinculada { terminacion: avisos::terminacion(&t.verificacion.clabe) };
-            avisos::cambio_de_cuenta(&estado, t.verificacion.cliente_id, cambio, None).await;
-        }
-        Ok(t)
-    })
-    .await?;
+    let t = verificacion::aplicar(&e.pool, &e.config.spei, v.id, evento).await?;
+    if t.cambio && t.verificacion.estado == "VERIFICADA" {
+        avisos::despachar_ya(e);
+    }
     if t.cambio && t.verificacion.motivo_falla.as_deref() == Some(verificacion::MOTIVO_RFC_CURP_INVALIDO) {
         inbound::cuarentena(&e.pool, "ESTADO", cuerpo, "CEP: rfcCurpBeneficiario con formato inválido").await?;
     }

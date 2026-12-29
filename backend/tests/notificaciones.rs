@@ -368,7 +368,8 @@ async fn los_pasos_de_una_aclaracion(pool: PgPool) {
             Some(json!({ "estado": "RESUELTA", "nota": "El banco receptor confirmó el abono al beneficiario." })),
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    aprobar_nota(&c.estado, &c.app, &v).await;
     let lista = c.lista(&token, "category=TRANSFERS").await;
     let pasos: Vec<String> = tipos(&lista).into_iter().filter(|t| t.starts_with("CLARIFICATION_")).collect();
     assert_eq!(

@@ -277,9 +277,10 @@ SELECT pg_temp.debe_fallar('uno por cliente', ARRAY[
 SELECT pg_temp.debe_fallar('de 32 bytes', ARRAY[
   $q$INSERT INTO kyc.usuarios_webauthn (cliente_id, identificador) VALUES ('b0000000-0000-0000-0000-00000000000b', '\x0102')$q$],
   'ck_usuarios_webauthn_identificador');
-SELECT pg_temp.debe_fallar('el personal no tiene identificador WebAuthn', ARRAY[
+-- Desde 0040 el personal también puede tener llaves, solo de modelos permitidos.
+SELECT pg_temp.debe_pasar('el personal también tiene identificador WebAuthn', ARRAY[
   format($q$INSERT INTO kyc.usuarios_webauthn (cliente_id, identificador) VALUES ('0a000000-0000-0000-0000-0000000000a0', decode(%L, 'hex'))$q$,
-         pg_temp.b('usuario olga'))], 'SC_SOLO_CLIENTES');
+         pg_temp.b('usuario olga'))]);
 SELECT pg_temp.debe_fallar('no cambia (los autenticadores lo guardan)', ARRAY[
   format($q$UPDATE kyc.usuarios_webauthn SET identificador = decode(%L, 'hex') WHERE cliente_id = 'a0000000-0000-0000-0000-00000000000a'$q$,
          pg_temp.b('nuevo'))], 'SC_LEDGER_INMUTABLE');
@@ -312,7 +313,7 @@ SELECT pg_temp.debe_fallar('ni desde una sesión vencida',
                     '5e000000-0000-0000-0000-000000000005'), 'SC_STEP_UP_REQUERIDO');
 SELECT pg_temp.debe_fallar('el personal no registra llaves (sigue con su TOTP)',
   pg_temp.registrar('c1000000-0000-0000-0000-000000000002', '0a000000-0000-0000-0000-0000000000a0', 'olga-1',
-                    '5e000000-0000-0000-0000-000000000004'), 'SC_SOLO_CLIENTES');
+                    '5e000000-0000-0000-0000-000000000004'), 'SC_PASSKEY_PERSONAL');
 SELECT pg_temp.debe_fallar('una credencial es única en todo el sistema',
   pg_temp.registrar('c1000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-00000000000b', 'ana-1',
                     '5e000000-0000-0000-0000-000000000003'), 'ux_credenciales_webauthn_credencial');

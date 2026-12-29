@@ -308,6 +308,17 @@ export function describeEvent(event: SecurityEvent): EventDescription {
       return event.fromThisSession || event.device
         ? { title: "Bank account unlinked", detail: clabeEnding(event.detail), tone: "accent" }
         : { title: "Bank account unlinked by the bank", detail: clabeEnding(event.detail), tone: "warning" };
+    // Lost factors (migration 0040): support asks, a second person decides (`detail` 1: approved), 24 hours pass.
+    case "FACTOR_RETIRO_SOLICITADO":
+      return { title: "Removal of your sign-in verification requested", detail: "By support", tone: "warning" };
+    case "FACTOR_RETIRO_DECIDIDO":
+      return n === 1
+        ? { title: "Removal of your sign-in verification approved", detail: "It happens 24 hours later", tone: "warning" }
+        : { title: "Removal of your sign-in verification not approved", detail: "Nothing changed", tone: "neutral" };
+    case "FACTOR_RETIRO_CANCELADO":
+      return { title: "Removal of your sign-in verification cancelled", detail: "Nothing changed", tone: "neutral" };
+    case "FACTOR_RETIRADO":
+      return { title: "Sign-in verification removed", detail: "Every device was signed out", tone: "warning" };
     // Step-up (migration 0022): `detail` is the window's length in seconds.
     case "STEP_UP_VERIFICADO":
       return {
@@ -443,4 +454,23 @@ export function passkeyStatus(readiness: PasskeyReadiness): { label: string; det
     case "unsupported":
       return { label: "Not supported here", detail: "This browser does not support passkeys. Try a current browser." };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Lost sign-in factors (migration 0040)
+// ---------------------------------------------------------------------------
+
+/** A removal of the client's sign-in factors that support has open. */
+export interface FactorRecovery {
+  id: string;
+  /** When it happens; null while it waits for a second person. */
+  effectiveAt: string | null;
+}
+
+/** `GET /auth/factor-recovery`; null when there is none, or when it cannot be read. */
+export function parseFactorRecovery(value: unknown): FactorRecovery | null {
+  if (!isRecord(value) || !isText(value.recovery_id, 60) || value.recovery_id === "") return null;
+  const at = value.effective_at ?? null;
+  if (!(at === null || (isText(at, 40) && Number.isFinite(Date.parse(at))))) return null;
+  return { id: value.recovery_id, effectiveAt: at };
 }

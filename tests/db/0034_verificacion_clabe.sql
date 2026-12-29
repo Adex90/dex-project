@@ -25,6 +25,7 @@
 SET client_min_messages = notice;
 
 BEGIN;
+\ir comun/fixtures_0040.sql
 
 -- Las sentencias corren en una subtransacción (bloque EXCEPTION); SET
 -- CONSTRAINTS ALL IMMEDIATE dispara también las revisiones diferidas.
@@ -286,7 +287,7 @@ SELECT pg_temp.exigir('sin nombre no hay coincidencia (NULL o vacío)',
   ifpe.titular_coincide(NULL, 'Ana Prueba') IS FALSE AND ifpe.titular_coincide('...', '...') IS FALSE
   AND ifpe.titular_coincide('Ana Prueba', NULL) IS FALSE);
 
-SELECT pg_temp.exigir('la bitácora admite los cuatro eventos de vinculación y conserva los 32 anteriores', (
+SELECT pg_temp.exigir('la bitácora admite los cuatro eventos de vinculación, conserva los 32 anteriores y suma los 4 de 0040', (
   SELECT bool_and(strpos(pg_get_constraintdef(c.oid), quote_literal(e)) > 0)
     FROM pg_constraint c,
          unnest(ARRAY['MFA_SECRETO_GENERADO', 'MFA_ACTIVADO', 'MFA_VERIFICADO', 'MFA_CODIGO_RECHAZADO', 'MFA_DESACTIVADO',
@@ -298,10 +299,11 @@ SELECT pg_temp.exigir('la bitácora admite los cuatro eventos de vinculación y 
                       'PASSKEY_REGISTRADA', 'PASSKEY_REVOCADA', 'PASSKEY_RECHAZADA', 'INICIO_SESION_PASSKEY',
                       'CODIGOS_RECUPERACION_GENERADOS', 'CODIGO_RECUPERACION_USADO', 'CODIGO_RECUPERACION_RECHAZADO',
                       'PERFIL_INVERSIONISTA_ACTUALIZADO', 'CLABE_VERIFICACION_INICIADA', 'CUENTA_VINCULADA',
-                      'CLABE_VERIFICACION_RECHAZADA', 'CUENTA_VINCULADA_RETIRADA']) AS e
+                      'CLABE_VERIFICACION_RECHAZADA', 'CUENTA_VINCULADA_RETIRADA', 'FACTOR_RETIRO_SOLICITADO',
+                      'FACTOR_RETIRO_DECIDIDO', 'FACTOR_RETIRO_CANCELADO', 'FACTOR_RETIRADO']) AS e
    WHERE c.conname = 'ck_eventos_autenticacion_evento' AND c.conrelid = 'kyc.eventos_autenticacion'::regclass)
   AND (SELECT (length(pg_get_constraintdef(c.oid)) - length(replace(pg_get_constraintdef(c.oid), '''::text', '')))
-               / length('''::text') = 36
+               / length('''::text') = 40
          FROM pg_constraint c
         WHERE c.conname = 'ck_eventos_autenticacion_evento' AND c.conrelid = 'kyc.eventos_autenticacion'::regclass));
 

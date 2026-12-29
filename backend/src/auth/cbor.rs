@@ -73,6 +73,13 @@ impl Valor {
         }
     }
 
+    pub fn como_arreglo(&self) -> Option<&[Valor]> {
+        match self {
+            Self::Arreglo(a) => Some(a),
+            _ => None,
+        }
+    }
+
     pub fn como_mapa(&self) -> Option<&[(Valor, Valor)]> {
         match self {
             Self::Mapa(m) => Some(m),

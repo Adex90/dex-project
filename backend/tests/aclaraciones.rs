@@ -75,9 +75,15 @@ impl Banca {
         self.post(token, "/api/v1/wealth/spei/disputes", cuerpo).await
     }
 
+    /// Cambia una aclaración; una nota de texto libre la aprueba un segundo operador (0040).
     async fn cambiar(&self, token: &str, id: &Value, cuerpo: Value) -> (StatusCode, Value) {
         let ruta = format!("/api/v1/operaciones/spei/aclaraciones/{}", id.as_str().unwrap());
-        self.post(token, &ruta, cuerpo).await
+        let (s, v) = self.post(token, &ruta, cuerpo).await;
+        if s != StatusCode::ACCEPTED {
+            return (s, v);
+        }
+        aprobar_nota(&self.estado, &self.app, &v).await;
+        self.get(token, &ruta).await
     }
 
     /// Un retiro a la cuenta vinculada (BBVA, a nombre del cliente).

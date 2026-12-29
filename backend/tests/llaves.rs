@@ -10,6 +10,8 @@
 //! (RS256 incluido) y `src/auth/cbor.rs`, el lector CBOR.
 
 mod comun;
+#[path = "comun/fabricante.rs"]
+mod fabricante;
 
 use axum::{
     body::Body,
@@ -18,6 +20,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use comun::*;
+use fabricante::Fabricante;
 use http_body_util::BodyExt;
 use ring::{
     rand::SystemRandom,
@@ -52,6 +55,7 @@ enum C {
     I(i64),
     B(Vec<u8>),
     T(&'static str),
+    A(Vec<C>),
     M(Vec<(C, C)>),
 }
 
@@ -80,6 +84,12 @@ impl C {
                 cabecera(3, t.len() as u64, &mut s);
                 s.extend(t.as_bytes());
             }
+            C::A(lista) => {
+                cabecera(4, lista.len() as u64, &mut s);
+                for v in lista {
+                    s.extend(v.cbor());
+                }
+            }
             C::M(pares) => {
                 cabecera(5, pares.len() as u64, &mut s);
                 for (k, v) in pares {
@@ -104,6 +114,8 @@ struct Llave {
     par: Par,
     contador: u32,
     identificador: Option<Vec<u8>>,
+    /// Su modelo: ceros si no lo dice.
+    aaguid: [u8; 16],
     rng: SystemRandom,
 }
 
@@ -117,6 +129,7 @@ impl Llave {
             par: Par::Es256(par),
             contador: 0,
             identificador: None,
+            aaguid: [0; 16],
             rng,
         }
     }
@@ -125,7 +138,14 @@ impl Llave {
         let rng = SystemRandom::new();
         let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let par = Par::Ed25519(Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap());
-        Self { credencial: rand::random::<[u8; 32]>().to_vec(), par, contador: 0, identificador: None, rng }
+        Self {
+            credencial: rand::random::<[u8; 32]>().to_vec(),
+            par,
+            contador: 0,
+            identificador: None,
+            aaguid: [0; 16],
+            rng,
+        }
     }
 
     /// La misma credencial con otra clave: lo que tendría quien la falsifica.
@@ -166,7 +186,7 @@ impl Llave {
         d.push(0x01 | 0x04 | 0x08 | 0x10 | if atestada { 0x40 } else { 0 });
         d.extend(self.contador.to_be_bytes());
         if atestada {
-            d.extend([0u8; 16]);
+            d.extend(self.aaguid);
             d.extend((self.credencial.len() as u16).to_be_bytes());
             d.extend(&self.credencial);
             d.extend(self.clave_cose());
@@ -198,6 +218,31 @@ impl Llave {
             },
             "clientExtensionResults": {},
         })
+    }
+
+    /// Como [`Self::crear`], con la atestación de su fabricante (`packed` con `x5c`).
+    fn crear_atestada(&mut self, opciones: &Value, f: &Fabricante, modelo_en_certificado: [u8; 16]) -> Value {
+        let mut v = self.crear(opciones, ORIGEN);
+        let lote = fabricante::llave();
+        let mut firmado = self.datos(true);
+        let datos_cliente = de_b64(v["response"]["clientDataJSON"].as_str().unwrap());
+        firmado.extend(Sha256::digest(datos_cliente));
+        let certificado = f.atestar(&lote, "Authenticator Attestation", Some(modelo_en_certificado));
+        let objeto = C::M(vec![
+            (C::T("fmt"), C::T("packed")),
+            (
+                C::T("attStmt"),
+                C::M(vec![
+                    (C::T("alg"), C::I(-7)),
+                    (C::T("sig"), C::B(fabricante::firmar(&lote, &firmado))),
+                    (C::T("x5c"), C::A(vec![C::B(certificado)])),
+                ]),
+            ),
+            (C::T("authData"), C::B(self.datos(true))),
+        ])
+        .cbor();
+        v["response"]["attestationObject"] = json!(b64(&objeto));
+        v
     }
 
     /// `navigator.credentials.get`: el contador avanza (si cuenta) y firma.
@@ -562,18 +607,18 @@ async fn un_inicio_sin_user_handle_se_rechaza(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../migrations")]
-async fn el_personal_no_registra_llaves_ni_codigos(pool: PgPool) {
+async fn el_personal_no_tiene_codigos_ni_llaves_sin_modelos_autorizados(pool: PgPool) {
     let b = banco(&pool).await;
     let (id, _) = auditor(&pool, "Ana").await;
     activar_mfa(&b.estado, id).await;
     let token = token_de(&b.estado, id, RolUsuario::Auditor, true).await;
-    for (metodo, ruta) in [
-        ("GET", "/api/v1/auth/passkeys"),
-        ("POST", "/api/v1/auth/passkeys/register/start"),
-        ("POST", "/api/v1/auth/step-up/passkey"),
-        ("GET", "/api/v1/auth/recovery-codes"),
-        ("POST", "/api/v1/auth/recovery-codes/generate"),
-    ] {
+    // Ninguna llave, y ningún modelo que registrar (0040).
+    abrir_ventana(&pool, &b.estado, &token).await;
+    for ruta in ["/api/v1/auth/passkeys/register/start", "/api/v1/auth/step-up/passkey"] {
+        let (s, v) = b.llamar("POST", ruta, Some(&token), None).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{ruta}: {v}");
+    }
+    for (metodo, ruta) in [("GET", "/api/v1/auth/recovery-codes"), ("POST", "/api/v1/auth/recovery-codes/generate")] {
         let (s, v) = b.llamar(metodo, ruta, Some(&token), None).await;
         assert_eq!(s, StatusCode::FORBIDDEN, "{ruta}: {v}");
     }
@@ -982,4 +1027,120 @@ async fn sin_un_factor_fuerte_no_hay_codigos_y_los_viejos_se_retiran_al_inscribi
         }
         assert_eq!(sqlx::query_scalar::<_, i64>(vigentes).bind(id).fetch_one(&pool).await.unwrap(), 0);
     }
+}
+
+// -----------------------------------------------------------------------------
+// El personal (0040, riesgos 2 y 47)
+// -----------------------------------------------------------------------------
+
+/// Un operador registra solo una llave atestada de un modelo autorizado; le sirve de segundo
+/// paso y de verificación reforzada, nunca para entrar sin contraseña; y retirar el modelo la apaga.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_personal_usa_solo_llaves_de_modelos_autorizados(pool: PgPool) {
+    const MODELO: [u8; 16] = [0x11; 16];
+    let (fabricante, otro) = (Fabricante::nuevo(), Fabricante::nuevo());
+    let mut cfg = preparar(&pool).await;
+    cfg.http.proxy_confiable = true;
+    let pem = fabricante.pem() + &otro.pem();
+    cfg.webauthn.raices = synthetic_capital::auth::atestacion::leer_raices(pem.as_bytes()).unwrap();
+    let estado = AppState::nuevo(pool.clone(), cfg);
+    let b = Banco { app: routes::router(estado.clone()), estado, pool: pool.clone() };
+    operador_en_servicio(&pool, "olga@operaciones.mx", "operador-de-pruebas-123").await;
+    let olga: Uuid = sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'olga@operaciones.mx'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    activar_mfa(&b.estado, olga).await;
+    let token = token_de(&b.estado, olga, RolUsuario::Operador, true).await;
+    abrir_ventana(&pool, &b.estado, &token).await;
+    let codigo = |v: &Value| v["error"]["codigo"].as_str().unwrap_or("").to_owned();
+
+    // Sin modelos autorizados, el personal sigue solo con su TOTP.
+    let (_, lista) = b.llamar("GET", "/api/v1/auth/passkeys", Some(&token), None).await;
+    assert_eq!((&lista["passkeys"], &lista["approved_models"]), (&json!([]), &json!([])));
+    let (s, v) = b.abrir_registro(&token).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "PASSKEY_PERSONAL_NO_DISPONIBLE".into()));
+
+    // La lista la escribe el dueño del esquema.
+    sqlx::query(
+        "INSERT INTO kyc.autenticadores_permitidos (aaguid, nombre, raiz_sha256, autorizado_por) \
+         VALUES ($1, 'Modelo de prueba', $2, 'pruebas')",
+    )
+    .bind(Uuid::from_bytes(MODELO))
+    .bind(&fabricante.sha256()[..])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let e = como(&pool, synthetic_capital::db::Rol::Auth, "DELETE FROM kyc.autenticadores_permitidos").await;
+    assert!(e.unwrap_err().contains("permission denied"));
+
+    let terminar = async |crear: &mut dyn FnMut(&Value) -> Value| {
+        let (s, c) = b.abrir_registro(&token).await;
+        assert_eq!(s, StatusCode::OK, "{c}");
+        assert_eq!(c["options"]["attestation"], json!("direct"));
+        let cuerpo =
+            json!({ "ceremony_id": c["ceremony_id"], "name": "Llave de Olga", "credential": crear(&c["options"]) });
+        b.llamar("POST", "/api/v1/auth/passkeys/register/finish", Some(&token), Some(cuerpo)).await
+    };
+    // Sin atestación, de otro fabricante conocido, de un modelo que no está o que no es el del certificado.
+    let mut llave = Llave::es256();
+    for (modelo, f, en_certificado) in [
+        ([0; 16], None, MODELO),
+        (MODELO, Some(&otro), MODELO),
+        ([0x22; 16], Some(&fabricante), [0x22; 16]),
+        (MODELO, Some(&fabricante), [0x22; 16]),
+    ] {
+        llave.aaguid = modelo;
+        let (s, v) = terminar(&mut |o| match f {
+            Some(f) => llave.crear_atestada(o, f, en_certificado),
+            None => llave.crear(o, ORIGEN),
+        })
+        .await;
+        assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "PASSKEY_MODELO_NO_PERMITIDO".into()));
+    }
+    // La base de datos lo repite: ni con SQL entra una sin atestar.
+    let sesion = sesion_de(&token);
+    let directo = format!(
+        "INSERT INTO kyc.credenciales_webauthn (cliente_id, credencial, clave_publica, algoritmo, nombre, aaguid, \
+                respaldo_elegible, respaldada, sesion_id, dispositivo) \
+         VALUES ('{olga}', decode(repeat('ab', 32), 'hex'), decode(repeat('cd', 77), 'hex'), -7, 'X', \
+                 '{}', false, false, '{sesion}', 'X')",
+        Uuid::from_bytes(MODELO)
+    );
+    let e = como(&pool, synthetic_capital::db::Rol::Auth, &directo).await.unwrap_err();
+    assert!(e.contains("SC_PASSKEY_PERSONAL"), "{e}");
+
+    llave.aaguid = MODELO;
+    let (s, v) = terminar(&mut |o| llave.crear_atestada(o, &fabricante, MODELO)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(b.metodos(&token).await, json!(["PASSKEY", "TOTP"]));
+    assert_eq!(b.step_up_con_llave(&token, &mut llave).await.0, StatusCode::OK);
+    // Sin contraseña no entra: es su segundo paso.
+    assert_eq!(b.entrar_con(&mut llave, ORIGEN).await.0, StatusCode::UNAUTHORIZED);
+    let entrar = async || {
+        let credenciales = json!({ "email": "olga@operaciones.mx", "password": "operador-de-pruebas-123" });
+        b.llamar("POST", "/api/v1/auth/login", None, Some(credenciales)).await.1
+    };
+    let v = entrar().await;
+    assert_eq!((&v["estado"], &v["passkey"]), (&json!("2FA_REQUIRED"), &json!(true)), "{v}");
+    let token_mfa = v["token_mfa"].clone();
+    let (s, c) = b.llamar("POST", "/api/v1/auth/mfa/passkey", None, Some(json!({ "token_mfa": token_mfa }))).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    let presentar = |credencial: Value| json!({ "token_mfa": token_mfa, "passkey": { "ceremony_id": c["ceremony_id"], "credential": credencial } });
+    let buena = presentar(llave.obtener(&c["options"], ORIGEN));
+    let (s, v) = b.llamar("POST", "/api/v1/auth/verify-mfa", None, Some(buena.clone())).await;
+    assert_eq!((s, &v["estado"]), (StatusCode::OK, &json!("OK")), "{v}");
+    let nueva = v["token"].as_str().unwrap().to_owned();
+    assert_eq!(b.llamar("GET", "/api/v1/operaciones/notas", Some(&nueva), None).await.0, StatusCode::OK);
+    // El desafío sirve una vez, y desde un sitio falso no vale.
+    assert_ne!(b.llamar("POST", "/api/v1/auth/verify-mfa", None, Some(buena)).await.0, StatusCode::OK);
+    let (_, c) = b.llamar("POST", "/api/v1/auth/mfa/passkey", None, Some(json!({ "token_mfa": token_mfa }))).await;
+    let falsa = json!({ "token_mfa": token_mfa,
+                        "passkey": { "ceremony_id": c["ceremony_id"], "credential": llave.obtener(&c["options"], "https://evil.example") } });
+    assert_eq!(b.llamar("POST", "/api/v1/auth/verify-mfa", None, Some(falsa)).await.0, StatusCode::UNAUTHORIZED);
+
+    // Retirar el modelo la apaga en el siguiente uso; el TOTP sigue.
+    sqlx::query("UPDATE kyc.autenticadores_permitidos SET retirado_en = now()").execute(&pool).await.unwrap();
+    assert_eq!(b.metodos(&token).await, json!(["TOTP"]));
+    assert_eq!(entrar().await["passkey"], json!(false));
 }

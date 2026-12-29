@@ -13,7 +13,7 @@ import { isTotpCode, normalizeTotpInput } from "@/lib/mfa";
 import { formatRecoveryInput, isRecoveryCode } from "@/lib/recovery-codes";
 import { closePasskeyPrompt } from "@/lib/passkey-prompt";
 import { isPasskeyCancelled, isPasskeySupported, passkeyErrorMessage } from "@/lib/webauthn";
-import { isPendingUsable, passkeySignIn, useAuthStore } from "@/store/auth";
+import { isPendingUsable, passkeySecondStep, passkeySignIn, useAuthStore } from "@/store/auth";
 
 /*
  * Sign in: email and password, or a passkey (roadmap item 19).
@@ -33,6 +33,7 @@ function LoginForm() {
   const login = useAuthStore((s) => s.login);
   const loginWithPasskey = useAuthStore((s) => s.loginWithPasskey);
   const verifyMfa = useAuthStore((s) => s.verifyMfa);
+  const verifyWithPasskey = useAuthStore((s) => s.verifyWithPasskey);
   const pending = useAuthStore((s) => s.pending);
   const clearPending = useAuthStore((s) => s.clearPending);
   // Already signed in: verified clients go to the dashboard, the rest to
@@ -100,14 +101,15 @@ function LoginForm() {
     }
   };
 
-  const onPasskey = async () => {
+  const onPasskey = async (ask: () => Promise<Sesion>) => {
     setNotice(null);
     setPasskeyBusy(true);
     claim();
     try {
-      await enter(await loginWithPasskey());
+      await enter(await ask());
     } catch (e) {
       release();
+      if (e instanceof ApiError && e.code === "DESAFIO_MFA_VENCIDO") clearPending();
       setNotice({
         tone: isPasskeyCancelled(e) ? "info" : "error",
         text: passkeyErrorMessage(e) ?? describeError(e),
@@ -206,10 +208,29 @@ function LoginForm() {
           </Field>
         )}
 
-        <Button type="submit" className="w-full" size="lg" loading={submitting} disabled={!ready}>
+        <Button type="submit" className="w-full" size="lg" loading={submitting} disabled={!ready || passkeyBusy}>
           <ShieldCheck className="size-4" aria-hidden />
           Verify
         </Button>
+        {pending.passkey && passkeys ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            className="w-full"
+            // Ready by the time of the tap, as on the first step.
+            onPointerEnter={() => passkeySecondStep.warm()}
+            onPointerDown={() => passkeySecondStep.warm()}
+            onFocus={() => passkeySecondStep.warm()}
+            onClick={() => void onPasskey(verifyWithPasskey)}
+            loading={passkeyBusy}
+            disabled={submitting}
+            data-testid="passkey-second-step"
+          >
+            {passkeyBusy ? null : <Fingerprint className="size-4" aria-hidden />}
+            Use your passkey instead
+          </Button>
+        ) : null}
 
         <div className="flex flex-col items-center gap-2 text-sm text-muted">
           <button
@@ -321,7 +342,7 @@ function LoginForm() {
             onPointerEnter={() => passkeySignIn.warm()}
             onPointerDown={() => passkeySignIn.warm()}
             onFocus={() => passkeySignIn.warm()}
-            onClick={() => void onPasskey()}
+            onClick={() => void onPasskey(loginWithPasskey)}
             loading={passkeyBusy}
             disabled={submitting}
             data-testid="passkey-sign-in-button"

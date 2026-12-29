@@ -8,7 +8,7 @@ import { api } from "@/lib/api/endpoints";
 import type { EmpresaEnRevision } from "@/lib/api/types";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
-import type { AclaracionEnCola, ExpedienteEnRevision } from "@/types/operations";
+import type { AclaracionEnCola, ExpedienteEnRevision, NotaPorAprobar, ReclamoDeposito } from "@/types/operations";
 import type { RepresentativeChange } from "@/types/representative";
 
 /** How often the console reloads its queues while its tab is visible. */
@@ -25,6 +25,10 @@ export interface OpsQueues {
   companies: EmpresaEnRevision[] | null;
   /** Changes of legal representative to review or approve, oldest first; null until the first answer. */
   representatives: RepresentativeChange[] | null;
+  /** Claims for deposits that never arrived, oldest first; null until the first answer. */
+  claims: ReclamoDeposito[] | null;
+  /** Notes in an operator's own words that wait for another one; null until the first answer. */
+  notes: NotaPorAprobar[] | null;
   /** Date.now() of the last load where all queues answered. */
   lastUpdated: number | null;
   loading: boolean;
@@ -50,6 +54,8 @@ export function useOpsQueues(token: string | null): OpsQueues {
   const [clarifications, setClarifications] = useState<AclaracionEnCola[] | null>(null);
   const [companies, setCompanies] = useState<EmpresaEnRevision[] | null>(null);
   const [representatives, setRepresentatives] = useState<RepresentativeChange[] | null>(null);
+  const [claims, setClaims] = useState<ReclamoDeposito[] | null>(null);
+  const [notes, setNotes] = useState<NotaPorAprobar[] | null>(null);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -81,11 +87,13 @@ export function useOpsQueues(token: string | null): OpsQueues {
       const current = new AbortController();
       controller = current;
       setLoading(true);
-      const [files, cases, records, changes] = await Promise.allSettled([
+      const [files, cases, records, changes, deposits, drafts] = await Promise.allSettled([
         api.opsKycQueue(auth, current.signal),
         api.opsClarifications(auth, current.signal),
         api.opsCompanyQueue(auth, current.signal),
         api.opsRepresentatives(auth, current.signal),
+        api.opsDepositClaims(auth, current.signal),
+        api.opsPendingNotes(auth, current.signal),
       ]);
       // A newer load (or the unmount) took over.
       if (!alive || controller !== current) return;
@@ -94,7 +102,11 @@ export function useOpsQueues(token: string | null): OpsQueues {
       if (cases.status === "fulfilled") setClarifications(cases.value);
       if (records.status === "fulfilled") setCompanies(records.value);
       if (changes.status === "fulfilled") setRepresentatives(changes.value);
-      const failure = [files, cases, records, changes].find((r): r is PromiseRejectedResult => r.status === "rejected");
+      if (deposits.status === "fulfilled") setClaims(deposits.value);
+      if (drafts.status === "fulfilled") setNotes(drafts.value);
+      const failure = [files, cases, records, changes, deposits, drafts].find(
+        (r): r is PromiseRejectedResult => r.status === "rejected",
+      );
       if (failure && !isAbort(failure.reason)) {
         if (failure.reason instanceof ApiError && failure.reason.isUnauthorized) {
           alive = false;
@@ -132,5 +144,5 @@ export function useOpsQueues(token: string | null): OpsQueues {
 
   const refresh = useCallback(() => refreshRef.current(), []);
 
-  return { kyc, clarifications, companies, representatives, lastUpdated, loading, error, refresh };
+  return { kyc, clarifications, companies, representatives, claims, notes, lastUpdated, loading, error, refresh };
 }

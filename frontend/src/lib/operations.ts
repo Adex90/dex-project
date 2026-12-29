@@ -13,8 +13,12 @@ import { compareAmounts } from "./decimal.ts";
 import type { EstadoKyc, NivelRiesgo, ResultadoKyc } from "./api/types.ts";
 import type {
   AclaracionEnCola,
+  AlcanceRetiro,
+  CambioPorAprobar,
   CasoKyc,
   EstadoAclaracion,
+  EstadoReclamo,
+  EstadoRetiro,
   MotivoAclaracion,
   PasoKyc,
   PasoPersonal,
@@ -170,6 +174,18 @@ const OPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   CAMBIO_REPRESENTANTE_SIN_REVISAR: "Another operator has to review this change before it is approved.",
   REPRESENTANTE_SIN_ACEPTAR: "The person named has not accepted yet.",
   REPRESENTANTE_SIN_KYC: "The person named cannot take this role right now. Nothing changed.",
+  // Lost factors, client notes and deposit claims (migration 0040).
+  RETIRO_FACTOR_ABIERTO: "This client already has an open removal. Decide or cancel it first.",
+  RETIRO_FACTOR_SIN_FACTOR: "The client does not have that kind of verification turned on.",
+  RETIRO_FACTOR_NO_PENDIENTE: "This removal was already decided or closed. The list was reloaded.",
+  RETIRO_FACTOR_DISTINTO: "What was on your screen is not what was requested. It was reloaded: review it again.",
+  NOTA_PENDIENTE: "This case already has a note waiting for approval. Approve or reject that one first.",
+  NOTA_NO_PENDIENTE: "This note was already decided. The list was reloaded.",
+  NOTA_DISTINTA: "What was on your screen is not the note that was written. It was reloaded: read it again.",
+  NOTA_CASO_CERRADO: "That case is already closed. The list was reloaded.",
+  RECLAMO_CERRADO: "This claim is already closed. It was reloaded.",
+  RECLAMO_TRANSICION: "That change is not available in the claim's current status. It was reloaded.",
+  RECLAMO_DEPOSITO_AJENO: "That deposit is not this client's, or it is not the one they claim.",
   NO_ENCONTRADO: "That record was not found. It may have been removed; reload the queue.",
 };
 
@@ -336,6 +352,37 @@ export function nextStates(estado: EstadoAclaracion): Exclude<EstadoAclaracion, 
   if (estado === "ABIERTA") return ["EN_REVISION", "RESUELTA", "RECHAZADA"];
   if (estado === "EN_REVISION") return ["RESUELTA", "RECHAZADA"];
   return [];
+}
+
+/** Who approves the client's note of a change: nobody more (an approved text) or a second operator. */
+export function waitsForApproval(answer: unknown): answer is CambioPorAprobar {
+  return typeof answer === "object" && answer !== null && "nota_por_aprobar" in answer;
+}
+
+export const CLAIM_STATE_LABELS: Readonly<Record<EstadoReclamo, string>> = {
+  ABIERTO: "Open",
+  EN_REVISION: "In review",
+  LOCALIZADO: "Found",
+  NO_LOCALIZADO: "Not found",
+};
+
+export const REMOVAL_SCOPE_LABELS: Readonly<Record<AlcanceRetiro, string>> = {
+  TODOS: "Everything: passkeys, authenticator app and recovery codes",
+  PASSKEYS: "Passkeys and recovery codes",
+  TOTP: "Authenticator app and recovery codes",
+};
+
+export const REMOVAL_STATE_LABELS: Readonly<Record<EstadoRetiro, string>> = {
+  SOLICITADO: "Waiting for a second operator",
+  EN_ESPERA: "Approved: 24-hour wait",
+  RECHAZADO: "Not approved",
+  CANCELADO: "Cancelled",
+  EJECUTADO: "Removed",
+};
+
+/** Still open: it can be decided or cancelled. */
+export function isOpenRemoval(estado: EstadoRetiro): boolean {
+  return estado === "SOLICITADO" || estado === "EN_ESPERA";
 }
 
 export function isClosedClarification(estado: EstadoAclaracion): boolean {

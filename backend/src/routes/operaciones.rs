@@ -15,7 +15,10 @@ use uuid::Uuid;
 
 use super::status_de;
 use crate::{
-    auth::Usuario,
+    auth::{
+        retiros::{self, SolicitudRetiro, VistaRetiro},
+        Usuario,
+    },
     avisos::{self, Cambio},
     error::{AppError, AppResult},
     kyc::{
@@ -33,7 +36,11 @@ use crate::{
         fideicomisos::{self, ConsolaOro, ConstanciaNueva, DetalleFideicomiso, LoteNuevo, RetiroNuevo, Revision},
         registros::{self, SolicitudRegistro, VistaRegistro},
     },
-    patrimonio::aclaraciones::{self, AclaracionEnCola, AclaracionOperador, CasoAclaracion, EstadoAclaracion},
+    patrimonio::{
+        aclaraciones::{self, AclaracionEnCola, AclaracionOperador, CasoAclaracion, EstadoAclaracion},
+        notas::{self, Cambio as CambioCaso, NotaPorAprobar, Plantilla},
+        reclamos::{self, CambioReclamo, CasoReclamo, ReclamoOperador},
+    },
     routes::extraccion::{Json, Path, Query},
     sofom::{
         credito::{self, ResultadoCastigo, ResultadoCredito, ResultadoPago},
@@ -60,6 +67,15 @@ pub fn rutas(prototipo: bool) -> Router<AppState> {
         .route("/operaciones/spei/en-revision/{id}/descarte", post(descartar_spei_retenido))
         .route("/operaciones/spei/aclaraciones", get(aclaraciones_activas))
         .route("/operaciones/spei/aclaraciones/{id}", get(caso_aclaracion).post(cambiar_aclaracion))
+        .route("/operaciones/spei/reclamos-deposito", get(reclamos_activos))
+        .route("/operaciones/spei/reclamos-deposito/{id}", get(caso_reclamo).post(cambiar_reclamo))
+        .route("/operaciones/notas", get(notas_por_aprobar))
+        .route("/operaciones/notas/plantillas", get(plantillas_de_nota))
+        .route("/operaciones/notas/{id}/aprobar", post(aprobar_nota))
+        .route("/operaciones/notas/{id}/rechazar", post(rechazar_nota))
+        .route("/operaciones/factores", get(retiros_de_factores).post(solicitar_retiro_factores))
+        .route("/operaciones/factores/{id}/decidir", post(decidir_retiro_factores))
+        .route("/operaciones/factores/{id}/cancelar", post(cancelar_retiro_factores))
         .route("/operaciones/depositos", post(deposito))
         .route("/operaciones/retenciones", post(retencion))
         .route("/operaciones/kyc/pendientes", get(kyc_pendientes))
@@ -746,10 +762,19 @@ enum EstadoAclaracionHttp {
 #[serde(deny_unknown_fields)]
 struct CambioAclaracionHttp {
     estado: EstadoAclaracionHttp,
-    /// Para el cliente: obligatoria al cerrarla (10 a 500 caracteres) y sin
-    /// nombrar la prevención de lavado de dinero (la base de datos lo exige).
+    /// Para el cliente, obligatoria al cerrarla: el código de una plantilla aprobada...
+    #[serde(default)]
+    plantilla: Option<String>,
+    /// ...o un texto libre (10 a 500 caracteres, sin nombrar la prevención de lavado de
+    /// dinero), que otro operador aprueba antes de que cambie nada (0040).
     #[serde(default)]
     nota: Option<String>,
+}
+
+/// 200 con el caso cambiado; 202 con la nota que espera a otro operador.
+fn respuesta_de_caso<T>(c: CambioCaso<T>) -> (StatusCode, Json<CambioCaso<T>>) {
+    let status = if matches!(c, CambioCaso::Hecho(_)) { StatusCode::OK } else { StatusCode::ACCEPTED };
+    (status, Json(c))
 }
 
 /// Pasa una aclaración SPEI a EN_REVISION, RESUELTA o RECHAZADA, en nombre del
@@ -760,14 +785,122 @@ async fn cambiar_aclaracion(
     u: Usuario,
     Path(id): Path<Uuid>,
     Json(s): Json<CambioAclaracionHttp>,
-) -> AppResult<Json<AclaracionOperador>> {
+) -> AppResult<(StatusCode, Json<CambioCaso<AclaracionOperador>>)> {
     u.exigir_operador()?;
     let estado = match s.estado {
         EstadoAclaracionHttp::EnRevision => EstadoAclaracion::EnRevision,
         EstadoAclaracionHttp::Resuelta => EstadoAclaracion::Resuelta,
         EstadoAclaracionHttp::Rechazada => EstadoAclaracion::Rechazada,
     };
-    Ok(Json(aclaraciones::cambiar_estado(&e.pool, u.cliente_id, id, estado, s.nota.as_deref()).await?))
+    let (plantilla, nota) = (s.plantilla.as_deref(), s.nota.as_deref());
+    Ok(respuesta_de_caso(aclaraciones::cambiar_estado(&e.pool, &u, id, estado, plantilla, nota).await?))
+}
+
+/// Los reclamos activos de depósitos que no llegaron (0040), el más antiguo primero.
+async fn reclamos_activos(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<ReclamoOperador>>> {
+    u.exigir_operador()?;
+    Ok(Json(reclamos::cola(&e.pool).await?))
+}
+
+/// Un reclamo con los depósitos del cliente que coinciden y su bitácora.
+async fn caso_reclamo(State(e): State<AppState>, u: Usuario, Path(id): Path<Uuid>) -> AppResult<Json<CasoReclamo>> {
+    u.exigir_operador()?;
+    Ok(Json(reclamos::caso(&e.pool, id).await?))
+}
+
+/// Lo pasa a EN_REVISION, LOCALIZADO o NO_LOCALIZADO, con las mismas reglas de la nota.
+async fn cambiar_reclamo(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(s): Json<CambioReclamo>,
+) -> AppResult<(StatusCode, Json<CambioCaso<CasoReclamo>>)> {
+    u.exigir_operador()?;
+    Ok(respuesta_de_caso(reclamos::cambiar(&e.pool, &u, id, &s).await?))
+}
+
+/// Las notas de texto libre que esperan a un segundo operador (0040).
+async fn notas_por_aprobar(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<NotaPorAprobar>>> {
+    u.exigir_operador()?;
+    Ok(Json(notas::por_aprobar(&e.pool, u.cliente_id).await?))
+}
+
+/// Los textos que aprobó cumplimiento.
+async fn plantillas_de_nota(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<Plantilla>>> {
+    u.exigir_operador()?;
+    Ok(Json(notas::plantillas(&e.pool).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AprobacionNotaHttp {
+    /// La de la nota que el operador tiene en pantalla.
+    huella: String,
+}
+
+/// Aprueba la nota de otro operador: el caso cambia y el cliente la lee.
+async fn aprobar_nota(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(s): Json<AprobacionNotaHttp>,
+) -> AppResult<StatusCode> {
+    u.exigir_operador()?;
+    notas::decidir(&e.pool, &u, id, Some(&s.huella)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Rechaza la nota de otro operador, o retira la propia. El caso sigue como estaba.
+async fn rechazar_nota(State(e): State<AppState>, u: Usuario, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+    u.exigir_operador()?;
+    notas::decidir(&e.pool, &u, id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Los retiros de factores perdidos (0040), los abiertos primero.
+async fn retiros_de_factores(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Vec<VistaRetiro>>> {
+    u.exigir_operador()?;
+    Ok(Json(retiros::listar(&e.pool, &u).await?))
+}
+
+/// Pide retirar los factores que un cliente perdió. Pide verificación reforzada.
+async fn solicitar_retiro_factores(
+    State(e): State<AppState>,
+    u: Usuario,
+    Json(s): Json<SolicitudRetiro>,
+) -> AppResult<(StatusCode, Json<VistaRetiro>)> {
+    u.exigir_operador()?;
+    u.exigir_step_up()?;
+    Ok((StatusCode::CREATED, Json(retiros::solicitar(&e, &u, &s).await?)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecisionRetiroHttp {
+    aprobar: bool,
+    huella: String,
+}
+
+/// Lo decide otro operador; aprobado, se ejecuta 24 horas después. Pide verificación reforzada.
+async fn decidir_retiro_factores(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(s): Json<DecisionRetiroHttp>,
+) -> AppResult<Json<VistaRetiro>> {
+    u.exigir_operador()?;
+    u.exigir_step_up()?;
+    Ok(Json(retiros::decidir(&e, &u, id, s.aprobar, &s.huella).await?))
+}
+
+/// Lo cancela cualquier operador, hasta que se ejecuta.
+async fn cancelar_retiro_factores(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<VistaRetiro>> {
+    u.exigir_operador()?;
+    Ok(Json(retiros::cancelar_como_operador(&e, &u, id).await?))
 }
 
 /// Descarta como duplicado una notificación retenida (`/spei/en-revision`)

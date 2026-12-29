@@ -96,7 +96,10 @@ function isTimeout(value: unknown): value is number {
 }
 
 /** `PublicKeyCredentialCreationOptionsJSON` → what `navigator.credentials.create` takes; null when malformed. */
-export function parseCreationOptions(value: unknown): PublicKeyCredentialCreationOptions | null {
+export function parseCreationOptions(
+  value: unknown,
+  expected: "none" | "direct" = "none",
+): PublicKeyCredentialCreationOptions | null {
   if (!isRecord(value)) return null;
   const { challenge, rp, user, pubKeyCredParams, timeout, excludeCredentials, authenticatorSelection, attestation } =
     value;
@@ -116,7 +119,7 @@ export function parseCreationOptions(value: unknown): PublicKeyCredentialCreatio
   if (!exclude || !isTimeout(timeout)) return null;
   const { residentKey, requireResidentKey, userVerification } = authenticatorSelection;
   if (residentKey !== "required" || requireResidentKey !== true || userVerification !== "required") return null;
-  if (attestation !== "none") return null;
+  if (attestation !== expected) return null;
   return {
     challenge: challengeBytes,
     rp: { id: rp.id, name: rp.name },
@@ -125,7 +128,7 @@ export function parseCreationOptions(value: unknown): PublicKeyCredentialCreatio
     timeout,
     excludeCredentials: exclude,
     authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
-    attestation: "none",
+    attestation: expected,
   };
 }
 
@@ -315,7 +318,10 @@ export function parsePasskeyList(value: unknown): PasskeyList | null {
     if (!passkey) return null;
     passkeys.push(passkey);
   }
-  return { passkeys, max: value.max };
+  const models = value.approved_models;
+  if (models === undefined) return { passkeys, max: value.max };
+  if (!Array.isArray(models) || !models.every((m): m is string => isText(m, 80))) return null;
+  return { passkeys, max: value.max, approvedModels: models };
 }
 
 /** One passkey (the answer to adding one); null when malformed. */

@@ -20,8 +20,7 @@ use uuid::Uuid;
 use super::{por_aprobar, status_de, RespuestaPago};
 use crate::{
     auth::{sesiones::Origen, Usuario},
-    avisos::{self, Cambio},
-    db,
+    avisos, db,
     error::{AppError, AppResult},
     kyc::{
         aprobaciones::{self, Pedido},
@@ -39,6 +38,7 @@ use crate::{
         impuestos::{self, CentroFiscal, Constancia, EstadoW8ben, SolicitudW8ben},
         modelos::{CuentaRetirada, CuentasVinculadas, ReciboRetiro, RespuestaVinculacion},
         pdf::{self, ArchivoPdf},
+        reclamos::{self, ResultadoReclamo},
         transferencias::{self, Direccion, Transferencia, Transferencias},
         verificacion::{self, SolicitudBaja, SolicitudVinculacion},
         SolicitudRetiro,
@@ -67,6 +67,7 @@ pub fn rutas(prototipo: bool) -> Router<AppState> {
         .route("/wealth/spei/transfers/{id}", get(transferencia_spei))
         .route("/wealth/spei/disputes", get(aclaraciones_spei).post(abrir_aclaracion))
         .route("/wealth/spei/missing-deposits", post(buscar_deposito_faltante))
+        .route("/wealth/spei/deposit-claims", get(listar_reclamos).post(abrir_reclamo))
         .route("/wealth/activity", get(ver_actividad))
         .route("/wealth/notifications", get(notificaciones))
         .route("/wealth/notifications/read", post(marcar_notificaciones));
@@ -118,6 +119,45 @@ async fn buscar_deposito_faltante(
     Ok(Json(deposito_faltante::buscar(&e.pool, &solicitud, u.sesion_id).await?))
 }
 
+/// `DepositClaims`: los reclamos del cliente, el más reciente primero (0040).
+async fn listar_reclamos(State(e): State<AppState>, u: Usuario) -> AppResult<Json<serde_json::Value>> {
+    u.exigir_cliente()?;
+    Ok(Json(serde_json::json!({ "claims": reclamos::listar(&e.pool, u.cliente_id).await? })))
+}
+
+/// `DepositClaimRequest`. Campos desconocidos: 400.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolicitudReclamoHttp {
+    tracking_key: String,
+    sent_on: chrono::NaiveDate,
+    #[serde(with = "rust_decimal::serde::str")]
+    amount: Decimal,
+    sender_bank: String,
+    idempotency_key: String,
+}
+
+/// Busca el depósito entre los del cliente y, si no está, abre un reclamo (0040): 201 con
+/// el nuevo; 200 si se encontró o si repite la clave.
+async fn abrir_reclamo(
+    State(e): State<AppState>,
+    u: Usuario,
+    origen: Origen,
+    Json(s): Json<SolicitudReclamoHttp>,
+) -> AppResult<(StatusCode, Json<ResultadoReclamo>)> {
+    u.exigir_cliente()?;
+    let clave = u.clave(&s.idempotency_key)?;
+    let solicitud = SolicitudDepositoFaltante {
+        cliente_id: u.cliente_id,
+        clave_rastreo: s.tracking_key,
+        enviado_el: s.sent_on,
+        monto: s.amount,
+        banco_emisor: s.sender_bank,
+    };
+    let r = reclamos::abrir(&e.pool, &solicitud, &clave, u.sesion_id, origen.ip, &origen.dispositivo).await?;
+    Ok((status_de(!r.nuevo), Json(r)))
+}
+
 /// `?category=&limit=&cursor=` de la actividad financiera.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -137,7 +177,7 @@ async fn ver_actividad(
 ) -> AppResult<Json<Actividad>> {
     u.exigir_cliente()?;
     let filtro = q.category.unwrap_or_default();
-    Ok(Json(actividad::listar(&e.pool, &e.totales, u.cliente_id, filtro, q.limit, q.cursor.as_deref()).await?))
+    Ok(Json(actividad::listar(&e.pool, u.cliente_id, filtro, q.limit, q.cursor.as_deref()).await?))
 }
 
 /// Las notificaciones del cliente (`Notifications`), de la más reciente a la
@@ -400,17 +440,12 @@ async fn vincular_cuenta(
         clabe: s.clabe,
         sesion_id: u.sesion_id,
         ip: origen.ip,
-        dispositivo: origen.dispositivo.clone(),
+        dispositivo: origen.dispositivo,
     };
-    let r = avisos::hasta_el_final(async move {
-        let r = verificacion::iniciar(&e.pool, &e.config, &*e.pasarela, &solicitud).await?;
-        if r.creada {
-            let cambio = Cambio::VinculacionPedida { terminacion: avisos::terminacion(&solicitud.clabe) };
-            avisos::cambio_de_cuenta(&e, u.cliente_id, cambio, Some(&origen)).await;
-        }
-        Ok(r)
-    })
-    .await?;
+    let r = verificacion::iniciar(&e.pool, &e.config, &*e.pasarela, &solicitud).await?;
+    if r.creada {
+        avisos::despachar_ya(&e);
+    }
     Ok((status_de(!r.creada), Json(RespuestaVinculacion { verificacion: r.verificacion })))
 }
 
@@ -430,17 +465,12 @@ async fn retirar_cuenta_vinculada(
         cuenta_vinculada_id: id,
         sesion_id: u.sesion_id,
         ip: origen.ip,
-        dispositivo: origen.dispositivo.clone(),
+        dispositivo: origen.dispositivo,
     };
-    let baja = avisos::hasta_el_final(async move {
-        let baja = verificacion::retirar_cuenta(&e.pool, &solicitud).await?;
-        if baja.nueva {
-            let cambio = Cambio::CuentaRetirada { terminacion: baja.terminacion.clone() };
-            avisos::cambio_de_cuenta(&e, u.cliente_id, cambio, Some(&origen)).await;
-        }
-        Ok(baja)
-    })
-    .await?;
+    let baja = verificacion::retirar_cuenta(&e.pool, &solicitud).await?;
+    if baja.nueva {
+        avisos::despachar_ya(&e);
+    }
     Ok(Json(baja.cuenta))
 }
 

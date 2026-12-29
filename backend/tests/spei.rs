@@ -796,21 +796,22 @@ async fn no_se_adopta_un_retiro_anterior(pool: PgPool) {
     let ana = cliente(&pool, &b.cfg, "Ana").await;
     depositar(&pool, &b.cfg, ana.cuenta_ifpe.id, "1000").await;
     let o = b.enviar_spei(&ana, EXTERNA_A, "100").await;
-    let e = como(
-        &pool,
-        Rol::Ifpe,
-        &format!(
+    let adoptar = |columna: &str| {
+        format!(
             "INSERT INTO ifpe.spei_outbound (cliente_id, cuenta_id, clave_idempotencia, clave_rastreo, fecha_solicitud, \
              ordenante_nombre, ordenante_clabe, banco_receptor, beneficiario_clabe, beneficiario_nombre, monto, concepto, \
-             referencia_numerica, tx_retiro_id) \
+             referencia_numerica, tx_retiro_id{columna}) \
              SELECT cliente_id, cuenta_id, clave_idempotencia, 'ADOPTADA1', fecha_solicitud, ordenante_nombre, \
                     ordenante_clabe, banco_receptor, beneficiario_clabe, beneficiario_nombre, monto, concepto, \
-                    referencia_numerica, tx_retiro_id FROM ifpe.spei_outbound WHERE id = '{}'",
+                    referencia_numerica, tx_retiro_id{columna} FROM ifpe.spei_outbound WHERE id = '{}'",
             o.id
-        ),
-    )
-    .await
-    .unwrap_err();
+        )
+    };
+    // El rol del cliente no puede poner la sesión (solo las funciones de 0038), y sin ella no hay orden.
+    let e = como(&pool, Rol::Ifpe, &adoptar("")).await.unwrap_err();
+    assert!(e.contains("SC_SALIDA_SIN_SESION"), "{e}");
+    // Ni con la sesión: el retiro ya es de otra orden, aunque la escriba el dueño del esquema.
+    let e = sqlx::query(sqlx::AssertSqlSafe(adoptar(", sesion_id"))).execute(&pool).await.unwrap_err().to_string();
     assert!(e.contains("duplicate key") || e.contains("SC_SPEI_DESCUADRE"), "{e}");
 }
 

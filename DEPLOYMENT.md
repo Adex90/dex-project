@@ -1582,6 +1582,56 @@ with the role `OPERADOR`, each with their own two-step verification (§10.3).
 **Apply** as in §6, step 4. An old backend works on a migrated database. The new
 backend needs the migration, and so does the new frontend with its backend.
 
+### 6.8 Migration `0040`: what `0039` left open
+
+It follows `0039` and waits with it: **do not apply it to production until legal
+confirms the `ifpe.cuentas` model.** It closes or narrows risks 2, 24, 28, 30, 36, 44,
+45, 46, 47, 48 and 52 (§12).
+
+- **The session behind each payment, for individuals too** (risk 36). `CHECK ... NOT
+  VALID` on `ifpe.transacciones` (`TRANSFERENCIA`), `ifpe.transferencias_oro`,
+  `ifpe.pagos_oro_spei` and `ifpe.spei_outbound`. The rows before `0038` stay as they
+  are. A SPEI order from before this migration can still settle or be refunded, and
+  nobody can insert a new one with an old date (`SC_SALIDA_SIN_SESION`).
+- **Staff passkeys** (risks 2 and 47): `kyc.autenticadores_permitidos`, the approved
+  models. It is empty, so staff keep only their TOTP until you approve one (§10.3).
+- **Lost factors** (risk 48): `kyc.retiros_factor`. One operator asks, another decides,
+  and it happens 24 hours later (§10.3).
+- **Emails that survive a restart** (risk 30): `kyc.avisos_correo`, written with the
+  change (§10.10).
+- **Reminders** (risk 45): `ifpe.aclaraciones_recordatorios` (§10.7).
+- **Notes a client reads** (risk 44): `ifpe.plantillas_nota`, also empty, and
+  `ifpe.notas_por_aprobar` (§10.7).
+- **Missing deposits** (risk 46): `ifpe.reclamos_deposito` and its steps (§10.7).
+- **Late declarations** (risk 24): `kyc.declaraciones_complementarias` (§10.7).
+- **Closed months** (risk 28): `ifpe.estados_cuenta`, one row per client and month,
+  written the first time it is read. The database recomputes the SC-EDC-v1 hash from the
+  ledgers and refuses anything else.
+- **Activity totals** (risk 52): `ifpe.totales_actividad`, updated with the ledger in the
+  same transaction. Accounts with earlier movements are filled in by the new backend,
+  one at a time and outside the migration; until then their totals are added up on each
+  read, as before.
+- **Nothing is rewritten.** It scans no ledger table: new tables start empty, new columns
+  are nullable or constant, and the constraints are `NOT VALID`. It ran in 106 ms on a
+  ledger of 1 000 000 rows (728 MB) on a development machine. It needs a brief exclusive lock on the four payment
+  tables: run it with no long transaction open. Balances, the reserve cuts and their
+  hashes do not change.
+
+**Before the release.**
+
+- Two `OPERADOR` users with two-step verification (§10.3). From this migration on, one
+  operator alone cannot close a clarification with a note in their own words.
+- To let one operator answer common cases, a compliance officer approves texts first
+  (`/admin/aml`, "Texts for clients"). No migration writes any: the wording is yours.
+
+**Apply** as in §6, step 4: migrate, then the backend, then the frontend.
+
+- **An old backend on a migrated database** keeps paying, but it cannot close a
+  clarification (`SC_NOTA_SIN_APROBAR`, 500), and a change of beneficiaries or linked
+  accounts may be emailed twice: by it, and later by the new one.
+- **Rolling back the backend** has the same limits. The emails left in
+  `kyc.avisos_correo` go out when the new one returns, for up to 10 attempts.
+
 ## 7. DNS and TLS
 
 - **Records.**
@@ -1729,6 +1779,10 @@ link).
 - [ ] Bootstrap operator password handed over and the hand-over recorded; the operator
       enrolled two-step verification at the first sign-in and chose their own password
       (the console requires it, §5.8).
+- [ ] At least two `OPERADOR` users with two-step verification: a note in an operator's
+      own words, a client's lost factors and the gold registry each need two (§10.7).
+- [ ] The texts operators send most often approved by a compliance officer (`/admin/aml`,
+      "Texts for clients"), and the identity check for lost factors written (§10.3).
 - [ ] Operators trained on the operations console (§10.7): the KYC review rules, the
       neutral wording of reasons and notes, reporting suspicions to compliance only, and
       the 45-day clarification target with its reminders.
@@ -1849,21 +1903,50 @@ already enrolled are not affected.
   The application itself cannot do this: with the second factor on, only the schema
   owner may turn it off or change its secret (migration 0010). Have the person enroll
   at once: until they do, they cannot reset their password by email.
-- **A client lost every passkey and has no recovery codes** (a client with codes, or
-  with two-step verification, recovers alone: a code or the authenticator code
-  confirms the step-up, and the Security page removes the lost passkey). Clients still
-  sign in with their password; without a passkey the step-up asks for it again, and
-  adding a new one takes a code sent to their email. After
-  verifying the person's identity out of band (and with a second approver), the DBA
-  revokes their passkeys. Each is recorded as `PASSKEY_REVOCADA` without a session,
-  which the client's log shows as "Passkey removed by support":
+- **Passkeys for staff** (migration `0040`, optional). A passkey can stand in for the
+  authenticator code, after the password; the authenticator app stays on. Only the
+  models in `kyc.autenticadores_permitidos` are accepted, with their maker's
+  certificate verified. To approve a model:
+  1. From its maker's own documentation, get the model's AAGUID and the attestation
+     root certificate. Never take either from the device or from a third party.
+  2. Add the root to a PEM file the backend reads and name it in
+     `WEBAUTHN_RAICES_ATESTACION_FILE` (a path inside the container; on a single host,
+     mount it with an override file in `COMPOSE_FILE`, §5.13). Restart the backend.
+  3. The DBA, with a second approver, writes the row. The fingerprint is of that root:
+     ```bash
+     openssl x509 -in root.pem -outform DER | sha256sum
+     sudo scripts/db-client.sh -- -v ON_ERROR_STOP=1 -c \
+       "INSERT INTO kyc.autenticadores_permitidos (aaguid, nombre, raiz_sha256, autorizado_por)
+        VALUES ('<aaguid>', '<model>', decode('<sha256>', 'hex'), '<ticket and approvers>')"
+     ```
+  4. Each person adds theirs from "Your sign-in", at the top of their console.
+
+  To withdraw a model, set its `retirado_en = now()`: its passkeys stop working at once.
+- **A client lost every factor** (passkeys, authenticator app and recovery codes; a
+  client with any one of them left recovers alone). In the operations console, "Lost
+  sign-in factors" (migration `0040`):
+  1. One operator verifies who the client is, out of band, and requests it with how they
+     checked.
+  2. Another operator approves it or not. Neither can be the client.
+  3. 24 hours later the backend removes the factors and closes the client's sessions. It
+     checks again that both operators still hold their role and cancels it if not.
+
+  The client is told of each step by email and in the app, and can cancel it from the
+  Security page. The client then signs in with their password and adds a new factor with
+  a code sent to their email. Each step is in the client's security log and in
+  `nucleo.pasos_cuatro_ojos`. **Suspect fraud?** Any operator can cancel it.
+- **The same, without the console.** Only if it cannot be used: after verifying the
+  person's identity out of band (and with a second approver), the DBA revokes their
+  passkeys, with no wait. Each is recorded as `PASSKEY_REVOCADA` without a session, which
+  the client's log shows as "Passkey removed by support":
   ```bash
   sudo scripts/db-client.sh -- -v ON_ERROR_STOP=1 -c \
     "UPDATE kyc.credenciales_webauthn SET revocada_en = now()
       WHERE revocada_en IS NULL
         AND cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'client@example.mx')"
   ```
-  Only the schema owner can revoke without the client's session (migration 0027).
+  Apart from the removal above, only the schema owner can revoke without the client's
+  session (migration 0027).
 - **Forgotten password:** the person uses "Forgot your password?". The link works once,
   expires in 30 minutes and revokes every session; two-step verification stays on, and
   with it on the reset does not lift a lockout (it ends by itself, 15 minutes after the
@@ -2477,6 +2560,12 @@ under compliance review reads like any other.
   begins, so the client sees it and the desk shows who has it; close with
   Resolved or Declined and a note the client reads, under the same vocabulary
   rule as the KYC reason (`ACLARACION_NOTA`).
+- **Two people for a note** (migration `0040`). A text approved by compliance closes the
+  case at once. A note in the operator's own words waits at the top of the tab for
+  another operator, who approves it as written or leaves it out; meanwhile the case does
+  not change and the 45 days keep counting. A compliance officer approves and withdraws
+  texts in `/admin/aml`, "Texts for clients". The rejection reasons of KYC files and
+  company records are still written by one operator.
 - **Something looks wrong?** An operator who suspects an unusual operation
   reports it to compliance through the internal channel, never to the client and
   never in a note: the operator cannot see or change the AML case, and the client
@@ -2488,10 +2577,11 @@ under compliance review reads like any other.
     `ALERTA: aclaraciones SPEI fuera de su plazo de respuesta` (ERROR). **Alert on the
     ERROR:** it is the only reminder without an email provider (§10.10);
   - it emails the operators with two-step verification (the first 50): counts only, and
-    one email a day each while the counts do not change.
+    only when a case reaches a threshold (7 days left, 1 day left, overdue).
     `ALERTA: no hay operadores a quién recordar las aclaraciones` means there are none.
 
-  Nothing records that a reminder was sent (risk 45). To list the cases by hand:
+  Each case leaves one row per threshold in `ifpe.aclaraciones_recordatorios`, once the
+  provider took the email. It does not say that anyone read it. To list the cases by hand:
   ```bash
   sudo scripts/db-client.sh -- -c "SELECT numero, clave_rastreo, estado, creada_en,
          creada_en + interval '45 days' AS vence_en
@@ -2499,21 +2589,27 @@ under compliance review reads like any other.
    WHERE estado IN ('ABIERTA', 'EN_REVISION') AND creada_en < now() - interval '38 days'
    ORDER BY creada_en"
   ```
-- **A deposit the client says never arrived.** The client can look it up by API
-  (`POST /api/v1/wealth/spei/missing-deposits`; no page yet). **It opens no case**, so
-  nobody is told. If the client contacts support with the reference (`DF-…`), find it in
-  the backend log (`búsqueda de un depósito que el cliente no ve`): `retenido=true`
-  means that a deposit with that tracking key is held for review
-  (`GET /api/v1/spei/en-revision`). Never tell the client that one is held.
+- **A deposit the client says never arrived** (migration `0040`). The client claims it
+  from Transfers, "A deposit is missing?". If it is in their account they are taken to
+  it; otherwise a claim opens, with its number, under the clarifications.
+  - The case says when a SPEI notice with that tracking key waits in the review queue
+    (`GET /api/v1/spei/en-revision`): resolve that first. **Never tell the client.** They
+    see the same answer either way.
+  - Close it as Found, with the deposit it is, or Not found, with a note under the same
+    two-person rule. The claims have no target date of their own: compliance decides
+    whether the 45 days apply.
 - **Clients without AML declarations** (verified before `0017`, risk 24).
   `GET /api/v1/operaciones/kyc/declaraciones-faltantes` lists them, oldest first, with
-  the total. It blocks nothing, and the client cannot add them yet: compliance decides
-  how to collect them.
+  the total. Each is asked for them on their dashboard, and answers once without
+  reopening their file (migration `0040`). A declared PEP raises the client to High at
+  once. Nothing is blocked for who has not answered: compliance decides how to insist.
 - **Evidence for audits.**
   - KYC decisions: `kyc.kyc_historial` (each step with its database role, the
     deciding operator and the reason).
   - Clarifications: `ifpe.aclaraciones_pasos` (each step with its operator, role
     and note; immutable; readable by `sc_auditor`).
+  - Deposit claims: `ifpe.reclamos_pasos`. Who wrote and who approved each note:
+    `ifpe.notas_por_aprobar` and `nucleo.pasos_cuatro_ojos`.
   - The client's own view of each clarification step stays in their security
     log, without staff names.
 
@@ -2761,15 +2857,19 @@ A provider with another contract needs its own implementation of `ProveedorCorre
   account exists (or is staff without two-step verification, who get no link: §10.3),
   and never waits for the provider: the email goes out in the
   background.
-- **Account-change notices.** The owner gets an email when their beneficiaries change
-  and when a bank account is requested, linked or removed. It says what changed and
+- **Account-change notices.** The owner gets an email when their beneficiaries change,
+  when a bank account is requested, linked or removed, and at each step of the removal of
+  their lost factors (§10.3). It says what changed and
   when, from what device (except when the bank's confirmation links the account), and
   never more than the last 4 digits of a CLABE.
   - The change is saved first, so an email that fails never undoes it, and the client is
     not told that it failed.
-  - **Without a provider these emails are not sent.** Each one leaves a WARN line,
+  - **Without a provider these emails are not sent.** Each attempt leaves a WARN line,
     `no hay proveedor de correo (CORREO_*): el correo no se envió`.
-  - A backend that dies between saving and sending loses that email (risk 30).
+  - **No email is lost** (migration `0040`): the change itself leaves it in
+    `kyc.avisos_correo`, and the backend sends it at once or, if it could not, retries for
+    about 4 hours, 10 attempts at most. After the last one it logs an `ALERTA` at ERROR.
+    The row keeps no address and no text.
 - **Reminders to the operators** about clarifications: §10.7.
 - **Delivery.** At most 64 emails in flight; one more is not sent, and the log says
   so at ERROR (`demasiados correos en curso`). A 429, a 5xx or a network error is
@@ -3178,7 +3278,7 @@ to the specific provisions.
 | # | Item | Impact | Mitigation now | Next step (owner) |
 |---|---|---|---|---|
 | 1 | **Closed by the transactional email provider (`CorreoHttp`, `backend/src/auth/correo.rs`).** Password-reset email was simulated: outside `MODO_DEMO` the link was neither sent nor logged | none left in code. Until `CORREO_*` is configured, `forgot` answers 503 `CORREO_NO_DISPONIBLE` for every address alike, and no new staff member can enroll (item 3); the provider receives the client's address and the link | the link goes out over HTTPS (Resend's contract, an idempotency key, 3 tries in the background, at most 64 in flight); the token travels only in the link's fragment, is stored hashed and is never logged; the 202 is the same for unknown addresses; startup refuses an incomplete set, a provider with `MODO_DEMO` and an `http://` frontend (§10.10) | choose a provider that meets the data-residency requirement, verify the sending domain and send the go-live test (§9) (operations, compliance) |
-| 2 | Staff two-step verification is TOTP only (passkeys and recovery codes are for clients, migration `0027`), and a client's TOTP device is still moved by support | a staff member's lost phone needs a DBA reset (identity check, second approver); a TOTP code can be phished in real time | replay protection, account lock after 5 failed codes or passwords, staff sessions of at most 30 minutes, every enrollment, code and reset in the immutable audit table; clients can add phishing-resistant passkeys and keep recovery codes (a lost phone no longer blocks their checks); a client can sign out any device at once from the Security page | passkeys for staff with attestation of approved authenticator models, and moving a client's TOTP device without support (security, backend) |
+| 2 | **Narrowed by migration `0040`:** staff can add a passkey of an approved model, with its maker's certificate verified, and use it instead of the TOTP code; the list of models starts empty, and the TOTP stays on as a second way in. A client who lost every factor is recovered by two operators (risk 48) | until a model is approved, and for whoever still types codes, a TOTP code can be phished in real time; a staff member's lost phone needs a DBA reset (identity check, second approver) | the password always comes first; replay protection, account lock after 5 failed codes or passwords, staff sessions of at most 30 minutes, every enrollment, passkey, code and reset in the immutable audit table; withdrawing a model stops its passkeys at once | buy the keys, approve their model (§10.3) and then decide whether the TOTP is removed for whoever has two of them (security) |
 | 3 | **Closed in code:** the first authenticator app or passkey also needs a code sent to the account's email | someone with both the password and the mailbox could still bind their own authenticator; for a client with neither factor the mailbox alone is enough, since it also resets the password | without an email provider nobody enrolls (503); staff who have not enrolled cannot reset their password by email; a secret not confirmed in 15 minutes expires; promotion and enrollment in the same ticket (§10.3); the audit table records each enrollment's IP | deliver initial credentials out of band; check the `MFA_ACTIVADO` event |
 | 4 | **Narrowed on a single host** by the opt-in pgaudit profile (§5.13). Otherwise PostgreSQL logs DDL but not the data changes a DBA makes (for example a role change); AWS has no pgaudit | where it is off, the database itself keeps no record of who changed what; where it is on, a superuser can still turn their own logging off | pgaudit for the `postgres` and owner roles; on AWS, CloudTrail and the connection log show who connected and when (§4.1) and the ticket holds each statement and its output | pgaudit for the RDS master user; ship the single host's log off the host (database, operations) |
 | 5 | Single-host topology: no high availability, a limit of the topology that no setting removes; recovery point = backup interval | an outage, or data loss since the last dump | encrypted daily dumps, off-site copies, tested restore | use AWS for production; WAL archiving (e.g. pgBackRest) if the single host must carry production |
@@ -3200,19 +3300,19 @@ to the specific provisions.
 | 21 | RLS keys on a transaction-local setting that the backend writes | SQL injection inside a client transaction could rewrite `sc.cliente_actual` | every query is parameterized (sqlx binds); `sc_cliente` only reads; the policies stop wrong-id and missing-`WHERE` bugs; tests prove that the setting never reaches the next request on the same connection, not even after an error or a cancelled request (`tests/aislamiento.rs`) | none planned: per-client database roles do not scale |
 | 22 | **Closed for Rust:** `cargo audit` runs with no exceptions since sqlx 0.9 (RUSTSEC-2023-0071 and RUSTSEC-2026-0459 are gone from the lockfiles). Six moderate npm findings remain in lint tooling (minimatch, GHSA-g3hv-75wg-m249) | none: they are in dev-only tooling, below the gate's threshold | dev tooling never reaches an image; a vulnerable Rust crate, compiled or not, fails the backend image build | take the eslint update when `eslint-config-next` supports it; the `picomatch` exception (GHSA-fc5q-39xc-vjpf) was removed on 2026-11-23, when npm stopped reporting it |
 | 23 | **Closed in code by the versioned agreements (migration `0037`, §10.14).** The onboarding agreements were shown as summaries: the full legal texts were not served, and the client got no signed copy | none left in code. Until legal's texts are published, outside `MODO_DEMO` no agreement is listed, and none can be accepted | each version's full text is immutable, with the SHA-256 the database computes; the client reads it in full (the browser checks it against its digest) and accepts it behind step-up, with the IP, the browser and the session recorded; the signed copy is a deterministic PDF sealed with the SHA-256 of its record; demonstration texts are refused outside `MODO_DEMO`; the KYC submission still records the onboarding acceptance (version, time, IP and browser) | legal delivers the full text of each agreement and of the privacy notice, and the schema owner publishes them before launch (§9, §10.14) (legal, operations) |
-| 24 | **Narrowed:** clients verified before migration `0017` have no declarations on file (occupation, source of funds, PEP); their file now says so (`FALTANTES`) and operators can list them, but the client cannot add them | their KYC file lacks answers that newer clients give | the list (§10.7); the AML engine still applies its risk matrix, and an operator can raise a client's risk level | a way for those clients to declare, which needs a migration (compliance, backend, frontend) |
+| 24 | **Closed in code by migration `0040`:** clients verified before `0017` are asked on their dashboard for the declarations missing from their file (occupation, source of funds, PEP), once and without reopening it | whoever does not answer stays without them: nothing is blocked | the list (§10.7); a declared PEP raises the client to High at once, as in the onboarding; the AML engine applies its risk matrix to everyone, and an operator can raise a client's risk level | decide how to insist with whoever does not answer (compliance) |
 | 25 | Asset positions are committed in the reserve cut, but no custody attestation of the underlying assets is published. **Closed in code for the allocated gold (migration `0036`)** | a client can prove that their position is included and counted, not that the asset behind it is held | the market trades only with `MODO_DEMO` (simulated prices); each asset root publishes the units owed to clients, and the Reserve tab says inclusion, not backing. The gold is attested: each cut commits the gold accounts in their own tree with the trusts' reserve, and publishes per trust the bars in custody (serial number, refiner, fineness, fine weight, trust folio; never the location) with an inventory hash the browser recomputes, beside the fiduciary's latest attestation; the database keeps the clients' gold within those bars at every COMMIT | publish a custodian attestation per asset and compare it with each root's total before the market trades for real (treasury, backend) — **blocker for live trading**. Gold: sign the trust, register its real bars and each attestation (items 61 and 62, §10.11) |
 | 26 | `kyc.sesiones` keeps every session ever opened (rows are never deleted: they are the audit trail of each sign-in) | the table grows by one row per sign-in | small rows, indexed by client and time; per-request checks read by primary key | a retention policy (for example monthly partitions archived after the legal retention period) once volumes justify it (database, compliance) |
 | 27 | A session's device name and IP are what the request reports: the server summarizes the User-Agent, which a client can set, and takes the IP by the rate limiter's rule (`X-Forwarded-For` only behind our own proxy) | a device name or IP in the Security page or the log is a hint, not evidence | neither is used to authorize anything; the session itself (its token) is what is checked and revoked | none planned; a risk signal (new device, new country) would build on them (security) |
-| 28 | **Narrowed:** statements are derived on every read (nothing is materialized), but a statement reads its own month row by row and everything earlier as sums, and the inbox covers 60 months at a time (`?before=`), with the latest 200 trade confirmations | the database still sums the whole earlier history on each read; older confirmations are reachable only through the statements | one `REPEATABLE READ` snapshot per read; the rows are read by indexed client keys; each month's statement lists every trade | materialize each closed month once (an immutable table with its SC-EDC-v1 hash) and page the confirmations (backend, database) |
+| 28 | **Closed in code by migration `0040`:** each closed month is stored once, the first time it is read, with its SC-EDC-v1 hash recomputed by the database; the inbox covers 60 months at a time (`?before=`), with the latest 200 trade confirmations | the current month is still added up on each read; older confirmations are reachable only through the statements | the row is immutable; the detail of each month is still read from the ledgers, by indexed client keys | page the confirmations (backend) |
 | 29 | **Narrowed by migration `0033`'s release:** the server now writes the PDFs, but they carry no digital signature, and neither a statement nor the Constancia is a CFDI | a PDF is evidence that the client and an auditor can check, not a signed legal document or a tax receipt | trade confirmations, statements and the Constancia are drawn by the server (pdf-writer, pure Rust, deterministic bytes) from the same JSON the API serves; each carries the SHA-256 of that JSON (also in `X-Document-Digest`), its ledger reference and the reserve seal's Merkle root; for a closed period the digest can be recomputed at any time (a document still in progress changes with its period); the JSON download is the document as served | an advanced electronic signature on the server's PDFs (the institution's e.firma or a qualified seal, PAdES), and the SAT's CFDI for interest and withholdings with the Tax Center (roadmap 26) (backend, legal) |
-| 30 | **Narrowed by migration `0028` and the account-change emails:** the owner gets an email when their beneficiaries or linked bank accounts change, but linked accounts are not in the Notification Center, and a lockout sends no email | without an email provider, a client who does not open the app would not see the change; a backend that dies between saving and sending loses the email | the email goes out even if whoever made the change hangs up at once (§10.10); saving needs a fresh step-up on that session (roadmap 22, migration `0022`), re-checked by the database; every try counts in the sign-in lockout; every version is immutable, chained and in the security log with its session, IP and device; the Notification Center announces the change at once — the bell's badge rises in every open tab by the vault's WebSocket, and the notification keeps the device and IP that made it, as it does for a new-device sign-in, the password, two-step, passkeys and recovery codes; idle sessions end; any device can be signed out remotely | linked accounts in the Notification Center (its view and trigger need a migration, and the frontend new texts, deployed first), and an outbox in the database so that no email is lost (backend, frontend) |
+| 30 | **Closed in code by migration `0040`:** the owner gets an email, and a notification in the app, when their beneficiaries or linked bank accounts change; the change itself leaves the email in an outbox, so a backend that dies does not lose it | a lockout sends no email; without an email provider only the notification remains; an email the provider refuses for about 4 hours is given up, with an `ALERTA` | saving needs a fresh step-up on that session (roadmap 22, migration `0022`), re-checked by the database; every try counts in the sign-in lockout; every version is immutable, chained and in the security log with its session, IP and device; the same idempotency key on every attempt, so a retry never arrives twice | configure the provider and the alert (operations) |
 | 31 | **Closed by migration `0033`.** The SOFOM paid mutuum interest gross, without withholding ISR (LISR art. 54) | none left: only contracts settled before `0033` (demo data) have no withholding, and the Tax Center estimates theirs | at settlement the SOFOM withholds ISR on the capital at each year's LIF rate (`RETENCION_ISR`), credits the vault the net interest and books the ISR in the immutable payable `sofom.isr_retenido`; the database computes the same withholding and refuses a settlement without it; a year without its rate stops the payment instead of guessing it; the operator records each payment to the SAT (`ENTERO_ISR`), never more than a month withheld; the Tax Center, the CSV, the Constancia and its PDF show what was withheld (§6.1, §10.8) | load each year's rate when the LIF is published (§10.8); the returns, the payment deadlines and the annual information on interest paid (LISR art. 55, with real interest) stay with the tax advisor (treasury, tax) |
 | 32 | The tax treatment of the synthetic instruments is provisional: equities and funds are estimated at the art. 129 rate, commodities and fixed income go to the annual return; RFCs are not validated against the SAT's registry | an estimate could differ from what tax counsel decides for synthetic, unlisted instruments | the page and the Constancia preview say they are estimates, not a tax determination; the rates are data per year, cited by article | a tax opinion on the classification, and the SAT's RFC validation service at onboarding (legal, tax, backend) |
 | 33 | The Constancia de Retenciones is a preview: there is no CFDI de Retenciones (no PAC, no fiscal stamp), and real interest is not computed (it needs the INPC) | clients cannot file with the preview | the preview says it is not a CFDI; the CSV and the summary carry the nominal figures and their ledger hashes | issue the CFDI de Retenciones through a PAC after each year closes, with real interest from the INPC (backend, tax) |
 | 34 | The W-8BEN is collected electronically but not yet given to a US withholding agent, and its electronic signature has not been reviewed against the IRS requirements for electronic forms | the form may not be accepted by a US custodian as is | each version is immutable, chained and in the security log with its session, IP and device; Part I comes from the verified file | review the electronic signature process with US tax counsel, and transmit the forms when a US custodian exists (legal, backend) |
 | 35 | **Narrowed by migration `0027`, and closed for whoever has a strong factor:** the step-up check is the account password only for a client with neither a passkey nor two-step verification | such a client's stolen session **and** phished password pass the check | the check takes the strongest credential enrolled: with a passkey, only the passkey (biometrics or PIN on the device, bound to our domain, so it cannot be phished) or a recovery code; with two-step on, the authenticator code or a recovery code; the password alone is refused, and it no longer enrolls a new authenticator, generates recovery codes or, with only a passkey, changes the password; codes and passwords count in the sign-in lockout and the try that locks closes the session; every check, passed or failed, is in the security log with its IP and device; the Security page, the check and the sign-in page invite clients to add a passkey | require a passkey or two-step verification before a first withdrawal (security, frontend, backend) |
-| 36 | **Closed in code by migration `0038`.** Each SPEI order, transfer in pesos, transfer of gold and payment with gold records the session that asked for it (`sesion_id`); the four functions that write them refuse to run without one, and the database requires it to belong to whoever pays or approves and to have an open step-up window. The column stays nullable for the rows before `0038`, so for an individual the database itself does not refuse a missing session; for a company it does | only code that wrote an individual's payment around those four functions could leave the session out | the step-up check runs before anything else in each of the six routes; `backend/tests/empresa.rs` (`sin_sesion_no_sale_nada`) and `backend/tests/step_up.rs` cover them; the AML and reserve guards in the database still apply | require the session in the database too for new rows (database) |
+| 36 | **Closed by migrations `0038` and `0040`.** Each SPEI order, transfer in pesos, transfer of gold and payment with gold records the session that asked for it (`sesion_id`); the functions that write them refuse to run without one, the database requires it to belong to whoever pays or approves and to have an open step-up window, and since `0040` a `CHECK` refuses any new row without it, a company's or an individual's | the rows from before `0038` have no session: the constraints are `NOT VALID` and must not be validated | the step-up check runs before anything else in each of the six routes; `backend/tests/empresa.rs`, `backend/tests/step_up.rs` and `backend/tests/endurecimiento.rs` cover it | none |
 | 37 | Savings plans have no market calendar: a purchase falls on its date, weekends and holidays included, and an asset that is not trading then skips it (`MERCADO_CERRADO`) instead of waiting for the next session | with live prices, a client's purchase on a market holiday is skipped, not deferred | prices are simulated and every asset trades in demo mode; a skipped purchase says why on the Vault, and the plan carries on at its next date | a trading calendar per asset and the purchase deferred to the next session (backend) |
 | 38 | **Narrowed by migration `0028`:** a savings plan's purchases, and its skipped ones, reach the client only inside the app (no email or Web Push) | a client who does not open the app may not learn that a purchase was skipped (not enough cash, the market closed) | the Notification Center lists every purchase, made or skipped, with what it bought or why it did not happen in neutral words (an internal rule says only that it was not available), and the bell's badge rises as soon as it happens; the Vault still shows the last purchase; each purchase has its trade confirmation in the Document Inbox; every purchase, made or skipped, is an immutable event | email and Web Push delivery of the same notifications once item 1 is resolved (roadmap 30 leaves push and volatility warnings) |
 | 39 | Purchases depend on the backend running: if no backend task runs for longer than a plan's period, the dates that passed are not bought and leave no skipped event (the next purchase is the first date still to come) | a long outage loses scheduled purchases silently, apart from the gap in the plan's periods | due purchases run as soon as a task is back (one per plan, at that moment's price); every pass logs what it did and errors are logged per plan; the plan's event log numbers its periods, so a gap is visible | record each missed period as skipped (`SERVICIO_NO_DISPONIBLE`) and alarm on a scheduler that has not run (backend, operations) |
@@ -3220,15 +3320,15 @@ to the specific provisions.
 | 41 | Discover shows the prices read when it opened, and the Vault's Watchlist those read when the dashboard loaded or the vault last moved: neither follows every price change | a watched asset's price can be minutes old on screen | the asset's page reads a fresh quote; orders and price targets are always checked against the catalog price on the server | stream catalog prices over the vault's WebSocket (backend, frontend) |
 | 42 | The order history is read and sorted from the client's whole history for each page (the cursor seeks in the result), and the alerts' pass scans the active alerts every 5 s | read cost grows with an account's history, and the pass with the number of active alerts | 50 active alerts per client; an index on active alerts by asset; at most 500 clients per pass; pages of at most 100 orders | an index on each table's closing time per client, and checking only the assets whose price moved (backend, database) |
 | 43 | **Narrowed:** a CEP that the relay posts must match its cent (tracking key, account, amount and date, when sent) before it links an account, but the backend fetches none, and withdrawals and transfers have no CEP on file: the Transfers page gives the details Banxico's lookup asks for and opens Banxico's page, where the client checks it | a client sees the CEP only on Banxico's site, and nothing confirms automatically that Banxico holds one | the details come from the order and the provider's notices (tracking key, operation date, banks, amount); the link can only open `https://www.banxico.org.mx/cep/` (the frontend's parser refuses any other); a simulated transfer says it has no CEP | once STP says how it delivers the CEP: turn on the interface (`backend/src/spei/cep.rs`) and keep each settled transfer's CEP, which needs a migration (backend) |
-| 44 | **Narrowed by the operations console (migration `0032`):** a clarification's resolution note, an operator's KYC rejection reason and, since `0036`, a company record's rejection reason are free text the client reads: the database refuses AML words, but a paraphrase could still tip a client off | an operator could disclose an AML matter in other words | operators see no AML data, so they cannot read a freeze or an alert to disclose; the texts are refused by the database if they name AML, the UIF, a PEP, compliance, a freeze, an alert, a suspicion, a risk, laundering, illicit funds, terrorism, sanctions, OFAC, the blocked persons list, monitoring or restrictions (the console's whole list since `0033`, risk 56), and the console checks them as they are typed, with neutral templates per outcome; the backend also refuses control, invisible and non-Latin characters in them, so a word cannot be disguised to pass; every text is kept with its operator (`ifpe.aclaraciones_pasos`, `kyc.kyc_historial`) | templates approved by compliance, and a second approval for texts to clients under review (compliance, backend) |
-| 45 | **Narrowed by the operations console (migration `0032`) and the reminders:** clarifications are tracked against a 45-day target counted in calendar days from opening, and the operators are reminded by email and in the log, but nothing records that a reminder was sent | an answer could still come late if nobody watches the log and no email provider is configured (the LTOSF, art. 23, bounds the time to answer) | the desk lists the active ones oldest first with each target date, and counts those due within 7 days and those overdue; the reminders of §10.7; the client sees each step and the note; every step is in the client's security log and the immutable staff trail | the alert on the ERROR line, compliance's confirmation of the deadline and how it is counted, and a record of each reminder, which needs a migration (operations, compliance, backend) |
-| 46 | **Narrowed:** a client can look up a deposit that never reached their account (`POST /api/v1/wealth/spei/missing-deposits`, by API only), but it opens no case: there is no table for one | the client must contact support about a deposit that never arrived | the lookup leaves a reference in the log (§10.7); the sending bank traces the deposit with its tracking key; held notifications are in the operator's review queue (`/spei/en-revision`) | a claim with its own number, states and staff trail, which needs a migration, and its page (backend, frontend) |
-| 47 | **Narrowed:** passkey attestation follows an explicit list (`none`, or `packed` self-attestation with its signature verified; anything else is refused), but no maker is verified: a synced passkey, a hardware key and a software one are all accepted, and the `aaguid` is informative only | a client may keep a passkey in a weaker store (a password manager without hardware protection) or a synced one whose safety rests on the provider account (Apple, Google) | user verification (biometrics or PIN) is required on every use; a passkey is bound to our RP ID, so a look-alike site cannot use it; the signature counter refuses a cloned key that counts; each passkey shows whether it is synced and where it was added; any can be removed at once | attestation with an allowlist of authenticator models for staff and for high-value clients (security, backend) |
-| 48 | **Shortcuts closed; the reviewed recovery is open.** Recovery codes are shown once and kept by the client; a client who loses every passkey and every code (without two-step verification) needs support | such a client cannot confirm withdrawals until a DBA removes their passkeys | the codes are 80-bit random and stored only as hashes; they need a passkey or two-step verification to exist, and enrolling the first one retires any earlier set; a password reset does not lift the lockout with two-step on; a wrong code counts in the lockout; the panel offers Copy and Download and suggests codes after the first passkey; the DBA runbook (§10.3) needs an identity check and a second approver, and the log shows "Passkey removed by support" | an in-app identity re-verification (the KYC selfie) to remove lost passkeys without the DBA (product, backend) |
+| 44 | **Narrowed further by migration `0040`:** the note that closes a clarification or a deposit claim is a text a compliance officer approved, or one a second operator approved word for word. An operator's KYC rejection reason and a company record's are still free text by one operator | two operators could still miss a paraphrase, and one could disclose an AML matter in a rejection reason | operators see no AML data, so they cannot read a freeze or an alert to disclose; the database refuses AML words in every text (its list is the console's since `0033`, risk 56), and the console checks them as they are typed; the backend also refuses control, invisible and non-Latin characters | write and approve the texts (compliance); the same rule for the two rejection reasons (backend, database) |
+| 45 | **Narrowed further by migration `0040`:** clarifications are tracked against a 45-day target counted in calendar days from opening, the operators are reminded by email and in the log, and each case keeps a record of its reminders | an answer could still come late if nobody watches the log and no email provider is configured (the LTOSF, art. 23, bounds the time to answer) | the desk lists the active ones oldest first with each target date, and counts those due within 7 days and those overdue; the reminders of §10.7; the client sees each step and the note; every step is in the client's security log and the immutable staff trail | the alert on the ERROR line, and compliance's confirmation of the deadline and how it is counted (operations, compliance) |
+| 46 | **Closed in code by migration `0040`:** a client claims a deposit that never arrived from the Transfers page; it opens a numbered case with its states and staff trail, answered from the operations console | the claims have no target date or reminders of their own | the lookup checks the client's own deposits first and never says that one is held; one active claim per deposit; the case tells the operator, not the client, when a notice with that key waits for review | confirm whether the 45 days apply to them (compliance) |
+| 47 | **Narrowed for staff by migration `0040`:** a staff passkey needs a model on the approved list and its maker's certificate verified. For clients any authenticator is still accepted, and its `aaguid` is informative only | a client may keep a passkey in a weaker store (a password manager without hardware protection) or a synced one whose safety rests on the provider account (Apple, Google); certificate revocation lists are not checked: withdraw the model instead | user verification (biometrics or PIN) is required on every use; a passkey is bound to our RP ID, so a look-alike site cannot use it; the signature counter refuses a cloned key that counts; each passkey shows whether it is synced and where it was added; any can be removed at once | approve the staff models (security); the same rule for high-value clients, if wanted (product) |
+| 48 | **Closed in code by migration `0040`.** A client who lost every passkey, authenticator app and recovery code is recovered from the operations console: one operator checks who they are and asks, another approves, and it happens 24 hours later | the identity check is a person's judgement; two colluding operators could remove a client's factors, but not sign in: the password is still needed, and a new factor takes a code sent to the client's email | the database enforces the two people, their open step-up and the wait, and cancels it if either lost the role; the client is told of each step by email and in the app and can cancel it; every step is in the client's log and in `nucleo.pasos_cuatro_ojos`; the removal closes every session | write the identity check operators must follow (operations, compliance) |
 | 49 | **Closed in code, not yet tried on a real device:** Safari opens a passkey prompt only straight from a tap | if Safari still refuses one, the person taps once more | the ceremony is ready before the tap (when the check opens, or the pointer or the focus reaches the sign-in button), and stays ready for another tap; one prompt at a time; the automated tests simulate Safari's rule on Chromium | try it on an iPhone and a Mac before launch (§9) (frontend, QA) |
 | 50 | The investor profile gates nothing yet (margin and options, modules 5 and 29, do not exist), so saving it needs no step-up check | when the gates arrive, someone holding a client's open session could change the profile to unlock products | every version is immutable, chained and in the security log with its session, IP and device; the Notification Center announces each one at once in every open tab; only a verified client answers, with their own session; the score and the tier are computed by the database, never sent | require the step-up check (migration `0022`) before saving as soon as the profile gates a product, and a yearly reminder to review it (backend, frontend) |
 | 51 | The suitability methodology `SC-PERFIL-v1` (five questions, fixed points and caps, three tiers) is the engineering team's: compliance has not approved it, and the guidance by asset class is a fixed table | the profile may not meet the documented methodology the CNBV expects of investment services, or may classify differently than compliance would | the methodology is versioned in every row and in every hash; it is one SQL function and one Rust function tested against each other over all 1,024 answer sets; the page never presents the guidance as advice on a specific security | compliance review and sign-off of the questions, points, caps and guidance; a change ships as `SC-PERFIL-v2` beside the old versions (compliance, backend) |
-| 52 | **Narrowed:** each backend process remembers a client's activity totals and adds only the new movements, but its first read for each client adds the whole ledger | the first read after a restart grows with an account's history | pages of at most 200 movements through the ledger's (account, sequence) indexes; the totals come from the same snapshot as the page | per-client running totals kept with the ledger, which needs a migration (backend, database) |
+| 52 | **Closed in code by migration `0040`:** each client's activity totals are kept in the database, updated with the ledger in the same transaction | until the new backend fills in an account that had movements, its totals are added up on each read | the fill runs one account at a time, outside the migration; pages of at most 200 movements through the ledger's (account, sequence) indexes; the totals come from the same snapshot as the page; `backend/tests` compares them with the ledger after every flow | none |
 | 53 | **The rate feed is closed in code by the price oracle (`OraculoPreciosHttp`, migration `0037`, §10.13); the regulatory sign-off is not.** Dollar custody and conversion (migration `0030`) have no regulatory sign-off. An IFPE's operations in foreign currency need Banco de México's authorization and its rules for them; the dollars can only be converted back to pesos (no dollar deposit or withdrawal) | offering it in production without that standing would be a regulatory breach; a stale or wrong rate would price clients unfairly | outside `MODO_DEMO` a simulated rate never quotes (503); the oracle writes USD/MXN as `ORACULO` through `sc_oraculo` alone, checked in Rust and again in the database (fresh, coherent with the gold quotes within 0.5 %, no jump of more than 10 %); a rate older than its maximum age stops quoting, and `operable` closes it at once; the database fixes every quote's bid and ask from the mid and the spread, converts only the credit the client saw, and keeps Σ dollars = custody at every COMMIT, in the reserve cut and in its own chained ledger; buying dollars is evaluated by AML before any write | legal review and Banco de México's authorization for foreign-currency operations; the relay's market data provider under contract (Banxico FIX or a liquidity provider); daily reconciliation of the dollar custody, and limits per client if the authorization sets them (compliance, operations, treasury) |
 | 54 | The corporate calendar's market events are a catalog the operations team keeps by hand; the seed is sample dates relative to the migration (two quarters at most) and outside `MODO_DEMO` only assets with a real price show | an outdated catalog shows a client no upcoming date, or a date the issuer has moved | every issuer date says Confirmed or Estimated; the clients' own fixed-term maturities are projected from their contracts and never go stale; the table is read-only for every application role | an issuer and Banxico feed (auction calendar, earnings dates, dividends and coupons with record and ex-dates) behind the oracle (operations, backend) |
 | 55 | Conversions are not in the Tax Center: the gain or loss on dollars held (Mexican tax on foreign-exchange gains) is neither computed nor exported | a client's annual return or constancia misses the FX result of their conversions | every conversion keeps the exact rate, the mid and the spread cost, immutable and chained, so the computation can be added from the record | FX gain and loss per conversion (average cost of the dollars held) in the Tax Center and its CSV export, after tax review (tax, backend) |
@@ -3319,7 +3419,9 @@ These belong to a separate product in a separate repository. They are not residu
   invalid one stops the service at startup.
 - **The clarification reminders:** `ACLARACIONES_RECORDATORIO_INTERVALO_SEG`, in seconds
   (21600 by default; 0 turns them off), explained in §10.7.
-- **Setting either of those two:** `app_environment` on AWS, `deploy/compose.env` on a
+- **Staff passkeys:** `WEBAUTHN_RAICES_ATESTACION_FILE`, a PEM file with the makers'
+  attestation roots, explained in §10.3. Unset, staff cannot add a passkey.
+- **Setting the proxy's networks or the reminders:** `app_environment` on AWS, `deploy/compose.env` on a
   single host.
 - **Single host only** (`deploy/compose.env`): `NGINX_UID`, `NGINX_TMP_SIZE` and
   `NGINX_MEMORY_LIMIT` (§5.2, §5.3); `DB_TLS` and `COMPOSE_FILE` (§5.12, §5.13).

@@ -272,7 +272,7 @@ async fn una_cuenta_nueva_no_tiene_actividad(pool: PgPool) {
     let ana = cliente(&pool, &cfg, "Ana").await;
     let v = api.actividad(&api.token(ana.cliente.id).await, "").await;
     assert_eq!((&v["entries"], &v["next_cursor"]), (&json!([]), &Value::Null));
-    let cero = json!({ "count": 0, "inflow": "0", "outflow": "0" });
+    let cero = json!({ "count": 0, "inflow": "0.00000000", "outflow": "0.00000000" });
     assert_eq!(
         v["totals"],
         json!({ "all": cero, "deposits": cero, "withdrawals": cero, "trades": cero, "yield": cero }),

@@ -76,6 +76,7 @@ pub const RUTAS: &[(&str, &str, Permiso)] = &[
     ("GET", "/wealth/spei/transfers", Permiso::Lectura),
     ("GET", "/wealth/spei/transfers/{id}", Permiso::Lectura),
     ("GET", "/wealth/spei/disputes", Permiso::Lectura),
+    ("GET", "/wealth/spei/deposit-claims", Permiso::Lectura),
     ("GET", "/wealth/activity", Permiso::Lectura),
     ("GET", "/wealth/notifications", Permiso::Lectura),
     ("GET", "/vault", Permiso::Lectura),

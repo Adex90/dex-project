@@ -182,6 +182,9 @@ services:
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
       WEBAUTHN_ORIGENES: ${WEBAUTHN_ORIGENES:-}
       WEBAUTHN_RP_NOMBRE: ${WEBAUTHN_RP_NOMBRE:-}
+      # Staff passkeys (migration 0040): the makers' roots, a path inside the container
+      # (DEPLOYMENT.md §10.3 mounts it); empty: staff cannot add one.
+      WEBAUTHN_RAICES_ATESTACION_FILE: ${WEBAUTHN_RAICES_ATESTACION_FILE:-}
       MIGRAR_AL_INICIO: "false"
       ARRANQUE_AL_INICIO: "false"
       # nginx is the edge: the client IP is the last X-Forwarded-For hop it sets.

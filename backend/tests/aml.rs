@@ -2423,6 +2423,7 @@ async fn fallo_de_evaluacion_y_cobertura_diferida(pool: PgPool) {
 
     // Transferencia escrita por el dueño sin evaluación en línea: la cobertura
     // la marca DIFERIDA (una por perspectiva) y avisa; nunca falla.
+    let sesion = sesion_verificada(&pool, dani.cliente.id).await;
     let mut tx = pool.begin().await.unwrap();
     for (cuenta, delta) in [(dani.cuenta_ifpe.id, d("-300")), (eva.cuenta_ifpe.id, d("300"))] {
         sqlx::query("UPDATE ifpe.cuentas SET saldo_disponible = saldo_disponible + $2 WHERE id = $1")
@@ -2433,12 +2434,13 @@ async fn fallo_de_evaluacion_y_cobertura_diferida(pool: PgPool) {
             .unwrap();
     }
     sqlx::query(
-        "INSERT INTO ifpe.transacciones (tipo, cuenta_origen_id, cuenta_destino_id, monto, clave_idempotencia) \
-         VALUES ('TRANSFERENCIA', $1, $2, 300, $3)",
+        "INSERT INTO ifpe.transacciones (tipo, cuenta_origen_id, cuenta_destino_id, monto, clave_idempotencia, sesion_id) \
+         VALUES ('TRANSFERENCIA', $1, $2, 300, $3, $4)",
     )
     .bind(dani.cuenta_ifpe.id)
     .bind(eva.cuenta_ifpe.id)
     .bind(format!("cli:{}", Uuid::new_v4()))
+    .bind(sesion)
     .execute(&mut *tx)
     .await
     .unwrap();

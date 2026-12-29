@@ -3,6 +3,7 @@
 //! seguridad, verificación reforzada antes de las acciones sensibles y
 //! extractor de usuario.
 
+pub mod atestacion;
 pub mod cbor;
 pub mod cookie;
 pub mod correo;
@@ -14,6 +15,7 @@ pub mod password_inicial;
 pub mod primer_factor;
 pub mod recuperacion;
 pub mod restablecimiento;
+pub mod retiros;
 pub mod seguridad;
 pub mod sesiones;
 pub mod step_up;
@@ -423,7 +425,8 @@ pub enum ResultadoLogin {
     Sesion(Sesion),
     /// Contraseña correcta; falta el código TOTP: `POST /auth/verify-mfa` con `token_mfa`.
     #[serde(rename = "2FA_REQUIRED")]
-    MfaRequerido { token_mfa: String, expira_en: DateTime<Utc> },
+    /// Con `passkey`, también una llave de acceso (`POST /auth/mfa/passkey`, 0040).
+    MfaRequerido { token_mfa: String, expira_en: DateTime<Utc>, passkey: bool },
     /// Personal interno sin segundo factor: inscribirlo con `token_inscripcion`
     /// (`/auth/mfa/setup` y `/auth/mfa/enable`) antes de operar.
     #[serde(rename = "MFA_ENROLLMENT_REQUIRED")]
@@ -524,7 +527,10 @@ pub async fn iniciar_sesion(
             return Err(bloqueada());
         }
         let (token_mfa, expira_en) = estado.jwt.emitir_desafio(fila.cliente_id, fila.rol, jwt::Desafio::Mfa)?;
-        return Ok(ResultadoLogin::MfaRequerido { token_mfa, expira_en });
+        let mut tx = db::begin_lectura(pool, Rol::Auth).await?;
+        let passkey = step_up::factores(&mut tx, fila.cliente_id, fila.rol).await?.passkeys;
+        tx.commit().await?;
+        return Ok(ResultadoLogin::MfaRequerido { token_mfa, expira_en, passkey });
     }
     let inscribir = mfa::exige_mfa(fila.rol);
     sqlx::query(

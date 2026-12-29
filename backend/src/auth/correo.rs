@@ -191,6 +191,10 @@ pub trait ProveedorCorreo: Send + Sync {
     /// la bitácora la dirección, el enlace ni el cuerpo.
     fn entregar(&self, correo: CorreoSaliente);
 
+    /// Un intento, y si el proveedor lo recibió: para quien guarda el envío y lo repite
+    /// (la bandeja de salida, 0040). La misma `id` se entrega una sola vez.
+    fn enviar(&self, correo: CorreoSaliente) -> FuturoCorreo<'_, bool>;
+
     /// Espera, a lo más `plazo`, a que terminen los envíos en curso (al
     /// apagar). `false` si alguno sigue en curso.
     fn esperar(&self, _plazo: Duration) -> FuturoCorreo<'_, bool> {
@@ -238,6 +242,11 @@ impl Correo {
     /// Un correo ya compuesto ([`crate::avisos`]).
     pub fn entregar(&self, correo: CorreoSaliente) {
         self.proveedor.entregar(correo);
+    }
+
+    /// Un intento de enviarlo; `false` si el proveedor no lo recibió.
+    pub async fn enviar(&self, correo: CorreoSaliente) -> bool {
+        self.proveedor.enviar(correo).await
     }
 
     /// El buzón en memoria, que no envía nada: solo existe con MODO_DEMO.
@@ -302,6 +311,11 @@ impl ProveedorCorreo for CorreoSimulado {
         }
         enviados.push_back(correo);
     }
+
+    fn enviar(&self, correo: CorreoSaliente) -> FuturoCorreo<'_, bool> {
+        self.entregar(correo);
+        Box::pin(async { true })
+    }
 }
 
 /// Fuera de MODO_DEMO sin `CORREO_*`: no envía nada.
@@ -323,6 +337,11 @@ impl ProveedorCorreo for CorreoNoConfigurado {
             cliente_id = %correo.cliente_id,
             "no hay proveedor de correo (CORREO_*): el correo no se envió"
         );
+    }
+
+    fn enviar(&self, correo: CorreoSaliente) -> FuturoCorreo<'_, bool> {
+        self.entregar(correo);
+        Box::pin(async { false })
     }
 }
 
@@ -590,6 +609,23 @@ impl ProveedorCorreo for CorreoHttp {
             envio.enviar_con_reintentos(&correo).await;
             drop(permiso);
         });
+    }
+
+    fn enviar(&self, correo: CorreoSaliente) -> FuturoCorreo<'_, bool> {
+        Box::pin(async move {
+            match self.envio.enviar(&correo).await {
+                Ok(proveedor_id) => {
+                    tracing::info!(target: "correo", cliente_id = %correo.cliente_id, correo = %correo.id,
+                        proveedor_id = proveedor_id.as_deref().unwrap_or("-"), "correo enviado");
+                    true
+                }
+                Err(error) => {
+                    tracing::warn!(target: "correo", cliente_id = %correo.cliente_id, correo = %correo.id, %error,
+                        "el proveedor de correo no lo recibió");
+                    false
+                }
+            }
+        })
     }
 
     fn esperar(&self, plazo: Duration) -> FuturoCorreo<'_, bool> {

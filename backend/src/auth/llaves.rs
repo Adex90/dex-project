@@ -1,6 +1,11 @@
 //! Llaves de acceso (passkeys, migración 0027): registro, lista, revocación e
-//! inicio de sesión con WebAuthn ([`super::webauthn`]). Solo clientes: el
-//! personal interno sigue con su segundo factor TOTP obligatorio.
+//! inicio de sesión con WebAuthn ([`super::webauthn`]).
+//!
+//! **El personal** (0040, riesgos 2 y 47) puede tenerlas además de su TOTP, que sigue
+//! siendo obligatorio: solo de los modelos de `kyc.autenticadores_permitidos` y con la
+//! atestación de su fabricante verificada. Le sirven de segundo paso después de la
+//! contraseña y para la verificación reforzada, nunca para entrar sin contraseña.
+//! Retirar un modelo de la lista deja de aceptar sus llaves en el siguiente uso.
 //!
 //! - **Registro** (`POST /auth/passkeys/register/start` y `.../finish`): con la
 //!   ventana de verificación reforzada abierta (la base de datos la vuelve a
@@ -39,8 +44,8 @@ use super::{
     sesiones::{self, Evento, Origen},
     step_up,
     webauthn::{
-        self, Asercion, DescriptorJson, ErrorWebauthn, LlaveGuardada, OpcionesRegistro, OpcionesUso, RespuestaCreacion,
-        RespuestaUso, UsoVerificado,
+        self, Asercion, Atestacion, DescriptorJson, ErrorWebauthn, LlaveGuardada, OpcionesRegistro, OpcionesUso,
+        RespuestaCreacion, RespuestaUso, UsoVerificado,
     },
     ResultadoLogin, Usuario,
 };
@@ -100,6 +105,39 @@ pub struct ListaLlaves {
     pub passkeys: Vec<LlaveVista>,
     #[serde(rename = "max")]
     pub maximo: usize,
+    /// Los modelos que puede registrar el personal; ausente para un cliente.
+    #[serde(rename = "approved_models", skip_serializing_if = "Option::is_none")]
+    pub modelos: Option<Vec<String>>,
+}
+
+/// Condición SQL: la llave `p` sirve a su dueño `cr`. A un cliente, cualquiera activa;
+/// al personal, una atestada de un modelo que sigue permitido. La base de datos lo
+/// repite al registrarla (`kyc.exigir_titular_de_passkey`).
+pub(crate) const SIRVE: &str =
+    "p.revocada_en IS NULL AND (cr.rol = 'CLIENTE' OR (p.atestacion_verificada AND EXISTS ( \
+     SELECT 1 FROM kyc.autenticadores_permitidos a WHERE a.aaguid = p.aaguid AND a.retirado_en IS NULL)))";
+
+/// Los modelos que el personal puede registrar hoy: los permitidos cuya raíz conoce
+/// este servidor.
+async fn modelos_permitidos(estado: &AppState) -> AppResult<Vec<String>> {
+    let raices: Vec<Vec<u8>> = estado.config.webauthn.raices.iter().map(|r| r.sha256.to_vec()).collect();
+    if raices.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut tx = db::begin_lectura(&estado.pool, Rol::Auth).await?;
+    let modelos = sqlx::query_scalar(
+        "SELECT nombre FROM kyc.autenticadores_permitidos WHERE retirado_en IS NULL AND raiz_sha256 = ANY ($1) \
+         ORDER BY nombre",
+    )
+    .bind(raices)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(modelos)
+}
+
+fn es_personal(u: &Usuario) -> bool {
+    u.rol != RolUsuario::Cliente
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +145,8 @@ pub(crate) enum Proposito {
     Registro,
     Inicio,
     StepUp,
+    /// El segundo paso de un inicio de sesión con contraseña (0040).
+    SegundoFactor,
 }
 
 impl Proposito {
@@ -115,6 +155,7 @@ impl Proposito {
             Self::Registro => "REGISTRO",
             Self::Inicio => "INICIO",
             Self::StepUp => "STEP_UP",
+            Self::SegundoFactor => "SEGUNDO_FACTOR",
         }
     }
 }
@@ -128,7 +169,7 @@ impl Proposito {
 async fn nuevo_desafio(
     tx: &mut Tx,
     proposito: Proposito,
-    dueno: Option<(Uuid, Uuid)>,
+    dueno: Option<(Uuid, Option<Uuid>)>,
 ) -> AppResult<(Uuid, [u8; webauthn::BYTES_DESAFIO], DateTime<Utc>)> {
     let desafio = webauthn::desafio();
     let (id, expira_en): (Uuid, DateTime<Utc>) = sqlx::query_as(
@@ -138,7 +179,7 @@ async fn nuevo_desafio(
     .bind(proposito.como_texto())
     .bind(&desafio[..])
     .bind(dueno.map(|d| d.0))
-    .bind(dueno.map(|d| d.1))
+    .bind(dueno.and_then(|d| d.1))
     .fetch_one(&mut **tx)
     .await?;
     Ok((id, desafio, expira_en))
@@ -150,7 +191,7 @@ pub(crate) async fn gastar_desafio(
     pool: &PgPool,
     id: Uuid,
     proposito: Proposito,
-    dueno: Option<(Uuid, Uuid)>,
+    dueno: Option<(Uuid, Option<Uuid>)>,
 ) -> AppResult<Vec<u8>> {
     let mut tx = db::begin(pool, Rol::Auth).await?;
     let desafio: Option<Vec<u8>> = sqlx::query_scalar(
@@ -162,7 +203,7 @@ pub(crate) async fn gastar_desafio(
     .bind(id)
     .bind(proposito.como_texto())
     .bind(dueno.map(|d| d.0))
-    .bind(dueno.map(|d| d.1))
+    .bind(dueno.and_then(|d| d.1))
     .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -198,10 +239,11 @@ async fn identificador(tx: &mut Tx, cliente_id: Uuid) -> AppResult<Vec<u8>> {
 
 /// Las llaves activas de la persona, para excluirlas o permitirlas.
 async fn descriptores(tx: &mut Tx, cliente_id: Uuid) -> AppResult<Vec<DescriptorJson>> {
-    let filas: Vec<(Vec<u8>, Vec<String>)> = sqlx::query_as(
-        "SELECT credencial, transportes FROM kyc.credenciales_webauthn \
-         WHERE cliente_id = $1 AND revocada_en IS NULL ORDER BY creada_en",
-    )
+    let filas: Vec<(Vec<u8>, Vec<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT p.credencial, p.transportes FROM kyc.credenciales_webauthn p \
+             JOIN kyc.credenciales cr ON cr.cliente_id = p.cliente_id \
+             WHERE p.cliente_id = $1 AND {SIRVE} ORDER BY p.creada_en"
+    )))
     .bind(cliente_id)
     .fetch_all(&mut **tx)
     .await?;
@@ -215,8 +257,14 @@ pub async fn iniciar_registro(
     u: &Usuario,
     prueba: Option<&PruebaCorreo>,
 ) -> AppResult<Ceremonia<OpcionesRegistro>> {
-    u.exigir_cliente()?;
     u.exigir_step_up()?;
+    let personal = es_personal(u);
+    if personal && modelos_permitidos(estado).await?.is_empty() {
+        return Err(AppError::negocio(
+            "PASSKEY_PERSONAL_NO_DISPONIBLE",
+            "todavía no hay modelos de llave autorizados para el personal; sigue con tu app autenticadora",
+        ));
+    }
     primer_factor::exigir(estado, u.cliente_id, u.rol, Some(u.sesion_id), prueba).await?;
     let cliente = kyc::perfil(&estado.pool, u.cliente_id).await?;
     let visible = [cliente.nombre.trim(), cliente.apellido_paterno.as_deref().unwrap_or_default().trim()]
@@ -232,7 +280,7 @@ pub async fn iniciar_registro(
     }
     let identificador = identificador(&mut tx, u.cliente_id).await?;
     let (id, desafio, expira_en) =
-        nuevo_desafio(&mut tx, Proposito::Registro, Some((u.cliente_id, u.sesion_id))).await?;
+        nuevo_desafio(&mut tx, Proposito::Registro, Some((u.cliente_id, Some(u.sesion_id)))).await?;
     tx.commit().await?;
     let visible = if visible.is_empty() { cliente.email.clone() } else { visible };
     let opciones = webauthn::opciones_registro(
@@ -242,6 +290,7 @@ pub async fn iniciar_registro(
         &cliente.email,
         &visible,
         excluir,
+        personal,
     );
     Ok(Ceremonia { id, opciones, expira_en })
 }
@@ -264,26 +313,47 @@ pub async fn completar_registro(
     respuesta: &RespuestaCreacion,
     origen: &Origen,
 ) -> AppResult<LlaveVista> {
-    u.exigir_cliente()?;
     u.exigir_step_up()?;
+    let personal = es_personal(u);
     let nombre = validar_nombre(nombre)?;
     let desafio =
-        gastar_desafio(&estado.pool, ceremonia, Proposito::Registro, Some((u.cliente_id, u.sesion_id))).await?;
-    let registro = webauthn::verificar_registro(&estado.config.webauthn, &desafio, respuesta).map_err(|e| {
-        tracing::warn!(target: "auth", cliente_id = %u.cliente_id, error = %e, "llave de acceso no registrada");
-        AppError::negocio(
-            "PASSKEY_INVALIDA",
-            "tu dispositivo no entregó una llave de acceso válida para este sitio; inténtalo de nuevo",
-        )
-    })?;
+        gastar_desafio(&estado.pool, ceremonia, Proposito::Registro, Some((u.cliente_id, Some(u.sesion_id)))).await?;
+    let registro =
+        webauthn::verificar_registro(&estado.config.webauthn, &desafio, respuesta, personal).map_err(|e| {
+            tracing::warn!(target: "auth", cliente_id = %u.cliente_id, error = %e, "llave de acceso no registrada");
+            if personal {
+                return modelo_no_permitido();
+            }
+            AppError::negocio(
+                "PASSKEY_INVALIDA",
+                "tu dispositivo no entregó una llave de acceso válida para este sitio; inténtalo de nuevo",
+            )
+        })?;
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
+    // Al personal, un modelo permitido y con la raíz que la lista dice para él.
+    if let Atestacion::Fabricante(raiz) = registro.atestacion {
+        let permitido: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM kyc.autenticadores_permitidos \
+                             WHERE aaguid = $1 AND raiz_sha256 = $2 AND retirado_en IS NULL)",
+        )
+        .bind(Uuid::from_bytes(registro.aaguid))
+        .bind(&raiz[..])
+        .fetch_one(&mut *tx)
+        .await?;
+        if !permitido {
+            tracing::warn!(target: "auth", cliente_id = %u.cliente_id, aaguid = %Uuid::from_bytes(registro.aaguid),
+                "llave del personal de un modelo no permitido");
+            return Err(modelo_no_permitido());
+        }
+    }
     if !step_up::factores(&mut tx, u.cliente_id, u.rol).await?.alguno_fuerte() {
         recuperacion::retirar_vigentes(&mut tx, u.cliente_id).await?;
     }
     let llave: LlaveVista = sqlx::query_as(
         "INSERT INTO kyc.credenciales_webauthn (cliente_id, credencial, clave_publica, algoritmo, contador, nombre, \
-           transportes, aaguid, respaldo_elegible, respaldada, sesion_id, ip, dispositivo) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::inet, $13) \
+           transportes, aaguid, respaldo_elegible, respaldada, sesion_id, ip, dispositivo, atestacion, \
+           atestacion_verificada) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::inet, $13, $14, $15) \
          RETURNING id, nombre, creada_en, ultimo_uso_en, usos, transportes, respaldada, dispositivo",
     )
     .bind(u.cliente_id)
@@ -299,6 +369,8 @@ pub async fn completar_registro(
     .bind(u.sesion_id)
     .bind(origen.ip.map(|ip| ip.to_string()))
     .bind(&origen.dispositivo)
+    .bind(registro.atestacion.bd())
+    .bind(matches!(registro.atestacion, Atestacion::Fabricante(_)))
     .fetch_one(&mut *tx)
     .await?;
     // Una ventana que otra sesión abrió antes de tener esta llave no vale más
@@ -318,9 +390,9 @@ pub async fn completar_registro(
 }
 
 /// Las llaves activas de quien pregunta (lectura con su rol y RLS).
-pub async fn listar(pool: &PgPool, u: &Usuario) -> AppResult<ListaLlaves> {
-    u.exigir_cliente()?;
-    let mut tx = db::begin_lectura_cliente(pool, u.cliente_id).await?;
+pub async fn listar(estado: &AppState, u: &Usuario) -> AppResult<ListaLlaves> {
+    let modelos = if es_personal(u) { Some(modelos_permitidos(estado).await?) } else { None };
+    let mut tx = db::begin_lectura_cliente(&estado.pool, u.cliente_id).await?;
     let passkeys: Vec<LlaveVista> = sqlx::query_as(
         "SELECT id, nombre, creada_en, ultimo_uso_en, usos, transportes, respaldada, dispositivo \
          FROM kyc.credenciales_webauthn WHERE cliente_id = $1 AND revocada_en IS NULL \
@@ -330,13 +402,12 @@ pub async fn listar(pool: &PgPool, u: &Usuario) -> AppResult<ListaLlaves> {
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(ListaLlaves { passkeys, maximo: MAXIMO })
+    Ok(ListaLlaves { passkeys, maximo: MAXIMO, modelos })
 }
 
 /// Revoca una llave de quien pregunta, con la ventana abierta. Una ajena,
 /// inexistente o ya revocada responde lo mismo: 404.
 pub async fn revocar(estado: &AppState, u: &Usuario, id: Uuid, origen: &Origen) -> AppResult<()> {
-    u.exigir_cliente()?;
     u.exigir_step_up()?;
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
     let n = sqlx::query(
@@ -382,12 +453,13 @@ pub(crate) async fn llave_activa(
     credencial: &[u8],
     cliente_id: Option<Uuid>,
 ) -> AppResult<Option<FilaLlave>> {
-    Ok(sqlx::query_as(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.cliente_id, p.clave_publica, p.algoritmo, p.contador, p.respaldo_elegible, u.identificador \
          FROM kyc.credenciales_webauthn p JOIN kyc.usuarios_webauthn u ON u.cliente_id = p.cliente_id \
-         WHERE p.credencial = $1 AND p.revocada_en IS NULL AND ($2::uuid IS NULL OR p.cliente_id = $2) \
-         FOR UPDATE OF p",
-    )
+         JOIN kyc.credenciales cr ON cr.cliente_id = p.cliente_id \
+         WHERE p.credencial = $1 AND {SIRVE} AND ($2::uuid IS NULL OR p.cliente_id = $2) \
+         FOR UPDATE OF p"
+    )))
     .bind(credencial)
     .bind(cliente_id)
     .fetch_optional(&mut **tx)
@@ -523,10 +595,10 @@ pub async fn completar_inicio(
             return Err(AppError::PasskeyRechazada);
         }
     };
-    // Quien pasó a ser personal interno entra con contraseña y TOTP.
+    // El personal entra con su contraseña; su llave es el segundo paso.
     if cuenta.rol != RolUsuario::Cliente {
         tracing::warn!(target: "auth", cliente_id = %fila.cliente_id, rol = ?cuenta.rol,
-            "llave de acceso de quien ya no es cliente");
+            "llave de acceso del personal usada sin contraseña");
         return Err(AppError::PasskeyRechazada);
     }
     if cuenta.en_lista_bloqueadas {
@@ -553,15 +625,36 @@ pub async fn completar_inicio(
 /// Opciones para verificar con una llave en esta sesión: solo las llaves
 /// activas del cliente, con el desafío atado a la sesión.
 pub async fn opciones_step_up(estado: &AppState, u: &Usuario) -> AppResult<Ceremonia<OpcionesUso>> {
-    u.exigir_cliente()?;
+    opciones_de(estado, Proposito::StepUp, u.cliente_id, Some(u.sesion_id)).await
+}
+
+/// Opciones para el segundo paso de un inicio de sesión con contraseña: las llaves de
+/// quien ya la escribió bien (`cliente_id`, del desafío de `POST /auth/login`).
+pub(crate) async fn opciones_segundo_factor(estado: &AppState, cliente_id: Uuid) -> AppResult<Ceremonia<OpcionesUso>> {
+    opciones_de(estado, Proposito::SegundoFactor, cliente_id, None).await
+}
+
+async fn opciones_de(
+    estado: &AppState,
+    proposito: Proposito,
+    cliente_id: Uuid,
+    sesion_id: Option<Uuid>,
+) -> AppResult<Ceremonia<OpcionesUso>> {
     let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
-    let permitir = descriptores(&mut tx, u.cliente_id).await?;
+    let permitir = descriptores(&mut tx, cliente_id).await?;
     if permitir.is_empty() {
         return Err(AppError::negocio("SIN_PASSKEYS", "no tienes llaves de acceso registradas"));
     }
-    let (id, desafio, expira_en) = nuevo_desafio(&mut tx, Proposito::StepUp, Some((u.cliente_id, u.sesion_id))).await?;
+    let (id, desafio, expira_en) = nuevo_desafio(&mut tx, proposito, Some((cliente_id, sesion_id))).await?;
     tx.commit().await?;
     Ok(Ceremonia { id, opciones: webauthn::opciones_uso(&estado.config.webauthn, &desafio, permitir), expira_en })
+}
+
+fn modelo_no_permitido() -> AppError {
+    AppError::negocio(
+        "PASSKEY_MODELO_NO_PERMITIDO",
+        "el personal registra solo llaves de los modelos autorizados, con la atestación de su fabricante",
+    )
 }
 
 fn limite() -> AppError {

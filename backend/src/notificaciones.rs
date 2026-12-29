@@ -267,6 +267,23 @@ pub enum Tipo {
     W8benCertificado,
     #[serde(rename = "INVESTOR_PROFILE_UPDATED")]
     PerfilActualizado,
+    /// A qué cuentas puede salir el dinero (0040); `account_last4`, cuál.
+    #[serde(rename = "BANK_ACCOUNT_LINK_REQUESTED")]
+    VinculacionIniciada,
+    #[serde(rename = "BANK_ACCOUNT_LINKED")]
+    CuentaVinculada,
+    #[serde(rename = "BANK_ACCOUNT_REMOVED")]
+    CuentaVinculadaRetirada,
+    /// Soporte tramita el retiro de los factores perdidos (0040).
+    #[serde(rename = "FACTOR_REMOVAL_REQUESTED")]
+    RetiroSolicitado,
+    /// `count`: 1 si se aprobó.
+    #[serde(rename = "FACTOR_REMOVAL_DECIDED")]
+    RetiroDecidido,
+    #[serde(rename = "FACTOR_REMOVAL_CANCELLED")]
+    RetiroCancelado,
+    #[serde(rename = "FACTORS_REMOVED")]
+    FactoresRetirados,
 }
 
 impl Tipo {
@@ -306,6 +323,13 @@ impl Tipo {
             "BENEFICIARIOS_DESIGNADOS" => Tipo::BeneficiariosDesignados,
             "W8BEN_CERTIFICADO" => Tipo::W8benCertificado,
             "PERFIL_INVERSIONISTA_ACTUALIZADO" => Tipo::PerfilActualizado,
+            "CLABE_VERIFICACION_INICIADA" => Tipo::VinculacionIniciada,
+            "CUENTA_VINCULADA" => Tipo::CuentaVinculada,
+            "CUENTA_VINCULADA_RETIRADA" => Tipo::CuentaVinculadaRetirada,
+            "FACTOR_RETIRO_SOLICITADO" => Tipo::RetiroSolicitado,
+            "FACTOR_RETIRO_DECIDIDO" => Tipo::RetiroDecidido,
+            "FACTOR_RETIRO_CANCELADO" => Tipo::RetiroCancelado,
+            "FACTOR_RETIRADO" => Tipo::FactoresRetirados,
             otro => {
                 tracing::error!(tipo = otro, "notificación de un tipo que la API no conoce");
                 return Err(AppError::Interno(anyhow::anyhow!("tipo de notificación desconocido: {otro}")));

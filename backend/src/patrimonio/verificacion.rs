@@ -614,7 +614,6 @@ pub struct ResultadoBaja {
     pub cuenta: CuentaRetirada,
     /// `false`: ya estaba de baja.
     pub nueva: bool,
-    pub terminacion: String,
 }
 
 /// Da de baja una cuenta vinculada del cliente, para siempre (otra vez
@@ -671,11 +670,7 @@ async fn retirar_cuenta_tx(pool: &PgPool, s: &SolicitudBaja) -> AppResult<Result
     let baja_en = cuenta
         .baja_en
         .ok_or_else(|| AppError::Integridad(format!("la cuenta vinculada {} está de baja sin fecha", cuenta.id)))?;
-    Ok(ResultadoBaja {
-        cuenta: CuentaRetirada { cuenta: vinculadas::vista(&cuenta), baja_en },
-        nueva,
-        terminacion: crate::avisos::terminacion(&cuenta.clabe),
-    })
+    Ok(ResultadoBaja { cuenta: CuentaRetirada { cuenta: vinculadas::vista(&cuenta), baja_en }, nueva })
 }
 
 // -----------------------------------------------------------------------------
@@ -1004,8 +999,6 @@ pub struct Despacho {
     pub reclamadas: usize,
     pub cambios: usize,
     pub errores: usize,
-    /// De quién es cada cuenta que quedó vinculada, y su terminación.
-    pub vinculadas: Vec<(Uuid, String)>,
 }
 
 /// Un ciclo: reclama las verificaciones vencidas (contando el intento de las
@@ -1044,9 +1037,6 @@ pub async fn despachar(pool: &PgPool, pasarela: &dyn Pasarela, cfg: &ConfigSpei)
         match aplicar(pool, cfg, v.id, &evento).await {
             Ok(t) if t.verificacion.estado != v.estado => {
                 d.cambios += 1;
-                if t.cambio && t.verificacion.estado == "VERIFICADA" {
-                    d.vinculadas.push((v.cliente_id, crate::avisos::terminacion(&v.clabe)));
-                }
             }
             Ok(_) => {}
             Err(e) => {

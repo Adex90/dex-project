@@ -62,6 +62,9 @@ export function PasskeysCard({
   // The first name to offer: the kind of device this browser runs on.
   useEffect(() => setName((current) => current || suggestPasskeyName(navigator.userAgent)), []);
 
+  // Staff (migration 0040): only the models the bank approved, and always after the password.
+  const models = list?.approvedModels;
+  const noModels = models !== undefined && models.length === 0;
   const count = list?.passkeys.length ?? 0;
   const max = list?.max ?? MAX_PASSKEYS;
   const atLimit = count >= max;
@@ -78,7 +81,10 @@ export function PasskeysCard({
       const passkey = await onCreate(name.trim(), code);
       setSent(null);
       setTapNeeded(false);
-      setStatus({ tone: "success", text: `“${passkey.name}” was added. Next time, sign in with it.` });
+      setStatus({
+        tone: "success",
+        text: `“${passkey.name}” was added. Next time, ${models ? "use it after your password" : "sign in with it"}.`,
+      });
       setSuggestCodes(!hasRecoveryCodes);
       setName(suggestPasskeyName(navigator.userAgent));
     } catch (error) {
@@ -166,9 +172,9 @@ export function PasskeysCard({
 
       <div className="space-y-4 px-5 py-4">
         <p className="text-sm leading-relaxed text-ink-2">
-          A passkey lives on your phone, computer or security key and opens with Face ID, Touch ID, Windows Hello or the
-          device&apos;s PIN. Use it to sign in without a password and to approve withdrawals. Your face or fingerprint
-          never leaves the device.
+          {models
+            ? "An approved security key confirms it's you after your password, and before sensitive actions. Unlike a code, it cannot be used on a fake site. Your authenticator app stays on as well."
+            : "A passkey lives on your phone, computer or security key and opens with Face ID, Touch ID, Windows Hello or the device's PIN. Use it to sign in without a password and to approve withdrawals. Your face or fingerprint never leaves the device."}
         </p>
         <p
           className={cx("text-xs", readiness === "unsupported" ? "text-warning" : "text-muted")}
@@ -185,7 +191,9 @@ export function PasskeysCard({
         </div>
       ) : list.passkeys.length === 0 ? (
         <p className="border-t border-border px-5 py-4 text-sm text-muted" data-testid="passkeys-empty">
-          No passkeys yet. Add one below: signing in and approving withdrawals then take a touch.
+          {models
+            ? "No passkeys yet. You confirm it's you with your authenticator app."
+            : "No passkeys yet. Add one below: signing in and approving withdrawals then take a touch."}
         </p>
       ) : (
         <ul className="divide-y divide-border border-t border-border" aria-label="Your passkeys">
@@ -230,7 +238,16 @@ export function PasskeysCard({
           </div>
         ) : null}
 
-        {sent ? (
+        {models && !noModels ? (
+          <p className="text-xs text-muted" data-testid="passkeys-models">
+            Approved models: {models.join(", ")}.
+          </p>
+        ) : null}
+        {noModels ? (
+          <p className="text-sm text-muted" data-testid="passkeys-no-models">
+            No security key model has been approved for staff yet, so none can be added.
+          </p>
+        ) : sent ? (
           <div className="space-y-3 border border-border bg-black/40 p-4">
             <EmailCodeForm
               sent={sent}

@@ -1765,9 +1765,18 @@ Roadmap item 17.
     client does not see, among their own only: `status` `credited` or `returned`
     with its `transfer_id` (a clarification can then be opened on it), or
     `not_found`, with no hint of whether another account got it or it is held for
-    review. It **opens no case** (`case_opened` is always `false`): there is no
-    table for one yet. `reference` is the same for the same data, and finds the
-    search in the service log.
+    review. It **opens no case** (`case_opened` is always `false`).
+    `reference` is the same for the same data, and finds the search in the
+    service log.
+  - **Claims** (migration `0040`, `/dashboard/transfers/deposit-claims`).
+    `POST /api/v1/wealth/spei/deposit-claims` takes the same data and an
+    `idempotency_key`. If the deposit is in the client's account it answers 200
+    with it; if not, 201 with a numbered `claim` (`open`, `in_review`, `found`,
+    `not_found`). 409 `RECLAMO_ACTIVO` for a deposit already claimed. `GET` lists
+    them with the team's note. Whether a notice is held for review is told to the
+    operator, never to the client. The queue is
+    `GET /api/v1/operaciones/spei/reclamos-deposito`; `POST …/{id}` moves one
+    (`LOCALIZADO` names the deposit), with the note's rule below.
   - A frozen client opens clarifications like anyone: they move no money,
     and refusing would tell.
 - **The SPEI operator** (`sc_spei`, with MFA), in the operations console
@@ -1775,9 +1784,16 @@ Roadmap item 17.
   `GET /api/v1/operaciones/spei/aclaraciones` lists the active ones, oldest
   first, and `GET /api/v1/operaciones/spei/aclaraciones/{id}` reads one with
   its transfer and staff trail. `POST /api/v1/operaciones/spei/aclaraciones/{id}`
-  `{"estado": "EN_REVISION" | "RESUELTA" | "RECHAZADA", "nota"?}` moves one
-  (the note is required to close); 409 `ACLARACION_CERRADA` or
+  `{"estado": "EN_REVISION" | "RESUELTA" | "RECHAZADA", "plantilla"? | "nota"?}`
+  moves one (closing takes one of the two); 409 `ACLARACION_CERRADA` or
   `ACLARACION_TRANSICION`.
+  - **Two people for a note** (migration `0040`). `plantilla` is the code of a
+    text a compliance officer approved: the case closes at once. `nota` is free
+    text: 202 with `nota_por_aprobar`, and nothing changes until another operator
+    approves it word for word (`POST /api/v1/operaciones/notas/{id}/aprobar` with
+    its `huella`) or rejects it. The database refuses any other new note
+    (`SC_NOTA_SIN_APROBAR`), whoever writes it. The officers approve and withdraw
+    texts in `/admin/aml` with a step-up; the list starts empty.
   - **Notes a client reads** (this one and the KYC rejection reasons,
     `src/texto.rs`): no control characters, no invisible ones (zero-width, text
     direction) and Latin letters only. The neutral-wording rule also runs on the
@@ -1786,8 +1802,9 @@ Roadmap item 17.
   - **Reminders.** Every `ACLARACIONES_RECORDATORIO_INTERVALO_SEG` (6 hours; 0
     off) the service counts the active ones due within 7 days and those past 45.
     It logs a warning, or an `ALERTA` error once any is overdue, and emails the
-    operators who have two-step verification: counts only, and one email a day per
-    operator while the counts do not change.
+    operators who have two-step verification: counts only. Since
+    `0040` a case is emailed once per threshold (7 days left, 1 day left, overdue),
+    recorded in `ifpe.aclaraciones_recordatorios`.
 - **Live** (migration `0026`): a change of state of an order, a new
   operation date and a deposit returned to the sender bump the vault
   version of the client's account (`version_ordenes`) although no money
@@ -1997,7 +2014,9 @@ every read, in one snapshot, from the hash-chained ledgers
 changes. The list covers 60 months at a time: `older_statements_before` is the
 month to send as `?before=YYYY-MM` for the ones before. A statement reads its own
 month row by row and everything earlier as sums from the database; a confirmation
-reads its order.
+reads its order. Since `0040` each closed month is stored once, the first time it is
+read (`ifpe.estados_cuenta`): the database recomputes its SC-EDC-v1 reference from
+the ledgers before keeping it, and the list then reads the stored rows.
 
 - **Trade confirmation** (`co_<order id>`, folio `CO-` and the market
   ledger's sequence): side, order type and its limit or stop, amount
@@ -2172,8 +2191,8 @@ signs the person out with a notice on the sign-in page.
 Clients can sign in and confirm sensitive actions with a **passkey**
 (WebAuthn: Face ID, Touch ID, Windows Hello, a security key) and keep eight
 single-use **recovery codes** for when their devices are out of reach. Staff
-keep their mandatory TOTP: passkeys and codes are for clients only, and the
-database refuses them for anyone else (`SC_SOLO_CLIENTES`).
+keep their mandatory TOTP and have no recovery codes. Since `0040` they can also
+add a passkey, of an approved model only ("Staff passkeys" below).
 
 - **WebAuthn without new crypto crates.** `backend/src/auth/webauthn.rs`
   verifies what the browser returns with `ring` (already in the build) and a
@@ -2190,8 +2209,19 @@ database refuses them for anyone else (`SC_SOLO_CLIENTES`).
   `none`, accepted only with an empty statement. `packed` self-attestation is
   accepted with its algorithm and signature verified by the new key itself.
   Anything else is refused (422 `PASSKEY_INVALIDA`): other formats, and any
-  certificate chain, since we keep no vendor roots to verify one with. The
-  AAGUID is informative: without a verified chain it proves nothing.
+  certificate chain. For a client the AAGUID is informative: without a verified
+  chain it proves nothing.
+- **Staff passkeys** (migration `0040`, `/admin/security`, `auth/atestacion.rs`).
+  For staff we ask for `direct` attestation and accept only `packed` with a
+  certificate chain. `webpki` verifies the chain up to a root of
+  `WEBAUTHN_RAICES_ATESTACION_FILE`; the leaf's AAGUID extension must be the
+  authenticator's; and the model must be in `kyc.autenticadores_permitidos` with
+  that same root, checked again by the database. Otherwise: 422
+  `PASSKEY_MODELO_NO_PERMITIDO`, or `PASSKEY_PERSONAL_NO_DISPONIBLE` while no model
+  is approved. The list starts empty and no migration fills it. A staff passkey
+  never opens a session by itself: it completes the password's second step
+  (`POST /api/v1/auth/mfa/passkey`, then `verify-mfa` with `passkey`) and the
+  step-up. A client's passkey completes that second step too.
 - **Ceremonies.** Each start stores a 32-byte challenge in
   `kyc.desafios_webauthn`, valid 5 minutes and spent when presented, in its
   own transaction: a response never works twice, even a failed one. A
@@ -2257,7 +2287,15 @@ database refuses them for anyone else (`SC_SOLO_CLIENTES`).
   for it.
 - **Losing every factor.** A recovery code stands in for a lost passkey or
   phone. With none left there is no shortcut: a password reset does not remove
-  a passkey or two-step verification, and only the schema owner can.
+  a passkey or two-step verification. Since `0040` support does, with two people
+  and a wait (`/admin/operaciones`, "Lost sign-in factors"): an operator requests
+  it with how they checked the client's identity
+  (`POST /api/v1/operaciones/factores`), another decides
+  (`…/{id}/decidir` with its `huella`), and 24 hours later the service removes the
+  factors and closes the client's sessions. Both need a step-up. The client is told
+  of each step by email and in the app, and can stop it from the Security page
+  (`GET /api/v1/auth/factor-recovery`, `POST …/{id}/cancel`). It is for clients
+  only: the schema owner resets a staff member's.
 
 Tests: `tests/db/0027_llaves_acceso_recuperacion.sql`,
 `backend/tests/llaves.rs` (a software authenticator built on `ring`), unit
@@ -2415,9 +2453,10 @@ Account page's transaction history.
   the ledger's order (`?limit=` up to 200, `?cursor=` the ledger sequence of
   the last movement), filtered by `?category=ALL`, `DEPOSITS`, `WITHDRAWALS`,
   `TRADES` or `YIELD`, with the totals of all the activity by category (count,
-  inflow, outflow) from the same REPEATABLE READ snapshot as the page. Each
-  process remembers a client's totals up to a ledger sequence and adds only the
-  newer movements; its first read after a restart adds them all.
+  inflow, outflow) from the same REPEATABLE READ snapshot as the page. Since
+  `0040` the totals are kept in `ifpe.totales_actividad`, updated in the
+  transaction of each movement; until an older account's row is filled in, they
+  are added up from the ledger.
 - **The page** (`components/activity/`, `lib/activity.ts`,
   `store/activity.ts`): the totals of the filter (in, out, net, how many),
   the filter pills with their counts, a heading per day with its net, and
@@ -2601,7 +2640,9 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
   - `GET /api/v1/operaciones/kyc/declaraciones-faltantes`: clients verified before
     migration `0017`, without their occupation, source of funds or PEP
     declaration. Their file says so too (`declaraciones`: `FALTANTES`). It blocks
-    nothing.
+    nothing. Since `0040` the client answers from the dashboard, once
+    (`POST /api/v1/kyc/declaraciones`, then `COMPLEMENTARIAS`): their file is not
+    reopened, and a declared PEP becomes High at once.
   - **New:** `GET /api/v1/operaciones/kyc/{cliente_id}`: the file for the
     decision. The declared identity (name, CURP, RFC, birth, nationality,
     address, the INE's voter key, CIC, citizen identifier and years), the
@@ -2697,10 +2738,14 @@ a tipping-off rejection reason refused by the console and the database, and
 the frozen client's clarification reviewed and resolved without a word of
 the freeze.
 
-Left: compliance-approved templates and a second approval for notes to
-clients under review (DEPLOYMENT.md §12, risk 44), reminders outside the
-console, and passkeys for staff. The database's rule caught up with the
-console in `0033` (risk 56, closed).
+Since `0040` the clarifications tab also has the notes waiting for a second
+operator and the claims for deposits that never arrived, and a fifth tab removes
+the sign-in factors a client lost. Tests: `backend/tests/endurecimiento.rs` and
+`frontend/e2e/aml.mjs`.
+
+Left: the same two-person rule for the rejection reasons of KYC files and
+company records (DEPLOYMENT.md §12, risk 44). The database's rule caught up with
+the console in `0033` (risk 56, closed).
 
 ## ISR withholding and the server's PDFs (migration `0033`)
 
@@ -3482,8 +3527,11 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | Method | Route | Access |
 |---|---|---|
 | POST | `/api/v1/auth/registro`, `/api/v1/auth/login` | public (sign-up starts with KYC `PENDIENTE`; staff sign-in needs the second step) |
-| POST | `/api/v1/auth/verify-mfa`, `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` | two-step verification (see above); `verify-mfa` takes `codigo` or `codigo_recuperacion`; `setup`, from a session, needs a step-up window and, as the first factor, `{ "email_token", "email_code" }` |
+| POST | `/api/v1/auth/verify-mfa`, `/api/v1/auth/mfa/setup`, `/api/v1/auth/mfa/enable` | two-step verification (see above); `verify-mfa` takes `codigo`, `codigo_recuperacion` or `passkey` (`{ ceremony_id, credential }`); `setup`, from a session, needs a step-up window and, as the first factor, `{ "email_token", "email_code" }` |
 | POST | `/api/v1/auth/mfa/email-code` | enrollment token, or a session with a step-up window: emails the code of the first factor (`{ required, email_token, sent_to, expires_at }`; `required: false` with a passkey or two-step verification already) |
+| POST | `/api/v1/auth/mfa/passkey` | sign-in challenge (`token_mfa`): a passkey ceremony for the second step; answer it in `verify-mfa` with `passkey` |
+| GET | `/api/v1/auth/factor-recovery` | client: the open removal of their lost factors, or null |
+| POST | `/api/v1/auth/factor-recovery/{id}/cancel` | client: stop it (204; no step-up, nothing in the account changes) |
 | POST | `/api/v1/auth/passkeys/login/start`, `/api/v1/auth/passkeys/login/finish` | public: sign in with a passkey (`{ ceremony_id, options }`, then `{ ceremony_id, credential }` → a session, `estado` `OK`; 401 `PASSKEY_RECHAZADA`) |
 | POST | `/api/v1/auth/password/forgot`, `/api/v1/auth/password/reset` | public: password reset by single-use link |
 | POST | `/api/v1/auth/logout` | any session: ends this session on the server (204) |
@@ -3494,7 +3542,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/auth/step-up` | any session: how it confirms a sensitive action (`metodo`, and every accepted one in `metodos`: `PASSKEY`, `TOTP`, `CODIGO_RECUPERACION`, `CONTRASENA`) and its open window, if any |
 | POST | `/api/v1/auth/step-up` | any session: one of `{ "codigo" }`, `{ "codigo_recuperacion" }`, `{ "password" }` or `{ "passkey": { ceremony_id, credential } }`, the strongest the person has; opens a 5-minute window on this session; a code or password counts toward the sign-in lockout (422 with `intentos_restantes`, 423 `SESION_BLOQUEADA` when it locks) |
 | POST | `/api/v1/auth/step-up/passkey` | client: a step-up ceremony with the client's passkeys (422 `SIN_PASSKEYS` without one) |
-| GET | `/api/v1/auth/passkeys` | client: active passkeys (`name`, `created_at`, `last_used_at`, `uses`, `transports`, `synced`, `registered_from`) and `max` (10) |
+| GET | `/api/v1/auth/passkeys` | client or staff (with `approved_models`): active passkeys (`name`, `created_at`, `last_used_at`, `uses`, `transports`, `synced`, `registered_from`) and `max` (10) |
 | POST | `/api/v1/auth/passkeys/register/start`, `/api/v1/auth/passkeys/register/finish` | client with a step-up window (`start` also takes the emailed code if it is the first factor): add a passkey (`{ ceremony_id, name, credential }`, 201; 409 `PASSKEY_YA_REGISTRADA`, 422 `LIMITE_PASSKEYS`) |
 | POST | `/api/v1/auth/passkeys/{id}/revoke` | client with a step-up window: remove a passkey (204; 404 if not theirs or already removed) |
 | GET | `/api/v1/auth/recovery-codes` | client: `total` (8), `remaining` and `generated_at` of the current set |
@@ -3503,6 +3551,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET, POST | `/api/v1/auth/security/preferences` | any session: inactivity timeout (5, 15, 30, 60) and two-step verification status |
 | GET | `/api/v1/kyc/expediente` | client: onboarding state, attempts, last biometric result, own declarations and the agreements' version in force |
 | POST | `/api/v1/kyc/perfil` | client: step 1, personal data, CURP, RFC and address |
+| POST | `/api/v1/kyc/declaraciones` | client verified before `0017`: the declarations missing from its file, once (`ocupacion`, `origen_recursos`, `declara_pep`) |
 | POST | `/api/v1/kyc/verificar` | client: the wizard's submission, INE images and data + liveness frames + consent + declarations + accepted agreements (up to 12 MB) |
 | GET, POST | `/api/v1/kyc/investor-profile` | only with `MODULOS_PROTOTIPO` (else 404); client: the investor profile (current version, history, the chain check, guidance by asset class); POST answers the five questions (201 a new version, 200 the same answers; verified clients) |
 | GET, POST | `/api/v1/kyc/beneficiarios` | client: the legal beneficiaries on record, their versions and the chain check; POST saves the whole designation on top of `version_base` (201; 409 if another session saved first; 403 `STEP_UP_REQUERIDO` without a step-up window) |
@@ -3571,6 +3620,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/wealth/spei/transfers?limit=&cursor=`, `/api/v1/wealth/spei/transfers/{id}` | client: its SPEI transfers in and out, with their settlement steps, the counterparty masked and the CEP data (`{id}` may be a ledger movement's) |
 | GET, POST | `/api/v1/wealth/spei/disputes` | client: its SPEI clarifications; opens one (one active per transfer, within 90 days, 10 open at most) |
 | POST | `/api/v1/wealth/spei/missing-deposits` | client: looks for a deposit it does not see, among its own; opens no case |
+| GET, POST | `/api/v1/wealth/spei/deposit-claims` | client: its claims for deposits that never arrived; open one (201; 200 with the deposit if it is in the account) |
 | GET | `/api/v1/wealth/activity?category=&limit=&cursor=` | client: every money movement of its vault, newest first, with its SPEI, order or contract, and the totals by category of the same snapshot |
 | GET | `/api/v1/wealth/fx/quote` | client: a USD/MXN quote of its own: the mid, bid and ask, the spread per side and when it expires (`FxQuote`); moves no money |
 | POST | `/api/v1/wealth/fx/convert` | client, verified: pesos to dollars or back at that quote, to the cent, only for the credit it saw (201 `FxReceipt` with both ledger entries; 200 for a repeated key) |
@@ -3611,7 +3661,15 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/operaciones/spei/en-revision/{id}/descarte` | operator: discard a held SPEI notification as a duplicate (no money moves) |
 | GET | `/api/v1/operaciones/spei/aclaraciones` | operator: the active SPEI clarifications, oldest first (amount, client, reviewer, 45-day target) |
 | GET | `/api/v1/operaciones/spei/aclaraciones/{id}` | operator: one clarification with its transfer as the client sees it and the staff trail |
-| POST | `/api/v1/operaciones/spei/aclaraciones/{id}` | operator: a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing needs a neutral note the client reads) |
+| POST | `/api/v1/operaciones/spei/aclaraciones/{id}` | operator: a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing needs an approved `plantilla`, or a `nota` that waits for a second operator: 202) |
+| GET | `/api/v1/operaciones/spei/reclamos-deposito` | operator: the active claims for deposits that never arrived, oldest first |
+| GET, POST | `/api/v1/operaciones/spei/reclamos-deposito/{id}` | operator: one claim with the deposits that match and its staff trail; move it to EN_REVISION, LOCALIZADO (with `spei_inbound_id`) or NO_LOCALIZADO |
+| GET | `/api/v1/operaciones/notas`, `/api/v1/operaciones/notas/plantillas` | operator: the notes waiting for a second operator; the approved texts |
+| POST | `/api/v1/operaciones/notas/{id}/aprobar`, `/api/v1/operaciones/notas/{id}/rechazar` | another operator approves a note as written (`huella`); reject it, or withdraw one's own (204) |
+| GET, POST | `/api/v1/operaciones/factores` | operator: removals of lost factors; request one (`email`, `alcance`, `evidencia`; step-up) |
+| POST | `/api/v1/operaciones/factores/{id}/decidir`, `/api/v1/operaciones/factores/{id}/cancelar` | another operator decides (`aprobar`, `huella`; step-up); any operator cancels |
+| GET, POST | `/api/v1/aml/notas/plantillas` | compliance: the texts operators can send a client; the officer approves one (`codigo`, `texto`; step-up) |
+| POST | `/api/v1/aml/notas/plantillas/{codigo}/retirar` | officer with a step-up: withdraw a text |
 | POST | `/api/v1/operaciones/...` | operator: holds (shown to the client as neutral `ret:`/`lib:` entries), KYC, capital |
 | GET/POST | `/api/v1/aml/...` | compliance officer (auditor read-only): AML/PLD console, see above |
 

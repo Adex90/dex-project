@@ -8,6 +8,7 @@ import { AlertFeed } from "@/components/admin/aml/alert-feed";
 import { AlertFilterBar } from "@/components/admin/aml/alert-filters";
 import { ApprovalsQueue } from "@/components/admin/aml/approvals-queue";
 import { FreezeDrawer, FreezesTable } from "@/components/admin/aml/freezes-table";
+import { NoteTemplates } from "@/components/admin/aml/note-templates";
 import { useNow } from "@/components/admin/aml/parts";
 import { SummaryBar } from "@/components/admin/aml/summary-bar";
 import { Alert, Badge, Button, Card, Skeleton, cx } from "@/components/ui/primitives";
@@ -32,6 +33,7 @@ const TABS: { id: ConsoleTab; label: string }[] = [
   { id: "alertas", label: "Alerts" },
   { id: "aprobaciones", label: "Approvals" },
   { id: "congelamientos", label: "Frozen clients" },
+  { id: "textos", label: "Texts for clients" },
 ];
 
 function parseTab(value: string | null): ConsoleTab {
@@ -102,7 +104,7 @@ function TabPanel({ id, tab, children }: { id: ConsoleTab; tab: ConsoleTab; chil
 
 /**
  * The compliance console (/admin/aml): summary bar, then the Alerts,
- * Approvals and Frozen clients tabs. The tab, the feed filters and the open
+ * Approvals, Frozen clients and Texts for clients tabs. The tab, the feed filters and the open
  * case file live in the URL (`?tab=&estado=&nivel=&regla=&asignada=&alerta=`)
  * so any view is deep-linkable. Auditors see everything without the actions.
  */
@@ -298,6 +300,10 @@ function AmlConsole() {
               setFreezeOpen(feed.freezes?.find((f) => f.id === id) ?? null);
             }}
           />
+        </TabPanel>
+
+        <TabPanel id="textos" tab={tab}>
+          <NoteTemplates token={token} readOnly={auditor} />
         </TabPanel>
       </Card>
 

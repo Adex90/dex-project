@@ -6,7 +6,8 @@ import { ArrowLeftRight, CheckCircle2, ExternalLink, History, MessageSquareText,
 
 import { Dialog } from "@/components/admin/aml/dialog";
 import { Choice, Facts, MxTime, Section } from "@/components/admin/aml/parts";
-import { ClarificationStateBadge, ClientTextField, ConfirmDialog, DueText } from "@/components/admin/ops/parts";
+import { EMPTY_NOTE, NoteField, noteBody, noteText, useNoteTemplates } from "@/components/admin/ops/note-field";
+import { ClarificationStateBadge, ConfirmDialog, DueText } from "@/components/admin/ops/parts";
 import { opsMessage, useOpsSubmit } from "@/components/admin/ops/use-ops-submit";
 import { CopyButton, TransferStatusBadge } from "@/components/transfers/transfer-parts";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
@@ -18,10 +19,10 @@ import {
   CLARIFICATION_STATE_LABELS,
   MOTIVO_LABELS,
   NOTE_TEMPLATES,
-  checkClientText,
   clarificationStepActor,
   isClosedClarification,
   nextStates,
+  waitsForApproval,
 } from "@/lib/operations";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import {
@@ -216,7 +217,8 @@ function ActionSection({
   onStale: (message: string) => void;
 }) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(EMPTY_NOTE);
+  const templates = useNoteTemplates(token);
   const [confirming, setConfirming] = useState(false);
   const submit = useOpsSubmit({
     onStale: (message) => {
@@ -225,7 +227,7 @@ function ActionSection({
     },
   });
   const allowed = nextStates(caso.estado);
-  const noteCheck = checkClientText(note);
+  const body = noteBody(note);
 
   const startReview = async () => {
     const ok = await submit.run(async () => {
@@ -236,13 +238,14 @@ function ActionSection({
   };
 
   const close = async () => {
-    if (!outcome) return;
-    const ok = await submit.run(async () => {
-      await api.opsChangeClarification(token, caso.id, { estado: outcome, nota: note.trim() });
-      return true;
-    });
-    if (!ok) return;
+    if (!outcome || !body) return;
+    const answer = await submit.run(() => api.opsChangeClarification(token, caso.id, { estado: outcome, ...body }));
+    if (answer === null) return;
     setConfirming(false);
+    if (waitsForApproval(answer)) {
+      onChanged(`Your note for clarification #${caso.numero} waits for another operator. Nothing changed yet.`, true);
+      return;
+    }
     onChanged(
       `Clarification #${caso.numero} is ${outcome === "RESUELTA" ? "resolved" : "declined"}. The client can read your note.`,
       true,
@@ -290,13 +293,12 @@ function ActionSection({
       </fieldset>
 
       {outcome ? (
-        <ClientTextField
+        <NoteField
           id={`note-${caso.id}`}
-          label="Note the client reads"
-          value={note}
+          templates={templates}
+          note={note}
           onChange={setNote}
-          templates={NOTE_TEMPLATES[outcome]}
-          placeholder="What you found and what happens next."
+          suggestions={NOTE_TEMPLATES[outcome]}
           testId="ops-clarification-note"
         />
       ) : null}
@@ -304,7 +306,7 @@ function ActionSection({
       <div className="flex justify-end">
         <Button
           onClick={() => setConfirming(true)}
-          disabled={!outcome || !noteCheck.ok}
+          disabled={!outcome || !body}
           variant={outcome === "RECHAZADA" ? "secondary" : "primary"}
           data-testid="ops-clarification-close"
         >
@@ -327,9 +329,13 @@ function ActionSection({
         }}
         testId="ops-clarification-confirm"
       >
-        <p>The client reads this note in their app. A closed clarification cannot be reopened.</p>
+        <p>
+          {note.plantilla
+            ? "The client reads this note in their app. A closed clarification cannot be reopened."
+            : "Another operator reads it first. Once approved, the client reads it and the clarification closes for good."}
+        </p>
         <blockquote className="border-l-2 border-accent bg-surface-2 px-3 py-2 text-ink whitespace-pre-wrap">
-          {note.trim()}
+          {noteText(note)}
         </blockquote>
       </ConfirmDialog>
     </Section>
@@ -367,8 +373,9 @@ function isAbort(error: unknown): boolean {
  * One SPEI clarification in a drawer: the client's request and its 45-day
  * target, the transfer exactly as the client sees it (from the same tracker),
  * the staff trail (who moved it, when) and the answer: start the review, then
- * resolve or decline it with a note the client reads, checked live against
- * tipping-off terms (the database refuses them too, ACLARACION_NOTA).
+ * resolve or decline it with a note the client reads: a text compliance
+ * approved, or the operator's own words, checked live against tipping-off terms
+ * and approved by a second operator (migration 0040).
  */
 export function ClarificationDrawer({
   id,

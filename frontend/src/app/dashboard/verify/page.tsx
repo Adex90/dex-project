@@ -33,6 +33,7 @@ import {
   type View,
 } from "@/components/onboarding/logic";
 import { Progress, StepFrame } from "@/components/onboarding/parts";
+import { LateDeclarations } from "@/components/onboarding/late-declarations";
 import { StepDeclarations } from "@/components/onboarding/step-declarations";
 import { StepIne } from "@/components/onboarding/step-ine";
 import { StepLiveness, type LivenessCapture } from "@/components/onboarding/step-liveness";
@@ -449,6 +450,7 @@ export default function VerifyPage() {
         />
       ) : null}
       {loadError ? <Alert tone="warning">Could not refresh your file: {loadError}</Alert> : null}
+      {file.declaraciones === "FALTANTES" ? <LateDeclarations token={token} onSaved={setFile} /> : null}
 
       <StepFrame
         key={String(current)}

@@ -36,10 +36,13 @@ use zeroize::Zeroizing;
 
 use super::{
     jwt::Desafio,
+    llaves::{self, Ceremonia, Proposito},
     primer_factor::{self, PruebaCorreo},
     recuperacion,
     sesiones::{self, Evento, Origen},
-    step_up, IdentidadMfa, ResultadoLogin, SQL_REGISTRAR_FALLO,
+    step_up,
+    webauthn::{Asercion, ErrorWebauthn, OpcionesUso, RespuestaUso},
+    IdentidadMfa, ResultadoLogin, SQL_REGISTRAR_FALLO,
 };
 use crate::{
     db::{self, Rol, Tx},
@@ -306,6 +309,15 @@ pub enum SegundoPaso<'a> {
     Codigo(&'a str),
     /// Un código de recuperación (0027): para quien no tiene su app a la mano.
     CodigoRecuperacion(&'a str),
+    /// Una llave de acceso (0040): la respuesta a `POST /auth/mfa/passkey`. Está atada a
+    /// este sitio: una página falsa no la puede pedir, como sí un código.
+    Passkey { ceremonia: Uuid, respuesta: &'a RespuestaUso },
+}
+
+/// Opciones para completar el inicio de sesión con una llave de acceso.
+pub async fn opciones_llave(estado: &AppState, token_mfa: &str) -> AppResult<Ceremonia<OpcionesUso>> {
+    let desafio = estado.jwt.validar_desafio(token_mfa, Desafio::Mfa)?;
+    llaves::opciones_segundo_factor(estado, desafio.sub).await
 }
 
 /// Segundo paso del inicio de sesión: el desafío de `POST /auth/login` y el
@@ -325,6 +337,9 @@ pub async fn verificar_inicio(
                 AppError::validacion("un código de recuperación tiene 16 letras y números (XXXX-XXXX-XXXX-XXXX)")
             })?;
             return verificar_inicio_con_recuperacion(estado, &desafio, &codigo, origen).await;
+        }
+        SegundoPaso::Passkey { ceremonia, respuesta } => {
+            return verificar_inicio_con_llave(estado, &desafio, ceremonia, respuesta, origen).await;
         }
     };
     let cliente_id = desafio.sub;
@@ -429,6 +444,72 @@ async fn verificar_inicio_con_recuperacion(
     let quedan = recuperacion::marcar_usado(&mut tx, codigo_id, cliente_id, sesion.sesion_id, origen).await?;
     tx.commit().await?;
     tracing::info!(target: "auth", %cliente_id, quedan, "inicio de sesión con un código de recuperación");
+    Ok(ResultadoLogin::Sesion(sesion))
+}
+
+/// Como [`verificar_inicio`], con una llave de acceso de la persona. Una rechazada queda
+/// en su bitácora y no cuenta en el cupo: una llave no se adivina.
+async fn verificar_inicio_con_llave(
+    estado: &AppState,
+    desafio: &super::jwt::Claims,
+    ceremonia: Uuid,
+    respuesta: &RespuestaUso,
+    origen: &Origen,
+) -> AppResult<ResultadoLogin> {
+    let cliente_id = desafio.sub;
+    let asercion = Asercion::leer(respuesta);
+    let reto =
+        llaves::gastar_desafio(&estado.pool, ceremonia, Proposito::SegundoFactor, Some((cliente_id, None))).await?;
+    let mut tx = db::begin(&estado.pool, Rol::Auth).await?;
+    let fila: FilaDesafio = sqlx::query_as(
+        "SELECT cr.rol, cr.totp_secret, cr.mfa_enabled, cr.totp_ultimo_paso, \
+                coalesce(cr.bloqueado_hasta > now(), false) AS bloqueada, \
+                coalesce(floor(extract(epoch FROM cr.tokens_validos_desde)) > $2, false) AS revocado, \
+                c.en_lista_bloqueadas \
+         FROM kyc.credenciales cr JOIN kyc.clientes c ON c.id = cr.cliente_id \
+         WHERE cr.cliente_id = $1 FOR UPDATE OF cr",
+    )
+    .bind(cliente_id)
+    .bind(desafio.iat)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::DesafioVencido)?;
+    if fila.revocado || fila.rol != desafio.rol || !fila.mfa_enabled {
+        return Err(AppError::DesafioVencido);
+    }
+    if fila.en_lista_bloqueadas {
+        return Err(AppError::Prohibido);
+    }
+    if fila.bloqueada {
+        return Err(cuenta_bloqueada());
+    }
+    let verificado = match asercion {
+        Ok(a) => match llaves::llave_activa(&mut tx, &a.credencial, Some(cliente_id)).await? {
+            Some(llave) => llaves::verificar_uso(&estado.config.webauthn, &reto, &a, &llave).map(|uso| (llave.id, uso)),
+            None => Err(ErrorWebauthn::Credencial),
+        },
+        Err(e) => Err(e),
+    };
+    let (llave_id, uso) = match verificado {
+        Ok(v) => v,
+        Err(e) => {
+            drop(tx);
+            llaves::registrar_rechazo(&estado.pool, cliente_id, None, origen, &e).await?;
+            return Err(AppError::PasskeyRechazada);
+        }
+    };
+    llaves::registrar_uso(&mut tx, llave_id, uso).await?;
+    sqlx::query(
+        "UPDATE kyc.credenciales SET intentos_fallidos = 0, bloqueado_hasta = NULL, ultimo_acceso = now() \
+         WHERE cliente_id = $1",
+    )
+    .bind(cliente_id)
+    .execute(&mut *tx)
+    .await?;
+    registrar_evento(&mut tx, cliente_id, "MFA_VERIFICADO", origen).await?;
+    let sesion = sesiones::abrir_en(&mut tx, estado, cliente_id, fila.rol, true, origen, None).await?;
+    tx.commit().await?;
+    tracing::info!(target: "auth", %cliente_id, passkey = %llave_id, "segundo paso con una llave de acceso");
     Ok(ResultadoLogin::Sesion(sesion))
 }
 

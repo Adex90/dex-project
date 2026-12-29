@@ -13,6 +13,7 @@
 SET client_min_messages = notice;
 
 BEGIN;
+\ir comun/fixtures_0040.sql
 
 -- Ejecuta sentencias (más SET CONSTRAINTS ALL IMMEDIATE para disparar los
 -- triggers diferidos) y exige que fallen con un mensaje que contenga `patron`.

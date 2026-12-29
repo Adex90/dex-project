@@ -29,6 +29,7 @@
 SET client_min_messages = notice;
 
 BEGIN;
+\ir comun/fixtures_0040.sql
 
 -- Una cuenta vinculada DEMO nace y recibe retiros solo con MODO_DEMO
 -- (`kyc.parametros.permite_proveedor_simulado`, 0034); esta suite las usa.

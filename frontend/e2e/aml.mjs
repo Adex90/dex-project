@@ -1834,13 +1834,58 @@ try {
     (x) => x.url().endsWith(`/api/v1/operaciones/spei/aclaraciones/${caseId}`) && x.request().method() === "POST",
     () => op.getByTestId("ops-clarification-confirm-button").click(),
   );
-  check(closedCase.status() === 200, `the clarification is resolved (${closedCase.status()})`);
-  await op
-    .getByTestId("ops-notice")
-    .waitFor({ timeout: 10_000 })
-    .catch(() => undefined);
-  const clientSide = await pageFetch(cp, "GET", "/api/v1/wealth/spei/disputes");
-  const resolved = (clientSide.body?.clarifications ?? []).find((c) => c.clarification_id === caseId);
+  // Risk 44 (migration 0040): free text waits for another operator; until then nothing changes for the client.
+  const draft = (await closedCase.json())?.nota_por_aprobar;
+  const readCase = async () => {
+    const list = await pageFetch(cp, "GET", "/api/v1/wealth/spei/disputes");
+    return (list.body?.clarifications ?? []).find((c) => c.clarification_id === caseId);
+  };
+  const waiting = await readCase();
+  const ownNote = op.locator(`[data-testid=ops-note][data-id="${draft?.id}"]`);
+  await ownNote.waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check(
+    closedCase.status() === 202 &&
+      waiting?.status === "in_review" &&
+      waiting?.resolution_note === null &&
+      (await ownNote.count()) === 1 &&
+      (await ownNote.getByTestId("ops-note-approve").count()) === 0,
+    `the note waits for another operator, whoever wrote it cannot approve it, and the client sees nothing (${closedCase.status()})`,
+    waiting,
+  );
+  await shot(op, "ops-note-waiting");
+  const selfNote = await apiCall("POST", `/api/v1/operaciones/notas/${draft?.id}/aprobar`, {
+    token: opToken,
+    body: { huella: draft?.huella },
+  });
+  check(selfNote.status === 403, `the server refuses their approval too (${selfNote.status})`);
+  const op2Ctx = await newContext("operator2");
+  const op2 = await op2Ctx.newPage();
+  await uiLogin(op2, OPERATOR2);
+  await op2.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
+  /** Clicks what needs a fresh check, answers it with the authenticator, and returns the final answer. */
+  const stepUpThen = async (page, email, path, click) => {
+    const done = page.waitForResponse((x) => x.url().endsWith(path) && x.status() !== 403, { timeout: 90_000 });
+    await click();
+    const code = page.getByTestId("step-up-code");
+    await Promise.race([code.waitFor({ timeout: 15_000 }), done]).catch(() => undefined);
+    if (await code.isVisible()) {
+      await code.fill(await nextCode(email));
+      // A complete code may submit by itself.
+      await page.getByTestId("step-up-submit").click({ timeout: 2_000 }).catch(() => undefined);
+    }
+    return done;
+  };
+  await op2.goto(`${BASE}/admin/operaciones?tab=aclaraciones`);
+  const theirNote = op2.locator(`[data-testid=ops-note][data-id="${draft?.id}"]`);
+  await theirNote.getByTestId("ops-note-approve").click();
+  await shot(op2, "ops-note-approve");
+  const noteApproved = await withResponse(
+    op2,
+    (x) => x.url().endsWith(`/api/v1/operaciones/notas/${draft?.id}/aprobar`),
+    () => op2.getByTestId("ops-note-decision-button").click(),
+  );
+  check(noteApproved.status() === 204, `a second operator approves it, word for word (${noteApproved.status()})`);
+  const resolved = await readCase();
   check(
     resolved?.status === "resolved" && resolved?.resolution_note === neutralNote,
     `the client reads the clarification resolved with the operator's note (${resolved?.status})`,
@@ -1946,23 +1991,6 @@ try {
     `the server refuses their approval too (${selfApproval.status} ${selfApproval.body?.error?.codigo})`,
   );
 
-  const op2Ctx = await newContext("operator2");
-  const op2 = await op2Ctx.newPage();
-  await uiLogin(op2, OPERATOR2);
-  await op2.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
-  /** Clicks what needs a fresh check, answers it with the authenticator, and returns the final answer. */
-  const stepUpThen = async (page, email, path, click) => {
-    const done = page.waitForResponse((x) => x.url().endsWith(path) && x.status() !== 403, { timeout: 90_000 });
-    await click();
-    const code = page.getByTestId("step-up-code");
-    await Promise.race([code.waitFor({ timeout: 15_000 }), done]).catch(() => undefined);
-    if (await code.isVisible()) {
-      await code.fill(await nextCode(email));
-      // A complete code may submit by itself.
-      await page.getByTestId("step-up-submit").click({ timeout: 2_000 }).catch(() => undefined);
-    }
-    return done;
-  };
   await op2.goto(`${BASE}/admin/operaciones?tab=oro`);
   const theirs = op2.locator(`[data-testid=ops-gold-request][data-id="${requested.id}"]`);
   await theirs.waitFor({ timeout: 15_000 });
@@ -2040,6 +2068,84 @@ try {
     history,
   );
   await shot(op, "ops-company-changes");
+
+  // Risk 48 (migration 0040): a client who lost every factor. One operator asks, the other approves, it waits
+  // 24 hours, and the client (who had not lost anything) sees it and stops it.
+  const lost = { email: successor.email, password: client.password };
+  await apiCall("POST", "/api/v1/auth/step-up", { token: successor.token, body: { password: lost.password } });
+  const codeSent = await apiCall("POST", "/api/v1/auth/mfa/email-code", { token: successor.token });
+  const authenticator = await apiCall("POST", "/api/v1/auth/mfa/setup", {
+    token: successor.token,
+    body: { email_token: codeSent.body?.email_token, email_code: codeSent.body?.demo_code },
+  });
+  enrollAuthenticator(lost.email, authenticator.body?.secreto ?? "");
+  const enabled = await apiCall("POST", "/api/v1/auth/mfa/enable", {
+    token: successor.token,
+    body: { codigo: await nextCode(lost.email) },
+  });
+  check(enabled.status === 200, `a client turns on their authenticator app (${enabled.status})`, enabled.body);
+  await apiQuiet(op, "operator");
+  await op.goto(`${BASE}/admin/operaciones?tab=factores`);
+  await op.getByLabel("Client's email").fill(lost.email);
+  await op.getByLabel(/How you checked who they are/).fill("Video call with their INE, compared with the photo on file.");
+  const removalAsked = await stepUpThen(op, OPERATOR.email, "/api/v1/operaciones/factores", () =>
+    op.getByTestId("ops-factors-request").click(),
+  );
+  const removal = (page) => page.getByTestId("ops-factor-removal").filter({ hasText: lost.email });
+  await removal(op).waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check(
+    removalAsked.status() === 201 && (await removal(op).getByTestId("ops-factor-approve").count()) === 0,
+    `one operator asks to remove a client's lost factors and cannot approve it (${removalAsked.status()})`,
+    await removalAsked.json().catch(() => null),
+  );
+  await op2.goto(`${BASE}/admin/operaciones?tab=factores`);
+  await removal(op2).getByTestId("ops-factor-approve").click();
+  const removalId = (await removalAsked.json().catch(() => null))?.id;
+  const removalApproved = await stepUpThen(op2, OPERATOR2.email, `/api/v1/operaciones/factores/${removalId}/decidir`, () =>
+    op2.getByTestId("ops-factor-decision-button").click(),
+  );
+  await op2.locator("[data-testid=ops-factor-removal][data-estado=EN_ESPERA]").waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check(removalApproved.status() === 200, `the other operator approves it: the 24-hour wait starts (${removalApproved.status()})`);
+  await shot(op2, "ops-factor-waiting");
+  const lostCtx = await newContext("lost-client");
+  const lostPage = await lostCtx.newPage();
+  await uiLogin(lostPage, lost);
+  await lostPage.goto(`${BASE}/dashboard/security`);
+  const recovery = lostPage.getByTestId("factor-recovery-notice");
+  await recovery.waitFor({ timeout: 15_000 }).catch(() => undefined);
+  await shot(lostPage, "client-factor-recovery");
+  const stopped = await withResponse(
+    lostPage,
+    (x) => x.url().endsWith(`/api/v1/auth/factor-recovery/${removalId}/cancel`) && x.request().method() === "POST",
+    () => lostPage.getByTestId("factor-recovery-cancel").click(),
+  );
+  await recovery.waitFor({ state: "detached", timeout: 10_000 }).catch(() => undefined);
+  const untouched = await apiCall("POST", "/api/v1/auth/login", { body: lost });
+  check(
+    stopped.status() === 204 && untouched.body?.estado === "2FA_REQUIRED",
+    `the client still signs in with their factor, sees the removal and stops it: nothing was removed (${stopped.status()} ${untouched.body?.estado})`,
+  );
+  await lostCtx.close();
+
+  // Risk 46: a deposit the client says never arrived. The operator answers it in phase 8 with an approved text.
+  const claimed = await pageFetch(cp, "POST", "/api/v1/wealth/spei/deposit-claims", {
+    idempotency_key: crypto.randomUUID(),
+    tracking_key: `PERDIDO${runId}`,
+    sent_on: new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10),
+    amount: "900.50",
+    sender_bank: "012",
+  });
+  check(claimed.status === 201 && claimed.body?.claim?.status === "open", `a client claims a deposit that is not in their account (${claimed.status})`, claimed.body);
+
+  // Risks 2 and 47: staff add only the security keys the bank approved, and it starts with none.
+  await apiQuiet(op2, "operator2");
+  await op2.getByTestId("staff-security-link").click();
+  await op2.getByTestId("passkeys-no-models").waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check(
+    (await op2.getByTestId("passkeys-no-models").count()) === 1 && (await op2.getByTestId("passkey-add").count()) === 0,
+    "with no approved model, staff cannot add a passkey: they keep their authenticator app",
+  );
+  await shot(op2, "staff-security");
   await op2Ctx.close();
 
   // =========================================================================
@@ -2074,6 +2180,47 @@ try {
   check((await o2.getByTestId("aml-freeze-row").filter({ hasText: clientName }).count()) === 0, `Frozen clients tab (ACTIVO) no longer lists ${clientName}`);
   const after = (await apiCall("GET", `/api/v1/aml/alertas?cliente_id=${clientId}&estado=TODOS`, { token: officer1Token })).body?.alertas ?? [];
   check(after.every((a) => a.estado === "FALSO_POSITIVO"), `client alerts after approval: ${after.map((a) => `#${a.folio} ${a.estado}`).join(", ")}`);
+
+  // Risk 44: the officer approves a text; with it, one operator answers the deposit claim at once.
+  const TEMPLATE = "We could not find that deposit. Ask the sending bank for its CEP receipt and write to us with it.";
+  await o2.getByRole("tab", { name: "Texts for clients" }).click();
+  await o2.getByLabel("Code").fill("DEPOSIT_NOT_FOUND");
+  await o2.getByTestId("aml-template-text").fill(TEMPLATE);
+  const templateApproved = await stepUpThen(o2, OFFICER2.email, "/api/v1/aml/notas/plantillas", () =>
+    o2.getByTestId("aml-template-approve").click(),
+  );
+  await o2.getByTestId("aml-note-template").waitFor({ timeout: 10_000 }).catch(() => undefined);
+  check(
+    [200, 201].includes(templateApproved.status()) && (await o2.getByTestId("aml-note-template").count()) === 1,
+    `an officer approves a text for clients (${templateApproved.status()})`,
+    await templateApproved.json().catch(() => null),
+  );
+  await shot(o2, "officer2-note-template");
+  const claimId = claimed.body?.claim?.claim_id;
+  await op.goto(`${BASE}/admin/operaciones?tab=aclaraciones&reclamo=${claimId}`);
+  const claimCase = op.getByTestId("ops-claim-case");
+  await claimCase.getByRole("radio", { name: /^Not found/ }).check();
+  await claimCase.getByTestId("ops-claim-note-template").click();
+  await shot(op, "ops-claim-case");
+  const claimClosed = await withResponse(
+    op,
+    (x) => x.url().endsWith(`/api/v1/operaciones/spei/reclamos-deposito/${claimId}`) && x.request().method() === "POST",
+    () => claimCase.getByTestId("ops-claim-close").click(),
+  );
+  const clientPage = cp.url();
+  await apiQuiet(cp, "client");
+  await cp.goto(`${BASE}/dashboard/transfers/deposit-claims`);
+  const answered = cp.locator("[data-testid=deposit-claim][data-status=not_found]");
+  await answered.waitFor({ timeout: 15_000 }).catch(() => undefined);
+  check(
+    claimClosed.status() === 200 && ((await answered.textContent().catch(() => "")) ?? "").includes(TEMPLATE),
+    `with the approved text the claim closes at once, and the client reads it (${claimClosed.status()})`,
+  );
+  const claimWords = await tipOffWords(cp);
+  check(claimWords.length === 0, `the claims page has no tipping-off words (${claimWords.join(", ") || "none"})`);
+  await shot(cp, "client-deposit-claims");
+  await apiQuiet(cp, "client");
+  await cp.goto(clientPage);
 
   // =========================================================================
   phase("9-client-operates-again");

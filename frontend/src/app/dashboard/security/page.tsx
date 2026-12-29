@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
+import { FactorRecoveryNotice } from "@/components/security/factor-recovery-notice";
 import { PasskeysCard } from "@/components/security/passkeys-card";
 import { PasswordCard } from "@/components/security/password-card";
 import { PreferencesCard } from "@/components/security/preferences-card";
@@ -12,10 +13,9 @@ import { SecurityLog } from "@/components/security/security-log";
 import { SessionsPanel } from "@/components/security/sessions-panel";
 import { useStepUp } from "@/components/security/step-up-provider";
 import { Alert, Button } from "@/components/ui/primitives";
+import { usePasskeys } from "@/hooks/use-passkeys";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
-import { emailProof, parseEmailCodeSent, type EmailCodeSent, type EmailProof } from "@/lib/first-factor";
-import { CeremonyStore, PasskeyTapNeeded, closePasskeyPrompt, promptPasskey } from "@/lib/passkey-prompt";
 import { parseRecoveryCodes, parseRecoveryStatus } from "@/lib/recovery-codes";
 import {
   DEFAULT_INACTIVITY_MINUTES,
@@ -27,18 +27,11 @@ import {
 } from "@/lib/security";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { StepUpCancelled } from "@/lib/step-up";
-import {
-  parseCeremony,
-  parseCreationOptions,
-  parseNewPasskey,
-  parsePasskeyList,
-  passkeyErrorMessage,
-  registrationToJSON,
-  type CredentialLike,
-} from "@/lib/webauthn";
+import { parsePasskeyList } from "@/lib/webauthn";
 import { useAuthStore } from "@/store/auth";
 import { useSecurityStore } from "@/store/security";
-import type { Passkey, PasskeyList, RecoveryCodes, RecoveryStatus } from "@/types/passkeys";
+import type { PasskeyList, RecoveryCodes, RecoveryStatus } from "@/types/passkeys";
+import type { StepUpRequest } from "@/types/step-up";
 import type {
   DeviceSession,
   DeviceSessions,
@@ -207,7 +200,7 @@ export default function SecurityPage() {
    * says nothing was done, and any other refusal comes back in English.
    */
   const guarded = useCallback(
-    async <T,>(run: () => Promise<T>, check: { action: string; detail?: string; cancelled: string }): Promise<T> => {
+    async <T,>(run: () => Promise<T>, check: StepUpRequest): Promise<T> => {
       try {
         return await guard(run, check);
       } catch (error) {
@@ -235,93 +228,8 @@ export default function SecurityPage() {
     [token, afterChange, guarded],
   );
 
-  // Adding a passkey: with neither a passkey nor two-step verification yet, a
-  // code sent to the account's email first; then the device creates it.
-  const adding = useRef<{ name: string; proof?: EmailProof }>({ name: "" });
-  const addCheck = useCallback(
-    () => ({
-      action: "Add a passkey",
-      detail: `“${adding.current.name}”, for signing in and approving withdrawals`,
-      cancelled: "Not confirmed: no passkey was added.",
-    }),
-    [],
-  );
-  const registrations = useMemo(
-    () =>
-      new CeremonyStore(async () => {
-        const body = await guarded(() => api.passkeyRegisterStart(token, adding.current.proof), addCheck());
-        const ceremony = parseCeremony(body, parseCreationOptions);
-        if (!ceremony) throw new Error("Adding a passkey could not start. Please try again.");
-        return ceremony;
-      }),
-    [token, guarded, addCheck],
-  );
-  useEffect(() => closePasskeyPrompt, []);
-
   const strongFactor = (passkeys?.passkeys.length ?? 0) > 0 || (preferences?.twoStepEnabled ?? false);
-
-  const sendPasskeyCode = useCallback(
-    async (name: string): Promise<EmailCodeSent | null> => {
-      adding.current = { name };
-      if (strongFactor) return null;
-      const sent = parseEmailCodeSent(await guarded(() => api.sendEmailCode({ token }), addCheck()));
-      if (!sent) throw new Error("Adding a passkey could not start. Please try again.");
-      return sent === "not-needed" ? null : sent;
-    },
-    [token, guarded, addCheck, strongFactor],
-  );
-
-  const createPasskey = useCallback(
-    async (name: string, code?: { sent: EmailCodeSent; typed: string }): Promise<Passkey> => {
-      if (code) adding.current = { name, proof: emailProof(code.sent, code.typed) };
-      let created;
-      try {
-        created = await promptPasskey(registrations, (publicKey, signal) =>
-          navigator.credentials.create({ publicKey, signal }),
-        );
-      } catch (error) {
-        if (error instanceof PasskeyTapNeeded || error instanceof StepUpCancelled) throw error;
-        throw new Error(passkeyErrorMessage(error) ?? describeError(error));
-      }
-      const body = await guarded(
-        () =>
-          api.passkeyRegisterFinish(
-            token,
-            created.ceremonyId,
-            name,
-            registrationToJSON(created.answer as unknown as CredentialLike),
-          ),
-        addCheck(),
-      );
-      await afterChange();
-      const passkey = parseNewPasskey(body);
-      if (!passkey) throw new Error("The passkey was added, but its details could not be read. Reload the page.");
-      return passkey;
-    },
-    [token, guarded, addCheck, registrations, afterChange],
-  );
-
-  const removePasskey = useCallback(
-    async (passkey: Passkey) => {
-      try {
-        await guard(() => api.revokePasskey(token, passkey.id), {
-          action: `Remove the passkey “${passkey.name}”`,
-          detail: "It stops signing in and approving withdrawals at once",
-          cancelled: "Not confirmed: the passkey was kept.",
-        });
-      } catch (error) {
-        if (error instanceof StepUpCancelled) throw error;
-        // Already removed elsewhere (404): the list is out of date, not wrong.
-        if (error instanceof ApiError && error.status === 404) {
-          await afterChange();
-          throw new Error(`“${passkey.name}” had already been removed.`);
-        }
-        fail(error);
-      }
-      await afterChange();
-    },
-    [token, guard, afterChange, fail],
-  );
+  const keys = usePasskeys({ token, guarded, strongFactor, afterChange, use: "signing in and approving withdrawals" });
 
   const generateCodes = useCallback(async (): Promise<RecoveryCodes> => {
     const replacing = recovery !== null && recovery.generatedAt !== null;
@@ -364,6 +272,7 @@ export default function SecurityPage() {
         </p>
       </div>
 
+      <FactorRecoveryNotice token={token} onChanged={() => void afterChange()} />
       {twoStepOn ? (
         <Alert tone="success" title="Two-step verification is on">
           Every sign-in now asks for a code from your authenticator app. Your other devices were signed out.
@@ -396,9 +305,9 @@ export default function SecurityPage() {
           <PasskeysCard
             list={passkeys}
             hasRecoveryCodes={recovery !== null && recovery.remaining > 0}
-            onSendCode={sendPasskeyCode}
-            onCreate={createPasskey}
-            onRemove={removePasskey}
+            onSendCode={keys.sendCode}
+            onCreate={keys.create}
+            onRemove={keys.remove}
           />
         </div>
         <div className="min-w-0 space-y-6 xl:col-start-3 xl:row-span-3 xl:row-start-1">

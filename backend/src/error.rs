@@ -310,6 +310,14 @@ fn es_invariante(codigo: &str) -> bool {
             | "PAGO_EMPRESA_SESION"
             // 0039: el cambio aprobado se hace en la misma transacción.
             | "CAMBIO_REPRESENTANTE_INCOHERENTE"
+            // 0040: el backend pone la sesión de cada orden, arma el estado de cuenta de los
+            // mismos ledgers y nunca escribe una nota sin su plantilla o su aprobación.
+            | "SALIDA_SIN_SESION"
+            | "ESTADO_CUENTA_ABIERTO"
+            | "ESTADO_CUENTA_DISTINTO"
+            | "NOTA_SIN_APROBAR"
+            | "RECLAMO_INCOHERENTE"
+            | "DECLARACION_INCOHERENTE"
     ) || codigo.ends_with("_INMUTABLE")
 }
 
@@ -341,6 +349,19 @@ fn es_conflicto_aml(codigo: &str) -> bool {
             | "CAMBIO_REPRESENTANTE_CERRADO"
             | "CAMBIO_REPRESENTANTE_DISTINTO"
             | "CAMBIO_REPRESENTANTE_SIN_REVISAR"
+            // Y con los factores de un cliente, las notas y los reclamos (0040).
+            | "RETIRO_FACTOR_ABIERTO"
+            | "RETIRO_FACTOR_NO_PENDIENTE"
+            | "RETIRO_FACTOR_DISTINTO"
+            | "NOTA_PENDIENTE"
+            | "NOTA_NO_PENDIENTE"
+            | "NOTA_DISTINTA"
+            | "NOTA_CASO_CERRADO"
+            | "PLANTILLA_DUPLICADA"
+            | "RECLAMO_ACTIVO"
+            | "RECLAMO_CERRADO"
+            | "RECLAMO_TRANSICION"
+            | "DECLARACION_NO_APLICA"
     )
 }
 
@@ -366,9 +387,11 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
         }
         match codigo {
             "AML_NO_AUTORIZADO" | "OPERADOR_NO_AUTORIZADO" => return Some(AppError::Prohibido),
-            "CUSTODIA_ORO_NO_ENCONTRADA" | "CAMBIO_REPRESENTANTE_NO_ENCONTRADO" => {
-                return Some(AppError::no_encontrado(detalle))
-            }
+            "CUSTODIA_ORO_NO_ENCONTRADA"
+            | "CAMBIO_REPRESENTANTE_NO_ENCONTRADO"
+            | "RETIRO_FACTOR_NO_ENCONTRADO"
+            | "NOTA_NO_ENCONTRADA"
+            | "PLANTILLA_NO_ENCONTRADA" => return Some(AppError::no_encontrado(detalle)),
             // La designación de beneficiarios exige la ventana de su sesión (0022).
             "STEP_UP_REQUERIDO" => return Some(AppError::StepUpRequerido),
             // El papel de quien actúa por la empresa no alcanza (0037).

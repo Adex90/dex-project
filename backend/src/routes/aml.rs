@@ -20,6 +20,9 @@
 //! | POST | `/aml/propuestas/{id}/decision` | cumplimiento, distinto del proponente: aprueba o rechaza |
 //! | GET  | `/aml/relevantes` | cumplimiento / auditor: registro trimestral de operaciones relevantes |
 //! | GET  | `/aml/bitacora/verificacion` | cumplimiento / auditor: recalcula hashes y sellos de la bitácora |
+//! | GET  | `/aml/notas/plantillas` | cumplimiento / auditor: los textos aprobados para los clientes (0040) |
+//! | POST | `/aml/notas/plantillas` | cumplimiento: aprueba un texto (verificación reforzada) |
+//! | POST | `/aml/notas/plantillas/{codigo}/retirar` | cumplimiento: lo retira (verificación reforzada) |
 //!
 //! Toda ruta exige una sesión con segundo factor (TOTP) verificado.
 //!
@@ -29,8 +32,8 @@
 //! petición esté mal formada, así que no puede explorar el esquema de las
 //! peticiones ni las validaciones de la consola. Cada handler lo repite y la
 //! base de datos también (`aml.exigir_lector`, `aml.exigir_oficial`,
-//! `SC_AML_NO_AUTORIZADO`). Todo POST lleva
-//! `clave_idempotencia`: 201 si la acción la realizó esta petición, 200 si es
+//! `SC_AML_NO_AUTORIZADO`). Todo POST, salvo
+//! los de plantillas (su código es único), lleva `clave_idempotencia`: 201 si la acción la realizó esta petición, 200 si es
 //! una repetición idempotente (el cuerpo siempre trae `idempotente`).
 
 use axum::{
@@ -55,6 +58,7 @@ use crate::{
     },
     auth::Usuario,
     error::{AppError, AppResult},
+    patrimonio::notas::{self, Plantilla, PlantillaNueva},
     routes::extraccion::{Json, Path, Query},
     state::AppState,
 };
@@ -78,6 +82,8 @@ pub fn rutas(estado: AppState) -> Router<AppState> {
         .route("/aml/propuestas/{id}/decision", post(decidir_propuesta))
         .route("/aml/relevantes", get(relevantes))
         .route("/aml/bitacora/verificacion", get(verificar_bitacora))
+        .route("/aml/notas/plantillas", get(plantillas).post(aprobar_plantilla))
+        .route("/aml/notas/plantillas/{codigo}/retirar", post(retirar_plantilla))
         .route_layer(middleware::from_fn_with_state(estado, exigir_rol))
 }
 
@@ -98,6 +104,31 @@ async fn exigir_rol(u: Usuario, mut req: Request, next: Next) -> Result<Response
     u.exigir_mfa()?;
     req.extensions_mut().insert(u);
     Ok(next.run(req).await)
+}
+
+/// Los textos aprobados para los clientes (0040).
+async fn plantillas(State(e): State<AppState>) -> AppResult<Json<Vec<Plantilla>>> {
+    Ok(Json(notas::plantillas(&e.pool).await?))
+}
+
+/// Aprueba un texto para los clientes. Pide verificación reforzada.
+async fn aprobar_plantilla(
+    State(e): State<AppState>,
+    u: Usuario,
+    Json(p): Json<PlantillaNueva>,
+) -> AppResult<(StatusCode, Json<Vec<Plantilla>>)> {
+    u.exigir_step_up()?;
+    Ok((StatusCode::CREATED, Json(notas::aprobar_plantilla(&e.pool, &u, &p).await?)))
+}
+
+/// Lo retira: ya no se puede usar en una nota nueva.
+async fn retirar_plantilla(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(codigo): Path<String>,
+) -> AppResult<Json<Vec<Plantilla>>> {
+    u.exigir_step_up()?;
+    Ok(Json(notas::retirar_plantilla(&e.pool, &u, &codigo).await?))
 }
 
 /// Respuesta de una acción de oficial: 201 si la realizó esta petición, 200

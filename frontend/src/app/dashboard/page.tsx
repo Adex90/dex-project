@@ -6,6 +6,7 @@ import { ArrowRight, History, Lock } from "lucide-react";
 
 import { ActivityLink } from "@/components/activity/activity-link";
 import { useDashboard } from "@/components/layout/dashboard-shell";
+import { LateDeclarationsNotice } from "@/components/onboarding/late-declarations-notice";
 import { OpenOrdersList } from "@/components/markets/open-orders-list";
 import { SavingsPlansList } from "@/components/markets/savings-plans-list";
 import { WatchlistSection } from "@/components/markets/watchlist-section";
@@ -96,6 +97,9 @@ export default function VaultPage() {
       ) : null}
       {error && loaded ? (
         <Alert tone="warning">Showing the last vault data received. {describeError(error)}</Alert>
+      ) : null}
+      {client?.tipo_persona === "FISICA" && client.estatus_kyc === "VERIFICADO" && !acting ? (
+        <LateDeclarationsNotice token={token} />
       ) : null}
 
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-3">

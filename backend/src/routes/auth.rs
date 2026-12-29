@@ -18,6 +18,7 @@ use crate::{
         primer_factor::{self, CodigoEnviado, PruebaCorreo},
         recuperacion::{self, CodigosNuevos, EstadoCodigos},
         restablecimiento,
+        retiros::{self, MiRetiro},
         seguridad::{self, EventoVista, Preferencias},
         sesiones::{self, ListaSesiones, Origen},
         step_up::{self, Credencial, EstadoStepUp, VentanaStepUp},
@@ -47,6 +48,7 @@ pub fn rutas(limites: &Limitadores) -> Router<AppState> {
         .route("/auth/registro", post(registro))
         .route("/auth/login", post(login))
         .route("/auth/verify-mfa", post(verificar_mfa))
+        .route("/auth/mfa/passkey", post(opciones_llave_mfa))
         .route("/auth/mfa/email-code", post(enviar_codigo_correo))
         .route("/auth/mfa/setup", post(configurar_mfa))
         .route("/auth/mfa/enable", post(activar_mfa))
@@ -77,6 +79,8 @@ pub fn rutas(limites: &Limitadores) -> Router<AppState> {
         .route("/auth/passkeys/register/start", post(iniciar_registro_llave))
         .route("/auth/passkeys/register/finish", post(completar_registro_llave))
         .route("/auth/passkeys/{id}/revoke", post(revocar_llave))
+        .route("/auth/factor-recovery", get(mi_retiro))
+        .route("/auth/factor-recovery/{id}/cancel", post(cancelar_mi_retiro))
         .route("/auth/recovery-codes", get(estado_codigos))
         .route("/auth/recovery-codes/generate", post(generar_codigos))
 }
@@ -138,8 +142,24 @@ struct VerificacionMfa {
     token_mfa: String,
     /// El código de la app autenticadora...
     codigo: Option<String>,
-    /// ...o un código de recuperación (0027), no los dos.
+    /// ...o un código de recuperación (0027)...
     codigo_recuperacion: Option<String>,
+    /// ...o una llave de acceso (0040), uno solo: la respuesta a `POST /auth/mfa/passkey`.
+    passkey: Option<PresentacionLlave>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesafioMfa {
+    token_mfa: String,
+}
+
+/// Opciones para completar el inicio de sesión con una llave de acceso (0040).
+async fn opciones_llave_mfa(
+    State(e): State<AppState>,
+    Json(d): Json<DesafioMfa>,
+) -> AppResult<Json<Ceremonia<OpcionesUso>>> {
+    Ok(Json(mfa::opciones_llave(&e, &d.token_mfa).await?))
 }
 
 /// Segundo paso del inicio de sesión: el desafío de `/auth/login` y el código
@@ -150,15 +170,15 @@ async fn verificar_mfa(
     origen: Origen,
     Json(v): Json<VerificacionMfa>,
 ) -> AppResult<(HeaderMap, Json<ResultadoLogin>)> {
-    let paso = match (v.codigo.as_deref(), v.codigo_recuperacion.as_deref()) {
-        (Some(codigo), None) => SegundoPaso::Codigo(codigo),
-        (None, Some(codigo)) => SegundoPaso::CodigoRecuperacion(codigo),
-        _ => {
-            return Err(AppError::validacion(
-                "envía el código de tu app autenticadora o un código de recuperación (uno de los dos)",
-            ))
-        }
-    };
+    let paso =
+        match (v.codigo.as_deref(), v.codigo_recuperacion.as_deref(), &v.passkey) {
+            (Some(codigo), None, None) => SegundoPaso::Codigo(codigo),
+            (None, Some(codigo), None) => SegundoPaso::CodigoRecuperacion(codigo),
+            (None, None, Some(p)) => SegundoPaso::Passkey { ceremonia: p.ceremony_id, respuesta: &p.credential },
+            _ => return Err(AppError::validacion(
+                "envía el código de tu app autenticadora, un código de recuperación o una llave de acceso (uno solo)",
+            )),
+        };
     con_cookie(&e, navegador, mfa::verificar_inicio(&e, &v.token_mfa, paso, &origen).await?)
 }
 
@@ -322,6 +342,17 @@ async fn verificar_step_up(
     Ok(Json(step_up::verificar(&e, &u, credencial, &origen).await?))
 }
 
+/// El retiro abierto de los factores del cliente, si soporte tramita uno (0040).
+async fn mi_retiro(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Option<MiRetiro>>> {
+    Ok(Json(retiros::mio(&e.pool, &u).await?))
+}
+
+/// Lo cancela el dueño de la cuenta: sus factores siguen como estaban.
+async fn cancelar_mi_retiro(State(e): State<AppState>, u: Usuario, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
+    retiros::cancelar_el_mio(&e, &u, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Opciones para verificar con una llave de acceso en esta sesión (0027).
 async fn opciones_step_up_llave(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Ceremonia<OpcionesUso>>> {
     Ok(Json(llaves::opciones_step_up(&e, &u).await?))
@@ -348,7 +379,7 @@ async fn completar_inicio_llave(
 
 /// Las llaves activas de quien pregunta.
 async fn listar_llaves(State(e): State<AppState>, u: Usuario) -> AppResult<Json<ListaLlaves>> {
-    Ok(Json(llaves::listar(&e.pool, &u).await?))
+    Ok(Json(llaves::listar(&e, &u).await?))
 }
 
 /// Opciones para registrar una llave (pide la verificación reforzada y, si es
