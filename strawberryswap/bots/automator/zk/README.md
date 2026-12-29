@@ -20,3 +20,7 @@ The setup is not reproducible (it draws fresh randomness), so these files are co
 key would not match the committed verifier, and the testnet pool could no longer settle a batch. The join-split key
 the browser proves with is committed the same way (`frontend/public/zk/`), and the oracle's in `oracle/zk/`. To
 replace them, run the setup, then regenerate the verifiers, the fixtures and these files together.
+
+**The site ships these files too.** With them a browser refunds an expired order without any relay
+(`docs/CLIENT_SIDE_PROVING.md` §5). Its build copies them from here (`frontend/scripts/prepare-zk.mjs`) and pins their
+hashes, so after replacing them run `npm run prepare:zk` in `frontend/` and commit the manifest.

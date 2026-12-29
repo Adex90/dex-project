@@ -152,8 +152,8 @@ pub(crate) enum EngineError {
     NonFinite,
     /// A chain read or a broadcast failed.
     Feed(String),
-    /// The reads missed their budget.
-    Timeout,
+    /// The reads missed this budget.
+    Timeout(std::time::Duration),
     /// The oracle reading is older than MAX_ORACLE_AGE_SEC, or stamped too far in the future.
     StaleOracle { updated_at: u64, now: u64 },
     /// The rebalance would revert now (its eth_call fails): someone moved the pool first, or the plan is stale.
@@ -169,11 +169,9 @@ impl fmt::Display for EngineError {
             Self::Conversion(m) => write!(f, "conversion: {m}"),
             Self::NonFinite => f.write_str("the model produced a non-finite price"),
             Self::Feed(m) => write!(f, "chain: {m}"),
-            Self::Timeout => write!(
-                f,
-                "reads missed the {} ms budget",
-                crate::FETCH_BUDGET.as_millis()
-            ),
+            Self::Timeout(budget) => {
+                write!(f, "reads missed the {} ms budget", budget.as_millis())
+            }
             Self::StaleOracle { updated_at, now } => write!(
                 f,
                 "oracle reading stamped {updated_at}, now {now}: outside [now − {MAX_ORACLE_AGE_SEC} s, now + \

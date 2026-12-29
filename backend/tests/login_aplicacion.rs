@@ -161,3 +161,38 @@ async fn no_aprovisiona_al_dueno_del_esquema(pool: PgPool) {
     assert!(e.contains("usuario con que corre migrar"), "{e}");
     assert_eq!(atributos(&pool, &dueno).await, antes, "el dueño queda intacto");
 }
+
+/// Riesgo 15: la contraseña de arranque crea al operador una sola vez, y sin
+/// ella no se omite en silencio.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_operador_inicial_exige_contrasena_solo_para_crearlo(pool: PgPool) {
+    const EMAIL: &str = "operador@synthetic.mx";
+    let cuentas = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM kyc.clientes WHERE email = $1")
+            .bind(EMAIL)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let hash = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT cr.password_hash FROM kyc.credenciales cr JOIN kyc.clientes c ON c.id = cr.cliente_id \
+              WHERE c.email = $1",
+        )
+        .bind(EMAIL)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    assert!(bootstrap::operador_inicial(&pool, EMAIL, None).await.is_err());
+    assert_eq!(cuentas().await, 0);
+    bootstrap::operador_inicial(&pool, EMAIL, Some("operador-de-pruebas-123")).await.unwrap();
+    assert_eq!(cuentas().await, 1);
+    let original = hash().await;
+    // Con la cuenta creada, sin secreto no falla; y otro valor no la cambia.
+    bootstrap::operador_inicial(&pool, EMAIL, None).await.unwrap();
+    bootstrap::operador_inicial(&pool, EMAIL, Some("otra-contrasena-de-arranque-9")).await.unwrap();
+    bootstrap::operador_inicial(&pool, &EMAIL.to_uppercase(), Some("operador-de-pruebas-123")).await.unwrap();
+    assert_eq!((cuentas().await, hash().await), (1, original));
+}

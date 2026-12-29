@@ -22,7 +22,6 @@ use rust_decimal::Decimal;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use synthetic_capital::{
-    bootstrap,
     config::Config,
     db::{self, Rol},
     kyc::Registro,
@@ -84,7 +83,7 @@ async fn banco_con(pool: &PgPool, ajustar: impl FnOnce(&mut Config)) -> Banco {
 
 /// Operador con credenciales reales (el JWT se valida contra la base de datos).
 async fn operador(pool: &PgPool) -> Uuid {
-    bootstrap::asegurar_operador(pool, "cumplimiento@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(pool, "cumplimiento@synthetic.mx", "operador-de-pruebas-123").await;
     sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'cumplimiento@synthetic.mx'")
         .fetch_one(pool)
         .await

@@ -76,6 +76,13 @@ ENV
       "UPDATE kyc.credenciales SET rol = '$rol' WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = '$email')"
   done
 
+  # An operator the way DEPLOYMENT.md §10.3 makes one: they register with their own
+  # password and are promoted, so nothing asks them to change it (risk 15).
+  curl -sf -X POST http://127.0.0.1:8080/api/v1/auth/registro -H 'content-type: application/json' \
+    -d '{"tipo_persona":"FISICA","nombre":"Operacion","apellido_paterno":"Interna","email":"operador-alta@synthetic.mx","password":"operador-alta-e2e-2026"}' >/dev/null
+  psql -d "$DB" -v ON_ERROR_STOP=1 -q -c \
+    "UPDATE kyc.credenciales SET rol = 'OPERADOR' WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'operador-alta@synthetic.mx')"
+
   if [ "${SKIP_FRONTEND_BUILD:-0}" != 1 ]; then
     ( cd "$REPO/frontend" && NEXT_PUBLIC_API_URL=http://localhost:8080 NEXT_PUBLIC_MODULOS_PROTOTIPO="$PROTOTIPO" \
         npm run build > "$DIR/frontend-build.log" 2>&1 )

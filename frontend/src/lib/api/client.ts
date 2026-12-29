@@ -255,6 +255,7 @@ const MESSAGES: Record<string, string> = {
   CONTRASENA_CAMBIADA_EN_PARALELO: "Your password or code was used somewhere else at the same time. Please try again.",
   // Step-up (migration 0022): withdrawals, transfers and beneficiaries ask to confirm it's you.
   STEP_UP_REQUERIDO: "For your security, confirm it's you before this action. Nothing was done.",
+  CAMBIO_CONTRASENA_REQUERIDO: "Change your initial password before making changes. Nothing was done.",
   CONTRASENA_REQUERIDA: "Enter your account password.",
   CODIGO_MFA_USADO: "That code was already used. Wait for the next one in your authenticator app.",
   SESION_BLOQUEADA:

@@ -6,8 +6,9 @@ Requires=tor.service
 [Service]
 User=automator
 Group=automator
-# /run/automator holds the intent socket AND the prover scratch space (tmpfs, never written to disk)
-RuntimeDirectory=automator
+# /run/automator holds the intent socket AND the prover scratch space (tmpfs, never written to disk). The second has to exist
+# before the first proof: it is proverTmpDir in the config.
+RuntimeDirectory=automator automator/prove
 RuntimeDirectoryMode=0750
 ExecStart=/usr/local/bin/automator serve --config /etc/automator/config.json
 EnvironmentFile=-/etc/automator/secrets.env

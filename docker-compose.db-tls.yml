@@ -1,0 +1,35 @@
+# Opt-in: TLS between the backend and PostgreSQL on a single host (DEPLOYMENT.md §5.12).
+# Set DB_TLS=true in deploy/compose.env, run scripts/generate-secrets.sh (it creates the
+# certificates and switches the connection URLs to sslmode=verify-full), and add this file:
+#   docker compose --env-file deploy/compose.env \
+#     -f docker-compose.yml -f docker-compose.db-tls.yml up -d --wait
+name: synthetic-capital
+
+services:
+  db:
+    entrypoint: ["/usr/local/bin/sc-pg-entry.sh"]
+    environment:
+      SC_PG_TLS_ARGS: >-
+        -c ssl=on
+        -c ssl_cert_file=/run/secrets/db_tls_cert
+        -c ssl_key_file=/run/secrets/db_tls_key
+        -c ssl_min_protocol_version=TLSv1.3
+        -c hba_file=/etc/sc/pg_hba.conf
+    volumes:
+      - ./deploy/postgres/pg-entry.sh:/usr/local/bin/sc-pg-entry.sh:ro
+      - ./deploy/postgres/pg_hba.tls.conf:/etc/sc/pg_hba.conf:ro
+    secrets: [db_tls_cert, db_tls_key]
+
+  # Both verify the server's certificate and name against this CA.
+  migrate:
+    secrets: [db_ca]
+  backend:
+    secrets: [db_ca]
+
+secrets:
+  db_tls_cert:
+    file: ${SECRETS_DIR:-./secrets}/db_tls_cert
+  db_tls_key:
+    file: ${SECRETS_DIR:-./secrets}/db_tls_key
+  db_ca:
+    file: ${SECRETS_DIR:-./secrets}/db_ca

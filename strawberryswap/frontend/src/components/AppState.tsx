@@ -38,6 +38,12 @@ export function useApp(): AppState {
   return s;
 }
 
+/** Whether the wallet can start something: it is unlocked, it matches the chain, and nothing else is running. */
+export function useCanAct(): boolean {
+  const { ready, shielded, swapper } = useApp();
+  return ready && shielded.phase === "ready" && shielded.inSync !== false && !swapper.busy;
+}
+
 const PAIR: readonly AssetId[] = [0, 1];
 const PAIR_AND_BERRY: readonly AssetId[] = [0, 1, 2];
 

@@ -1,5 +1,5 @@
 import { encodeAbiParameters, keccak256, parseAbiParameters, type Address, type Hex } from "viem";
-import { BATCH_PUBKEY, FIELD, bytesToBigInt, bytesToHex, hexToBytes, inField, randomBytes, toBytes32 } from "./field";
+import { BATCH_PUBKEY, FIELD, bytesToBigInt, bytesToHex, hexToBytes, inField, labelToField, randomBytes, toBytes32 } from "./field";
 import { H } from "./poseidon";
 
 // ============================================================================================ notes
@@ -46,6 +46,24 @@ export function deriveKeys(signature: Hex): ShieldedKeys {
   return { privKey: priv, pubKey: H(priv) };
 }
 
+// ============================================================================================ empty notes
+
+const PADDING_KEY = labelToField("StrawberrySwap.padding.key");
+const PADDING_BLINDING = labelToField("StrawberrySwap.padding.blinding");
+
+/**
+ * The empty note that a join-split spends as input `slot` (0 or 1) when it has no real one. It is made from the wallet's key
+ * and from `seed`, which the same transaction publishes: the nullifier of the note it spends or, in a deposit, its first
+ * commitment. So the wallet can make it again from the chain alone, on any device, and show that it was empty. A proof of
+ * innocence needs that (docs/POI_DESIGN.md §9), and no later version could do it for a note made of forgotten random numbers.
+ * Without the key it looks like any other note's nullifier. Changing this derivation breaks those proofs for every
+ * transaction made before: circuits/test/wallet-path.golden.json keeps it as it is.
+ */
+export function paddingNote(privKey: bigint, assetId: bigint, seed: bigint, slot: number): { note: Note; privKey: bigint } {
+  const key = H(PADDING_KEY, privKey, seed, BigInt(slot));
+  return { note: makeNote(assetId, 0n, H(key), H(PADDING_BLINDING, privKey, seed, BigInt(slot))), privKey: key };
+}
+
 // ============================================================================================ intent notes
 
 /** Terms of a swap intent; hashed into the intent note's blinding, so they cannot change after creation. */
@@ -55,15 +73,21 @@ export interface IntentTerms {
   destPubKey: bigint;
   refundPubKey: bigint;
   destBlinding: bigint;
-  minOut: bigint;
+  minOut: bigint; // least payout, after the fee
+  maxSlipBps: bigint; // most the payout may be below the oracle's price when the order settles; 10,000 = no bound
   deadline: bigint; // unix seconds
 }
 
-export const intentBlinding = (t: IntentTerms): bigint => H(t.destPubKey, t.refundPubKey, t.destBlinding, t.minOut, t.deadline);
+export const intentBlinding = (t: IntentTerms): bigint => H(t.destPubKey, t.refundPubKey, t.destBlinding, t.minOut, t.maxSlipBps, t.deadline);
 
 /** The note a user must create (with a JoinSplit) for a swap: owned by the unspendable BATCH_PUBKEY. */
 export function makeIntentNote(t: IntentTerms): Note {
   return makeNote(BigInt(t.dir), t.value, BATCH_PUBKEY, intentBlinding(t));
+}
+
+/** The same note as batch v1 made it, without a bound against the oracle. Only to read an older pool: see ZkEngine. */
+export function makeIntentNoteV1(t: IntentTerms): Note {
+  return makeNote(BigInt(t.dir), t.value, BATCH_PUBKEY, H(t.destPubKey, t.refundPubKey, t.destBlinding, t.minOut, t.deadline));
 }
 
 /** The output the batch produces for a swap (assetOut = 1 - dir) or a refund (assetOut = dir). */
@@ -78,6 +102,7 @@ export interface IntentOpening {
   refundPubKey: string;
   destBlinding: string;
   minOut: string;
+  maxSlipBps: number;
   deadline: number;
   notBefore?: number;
 }
@@ -85,7 +110,7 @@ export interface IntentOpening {
 export function toOpening(t: IntentTerms): IntentOpening {
   return {
     dir: t.dir, value: t.value.toString(), destPubKey: t.destPubKey.toString(), refundPubKey: t.refundPubKey.toString(),
-    destBlinding: t.destBlinding.toString(), minOut: t.minOut.toString(), deadline: Number(t.deadline),
+    destBlinding: t.destBlinding.toString(), minOut: t.minOut.toString(), maxSlipBps: Number(t.maxSlipBps), deadline: Number(t.deadline),
   };
 }
 
@@ -114,14 +139,17 @@ async function aesKey(domain: string, secret: bigint): Promise<CryptoKey> {
 /** Self-encrypted payloads are fixed length so notes created by this wallet are indistinguishable from padding. */
 export const SELF_PLAINTEXT_LEN = 1 + 5 * 32;
 export const SELF_CIPHERTEXT_LEN = 12 + SELF_PLAINTEXT_LEN + 16;
-export const SEALED_OUTPUT_LEN = 12 + 33 + 16; // produced by the Automator (Go intent.Seal)
+export const SEALED_OUTPUT_LEN = 12 + 33 + 16; // what a relay sealed for an order's owner, before batch v3
 
 export type SelfPayload =
   | { kind: "note"; assetId: bigint; value: bigint; blinding: bigint }
-  | { kind: "intent"; dir: 0 | 1; value: bigint; destBlinding: bigint; minOut: bigint; deadline: bigint };
+  | { kind: "intent"; dir: 0 | 1; value: bigint; destBlinding: bigint; minOut: bigint; maxSlipBps: bigint; deadline: bigint };
+
+/** The deadline (64 bits) and the bound against the oracle share a word, so an intent is no longer than any other note. */
+const TWO_64 = 1n << 64n;
 
 const fields = (p: SelfPayload): [number, bigint[]] =>
-  p.kind === "note" ? [1, [p.assetId, p.value, p.blinding]] : [2, [BigInt(p.dir), p.value, p.destBlinding, p.minOut, p.deadline]];
+  p.kind === "note" ? [1, [p.assetId, p.value, p.blinding]] : [2, [BigInt(p.dir), p.value, p.destBlinding, p.minOut, p.maxSlipBps * TWO_64 + p.deadline]];
 
 /** AES-256-GCM under a key derived from the shielded private key. The wallet re-discovers its notes from chain events. */
 export async function sealSelf(privKey: bigint, p: SelfPayload): Promise<Hex> {
@@ -148,13 +176,33 @@ export async function openSelf(privKey: bigint, blob: Hex): Promise<SelfPayload 
   }
   const f = (i: number): bigint => bytesToBigInt(pt.slice(1 + 32 * i, 33 + 32 * i));
   if (pt[0] === 1) return { kind: "note", assetId: f(0), value: f(1), blinding: f(2) };
-  if (pt[0] === 2 && (f(0) === 0n || f(0) === 1n)) return { kind: "intent", dir: Number(f(0)) as 0 | 1, value: f(1), destBlinding: f(2), minOut: f(3), deadline: f(4) };
+  if (pt[0] === 2 && (f(0) === 0n || f(0) === 1n)) return { kind: "intent", dir: Number(f(0)) as 0 | 1, value: f(1), destBlinding: f(2), minOut: f(3), maxSlipBps: f(4) / TWO_64, deadline: f(4) % TWO_64 };
   return undefined;
 }
 
+// ============================================================================================ what an order was paid
+
+const TWO_112 = 1n << 112n;
+
 /**
- * Opens the output blob the Automator seals for the intent's owner (AES-256-GCM, key = SHA-256("…outnote.v1" ‖ destBlinding)).
- * Format identical to Go `intent.Seal`: nonce(12) ‖ ct(assetOut(1) ‖ value(32)) ‖ tag(16).
+ * Since batch v3 the proof publishes each output's amount, masked with Poseidon(destBlinding, commitment): only the owner and
+ * whoever holds the opening can take the mask off, and nobody can publish another amount (circuits/batch_swap).
+ */
+export const maskAmount = (destBlinding: bigint, commitment: bigint, amount: bigint): bigint => (amount + H(destBlinding, commitment)) % FIELD;
+
+/**
+ * The notes that an output may be, if it is that of the order with this `destBlinding`, from what goes with it on the chain. The
+ * caller must still check that one of them has the output's commitment. A pool from before batch v3 has what its relay sealed.
+ */
+export async function readOutput(destBlinding: bigint, commitment: bigint, blob: Hex): Promise<{ assetOut: 0 | 1; value: bigint }[]> {
+  if (blob.length !== 2 + 64) return openSealedOutput(destBlinding, blob).then((o) => (o ? [o] : []));
+  const value = (BigInt(blob) - H(destBlinding, commitment) + FIELD) % FIELD;
+  return value < TWO_112 ? [{ assetOut: 0, value }, { assetOut: 1, value }] : [];
+}
+
+/**
+ * In a pool from before batch v3: opens what its relay sealed for the order's owner (AES-256-GCM, key = SHA-256("…outnote.v1" ‖
+ * destBlinding)): nonce(12) ‖ ct(assetOut(1) ‖ value(32)) ‖ tag(16).
  */
 export async function openSealedOutput(destBlinding: bigint, blob: Hex): Promise<{ assetOut: 0 | 1; value: bigint } | undefined> {
   const b = hexToBytes(blob);

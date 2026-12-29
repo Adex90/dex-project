@@ -7,7 +7,7 @@ import type { Hex } from "viem";
 import { ZkEngine, type Groth16Prover } from "./engine";
 import { proofToHex } from "./format";
 import manifestJson from "./manifest.generated.json";
-import type { Api, ApiKey, ArtifactEntry, ProgressMessage, WorkerRequest, WorkerResponse, ZkManifest } from "./protocol";
+import type { Api, ApiKey, ArtifactEntry, ArtifactSet, ProgressMessage, WorkerRequest, WorkerResponse, ZkManifest } from "./protocol";
 
 const manifest = manifestJson as ZkManifest;
 const CACHE_NAME = "strawberryswap-zk-v1";
@@ -85,22 +85,40 @@ class BrowserProver implements Groth16Prover {
 let engine: ZkEngine | undefined;
 let initPromise: Promise<Api["init"]["res"]> | undefined;
 
+async function loadProver(a: ArtifactSet): Promise<BrowserProver> {
+  const base = { done: 0, total: a.wasm.bytes + a.zkey.bytes + a.vkey.bytes };
+  const wasm = await loadArtifact(a.wasm, "witness generator", base);
+  const zkey = await loadArtifact(a.zkey, "proving key", base);
+  const vkey: unknown = JSON.parse(new TextDecoder().decode(await loadArtifact(a.vkey, "verification key", base)));
+  progress("prepare", 1, 1, "ready");
+  return new BrowserProver(wasm, zkey, vkey);
+}
+
 function init(): Promise<Api["init"]["res"]> {
   initPromise ??= (async () => {
     const a = manifest.artifacts;
     if (!a) throw new Error("proving artifacts are not part of this build (run `npm run prepare:zk` before `npm run build`)");
-    const base = { done: 0, total: a.wasm.bytes + a.zkey.bytes + a.vkey.bytes };
-    const wasm = await loadArtifact(a.wasm, "witness generator", base);
-    const zkey = await loadArtifact(a.zkey, "proving key", base);
-    const vkey: unknown = JSON.parse(new TextDecoder().decode(await loadArtifact(a.vkey, "verification key", base)));
-    progress("prepare", 1, 1, "ready");
-    engine = new ZkEngine(new BrowserProver(wasm, zkey, vkey));
+    engine = new ZkEngine(await loadProver(a));
     return { devKeys: manifest.devKeys, zkeyBytes: a.zkey.bytes };
   })().catch((e: unknown) => {
     initPromise = undefined; // allow a retry after a transient network error
     throw e;
   });
   return initPromise;
+}
+
+let batchPromise: Promise<BrowserProver> | undefined;
+
+/** The batch circuit's prover, twice as large as the wallet's own: loaded the first time an order is taken back. */
+function batchProver(): Promise<BrowserProver> {
+  batchPromise ??= (async () => {
+    if (!manifest.batch) throw new Error("this build has no batch proving key, so only a relay can refund an order");
+    return loadProver(manifest.batch);
+  })().catch((e: unknown) => {
+    batchPromise = undefined;
+    throw e;
+  });
+  return batchPromise;
 }
 
 const eng = (): ZkEngine => {
@@ -121,6 +139,11 @@ const handlers: Handlers = {
   proveDeposit: (p) => eng().proveDeposit(p),
   proveIntent: (p) => eng().proveIntent(p),
   proveWithdraw: (p) => eng().proveWithdraw(p),
+  prepareRefunds: async () => (await batchProver(), {}),
+  proveRefunds: async (p) => {
+    if (p.size !== manifest.batch?.size) throw new Error(`this pool settles batches of ${p.size} orders, and this build proves batches of ${manifest.batch?.size ?? 0}`);
+    return eng().proveRefunds(p, await batchProver(), p.closed);
+  },
 };
 
 /** Error text sent to the UI: short, and with long digit runs removed so witness values can never ride along. */

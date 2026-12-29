@@ -44,14 +44,21 @@ The signing key is NOT on this host. Either of two signers holds it:
   public mempool before inclusion). It is exclusive with `vaultSocket`.
 
 ## Update a node that systemd runs
-`sudo bash deploy/update.sh [https://PUBLIC_RELAY_URL]` brings a running node to the commit the script names. It builds in
-a temporary directory with its own Go, so the host needs no compiler. It takes 360 MB of disk
-and 320 MB of memory; with a nearly full disk it builds in memory (580 MB), and with little memory it uses a temporary
-swap file (1000 MB of disk). After enlarging the cloud volume, `--grow-disk` as second argument gives the root file
-system the new space, without a restart. It creates `AUTOMATOR_OHTTP_KEY` in
-`/etc/automator/ohttp.env` unless that file exists, restarts the service and prints the public key. If the new relay does
-not answer, the previous binary goes back. A restart forgets the orders held in memory (unless `stateFile` is set): their
-owners can send them again.
+The relay, its proving key and the pool belong to one version of the batches. Take `automator` and `zk/` from the same
+commit, replace both, point `pool` and `deployBlock` to that version's deployment, and restart. A relay does not start on a
+pool of another version. A restart forgets the orders held in memory, unless `stateFile` is set: their owners can send them
+again.
+
+## The public testnet's relay
+`ops/testnet` installs it on a machine of its own, with the prices, and moves the public site's address to it and back: one
+line per step, from AWS CloudShell. The site is published after that:
+
+1. **Key.** Set the repository **variable** `AUTOMATOR_PUBKEY` (GitHub: Settings, Secrets and variables, Actions, Variables)
+   to the relay's public key. "Deploy Frontend to S3 & CloudFront" stops while it is empty. It is not a secret; the private
+   half, `AUTOMATOR_OHTTP_KEY`, never leaves `/etc/strawberryswap/relay.env` on the machine.
+2. **Site.** Merge the deployment's manifest, `contracts/deployments/421614.json`: that runs the workflow.
+3. **Proof.** From `frontend/`: `npx tsx ../ops/release/verify-live.mts https://SITE PUBLIC_KEY`. It sends a real check and
+   an order for a note that does not exist, looks at them from the wire, and times the Options page.
 
 ## Behind a CDN or a reverse proxy
 A relay that ordinary browsers reach needs a public HTTPS name, and whoever terminates that TLS sees every connection.
@@ -77,12 +84,13 @@ sudo -u automator curl -m 5 https://example.com                          # → f
 ## What this does NOT protect (read this)
 * A user's **own ISP** can see that they use Tor (use bridges if that matters).
 * A **global passive adversary** correlating timing between a user's Tor traffic and on-chain batches could narrow an
-  anonymity set: keep `intervalSeconds`/`jitterSeconds` large and `minSwaps` ≥ the anonymity set you promise.
+  anonymity set: keep `intervalSeconds`/`jitterSeconds` large and `minSwaps` ≥ the anonymity set you promise (the pool
+  itself never settles fewer than 2 swaps together).
 * The Automator **sees intent contents** (it must, to prove them). Choose an operator accordingly, or run your own.
 * The relay's key is long-lived: whoever obtains it can open the requests they recorded before. Changing it (above) limits
   how far back that goes.
-* On-chain privacy leaks by arithmetic exist regardless of the network layer: the NET flow per asset is public, and a
-  batch with one real swap would reveal its size (hence `minSwaps`).
+* On-chain privacy leaks by arithmetic exist regardless of the network layer: the NET flow per asset is public, so
+  whoever knows the other orders of a batch can work out the last one.
 * The deposit and withdrawal edges (`depositNote`/`withdrawNote`) reveal their amounts and the calling address.
 * Operator mistakes (e.g. `devAllowDirectEgress`, `devAllowClearnetListen`) are privacy downgrades by design; they
   print a warning and exist only for local development.

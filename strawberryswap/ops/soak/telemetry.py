@@ -157,7 +157,7 @@ def live_path(snapshots: list[Snapshot], params: EngineParams) -> list[dict]:
     * sigma, tau_min, reservation, bid, ask, spread: the engine's own quote, from its parameters, the mid and q;
     * bought / sold: whether the executor's token0 rose / fell since the previous minute (a mined rebalance);
     * cash, pnl_mtm: the trading P&L against holding the starting balances, Δtoken1 + Δtoken0·mid, in token1. It
-      counts the Treasury's 80 % cut (paid in token1) and not the gas (in ether, reported separately).
+      counts the 80 % of each harvest that the pool pulls (in token1) and not the gas (in ether, reported separately).
     """
     last: dict[int, Snapshot] = {}
     for s in snapshots:

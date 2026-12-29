@@ -1,4 +1,4 @@
-import { concat, encodeAbiParameters, getAddress, isAddress, keccak256, parseUnits, type Address, type Hex } from "viem";
+import { concat, encodeAbiParameters, formatUnits, getAddress, isAddress, keccak256, parseUnits, type Address, type Hex } from "viem";
 
 /**
  * BERRY's fair launch (contracts/src/tokens/FairLaunch.sol): the allocation tree, its root and its proofs, built the way
@@ -12,8 +12,9 @@ import { concat, encodeAbiParameters, getAddress, isAddress, keccak256, parseUni
 
 export const FORMAT = "strawberryswap.fairlaunch.v1";
 export const DECIMALS = 18;
+const BERRY = 10n ** 18n;
 /** Berrycoin.MAX_SUPPLY: 21,000,000 BERRY, all of it minted to FairLaunch. */
-export const MAX_SUPPLY = 21_000_000n * 10n ** 18n;
+export const MAX_SUPPLY = 21_000_000n * BERRY;
 /** FairLaunch.BURN_ADDRESS: where everything unclaimed goes after the window. */
 export const BURN_ADDRESS: Address = "0x000000000000000000000000000000000000dEaD";
 
@@ -127,6 +128,54 @@ const DEV_ACCOUNTS = new Set([
 export function refuseDevAccounts(allocations: readonly Allocation[]): void {
   const found = allocations.find((a) => DEV_ACCOUNTS.has(a.account.toLowerCase()));
   if (found) throw new Error(`fairlaunch: ${found.account} is one of anvil's development accounts: its key is public, so anyone could take its BERRY`);
+}
+
+/**
+ * What BERRY is given for on mainnet, and how much: decided on 24 December 2026 (docs/FAIRLAUNCH_SPEC.md, 2.3). Nobody gets
+ * the rest, which burns.
+ */
+export const SPLIT = {
+  /** The LPs' contract (contracts/src/tokens/LiquidityRewards.sol): one entry, all of it. */
+  liquidity: 6_300_000n * BERRY,
+  /** The key ceremony's contributors from outside the project: the same for each, and no more than CONTRIBUTORS of them. */
+  ceremony: 1_050_000n * BERRY,
+  /** Reviewers, by what they found. */
+  review: 1_050_000n * BERRY,
+} as const;
+export const CONTRIBUTORS = 50n;
+export type Use = keyof typeof SPLIT;
+
+/**
+ * Refuses a mainnet allocation file that breaks that split, and returns what it gives for each use. Every entry says in `for`
+ * what it is for, and in `note` what proves it. The file has been through parseAllocations.
+ */
+export function checkSplit(raw: unknown): Record<Use, bigint> {
+  const given: Record<Use, bigint> = { liquidity: 0n, ceremony: 0n, review: 0n };
+  const berry = (wei: bigint) => `${formatUnits(wei, DECIMALS)} BERRY`;
+  (raw as { allocations: Record<string, unknown>[] }).allocations.forEach((entry, i) => {
+    const refuse = (why: string): never => {
+      throw new Error(`fairlaunch: allocation ${i}: ${why}`);
+    };
+    const use = Object.keys(SPLIT).find((u): u is Use => u === entry.for) ?? refuse(`\`for\` has to be one of ${Object.keys(SPLIT).join(", ")}`);
+    if (typeof entry.note !== "string" || !entry.note.trim()) refuse("`note` has to say what proves it");
+    const amount = parseUnits(entry.amount as string, DECIMALS);
+    const each = { liquidity: SPLIT.liquidity, ceremony: SPLIT.ceremony / CONTRIBUTORS, review: undefined }[use];
+    if (each !== undefined && amount !== each) refuse(`for ${use} it is ${berry(each)}, and not ${berry(amount)}`);
+    given[use] += amount;
+    if (given[use] > SPLIT[use]) refuse(`with it there are ${berry(given[use])} for ${use}, and the most is ${berry(SPLIT[use])}`);
+  });
+  if (given.liquidity === 0n) throw new Error("fairlaunch: the LPs' contract is not in the file (docs/FAIRLAUNCH_SPEC.md, 3.2)");
+  return given;
+}
+
+/** An allocation file's claim list, with everything that is asked of a file for that network. */
+export function claimListFor(network: string, raw: unknown): ClaimList {
+  const allocations = parseAllocations(raw);
+  if (network !== "testnet") {
+    refuseDevAccounts(allocations);
+    checkSplit(raw);
+  }
+  return buildClaimList(allocations);
 }
 
 /** The claim list: the root FairLaunch is deployed with, and each allocation's index and proof. */

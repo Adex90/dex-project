@@ -1,0 +1,24 @@
+# Opt-in: pgaudit on a single host (DEPLOYMENT.md §5.13). Builds PostgreSQL 16 with the
+# extension and logs role and DDL changes; §5.13 adds the data changes of the
+# administrators' roles. Add this file to every compose command that starts the database:
+#   docker compose --env-file deploy/compose.env \
+#     -f docker-compose.yml -f docker-compose.pgaudit.yml up -d --build --wait
+name: synthetic-capital
+
+services:
+  db:
+    image: ${POSTGRES_PGAUDIT_IMAGE:-synthetic-capital-postgres-pgaudit:local}
+    build:
+      context: deploy/postgres
+      dockerfile: pgaudit.Dockerfile
+    pull_policy: build
+    entrypoint: ["/usr/local/bin/sc-pg-entry.sh"]
+    environment:
+      # log_line_prefix: pgaudit's lines do not name the user; this does.
+      SC_PG_AUDIT_ARGS: >-
+        -c shared_preload_libraries=pgaudit
+        -c pgaudit.log=role,ddl
+        -c pgaudit.log_parameter=off
+        -c log_line_prefix=%m:%u@%d:[%p]:
+    volumes:
+      - ./deploy/postgres/pg-entry.sh:/usr/local/bin/sc-pg-entry.sh:ro

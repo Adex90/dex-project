@@ -22,6 +22,7 @@ type persistedEntry struct {
 	Tx        string         `json:"tx,omitempty"`
 	OutCommit string         `json:"outCommit,omitempty"`
 	IsRefund  bool           `json:"isRefund,omitempty"`
+	TNow      uint64         `json:"tNow,omitempty"`
 	DoneEpoch int            `json:"doneEpoch,omitempty"`
 }
 
@@ -50,7 +51,7 @@ func (s *Service) saveStateLocked() error {
 	}
 	snap := persistedSnapshot{Entries: make(map[string]persistedEntry, len(s.entries)), Receipts: make(map[string]string, len(s.receipts))}
 	for k, e := range s.entries {
-		pe := persistedEntry{Intent: e.in, State: e.state, Tx: e.tx, IsRefund: e.isRefund, DoneEpoch: e.doneEpoch}
+		pe := persistedEntry{Intent: e.in, State: e.state, Tx: e.tx, IsRefund: e.isRefund, TNow: e.tNow, DoneEpoch: e.doneEpoch}
 		if e.outCommit != nil {
 			pe.OutCommit = e.outCommit.String()
 		}
@@ -135,7 +136,7 @@ func (s *Service) loadStateLocked() error {
 		if pe.Intent == nil || pe.Intent.Validate() != nil {
 			continue
 		}
-		e := &entry{in: pe.Intent, state: pe.State, tx: pe.Tx, isRefund: pe.IsRefund, doneEpoch: pe.DoneEpoch}
+		e := &entry{in: pe.Intent, state: pe.State, tx: pe.Tx, isRefund: pe.IsRefund, tNow: pe.TNow, doneEpoch: pe.DoneEpoch}
 		if pe.OutCommit != "" {
 			if v, ok := new(big.Int).SetString(pe.OutCommit, 10); ok {
 				e.outCommit = v

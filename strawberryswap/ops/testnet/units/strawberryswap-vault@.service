@@ -1,0 +1,18 @@
+[Unit]
+Description=StrawberrySwap testnet: the vault that signs for the %i, and nothing else
+
+[Service]
+User=signer-%i
+# Its client is in this group, and nobody else: the socket is for the two of them.
+Group=vault-%i
+RuntimeDirectory=strawberryswap-vault-%i
+RuntimeDirectoryMode=0750
+Environment=HOME=/var/lib/signer-%i
+EnvironmentFile=/etc/strawberryswap/keys.env
+EnvironmentFile=/etc/strawberryswap/deployment.env
+EnvironmentFile=/etc/strawberryswap/vault-%i.env
+EnvironmentFile=-/etc/strawberryswap/aws.env
+ExecStart=/opt/strawberryswap/current/bin/threshold-signer --role %i --chain-id ${CHAIN_ID} --rpc-url ${RPC_URL} --kms-key-id ${KEY} --kms-region ${REGION} --socket /run/strawberryswap-vault-%i/%i.sock --allow-uid ${CLIENT_UID} $LIMITS
+
+[Install]
+WantedBy=multi-user.target

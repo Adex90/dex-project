@@ -1,0 +1,19 @@
+[Unit]
+Description=StrawberrySwap testnet: the relay, which proves and settles the batches of private orders
+Wants=strawberryswap-vault@automator.service
+After=strawberryswap-vault@automator.service
+
+[Service]
+User=automator
+SupplementaryGroups=vault-automator
+# The orders' socket, and what the prover writes: in memory, never on the disk.
+RuntimeDirectory=automator automator/prove
+RuntimeDirectoryMode=0750
+# The orders that wait, encrypted, so that a restart does not forget them.
+StateDirectory=automator
+StateDirectoryMode=0700
+EnvironmentFile=/etc/strawberryswap/relay.env
+ExecStart=/opt/strawberryswap/current/bin/automator serve --config /etc/strawberryswap/relay.json
+
+[Install]
+WantedBy=multi-user.target

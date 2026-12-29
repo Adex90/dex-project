@@ -11,6 +11,8 @@ const targets = [
   ["joinsplit/joinsplit.circom", "joinsplit"],
   ["zkdeco_oracle/zkdeco_oracle.circom", "zkdeco_oracle"],
   ...[2, 4, 8, 16].map((n) => [`batch_swap/main_n${n}.circom`, `batch_swap_n${n}`]),
+  ["poi/poi.circom", "poi"], // prototypes: docs/POI_DESIGN.md
+  ["poi/poi_path.circom", "poi_path"],
 ];
 const only = process.argv.slice(2);
 for (const [src, name] of targets) {

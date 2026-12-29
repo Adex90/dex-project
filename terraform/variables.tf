@@ -186,12 +186,6 @@ variable "strict_transport_security" {
   default     = "max-age=63072000; includeSubDomains"
 }
 
-variable "content_security_policy" {
-  description = "Content-Security-Policy header the HTTPS listener adds to every response. Same policy as the nginx edge (nginx/snippets/security-headers.conf, checked in Chromium): prerendered Next.js pages need 'unsafe-inline' scripts (no nonces); onboarding previews are data:/blob: images."
-  type        = string
-  default     = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
-}
-
 # -----------------------------------------------------------------------------------------
 # WAF
 # -----------------------------------------------------------------------------------------

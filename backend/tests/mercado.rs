@@ -13,7 +13,6 @@ use rust_decimal::Decimal;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use synthetic_capital::{
-    bootstrap,
     config::Config,
     kyc::Registro,
     ledger::hash,
@@ -530,7 +529,7 @@ async fn solo_un_cliente_con_kyc_coloca_ordenes(pool: PgPool) {
     }
 
     // El personal no opera por la API del cliente; la cotización sí la ve.
-    bootstrap::asegurar_operador(&pool, "operador@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(&pool, "operador@synthetic.mx", "operador-de-pruebas-123").await;
     let operador: Uuid = sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'operador@synthetic.mx'")
         .fetch_one(&pool)
         .await

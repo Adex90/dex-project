@@ -15,7 +15,8 @@
 #   SC_ENV_FILE        compose env file (default $SC_DEPLOY_DIR/deploy/compose.env; compose
 #                      needs it to read docker-compose.yml at all)
 #   SC_CERT_DIR        directory mounted at /etc/nginx/certs (default $SC_DEPLOY_DIR/certs)
-#   SC_NGINX_UID       uid nginx runs as in the container (default 101; see hardening.sh --nginx-uid)
+#   SC_NGINX_UID       uid nginx runs as in the container (default: NGINX_UID in the env
+#                      file, else 101)
 #   SC_NGINX_SERVICE   compose service name           (default nginx)
 set -eu
 
@@ -23,7 +24,11 @@ set -eu
 deploy_dir="${SC_DEPLOY_DIR:-/opt/synthetic-capital}"
 env_file="${SC_ENV_FILE:-$deploy_dir/deploy/compose.env}"
 cert_dir="${SC_CERT_DIR:-$deploy_dir/certs}"
-nginx_uid="${SC_NGINX_UID:-101}"
+env_uid=""
+if [ -r "$env_file" ]; then
+  env_uid="$(sed -n 's/^NGINX_UID=\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$env_file" | tail -n 1)"
+fi
+nginx_uid="${SC_NGINX_UID:-${env_uid:-101}}"
 service="${SC_NGINX_SERVICE:-nginx}"
 
 umask 077

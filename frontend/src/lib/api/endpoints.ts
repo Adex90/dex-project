@@ -228,6 +228,10 @@ export const api = {
   changePassword: (token: string, change: PasswordChange) =>
     request<unknown>("/api/v1/auth/password/change", { method: "POST", token, body: passwordChangeBody(change) }),
 
+  /** Whether this operator must replace their initial password before changing anything. */
+  passwordStatus: (token: string, signal?: AbortSignal) =>
+    request<{ cambio_requerido: boolean }>("/api/v1/auth/password/status", { token, signal }),
+
   /** How this session confirms a sensitive action, and its open window; validate with `parseStepUpStatus`. */
   stepUpStatus: (token: string, signal?: AbortSignal) => request<unknown>("/api/v1/auth/step-up", { token, signal }),
 

@@ -16,7 +16,6 @@ use comun::*;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use synthetic_capital::{
-    bootstrap,
     config::Config,
     kyc::Registro,
     models::kyc::RolUsuario,
@@ -44,7 +43,7 @@ impl Banca {
 
     /// El operador SPEI, con su segundo factor.
     async fn token_operador(&self, pool: &PgPool) -> String {
-        bootstrap::asegurar_operador(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+        operador_en_servicio(pool, "operador@synthetic.mx", "operador-de-pruebas-123").await;
         let id: Uuid = sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'operador@synthetic.mx'")
             .fetch_one(pool)
             .await

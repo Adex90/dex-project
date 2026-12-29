@@ -1,0 +1,15 @@
+[Unit]
+Description=StrawberrySwap testnet: keeps the pool's price next to the market's
+Wants=strawberryswap-vault@operator.service
+After=strawberryswap-vault@operator.service strawberryswap-prices.service
+
+[Service]
+User=rebalancer
+SupplementaryGroups=vault-operator
+EnvironmentFile=/etc/strawberryswap/deployment.env
+# One read every 3 s, which the public node serves; ten a second it does not. The gas limit leaves room for Arbitrum's part
+# for Ethereum, up to 409,000 so far on this testnet, on top of some 200,000.
+ExecStart=/opt/strawberryswap/current/bin/hft-engine --rpc-url ${RPC_URL} --chain-id ${CHAIN_ID} --feed ${FEED} --executor ${EXECUTOR} --vault-socket /run/strawberryswap-vault-operator/operator.sock --tick-ms 3000 --target-token0 20 --calibration /opt/strawberryswap/current/calibration.json --gas-limit 900000 --max-fee-wei 500000000 --priority-fee-wei 0 --metrics-every 100
+
+[Install]
+WantedBy=multi-user.target

@@ -1,7 +1,7 @@
 // node --test scripts/env-from-manifest.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { envFromManifest, render } from "./env-from-manifest.mjs";
+import { BATCH_VERSION, envFromManifest, render } from "./env-from-manifest.mjs";
 
 const manifest = () => ({
   network: "arbitrum-sepolia",
@@ -9,6 +9,7 @@ const manifest = () => ({
   deployBlock: 123456789,
   devKeyVerifiers: true,
   batchSize: 4,
+  batchVersion: 3,
   contracts: {
     pool: "0x1111111111111111111111111111111111111111",
     disclosure: "0x2222222222222222222222222222222222222222",
@@ -44,6 +45,13 @@ test("never a build for an unsupported chain, or with a mismatched dev-key flag"
   assert.throws(() => envFromManifest({ ...manifest(), chainId: 42161, devKeyVerifiers: true }), /mainnet requires devKeyVerifiers === false/);
   assert.throws(() => envFromManifest({ ...manifest(), chainId: 1, devKeyVerifiers: true }), /mainnet requires devKeyVerifiers === false/);
   assert.throws(() => envFromManifest({ ...manifest(), devKeyVerifiers: false }), /testnet requires devKeyVerifiers === true/);
+});
+
+test("never a build for a pool that settles other batches than this site makes orders for", () => {
+  assert.equal(BATCH_VERSION, 3, "read from the wallet's own source");
+  assert.throws(() => envFromManifest({ ...manifest(), batchVersion: undefined }), /batches of an earlier version, and this site makes orders for version 3/);
+  assert.throws(() => envFromManifest({ ...manifest(), batchVersion: 4 }), /batches of version 4/);
+  assert.throws(() => envFromManifest({ ...manifest(), batchVersion: "3" }), /batches of version 3, and this site/);
 });
 
 test("a mainnet manifest builds with mainnet flags and token0/token1", () => {

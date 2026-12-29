@@ -181,3 +181,21 @@ async fn vivo_no_consulta_la_base_de_datos() {
     let salud = obtener(srv.dir, "/salud").await;
     assert!(salud.starts_with("HTTP/1.1 503") && salud.contains(r#""base_de_datos":"error""#), "{salud}");
 }
+
+/// Riesgo 17: los bordes ya no imponen su política, así que la API trae la
+/// suya en toda respuesta, también en los errores.
+#[sqlx::test(migrations = "../migrations")]
+async fn toda_respuesta_de_la_api_trae_su_politica_de_contenido(pool: sqlx::PgPool) {
+    use tower::ServiceExt as _;
+
+    let cfg = comun::preparar(&pool).await;
+    let app = synthetic_capital::routes::router(synthetic_capital::AppState::nuevo(pool, cfg));
+    for ruta in ["/salud", "/vivo", "/api/v1/wealth/documentos", "/no-existe"] {
+        let peticion =
+            axum::http::Request::get(ruta).extension(comun::desde_proxy()).body(axum::body::Body::empty()).unwrap();
+        let respuesta = app.clone().oneshot(peticion).await.unwrap();
+        let csp = respuesta.headers().get_all(axum::http::header::CONTENT_SECURITY_POLICY);
+        let csp: Vec<_> = csp.iter().map(|v| v.to_str().unwrap()).collect();
+        assert_eq!(csp, [synthetic_capital::routes::CSP_API], "{ruta}");
+    }
+}

@@ -10,6 +10,7 @@ pub mod jwt;
 pub mod llaves;
 pub mod mfa;
 pub mod password;
+pub mod password_inicial;
 pub mod primer_factor;
 pub mod recuperacion;
 pub mod restablecimiento;
@@ -18,6 +19,7 @@ pub mod sesiones;
 pub mod step_up;
 pub mod webauthn;
 
+use axum::extract::OriginalUri;
 use axum::{
     extract::{FromRef, FromRequestParts},
     http::request::Parts,
@@ -173,8 +175,29 @@ where
         }
         let estado = AppState::from_ref(state);
         let claims = cookie::claims(&estado, &parts.headers)?;
-        validar_contra_bd(&estado.pool, &claims, Uso::Peticion).await
+        let u = validar_contra_bd(&estado.pool, &claims, Uso::Peticion).await?;
+        exigir_password_propia(&estado.pool, &u, parts).await?;
+        Ok(u)
     }
+}
+
+/// Riesgo 15: un operador con la contraseña con la que lo aprovisionaron lee y
+/// usa `/auth/*` (para cambiarla), y no escribe nada más
+/// ([`password_inicial`]). Aquí, en el extractor, para que una ruta nueva lo
+/// herede sin que nadie se acuerde.
+async fn exigir_password_propia(pool: &PgPool, u: &Usuario, parts: &Parts) -> AppResult<()> {
+    if u.rol != RolUsuario::Operador || parts.method.is_safe() {
+        return Ok(());
+    }
+    // Anidado bajo /api/v1, `parts.uri` ya no trae el prefijo.
+    let ruta = parts.extensions.get::<OriginalUri>().map_or(parts.uri.path(), |o| o.path());
+    if ruta.starts_with("/api/v1/auth/") {
+        return Ok(());
+    }
+    if password_inicial::pendiente(pool, u.cliente_id).await? {
+        return Err(AppError::CambioPasswordRequerido);
+    }
+    Ok(())
 }
 
 /// Las mismas comprobaciones del extractor [`Usuario`] (firma, audiencia y

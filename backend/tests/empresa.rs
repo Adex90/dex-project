@@ -15,7 +15,7 @@ use axum::http::StatusCode;
 use comun::*;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use synthetic_capital::{bootstrap, config::Config, kyc::rfc, models::kyc::RolUsuario, routes, AppState};
+use synthetic_capital::{config::Config, kyc::rfc, models::kyc::RolUsuario, routes, AppState};
 use uuid::Uuid;
 
 const EXPEDIENTE: &str = "/api/v1/kyc/empresa";
@@ -86,7 +86,7 @@ impl Api {
 
     /// La mesa de KYC: un operador con su segundo factor.
     async fn operador(&self, pool: &PgPool) -> String {
-        bootstrap::asegurar_operador(pool, "mesa@synthetic.mx", "operador-de-pruebas-123").await.unwrap();
+        operador_en_servicio(pool, "mesa@synthetic.mx", "operador-de-pruebas-123").await;
         let id: Uuid = sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'mesa@synthetic.mx'")
             .fetch_one(pool)
             .await
@@ -2069,7 +2069,7 @@ fn poder(sha: char) -> Value {
 /// Un operador más de la mesa, con su ventana de verificación reforzada abierta.
 async fn de_la_mesa(api: &Api, pool: &PgPool, nombre: &str) -> (Uuid, String) {
     let email = format!("{nombre}@synthetic.mx");
-    bootstrap::asegurar_operador(pool, &email, "operador-de-pruebas-123").await.unwrap();
+    operador_en_servicio(pool, &email, "operador-de-pruebas-123").await;
     let id: Uuid =
         sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = $1").bind(&email).fetch_one(pool).await.unwrap();
     activar_mfa(&api.estado, id).await;

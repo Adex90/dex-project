@@ -7,13 +7,14 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
 use axum::Router;
 use axum::body::Bytes as Body;
-use axum::extract::State;
+use axum::extract::{RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine;
@@ -23,11 +24,12 @@ use k256::ecdsa::{Signature, SigningKey};
 use k256::pkcs8::EncodePublicKey;
 use serde_json::{Value, json};
 use zk_oracle::body::{CanonicalBody, Price};
-use zk_oracle::chain::{Attestation, ChainError, FeedChain, FeedSetup, Pushed};
+use zk_oracle::chain::{Attestation, ChainError, FeedChain, FeedSetup, Held, Pushed};
 use zk_oracle::commit::{det, query_commitment};
-use zk_oracle::kms::KmsConfig;
+use zk_oracle::kms::{self, KmsConfig};
+use zk_oracle::notary_service::{self, Notary, NotaryConfig};
 use zk_oracle::prover::Prover;
-use zk_oracle::sources::Exchange;
+use zk_oracle::sources::{CHAINLINK_DAI_USD, Market, Source};
 use zk_oracle::unix_now;
 
 /// The testnet fixtures' provider id and query salt (circuits/scripts/gen-feed-fixtures.mjs).
@@ -40,7 +42,11 @@ pub fn salt() -> U256 {
 }
 
 pub fn ethusd_commitment() -> B256 {
-    query_commitment(b"ETHUSD", salt()).unwrap()
+    commitment_to("ETHUSD")
+}
+
+pub fn commitment_to(symbol: &str) -> B256 {
+    query_commitment(symbol.as_bytes().try_into().unwrap(), salt()).unwrap()
 }
 
 /// Serves `app` on a free local port until the test's runtime ends.
@@ -87,7 +93,7 @@ impl FakeKms {
             signed: Mutex::new(Vec::new()),
             public_key_reads: AtomicUsize::new(0),
         });
-        let address = serve(Router::new().route("/", post(kms)).with_state(Arc::clone(&state))).await;
+        let address = serve(Router::new().route("/", post(kms_api)).with_state(Arc::clone(&state))).await;
         Self { url: format!("http://{address}"), state }
     }
 
@@ -125,7 +131,7 @@ fn kms_error(kind: &str, message: &str) -> Response {
     response
 }
 
-async fn kms(State(state): State<Arc<KmsState>>, headers: HeaderMap, body: Body) -> Response {
+async fn kms_api(State(state): State<Arc<KmsState>>, headers: HeaderMap, body: Body) -> Response {
     let target = headers.get("x-amz-target").and_then(|v| v.to_str().ok()).unwrap_or_default();
     if headers.get(header::AUTHORIZATION).is_none() {
         return kms_error("MissingAuthenticationTokenException", "unsigned request");
@@ -183,57 +189,119 @@ async fn kms(State(state): State<Arc<KmsState>>, headers: HeaderMap, body: Body)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Exchanges
+// The endpoint's sources
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// The three exchanges' public ETH-USD tickers, on one local server. An exchange without a price answers 503.
+type Prices = Arc<Mutex<HashMap<(Market, Source), String>>>;
+
+/// All the public sources of the endpoint on one local server: three exchanges' tickers, and a chain's RPC with Chainlink's
+/// DAI / USD. One without a price answers 503.
 #[derive(Clone)]
 pub struct FakeExchanges {
     pub base: String,
-    prices: Arc<Mutex<HashMap<Exchange, String>>>,
+    prices: Prices,
+}
+
+/// A price with eight decimals, as an integer.
+fn eight_decimals(price: &str) -> u128 {
+    Price::parse_quote(price).unwrap().units() / 100
+}
+
+async fn quote(prices: Prices, market: Market, source: Source) -> Response {
+    let Some(price) = prices.lock().unwrap().get(&(market, source)).cloned() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "down").into_response();
+    };
+    axum::Json(match source {
+        Source::Coinbase => json!({ "price": price, "time": "2026-11-16T00:00:00Z" }),
+        Source::Kraken => json!({ "error": [], "result": { "PAIR": { "c": [price, "0.010"] } } }),
+        Source::Bitstamp => json!({ "last": price, "timestamp": "1779000000" }),
+        Source::Chainlink => {
+            let words = [1, eight_decimals(&price), 1, unix_now().into(), 1].map(|w| U256::from(w).to_be_bytes::<32>());
+            json!({ "jsonrpc": "2.0", "id": 1, "result": alloy::hex::encode_prefixed(words.concat()) })
+        }
+    })
+    .into_response()
+}
+
+/// A string as a contract returns it (at most 32 bytes).
+pub fn abi_string(text: &str) -> String {
+    format!("0x{:064x}{:064x}{:0<64}", 32, text.len(), alloy::hex::encode(text))
+}
+
+/// `eth_call` to Chainlink's feed, which is the only contract there.
+async fn rpc(State(prices): State<Prices>, axum::Json(request): axum::Json<Value>) -> Response {
+    let call = &request["params"][0];
+    let there = call["to"].as_str().and_then(|to| to.parse().ok()) == Some(CHAINLINK_DAI_USD);
+    let result = match call["data"].as_str() {
+        Some("0xfeaf968c") if there => return quote(prices, Market::DaiUsd, Source::Chainlink).await,
+        Some("0x7284e416") if there => abi_string("DAI / USD"),
+        Some("0x313ce567") if there => format!("0x{:064x}", 8),
+        _ => "0x".to_string(),
+    };
+    axum::Json(json!({ "jsonrpc": "2.0", "id": 1, "result": result })).into_response()
 }
 
 impl FakeExchanges {
     pub async fn start() -> Self {
-        let prices: Arc<Mutex<HashMap<Exchange, String>>> = Arc::default();
-        let quote = |exchange: Exchange| {
-            move |State(prices): State<Arc<Mutex<HashMap<Exchange, String>>>>| async move {
-                let Some(price) = prices.lock().unwrap().get(&exchange).cloned() else {
-                    return (StatusCode::SERVICE_UNAVAILABLE, "down").into_response();
-                };
-                axum::Json(match exchange {
-                    Exchange::Coinbase => json!({ "price": price, "time": "2026-11-16T00:00:00Z" }),
-                    Exchange::Kraken => json!({ "error": [], "result": { "XETHZUSD": { "c": [price, "0.010"] } } }),
-                    Exchange::Bitstamp => json!({ "last": price, "timestamp": "1779000000" }),
-                })
-                .into_response()
-            }
+        let prices = Prices::default();
+        // Coinbase's way: a client that does not say what it is gets nothing.
+        let ticker = |market, source| {
+            get(move |State(prices): State<Prices>, headers: HeaderMap| async move {
+                if headers.get(header::USER_AGENT).is_none() {
+                    return (StatusCode::BAD_REQUEST, "User-Agent header is required.").into_response();
+                }
+                quote(prices, market, source).await
+            })
+        };
+        let kraken = async |State(prices): State<Prices>, RawQuery(query): RawQuery| match query.as_deref() {
+            Some("pair=ETHUSD") => quote(prices, Market::EthUsd, Source::Kraken).await,
+            Some("pair=DAIUSD") => quote(prices, Market::DaiUsd, Source::Kraken).await,
+            _ => axum::Json(json!({ "error": ["EQuery:Unknown asset pair"] })).into_response(),
         };
         let app = Router::new()
-            .route("/products/ETH-USD/ticker", get(quote(Exchange::Coinbase)))
-            .route("/0/public/Ticker", get(quote(Exchange::Kraken)))
-            .route("/api/v2/ticker/ethusd/", get(quote(Exchange::Bitstamp)))
+            .route("/products/ETH-USD/ticker", ticker(Market::EthUsd, Source::Coinbase))
+            .route("/products/USDS-USD/ticker", ticker(Market::DaiUsd, Source::Coinbase))
+            .route("/0/public/Ticker", get(kraken))
+            .route("/api/v2/ticker/ethusd/", ticker(Market::EthUsd, Source::Bitstamp))
+            .route("/rpc", post(rpc))
             .with_state(Arc::clone(&prices));
         let address = serve(app).await;
         Self { base: format!("http://{address}"), prices }
     }
 
-    pub fn set(&self, exchange: Exchange, price: Option<&str>) {
+    pub fn set(&self, market: Market, source: Source, price: Option<&str>) {
         let mut prices = self.prices.lock().unwrap();
         match price {
-            Some(p) => prices.insert(exchange, p.to_string()),
-            None => prices.remove(&exchange),
+            Some(p) => prices.insert((market, source), p.to_string()),
+            None => prices.remove(&(market, source)),
         };
     }
 
+    /// ETH, in dollars.
     pub fn set_all(&self, coinbase: Option<&str>, kraken: Option<&str>, bitstamp: Option<&str>) {
-        self.set(Exchange::Coinbase, coinbase);
-        self.set(Exchange::Kraken, kraken);
-        self.set(Exchange::Bitstamp, bitstamp);
+        for (source, price) in [(Source::Coinbase, coinbase), (Source::Kraken, kraken), (Source::Bitstamp, bitstamp)] {
+            self.set(Market::EthUsd, source, price);
+        }
     }
 
-    pub fn sources(&self) -> Vec<(Exchange, String)> {
-        Exchange::ALL.iter().map(|&e| (e, self.base.clone())).collect()
+    pub fn set_dai(&self, coinbase: Option<&str>, kraken: Option<&str>, chainlink: Option<&str>) {
+        for (source, price) in [(Source::Coinbase, coinbase), (Source::Kraken, kraken), (Source::Chainlink, chainlink)]
+        {
+            self.set(Market::DaiUsd, source, price);
+        }
+    }
+
+    pub fn sources(&self) -> Vec<(Source, String)> {
+        let base = |source| if source == Source::Chainlink { format!("{}/rpc", self.base) } else { self.base.clone() };
+        Source::ALL.iter().map(|&source| (source, base(source))).collect()
+    }
+
+    /// For the endpoint's `--sources`, the ones of its symbol.
+    pub fn list(&self, symbol: &str) -> String {
+        let instrument = zk_oracle::sources::Instrument::from_symbol(symbol).unwrap();
+        let needed = |source: Source| instrument.markets().iter().any(|&market| source.quotes(market));
+        let list = self.sources().into_iter().filter(|(source, _)| needed(*source));
+        list.map(|(source, base)| format!("{}={base}", source.name())).collect::<Vec<_>>().join(",")
     }
 }
 
@@ -246,9 +314,13 @@ enum Served {
     Body(Vec<u8>),
     /// The canonical ETHUSD body of this price, stamped with the time of each request (as the endpoint serves it).
     Live(String),
+    /// These bodies, one for each request, and `Live` after them.
+    Next(VecDeque<String>, String),
     Status(StatusCode),
     Redirect(String),
 }
+
+type ProviderState = (Arc<Mutex<Served>>, Arc<AtomicUsize>, Arc<Mutex<Duration>>);
 
 /// Serves `GET /v1/<anything>` with whatever the test sets: a body, an error status or a redirect.
 #[derive(Clone)]
@@ -256,20 +328,31 @@ pub struct Provider {
     pub base: String,
     served: Arc<Mutex<Served>>,
     pub requests: Arc<AtomicUsize>,
+    /// When it was last asked, since 1970.
+    last: Arc<Mutex<Duration>>,
 }
 
 impl Provider {
     pub async fn start() -> Self {
         let served = Arc::new(Mutex::new(Served::Status(StatusCode::SERVICE_UNAVAILABLE)));
         let requests = Arc::new(AtomicUsize::new(0));
-        let state = (Arc::clone(&served), Arc::clone(&requests));
+        let last = Arc::default();
+        let state = (Arc::clone(&served), Arc::clone(&requests), Arc::clone(&last));
         let app = Router::new()
             .route(
                 "/v1/{symbol}",
-                get(|State((served, requests)): State<(Arc<Mutex<Served>>, Arc<AtomicUsize>)>| async move {
+                get(|State((served, requests, last)): State<ProviderState>| async move {
                     requests.fetch_add(1, Ordering::SeqCst);
-                    let served = served.lock().unwrap().clone();
+                    *last.lock().unwrap() = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+                    let served = match &mut *served.lock().unwrap() {
+                        Served::Next(bodies, then) => match bodies.pop_front() {
+                            Some(body) => Served::Body(body.into_bytes()),
+                            None => Served::Live(then.clone()),
+                        },
+                        other => other.clone(),
+                    };
                     match served {
+                        Served::Next(..) => unreachable!("one of its bodies, or live"),
                         Served::Body(body) => ([(header::CONTENT_TYPE, "application/json")], body).into_response(),
                         Served::Live(price) => {
                             let price = Price::parse_quote(&price).unwrap();
@@ -283,7 +366,11 @@ impl Provider {
             )
             .with_state(state);
         let address = serve(app).await;
-        Self { base: format!("http://{address}"), served, requests }
+        Self { base: format!("http://{address}"), served, requests, last }
+    }
+
+    pub fn last_asked(&self) -> Duration {
+        *self.last.lock().unwrap()
     }
 
     pub fn url(&self) -> String {
@@ -299,12 +386,77 @@ impl Provider {
         *self.served.lock().unwrap() = Served::Live(price.to_string());
     }
 
+    /// Serve these bodies, one for each of the next requests, and then `price` live.
+    pub fn serve_next(&self, bodies: &[&str], price: &str) {
+        let bodies = bodies.iter().map(|b| b.to_string()).collect();
+        *self.served.lock().unwrap() = Served::Next(bodies, price.to_string());
+    }
+
+    pub fn requests(&self) -> usize {
+        self.requests.load(Ordering::SeqCst)
+    }
+
     pub fn fail(&self, status: StatusCode) {
         *self.served.lock().unwrap() = Served::Status(status);
     }
 
     pub fn redirect(&self, to: &str) {
         *self.served.lock().unwrap() = Served::Redirect(to.to_string());
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Notaries
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub enum Switch {
+    Up,
+    /// It answers nothing but errors.
+    Down,
+    /// It takes requests and never answers.
+    Hung,
+}
+
+/// The real notary service, its key in a stand-in KMS, behind a switch.
+pub struct RunningNotary {
+    pub url: String,
+    pub address: Address,
+    switch: Arc<Mutex<Switch>>,
+}
+
+impl RunningNotary {
+    pub async fn start(key: &str, provider: &Provider) -> Self {
+        let key = test_key(key);
+        let address = address_of(&key);
+        let kms = FakeKms::start(&[("notary-key", key)]).await;
+        let config = NotaryConfig {
+            provider_url: provider.url(),
+            provider_id: provider_id(),
+            symbol: *b"ETHUSD",
+            max_age_secs: 60,
+            max_ahead_secs: 2,
+            request_timeout: Duration::from_secs(2),
+            allow_http: true,
+        };
+        let notary = Notary::new(config, kms::signer(&kms.config("notary-key"), None).await.unwrap()).unwrap();
+        let switch = Arc::new(Mutex::new(Switch::Up));
+        let gate = middleware::from_fn_with_state(Arc::clone(&switch), behind_a_switch);
+        let app = notary_service::router(Arc::new(notary)).layer(gate);
+        Self { url: format!("http://{}", serve(app).await), address, switch }
+    }
+
+    pub fn set(&self, to: Switch) {
+        *self.switch.lock().unwrap() = to;
+    }
+}
+
+async fn behind_a_switch(State(switch): State<Arc<Mutex<Switch>>>, request: Request, next: Next) -> Response {
+    let now = *switch.lock().unwrap();
+    match now {
+        Switch::Up => next.run(request).await,
+        Switch::Down => (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response(),
+        Switch::Hung => std::future::pending().await,
     }
 }
 
@@ -342,7 +494,7 @@ pub fn read(path: &Path) -> String {
 /// A chain that records what the relayer does. Preflight answers are scripted (default: accepted).
 pub struct MockChain {
     pub setup: FeedSetup,
-    pub latest: Mutex<(U256, u64)>,
+    pub held: Mutex<Held>,
     pub preflight_answers: Mutex<VecDeque<Result<(), ChainError>>>,
     pub preflights: AtomicUsize,
     pub submitted: Mutex<Vec<(Attestation, Bytes)>>,
@@ -354,10 +506,11 @@ impl MockChain {
             setup: FeedSetup {
                 provider_id: provider_id(),
                 query_commitment: ethusd_commitment(),
-                notary,
+                notaries: vec![notary],
+                threshold: U256::from(1),
                 max_submission_delay: 30,
             },
-            latest: Mutex::new((U256::ZERO, 0)),
+            held: Mutex::new(Held { observed_at: 0, quote_ok: true }),
             preflight_answers: Mutex::new(VecDeque::new()),
             preflights: AtomicUsize::new(0),
             submitted: Mutex::new(Vec::new()),
@@ -375,11 +528,11 @@ impl MockChain {
 
 impl FeedChain for MockChain {
     async fn setup(&self) -> Result<FeedSetup, ChainError> {
-        Ok(self.setup)
+        Ok(self.setup.clone())
     }
 
-    async fn latest(&self) -> Result<(U256, u64), ChainError> {
-        Ok(*self.latest.lock().unwrap())
+    async fn held(&self) -> Result<Held, ChainError> {
+        Ok(*self.held.lock().unwrap())
     }
 
     async fn preflight(&self, _: &Attestation, _: &Bytes) -> Result<(), ChainError> {
@@ -390,7 +543,7 @@ impl FeedChain for MockChain {
     async fn submit(&self, attestation: &Attestation, proof: &Bytes) -> Result<Pushed, ChainError> {
         let mut submitted = self.submitted.lock().unwrap();
         submitted.push((attestation.clone(), proof.clone()));
-        *self.latest.lock().unwrap() = (attestation.price, attestation.observedAt);
+        self.held.lock().unwrap().observed_at = attestation.observedAt;
         Ok(Pushed { tx_hash: keccak256(proof), gas_used: 259_974, block: submitted.len() as u64 })
     }
 }

@@ -8,6 +8,7 @@ import {
   dropClosedOnChain,
   editQueue,
   MAX_QUEUED,
+  moves,
   queueKey,
   scheduleSettleSync,
   SETTLE_RESYNC_MS,
@@ -120,7 +121,7 @@ test("the record keeps the newest orders only", () => {
   assert.equal(list.at(-1)?.commitment, hex(MAX_QUEUED + 6));
 });
 
-test("relay replies: an open state is kept, a closing one ends the record, and none goes backwards", () => {
+test("relay replies: an open state is kept, back in the queue too, and a closing one ends the record", () => {
   const s = new MemStore();
   for (const n of [1, 2, 3, 4, 5]) editQueue(s, KEY, NOW, upsertOrder(order(n)));
   editQueue(s, KEY, NOW, applyRelayStates(new Map([[hex(1), "inflight"]])));
@@ -130,7 +131,7 @@ test("relay replies: an open state is kept, a closing one ends the record, and n
     NOW,
     applyRelayStates(
       new Map([
-        [hex(1), "queued"], // a late reply: must not take order 1 back from inflight
+        [hex(1), "queued"], // its batch did not settle
         [hex(2), "settled"],
         [hex(3), "refunded"],
         [hex(4), "dropped"],
@@ -140,10 +141,15 @@ test("relay replies: an open state is kept, a closing one ends the record, and n
   assert.deepEqual(
     list.map((o) => [o.commitment, o.state]),
     [
-      [hex(1), "inflight"],
+      [hex(1), "queued"],
       [hex(5), "queued"],
     ],
   );
+});
+
+test("an open order goes where the relay says; a closed one stays closed, whatever a late reply says", () => {
+  const states = ["queued", "inflight", "settled", "refunded", "dropped"] as const;
+  for (const from of states) for (const to of states) assert.equal(moves(from, to), (from === "queued" || from === "inflight") && from !== to, `${from} -> ${to}`);
 });
 
 test("orders the chain shows settled or refunded are forgotten; pending and unknown ones are kept", () => {
