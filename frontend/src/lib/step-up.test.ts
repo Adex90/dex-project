@@ -179,11 +179,11 @@ test("the body for a recovery code or a passkey", () => {
 });
 
 test("copy for the window and the attempts left", () => {
-  assert.equal(windowLabel(300), "5 minutes");
-  assert.equal(windowLabel(61), "1 minute");
-  assert.equal(windowLabel(20), "1 minute");
-  assert.equal(attemptsLeftLabel(4), "4 attempts left before your account locks for 15 minutes.");
-  assert.equal(attemptsLeftLabel(1), "Last attempt before your account locks for 15 minutes.");
+  assert.equal(windowLabel(300), "5 minutos");
+  assert.equal(windowLabel(61), "1 minuto");
+  assert.equal(windowLabel(20), "1 minuto");
+  assert.equal(attemptsLeftLabel(4), "Quedan 4 intentos antes de que tu cuenta se bloquee durante 15 minutos.");
+  assert.equal(attemptsLeftLabel(1), "Último intento antes de que tu cuenta se bloquee durante 15 minutos.");
 });
 
 test("feedback: attempts left, the lockout that ends this session, one from elsewhere", () => {
@@ -209,7 +209,7 @@ test("feedback: attempts left, the lockout that ends this session, one from else
   // The check's own words for a wrong password: there is no "current" one here.
   assert.equal(
     stepUpFeedback({ status: 422, code: "CONTRASENA_ACTUAL_INCORRECTA", remainingAttempts: 2 }, describe).message,
-    "That password is not correct.",
+    "Esa contraseña no es correcta.",
   );
   assert.equal(stepUpFeedback({ status: 422, code: "toString" }, describe).message, "described toString");
   // A 401 here means the session itself is gone.
@@ -228,9 +228,9 @@ test("closing the check is an error the action shows as is", () => {
 
 test("what the check says is waiting: a withdrawal", () => {
   assert.deepEqual(withdrawalCheck("1250.50", "BBVA ••0019"), {
-    action: "Withdraw $1,250.50",
-    detail: "To BBVA ••0019, by SPEI",
-    cancelled: "Not confirmed: nothing was sent.",
+    action: "Retirar $1,250.50",
+    detail: "A BBVA ••0019, por SPEI",
+    cancelled: "Sin confirmar: no se envió nada.",
   });
 });
 
@@ -241,29 +241,29 @@ test("what the check says is waiting: the beneficiaries, with their shares", () 
       { fullName: "José López Rojas", percent: "40" },
     ]),
     {
-      action: "Save 2 beneficiaries",
+      action: "Guardar 2 beneficiarios",
       detail: "María López Rojas 60% · José López Rojas 40%",
-      cancelled: "Not confirmed: nothing was saved.",
+      cancelled: "Sin confirmar: no se guardó nada.",
     },
   );
   assert.equal(designationCheck([{ fullName: "Ana", percent: "33.30" }]).detail, "Ana 33.3%");
-  assert.equal(designationCheck([{ fullName: "Ana", percent: "100" }]).action, "Save 1 beneficiary");
+  assert.equal(designationCheck([{ fullName: "Ana", percent: "100" }]).action, "Guardar 1 beneficiario");
   assert.deepEqual(designationCheck([]), {
-    action: "Remove every beneficiary",
-    detail: "Saves a version with no one named",
-    cancelled: "Not confirmed: nothing was saved.",
+    action: "Quitar a todos los beneficiarios",
+    detail: "Guarda una versión sin nadie designado",
+    cancelled: "Sin confirmar: no se guardó nada.",
   });
 });
 
 test("what the check says is waiting: linking and unlinking a bank account", () => {
   assert.deepEqual(linkAccountCheck("Nu México •••• 4321"), {
-    action: "Link Nu México •••• 4321",
-    detail: "We send it 1 cent to confirm it's in your name",
-    cancelled: "Not confirmed: nothing was sent.",
+    action: "Vincular Nu México •••• 4321",
+    detail: "Le enviamos 1 centavo para confirmar que está a tu nombre",
+    cancelled: "Sin confirmar: no se envió nada.",
   });
   assert.deepEqual(unlinkAccountCheck("BBVA México •••• 1234"), {
-    action: "Unlink BBVA México •••• 1234",
-    detail: "Withdrawals can no longer go to it",
-    cancelled: "Not confirmed: the account is still linked.",
+    action: "Desvincular BBVA México •••• 1234",
+    detail: "Ya no se podrá retirar a ella",
+    cancelled: "Sin confirmar: la cuenta sigue vinculada.",
   });
 });

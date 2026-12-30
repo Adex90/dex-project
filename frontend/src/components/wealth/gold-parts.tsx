@@ -8,6 +8,8 @@ import { ApiError, describeError } from "@/lib/api/client";
 import { formatSpread } from "@/lib/fx";
 import { formatGoldPrice, quoteSecondsLeft } from "@/lib/gold";
 import type { GoldQuote } from "@/types/gold";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * What the gold drawers share (components/wealth/gold-trade-drawer.tsx and
@@ -160,7 +162,7 @@ export function GoldDialog({
             type="button"
             onClick={close}
             disabled={busy}
-            aria-label="Close"
+            aria-label={t("gold.close")}
             className="grid size-10 shrink-0 place-items-center border border-border text-muted transition-colors hover:border-border-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40"
           >
             <X className="size-4" aria-hidden />
@@ -202,7 +204,7 @@ export function GoldQuotePanel({
           onClick={onRetry}
           className="mt-2 text-xs font-semibold text-synthetic-yellow uppercase underline-offset-4 hover:underline"
         >
-          Try again
+          {t("gold.try_again")}
         </button>
       </div>
     );
@@ -212,23 +214,22 @@ export function GoldQuotePanel({
   }
   const share = Math.min(1, left / quote.valid_for_seconds);
   return (
-    <section aria-label="Live gold price" className="border border-border bg-bg" data-testid="gold-quote">
+    <section aria-label={t("gold.live_gold_price")} className="border border-border bg-bg" data-testid="gold-quote">
       <div className="flex items-baseline justify-between gap-3 px-3.5 pt-3">
         <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
-          XAU/MXN · per gram, 999.9 fine
+          {t("gold.xau_mxn_per_gram_999_9")}
         </p>
         <p className="font-mono text-xs text-muted tabular-nums" data-testid="gold-quote-left" aria-live="off">
-          {left}s
+          {tx("gold.s", { left })}
         </p>
       </div>
       <dl className="grid grid-cols-3 gap-px px-3.5 pt-2 pb-3 text-center">
-        <QuoteFigure label="You buy at" value={quote.ask} strong={emphasis !== "bid"} testId="gold-ask" />
-        <QuoteFigure label="Mid" value={quote.mid} testId="gold-mid" />
-        <QuoteFigure label="You sell at" value={quote.bid} strong={emphasis !== "ask"} testId="gold-bid" />
+        <QuoteFigure label={t("gold.you_buy_at")} value={quote.ask} strong={emphasis !== "bid"} testId="gold-ask" />
+        <QuoteFigure label={t("gold.mid")} value={quote.mid} testId="gold-mid" />
+        <QuoteFigure label={t("gold.you_sell_at")} value={quote.bid} strong={emphasis !== "ask"} testId="gold-bid" />
       </dl>
       <p className="border-t border-border px-3.5 py-2 text-[11px] text-muted">
-        Spread {formatSpread(quote.spread_bps)} per side
-        {quote.source === "simulated" ? " · Simulated price feed (demo)" : " · Price oracle"}
+        {tx("gold.spread_per_side", { spread_bps: formatSpread(quote.spread_bps), choice: quote.source === "simulated" ? t("gold.simulated_price_feed_demo") : t("gold.price_oracle") })}
       </p>
       <div className="h-0.5 bg-border" aria-hidden>
         <div

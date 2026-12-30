@@ -24,6 +24,8 @@ import {
   removeOwnerCheck,
   type OwnerDraft,
 } from "@/lib/beneficial-owners";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * A company's beneficial owners (beneficiarios controladores, migration
@@ -96,7 +98,7 @@ export function BeneficialOwners({
 
   if (!view) {
     return loadError ? (
-      <Alert tone="error" title="Could not load the beneficial owners">
+      <Alert tone="error" title={t("owners.could_not_load_the_beneficial_owners")}>
         {loadError}
       </Alert>
     ) : (
@@ -123,7 +125,7 @@ export function BeneficialOwners({
       setDraft(EMPTY_OWNER);
       setTried(false);
       setAdding(false);
-      setNotice(`${input.nombre_completo} is registered as a beneficial owner.`);
+      setNotice(t("owners.is_registered_as_a_beneficial_owner", { nombre_completo: input.nombre_completo }));
       await load();
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
@@ -148,7 +150,7 @@ export function BeneficialOwners({
       await guard(() => api.removeBeneficialOwner(token, owner.id, reason.trim()), removeOwnerCheck(owner.nombre_completo));
       setRemoving(null);
       setReason("");
-      setNotice(`${owner.nombre_completo} is no longer a current beneficial owner; the removal is on record.`);
+      setNotice(t("owners.is_no_longer_a_current_beneficial", { nombre_completo: owner.nombre_completo }));
       await load();
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
@@ -165,29 +167,27 @@ export function BeneficialOwners({
     <Card data-testid="beneficial-owners">
       <CardHeader
         icon={<ShieldCheck className="size-4" aria-hidden />}
-        eyebrow="Beneficiarios controladores"
-        title="Beneficial owners"
+        eyebrow={t("owners.beneficiarios_controladores")}
+        title={t("owners.beneficial_owners")}
         action={
           // Badge renders no extra props: the test id goes on a wrapper.
           <span data-testid="beneficial-owners-total">
-            <Badge tone={view.vigentes.length > 0 ? "verified" : "warning"}>{view.participacion_vigente}% declared</Badge>
+            <Badge tone={view.vigentes.length > 0 ? "verified" : "warning"}>{tx("owners.declared", { participacion_vigente: view.participacion_vigente })}</Badge>
           </span>
         }
       />
       <div className="space-y-4 px-5 py-4 text-sm">
         <p className="text-ink-2">
-          The individuals who own the company, directly or indirectly, or control it by other means. Our KYC desk
-          verifies the company with at least one of them; the ownership declared adds up to 100% at most.
-          {verified ? " Once verified, the company keeps at least one: register the new one before removing the last." : null}
+          {tx("owners.the_individuals_who_own_the_company", { choice: verified ? t("owners.once_verified_the_company_keeps_at") : null })}
         </p>
         {notice ? <Alert tone="success">{notice}</Alert> : null}
         {!filed ? (
-          <Alert tone="info">File the company&apos;s record first; then register its beneficial owners here.</Alert>
+          <Alert tone="info">{t("owners.file_the_company_s_record_first")}</Alert>
         ) : null}
 
         {view.vigentes.length === 0 ? (
           <p className="text-muted" data-testid="beneficial-owners-empty">
-            No beneficial owners registered yet.
+            {t("owners.no_beneficial_owners_registered_yet")}
           </p>
         ) : (
           <ul className="divide-y divide-border border border-border" data-testid="beneficial-owners-list">
@@ -199,12 +199,12 @@ export function BeneficialOwners({
                     <p className="text-xs text-muted">{ownerSummary(owner)}</p>
                     <p className="text-xs text-muted">
                       {owner.nacionalidad} · {DOCUMENT_LABELS[owner.documento_tipo]} {owner.documento_numero}
-                      {owner.curp ? ` · CURP ${owner.curp}` : ""}
-                      {owner.rfc ? ` · RFC ${owner.rfc}` : ""}
+                      {owner.curp ? t("owners.curp", { curp: owner.curp }) : ""}
+                      {owner.rfc ? t("owners.rfc", { rfc: owner.rfc }) : ""}
                     </p>
                     {owner.descripcion_control ? <p className="text-xs text-ink-2">{owner.descripcion_control}</p> : null}
                     <p className="text-xs text-muted">
-                      Registered by {registrantLabel(owner.registrado_por)} on {formatDateTime(owner.registrado_en)}
+                      {tx("owners.registered_by_on", { registrado_por: registrantLabel(owner.registrado_por), registrado_en: formatDateTime(owner.registrado_en) })}
                     </p>
                   </div>
                   {canEdit && removing !== owner.id ? (
@@ -217,13 +217,13 @@ export function BeneficialOwners({
                         setRowError(null);
                       }}
                     >
-                      <UserMinus className="size-4" aria-hidden /> Remove
+                      <UserMinus className="size-4" aria-hidden />{" "}{t("owners.remove")}
                     </Button>
                   ) : null}
                 </div>
                 {removing === owner.id ? (
                   <div className="space-y-2 border border-border bg-surface-2 p-3">
-                    <Field label="Why they no longer qualify" htmlFor={`baja-${owner.id}`} error={rowError}>
+                    <Field label={t("owners.why_they_no_longer_qualify")} htmlFor={`baja-${owner.id}`} error={rowError}>
                       <Input
                         id={`baja-${owner.id}`}
                         value={reason}
@@ -234,10 +234,10 @@ export function BeneficialOwners({
                     </Field>
                     <div className="flex gap-2">
                       <Button variant="danger" size="sm" loading={sending} onClick={() => void remove(owner)}>
-                        Confirm removal
+                        {t("owners.confirm_removal")}
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => setRemoving(null)}>
-                        Keep
+                        {t("owners.keep")}
                       </Button>
                     </div>
                   </div>
@@ -249,7 +249,7 @@ export function BeneficialOwners({
 
         {view.bajas.length > 0 ? (
           <details className="text-xs text-muted">
-            <summary className="cursor-pointer">Removed ({view.bajas.length})</summary>
+            <summary className="cursor-pointer">{tx("owners.removed", { length: view.bajas.length })}</summary>
             <ul className="mt-2 space-y-1">
               {view.bajas.map((owner) => (
                 <li key={owner.id}>
@@ -264,10 +264,10 @@ export function BeneficialOwners({
           adding ? (
             <form className="space-y-3 border border-border p-4" onSubmit={(e) => void add(e)} noValidate data-testid="beneficial-owner-form">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Full name" htmlFor="ubo-nombre" error={show("fullName")}>
+                <Field label={t("owners.full_name")} htmlFor="ubo-nombre" error={show("fullName")}>
                   <Input id="ubo-nombre" value={draft.fullName} onChange={(e) => set({ fullName: e.target.value })} invalid={Boolean(show("fullName"))} />
                 </Field>
-                <Field label="Nationality (ISO code)" htmlFor="ubo-nacionalidad" error={show("nationality")}>
+                <Field label={t("owners.nationality_iso_code")} htmlFor="ubo-nacionalidad" error={show("nationality")}>
                   <Input
                     id="ubo-nacionalidad"
                     value={draft.nationality}
@@ -276,15 +276,15 @@ export function BeneficialOwners({
                     invalid={Boolean(show("nationality"))}
                   />
                 </Field>
-                <Field label="CURP (required for Mexican nationals)" htmlFor="ubo-curp" error={show("curp")}>
+                <Field label={t("owners.curp_required_for_mexican_nationals")} htmlFor="ubo-curp" error={show("curp")}>
                   <Input id="ubo-curp" value={draft.curp} maxLength={18} onChange={(e) => set({ curp: e.target.value.toUpperCase() })} invalid={Boolean(show("curp"))} />
                 </Field>
-                <Field label="RFC (optional)" htmlFor="ubo-rfc" error={show("rfc")}>
+                <Field label={t("owners.rfc_optional")} htmlFor="ubo-rfc" error={show("rfc")}>
                   <Input id="ubo-rfc" value={draft.rfc} maxLength={13} onChange={(e) => set({ rfc: e.target.value.toUpperCase() })} invalid={Boolean(show("rfc"))} />
                 </Field>
                 <div className="space-y-1.5">
                   <label htmlFor="ubo-mecanismo" className="block text-xs font-medium text-ink-2">
-                    Control mechanism
+                    {t("owners.control_mechanism")}
                   </label>
                   <select id="ubo-mecanismo" className={SELECT} value={draft.mechanism} onChange={(e) => set({ mechanism: e.target.value as OwnerDraft["mechanism"] })}>
                     {MECHANISMS.map((m) => (
@@ -296,7 +296,7 @@ export function BeneficialOwners({
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="ubo-tipo" className="block text-xs font-medium text-ink-2">
-                    Participation
+                    {t("owners.participation")}
                   </label>
                   <select
                     id="ubo-tipo"
@@ -311,15 +311,15 @@ export function BeneficialOwners({
                     ))}
                   </select>
                 </div>
-                <Field label="Ownership (%)" htmlFor="ubo-porcentaje" error={show("percent")} hint={`${view.participacion_vigente}% already declared`}>
+                <Field label={t("owners.ownership")} htmlFor="ubo-porcentaje" error={show("percent")} hint={t("owners.already_declared", { participacion_vigente: view.participacion_vigente })}>
                   <Input id="ubo-porcentaje" inputMode="decimal" value={draft.percent} onChange={(e) => set({ percent: e.target.value })} invalid={Boolean(show("percent"))} />
                 </Field>
-                <Field label="How they control it (for other means)" htmlFor="ubo-descripcion" error={show("description")}>
+                <Field label={t("owners.how_they_control_it_for_other")} htmlFor="ubo-descripcion" error={show("description")}>
                   <Input id="ubo-descripcion" value={draft.description} maxLength={300} onChange={(e) => set({ description: e.target.value })} invalid={Boolean(show("description"))} />
                 </Field>
                 <div className="space-y-1.5">
                   <label htmlFor="ubo-documento" className="block text-xs font-medium text-ink-2">
-                    ID document
+                    {t("owners.id_document")}
                   </label>
                   <select
                     id="ubo-documento"
@@ -334,7 +334,7 @@ export function BeneficialOwners({
                     ))}
                   </select>
                 </div>
-                <Field label="Document number" htmlFor="ubo-numero" error={show("documentNumber")}>
+                <Field label={t("owners.document_number")} htmlFor="ubo-numero" error={show("documentNumber")}>
                   <Input
                     id="ubo-numero"
                     value={draft.documentNumber}
@@ -347,7 +347,7 @@ export function BeneficialOwners({
               {formError ? <Alert tone="error">{formError}</Alert> : null}
               <div className="flex gap-2">
                 <Button type="submit" loading={sending} data-testid="beneficial-owner-submit">
-                  Register
+                  {t("owners.register")}
                 </Button>
                 <Button
                   type="button"
@@ -358,19 +358,19 @@ export function BeneficialOwners({
                     setFormError(null);
                   }}
                 >
-                  Cancel
+                  {t("owners.cancel")}
                 </Button>
               </div>
             </form>
           ) : (
             <Button variant="secondary" onClick={() => setAdding(true)} data-testid="beneficial-owner-add">
-              <Plus className="size-4" aria-hidden /> Add a beneficial owner
+              <Plus className="size-4" aria-hidden />{" "}{t("owners.add_a_beneficial_owner")}
             </Button>
           )
         ) : null}
         {!canEdit ? (
           <p className={cx("text-xs text-muted")}>
-            Only the company or its treasury admin registers and removes beneficial owners.
+            {t("owners.only_the_company_or_its_treasury")}
           </p>
         ) : null}
       </div>

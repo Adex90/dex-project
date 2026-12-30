@@ -5,6 +5,8 @@ import { CheckCircle2, Download, FileText } from "lucide-react";
 
 import { Alert, Button } from "@/components/ui/primitives";
 import { exportFileName, type ExportCheck } from "@/lib/taxes";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Certificates and export, for the selected fiscal year:
@@ -41,7 +43,7 @@ export function TaxExportPanel({
     try {
       setCheck(await onDownload());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The export could not be downloaded.");
+      setError(cause instanceof Error ? cause.message : t("taxes.the_export_could_not_be_downloaded"));
     } finally {
       setBusy(false);
     }
@@ -51,7 +53,7 @@ export function TaxExportPanel({
     <section className="border border-border bg-surface" aria-labelledby="tax-export-title" data-testid="tax-export">
       <header className="border-b border-border px-4 py-3 sm:px-5">
         <h3 id="tax-export-title" className="text-sm font-semibold text-ink">
-          Certificates &amp; export
+          {t("taxes.certificates_export")}
         </h3>
       </header>
       <div className="divide-y divide-border">
@@ -59,11 +61,9 @@ export function TaxExportPanel({
           <div className="flex items-start gap-3">
             <Download className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
             <div className="min-w-0 space-y-1">
-              <p className="text-sm font-semibold text-ink">Accounting CSV · {year}</p>
+              <p className="text-sm font-semibold text-ink">{tx("taxes.accounting_csv", { year })}</p>
               <p className="text-xs text-ink-2">
-                Every movement that changed your balance, with each trade&apos;s cost basis and result, interest and the
-                ISR withheld on it, every gold movement with its cost basis and result, and the ledger&apos;s hash.
-                Checked against the summary before it is saved.
+                {t("taxes.every_movement_that_changed_your_balance")}
               </p>
             </div>
           </div>
@@ -74,22 +74,20 @@ export function TaxExportPanel({
             className="w-full"
             data-testid="tax-csv"
           >
-            Download {exportFileName(year)}
+            {tx("taxes.download", { year: exportFileName(year) })}
           </Button>
           {check?.ok ? (
             <p className="flex items-center gap-1.5 text-xs text-synthetic-yellow" data-testid="tax-csv-verified">
-              <CheckCircle2 className="size-3.5" aria-hidden /> Verified: {check.rows} movement
-              {check.rows === 1 ? "" : "s"}
-              {check.goldRows > 0 ? ` (${check.goldRows} in gold)` : ""}, totals match the summary.
+              <CheckCircle2 className="size-3.5" aria-hidden />{" "}{tx("taxes.verified_movement_totals_match_the_summary", { rows: check.rows, choice: check.rows === 1 ? "" : "s", choice2: check.goldRows > 0 ? t("taxes.in_gold", { goldRows: check.goldRows }) : "" })}
             </p>
           ) : null}
           {check && !check.ok ? (
-            <Alert tone="error" title="Not saved">
-              {check.problem} Reload and try again.
+            <Alert tone="error" title={t("taxes.not_saved")}>
+              {tx("taxes.reload_and_try_again", { problem: check.problem })}
             </Alert>
           ) : null}
           {error ? (
-            <Alert tone="error" title="Could not download the export">
+            <Alert tone="error" title={t("taxes.could_not_download_the_export")}>
               {error}
             </Alert>
           ) : null}
@@ -99,16 +97,14 @@ export function TaxExportPanel({
           <div className="flex items-start gap-3">
             <FileText className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
             <div className="min-w-0 space-y-1">
-              <p className="text-sm font-semibold text-ink">Constancia de Retenciones · {year}</p>
+              <p className="text-sm font-semibold text-ink">{tx("taxes.constancia_de_retenciones_2", { year })}</p>
               <p className="text-xs text-ink-2">
-                Interest, the ISR withheld on it, the result of selling listed shares and of disposing of gold, to print
-                or download as a sealed PDF.{" "}
-                {inProgress ? "A preview: the year is still in progress." : "A preview of the year's constancia."}
+                {tx("taxes.interest_the_isr_withheld_on_it", { choice: inProgress ? t("taxes.a_preview_the_year_is_still") : t("taxes.a_preview_of_the_year_s") })}
               </p>
             </div>
           </div>
           <Button onClick={onConstancia} className="w-full" data-testid="tax-constancia">
-            Open preview
+            {t("taxes.open_preview")}
           </Button>
         </div>
       </div>

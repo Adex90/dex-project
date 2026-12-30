@@ -29,6 +29,8 @@ import {
   type CredentialLike,
 } from "@/lib/webauthn";
 import type { StepUpCredential, StepUpMethod, StepUpRequest, StepUpStatus } from "@/types/step-up";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Step-up: "Confirm it's you", right before a withdrawal, a change of
@@ -63,8 +65,8 @@ export interface StepUpModalProps {
   onSessionEnded: (reason: "locked" | "expired") => void;
 }
 
-const UNREADABLE_STATUS = "The security check could not start. Please try again.";
-const PASSKEY_UNAVAILABLE = "Your passkey check could not start. Please try again, or use another way to confirm.";
+const UNREADABLE_STATUS = t("stepup.the_security_check_could_not_start");
+const PASSKEY_UNAVAILABLE = t("stepup.your_passkey_check_could_not_start");
 
 const PRIMARY =
   "inline-flex h-12 min-w-0 flex-1 items-center justify-center gap-2 bg-synthetic-yellow px-4 text-sm font-bold tracking-[0.16em] text-black uppercase transition-colors hover:bg-synthetic-yellow-hover active:bg-synthetic-yellow-pressed focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40";
@@ -83,10 +85,10 @@ const ICONS: Readonly<Record<StepUpMethod, typeof Fingerprint>> = {
 };
 
 const PROMPTS: Readonly<Record<StepUpMethod, string>> = {
-  passkey: "Use your passkey: your device asks for your face, fingerprint or PIN.",
-  totp: "Enter the 6-digit code your authenticator app shows now.",
-  recovery: "Enter one of your recovery codes. Each code works once.",
-  password: "Enter your account password.",
+  passkey: t("stepup.use_your_passkey_your_device_asks"),
+  totp: t("stepup.enter_the_6_digit_code_your"),
+  recovery: t("stepup.enter_one_of_your_recovery_codes"),
+  password: t("stepup.enter_your_account_password"),
 };
 
 export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnded }: StepUpModalProps) {
@@ -280,24 +282,23 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
     >
       <header className="border-b border-border px-5 pt-4 pb-3.5">
         <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-          <ShieldCheck className="size-3.5" aria-hidden /> Security check
+          <ShieldCheck className="size-3.5" aria-hidden />{" "}{t("stepup.security_check")}
         </p>
         <h2 id={titleId} className="mt-1 text-base font-semibold tracking-tight">
-          Confirm it&apos;s you
+          {t("stepup.confirm_it_s_you")}
         </h2>
       </header>
 
       <form onSubmit={onSubmit} noValidate>
         <div className="space-y-4 px-5 py-5">
           <div className="border border-border bg-black/40 px-4 py-3" data-testid="step-up-action">
-            <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">Waiting for you</p>
+            <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">{t("stepup.waiting_for_you")}</p>
             <p className="mt-1 text-sm font-semibold break-words text-ink">{request.action}</p>
             {request.detail ? <p className="mt-0.5 text-xs break-words text-ink-2">{request.detail}</p> : null}
           </div>
 
           <p id={descriptionId} className="text-sm leading-relaxed text-ink-2">
-            {method ? PROMPTS[method] : "Sensitive actions need a fresh check."} Once confirmed, sensitive actions stay
-            unlocked on this device for {windowText}.
+            {tx("stepup.once_confirmed_sensitive_actions_stay_unlocked", { choice: method ? PROMPTS[method] : t("stepup.sensitive_actions_need_a_fresh_check"), windowText })}
           </p>
 
           {loadError ? (
@@ -311,12 +312,12 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                 }}
                 className="mt-2 text-xs font-semibold tracking-[0.16em] text-synthetic-yellow uppercase hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
               >
-                Try again
+                {t("stepup.try_again")}
               </button>
             </div>
           ) : status === null ? (
             <div className="flex h-14 items-center gap-2 text-sm text-muted" aria-busy="true">
-              <Loader2 className="size-4 animate-spin text-synthetic-yellow" aria-hidden /> Preparing the check…
+              <Loader2 className="size-4 animate-spin text-synthetic-yellow" aria-hidden />{" "}{t("stepup.preparing_the_check")}
             </div>
           ) : feedback?.locked ? null : method === "passkey" ? (
             <button
@@ -335,16 +336,16 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-semibold text-ink">
-                  {busy ? "Waiting for your passkey…" : "Use your passkey"}
+                  {busy ? t("stepup.waiting_for_your_passkey") : t("stepup.use_your_passkey")}
                 </span>
-                <span className="block text-xs text-muted">Face ID, Touch ID, Windows Hello or a security key</span>
+                <span className="block text-xs text-muted">{t("stepup.face_id_touch_id_windows_hello")}</span>
               </span>
             </button>
           ) : (
             <div className="space-y-1.5">
               <label htmlFor={inputId} className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
                 <Icon className="size-3.5 text-synthetic-yellow" aria-hidden />
-                {method === "totp" ? "Authenticator code" : method === "recovery" ? "Recovery code" : "Password"}
+                {method === "totp" ? t("stepup.authenticator_code") : method === "recovery" ? t("stepup.recovery_code") : t("stepup.password")}
               </label>
               {method === "totp" ? (
                 <input
@@ -434,7 +435,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
 
           {status && !feedback?.locked && alternatives.length > 0 ? (
             <div className="space-y-2" data-testid="step-up-alternatives">
-              <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">Other ways to confirm</p>
+              <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">{t("stepup.other_ways_to_confirm")}</p>
               {alternatives.map((alternative) => {
                 const AltIcon = ICONS[alternative];
                 return (
@@ -456,7 +457,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
 
           {method === "password" && !feedback?.locked ? (
             <p className="text-xs leading-relaxed text-balance text-muted">
-              Add a passkey or turn on two-step verification in Security to confirm without your password.
+              {t("stepup.add_a_passkey_or_turn_on")}
             </p>
           ) : null}
         </div>
@@ -471,11 +472,11 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   className={PRIMARY}
                   data-testid="step-up-sign-in"
                 >
-                  Sign in again
+                  {t("stepup.sign_in_again")}
                 </button>
               ) : (
                 <button type="button" onClick={onCancel} className={PRIMARY} data-testid="step-up-close">
-                  Close
+                  {t("stepup.close")}
                 </button>
               )
             ) : (
@@ -487,20 +488,19 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   className={cx(SECONDARY, method === "passkey" && "flex-1")}
                   data-testid="step-up-cancel"
                 >
-                  Cancel
+                  {t("stepup.cancel")}
                 </button>
                 {method === "passkey" ? null : (
                   <button type="submit" disabled={!ready} className={PRIMARY} data-testid="step-up-submit">
                     {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                    {busy ? "Checking" : "Verify & continue"}
+                    {busy ? t("stepup.checking") : t("stepup.verify_and_continue")}
                   </button>
                 )}
               </>
             )}
           </div>
           <p className="text-[11px] leading-relaxed text-balance text-muted">
-            Five wrong codes or passwords lock your account for {LOCK_MINUTES} minutes. Every check is in your security
-            log.
+            {tx("stepup.five_wrong_codes_or_passwords_lock", { LOCK_MINUTES })}
           </p>
         </footer>
       </form>

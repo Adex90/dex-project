@@ -11,6 +11,8 @@ import { describeError } from "@/lib/api/client";
 import { downloadContent, downloadName } from "@/lib/documents";
 import { saveFile } from "@/lib/download";
 import type { DocumentSummary, FinancialDocument } from "@/types/documents";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The document viewer: one statement or trade confirmation, fetched when it
@@ -59,7 +61,7 @@ export function DocumentViewer({
 
   return (
     <DocumentDialog
-      eyebrow={summary.kind === "trade_confirmation" ? "Trade confirmation" : "Account statement"}
+      eyebrow={summary.kind === "trade_confirmation" ? t("documents.trade_confirmation") : t("documents.account_statement")}
       title={summary.title}
       testId="document-viewer"
       onClose={onClose}
@@ -72,10 +74,10 @@ export function DocumentViewer({
             disabled={!doc}
             data-testid="document-download"
           >
-            <Download className="size-4" aria-hidden /> Download (.json)
+            <Download className="size-4" aria-hidden />{" "}{t("documents.download_json")}
           </Button>
           <Button variant="secondary" onClick={() => window.print()} disabled={!doc} data-testid="document-print">
-            <Printer className="size-4" aria-hidden /> Print / Save as PDF
+            <Printer className="size-4" aria-hidden />{" "}{t("documents.print_save_as_pdf")}
           </Button>
           <PdfDownloadButton download={() => downloadPdf(summary)} disabled={!doc} testId="document-pdf" />
         </>
@@ -84,16 +86,16 @@ export function DocumentViewer({
       {doc ? (
         <DocumentBody doc={doc} />
       ) : error ? (
-        <Alert tone="error" title="Could not open this document">
+        <Alert tone="error" title={t("documents.could_not_open_this_document")}>
           {describeError(error)}{" "}
           <Button variant="ghost" size="sm" onClick={() => setRound((n) => n + 1)}>
-            Try again
+            {t("documents.try_again")}
           </Button>
         </Alert>
       ) : (
         <div className="space-y-4" aria-busy="true">
           <p className="flex items-center gap-2 text-sm text-muted">
-            <Loader2 className="size-4 animate-spin text-synthetic-yellow" aria-hidden /> Opening {summary.folio}…
+            <Loader2 className="size-4 animate-spin text-synthetic-yellow" aria-hidden />{" "}{tx("documents.opening", { folio: summary.folio })}
           </p>
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-40 w-full" />

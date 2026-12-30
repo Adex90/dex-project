@@ -53,6 +53,8 @@ import type {
   GoldQuote,
 } from "@/types/gold";
 import type { LinkedAccount } from "@/types/wealth";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Pay MXN via SPEI using Gold (migration 0036): one atomic operation sells
@@ -131,9 +133,9 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
     typed === ""
       ? null
       : !/^\d{1,12}(\.\d{1,2})?$/.test(typed)
-        ? "Use digits and at most two decimals."
+        ? t("gold.use_digits_and_at_most_two")
         : (scaled(typed, 2) ?? 0n) <= 0n
-          ? "The amount must be greater than zero."
+          ? t("gold.the_amount_must_be_greater_than")
           : null;
   // This side's figure: the gold the amount needs at the live bid, before asking the server.
   const local = quote && typed !== "" && amountIssue === null ? goldForPayment(typed, quote.bid) : null;
@@ -181,7 +183,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
             clabe_last4: "",
           },
         )
-      : `${third.name.trim() || "the account"} •••• ${third.clabe.trim().slice(-4)}`;
+      : `${third.name.trim() || t("gold.the_account")} •••• ${third.clabe.trim().slice(-4)}`;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -197,7 +199,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
       setReceipt(await onPay({ ...body, idempotency_key: attempt.current.key }, destinationLabel));
     } catch (cause) {
       if (cause instanceof ApiError && GOLD_NEEDS_NEW_QUOTE.has(cause.code)) {
-        setNotice("The price moved. Review the new figures and pay again.");
+        setNotice(t("gold.the_price_moved_review_the_new"));
         rounds.next();
       } else {
         setError(cause);
@@ -209,8 +211,8 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
 
   return (
     <GoldDialog
-      eyebrow="Pay via SPEI · with gold"
-      title={receipt ? "Payment sent" : "Pay MXN with your gold"}
+      eyebrow={t("gold.pay_via_spei_with_gold")}
+      title={receipt ? t("gold.payment_sent") : t("gold.pay_mxn_with_your_gold")}
       busy={busy}
       onClose={onClose}
       initialFocus={amountRef}
@@ -223,7 +225,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
         ) : (
           <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 py-5">
             <fieldset className="space-y-2" disabled={busy}>
-              <legend className={FIELD_LABEL}>Pay to</legend>
+              <legend className={FIELD_LABEL}>{t("gold.pay_to")}</legend>
               <div className="divide-y divide-border border border-border" data-testid="gold-pay-destinations">
                 {accounts.map((a) => (
                   <label
@@ -238,7 +240,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
                       className="accent-synthetic-yellow"
                     />
                     <span className="min-w-0 flex-1 truncate">{accountLabel(a)}</span>
-                    <span className="text-[11px] text-muted">Your account</span>
+                    <span className="text-[11px] text-muted">{t("gold.your_account")}</span>
                   </label>
                 ))}
                 <label className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 text-sm hover:bg-surface-2">
@@ -250,7 +252,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
                     className="accent-synthetic-yellow"
                     data-testid="gold-pay-other"
                   />
-                  <span className="flex-1">Someone else&apos;s account (CLABE)</span>
+                  <span className="flex-1">{t("gold.someone_else_s_account_clabe")}</span>
                 </label>
               </div>
               {linkedId === "other" ? (
@@ -259,8 +261,8 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
                     className={INPUT}
                     inputMode="numeric"
                     autoComplete="off"
-                    placeholder="CLABE (18 digits)"
-                    aria-label="Beneficiary CLABE"
+                    placeholder={t("gold.clabe_18_digits")}
+                    aria-label={t("gold.beneficiary_clabe")}
                     value={third.clabe}
                     onChange={(e) => setThird((t) => ({ ...t, clabe: e.target.value.replace(/\D/g, "").slice(0, 18) }))}
                     data-testid="gold-pay-clabe"
@@ -268,8 +270,8 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
                   <input
                     className={INPUT}
                     autoComplete="off"
-                    placeholder="Account holder's name"
-                    aria-label="Account holder's name"
+                    placeholder={t("gold.account_holder_s_name")}
+                    aria-label={t("gold.account_holder_s_name")}
                     value={third.name}
                     onChange={(e) => setThird((t) => ({ ...t, name: e.target.value }))}
                     data-testid="gold-pay-name"
@@ -277,8 +279,8 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
                   <input
                     className={INPUT}
                     autoComplete="off"
-                    placeholder="RFC or CURP (optional)"
-                    aria-label="Account holder's RFC or CURP (optional)"
+                    placeholder={t("gold.rfc_or_curp_optional")}
+                    aria-label={t("gold.account_holder_s_rfc_or_curp")}
                     value={third.rfcCurp}
                     onChange={(e) => setThird((t) => ({ ...t, rfcCurp: e.target.value.toUpperCase() }))}
                   />
@@ -293,7 +295,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
 
             <div>
               <label htmlFor={amountId} className={FIELD_LABEL}>
-                Amount to pay (MXN)
+                {t("gold.amount_to_pay_mxn")}
               </label>
               <div className="mt-2 flex items-center border border-border-strong bg-bg focus-within:border-synthetic-yellow">
                 <span aria-hidden className="pl-3 font-mono text-lg text-synthetic-yellow">
@@ -323,11 +325,11 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
                   <span className="text-danger">{amountIssue}</span>
                 ) : !enoughGold ? (
                   <span className="text-danger" data-testid="gold-pay-not-enough">
-                    That needs {local ? formatMg(local.mg) : "more gold"}; you hold {formatMg(goldMg)}.
+                    {tx("gold.that_needs_you_hold", { choice: local ? formatMg(local.mg) : t("gold.more_gold"), goldMg: formatMg(goldMg) })}
                   </span>
                 ) : (
                   <>
-                    Your gold: {formatMg(goldMg)} ({formatGrams(goldMg)})
+                    {tx("gold.your_gold", { goldMg: formatMg(goldMg), goldMg2: formatGrams(goldMg) })}
                   </>
                 )}
               </p>
@@ -335,7 +337,7 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
 
             <div>
               <label htmlFor={conceptId} className={FIELD_LABEL}>
-                Concept (optional)
+                {t("gold.concept_optional")}
               </label>
               <input
                 id={conceptId}
@@ -357,11 +359,10 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
             <FormMessage notice={notice} error={error} />
 
             <button type="submit" disabled={!ready} className={PRIMARY} data-testid="gold-pay-confirm">
-              {busy ? "Paying…" : preview && agreed ? `Pay ${formatMoney(preview.amount)} with gold` : "Pay with gold"}
+              {busy ? t("gold.paying") : preview && agreed ? t("gold.pay_with_gold", { amount: formatMoney(preview.amount) }) : t("gold.pay_with_gold_2")}
             </button>
             <p className="text-center text-[11px] leading-relaxed text-muted">
-              One operation: the gold is sold at the bid, the pesos are credited and the SPEI transfer leaves. If the
-              receiving bank returns it, the pesos come back to your vault.
+              {t("gold.one_operation_the_gold_is_sold")}
             </p>
           </form>
         )
@@ -397,7 +398,7 @@ function PreviewPanel({
   if (!preview || !agreed) {
     return (
       <p role="alert" className="border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger">
-        The payment&apos;s figures could not be confirmed. Wait for the next price or change the amount.
+        {t("gold.the_payment_s_figures_could_not")}
       </p>
     );
   }
@@ -406,39 +407,39 @@ function PreviewPanel({
   return (
     <div className="space-y-3" data-testid="gold-pay-preview">
       <dl className="divide-y divide-border border border-border">
-        <Row label="Gold sold" value={formatMg(preview.gold.mg)} strong testId="gold-pay-mg" />
-        <Row label="Price (bid)" value={`${formatGoldPrice(preview.gold.price_per_gram)} / g`} />
+        <Row label={t("gold.gold_sold")} value={formatMg(preview.gold.mg)} strong testId="gold-pay-mg" />
+        <Row label={t("gold.price_bid")} value={`${formatGoldPrice(preview.gold.price_per_gram)} / g`} />
         <Row
-          label="Spread cost vs. mid"
+          label={t("gold.spread_cost_vs_mid")}
           value={`${formatPesos(preview.gold.spread_cost_mxn)} MXN`}
           testId="gold-pay-spread"
         />
         {(scaled(preview.excess_mxn, 2) ?? 0n) > 0n ? (
-          <Row label="Stays in your vault" value={`${formatMoney(preview.excess_mxn)} MXN`} testId="gold-pay-excess" />
+          <Row label={t("gold.stays_in_your_vault")} value={`${formatMoney(preview.excess_mxn)} MXN`} testId="gold-pay-excess" />
         ) : null}
-        <Row label="Gold left" value={formatMg(preview.balance_after_mg)} />
+        <Row label={t("gold.gold_left")} value={formatMg(preview.balance_after_mg)} />
       </dl>
-      <section aria-label="Tax preview" className="border border-border bg-bg" data-testid="gold-pay-tax">
+      <section aria-label={t("gold.tax_preview")} className="border border-border bg-bg" data-testid="gold-pay-tax">
         <p className="border-b border-border px-3.5 py-2 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
-          SAT preview · disposition (enajenación)
+          {t("gold.sat_preview_disposition_enajenacion")}
         </p>
         <dl className="divide-y divide-border">
-          <Row label="Proceeds" value={`${formatMoney(d.proceeds_mxn)} MXN`} />
+          <Row label={t("gold.proceeds")} value={`${formatMoney(d.proceeds_mxn)} MXN`} />
           <Row
-            label="Cost basis (weighted average)"
+            label={t("gold.cost_basis_weighted_average")}
             value={`${formatPesos(d.cost_basis_mxn)} MXN`}
             testId="gold-pay-basis"
           />
           <Row
-            label={gain < 0n ? "Capital loss" : "Capital gain"}
+            label={gain < 0n ? t("gold.capital_loss") : t("gold.capital_gain")}
             value={formatGain(d.gain_mxn)}
             tone={gain > 0n ? "gain" : gain < 0n ? "loss" : undefined}
             testId="gold-pay-gain"
           />
-          <Row label="Your average cost" value={`${formatGoldPrice(d.average_cost_per_gram)} / g`} />
+          <Row label={t("gold.your_average_cost")} value={`${formatGoldPrice(d.average_cost_per_gram)} / g`} />
         </dl>
         <p className="border-t border-border px-3.5 py-2 text-[11px] leading-relaxed text-muted">
-          Nominal, before any inflation adjustment. It is recorded in your Tax Center when you pay.
+          {t("gold.nominal_before_any_inflation_adjustment_it")}
         </p>
       </section>
     </div>
@@ -455,50 +456,50 @@ function PaymentReceipt({
   onDone: () => void;
 }): ReactNode {
   const [copied, setCopied] = useState(false);
-  const t = receipt.transfer;
+  const transfer = receipt.transfer;
   return (
     <div className="space-y-4 px-5 py-5" data-testid="gold-pay-receipt">
       <p className="flex items-center gap-2 text-sm text-verified">
-        <CheckCircle2 className="size-4" aria-hidden /> Sold, credited and sent by SPEI
+        <CheckCircle2 className="size-4" aria-hidden />{" "}{t("gold.sold_credited_and_sent_by_spei")}
       </p>
       <dl className="divide-y divide-border border border-border">
-        <Row label="Sent" value={`${formatMoney(receipt.amount)} MXN`} strong testId="gold-pay-receipt-amount" />
-        <Row label="To" value={destination} />
+        <Row label={t("gold.sent")} value={`${formatMoney(receipt.amount)} MXN`} strong testId="gold-pay-receipt-amount" />
+        <Row label={t("gold.to")} value={destination} />
         <Row
-          label="Status"
-          value={t.status === "processing" ? "Processing" : t.status === "settled" ? "Settled" : "Returned"}
+          label={t("gold.status")}
+          value={transfer.status === "processing" ? t("gold.processing") : transfer.status === "settled" ? t("gold.settled") : t("gold.returned")}
         />
         <div className="flex items-baseline justify-between gap-3 px-3.5 py-2.5">
-          <dt className="text-xs text-muted">Tracking key</dt>
+          <dt className="text-xs text-muted">{t("gold.tracking_key")}</dt>
           <dd className="flex items-center gap-2 font-mono text-xs break-all" data-testid="gold-pay-tracking">
-            {t.tracking_key}
+            {transfer.tracking_key}
             <button
               type="button"
-              onClick={() => void writeToClipboard(t.tracking_key).then((ok) => setCopied(ok))}
-              aria-label="Copy the tracking key"
+              onClick={() => void writeToClipboard(transfer.tracking_key).then((ok) => setCopied(ok))}
+              aria-label={t("gold.copy_the_tracking_key")}
               className="text-synthetic-yellow"
             >
               <Copy className="size-3.5" aria-hidden />
             </button>
           </dd>
         </div>
-        {copied ? <p className="px-3.5 py-1 text-[11px] text-muted">Copied.</p> : null}
-        <Row label="Gold sold" value={formatMg(receipt.gold.mg)} testId="gold-pay-receipt-mg" />
-        <Row label="Price (bid)" value={`${formatGoldPrice(receipt.gold.price_per_gram)} / g`} />
-        <Row label="Capital gain (SAT)" value={formatGain(receipt.disposition.gain_mxn)} />
-        <Row label="Gold now" value={formatMg(receipt.balances.gold_mg)} />
+        {copied ? <p className="px-3.5 py-1 text-[11px] text-muted">{t("gold.copied")}</p> : null}
+        <Row label={t("gold.gold_sold")} value={formatMg(receipt.gold.mg)} testId="gold-pay-receipt-mg" />
+        <Row label={t("gold.price_bid")} value={`${formatGoldPrice(receipt.gold.price_per_gram)} / g`} />
+        <Row label={t("gold.capital_gain_sat")} value={formatGain(receipt.disposition.gain_mxn)} />
+        <Row label={t("gold.gold_now")} value={formatMg(receipt.balances.gold_mg)} />
       </dl>
       <button type="button" onClick={onDone} className={PRIMARY} data-testid="gold-pay-done">
-        Done
+        {t("gold.done")}
       </button>
     </div>
   );
 }
 
-const UNREADABLE_QUOTE = "The gold price could not be read. Please try again.";
-const UNREADABLE_PREVIEW = "The payment's preview could not be read. Please try again.";
+const UNREADABLE_QUOTE = t("gold.the_gold_price_could_not_be");
+const UNREADABLE_PREVIEW = t("gold.the_payment_s_preview_could_not");
 const UNREADABLE_RECEIPT =
-  "The payment went through, but its receipt could not be read. Check your transfers before trying again: retrying this same payment cannot send it twice.";
+  t("gold.the_payment_went_through_but_its");
 
 /** The drawer, wired to the API, the step-up check and the stores: `open()` shows it. */
 export function useGoldPayment(): { open: () => void; drawer: ReactNode } {

@@ -21,6 +21,7 @@ import { proofVerdict } from "@/lib/proof-verdict";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import { useVaultStore } from "@/store/vault";
+import { t } from "@/lib/i18n";
 
 /** Time between two revealed nodes of the proof trace. */
 const STEP_DELAY_MS = 160;
@@ -209,7 +210,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
       setTraces([
         {
           key: "cash",
-          label: "Cash",
+          label: t("reserve.cash"),
           kind: "cash",
           result: cash,
           publishedRoot: publicCut?.merkle_root ?? proof.corte.merkle_root,
@@ -241,7 +242,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
           ? [
               {
                 key: "gold",
-                label: "Gold",
+                label: t("reserve.gold_2"),
                 kind: "gold" as const,
                 result: gold,
                 publishedRoot: (publicCut ?? proof.corte).oro?.merkle_root ?? null,
@@ -261,7 +262,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
     } catch (error) {
       if (id === run.current) {
         setVerifyError(
-          `This proof cannot be verified: ${error instanceof Error ? error.message : "it is malformed"}. Download it and contact Synthetic Capital.`,
+          t("reserve.this_proof_cannot_be_verified_download", { choice: error instanceof Error ? error.message : t("reserve.it_is_malformed") }),
         );
       }
     } finally {

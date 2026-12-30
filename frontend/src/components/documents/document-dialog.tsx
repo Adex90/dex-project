@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
+import { t } from "@/lib/i18n";
 
 /*
  * The frame every printable document opens in: the Document Inbox's viewer
@@ -85,7 +86,7 @@ export function DocumentDialog({
               type="button"
               onClick={() => dialogRef.current?.close()}
               className="grid size-9 shrink-0 place-items-center text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
-              aria-label="Close"
+              aria-label={t("documents.close")}
             >
               <X className="size-5" aria-hidden />
             </button>

@@ -291,7 +291,7 @@ async function uiLogin(page, { email, password }) {
     const key = page.getByTestId("mfa-secret");
     check((await key.count()) === 0, `${email} enrollment: no key before the code sent to the account's email`);
     await page.getByTestId("email-code-input").fill(await emailed.innerText());
-    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Continuar" }).click();
     await key.waitFor({ timeout: 15_000 });
     enrollAuthenticator(email, (await key.textContent()) ?? "");
     await wrongCodeIsRefused(page, email, `${email} enrollment`);
@@ -426,7 +426,7 @@ async function apiOnboard(page, seed, email, { pep = false } = {}) {
 }
 
 /** Words that would tip a client off if they appeared on the client's own screens. */
-const TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/gi;
+const TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*|cuentas? retenidas?|fondos retenidos|saldos? retenidos?|operaci[oó]n(es)? retenidas?)\b/gi;
 
 let exitCode = 0;
 let officer1Token;
@@ -731,7 +731,7 @@ try {
   await inspector.waitFor({ state: "detached" });
   await cp
     .getByTestId("transfers-tabs")
-    .getByText(/^Clarifications/)
+    .getByText(/^Aclaraciones/)
     .click();
   await cp.getByTestId("clarification").first().waitFor({ timeout: 10_000 });
   const clarificationsHits = await tipOffWords(cp);
@@ -769,7 +769,7 @@ try {
   const holdRow = cp.getByTestId("balance-line").and(cp.locator("[data-key=hold]"));
   const heldAtCut = Number(ownProof.body?.desglose?.bloqueado ?? 0);
   check(
-    heldAtCut > 0 ? (await holdRow.innerText()).includes("Funds on hold (still fully backed)") : (await holdRow.count()) === 0,
+    heldAtCut > 0 ? (await holdRow.innerText()).includes("Fondos en espera") : (await holdRow.count()) === 0,
     `held funds in the leaf use the neutral hold copy (${ownProof.body?.desglose?.bloqueado ?? "no breakdown"} on hold)`,
   );
   await cp.getByTestId("verify-inclusion").click();
@@ -839,7 +839,7 @@ try {
   const onHold = documentReads[1].body?.closing_breakdown?.on_hold ?? "0";
   const statementText = await documentViewer.getByTestId("document-screen").innerText();
   check(
-    Number(onHold) > 0 ? statementText.includes("Funds on hold (still fully backed)") : !statementText.includes("on hold"),
+    Number(onHold) > 0 ? statementText.includes("Fondos en espera") : !statementText.includes("en espera"),
     `the statement shows held funds only as "Fondos en espera (siguen totalmente respaldados)" (${onHold} on hold)`,
   );
   const documentHits = await tipOffWords(cp);
@@ -1966,7 +1966,7 @@ try {
   await cp.waitForTimeout(1500);
   const tab2 = lastResponse((e) => e.label === "client" && e.path === "/api/v1/tablero" && e.status === 200);
   check(/^0(\.0+)?$/.test(tab2?.resBody?.boveda?.saldo_bloqueado ?? "x"), `held funds released (saldo_bloqueado ${tab2?.resBody?.boveda?.saldo_bloqueado})`);
-  check((await cp.getByText(/on hold \(still fully backed\)/).count()) === 0, "no hold line on the vault after release");
+  check((await cp.getByText(/on hold \(still fully backed\)|Fondos en espera/).count()) === 0, "no hold line on the vault after release");
   await openTab(cp, "Invertir");
   await cp.fill("#bridge-amount", "1000");
   await cp.getByText("182d").click();

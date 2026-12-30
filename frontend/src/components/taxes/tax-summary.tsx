@@ -17,6 +17,8 @@ import {
   treatmentLabel,
 } from "@/lib/taxes";
 import type { GoldTaxSummary, TaxYearSummary } from "@/types/taxes";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Realized gains and withholding for one fiscal year (the Mexico City
@@ -51,15 +53,15 @@ export function TaxSummary({
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <h3 id="tax-summary-title" className="text-sm font-semibold text-ink">
-            Realized gains &amp; withholding
+            {t("taxes.realized_gains_withholding")}
           </h3>
           <p className="text-xs text-muted" data-testid="tax-period">
             {documentDate(summary.period_start)} – {documentDate(summary.period_end)}
-            {summary.in_progress ? " · year in progress, figures to date" : " · year closed"}
+            {summary.in_progress ? t("taxes.year_in_progress_figures_to_date") : t("taxes.year_closed_2")}
           </p>
         </div>
         <label className="flex items-center gap-2 text-xs text-muted">
-          Fiscal year
+          {t("taxes.fiscal_year")}
           <select
             value={summary.year}
             onChange={(e) => onYear(Number(e.target.value))}
@@ -83,56 +85,56 @@ export function TaxSummary({
             className={cx("grid grid-cols-2 gap-px bg-border lg:grid-cols-3", loading && "opacity-60")}
             aria-busy={loading}
           >
-            <Tile label="Gross sales" hint={`${market.sells} sale${market.sells === 1 ? "" : "s"}`} testId="tax-proceeds">
+            <Tile label={t("taxes.gross_sales")} hint={t("taxes.sale", { sells: market.sells, choice: market.sells === 1 ? "" : "s" })} testId="tax-proceeds">
               <Money value={market.proceeds} />
             </Tile>
-            <Tile label="Cost basis" hint="Average cost of the units sold" testId="tax-cost-basis">
+            <Tile label={t("taxes.cost_basis")} hint={t("taxes.average_cost_of_the_units_sold")} testId="tax-cost-basis">
               <Money value={market.cost_basis} />
             </Tile>
             <Tile
-              label="Net realized result"
-              hint={`Commissions ${formatMoney(market.commissions)}`}
+              label={t("taxes.net_realized_result")}
+              hint={t("taxes.commissions", { commissions: formatMoney(market.commissions) })}
               testId="tax-net-result"
             >
               <PnL value={market.net_result} />
             </Tile>
             <Tile
-              label="Fixed-term interest"
-              hint={`${fixedTerm.contracts_paid} paid · ${fixedTerm.contracts_open} open`}
+              label={t("taxes.fixed_term_interest")}
+              hint={t("taxes.paid_open", { contracts_paid: fixedTerm.contracts_paid, contracts_open: fixedTerm.contracts_open })}
               testId="tax-interest"
             >
               <Money value={fixedTerm.interest_paid} />
             </Tile>
             <Tile
-              label="ISR withheld"
-              hint={`At payment · ${formatMoneyExact(fixedTerm.interest_net)} net interest`}
+              label={t("taxes.isr_withheld")}
+              hint={t("taxes.at_payment_net_interest", { interest_net: formatMoneyExact(fixedTerm.interest_net) })}
               testId="tax-withheld"
             >
               <Money value={isr.withheld} decimals="exact" />
             </Tile>
-            <Tile label="Estimated ISR" hint="Preview, not withheld" testId="tax-estimated" accent>
+            <Tile label={t("taxes.estimated_isr")} hint={t("taxes.preview_not_withheld")} testId="tax-estimated" accent>
               {isr.estimated ? (
                 <Money value={isr.estimated.total} />
               ) : (
-                <span className="text-sm text-muted">No rates yet</span>
+                <span className="text-sm text-muted">{t("taxes.no_rates_yet")}</span>
               )}
             </Tile>
           </dl>
 
           <div className="space-y-2 border-t border-border px-4 py-4 sm:px-5" data-testid="isr-preview">
-            <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">ISR preview</p>
+            <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("taxes.isr_preview")}</p>
             {isr.estimated && rates ? (
               <dl className="divide-y divide-border/60 text-sm">
                 {isZero(isr.estimated.interest_withholding) ? null : (
                   <PreviewRow
-                    label={`Fixed-term interest paid without withholding, ${formatRate(rates.interest_withholding_annual)} a year by days held`}
+                    label={t("taxes.fixed_term_interest_paid_without_withholding_2", { interest_withholding_annual: formatRate(rates.interest_withholding_annual) })}
                     basis={rates.interest_basis}
                   >
                     <Money value={isr.estimated.interest_withholding} />
                   </PreviewRow>
                 )}
                 <PreviewRow
-                  label={`Listed shares, ${formatRate(rates.listed_shares)} of the year's net gain`}
+                  label={t("taxes.listed_shares_of_the_year_s", { listed_shares: formatRate(rates.listed_shares) })}
                   basis={rates.listed_shares_basis}
                 >
                   <Money value={isr.estimated.listed_shares_tax} />
@@ -140,20 +142,17 @@ export function TaxSummary({
               </dl>
             ) : (
               <p className="text-sm text-ink-2">
-                The rates for {summary.year} are not published yet, so there is no estimate.
+                {tx("taxes.the_rates_for_are_not_published", { year: summary.year })}
               </p>
             )}
             <p className="text-xs text-muted" data-testid="isr-withholding-note">
-              Fixed-term interest: the SOFOM withholds ISR when it pays each contract
-              {rates ? `, ${formatRate(rates.interest_withholding_annual)} a year on the capital by days held` : ""} (LISR
-              art. 54). It is booked in its ledger and shown above as ISR withheld.
+              {tx("taxes.fixed_term_interest_the_sofom_withholds", { choice: rates ? t("taxes.a_year_on_the_capital_by", { interest_withholding_annual: formatRate(rates.interest_withholding_annual) }) : "" })}
             </p>
             <p className="text-xs text-muted">
-              Commodities and fixed income:{" "}
+              {t("taxes.commodities_and_fixed_income")}{" "}
               <span className="font-semibold text-ink-2">
                 <PnL value={isr.annual_return_result} />
-              </span>{" "}
-              net, added to your annual return. A net loss on listed shares pays nothing this year.
+              </span>{" "}{t("taxes.net_added_to_your_annual_return")}
             </p>
           </div>
 
@@ -163,22 +162,22 @@ export function TaxSummary({
                 <thead>
                   <tr className="border-b border-border text-[10px] tracking-[0.12em] text-muted uppercase">
                     <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
-                      Asset
+                      {t("taxes.asset")}
                     </th>
                     <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      Sales
+                      {t("taxes.sales")}
                     </th>
                     <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      Gross sales
+                      {t("taxes.gross_sales")}
                     </th>
                     <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      Cost basis
+                      {t("taxes.cost_basis")}
                     </th>
                     <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      Net result
+                      {t("taxes.net_result")}
                     </th>
                     <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
-                      Treatment
+                      {t("taxes.treatment")}
                     </th>
                   </tr>
                 </thead>
@@ -212,7 +211,7 @@ export function TaxSummary({
               </table>
             </div>
           ) : (
-            <p className="border-t border-border px-4 py-4 text-sm text-muted sm:px-5">No sales in {summary.year}.</p>
+            <p className="border-t border-border px-4 py-4 text-sm text-muted sm:px-5">{tx("taxes.no_sales_in", { year: summary.year })}</p>
           )}
         </>
       ) : null}
@@ -220,8 +219,7 @@ export function TaxSummary({
       <GoldTaxSection gold={summary.gold} year={summary.year} loading={loading} />
 
       <p className="border-t border-border px-4 py-3 text-[11px] leading-relaxed text-muted sm:px-5">
-        {MODULOS_PROTOTIPO ? "An estimate from the year\u2019s published rates, not" : "This is not"} a tax determination.
-        Your annual return and the Constancia de Retenciones issued for the year determine the tax.
+        {tx("taxes.a_tax_determination_your_annual_return", { choice: MODULOS_PROTOTIPO ? t("taxes.an_estimate_from_the_year_s") : t("taxes.this_is_not") })}
       </p>
     </section>
   );
@@ -241,9 +239,9 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
     <div className="border-t border-border" data-testid="tax-gold" aria-labelledby="tax-gold-title">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pt-4 sm:px-5">
         <p id="tax-gold-title" className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">
-          Allocated gold
+          {t("taxes.allocated_gold")}
         </p>
-        <p className="text-[11px] text-muted">Weighted-average cost · nominal pesos</p>
+        <p className="text-[11px] text-muted">{t("taxes.weighted_average_cost_nominal_pesos")}</p>
       </div>
       {hasGold(gold) ? (
         <>
@@ -255,18 +253,18 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
             aria-busy={loading}
           >
             <Tile
-              label="Gold disposed of"
-              hint={`${gold.dispositions} disposition${gold.dispositions === 1 ? "" : "s"} · ${formatGrams(gold.disposed_mg)}`}
+              label={t("taxes.gold_disposed_of")}
+              hint={t("taxes.disposition", { dispositions: gold.dispositions, choice: gold.dispositions === 1 ? "" : "s", disposed_mg: formatGrams(gold.disposed_mg) })}
               testId="tax-gold-proceeds"
             >
               <Money value={gold.proceeds} />
             </Tile>
-            <Tile label="Cost basis" hint="Weighted-average cost released" testId="tax-gold-cost-basis">
+            <Tile label={t("taxes.cost_basis")} hint={t("taxes.weighted_average_cost_released")} testId="tax-gold-cost-basis">
               <Money value={gold.cost_basis} />
             </Tile>
             <Tile
-              label="Net result"
-              hint={`Gains ${formatMoney(gold.gains)} · losses ${formatMoney(gold.losses)}`}
+              label={t("taxes.net_result")}
+              hint={t("taxes.gains_losses", { gains: formatMoney(gold.gains), losses: formatMoney(gold.losses) })}
               testId="tax-gold-net"
             >
               <PnL value={gold.net_result} />
@@ -278,19 +276,19 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
                 <thead>
                   <tr className="border-b border-border text-[10px] tracking-[0.12em] text-muted uppercase">
                     <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
-                      Movement
+                      {t("taxes.movement")}
                     </th>
                     <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      Gold
+                      {t("taxes.gold")}
                     </th>
                     <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      Value
+                      {t("taxes.value")}
                     </th>
                     <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      Cost basis
+                      {t("taxes.cost_basis")}
                     </th>
                     <th scope="col" className="px-4 py-2 text-right font-semibold sm:px-5">
-                      Result
+                      {t("taxes.result")}
                     </th>
                   </tr>
                 </thead>
@@ -338,30 +336,26 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
               </table>
             </div>
           ) : (
-            <p className="px-4 pt-3 text-sm text-muted sm:px-5">No gold entered or left your vault in {year}.</p>
+            <p className="px-4 pt-3 text-sm text-muted sm:px-5">{tx("taxes.no_gold_entered_or_left_your", { year })}</p>
           )}
           <p className="border-t border-border px-4 py-3 text-xs text-ink-2 sm:px-5" data-testid="tax-gold-holding">
             {held ? (
               <>
-                Held at the end of the period:{" "}
-                <span className="font-semibold text-ink tabular-nums">{formatGrams(gold.holding_mg)}</span> at a cost of{" "}
-                <Money value={gold.holding_cost} />, {formatMoney(gold.average_cost_per_gram)} a gram on average,
-                carried into the next year.
+                {tx("taxes.held_at_the_end_of_the", { holding_mg: <span className="font-semibold text-ink tabular-nums">{formatGrams(gold.holding_mg)}</span> })}{" "}
+                <Money value={gold.holding_cost} />{tx("taxes.a_gram_on_average_carried_into", { average_cost_per_gram: formatMoney(gold.average_cost_per_gram) })}
               </>
             ) : (
-              "No gold held at the end of the period."
+              t("taxes.no_gold_held_at_the_end")
             )}
           </p>
         </>
       ) : (
         <p className="px-4 pt-2 pb-4 text-sm text-muted sm:px-5" data-testid="tax-gold-empty">
-          No allocated gold in {year}.
+          {tx("taxes.no_allocated_gold_in", { year })}
         </p>
       )}
       <p className="px-4 pb-4 text-xs text-muted sm:px-5">
-        Its net result is reported for your annual return, like a commodity&apos;s: no ISR is withheld on it here and it
-        is not estimated. Transfers, physical deposits and the custody fee paid in gold are valued at the reference
-        (mid) price; the cost is nominal, not adjusted for inflation (INPC).
+        {t("taxes.its_net_result_is_reported_for")}
       </p>
     </div>
   );

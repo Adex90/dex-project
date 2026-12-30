@@ -14,7 +14,6 @@
  * Pure functions with relative `.ts` imports, so `node --test` runs them.
  */
 
-import { HOLD_COPY } from "./aml.ts";
 import { isDecimalString, isNonNegative, isOneOf, isRecord, isText } from "./vault.ts";
 import type {
   AccountStatement,
@@ -28,6 +27,8 @@ import type {
   StatementEntryKind,
   TradeConfirmation,
 } from "../types/documents.ts";
+import { t } from "./i18n/index.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 /** The Document Inbox page. */
 export const DOCUMENTS_PATH = "/dashboard/documents";
@@ -330,31 +331,31 @@ export function parseDocument(value: unknown): FinancialDocument | null {
 // ---------------------------------------------------------------------------
 
 export const ENTRY_LABELS: Record<StatementEntryKind, string> = {
-  deposit: "Deposit",
-  withdrawal: "Withdrawal to your bank",
-  transfer_in: "Transfer received",
-  transfer_out: "Transfer sent",
-  to_fixed_term: "To fixed-term contract",
-  from_fixed_term: "From fixed-term contract",
-  market_buy: "Market buy",
-  market_sell: "Market sell",
-  fx_to_usd: "Converted to USD",
-  fx_to_mxn: "Converted from USD",
+  deposit: t("documents.deposit"),
+  withdrawal: t("documents.withdrawal_to_your_bank"),
+  transfer_in: t("documents.transfer_received"),
+  transfer_out: t("documents.transfer_sent"),
+  to_fixed_term: t("documents.to_fixed_term_contract"),
+  from_fixed_term: t("documents.from_fixed_term_contract"),
+  market_buy: t("documents.market_buy"),
+  market_sell: t("documents.market_sell"),
+  fx_to_usd: t("documents.converted_to_usd"),
+  fx_to_mxn: t("documents.converted_from_usd"),
 };
 
 export const ORDER_TYPE_LABELS: Record<TradeConfirmation["order_type"], string> = {
-  market: "Market order",
-  limit: "Limit order",
-  stop: "Stop order",
+  market: t("documents.market_order"),
+  limit: t("documents.limit_order"),
+  stop: t("documents.stop_order"),
 };
 
 /** The statement's hold line, in the neutral copy every client screen uses. */
-export const STATEMENT_HOLD_LABEL = `Funds ${HOLD_COPY}`;
+export const STATEMENT_HOLD_LABEL = t("reserve.funds_on_hold");
 
 /** "November 2026". */
 export function periodLabel(period: string): string {
   const [year, month] = period.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+  return new Intl.DateTimeFormat(LOCALE, { month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, 1)),
   );
 }
@@ -375,14 +376,14 @@ export function downloadContent(document: FinancialDocument): string {
   return `${JSON.stringify(document, null, 2)}\n`;
 }
 
-export const SIDE_LABELS: Record<TradeConfirmation["side"], string> = { buy: "Buy", sell: "Sell" };
+export const SIDE_LABELS: Record<TradeConfirmation["side"], string> = { buy: t("documents.buy"), sell: t("documents.sell") };
 
 export const PRICE_SOURCE_LABELS: Record<TradeConfirmation["price_source"], string> = {
-  simulated: "Simulated price feed",
-  oracle: "Price oracle",
+  simulated: t("documents.simulated_price_feed"),
+  oracle: t("documents.price_oracle"),
 };
 
-const MEXICO_CITY_TIME = new Intl.DateTimeFormat("en-US", {
+const MEXICO_CITY_TIME = new Intl.DateTimeFormat(LOCALE, {
   timeZone: "America/Mexico_City",
   year: "numeric",
   month: "short",
@@ -392,7 +393,7 @@ const MEXICO_CITY_TIME = new Intl.DateTimeFormat("en-US", {
   second: "2-digit",
   hourCycle: "h23",
 });
-const MEXICO_CITY_DATE = new Intl.DateTimeFormat("en-US", {
+const MEXICO_CITY_DATE = new Intl.DateTimeFormat(LOCALE, {
   timeZone: "America/Mexico_City",
   year: "numeric",
   month: "short",
@@ -404,7 +405,7 @@ const MEXICO_CITY_DATE = new Intl.DateTimeFormat("en-US", {
  * "Nov 23, 2026, 06:00:00 Mexico City".
  */
 export function documentTime(iso: string): string {
-  return `${MEXICO_CITY_TIME.format(new Date(iso))} Mexico City`;
+  return t("documents.mexico_city", { value: MEXICO_CITY_TIME.format(new Date(iso)) });
 }
 
 /** A document's day in Mexico City: "Nov 23, 2026". */

@@ -40,6 +40,8 @@ import type {
   W8benStatus,
   W8benSummary,
 } from "../types/taxes.ts";
+import { t } from "./i18n/index.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 /** The Tax Center page. */
 export const TAXES_PATH = "/dashboard/taxes";
@@ -587,56 +589,56 @@ export function parseTaxCenter(v: unknown): TaxCenter | null {
 // ---------------------------------------------------------------------------
 
 export const W8BEN_STATUS_LABELS: Record<W8benStatus, string> = {
-  active: "Active",
-  expired: "Expired",
-  outdated: "Needs renewal",
-  pending: "Not certified",
+  active: t("taxes.active"),
+  expired: t("taxes.expired"),
+  outdated: t("taxes.needs_renewal"),
+  pending: t("taxes.not_certified"),
 };
 
 /** Why a client cannot certify, in the words the page shows. */
 export const W8BEN_BLOCK_MESSAGES: Record<W8benBlock, string> = {
-  identity_unverified: "Verify your identity to certify a W-8BEN.",
-  business: "Business accounts certify on Form W-8BEN-E, which is not available here yet.",
-  us_person: "U.S. citizens and residents certify their status on Form W-9 instead.",
-  non_resident: "Here you can certify as a resident of Mexico under the U.S.–Mexico tax treaty.",
-  missing_data: "Your file needs your RFC, date of birth and address. Complete your identity verification first.",
+  identity_unverified: t("taxes.verify_your_identity_to_certify_a"),
+  business: t("taxes.business_accounts_certify_on_form_w"),
+  us_person: t("taxes.u_s_citizens_and_residents_certify"),
+  non_resident: t("taxes.here_you_can_certify_as_a"),
+  missing_data: t("taxes.your_file_needs_your_rfc_date"),
 };
 
 export const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
-  equity: "Equity",
-  fund: "Fund",
-  commodity: "Commodity",
-  fixed_income: "Fixed income",
+  equity: t("taxes.equity"),
+  fund: t("taxes.fund"),
+  commodity: t("taxes.commodity"),
+  fixed_income: t("taxes.fixed_income"),
 };
 
 /** Why gold entered or left the vault, in the words the Tax Center uses. */
 export const GOLD_REASON_LABELS: Record<GoldTaxReason, string> = {
-  purchase: "Bought with pesos",
-  transfer_in: "Transfers received",
-  physical_deposit: "Physical deposits",
-  sale: "Sold for pesos",
-  spei_payment: "SPEI payments with gold",
-  custody_fee: "Custody fee paid in gold",
-  transfer_out: "Transfers sent",
-  physical_withdrawal: "Physical withdrawals",
+  purchase: t("taxes.bought_with_pesos"),
+  transfer_in: t("taxes.transfers_received"),
+  physical_deposit: t("taxes.physical_deposits"),
+  sale: t("taxes.sold_for_pesos"),
+  spei_payment: t("taxes.spei_payments_with_gold"),
+  custody_fee: t("taxes.custody_fee_paid_in_gold"),
+  transfer_out: t("taxes.transfers_sent"),
+  physical_withdrawal: t("taxes.physical_withdrawals"),
 };
 
 /** How each reason is valued: what was paid or received, or the reference (mid) price of the moment. */
 export const GOLD_REASON_BASIS: Record<GoldTaxReason, string> = {
-  purchase: "Agreed price",
-  transfer_in: "Reference value",
-  physical_deposit: "Reference value",
-  sale: "Agreed price",
-  spei_payment: "Agreed price",
-  custody_fee: "Reference value",
-  transfer_out: "Reference value",
-  physical_withdrawal: "At its cost",
+  purchase: t("taxes.agreed_price"),
+  transfer_in: t("taxes.reference_value"),
+  physical_deposit: t("taxes.reference_value"),
+  sale: t("taxes.agreed_price"),
+  spei_payment: t("taxes.agreed_price"),
+  custody_fee: t("taxes.reference_value"),
+  transfer_out: t("taxes.reference_value"),
+  physical_withdrawal: t("taxes.at_its_cost"),
 };
 
 export const GOLD_EVENT_LABELS: Record<GoldTaxEvent, string> = {
-  acquisition: "Acquisition",
-  disposition: "Disposition (enajenación)",
-  outflow: "Withdrawn, no disposition",
+  acquisition: t("taxes.acquisition"),
+  disposition: t("taxes.disposition_enajenacion"),
+  outflow: t("taxes.withdrawn_no_disposition"),
 };
 
 /** The year's gold lines of one kind, in the server's order. */
@@ -651,8 +653,8 @@ export function hasGold(gold: GoldTaxSummary): boolean {
 
 /** The country of a code, as the W-8BEN and the profile show it. */
 export function countryName(code: string): string {
-  if (code === "MX") return "México";
-  if (code === "US") return "United States";
+  if (code === "MX") return t("taxes.mexico");
+  if (code === "US") return t("taxes.united_states");
   return code;
 }
 
@@ -666,13 +668,13 @@ export function formatRate(rate: string): string {
 
 /** How a line's result is taxed. */
 export function treatmentLabel(treatment: TaxTreatment, rates: TaxRates | null): string {
-  if (treatment === "annual_return") return "Added to your annual return";
-  return rates ? `Listed shares · ${formatRate(rates.listed_shares)} (LISR art. 129)` : "Listed shares (LISR art. 129)";
+  if (treatment === "annual_return") return t("taxes.added_to_your_annual_return");
+  return rates ? t("taxes.listed_shares_lisr_art_129", { listed_shares: formatRate(rates.listed_shares) }) : t("taxes.listed_shares_lisr_art_129_2");
 }
 
 /** A calendar date ("YYYY-MM-DD") as the Tax Center writes it: "Dec 31, 2029". */
 export function formatTaxDate(date: string): string {
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(
+  return new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${date}T00:00:00Z`),
   );
 }
@@ -680,7 +682,7 @@ export function formatTaxDate(date: string): string {
 /** "Valid through Dec 31, 2029". */
 export function validThrough(date: string): string {
   const label = formatTaxDate(date);
-  return `Valid through ${label}`;
+  return t("taxes.valid_through_2", { label });
 }
 
 // ---------------------------------------------------------------------------
@@ -835,8 +837,8 @@ function units(value: string): bigint | null {
 export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck {
   const fail = (problem: string): ExportCheck => ({ ok: false, problem });
   const rows = parseCsv(text);
-  if (!rows || rows.length === 0) return fail("The export is not valid CSV.");
-  if (rows[0]!.join(",") !== CSV_HEADER.join(",")) return fail("The export does not have the expected columns.");
+  if (!rows || rows.length === 0) return fail(t("taxes.the_export_is_not_valid_csv"));
+  if (rows[0]!.join(",") !== CSV_HEADER.join(",")) return fail(t("taxes.the_export_does_not_have_the"));
   const col = (name: (typeof CSV_HEADER)[number]) => CSV_HEADER.indexOf(name);
   let buys = 0;
   let sells = 0;
@@ -851,19 +853,19 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
   let goldSold = 0n;
   let goldFee = 0n;
   for (const row of rows.slice(1)) {
-    if (row.length !== CSV_HEADER.length) return fail("A row of the export has the wrong number of columns.");
+    if (row.length !== CSV_HEADER.length) return fail(t("taxes.a_row_of_the_export_has"));
     const type = row[col("type")]!;
     const date = row[col("date")]!;
-    if (!ROW_TYPES.includes(type)) return fail("The export has a movement of an unknown kind.");
+    if (!ROW_TYPES.includes(type)) return fail(t("taxes.the_export_has_a_movement_of"));
     if (!date.startsWith(`${summary.year}-`) || !date.endsWith("-06:00")) {
-      return fail(`The export has a movement outside ${summary.year}.`);
+      return fail(t("taxes.the_export_has_a_movement_outside", { year: summary.year }));
     }
     const amount = units(row[col("amount")]!);
     const realized = units(row[col("realized_result")]!);
     const paid = units(row[col("interest")]!);
     const isr = units(row[col("isr_withheld")]!);
     if (amount === null || realized === null || paid === null || isr === null || !HASH.test(row[col("ledger_hash")]!)) {
-      return fail("The export has a figure that is not a number.");
+      return fail(t("taxes.the_export_has_a_figure_that"));
     }
     if (type === "market_buy") {
       buys += 1;
@@ -882,8 +884,8 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
       const cost = units(row[col("cost_basis")]!);
       const commission = units(row[col("commission")]!);
       if (grams === null || cost === null || commission === null)
-        return fail("The export has a figure that is not a number.");
-      if (grams <= 0n) return fail("The export has a gold movement without its quantity.");
+        return fail(t("taxes.the_export_has_a_figure_that"));
+      if (grams <= 0n) return fail(t("taxes.the_export_has_a_gold_movement"));
       goldRows += 1;
       const g = gold[event];
       g.count += 1;
@@ -896,16 +898,16 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
     }
   }
   const m = summary.market;
-  if (buys !== m.buys || sells !== m.sells) return fail("The export's trades do not match the summary.");
+  if (buys !== m.buys || sells !== m.sells) return fail(t("taxes.the_export_s_trades_do_not"));
   if (bought !== toUnits(m.bought) || proceeds !== toUnits(m.proceeds)) {
-    return fail("The export's purchases or sales do not match the summary.");
+    return fail(t("taxes.the_export_s_purchases_or_sales"));
   }
-  if (result !== toUnits(m.net_result)) return fail("The export's realized result does not match the summary.");
+  if (result !== toUnits(m.net_result)) return fail(t("taxes.the_export_s_realized_result_does"));
   if (interest !== toUnits(summary.fixed_term.interest_paid)) {
-    return fail("The export's interest does not match the summary.");
+    return fail(t("taxes.the_export_s_interest_does_not"));
   }
   if (withheld !== toUnits(summary.isr.withheld)) {
-    return fail("The export's ISR withheld does not match the summary.");
+    return fail(t("taxes.the_export_s_isr_withheld_does"));
   }
   const s = summary.gold;
   const valueOf = (...reasons: GoldTaxReason[]) =>
@@ -915,21 +917,21 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
     gold.disposition.count !== s.dispositions ||
     gold.outflow.count !== s.outflows
   ) {
-    return fail("The export's gold movements do not match the summary.");
+    return fail(t("taxes.the_export_s_gold_movements_do"));
   }
   if (
     gold.acquisition.mg !== toUnits(s.acquired_mg) ||
     gold.disposition.mg !== toUnits(s.disposed_mg) ||
     gold.outflow.mg !== toUnits(s.outflow_mg)
   ) {
-    return fail("The export's gold quantities do not match the summary.");
+    return fail(t("taxes.the_export_s_gold_quantities_do"));
   }
   if (
     goldBought !== valueOf("purchase") ||
     goldSold !== valueOf("sale", "spei_payment") ||
     goldFee !== valueOf("custody_fee")
   ) {
-    return fail("The export's gold purchases or sales do not match the summary.");
+    return fail(t("taxes.the_export_s_gold_purchases_or"));
   }
   if (
     gold.disposition.cost !== toUnits(s.cost_basis) ||
@@ -939,7 +941,7 @@ export function verifyExport(text: string, summary: TaxYearSummary): ExportCheck
     gold.acquisition.cost !== 0n ||
     gold.acquisition.result !== 0n
   ) {
-    return fail("The export's gold cost basis or result does not match the summary.");
+    return fail(t("taxes.the_export_s_gold_cost_basis"));
   }
   return { ok: true, rows: rows.length - 1, goldRows };
 }

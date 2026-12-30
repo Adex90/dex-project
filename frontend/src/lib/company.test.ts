@@ -166,7 +166,7 @@ test("every field is checked like empresa::validar", () => {
   const empty = checkCompanyDraft(EMPTY_COMPANY_DRAFT, TODAY);
   assert.equal(empty.input, null);
   assert.deepEqual(Object.keys(empty.errors).sort(), Object.keys(EMPTY_COMPANY_DRAFT).sort());
-  assert.equal(empty.errors.rfc, "Enter the company's RFC.");
+  assert.equal(empty.errors.rfc, "Escribe el RFC de la empresa.");
   assert.equal(empty.errors.fechaConstitucion, COMPANY_MESSAGES.incorporationRequired);
   assert.equal(empty.errors.poderFecha, COMPANY_MESSAGES.powerRequired);
 
@@ -184,7 +184,7 @@ test("every field is checked like empresa::validar", () => {
     TODAY,
   );
   assert.equal(bad.input, null);
-  assert.equal(bad.errors.razonSocial, "Razón social must have at least 2 characters.");
+  assert.equal(bad.errors.razonSocial, "Razón social debe tener al menos 2 caracteres.");
   assert.equal(bad.errors.fechaConstitucion, COMPANY_MESSAGES.incorporationRange);
   assert.equal(bad.errors.actaNumero, COMPANY_RULES.actaNumero);
   assert.equal(bad.errors.fedatarioNumero, COMPANY_RULES.fedatarioNumero);
@@ -193,7 +193,7 @@ test("every field is checked like empresa::validar", () => {
   assert.equal(bad.errors.poderFecha, COMPANY_MESSAGES.powerRange);
   assert.equal(
     COMPANY_RULES.folioMercantil,
-    "Folio mercantil: up to 40 letters or digits, without accents or spaces (* / and - too).",
+    "Folio mercantil: hasta 40 letras o dígitos, sin acentos ni espacios (también * / y -).",
   );
 
   // A power of attorney older than the company; a future incorporation; the company's own email.
@@ -275,7 +275,7 @@ test("a company sent to the individuals' biometric check is told how companies a
     kycMessageInEnglish(
       "la identificación biométrica remota es para personas físicas; una persona moral se verifica con el expediente de su empresa",
     ),
-    "Remote biometric verification is only for individuals. A company is verified through its company record.",
+    "La verificación biométrica a distancia es solo para personas físicas. Una empresa se verifica con el expediente de la empresa.",
   );
 });
 
@@ -304,30 +304,30 @@ test("invitations: a valid email, not the company's own, and nobody's current ro
     input: { email: "luis@example.mx", rol: "AUDITOR_EXTERNO" },
   });
   assert.equal(checkGrant("nope", "AUDITOR_EXTERNO", { roles }).error, COMPANY_MESSAGES.email);
-  assert.equal(checkGrant("luis@example.mx", null, { roles }).error, "Choose a role.");
+  assert.equal(checkGrant("luis@example.mx", null, { roles }).error, "Elige un rol.");
   assert.match(
     checkGrant("EMPRESA@example.mx", "AUDITOR_EXTERNO", { ownEmail: "empresa@example.mx", roles }).error ?? "",
-    /company account's email/,
+    /correo de esta cuenta de empresa/,
   );
   assert.equal(
     checkGrant("ana@example.mx", "OPERADOR_PAGOS", { roles }).error,
-    "ana@example.mx already has this role (active).",
+    "ana@example.mx ya tiene este rol (activo).",
   );
-  assert.match(checkGrant("ana@example.mx", "AUDITOR_EXTERNO", { roles }).error ?? "", /Revoke it before/);
+  assert.match(checkGrant("ana@example.mx", "AUDITOR_EXTERNO", { roles }).error ?? "", /Revócalo antes de/);
   // A revoked role is history: the person can be invited again; a payments operator goes with their limits.
   const limits = { perOperation: "1,000", perDay: "5000.50" };
   assert.deepEqual(checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }, limits), {
     error: null,
     input: { email: "old@example.mx", rol: "OPERADOR_PAGOS", limite_operacion: "1000", limite_diario: "5000.50" },
   });
-  assert.match(checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }).error ?? "", /limits in pesos/);
+  assert.match(checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }).error ?? "", /límites del operador de pagos/);
   assert.match(
     checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }, { perOperation: "6000", perDay: "5000" }).error ?? "",
-    /cannot exceed/,
+    /no puede pasar/,
   );
   assert.match(
     checkGrant("old@example.mx", "OPERADOR_PAGOS", { roles }, { perOperation: "1.001", perDay: "5000" }).error ?? "",
-    /two decimals/,
+    /dos decimales/,
   );
 
   const { current, past } = splitRoles(roles);
@@ -344,19 +344,19 @@ test("invitations: a valid email, not the company's own, and nobody's current ro
 });
 
 test("the treasury's refusals, in English, and the checks before inviting or revoking", () => {
-  assert.equal(treasuryProblem("PAPEL_RESPONDIDO", "ya rechazaste ese papel"), "You already declined this role.");
+  assert.equal(treasuryProblem("PAPEL_RESPONDIDO", "ya rechazaste ese papel"), "Ya rechazaste este rol.");
   assert.equal(
     treasuryProblem("PAPEL_RESPONDIDO", "otra cosa"),
-    "This role was already answered. Reload to see where it stands.",
+    "Este rol ya fue respondido. Recarga para ver en qué quedó.",
   );
-  assert.match(treasuryProblem("EMPRESA_NO_VERIFICADA", "") ?? "", /once our KYC desk verifies/);
-  assert.match(treasuryProblem("KYC_NO_VERIFICADO", "") ?? "", /Verify your identity first/);
+  assert.match(treasuryProblem("EMPRESA_NO_VERIFICADA", "") ?? "", /cuando nuestra mesa de KYC verifique/);
+  assert.match(treasuryProblem("KYC_NO_VERIFICADO", "") ?? "", /Primero verifica tu identidad/);
   assert.equal(treasuryProblem("VALIDACION", "email inválido"), COMPANY_MESSAGES.email);
   assert.equal(treasuryProblem("RED", ""), null);
   assert.deepEqual(grantCheck("luis@example.mx", "AUDITOR_EXTERNO"), {
-    action: "Invite luis@example.mx as External auditor",
-    detail: "They accept the role from their own account",
-    cancelled: "Not confirmed: no one was invited.",
+    action: "Invitar a luis@example.mx como Auditor externo",
+    detail: "Acepta el rol desde su propia cuenta",
+    cancelled: "Sin confirmar: no se invitó a nadie.",
   });
-  assert.equal(revokeCheck("Ana López", "OPERADOR_PAGOS").action, "Revoke Ana López's role");
+  assert.equal(revokeCheck("Ana López", "OPERADOR_PAGOS").action, "Revocar el rol de Ana López");
 });

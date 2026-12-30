@@ -19,7 +19,7 @@ test("the leaf's balance lines: held and on-hold funds only when there are any",
   assert.deepEqual(includedBalances(null), []);
   assert.deepEqual(
     includedBalances({ disponible: "15000.00000000", bloqueado: "0.00000000", comprometido: "0.00000000" }),
-    [{ key: "available", label: "Available cash", amount: "15000.00000000" }],
+    [{ key: "available", label: "Efectivo disponible", amount: "15000.00000000" }],
   );
   const all = includedBalances({ disponible: "10.00000000", bloqueado: "5.00000000", comprometido: "100.00000000" });
   assert.deepEqual(
@@ -27,7 +27,7 @@ test("the leaf's balance lines: held and on-hold funds only when there are any",
     ["available", "orders", "hold"],
   );
   // Funds on hold read with the neutral copy, never with compliance words.
-  assert.equal(all[2]!.label, "Funds on hold (still fully backed)");
+  assert.equal(all[2]!.label, "Fondos en espera");
   assert.doesNotMatch(all.map((l) => l.label).join(" "), /\b(AML|PLD|frozen|freeze|suspicious|compliance)\b/i);
 });
 

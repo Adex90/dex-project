@@ -10,7 +10,7 @@ import { opsMessage, useOpsSubmit } from "@/components/admin/ops/use-ops-submit"
 import { Alert, Badge, Button, Skeleton } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
 import type { CasoEmpresa, Uuid } from "@/lib/api/types";
-import { ownerSummary, registrantLabel } from "@/lib/beneficial-owners";
+import { ownerSummary } from "@/lib/beneficial-owners";
 import { COMPANY_STATE_LABELS, ROLE_LABELS, ROLE_STATE_LABELS, companyWarningInEnglish, limitsText } from "@/lib/company";
 import { checkClientText } from "@/lib/operations";
 
@@ -180,7 +180,11 @@ export function CompanyCaseDrawer({
                         {o.rfc ? ` · RFC ${o.rfc}` : ""}
                       </p>
                       {o.descripcion_control ? <p className="text-ink-2">{o.descripcion_control}</p> : null}
-                      <p className="text-[11px] text-muted">Registered by {registrantLabel(o.registrado_por)}</p>
+                      <p className="text-[11px] text-muted">{o.registrado_por.tipo === "EMPRESA"
+                          ? "Registered by the company"
+                          : o.registrado_por.tipo === "MESA"
+                            ? "Registered by our KYC desk"
+                            : `Registered by ${o.registrado_por.email ?? "a treasury admin"}`}</p>
                     </li>
                   ))}
                 </ul>
@@ -211,7 +215,7 @@ export function CompanyCaseDrawer({
             </Section>
 
             {!inReview ? (
-              <Alert tone="info">This record already has its verdict: {COMPANY_STATE_LABELS[e.estado]}.</Alert>
+              <Alert tone="info">This record already has its verdict, shown above.</Alert>
             ) : null}
           </>
         )}

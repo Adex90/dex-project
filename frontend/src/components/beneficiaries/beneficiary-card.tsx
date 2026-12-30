@@ -8,6 +8,8 @@ import { Field, Input, cx, fieldDescribedBy } from "@/components/ui/primitives";
 import { RELATIONSHIPS, RELATIONSHIP_LABELS, type DraftErrors } from "@/lib/beneficiaries";
 import { parseCurp } from "@/lib/kyc";
 import type { BeneficiaryDraft, Relationship } from "@/types/beneficiaries";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * One beneficiary being edited: legal name, relationship, CURP or date of
@@ -82,21 +84,21 @@ export function BeneficiaryCard({
       <div className="mb-4 flex items-center justify-between gap-3">
         <p id={id("legend")} className="flex items-center gap-2 text-sm font-semibold text-ink">
           <span aria-hidden className="size-3 shrink-0" style={{ backgroundColor: segmentColor(index) }} />
-          Beneficiary {number}
+          {tx("beneficiaries.beneficiary_2", { number })}
         </p>
         <button
           type="button"
           onClick={onRemove}
           className="inline-flex h-8 items-center gap-1.5 px-2 text-xs font-medium text-muted transition hover:bg-surface-2 hover:text-danger focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-50"
-          aria-label={`Remove beneficiary ${number}`}
+          aria-label={t("beneficiaries.remove_beneficiary", { number })}
         >
-          <Trash2 className="size-3.5" aria-hidden /> Remove
+          <Trash2 className="size-3.5" aria-hidden />{" "}{t("beneficiaries.remove")}
         </button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-6">
         <div className="sm:col-span-4">
-          <Field label="Full legal name" htmlFor={id("name")} error={nameError} hint="As it appears on their ID.">
+          <Field label={t("beneficiaries.full_legal_name")} htmlFor={id("name")} error={nameError} hint={t("beneficiaries.as_it_appears_on_their_id")}>
             <Input
               ref={nameRef}
               id={id("name")}
@@ -108,7 +110,7 @@ export function BeneficiaryCard({
               autoComplete="off"
               spellCheck={false}
               maxLength={120}
-              placeholder="Given names and surnames"
+              placeholder={t("beneficiaries.given_names_and_surnames")}
               className="h-11"
             />
           </Field>
@@ -116,7 +118,7 @@ export function BeneficiaryCard({
         <div className="sm:col-span-2">
           <div className="space-y-1.5">
             <label htmlFor={id("relationship")} className="block text-xs font-medium text-ink-2">
-              Relationship
+              {t("beneficiaries.relationship")}
             </label>
             <select
               id={id("relationship")}
@@ -131,7 +133,7 @@ export function BeneficiaryCard({
               )}
             >
               <option value="" disabled>
-                Choose one
+                {t("beneficiaries.choose_one")}
               </option>
               {RELATIONSHIPS.map((r) => (
                 <option key={r} value={r}>
@@ -148,7 +150,7 @@ export function BeneficiaryCard({
         </div>
 
         <div className="sm:col-span-3">
-          <Field label="CURP" htmlFor={id("curp")} error={curpError} hint="Optional with a date of birth.">
+          <Field label={t("beneficiaries.curp")} htmlFor={id("curp")} error={curpError} hint={t("beneficiaries.optional_with_a_date_of_birth")}>
             <Input
               id={id("curp")}
               value={draft.curp}
@@ -160,13 +162,13 @@ export function BeneficiaryCard({
               autoCapitalize="characters"
               spellCheck={false}
               maxLength={18}
-              placeholder="18 characters"
+              placeholder={t("beneficiaries.18_characters")}
               className="h-11 font-mono uppercase placeholder:font-sans placeholder:normal-case"
             />
           </Field>
         </div>
         <div className="sm:col-span-2">
-          <Field label="Date of birth" htmlFor={id("birth")} error={birthDateError}>
+          <Field label={t("beneficiaries.date_of_birth")} htmlFor={id("birth")} error={birthDateError}>
             <Input
               id={id("birth")}
               type="date"
@@ -182,7 +184,7 @@ export function BeneficiaryCard({
           </Field>
         </div>
         <div className="sm:col-span-1">
-          <Field label="Share" htmlFor={id("percent")} error={percentError}>
+          <Field label={t("beneficiaries.share")} htmlFor={id("percent")} error={percentError}>
             <div className="relative">
               <Input
                 id={id("percent")}

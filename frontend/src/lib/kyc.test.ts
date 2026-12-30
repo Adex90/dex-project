@@ -88,7 +88,7 @@ test("RENAPO catalog: 32 states plus NE, with their INEGI codes", () => {
     Array.from({ length: 32 }, (_, i) => i + 1),
   );
   assert.equal(entidadName("DF"), "Ciudad de México");
-  assert.equal(entidadName("NE"), "Born abroad");
+  assert.equal(entidadName("NE"), "Nacido en el extranjero");
   assert.equal(entidadName("ZZ"), null);
   assert.equal(entidadName(null), null);
   assert.equal(inegiCode("TC"), 27);
@@ -108,13 +108,13 @@ test("names are normalized like texto.rs", () => {
 
 test("short text fields are trimmed, bounded and free of control characters", () => {
   assert.deepEqual(shortText("Street", "  Av.  Reforma ", 20), { ok: true, value: "Av. Reforma" });
-  assert.deepEqual(shortText("Street", "   ", 10), { ok: false, code: "REQUIRED", error: "Street is required." });
+  assert.deepEqual(shortText("Street", "   ", 10), { ok: false, code: "REQUIRED", error: "Falta: Street." });
   assert.equal(shortText("Street", "abc\u0000", 10).ok, false);
   assert.equal(shortText("Street", "a\tb", 10).ok, false);
   assert.deepEqual(shortText("Street", "abcdefghijk", 10), {
     ok: false,
     code: "TOO_LONG",
-    error: "Street can have at most 10 characters.",
+    error: "Street: máximo 10 caracteres.",
   });
   // Length counts characters, not UTF-16 units.
   assert.equal(shortText("Street", "ñ".repeat(10), 10).ok, true);
@@ -130,7 +130,7 @@ test("whitespace is Unicode White_Space, like Rust's trim (not JavaScript's)", (
   assert.deepEqual(shortText("Street", "\u0085Av.\u3000 Reforma\u0085", 20), { ok: true, value: "Av. Reforma" });
   // Inside the text NEL is still a control character (Rust rejects it too).
   assert.equal(shortText("Street", "Av.\u0085Reforma", 20).ok, false);
-  assert.deepEqual(shortText("Street", "\u0085", 20), { ok: false, code: "REQUIRED", error: "Street is required." });
+  assert.deepEqual(shortText("Street", "\u0085", 20), { ok: false, code: "REQUIRED", error: "Falta: Street." });
   assert.equal(validatePostalCode("\u008506600"), null);
   const image = new Uint8Array(2048).fill(7);
   image.set([0xff, 0xd8, 0xff, 0xe0]);
@@ -178,7 +178,7 @@ test("CURP: structure, date, state and check digit errors", () => {
 test("CURP errors read in English", () => {
   const r = parseCurp("LOOA531113HZZPBN07");
   assert.ok(!r.ok);
-  assert.equal(r.error, "Birth state ZZ in the CURP does not exist.");
+  assert.equal(r.error, "El estado de nacimiento ZZ de la CURP no existe.");
   const d = parseCurp("LOOA531113HTCPBN08");
   assert.ok(!d.ok);
   assert.equal(d.error, KYC_MESSAGES.curpCheckDigit);
@@ -241,7 +241,7 @@ test("CURP letters that do not match the typed name are a warning", () => {
   assert.equal(warnings.length, 1);
   assert.equal(
     warnings[0],
-    "The CURP letters (MIXL…SXD) do not match the name you entered (expected ROXM…TXR).",
+    "Las letras de la CURP (MIXL…SXD) no corresponden al nombre que escribiste (se esperaba ROXM…TXR).",
   );
 });
 
@@ -305,7 +305,7 @@ test("RFC of an individual", () => {
   assert.equal(code(leap), "OK");
   const r = validateRfc("GODE561231GR9");
   assert.ok(!r.ok);
-  assert.equal(r.error, "The RFC check digit does not match.");
+  assert.equal(r.error, "El dígito verificador del RFC no coincide.");
 });
 
 test("RFC cross-checked with the CURP", () => {
@@ -317,16 +317,16 @@ test("RFC cross-checked with the CURP", () => {
   assert.deepEqual(rfcCurpCheck(rfc, "LOOA531113HTCPBN07"), { errors: [], warnings: [] });
   const otherDate = buildRfcFromCurp("LOOA531114HTCPBN07", "XY");
   assert.deepEqual(rfcCurpCheck(otherDate, c), {
-    errors: ["The birth date in the RFC does not match the one in the CURP."],
+    errors: ["La fecha de nacimiento del RFC no coincide con la de la CURP."],
     warnings: [],
   });
   // SAT has its own list of offensive words: different letters only warn.
   const otherLetters = buildRfcFromCurp("LXOA531113HTCPBN07", "XY");
   assert.deepEqual(rfcCurpCheck(otherLetters, c), {
     errors: [],
-    warnings: ["The RFC letters do not match the CURP's."],
+    warnings: ["Las letras del RFC no coinciden con las de la CURP."],
   });
-  assert.deepEqual(rfcCurpCheck("LOOA531113", c).errors, ["Invalid RFC."]);
+  assert.deepEqual(rfcCurpCheck("LOOA531113", c).errors, ["RFC no válido."]);
   assert.throws(() => buildRfcFromCurp("LOOA531113HTCPBN07", "X"), RangeError);
   assert.throws(() => buildRfcFromCurp("LOOA53", "XY"), RangeError);
 });
@@ -375,14 +375,14 @@ test("clave de elector", () => {
 
 test("CIC, citizen identifier and postal code", () => {
   assert.equal(validateCic("123456789"), null);
-  assert.equal(validateCic("12345678"), "The credential's CIC has 9 digits.");
+  assert.equal(validateCic("12345678"), "El CIC de la credencial tiene 9 dígitos.");
   assert.equal(validateCic("12345678A"), KYC_MESSAGES.cic);
   assert.equal(validateCitizenId("987654321"), null);
   assert.equal(validateCitizenId("9876543210123"), null);
   assert.equal(validateCitizenId("98765432101"), KYC_MESSAGES.citizenId);
   assert.equal(validatePostalCode("86035"), null);
   assert.equal(validatePostalCode(" 06600 "), null);
-  assert.equal(validatePostalCode("8603"), "The postal code has 5 digits.");
+  assert.equal(validatePostalCode("8603"), "El código postal tiene 5 dígitos.");
   assert.equal(validatePostalCode("8603A"), KYC_MESSAGES.postalCode);
 });
 
@@ -391,24 +391,24 @@ test("credential against the CURP (ine::validar_credencial)", () => {
   assert.deepEqual(validateCredential(credential(), c, TODAY), { errors: [], warnings: [], fieldErrors: {} });
   // Expired (and the span of 10 years is fine): exactly one error.
   const expired = validateCredential(credential({ emision: 2014, vigencia: 2024 }), c, TODAY);
-  assert.deepEqual(expired.errors, ["The credential expired in 2024."]);
-  assert.deepEqual(expired.fieldErrors, { vigencia: "The credential expired in 2024." });
+  assert.deepEqual(expired.errors, ["La credencial venció en 2024."]);
+  assert.deepEqual(expired.fieldErrors, { vigencia: "La credencial venció en 2024." });
   // Someone else's credential (other birth date).
   const other = buildClaveElector({ nombres: "A", apellidoPaterno: "B", fechaNacimiento: "1953-11-14", entidadInegi: 27, sexo: "H", homoclave: 1 });
   assert.deepEqual(validateCredential(credential({ clave_elector: other }), c, TODAY).errors, [
-    "The birth date in the voter key does not match the one in the CURP.",
+    "La fecha de nacimiento de la clave de elector no coincide con la de la CURP.",
   ]);
   // Another birth state only warns.
   const otherState = buildClaveElector({ nombres: "A", apellidoPaterno: "B", fechaNacimiento: "1953-11-13", entidadInegi: 9, sexo: "H", homoclave: 1 });
   assert.deepEqual(validateCredential(credential({ clave_elector: otherState }), c, TODAY), {
     errors: [],
-    warnings: ["The birth state in the voter key does not match the one in the CURP."],
+    warnings: ["El estado de nacimiento de la clave de elector no coincide con el de la CURP."],
     fieldErrors: {},
   });
   // Another sex is an error; X on either side is not.
   const female = buildClaveElector({ ...AMLO, fechaNacimiento: "1953-11-13", entidadInegi: 27, sexo: "M", homoclave: 1 });
   assert.deepEqual(validateCredential(credential({ clave_elector: female }), c, TODAY).errors, [
-    "The sex in the voter key does not match the one in the CURP.",
+    "El sexo de la clave de elector no coincide con el de la CURP.",
   ]);
   const nonBinary = buildClaveElector({ ...AMLO, fechaNacimiento: "1953-11-13", entidadInegi: 27, sexo: "X", homoclave: 1 });
   assert.deepEqual(validateCredential(credential({ clave_elector: nonBinary }), c, TODAY).errors, []);
@@ -419,19 +419,19 @@ test("credential years, CIC and identifier", () => {
   const errors = (overrides: Partial<CredentialInput>, today = TODAY) => validateCredential(credential(overrides), c, today).errors;
   // Valid through December 31 of the expiry year.
   assert.deepEqual(errors({ emision: 2016, vigencia: 2026 }, "2026-12-31"), []);
-  assert.deepEqual(errors({ emision: 2016, vigencia: 2026 }, "2027-01-01"), ["The credential expired in 2026."]);
-  assert.deepEqual(errors({ emision: 2019, vigencia: 2030 }), ["A voting credential is valid for up to 10 years from its issue year."]);
-  assert.deepEqual(errors({ emision: 2027, vigencia: 2030 }), ["Issue year 2027 is not valid."]);
-  assert.deepEqual(errors({ emision: 1989, vigencia: 1999 }), ["Issue year 1989 is not valid.", "The credential expired in 1999."]);
+  assert.deepEqual(errors({ emision: 2016, vigencia: 2026 }, "2027-01-01"), ["La credencial venció en 2026."]);
+  assert.deepEqual(errors({ emision: 2019, vigencia: 2030 }), ["Una credencial para votar tiene vigencia de hasta 10 años desde su año de emisión."]);
+  assert.deepEqual(errors({ emision: 2027, vigencia: 2030 }), ["El año de emisión 2027 no es válido."]);
+  assert.deepEqual(errors({ emision: 1989, vigencia: 1999 }), ["El año de emisión 1989 no es válido.", "La credencial venció en 1999."]);
   assert.deepEqual(errors({ emision: 2026, vigencia: 2025 }), [
-    "A voting credential is valid for up to 10 years from its issue year.",
-    "The credential expired in 2025.",
+    "Una credencial para votar tiene vigencia de hasta 10 años desde su año de emisión.",
+    "La credencial venció en 2025.",
   ]);
   assert.deepEqual(errors({ cic: " 123456789 " }), []);
-  assert.deepEqual(errors({ cic: "1234" }), ["The credential's CIC has 9 digits."]);
+  assert.deepEqual(errors({ cic: "1234" }), ["El CIC de la credencial tiene 9 dígitos."]);
   assert.deepEqual(errors({ identificador_ciudadano: "" }), []);
   assert.deepEqual(errors({ identificador_ciudadano: null }), []);
-  assert.deepEqual(errors({ identificador_ciudadano: "12" }), ["The citizen identifier has 9 or 13 digits."]);
+  assert.deepEqual(errors({ identificador_ciudadano: "12" }), ["El identificador de ciudadano tiene 9 o 13 dígitos."]);
   const check = validateCredential(credential({ clave_elector: "LPOBAN531113", cic: "1" }), c, TODAY);
   assert.deepEqual(check.fieldErrors, {
     clave_elector: KYC_MESSAGES.claveFormat,
@@ -513,9 +513,9 @@ test("step 1 rejects inconsistent data", () => {
     TODAY,
   );
   assert.deepEqual(Object.keys(empty.errors).sort(), ["apellido_paterno", "calle", "curp", "estado", "nombres", "numero_exterior", "rfc"]);
-  assert.equal(empty.errors.nombres, "Given names is required.");
-  assert.equal(empty.errors.apellido_paterno, "Paternal surname must contain letters.");
-  assert.equal(empty.errors.numero_exterior, "Exterior number can have at most 20 characters.");
+  assert.equal(empty.errors.nombres, "Falta: Nombres.");
+  assert.equal(empty.errors.apellido_paterno, "Apellido paterno: debe contener letras.");
+  assert.equal(empty.errors.numero_exterior, "Número exterior: máximo 20 caracteres.");
 });
 
 test("age in whole years", () => {
@@ -545,7 +545,7 @@ const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const dataUrl = (bytes: Uint8Array, type = "image/jpeg") => `data:${type};base64,${b64(bytes)}`;
 
 test("images are checked like the backend decodes them", () => {
-  const ok = inspectImage("INE front", dataUrl(jpeg(2048, 7)));
+  const ok = inspectImage("Frente del INE", dataUrl(jpeg(2048, 7)));
   assert.ok(ok.ok);
   assert.equal(ok.value.type, "image/jpeg");
   assert.equal(ok.value.bytes, 2048);
@@ -560,7 +560,7 @@ test("images are checked like the backend decodes them", () => {
   assert.ok(w.ok && w.value.type === "image/webp");
 
   const code = (input: string) => {
-    const r = inspectImage("Selfie frame 1", input);
+    const r = inspectImage("Cuadro 1 de la selfie", input);
     return r.ok ? "OK" : r.code;
   };
   assert.equal(code("no-es-base64!"), "BASE64");
@@ -578,9 +578,9 @@ test("images are checked like the backend decodes them", () => {
   const onePad = b64(jpeg(2048, 7));
   assert.ok(onePad.endsWith("=") && !onePad.endsWith("=="));
   assert.equal(code(`${onePad.slice(0, -2)}B=`), "BASE64");
-  const r = inspectImage("Selfie frame 1", "no-es-base64!");
+  const r = inspectImage("Cuadro 1 de la selfie", "no-es-base64!");
   assert.ok(!r.ok);
-  assert.equal(r.error, "Selfie frame 1: the image must be base64-encoded.");
+  assert.equal(r.error, "Cuadro 1 de la selfie: la imagen debe estar codificada en base64.");
 });
 
 test("the verification needs 3 to 8 distinct frames and distinct images", () => {
@@ -601,7 +601,7 @@ test("the verification needs 3 to 8 distinct frames and distinct images", () => 
     KYC_MESSAGES.distinctImages,
   ]);
   assert.deepEqual(checkVerificationImages({ frente: "x", reverso, frames: [img(3), img(4), img(5)] }), [
-    "INE front: the image must be base64-encoded.",
+    "Frente del INE: la imagen debe estar codificada en base64.",
   ]);
   // Over the 12 MB body limit even though each image is under 3 MB.
   const big = (n: number) => dataUrl(jpeg(2_500_000, n));
@@ -662,51 +662,51 @@ test("the notice of a declared PEP reads in English", () => {
     kycMessageInEnglish(
       "declaraste ser persona políticamente expuesta: una persona de nuestro equipo revisa y aprueba tu expediente",
     ),
-    "You told us you are a politically exposed person, so a person on our team reviews and approves your file.",
+    "Nos dijiste que eres una persona políticamente expuesta, así que alguien de nuestro equipo revisa y aprueba tu expediente.",
   );
 });
 
 test("backend messages are translated to English", () => {
   assert.equal(kycMessageInEnglish("el dígito verificador de la CURP no corresponde"), KYC_MESSAGES.curpCheckDigit);
-  assert.equal(kycMessageInEnglish("la entidad de nacimiento ZZ no existe"), "Birth state ZZ in the CURP does not exist.");
+  assert.equal(kycMessageInEnglish("la entidad de nacimiento ZZ no existe"), "El estado de nacimiento ZZ de la CURP no existe.");
   assert.equal(
     kycMessageInEnglish("las letras de la CURP (LOOA…PBN) no corresponden al nombre capturado (se esperaban BXXA…TXX)"),
-    "The CURP letters (LOOA…PBN) do not match the name you entered (expected BXXA…TXX).",
+    "Las letras de la CURP (LOOA…PBN) no corresponden al nombre que escribiste (se esperaba BXXA…TXX).",
   );
   // validar_credencial errors joined with "; ".
   assert.equal(
     kycMessageInEnglish("el CIC de la credencial tiene 9 dígitos; la credencial venció en 2024"),
-    "The credential's CIC has 9 digits. The credential expired in 2024.",
+    "El CIC de la credencial tiene 9 dígitos. La credencial venció en 2024.",
   );
-  assert.equal(kycMessageInEnglish("calle admite como máximo 120 caracteres"), "Street can have at most 120 characters.");
-  assert.equal(kycMessageInEnglish("selfie.frames[2]: se admite JPEG, PNG o WebP"), "Selfie frame 3: only JPEG, PNG or WebP images are accepted.");
+  assert.equal(kycMessageInEnglish("calle admite como máximo 120 caracteres"), "Calle: máximo 120 caracteres.");
+  assert.equal(kycMessageInEnglish("selfie.frames[2]: se admite JPEG, PNG o WebP"), "Cuadro 3 de la selfie: solo se aceptan imágenes JPEG, PNG o WebP.");
   assert.equal(
     kycMessageInEnglish("prueba de vida fallida: los cuadros de la cámara son idénticos (posible foto o repetición)"),
-    "Liveness check failed: the camera frames are identical (possible photo or replay).",
+    "La prueba de vida falló: los cuadros de la cámara son idénticos (posible foto o repetición).",
   );
   assert.equal(
     kycMessageInEnglish("intentos agotados: credencial no válida: anverso y reverso son la misma imagen"),
-    "No verification attempts left. The credential is not valid: front and back are the same image.",
+    "No quedan intentos de verificación. La credencial no es válida: el frente y el reverso son la misma imagen.",
   );
   assert.equal(
     kycMessageInEnglish("el expediente 3f2a0c1e-0000-4000-8000-000000000000 agotó sus 3 intentos"),
-    `You have used all 3 verification attempts. ${CONTACT_COMPLIANCE}`,
+    `Usaste tus 3 intentos de verificación. ${CONTACT_COMPLIANCE}`,
   );
   assert.equal(
     kycMessageInEnglish("la identidad del expediente 3f2a0c1e-0000-4000-8000-000000000000 no cambia en estado EN_REVISION"),
-    "Your identity details cannot change while your file is in review.",
+    "Tus datos de identidad no pueden cambiar mientras tu expediente esté en revisión.",
   );
   // The hidden face-match score and threshold never reach the customer's screen.
   for (const [message, english] of [
     ["similitud facial 0.6512 por debajo del mínimo aceptable 0.7000", FACE_NO_MATCH],
     ["similitud facial 0.8012 menor que 0.8500: requiere revisión humana", FACE_NEEDS_REVIEW],
-    ["intentos agotados: similitud facial 0.6512 por debajo del mínimo aceptable 0.7000", `No verification attempts left. ${FACE_NO_MATCH}`],
+    ["intentos agotados: similitud facial 0.6512 por debajo del mínimo aceptable 0.7000", `No quedan intentos de verificación. ${FACE_NO_MATCH}`],
     ["similitud facial 0.61 (formato nuevo)", FACE_NO_MATCH],
     ["la similitud facial entre la selfie y la credencial no alcanza el mínimo aceptable", FACE_NO_MATCH],
     ["la similitud facial entre la selfie y la credencial requiere revisión humana", FACE_NEEDS_REVIEW],
     [
       "intentos agotados: la similitud facial entre la selfie y la credencial no alcanza el mínimo aceptable",
-      `No verification attempts left. ${FACE_NO_MATCH}`,
+      `No quedan intentos de verificación. ${FACE_NO_MATCH}`,
     ],
   ] as const) {
     const out = describeKycMessage(message);
@@ -716,15 +716,15 @@ test("backend messages are translated to English", () => {
   // Both variants of KYC_PROVEEDOR_ERROR: only the refunded one says the attempt was not counted.
   assert.equal(
     kycMessageInEnglish("el proveedor biométrico no pudo evaluar tu envío; intenta de nuevo (este intento no se contó)"),
-    "The verification service could not evaluate your submission. Please try again; this attempt was not counted.",
+    "El servicio de verificación no pudo evaluar tu envío. Inténtalo de nuevo; este intento no se contó.",
   );
   assert.equal(
     kycMessageInEnglish("el proveedor biométrico no pudo evaluar tu envío"),
-    "The verification service could not evaluate your submission.",
+    "El servicio de verificación no pudo evaluar tu envío.",
   );
   // Administrative states from migration 0006 are not shown as internal text.
   for (const motivo of ["estado SUSPENDIDO anterior a 0006", "alta administrativa en estado RECHAZADO"]) {
-    assert.match(describeKycMessage(motivo), /^Your account was restricted by our compliance team\./);
+    assert.match(describeKycMessage(motivo), /^Nuestro equipo de cumplimiento restringió tu cuenta\./);
   }
   // Free text (an operator's reason) is not recognized.
   assert.equal(kycMessageInEnglish("documento ilegible"), null);

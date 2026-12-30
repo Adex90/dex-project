@@ -8,10 +8,11 @@ import { ClarificationStatusBadge, DirectionMark, TransferStatusBadge } from "@/
 import { Money } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { describeError } from "@/lib/api/client";
-import { formatOrderTime } from "@/lib/order-history";
-import { KIND_LABELS, transferTitle } from "@/lib/transfers";
+import { KIND_LABELS, transferTitle, formatTransferTime } from "@/lib/transfers";
 import { useTransfersStore } from "@/store/transfers";
 import type { TrackedTransfer } from "@/types/transfers";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The client's SPEI transfers, in and out, newest first: what each one was,
@@ -57,10 +58,10 @@ export function TransferList({
     return (
       <section className={cx(CARD, "px-5 py-4 sm:px-6")} data-testid="transfers-error">
         <p role="alert" className="text-sm text-danger">
-          Could not load your transfers. {describeError(error)}
+          {tx("transfers.could_not_load_your_transfers", { error: describeError(error) })}
         </p>
         <button type="button" onClick={onRetry} className={cx(QUIET_BUTTON, "mt-3")}>
-          Retry
+          {t("transfers.retry")}
         </button>
       </section>
     );
@@ -77,20 +78,19 @@ export function TransferList({
         </span>
         <div className="min-w-0">
           <h3 id={titleId} className="text-base font-semibold tracking-tight">
-            SPEI transfers
+            {t("transfers.spei_transfers")}
           </h3>
-          <p className="text-xs text-muted">Deposits, withdrawals and payments, newest first</p>
+          <p className="text-xs text-muted">{t("transfers.deposits_withdrawals_and_payments_newest_first")}</p>
         </div>
       </header>
 
       {transfers.length === 0 ? (
         <div className="flex flex-col items-start gap-3 px-5 py-6 sm:px-6" data-testid="transfers-empty">
           <p className="text-sm text-ink-2">
-            No SPEI transfers yet. Deposits to your CLABE and withdrawals to your bank account show here, with their
-            tracking key and Banxico receipt.
+            {t("transfers.no_spei_transfers_yet_deposits_to")}
           </p>
           <Link href="/dashboard/account" className={QUIET_BUTTON}>
-            Go to your account
+            {t("transfers.go_to_your_account")}
           </Link>
         </div>
       ) : (
@@ -107,13 +107,13 @@ export function TransferList({
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3 sm:px-6">
           {error !== null ? (
             <p role="alert" className="text-xs text-danger">
-              Some transfers could not be loaded. {describeError(error)}
+              {tx("transfers.some_transfers_could_not_be_loaded", { error: describeError(error) })}
             </p>
           ) : (
             <p className="text-xs text-muted" data-testid="transfers-shown">
               {cursor === null
-                ? `${transfers.length} ${transfers.length === 1 ? "transfer" : "transfers"}: that's all of them`
-                : `Showing the latest ${transfers.length}`}
+                ? t("transfers.that_s_all_of_them", { length: transfers.length, choice: transfers.length === 1 ? t("transfers.transfer_word") : t("transfers.transfers_word") })
+                : t("transfers.showing_the_latest", { length: transfers.length })}
             </p>
           )}
           {cursor !== null ? (
@@ -124,7 +124,7 @@ export function TransferList({
               className={QUIET_BUTTON}
               data-testid="transfers-more"
             >
-              {loadingMore ? "Loading…" : "Load more"}
+              {loadingMore ? t("transfers.loading") : t("transfers.load_more")}
             </button>
           ) : null}
         </footer>
@@ -184,19 +184,19 @@ function TransferRow({
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           <span className="tabular-nums">
-            {KIND_LABELS[transfer.kind]} · {formatOrderTime(transfer.initiated_at)}
+            {KIND_LABELS[transfer.kind]} · {formatTransferTime(transfer.initiated_at)}
           </span>
           <TransferStatusBadge transfer={transfer} />
           {transfer.clarification ? (
             <span className="inline-flex items-center gap-1.5" data-testid="transfer-clarification">
               <MessageSquareText className="size-3.5 text-muted" aria-hidden />
-              <span className="sr-only">Clarification</span>#{transfer.clarification.number}
+              <span className="sr-only">{t("transfers.clarification_2")}</span>#{transfer.clarification.number}
               <ClarificationStatusBadge status={transfer.clarification.status} />
             </span>
           ) : null}
         </span>
         <span className="mt-1 block truncate font-mono text-[11px] tracking-wide text-muted" data-testid="transfer-key">
-          <span className="sr-only">Tracking key </span>
+          <span className="sr-only">{t("transfers.tracking_key")}{" "}</span>
           {transfer.tracking_key}
         </span>
       </span>
@@ -211,7 +211,7 @@ function TransferRow({
 function ListSkeleton() {
   return (
     <div className={CARD} role="status" data-testid="transfers-loading">
-      <span className="sr-only">Loading your transfers…</span>
+      <span className="sr-only">{t("transfers.loading_your_transfers")}</span>
       <div aria-hidden className="motion-safe:animate-pulse">
         <div className="flex items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
           <div className="size-10 bg-surface-2" />

@@ -14,7 +14,6 @@ import { Money } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { newIdempotencyKey } from "@/lib/api/endpoints";
-import { formatOrderTime } from "@/lib/order-history";
 import {
   KIND_LABELS,
   MAX_DESCRIPTION,
@@ -38,6 +37,7 @@ import {
   transferTimeline,
   transferTitle,
   type StepState,
+  formatTransferTime,
 } from "@/lib/transfers";
 import type { Inspected } from "@/store/transfers";
 import type {
@@ -48,6 +48,8 @@ import type {
   TrackedTransfer,
   TransferBank,
 } from "@/types/transfers";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The Transfer Inspector: one SPEI transfer in a drawer (a sheet along the
@@ -163,7 +165,7 @@ function InspectorDialog({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-              {transfer ? `${KIND_LABELS[transfer.kind]} · SPEI` : "SPEI transfer"}
+              {transfer ? `${KIND_LABELS[transfer.kind]} · SPEI` : t("transfers.spei_transfer")}
             </p>
             <h2
               id={titleId}
@@ -172,14 +174,14 @@ function InspectorDialog({
               className="mt-1 truncate text-base font-semibold tracking-tight outline-none"
               data-testid="inspector-title"
             >
-              {transfer ? transferTitle(transfer) : "Transfer details"}
+              {transfer ? transferTitle(transfer) : t("transfers.transfer_details")}
             </h2>
           </div>
           <button
             type="button"
             onClick={requestClose}
             disabled={busy}
-            aria-label="Close"
+            aria-label={t("transfers.close")}
             data-testid="inspector-close"
             className="grid size-10 shrink-0 place-items-center border border-border text-muted transition-colors hover:border-border-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40"
           >
@@ -194,11 +196,11 @@ function InspectorDialog({
         <div className="px-5 py-6" data-testid="inspector-error">
           <p role="alert" className="text-sm text-danger">
             {inspected.error instanceof ApiError && inspected.error.status === 404
-              ? "This is not one of your SPEI transfers, or it no longer exists."
-              : `Could not load this transfer. ${describeError(inspected.error)}`}
+              ? t("transfers.this_is_not_one_of_your")
+              : t("transfers.could_not_load_this_transfer", { error: describeError(inspected.error) })}
           </p>
           <button type="button" onClick={onRetry} className={cx(QUIET, "mt-4")}>
-            Try again
+            {t("transfers.try_again")}
           </button>
         </div>
       ) : (
@@ -267,10 +269,10 @@ function Summary({ transfer }: { transfer: TrackedTransfer }) {
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <TransferStatusBadge transfer={transfer} />
-            <span className="text-xs text-muted tabular-nums">{formatOrderTime(transfer.initiated_at)}</span>
+            <span className="text-xs text-muted tabular-nums">{formatTransferTime(transfer.initiated_at)}</span>
             {transfer.simulated ? (
               <span className="border border-border px-1.5 py-px text-[10px] font-semibold tracking-[0.16em] text-muted uppercase">
-                Demo
+                {t("transfers.demo")}
               </span>
             ) : null}
           </div>
@@ -282,7 +284,7 @@ function Summary({ transfer }: { transfer: TrackedTransfer }) {
 
 function TrackingKey({ transfer }: { transfer: TrackedTransfer }) {
   return (
-    <Section title="Clave de rastreo · Tracking key" testId="inspector-key">
+    <Section title={t("transfers.clave_de_rastreo_tracking_key")} testId="inspector-key">
       <div className="mt-2 flex items-center gap-3 border border-border bg-bg py-2 pr-2 pl-3">
         {/* Never truncated: banks need every character. */}
         <p
@@ -291,21 +293,21 @@ function TrackingKey({ transfer }: { transfer: TrackedTransfer }) {
         >
           {transfer.tracking_key}
         </p>
-        <CopyButton value={transfer.tracking_key} label="Copy" variant="primary" testId="copy-tracking-key" />
+        <CopyButton value={transfer.tracking_key} label={t("transfers.copy")} variant="primary" testId="copy-tracking-key" />
       </div>
       <p className="mt-2 text-xs leading-relaxed text-muted">
-        Banks find a SPEI transfer by this key. Quote it to your bank, or to us.
+        {t("transfers.banks_find_a_spei_transfer_by")}
       </p>
     </Section>
   );
 }
 
 const STEP_WORDS: Readonly<Record<StepState, string>> = {
-  done: "Done",
-  current: "In progress",
-  upcoming: "Next",
-  skipped: "Did not happen",
-  returned: "Came back",
+  done: t("transfers.done"),
+  current: t("transfers.in_progress"),
+  upcoming: t("transfers.next"),
+  skipped: t("transfers.did_not_happen"),
+  returned: t("transfers.came_back"),
 };
 
 function StepMarker({ state }: { state: StepState }) {
@@ -343,12 +345,12 @@ function StepMarker({ state }: { state: StepState }) {
 function Timeline({ transfer }: { transfer: TrackedTransfer }) {
   const steps = transferTimeline(transfer);
   return (
-    <Section title="Settlement">
+    <Section title={t("transfers.settlement")}>
       <ol className="mt-4" data-testid="transfer-timeline">
         {steps.map((step, i) => {
           const next = steps[i + 1];
           const when = step.at
-            ? formatOrderTime(step.at)
+            ? formatTransferTime(step.at)
             : step.date
               ? formatOperationDate(step.date)
               : step.state === "done"
@@ -416,35 +418,35 @@ function Row({ label, children, mono = false }: { label: string; children: React
 
 function Details({ transfer }: { transfer: TrackedTransfer }) {
   const { name, bank, account_last4 } = transfer.counterparty;
-  const side = transfer.direction === "incoming" ? "From" : "To";
-  const pendingDate = transfer.status === "pending" ? "Assigned when it is sent" : "—";
+  const side = transfer.direction === "incoming" ? t("transfers.from") : t("transfers.to");
+  const pendingDate = transfer.status === "pending" ? t("transfers.assigned_when_it_is_sent") : "—";
   return (
-    <Section title="Details">
+    <Section title={t("transfers.details")}>
       <dl
         className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
         data-testid="inspector-details"
       >
         {name !== null ? <Row label={side}>{name}</Row> : null}
-        <Row label="Bank">{bankLabel(bank) ?? "—"}</Row>
+        <Row label={t("transfers.bank")}>{bankLabel(bank) ?? "—"}</Row>
         {account_last4 !== null ? (
-          <Row label="Account" mono>
+          <Row label={t("transfers.account")} mono>
             {maskedAccount(account_last4)}
           </Row>
         ) : null}
-        <Row label="Operation date">
+        <Row label={t("transfers.operation_date")}>
           {transfer.operation_date ? formatOperationDate(transfer.operation_date) : pendingDate}
         </Row>
-        <Row label="Concept">{transfer.concept ?? "—"}</Row>
-        <Row label="Numeric reference" mono>
+        <Row label={t("transfers.concept")}>{transfer.concept ?? "—"}</Row>
+        <Row label={t("transfers.numeric_reference")} mono>
           {transfer.numeric_reference ?? "—"}
         </Row>
         {transfer.transaction_id ? (
-          <Row label="Ledger movement" mono>
+          <Row label={t("transfers.ledger_movement")} mono>
             {transfer.transaction_id}
           </Row>
         ) : null}
         {transfer.refund_transaction_id ? (
-          <Row label="Refund movement" mono>
+          <Row label={t("transfers.refund_movement")} mono>
             {transfer.refund_transaction_id}
           </Row>
         ) : null}
@@ -463,24 +465,24 @@ function CepFields({ cep, outgoing }: { cep: CepData; outgoing: boolean }) {
       className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 border border-border bg-bg px-3 py-3 text-sm"
       data-testid="cep-fields"
     >
-      <Row label="Operation date">
-        {cep.operation_date ? formatOperationDate(cep.operation_date) : "Not assigned yet"}
+      <Row label={t("transfers.operation_date")}>
+        {cep.operation_date ? formatOperationDate(cep.operation_date) : t("transfers.not_assigned_yet")}
       </Row>
-      <Row label="Tracking key" mono>
+      <Row label={t("transfers.tracking_key")} mono>
         {cep.tracking_key}
       </Row>
-      <Row label="Sender">{bankWithCode(cep.sender_bank)}</Row>
-      <Row label="Receiver">{bankWithCode(cep.receiver_bank)}</Row>
-      <Row label="Beneficiary account" mono>
+      <Row label={t("transfers.sender")}>{bankWithCode(cep.sender_bank)}</Row>
+      <Row label={t("transfers.receiver")}>{bankWithCode(cep.receiver_bank)}</Row>
+      <Row label={t("transfers.beneficiary_account")} mono>
         {cep.beneficiary_account ??
           (cep.beneficiary_account_last4 !== null ? maskedAccount(cep.beneficiary_account_last4) : "—")}
       </Row>
-      <Row label="Amount">
+      <Row label={t("transfers.amount")}>
         <Money value={cep.amount} />
       </Row>
       {outgoing && cep.beneficiary_account === null ? (
         <dd className="col-span-2 text-xs leading-relaxed text-muted">
-          Banxico asks for the full beneficiary account: enter the CLABE you sent it to.
+          {t("transfers.banxico_asks_for_the_full_beneficiary")}
         </dd>
       ) : null}
     </dl>
@@ -492,7 +494,7 @@ function CepInspector({ transfer }: { transfer: TrackedTransfer }) {
   const notice = cepNotice(transfer);
   return (
     <section
-      aria-label="Banxico CEP"
+      aria-label={t("transfers.banxico_cep")}
       className="border-b border-border px-5 py-5"
       data-testid="cep-inspector"
       data-available={cep?.available ? "true" : "false"}
@@ -505,9 +507,9 @@ function CepInspector({ transfer }: { transfer: TrackedTransfer }) {
           <FileCheck2 className="size-4" />
         </span>
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold tracking-tight">Banxico CEP</h3>
+          <h3 className="text-sm font-semibold tracking-tight">{t("transfers.banxico_cep")}</h3>
           <p className="mt-0.5 text-xs leading-relaxed text-muted">
-            Comprobante Electrónico de Pago: Banxico&apos;s own record that the transfer settled.
+            {t("transfers.comprobante_electronico_de_pago_banxico_s")}
           </p>
         </div>
       </div>
@@ -524,18 +526,18 @@ function CepInspector({ transfer }: { transfer: TrackedTransfer }) {
           <CepFields cep={cep} outgoing={transfer.direction === "outgoing"} />
           {cep.available ? (
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              On Banxico&apos;s page, search by tracking key (clave de rastreo) and enter these details.
+              {t("transfers.on_banxico_s_page_search_by")}
             </p>
           ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
             {cep.available ? (
               <a href={cep.url} target="_blank" rel="noopener noreferrer" className={PRIMARY} data-testid="cep-link">
-                Verify on Banxico
+                {t("transfers.verify_on_banxico")}
                 <ExternalLink className="size-3.5" aria-hidden />
-                <span className="sr-only">(opens Banxico&apos;s site in a new tab)</span>
+                <span className="sr-only">{t("transfers.opens_banxico_s_site_in_a")}</span>
               </a>
             ) : null}
-            <CopyButton value={cepDetailsText(cep)} label="Copy details" className="min-h-11 px-4" testId="copy-cep" />
+            <CopyButton value={cepDetailsText(cep)} label={t("transfers.copy_details")} className="min-h-11 px-4" testId="copy-cep" />
           </div>
         </>
       ) : null}
@@ -577,7 +579,7 @@ function ClarificationSection({
   }, [opened]);
 
   return (
-    <Section title="Clarification" testId="inspector-clarification" last>
+    <Section title={t("transfers.clarification_2")} testId="inspector-clarification" last>
       {opened ? (
         <div
           role="status"
@@ -590,39 +592,39 @@ function ClarificationSection({
             className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink outline-none"
           >
             <Check className="size-4 text-synthetic-yellow" aria-hidden />
-            Clarification #{opened.number} opened
+            {tx("transfers.clarification_opened", { number: opened.number })}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-ink-2">
-            {clarificationStatusText(opened.status)} Follow it in Clarifications, quoting case #{opened.number}.
+            {tx("transfers.follow_it_in_clarifications_quoting_case", { status: clarificationStatusText(opened.status), number: opened.number })}
           </p>
           <button type="button" onClick={onShowClarifications} className={cx(QUIET, "mt-3")}>
-            View clarifications
+            {t("transfers.view_clarifications")}
           </button>
         </div>
       ) : latest !== null && !isClosed(latest.status) ? (
         <div className="mt-3 border border-border bg-surface-2 px-4 py-3" data-testid="clarification-active">
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
             <MessageSquareText className="size-4 text-muted" aria-hidden />
-            Clarification #{latest.number}
+            {tx("transfers.clarification_3", { number: latest.number })}
             <ClarificationStatusBadge status={latest.status} />
           </p>
           <p className="mt-1 text-xs leading-relaxed text-ink-2">{clarificationStatusText(latest.status)}</p>
           <button type="button" onClick={onShowClarifications} className={cx(QUIET, "mt-3")}>
-            View clarifications
+            {t("transfers.view_clarifications")}
           </button>
         </div>
       ) : (
         <>
           {latest !== null ? (
             <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted" data-testid="clarification-closed">
-              Clarification #{latest.number}
+              {tx("transfers.clarification_3", { number: latest.number })}
               <ClarificationStatusBadge status={latest.status} />
               <button
                 type="button"
                 onClick={onShowClarifications}
                 className="font-semibold text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
               >
-                See the note
+                {t("transfers.see_the_note")}
               </button>
             </p>
           ) : null}
@@ -649,8 +651,8 @@ function ClarificationSection({
             <>
               <p className="mt-2 text-xs leading-relaxed text-muted">
                 {transfer.status === "pending"
-                  ? "Taking longer than it should? Tell us and our team will look into it with the banks involved."
-                  : "Something not right with this transfer? Open a clarification and our team will review it."}
+                  ? t("transfers.taking_longer_than_it_should_tell")
+                  : t("transfers.something_not_right_with_this_transfer")}
               </p>
               <button
                 ref={startRef}
@@ -660,7 +662,7 @@ function ClarificationSection({
                 data-testid="clarification-start"
               >
                 <MessageSquareText className="size-4" aria-hidden />
-                {transfer.status === "pending" ? "Report a delay" : "Open a clarification"}
+                {transfer.status === "pending" ? t("transfers.report_a_delay") : t("transfers.open_a_clarification")}
               </button>
             </>
           )}
@@ -672,8 +674,8 @@ function ClarificationSection({
 
 function clarificationError(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === "KYC_NO_VERIFICADO") return "Open a clarification once your identity is verified.";
-    if (error.status === 404) return "This is not one of your SPEI transfers, or it no longer exists.";
+    if (error.code === "KYC_NO_VERIFICADO") return t("transfers.open_a_clarification_once_your_identity");
+    if (error.status === 404) return t("transfers.this_is_not_one_of_your");
   }
   return describeError(error);
 }
@@ -745,7 +747,7 @@ function ClarificationForm({
     >
       <fieldset disabled={busy}>
         <legend ref={legendRef} className="text-sm font-semibold text-ink">
-          What happened?
+          {t("transfers.what_happened")}
         </legend>
         <div ref={groupRef} className="mt-3 grid gap-px border border-border bg-border">
           {reasons.map((option) => {
@@ -789,7 +791,7 @@ function ClarificationForm({
 
         <label htmlFor={descriptionId} className="mt-4 flex items-baseline justify-between gap-3 text-sm">
           <span className="font-semibold text-ink">
-            Tell us more <span className="font-normal text-muted">{required ? "(required)" : "(optional)"}</span>
+            {tx("transfers.tell_us_more", { choice: <span className="font-normal text-muted">{required ? t("transfers.required") : t("transfers.optional")}</span> })}
           </span>
           <span
             className={cx("text-xs tabular-nums", length > MAX_DESCRIPTION ? "text-danger" : "text-muted")}
@@ -809,15 +811,15 @@ function ClarificationForm({
           aria-describedby={hintId}
           aria-invalid={touched && problem !== null ? true : undefined}
           className="mt-2 block w-full resize-y border border-border bg-bg px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:border-synthetic-yellow focus-visible:ring-1 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
-          placeholder={required ? "What went wrong, in a few words" : "Anything that helps us look into it"}
+          placeholder={required ? t("transfers.what_went_wrong_in_a_few") : t("transfers.anything_that_helps_us_look_into")}
           data-testid="clarification-description"
         />
         <p id={hintId} className={cx("mt-1.5 text-xs", touched && problem !== null ? "text-danger" : "text-muted")}>
           {touched && problem !== null
             ? problem
             : required
-              ? `At least ${MIN_OTHER_DESCRIPTION} characters, up to ${MAX_DESCRIPTION}.`
-              : `Up to ${MAX_DESCRIPTION} characters. Please don't include passwords or card numbers.`}
+              ? t("transfers.at_least_characters_up_to", { MIN_OTHER_DESCRIPTION, MAX_DESCRIPTION })
+              : t("transfers.up_to_characters_please_don_t", { MAX_DESCRIPTION })}
         </p>
       </fieldset>
 
@@ -832,15 +834,14 @@ function ClarificationForm({
       ) : null}
 
       <p className="mt-3 text-xs leading-relaxed text-muted">
-        Your clarification is recorded with its case number and can&apos;t be edited. The transfer itself doesn&apos;t
-        change while our team reviews it.
+        {t("transfers.your_clarification_is_recorded_with_its")}
       </p>
       <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" onClick={onCancel} disabled={busy} className={QUIET}>
-          Cancel
+          {t("transfers.cancel")}
         </button>
         <button type="submit" disabled={busy} className={PRIMARY} data-testid="clarification-submit">
-          {busy ? "Sending…" : "Send clarification"}
+          {busy ? t("transfers.sending") : t("transfers.send_clarification")}
         </button>
       </div>
     </form>
@@ -850,7 +851,7 @@ function ClarificationForm({
 function InspectorSkeleton() {
   return (
     <div className="space-y-4 px-5 py-5 motion-safe:animate-pulse" role="status" data-testid="inspector-loading">
-      <span className="sr-only">Loading the transfer…</span>
+      <span className="sr-only">{t("transfers.loading_the_transfer")}</span>
       <div aria-hidden className="flex items-start gap-3">
         <div className="size-10 bg-surface-2" />
         <div className="flex-1 space-y-2">

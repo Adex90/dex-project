@@ -7,6 +7,8 @@ import { HashText, Money } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import type { VerificationResult } from "@/lib/merkle-verifier";
 import { formatUnits } from "@/lib/solvency";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /** One tree's path, as the browser recomputed it. */
 export interface Trace {
@@ -45,10 +47,10 @@ export function ProofTrace({
       <div className="space-y-5 p-5 sm:p-7">
         <div className="space-y-1">
           <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-            Step-by-step proof trace
+            {t("reserve.step_by_step_proof_trace")}
           </p>
           <h3 id="trace-title" className="text-lg font-semibold text-ink">
-            From your leaf to the published root
+            {t("reserve.from_your_leaf_to_the_published")}
           </h3>
         </div>
 
@@ -59,12 +61,10 @@ export function ProofTrace({
           >
             <GitBranch className="size-5 text-synthetic-yellow" aria-hidden />
             <p>
-              Press <span className="font-semibold text-ink">Verify My Inclusion</span>. Your browser hashes your leaf,
-              then each level with its sibling, and compares the root it reaches with the one we published.
+              {tx("reserve.press_your_browser_hashes_your_leaf", { mark: <span className="font-semibold text-ink">{t("reserve.verify_my_inclusion")}</span> })}
             </p>
             <p className="text-xs text-muted">
-              Each parent commits to both children and their sums, so a hidden or altered balance anywhere on the way
-              changes the root.
+              {t("reserve.each_parent_commits_to_both_children")}
             </p>
           </div>
         ) : (
@@ -80,7 +80,7 @@ export function ProofTrace({
 
 function Tabs({ traces, selected, onSelect }: { traces: Trace[]; selected: string; onSelect: (key: string) => void }) {
   return (
-    <div role="tablist" aria-label="Trees" className="flex flex-wrap gap-px border border-border bg-border">
+    <div role="tablist" aria-label={t("reserve.trees")} className="flex flex-wrap gap-px border border-border bg-border">
       {traces.map((t) => (
         <button
           key={t.key}
@@ -119,34 +119,32 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
   const { result, kind } = trace;
   const steps = result.steps;
   return (
-    <div id="trace-chain" role="tabpanel" aria-label={`${trace.label} path`} className="space-y-0">
+    <div id="trace-chain" role="tabpanel" aria-label={t("reserve.path", { label: trace.label })} className="space-y-0">
       <ol
-        aria-label={`Hash chain from your ${kind === "cash" || kind === "gold" ? kind : trace.label} leaf to the root`}
+        aria-label={t("reserve.hash_chain_from_your_leaf_to", { choice: kind === "cash" || kind === "gold" ? kind : trace.label })}
       >
         <Node visible={revealed >= 1} last={false}>
           <div className="border-2 border-synthetic-yellow bg-synthetic-yellow/[0.05] p-3" data-testid="trace-leaf">
             <NodeHeader
               title={
                 kind === "cash"
-                  ? "Leaf · your cash"
+                  ? t("reserve.leaf_your_cash")
                   : kind === "gold"
-                    ? "Leaf · your gold"
-                    : `Leaf · your ${trace.label}`
+                    ? t("reserve.leaf_your_gold")
+                    : t("reserve.leaf_your", { label: trace.label })
               }
             >
               Σ <Amount kind={kind} value={result.leafSum} />
             </NodeHeader>
             <p className="mt-1 font-mono text-[11px] leading-relaxed break-all text-ink">{result.leafHash}</p>
             <p className="mt-1 text-[11px] text-muted">
-              SHA-256 of{" "}
-              {kind === "cash"
+              {tx("reserve.sha_256_of_your_account_id", { choice: kind === "cash"
                 ? "“SC-POR-v1:hoja”"
                 : kind === "currency"
-                  ? "“SC-POR-v1:divisa” and the currency"
+                  ? t("reserve.sc_por_v1_divisa_and_the")
                   : kind === "gold"
                     ? "“SC-POR-v1:oro”"
-                    : "“SC-POR-v1:posicion” and the ticker"}
-              , your account id, the amount and your salt
+                    : t("reserve.sc_por_v1_posicion_and_the") })}
             </p>
           </div>
         </Node>
@@ -155,12 +153,12 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
           return (
             <Node key={step.level} visible={revealed >= i + 2} last={false}>
               <div className="border border-border bg-surface-2 p-3" data-testid="trace-level">
-                <NodeHeader title={`Level ${step.level}`}>
+                <NodeHeader title={t("reserve.level", { level: step.level })}>
                   Σ <Amount kind={kind} value={step.nodeSum} />
                 </NodeHeader>
                 <dl className="mt-2 grid gap-1 text-[11px]">
-                  <Child label="Left" own={ownIsLeft} hash={step.leftHash} sum={step.leftSum} kind={kind} />
-                  <Child label="Right" own={!ownIsLeft} hash={step.rightHash} sum={step.rightSum} kind={kind} />
+                  <Child label={t("reserve.left")} own={ownIsLeft} hash={step.leftHash} sum={step.leftSum} kind={kind} />
+                  <Child label={t("reserve.right")} own={!ownIsLeft} hash={step.rightHash} sum={step.rightSum} kind={kind} />
                 </dl>
                 <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted">
                   <ArrowUp className="size-3 text-synthetic-yellow" aria-hidden />
@@ -214,12 +212,12 @@ function Child({
   kind: Trace["kind"];
 }) {
   return (
-    <div className="grid grid-cols-[3.25rem_minmax(0,1fr)_auto] items-center gap-2">
+    <div className="grid grid-cols-[5.75rem_minmax(0,1fr)_auto] items-center gap-2">
       <dt className="font-semibold tracking-[0.12em] text-muted uppercase">{label}</dt>
       <dd className="min-w-0">
         <span className={cx("inline-flex items-center gap-1.5", own ? "text-synthetic-yellow" : "text-ink-2")}>
-          <HashText value={hash} head={12} tail={6} label={`${label.toLowerCase()} child hash`} />
-          <span className="shrink-0 text-[10px] tracking-[0.12em] uppercase">{own ? "from below" : "sibling"}</span>
+          <HashText value={hash} head={12} tail={6} label={t("reserve.child_hash", { toLowerCase: label.toLowerCase() })} />
+          <span className="shrink-0 text-[10px] tracking-[0.12em] uppercase">{own ? t("reserve.from_below") : t("reserve.sibling")}</span>
         </span>
       </dd>
       <dd className="text-right text-ink-2">
@@ -234,15 +232,15 @@ function Seal({ trace }: { trace: Trace }) {
   return (
     <div className="space-y-3" data-testid="trace-root">
       <div className={cx("border-2 p-3", match ? "border-synthetic-yellow" : "border-danger")}>
-        <NodeHeader title="Computed root">
+        <NodeHeader title={t("reserve.computed_root")}>
           Σ <Amount kind={trace.kind} value={result.rootSum} />
         </NodeHeader>
         <p className="mt-1 font-mono text-[11px] break-all text-ink" data-testid="computed-root">
           {result.rootHash}
         </p>
-        <p className="mt-2 text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">Published root</p>
+        <p className="mt-2 text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("reserve.published_root")}</p>
         <p className="mt-1 font-mono text-[11px] break-all text-ink-2" data-testid="published-root">
-          {trace.publishedRoot ?? "None published for this tree"}
+          {trace.publishedRoot ?? t("reserve.none_published_for_this_tree")}
         </p>
       </div>
       <div
@@ -270,18 +268,15 @@ function Seal({ trace }: { trace: Trace }) {
               match ? "text-synthetic-yellow" : "text-danger",
             )}
           >
-            {match ? "Cryptographic match" : "No match"}
+            {match ? t("reserve.cryptographic_match") : t("reserve.no_match")}
           </p>
           <p className="text-sm font-semibold text-ink">
-            {match ? "Computed root = published root" : "The computed root is not the published one"}
+            {match ? t("reserve.computed_root_published_root") : t("reserve.the_computed_root_is_not_the")}
           </p>
           <p className="text-xs text-muted">
-            {result.steps.length === 0
-              ? "This tree has a single leaf, yours: its hash is the root."
-              : `${result.steps.length} ${result.steps.length === 1 ? "level" : "levels"} hashed in your browser${
-                  result.shapeMatches ? ", along the exact path your leaf's position dictates" : ""
-                }.`}{" "}
-            No server answer was trusted.
+            {tx("reserve.no_server_answer_was_trusted", { choice: result.steps.length === 0
+              ? t("reserve.this_tree_has_a_single_leaf")
+              : t("reserve.hashed_in_your_browser_2", { length: result.steps.length, choice: result.steps.length === 1 ? t("reserve.level_word") : t("reserve.levels_word"), choice2: result.shapeMatches ? t("reserve.along_the_exact_path_your_leaf") : "" }) })}
           </p>
         </div>
       </div>

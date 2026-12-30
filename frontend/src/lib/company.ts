@@ -28,6 +28,7 @@ import type {
 } from "./api/types.ts";
 import { ESTADOS, KYC_MESSAGES, kycMessageInEnglish, rfcCheckDigit, shortText, trimWs, type Validated } from "./kyc.ts";
 import type { StepUpRequest } from "../types/step-up.ts";
+import { t } from "./i18n/index.ts";
 
 /** The treasury page: a company's roles, or an individual's roles in companies. */
 export const TREASURY_PATH = "/dashboard/treasury";
@@ -36,24 +37,24 @@ export const TREASURY_PATH = "/dashboard/treasury";
 export const NOTARY_STATES: readonly string[] = ESTADOS.map((e) => e.name);
 
 export const COMPANY_MESSAGES = {
-  rfcLength: "A company's RFC has 12 characters.",
+  rfcLength: t("treasury.a_company_s_rfc_has_12"),
   rfcStructure:
-    "The RFC does not follow the official format for a company (3 letters, incorporation date YYMMDD and homoclave).",
+    t("treasury.the_rfc_does_not_follow_the"),
   rfcDateMismatch:
-    "The date in the RFC is not the incorporation date on the acta. You can still file the record: our KYC desk will review it.",
-  incorporationRequired: "Enter the incorporation date on the acta constitutiva.",
-  incorporationRange: "The incorporation date is the one on the acta constitutiva: from 1900, and not in the future.",
-  powerRequired: "Enter the date of the power of attorney.",
-  powerRange: "The power of attorney can't predate the company's incorporation or be in the future.",
-  email: "Enter a valid email address.",
+    t("treasury.the_date_in_the_rfc_is"),
+  incorporationRequired: t("treasury.enter_the_incorporation_date_on_the"),
+  incorporationRange: t("treasury.the_incorporation_date_is_the_one"),
+  powerRequired: t("treasury.enter_the_date_of_the_power"),
+  powerRange: t("treasury.the_power_of_attorney_can_t"),
+  email: t("treasury.enter_a_valid_email_address"),
   ownEmail:
-    "That is this company account's email. Your legal representative is named by the email of their own individual account.",
+    t("treasury.that_is_this_company_account_s"),
   representativeUnknown:
-    "No individual account uses that email. Your legal representative opens their own individual account with it (and verifies their identity) first.",
-  rfcTaken: "That RFC is already registered to another account.",
+    t("treasury.no_individual_account_uses_that_email"),
+  rfcTaken: t("treasury.that_rfc_is_already_registered_to"),
   alreadyVerified:
-    "Your company's record is already verified. To change its details or its legal representative, contact our KYC desk.",
-  companyOnly: "Only a company's own account files a company record and delegates its treasury.",
+    t("treasury.your_company_s_record_is_already"),
+  companyOnly: t("treasury.only_a_company_s_own_account"),
 } as const;
 
 const M = COMPANY_MESSAGES;
@@ -194,38 +195,38 @@ export const COMPANY_INPUT_IDS: Readonly<Record<CompanyField, string>> = {
 };
 
 export const COMPANY_LABELS: Readonly<Record<CompanyField, string>> = {
-  rfc: "Company RFC",
-  razonSocial: "Razón social",
-  fechaConstitucion: "Incorporation date",
-  actaNumero: "Deed number",
-  fedatarioNombre: "Notary's full name",
-  fedatarioNumero: "Notary number",
-  entidad: "Notary's state",
-  folioMercantil: "Folio mercantil",
-  representanteEmail: "Representative's email",
-  poderNumero: "Power of attorney deed number",
-  poderFecha: "Power of attorney date",
+  rfc: t("treasury.company_rfc"),
+  razonSocial: t("treasury.company_name"),
+  fechaConstitucion: t("treasury.incorporation_date"),
+  actaNumero: t("treasury.deed_number"),
+  fedatarioNombre: t("treasury.notary_s_full_name"),
+  fedatarioNumero: t("treasury.notary_number"),
+  entidad: t("treasury.notary_state"),
+  folioMercantil: t("treasury.folio_mercantil"),
+  representanteEmail: t("treasury.representative_email"),
+  poderNumero: t("treasury.power_of_attorney_deed_number"),
+  poderFecha: t("treasury.power_of_attorney_date"),
 };
 
 /** "up to 30 letters or digits, without accents or spaces (/ and - too)". */
 function keyRule(max: number, signs: string): string {
   const list = [...signs];
-  const allowed = list.length > 1 ? `${list.slice(0, -1).join(" ")} and ${list.at(-1)}` : (list[0] ?? "");
-  return `up to ${max} letters or digits, without accents or spaces${allowed ? ` (${allowed} too)` : ""}`;
+  const allowed = list.length > 1 ? t("treasury.and", { value: list.slice(0, -1).join(" "), value2: list.at(-1) ?? "" }) : (list[0] ?? "");
+  return t("treasury.up_to_letters_or_digits_without", { max, choice: allowed ? t("treasury.too", { allowed }) : "" });
 }
 
 /** Each field's rule, as the backend checks it: also the English copy of its 400 VALIDACION. */
 export const COMPANY_RULES: Readonly<Record<CompanyField, string>> = {
   rfc: M.rfcStructure,
-  razonSocial: "Razón social: 2 to 250 characters, as on the acta constitutiva.",
+  razonSocial: t("treasury.razon_social_2_to_250_characters"),
   fechaConstitucion: M.incorporationRange,
-  actaNumero: `Deed number: ${keyRule(30, "/-")}.`,
-  fedatarioNombre: "Notary's full name: 2 to 200 characters.",
-  fedatarioNumero: `Notary number: ${keyRule(10, "-")}.`,
-  entidad: "Notary's state: 2 to 60 characters.",
-  folioMercantil: `Folio mercantil: ${keyRule(40, "*/-")}.`,
+  actaNumero: t("treasury.deed_number_2", { value: keyRule(30, "/-") }),
+  fedatarioNombre: t("treasury.notary_s_full_name_2_to"),
+  fedatarioNumero: t("treasury.notary_number_2", { value: keyRule(10, "-") }),
+  entidad: t("treasury.notary_state_rule"),
+  folioMercantil: t("treasury.folio_mercantil_2", { value: keyRule(40, "*/-") }),
   representanteEmail: M.email,
-  poderNumero: `Power of attorney deed number: ${keyRule(30, "/-")}.`,
+  poderNumero: t("treasury.power_of_attorney_deed_number_2", { value: keyRule(30, "/-") }),
   poderFecha: M.powerRange,
 };
 
@@ -233,7 +234,7 @@ export const COMPANY_RULES: Readonly<Record<CompanyField, string>> = {
 function freeText(field: CompanyField, value: string, max: number): Validated<string, "INVALID"> {
   const text = shortText(COMPANY_LABELS[field], value, max);
   if (!text.ok) return fail("INVALID", text.error);
-  if ([...text.value].length < 2) return fail("INVALID", `${COMPANY_LABELS[field]} must have at least 2 characters.`);
+  if ([...text.value].length < 2) return fail("INVALID", t("treasury.must_have_at_least_2_characters", { COMPANY_LABELS: COMPANY_LABELS[field] }));
   return text;
 }
 
@@ -268,7 +269,7 @@ export function checkCompanyDraft(draft: CompanyDraft, today: string, ownEmail?:
   const warnings: string[] = [];
 
   const rfc = validateCompanyRfc(draft.rfc);
-  if (!rfc.ok) errors.rfc = trimWs(draft.rfc) ? rfc.error : "Enter the company's RFC.";
+  if (!rfc.ok) errors.rfc = trimWs(draft.rfc) ? rfc.error : t("treasury.enter_the_company_s_rfc");
   const razonSocial = freeText("razonSocial", draft.razonSocial, 250);
   if (!razonSocial.ok) errors.razonSocial = razonSocial.error;
 
@@ -484,9 +485,9 @@ export function companyStage(view: Pick<VistaEmpresa, "expediente">): CompanySta
 }
 
 export const COMPANY_STATE_LABELS: Readonly<Record<EstadoEmpresa, string>> = {
-  EN_REVISION: "In review",
-  VERIFICADA: "Verified",
-  RECHAZADA: "Not approved",
+  EN_REVISION: t("treasury.in_review"),
+  VERIFICADA: t("treasury.verified"),
+  RECHAZADA: t("treasury.not_approved"),
 };
 
 // -----------------------------------------------------------------------------
@@ -496,50 +497,50 @@ export const COMPANY_STATE_LABELS: Readonly<Record<EstadoEmpresa, string>> = {
 export const ROLES: readonly RolEmpresa[] = ["ADMIN_TESORERIA", "OPERADOR_PAGOS", "AUDITOR_EXTERNO"];
 
 export const ROLE_LABELS: Readonly<Record<RolEmpresa, string>> = {
-  ADMIN_TESORERIA: "Treasury admin",
-  OPERADOR_PAGOS: "Payments operator",
-  AUDITOR_EXTERNO: "External auditor",
+  ADMIN_TESORERIA: t("treasury.treasury_admin"),
+  OPERADOR_PAGOS: t("treasury.payments_operator"),
+  AUDITOR_EXTERNO: t("treasury.external_auditor"),
 };
 
 export const ROLE_DESCRIPTIONS: Readonly<Record<RolEmpresa, string>> = {
-  ADMIN_TESORERIA: "Runs the company's treasury and who takes part in it.",
-  OPERADOR_PAGOS: "Sends the company's payments and conversions, within their limits.",
-  AUDITOR_EXTERNO: "Reviews balances, statements and the ledger; moves nothing.",
+  ADMIN_TESORERIA: t("treasury.runs_the_company_s_treasury_and"),
+  OPERADOR_PAGOS: t("treasury.sends_the_company_s_payments_and"),
+  AUDITOR_EXTERNO: t("treasury.reviews_balances_statements_and_the_ledger"),
 };
 
 /** What each role may do when acting for the company from their own sign-in (migration 0037). */
 export const ROLE_RESTRICTIONS: Readonly<Record<RolEmpresa, string>> = {
-  ADMIN_TESORERIA: "Everything: payments, conversions, roles, beneficial owners and agreements.",
-  OPERADOR_PAGOS: "Payments and conversions within their limits; no changes to users or beneficial owners.",
-  AUDITOR_EXTERNO: "Read only: the vault, Proof of Reserve and the Tax Center.",
+  ADMIN_TESORERIA: t("treasury.everything_payments_conversions_roles_beneficial_owners"),
+  OPERADOR_PAGOS: t("treasury.payments_and_conversions_within_their_limits"),
+  AUDITOR_EXTERNO: t("treasury.read_only_the_vault_proof_of"),
 };
 
 /** "MXN 1000.00 per operation · MXN 1500.00 per day", for a payments operator. */
 export function limitsText(role: { limite_operacion: string | null; limite_diario: string | null }): string | null {
   if (!role.limite_operacion || !role.limite_diario) return null;
-  return `MXN ${role.limite_operacion} per operation · MXN ${role.limite_diario} per day`;
+  return t("treasury.mxn_per_operation_mxn_per_day", { limite_operacion: role.limite_operacion, limite_diario: role.limite_diario });
 }
 
 /** The delegated activity log (GET /empresa/operaciones), in plain words. */
 const ACTIONS: Readonly<Record<string, string>> = {
-  MXN_TRANSFERENCIA: "Transfer",
-  MXN_RETENCION: "SPEI payment",
-  MXN_RETIRO: "Withdrawal",
-  MXN_DEPOSITO: "Deposit",
-  MXN_COMPRA_ORO: "Gold purchase (pesos out)",
-  ORO_COMPRA_ORO: "Gold purchase (gold in)",
-  ORO_VENTA_ORO: "Gold sale",
-  MXN_VENTA_ORO: "Gold sale (pesos in)",
-  ORO_TRANSFERENCIA_ORO: "Gold transfer",
-  MXN_COMPRA_DIVISAS: "Dollar purchase (pesos out)",
-  USD_COMPRA_DIVISAS: "Dollar purchase (dollars in)",
-  USD_VENTA_DIVISAS: "Dollar sale",
-  MXN_VENTA_DIVISAS: "Dollar sale (pesos in)",
-  PAPEL_OTORGADO: "Role granted",
-  PAPEL_REVOCADO: "Role revoked",
-  BENEFICIARIO_ALTA: "Beneficial owner registered",
-  BENEFICIARIO_BAJA: "Beneficial owner removed",
-  CONTRATO_ACEPTADO: "Agreement accepted",
+  MXN_TRANSFERENCIA: t("treasury.transfer"),
+  MXN_RETENCION: t("treasury.spei_payment"),
+  MXN_RETIRO: t("treasury.withdrawal"),
+  MXN_DEPOSITO: t("treasury.deposit"),
+  MXN_COMPRA_ORO: t("treasury.gold_purchase_pesos_out"),
+  ORO_COMPRA_ORO: t("treasury.gold_purchase_gold_in"),
+  ORO_VENTA_ORO: t("treasury.gold_sale"),
+  MXN_VENTA_ORO: t("treasury.gold_sale_pesos_in"),
+  ORO_TRANSFERENCIA_ORO: t("treasury.gold_transfer"),
+  MXN_COMPRA_DIVISAS: t("treasury.dollar_purchase_pesos_out"),
+  USD_COMPRA_DIVISAS: t("treasury.dollar_purchase_dollars_in"),
+  USD_VENTA_DIVISAS: t("treasury.dollar_sale"),
+  MXN_VENTA_DIVISAS: t("treasury.dollar_sale_pesos_in"),
+  PAPEL_OTORGADO: t("treasury.role_granted"),
+  PAPEL_REVOCADO: t("treasury.role_revoked"),
+  BENEFICIARIO_ALTA: t("treasury.beneficial_owner_registered"),
+  BENEFICIARIO_BAJA: t("treasury.beneficial_owner_removed"),
+  CONTRATO_ACEPTADO: t("treasury.agreement_accepted"),
 };
 
 export function actionLabel(accion: string): string {
@@ -547,10 +548,10 @@ export function actionLabel(accion: string): string {
 }
 
 export const ROLE_STATE_LABELS: Readonly<Record<EstadoPapel, string>> = {
-  PENDIENTE: "Invited",
-  ACTIVO: "Active",
-  RECHAZADO: "Declined",
-  REVOCADO: "Revoked",
+  PENDIENTE: t("treasury.invited_2"),
+  ACTIVO: t("treasury.active"),
+  RECHAZADO: t("treasury.declined"),
+  REVOCADO: t("treasury.revoked_2"),
 };
 
 /** Pending or accepted: the role counts. Declined and revoked ones are history. */
@@ -597,18 +598,18 @@ export function checkGrant(
   const own = context.ownEmail ? normalizeEmail(context.ownEmail) : null;
   if (own !== null && normalized === own) {
     return {
-      error: "That is this company account's email: invite a person by the email of their own account.",
+      error: t("treasury.that_is_this_company_account_s_2"),
       input: null,
     };
   }
-  if (!rol) return { error: "Choose a role.", input: null };
+  if (!rol) return { error: t("treasury.choose_a_role"), input: null };
   const current = context.roles.find((r) => isCurrentRole(r.estado) && r.persona.email.toLowerCase() === normalized);
   if (current) {
     return {
       error:
         current.rol === rol
-          ? `${normalized} already has this role (${ROLE_STATE_LABELS[current.estado].toLowerCase()}).`
-          : `${normalized} already has a current role (${ROLE_LABELS[current.rol]}). Revoke it before giving them another.`,
+          ? t("treasury.already_has_this_role", { normalized, toLowerCase: ROLE_STATE_LABELS[current.estado].toLowerCase() })
+          : t("treasury.already_has_a_current_role_revoke", { normalized, ROLE_LABELS: ROLE_LABELS[current.rol] }),
       input: null,
     };
   }
@@ -617,12 +618,12 @@ export function checkGrant(
   const perDay = limits.perDay.trim().replace(/,/g, "");
   if (!PESOS.test(perOperation) || !PESOS.test(perDay) || centsOf(perOperation) === 0 || centsOf(perDay) === 0) {
     return {
-      error: "Set the payments operator's limits in pesos: per operation and per day, above zero, with up to two decimals.",
+      error: t("treasury.set_the_payments_operator_s_limits"),
       input: null,
     };
   }
   if (centsOf(perOperation) > centsOf(perDay)) {
-    return { error: "The limit per operation cannot exceed the daily limit.", input: null };
+    return { error: t("treasury.the_limit_per_operation_cannot_exceed"), input: null };
   }
   return { error: null, input: { email: normalized, rol, limite_operacion: perOperation, limite_diario: perDay } };
 }
@@ -630,27 +631,27 @@ export function checkGrant(
 /** The roles' answers, by the backend's message (PAPEL_RESPONDIDO). */
 const ANSWERED: Readonly<Record<string, string>> = {
   "ya aceptaste ese papel; para dejarlo, la empresa lo revoca":
-    "You already accepted this role. To leave it, the company revokes it.",
-  "ya rechazaste ese papel": "You already declined this role.",
-  "la empresa revocó ese papel": "The company revoked this role.",
-  "la persona rechazó ese papel; no hay qué revocar": "That person declined the role: there is nothing to revoke.",
+    t("treasury.you_already_accepted_this_role_to"),
+  "ya rechazaste ese papel": t("treasury.you_already_declined_this_role"),
+  "la empresa revocó ese papel": t("treasury.the_company_revoked_this_role"),
+  "la persona rechazó ese papel; no hay qué revocar": t("treasury.that_person_declined_the_role_there"),
 };
 
 /** English copy for the errors of /empresa/usuarios; null for codes handled generically. */
 export function treasuryProblem(code: string, message: string): string | null {
   switch (code) {
     case "EMPRESA_NO_VERIFICADA":
-      return "You can delegate your treasury once our KYC desk verifies your company's record.";
+      return t("treasury.you_can_delegate_your_treasury_once");
     case "PERSONA_NO_REGISTRADA":
-      return "No individual account uses that email. The person opens their own account with it first; then invite them.";
+      return t("treasury.no_individual_account_uses_that_email_2");
     case "PAPEL_VIGENTE":
-      return "That person already has a current role in your company. Revoke it before giving them another.";
+      return t("treasury.that_person_already_has_a_current");
     case "PAPEL_RESPONDIDO":
-      return ANSWERED[message] ?? "This role was already answered. Reload to see where it stands.";
+      return ANSWERED[message] ?? t("treasury.this_role_was_already_answered_reload");
     case "REPRESENTANTE_LEGAL":
-      return "Your legal representative's role changes with your company's record before it is verified, and through our KYC desk after.";
+      return t("treasury.your_legal_representative_s_role_changes");
     case "KYC_NO_VERIFICADO":
-      return "Verify your identity first: accepting a role in a company needs it.";
+      return t("treasury.verify_your_identity_first_accepting_a");
     case "EMPRESA_SOLO_PERSONA_MORAL":
       return M.companyOnly;
     case "VALIDACION":
@@ -663,17 +664,17 @@ export function treasuryProblem(code: string, message: string): string | null {
 /** The check before inviting someone: "Invite ana@example.com as Payments operator". */
 export function grantCheck(email: string, rol: RolEmpresa): StepUpRequest {
   return {
-    action: `Invite ${email} as ${ROLE_LABELS[rol]}`,
-    detail: "They accept the role from their own account",
-    cancelled: "Not confirmed: no one was invited.",
+    action: t("treasury.invite_as", { email, ROLE_LABELS: ROLE_LABELS[rol] }),
+    detail: t("treasury.they_accept_the_role_from_their"),
+    cancelled: t("treasury.not_confirmed_no_one_was_invited"),
   };
 }
 
 /** The check before revoking a role: "Revoke Ana López's role", "Payments operator". */
 export function revokeCheck(holder: string, rol: RolEmpresa): StepUpRequest {
   return {
-    action: `Revoke ${holder}'s role`,
+    action: t("treasury.revoke_s_role", { holder }),
     detail: ROLE_LABELS[rol],
-    cancelled: "Not confirmed: the role stays as it was.",
+    cancelled: t("treasury.not_confirmed_the_role_stays_as"),
   };
 }

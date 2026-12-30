@@ -12,13 +12,24 @@ import { SHELL } from "./shell.ts";
 import { AUTH } from "./auth.ts";
 import { DASHBOARD } from "./dashboard.ts";
 import { ACCOUNT } from "./account.ts";
+import { OWNERS } from "./owners.ts";
+import { STEPUP } from "./stepup.ts";
+import { GOLD } from "./gold.ts";
+import { RESERVE } from "./reserve.ts";
+import { TRANSFERS } from "./transfers.ts";
+import { DOCUMENTS } from "./documents.ts";
+import { TAXES } from "./taxes.ts";
+import { TREASURY } from "./treasury.ts";
+import { BENEFICIARIES } from "./beneficiaries.ts";
+import { UI } from "./ui.ts";
+import { KYC } from "./kyc.ts";
 
 export interface Message {
   en: string;
   es?: string;
 }
 
-export const CATALOG = { ...SHELL, ...AUTH, ...DASHBOARD, ...ACCOUNT, ...ERRORS, ...AGREEMENTS } satisfies Record<string, Message>;
+export const CATALOG = { ...SHELL, ...AUTH, ...DASHBOARD, ...ACCOUNT, ...ERRORS, ...AGREEMENTS, ...STEPUP, ...GOLD, ...RESERVE, ...TRANSFERS, ...DOCUMENTS, ...TAXES, ...TREASURY, ...BENEFICIARIES, ...UI, ...KYC, ...OWNERS } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof CATALOG;
 

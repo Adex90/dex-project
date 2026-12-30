@@ -7,7 +7,6 @@ import { CARD, QUIET_BUTTON } from "@/components/transfers/transfer-list";
 import { ClarificationStatusBadge } from "@/components/transfers/transfer-parts";
 import { cx } from "@/components/ui/primitives";
 import { describeError } from "@/lib/api/client";
-import { formatOrderTime } from "@/lib/order-history";
 import {
   MAX_ACTIVE_CLARIFICATIONS,
   REASON_LABELS,
@@ -15,9 +14,12 @@ import {
   activeClarifications,
   clarificationStatusText,
   isClosed,
+  formatTransferTime,
 } from "@/lib/transfers";
 import { useTransfersStore } from "@/store/transfers";
 import type { SpeiClarification } from "@/types/transfers";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The client's clarifications about their SPEI transfers, newest first: the
@@ -56,7 +58,7 @@ export function ClarificationList({
   if (clarifications.length === 0 && (status === "idle" || status === "loading")) {
     return (
       <div className={cx(CARD, "px-5 py-6 sm:px-6")} role="status" data-testid="clarifications-loading">
-        <span className="sr-only">Loading your clarifications…</span>
+        <span className="sr-only">{t("transfers.loading_your_clarifications")}</span>
         <div aria-hidden className="space-y-3 motion-safe:animate-pulse">
           <div className="h-4 w-40 bg-surface-2" />
           <div className="h-16 w-full bg-surface-2" />
@@ -69,10 +71,10 @@ export function ClarificationList({
     return (
       <section className={cx(CARD, "px-5 py-4 sm:px-6")} data-testid="clarifications-error">
         <p role="alert" className="text-sm text-danger">
-          Could not load your clarifications. {describeError(error)}
+          {tx("transfers.could_not_load_your_clarifications", { error: describeError(error) })}
         </p>
         <button type="button" onClick={onRetry} className={cx(QUIET_BUTTON, "mt-3")}>
-          Retry
+          {t("transfers.retry")}
         </button>
       </section>
     );
@@ -89,28 +91,27 @@ export function ClarificationList({
         </span>
         <div className="min-w-0">
           <h3 id={titleId} ref={titleRef} tabIndex={-1} className="text-base font-semibold tracking-tight outline-none">
-            Clarifications
+            {t("transfers.clarifications")}
           </h3>
           <p className="text-xs text-muted" data-testid="clarifications-count">
-            {active === 0 ? "None open right now" : `${active} open of ${MAX_ACTIVE_CLARIFICATIONS} at a time`}
+            {active === 0 ? t("transfers.none_open_right_now") : t("transfers.open_of_at_a_time", { active, MAX_ACTIVE_CLARIFICATIONS })}
           </p>
         </div>
       </header>
 
       {error !== null && clarifications.length > 0 ? (
         <p role="alert" className="border-b border-border px-5 py-2.5 text-xs text-danger sm:px-6">
-          Showing the last clarifications received. {describeError(error)}
+          {tx("transfers.showing_the_last_clarifications_received", { error: describeError(error) })}
         </p>
       ) : null}
 
       {clarifications.length === 0 ? (
         <div className="flex flex-col items-start gap-3 px-5 py-6 sm:px-6" data-testid="clarifications-empty">
           <p className="text-sm text-ink-2">
-            No clarifications. If a transfer is delayed, doesn&apos;t arrive or comes back, open one from the
-            transfer&apos;s details and follow it here.
+            {t("transfers.no_clarifications_if_a_transfer_is")}
           </p>
           <button type="button" onClick={onShowTransfers} className={QUIET_BUTTON}>
-            See your transfers
+            {t("transfers.see_your_transfers")}
           </button>
         </div>
       ) : (
@@ -142,7 +143,7 @@ function ClarificationCard({
       data-testid="clarification"
       data-number={clarification.number}
       data-status={clarification.status}
-      aria-label={`Clarification ${clarification.number}`}
+      aria-label={t("transfers.clarification", { number: clarification.number })}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <p className="flex min-w-0 items-baseline gap-2">
@@ -154,7 +155,7 @@ function ClarificationCard({
         <ClarificationStatusBadge status={clarification.status} />
       </div>
       <p className="mt-1 text-xs text-muted">
-        {clarification.direction === "incoming" ? "Deposit" : "Outgoing transfer"} ·{" "}
+        {clarification.direction === "incoming" ? t("transfers.deposit") : t("transfers.outgoing_transfer")} ·{" "}
         <span className="font-mono tracking-wide text-ink-2">{clarification.tracking_key}</span>
       </p>
       <p className="mt-2 text-xs leading-relaxed text-ink-2" data-testid="clarification-status-text">
@@ -163,7 +164,7 @@ function ClarificationCard({
 
       {clarification.description !== null ? (
         <blockquote className="mt-3 border-l-2 border-border pl-3 text-xs leading-relaxed whitespace-pre-line text-muted">
-          <span className="sr-only">You wrote: </span>
+          <span className="sr-only">{t("transfers.you_wrote")}{" "}</span>
           {clarification.description}
         </blockquote>
       ) : null}
@@ -177,7 +178,7 @@ function ClarificationCard({
           data-testid="clarification-note"
         >
           <p className="text-[11px] font-semibold tracking-[0.16em] text-synthetic-yellow uppercase">
-            Note from our team
+            {t("transfers.note_from_our_team")}
           </p>
           <p className="mt-1 text-sm leading-relaxed whitespace-pre-line text-ink-2">{clarification.resolution_note}</p>
         </div>
@@ -191,7 +192,7 @@ function ClarificationCard({
           <li key={`${step.status}-${i}`} className="inline-flex items-center gap-1.5 tabular-nums">
             <span aria-hidden className={cx("size-1.5", i === 0 ? "bg-muted" : "bg-synthetic-yellow")} />
             <span className="font-semibold text-ink-2">{STEP_LABELS[step.status]}</span>
-            {formatOrderTime(step.at)}
+            {formatTransferTime(step.at)}
           </li>
         ))}
       </ol>
@@ -203,7 +204,7 @@ function ClarificationCard({
         aria-haspopup="dialog"
         data-testid="clarification-open-transfer"
       >
-        View transfer
+        {t("transfers.view_transfer")}
         <ArrowRight className="size-3.5" aria-hidden />
       </button>
     </article>

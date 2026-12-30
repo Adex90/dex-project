@@ -1,5 +1,6 @@
 import { cx } from "@/components/ui/primitives";
 import { FULL, allocationLabel, type Allocation } from "@/lib/beneficiaries";
+import { t } from "@/lib/i18n";
 
 /*
  * The live allocation: one gold segment per beneficiary, in their order, over
@@ -30,14 +31,14 @@ export function AllocationBar({ value, className }: { value: Allocation; classNa
   return (
     <div className={cx("space-y-2", className)}>
       <div className="flex items-baseline justify-between gap-3">
-        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">Allocation</p>
+        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("beneficiaries.allocation")}</p>
         <p className={cx("text-sm font-semibold tabular-nums", tone)} data-testid="allocation-label" aria-hidden>
-          {value.status === "invalid" ? `${label} · check the shares` : label}
+          {value.status === "invalid" ? t("beneficiaries.check_the_shares", { label }) : label}
         </p>
       </div>
       <div
         role="meter"
-        aria-label="Allocation"
+        aria-label={t("beneficiaries.allocation")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={value.allocated / 100}

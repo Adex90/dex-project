@@ -26,11 +26,12 @@ import { readPdf } from "@/lib/pdf";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { DocumentList, DocumentSummary, FinancialDocument } from "@/types/documents";
+import { t } from "@/lib/i18n";
 
-const UNREADABLE_LIST = "Your documents could not be read. Please try again.";
-const UNREADABLE_DOCUMENT = "This document could not be read. Please try again.";
-const NOT_AVAILABLE = "This document is not available.";
-const UNREADABLE_PDF = "The PDF could not be read. Please try again.";
+const UNREADABLE_LIST = t("documents.your_documents_could_not_be_read");
+const UNREADABLE_DOCUMENT = t("documents.this_document_could_not_be_read");
+const NOT_AVAILABLE = t("documents.this_document_is_not_available");
+const UNREADABLE_PDF = t("documents.the_pdf_could_not_be_read");
 
 /*
  * Documents (roadmap item 24): the client's inbox of account statements and
@@ -154,28 +155,27 @@ export default function DocumentsPage() {
     };
   }, [list]);
   const options: SegmentOption<InboxFilter>[] = [
-    { value: "all", label: `All · ${counts.all}` },
-    { value: "account_statement", label: `Statements · ${counts.account_statement}` },
-    { value: "trade_confirmation", label: `Confirmations · ${counts.trade_confirmation}` },
+    { value: "all", label: t("documents.filter_all", { n: counts.all }) },
+    { value: "account_statement", label: t("documents.filter_statements", { n: counts.account_statement }) },
+    { value: "trade_confirmation", label: t("documents.filter_confirmations", { n: counts.trade_confirmation }) },
   ];
   const shown = list ? filterDocuments(list.documents, filter) : null;
 
   return (
     <div className="space-y-6" data-testid="documents-page">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Document inbox</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Statements and trade confirmations</h2>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("documents.document_inbox")}</p>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("documents.statements_and_trade_confirmations")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          A confirmation for every executed order and a statement for every month with activity, issued from the
-          hash-chained ledgers. Issued documents never change: each one&apos;s reference hash proves it.
+          {t("documents.a_confirmation_for_every_executed_order")}
         </p>
       </div>
 
       {loadError ? (
-        <Alert tone="error" title="Could not load your documents">
+        <Alert tone="error" title={t("documents.could_not_load_your_documents")}>
           {loadError}{" "}
           <Button variant="ghost" size="sm" onClick={() => void load()}>
-            Retry
+            {t("documents.retry")}
           </Button>
         </Alert>
       ) : null}
@@ -183,11 +183,11 @@ export default function DocumentsPage() {
       <section className="border border-border bg-surface" aria-labelledby="inbox-title">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
           <h3 id="inbox-title" className="text-sm font-semibold text-ink">
-            Inbox
+            {t("documents.inbox")}
           </h3>
           <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
             <SegmentedControl
-              legend="Show"
+              legend={t("documents.show")}
               options={options}
               value={filter}
               onChange={setFilter}
@@ -199,7 +199,7 @@ export default function DocumentsPage() {
               size="sm"
               onClick={() => void load()}
               disabled={loading}
-              aria-label="Refresh documents"
+              aria-label={t("documents.refresh_documents")}
               className="h-10 shrink-0"
             >
               <RefreshCw className={cx("size-4", loading && "animate-spin")} aria-hidden />
@@ -212,10 +212,10 @@ export default function DocumentsPage() {
           aria-hidden
           className="hidden grid-cols-[8.5rem_minmax(0,1fr)_11rem_10rem_1.25rem] gap-4 border-b border-border px-5 py-2 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase md:grid"
         >
-          <span>Date</span>
-          <span>Document</span>
-          <span>Reference</span>
-          <span className="text-right">Amount</span>
+          <span>{t("documents.date")}</span>
+          <span>{t("documents.document")}</span>
+          <span>{t("documents.reference")}</span>
+          <span className="text-right">{t("documents.amount")}</span>
           <span />
         </div>
 
@@ -228,10 +228,10 @@ export default function DocumentsPage() {
         ) : shown.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-muted" data-testid="documents-empty">
             {filter === "trade_confirmation"
-              ? "No trade confirmations yet. Each executed order issues one."
+              ? t("documents.no_trade_confirmations_yet_each_executed")
               : filter === "account_statement"
-                ? "No statements yet. Your first one starts with your first deposit."
-                : "No documents yet. Your first statement starts with your first deposit, and every executed order issues a trade confirmation."}
+                ? t("documents.no_statements_yet_your_first_one")
+                : t("documents.no_documents_yet_your_first_statement")}
           </p>
         ) : (
           <ul className="divide-y divide-border" data-testid="documents-list">
@@ -245,7 +245,7 @@ export default function DocumentsPage() {
 
         {list?.truncated ? (
           <p className="border-t border-border px-5 py-3 text-xs text-muted">
-            Showing your latest trade confirmations. Earlier trades appear in the monthly statements.
+            {t("documents.showing_your_latest_trade_confirmations_earlier")}
           </p>
         ) : null}
       </section>
@@ -278,7 +278,7 @@ function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: ()
       data-testid="document-row"
       data-kind={summary.kind}
       data-id={summary.id}
-      aria-label={`Open ${summary.title}, ${summary.folio}`}
+      aria-label={t("documents.open", { title: summary.title, folio: summary.folio })}
     >
       {/* Phones: an icon tile. From md: the date column. */}
       <span
@@ -297,7 +297,7 @@ function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: ()
           <span className="truncate text-sm font-semibold text-ink">{summary.title}</span>
           {summary.provisional ? (
             <span className="shrink-0 border border-border-strong px-1.5 py-px text-[10px] font-bold tracking-[0.12em] text-ink-2 uppercase">
-              In progress
+              {t("documents.in_progress")}
             </span>
           ) : null}
         </span>
@@ -316,7 +316,7 @@ function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: ()
 
       <span className="text-right">
         <Money value={summary.amount} className="text-sm font-semibold text-ink" />
-        <span className="block text-[10px] text-muted">{statement ? "Closing balance" : "Order amount"}</span>
+        <span className="block text-[10px] text-muted">{statement ? t("documents.closing_balance") : t("documents.order_amount")}</span>
       </span>
 
       <ChevronRight

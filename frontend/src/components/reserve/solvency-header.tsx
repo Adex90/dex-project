@@ -9,6 +9,9 @@ import type { ActivoCorte, CorteReserva, OroCorte } from "@/lib/api/types";
 import { writeToClipboard } from "@/lib/clipboard";
 import { formatGrams } from "@/lib/gold";
 import { barShare, formatUnits, reserveRatioPct } from "@/lib/solvency";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
+import { LOCALE } from "@/lib/i18n/format";
 
 /**
  * The vault's public commitment, before any login matters: the latest
@@ -40,34 +43,33 @@ export function SolvencyHeader({
       <div className="space-y-6 p-5 sm:p-7">
         <div className="space-y-2">
           <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-            Proof of Reserve · public snapshot
+            {t("reserve.proof_of_reserve_public_snapshot")}
           </p>
           <h2 id="solvency-title" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            Solvency Explorer
+            {t("reserve.solvency_explorer")}
           </h2>
           <p className="max-w-3xl text-sm leading-relaxed text-ink-2">
-            Every peso we owe a client is a leaf in a Merkle sum tree, and we publish its root. Your browser can rebuild
-            the path from your own leaf to that root, so you never have to take our word for it.
+            {t("reserve.every_peso_we_owe_a_client")}
           </p>
         </div>
 
         {cut ? <Snapshot cut={cut} /> : null}
         {!cut && missing ? (
-          <Alert tone="info" title="No snapshot yet">
-            The first Proof of Reserve snapshot has not been published. It covers every account as soon as it is.
+          <Alert tone="info" title={t("reserve.no_snapshot_yet")}>
+            {t("reserve.the_first_proof_of_reserve_snapshot")}
           </Alert>
         ) : null}
         {!cut && error ? (
-          <Alert tone="error" title="Could not load the published snapshot">
+          <Alert tone="error" title={t("reserve.could_not_load_the_published_snapshot")}>
             <p>{error}</p>
             <Button type="button" variant="secondary" size="sm" className="mt-2" onClick={onRetry}>
-              Retry
+              {t("reserve.retry")}
             </Button>
           </Alert>
         ) : null}
         {!cut && !missing && !error ? (
           <div className="space-y-3" role="status" aria-busy="true">
-            <span className="sr-only">Loading the published snapshot…</span>
+            <span className="sr-only">{t("reserve.loading_the_published_snapshot")}</span>
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>
@@ -83,42 +85,41 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
     <>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="min-w-0 space-y-3">
-          <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">Reserve root</p>
+          <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">{t("reserve.reserve_root")}</p>
           <p className="font-mono text-sm leading-relaxed break-all text-ink sm:text-base" data-testid="reserve-root">
             {cut.merkle_root}
           </p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
             <CopyRoot root={cut.merkle_root} />
             <span data-testid="snapshot-time">
-              Snapshot <span className="text-ink-2 tabular-nums">{formatDateTime(cut.creado_en)}</span>
+              {tx("reserve.snapshot", { creado_en: <span className="text-ink-2 tabular-nums">{formatDateTime(cut.creado_en)}</span> })}
             </span>
             <span>
-              <span className="text-ink-2 tabular-nums">{cut.num_hojas.toLocaleString("en-US")}</span> accounts in the
-              tree
+              {tx("reserve.accounts_in_the_tree", { value: <span className="text-ink-2 tabular-nums">{cut.num_hojas.toLocaleString(LOCALE)}</span> })}
             </span>
           </div>
         </div>
         <div className="border-l-2 border-synthetic-yellow pl-5" data-testid="reserve-ratio-block">
-          <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">Reserve ratio</p>
+          <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">{t("reserve.reserve_ratio")}</p>
           <p
             className="font-mono text-5xl font-semibold tracking-tight text-synthetic-yellow tabular-nums"
             data-testid="reserve-ratio"
           >
             {ratio === null ? "—" : `${ratio}%`}
           </p>
-          <p className="text-xs text-muted">Cash in custody ÷ what we owe clients</p>
+          <p className="text-xs text-muted">{t("reserve.cash_in_custody_what_we_owe")}</p>
         </div>
       </div>
 
-      <dl className="grid gap-4 sm:grid-cols-2" aria-label="Custody against liabilities">
+      <dl className="grid gap-4 sm:grid-cols-2" aria-label={t("reserve.custody_against_liabilities")}>
         <Bar
-          label="Total custody assets"
+          label={t("reserve.total_custody_assets")}
           testId="custody-total"
           amount={cut.total_reserva}
           share={barShare(cut.total_reserva, cut.total_pasivo)}
         />
         <Bar
-          label="Total client liabilities"
+          label={t("reserve.total_client_liabilities")}
           testId="liabilities-total"
           amount={cut.total_pasivo}
           share={barShare(cut.total_pasivo, cut.total_reserva)}
@@ -126,10 +127,10 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
       </dl>
 
       <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
-        <Anchor label="Cash ledger anchor" sequence={cut.secuencia_ledger} hash={cut.hash_ledger} />
-        <Anchor label="Market ledger anchor" sequence={cut.secuencia_mercado ?? null} hash={cut.hash_mercado ?? null} />
+        <Anchor label={t("reserve.cash_ledger_anchor")} sequence={cut.secuencia_ledger} hash={cut.hash_ledger} />
+        <Anchor label={t("reserve.market_ledger_anchor")} sequence={cut.secuencia_mercado ?? null} hash={cut.hash_mercado ?? null} />
         <div className="bg-surface-2 px-4 py-3">
-          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Algorithm</dt>
+          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("reserve.algorithm")}</dt>
           <dd className="mt-1 font-mono text-xs text-ink-2">{cut.algoritmo}</dd>
         </div>
       </dl>
@@ -169,7 +170,7 @@ function Anchor({ label, sequence, hash }: { label: string; sequence: number | n
             <HashText value={hash} head={8} tail={4} label={label.toLowerCase()} />
           </>
         ) : (
-          <span className="text-muted">Not anchored (older snapshot)</span>
+          <span className="text-muted">{t("reserve.not_anchored_older_snapshot")}</span>
         )}
       </dd>
     </div>
@@ -184,48 +185,46 @@ function GoldRoot({ oro }: { oro: OroCorte }) {
       <div className="space-y-1">
         <h3 id="gold-root-title" className="flex items-center gap-2 text-sm font-semibold text-ink">
           <Gem className="size-4 text-synthetic-yellow" aria-hidden />
-          Allocated gold
+          {t("reserve.allocated_gold")}
         </h3>
         <p className="max-w-3xl text-xs leading-relaxed text-muted">
-          The gold clients hold has its own tree, in milligrams of fine gold, committed in the same snapshot together
-          with the list of the numbered bars that back it. The bars belong to an irrevocable custody trust
-          (fideicomiso), outside our balance sheet, and must weigh at least the gold held for clients.
+          {t("reserve.the_gold_clients_hold_has_its")}
         </p>
       </div>
       <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
-        <GoldStat label="Owed to clients" value={formatGrams(oro.total_pasivo_mg)} testId="gold-owed" />
+        <GoldStat label={t("reserve.owed_to_clients")} value={formatGrams(oro.total_pasivo_mg)} testId="gold-owed" />
         <GoldStat
-          label="Held in trust for clients"
+          label={t("reserve.held_in_trust_for_clients")}
           value={`${formatGrams(oro.total_reserva_mg)}${ratio === null ? "" : ` · ${ratio}%`}`}
           testId="gold-held"
         />
         <GoldStat
-          label="Bars in custody"
-          value={`${oro.num_lingotes.toLocaleString("en-US")} · ${formatGrams(oro.total_lingotes_mg)}`}
+          label={t("reserve.bars_in_custody")}
+          value={`${oro.num_lingotes.toLocaleString(LOCALE)} · ${formatGrams(oro.total_lingotes_mg)}`}
           testId="gold-bars"
         />
       </dl>
       <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
         <div className="min-w-0 bg-surface-2 px-4 py-3">
-          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Gold root</dt>
+          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("reserve.gold_root")}</dt>
           <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
-            <HashText value={oro.merkle_root} head={8} tail={4} label="gold root" />
-            <span className="shrink-0 tabular-nums">· {oro.num_hojas.toLocaleString("en-US")} leaves</span>
+            <HashText value={oro.merkle_root} head={8} tail={4} label={t("reserve.gold_root_2")} />
+            <span className="shrink-0 tabular-nums">{tx("reserve.leaves", { value: oro.num_hojas.toLocaleString(LOCALE) })}</span>
           </dd>
         </div>
         <div className="min-w-0 bg-surface-2 px-4 py-3">
-          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Bar inventory hash</dt>
+          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("reserve.bar_inventory_hash")}</dt>
           <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
-            <HashText value={oro.hash_inventario} head={8} tail={4} label="bar inventory hash" />
+            <HashText value={oro.hash_inventario} head={8} tail={4} label={t("reserve.bar_inventory_hash_2")} />
             <a
               href="#gold"
               className="shrink-0 font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
             >
-              Inspect the bars
+              {t("reserve.inspect_the_bars")}
             </a>
           </dd>
         </div>
-        <Anchor label="Gold ledger anchor" sequence={oro.secuencia_ledger} hash={oro.hash_ledger} />
+        <Anchor label={t("reserve.gold_ledger_anchor")} sequence={oro.secuencia_ledger} hash={oro.hash_ledger} />
       </dl>
     </section>
   );
@@ -248,12 +247,10 @@ function AssetRoots({ activos }: { activos: ActivoCorte[] }) {
       <div className="space-y-1">
         <h3 id="asset-roots-title" className="flex items-center gap-2 text-sm font-semibold text-ink">
           <Layers className="size-4 text-synthetic-yellow" aria-hidden />
-          Asset roots
+          {t("reserve.asset_roots")}
         </h3>
         <p className="max-w-3xl text-xs leading-relaxed text-muted">
-          Each asset clients hold has its own tree, committed in the same snapshot. Its root totals the units owed to
-          clients. Custody of the underlying assets is not attested yet, so these roots prove that your positions are
-          included and counted, not that they are backed.
+          {t("reserve.each_asset_clients_hold_has_its")}
         </p>
       </div>
       {/* Rows that stack on a phone and line up as columns from sm up. */}
@@ -262,10 +259,10 @@ function AssetRoots({ activos }: { activos: ActivoCorte[] }) {
           aria-hidden
           className="hidden grid-cols-[5rem_minmax(0,1fr)_4rem_minmax(0,15rem)] gap-3 bg-surface-2 px-4 py-2 text-[11px] font-semibold tracking-[0.14em] text-muted uppercase sm:grid"
         >
-          <span>Asset</span>
-          <span className="text-right">Owed to clients</span>
-          <span className="text-right">Leaves</span>
-          <span>Root</span>
+          <span>{t("reserve.asset")}</span>
+          <span className="text-right">{t("reserve.owed_to_clients")}</span>
+          <span className="text-right">{t("reserve.leaves_2")}</span>
+          <span>{t("reserve.root")}</span>
         </li>
         {activos.map((a) => (
           <li
@@ -276,15 +273,15 @@ function AssetRoots({ activos }: { activos: ActivoCorte[] }) {
           >
             <span className="font-mono font-semibold text-ink">{a.ticker}</span>
             <span className="text-right font-mono text-ink-2 tabular-nums">
-              <span className="font-sans text-xs text-muted sm:sr-only">Owed </span>
+              <span className="font-sans text-xs text-muted sm:sr-only">{t("reserve.owed")}{" "}</span>
               {formatUnits(a.total_cantidad)}
             </span>
             <span className="text-xs text-muted tabular-nums sm:text-right sm:text-sm sm:text-ink-2">
-              <span className="sm:sr-only">Leaves </span>
+              <span className="sm:sr-only">{t("reserve.leaves_2")}{" "}</span>
               {a.num_hojas}
             </span>
             <span className="min-w-0 text-right sm:text-left">
-              <HashText value={a.merkle_root} head={10} tail={6} label={`${a.ticker} root`} />
+              <HashText value={a.merkle_root} head={10} tail={6} label={t("reserve.root_2", { ticker: a.ticker })} />
             </span>
           </li>
         ))}
@@ -316,7 +313,7 @@ function CopyRoot({ root }: { root: string }) {
       aria-live="polite"
     >
       {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-      {copied ? "Copied" : "Copy root"}
+      {copied ? t("reserve.copied") : t("reserve.copy_root")}
     </button>
   );
 }

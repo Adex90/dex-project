@@ -19,6 +19,8 @@ import {
 import { formatPrice } from "@/lib/market";
 import { formatUnits } from "@/lib/solvency";
 import type { AccountStatement, FinancialDocument, ReserveSeal, TradeConfirmation } from "@/types/documents";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * A financial document as the client reads it, on screen and on paper.
@@ -45,9 +47,7 @@ export function DocumentBody({ doc, variant = "screen" }: { doc: FinancialDocume
       )}
       <SealPanel seal={doc.reserve_seal} variant={variant} />
       <p className="border-t border-border pt-4 text-[11px] leading-relaxed text-muted">
-        Derived from Synthetic Capital&apos;s append-only, hash-chained ledgers. The reference hash identifies this
-        exact document: if any figure changed, the hash would no longer match the ledger. Times are Mexico City time
-        (UTC−6).
+        {t("documents.derived_from_synthetic_capital_s_append")}
       </p>
     </article>
   );
@@ -61,24 +61,23 @@ function Letterhead({ doc }: { doc: FinancialDocument }) {
         <p className="text-[11px] font-bold tracking-[0.3em] text-synthetic-yellow uppercase">Synthetic Capital</p>
         <p className="text-[10px] tracking-[0.16em] text-muted uppercase">{BRAND_DESCRIPTOR}</p>
         <h3 className="text-xl font-semibold tracking-tight text-ink">
-          {confirmation ? "Trade confirmation" : "Account statement"}
+          {confirmation ? t("documents.trade_confirmation") : t("documents.account_statement")}
         </h3>
-        <p className="text-xs text-muted">{confirmation ? "Comprobante de Operación" : "Estado de Cuenta"}</p>
       </div>
       <dl className="grid shrink-0 grid-cols-[auto_auto] gap-x-4 gap-y-1 text-xs">
-        <dt className="text-muted">Folio</dt>
+        <dt className="text-muted">{t("documents.folio")}</dt>
         <dd className="text-right font-mono font-semibold text-ink" data-testid="document-folio">
           {doc.folio}
         </dd>
-        <dt className="text-muted">Holder</dt>
+        <dt className="text-muted">{t("documents.holder")}</dt>
         <dd className="max-w-56 truncate text-right font-medium text-ink">{doc.holder.name}</dd>
         {doc.holder.rfc ? (
           <>
-            <dt className="text-muted">RFC</dt>
+            <dt className="text-muted">{t("documents.rfc")}</dt>
             <dd className="text-right font-mono text-ink">{doc.holder.rfc}</dd>
           </>
         ) : null}
-        <dt className="text-muted">Account</dt>
+        <dt className="text-muted">{t("documents.account")}</dt>
         <dd className="text-right font-mono text-ink">
           {doc.kind === "account_statement"
             ? doc.account_clabe
@@ -100,10 +99,10 @@ function ConfirmationBody({ doc, variant }: { doc: TradeConfirmation; variant: V
   return (
     <>
       <section className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">Executed</p>
+        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("documents.executed")}</p>
         <p className="text-lg font-semibold text-ink" data-testid="confirmation-headline">
-          {sell ? "Sold" : "Bought"} {formatUnits(doc.quantity)} {doc.ticker}{" "}
-          <span className="font-normal text-muted">at</span> {formatPrice(doc.price)}{" "}
+          {sell ? t("documents.sold") : t("documents.bought")} {formatUnits(doc.quantity)} {doc.ticker}{" "}
+          <span className="font-normal text-muted">{t("documents.at")}</span> {formatPrice(doc.price)}{" "}
           <span className="text-xs font-medium text-muted">MXN</span>
         </p>
         <p className="text-sm text-ink-2">
@@ -111,41 +110,41 @@ function ConfirmationBody({ doc, variant }: { doc: TradeConfirmation; variant: V
         </p>
       </section>
 
-      <Section title="Execution">
+      <Section title={t("documents.execution")}>
         <Rows>
-          <Row label="Side">{SIDE_LABELS[doc.side]}</Row>
-          <Row label="Order type">
+          <Row label={t("documents.side")}>{SIDE_LABELS[doc.side]}</Row>
+          <Row label={t("documents.order_type")}>
             {ORDER_TYPE_LABELS[doc.order_type]}
-            {doc.limit_price ? ` · limit ${formatPrice(doc.limit_price)}` : ""}
-            {doc.stop_price ? ` · stop ${formatPrice(doc.stop_price)}` : ""}
+            {doc.limit_price ? t("documents.limit", { limit_price: formatPrice(doc.limit_price) }) : ""}
+            {doc.stop_price ? t("documents.stop", { stop_price: formatPrice(doc.stop_price) }) : ""}
           </Row>
-          <Row label="Amount requested">
+          <Row label={t("documents.amount_requested")}>
             <Money value={doc.requested_amount} />
           </Row>
-          <Row label="Quantity">
+          <Row label={t("documents.quantity")}>
             <span className="tabular-nums" data-testid="confirmation-quantity">
               {formatUnits(doc.quantity)} {doc.ticker}
             </span>
           </Row>
-          <Row label="Execution price">
+          <Row label={t("documents.execution_price")}>
             <span className="tabular-nums">{formatPrice(doc.price)}</span>{" "}
             <span className="text-[0.7em] font-medium text-muted">MXN</span>
           </Row>
-          <Row label="Price source">{PRICE_SOURCE_LABELS[doc.price_source]}</Row>
+          <Row label={t("documents.price_source")}>{PRICE_SOURCE_LABELS[doc.price_source]}</Row>
         </Rows>
       </Section>
 
-      <Section title="Settlement" testId="commission-breakdown">
+      <Section title={t("documents.settlement")} testId="commission-breakdown">
         <Rows>
-          <Row label="Gross amount">
+          <Row label={t("documents.gross_amount")}>
             <Money value={doc.gross_amount} />
           </Row>
           <Row
-            label="Commission"
+            label={t("documents.commission")}
             badge={
               isZero(doc.commission) ? (
                 <span className="border border-synthetic-yellow px-1.5 py-px text-[10px] font-bold tracking-[0.14em] text-synthetic-yellow uppercase">
-                  Zero commission
+                  {t("documents.zero_commission")}
                 </span>
               ) : null
             }
@@ -154,37 +153,37 @@ function ConfirmationBody({ doc, variant }: { doc: TradeConfirmation; variant: V
               <Money value={doc.commission} />
             </span>
           </Row>
-          <Row label={sell ? "Net credited to your account" : "Net debited from your account"} strong>
+          <Row label={sell ? t("documents.net_credited_to_your_account") : t("documents.net_debited_from_your_account")} strong>
             <span data-testid="confirmation-net">
               <Money value={doc.net_amount} />
             </span>
           </Row>
           {doc.cost_basis ? (
-            <Row label="Cost basis of the units sold">
+            <Row label={t("documents.cost_basis_of_the_units_sold")}>
               <Money value={doc.cost_basis} />
             </Row>
           ) : null}
           {doc.realized_pnl ? (
-            <Row label="Realized gain or loss">
+            <Row label={t("documents.realized_gain_or_loss")}>
               <PnL value={doc.realized_pnl} />
             </Row>
           ) : null}
         </Rows>
       </Section>
 
-      <Section title="Ledger references">
+      <Section title={t("documents.ledger_references")}>
         <Rows>
-          <Row label="Market ledger entry">#{doc.market_sequence}</Row>
-          <Row label="Reference hash">
-            <Hash value={doc.reference} variant={variant} label="reference hash" testId="document-reference" />
+          <Row label={t("documents.market_ledger_entry")}>#{doc.market_sequence}</Row>
+          <Row label={t("documents.reference_hash")}>
+            <Hash value={doc.reference} variant={variant} label={t("documents.reference_hash_2")} testId="document-reference" />
           </Row>
-          <Row label="Previous hash">
-            <Hash value={doc.previous_hash} variant={variant} label="previous hash" />
+          <Row label={t("documents.previous_hash")}>
+            <Hash value={doc.previous_hash} variant={variant} label={t("documents.previous_hash_2")} />
           </Row>
-          {doc.settlement_sequence !== null ? <Row label="Cash ledger entry">#{doc.settlement_sequence}</Row> : null}
+          {doc.settlement_sequence !== null ? <Row label={t("documents.cash_ledger_entry")}>#{doc.settlement_sequence}</Row> : null}
           {doc.settlement_hash ? (
-            <Row label="Cash ledger hash">
-              <Hash value={doc.settlement_hash} variant={variant} label="cash ledger hash" />
+            <Row label={t("documents.cash_ledger_hash")}>
+              <Hash value={doc.settlement_hash} variant={variant} label={t("documents.cash_ledger_hash_2")} />
             </Row>
           ) : null}
         </Rows>
@@ -202,38 +201,38 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
   return (
     <>
       <section className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">Period</p>
+        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("documents.period")}</p>
         <p className="text-lg font-semibold text-ink">
           {periodLabel(doc.period)}
           {doc.provisional ? (
             <span className="ml-2 border border-border-strong px-1.5 py-px align-middle text-[10px] font-bold tracking-[0.14em] text-ink-2 uppercase">
-              In progress
+              {t("documents.in_progress")}
             </span>
           ) : null}
         </p>
         <p className="text-sm text-ink-2">
           {documentDate(doc.period_start)} – {documentDate(doc.period_end)}
-          {doc.provisional ? " · figures update until the month closes" : ""}
+          {doc.provisional ? t("documents.figures_update_until_the_month_closes") : ""}
         </p>
       </section>
 
-      <Section title="Summary">
+      <Section title={t("documents.summary")}>
         <Rows>
-          <Row label="Opening balance">
+          <Row label={t("documents.opening_balance")}>
             <Money value={doc.opening_balance} />
           </Row>
-          <Row label="Credits">
+          <Row label={t("documents.credits")}>
             <Money value={doc.credits} sign="+" />
           </Row>
-          <Row label="Debits">
+          <Row label={t("documents.debits")}>
             <Money value={doc.debits} sign="-" />
           </Row>
-          <Row label="Closing balance" strong>
+          <Row label={t("documents.closing_balance")} strong>
             <span data-testid="statement-closing">
               <Money value={doc.closing_balance} />
             </span>
           </Row>
-          <Row label="Available" sub>
+          <Row label={t("documents.available")} sub>
             <Money value={available} />
           </Row>
           {isZero(onHold) ? null : (
@@ -242,27 +241,27 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
             </Row>
           )}
           {isZero(heldForOrders) ? null : (
-            <Row label="Held for open orders" sub>
+            <Row label={t("documents.held_for_open_orders")} sub>
               <Money value={heldForOrders} />
             </Row>
           )}
         </Rows>
       </Section>
 
-      <Section title="Trading" testId="commission-breakdown">
+      <Section title={t("documents.trading")} testId="commission-breakdown">
         <Rows>
-          <Row label={`Buys (${doc.trades.buys})`}>
+          <Row label={t("documents.buys", { buys: doc.trades.buys })}>
             <Money value={doc.trades.bought} />
           </Row>
-          <Row label={`Sells (${doc.trades.sells})`}>
+          <Row label={t("documents.sells", { sells: doc.trades.sells })}>
             <Money value={doc.trades.sold} />
           </Row>
           <Row
-            label="Commissions"
+            label={t("documents.commissions")}
             badge={
               isZero(doc.trades.commission) ? (
                 <span className="border border-synthetic-yellow px-1.5 py-px text-[10px] font-bold tracking-[0.14em] text-synthetic-yellow uppercase">
-                  Zero commission
+                  {t("documents.zero_commission")}
                 </span>
               ) : null
             }
@@ -274,25 +273,25 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
         </Rows>
       </Section>
 
-      <Section title={`Movements (${doc.entries.length})`}>
+      <Section title={t("documents.movements", { length: doc.entries.length })}>
         {doc.entries.length === 0 ? (
-          <p className="text-sm text-muted">No movements this month.</p>
+          <p className="text-sm text-muted">{t("documents.no_movements_this_month")}</p>
         ) : (
           <div className="-mx-1 overflow-x-auto">
             <table className="w-full min-w-[520px] text-left text-xs" data-testid="statement-entries">
               <thead>
                 <tr className="border-b border-border text-[10px] tracking-[0.12em] text-muted uppercase">
                   <th scope="col" className="px-1 py-2 font-semibold">
-                    Date
+                    {t("documents.date")}
                   </th>
                   <th scope="col" className="px-1 py-2 font-semibold">
-                    Description
+                    {t("documents.description")}
                   </th>
                   <th scope="col" className="px-1 py-2 text-right font-semibold">
-                    Amount
+                    {t("documents.amount")}
                   </th>
                   <th scope="col" className="px-1 py-2 text-right font-semibold">
-                    Balance
+                    {t("documents.balance")}
                   </th>
                 </tr>
               </thead>
@@ -331,24 +330,24 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
         )}
       </Section>
 
-      <Section title="Positions at the end of the period">
+      <Section title={t("documents.positions_at_the_end_of_the")}>
         {doc.positions.length === 0 ? (
-          <p className="text-sm text-muted">No positions.</p>
+          <p className="text-sm text-muted">{t("documents.no_positions")}</p>
         ) : (
           <Rows>
             {doc.positions.map((p) => (
               <Row key={p.ticker} label={`${p.ticker} · ${p.asset_name}`}>
-                <span className="tabular-nums">{formatUnits(p.quantity)} units</span>
+                <span className="tabular-nums">{tx("documents.units", { quantity: formatUnits(p.quantity) })}</span>
               </Row>
             ))}
           </Rows>
         )}
       </Section>
 
-      <Section title="Reference">
+      <Section title={t("documents.reference")}>
         <Rows>
-          <Row label="Statement hash">
-            <Hash value={doc.reference} variant={variant} label="statement hash" testId="document-reference" />
+          <Row label={t("documents.statement_hash")}>
+            <Hash value={doc.reference} variant={variant} label={t("documents.statement_hash_2")} testId="document-reference" />
           </Row>
         </Rows>
       </Section>
@@ -362,9 +361,7 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
 
 function SealPanel({ seal, variant }: { seal: ReserveSeal; variant: Variant }) {
   const sealed = seal.status === "sealed";
-  const covers = `cash ledger entry #${seal.covers_ledger_sequence}${
-    seal.covers_market_sequence > 0 ? ` and market ledger entry #${seal.covers_market_sequence}` : ""
-  }`;
+  const covers = t("documents.cash_ledger_entry_2", { covers_ledger_sequence: seal.covers_ledger_sequence, choice: seal.covers_market_sequence > 0 ? t("documents.and_market_ledger_entry", { covers_market_sequence: seal.covers_market_sequence }) : "" });
   return (
     <section
       className={cx("print-seal border-2 p-4", sealed ? "border-synthetic-yellow" : "border-border-strong")}
@@ -388,24 +385,23 @@ function SealPanel({ seal, variant }: { seal: ReserveSeal; variant: Variant }) {
               sealed ? "text-synthetic-yellow" : "text-ink-2",
             )}
           >
-            {sealed ? `Reserve verified · ${seal.reserve_ratio}% backed` : "Reserve seal pending"}
+            {sealed ? t("documents.reserve_verified_backed", { reserve_ratio: seal.reserve_ratio ?? "" }) : t("documents.reserve_seal_pending")}
           </p>
           {sealed && seal.root && seal.taken_at && seal.snapshot_id ? (
             <>
               <p className="text-sm text-ink-2">
-                Covered by the Proof of Reserve snapshot taken {documentTime(seal.taken_at)}, which includes {covers}.
+                {tx("documents.covered_by_the_proof_of_reserve", { taken_at: documentTime(seal.taken_at), covers })}
               </p>
               <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
-                <dt className="text-muted">Snapshot</dt>
+                <dt className="text-muted">{t("documents.snapshot")}</dt>
                 <dd className="min-w-0 font-mono text-ink break-all">{seal.snapshot_id}</dd>
-                <dt className="text-muted">Merkle root</dt>
+                <dt className="text-muted">{t("documents.merkle_root")}</dt>
                 <dd className="min-w-0 text-ink">
-                  <Hash value={seal.root} variant={variant} label="Merkle root" testId="seal-root" />
+                  <Hash value={seal.root} variant={variant} label={t("documents.merkle_root")} testId="seal-root" />
                 </dd>
-                <dt className="text-muted">Anchors</dt>
+                <dt className="text-muted">{t("documents.anchors")}</dt>
                 <dd className="text-ink">
-                  Cash ledger #{seal.ledger_anchor}
-                  {seal.market_anchor !== null ? ` · market ledger #${seal.market_anchor}` : ""}
+                  {tx("documents.cash_ledger", { ledger_anchor: seal.ledger_anchor, choice: seal.market_anchor !== null ? t("documents.market_ledger", { market_anchor: seal.market_anchor }) : "" })}
                 </dd>
               </dl>
               {variant === "screen" ? (
@@ -413,14 +409,13 @@ function SealPanel({ seal, variant }: { seal: ReserveSeal; variant: Variant }) {
                   href="/dashboard/reserve"
                   className="inline-flex text-xs font-semibold text-synthetic-yellow underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                 >
-                  Verify it on the Reserve tab →
+                  {t("documents.verify_it_on_the_reserve_tab")}
                 </Link>
               ) : null}
             </>
           ) : (
             <p className="text-sm text-ink-2">
-              The next Proof of Reserve snapshot that includes {covers} seals this document. Its figures are final
-              already; the seal adds the snapshot&apos;s Merkle root.
+              {tx("documents.the_next_proof_of_reserve_snapshot", { covers })}
             </p>
           )}
         </div>

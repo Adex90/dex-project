@@ -4,8 +4,9 @@
  * compare with what the client holds now.
  */
 import type { DesgloseSaldo } from "./api/types.ts";
-import { HOLD_COPY } from "./aml.ts";
 import { compareAmounts, isZero, toUnits } from "./decimal.ts";
+import { t } from "./i18n/index.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 /**
  * Custody over liabilities in percent, rounded DOWN to two decimals: a reserve
@@ -41,12 +42,12 @@ export interface BalanceLine {
  */
 export function includedBalances(desglose: DesgloseSaldo | null): BalanceLine[] {
   if (!desglose) return [];
-  const lines: BalanceLine[] = [{ key: "available", label: "Available cash", amount: desglose.disponible }];
+  const lines: BalanceLine[] = [{ key: "available", label: t("reserve.available_cash"), amount: desglose.disponible }];
   if (!isZero(desglose.comprometido)) {
-    lines.push({ key: "orders", label: "Held for open orders", amount: desglose.comprometido });
+    lines.push({ key: "orders", label: t("reserve.held_for_open_orders"), amount: desglose.comprometido });
   }
   if (!isZero(desglose.bloqueado)) {
-    lines.push({ key: "hold", label: `Funds ${HOLD_COPY}`, amount: desglose.bloqueado });
+    lines.push({ key: "hold", label: t("reserve.funds_on_hold"), amount: desglose.bloqueado });
   }
   return lines;
 }
@@ -99,6 +100,6 @@ export function positionRows(
 export function formatUnits(value: string): string {
   const [int = "0", frac = ""] = value.split(".");
   const trimmed = frac.replace(/0+$/, "");
-  const grouped = Number(int).toLocaleString("en-US");
+  const grouped = Number(int).toLocaleString(LOCALE);
   return `${grouped}.${trimmed.padEnd(2, "0")}`;
 }

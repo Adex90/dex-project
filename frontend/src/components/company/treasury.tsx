@@ -35,6 +35,8 @@ import {
   splitRoles,
   treasuryProblem,
 } from "@/lib/company";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The treasury roles of a company (persona moral, migration 0036), on
@@ -66,7 +68,7 @@ const STATE_TONES: Readonly<Record<EstadoPapel, Tone>> = {
 };
 
 const ROLE_SCOPE =
-  "Each person acts for your company from their own sign-in, with what their role allows: a treasury admin everything, a payments operator payments and conversions within the limits you set here, an external auditor reading only.";
+  t("treasury.each_person_acts_for_your_company");
 
 const ROLE_TONES: Readonly<Record<RolEmpresa, Tone>> = {
   ADMIN_TESORERIA: "accent",
@@ -96,18 +98,19 @@ function RoleState({ estado }: { estado: EstadoPapel }) {
 function RepresentativeBadge() {
   return (
     <Badge tone="accent" className="uppercase tracking-[0.08em]">
-      Legal representative
+      {t("treasury.legal_representative")}
     </Badge>
   );
 }
 
 /** "Invited Dec 02, 2026, 10:00 · accepted Dec 03, 2026, 09:12". */
 function roleDates(role: Pick<PapelEnEmpresa, "estado" | "otorgado_en" | "respondido_en" | "revocado_en">): string {
-  const parts = [`Invited ${formatDateTime(role.otorgado_en)}`];
+  const parts = [t("treasury.invited", { otorgado_en: formatDateTime(role.otorgado_en) })];
   if (role.respondido_en) {
-    parts.push(`${role.estado === "RECHAZADO" ? "declined" : "accepted"} ${formatDateTime(role.respondido_en)}`);
+    const when = formatDateTime(role.respondido_en);
+    parts.push(role.estado === "RECHAZADO" ? t("treasury.declined_on", { when }) : t("treasury.accepted_on", { when }));
   }
-  if (role.revocado_en) parts.push(`revoked ${formatDateTime(role.revocado_en)}`);
+  if (role.revocado_en) parts.push(t("treasury.revoked", { revocado_en: formatDateTime(role.revocado_en) }));
   return parts.join(" · ");
 }
 
@@ -185,7 +188,7 @@ export function TreasuryUsers({
       setPerDay("");
       setTried(false);
       setNotice(
-        `Invitation sent: ${input.email} accepts the role of ${ROLE_LABELS[input.rol]} from their own account. Let them know it is waiting for them.`,
+        t("treasury.invitation_sent_accepts_the_role_of", { email: input.email, ROLE_LABELS: ROLE_LABELS[input.rol] }),
       );
       await onChange();
     } catch (error) {
@@ -206,7 +209,7 @@ export function TreasuryUsers({
     try {
       await guard(() => api.revokeTreasuryRole(token, role.id), revokeCheck(roleHolder(role), role.rol));
       setConfirming(null);
-      setNotice(`${roleHolder(role)} no longer has the role of ${ROLE_LABELS[role.rol]}.`);
+      setNotice(t("treasury.no_longer_has_the_role_of", { role: roleHolder(role), ROLE_LABELS: ROLE_LABELS[role.rol] }));
       await onChange();
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
@@ -224,12 +227,10 @@ export function TreasuryUsers({
   return (
     <div className="space-y-6" data-testid="treasury-users">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Business Treasury</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Treasury users</h2>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("treasury.business_treasury")}</p>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("treasury.treasury_users")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          Who takes part in {company?.razon_social ?? "your company"}&apos;s treasury, and in what capacity. Each person
-          accepts their role from their own account; you can revoke it at any time, except your legal
-          representative&apos;s.
+          {tx("treasury.who_takes_part_in_s_treasury", { value: company?.razon_social ?? t("treasury.your_company") })}
         </p>
       </div>
 
@@ -240,35 +241,33 @@ export function TreasuryUsers({
           data-status={company.estado}
         >
           <div className="min-w-0 bg-surface px-4 py-3">
-            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Razón social</dt>
+            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("treasury.razon_social")}</dt>
             <dd className="mt-1 truncate text-sm font-semibold text-ink">{company.razon_social}</dd>
           </div>
           <div className="min-w-0 bg-surface px-4 py-3">
-            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">RFC</dt>
+            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("treasury.rfc")}</dt>
             <dd className="mt-1 font-mono text-sm text-ink">{company.rfc}</dd>
           </div>
           <div className="min-w-0 bg-surface px-4 py-3">
-            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Company record</dt>
+            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("treasury.company_record")}</dt>
             <dd className={cx("mt-1 text-sm font-semibold", verified ? "text-verified" : "text-warning")}>
               {COMPANY_STATE_LABELS[company.estado]}
             </dd>
           </div>
         </dl>
       ) : (
-        <Alert tone="info" title="File your company's record first">
-          Your treasury opens once your company&apos;s record is filed and verified.{" "}
-          <Link href={ONBOARDING_PATH} className="font-semibold underline underline-offset-4">
-            File the record
-          </Link>
+        <Alert tone="info" title={t("treasury.file_your_company_s_record_first")}>
+          {tx("treasury.your_treasury_opens_once_your_company", { link: <Link href={ONBOARDING_PATH} className="font-semibold underline underline-offset-4">
+            {t("treasury.file_the_record")}
+          </Link> })}
         </Alert>
       )}
 
       {company && !verified ? (
-        <Alert tone="info" title="Invitations open once your company is verified">
-          Our KYC desk reviews your company&apos;s record first.{" "}
-          <Link href={ONBOARDING_PATH} className="font-semibold underline underline-offset-4">
-            See where it stands
-          </Link>
+        <Alert tone="info" title={t("treasury.invitations_open_once_your_company_is")}>
+          {tx("treasury.our_kyc_desk_reviews_your_company", { link: <Link href={ONBOARDING_PATH} className="font-semibold underline underline-offset-4">
+            {t("treasury.see_where_it_stands")}
+          </Link> })}
         </Alert>
       ) : null}
 
@@ -282,12 +281,12 @@ export function TreasuryUsers({
         >
           <SectionHeader
             icon={<Users className="size-4" aria-hidden />}
-            title="People and roles"
+            title={t("treasury.people_and_roles")}
             id="treasury-roles-title"
-            aside={<span className="text-xs text-muted tabular-nums">{current.length} current</span>}
+            aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.current", { length: current.length })}</span>}
           />
           {current.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">No one has a role yet.</p>
+            <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.no_one_has_a_role_yet")}</p>
           ) : (
             <ul className="divide-y divide-border">
               {current.map((role) => (
@@ -305,7 +304,7 @@ export function TreasuryUsers({
                       <p className="text-xs text-ink-2">{ROLE_RESTRICTIONS[role.rol]}</p>
                       {limitsText(role) ? (
                         <p className="text-xs text-ink-2 tabular-nums" data-testid="treasury-role-limits">
-                          Limits: {limitsText(role)}
+                          {tx("treasury.limits", { role: limitsText(role) })}
                         </p>
                       ) : null}
                       <p className="text-[11px] text-muted">{roleDates(role)}</p>
@@ -318,13 +317,12 @@ export function TreasuryUsers({
                   </div>
                   {!canAdminister ? null : role.es_representante ? (
                     <p className="text-xs text-muted">
-                      Your legal representative&apos;s role changes with your company&apos;s record before it is
-                      verified, and through our KYC desk after.
+                      {t("treasury.your_legal_representative_s_role_changes")}
                     </p>
                   ) : confirming === role.id ? (
-                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm revoking">
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("treasury.confirm_revoking")}>
                       <p className="text-xs text-ink-2">
-                        Revoke {roleHolder(role)}&apos;s role? They would need a new invitation.
+                        {tx("treasury.revoke_s_role_they_would_need", { role: roleHolder(role) })}
                       </p>
                       <Button
                         type="button"
@@ -334,10 +332,10 @@ export function TreasuryUsers({
                         onClick={() => void revoke(role)}
                         data-testid="treasury-revoke-confirm"
                       >
-                        Revoke
+                        {t("treasury.revoke")}
                       </Button>
                       <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(null)}>
-                        Keep
+                        {t("treasury.keep")}
                       </Button>
                     </div>
                   ) : (
@@ -351,7 +349,7 @@ export function TreasuryUsers({
                       }}
                       data-testid="treasury-revoke"
                     >
-                      {role.estado === "PENDIENTE" ? "Withdraw invitation" : "Revoke role"}
+                      {role.estado === "PENDIENTE" ? t("treasury.withdraw_invitation") : t("treasury.revoke_role")}
                     </Button>
                   )}
                   {rowError?.id === role.id ? <Alert tone="error">{rowError.message}</Alert> : null}
@@ -378,13 +376,13 @@ export function TreasuryUsers({
         >
           <SectionHeader
             icon={<MailPlus className="size-4" aria-hidden />}
-            title="Invite someone"
+            title={t("treasury.invite_someone")}
             id="treasury-invite-title"
           />
           <form onSubmit={invite} className="space-y-4 px-4 py-5 sm:px-5" noValidate>
             <div className="space-y-1.5">
               <label htmlFor="treasury-email" className="block text-xs font-medium text-ink-2">
-                Email of their account
+                {t("treasury.email_of_their_account")}
               </label>
               <Input
                 id="treasury-email"
@@ -401,11 +399,11 @@ export function TreasuryUsers({
                 aria-describedby="treasury-email-hint"
               />
               <p id="treasury-email-hint" className="text-xs text-muted">
-                They need their own individual account here; accepting needs their identity verified.
+                {t("treasury.they_need_their_own_individual_account")}
               </p>
             </div>
             <fieldset className="space-y-2" disabled={!verified}>
-              <legend className="mb-1 text-xs font-medium text-ink-2">Role</legend>
+              <legend className="mb-1 text-xs font-medium text-ink-2">{t("treasury.role")}</legend>
               {ROLES.map((value) => (
                 <label
                   key={value}
@@ -437,10 +435,10 @@ export function TreasuryUsers({
             </fieldset>
             {rol === "OPERADOR_PAGOS" ? (
               <fieldset className="grid grid-cols-2 gap-3" disabled={!verified} data-testid="treasury-limits">
-                <legend className="col-span-2 mb-1 text-xs font-medium text-ink-2">Payment limits (MXN)</legend>
+                <legend className="col-span-2 mb-1 text-xs font-medium text-ink-2">{t("treasury.payment_limits_mxn")}</legend>
                 <div className="space-y-1.5">
                   <label htmlFor="treasury-limit-operation" className="block text-xs text-muted">
-                    Per operation
+                    {t("treasury.per_operation")}
                   </label>
                   <Input
                     id="treasury-limit-operation"
@@ -451,12 +449,12 @@ export function TreasuryUsers({
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="treasury-limit-day" className="block text-xs text-muted">
-                    Per day
+                    {t("treasury.per_day")}
                   </label>
                   <Input id="treasury-limit-day" inputMode="decimal" value={perDay} onChange={(e) => setPerDay(e.target.value)} />
                 </div>
                 <p className="col-span-2 text-xs text-muted">
-                  They never change: to set others, revoke the role and invite them again.
+                  {t("treasury.they_never_change_to_set_others")}
                 </p>
               </fieldset>
             ) : null}
@@ -469,15 +467,14 @@ export function TreasuryUsers({
               data-testid="treasury-invite-submit"
             >
               <MailPlus className="size-4" aria-hidden />
-              Send invitation
+              {t("treasury.send_invitation")}
             </Button>
             <p className="text-xs leading-relaxed text-muted">{ROLE_SCOPE}</p>
           </form>
         </section>
         ) : (
           <p className="border border-border bg-surface px-4 py-5 text-xs leading-relaxed text-muted sm:px-5" data-testid="treasury-read-only">
-            Your role does not change who takes part in this treasury: only the company or its treasury admin
-            invites and revokes.
+            {t("treasury.your_role_does_not_change_who")}
           </p>
         )}
       </div>
@@ -491,12 +488,12 @@ export function DelegatedActivity({ operations }: { operations: readonly Operaci
     <section aria-labelledby="delegated-activity-title" className="border border-border bg-surface" data-testid="delegated-activity">
       <SectionHeader
         icon={<ListChecks className="size-4" aria-hidden />}
-        title="Delegated activity"
+        title={t("treasury.delegated_activity")}
         id="delegated-activity-title"
-        aside={<span className="text-xs text-muted tabular-nums">{operations.length} recent</span>}
+        aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.recent", { length: operations.length })}</span>}
       />
       {operations.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">No one has acted for the company yet.</p>
+        <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.no_one_has_acted_for_the")}</p>
       ) : (
         <ul className="divide-y divide-border">
           {operations.map((o) => (
@@ -508,7 +505,7 @@ export function DelegatedActivity({ operations }: { operations: readonly Operaci
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {o.monto_mxn ? <span className="text-xs text-ink-2 tabular-nums">MXN {o.monto_mxn}</span> : null}
+                {o.monto_mxn ? <span className="text-xs text-ink-2 tabular-nums">{tx("treasury.mxn", { monto_mxn: o.monto_mxn })}</span> : null}
                 <RoleBadge rol={o.rol} />
               </div>
             </li>
@@ -560,8 +557,8 @@ export function CompanyRoles({
       setDeclining(null);
       setNotice(
         accept
-          ? `You accepted the role of ${ROLE_LABELS[role.rol]} at ${role.empresa.razon_social}.`
-          : `You declined the role at ${role.empresa.razon_social}.`,
+          ? t("treasury.you_accepted_the_role_of_at", { ROLE_LABELS: ROLE_LABELS[role.rol], razon_social: role.empresa.razon_social })
+          : t("treasury.you_declined_the_role_at", { razon_social: role.empresa.razon_social }),
       );
       await onChange();
     } catch (error) {
@@ -578,11 +575,10 @@ export function CompanyRoles({
   return (
     <div className="space-y-6" data-testid="company-roles">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Business Treasury</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Company roles</h2>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("treasury.business_treasury")}</p>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("treasury.company_roles")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          Companies that invited you to take part in their treasury. A company invites you by the email of this account,{" "}
-          <span className="break-all text-ink-2">{client.email}</span>.
+          {tx("treasury.companies_that_invited_you_to_take", { email: <span className="break-all text-ink-2">{client.email}</span> })}
         </p>
       </div>
 
@@ -595,12 +591,12 @@ export function CompanyRoles({
       >
         <SectionHeader
           icon={<MailPlus className="size-4" aria-hidden />}
-          title="Invitations"
+          title={t("treasury.invitations")}
           id="company-invitations-title"
-          aside={<span className="text-xs text-muted tabular-nums">{invitations.length} waiting</span>}
+          aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.waiting", { length: invitations.length })}</span>}
         />
         {invitations.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">No invitations are waiting for you.</p>
+          <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.no_invitations_are_waiting_for_you")}</p>
         ) : (
           <ul className="divide-y divide-border">
             {invitations.map((role) => (
@@ -617,14 +613,13 @@ export function CompanyRoles({
                     <p className="text-xs text-ink-2">
                       {ROLE_LABELS[role.rol]} · {ROLE_DESCRIPTIONS[role.rol]}
                     </p>
-                    <p className="text-[11px] text-muted">Invited {formatDateTime(role.otorgado_en)}</p>
+                    <p className="text-[11px] text-muted">{tx("treasury.invited", { otorgado_en: formatDateTime(role.otorgado_en) })}</p>
                   </div>
                   {role.es_representante ? <RepresentativeBadge /> : null}
                 </div>
                 {role.es_representante ? (
                   <p className="text-xs leading-relaxed text-ink-2">
-                    The company named you its legal representative, with the power of attorney it filed. Accepting
-                    confirms it; then our KYC desk reviews the company&apos;s record.
+                    {t("treasury.the_company_named_you_its_legal")}
                   </p>
                 ) : null}
                 {kycLocked ? (
@@ -634,16 +629,15 @@ export function CompanyRoles({
                   >
                     <Lock className="mt-0.5 size-3 shrink-0" aria-hidden />
                     <span>
-                      Accepting needs your identity verified.{" "}
-                      <Link href={ONBOARDING_PATH} className="font-medium text-accent underline underline-offset-2">
-                        Verify your identity
-                      </Link>
+                      {tx("treasury.accepting_needs_your_identity_verified", { link: <Link href={ONBOARDING_PATH} className="font-medium text-accent underline underline-offset-2">
+                        {t("treasury.verify_your_identity")}
+                      </Link> })}
                     </span>
                   </p>
                 ) : null}
                 {declining === role.id ? (
-                  <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm declining">
-                    <p className="text-xs text-ink-2">Decline it? The company would have to invite you again.</p>
+                  <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("treasury.confirm_declining")}>
+                    <p className="text-xs text-ink-2">{t("treasury.decline_it_the_company_would_have")}</p>
                     <Button
                       type="button"
                       size="sm"
@@ -652,10 +646,10 @@ export function CompanyRoles({
                       onClick={() => void answer(role, false)}
                       data-testid="company-invitation-decline-confirm"
                     >
-                      Decline
+                      {t("treasury.decline")}
                     </Button>
                     <Button type="button" size="sm" variant="ghost" onClick={() => setDeclining(null)}>
-                      Keep it
+                      {t("treasury.keep_it")}
                     </Button>
                   </div>
                 ) : (
@@ -670,7 +664,7 @@ export function CompanyRoles({
                       data-testid="company-invitation-accept"
                     >
                       <UserRoundCheck className="size-4" aria-hidden />
-                      Accept
+                      {t("treasury.accept")}
                     </Button>
                     <Button
                       type="button"
@@ -684,7 +678,7 @@ export function CompanyRoles({
                       data-testid="company-invitation-decline"
                     >
                       <UserRoundX className="size-4" aria-hidden />
-                      Decline
+                      {t("treasury.decline")}
                     </Button>
                   </div>
                 )}
@@ -700,9 +694,9 @@ export function CompanyRoles({
         className="border border-border bg-surface"
         data-testid="company-active-roles"
       >
-        <SectionHeader icon={<Check className="size-4" aria-hidden />} title="Your roles" id="company-active-title" />
+        <SectionHeader icon={<Check className="size-4" aria-hidden />} title={t("treasury.your_roles")} id="company-active-title" />
         {active.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">You hold no role in a company.</p>
+          <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.you_hold_no_role_in_a")}</p>
         ) : (
           <ul className="divide-y divide-border">
             {active.map((role) => (
@@ -714,7 +708,7 @@ export function CompanyRoles({
                 <div className="min-w-0 space-y-1">
                   <p className="truncate text-sm font-semibold text-ink">{role.empresa.razon_social}</p>
                   <p className="text-xs text-ink-2">{ROLE_RESTRICTIONS[role.rol]}</p>
-                  {limitsText(role) ? <p className="text-xs text-ink-2 tabular-nums">Limits: {limitsText(role)}</p> : null}
+                  {limitsText(role) ? <p className="text-xs text-ink-2 tabular-nums">{tx("treasury.limits", { role: limitsText(role) })}</p> : null}
                   <p className="text-[11px] text-muted">{roleDates(role)}</p>
                 </div>
                 <div className="flex flex-col items-end gap-2">
@@ -725,7 +719,7 @@ export function CompanyRoles({
                   </div>
                   <Button type="button" size="sm" onClick={() => onActAs(role)} data-testid="company-act-as">
                     <Building2 className="size-4" aria-hidden />
-                    Operate as this company
+                    {t("treasury.operate_as_this_company")}
                   </Button>
                 </div>
               </li>
@@ -733,8 +727,7 @@ export function CompanyRoles({
           </ul>
         )}
         <p className="border-t border-border px-4 py-3 text-xs leading-relaxed text-muted sm:px-5">
-          With an active role you act for the company from your own sign-in: its vault, with what your role allows,
-          and every action recorded in the company&apos;s log. To leave a role, ask the company to revoke it.
+          {t("treasury.with_an_active_role_you_act")}
         </p>
         <RoleHistory
           roles={past.map((r) => ({
@@ -761,7 +754,7 @@ function RoleHistory({
     <details className="group border-t border-border" data-testid="role-history">
       <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-xs font-medium text-ink-2 select-none sm:px-5">
         <History className="size-3.5" aria-hidden />
-        History ({roles.length})
+        {tx("treasury.history", { length: roles.length })}
       </summary>
       <ul className="divide-y divide-border border-t border-border">
         {roles.map((r) => (
