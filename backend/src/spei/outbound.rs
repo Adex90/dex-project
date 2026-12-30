@@ -976,7 +976,8 @@ async fn reembolsar(tx: &mut Tx, o: &SpeiOutbound, estado: &str, causa: i16, mot
     .bind(&motivo)
     .fetch_one(&mut **tx)
     .await?;
-    tracing::warn!(rastreo = %o.clave_rastreo, monto = %o.monto, estado, causa, %motivo, "orden SPEI reembolsada al cliente");
+    // Sin el motivo: puede ser texto de un operador, y queda en la orden.
+    tracing::warn!(rastreo = %o.clave_rastreo, monto = %o.monto, estado, causa, "orden SPEI reembolsada al cliente");
     Ok(orden)
 }
 

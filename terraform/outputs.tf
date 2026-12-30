@@ -1,5 +1,5 @@
 output "app_url" {
-  description = "Public URL of the bank (also the frontend's NEXT_PUBLIC_API_URL build argument)."
+  description = "Public URL of the bank."
   value       = local.public_url
 }
 
@@ -186,6 +186,16 @@ output "github_deploy_variables" {
     AWS_DEPLOY_ROLE_ARN     = aws_iam_role.github_deploy[0].arn
     ECR_BACKEND_REPOSITORY  = aws_ecr_repository.this["backend"].name
     ECR_FRONTEND_REPOSITORY = aws_ecr_repository.this["frontend"].name
-    NEXT_PUBLIC_API_URL     = local.public_url
+    NEXT_PUBLIC_API_URL     = local.api_url
   } : null
+}
+
+output "alarm_topic_arn" {
+  description = "SNS topic of every alarm: subscribe the on-call tool here (alarm_emails subscribes addresses)."
+  value       = aws_sns_topic.alarms.arn
+}
+
+output "kyb_documents_bucket" {
+  description = "Private bucket of the companies' documents. Null without enable_kyb_documents."
+  value       = one(aws_s3_bucket.kyb_documents[*].id)
 }
