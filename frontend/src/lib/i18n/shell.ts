@@ -45,6 +45,32 @@ export const SHELL = {
   "shell.back_to": { en: "Back to {section}", es: "Volver a {section}" },
   "shell.landing.sign_in": { en: "Sign in", es: "Iniciar sesión" },
   "shell.landing.open_account": { en: "Open an account", es: "Abrir una cuenta" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.eyebrow": { en: "Custody Vault & Treasury · Austrian school" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.headline": { en: "Your money is actually there." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.headline_accent": { en: "All of it, all the time." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.description": { en: "Synthetic Capital is a custody vault and treasury in Mexico for people and businesses: your pesos stay in custody 1:1, your gold is allocated metal held in trust, and nothing is lent with a maturity mismatch. Every balance comes with cryptographic proof that it is backed." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.vault_title": { en: "100% reserve vault" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.vault_body": { en: "Every peso you deposit stays in custody as a real, liquid peso. Vault money is never lent, and the database rejects any transaction that would break that rule." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.gold_title": { en: "Allocated gold, held in trust" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.gold_body": { en: "Gold you buy is metal in numbered bars, held by an irrevocable custody trust (fideicomiso) outside our balance sheet. Every bar's serial number is published with the reserve proof." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.lending_title": { en: "Lending only from time deposits" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.lending_body": { en: "Loans are funded only by money you choose to lock in a fixed-term mutuum contract, and only to borrowers whose loans mature on or before your contract does." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.proof_title": { en: "Proof of Reserve you can check" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.proof_body": { en: "Every balance is a leaf in a Merkle sum tree. Your browser recomputes the published root from your own leaf, without trusting us." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.footer": { en: "IFPE (electronic payment fund institution) and SOFOM (multiple-purpose financial company) operate as segregated entities. Allocated gold is held in an irrevocable custody trust (fideicomiso), outside our balance sheet." },
   "shell.landing.ticker_unavailable": { en: "Live reserve data is unavailable right now.", es: "Los datos de la reserva no están disponibles en este momento." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "shell.landing.client_deposits": { en: "Client deposits" },
