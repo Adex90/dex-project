@@ -37,6 +37,7 @@ import {
   type SkipReason,
   type UnreadCounts,
 } from "../types/notifications.ts";
+import { MODULOS_PROTOTIPO } from "./config.ts";
 import { t } from "./i18n/index.ts";
 import { LOCALE } from "./i18n/format.ts";
 
@@ -212,7 +213,10 @@ export const CATEGORY_LABELS: Readonly<Record<NotificationCategory, string>> = {
   SECURITY: t("inbox.security"),
 };
 
-export const CATEGORIES: readonly NotificationCategory[] = NOTIFICATION_CATEGORIES;
+export const CATEGORIES: readonly NotificationCategory[] = NOTIFICATION_CATEGORIES.filter(
+  // Price targets and savings plans exist only with the prototype modules.
+  (c) => c !== "MARKET" || MODULOS_PROTOTIPO,
+);
 
 /** How many are unread in a category, for the chips. */
 export function unreadIn(counts: UnreadCounts, category: NotificationCategory): number {

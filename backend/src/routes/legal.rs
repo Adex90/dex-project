@@ -40,7 +40,7 @@ pub fn rutas() -> Router<AppState> {
 }
 
 async fn vigentes(State(e): State<AppState>) -> AppResult<Json<Vec<Contrato>>> {
-    Ok(Json(contratos::vigentes(&e.pool, e.config.modo_demo).await?))
+    Ok(Json(contratos::vigentes(&e.pool, (&*e.config).into()).await?))
 }
 
 /// Aceptar pide verificación reforzada (la base de datos la repite con la sesión).
@@ -60,7 +60,7 @@ async fn aceptar(
         ip,
         user_agent: cabeceras.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
     };
-    let r = contratos::aceptar(&e.pool, e.config.modo_demo, u.cliente_id, codigo, &s, &origen).await?;
+    let r = contratos::aceptar(&e.pool, (&*e.config).into(), u.cliente_id, codigo, &s, &origen).await?;
     Ok((if r.creada { StatusCode::CREATED } else { StatusCode::OK }, Json(r.aceptacion)))
 }
 

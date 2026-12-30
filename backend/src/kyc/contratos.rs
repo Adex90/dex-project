@@ -31,6 +31,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    config::Config,
     db::{self, Rol, Tx},
     error::{AppError, AppResult},
     ledger::hash::sha256_hex,
@@ -69,6 +70,12 @@ impl CodigoContrato {
         }
     }
 
+    /// El contrato de un módulo prototipo (el mercado y la SOFOM): sin
+    /// `MODULOS_PROTOTIPO` no se ofrece ni se acepta.
+    pub fn es_de_prototipo(self) -> bool {
+        matches!(self, CodigoContrato::BrokerMercado | CodigoContrato::SofomMutuo)
+    }
+
     pub fn desde(codigo: &str) -> Option<Self> {
         Self::TODOS.into_iter().find(|c| c.como_str() == codigo)
     }
@@ -96,15 +103,33 @@ const CONSULTA_VIGENTES: &str = "SELECT DISTINCT ON (codigo) id, codigo, version
       WHERE vigente_desde <= now() AND (NOT es_demostracion OR $1) \
       ORDER BY codigo, vigente_desde DESC";
 
-async fn vigentes_tx(tx: &mut Tx, modo_demo: bool) -> AppResult<Vec<Contrato>> {
-    Ok(sqlx::query_as(CONSULTA_VIGENTES).bind(modo_demo).fetch_all(&mut **tx).await?)
+/// Qué contratos se ofrecen: `MODO_DEMO` y `MODULOS_PROTOTIPO`.
+#[derive(Debug, Clone, Copy)]
+pub struct Oferta {
+    pub modo_demo: bool,
+    pub prototipo: bool,
+}
+
+impl From<&Config> for Oferta {
+    fn from(c: &Config) -> Self {
+        Self { modo_demo: c.modo_demo, prototipo: c.modulos_prototipo }
+    }
+}
+
+async fn vigentes_tx(tx: &mut Tx, oferta: Oferta) -> AppResult<Vec<Contrato>> {
+    let mut lista: Vec<Contrato> =
+        sqlx::query_as(CONSULTA_VIGENTES).bind(oferta.modo_demo).fetch_all(&mut **tx).await?;
+    lista.retain(|c| oferta.prototipo || !c.codigo.es_de_prototipo());
+    Ok(lista)
 }
 
 /// La versión vigente de cada contrato. Fuera de MODO_DEMO, nunca un texto de
-/// demostración: sin textos del área legal, la lista sale vacía.
-pub async fn vigentes(pool: &PgPool, modo_demo: bool) -> AppResult<Vec<Contrato>> {
+/// demostración: sin textos del área legal, la lista sale vacía. Sin
+/// `MODULOS_PROTOTIPO`, tampoco los de esos módulos; los ya aceptados siguen en
+/// [`firmados`].
+pub async fn vigentes(pool: &PgPool, oferta: Oferta) -> AppResult<Vec<Contrato>> {
     let mut tx = db::begin_lectura(pool, Rol::Kyc).await?;
-    let lista = vigentes_tx(&mut tx, modo_demo).await?;
+    let lista = vigentes_tx(&mut tx, oferta).await?;
     tx.commit().await?;
     Ok(lista)
 }
@@ -167,7 +192,7 @@ fn desactualizado() -> AppError {
 /// El cliente `cliente_id` acepta la versión vigente del contrato `codigo`.
 pub async fn aceptar(
     pool: &PgPool,
-    modo_demo: bool,
+    oferta: Oferta,
     cliente_id: Uuid,
     codigo: CodigoContrato,
     s: &SolicitudAceptacion,
@@ -178,7 +203,7 @@ pub async fn aceptar(
         return Err(AppError::validacion("hash_contenido: el SHA-256 del texto, 64 caracteres hexadecimales"));
     }
     let mut tx = db::begin(pool, Rol::Kyc).await?;
-    let contrato = vigentes_tx(&mut tx, modo_demo)
+    let contrato = vigentes_tx(&mut tx, oferta)
         .await?
         .into_iter()
         .find(|c| c.codigo == codigo)
