@@ -203,7 +203,8 @@ Apply these before the first production release:
   approvals, no force pushes.
 - **Required status checks:**
   - **CI result:** every job in `ci.yml`.
-  - **Security result:** the lockfiles and the third-party images, from `security.yml`.
+  - **Security result:** the lockfiles, the third-party images and the PostgreSQL image,
+    from `security.yml`.
 - **Dependabot:** enable alerts and security updates. Version updates are configured
   in `.github/dependabot.yml`.
 - **Secret scanning:** enable it with push protection.
@@ -218,6 +219,7 @@ Apply these before the first production release:
 |---|---|---|---|
 | backend | `backend/Dockerfile` (repo root: migrations are embedded) | `gcr.io/distroless/cc-debian13:nonroot` | 65532 |
 | frontend | `frontend/Dockerfile` (`frontend/`) | `gcr.io/distroless/nodejs22-debian13:nonroot` | 65532 |
+| postgres (single host only) | `deploy/postgres/Dockerfile` (`deploy/postgres/`), targets `postgres` and `pgaudit` | `postgres:16.16-alpine3.24` with `gosu` 1.20 recompiled by `golang:1.27.5` | 70 |
 
 - **Tags are immutable.** Use the git SHA, and never `latest`. ECR repositories reject
   overwriting a tag.
@@ -226,7 +228,7 @@ Apply these before the first production release:
 - **One frontend image per public origin.** `NEXT_PUBLIC_*` values are compiled into
   the browser bundle, so the frontend image is built once per origin. The build refuses
   a missing, relative or whitespace-containing `NEXT_PUBLIC_API_URL`.
-- **Labels.** Both images carry OCI labels (`org.opencontainers.image.revision`, base
+- **Labels.** The backend and frontend images carry OCI labels (`org.opencontainers.image.revision`, base
   name).
 
 ```bash
@@ -261,8 +263,9 @@ guarantee the same bytes.
     `gh attestation verify <image>.oci.tar --repo Adex90/dex-project`.
   - **Infrastructure and scripts:** Terraform fmt, validate and tflint; Trivy
     misconfiguration and secret scans; ShellCheck; actionlint.
-- **Security result** (`security.yml`, also weekly): Trivy on the lockfiles and on the
-  third-party images pinned in `docker-compose*.yml`.
+- **Security result** (`security.yml`, also weekly): Trivy on the lockfiles, on the
+  third-party images pinned in `docker-compose*.yml` and on both targets of
+  `deploy/postgres/Dockerfile`.
 
 Exceptions live only in `.github/trivyignore.yaml` (Trivy) and
 `backend/.cargo/audit.toml` (cargo audit). Each has a statement, an approver and an
@@ -751,8 +754,9 @@ This starts the stack in order:
 3. **backend, frontend, nginx.** The backend starts only after migrate succeeded.
 
 On a fresh volume this takes about 12 s. To run prebuilt images instead of building,
-set `BACKEND_IMAGE` and `FRONTEND_IMAGE` (by digest) in `deploy/compose.env` and drop
-`--build`.
+set `POSTGRES_IMAGE`, `BACKEND_IMAGE` and `FRONTEND_IMAGE` (by digest) in
+`deploy/compose.env` and drop `--build`. A host that ran the plain `postgres` image keeps
+its volume: the PostgreSQL version, the user and the data directory are the same.
 
 ### 5.7 Verify
 
@@ -922,9 +926,9 @@ Turn it on when the host is shared or a policy asks for encryption in transit:
 
 ### 5.13 pgaudit (opt-in)
 
-`docker-compose.pgaudit.yml` builds PostgreSQL 16 from the same pinned base image with
-`pgaudit` compiled from its source release (pinned by checksum;
-`deploy/postgres/pgaudit.Dockerfile`). The build needs Alpine's package mirror.
+`docker-compose.pgaudit.yml` runs the same PostgreSQL 16 image with `pgaudit` compiled
+from its source release (pinned by checksum; the `pgaudit` target of
+`deploy/postgres/Dockerfile`). The build needs Alpine's package mirror.
 
 1. Add the file to `COMPOSE_FILE` in `deploy/compose.env`
    (`docker-compose.yml:docker-compose.pgaudit.yml`, with `:docker-compose.db-tls.yml`
@@ -944,9 +948,8 @@ Turn it on when the host is shared or a policy asks for encryption in transit:
 - **Limits.** A superuser can turn their own logging off (`SET pgaudit.log`), so ship the
   log off the host (§5.10). No `CREATE EXTENSION` is run: session logging does not need
   it, and a dump stays restorable on the plain image.
-- **Updates.** Keep the base digest equal to `docker-compose.yml`'s when you bump it. The
-  image contains the same `gosu` (Appendix C, dated exceptions); CI builds and exercises
-  it, but the security workflow does not scan it.
+- **Updates.** Both targets share one base digest, so a bump covers both. CI builds and
+  exercises this one, and the security workflow scans it.
 
 ---
 
@@ -3141,7 +3144,7 @@ to the specific provisions.
 | 9 | The ALB cannot add Referrer-Policy, Permissions-Policy, COOP or CORP | headers missing on API responses on AWS | pages get the first two from `next.config.ts` | add them in the backend (backend) |
 | 10 | RDS Proxy pins every backend connection (session `SET`, prepared statements, `SET LOCAL ROLE`) | no multiplexing | the proxy still gives failover, a connection cap and a public-CA certificate | size `backend_max_tasks × backend_db_max_connections` under the proxy cap |
 | 11 | Migrations run with `statement_timeout = 30s` | a long migration statement fails | per-migration `SET LOCAL` (§6) | none |
-| 12 | Third-party image findings: `gosu` (Go stdlib) in postgres; curl and brotli in nginx | none reachable: gosu never runs (db starts as uid 70); nginx never invokes curl | path-scoped, dated exception for the CRITICAL gosu finding; weekly scan | take Dependabot's digest bumps (infrastructure) |
+| 12 | Third-party image findings: `busybox` in postgres; curl and brotli in nginx. **`gosu` (Go stdlib, `CVE-2025-68121`) closed:** `deploy/postgres/Dockerfile` recompiles it with Go 1.27.5 | none reachable: nginx never invokes curl | no exceptions in force; weekly scan | take Dependabot's digest bumps (infrastructure) |
 | 13 | Single host: nginx's default uid 101 maps to a host account | with the default, that account can read the nginx logs and TLS key | warning from `hardening.sh`; `NGINX_UID` sets the uid in one place (§5.2) | set an unused uid at deployment (operations) |
 | 14 | Single host: buffered KYC uploads (up to 13 MB) use nginx's memory-backed `/tmp`, 128 MB by default | many simultaneous uploads could exhaust it (413 or 500) | 2 concurrent uploads per address; mounted `noexec,nosuid,nodev`; its size and the memory limit are settings (§5.3) | raise `NGINX_TMP_SIZE` and `NGINX_MEMORY_LIMIT` with traffic |
 | 15 | **Closed in code:** the operator provisioned with a generated password must replace it before writing anything (§5.8) | the password still has to be handed over securely, and until it is changed whoever holds it and the mailbox can sign in and read the operations console | 0400 root-readable file; it only creates the account; two-step verification at the first sign-in; 403 `CAMBIO_CONTRASENA_REQUERIDO` on every operator write until changed; `migrate` logs `ALERTA:` while it still works | none planned (the rule covers operators; compliance and audit accounts are provisioned by promotion, §10.3) |
@@ -3238,7 +3241,7 @@ Every other open row above, and the checklist in §9, still applies.
 
 | Advisory | Where | Expires | What enforces the date | Accepted by |
 |---|---|---|---|---|
-| `CVE-2025-68121` (Go standard library in the postgres image's `gosu`) | `.github/trivyignore.yaml`, `expired_at` | 2027-01-31 | Trivy: the gate fails again after it | no person is named: "whoever approves that change" (proposed 2026-10-28) |
+| none | | | | |
 
 ### 12.2 Pre-code risks for Pactum Clearing (independent repository)
 
@@ -3319,7 +3322,8 @@ hand:
 | Trivy, Terraform, tflint, hadolint, ShellCheck, actionlint versions and checksums | `ci.yml` / `security.yml` `env:` |
 | SBOM generator (`docker/buildkit-syft-scanner`, by digest) | `ci.yml`, job `docker`; §3 |
 | tflint AWS ruleset | `.github/linters/.tflint.hcl` |
-| PostgreSQL major (16) | `docker-compose*.yml` tag, `db_engine_version` in Terraform |
+| `gosu` (1.20) and pgaudit (16.1) sources, by checksum | `deploy/postgres/Dockerfile` |
+| PostgreSQL major (16) | `deploy/postgres/Dockerfile` tag, `db_engine_version` in Terraform |
 | RDS CA (`rds-ca-rsa2048-g1`) | `terraform/rds.tf` |
 
 ## Appendix C. Verification evidence
