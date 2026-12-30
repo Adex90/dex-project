@@ -90,7 +90,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
           <div className="mt-6 xl:mt-auto xl:pt-6">
             {empty ? null : (
               <dl className="flex gap-8" data-testid="allocation-split">
-                <Headline term="Invested" value={formatShare(invested)} />
+                <Headline term={t("dashboard.allocation.invested")} value={formatShare(invested)} />
                 <Headline term={t("dashboard.allocation.cash")} value={formatShare(split.cashBasisPoints)} gold />
               </dl>
             )}
@@ -209,7 +209,7 @@ function AllocationBar({
   const name =
     parts.length === 0
       ? t("dashboard.allocation.nothing_label")
-      : `Allocation: ${parts.map((part) => `${part.label} ${formatShare(part.basisPoints, part.value)}`).join(", ")}`;
+      : t("dashboard.allocation.summary", { parts: parts.map((part) => `${part.label} ${formatShare(part.basisPoints, part.value)}`).join(", ") });
   return (
     <div
       role="img"

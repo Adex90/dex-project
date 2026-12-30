@@ -12,6 +12,7 @@
 import type { TransaccionIfpe } from "./api/types.ts";
 import { SCALE, divRoundHalfEven, fromUnits, toUnits } from "./decimal.ts";
 import type { DecimalString } from "../types/vault.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 /** A balance that holds from `at` (epoch milliseconds) until the next point. */
 export interface BalancePoint {
@@ -281,9 +282,9 @@ export function axisMoney(ticks: readonly number[]): string[] {
   return ticks.map((t) => `${t < 0 ? "−" : ""}$${full.format(Math.abs(t))}`);
 }
 
-const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const shortDateYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
-const timeOfDay = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit" });
+const shortDate = new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric" });
+const shortDateYear = new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric", year: "numeric" });
+const timeOfDay = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
 
 /**
  * A time-axis label sized to the span shown: the time of day within two days,
@@ -294,15 +295,17 @@ export function axisDate(at: number, span: number): string {
   return span <= 365 * DAY_MS ? shortDate.format(at) : shortDateYear.format(at);
 }
 
-const pointDate = new Intl.DateTimeFormat("en-US", {
+const POINT_PARTS: Intl.DateTimeFormatOptions = {
   month: "short",
   day: "numeric",
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
-});
+};
+const pointDate = new Intl.DateTimeFormat("en-US", POINT_PARTS);
 
 /** "Nov 9, 2025, 02:05 PM": the date in the chart's readout. */
-export function readoutDate(at: number): string {
-  return pointDate.format(at);
+export function readoutDate(at: number, locale?: string): string {
+  if (!locale) return pointDate.format(at);
+  return new Intl.DateTimeFormat(locale, POINT_PARTS).format(at);
 }

@@ -61,7 +61,7 @@ test("the first page fills the list and the counts; a malformed one is refused w
   // A bad payload leaves what is on screen and says so.
   await store().load(async () => ({ notifications: [market("pt-1", { kind: "nope" })], unread: counts(1, 0, 1) }));
   assert.equal(store().status, "ready");
-  assert.match(store().error?.message ?? "", /could not be read/);
+  assert.match(store().error?.message ?? "", /No se pud(o|ieron) leer/);
   assert.equal(store().notifications.length, 2, "the list on screen is kept");
 });
 

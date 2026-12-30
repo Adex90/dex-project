@@ -15,4 +15,17 @@ export const ACCEPT = {
   "accept.i_have_read_the_full_text": { en: "I have read the full text of version {version}.", es: "He leído el texto completo de la versión {version}." },
   "accept.accept": { en: "Accept", es: "Aceptar" },
   "accept.accepted_notice": { en: "Accepted: {name}, version {version}. Your signed copy is ready.", es: "Aceptaste: {name}, versión {version}. Tu copia firmada está lista." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "accept.contract_ifpe": { en: "Electronic payment funds account" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "accept.contract_gold_trust": { en: "Gold custody trust" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "accept.contract_brokerage": { en: "Securities brokerage" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "accept.contract_mutuum": { en: "Mutuum with the credit division" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "accept.contract_privacy": { en: "Privacy notice" },
+  "accept.check_action": { en: "Accept: {name}", es: "Aceptar: {name}" },
+  "accept.check_version": { en: "Version {version}", es: "Versión {version}" },
+  "accept.check_cancelled": { en: "Not confirmed: the agreement was not accepted.", es: "Sin confirmar: no se aceptó el acuerdo." },
 } as const;

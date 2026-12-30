@@ -62,9 +62,9 @@ test("each agreement in force shows whether this version was accepted", () => {
 
 test("the check and the file name say which agreement", () => {
   assert.deepEqual(acceptCheck(contract()), {
-    action: "Accept: Electronic payment funds account",
-    detail: "Version 2026-12",
-    cancelled: "Not confirmed: the agreement was not accepted.",
+    action: "Aceptar: Electronic payment funds account",
+    detail: "Versión 2026-12",
+    cancelled: "Sin confirmar: no se aceptó el acuerdo.",
   });
   assert.equal(signedPdfName(signed()), "synthetic-capital-ifpe_cuenta-2026-12.pdf");
 });

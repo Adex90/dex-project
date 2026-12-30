@@ -32,6 +32,7 @@ import {
   withClarification,
 } from "../lib/transfers.ts";
 import type { SpeiClarification, TrackedTransfer } from "../types/transfers.ts";
+import { t } from "../lib/i18n/index.ts";
 
 /** Fetches the page after `cursor` (the first one for null) and resolves with the parsed JSON body. */
 export type TransfersFetcher = (cursor: string | null, signal: AbortSignal) => Promise<unknown>;
@@ -89,9 +90,9 @@ const INITIAL: TransfersFields = {
   inspected: null,
 };
 
-const UNREADABLE_PAGE = "Your transfers could not be read.";
-const UNREADABLE_TRANSFER = "The transfer could not be read.";
-const UNREADABLE_CLARIFICATIONS = "Your clarifications could not be read.";
+const UNREADABLE_PAGE = t("dashboard.load.transfers");
+const UNREADABLE_TRANSFER = t("dashboard.load.transfer");
+const UNREADABLE_CLARIFICATIONS = t("dashboard.load.clarifications");
 
 function asError(cause: unknown): Error {
   return cause instanceof Error ? cause : new Error(String(cause));

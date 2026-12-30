@@ -173,7 +173,7 @@ export function VerificationProgress({ status }: { status: ClabeVerificationStat
               {state === "done" ? <Check className="size-3 shrink-0" aria-hidden /> : null}
               {state === "stopped" ? <X className="size-3 shrink-0" aria-hidden /> : null}
               <span className="min-w-0">
-                <span className="sr-only">{state === "done" ? "Done: " : state === "stopped" ? "Stopped: " : ""}</span>
+                <span className="sr-only">{state === "done" ? t("account.linked.step_done") : state === "stopped" ? t("account.linked.step_stopped") : ""}</span>
                 {label}
               </span>
             </span>

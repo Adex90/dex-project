@@ -72,7 +72,10 @@ export const GENERIC_UNAVAILABLE_MESSAGE = t("aml.this_operation_is_not_availabl
 /** Vault card suffix for `saldo_bloqueado` ("$435,000.00 MXN on hold (still fully backed)"). */
 export const HOLD_COPY = "on hold (still fully backed)";
 /** Client ledger labels of the hold entries (their concepts are already neutral: "Retención temporal"). */
-export const CLIENT_HOLD_LABELS = { RETENCION: "Funds on hold", LIBERACION_RETENCION: "Hold released" } as const;
+export const CLIENT_HOLD_LABELS = {
+  RETENCION: t("reserve.funds_on_hold"),
+  LIBERACION_RETENCION: t("account.ledger.hold_released"),
+} as const;
 
 /** Why an approve button is disabled for the requester or a false-positive proposer. */
 export const SECOND_OFFICER_REQUIRED = t("aml.requires_a_second_compliance_officer");

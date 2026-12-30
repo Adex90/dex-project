@@ -129,7 +129,7 @@ function AssetRow({ holding }: { holding: Holding }) {
             </RowLink>
             {/* Shares have their own column from md up. */}
             <span className="block text-xs text-muted tabular-nums md:hidden">
-              {formatShares(holding.shares)} shares
+              {t("dashboard.assets.shares_held", { shares: formatShares(holding.shares) })}
               <span className="sm:hidden"> · {formatMoney(holding.current_price)}</span>
             </span>
           </span>

@@ -119,7 +119,7 @@ test("a malformed page is refused; a failed refresh keeps what is shown", async 
     next_cursor: null,
   }));
   assert.equal(store().status, "error");
-  assert.equal(store().error?.message, "Your transfers could not be read.");
+  assert.equal(store().error?.message, "No se pudieron leer tus transferencias.");
   store().reset();
   await store().load(async () => ({ transfers: [order(1, "2026-11-24T18:01:00Z")], next_cursor: "next" }));
   await store().load(async () => {
@@ -179,7 +179,7 @@ test("an inspected transfer that is not the client's, or is malformed, says so",
     { status: "error", error: "not found" },
   );
   await store().inspect(async () => ({ ...order(7, "2026-11-24T18:01:00Z"), status: "lost" }), id(7));
-  assert.equal(store().inspected?.error?.message, "The transfer could not be read.");
+  assert.equal(store().inspected?.error?.message, "No se pudo leer la transferencia.");
 });
 
 test("opening another transfer, or closing, drops the one still loading", async () => {
@@ -254,7 +254,7 @@ test("an older clarification answered again does not replace a newer one on its 
 test("malformed clarifications are refused; a failed refresh keeps them", async () => {
   await store().loadClarifications(async () => ({ clarifications: [{ ...clarification(1, 1), status: "lost" }] }));
   assert.equal(store().clarificationsStatus, "error");
-  assert.equal(store().clarificationsError?.message, "Your clarifications could not be read.");
+  assert.equal(store().clarificationsError?.message, "No se pudieron leer tus aclaraciones.");
   await store().loadClarifications(async () => ({ clarifications: [clarification(1, 1)] }));
   await store().loadClarifications(async () => {
     throw new Error("offline");

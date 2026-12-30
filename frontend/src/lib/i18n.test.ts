@@ -31,6 +31,17 @@ test("each regulated message is marked for legal review in the source", () => {
   // fee's sentence has a second half that carries no regulated word on its own.
   // So are the consent and acceptance texts of verification (biometric data, the signature itself).
   const sworn = new Set([
+    // The agreements' names, and pieces of the Reserve verdict's legal sentence.
+    "accept.contract_brokerage",
+    "accept.contract_ifpe",
+    "accept.contract_privacy",
+    "reserve.fragment_one_position",
+    "reserve.fragment_positions",
+    "reserve.fragment_root",
+    "reserve.fragment_roots",
+    "reserve.fragment_see_the_bars",
+    "shell.landing.reserve_mismatch",
+    "shell.landing.reserve_ratio",
     // "Investment returns": its Spanish would be "rendimientos", a reserved word.
     "verify.investment_returns",
     // Closes two English (legal) paragraphs on the dashboard: the pair stays in one language.

@@ -25,6 +25,7 @@ import { create } from "zustand";
 
 import { parseLinkedAccounts } from "../lib/linked-accounts.ts";
 import type { ClabeVerification, LinkedAccounts, RetiredAccount } from "../types/wealth.ts";
+import { t } from "../lib/i18n/index.ts";
 
 /** Fetches `GET /api/v1/wealth/linked-accounts`, unparsed. */
 export type LinkedAccountsFetcher = (signal: AbortSignal) => Promise<unknown>;
@@ -34,7 +35,7 @@ export type LinkedAccountsStatus = "idle" | "loading" | "ready" | "error";
 /** While a verification is in flight, the page asks again this often. */
 export const POLL_MS = 4_000;
 
-export const UNREADABLE_LINKED_ACCOUNTS = "Your linked accounts could not be read. Please try again.";
+export const UNREADABLE_LINKED_ACCOUNTS = t("account.linked.load_failed");
 
 export interface LinkedAccountsFields {
   data: LinkedAccounts | null;

@@ -237,7 +237,7 @@ export function badgeText(total: number): string {
 /** What the bell tells a screen reader. */
 export function bellLabel(total: number): string {
   if (total <= 0) return t("inbox.notifications");
-  return total === 1 ? "Notifications: 1 unread" : `Notifications: ${total} unread`;
+  return total === 1 ? t("inbox.bell_one") : t("inbox.bell_many", { total });
 }
 
 const SKIP_WORDS: Readonly<Record<SkipReason, string>> = {

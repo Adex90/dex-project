@@ -226,4 +226,16 @@ export const RESERVE = {
   "reserve.levels_word": { en: "levels", es: "niveles" },
   "reserve.funds_on_hold": { en: "Funds on hold", es: "Fondos en espera" },
   "reserve.bars_word": { en: "bars", es: "lingotes" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "reserve.fragment_see_the_bars": { en: "See the bars" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "reserve.fragment_one_position": { en: " and your position hash up to the roots" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "reserve.fragment_positions": { en: " and your {count} positions hash up to the roots" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "reserve.fragment_roots": { en: " hash up to the roots" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "reserve.fragment_root": { en: " hashes up to the root" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "reserve.fragment_gold_in_trust": { en: " and the gold held in trust" },
 } as const;

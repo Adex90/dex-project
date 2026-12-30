@@ -6,6 +6,7 @@
  */
 
 import { integerFormat } from "./i18n/format.ts";
+import { t } from "./i18n/index.ts";
 export const SCALE = 8;
 const UNIT = 10n ** BigInt(SCALE);
 /** Largest amount representable in NUMERIC(18, 8): 9 999 999 999.99999999 */
@@ -52,16 +53,16 @@ export type AmountParse = { ok: true; value: string; units: bigint } | { ok: fal
 /** Validates user input for an amount: positive, at most 8 decimals, within range. */
 export function parseAmountInput(raw: string): AmountParse {
   const cleaned = raw.replace(/[\s,$]/g, "");
-  if (cleaned === "") return { ok: false, error: "Enter an amount." };
-  if (!DECIMAL_RE.test(cleaned)) return { ok: false, error: "Use digits and an optional decimal point." };
+  if (cleaned === "") return { ok: false, error: t("dashboard.amount.enter") };
+  if (!DECIMAL_RE.test(cleaned)) return { ok: false, error: t("dashboard.amount.digits") };
   let units: bigint;
   try {
     units = toUnits(cleaned);
   } catch {
-    return { ok: false, error: `At most ${SCALE} decimal places.` };
+    return { ok: false, error: t("dashboard.amount.decimals", { n: SCALE }) };
   }
-  if (units <= 0n) return { ok: false, error: "The amount must be greater than zero." };
-  if (units > MAX_UNITS) return { ok: false, error: "The amount exceeds the maximum allowed." };
+  if (units <= 0n) return { ok: false, error: t("dashboard.amount.positive") };
+  if (units > MAX_UNITS) return { ok: false, error: t("dashboard.amount.too_large") };
   return { ok: true, value: fromUnits(units), units };
 }
 

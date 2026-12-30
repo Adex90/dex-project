@@ -110,7 +110,7 @@ test("acting for a company lives in this tab, for the person who chose it", () =
 test("an operator's limits read as a sentence; others have none", () => {
   assert.equal(
     limitsLabel({ limite_operacion: "1000.00", limite_diario: "1500.00" }),
-    "Up to MXN 1000.00 per operation and MXN 1500.00 per day",
+    "Hasta MXN 1000.00 por operación y MXN 1500.00 por día",
   );
   assert.equal(limitsLabel({ limite_operacion: null, limite_diario: null }), null);
 });

@@ -10,11 +10,12 @@ import type { EmailProof } from "@/lib/first-factor";
 import { CeremonyStore, promptPasskey } from "@/lib/passkey-prompt";
 import { isSessionUsable } from "@/lib/session";
 import { assertionToJSON, parseCeremony, parseRequestOptions, type CredentialLike } from "@/lib/webauthn";
+import { t } from "../lib/i18n/index.ts";
 
 /** The options for signing in with a passkey, ready before the tap when the page warms them. */
 export const passkeySignIn = new CeremonyStore(async () => {
   const ceremony = parseCeremony(await api.passkeySignInStart(), parseRequestOptions);
-  if (!ceremony) throw new Error("Passkey sign-in could not start. Please try again.");
+  if (!ceremony) throw new Error(t("auth.login.passkey_start_failed"));
   return ceremony;
 });
 
@@ -115,7 +116,7 @@ export const useAuthStore = create<AuthState>()(
       const enrolling = (): { challenge: string } | { token: string } => {
         const { pending, token } = get();
         if (pending?.kind === "enroll") return { challenge: pending.token };
-        if (!token) throw new Error("Sign in again to set up two-step verification.");
+        if (!token) throw new Error(t("auth.login.again_for_two_step"));
         return { token };
       };
 
@@ -144,7 +145,7 @@ export const useAuthStore = create<AuthState>()(
 
         verifyMfa: async (second) => {
           const pending = get().pending;
-          if (pending?.kind !== "verify") throw new Error("Sign in again to enter your code.");
+          if (pending?.kind !== "verify") throw new Error(t("auth.login.again_for_code"));
           const session = sessionOf(await api.verifyMfa(pending.token, second));
           start(session, pending.email);
           return session;

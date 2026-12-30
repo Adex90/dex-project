@@ -91,7 +91,7 @@ export function SpeiDepositCard({ clabe, bankName, className }: SpeiDepositCardP
 
         {valid && copyState === "failed" ? (
           <p className="mt-3 text-xs text-danger">
-            Couldn&apos;t copy automatically. Select the number above and copy it.
+            {t("dashboard.spei.copy_failed_select")}
           </p>
         ) : null}
         {!valid ? (

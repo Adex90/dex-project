@@ -8,7 +8,6 @@ import { TrendChart } from "@/components/charts/trend-chart";
 import { cx } from "@/components/ui/primitives";
 import { formatMoney } from "@/lib/decimal";
 import {
-  CHART_RANGES,
   drawable,
   pointsInRange,
   rangeChange,
@@ -18,6 +17,7 @@ import {
 } from "@/lib/portfolio";
 import { signedPercent, type Trend } from "@/lib/vault";
 import { t } from "@/lib/i18n";
+import { LOCALE } from "@/lib/i18n/format";
 
 /*
  * Portfolio Chart: the trend of the client's balance, drawn in Synthetic
@@ -48,10 +48,20 @@ export interface PortfolioChartProps {
   className?: string;
 }
 
+
+/* The ranges' words here; the market pages keep the English of CHART_RANGES. */
+const RANGE_WORDS: Record<ChartRangeId, { label: string; name: string }> = {
+  "1D": { label: t("dashboard.chart.range_day_short"), name: t("dashboard.chart.range_day") },
+  "1W": { label: t("dashboard.chart.range_week_short"), name: t("dashboard.chart.range_week") },
+  "1M": { label: t("dashboard.chart.range_month_short"), name: t("dashboard.chart.range_month") },
+  "3M": { label: t("dashboard.chart.range_quarter_short"), name: t("dashboard.chart.range_quarter") },
+  "1Y": { label: t("dashboard.chart.range_year_short"), name: t("dashboard.chart.range_year") },
+  "ALL": { label: t("dashboard.chart.range_all_label"), name: t("dashboard.chart.range_all") },
+};
 export function PortfolioChart({
   points,
   now,
-  title = "Balance",
+  title = t("dashboard.chart.balance"),
   caption,
   curve = "step",
   defaultRange = "1M",
@@ -62,7 +72,7 @@ export function PortfolioChart({
   const [active, setActive] = useState<number | null>(null);
 
   const shown = useMemo(() => drawable(pointsInRange(points, range, now)), [points, range, now]);
-  const rangeInfo = CHART_RANGES.find((r) => r.id === range)!;
+  const rangeInfo = RANGE_WORDS[range];
   const latest = shown.at(-1) ?? null;
   const focus = active !== null ? (shown[active] ?? null) : null;
   const readout = focus ?? latest;
@@ -94,6 +104,11 @@ export function PortfolioChart({
         </div>
         <RangePicker
           ranges={BALANCE_RANGES}
+          words={{
+            group: t("dashboard.chart.time_range"),
+            show: (range) => t("dashboard.chart.show_range", { range }),
+            ranges: RANGE_WORDS,
+          }}
           value={range}
           onChange={(id) => {
             setRange(id);
@@ -111,7 +126,7 @@ export function PortfolioChart({
               <span className="ml-2 text-xs font-medium tracking-[0.12em] text-muted">MXN</span>
             </p>
             {focus ? (
-              <p className="mt-1 text-sm text-muted tabular-nums">{readoutDate(focus.at)}</p>
+              <p className="mt-1 text-sm text-muted tabular-nums">{readoutDate(focus.at, LOCALE)}</p>
             ) : noMovements ? (
               <p className="mt-1 text-sm text-muted">{t("dashboard.chart.no_movements")}</p>
             ) : change ? (
@@ -128,9 +143,9 @@ export function PortfolioChart({
               title,
               range: rangeInfo.name,
               first: formatMoney(shown[0].value),
-              firstOn: readoutDate(shown[0].at),
+              firstOn: readoutDate(shown[0].at, LOCALE),
               last: formatMoney(latest.value),
-              lastOn: readoutDate(latest.at),
+              lastOn: readoutDate(latest.at, LOCALE),
             })}
       </p>
 
@@ -141,7 +156,7 @@ export function PortfolioChart({
         label={t("dashboard.chart.aria", { title })}
         active={active}
         onActiveChange={setActive}
-        describe={(point) => `${formatMoney(point.value)} MXN, ${readoutDate(point.at)}`}
+        describe={(point) => `${formatMoney(point.value)} MXN, ${readoutDate(point.at, LOCALE)}`}
         emptyText={{ title: t("dashboard.chart.no_history_title"), body: t("dashboard.chart.first") }}
         lineTestId="portfolio-line"
       />
@@ -169,7 +184,7 @@ function ChangeLine({ amount, percent, rangeName }: { amount: string; percent: s
       <style.Icon className="size-4" aria-hidden />
       <span>{signed}</span>
       {percent !== null ? <span>({signedPercent(percent).text})</span> : null}
-      <span className="font-normal text-muted">over {rangeName}</span>
+      <span className="font-normal text-muted">{t("dashboard.chart.over_range", { range: rangeName })}</span>
     </p>
   );
 }

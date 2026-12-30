@@ -22,6 +22,7 @@ import { create } from "zustand";
 
 import { parseMarkReadResult, parseNotifications } from "../lib/notifications.ts";
 import type { Notification, NotificationCategory, UnreadCounts } from "../types/notifications.ts";
+import { t } from "../lib/i18n/index.ts";
 
 export type NotificationsFetcher = (
   category: NotificationCategory,
@@ -121,7 +122,7 @@ async function leerPrimeraPagina(
     const body = await fetchPage(wanted, null, controller.signal);
     if (controller.signal.aborted || started !== epoch) return;
     const page = parseNotifications(body);
-    if (!page) throw new Error("Your notifications could not be read.");
+    if (!page) throw new Error(t("dashboard.load.notifications"));
     set({
       notifications: page.notifications,
       unread: page.unread,
@@ -171,7 +172,7 @@ export const useNotificationsStore = create<NotificationsState>()((set, get) => 
       const body = await fetchPage(category, cursor, controller.signal);
       if (started !== epoch) return;
       const page = parseNotifications(body);
-      if (!page) throw new Error("The next page could not be read.");
+      if (!page) throw new Error(t("dashboard.load.next_page"));
       set((state) => {
         // A page that arrives twice (a retry) never duplicates a row.
         const vistos = new Set(state.notifications.map((n) => n.id));
