@@ -2,7 +2,7 @@
 
 **Scope.** This document describes `main` as of `5063e1e` (2026-12-21), the merge of [Adex90/dex-project#57](https://github.com/Adex90/dex-project/pull/57). That merge brought milestone 3 (migration `0037`) from branch `feat/b2b-rbac-oracle-contracts` into `main`. Milestones 1 and 2 (migrations `0035`–`0036`) had come earlier from branch `feat/prod-stp-and-gold-vault`, with the merge of [Adex90/dex-project#48](https://github.com/Adex90/dex-project/pull/48) (`2eaf1d2`, 2026-12-16). The document began as a read-only audit of branch `claude/wonderful-newton-jo2uqk` at `2d3f465`, the head of [Adex90/dex-project#45](https://github.com/Adex90/dex-project/pull/45), dated 2026-12-09 and since merged. The three revisions below record what the milestones changed. "This branch" means `feat/prod-stp-and-gold-vault` in the first two, and `feat/b2b-rbac-oracle-contracts` in the third and in §5.4.
 
-**Revision (2026-12-30).** The versions (§1.1), the endpoint count (§3.4), the test matrix (§5.4) and the residual risks (§6.2) were brought up to `7346420`. That commit also has what came after milestone 3: the es-MX interface (§4.5), the price relay (`services/price-relay/`), `sqlx 0.9` and the Route A build, which leaves the prototype modules off. Dated passages stay as they were written.
+**Revision (2026-12-30).** The versions (§1.1), the endpoint count (§3.4), the test matrix (§5.4) and the residual risks (§6.2) were brought up to `7346420`. That commit also has what came after milestone 3: the es-MX interface (§4.5), the price relay (`services/price-relay/`), `sqlx 0.9` and the Route A build, which leaves the prototype modules off. The shared rate limiter and the relay's comparison of providers were added after it. Dated passages stay as they were written.
 
 **Companion documents.** [`openapi.json`](openapi.json): every endpoint of Route A, generated from the source. [`PENTEST_GUIDE.md`](PENTEST_GUIDE.md): scope and claims for a penetration test. [`RUNBOOK_INCIDENTES.md`](RUNBOOK_INCIDENTES.md): what to do in an incident, in Spanish.
 
@@ -335,7 +335,7 @@ Decided on 2026-12-22; the sequence is in [`PACTUM_ROADMAP.md`](PACTUM_ROADMAP.m
   - at most 512 connections (also the per-task WebSocket cap);
   - graceful shutdown within 20 s;
   - a 64 KB body limit, except KYC up to 12 MB.
-- **Per-IP rate limits** (`routes/limites.rs`, GCRA, per task, behind the edge's own limits):
+- **Per-IP rate limits** (`routes/limites.rs`, GCRA, behind the edge's own limits; each task counts by itself unless `HTTP_LIMITE_REDIS_URL` gives them one Redis or Valkey):
   - `auth`: 5/min, burst 10;
   - `kyc`: 4/min, burst 4;
   - `api`: 600/min, burst 50;
@@ -628,7 +628,7 @@ PR #45's local validation ran on a fresh stack with Playwright 1.56.1: smoke 523
   - the pages' policy keeps `'unsafe-inline'` styles; app and API must share a site for the session cookie (17);
   - CI writes an SBOM and provenance for its images and signs them on `main`, but the images that run are still built by hand, without either (18);
   - the account-admin SSM gap (19);
-  - per-process rate limits: the shared store is a trait without an implementation (20);
+  - per-process rate limits by default: one Redis or Valkey for every task is built and off (20);
   - RLS keyed on a transaction-local setting: tests prove it never outlives its transaction, but SQL injection inside one could still rewrite it (21);
   - no `cargo audit` exceptions since sqlx 0.9; six moderate npm findings remain in lint tooling (22);
   - unbounded `kyc.sesiones` retention (26);
@@ -656,7 +656,7 @@ PR #45's local validation ran on a fresh stack with Playwright 1.56.1: smoke 523
   - FX gains are not in the Tax Center (55);
   - the yearly ISR rate must be loaded from each published LIF (§10.8). It is not assumed for 2027: payment answers `ISR_TASA_NO_PUBLICADA` until it is loaded.
 - **Allocated gold, prices and Business Treasury (`0036`, `0037`):**
-  - the price relay is in the repository (`services/price-relay/`), with no market data provider chosen yet, so it does not run; the database refuses stale, incoherent and jumping observations, not a wrong price within 10 % of the last (71);
+  - the price relay is in the repository (`services/price-relay/`), with no market data provider chosen yet, so it does not run; the database refuses stale, incoherent and jumping observations, not a wrong price within 10 % of the last (71). The relay can compare two providers, once there are two;
   - trusts, bars and fiduciary attestations are registered by the schema owner; the console only checks them and writes the SQL, which is the only SQL to run; the demo trust is not real (62);
   - an operation uses one trust: with several, a sale larger than any one trust is refused even if the sum covers it (63);
   - no physical delivery: neither the API nor the console deposits or redeems bars for a client (64);
