@@ -31,6 +31,7 @@ test("each regulated message is marked for legal review in the source", () => {
   // fee's sentence has a second half that carries no regulated word on its own.
   const sworn = new Set([
     "dashboard.gold.on_gold",
+    "taxes.a_year_on_the_capital_by",
     "taxes.i_am_the_individual_who_is",
     "taxes.i_am_not_a_u_s",
     "taxes.i_am_a_resident_of_mexico",
