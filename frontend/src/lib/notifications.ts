@@ -37,6 +37,8 @@ import {
   type SkipReason,
   type UnreadCounts,
 } from "../types/notifications.ts";
+import { t } from "./i18n/index.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 /** The full Notification Center, in the Account group of the navigation. */
 export const NOTIFICATIONS_PATH = "/dashboard/notifications";
@@ -204,10 +206,10 @@ export function parseUnreadFrame(raw: unknown): UnreadCounts | null {
 
 /** The filter chips, in order. */
 export const CATEGORY_LABELS: Readonly<Record<NotificationCategory, string>> = {
-  ALL: "All",
-  MARKET: "Market",
-  TRANSFERS: "Transfers",
-  SECURITY: "Security",
+  ALL: t("inbox.all"),
+  MARKET: t("inbox.market"),
+  TRANSFERS: t("inbox.transfers"),
+  SECURITY: t("inbox.security"),
 };
 
 export const CATEGORIES: readonly NotificationCategory[] = NOTIFICATION_CATEGORIES;
@@ -234,20 +236,20 @@ export function badgeText(total: number): string {
 
 /** What the bell tells a screen reader. */
 export function bellLabel(total: number): string {
-  if (total <= 0) return "Notifications";
+  if (total <= 0) return t("inbox.notifications");
   return total === 1 ? "Notifications: 1 unread" : `Notifications: ${total} unread`;
 }
 
 const SKIP_WORDS: Readonly<Record<SkipReason, string>> = {
-  INSUFFICIENT_CASH: "there was not enough available cash",
-  MARKET_CLOSED: "the market was closed",
-  MARKET_UNAVAILABLE: "the market was not open",
-  AMOUNT_TOO_SMALL: "the amount was below one unit at that price",
-  VERIFICATION_PENDING: "your identity verification was pending",
-  UNAVAILABLE: "the purchase was not available at that time",
+  INSUFFICIENT_CASH: t("inbox.there_was_not_enough_available_cash"),
+  MARKET_CLOSED: t("inbox.the_market_was_closed"),
+  MARKET_UNAVAILABLE: t("inbox.the_market_was_not_open"),
+  AMOUNT_TOO_SMALL: t("inbox.the_amount_was_below_one_unit"),
+  VERIFICATION_PENDING: t("inbox.your_identity_verification_was_pending"),
+  UNAVAILABLE: t("inbox.the_purchase_was_not_available_at"),
 };
 
-const EVERY: Readonly<Record<string, string>> = { weekly: "Weekly", biweekly: "Every two weeks", monthly: "Monthly" };
+const EVERY: Readonly<Record<string, string>> = { weekly: t("inbox.weekly"), biweekly: t("inbox.every_two_weeks"), monthly: t("inbox.monthly") };
 
 function money(amount: DecimalString | undefined): string {
   return amount === undefined ? "" : `$${formatAmount(amount, 2)}`;
@@ -266,68 +268,70 @@ function counterparty(n: Notification, preposition: string): string {
   const parts = [n.name, bank ?? (n.account_last4 === undefined ? undefined : `···${n.account_last4}`)].filter(
     (p): p is string => typeof p === "string" && p.length > 0,
   );
-  return parts.length === 0 ? "" : ` ${preposition} ${parts.join(" · ")}`;
+  if (parts.length === 0) return "";
+  const word = preposition === "from" ? t("inbox.from_word") : t("inbox.to_word");
+  return ` ${word} ${parts.join(" · ")}`;
 }
 
 /** The headline of a notification: short, in plain words, never a word that could tip anyone off. */
 export function notificationTitle(n: Notification): string {
   switch (n.kind) {
     case "PRICE_TARGET_REACHED":
-      return `${n.ticker} reached your price target`;
+      return t("inbox.reached_your_price_target", { ticker: n.ticker ?? "" });
     case "SAVINGS_PLAN_PURCHASE":
-      return `Scheduled purchase of ${n.ticker}`;
+      return t("inbox.scheduled_purchase_of", { ticker: n.ticker ?? "" });
     case "SAVINGS_PLAN_SKIPPED":
-      return `Scheduled purchase of ${n.ticker} did not happen`;
+      return t("inbox.scheduled_purchase_of_did_not_happen", { ticker: n.ticker ?? "" });
     case "DEPOSIT_RECEIVED":
-      return "Deposit received";
+      return t("inbox.deposit_received");
     case "DEPOSIT_RETURNED":
-      return "A deposit went back to the sender";
+      return t("inbox.a_deposit_went_back_to_the");
     case "TRANSFER_SETTLED":
-      return n.detail === "withdrawal" ? "Withdrawal completed" : "Transfer completed";
+      return n.detail === "withdrawal" ? t("inbox.withdrawal_completed") : t("inbox.transfer_completed");
     case "TRANSFER_RETURNED":
-      return n.detail === "withdrawal" ? "Withdrawal came back" : "Transfer came back";
+      return n.detail === "withdrawal" ? t("inbox.withdrawal_came_back") : t("inbox.transfer_came_back");
     case "TRANSFER_REJECTED":
-      return n.detail === "withdrawal" ? "Withdrawal did not go through" : "Transfer did not go through";
+      return n.detail === "withdrawal" ? t("inbox.withdrawal_did_not_go_through") : t("inbox.transfer_did_not_go_through");
     case "CLARIFICATION_OPENED":
-      return `Clarification #${n.count ?? 0} opened`;
+      return t("inbox.clarification_opened", { value: n.count ?? 0 });
     case "CLARIFICATION_IN_REVIEW":
-      return `Clarification #${n.count ?? 0} is in review`;
+      return t("inbox.clarification_is_in_review", { value: n.count ?? 0 });
     case "CLARIFICATION_RESOLVED":
-      return `Clarification #${n.count ?? 0} resolved`;
+      return t("inbox.clarification_resolved", { value: n.count ?? 0 });
     case "CLARIFICATION_REJECTED":
-      return `Clarification #${n.count ?? 0} closed`;
+      return t("inbox.clarification_closed", { value: n.count ?? 0 });
     case "NEW_DEVICE_SIGN_IN":
-      return "New sign-in to your account";
+      return t("inbox.new_sign_in_to_your_account");
     case "PASSWORD_CHANGED":
-      return "Your password was changed";
+      return t("inbox.your_password_was_changed");
     case "PASSWORD_RESET":
-      return "Your password was reset";
+      return t("inbox.your_password_was_reset");
     case "PASSWORD_RESET_REQUESTED":
-      return "A password reset was requested";
+      return t("inbox.a_password_reset_was_requested");
     case "TWO_STEP_ENABLED":
-      return "Two-step verification is on";
+      return t("inbox.two_step_verification_is_on");
     case "TWO_STEP_DISABLED":
-      return "Two-step verification is off";
+      return t("inbox.two_step_verification_is_off");
     case "PASSKEY_ADDED":
-      return "A passkey was added";
+      return t("inbox.a_passkey_was_added");
     case "PASSKEY_REMOVED":
-      return "A passkey was removed";
+      return t("inbox.a_passkey_was_removed");
     case "RECOVERY_CODES_CREATED":
-      return "New recovery codes";
+      return t("inbox.new_recovery_codes");
     case "RECOVERY_CODE_USED":
-      return "A recovery code was used";
+      return t("inbox.a_recovery_code_was_used");
     case "SIGN_IN_PAUSED":
-      return "Sign-in paused for 15 minutes";
+      return t("inbox.sign_in_paused_for_15_minutes");
     case "SESSIONS_SIGNED_OUT":
-      return "Other sessions were signed out";
+      return t("inbox.other_sessions_were_signed_out");
     case "IDLE_TIMEOUT_UPDATED":
-      return "Idle sign-out updated";
+      return t("inbox.idle_sign_out_updated");
     case "BENEFICIARIES_UPDATED":
-      return "Beneficiaries updated";
+      return t("inbox.beneficiaries_updated");
     case "W8BEN_CERTIFIED":
-      return "W-8BEN certified";
+      return t("inbox.w_8ben_certified");
     case "INVESTOR_PROFILE_UPDATED":
-      return "Investor profile updated";
+      return t("inbox.investor_profile_updated");
   }
 }
 
@@ -335,30 +339,30 @@ export function notificationTitle(n: Notification): string {
 export function notificationDetail(n: Notification): string {
   switch (n.kind) {
     case "PRICE_TARGET_REACHED": {
-      const way = n.detail === "below" ? "at or below" : "at or above";
-      return `${money(n.price)} · ${way} your ${money(n.target_price)} target`;
+      const way = n.detail === "below" ? t("inbox.at_or_below") : t("inbox.at_or_above");
+      return t("inbox.your_target", { price: money(n.price), way, target_price: money(n.target_price) });
     }
     case "SAVINGS_PLAN_PURCHASE": {
       const every = n.detail === undefined ? "" : ` · ${EVERY[n.detail] ?? ""}`;
-      return `${quantityWords(n)} for ${money(n.amount)} at ${money(n.price)}${every}`;
+      return t("inbox.for_at", { n: quantityWords(n), amount: money(n.amount), price: money(n.price), every });
     }
     case "SAVINGS_PLAN_SKIPPED":
       return `${money(n.amount)} · ${SKIP_WORDS[n.reason ?? "UNAVAILABLE"]}`;
     case "DEPOSIT_RECEIVED":
       return `${money(n.amount)}${counterparty(n, "from")}`;
     case "DEPOSIT_RETURNED":
-      return `${money(n.amount)}${counterparty(n, "from")} · your account could not receive it`;
+      return t("inbox.your_account_could_not_receive_it", { amount: money(n.amount), n: counterparty(n, "from") });
     case "TRANSFER_SETTLED":
       return `${money(n.amount)}${counterparty(n, "to")}`;
     case "TRANSFER_RETURNED":
     case "TRANSFER_REJECTED":
-      return `${money(n.amount)}${counterparty(n, "to")} · the money is back in your vault`;
+      return t("inbox.the_money_is_back_in_your", { amount: money(n.amount), n: counterparty(n, "to") });
     case "CLARIFICATION_OPENED":
     case "CLARIFICATION_IN_REVIEW":
-      return "We will let you know as soon as there is news.";
+      return t("inbox.we_will_let_you_know_as");
     case "CLARIFICATION_RESOLVED":
     case "CLARIFICATION_REJECTED":
-      return "Open it to read the answer.";
+      return t("inbox.open_it_to_read_the_answer");
     case "NEW_DEVICE_SIGN_IN":
     case "PASSWORD_CHANGED":
     case "PASSWORD_RESET":
@@ -371,20 +375,20 @@ export function notificationDetail(n: Notification): string {
     case "SIGN_IN_PAUSED": {
       const where = [n.name, n.ip].filter((p): p is string => typeof p === "string" && p.length > 0).join(" · ");
       if (n.kind === "RECOVERY_CODE_USED" && n.count !== undefined) {
-        return [`${n.count} ${n.count === 1 ? "code" : "codes"} left`, where].filter(Boolean).join(" · ");
+        return [t("inbox.left", { count: n.count, choice: n.count === 1 ? "code" : "codes" }), where].filter(Boolean).join(" · ");
       }
       return where;
     }
     case "RECOVERY_CODES_CREATED":
-      return n.count === undefined ? "" : `${n.count} codes · the previous ones no longer work`;
+      return n.count === undefined ? "" : t("inbox.codes_the_previous_ones_no_longer", { count: n.count });
     case "SESSIONS_SIGNED_OUT":
       return n.count === undefined ? "" : `${n.count} ${n.count === 1 ? "session" : "sessions"}`;
     case "IDLE_TIMEOUT_UPDATED":
-      return n.count === undefined ? "" : `After ${n.count} minutes without activity`;
+      return n.count === undefined ? "" : t("inbox.after_minutes_without_activity", { count: n.count });
     case "BENEFICIARIES_UPDATED":
     case "W8BEN_CERTIFIED":
     case "INVESTOR_PROFILE_UPDATED":
-      return n.count === undefined ? "" : `Version ${n.count}`;
+      return n.count === undefined ? "" : t("inbox.version", { count: n.count });
   }
 }
 
@@ -397,30 +401,30 @@ export function notificationLink(n: Notification): { href: string; label: string
   switch (n.category) {
     case "MARKET":
       if (n.kind === "PRICE_TARGET_REACHED" && n.ticker !== undefined) {
-        return { href: `/dashboard/asset/${encodeURIComponent(n.ticker)}`, label: `View ${n.ticker}` };
+        return { href: `/dashboard/asset/${encodeURIComponent(n.ticker)}`, label: t("inbox.view", { ticker: n.ticker ?? "" }) };
       }
-      return { href: "/dashboard/orders", label: "View orders" };
+      return { href: "/dashboard/orders", label: t("inbox.view_orders") };
     case "TRANSFERS":
       return {
         href:
           n.reference_id === undefined
             ? "/dashboard/transfers"
             : `/dashboard/transfers?transfer=${encodeURIComponent(n.reference_id)}`,
-        label: "View transfer",
+        label: t("inbox.view_transfer"),
       };
     case "SECURITY":
-      if (n.kind === "INVESTOR_PROFILE_UPDATED") return { href: INVESTOR_PROFILE_PATH, label: "View profile" };
-      return { href: "/dashboard/security", label: "Review security" };
+      if (n.kind === "INVESTOR_PROFILE_UPDATED") return { href: INVESTOR_PROFILE_PATH, label: t("inbox.view_profile") };
+      return { href: "/dashboard/security", label: t("inbox.review_security") };
   }
 }
 
 /** "Nov 30, 14:05" or "3 min ago" for what just happened: the drawer's timestamp. */
 export function notificationWhen(iso: string, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (seconds < 60) return "just now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 60) return t("inbox.just_now");
+  if (seconds < 3600) return t("inbox.min_ago", { value: Math.floor(seconds / 60) });
   if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(LOCALE, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -437,10 +441,10 @@ export function groupByDay(notifications: readonly Notification[], now = Date.no
     const dia = new Date(n.occurred_at).toDateString();
     const titulo =
       dia === hoy
-        ? "Today"
+        ? t("inbox.today")
         : dia === ayer
-          ? "Yesterday"
-          : new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(
+          ? t("inbox.yesterday")
+          : new Intl.DateTimeFormat(LOCALE, { month: "long", day: "numeric", year: "numeric" }).format(
               new Date(n.occurred_at),
             );
     const grupo = grupos.get(titulo);

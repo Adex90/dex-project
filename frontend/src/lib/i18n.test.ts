@@ -6,7 +6,7 @@ import { CATALOG, t, type Message } from "./i18n/index.ts";
 
 /** Wording that regulation reserves: its Spanish is for legal to approve (art. 105 LIC, risk 70). */
 const REGULATED =
-  /\b(vaults?|custody|custodian|trust|fideicomiso|IFPE|SOFOM|deposits?|deposited|savings|credit(ed|s)?|yield|b[oó]veda|custodia|dep[oó]sito|ahorro|cr[eé]dito|rendimiento)\b/i;
+  /\b(vaults?|custody|custodian|trust|fideicomiso|IFPE|SOFOM|deposits?|deposited|savings|credit(ed|s)?|yield|b[oó]veda|custodia|dep[oó]sito|ahorro|cr[eé]dito|rendimientos?)\b/i;
 
 const messages = Object.entries(CATALOG) as [string, Message][];
 const holes = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join();
@@ -29,7 +29,29 @@ test("each regulated message is marked for legal review in the source", () => {
   }
   // The agreements are legal wording as a whole, and so are the W-8BEN's sworn statements. The custody
   // fee's sentence has a second half that carries no regulated word on its own.
+  // So are the consent and acceptance texts of verification (biometric data, the signature itself).
   const sworn = new Set([
+    // "Investment returns": its Spanish would be "rendimientos", a reserved word.
+    "verify.investment_returns",
+    // Closes two English (legal) paragraphs on the dashboard: the pair stays in one language.
+    "dashboard.kyc.regulatory",
+    "verify.are_you_or_have_you_been",
+    "verify.biometric_data_notice",
+    "verify.to_open_your_account_remotely_we",
+    "verify.sensitive_personal_data",
+    "verify.identity_verification_liveness_check_and_1",
+    "verify.purpose",
+    "verify.synthetic_capital_and_its_identity_verification",
+    "verify.who_processes_it",
+    "verify.not_the_images_themselves_but_a",
+    "verify.what_we_keep",
+    "verify.anti_money_laundering_rules_require_us",
+    "verify.how_long",
+    "verify.remote_verification_requires_this_consent_if",
+    "verify.your_choice",
+    "verify.i_consent_to_synthetic_capital_processing",
+    "verify.accepting_is_your_electronic_signature_we",
+    "verify.accept_the_account_agreement_the_privacy",
     "dashboard.gold.on_gold",
     "taxes.a_year_on_the_capital_by",
     "taxes.i_am_the_individual_who_is",
@@ -60,11 +82,13 @@ test("no client wording in Spanish tips anyone off", () => {
   // The API error texts for compliance staff (AML_*) name alerts; no client can receive them.
   const tipOff =
     /congel|cuenta retenida|fondos retenidos|saldo retenido|operaci[oó]n retenida|retenci[oó]n preventiva|sospech|\bUIF\b|\bPLD\b|lavado|alerta/i;
-  // Elsewhere any "retenid-" tips off; the Tax Center's "ISR retenido" is the SAT's term for tax withheld.
-  const held = /retenid/i;
+  // Any other "retenid-" tips off; "ISR retenido" is the SAT's term for tax withheld.
+  const held = /(?<!ISR (estimado · no )?)retenid/i;
+  // The compliance and operations consoles are for staff: no client can open them.
+  const staff = /^(aml|ops)\./;
   for (const [key, message] of messages) {
     // And the general statement of why identification is required, shown to everyone alike.
-    if (key.startsWith("error.AML_") || key === "error.RETENCION_PROTEGIDA" || key === "dashboard.kyc.regulatory") continue;
+    if (staff.test(key) || key.startsWith("error.AML_") || key === "error.RETENCION_PROTEGIDA" || key === "dashboard.kyc.regulatory") continue;
     assert.doesNotMatch(message.es ?? "", tipOff, key);
     if (!key.startsWith("taxes.")) assert.doesNotMatch(message.es ?? "", held, key);
   }

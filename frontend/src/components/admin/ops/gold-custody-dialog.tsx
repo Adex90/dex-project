@@ -11,19 +11,20 @@ import { writeToClipboard } from "@/lib/clipboard";
 import { formatGrams } from "@/lib/gold";
 import { BAR_COLUMNS, parseAttestation, parseBatch, type Parsed } from "@/lib/gold-custody";
 import type { CustodyBar, CustodyReview, CustodyTrustDetail } from "@/types/gold-custody";
+import { t } from "@/lib/i18n";
 
 export type CustodyCheck = { kind: "batch" } | { kind: "attestation" } | { kind: "withdrawal"; bars: CustodyBar[] };
 
 const TITLES = {
-  batch: "Check new bars",
-  attestation: "Check an attestation",
-  withdrawal: "Check taking bars out",
+  batch: t("ops.check_new_bars"),
+  attestation: t("ops.check_an_attestation"),
+  withdrawal: t("ops.check_taking_bars_out"),
 } as const;
 
 const CONFIRM = {
-  batch: "I compared every serial number and weight with the fiduciary's signed inventory. A registered bar cannot be edited.",
-  attestation: "I compared these figures with the signed document. A registered attestation cannot be edited.",
-  withdrawal: "I confirmed with the fiduciary that these bars leave the vault. A bar taken out never comes back.",
+  batch: t("ops.i_compared_every_serial_number_and"),
+  attestation: t("ops.i_compared_these_figures_with_the"),
+  withdrawal: t("ops.i_confirmed_with_the_fiduciary_that"),
 } as const;
 
 const EMPTY = { text: "", count: "", weightMg: "", hash: "", date: "", documentHash: "", reference: "" };
@@ -90,7 +91,7 @@ export function CustodyCheckDialog({
       onClose={onClose}
       busy={busy}
       title={TITLES[kind]}
-      description={`${trust.institucion_fiduciaria}, ${trust.folio_fideicomiso}${trust.es_demostracion ? " (demo: its bars do not exist)" : ""}`}
+      description={`${trust.institucion_fiduciaria}, ${trust.folio_fideicomiso}${trust.es_demostracion ? t("ops.demo_its_bars_do_not_exist") : ""}`}
       className="max-w-2xl"
       footer={
         review ? (
@@ -104,7 +105,7 @@ export function CustodyCheckDialog({
                 setCopied(null);
               }}
             >
-              Back
+              {t("ops.back")}
             </Button>
             <Button
               size="sm"
@@ -112,16 +113,16 @@ export function CustodyCheckDialog({
               onClick={() => void writeToClipboard(review.sentencia).then(setCopied)}
               data-testid="ops-gold-copy"
             >
-              Copy the statement
+              {t("ops.copy_the_statement")}
             </Button>
           </>
         ) : (
           <>
             <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
-              Cancel
+              {t("ops.cancel")}
             </Button>
             <Button size="sm" type="submit" form="gold-check" loading={busy} data-testid="ops-gold-submit">
-              Run the check
+              {t("ops.run_the_check")}
             </Button>
           </>
         )
@@ -129,31 +130,30 @@ export function CustodyCheckDialog({
     >
       {review ? (
         <div className="space-y-4 px-5 py-4" data-testid="ops-gold-review">
-          <Alert tone="success" title="The check passed. Nothing is registered yet.">
+          <Alert tone="success" title={t("ops.the_check_passed_nothing_is_registered")}>
             {kind === "attestation"
-              ? "The attestation states what is in custody."
-              : "Once this is registered, ask the fiduciary for a new attestation: the latest one will no longer match."}
+              ? t("ops.the_attestation_states_what_is_in")
+              : t("ops.once_this_is_registered_ask_the")}
           </Alert>
           <Facts
             rows={[
-              ["Bars in the trust", `${review.num_lingotes} bars, ${formatGrams(review.lingotes_mg)}`],
-              ["Clients' gold", formatGrams(review.clientes_mg)],
-              ["Not backing clients", formatGrams(review.libre_mg)],
-              ["Hash of its bars", <code key="t" className="font-mono text-xs break-all">{review.hash_fideicomiso}</code>],
-              ["Inventory digest", <code key="i" className="font-mono text-xs break-all">{review.hash_inventario}</code>],
+              [t("ops.bars_in_the_trust"), t("ops.bars_2", { num_lingotes: review.num_lingotes, lingotes_mg: formatGrams(review.lingotes_mg) })],
+              [t("ops.clients_gold"), formatGrams(review.clientes_mg)],
+              [t("ops.not_backing_clients"), formatGrams(review.libre_mg)],
+              [t("ops.hash_of_its_bars"), <code key="t" className="font-mono text-xs break-all">{review.hash_fideicomiso}</code>],
+              [t("ops.inventory_digest"), <code key="i" className="font-mono text-xs break-all">{review.hash_inventario}</code>],
             ]}
           />
           <Checkbox id="gold-confirm" checked={confirmed} onChange={setConfirmed} label={CONFIRM[kind]} />
           {confirmed ? (
             <>
               <p className="text-[13px] text-ink-2">
-                Attach this to the ticket for the database owner. It registers nothing if the inventory has changed since
-                this check.
+                {t("ops.attach_this_to_the_ticket_for")}
               </p>
               <pre
                 className="max-h-64 overflow-auto border border-border bg-surface-2 p-3 font-mono text-xs text-ink"
                 tabIndex={0}
-                aria-label="Statement"
+                aria-label={t("ops.statement")}
                 data-testid="ops-gold-statement"
               >
                 {review.sentencia}
@@ -161,7 +161,7 @@ export function CustodyCheckDialog({
             </>
           ) : null}
           <p aria-live="polite" className="text-xs text-muted">
-            {copied === true ? "Copied." : copied === false ? "Could not copy it: select the text instead." : null}
+            {copied === true ? t("ops.copied") : copied === false ? t("ops.could_not_copy_it_select_the") : null}
           </p>
         </div>
       ) : (
@@ -180,7 +180,7 @@ export function CustodyCheckDialog({
             </ul>
           ) : null}
           {kind === "batch" ? (
-            <Field label="Bars, one per line" htmlFor="gold-text" hint={`${BAR_COLUMNS}. Separate them with ; or tabs.`}>
+            <Field label={t("ops.bars_one_per_line")} htmlFor="gold-text" hint={t("ops.separate_them_with_or_tabs", { BAR_COLUMNS })}>
               <Textarea
                 id="gold-text"
                 value={form.text}
@@ -193,31 +193,31 @@ export function CustodyCheckDialog({
               />
             </Field>
           ) : null}
-          {kind === "attestation" ? input("date", "Date of the attestation", "It is compared with the bars in custody now, not on that date.", "date") : null}
+          {kind === "attestation" ? input("date", t("ops.date_of_the_attestation"), t("ops.it_is_compared_with_the_bars"), "date") : null}
           {kind !== "withdrawal" ? (
             <>
               <p className="text-xs text-muted">
                 {kind === "batch"
-                  ? "Totals of this batch, as the fiduciary's document states them."
-                  : "Totals of the trust, as the signed document states them."}
+                  ? t("ops.totals_of_this_batch_as_the")
+                  : t("ops.totals_of_the_trust_as_the")}
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
-                {input("count", "Number of bars")}
-                {input("weightMg", "Total fine weight (mg)")}
+                {input("count", t("ops.number_of_bars"))}
+                {input("weightMg", t("ops.total_fine_weight_mg"))}
               </div>
               {input(
                 "hash",
-                "Inventory hash (optional)",
+                t("ops.inventory_hash_optional"),
                 kind === "batch"
-                  ? "Of every bar in the trust once this batch is in, if the fiduciary states it."
-                  : "Only if the document states it.",
+                  ? t("ops.of_every_bar_in_the_trust")
+                  : t("ops.only_if_the_document_states_it"),
               )}
             </>
           ) : null}
           {kind === "attestation" ? (
             <>
-              {input("documentHash", "SHA-256 of the signed document", "The document itself stays outside this system.")}
-              {input("reference", "Document reference")}
+              {input("documentHash", t("ops.sha_256_of_the_signed_document"), t("ops.the_document_itself_stays_outside_this"))}
+              {input("reference", t("ops.document_reference"))}
             </>
           ) : null}
           {error ? (

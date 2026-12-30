@@ -47,8 +47,9 @@ import type {
   SecurityEvent,
   SecurityPreferences,
 } from "@/types/security";
+import { t } from "@/lib/i18n";
 
-const UNREADABLE = "Your security settings could not be read. Please try again.";
+const UNREADABLE = t("security.your_security_settings_could_not_be");
 
 /*
  * Security: the client's devices and credentials (roadmap items 19, 20 and 21).
@@ -182,7 +183,7 @@ export default function SecurityPage() {
         // Already ended elsewhere (404): the list is out of date, not wrong.
         if (error instanceof ApiError && error.status === 404) {
           await afterChange();
-          throw new Error(`${session.device} had already signed out.`);
+          throw new Error(t("security.had_already_signed_out", { device: session.device }));
         }
         fail(error);
       }
@@ -223,9 +224,9 @@ export default function SecurityPage() {
       let body: unknown;
       try {
         body = await guarded(() => api.changePassword(token, change), {
-          action: "Change your password",
-          detail: "Every other device is signed out",
-          cancelled: "Not confirmed: your password did not change.",
+          action: t("security.change_your_password"),
+          detail: t("security.every_other_device_is_signed_out"),
+          cancelled: t("security.not_confirmed_your_password_did_not"),
         });
       } finally {
         await afterChange(); // a refused try is in the log too
@@ -240,9 +241,9 @@ export default function SecurityPage() {
   const adding = useRef<{ name: string; proof?: EmailProof }>({ name: "" });
   const addCheck = useCallback(
     () => ({
-      action: "Add a passkey",
-      detail: `“${adding.current.name}”, for signing in and approving withdrawals`,
-      cancelled: "Not confirmed: no passkey was added.",
+      action: t("security.add_a_passkey"),
+      detail: t("security.for_signing_in_and_approving_withdrawals", { name: adding.current.name }),
+      cancelled: t("security.not_confirmed_no_passkey_was_added"),
     }),
     [],
   );
@@ -251,7 +252,7 @@ export default function SecurityPage() {
       new CeremonyStore(async () => {
         const body = await guarded(() => api.passkeyRegisterStart(token, adding.current.proof), addCheck());
         const ceremony = parseCeremony(body, parseCreationOptions);
-        if (!ceremony) throw new Error("Adding a passkey could not start. Please try again.");
+        if (!ceremony) throw new Error(t("security.adding_a_passkey_could_not_start"));
         return ceremony;
       }),
     [token, guarded, addCheck],
@@ -265,7 +266,7 @@ export default function SecurityPage() {
       adding.current = { name };
       if (strongFactor) return null;
       const sent = parseEmailCodeSent(await guarded(() => api.sendEmailCode({ token }), addCheck()));
-      if (!sent) throw new Error("Adding a passkey could not start. Please try again.");
+      if (!sent) throw new Error(t("security.adding_a_passkey_could_not_start"));
       return sent === "not-needed" ? null : sent;
     },
     [token, guarded, addCheck, strongFactor],
@@ -295,7 +296,7 @@ export default function SecurityPage() {
       );
       await afterChange();
       const passkey = parseNewPasskey(body);
-      if (!passkey) throw new Error("The passkey was added, but its details could not be read. Reload the page.");
+      if (!passkey) throw new Error(t("security.the_passkey_was_added_but_its"));
       return passkey;
     },
     [token, guarded, addCheck, registrations, afterChange],
@@ -305,16 +306,16 @@ export default function SecurityPage() {
     async (passkey: Passkey) => {
       try {
         await guard(() => api.revokePasskey(token, passkey.id), {
-          action: `Remove the passkey “${passkey.name}”`,
-          detail: "It stops signing in and approving withdrawals at once",
-          cancelled: "Not confirmed: the passkey was kept.",
+          action: t("security.remove_the_passkey", { name: passkey.name }),
+          detail: t("security.it_stops_signing_in_and_approving"),
+          cancelled: t("security.not_confirmed_the_passkey_was_kept"),
         });
       } catch (error) {
         if (error instanceof StepUpCancelled) throw error;
         // Already removed elsewhere (404): the list is out of date, not wrong.
         if (error instanceof ApiError && error.status === 404) {
           await afterChange();
-          throw new Error(`“${passkey.name}” had already been removed.`);
+          throw new Error(t("security.had_already_been_removed", { name: passkey.name }));
         }
         fail(error);
       }
@@ -326,13 +327,13 @@ export default function SecurityPage() {
   const generateCodes = useCallback(async (): Promise<RecoveryCodes> => {
     const replacing = recovery !== null && recovery.generatedAt !== null;
     const body = await guarded(() => api.generateRecoveryCodes(token), {
-      action: replacing ? "Generate new recovery codes" : "Generate recovery codes",
-      detail: replacing ? "Your current codes stop working" : "Eight single-use codes, shown once",
-      cancelled: "Not confirmed: your recovery codes did not change.",
+      action: replacing ? t("security.generate_new_recovery_codes") : t("security.generate_recovery_codes"),
+      detail: replacing ? t("security.your_current_codes_stop_working") : t("security.eight_single_use_codes_shown_once"),
+      cancelled: t("security.not_confirmed_your_recovery_codes_did"),
     });
     const codes = parseRecoveryCodes(body);
     await afterChange();
-    if (!codes) throw new Error("New codes were generated but could not be read. Generate them again.");
+    if (!codes) throw new Error(t("security.new_codes_were_generated_but_could"));
     return codes;
   }, [token, guarded, afterChange, recovery]);
 
@@ -356,24 +357,23 @@ export default function SecurityPage() {
   return (
     <div className="space-y-6" data-testid="security-page">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Security center</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Your devices and credentials</h2>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("security.security_center")}</p>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("security.your_devices_and_credentials")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          See every device signed in to your account, sign out the ones you don&apos;t use, and keep your password and
-          sign-in protections current.
+          {t("security.see_every_device_signed_in_to")}
         </p>
       </div>
 
       {twoStepOn ? (
-        <Alert tone="success" title="Two-step verification is on">
-          Every sign-in now asks for a code from your authenticator app. Your other devices were signed out.
+        <Alert tone="success" title={t("security.two_step_verification_is_on")}>
+          {t("security.every_sign_in_now_asks_for")}
         </Alert>
       ) : null}
       {loadError ? (
-        <Alert tone="error" title="Could not load your security settings">
+        <Alert tone="error" title={t("security.could_not_load_your_security_settings")}>
           {loadError}{" "}
           <Button variant="ghost" size="sm" onClick={() => void load()}>
-            Retry
+            {t("security.retry")}
           </Button>
         </Alert>
       ) : null}

@@ -39,18 +39,20 @@ import {
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { CasoKyc, ResultadoBiometrico, UmbralesKyc } from "@/types/operations";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
-const SEX_LABELS: Readonly<Record<Sexo, string>> = { H: "Male (H)", M: "Female (M)", X: "Non-binary (X)" };
-const PERSON_LABELS: Readonly<Record<TipoPersona, string>> = { FISICA: "Individual", MORAL: "Company" };
+const SEX_LABELS: Readonly<Record<Sexo, string>> = { H: t("ops.male_h"), M: t("ops.female_m"), X: t("ops.non_binary_x") };
+const PERSON_LABELS: Readonly<Record<TipoPersona, string>> = { FISICA: t("ops.individual"), MORAL: t("ops.company") };
 const ACCOUNT_STATUS_LABELS: Readonly<Record<CasoKyc["estatus_cliente"], string>> = {
   ...KYC_STATE_LABELS,
-  SUSPENDIDO: "Suspended",
+  SUSPENDIDO: t("ops.suspended"),
 };
 
 const TIER_HINTS: Readonly<Record<NivelRiesgo, string>> = {
-  BAJO: "Standard due diligence.",
-  MEDIO: "Closer review of the account's activity.",
-  ALTO: "Enhanced due diligence. Required for a declared politically exposed person.",
+  BAJO: t("ops.standard_due_diligence"),
+  MEDIO: t("ops.closer_review_of_the_account_s"),
+  ALTO: t("ops.enhanced_due_diligence_required_for_a"),
 };
 
 function birthState(code: string | null): string | null {
@@ -61,20 +63,20 @@ function birthState(code: string | null): string | null {
 
 function addressLine(d: Partial<Domicilio>): string | null {
   if (!d.calle) return null;
-  const street = [d.calle, d.numero_exterior, d.numero_interior ? `int. ${d.numero_interior}` : null]
+  const street = [d.calle, d.numero_exterior, d.numero_interior ? t("ops.int", { numero_interior: d.numero_interior }) : null]
     .filter(Boolean)
     .join(" ");
-  return [street, d.colonia, d.municipio, d.estado, d.codigo_postal ? `CP ${d.codigo_postal}` : null]
+  return [street, d.colonia, d.municipio, d.estado, d.codigo_postal ? t("ops.cp", { codigo_postal: d.codigo_postal }) : null]
     .filter(Boolean)
     .join(", ");
 }
 
 const BAND_TEXT: Readonly<Record<ScoreBand, (u: UmbralesKyc) => string>> = {
-  auto: (u) => `At or above the automatic verification threshold (${formatScore(u.umbral_score_minimo)}).`,
+  auto: (u) => t("ops.at_or_above_the_automatic_verification", { umbral_score_minimo: formatScore(u.umbral_score_minimo) }),
   review: (u) =>
-    `Between the review threshold (${formatScore(u.umbral_revision)}) and automatic verification (${formatScore(u.umbral_score_minimo)}): an operator decides.`,
-  below: (u) => `Below the review threshold (${formatScore(u.umbral_revision)}): no one can verify this submission.`,
-  none: () => "The provider returned no comparable face.",
+    t("ops.between_the_review_threshold_and_automatic", { umbral_revision: formatScore(u.umbral_revision), umbral_score_minimo: formatScore(u.umbral_score_minimo) }),
+  below: (u) => t("ops.below_the_review_threshold_no_one", { umbral_revision: formatScore(u.umbral_revision) }),
+  none: () => t("ops.the_provider_returned_no_comparable_face"),
 };
 
 const BAND_FILL: Readonly<Record<ScoreBand, string>> = {
@@ -94,11 +96,11 @@ function SimilarityMeter({ score, umbrales }: { score: string | null; umbrales: 
         <span className="font-mono text-2xl font-semibold text-ink tabular-nums" data-testid="ops-kyc-score">
           {formatScore(score)}
         </span>
-        <span className="text-xs text-muted">face similarity</span>
+        <span className="text-xs text-muted">{t("ops.face_similarity")}</span>
       </div>
       <span
         role="meter"
-        aria-label="Face similarity"
+        aria-label={t("ops.face_similarity_2")}
         aria-valuemin={0}
         aria-valuemax={1}
         aria-valuenow={Number(score ?? 0)}
@@ -118,10 +120,10 @@ function SimilarityMeter({ score, umbrales }: { score: string | null; umbrales: 
 function Findings({ result }: { result: ResultadoBiometrico }) {
   if (result.detalles_fallo.length === 0) return null;
   return (
-    <ul className="space-y-1.5" aria-label="Provider findings (as recorded, in Spanish)">
+    <ul className="space-y-1.5" aria-label={t("ops.provider_findings_as_recorded_in_spanish")}>
       {result.detalles_fallo.map((d, i) => (
         <li key={i} className="flex items-start gap-2 text-[13px]">
-          <Badge tone={d.tipo === "ERROR" ? "danger" : "warning"}>{d.tipo === "ERROR" ? "Error" : "Warning"}</Badge>
+          <Badge tone={d.tipo === "ERROR" ? "danger" : "warning"}>{d.tipo === "ERROR" ? t("ops.error") : t("ops.warning")}</Badge>
           <span className="min-w-0 text-ink-2" lang="es">
             {d.mensaje}
           </span>
@@ -134,9 +136,9 @@ function Findings({ result }: { result: ResultadoBiometrico }) {
 function ProviderSection({ caso }: { caso: CasoKyc }) {
   const result = currentResult(caso);
   return (
-    <Section title="Provider result · submission in review" icon={<ScanFace className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.provider_result_submission_in_review")} icon={<ScanFace className="size-3.5" aria-hidden />}>
       {result === null ? (
-        <p className="text-sm text-ink-2">The verification provider has not answered for this submission yet.</p>
+        <p className="text-sm text-ink-2">{t("ops.the_verification_provider_has_not_answered")}</p>
       ) : (
         <div className="space-y-4" data-testid="ops-kyc-provider">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -150,26 +152,24 @@ function ProviderSection({ caso }: { caso: CasoKyc }) {
           </div>
           <SimilarityMeter score={result.score_similitud} umbrales={caso.umbrales} />
           <ul className="grid gap-2 sm:grid-cols-2">
-            <CheckItem ok={result.prueba_vida_exitosa} label="Liveness check" />
-            <CheckItem ok={result.documento_valido} label="INE accepted as a valid document" />
-            <CheckItem ok={result.coincide_identidad} label="Selfie matches the INE photo" />
+            <CheckItem ok={result.prueba_vida_exitosa} label={t("ops.liveness_check")} />
+            <CheckItem ok={result.documento_valido} label={t("ops.ine_accepted_as_a_valid_document")} />
+            <CheckItem ok={result.coincide_identidad} label={t("ops.selfie_matches_the_ine_photo")} />
             <CheckItem
               ok={result.curp_ocr !== null && result.curp_ocr === caso.curp}
-              label="CURP on the INE matches the declared CURP"
+              label={t("ops.curp_on_the_ine_matches_the")}
               detail={
                 <>
-                  Read <span className="font-mono">{result.curp_ocr ?? "nothing"}</span> · declared{" "}
-                  <span className="font-mono">{caso.curp ?? "nothing"}</span>
+                  {tx("ops.read_declared", { value: <span className="font-mono">{result.curp_ocr ?? "nothing"}</span>, value2: <span className="font-mono">{caso.curp ?? "nothing"}</span> })}
                 </>
               }
             />
             <CheckItem
               ok={result.clave_elector_ocr !== null && result.clave_elector_ocr === caso.ine_clave_elector}
-              label="Voter key on the INE matches the declared one"
+              label={t("ops.voter_key_on_the_ine_matches")}
               detail={
                 <>
-                  Read <span className="font-mono">{result.clave_elector_ocr ?? "nothing"}</span> · declared{" "}
-                  <span className="font-mono">{caso.ine_clave_elector ?? "nothing"}</span>
+                  {tx("ops.read_declared", { value: <span className="font-mono">{result.clave_elector_ocr ?? "nothing"}</span>, value2: <span className="font-mono">{caso.ine_clave_elector ?? "nothing"}</span> })}
                 </>
               }
             />
@@ -184,22 +184,22 @@ function ProviderSection({ caso }: { caso: CasoKyc }) {
 function IdentitySection({ caso }: { caso: CasoKyc }) {
   const mono = (v: string | null) => (v ? <span className="font-mono">{v}</span> : null);
   return (
-    <Section title="Declared identity" icon={<IdCard className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.declared_identity")} icon={<IdCard className="size-3.5" aria-hidden />}>
       <Facts
         rows={[
-          ["Name", kycName(caso)],
+          [t("ops.name"), kycName(caso)],
           ["CURP", mono(caso.curp)],
           ["RFC", mono(caso.rfc)],
-          ["Date of birth", caso.fecha_nacimiento],
-          ["Sex", caso.sexo ? SEX_LABELS[caso.sexo] : null],
-          ["Birth state", birthState(caso.entidad_nacimiento)],
-          ["Nationality", caso.nacionalidad],
-          ["Person type", PERSON_LABELS[caso.tipo_persona]],
-          ["Address", addressLine(caso.domicilio)],
-          ["INE voter key", mono(caso.ine_clave_elector)],
-          ["INE CIC", mono(caso.ine_cic)],
-          ["Citizen identifier", mono(caso.ine_identificador_ciudadano)],
-          ["INE issued · valid until", caso.ine_emision ? `${caso.ine_emision} · ${caso.ine_vigencia ?? "—"}` : null],
+          [t("ops.date_of_birth"), caso.fecha_nacimiento],
+          [t("ops.sex"), caso.sexo ? SEX_LABELS[caso.sexo] : null],
+          [t("ops.birth_state"), birthState(caso.entidad_nacimiento)],
+          [t("ops.nationality"), caso.nacionalidad],
+          [t("ops.person_type"), PERSON_LABELS[caso.tipo_persona]],
+          [t("ops.address"), addressLine(caso.domicilio)],
+          [t("ops.ine_voter_key"), mono(caso.ine_clave_elector)],
+          [t("ops.ine_cic"), mono(caso.ine_cic)],
+          [t("ops.citizen_identifier"), mono(caso.ine_identificador_ciudadano)],
+          [t("ops.ine_issued_valid_until"), caso.ine_emision ? `${caso.ine_emision} · ${caso.ine_vigencia ?? "—"}` : null],
         ]}
       />
     </Section>
@@ -208,31 +208,30 @@ function IdentitySection({ caso }: { caso: CasoKyc }) {
 
 function DeclarationsSection({ caso }: { caso: CasoKyc }) {
   return (
-    <Section title="The client's declarations" icon={<ScrollText className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.the_client_s_declarations")} icon={<ScrollText className="size-3.5" aria-hidden />}>
       <Facts
         rows={[
-          ["Occupation", caso.ocupacion],
-          ["Source of funds", caso.origen_recursos ? sourceOfFundsLabel(caso.origen_recursos) : null],
+          [t("ops.occupation"), caso.ocupacion],
+          [t("ops.source_of_funds"), caso.origen_recursos ? sourceOfFundsLabel(caso.origen_recursos) : null],
           [
-            "Politically exposed person",
-            caso.declara_pep === null ? null : caso.declara_pep ? <PepBadge /> : "No (declared)",
+            t("ops.politically_exposed_person"),
+            caso.declara_pep === null ? null : caso.declara_pep ? <PepBadge /> : t("ops.no_declared"),
           ],
           [
-            "Agreements",
+            t("ops.agreements"),
             caso.contratos_version ? (
               <>
-                Version {caso.contratos_version}
+                {tx("ops.version", { contratos_version: caso.contratos_version })}
                 {caso.contratos_aceptados_en ? (
                   <>
-                    {" "}
-                    · accepted <MxTime at={caso.contratos_aceptados_en} />
+                    {" "}{t("ops.accepted")}{" "}<MxTime at={caso.contratos_aceptados_en} />
                   </>
                 ) : null}
               </>
             ) : null,
           ],
-          ["Account", `${ACCOUNT_STATUS_LABELS[caso.estatus_cliente]} · level ${caso.nivel_cuenta}`],
-          ["Signed up", <MxTime key="creado" at={caso.creado_en} />],
+          [t("ops.account"), t("ops.level", { ACCOUNT_STATUS_LABELS: ACCOUNT_STATUS_LABELS[caso.estatus_cliente], nivel_cuenta: caso.nivel_cuenta })],
+          [t("ops.signed_up"), <MxTime key="creado" at={caso.creado_en} />],
         ]}
       />
     </Section>
@@ -241,9 +240,9 @@ function DeclarationsSection({ caso }: { caso: CasoKyc }) {
 
 function HistorySection({ caso }: { caso: CasoKyc }) {
   return (
-    <Section title="History" icon={<History className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.history")} icon={<History className="size-3.5" aria-hidden />}>
       {caso.historial.length === 0 ? (
-        <p className="text-sm text-muted">No changes recorded yet.</p>
+        <p className="text-sm text-muted">{t("ops.no_changes_recorded_yet")}</p>
       ) : (
         <ol className="space-y-2.5" data-testid="ops-kyc-history">
           {caso.historial.map((paso, i) => (
@@ -258,7 +257,7 @@ function HistorySection({ caso }: { caso: CasoKyc }) {
                 </span>
               </p>
               <p className="text-xs text-muted">
-                {kycStepActor(paso)} · attempt {paso.intentos}
+                {tx("ops.attempt", { paso: kycStepActor(paso), intentos: paso.intentos })}
               </p>
               {paso.motivo ? <p className="mt-1 text-xs text-ink-2">“{paso.motivo}”</p> : null}
             </li>
@@ -273,15 +272,14 @@ function EarlierResults({ caso }: { caso: CasoKyc }) {
   const earlier = caso.resultados.filter((r) => !r.en_curso);
   if (earlier.length === 0) return null;
   return (
-    <Section title={`Earlier submissions (${earlier.length})`} icon={<FileWarning className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.earlier_submissions", { length: earlier.length })} icon={<FileWarning className="size-3.5" aria-hidden />}>
       <ul className="divide-y divide-border border border-border">
         {earlier.map((r) => (
           <li key={r.verificacion_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
             <ProviderResultBadge resultado={r.resultado} />
             <span className="font-mono text-ink tabular-nums">{formatScore(r.score_similitud)}</span>
             <span className="text-xs text-muted">
-              Liveness {r.prueba_vida_exitosa ? "passed" : "failed"} · INE {r.documento_valido ? "valid" : "not valid"}
-              {" · "}identity {r.coincide_identidad ? "matched" : "not matched"}
+              {tx("ops.liveness_ine_identity", { choice: r.prueba_vida_exitosa ? t("ops.passed_word") : t("ops.failed_word"), choice2: r.documento_valido ? t("ops.valid_word") : t("ops.not_valid"), choice3: r.coincide_identidad ? t("ops.matched_word") : t("ops.not_matched") })}
             </span>
             <span className="ml-auto text-xs text-muted">
               <MxTime at={r.evaluado_en} />
@@ -328,7 +326,7 @@ function DecisionSection({
     const verificacion = caso.verificacion_en_curso;
     const ok = await submit.run(async () => {
       if (mode === "approve") {
-        if (!verificacion || !chosenTier) throw new Error("Choose a risk tier.");
+        if (!verificacion || !chosenTier) throw new Error(t("ops.choose_a_risk_tier"));
         await api.opsKycDecide(token, caso.cliente_id, {
           estatus_kyc: "VERIFICADO",
           verificacion_id: verificacion,
@@ -343,8 +341,8 @@ function DecisionSection({
     setConfirming(false);
     onDecided(
       mode === "approve"
-        ? `${name}'s identity is verified. Their account is open.`
-        : `${name}'s submission was rejected. They read your reason and can submit again.`,
+        ? t("ops.s_identity_is_verified_their_account", { name })
+        : t("ops.s_submission_was_rejected_they_read", { name }),
     );
   };
 
@@ -373,15 +371,15 @@ function DecisionSection({
   );
 
   return (
-    <Section title="Decision" icon={<BadgeCheck className="size-3.5" aria-hidden />} className="bg-surface-2/40">
-      <div className="flex gap-2" role="group" aria-label="Decision">
-        {modeButton("approve", "Approve", <BadgeCheck className="size-4" aria-hidden />)}
-        {modeButton("reject", "Reject", <ShieldX className="size-4" aria-hidden />)}
+    <Section title={t("ops.decision")} icon={<BadgeCheck className="size-3.5" aria-hidden />} className="bg-surface-2/40">
+      <div className="flex gap-2" role="group" aria-label={t("ops.decision")}>
+        {modeButton("approve", t("ops.approve"), <BadgeCheck className="size-4" aria-hidden />)}
+        {modeButton("reject", t("ops.reject"), <ShieldX className="size-4" aria-hidden />)}
       </div>
 
       {mode === "approve" ? (
         blockers.length > 0 ? (
-          <Alert tone="warning" title="This submission cannot be approved">
+          <Alert tone="warning" title={t("ops.this_submission_cannot_be_approved")}>
             <ul className="list-disc space-y-1 pl-4" data-testid="ops-kyc-blockers">
               {blockers.map((b) => (
                 <li key={b}>{b}</li>
@@ -390,7 +388,7 @@ function DecisionSection({
           </Alert>
         ) : (
           <fieldset className="space-y-2">
-            <legend className="mb-2 text-xs font-medium text-ink-2">Onboarding risk tier</legend>
+            <legend className="mb-2 text-xs font-medium text-ink-2">{t("ops.onboarding_risk_tier")}</legend>
             {RISK_TIERS.map((t) => (
               <Choice
                 key={t}
@@ -405,7 +403,7 @@ function DecisionSection({
             ))}
             {caso.declara_pep ? (
               <p className="text-xs text-warning" data-testid="ops-kyc-pep-tier">
-                The client declared being a politically exposed person: the tier is High and cannot be lowered.
+                {t("ops.the_client_declared_being_a_politically")}
               </p>
             ) : null}
             <div className="flex justify-end pt-2">
@@ -414,7 +412,7 @@ function DecisionSection({
                 disabled={!chosenTier || !caso.verificacion_en_curso}
                 data-testid="ops-kyc-approve"
               >
-                Approve file
+                {t("ops.approve_file")}
               </Button>
             </div>
           </fieldset>
@@ -425,11 +423,11 @@ function DecisionSection({
         <div className="space-y-3">
           <ClientTextField
             id={`reason-${caso.cliente_id}`}
-            label="Reason the client reads"
+            label={t("ops.reason_the_client_reads")}
             value={reason}
             onChange={setReason}
             templates={REJECTION_TEMPLATES}
-            placeholder="What was wrong and what to do: e.g. new photos of the INE in good light."
+            placeholder={t("ops.what_was_wrong_and_what_to")}
             testId="ops-kyc-reason"
           />
           <div className="flex justify-end">
@@ -439,7 +437,7 @@ function DecisionSection({
               disabled={!reasonCheck.ok}
               data-testid="ops-kyc-reject"
             >
-              Reject file
+              {t("ops.reject_file")}
             </Button>
           </div>
         </div>
@@ -447,8 +445,7 @@ function DecisionSection({
 
       {mode === null ? (
         <p className="text-xs text-muted">
-          Approve to verify the client&apos;s identity and open their account, or reject with a reason they can act on.
-          Your decision is recorded with your email in the file&apos;s history.
+          {t("ops.approve_to_verify_the_client_s")}
         </p>
       ) : null}
 
@@ -456,8 +453,8 @@ function DecisionSection({
 
       <ConfirmDialog
         open={confirming}
-        title={mode === "approve" ? `Verify ${name}?` : `Reject ${name}'s submission?`}
-        confirmLabel={mode === "approve" ? "Verify identity" : "Reject submission"}
+        title={mode === "approve" ? t("ops.verify_2", { name }) : t("ops.reject_s_submission", { name })}
+        confirmLabel={mode === "approve" ? t("ops.verify_identity") : t("ops.reject_submission")}
         danger={mode === "reject"}
         busy={submit.busy}
         error={submit.error}
@@ -471,23 +468,20 @@ function DecisionSection({
         {mode === "approve" ? (
           <>
             <p>
-              Their account opens for deposits, transfers and investing, with a{" "}
-              <strong className="text-ink">{chosenTier ? RISK_TIER_LABELS[chosenTier] : "—"}</strong> onboarding risk
-              tier.
+              {tx("ops.their_account_opens_for_deposits_transfers", { choice: <strong className="text-ink">{chosenTier ? RISK_TIER_LABELS[chosenTier] : "—"}</strong> })}
             </p>
             <p className="text-xs text-muted">
-              This verifies the submission the provider evaluated (attempt {caso.intentos}). If the client submitted
-              again meanwhile, nothing is changed and the file reloads.
+              {tx("ops.this_verifies_the_submission_the_provider", { intentos: caso.intentos })}
             </p>
           </>
         ) : (
           <>
-            <p>They read this reason in their app and can submit again while they have attempts left:</p>
+            <p>{t("ops.they_read_this_reason_in_their")}</p>
             <blockquote className="border-l-2 border-accent bg-surface-2 px-3 py-2 text-ink whitespace-pre-wrap">
               {reason.trim()}
             </blockquote>
             <p className="text-xs text-muted">
-              Attempts used: {caso.intentos} of {caso.umbrales.max_intentos}.
+              {tx("ops.attempts_used_of", { intentos: caso.intentos, max_intentos: caso.umbrales.max_intentos })}
             </p>
           </>
         )}
@@ -498,23 +492,22 @@ function DecisionSection({
 
 function StatusSection({ caso }: { caso: CasoKyc }) {
   return (
-    <Section title="Status" icon={<BadgeCheck className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.status")} icon={<BadgeCheck className="size-3.5" aria-hidden />}>
       <p className="text-sm text-ink-2" data-testid="ops-kyc-closed">
         {caso.estado_kyc === "VERIFICADO" ? (
           <>
-            Verified
+            {t("ops.verified")}
             {caso.verificado_en ? (
               <>
-                {" "}
-                on <MxTime at={caso.verificado_en} />
+                {" "}{t("ops.on")}{" "}<MxTime at={caso.verificado_en} />
               </>
             ) : null}
-            . There is nothing to decide.
+            {t("ops.there_is_nothing_to_decide")}
           </>
         ) : caso.estado_kyc === "RECHAZADO" ? (
-          <>Rejected. The client read: “{caso.motivo_rechazo ?? "—"}”</>
+          <>{tx("ops.rejected_the_client_read", { value: caso.motivo_rechazo ?? "—" })}</>
         ) : (
-          <>The client has not submitted this file for review. There is nothing to decide.</>
+          <>{t("ops.the_client_has_not_submitted_this")}</>
         )}
       </p>
     </Section>
@@ -591,18 +584,18 @@ export function KycCaseDrawer({
       open
       variant="drawer"
       onClose={onClose}
-      title={shown ? kycName(shown) : "KYC file"}
+      title={shown ? kycName(shown) : t("ops.kyc_file")}
       description={
         shown ? (
           <span className="flex flex-wrap items-center gap-2">
             <span>{shown.email}</span>
             <KycStateBadge estado={shown.estado_kyc} />
             <span className="text-xs text-muted">
-              Attempt {shown.intentos} of {shown.umbrales.max_intentos}
+              {tx("ops.attempt_of", { intentos: shown.intentos, max_intentos: shown.umbrales.max_intentos })}
             </span>
             {shown.enviado_en ? (
               <span className="text-xs text-muted">
-                · submitted <MxTime at={shown.enviado_en} />
+                {t("ops.submitted_2")}{" "}<MxTime at={shown.enviado_en} />
               </span>
             ) : null}
           </span>
@@ -617,11 +610,11 @@ export function KycCaseDrawer({
         ) : null}
         {loadError && !shown ? (
           <div className="p-5">
-            <Alert tone="error" title={notFound ? "File not found" : "Could not load the file"}>
-              {notFound ? "There is no KYC file for this client." : opsMessage(loadError)}{" "}
+            <Alert tone="error" title={notFound ? t("ops.file_not_found") : t("ops.could_not_load_the_file")}>
+              {notFound ? t("ops.there_is_no_kyc_file_for") : opsMessage(loadError)}{" "}
               {notFound ? null : (
                 <Button variant="ghost" size="sm" onClick={() => setReloads((n) => n + 1)}>
-                  Retry
+                  {t("ops.retry")}
                 </Button>
               )}
             </Alert>
@@ -639,11 +632,9 @@ export function KycCaseDrawer({
                 <div className="flex gap-3 border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-warning">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
                   <div className="space-y-1">
-                    <p className="font-semibold">Declared politically exposed person (PEP)</p>
+                    <p className="font-semibold">{t("ops.declared_politically_exposed_person_pep")}</p>
                     <p className="text-[13px] leading-relaxed">
-                      The client declared holding, or having held, a prominent public function, or being a close
-                      relative or associate of someone who does. Approving gives them the High risk tier (enhanced due
-                      diligence).
+                      {t("ops.the_client_declared_holding_or_having")}
                     </p>
                   </div>
                 </div>

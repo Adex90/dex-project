@@ -32,9 +32,9 @@ test("the reset token is read from the link's fragment, never from the query", (
 test("a new password follows the backend policy and must be typed twice", () => {
   const ok = "x".repeat(PASSWORD_MIN_LENGTH);
   assert.equal(newPasswordProblem(ok, ok), null);
-  assert.match(newPasswordProblem("short", "short") ?? "", /at least 12/);
-  assert.match(newPasswordProblem("x".repeat(129), "x".repeat(129)) ?? "", /at most 128/);
-  assert.match(newPasswordProblem(ok, `${ok}!`) ?? "", /do not match/);
+  assert.match(newPasswordProblem("short", "short") ?? "", /Usa al menos 12 caracteres\./);
+  assert.match(newPasswordProblem("x".repeat(129), "x".repeat(129)) ?? "", /Usa máximo 128 caracteres\./);
+  assert.match(newPasswordProblem(ok, `${ok}!`) ?? "", /Las dos contraseñas no coinciden\./);
   // Length is counted in characters, as the backend does, not in UTF-16 units.
   assert.equal(newPasswordProblem("contraseña-ñ", "contraseña-ñ"), null);
 });

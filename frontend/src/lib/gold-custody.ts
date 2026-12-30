@@ -8,11 +8,12 @@
 import { scaled, unscaled } from "./gold.ts";
 import type { BarFields } from "./gold-reserve.ts";
 import type { AttestationInput, BarBatchInput, CustodyBar, CustodyTrust, NewBar } from "../types/gold-custody.ts";
+import { t } from "./i18n/index.ts";
 
 /** Bars per batch, as the API (`MAX_LOTE`). */
 export const MAX_BATCH = 200;
 /** The columns of a pasted line, in order. */
-export const BAR_COLUMNS = "serial; refiner; fineness; fine weight (mg); vault location";
+export const BAR_COLUMNS = t("ops.serial_refiner_fineness_fine_weight_mg");
 
 const SERIAL = /^[A-Z0-9][A-Z0-9-]{1,39}$/;
 const SHA256 = /^[0-9a-f]{64}$/i;
@@ -36,24 +37,24 @@ function weightUnits(value: string): bigint | null {
 /** One bar per line, its fields separated by ";" or tabs (a spreadsheet's paste). */
 export function parseBars(text: string): Parsed<NewBar[]> {
   const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
-  if (lines.length === 0) return fail("Paste at least one bar.");
-  if (lines.length > MAX_BATCH) return fail(`A batch takes at most ${MAX_BATCH} bars.`);
+  if (lines.length === 0) return fail(t("ops.paste_at_least_one_bar"));
+  if (lines.length > MAX_BATCH) return fail(t("ops.a_batch_takes_at_most_bars", { MAX_BATCH }));
   const bars: NewBar[] = [];
   const seen = new Set<string>();
   for (const [i, line] of lines.entries()) {
-    const at = `Line ${i + 1}: `;
+    const at = t("ops.line", { value: i + 1 });
     const cells = line.split(line.includes("\t") ? "\t" : ";").map((c) => c.trim());
-    if (cells.length !== 5) return fail(`${at}expected 5 fields (${BAR_COLUMNS}), found ${cells.length}.`);
+    if (cells.length !== 5) return fail(t("ops.expected_5_fields_found", { at, BAR_COLUMNS, length: cells.length }));
     const [serial, refiner, fineness, weight, location] = cells as [string, string, string, string, string];
-    if (!SERIAL.test(serial)) return fail(`${at}a serial number has 2 to 40 capital letters, digits or hyphens.`);
-    if (textProblem(refiner, 120)) return fail(`${at}the refiner has 1 to 120 characters, without | or \\.`);
-    if (scaled(fineness, 4) !== 9_999_000n) return fail(`${at}only gold of 999.9 fineness is accepted.`);
+    if (!SERIAL.test(serial)) return fail(t("ops.a_serial_number_has_2_to", { at }));
+    if (textProblem(refiner, 120)) return fail(t("ops.the_refiner_has_1_to_120", { at }));
+    if (scaled(fineness, 4) !== 9_999_000n) return fail(t("ops.only_gold_of_999_9_fineness", { at }));
     if (weightUnits(weight) === null) {
-      return fail(`${at}the fine weight is in milligrams, with up to 3 decimals and no thousands separators.`);
+      return fail(t("ops.the_fine_weight_is_in_milligrams", { at }));
     }
-    if (textProblem(location, 200)) return fail(`${at}the vault location has 1 to 200 characters, without | or \\.`);
+    if (textProblem(location, 200)) return fail(t("ops.the_vault_location_has_1_to", { at }));
     const key = `${refiner.toLowerCase().replace(/\s+/g, " ")}|${serial}`;
-    if (seen.has(key)) return fail(`${at}${serial} is repeated in the list.`);
+    if (seen.has(key)) return fail(t("ops.is_repeated_in_the_list", { at, serial }));
     seen.add(key);
     bars.push({ numero_serie: serial, refinador: refiner, ley: "999.9", peso_fino_mg: weight, ubicacion_boveda: location });
   }
@@ -73,13 +74,13 @@ interface Totals {
   hash: string;
 }
 
-function parseTotals(t: Totals): Parsed<{ count: number; weightMg: string; hash: string | null }> {
-  const [count, weightMg, hash] = [t.count.trim(), t.weightMg.trim(), t.hash.trim().toLowerCase()];
-  if (!/^\d{1,6}$/.test(count)) return fail("Enter how many bars the fiduciary's document states.");
+function parseTotals(entry: Totals): Parsed<{ count: number; weightMg: string; hash: string | null }> {
+  const [count, weightMg, hash] = [entry.count.trim(), entry.weightMg.trim(), entry.hash.trim().toLowerCase()];
+  if (!/^\d{1,6}$/.test(count)) return fail(t("ops.enter_how_many_bars_the_fiduciary"));
   if (weightUnits(weightMg) === null) {
-    return fail("Enter the total fine weight the document states, in milligrams with up to 3 decimals.");
+    return fail(t("ops.enter_the_total_fine_weight_the"));
   }
-  if (hash !== "" && !SHA256.test(hash)) return fail("The inventory hash has 64 hexadecimal digits.");
+  if (hash !== "" && !SHA256.test(hash)) return fail(t("ops.the_inventory_hash_has_64_hexadecimal"));
   return { ok: true, value: { count: Number(count), weightMg, hash: hash === "" ? null : hash } };
 }
 
@@ -90,10 +91,10 @@ export function parseBatch(form: Totals & { text: string }): Parsed<BarBatchInpu
   const totals = parseTotals(form);
   if (!totals.ok) return totals;
   const { count, weightMg, hash } = totals.value;
-  if (bars.value.length !== count) return fail(`The list has ${bars.value.length} bars; the document states ${count}.`);
+  if (bars.value.length !== count) return fail(t("ops.the_list_has_bars_the_document", { length: bars.value.length, count }));
   const sum = sumMg(bars.value.map((b) => b.peso_fino_mg));
   if (scaled(sum, 3) !== scaled(weightMg, 3)) {
-    return fail(`The list adds up to ${sum} mg; the document states ${weightMg} mg.`);
+    return fail(t("ops.the_list_adds_up_to_mg", { sum, weightMg }));
   }
   return {
     ok: true,
@@ -104,13 +105,13 @@ export function parseBatch(form: Totals & { text: string }): Parsed<BarBatchInpu
 export function parseAttestation(
   form: Totals & { date: string; documentHash: string; reference: string },
 ): Parsed<AttestationInput> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return fail("Enter the date of the attestation.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return fail(t("ops.enter_the_date_of_the_attestation"));
   const totals = parseTotals(form);
   if (!totals.ok) return totals;
   const documentHash = form.documentHash.trim().toLowerCase();
-  if (!SHA256.test(documentHash)) return fail("The signed document's SHA-256 has 64 hexadecimal digits.");
+  if (!SHA256.test(documentHash)) return fail(t("ops.the_signed_document_s_sha_256"));
   const reference = form.reference.trim();
-  if (textProblem(reference, 120)) return fail("The document reference has 1 to 120 characters, without | or \\.");
+  if (textProblem(reference, 120)) return fail(t("ops.the_document_reference_has_1_to"));
   return {
     ok: true,
     value: {
@@ -148,7 +149,7 @@ export function trustKind(trust: Pick<CustodyTrust, "es_demostracion" | "en_uso"
   tone: "verified" | "warning" | "neutral";
 } {
   if (trust.es_demostracion) {
-    return { label: trust.en_uso ? "Demo · bars do not exist" : "Demo · not in use", tone: "warning" };
+    return { label: trust.en_uso ? t("ops.demo_bars_do_not_exist") : t("ops.demo_not_in_use"), tone: "warning" };
   }
-  return trust.activo ? { label: "Live", tone: "verified" } : { label: "Live · inactive", tone: "neutral" };
+  return trust.activo ? { label: t("ops.live"), tone: "verified" } : { label: t("ops.live_inactive"), tone: "neutral" };
 }

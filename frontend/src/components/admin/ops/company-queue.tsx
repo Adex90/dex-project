@@ -7,6 +7,7 @@ import { MxTime } from "@/components/admin/aml/parts";
 import { CheckStrip } from "@/components/admin/ops/parts";
 import { Input, Skeleton, cx } from "@/components/ui/primitives";
 import type { EmpresaEnRevision, Uuid } from "@/lib/api/types";
+import { t } from "@/lib/i18n";
 
 function matches(row: EmpresaEnRevision, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -40,17 +41,17 @@ export function CompanyQueue({
     <div data-testid="ops-company-queue">
       <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
         <label className="relative min-w-56 flex-1 sm:max-w-sm">
-          <span className="sr-only">Search company records</span>
+          <span className="sr-only">{t("ops.search_company_records")}</span>
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Razón social or RFC"
+            placeholder={t("ops.razon_social_or_rfc")}
             className="h-9 pl-9"
           />
         </label>
-        <p className="text-xs text-muted">Oldest submission first.</p>
+        <p className="text-xs text-muted">{t("ops.oldest_submission_first")}</p>
       </div>
       {rows === null ? (
         <div className="space-y-2 p-4" aria-busy="true">
@@ -59,7 +60,7 @@ export function CompanyQueue({
         </div>
       ) : visible.length === 0 ? (
         <p className="px-4 py-10 text-center text-sm text-muted" data-testid="ops-company-empty">
-          {rows.length === 0 ? "No company records are waiting for review." : "No company record matches the search."}
+          {rows.length === 0 ? t("ops.no_company_records_are_waiting_for") : t("ops.no_company_record_matches_the_search")}
         </p>
       ) : (
         <ul className="divide-y divide-border">
@@ -83,8 +84,8 @@ export function CompanyQueue({
                 </div>
                 <CheckStrip
                   checks={[
-                    { label: "Representative accepted", ok: row.representante_acepto },
-                    { label: `Beneficial owners: ${row.beneficiarios_vigentes}`, ok: row.beneficiarios_vigentes > 0 },
+                    { label: t("ops.representative_accepted"), ok: row.representante_acepto },
+                    { label: t("ops.beneficial_owners_2", { beneficiarios_vigentes: row.beneficiarios_vigentes }), ok: row.beneficiarios_vigentes > 0 },
                   ]}
                 />
                 <span className="hidden text-xs text-muted sm:block">

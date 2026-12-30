@@ -37,6 +37,8 @@ import {
   type ActivityTotal,
   type ActivityTotals,
 } from "../types/activity.ts";
+import { t } from "./i18n/index.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 /** The activity ledger: opens from the Vault and from the Account page. */
 export const ACTIVITY_PATH = "/dashboard/activity";
@@ -242,11 +244,11 @@ export function parseActivity(value: unknown): Activity | null {
 // ---------------------------------------------------------------------------
 
 export const FILTER_LABELS: Readonly<Record<ActivityFilter, string>> = {
-  ALL: "All",
-  DEPOSITS: "Deposits",
-  WITHDRAWALS: "Withdrawals",
-  TRADES: "Trades",
-  YIELD: "Yield",
+  ALL: t("inbox.all"),
+  DEPOSITS: t("inbox.deposits"),
+  WITHDRAWALS: t("inbox.withdrawals"),
+  TRADES: t("inbox.trades"),
+  YIELD: t("inbox.yield"),
 };
 
 /** How many movements a filter holds, for its pill. */
@@ -281,10 +283,10 @@ export function totalFor(totals: ActivityTotals, filter: ActivityFilter): Activi
 }
 
 export const ORDER_TYPE_WORDS: Readonly<Record<ActivityOrderType, string>> = {
-  market: "Market order",
-  limit: "Limit order",
-  stop: "Stop order",
-  savings_plan: "Savings plan",
+  market: t("inbox.market_order"),
+  limit: t("inbox.limit_order"),
+  stop: t("inbox.stop_order"),
+  savings_plan: t("inbox.savings_plan"),
 };
 
 /** "BBVA México ···7899", "012 ···7899" or just one of them. */
@@ -298,29 +300,29 @@ function bankWords(e: ActivityEntry): string | undefined {
 export function entryTitle(e: ActivityEntry): string {
   switch (e.kind) {
     case "DEPOSIT":
-      return "Deposit";
+      return t("inbox.deposit");
     case "TRANSFER_IN":
-      return "Transfer received";
+      return t("inbox.transfer_received");
     case "WITHDRAWAL":
-      return "Withdrawal";
+      return t("inbox.withdrawal");
     case "PAYMENT":
-      return "Payment";
+      return t("inbox.payment");
     case "WITHDRAWAL_RETURNED":
-      return "Withdrawal returned";
+      return t("inbox.withdrawal_returned");
     case "TRANSFER_OUT":
-      return "Transfer sent";
+      return t("inbox.transfer_sent");
     case "BUY":
-      return `Buy ${e.ticker ?? ""}`.trim();
+      return t("inbox.buy", { value: e.ticker ?? "" }).trim();
     case "SELL":
-      return `Sell ${e.ticker ?? ""}`.trim();
+      return t("inbox.sell", { value: e.ticker ?? "" }).trim();
     case "FIXED_TERM_INVESTMENT":
       return `Fixed-term #${e.contract_folio ?? ""}`;
     case "FIXED_TERM_MATURITY":
-      return `Fixed-term #${e.contract_folio ?? ""} matured`;
+      return t("inbox.fixed_term_matured", { value: e.contract_folio ?? "" });
     case "FX_TO_USD":
-      return "Converted to USD";
+      return t("inbox.converted_to_usd");
     case "FX_TO_MXN":
-      return "Converted from USD";
+      return t("inbox.converted_from_usd");
   }
 }
 
@@ -330,44 +332,44 @@ export function entryDetail(e: ActivityEntry): string {
     case "DEPOSIT":
     case "WITHDRAWAL_RETURNED": {
       const from = [e.counterparty, bankWords(e)].filter(Boolean).join(" · ");
-      const prefix = e.kind === "DEPOSIT" ? "From" : "Back from the transfer to";
-      return from.length === 0 ? (e.kind === "DEPOSIT" ? "By SPEI" : "") : `${prefix} ${from}`;
+      const prefix = e.kind === "DEPOSIT" ? t("inbox.from") : t("inbox.back_from_the_transfer_to");
+      return from.length === 0 ? (e.kind === "DEPOSIT" ? t("inbox.by_spei") : "") : `${prefix} ${from}`;
     }
     case "WITHDRAWAL":
     case "PAYMENT": {
       const to = [e.counterparty, bankWords(e)].filter(Boolean).join(" · ");
-      return to.length === 0 ? "By SPEI" : `To ${to}`;
+      return to.length === 0 ? t("inbox.by_spei") : t("inbox.to", { to });
     }
     case "TRANSFER_IN":
-      return "From another Synthetic Capital account";
+      return t("inbox.from_another_synthetic_capital_account");
     case "TRANSFER_OUT":
-      return "To another Synthetic Capital account";
+      return t("inbox.to_another_synthetic_capital_account");
     case "BUY":
     case "SELL": {
       const units = e.quantity === undefined ? "" : formatShares(e.quantity, 4);
-      const at = e.price === undefined ? "" : ` at ${formatMoney(e.price, 2)}`;
+      const at = e.price === undefined ? "" : t("inbox.at", { price: formatMoney(e.price, 2) });
       const how = e.order_type === undefined ? "" : ` · ${ORDER_TYPE_WORDS[e.order_type]}`;
       return `${units} ${e.ticker ?? ""}${at}${how}`.trim();
     }
     case "FIXED_TERM_INVESTMENT": {
-      const rate = e.annual_rate === undefined ? "" : ` at ${formatRate(e.annual_rate)}`;
-      const until = e.maturity_date === undefined ? "" : ` · matures ${e.maturity_date}`;
-      return `${e.term_days ?? ""} days${rate}${until}`;
+      const rate = e.annual_rate === undefined ? "" : t("inbox.at_2", { annual_rate: formatRate(e.annual_rate) });
+      const until = e.maturity_date === undefined ? "" : t("inbox.matures", { maturity_date: e.maturity_date });
+      return t("inbox.days", { value: e.term_days ?? "", rate, until });
     }
     case "FIXED_TERM_MATURITY": {
       const principal = e.principal === undefined ? "" : formatMoney(e.principal, 2);
-      const interest = e.interest === undefined ? "" : ` + ${formatMoney(e.interest, 2)} interest`;
+      const interest = e.interest === undefined ? "" : t("inbox.interest", { interest: formatMoney(e.interest, 2) });
       const isr =
         e.isr_withheld === undefined || isZero(e.isr_withheld)
           ? ""
-          : ` − ${formatMoney(e.isr_withheld, 2)} ISR withheld`;
+          : t("inbox.isr_withheld", { isr_withheld: formatMoney(e.isr_withheld, 2) });
       return `${principal}${interest}${isr}`;
     }
     case "FX_TO_USD":
     case "FX_TO_MXN": {
       const dollars = e.fx_amount === undefined ? "" : `${formatMoney(e.fx_amount, 2)} USD`;
-      const verb = e.kind === "FX_TO_USD" ? "Bought" : "Sold";
-      const at = e.fx_rate === undefined ? "" : ` at ${formatAmount(e.fx_rate, 4)} MXN per USD`;
+      const verb = e.kind === "FX_TO_USD" ? t("inbox.bought") : t("inbox.sold");
+      const at = e.fx_rate === undefined ? "" : t("inbox.at_mxn_per_usd", { fx_rate: formatAmount(e.fx_rate, 4) });
       return `${verb} ${dollars}${at}`;
     }
   }
@@ -387,7 +389,7 @@ export function signedNet(net: string): string {
 
 /** "14:05": the time of a movement in its day group. */
 export function entryTime(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+  return new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
     new Date(iso),
   );
 }
@@ -411,10 +413,10 @@ export function entryLinks(e: ActivityEntry): EntryLink[] {
     case "TRADES": {
       const links: EntryLink[] = [];
       if (e.order_id !== undefined) {
-        links.push({ href: `/dashboard/documents?id=co_${encodeURIComponent(e.order_id)}`, label: "Confirmation" });
+        links.push({ href: `/dashboard/documents?id=co_${encodeURIComponent(e.order_id)}`, label: t("inbox.confirmation") });
       }
       if (e.ticker !== undefined) {
-        links.push({ href: `/dashboard/asset/${encodeURIComponent(e.ticker)}`, label: `View ${e.ticker}` });
+        links.push({ href: `/dashboard/asset/${encodeURIComponent(e.ticker)}`, label: t("inbox.view", { ticker: e.ticker }) });
       }
       return links;
     }
@@ -422,9 +424,9 @@ export function entryLinks(e: ActivityEntry): EntryLink[] {
     case "WITHDRAWALS":
       return e.transfer_id === undefined
         ? []
-        : [{ href: `/dashboard/transfers?transfer=${encodeURIComponent(e.transfer_id)}`, label: "View transfer" }];
+        : [{ href: `/dashboard/transfers?transfer=${encodeURIComponent(e.transfer_id)}`, label: t("inbox.view_transfer") }];
     case "YIELD":
-      return [{ href: FIXED_TERM_PATH, label: "View fixed-term" }];
+      return [{ href: FIXED_TERM_PATH, label: t("inbox.view_fixed_term") }];
   }
 }
 
@@ -459,10 +461,10 @@ export function groupByDay(entries: readonly ActivityEntry[], now = Date.now()):
     if (group === undefined) {
       const title =
         day === today
-          ? "Today"
+          ? t("inbox.today")
           : day === yesterday
-            ? "Yesterday"
-            : new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(
+            ? t("inbox.yesterday")
+            : new Intl.DateTimeFormat(LOCALE, { month: "long", day: "numeric", year: "numeric" }).format(
                 new Date(e.occurred_at),
               );
       group = { title, day, entries: [], net: "0" };

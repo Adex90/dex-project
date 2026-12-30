@@ -10,6 +10,7 @@ import { ADMIN_OPS_PATH, homeForStaff, resolveClientHome } from "@/hooks/use-cli
 import { useSession } from "@/hooks/use-session";
 import { api } from "@/lib/api/endpoints";
 import { CHANGE_PASSWORD_PATH } from "@/lib/session";
+import { t } from "@/lib/i18n";
 
 /**
  * Client-side guard of the operations console: operators (OPERADOR) only,
@@ -72,7 +73,7 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
     return (
       <GuardMessage>
         <span className="flex items-center text-muted">
-          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden /> Checking your session…
+          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden />{" "}{t("ops.checking_your_session")}
         </span>
       </GuardMessage>
     );
@@ -81,15 +82,15 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
     const elsewhere = role === "CLIENTE" || (role !== null && homeForStaff(role) !== null);
     return (
       <GuardMessage>
-        <p className="text-ink-2">This console is for operators.</p>
+        <p className="text-ink-2">{t("ops.this_console_is_for_operators")}</p>
         {elsewhere ? (
           <p className="flex items-center text-muted" role="status">
             <Loader2 className="mr-2 size-4 animate-spin" aria-hidden />
-            {role === "CLIENTE" ? "Taking you to your account…" : "Taking you to the compliance console…"}
+            {role === "CLIENTE" ? t("ops.taking_you_to_your_account") : t("ops.taking_you_to_the_compliance_console")}
           </p>
         ) : (
           <Link href="/auth/login" onClick={logout} className="font-medium text-accent hover:underline">
-            Sign out
+            {t("ops.sign_out")}
           </Link>
         )}
       </GuardMessage>
@@ -99,7 +100,7 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
     return (
       <GuardMessage>
         <span className="flex items-center text-muted">
-          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden /> Checking your account…
+          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden />{" "}{t("ops.checking_your_account")}
         </span>
       </GuardMessage>
     );
@@ -108,8 +109,8 @@ export default function OperationsLayout({ children }: { children: React.ReactNo
     <div className="min-h-dvh">
       <StaffHeader
         home={ADMIN_OPS_PATH}
-        title="Operations console"
-        roleLabel="Operator"
+        title={t("ops.operations_console")}
+        roleLabel={t("ops.operator")}
         roleTone="accent"
         roleIcon={<BadgeCheck className="size-3" aria-hidden />}
         email={email}

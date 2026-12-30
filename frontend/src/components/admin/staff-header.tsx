@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { Brand } from "@/components/brand";
 import { Badge, Button, type Tone } from "@/components/ui/primitives";
+import { t } from "@/lib/i18n";
 
 /**
  * The sticky header of a staff console (compliance or operations): the brand
@@ -42,7 +43,7 @@ export function StaffHeader({
           {email ? <span className="hidden text-xs text-muted md:inline">{email}</span> : null}
           <Button variant="secondary" size="sm" onClick={onSignOut}>
             <LogOut className="size-3.5" aria-hidden />
-            <span className="hidden sm:inline">Sign out</span>
+            <span className="hidden sm:inline">{t("ops.sign_out")}</span>
           </Button>
         </div>
       </div>

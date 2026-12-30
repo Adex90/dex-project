@@ -36,6 +36,8 @@ import { useActivityStore, type ActivityFetcher } from "@/store/activity";
 import { useAuthStore } from "@/store/auth";
 import { useVaultStore } from "@/store/vault";
 import { ACTIVITY_FILTERS, type ActivityCategory, type ActivityEntry, type ActivityFilter } from "@/types/activity";
+import { t } from "@/lib/i18n";
+import { LOCALE } from "@/lib/i18n/format";
 
 /*
  * The activity ledger: every money movement of the vault, newest first, as
@@ -58,7 +60,7 @@ const ICONS: Readonly<Record<ActivityCategory, LucideIcon>> = {
   YIELD: PiggyBank,
 };
 
-const AS_OF = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const AS_OF = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** The store's fetcher, bound to the session's token. */
 function useActivityFetcher(): ActivityFetcher {
@@ -117,18 +119,18 @@ export function ActivityLedger() {
           className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4"
           data-testid="activity-totals"
         >
-          <Figure label="In" value={`+$${formatAmount(shown.inflow, 2)}`} accent />
-          <Figure label="Out" value={`−$${formatAmount(shown.outflow, 2)}`} />
-          <Figure label="Net" value={signedNet(shown.net)} testId="activity-net" />
+          <Figure label={t("inbox.in")} value={`+$${formatAmount(shown.inflow, 2)}`} accent />
+          <Figure label={t("inbox.out")} value={`−$${formatAmount(shown.outflow, 2)}`} />
+          <Figure label={t("inbox.net")} value={signedNet(shown.net)} testId="activity-net" />
           <Figure
-            label="Movements"
+            label={t("inbox.movements")}
             value={String(shown.count)}
-            hint={asOf ? `As of ${AS_OF.format(new Date(asOf))}` : undefined}
+            hint={asOf ? t("inbox.as_of", { value: AS_OF.format(new Date(asOf)) }) : undefined}
           />
         </dl>
       ) : null}
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter activity">
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t("inbox.filter_activity")}>
         {ACTIVITY_FILTERS.map((f) => {
           const active = f === filter;
           return (
@@ -163,18 +165,18 @@ export function ActivityLedger() {
           className="flex items-center justify-between gap-3 border border-synthetic-yellow/60 bg-synthetic-yellow/10 px-3 py-2"
           role="status"
         >
-          <p className="text-xs font-semibold text-ink">New activity since this list loaded.</p>
+          <p className="text-xs font-semibold text-ink">{t("inbox.new_activity_since_this_list_loaded")}</p>
           <Button size="sm" variant="secondary" onClick={() => void useActivityStore.getState().load(fetchPage)}>
-            <RefreshCw className="size-3.5" aria-hidden /> Refresh
+            <RefreshCw className="size-3.5" aria-hidden />{" "}{t("inbox.refresh")}
           </Button>
         </div>
       ) : null}
 
       {error && status === "error" ? (
-        <Alert tone="error" title="Could not load your activity">
+        <Alert tone="error" title={t("inbox.could_not_load_your_activity")}>
           {describeError(error)}{" "}
           <Button variant="ghost" size="sm" onClick={() => void useActivityStore.getState().load(fetchPage)}>
-            Retry
+            {t("inbox.retry")}
           </Button>
         </Alert>
       ) : null}
@@ -193,8 +195,8 @@ export function ActivityLedger() {
           data-testid="activity-empty"
         >
           {filter === "ALL"
-            ? "No movements yet. Your deposits, trades and withdrawals will show here."
-            : `No ${FILTER_LABELS[filter].toLowerCase()} yet.`}
+            ? t("inbox.no_movements_yet_your_deposits_trades")
+            : t("inbox.no_yet", { toLowerCase: FILTER_LABELS[filter].toLowerCase() })}
         </p>
       ) : (
         <div className="border border-border bg-surface" data-testid="activity-ledger">
@@ -226,12 +228,12 @@ export function ActivityLedger() {
                 loading={loadingMore}
                 data-testid="activity-more"
               >
-                Load older movements
+                {t("inbox.load_older_movements")}
               </Button>
             </div>
           ) : (
             <p className="border-t border-border px-4 py-3 text-center text-[11px] tracking-[0.2em] text-muted uppercase">
-              Beginning of your activity
+              {t("inbox.beginning_of_your_activity")}
             </p>
           )}
         </div>

@@ -10,14 +10,16 @@ import type { Uuid } from "@/lib/api/types";
 import { formatMoney } from "@/lib/decimal";
 import { MOTIVO_LABELS, dueStatus } from "@/lib/operations";
 import type { AclaracionEnCola } from "@/types/operations";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 type DeskFilter = "TODAS" | "ABIERTA" | "EN_REVISION" | "VENCE";
 
 const FILTERS: { id: DeskFilter; label: string }[] = [
-  { id: "TODAS", label: "All active" },
-  { id: "ABIERTA", label: "Open" },
-  { id: "EN_REVISION", label: "In review" },
-  { id: "VENCE", label: "Overdue or due soon" },
+  { id: "TODAS", label: t("ops.all_active") },
+  { id: "ABIERTA", label: t("ops.open") },
+  { id: "EN_REVISION", label: t("ops.in_review") },
+  { id: "VENCE", label: t("ops.overdue_or_due_soon") },
 ];
 
 function matches(row: AclaracionEnCola, query: string): boolean {
@@ -66,7 +68,7 @@ export function ClarificationsDesk({
     <div data-testid="ops-clarifications-desk">
       <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
         <label className="relative min-w-56 flex-1 sm:max-w-sm">
-          <span className="sr-only">Search clarifications</span>
+          <span className="sr-only">{t("ops.search_clarifications")}</span>
           <Search
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
             aria-hidden
@@ -75,11 +77,11 @@ export function ClarificationsDesk({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Case number, clave de rastreo, client"
+            placeholder={t("ops.case_number_clave_de_rastreo_client")}
             className="h-9 pl-9"
           />
         </label>
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
+        <div className="flex flex-wrap gap-1" role="group" aria-label={t("ops.show")}>
           {FILTERS.map((f) => (
             <button
               key={f.id}
@@ -99,7 +101,7 @@ export function ClarificationsDesk({
           ))}
         </div>
         <span className="ml-auto text-xs text-muted tabular-nums" aria-live="polite">
-          {rows === null ? "Loading…" : `${visible.length} of ${rows.length}`}
+          {rows === null ? t("ops.loading") : t("ops.of", { length: visible.length, length2: rows.length })}
         </span>
       </div>
 
@@ -112,47 +114,46 @@ export function ClarificationsDesk({
       ) : rows.length === 0 ? (
         <div className="flex flex-col items-center gap-2 px-4 py-14 text-center" data-testid="ops-clarifications-empty">
           <Inbox className="size-6 text-accent" aria-hidden />
-          <p className="text-sm font-medium text-ink">No open clarifications.</p>
+          <p className="text-sm font-medium text-ink">{t("ops.no_open_clarifications")}</p>
           <p className="max-w-md text-xs text-muted">
-            When a client opens a clarification about a SPEI transfer it appears here, oldest first, with 45 days to
-            answer it.
+            {t("ops.when_a_client_opens_a_clarification")}
           </p>
         </div>
       ) : visible.length === 0 ? (
-        <p className="px-4 py-10 text-center text-sm text-muted">No clarification matches.</p>
+        <p className="px-4 py-10 text-center text-sm text-muted">{t("ops.no_clarification_matches")}</p>
       ) : (
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[60rem] text-left text-[13px]">
-              <caption className="sr-only">Open and in-review SPEI clarifications, oldest first</caption>
+              <caption className="sr-only">{t("ops.open_and_in_review_spei_clarifications")}</caption>
               <thead className="border-b border-border text-[11px] tracking-[0.12em] text-muted uppercase">
                 <tr>
                   <th scope="col" className="px-4 py-2.5 font-semibold">
-                    Case
+                    {t("ops.case")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Clave de rastreo
+                    {t("ops.clave_de_rastreo")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 text-right font-semibold">
-                    Amount
+                    {t("ops.amount")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Client
+                    {t("ops.client")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Reason
+                    {t("ops.reason")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Opened
+                    {t("ops.opened")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Answer due
+                    {t("ops.answer_due")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Status
+                    {t("ops.status")}
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    <span className="sr-only">Open</span>
+                    <span className="sr-only">{t("ops.open")}</span>
                   </th>
                 </tr>
               </thead>
@@ -177,10 +178,10 @@ export function ClarificationsDesk({
                       <td className="max-w-56 px-3 py-3 font-mono text-xs break-all text-ink-2">{row.clave_rastreo}</td>
                       <td className="px-3 py-3 text-right whitespace-nowrap">
                         <span className="font-semibold text-ink tabular-nums">{formatMoney(row.monto)}</span>
-                        <span className="ml-1 text-[11px] text-muted">MXN</span>
+                        <span className="ml-1 text-[11px] text-muted">{t("ops.mxn")}</span>
                         <span className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-muted">
                           <Arrow className="size-3" aria-hidden />
-                          {outgoing ? "Sent by the client" : "Received by the client"}
+                          {outgoing ? t("ops.sent_by_the_client_2") : t("ops.received_by_the_client_2")}
                         </span>
                       </td>
                       <td className="max-w-60 px-3 py-3">
@@ -200,7 +201,7 @@ export function ClarificationsDesk({
                       <td className="px-3 py-3">
                         <ClarificationStateBadge estado={row.estado} />
                         {row.revisada_por_email ? (
-                          <p className="mt-1 max-w-44 truncate text-[11px] text-muted">by {row.revisada_por_email}</p>
+                          <p className="mt-1 max-w-44 truncate text-[11px] text-muted">{tx("ops.by", { revisada_por_email: row.revisada_por_email })}</p>
                         ) : null}
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -211,10 +212,10 @@ export function ClarificationsDesk({
                             e.stopPropagation();
                             onOpen(row.id);
                           }}
-                          aria-label={`Open clarification #${row.numero} of ${row.cliente_nombre}`}
+                          aria-label={t("ops.open_clarification_of", { numero: row.numero, cliente_nombre: row.cliente_nombre })}
                           data-testid="ops-clarification-open"
                         >
-                          Open
+                          {t("ops.open")}
                           <ChevronRight className="size-3.5" aria-hidden />
                         </Button>
                       </td>
@@ -227,7 +228,7 @@ export function ClarificationsDesk({
           {/* Phones: one card per clarification. */}
           <ul
             className="divide-y divide-border md:hidden"
-            aria-label="Open and in-review SPEI clarifications, oldest first"
+            aria-label={t("ops.open_and_in_review_spei_clarifications")}
           >
             {visible.map((row) => (
               <li key={row.id}>

@@ -19,7 +19,8 @@ export const DASHBOARD = {
   "dashboard.kyc.fixed_term": { en: "Fixed-term investments", es: "Inversiones a plazo fijo" },
   "dashboard.kyc.balances": { en: "You can still see your balances and ledger, and collect matured contracts.", es: "Aún puedes ver tus saldos y movimientos, y cobrar contratos vencidos." },
   "dashboard.kyc.saved": { en: "Your personal details are saved. Next: photos of your INE and a selfie.", es: "Tus datos personales están guardados. Sigue: fotos de tu INE y una selfie." },
-  "dashboard.kyc.regulatory": { en: "Mexican anti-money-laundering rules require us to identify our clients before moving their money.", es: "Las reglas mexicanas de prevención de lavado de dinero nos obligan a identificar a nuestros clientes antes de mover su dinero." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "dashboard.kyc.regulatory": { en: "Mexican anti-money-laundering rules require us to identify our clients before moving their money." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.kyc.company_body": { en: "Deposits, transfers and fixed-term investments are locked until our KYC desk verifies your company's record. {reason} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)

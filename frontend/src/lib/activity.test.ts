@@ -177,16 +177,16 @@ function conversion(seq: number, overrides: Record<string, unknown> = {}) {
 test("a conversion brings its dollars, its rate and itself, and nothing of an order", () => {
   const e = parseActivityEntry(conversion(9));
   assert.ok(e);
-  assert.equal(entryTitle(e), "Converted to USD");
-  assert.equal(entryDetail(e), "Bought $54.03 USD at 18.5054 MXN per USD");
+  assert.equal(entryTitle(e), "Convertido a USD");
+  assert.equal(entryDetail(e), "Comprado $54.03 USD a 18.5054 MXN por USD");
   assert.equal(signedAmount(e), "−$1,000.00");
   assert.deepEqual(entryLinks(e), []);
   const back = parseActivityEntry(
     conversion(10, { kind: "FX_TO_MXN", direction: "in", amount: "367.89", fx_amount: "20" }),
   );
   assert.ok(back);
-  assert.equal(entryTitle(back), "Converted from USD");
-  assert.equal(entryDetail(back), "Sold $20.00 USD at 18.5054 MXN per USD");
+  assert.equal(entryTitle(back), "Convertido desde USD");
+  assert.equal(entryDetail(back), "Vendido $20.00 USD a 18.5054 MXN por USD");
   for (const bad of [
     { conversion_id: undefined },
     { fx_amount: undefined },
@@ -219,27 +219,27 @@ test("the ledger order, the cursor and the totals must agree", () => {
 test("the words: titles, details and signed amounts, exact", () => {
   const d = parseActivityEntry(deposit(1))!;
   assert.equal(entryTitle(d), "Deposit");
-  assert.equal(entryDetail(d), "From ORDENANTE DE PRUEBA · BBVA México ···7899");
+  assert.equal(entryDetail(d), "De ORDENANTE DE PRUEBA · BBVA México ···7899");
   assert.equal(signedAmount(d), "+$20,000.00");
   const b = parseActivityEntry(buy(2))!;
-  assert.equal(entryTitle(b), "Buy AUG1");
-  assert.equal(entryDetail(b), "0.6493 AUG1 at $1,540.00 · Limit order");
+  assert.equal(entryTitle(b), "Compra de AUG1");
+  assert.equal(entryDetail(b), "0.6493 AUG1 a $1,540.00 · Orden límite");
   assert.equal(signedAmount(b), "−$999.92");
   const m = parseActivityEntry(maturity(3))!;
-  assert.equal(entryTitle(m), "Fixed-term #7 matured");
-  assert.equal(entryDetail(m), "$5,000.00 + $31.11 interest");
+  assert.equal(entryTitle(m), "Plazo fijo #7 vencido");
+  assert.equal(entryDetail(m), "$5,000.00 + $31.11 de interés");
   const withheld = parseActivityEntry(maturity(3, { amount: "5028.30520548", isr_withheld: "2.80479452" }))!;
   assert.equal(withheld.isr_withheld, "2.80479452");
-  assert.equal(entryDetail(withheld), "$5,000.00 + $31.11 interest − $2.80 ISR withheld");
+  assert.equal(entryDetail(withheld), "$5,000.00 + $31.11 de interés − $2.80 ISR retenido");
   assert.equal(signedAmount(withheld), "+$5,028.31");
-  assert.equal(entryDetail(parseActivityEntry(maturity(3, { isr_withheld: "0" }))!), "$5,000.00 + $31.11 interest");
+  assert.equal(entryDetail(parseActivityEntry(maturity(3, { isr_withheld: "0" }))!), "$5,000.00 + $31.11 de interés");
   const i = parseActivityEntry(maturity(4, { kind: "FIXED_TERM_INVESTMENT", direction: "out", interest: null }))!;
-  assert.equal(entryDetail(i), "28 days at 8.00% · matures 2026-12-01");
+  assert.equal(entryDetail(i), "28 días al 8.00% · vence el 2026-12-01");
   const returned = parseActivityEntry(
     deposit(5, { category: "WITHDRAWALS", kind: "WITHDRAWAL_RETURNED", counterparty: "Proveedor Externo" }),
   )!;
-  assert.equal(entryTitle(returned), "Withdrawal returned");
-  assert.equal(entryDetail(returned), "Back from the transfer to Proveedor Externo · BBVA México ···7899");
+  assert.equal(entryTitle(returned), "Retiro devuelto");
+  assert.equal(entryDetail(returned), "Devuelta de la transferencia a Proveedor Externo · BBVA México ···7899");
   // No word that could tip anyone off, in any title or detail.
   const words = [d, b, m, i, returned].map((e) => `${entryTitle(e)} ${entryDetail(e)}`.toLowerCase()).join(" ");
   for (const w of ["hold", "frozen", "alert", "aml", "risk", "suspicious", "restrict"]) {
@@ -249,14 +249,14 @@ test("the words: titles, details and signed amounts, exact", () => {
 
 test("each movement leads where it is explained", () => {
   assert.deepEqual(entryLinks(parseActivityEntry(buy(1))!), [
-    { href: "/dashboard/documents?id=co_0d000000-0000-0000-0000-000000000002", label: "Confirmation" },
-    { href: "/dashboard/asset/AUG1", label: "View AUG1" },
+    { href: "/dashboard/documents?id=co_0d000000-0000-0000-0000-000000000002", label: "Confirmación" },
+    { href: "/dashboard/asset/AUG1", label: "Ver AUG1" },
   ]);
   assert.deepEqual(entryLinks(parseActivityEntry(deposit(1))!), [
-    { href: "/dashboard/transfers?transfer=d1000000-0000-0000-0000-000000000001", label: "View transfer" },
+    { href: "/dashboard/transfers?transfer=d1000000-0000-0000-0000-000000000001", label: "Ver transferencia" },
   ]);
   assert.deepEqual(entryLinks(parseActivityEntry(maturity(1))!), [
-    { href: "/dashboard/invest", label: "View fixed-term" },
+    { href: "/dashboard/invest", label: "Ver plazo fijo" },
   ]);
   const transfer = parseActivityEntry({
     ...deposit(1),
@@ -294,9 +294,9 @@ test("day groups: newest first, each with its net, by the local calendar day", (
   assert.deepEqual(
     groups.map((g) => [g.title, g.entries.length, g.net]),
     [
-      ["Today", 1, "5031.11000000"],
-      ["Yesterday", 2, "19000.08000000"],
-      ["November 20, 2026", 1, "100.00000000"],
+      ["Hoy", 1, "5031.11000000"],
+      ["Ayer", 2, "19000.08000000"],
+      ["20 de noviembre de 2026", 1, "100.00000000"],
     ],
   );
   assert.equal(groups[1]?.day, "2026-11-30");

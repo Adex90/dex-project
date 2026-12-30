@@ -130,16 +130,16 @@ test("length is counted as the database counts it: trimmed, in characters", () =
 test("the error names what to remove first, then the length", () => {
   assert.equal(
     clientTextError(checkClientText("The account is frozen for review.")),
-    "The client reads this text. Remove “frozen”: it must not mention compliance reviews, monitoring or restrictions.",
+    "El cliente lee este texto. Quita “frozen”: no debe mencionar revisiones de cumplimiento, monitoreo ni restricciones.",
   );
-  assert.equal(clientTextError(checkClientText("Listo.")), "Write at least 10 characters.");
-  assert.equal(clientTextError(checkClientText("x".repeat(501))), "Use at most 500 characters.");
+  assert.equal(clientTextError(checkClientText("Listo.")), "Escribe al menos 10 caracteres.");
+  assert.equal(clientTextError(checkClientText("x".repeat(501))), "Usa máximo 500 caracteres.");
   assert.equal(clientTextError(checkClientText("El banco confirmó el abono.")), null);
 });
 
 test("operator errors have their own English, and stale ones ask for a reload", () => {
-  assert.match(opsErrorMessage("ACLARACION_NOTA") ?? "", /The client reads this note/);
-  assert.match(opsErrorMessage("KYC_MOTIVO") ?? "", /The client reads this reason/);
+  assert.match(opsErrorMessage("ACLARACION_NOTA") ?? "", /El cliente lee esta nota: no puede mencionar revisiones de cumplimient/);
+  assert.match(opsErrorMessage("KYC_MOTIVO") ?? "", /El cliente lee este motivo: no puede mencionar revisiones de cumplimie/);
   assert.equal(opsErrorMessage("SALDO_INSUFICIENTE"), undefined, "everything else goes to the app-wide map");
   assert.equal(isStaleOpsError(409, "ACLARACION_CERRADA"), true);
   assert.equal(isStaleOpsError(409, "KYC_DICTAMEN_DESACTUALIZADO"), true);
@@ -227,25 +227,25 @@ test("a file in review with a sound result in the review band can be approved", 
 
 test("approving mirrors the database's evidence rule", () => {
   const blockers = (r: Partial<ResultadoBiometrico>) => approvalBlockers(caso({}, r));
-  assert.deepEqual(blockers({ prueba_vida_exitosa: false }), ["The liveness check failed."]);
-  assert.deepEqual(blockers({ documento_valido: false }), ["The provider did not accept the INE as a valid document."]);
-  assert.deepEqual(blockers({ coincide_identidad: false }), ["The provider could not match the person to the INE."]);
-  assert.match(blockers({ curp_ocr: "XXXX850101MDFRNN09" })[0] ?? "", /CURP read from the INE \(XXXX850101MDFRNN09\)/);
-  assert.match(blockers({ clave_elector_ocr: null })[0] ?? "", /voter key read from the INE \(none\)/);
-  assert.match(blockers({ score_similitud: "0.6999" })[0] ?? "", /below the review threshold 0\.70: no one can verify/);
-  assert.match(blockers({ score_similitud: null })[0] ?? "", /Face similarity — is below the review threshold/);
+  assert.deepEqual(blockers({ prueba_vida_exitosa: false }), ["La prueba de vida falló."]);
+  assert.deepEqual(blockers({ documento_valido: false }), ["El proveedor no aceptó la INE como documento válido."]);
+  assert.deepEqual(blockers({ coincide_identidad: false }), ["El proveedor no pudo comparar a la persona con la INE."]);
+  assert.match(blockers({ curp_ocr: "XXXX850101MDFRNN09" })[0] ?? "", /La CURP leída de la INE \(XXXX850101MDFRNN09\) difiere de la CURP declar/);
+  assert.match(blockers({ clave_elector_ocr: null })[0] ?? "", /La clave de elector leída de la INE \(none\) difiere de la declarada \(PR/);
+  assert.match(blockers({ score_similitud: "0.6999" })[0] ?? "", /La similitud facial 0\.70 está por debajo del umbral de revisión 0\.70: /);
+  assert.match(blockers({ score_similitud: null })[0] ?? "", /La similitud facial — está por debajo del umbral de revisión 0\.70: nad/);
   assert.equal(blockers({ score_similitud: "0.7000" }).length, 0, "the threshold itself is enough");
 });
 
 test("no result for the submission on file, or a file not in review, cannot be approved", () => {
   assert.deepEqual(approvalBlockers(caso({}, null)), [
-    "The provider has not returned a result for this submission yet.",
+    "El proveedor aún no devuelve un resultado de este envío.",
   ]);
   assert.deepEqual(approvalBlockers(caso({}, { en_curso: false })), [
-    "The provider has not returned a result for this submission yet.",
+    "El proveedor aún no devuelve un resultado de este envío.",
   ]);
   assert.deepEqual(approvalBlockers(caso({ estado_kyc: "VERIFICADO" })), [
-    "Only a file in review can be approved (this one is verified).",
+    "Solo se puede aprobar un expediente en revisión (este está verificada).",
   ]);
 });
 
@@ -271,19 +271,19 @@ test("names and actors", () => {
   assert.equal(kycName(caso()), "Ana Prueba Sintética");
   assert.equal(kycName(caso({ nombres: null, apellido_paterno: null, apellido_materno: null })), "ana@example.mx");
   const paso = { operador_email: null, operador_id: null };
-  assert.equal(kycStepActor({ ...paso, rol: "sc_kyc" }), "Client");
-  assert.equal(kycStepActor({ ...paso, rol: "sc_kyc_verificador" }), "Verification provider");
+  assert.equal(kycStepActor({ ...paso, rol: "sc_kyc" }), "Cliente");
+  assert.equal(kycStepActor({ ...paso, rol: "sc_kyc_verificador" }), "Proveedor de verificación");
   assert.equal(
     kycStepActor({ ...paso, operador_email: "op@synthetic.mx", rol: "sc_kyc_verificador" }),
     "op@synthetic.mx",
   );
-  assert.equal(kycStepActor({ ...paso, rol: "postgres" }), "Database user (postgres)");
-  assert.equal(clarificationStepActor({ ...paso, rol: "sc_ifpe" }), "Client");
+  assert.equal(kycStepActor({ ...paso, rol: "postgres" }), "Usuario de base de datos (postgres)");
+  assert.equal(clarificationStepActor({ ...paso, rol: "sc_ifpe" }), "Cliente");
   assert.equal(
     clarificationStepActor({ ...paso, operador_email: "op@synthetic.mx", rol: "sc_spei" }),
     "op@synthetic.mx",
   );
-  assert.equal(clarificationStepActor({ ...paso, rol: "sc_spei" }), "SPEI operations (before the staff trail)");
+  assert.equal(clarificationStepActor({ ...paso, rol: "sc_spei" }), "Operaciones SPEI (antes del rastro del personal)");
 });
 
 // -----------------------------------------------------------------------------
@@ -303,22 +303,22 @@ test("the 45-day target date in Mexico City days", () => {
     days: 12,
     overdue: false,
     soon: false,
-    text: "12 days left",
+    text: "Quedan 12 días",
   });
   assert.deepEqual(dueStatus("2026-12-15T18:00:00Z", now), {
     days: 7,
     overdue: false,
     soon: true,
-    text: "7 days left",
+    text: "Quedan 7 días",
   });
-  assert.deepEqual(dueStatus("2026-12-09T05:00:00Z", now), { days: 0, overdue: false, soon: true, text: "Due today" });
+  assert.deepEqual(dueStatus("2026-12-09T05:00:00Z", now), { days: 0, overdue: false, soon: true, text: "Vence hoy" });
   assert.deepEqual(dueStatus("2026-12-07T18:00:00Z", now), {
     days: -1,
     overdue: true,
     soon: false,
-    text: "Overdue by 1 day",
+    text: "Vencida hace 1 día",
   });
-  assert.equal(dueStatus("2026-12-09T18:00:00Z", now).text, "1 day left");
+  assert.equal(dueStatus("2026-12-09T18:00:00Z", now).text, "Quedan 1 día");
 });
 
 test("the desk summary counts states and dates", () => {

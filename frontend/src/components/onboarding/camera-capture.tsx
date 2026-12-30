@@ -7,6 +7,7 @@ import { Alert, Button } from "@/components/ui/primitives";
 
 import { describeCameraProblem, ID_MAX_SIDE } from "./logic";
 import { ImageError, captureVideoFrame, useCamera } from "./media";
+import { t } from "@/lib/i18n";
 
 /**
  * Rear camera with a live preview and a card-shaped guide, to photograph one
@@ -49,7 +50,7 @@ export function CameraCapture({
       stop();
       onCapture(dataUrl);
     } catch (e) {
-      setError(e instanceof ImageError ? e.message : "The photo could not be taken. Try again.");
+      setError(e instanceof ImageError ? e.message : t("verify.the_photo_could_not_be_taken"));
     }
   };
 
@@ -64,7 +65,7 @@ export function CameraCapture({
           playsInline
           muted
           autoPlay
-          aria-label={`Camera preview for the ${label}`}
+          aria-label={t("verify.camera_preview_for_the", { label })}
         />
         {state.status === "live" ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
@@ -73,7 +74,7 @@ export function CameraCapture({
         ) : null}
         {state.status === "starting" || state.status === "idle" ? (
           <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80" role="status">
-            <Loader2 className="size-4 animate-spin" aria-hidden /> Starting camera…
+            <Loader2 className="size-4 animate-spin" aria-hidden />{" "}{t("verify.starting_camera")}
           </div>
         ) : null}
         {state.status === "live" ? (
@@ -92,12 +93,12 @@ export function CameraCapture({
         {problem ? (
           <Button type="button" variant="secondary" size="sm" onClick={() => void start()}>
             <RotateCcw className="size-3.5" aria-hidden />
-            Try the camera again
+            {t("verify.try_the_camera_again")}
           </Button>
         ) : (
           <Button ref={captureRef} type="button" size="sm" onClick={capture} disabled={!live}>
             <Camera className="size-3.5" aria-hidden />
-            Capture
+            {t("verify.capture")}
           </Button>
         )}
         <Button
@@ -111,7 +112,7 @@ export function CameraCapture({
           }}
         >
           <X className="size-3.5" aria-hidden />
-          Cancel
+          {t("verify.cancel")}
         </Button>
       </div>
     </div>

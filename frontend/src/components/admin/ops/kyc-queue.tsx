@@ -9,6 +9,8 @@ import { Button, Input, Skeleton, cx } from "@/components/ui/primitives";
 import type { Uuid } from "@/lib/api/types";
 import { formatScore, kycName } from "@/lib/operations";
 import type { ExpedienteEnRevision } from "@/types/operations";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 function matches(row: ExpedienteEnRevision, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -47,7 +49,7 @@ export function KycQueue({
     <div data-testid="ops-kyc-queue">
       <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
         <label className="relative min-w-56 flex-1 sm:max-w-sm">
-          <span className="sr-only">Search files</span>
+          <span className="sr-only">{t("ops.search_files")}</span>
           <Search
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
             aria-hidden
@@ -56,7 +58,7 @@ export function KycQueue({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Name, email, CURP, RFC or voter key"
+            placeholder={t("ops.name_email_curp_rfc_or_voter")}
             className="h-9 pl-9"
           />
         </label>
@@ -67,10 +69,10 @@ export function KycQueue({
             onChange={(e) => setPepOnly(e.target.checked)}
             className="accent-accent"
           />
-          Declared PEP only ({pepCount})
+          {tx("ops.declared_pep_only", { pepCount })}
         </label>
         <span className="ml-auto text-xs text-muted tabular-nums" aria-live="polite">
-          {rows === null ? "Loading…" : `${visible.length} of ${rows.length} ${rows.length === 1 ? "file" : "files"}`}
+          {rows === null ? t("ops.loading") : rows.length === 1 ? t("ops.of_one_file", { n: visible.length }) : t("ops.of_many_files", { n: visible.length, total: rows.length })}
         </span>
       </div>
 
@@ -83,44 +85,43 @@ export function KycQueue({
       ) : rows.length === 0 ? (
         <div className="flex flex-col items-center gap-2 px-4 py-14 text-center" data-testid="ops-kyc-empty">
           <UserCheck className="size-6 text-accent" aria-hidden />
-          <p className="text-sm font-medium text-ink">No files are waiting for review.</p>
+          <p className="text-sm font-medium text-ink">{t("ops.no_files_are_waiting_for_review")}</p>
           <p className="max-w-md text-xs text-muted">
-            Submissions the provider sends to human review appear here, oldest first. The queue reloads every 30
-            seconds.
+            {t("ops.submissions_the_provider_sends_to_human")}
           </p>
         </div>
       ) : visible.length === 0 ? (
-        <p className="px-4 py-10 text-center text-sm text-muted">No file matches the search.</p>
+        <p className="px-4 py-10 text-center text-sm text-muted">{t("ops.no_file_matches_the_search")}</p>
       ) : (
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[56rem] text-left text-[13px]">
-              <caption className="sr-only">KYC files in review, oldest submission first</caption>
+              <caption className="sr-only">{t("ops.kyc_files_in_review_oldest_submission")}</caption>
               <thead className="border-b border-border text-[11px] tracking-[0.12em] text-muted uppercase">
                 <tr>
                   <th scope="col" className="px-4 py-2.5 font-semibold">
-                    Client
+                    {t("ops.client")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Submitted
+                    {t("ops.submitted")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Attempt
+                    {t("ops.attempt_2")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Provider
+                    {t("ops.provider")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Similarity
+                    {t("ops.similarity")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Checks
+                    {t("ops.checks")}
                   </th>
                   <th scope="col" className="px-3 py-2.5 font-semibold">
-                    Declarations
+                    {t("ops.declarations")}
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    <span className="sr-only">Open</span>
+                    <span className="sr-only">{t("ops.open")}</span>
                   </th>
                 </tr>
               </thead>
@@ -155,14 +156,14 @@ export function KycQueue({
                       <td className="px-3 py-3">
                         <CheckStrip
                           checks={[
-                            { label: "Liveness", ok: row.prueba_vida_exitosa },
-                            { label: "Valid INE", ok: row.documento_valido },
-                            { label: "Identity match", ok: row.coincide_identidad },
+                            { label: t("ops.liveness"), ok: row.prueba_vida_exitosa },
+                            { label: t("ops.valid_ine"), ok: row.documento_valido },
+                            { label: t("ops.identity_match"), ok: row.coincide_identidad },
                           ]}
                         />
                       </td>
                       <td className="px-3 py-3">
-                        {row.declara_pep ? <PepBadge /> : <span className="text-xs text-muted">No PEP declared</span>}
+                        {row.declara_pep ? <PepBadge /> : <span className="text-xs text-muted">{t("ops.no_pep_declared")}</span>}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <Button
@@ -172,10 +173,10 @@ export function KycQueue({
                             e.stopPropagation();
                             onOpen(row.cliente_id);
                           }}
-                          aria-label={`Review the file of ${kycName(row)}`}
+                          aria-label={t("ops.review_the_file_of", { row: kycName(row) })}
                           data-testid="ops-kyc-open"
                         >
-                          Review
+                          {t("ops.review")}
                           <ChevronRight className="size-3.5" aria-hidden />
                         </Button>
                       </td>
@@ -186,7 +187,7 @@ export function KycQueue({
             </table>
           </div>
           {/* Phones: one card per file. */}
-          <ul className="divide-y divide-border md:hidden" aria-label="KYC files in review, oldest submission first">
+          <ul className="divide-y divide-border md:hidden" aria-label={t("ops.kyc_files_in_review_oldest_submission")}>
             {visible.map((row) => (
               <li key={row.cliente_id}>
                 <button

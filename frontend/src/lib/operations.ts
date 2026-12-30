@@ -21,6 +21,7 @@ import type {
   ResultadoBiometrico,
   UmbralesKyc,
 } from "../types/operations.ts";
+import { t } from "./i18n/index.ts";
 
 // -----------------------------------------------------------------------------
 // Text the client reads: no tipping off
@@ -119,10 +120,10 @@ export function checkClientText(text: string): ClientTextCheck {
 export function clientTextError(check: ClientTextCheck): string | null {
   if (check.terms.length > 0) {
     const list = check.terms.map((t) => `“${t}”`).join(", ");
-    return `The client reads this text. Remove ${list}: it must not mention compliance reviews, monitoring or restrictions.`;
+    return t("ops.the_client_reads_this_text_remove", { list });
   }
-  if (check.tooLong) return `Use at most ${CLIENT_TEXT_MAX} characters.`;
-  if (check.tooShort) return `Write at least ${CLIENT_TEXT_MIN} characters.`;
+  if (check.tooLong) return t("ops.use_at_most_characters", { CLIENT_TEXT_MAX });
+  if (check.tooShort) return t("ops.write_at_least_characters", { CLIENT_TEXT_MIN });
   return null;
 }
 
@@ -136,27 +137,27 @@ export function clientTextError(check: ClientTextCheck): string | null {
  * client paths too, where this wording would be wrong.
  */
 const OPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
-  KYC_MOTIVO: "The client reads this reason: it cannot mention compliance reviews, monitoring or restrictions.",
+  KYC_MOTIVO: t("ops.the_client_reads_this_reason_it"),
   KYC_DICTAMEN_DESACTUALIZADO:
-    "The client sent a new submission after you opened this file. It was reloaded: review the latest submission.",
-  KYC_TRANSICION: "This file is no longer in review. It was reloaded.",
+    t("ops.the_client_sent_a_new_submission"),
+  KYC_TRANSICION: t("ops.this_file_is_no_longer_in"),
   KYC_EVIDENCIA_INSUFICIENTE:
-    "The provider's result does not allow verifying this submission. Reject it so the client can try again.",
-  KYC_SIN_EVIDENCIA: "There is no provider result for this submission yet.",
-  KYC_AUTODICTAMEN: "You cannot decide on your own file.",
-  KYC_OPERADOR_INVALIDO: "Only operators can decide on KYC files.",
-  ACLARACION_NOTA: "The client reads this note: it cannot mention compliance reviews, monitoring or restrictions.",
-  ACLARACION_TRANSICION: "That change is not available in the clarification's current status. It was reloaded.",
-  ACLARACION_CERRADA: "This clarification is already closed. It was reloaded.",
-  LINGOTE_DUPLICADO: "A bar in this batch is already registered (even if it was taken out) or repeated in the list.",
-  LINGOTE_FUERA_DE_CUSTODIA: "One of those bars is no longer in custody in this trust. Refresh the inventory.",
-  LINGOTES_RESPALDO_100: "Those bars cannot leave: the ones that stay would not cover the clients' gold.",
+    t("ops.the_provider_s_result_does_not"),
+  KYC_SIN_EVIDENCIA: t("ops.there_is_no_provider_result_for"),
+  KYC_AUTODICTAMEN: t("ops.you_cannot_decide_on_your_own"),
+  KYC_OPERADOR_INVALIDO: t("ops.only_operators_can_decide_on_kyc"),
+  ACLARACION_NOTA: t("ops.the_client_reads_this_note_it"),
+  ACLARACION_TRANSICION: t("ops.that_change_is_not_available_in"),
+  ACLARACION_CERRADA: t("ops.this_clarification_is_already_closed_it"),
+  LINGOTE_DUPLICADO: t("ops.a_bar_in_this_batch_is"),
+  LINGOTE_FUERA_DE_CUSTODIA: t("ops.one_of_those_bars_is_no"),
+  LINGOTES_RESPALDO_100: t("ops.those_bars_cannot_leave_the_ones"),
   INVENTARIO_NO_CUADRA:
-    "The number of bars, the weight or the hash does not match the inventory. Check it with the fiduciary before going on.",
-  CONSTANCIA_DUPLICADA: "This trust already has an attestation of that date or a later one.",
-  FIDEICOMISO_DE_DEMOSTRACION: "Demo and live gold cannot be mixed: check the trust and the serial numbers (DEMO-…).",
-  FIDEICOMISO_INACTIVO: "This trust is not active: it takes no new bars or attestations.",
-  NO_ENCONTRADO: "That record was not found. It may have been removed; reload the queue.",
+    t("ops.the_number_of_bars_the_weight"),
+  CONSTANCIA_DUPLICADA: t("ops.this_trust_already_has_an_attestation"),
+  FIDEICOMISO_DE_DEMOSTRACION: t("ops.demo_and_live_gold_cannot_be"),
+  FIDEICOMISO_INACTIVO: t("ops.this_trust_is_not_active_it"),
+  NO_ENCONTRADO: t("ops.that_record_was_not_found_it"),
 };
 
 /** The console's message for an operator-route error code, if it has its own. */
@@ -183,19 +184,19 @@ export function isStaleOpsError(status: number, code: string): boolean {
 // -----------------------------------------------------------------------------
 
 export const KYC_STATE_LABELS: Readonly<Record<EstadoKyc, string>> = {
-  PENDIENTE: "Pending",
-  EN_REVISION: "In review",
-  VERIFICADO: "Verified",
-  RECHAZADO: "Rejected",
+  PENDIENTE: t("ops.pending"),
+  EN_REVISION: t("ops.in_review"),
+  VERIFICADO: t("ops.verified"),
+  RECHAZADO: t("ops.rejected"),
 };
 
 export const PROVIDER_RESULT_LABELS: Readonly<Record<ResultadoKyc, string>> = {
-  APROBADO: "Passed",
-  REVISION: "Needs review",
-  RECHAZADO: "Failed",
+  APROBADO: t("ops.passed"),
+  REVISION: t("ops.needs_review"),
+  RECHAZADO: t("ops.failed"),
 };
 
-export const RISK_TIER_LABELS: Readonly<Record<NivelRiesgo, string>> = { BAJO: "Low", MEDIO: "Medium", ALTO: "High" };
+export const RISK_TIER_LABELS: Readonly<Record<NivelRiesgo, string>> = { BAJO: t("ops.low"), MEDIO: t("ops.medium"), ALTO: t("ops.high") };
 
 export const RISK_TIERS: readonly NivelRiesgo[] = ["BAJO", "MEDIO", "ALTO"];
 
@@ -249,26 +250,26 @@ export function formatScore(score: string | null): string {
  */
 export function approvalBlockers(caso: CasoKyc): string[] {
   if (caso.estado_kyc !== "EN_REVISION")
-    return [`Only a file in review can be approved (this one is ${KYC_STATE_LABELS[caso.estado_kyc].toLowerCase()}).`];
+    return [t("ops.only_a_file_in_review_can", { toLowerCase: KYC_STATE_LABELS[caso.estado_kyc].toLowerCase() })];
   const result = currentResult(caso);
-  if (!result) return ["The provider has not returned a result for this submission yet."];
+  if (!result) return [t("ops.the_provider_has_not_returned_a")];
   const blockers: string[] = [];
-  if (!result.prueba_vida_exitosa) blockers.push("The liveness check failed.");
-  if (!result.documento_valido) blockers.push("The provider did not accept the INE as a valid document.");
-  if (!result.coincide_identidad) blockers.push("The provider could not match the person to the INE.");
+  if (!result.prueba_vida_exitosa) blockers.push(t("ops.the_liveness_check_failed"));
+  if (!result.documento_valido) blockers.push(t("ops.the_provider_did_not_accept_the"));
+  if (!result.coincide_identidad) blockers.push(t("ops.the_provider_could_not_match_the"));
   if (result.curp_ocr !== caso.curp) {
     blockers.push(
-      `The CURP read from the INE (${result.curp_ocr ?? "none"}) differs from the declared CURP (${caso.curp ?? "none"}).`,
+      t("ops.the_curp_read_from_the_ine", { value: result.curp_ocr ?? "none", value2: caso.curp ?? "none" }),
     );
   }
   if (result.clave_elector_ocr !== caso.ine_clave_elector) {
     blockers.push(
-      `The voter key read from the INE (${result.clave_elector_ocr ?? "none"}) differs from the declared one (${caso.ine_clave_elector ?? "none"}).`,
+      t("ops.the_voter_key_read_from_the", { value: result.clave_elector_ocr ?? "none", value2: caso.ine_clave_elector ?? "none" }),
     );
   }
   if (scoreBand(result.score_similitud, caso.umbrales) === "below" || result.score_similitud === null) {
     blockers.push(
-      `Face similarity ${formatScore(result.score_similitud)} is below the review threshold ${formatScore(caso.umbrales.umbral_revision)}: no one can verify this submission. Reject it so the client can try again.`,
+      t("ops.face_similarity_is_below_the_review", { score_similitud: formatScore(result.score_similitud), umbral_revision: formatScore(caso.umbrales.umbral_revision) }),
     );
   }
   return blockers;
@@ -285,10 +286,10 @@ export function kycName(
 /** Who took a step of the file: the operator's email, the client, the provider or a database user. */
 export function kycStepActor(paso: Pick<PasoKyc, "operador_email" | "operador_id" | "rol">): string {
   if (paso.operador_email) return paso.operador_email;
-  if (paso.operador_id) return "An operator";
-  if (paso.rol === "sc_kyc") return "Client";
-  if (paso.rol === "sc_kyc_verificador") return "Verification provider";
-  return `Database user (${paso.rol})`;
+  if (paso.operador_id) return t("ops.an_operator");
+  if (paso.rol === "sc_kyc") return t("ops.client");
+  if (paso.rol === "sc_kyc_verificador") return t("ops.verification_provider");
+  return t("ops.database_user", { rol: paso.rol });
 }
 
 // -----------------------------------------------------------------------------
@@ -296,20 +297,20 @@ export function kycStepActor(paso: Pick<PasoKyc, "operador_email" | "operador_id
 // -----------------------------------------------------------------------------
 
 export const CLARIFICATION_STATE_LABELS: Readonly<Record<EstadoAclaracion, string>> = {
-  ABIERTA: "Open",
-  EN_REVISION: "In review",
-  RESUELTA: "Resolved",
-  RECHAZADA: "Declined",
+  ABIERTA: t("ops.open"),
+  EN_REVISION: t("ops.in_review"),
+  RESUELTA: t("ops.resolved"),
+  RECHAZADA: t("ops.declined"),
 };
 
 /** The client's reason, as the operator reads it. */
 export const MOTIVO_LABELS: Readonly<Record<MotivoAclaracion, string>> = {
-  RETRASO: "Taking too long",
-  NO_RECIBIDO: "Settled but not received",
-  DEVOLUCION: "Came back",
-  MONTO_INCORRECTO: "Wrong amount",
-  NO_RECONOCIDO: "Not recognized",
-  OTRO: "Something else",
+  RETRASO: t("ops.taking_too_long"),
+  NO_RECIBIDO: t("ops.settled_but_not_received"),
+  DEVOLUCION: t("ops.came_back"),
+  MONTO_INCORRECTO: t("ops.wrong_amount"),
+  NO_RECONOCIDO: t("ops.not_recognized"),
+  OTRO: t("ops.something_else"),
 };
 
 /** LTOSF art. 23: a clarification is answered within 45 calendar days. */
@@ -339,8 +340,8 @@ export interface DueStatus {
 /** How far the 45-day target date is ("12 days left", "Due today", "Overdue by 3 days"). */
 export function dueStatus(venceEn: string, now: Date = new Date()): DueStatus {
   const days = daysToDeadline(venceEn, now);
-  const plural = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
-  const text = days < 0 ? `Overdue by ${plural(-days)}` : days === 0 ? "Due today" : `${plural(days)} left`;
+  const plural = (n: number) => (n === 1 ? t("ops.days_one") : t("ops.days_many", { n: n }));
+  const text = days < 0 ? t("ops.overdue_by", { value: plural(-days) }) : days === 0 ? t("ops.due_today") : t("ops.left", { days: plural(days) });
   return { days, overdue: days < 0, soon: days >= 0 && days <= DUE_SOON_DAYS, text };
 }
 
@@ -370,10 +371,10 @@ export function deskSummary(
 /** Who took a step of the staff trail. */
 export function clarificationStepActor(paso: Pick<PasoPersonal, "operador_email" | "operador_id" | "rol">): string {
   if (paso.operador_email) return paso.operador_email;
-  if (paso.operador_id) return "An operator";
-  if (paso.rol === "sc_ifpe") return "Client";
-  if (paso.rol === "sc_spei") return "SPEI operations (before the staff trail)";
-  return `Database user (${paso.rol})`;
+  if (paso.operador_id) return t("ops.an_operator");
+  if (paso.rol === "sc_ifpe") return t("ops.client");
+  if (paso.rol === "sc_spei") return t("ops.spei_operations_before_the_staff_trail");
+  return t("ops.database_user", { rol: paso.rol });
 }
 
 /**
@@ -383,30 +384,30 @@ export function clarificationStepActor(paso: Pick<PasoPersonal, "operador_email"
 export const NOTE_TEMPLATES: Readonly<Record<"RESUELTA" | "RECHAZADA", readonly { label: string; text: string }[]>> = {
   RESUELTA: [
     {
-      label: "Credited by the receiving bank",
-      text: "The receiving bank confirmed that the transfer was credited to the destination account.",
+      label: t("ops.credited_by_the_receiving_bank"),
+      text: t("ops.the_receiving_bank_confirmed_that_the"),
     },
     {
-      label: "Returned and refunded",
-      text: "The transfer was returned by the receiving bank and the full amount is back in your account.",
+      label: t("ops.returned_and_refunded"),
+      text: t("ops.the_transfer_was_returned_by_the"),
     },
     {
-      label: "Corrected",
-      text: "We corrected the issue with this transfer and the amount is now reflected in your account.",
+      label: t("ops.corrected"),
+      text: t("ops.we_corrected_the_issue_with_this"),
     },
   ],
   RECHAZADA: [
     {
-      label: "Processed as instructed",
-      text: "We reviewed the transfer and it was processed exactly as instructed. Its CEP receipt shows the details.",
+      label: t("ops.processed_as_instructed"),
+      text: t("ops.we_reviewed_the_transfer_and_it"),
     },
     {
-      label: "Amount confirmed",
-      text: "The receiving bank confirmed that the amount credited matches the amount that was sent.",
+      label: t("ops.amount_confirmed"),
+      text: t("ops.the_receiving_bank_confirmed_that_the_2"),
     },
     {
-      label: "Sent by the client's bank",
-      text: "The sending bank confirmed this transfer was sent from an account in your name, as shown on its CEP receipt.",
+      label: t("ops.sent_by_the_client_s_bank"),
+      text: t("ops.the_sending_bank_confirmed_this_transfer"),
     },
   ],
 };
@@ -417,15 +418,15 @@ export const NOTE_TEMPLATES: Readonly<Record<"RESUELTA" | "RECHAZADA", readonly 
  */
 export const REJECTION_TEMPLATES: readonly { label: string; text: string }[] = [
   {
-    label: "Unreadable INE",
-    text: "We could not read your INE clearly. Please submit new photos of both sides in good light.",
+    label: t("ops.unreadable_ine"),
+    text: t("ops.we_could_not_read_your_ine"),
   },
   {
-    label: "Data mismatch",
-    text: "The data on your INE does not match the details you entered. Please review them and submit again.",
+    label: t("ops.data_mismatch"),
+    text: t("ops.the_data_on_your_ine_does"),
   },
   {
-    label: "Selfie",
-    text: "We could not match your selfie to your INE photo. Please take a new selfie facing the camera in good light.",
+    label: t("ops.selfie"),
+    text: t("ops.we_could_not_match_your_selfie"),
   },
 ];

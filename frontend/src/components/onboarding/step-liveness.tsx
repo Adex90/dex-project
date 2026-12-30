@@ -16,6 +16,8 @@ import {
   type Challenge,
 } from "./logic";
 import { ImageError, captureVideoFrame, sleep, useCamera } from "./media";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /** What the liveness check hands to the page: the frames and the challenge shown. */
 export interface LivenessCapture {
@@ -136,10 +138,10 @@ export function StepLiveness({
       while (frames.length < SELFIE_FRAMES) {
         assertCameraOn();
         const video = videoRef.current;
-        if (!video) throw new ImageError("The camera preview is not available. Try again.");
+        if (!video) throw new ImageError(t("verify.the_camera_preview_is_not_available"));
         if (captures >= SELFIE_FRAMES + MAX_RECAPTURES) {
           throw new ImageError(
-            "The camera image is not changing between frames. Make sure you are in front of a working camera, not a still picture, and try again.",
+            t("verify.the_camera_image_is_not_changing"),
           );
         }
         captures += 1;
@@ -171,7 +173,7 @@ export function StepLiveness({
         return;
       }
       stop();
-      setError(e instanceof ImageError ? e.message : "The liveness check could not be completed. Try again.");
+      setError(e instanceof ImageError ? e.message : t("verify.the_liveness_check_could_not_be"));
       setPhase("error");
     }
   };
@@ -181,17 +183,17 @@ export function StepLiveness({
 
   const announcement =
     phase === "starting"
-      ? "Starting camera."
+      ? t("verify.starting_camera_2")
       : phase === "countdown"
-        ? "Get ready. Center your face in the oval."
+        ? t("verify.get_ready_center_your_face_in")
         : phase === "challenge" && challenge
-          ? `Now: ${challenge.text}.`
+          ? t("verify.now", { text: challenge.text })
           : "";
 
   return (
     <section aria-labelledby="liveness-title" className="space-y-5" data-testid="liveness">
       <h3 id="liveness-title" className="text-sm font-semibold text-ink">
-        Liveness check
+        {t("verify.liveness_check")}
       </h3>
       <div
         aria-labelledby="biometric-notice-title"
@@ -199,46 +201,31 @@ export function StepLiveness({
       >
         <h4 id="biometric-notice-title" className="flex items-center gap-1.5 font-semibold text-ink">
           <Lock className="size-4 text-synthetic-yellow" aria-hidden />
-          Biometric data notice
+          {t("verify.biometric_data_notice")}
         </h4>
         <p className="text-ink-2">
-          To open your account remotely we must confirm that you are the person on the INE. Your camera takes a few
-          frames of your face, which are compared with the photo on your credential. Under Mexico&apos;s personal data
-          protection law (LFPDPPP), biometric data is <strong>sensitive personal data</strong>, so we need your express
-          consent.
+          {tx("verify.to_open_your_account_remotely_we", { mark: <strong>{t("verify.sensitive_personal_data")}</strong> })}
         </p>
         <ul className="list-disc space-y-1 pl-4 text-xs text-muted">
           <li>
-            <span className="font-medium text-ink-2">Purpose:</span> identity verification (liveness check and 1:1 face
-            match) required by anti-money-laundering rules. It is not used for anything else.
+            {tx("verify.identity_verification_liveness_check_and_1", { mark: <span className="font-medium text-ink-2">{t("verify.purpose")}</span> })}
           </li>
           <li>
-            <span className="font-medium text-ink-2">Who processes it:</span> Synthetic Capital and its
-            identity-verification provider.
+            {tx("verify.synthetic_capital_and_its_identity_verification", { mark: <span className="font-medium text-ink-2">{t("verify.who_processes_it")}</span> })}
           </li>
           <li>
-            <span className="font-medium text-ink-2">What we keep:</span> not the images themselves, but a permanent
-            audit record of each attempt: the result and the provider&apos;s signed report, the face-match score (not
-            shown to you), cryptographic fingerprints (SHA-256) of the images, the CURP and voter key read from your
-            INE, the IP address and browser of the submission, and the time of your consent.
+            {tx("verify.not_the_images_themselves_but_a", { mark: <span className="font-medium text-ink-2">{t("verify.what_we_keep")}</span> })}
           </li>
           <li>
-            <span className="font-medium text-ink-2">How long:</span> anti-money-laundering rules require us to keep
-            identification records for at least 10 years after the relationship ends, so a cancellation request cannot
-            erase this audit record before then.
+            {tx("verify.anti_money_laundering_rules_require_us", { mark: <span className="font-medium text-ink-2">{t("verify.how_long")}</span> })}
           </li>
           <li>
-            <span className="font-medium text-ink-2">Your choice:</span> remote verification requires this consent; if
-            you do not give it, contact us to ask about alternatives. To get our full privacy notice (aviso de
-            privacidad integral), exercise your ARCO rights (access, rectification, cancellation, opposition) or
-            withdraw this consent, write to{" "}
-            <a
+            {tx("verify.remote_verification_requires_this_consent_if", { mark: <span className="font-medium text-ink-2">{t("verify.your_choice")}</span>, mark2: <a
               href={`mailto:${COMPLIANCE_EMAIL}`}
               className="font-medium text-synthetic-yellow underline underline-offset-2"
             >
               {COMPLIANCE_EMAIL}
-            </a>
-            .
+            </a> })}
           </li>
         </ul>
         <label htmlFor="consentimiento" className="flex cursor-pointer items-start gap-2.5 pt-1 text-sm text-ink">
@@ -250,8 +237,7 @@ export function StepLiveness({
             className="mt-0.5 size-4 shrink-0 accent-synthetic-yellow"
           />
           <span>
-            I consent to Synthetic Capital processing my biometric data (images of my face and of my INE) to verify my
-            identity, as described above.
+            {t("verify.i_consent_to_synthetic_capital_processing")}
           </span>
         </label>
       </div>
@@ -266,15 +252,15 @@ export function StepLiveness({
           <p className="flex items-start gap-2.5 text-sm text-ink">
             <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-synthetic-yellow" aria-hidden />
             <span>
-              <span className="block font-semibold">Liveness check complete</span>
+              <span className="block font-semibold">{t("verify.liveness_check_complete")}</span>
               <span className="block text-xs text-muted">
-                {captured.frames.length} frames captured. The camera is off; they are sent only when you submit.
+                {tx("verify.frames_captured_the_camera_is_off", { length: captured.frames.length })}
               </span>
             </span>
           </p>
           <Button type="button" variant="secondary" size="sm" onClick={onRetake}>
             <RotateCcw className="size-3.5" aria-hidden />
-            Retake
+            {t("verify.retake")}
           </Button>
         </div>
       ) : (
@@ -291,7 +277,7 @@ export function StepLiveness({
               playsInline
               muted
               autoPlay
-              aria-label="Camera preview (mirrored)"
+              aria-label={t("verify.camera_preview_mirrored")}
             />
             {camera.status === "live" ? (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
@@ -306,7 +292,7 @@ export function StepLiveness({
             {!previewOn ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted">
                 {problem ? <VideoOff className="size-7" aria-hidden /> : <ScanFace className="size-8" aria-hidden />}
-                The camera turns on when you start the check.
+                {t("verify.the_camera_turns_on_when_you")}
               </div>
             ) : null}
             {camera.status === "starting" ? (
@@ -314,7 +300,7 @@ export function StepLiveness({
                 className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/85"
                 aria-hidden
               >
-                <Loader2 className="size-4 animate-spin" /> Starting camera…
+                <Loader2 className="size-4 animate-spin" />{" "}{t("verify.starting_camera")}
               </div>
             ) : null}
             {phase === "countdown" && camera.status === "live" ? (
@@ -323,7 +309,7 @@ export function StepLiveness({
                 aria-hidden
               >
                 <span className="text-3xl font-semibold tabular-nums">{count}</span>
-                <span className="text-xs">Center your face in the oval</span>
+                <span className="text-xs">{t("verify.center_your_face_in_the_oval")}</span>
               </div>
             ) : null}
             {phase === "challenge" && challenge ? (
@@ -351,21 +337,21 @@ export function StepLiveness({
             </Alert>
           ) : null}
           {error ? (
-            <Alert tone="error" title="Liveness check not completed">
+            <Alert tone="error" title={t("verify.liveness_check_not_completed")}>
               {error}
             </Alert>
           ) : null}
 
           <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted">
-            <li>Face a light source; remove glasses, hats or masks.</li>
-            <li>Hold the camera at eye level and follow the instruction that appears.</li>
+            <li>{t("verify.face_a_light_source_remove_glasses")}</li>
+            <li>{t("verify.hold_the_camera_at_eye_level")}</li>
           </ul>
 
           {busy ? (
             // Also while the camera starts: a permission prompt left unanswered must not trap the customer.
             <Button type="button" variant="secondary" size="lg" className="w-full" onClick={cancelRun}>
               {phase === "starting" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-              Cancel
+              {t("verify.cancel")}
             </Button>
           ) : (
             <Button type="button" size="lg" className="w-full" onClick={() => void run()} disabled={!consent}>
@@ -374,10 +360,10 @@ export function StepLiveness({
               ) : (
                 <ScanFace className="size-4" aria-hidden />
               )}
-              {phase === "error" || problem ? "Start liveness check again" : "Start liveness check"}
+              {phase === "error" || problem ? t("verify.start_liveness_check_again") : t("verify.start_liveness_check")}
             </Button>
           )}
-          {!consent ? <p className="text-center text-xs text-muted">Check the consent box above to start.</p> : null}
+          {!consent ? <p className="text-center text-xs text-muted">{t("verify.check_the_consent_box_above_to")}</p> : null}
         </>
       )}
     </section>

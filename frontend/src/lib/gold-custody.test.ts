@@ -31,17 +31,17 @@ test("reads a pasted list, with semicolons or tabs", () => {
 
 test("names the line that is wrong", () => {
   const cases: [string, RegExp][] = [
-    ["", /at least one/],
-    ["AB1001; Uno; 999.9; 10", /Line 1: expected 5 fields/],
-    [LINE.replace("AB1001", "ab1001"), /serial number/],
-    [LINE.replace("Refinadora Uno", "Uno|Dos"), /refiner/],
+    ["", /Pega al menos un lingote\./],
+    ["AB1001; Uno; 999.9; 10", /Línea 1: se esperaban 5 campos \(serial; refiner; fineness; fine weight/],
+    [LINE.replace("AB1001", "ab1001"), /Línea 1: un número de serie tiene de 2 a 40 mayúsculas, dígitos o guio/],
+    [LINE.replace("Refinadora Uno", "Uno|Dos"), /Línea 1: el refinador tiene de 1 a 120 caracteres, sin \| ni \\\./],
     [LINE.replace("999.9", "995.0"), /999\.9/],
-    [LINE.replace("1000.125", "1,000.125"), /thousands separators/],
-    [LINE.replace("1000.125", "0"), /fine weight/],
-    [LINE.replace("1000.125", "1.0001"), /fine weight/],
+    [LINE.replace("1000.125", "1,000.125"), /Línea 1: el peso fino va en miligramos, con hasta 3 decimales y sin se/],
+    [LINE.replace("1000.125", "0"), /Línea 1: el peso fino va en miligramos, con hasta 3 decimales y sin se/],
+    [LINE.replace("1000.125", "1.0001"), /Línea 1: el peso fino va en miligramos, con hasta 3 decimales y sin se/],
     [LINE.replace("Vault 1, shelf 2", ""), /vault location/],
-    [`${LINE}\n${LINE.replace("Refinadora Uno", "REFINADORA  uno")}`, /Line 2: AB1001 is repeated/],
-    [Array.from({ length: 201 }, (_, i) => LINE.replace("AB1001", `AB${i + 10}`)).join("\n"), /at most 200/],
+    [`${LINE}\n${LINE.replace("Refinadora Uno", "REFINADORA  uno")}`, /Línea 2: AB1001 está repetido en la lista\./],
+    [Array.from({ length: 201 }, (_, i) => LINE.replace("AB1001", `AB${i + 10}`)).join("\n"), /Un lote admite máximo 200 lingotes\./],
   ];
   for (const [text, expected] of cases) assert.match(problem(parseBars(text)), expected);
 });
@@ -51,9 +51,9 @@ test("a batch must add up to the fiduciary's totals", () => {
   const ok = parseBatch({ text, count: "2", weightMg: "2000.25", hash: "" });
   assert.ok(ok.ok);
   assert.equal(ok.value.hash_inventario, null);
-  assert.match(problem(parseBatch({ text, count: "3", weightMg: "2000.25", hash: "" })), /has 2 bars/);
-  assert.match(problem(parseBatch({ text, count: "2", weightMg: "2000.249", hash: "" })), /adds up to 2000\.250 mg/);
-  assert.match(problem(parseBatch({ text, count: "2", weightMg: "2000.25", hash: "xyz" })), /64 hexadecimal/);
+  assert.match(problem(parseBatch({ text, count: "3", weightMg: "2000.25", hash: "" })), /La lista tiene 2 lingotes; el documento declara 3\./);
+  assert.match(problem(parseBatch({ text, count: "2", weightMg: "2000.249", hash: "" })), /La lista suma 2000\.250 mg; el documento declara 2000\.249 mg\./);
+  assert.match(problem(parseBatch({ text, count: "2", weightMg: "2000.25", hash: "xyz" })), /El hash del inventario tiene 64 dígitos hexadecimales\./);
 });
 
 test("an attestation needs its date, totals and the signed document's hash", () => {
@@ -62,10 +62,10 @@ test("an attestation needs its date, totals and the signed document's hash", () 
   assert.ok(ok.ok);
   assert.equal(ok.value.referencia_documento, "C 1");
   for (const [change, expected] of [
-    [{ date: "" }, /date/],
-    [{ count: "" }, /how many bars/],
+    [{ date: "" }, /Escribe la fecha de la constancia\./],
+    [{ count: "" }, /Escribe cuántos lingotes declara el documento del fiduciario\./],
     [{ documentHash: "ab" }, /SHA-256/],
-    [{ reference: " " }, /reference/],
+    [{ reference: " " }, /La referencia del documento tiene de 1 a 120 caracteres, sin \| ni \\\./],
   ] as const) {
     assert.match(problem(parseAttestation({ ...form, ...change })), expected);
   }
@@ -95,5 +95,5 @@ test("a demo trust is never labelled live", () => {
       assert.equal(kind.tone, "warning");
     }
   }
-  assert.equal(trustKind({ es_demostracion: false, en_uso: true, activo: true }).label, "Live");
+  assert.equal(trustKind({ es_demostracion: false, en_uso: true, activo: true }).label, "Real");
 });

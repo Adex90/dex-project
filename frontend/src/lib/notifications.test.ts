@@ -174,7 +174,7 @@ test("the badge counts up to 9, then says 9+", () => {
   assert.equal(badgeText(BADGE_MAX), "9");
   assert.equal(badgeText(BADGE_MAX + 1), "9+");
   assert.equal(badgeText(120), "9+");
-  assert.equal(bellLabel(0), "Notifications");
+  assert.equal(bellLabel(0), "Notificaciones");
   assert.equal(bellLabel(1), "Notifications: 1 unread");
   assert.equal(bellLabel(4), "Notifications: 4 unread");
 });
@@ -185,7 +185,7 @@ test("each filter knows how many of its own are unread", () => {
   assert.equal(unreadIn(c, "MARKET"), 1);
   assert.equal(unreadIn(c, "TRANSFERS"), 2);
   assert.equal(unreadIn(c, "SECURITY"), 3);
-  assert.deepEqual(Object.values(CATEGORY_LABELS), ["All", "Market", "Transfers", "Security"]);
+  assert.deepEqual(Object.values(CATEGORY_LABELS), ["Todas", "Mercado", "Transferencias", "Seguridad"]);
 });
 
 // ---------------------------------------------------------------------------
@@ -200,10 +200,10 @@ const say = (overrides: Record<string, unknown>): Notification => {
 
 test("a price target reached says what it reached", () => {
   const n = say({});
-  assert.equal(notificationTitle(n), "AUG1 reached your price target");
-  assert.equal(notificationDetail(n), "$1,701.20 · at or above your $1,700.00 target");
+  assert.equal(notificationTitle(n), "AUG1 alcanzó tu precio objetivo");
+  assert.equal(notificationDetail(n), "$1,701.20 · igual o por encima de tu objetivo de $1,700.00");
   const down = say({ detail: "below", price: "1499.00000000", target_price: "1500.00000000" });
-  assert.equal(notificationDetail(down), "$1,499.00 · at or below your $1,500.00 target");
+  assert.equal(notificationDetail(down), "$1,499.00 · igual o por debajo de tu objetivo de $1,500.00");
 });
 
 test("a scheduled purchase, made or not", () => {
@@ -217,8 +217,8 @@ test("a scheduled purchase, made or not", () => {
     target_price: null,
     reference_id: "9a000000-0000-0000-0000-000000000001",
   });
-  assert.equal(notificationTitle(hecha), "Scheduled purchase of AUG1");
-  assert.equal(notificationDetail(hecha), "0.2939 AUG1 for $499.98 at $1,701.20 · Weekly");
+  assert.equal(notificationTitle(hecha), "Compra programada de AUG1");
+  assert.equal(notificationDetail(hecha), "0.2939 AUG1 por $499.98 a $1,701.20 · Semanal");
 
   const omitida = say({
     id: "sp-4",
@@ -228,8 +228,8 @@ test("a scheduled purchase, made or not", () => {
     amount: "500.00000000",
     reason: "INSUFFICIENT_CASH",
   });
-  assert.equal(notificationTitle(omitida), "Scheduled purchase of AUG1 did not happen");
-  assert.equal(notificationDetail(omitida), "$500.00 · there was not enough available cash");
+  assert.equal(notificationTitle(omitida), "La compra programada de AUG1 no se realizó");
+  assert.equal(notificationDetail(omitida), "$500.00 · no había suficiente efectivo disponible");
 
   // An internal rule never says which: only that it was not available.
   const callada = say({
@@ -240,7 +240,7 @@ test("a scheduled purchase, made or not", () => {
     amount: "500.00000000",
     reason: "UNAVAILABLE",
   });
-  assert.equal(notificationDetail(callada), "$500.00 · the purchase was not available at that time");
+  assert.equal(notificationDetail(callada), "$500.00 · la compra no estaba disponible en ese momento");
 });
 
 test("the transfers, with their counterparty and no cause", () => {
@@ -255,8 +255,8 @@ test("the transfers, with their counterparty and no cause", () => {
     bank: "012 · BBVA México",
     account_last4: "7899",
   });
-  assert.equal(notificationTitle(liquidada), "Withdrawal completed");
-  assert.equal(notificationDetail(liquidada), "$1,000.00 to Ana Prueba · 012 · BBVA México ···7899");
+  assert.equal(notificationTitle(liquidada), "Retiro completado");
+  assert.equal(notificationDetail(liquidada), "$1,000.00 a Ana Prueba · 012 · BBVA México ···7899");
 
   const devuelta = say({
     ...base,
@@ -265,7 +265,7 @@ test("the transfers, with their counterparty and no cause", () => {
     detail: "withdrawal",
     amount: "1000.00000000",
   });
-  assert.equal(notificationTitle(devuelta), "Withdrawal came back");
+  assert.equal(notificationTitle(devuelta), "El retiro se devolvió");
   assert.equal(notificationDetail(devuelta), "$1,000.00 · the money is back in your vault");
 
   const deposito = say({
@@ -277,14 +277,14 @@ test("the transfers, with their counterparty and no cause", () => {
     name: "Carlos Remitente",
   });
   assert.equal(notificationTitle(deposito), "Deposit received");
-  assert.equal(notificationDetail(deposito), "$20,000.00 from Carlos Remitente");
+  assert.equal(notificationDetail(deposito), "$20,000.00 de Carlos Remitente");
 
   const regresado = say({ ...base, id: "tb-d2", kind: "DEPOSIT_RETURNED", detail: "deposit", amount: "3000.00000000" });
   assert.equal(notificationTitle(regresado), "A deposit went back to the sender");
-  assert.equal(notificationDetail(regresado), "$3,000.00 · your account could not receive it");
+  assert.equal(notificationDetail(regresado), "$3,000.00 · tu cuenta no pudo recibirlo");
 
   const aclaracion = say({ ...base, id: "ev-9", kind: "CLARIFICATION_RESOLVED", count: 1 });
-  assert.equal(notificationTitle(aclaracion), "Clarification #1 resolved");
+  assert.equal(notificationTitle(aclaracion), "Aclaración #1 resuelta");
 });
 
 test("the security changes say the device, the IP and what is left", () => {
@@ -296,23 +296,23 @@ test("the security changes say the device, the IP and what is left", () => {
     name: "Chrome on macOS",
     ip: "203.0.113.7",
   });
-  assert.equal(notificationTitle(dispositivo), "New sign-in to your account");
+  assert.equal(notificationTitle(dispositivo), "Nuevo inicio de sesión en tu cuenta");
   assert.equal(notificationDetail(dispositivo), "Chrome on macOS · 203.0.113.7");
 
   const codigo = say({ ...base, id: "ev-21", kind: "RECOVERY_CODE_USED", count: 7, name: "Chrome on macOS" });
-  assert.equal(notificationDetail(codigo), "7 codes left · Chrome on macOS");
+  assert.equal(notificationDetail(codigo), "7 codes · Chrome on macOS");
 
   const sesiones = say({ ...base, id: "ev-22", kind: "SESSIONS_SIGNED_OUT", count: 1 });
   assert.equal(notificationDetail(sesiones), "1 session");
 
   const inactividad = say({ ...base, id: "ev-23", kind: "IDLE_TIMEOUT_UPDATED", count: 15 });
-  assert.equal(notificationDetail(inactividad), "After 15 minutes without activity");
+  assert.equal(notificationDetail(inactividad), "Después de 15 minutos sin actividad");
 
   const w8 = say({ ...base, id: "ev-24", kind: "W8BEN_CERTIFIED", count: 1 });
-  assert.equal(notificationDetail(w8), "Version 1");
+  assert.equal(notificationDetail(w8), "Versión 1");
 
   const bloqueo = say({ ...base, id: "ev-25", kind: "SIGN_IN_PAUSED", name: "Opera on Linux" });
-  assert.equal(notificationTitle(bloqueo), "Sign-in paused for 15 minutes");
+  assert.equal(notificationTitle(bloqueo), "Inicio de sesión en pausa durante 15 minutos");
 });
 
 test("no word a client reads could tip anyone off", () => {
@@ -394,7 +394,7 @@ test("no word a client reads could tip anyone off", () => {
 // ---------------------------------------------------------------------------
 
 test("each notification leads where it is about", () => {
-  assert.deepEqual(notificationLink(say({})), { href: "/dashboard/asset/AUG1", label: "View AUG1" });
+  assert.deepEqual(notificationLink(say({})), { href: "/dashboard/asset/AUG1", label: "Ver AUG1" });
   const plan = say({
     id: "sp-1",
     kind: "SAVINGS_PLAN_SKIPPED",
@@ -403,7 +403,7 @@ test("each notification leads where it is about", () => {
     amount: "10.00000000",
     reason: "MARKET_CLOSED",
   });
-  assert.deepEqual(notificationLink(plan), { href: "/dashboard/orders", label: "View orders" });
+  assert.deepEqual(notificationLink(plan), { href: "/dashboard/orders", label: "Ver órdenes" });
   const spei = say({
     id: "ts-1",
     category: "TRANSFERS",
@@ -416,7 +416,7 @@ test("each notification leads where it is about", () => {
   });
   assert.deepEqual(notificationLink(spei), {
     href: "/dashboard/transfers?transfer=0a000000-0000-0000-0000-000000000001",
-    label: "View transfer",
+    label: "Ver transferencia",
   });
   const seguridad = say({
     id: "ev-1",
@@ -427,16 +427,16 @@ test("each notification leads where it is about", () => {
     target_price: null,
     reference_id: null,
   });
-  assert.deepEqual(notificationLink(seguridad), { href: "/dashboard/security", label: "Review security" });
+  assert.deepEqual(notificationLink(seguridad), { href: "/dashboard/security", label: "Revisar seguridad" });
 });
 
 test("when it happened, in words that age", () => {
   const now = Date.parse("2026-11-30T18:00:00Z");
-  assert.equal(notificationWhen("2026-11-30T17:59:40Z", now), "just now");
-  assert.equal(notificationWhen("2026-11-30T17:57:00Z", now), "3 min ago");
+  assert.equal(notificationWhen("2026-11-30T17:59:40Z", now), "justo ahora");
+  assert.equal(notificationWhen("2026-11-30T17:57:00Z", now), "hace 3 min");
   assert.equal(notificationWhen("2026-11-30T14:00:00Z", now), "4 h ago");
   // Older than a day: a date, not a count.
-  assert.match(notificationWhen("2026-11-20T14:00:00Z", now), /Nov 20/);
+  assert.match(notificationWhen("2026-11-20T14:00:00Z", now), /20 nov, 02:00 p\.m\./);
 });
 
 test("the page groups by day, newest first", () => {
@@ -451,9 +451,9 @@ test("the page groups by day, newest first", () => {
   assert.deepEqual(
     groups.map(([day, items]) => [day, items.length]),
     [
-      ["Today", 2],
-      ["Yesterday", 1],
-      ["November 2, 2026", 1],
+      ["Hoy", 2],
+      ["Ayer", 1],
+      ["2 de noviembre de 2026", 1],
     ],
   );
 });

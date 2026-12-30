@@ -47,6 +47,8 @@ import type { CompanyStage } from "@/lib/company";
 import { parseCurp, todayInMexicoCity } from "@/lib/kyc";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Identity verification (KYC), inside the dashboard: the wizard behind the
@@ -82,11 +84,11 @@ import { useAuthStore } from "@/store/auth";
 const REVIEW_POLL_MS = 10_000;
 
 const DESCRIPTIONS: Record<View, string> = {
-  1: "Exactly as on your INE. We check your CURP and RFC as you type.",
-  2: "Photograph or upload both sides of your INE, and type the details printed on it.",
-  3: "A short live check that you are the person on the INE, and three questions about you and your funds.",
-  4: "Check everything, read and accept the agreements, and submit.",
-  status: "Where your identity verification stands.",
+  1: t("verify.exactly_as_on_your_ine_we"),
+  2: t("verify.photograph_or_upload_both_sides_of"),
+  3: t("verify.a_short_live_check_that_you"),
+  4: t("verify.check_everything_read_and_accept_the"),
+  status: t("verify.where_your_identity_verification_stands"),
 };
 
 function isAbort(error: unknown): boolean {
@@ -261,11 +263,11 @@ export default function VerifyPage() {
 
   const submit = useCallback(async () => {
     if (!file || !credential || !ine.frente || !ine.reverso) {
-      setProblem({ message: "Complete the photos and details of your INE first.", action: "id" });
+      setProblem({ message: t("verify.complete_the_photos_and_details_of"), action: "id" });
       return;
     }
     if (!capture || !consent) {
-      setProblem({ message: "Complete the liveness check first.", action: "selfie" });
+      setProblem({ message: t("verify.complete_the_liveness_check_first"), action: "selfie" });
       return;
     }
     const contratos = acceptanceFor(file.contratos_vigentes, accepted);
@@ -360,28 +362,27 @@ export default function VerifyPage() {
   const header = moral ? (
     <header className="space-y-2">
       <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-        Company verification
+        {t("verify.company_verification")}
       </p>
-      <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Verify your company</h2>
+      <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t("verify.verify_your_company")}</h2>
       <p className="max-w-2xl text-sm text-ink-2">
-        Mexican financial regulation requires it before your company can deposit, withdraw or invest. Keep the acta
-        constitutiva and your legal representative&apos;s power of attorney at hand.
+        {t("verify.mexican_financial_regulation_requires_it_before")}
       </p>
     </header>
   ) : (
     <header className="space-y-2">
       <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-        Identity verification
+        {t("verify.identity_verification")}
       </p>
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-        <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Verify your identity</h2>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{t("verify.verify_your_identity")}</h2>
         <p className="flex items-center gap-1.5 text-xs text-muted">
           <Clock className="size-3.5" aria-hidden />
-          About 4 minutes
+          {t("verify.about_4_minutes")}
         </p>
       </div>
       <p className="max-w-2xl text-sm text-ink-2">
-        Mexican financial regulation requires it before you can deposit, withdraw or invest. Keep your INE at hand.
+        {t("verify.mexican_financial_regulation_requires_it_before_2")}
       </p>
     </header>
   );
@@ -408,7 +409,7 @@ export default function VerifyPage() {
       <div className="mx-auto max-w-3xl space-y-6" data-testid="verify-page">
         {header}
         {loadError ? (
-          <Alert tone="error" title="Could not load your verification file">
+          <Alert tone="error" title={t("verify.could_not_load_your_verification_file")}>
             <p>{loadError}</p>
             <Button
               type="button"
@@ -418,12 +419,12 @@ export default function VerifyPage() {
               onClick={() => void checkNow()}
               loading={checking}
             >
-              Retry
+              {t("verify.retry")}
             </Button>
           </Alert>
         ) : (
           <div className="space-y-4" role="status" aria-busy="true">
-            <span className="sr-only">Loading your verification file…</span>
+            <span className="sr-only">{t("verify.loading_your_verification_file")}</span>
             <Skeleton className="h-2 w-full" />
             <Skeleton className="h-96 w-full" />
           </div>
@@ -432,7 +433,7 @@ export default function VerifyPage() {
     );
   }
 
-  const title = current === "status" ? "Your verification" : (STEPS.find((s) => s.n === current)?.title ?? "");
+  const title = current === "status" ? t("verify.your_verification") : (STEPS.find((s) => s.n === current)?.title ?? "");
   const lastRejected =
     canRetry(file) && file.ultimo_resultado?.resultado === "RECHAZADO" ? file.ultimo_resultado : null;
 
@@ -448,7 +449,7 @@ export default function VerifyPage() {
           onVisit={goTo}
         />
       ) : null}
-      {loadError ? <Alert tone="warning">Could not refresh your file: {loadError}</Alert> : null}
+      {loadError ? <Alert tone="warning">{tx("verify.could_not_refresh_your_file", { loadError })}</Alert> : null}
 
       <StepFrame
         key={String(current)}
@@ -502,12 +503,12 @@ export default function VerifyPage() {
               onChange={setDeclarations}
             />
             {livenessMissing && !capture ? (
-              <Alert tone="error">Complete the liveness check above before you continue.</Alert>
+              <Alert tone="error">{t("verify.complete_the_liveness_check_above_before")}</Alert>
             ) : null}
             <div className="flex gap-3">
               <Button type="button" variant="secondary" size="lg" onClick={() => goTo(2)}>
                 <ArrowLeft className="size-4" aria-hidden />
-                Back
+                {t("verify.back")}
               </Button>
               <Button
                 type="button"
@@ -516,7 +517,7 @@ export default function VerifyPage() {
                 onClick={continueToReview}
                 data-testid="step3-continue"
               >
-                Continue to review
+                {t("verify.continue_to_review")}
                 <ArrowRight className="size-4" aria-hidden />
               </Button>
             </div>

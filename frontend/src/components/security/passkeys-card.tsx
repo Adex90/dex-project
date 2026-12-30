@@ -10,6 +10,8 @@ import { PasskeyTapNeeded } from "@/lib/passkey-prompt";
 import { formatWhen, passkeyStatus, timeAgo, type PasskeyReadiness } from "@/lib/security";
 import { MAX_PASSKEYS, PASSKEY_NAME_MAX, passkeyKind, passkeyNameProblem, suggestPasskeyName } from "@/lib/webauthn";
 import type { Passkey, PasskeyList } from "@/types/passkeys";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Passkeys (roadmap item 19, migration 0027): sign in without a password and
@@ -68,7 +70,7 @@ export function PasskeysCard({
   const problem = passkeyNameProblem(name);
   const canAdd = list !== null && readiness !== "unsupported" && !atLimit && problem === null && !adding;
 
-  const explain = (error: unknown) => (error instanceof Error ? error.message : "The passkey could not be added.");
+  const explain = (error: unknown) => (error instanceof Error ? error.message : t("security.the_passkey_could_not_be_added"));
 
   const create = async (code?: { sent: EmailCodeSent; typed: string }) => {
     setAdding(true);
@@ -78,7 +80,7 @@ export function PasskeysCard({
       const passkey = await onCreate(name.trim(), code);
       setSent(null);
       setTapNeeded(false);
-      setStatus({ tone: "success", text: `“${passkey.name}” was added. Next time, sign in with it.` });
+      setStatus({ tone: "success", text: t("security.was_added_next_time_sign_in", { name: passkey.name }) });
       setSuggestCodes(!hasRecoveryCodes);
       setName(suggestPasskeyName(navigator.userAgent));
     } catch (error) {
@@ -121,7 +123,7 @@ export function PasskeysCard({
     setSent(null);
     setTapNeeded(false);
     setCodeError(null);
-    setStatus({ tone: "info", text: "No passkey was added." });
+    setStatus({ tone: "info", text: t("security.no_passkey_was_added") });
   };
 
   const remove = async (passkey: Passkey) => {
@@ -132,10 +134,10 @@ export function PasskeysCard({
       setConfirming(null);
       setStatus({
         tone: "success",
-        text: `“${passkey.name}” was removed. It no longer signs in or approves anything.`,
+        text: t("security.was_removed_it_no_longer_signs", { name: passkey.name }),
       });
     } catch (error) {
-      setStatus({ tone: "error", text: error instanceof Error ? error.message : "The passkey could not be removed." });
+      setStatus({ tone: "error", text: error instanceof Error ? error.message : t("security.the_passkey_could_not_be_removed") });
     } finally {
       setRemoving(null);
     }
@@ -147,8 +149,8 @@ export function PasskeysCard({
     <Card data-testid="passkeys-card">
       <CardHeader
         icon={<Fingerprint className="size-[18px]" aria-hidden />}
-        eyebrow="Passkeys"
-        title="Sign in with a touch"
+        eyebrow={t("security.passkeys")}
+        title={t("security.sign_in_with_a_touch")}
         action={
           list === null ? null : (
             <span
@@ -158,7 +160,7 @@ export function PasskeysCard({
               )}
               data-testid="passkeys-count"
             >
-              {count} of {max}
+              {tx("security.of", { count, max })}
             </span>
           )
         }
@@ -166,9 +168,7 @@ export function PasskeysCard({
 
       <div className="space-y-4 px-5 py-4">
         <p className="text-sm leading-relaxed text-ink-2">
-          A passkey lives on your phone, computer or security key and opens with Face ID, Touch ID, Windows Hello or the
-          device&apos;s PIN. Use it to sign in without a password and to approve withdrawals. Your face or fingerprint
-          never leaves the device.
+          {t("security.a_passkey_lives_on_your_phone")}
         </p>
         <p
           className={cx("text-xs", readiness === "unsupported" ? "text-warning" : "text-muted")}
@@ -180,15 +180,15 @@ export function PasskeysCard({
       </div>
 
       {list === null ? (
-        <div className="space-y-3 border-t border-border p-5" aria-busy="true" aria-label="Loading your passkeys">
+        <div className="space-y-3 border-t border-border p-5" aria-busy="true" aria-label={t("security.loading_your_passkeys")}>
           <Skeleton className="h-16 w-full" />
         </div>
       ) : list.passkeys.length === 0 ? (
         <p className="border-t border-border px-5 py-4 text-sm text-muted" data-testid="passkeys-empty">
-          No passkeys yet. Add one below: signing in and approving withdrawals then take a touch.
+          {t("security.no_passkeys_yet_add_one_below")}
         </p>
       ) : (
-        <ul className="divide-y divide-border border-t border-border" aria-label="Your passkeys">
+        <ul className="divide-y divide-border border-t border-border" aria-label={t("security.your_passkeys")}>
           {list.passkeys.map((passkey) => (
             <PasskeyRow
               key={passkey.id}
@@ -219,13 +219,13 @@ export function PasskeysCard({
             data-testid="passkeys-suggest-codes"
           >
             <p className="text-xs leading-relaxed text-ink-2">
-              Save recovery codes too: if this device is ever lost, a code still lets you confirm it&apos;s you.
+              {t("security.save_recovery_codes_too_if_this")}
             </p>
             <a
               href="#recovery-codes"
               className="shrink-0 text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
             >
-              Get codes
+              {t("security.get_codes")}
             </a>
           </div>
         ) : null}
@@ -240,12 +240,12 @@ export function PasskeysCard({
               onResend={() => void sendCode()}
             />
             <Button variant="secondary" className="w-full" onClick={stop} disabled={adding}>
-              Cancel
+              {t("security.cancel")}
             </Button>
           </div>
         ) : tapNeeded ? (
           <div className="space-y-3 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-4">
-            <p className="text-sm text-ink">You&apos;re confirmed. One more tap opens your device&apos;s prompt.</p>
+            <p className="text-sm text-ink">{t("security.you_re_confirmed_one_more_tap")}</p>
             <Button
               size="lg"
               className="w-full"
@@ -254,16 +254,16 @@ export function PasskeysCard({
               data-testid="passkey-continue"
             >
               {adding ? null : <Fingerprint className="size-4" aria-hidden />}
-              Create the passkey
+              {t("security.create_the_passkey")}
             </Button>
             <Button variant="secondary" className="w-full" onClick={stop} disabled={adding}>
-              Cancel
+              {t("security.cancel")}
             </Button>
           </div>
         ) : (
           <form onSubmit={add} className="space-y-2" noValidate>
             <label htmlFor={nameId} className="block text-xs font-medium text-ink-2">
-              Name for the new passkey
+              {t("security.name_for_the_new_passkey")}
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
@@ -273,7 +273,7 @@ export function PasskeysCard({
                 maxLength={PASSKEY_NAME_MAX}
                 autoComplete="off"
                 disabled={adding || atLimit}
-                placeholder="iPhone, MacBook, YubiKey…"
+                placeholder={t("security.iphone_macbook_yubikey")}
                 aria-invalid={name !== "" && problem !== null ? true : undefined}
                 className="h-11 min-w-0 flex-1 border border-border-strong bg-black px-3 text-sm text-ink placeholder:text-muted/50 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                 data-testid="passkey-name"
@@ -287,13 +287,13 @@ export function PasskeysCard({
                 data-testid="passkey-add"
               >
                 {adding ? null : <Plus className="size-4" aria-hidden />}
-                {adding ? "Waiting for your device…" : "Add a passkey"}
+                {adding ? t("security.waiting_for_your_device") : t("security.add_a_passkey")}
               </Button>
             </div>
             <p className="text-xs text-muted">
               {atLimit
-                ? `You have ${max} passkeys, the most an account can hold. Remove one to add another.`
-                : "You'll confirm it's you first, then your device asks for your face, fingerprint or PIN."}
+                ? t("security.you_have_passkeys_the_most_an", { max })
+                : t("security.you_ll_confirm_it_s_you")}
             </p>
           </form>
         )}
@@ -335,19 +335,18 @@ function PasskeyRow({
             <span className="text-[10px] font-semibold tracking-[0.12em] text-muted uppercase">{kind}</span>
           </div>
           <p className="text-xs text-muted tabular-nums">
-            Added {formatWhen(passkey.createdAt)} from {passkey.registeredFrom}
+            {tx("security.added_from", { createdAt: formatWhen(passkey.createdAt), registeredFrom: passkey.registeredFrom })}
           </p>
           <p className="text-xs text-ink-2 tabular-nums" data-testid="passkey-last-used">
             {passkey.lastUsedAt ? (
               <>
-                Last used {timeAgo(passkey.lastUsedAt)}
-                <span className="text-muted">
+                {tx("security.last_used", { lastUsedAt: timeAgo(passkey.lastUsedAt), mark: <span className="text-muted">
                   {" "}
-                  · {passkey.uses} {passkey.uses === 1 ? "use" : "uses"}
-                </span>
+                  · {passkey.uses === 1 ? t("security.uses_one") : t("security.uses_many", { n: passkey.uses })}
+                </span> })}
               </>
             ) : (
-              "Not used yet"
+              t("security.not_used_yet")
             )}
           </p>
         </div>
@@ -357,11 +356,11 @@ function PasskeyRow({
             size="sm"
             onClick={onAsk}
             disabled={disabled}
-            aria-label={`Remove ${passkey.name}`}
+            aria-label={t("security.remove", { name: passkey.name })}
             data-testid="passkey-remove"
             className="shrink-0 hover:border-danger hover:text-danger"
           >
-            Remove
+            {t("security.remove_2")}
           </Button>
         )}
       </div>
@@ -369,17 +368,17 @@ function PasskeyRow({
         <div
           className="space-y-3 border border-danger/40 bg-danger-soft/40 p-3"
           role="group"
-          aria-label={`Confirm removing ${passkey.name}`}
+          aria-label={t("security.confirm_removing", { name: passkey.name })}
         >
           <p className="text-sm text-ink">
-            Remove “{passkey.name}”? It stops signing in and approving withdrawals at once, on every device.
+            {tx("security.remove_it_stops_signing_in_and", { name: passkey.name })}
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             <Button variant="danger" onClick={onRemove} loading={removing} data-testid="passkey-remove-confirm">
-              Remove passkey
+              {t("security.remove_passkey")}
             </Button>
             <Button variant="secondary" onClick={onKeep} disabled={removing}>
-              Keep it
+              {t("security.keep_it")}
             </Button>
           </div>
         </div>

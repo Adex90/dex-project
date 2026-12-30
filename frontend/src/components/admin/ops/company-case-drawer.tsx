@@ -13,6 +13,8 @@ import type { CasoEmpresa, Uuid } from "@/lib/api/types";
 import { ownerSummary } from "@/lib/beneficial-owners";
 import { COMPANY_STATE_LABELS, ROLE_LABELS, ROLE_STATE_LABELS, companyWarningInEnglish, limitsText } from "@/lib/company";
 import { checkClientText } from "@/lib/operations";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * One company record for the KYC desk (personas morales): the razón social,
@@ -76,8 +78,8 @@ export function CompanyCaseDrawer({
     if (!done) return;
     onDecided(
       verdict === "VERIFICADA"
-        ? `${caso.expediente.razon_social} is verified: its account can operate.`
-        : `${caso.expediente.razon_social} was asked to correct its record.`,
+        ? t("ops.is_verified_its_account_can_operate", { razon_social: caso.expediente.razon_social })
+        : t("ops.was_asked_to_correct_its_record", { razon_social: caso.expediente.razon_social }),
     );
   };
 
@@ -95,13 +97,13 @@ export function CompanyCaseDrawer({
       variant="drawer"
       onClose={onClose}
       busy={submit.busy}
-      title={e?.razon_social ?? "Company record"}
-      description={e ? `RFC ${e.rfc} · ${COMPANY_STATE_LABELS[e.estado]}` : undefined}
+      title={e?.razon_social ?? t("ops.company_record")}
+      description={e ? t("ops.rfc", { rfc: e.rfc, COMPANY_STATE_LABELS: COMPANY_STATE_LABELS[e.estado] }) : undefined}
       footer={
         caso && inReview ? (
           <>
             <Button variant="secondary" size="sm" onClick={() => setVerdict("RECHAZADA")} data-testid="ops-company-reject">
-              Ask for corrections
+              {t("ops.ask_for_corrections")}
             </Button>
             <Button
               size="sm"
@@ -109,7 +111,7 @@ export function CompanyCaseDrawer({
               disabled={!accepted || !hasOwners}
               data-testid="ops-company-verify"
             >
-              Verify the company
+              {t("ops.verify_the_company")}
             </Button>
           </>
         ) : null
@@ -121,14 +123,14 @@ export function CompanyCaseDrawer({
           <Skeleton className="h-96" />
         ) : (
           <>
-            <Section title="Company" icon={<Building2 className="size-4" aria-hidden />}>
+            <Section title={t("ops.company")} icon={<Building2 className="size-4" aria-hidden />}>
               <Facts
                 rows={[
                   ["Razón social", e.razon_social],
                   ["RFC", <span key="rfc" className="font-mono">{e.rfc}</span>],
-                  ["Incorporated", e.fecha_constitucion],
-                  ["Account email", caso.email],
-                  ["Submitted", <MxTime key="enviado" at={e.enviado_en} />],
+                  [t("ops.incorporated"), e.fecha_constitucion],
+                  [t("ops.account_email"), caso.email],
+                  [t("ops.submitted"), <MxTime key="enviado" at={e.enviado_en} />],
                 ]}
               />
               {caso.advertencias.map((w) => (
@@ -138,35 +140,35 @@ export function CompanyCaseDrawer({
               ))}
             </Section>
 
-            <Section title="Acta constitutiva" icon={<ScrollText className="size-4" aria-hidden />}>
+            <Section title={t("ops.acta_constitutiva")} icon={<ScrollText className="size-4" aria-hidden />}>
               <Facts
                 rows={[
-                  ["Deed number", e.acta.numero_escritura],
-                  ["Notary", `${e.acta.fedatario_nombre} (no. ${e.acta.fedatario_numero}, ${e.acta.entidad})`],
-                  ["Commercial folio", e.folio_mercantil],
+                  [t("ops.deed_number"), e.acta.numero_escritura],
+                  [t("ops.notary"), t("ops.no", { fedatario_nombre: e.acta.fedatario_nombre, fedatario_numero: e.acta.fedatario_numero, entidad: e.acta.entidad })],
+                  [t("ops.commercial_folio"), e.folio_mercantil],
                 ]}
               />
             </Section>
 
-            <Section title="Legal representative" icon={<Users className="size-4" aria-hidden />}>
+            <Section title={t("ops.legal_representative")} icon={<Users className="size-4" aria-hidden />}>
               <Facts
                 rows={[
-                  ["Name", caso.representante.nombre],
-                  ["Email", caso.representante.email],
+                  [t("ops.name"), caso.representante.nombre],
+                  [t("ops.email"), caso.representante.email],
                   ["RFC", caso.representante.rfc],
-                  ["Power of attorney", `Deed ${e.representante.poder_numero_escritura}, ${e.representante.poder_fecha}`],
+                  [t("ops.power_of_attorney"), t("ops.deed", { poder_numero_escritura: e.representante.poder_numero_escritura, poder_fecha: e.representante.poder_fecha })],
                 ]}
               />
               <div className="mt-2 space-y-1">
-                <CheckItem ok={caso.representante.identidad_verificada} label="Their own identity is verified" />
-                <CheckItem ok={accepted} label="They accepted the representation" />
+                <CheckItem ok={caso.representante.identidad_verificada} label={t("ops.their_own_identity_is_verified")} />
+                <CheckItem ok={accepted} label={t("ops.they_accepted_the_representation")} />
               </div>
             </Section>
 
             <Section
-              title="Beneficial owners"
+              title={t("ops.beneficial_owners")}
               icon={<ShieldCheck className="size-4" aria-hidden />}
-              action={<Badge tone={hasOwners ? "verified" : "warning"}>{owners?.participacion_vigente ?? "0.00"}% declared</Badge>}
+              action={<Badge tone={hasOwners ? "verified" : "warning"}>{tx("ops.declared", { value: owners?.participacion_vigente ?? "0.00" })}</Badge>}
             >
               {owners && owners.vigentes.length > 0 ? (
                 <ul className="space-y-2" data-testid="ops-company-owners">
@@ -176,29 +178,29 @@ export function CompanyCaseDrawer({
                       <p className="text-muted">{ownerSummary(o)}</p>
                       <p className="text-muted">
                         {o.nacionalidad} · {o.documento_tipo} {o.documento_numero}
-                        {o.curp ? ` · CURP ${o.curp}` : ""}
-                        {o.rfc ? ` · RFC ${o.rfc}` : ""}
+                        {o.curp ? t("ops.curp", { curp: o.curp }) : ""}
+                        {o.rfc ? t("ops.rfc_2", { rfc: o.rfc }) : ""}
                       </p>
                       {o.descripcion_control ? <p className="text-ink-2">{o.descripcion_control}</p> : null}
                       <p className="text-[11px] text-muted">{o.registrado_por.tipo === "EMPRESA"
-                          ? "Registered by the company"
+                          ? t("ops.registered_by_the_company")
                           : o.registrado_por.tipo === "MESA"
-                            ? "Registered by our KYC desk"
-                            : `Registered by ${o.registrado_por.email ?? "a treasury admin"}`}</p>
+                            ? t("ops.registered_by_our_kyc_desk")
+                            : t("ops.registered_by", { value: o.registrado_por.email ?? t("ops.a_treasury_admin") })}</p>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <CheckItem ok={false} label="No beneficial owners registered: the company cannot be verified yet" />
+                <CheckItem ok={false} label={t("ops.no_beneficial_owners_registered_the_company")} />
               )}
               {owners && owners.bajas.length > 0 ? (
-                <p className="mt-2 text-[11px] text-muted">{owners.bajas.length} removed, kept on record.</p>
+                <p className="mt-2 text-[11px] text-muted">{tx("ops.removed_kept_on_record", { length: owners.bajas.length })}</p>
               ) : null}
             </Section>
 
-            <Section title="Treasury roles" icon={<Users className="size-4" aria-hidden />}>
+            <Section title={t("ops.treasury_roles")} icon={<Users className="size-4" aria-hidden />}>
               {caso.usuarios.length === 0 ? (
-                <p className="text-[13px] text-muted">No roles.</p>
+                <p className="text-[13px] text-muted">{t("ops.no_roles")}</p>
               ) : (
                 <ul className="space-y-1 text-[13px]">
                   {caso.usuarios.map((u) => (
@@ -215,7 +217,7 @@ export function CompanyCaseDrawer({
             </Section>
 
             {!inReview ? (
-              <Alert tone="info">This record already has its verdict, shown above.</Alert>
+              <Alert tone="info">{t("ops.this_record_already_has_its_verdict")}</Alert>
             ) : null}
           </>
         )}
@@ -223,8 +225,8 @@ export function CompanyCaseDrawer({
 
       <ConfirmDialog
         open={verdict === "VERIFICADA"}
-        title="Verify this company?"
-        confirmLabel="Verify"
+        title={t("ops.verify_this_company")}
+        confirmLabel={t("ops.verify")}
         busy={submit.busy}
         error={submit.error}
         onConfirm={() => void decide()}
@@ -232,18 +234,17 @@ export function CompanyCaseDrawer({
         testId="ops-company-verify-confirm"
       >
         <p className="text-sm text-ink-2">
-          Its account becomes verified with this razón social, RFC and deed, and can operate while its legal
-          representative can. A verified record no longer changes.
+          {t("ops.its_account_becomes_verified_with_this")}
         </p>
       </ConfirmDialog>
 
       <ConfirmDialog
         open={verdict === "RECHAZADA"}
-        title="Ask the company for corrections?"
-        confirmLabel="Send"
+        title={t("ops.ask_the_company_for_corrections")}
+        confirmLabel={t("ops.send")}
         danger
         busy={submit.busy}
-        error={submit.error ?? (reason && !reasonOk ? "Write a neutral reason the company can act on." : null)}
+        error={submit.error ?? (reason && !reasonOk ? t("ops.write_a_neutral_reason_the_company") : null)}
         onConfirm={() => {
           if (reasonOk) void decide();
         }}
@@ -252,7 +253,7 @@ export function CompanyCaseDrawer({
       >
         <ClientTextField
           id="ops-company-reason"
-          label="What to correct (the company reads this)"
+          label={t("ops.what_to_correct_the_company_reads")}
           value={reason}
           onChange={setReason}
           testId="ops-company-reason"

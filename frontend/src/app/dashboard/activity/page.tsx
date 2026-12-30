@@ -29,11 +29,10 @@ export default function ActivityPage() {
         {t("shell.back_to", { section: back.label })}
       </Link>
       <header className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Activity</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Every movement of your money</h2>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("inbox.activity")}</p>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("inbox.every_movement_of_your_money")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          Deposits, withdrawals, trades and fixed-term investments in one ledger, newest first, to the cent. Each line
-          opens its transfer, its trade confirmation or its asset.
+          {t("inbox.deposits_withdrawals_trades_and_fixed_term")}
         </p>
       </header>
       <ActivityLedger />

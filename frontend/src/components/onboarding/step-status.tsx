@@ -25,6 +25,9 @@ import { ESTADO_KYC_LABELS, describeKycMessage } from "@/lib/kyc";
 
 import { STATUS_TONES, canRetry, formatPercent, splitDetails, statusHeadline, type StatusTone } from "./logic";
 import { CheckRow } from "./parts";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
+import { LOCALE } from "@/lib/i18n/format";
 
 const BADGE_TONES: Record<StatusTone, string> = {
   verified: "border-verified/30 bg-verified-soft text-verified",
@@ -41,13 +44,13 @@ const BADGE_ICONS: Record<EstadoKyc, typeof ShieldCheck> = {
 };
 
 const RESULT_LABELS: Record<ResultadoKyc, { label: string; tone: "verified" | "info" | "danger" }> = {
-  APROBADO: { label: "Approved", tone: "verified" },
-  REVISION: { label: "Sent to manual review", tone: "info" },
-  RECHAZADO: { label: "Not approved", tone: "danger" },
+  APROBADO: { label: t("verify.approved"), tone: "verified" },
+  REVISION: { label: t("verify.sent_to_manual_review"), tone: "info" },
+  RECHAZADO: { label: t("verify.not_approved"), tone: "danger" },
 };
 
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
-const clock = new Intl.DateTimeFormat("en-US", { timeStyle: "medium" });
+const dateTime = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+const clock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "medium" });
 
 /**
  * The prominent KYC state badge (stable test hook: data-testid + data-status).
@@ -65,7 +68,7 @@ export function KycStatusBadge({ estado, suspended = false }: { estado: EstadoKy
       )}
     >
       <Icon className={cx("size-4", estado === "EN_REVISION" && "animate-spin [animation-duration:2.5s]")} aria-hidden />
-      {suspended ? "Suspended" : ESTADO_KYC_LABELS[estado]}
+      {suspended ? t("verify.suspended") : ESTADO_KYC_LABELS[estado]}
     </span>
   );
 }
@@ -100,8 +103,8 @@ function Reference({ value }: { value: string }) {
         type="button"
         onClick={() => void copy()}
         className="shrink-0 rounded p-0.5 transition hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-        aria-label={copied ? "Reference copied" : "Copy reference"}
-        title={copied ? "Copied" : "Copy reference"}
+        aria-label={copied ? t("verify.reference_copied") : t("verify.copy_reference")}
+        title={copied ? t("verify.copied") : t("verify.copy_reference")}
       >
         {copied ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
       </button>
@@ -158,7 +161,7 @@ export function StepStatus({
   const threshold = last && last.umbral_aplicado !== null ? formatPercent(last.umbral_aplicado, 0) : null;
   const result = last?.resultado ?? fallback?.resultado ?? null;
   const simulated = last?.proveedor === "simulado";
-  const simulatedNote = simulated ? "(simulated)" : undefined;
+  const simulatedNote = simulated ? t("verify.simulated") : undefined;
   const locked = notice?.lock ?? false;
 
   return (
@@ -179,22 +182,22 @@ export function StepStatus({
           score !== null ? "grid-cols-3" : "grid-cols-2",
         )}
       >
-        <Stat label="Attempts used" value={`${file.intentos} of ${file.max_intentos}`} />
-        <Stat label="Remaining" value={file.intentos_restantes} />
+        <Stat label={t("verify.attempts_used")} value={t("verify.of", { intentos: file.intentos, max_intentos: file.max_intentos })} />
+        <Stat label={t("verify.remaining")} value={file.intentos_restantes} />
         {score !== null ? (
-          <Stat label="Face match" value={score} hint={threshold ? `Minimum ${threshold}` : undefined} />
+          <Stat label={t("verify.face_match")} value={score} hint={threshold ? t("verify.minimum", { threshold }) : undefined} />
         ) : null}
       </dl>
 
       {notice ? (
         <Alert
           tone={notice.lock ? "error" : "warning"}
-          title={notice.lock ? "Remote verification is locked" : "Your last submission was not processed"}
+          title={notice.lock ? t("verify.remote_verification_is_locked") : t("verify.your_last_submission_was_not_processed")}
         >
           <p data-testid="kyc-submit-notice">{notice.message}</p>
           {notice.lock ? (
             <p className="mt-1">
-              Write to <ComplianceLink /> from the email linked to your account and quote this reference:
+              {t("verify.write_to")}{" "}<ComplianceLink />{" "}{t("verify.from_the_email_linked_to_your")}
             </p>
           ) : null}
           {notice.lock ? <Reference value={file.cliente_id} /> : null}
@@ -202,22 +205,20 @@ export function StepStatus({
       ) : null}
 
       {file.estado_kyc === "EN_REVISION" ? (
-        <Alert tone="info" title={awaitingProvider ? "Waiting for the verification provider" : "Human review in progress"}>
+        <Alert tone="info" title={awaitingProvider ? t("verify.waiting_for_the_verification_provider") : t("verify.human_review_in_progress")}>
           <p>
-            {awaitingProvider
-              ? "Your photos were received. The verification provider will send its result shortly."
-              : "Your photos passed the automatic checks, but a compliance analyst has to confirm the result, for example when the face match is borderline or a detail needs a second look."}{" "}
-            Money movements stay disabled until your identity is verified.
+            {tx("verify.money_movements_stay_disabled_until_your", { choice: awaitingProvider
+              ? t("verify.your_photos_were_received_the_verification")
+              : t("verify.your_photos_passed_the_automatic_checks") })}
           </p>
           <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             {polling.checking ? (
               <span className="inline-flex items-center gap-1">
-                <Loader2 className="size-3 animate-spin" aria-hidden /> Checking for updates…
+                <Loader2 className="size-3 animate-spin" aria-hidden />{" "}{t("verify.checking_for_updates")}
               </span>
             ) : polling.lastChecked ? (
               <span>
-                Checked at {clock.format(polling.lastChecked)}
-                {polling.active ? "; checking again every 10 seconds while this page is open." : "."}
+                {tx("verify.checked_at", { lastChecked: clock.format(polling.lastChecked), choice: polling.active ? t("verify.checking_again_every_10_seconds_while") : "." })}
               </span>
             ) : null}
             <button
@@ -227,28 +228,27 @@ export function StepStatus({
               className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 disabled:opacity-50"
             >
               <RefreshCw className="size-3" aria-hidden />
-              Check now
+              {t("verify.check_now")}
             </button>
           </p>
         </Alert>
       ) : null}
 
       {file.estado_kyc === "RECHAZADO" ? (
-        <Alert tone="error" title="Contact our compliance team">
-          {file.motivo_rechazo ? <p>Reason: {describeKycMessage(file.motivo_rechazo)}</p> : null}
+        <Alert tone="error" title={t("verify.contact_our_compliance_team")}>
+          {file.motivo_rechazo ? <p>{tx("verify.reason", { motivo_rechazo: describeKycMessage(file.motivo_rechazo) })}</p> : null}
           <p className="mt-1">
-            {suspended
-              ? "Only compliance can lift a suspension."
-              : "Only compliance can reopen a rejected file, which also restores your attempts."}{" "}
-            Write to <ComplianceLink /> from the email linked to your account and quote this reference:
+            {tx("verify.write_to_2", { choice: suspended
+              ? t("verify.only_compliance_can_lift_a_suspension")
+              : t("verify.only_compliance_can_reopen_a_rejected") })}{" "}<ComplianceLink />{" "}{t("verify.from_the_email_linked_to_your")}
           </p>
           <Reference value={file.cliente_id} />
         </Alert>
       ) : null}
 
       {simulated ? (
-        <Alert tone="info" title="Demo environment">
-          This verification was simulated: no document or biometric check was actually performed.
+        <Alert tone="info" title={t("verify.demo_environment")}>
+          {t("verify.this_verification_was_simulated_no_document")}
         </Alert>
       ) : null}
 
@@ -256,7 +256,7 @@ export function StepStatus({
         <section aria-labelledby="last-result-title" className="rounded-lg border border-border">
           <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
             <h3 id="last-result-title" className="text-sm font-semibold text-ink">
-              Last verification
+              {t("verify.last_verification")}
             </h3>
             {result ? (
               <Badge tone={RESULT_LABELS[result].tone}>{RESULT_LABELS[result].label}</Badge>
@@ -267,15 +267,15 @@ export function StepStatus({
               <ul className="divide-y divide-border">
                 <CheckRow
                   ok={last.prueba_vida_exitosa}
-                  label="Liveness (a live person in front of the camera)"
+                  label={t("verify.liveness_a_live_person_in_front")}
                   detail={simulatedNote}
                 />
-                <CheckRow ok={last.documento_valido} label="Credential (authentic and current)" detail={simulatedNote} />
+                <CheckRow ok={last.documento_valido} label={t("verify.credential_authentic_and_current")} detail={simulatedNote} />
                 {/* coincide_identidad covers the identity only (the INE reading
                     matches your details); the face match is part of the overall result. */}
                 <CheckRow
                   ok={last.coincide_identidad}
-                  label="Identity (your INE matches your details)"
+                  label={t("verify.identity_your_ine_matches_your_details")}
                   detail={simulatedNote}
                 />
                 {/* The vault does not disclose the exact similarity score; the
@@ -283,7 +283,7 @@ export function StepStatus({
                 {score !== null && last.umbral_aplicado !== null ? (
                   <CheckRow
                     ok={last.score_similitud !== null && Number(last.score_similitud) >= Number(last.umbral_aplicado)}
-                    label="Face match with your INE photo"
+                    label={t("verify.face_match_with_your_ine_photo")}
                     detail={score}
                   />
                 ) : null}
@@ -292,7 +292,7 @@ export function StepStatus({
             {details.errors.length > 0 ? (
               <div>
                 <p className="flex items-center gap-1 text-xs font-semibold text-danger">
-                  <XCircle className="size-3.5" aria-hidden /> Problems found
+                  <XCircle className="size-3.5" aria-hidden />{" "}{t("verify.problems_found")}
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13px] text-ink-2">
                   {details.errors.map((e) => (
@@ -304,7 +304,7 @@ export function StepStatus({
             {details.warnings.length > 0 ? (
               <div>
                 <p className="flex items-center gap-1 text-xs font-semibold text-warning">
-                  <ShieldAlert className="size-3.5" aria-hidden /> Needs a second look
+                  <ShieldAlert className="size-3.5" aria-hidden />{" "}{t("verify.needs_a_second_look")}
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13px] text-ink-2">
                   {details.warnings.map((w) => (
@@ -315,7 +315,7 @@ export function StepStatus({
             ) : null}
             {last ? (
               <p className="pb-1 text-xs text-muted">
-                {dateTime.format(new Date(last.timestamp))} · provider: {last.proveedor}
+                {tx("verify.provider", { value: dateTime.format(new Date(last.timestamp)), proveedor: last.proveedor })}
               </p>
             ) : null}
           </div>
@@ -327,7 +327,7 @@ export function StepStatus({
           <>
             <Button type="button" size="lg" className="w-full" onClick={onDashboard}>
               <CheckCircle2 className="size-4" aria-hidden />
-              Go to dashboard
+              {t("verify.go_to_dashboard")}
             </Button>
             <Link
               href="/dashboard/account"
@@ -335,7 +335,7 @@ export function StepStatus({
               data-testid="verified-add-funds"
             >
               <Wallet className="size-4" aria-hidden />
-              Add funds to your account
+              {t("verify.add_funds_to_your_account")}
             </Link>
           </>
         ) : null}
@@ -343,11 +343,11 @@ export function StepStatus({
           canRetry(file) ? (
             <Button type="button" size="lg" className="w-full" onClick={onTryAgain}>
               <RotateCcw className="size-4" aria-hidden />
-              Try again
+              {t("verify.try_again")}
             </Button>
           ) : (
             <Button type="button" size="lg" className="w-full" onClick={onResume}>
-              Continue verification
+              {t("verify.continue_verification")}
             </Button>
           )
         ) : null}
@@ -357,7 +357,7 @@ export function StepStatus({
             className="flex h-10 items-center justify-center gap-2 rounded-lg text-sm font-medium text-ink-2 transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
           >
             <LayoutDashboard className="size-4" aria-hidden />
-            View my account
+            {t("verify.view_my_account")}
           </Link>
         ) : null}
       </div>

@@ -18,6 +18,7 @@ import {
 import { Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
 import { describeEvent, formatWhen, timeAgo, type EventTone } from "@/lib/security";
 import type { SecurityEvent } from "@/types/security";
+import { t } from "@/lib/i18n";
 
 /*
  * Recent security activity (roadmap item 20): sign-ins and failed attempts,
@@ -70,19 +71,19 @@ export function SecurityLog({ events }: { events: SecurityEvent[] | null }) {
     <Card data-testid="security-log">
       <CardHeader
         icon={<History className="size-[18px]" aria-hidden />}
-        eyebrow="Audit trail"
-        title="Recent security activity"
+        eyebrow={t("security.audit_trail")}
+        title={t("security.recent_security_activity")}
       />
       {events === null ? (
-        <div className="space-y-3 p-5" aria-busy="true" aria-label="Loading your security activity">
+        <div className="space-y-3 p-5" aria-busy="true" aria-label={t("security.loading_your_security_activity")}>
           <Skeleton className="h-12 w-full" />
           <Skeleton className="h-12 w-full" />
           <Skeleton className="h-12 w-full" />
         </div>
       ) : events.length === 0 ? (
-        <p className="px-5 py-6 text-sm text-muted">No security activity yet.</p>
+        <p className="px-5 py-6 text-sm text-muted">{t("security.no_security_activity_yet")}</p>
       ) : (
-        <ol className="divide-y divide-border" aria-label="Security activity, newest first">
+        <ol className="divide-y divide-border" aria-label={t("security.security_activity_newest_first")}>
           {events.map((event) => {
             const words = describeEvent(event);
             const Icon = ICONS[event.kind] ?? ShieldCheck;
@@ -110,9 +111,9 @@ export function SecurityLog({ events }: { events: SecurityEvent[] | null }) {
                   {words.detail ? <p className="truncate text-xs text-ink-2">{words.detail}</p> : null}
                   <p className="text-[11px] text-muted tabular-nums">
                     {formatWhen(event.at)}
-                    {event.ip ? ` · IP ${event.ip}` : ""}
+                    {event.ip ? t("security.ip", { ip: event.ip }) : ""}
                     {event.fromThisSession ? (
-                      <span className="font-semibold text-synthetic-yellow"> · This device</span>
+                      <span className="font-semibold text-synthetic-yellow">{" "}{t("security.this_device")}</span>
                     ) : null}
                   </p>
                 </div>
@@ -122,7 +123,7 @@ export function SecurityLog({ events }: { events: SecurityEvent[] | null }) {
         </ol>
       )}
       <p className="border-t border-border px-5 py-3 text-[11px] leading-relaxed text-muted">
-        This log is append-only: entries cannot be edited or deleted.
+        {t("security.this_log_is_append_only_entries")}
       </p>
     </Card>
   );

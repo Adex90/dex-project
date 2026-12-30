@@ -18,6 +18,8 @@ import { CONTRACT_NAMES, acceptCheck, agreementStatuses, signedPdfName } from "@
 import { readPdf } from "@/lib/pdf";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Legal agreements (migration 0037): the version in force of each agreement,
@@ -78,7 +80,7 @@ export default function AgreementsPage() {
         () => api.acceptContract(token, contract.codigo, contract.version, contract.hash_contenido),
         acceptCheck(contract),
       );
-      setNotice(`Accepted: ${CONTRACT_NAMES[contract.codigo]}, version ${contract.version}. Your signed copy is ready.`);
+      setNotice(t("accept.accepted_notice", { name: CONTRACT_NAMES[contract.codigo], version: contract.version }));
       await load();
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) {
@@ -96,7 +98,7 @@ export default function AgreementsPage() {
     async (s: SignedAgreement): Promise<SavedPdf> => {
       try {
         const pdf = readPdf(await api.signedAgreementPdf(token, s.id), signedPdfName(s));
-        if (!pdf) throw new Error("The signed agreement could not be read as a PDF. Please try again.");
+        if (!pdf) throw new Error(t("accept.the_signed_agreement_could_not_be"));
         saveFile(pdf.name, pdf.bytes, "application/pdf");
         return { name: pdf.name, digest: pdf.digest };
       } catch (error) {
@@ -111,7 +113,7 @@ export default function AgreementsPage() {
     return (
       <div className="space-y-6" data-testid="agreements-page">
         {loadError ? (
-          <Alert tone="error" title="Could not load the agreements">
+          <Alert tone="error" title={t("accept.could_not_load_the_agreements")}>
             {loadError}
           </Alert>
         ) : (
@@ -126,17 +128,16 @@ export default function AgreementsPage() {
   return (
     <div className="space-y-6" data-testid="agreements-page">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Legal</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Agreements</h2>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("accept.legal")}</p>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("accept.agreements")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          The full text of each agreement&apos;s version in force. Accepting asks you to confirm it&apos;s you; your signed
-          copy downloads as a PDF sealed with the SHA-256 of its record.
+          {t("accept.the_full_text_of_each_agreement")}
         </p>
       </div>
-      {loadError ? <Alert tone="warning">Could not refresh: {loadError}</Alert> : null}
+      {loadError ? <Alert tone="warning">{tx("accept.could_not_refresh", { loadError })}</Alert> : null}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {statuses.length === 0 ? (
-        <Alert tone="info">No agreement texts are published yet.</Alert>
+        <Alert tone="info">{t("accept.no_agreement_texts_are_published_yet")}</Alert>
       ) : (
         <ul className="space-y-4">
           {statuses.map(({ contract, signed: firmado, earlier }) => (
@@ -153,16 +154,15 @@ export default function AgreementsPage() {
                   <div className="min-w-0">
                     <p className="font-semibold text-ink">{CONTRACT_NAMES[contract.codigo]}</p>
                     <p className="text-xs text-muted">
-                      Version {contract.version}
-                      {firmado
-                        ? ` · accepted ${formatDateTime(firmado.accepted_at)}${firmado.accepted_by.email ? ` by ${firmado.accepted_by.email}` : ""}`
+                      {tx("accept.version", { version: contract.version, choice: firmado
+                        ? t("accept.accepted", { accepted_at: formatDateTime(firmado.accepted_at), choice: firmado.accepted_by.email ? t("accept.by", { email: firmado.accepted_by.email }) : "" })
                         : earlier
-                          ? ` · you accepted version ${earlier.version}; this one is new`
-                          : ""}
+                          ? t("accept.you_accepted_version_this_one_is", { version: earlier.version })
+                          : "" })}
                     </p>
                   </div>
                 </div>
-                <Badge tone={firmado ? "verified" : "warning"}>{firmado ? "Accepted" : "To accept"}</Badge>
+                <Badge tone={firmado ? "verified" : "warning"}>{firmado ? t("accept.accepted_2") : t("accept.to_accept")}</Badge>
               </div>
               <ContractText contract={contract} />
               {firmado ? (
@@ -177,7 +177,7 @@ export default function AgreementsPage() {
                       onChange={(e) => setRead((r) => ({ ...r, [contract.codigo]: e.target.checked }))}
                       data-testid={`agreement-read-${contract.codigo}`}
                     />
-                    I have read the full text of version {contract.version}.
+                    {tx("accept.i_have_read_the_full_text", { version: contract.version })}
                   </label>
                   <Button
                     type="button"
@@ -186,7 +186,7 @@ export default function AgreementsPage() {
                     onClick={() => void accept(contract)}
                     data-testid={`agreement-accept-${contract.codigo}`}
                   >
-                    Accept
+                    {t("accept.accept")}
                   </Button>
                 </div>
               )}

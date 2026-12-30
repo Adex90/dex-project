@@ -18,6 +18,7 @@ import {
   fitWithin,
   type CameraProblem,
 } from "./logic";
+import { t } from "../../lib/i18n/index.ts";
 
 /** An image problem the customer can act on (message in English). */
 export class ImageError extends Error {
@@ -45,12 +46,12 @@ export function encodeCanvasJpeg(canvas: HTMLCanvasElement, label: string): stri
     // Under 1 KB at the best quality: nothing to gain by lowering it.
     const bytes = Math.floor(((last.length - last.indexOf(",") - 1) * 3) / 4);
     if (bytes < MIN_IMAGE_BYTES) {
-      throw new ImageError(`${label}: the image is too small or blank. Use a sharper photo that shows the whole credential.`);
+      throw new ImageError(t("verify.the_image_is_too_small_or", { label }));
     }
   }
   const bytes = Math.floor(((last.length - last.indexOf(",") - 1) * 3) / 4);
-  if (bytes > MAX_IMAGE_BYTES) throw new ImageError(`${label}: the photo is too large even after compressing it.`);
-  throw new ImageError(`${label}: the image could not be processed.`);
+  if (bytes > MAX_IMAGE_BYTES) throw new ImageError(t("verify.the_photo_is_too_large_even", { label }));
+  throw new ImageError(t("verify.the_image_could_not_be_processed", { label }));
 }
 
 function drawToCanvas(source: CanvasImageSource, width: number, height: number, maxSide: number): HTMLCanvasElement {
@@ -59,7 +60,7 @@ function drawToCanvas(source: CanvasImageSource, width: number, height: number, 
   canvas.width = size.width;
   canvas.height = size.height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new ImageError("Your browser could not process the image.");
+  if (!ctx) throw new ImageError(t("verify.your_browser_could_not_process_the"));
   // Transparent PNG areas would turn black in a JPEG.
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, size.width, size.height);
@@ -70,7 +71,7 @@ function drawToCanvas(source: CanvasImageSource, width: number, height: number, 
 
 /** Current video frame as a JPEG data URL (longest side <= `maxSide`). */
 export function captureVideoFrame(video: HTMLVideoElement, maxSide: number, label: string): string {
-  if (!video.videoWidth || !video.videoHeight) throw new ImageError("The camera is not sending images yet. Wait a moment and try again.");
+  if (!video.videoWidth || !video.videoHeight) throw new ImageError(t("verify.the_camera_is_not_sending_images_2"));
   return encodeCanvasJpeg(drawToCanvas(video, video.videoWidth, video.videoHeight, maxSide), label);
 }
 
@@ -84,7 +85,7 @@ function loadImageElement(file: Blob): Promise<HTMLImageElement> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new ImageError("We could not read that file as an image."));
+      reject(new ImageError(t("verify.we_could_not_read_that_file_2")));
     };
     img.src = url;
   });
@@ -96,10 +97,10 @@ function loadImageElement(file: Blob): Promise<HTMLImageElement> {
  */
 export async function reencodeImageFile(file: File, maxSide: number, label: string): Promise<string> {
   if (!(ACCEPTED_IMAGE_TYPES as readonly string[]).includes(file.type)) {
-    throw new ImageError(`${label}: only JPEG, PNG or WebP photos are accepted.`);
+    throw new ImageError(t("verify.only_jpeg_png_or_webp_photos", { label }));
   }
-  if (file.size < MIN_IMAGE_BYTES) throw new ImageError(`${label}: the file is too small to be a photo of your credential.`);
-  if (file.size > MAX_UPLOAD_BYTES) throw new ImageError(`${label}: the file is too large (40 MB maximum).`);
+  if (file.size < MIN_IMAGE_BYTES) throw new ImageError(t("verify.the_file_is_too_small_to", { label }));
+  if (file.size > MAX_UPLOAD_BYTES) throw new ImageError(t("verify.the_file_is_too_large_40", { label }));
   if (typeof createImageBitmap === "function") {
     try {
       const bitmap = await createImageBitmap(file);
