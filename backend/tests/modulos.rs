@@ -191,6 +191,65 @@ async fn el_perfil_de_inversionista_solo_existe_con_los_modulos(pool: PgPool) {
     assert_eq!(sqlx::query_scalar::<_, i64>(guardados).fetch_one(&pool).await.unwrap(), 1);
 }
 
+/// Riesgo 53: sin los módulos, la reserva pública no anuncia una custodia en
+/// dólares, y los contratos del mercado y de la SOFOM no se ofrecen ni se aceptan.
+#[sqlx::test(migrations = "../migrations")]
+async fn apagados_ni_dolares_en_la_reserva_ni_contratos_de_esos_modulos(pool: PgPool) {
+    let (apagado, cfg) = app(&pool, false).await;
+    let (encendido, _) = app(&pool, true).await;
+    synthetic_capital::kyc::contratos::asegurar_demostracion(&pool).await.unwrap();
+
+    let reserva = "/api/v1/reserva/estado";
+    let (_, v) = llamar_json(&apagado, "GET", reserva, None, None).await;
+    assert_eq!(v["divisas"], json!([]), "{v}");
+    assert_eq!(v["reserva_100"], json!(true), "{v}");
+    let (_, v) = llamar_json(&encendido, "GET", reserva, None, None).await;
+    assert_eq!(v["divisas"][0]["moneda"], "USD", "{v}");
+
+    let codigos = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array().unwrap().iter().map(|c| c["codigo"].as_str().unwrap().to_owned()).collect()
+    };
+    let (_, v) = llamar_json(&apagado, "GET", "/api/v1/legal/contratos", None, None).await;
+    assert_eq!(codigos(&v), ["AVISO_PRIVACIDAD", "FIDEICOMISO_ORO", "IFPE_CUENTA"]);
+    let (_, todos) = llamar_json(&encendido, "GET", "/api/v1/legal/contratos", None, None).await;
+    assert_eq!(todos.as_array().unwrap().len(), 5, "{todos}");
+
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let estado = AppState::nuevo(pool.clone(), cfg.clone());
+    let token = token_verificado(&estado, &encendido, ana.cliente.id).await;
+    let mutuo = todos.as_array().unwrap().iter().find(|c| c["codigo"] == "SOFOM_MUTUO").unwrap();
+    let cuerpo = json!({ "version": mutuo["version"], "hash_contenido": mutuo["hash_contenido"] });
+    let ruta = "/api/v1/legal/contratos/SOFOM_MUTUO/aceptar";
+    let (s, v) = llamar_json(&apagado, "POST", ruta, Some(&token), Some(cuerpo.clone())).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    let (s, v) = llamar_json(&encendido, "POST", ruta, Some(&token), Some(cuerpo)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+/// La reserva nunca calla un pasivo: con dólares de clientes, se publican
+/// aunque los módulos estén apagados.
+#[sqlx::test(migrations = "../migrations")]
+async fn apagados_los_dolares_que_ya_se_deben_se_siguen_publicando(pool: PgPool) {
+    let (apagado, cfg) = app(&pool, false).await;
+    let (encendido, _) = app(&pool, true).await;
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "2000").await;
+    let estado = AppState::nuevo(pool.clone(), cfg.clone());
+    let token = token_de(&estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    // Se compraron cuando los módulos estaban encendidos.
+    let (s, q) = llamar_json(&encendido, "GET", "/api/v1/wealth/fx/quote", Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK, "{q}");
+    let recibe = (d("1000") / d(q["ask"].as_str().unwrap())).trunc_with_scale(2);
+    let cuerpo = json!({
+        "quote_id": q["quote_id"], "direction": "MXN_TO_USD", "amount": "1000.00",
+        "expected_credit": recibe.to_string(), "idempotency_key": "dolares-0001"
+    });
+    let (s, r) = llamar_json(&encendido, "POST", "/api/v1/wealth/fx/convert", Some(&token), Some(cuerpo)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (_, v) = llamar_json(&apagado, "GET", "/api/v1/reserva/estado", None, None).await;
+    assert_eq!(v["divisas"][0]["moneda"], "USD", "{v}");
+}
+
 #[test]
 fn apagados_no_corren_las_liquidaciones_ni_el_motor_del_mercado() {
     let mut cfg = Config::para_pruebas("");

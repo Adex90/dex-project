@@ -1,5 +1,6 @@
 /** Run with: npm test */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -14,7 +15,7 @@ import {
   signedNet,
   totalFor,
 } from "./activity.ts";
-import type { ActivityEntry } from "../types/activity.ts";
+import { ACTIVITY_KINDS, type ActivityEntry } from "../types/activity.ts";
 
 const id = (n: number) => `7d000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 
@@ -300,4 +301,54 @@ test("day groups: newest first, each with its net, by the local calendar day", (
     ],
   );
   assert.equal(groups[1]?.day, "2026-11-30");
+});
+
+function gold(seq: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id: id(seq),
+    sequence: seq,
+    occurred_at: "2026-12-30T18:46:20.676343Z",
+    category: "TRADES",
+    kind: "GOLD_BUY",
+    direction: "out",
+    amount: "250000.00000000",
+    gold_mg: "105853.71000000",
+    gold_price_per_gram: "2361.7500",
+    conversion_id: "64c1a51c-3a98-4142-9f0c-fbeb4bf7cc5f",
+    ...overrides,
+  };
+}
+
+test("a gold trade is a movement like any other: its grams and its price per gram", () => {
+  const bought = parseActivityEntry(gold(2))!;
+  assert.equal(bought.gold_mg, "105853.71000000");
+  assert.equal(entryTitle(bought), "Compra de oro");
+  assert.equal(entryDetail(bought), "105.85371 g a $2,361.7500 por gramo");
+  assert.equal(signedAmount(bought), "−$250,000.00");
+  assert.deepEqual(entryLinks(bought), []);
+  const sold = parseActivityEntry(gold(3, { kind: "GOLD_SELL", direction: "in" }))!;
+  assert.equal(entryTitle(sold), "Venta de oro");
+  assert.equal(signedAmount(sold), "+$250,000.00");
+});
+
+test("gold needs its weight, its price and its conversion, and nothing else brings them", () => {
+  for (const wrong of [
+    { gold_mg: undefined },
+    { gold_price_per_gram: undefined },
+    { conversion_id: undefined },
+    { direction: "in" },
+    { fx_currency: "USD", fx_amount: "1.00", fx_rate: "18.0000" },
+    { ticker: "AUG1" },
+  ]) {
+    assert.equal(parseActivityEntry(gold(2, wrong)), null, JSON.stringify(wrong));
+  }
+  assert.equal(parseActivityEntry(deposit(1, { gold_mg: "1.00000000" })), null);
+  assert.equal(parseActivityEntry(deposit(1, { conversion_id: "64c1a51c-3a98-4142-9f0c-fbeb4bf7cc5f" })), null);
+});
+
+test("every kind the backend sends is known here", () => {
+  const rust = readFileSync(new URL("../../../backend/src/patrimonio/actividad.rs", import.meta.url), "utf8");
+  const clase = /pub enum Clase \{([\s\S]*?)\n\}/.exec(rust)![1]!;
+  const sent = [...clase.matchAll(/rename = "([A-Z_]+)"/g)].map((m) => m[1]!);
+  assert.deepEqual(sent.sort(), [...ACTIVITY_KINDS].sort());
 });

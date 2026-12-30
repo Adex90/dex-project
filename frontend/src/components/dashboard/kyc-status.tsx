@@ -19,7 +19,7 @@ import { ONBOARDING_PATH } from "@/hooks/use-client-home";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { Cliente, EstatusKyc, TipoPersona, VistaExpediente } from "@/lib/api/types";
-import { COMPLIANCE_EMAIL } from "@/lib/config";
+import { COMPLIANCE_EMAIL, MODULOS_PROTOTIPO } from "@/lib/config";
 import { describeKycMessage, lockMessage } from "@/lib/kyc";
 import { t } from "@/lib/i18n";
 
@@ -273,7 +273,7 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
             className="flex flex-wrap gap-1.5 pt-1"
             aria-label={client.tipo_persona === "MORAL" ? t("dashboard.kyc.locked_company") : t("dashboard.kyc.locked_identity")}
           >
-            {[t("dashboard.kyc.deposits"), t("dashboard.kyc.transfers"), t("dashboard.kyc.fixed_term")].map((feature) => (
+            {[t("dashboard.kyc.deposits"), t("dashboard.kyc.transfers"), ...(MODULOS_PROTOTIPO ? [t("dashboard.kyc.fixed_term")] : [])].map((feature) => (
               <li key={feature}>
                 <Badge tone="neutral" icon={<Lock className="size-3" aria-hidden />}>
                   {feature}

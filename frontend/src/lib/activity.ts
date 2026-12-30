@@ -37,6 +37,7 @@ import {
   type ActivityTotal,
   type ActivityTotals,
 } from "../types/activity.ts";
+import { formatGoldPrice, formatGrams } from "./gold.ts";
 import { t } from "./i18n/index.ts";
 import { LOCALE } from "./i18n/format.ts";
 
@@ -64,6 +65,8 @@ const KIND_CATEGORY: Readonly<Record<ActivityKind, ActivityCategory>> = {
   FIXED_TERM_MATURITY: "YIELD",
   FX_TO_USD: "TRADES",
   FX_TO_MXN: "TRADES",
+  GOLD_BUY: "TRADES",
+  GOLD_SELL: "TRADES",
 };
 
 const KIND_DIRECTION: Readonly<Record<ActivityKind, ActivityDirection>> = {
@@ -79,6 +82,8 @@ const KIND_DIRECTION: Readonly<Record<ActivityKind, ActivityDirection>> = {
   FIXED_TERM_MATURITY: "in",
   FX_TO_USD: "out",
   FX_TO_MXN: "in",
+  GOLD_BUY: "out",
+  GOLD_SELL: "in",
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -139,6 +144,8 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
   const fx_amount = opt(value.fx_amount, isPositive);
   const fx_rate = opt(value.fx_rate, isPositive);
   const conversion_id = opt(value.conversion_id, uuid);
+  const gold_mg = opt(value.gold_mg, isPositive);
+  const gold_price_per_gram = opt(value.gold_price_per_gram, isPositive);
   if (malformed) return null;
 
   // Coherence: what each kind must bring, and what it may not.
@@ -146,10 +153,14 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
   const order = kind === "BUY" || kind === "SELL";
   const tradeFields = [ticker, quantity, price, order_type, order_id];
   if (order ? tradeFields.some((f) => f === undefined) : tradeFields.some((f) => f !== undefined)) return null;
-  // A conversion brings its dollars, its rate and itself; nothing else does.
+  // A conversion brings its dollars and its rate, or its gold and its price, and itself; nothing else does.
   const fx = kind === "FX_TO_USD" || kind === "FX_TO_MXN";
-  const fxFields = [fx_currency, fx_amount, fx_rate, conversion_id];
+  const fxFields = [fx_currency, fx_amount, fx_rate];
   if (fx ? fxFields.some((f) => f === undefined) : fxFields.some((f) => f !== undefined)) return null;
+  const gold = kind === "GOLD_BUY" || kind === "GOLD_SELL";
+  const goldFields = [gold_mg, gold_price_per_gram];
+  if (gold ? goldFields.some((f) => f === undefined) : goldFields.some((f) => f !== undefined)) return null;
+  if ((fx || gold) !== (conversion_id !== undefined)) return null;
   const term = category === "YIELD";
   const termFields = [contract_folio, term_days, principal];
   if (term ? termFields.some((f) => f === undefined) : termFields.some((f) => f !== undefined)) return null;
@@ -180,6 +191,8 @@ export function parseActivityEntry(value: unknown): ActivityEntry | null {
     ...(fx_amount === undefined ? {} : { fx_amount }),
     ...(fx_rate === undefined ? {} : { fx_rate }),
     ...(conversion_id === undefined ? {} : { conversion_id }),
+    ...(gold_mg === undefined ? {} : { gold_mg }),
+    ...(gold_price_per_gram === undefined ? {} : { gold_price_per_gram }),
     ...(counterparty === undefined ? {} : { counterparty }),
     ...(bank === undefined ? {} : { bank }),
     ...(bank_name === undefined ? {} : { bank_name }),
@@ -323,6 +336,10 @@ export function entryTitle(e: ActivityEntry): string {
       return t("inbox.converted_to_usd");
     case "FX_TO_MXN":
       return t("inbox.converted_from_usd");
+    case "GOLD_BUY":
+      return t("inbox.gold_bought");
+    case "GOLD_SELL":
+      return t("inbox.gold_sold");
   }
 }
 
@@ -372,6 +389,13 @@ export function entryDetail(e: ActivityEntry): string {
       const at = e.fx_rate === undefined ? "" : t("inbox.at_mxn_per_usd", { fx_rate: formatAmount(e.fx_rate, 4) });
       return `${verb} ${dollars}${at}`;
     }
+    case "GOLD_BUY":
+    case "GOLD_SELL": {
+      const grams = e.gold_mg === undefined ? "" : formatGrams(e.gold_mg);
+      return e.gold_price_per_gram === undefined
+        ? grams
+        : t("inbox.gold_at_price", { grams, price: formatGoldPrice(e.gold_price_per_gram) });
+    }
   }
 }
 
@@ -406,7 +430,8 @@ export interface EntryLink {
 /**
  * Where a movement is explained: a trade's asset and its confirmation, a
  * SPEI's transfer in the tracker, a contract's Invest page. Transfers between
- * clients lead nowhere: the other side is not named.
+ * clients lead nowhere: the other side is not named. Nor does gold: its line
+ * says it all.
  */
 export function entryLinks(e: ActivityEntry): EntryLink[] {
   switch (e.category) {

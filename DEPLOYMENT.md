@@ -3300,7 +3300,9 @@ These belong to a separate product in a separate repository. They are not residu
   dollars and the W-8BEN have no routes, pages or background tasks. `true` turns
   them on, and only on both sides together. Turn them off only on a database with
   no mutuum contracts, market positions or dollar balances: their holders would
-  have no way to take them out. The investor profile is part of them: its route and
+  have no way to take them out. Without them, the public reserve
+  (`/reserva/estado`) leaves the dollars out while none are owed or held, and the
+  brokerage and mutuum agreements are neither offered nor accepted. The investor profile is part of them: its route and
   page exist only with them. `docker-compose.yml` passes both, `false` unless the
   env file says otherwise; the frontend's half needs the image rebuilt.
 

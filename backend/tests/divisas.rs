@@ -288,7 +288,7 @@ async fn compra_y_venta_de_dolares_exactas_con_su_recibo_su_boveda_y_su_ledger(p
     assert!(cadena.valido && cadena.movimientos_verificados == 2 && cadena.saldos_conciliados >= 3, "{cadena:?}");
     assert!(hash::verificar_cadena_ifpe(&pool).await.unwrap().valido);
     verificar_invariantes(&pool).await;
-    let estado = reserva::estado_actual(&pool).await.unwrap();
+    let estado = reserva::estado_actual(&pool, true).await.unwrap();
     let usd = &estado.divisas[0];
     assert_eq!(
         (usd.moneda.as_str(), usd.pasivo_clientes, usd.activo_reserva, usd.reserva_100),
