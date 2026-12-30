@@ -40,6 +40,12 @@ test("each regulated message is marked for legal review in the source", () => {
     "reserve.fragment_root",
     "reserve.fragment_roots",
     "reserve.fragment_see_the_bars",
+    // The landing page is commercial copy as a whole: legal approves its Spanish together.
+    "shell.landing.headline",
+    "shell.landing.headline_accent",
+    "shell.landing.lending_body",
+    "shell.landing.proof_body",
+    "shell.landing.proof_title",
     "shell.landing.reserve_mismatch",
     "shell.landing.reserve_ratio",
     // "Investment returns": its Spanish would be "rendimientos", a reserved word.

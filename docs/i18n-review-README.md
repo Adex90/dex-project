@@ -40,7 +40,8 @@ A row that falls in two groups is listed under the first; `legal_marker` names b
 
 **The public landing page**
 
-- Its headline, description, four principle cards and footer (`frontend/src/app/page.tsx`), which make regulated claims, and the page title and description (`frontend/src/app/layout.tsx`).
+- Its headline, description, four principle cards and footer, which make regulated claims. They are English entries `shell.landing.*` in `frontend/src/lib/i18n/shell.ts`, marked `[LEGAL_REVIEW]`: approved Spanish goes there as `es`.
+- The page title and description (`frontend/src/app/layout.tsx`).
 - Its buttons and the reserve ticker are in the CSV (`shell.landing.*`). The ticker's three figure labels and "Mismatch" stay in English for legal review.
 
 **Prototype-only modules**

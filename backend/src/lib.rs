@@ -16,6 +16,7 @@
 //! - [`pdf`]: PDF institucionales de los documentos del cliente, escritos en
 //!   el servidor (Rust puro, deterministas).
 //! - [`https`]: cliente HTTPS saliente (STP y el proveedor de correo), con mTLS.
+//! - [`almacen`]: la frontera del almacén de documentos de las empresas; apagado.
 //! - [`routes`]: API HTTP (Axum).
 //! - [`cli`]: comandos del binario (servir, migrar, salud).
 //!
@@ -23,6 +24,7 @@
 //! errores claros, y en la base de datos (triggers, CHECKs y privilegios por
 //! rol), que es la última palabra.
 
+pub mod almacen;
 pub mod aml;
 pub mod auth;
 pub mod avisos;
