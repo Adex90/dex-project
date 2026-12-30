@@ -207,7 +207,7 @@ test("retry and headline follow the attempts left", () => {
   assert.equal(canRetry(vista({ intentos: 1, intentos_restantes: 2 })), true);
   assert.equal(canRetry(vista({ intentos: 3, intentos_restantes: 0 })), false);
   assert.equal(canRetry(vista({ estado_kyc: "EN_REVISION", intentos: 1, intentos_restantes: 2 })), false);
-  assert.match(statusHeadline(vista({ intentos: 2, intentos_restantes: 1 })).body, /Revisa los motivos de abajo e inténtalo de nuevo\. Te quedan 1 attempt\./);
+  assert.match(statusHeadline(vista({ intentos: 2, intentos_restantes: 1 })).body, /Revisa los motivos de abajo e inténtalo de nuevo\. Te quedan 1 intento\./);
   assert.match(statusHeadline(vista({ estado_kyc: "VERIFICADO" })).title, /Tu identidad está verificada/);
   // 202: the headline must not claim a human review while the provider has not answered.
   assert.doesNotMatch(statusHeadline(vista({ estado_kyc: "EN_REVISION" }), { awaitingProvider: true }).title, /Un analista de cumplimiento está revisando tu expediente/);

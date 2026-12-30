@@ -59,7 +59,7 @@ import { t } from "@/lib/i18n";
  * 1. Account: where the money goes. Only linked bank accounts, all in the
  *    client's own name (the backend's whitelist, migration 0016); the holder
  *    is shown as the bank has it, with the mark that it is the client. With
- *    none yet, or to add one, t("account.drawer.link_title") (migration 0034): the
+ *    none yet, or to add one, "Link a bank account" (migration 0034): the
  *    CLABE, "Confirm it's you", 1 cent by SPEI and the receiving bank's
  *    holder, followed live here (components/wealth/link-account-form.tsx);
  *    once linked, the withdrawal goes on to it. Verifications in flight, or
@@ -100,7 +100,7 @@ export interface WithdrawalDrawerProps {
   linkedStatus: LinkedAccountsStatus;
   /** Why they could not be loaded, when there is nothing to show. */
   linkedError: unknown;
-  /** Loads them again: on opening, and on t("account.drawer.retry"). */
+  /** Loads them again: on opening, and on "Try again". */
   onReload: () => void;
   /** Starts verifying a CLABE (it may first ask the person to confirm it's them); rejects with the error to show. */
   onLink: (clabe: string) => Promise<ClabeVerification>;

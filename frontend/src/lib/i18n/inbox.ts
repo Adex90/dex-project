@@ -152,4 +152,5 @@ export const INBOX = {
   "inbox.from_word": { en: "from", es: "de" },
   "inbox.to_word": { en: "to", es: "a" },
   "inbox.all_activity": { en: "All", es: "Todo" },
+  "inbox.fixed_term_number": { en: "Fixed-term #{folio}", es: "Plazo fijo #{folio}" },
 } as const;

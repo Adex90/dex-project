@@ -47,9 +47,9 @@ export function isInactivityMinutes(value: unknown): value is InactivityMinutes 
   return typeof value === "number" && (INACTIVITY_OPTIONS as readonly number[]).includes(value);
 }
 
-/** "5 min", t("security.one_hour"): the timeout's label. */
+/** "5 min", "1 hour": the timeout's label. */
 export function inactivityLabel(minutes: InactivityMinutes): string {
-  return minutes === 60 ? "1 hour" : t("security.min", { minutes });
+  return minutes === 60 ? t("security.one_hour") : t("security.min", { minutes });
 }
 
 // ---------------------------------------------------------------------------

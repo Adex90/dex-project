@@ -135,7 +135,7 @@ test("preferences and the revoke-others answer", () => {
 test("inactivity options and labels", () => {
   assert.deepEqual(INACTIVITY_OPTIONS, [5, 15, 30, 60]);
   assert.equal(DEFAULT_INACTIVITY_MINUTES, 30);
-  assert.deepEqual(INACTIVITY_OPTIONS.map(inactivityLabel), ["5 min", "15 min", "30 min", "1 hour"]);
+  assert.deepEqual(INACTIVITY_OPTIONS.map(inactivityLabel), ["5 min", "15 min", "30 min", "1 hora"]);
 });
 
 test("device kinds for the icons", () => {
@@ -179,7 +179,7 @@ test("log entries in words", () => {
   });
   assert.equal(describeEvent(event("CONTRASENA_CAMBIADA", { detail: 2 })).detail, "Sesión cerrada en 2 dispositivos más");
   assert.equal(describeEvent(event("CONTRASENA_CAMBIADA", { detail: 0 })).detail, "No había sesión en ningún otro dispositivo");
-  assert.equal(describeEvent(event("PREFERENCIAS_ACTUALIZADAS", { detail: 60 })).detail, "Ahora 1 hour");
+  assert.equal(describeEvent(event("PREFERENCIAS_ACTUALIZADAS", { detail: 60 })).detail, "Ahora 1 hora");
   assert.equal(describeEvent(event("CUENTA_BLOQUEADA")).tone, "danger");
   assert.equal(describeEvent(event("INICIO_FALLIDO")).tone, "warning");
   assert.deepEqual(describeEvent(event("BENEFICIARIOS_DESIGNADOS", { detail: 3 })), {

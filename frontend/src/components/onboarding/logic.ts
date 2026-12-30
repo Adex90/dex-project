@@ -51,8 +51,8 @@ export interface StepInfo {
 export const STEPS: readonly StepInfo[] = [
   { n: 1, label: t("verify.identity"), title: t("verify.personal_and_fiscal_identity") },
   { n: 2, label: t("verify.id_document"), title: t("verify.your_official_id") },
-  { n: 3, label: "Liveness & funds", title: t("verify.liveness_and_source_of_funds") },
-  { n: 4, label: "Review & sign", title: t("verify.review_and_sign") },
+  { n: 3, label: t("verify.step_label_liveness"), title: t("verify.liveness_and_source_of_funds") },
+  { n: 4, label: t("verify.step_label_review"), title: t("verify.review_and_sign") },
 ];
 
 /** What decides which steps are open (see `effectiveStep`). */
@@ -771,7 +771,7 @@ export function statusHeadline(
       return canRetry(file)
         ? {
             title: t("verify.your_last_attempt_was_not_approved"),
-            body: t("verify.review_the_reasons_below_and_try", { intentos_restantes: file.intentos_restantes, choice: file.intentos_restantes === 1 ? "attempt" : "attempts" }),
+            body: t("verify.review_the_reasons_below_and_try", { intentos_restantes: file.intentos_restantes, choice: file.intentos_restantes === 1 ? t("verify.attempt_word") : t("verify.attempts_word") }),
           }
         : {
             title: t("verify.verification_not_completed"),

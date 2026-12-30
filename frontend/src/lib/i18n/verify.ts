@@ -413,4 +413,6 @@ export const VERIFY = {
   "verify.december_31": { en: "December 31, {year}", es: "31 de diciembre de {year}" },
   "verify.simulated": { en: "(simulated)", es: "(simulada)" },
   "verify.back_side": { en: "Back", es: "Reverso" },
+  "verify.step_label_liveness": { en: "Liveness & funds", es: "Vida y fondos" },
+  "verify.step_label_review": { en: "Review & sign", es: "Revisar y firmar" },
 } as const;

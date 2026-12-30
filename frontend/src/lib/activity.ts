@@ -316,7 +316,7 @@ export function entryTitle(e: ActivityEntry): string {
     case "SELL":
       return t("inbox.sell", { value: e.ticker ?? "" }).trim();
     case "FIXED_TERM_INVESTMENT":
-      return `Fixed-term #${e.contract_folio ?? ""}`;
+      return t("inbox.fixed_term_number", { folio: e.contract_folio ?? "" });
     case "FIXED_TERM_MATURITY":
       return t("inbox.fixed_term_matured", { value: e.contract_folio ?? "" });
     case "FX_TO_USD":

@@ -85,7 +85,7 @@ export const SECURITY = {
   "security.turn_on_two_step_verification": { en: "Turn on two-step verification", es: "Activar la verificación en dos pasos" },
   "security.new_codes_could_not_be_generated": { en: "New codes could not be generated.", es: "No se pudieron generar códigos nuevos." },
   "security.backup": { en: "Backup", es: "Respaldo" },
-  "security.recovery_codes": { en: "Recovery codes", es: "Códigos de recuperación" },
+  "security.recovery_codes": { en: "Recovery codes", es: "Tus códigos" },
   "security.single_use_codes_for_when_you": { en: "Single-use codes for when you can't reach your passkey or authenticator app: one stands in for them after your password at sign-in, or to confirm a withdrawal.", es: "Códigos de un solo uso para cuando no tengas a la mano tu llave de acceso ni tu app de autenticación: uno los sustituye después de tu contraseña al iniciar sesión, o para confirmar un retiro." },
   "security.keep_them_offline_somewhere_only_you": { en: "{mark} Keep them offline, somewhere only you can reach. Your earlier codes no longer work.", es: "{mark} Guárdalos sin conexión, donde solo tú puedas verlos. Tus códigos anteriores ya no sirven." },
   "security.save_these_now_they_won_t": { en: "Save these now: they won't be shown again.", es: "Guárdalos ahora: no se volverán a mostrar." },

@@ -178,7 +178,7 @@ const TREND: Record<Trend, { Icon: LucideIcon; className: string }> = {
 };
 
 /**
- * The badge follows `reserveProof.status`: t("dashboard.balance.reserve_ok") appears
+ * The badge follows `reserveProof.status`: "100% Reserve Verified" appears
  * only for a proof that verified, as a gold seal. A pending epoch is neutral
  * and pulses; a failed proof is red and never pulses.
  */
