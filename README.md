@@ -1367,8 +1367,8 @@ order that is no longer open. The backend is
   History (`frontend/src/components/markets/order-history-list.tsx`):
   status badges (Filled in gold, Cancelled in zinc, Rejected in red), when it
   closed and, for one that waited, when it was placed, the fill's price and
-  units or the price it waited for, a rejection's reason in plain English
-  (the reasons a client can act on; anything else, one neutral sentence), and
+  units or the price it waited for, a rejection's reason in plain words, in
+  Spanish (the reasons a client can act on; anything else, one neutral sentence), and
   Load more, 25 at a time. The tab is in the address (`?tab=history`).
 - Tests:
   - `tests/db/0024_seguimiento_alertas.sql`: follows (unique, capped,
@@ -3367,7 +3367,29 @@ in front for production.
 Request bodies are limited to 64 KB. Per-IP rate limits (`HTTP_LIMITE_*`) are
 described under "Request hardening, rate limits and row-level security".
 
+## Interface language (es-MX)
+
+The app is in Mexican Spanish. Its texts are entries of a dictionary, `{ en, es? }`, one
+file per area in `frontend/src/lib/i18n/`; `t(key, params)` gives the Spanish, or the
+English when an entry has none. What the server writes to people (PDFs and emails) is in
+`backend/src/plantillas.rs`.
+
+- **An entry without `es` is on purpose.** Words that art. 105 LIC and similar rules
+  reserve (*bóveda*, *custodia*, *depósito*, *ahorro*, *crédito*, *rendimiento* and
+  others), the agreements and the W-8BEN's sworn statements stay in English, under a
+  `[LEGAL_REVIEW]` comment, until Legal approves their Spanish (risk 70).
+- `src/lib/i18n.test.ts` fails if a reserved word is translated or loses its mark, and
+  `src/lib/i18n-layout.test.ts` if a text would run into the value beside it.
+- `docs/i18n-review-es-mx.csv` is the list for Legal and the editor
+  (`docs/i18n-review-README.md`). It is a snapshot: do not edit the CSV to change the app.
+- The screens of the prototype modules are still partly in English.
+
 ## API (summary)
+
+Every endpoint of Route A, with its fields, answers and roles, is in
+[`docs/openapi.json`](docs/openapi.json), generated from the source by
+`python3 scripts/openapi.py`. CI fails when the two differ.
+
 
 Amounts travel as decimal **strings** (`"1500.00"`), never floats; a JSON
 number is rejected with 400. Every operation that moves money requires a

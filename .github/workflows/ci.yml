@@ -1687,6 +1687,10 @@ jobs:
           "${bin}/shellcheck" --version
           "${bin}/actionlint" -version
 
+      - name: The OpenAPI file is what the backend's source says
+        if: ${{ !cancelled() }}
+        run: python3 scripts/openapi.py --check
+
       - name: ShellCheck (scripts/*.sh, frontend/e2e/*.sh, StrawberrySwap's ops, deployment and circuit scripts)
         if: ${{ !cancelled() && steps.linters.outcome == 'success' }}
         run: |
