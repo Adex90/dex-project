@@ -724,7 +724,7 @@ export const FREEZE_ORIGIN_LABEL: Record<OrigenCongelamientoAml, string> = {
   LISTA_BLOQUEADAS: t("aml.blocked_persons_list"),
 };
 
-export const FREEZE_STATE_LABEL: Record<EstadoCongelamientoAml, string> = { ACTIVO: t("aml.active"), LEVANTADO: t("aml.lifted") };
+export const FREEZE_STATE_LABEL: Record<EstadoCongelamientoAml, string> = { ACTIVO: t("aml.active_state"), LEVANTADO: t("aml.lifted") };
 
 export const REPORT_TYPE_LABEL: Record<TipoReporteAml, string> = {
   INUSUAL: t("aml.unusual_operation"),
@@ -742,19 +742,19 @@ export const HOLD_STATE_LABEL: Record<EstadoRetencionAml, string> = { VIGENTE: t
 
 /** Staff view: the AML freeze is visible here (clients see ACTIVA). */
 export const ACCOUNT_STATE_LABEL: Record<EstadoCuentaInternaAml, string> = {
-  ACTIVA: t("aml.active"),
+  ACTIVA: t("aml.active_state"),
   CONGELADA: t("aml.frozen_legal_order"),
   CONGELADO_PREVENTIVO: t("aml.preventive_restriction"),
   CERRADA: t("aml.closed"),
 };
 
-export const DIRECTION_LABEL: Record<SentidoAlertaAml, string> = { ENTRADA: t("aml.incoming"), SALIDA: t("aml.outgoing"), NINGUNO: t("aml.not_applicable") };
+export const DIRECTION_LABEL: Record<SentidoAlertaAml, string> = { ENTRADA: t("aml.incoming_one"), SALIDA: t("aml.outgoing_one"), NINGUNO: t("aml.not_applicable") };
 
 export const RESULT_LABEL: Record<ResultadoEvaluacionAml, string> = {
   PERMITIDA: t("aml.allowed"),
   ALERTADA: t("aml.alerted"),
-  RETENIDA: t("aml.held_3"),
-  BLOQUEADA: t("aml.blocked"),
+  RETENIDA: t("aml.held_3_operation"),
+  BLOQUEADA: t("aml.blocked_operation"),
   PENDIENTE_REEVALUACION: t("aml.awaiting_re_scoring"),
   REEVALUADA: t("aml.re_scored"),
 };

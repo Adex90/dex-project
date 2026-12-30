@@ -38,7 +38,7 @@ export function SummaryBar({
 }) {
   const counters: Counter[] = summary
     ? [
-        { label: t("aml.pending_2"), value: summary.pendientes },
+        { label: t("aml.pending_2_count"), value: summary.pendientes },
         { label: t("aml.in_review"), value: summary.en_revision },
         { label: t("aml.critical_open"), value: summary.criticas_abiertas, alarm: true },
         { label: t("aml.frozen_clients"), value: summary.congelamientos_activos },

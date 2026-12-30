@@ -121,7 +121,7 @@ export function KycQueue({
                     {t("ops.declarations")}
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    <span className="sr-only">{t("ops.open")}</span>
+                    <span className="sr-only">{t("ops.open_action")}</span>
                   </th>
                 </tr>
               </thead>

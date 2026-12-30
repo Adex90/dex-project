@@ -495,4 +495,7 @@ export const OPS = {
   "ops.live_inactive": { en: "Live · inactive", es: "Real · inactivo" },
   "ops.days_one": { en: "1 day", es: "1 día" },
   "ops.days_many": { en: "{n} days", es: "{n} días" },
+  "ops.open_action": { en: "Open", es: "Abrir" },
+  "ops.open_state": { en: "Open", es: "Abierta" },
+  "ops.declared_pep_one": { en: "Declared PEP", es: "PEP declarada" },
 } as const;

@@ -1276,11 +1276,11 @@ try {
       // Every step is in the client's security log, the institution's ones without a device or an IP.
       await mainNav(page).getByRole("link", { name: "Seguridad", exact: true }).click();
       await page.waitForURL("**/dashboard/security");
-      const caseEvents = page.getByTestId("security-event").filter({ hasText: "Case #1" });
+      const caseEvents = page.getByTestId("security-event").filter({ hasText: "Caso #1" });
       await caseEvents.nth(2).waitFor();
       check(
         JSON.stringify(await caseEvents.getByTestId("security-event-title").allInnerTexts()) ===
-          JSON.stringify(["SPEI clarification resolved", "SPEI clarification in review", "SPEI clarification opened"]),
+          JSON.stringify(["Aclaración SPEI resuelta", "Aclaración SPEI en revisión", "Aclaración SPEI abierta"]),
         "the security log lists the clarification's steps, newest first",
       );
 
@@ -1732,29 +1732,29 @@ try {
       // without a device or an IP.
       await mainNav(page).getByRole("link", { name: "Seguridad", exact: true }).click();
       await page.waitForURL("**/dashboard/security");
-      const bankEvents = page.getByTestId("security-event").filter({ hasText: "Bank account" });
+      const bankEvents = page.getByTestId("security-event").filter({ hasText: "Cuenta bancaria" });
       await bankEvents.nth(8).waitFor();
       const bankLog = await bankEvents.evaluateAll((rows) =>
         rows
           .slice(0, 9)
           .map((r) => [
             r.getAttribute("data-kind"),
-            (r.innerText.match(/Ending in \d{4}/) ?? [""])[0],
-            r.innerText.includes("This device"),
+            (r.innerText.match(/Terminación \d{4}/) ?? [""])[0],
+            r.innerText.includes("Este dispositivo"),
             r.innerText.includes("· IP"),
           ]),
       );
       check(
         isDeepStrictEqual(bankLog, [
-          ["CUENTA_VINCULADA_RETIRADA", "Ending in 8912", true, true],
-          ["CUENTA_VINCULADA", "Ending in 3215", false, false],
-          ["CLABE_VERIFICACION_INICIADA", "Ending in 3215", true, true],
-          ["CLABE_VERIFICACION_RECHAZADA", "Ending in 0002", false, false],
-          ["CLABE_VERIFICACION_INICIADA", "Ending in 0002", true, true],
-          ["CLABE_VERIFICACION_RECHAZADA", "Ending in 9991", false, false],
-          ["CLABE_VERIFICACION_INICIADA", "Ending in 9991", true, true],
-          ["CUENTA_VINCULADA", "Ending in 8912", false, false],
-          ["CLABE_VERIFICACION_INICIADA", "Ending in 8912", true, true],
+          ["CUENTA_VINCULADA_RETIRADA", "Terminación 8912", true, true],
+          ["CUENTA_VINCULADA", "Terminación 3215", false, false],
+          ["CLABE_VERIFICACION_INICIADA", "Terminación 3215", true, true],
+          ["CLABE_VERIFICACION_RECHAZADA", "Terminación 0002", false, false],
+          ["CLABE_VERIFICACION_INICIADA", "Terminación 0002", true, true],
+          ["CLABE_VERIFICACION_RECHAZADA", "Terminación 9991", false, false],
+          ["CLABE_VERIFICACION_INICIADA", "Terminación 9991", true, true],
+          ["CUENTA_VINCULADA", "Terminación 8912", false, false],
+          ["CLABE_VERIFICACION_INICIADA", "Terminación 8912", true, true],
         ]),
         `the security log has every step, newest first: started and unlinked here, the bank's answers without a device (${JSON.stringify(bankLog)})`,
       );
@@ -1939,9 +1939,9 @@ try {
           fxEntries[0].kind === "FX_TO_MXN" &&
           fxEntries[1].kind === "FX_TO_USD" &&
           fxEntries[1].conversion_id === toDollars &&
-          (await fxRows.nth(0).innerText()).includes(`Sold $20.00 USD at ${showRate(bid)} MXN per USD`) &&
+          (await fxRows.nth(0).innerText()).includes(`Vendido $20.00 USD a ${showRate(bid)} MXN por USD`) &&
           (await fxRows.nth(1).innerText()).includes(
-            `Bought $${showCents(usdBought)} USD at ${showRate(ask)} MXN per USD`,
+            `Comprado $${showCents(usdBought)} USD a ${showRate(ask)} MXN por USD`,
           ) &&
           (await fxRows.nth(0).getByTestId("activity-amount").innerText()).replace(/\s+/g, "") ===
             `+$${showCents(pesosBack)}MXN` &&
@@ -2478,8 +2478,8 @@ try {
       await companyVerification.and(companyPage.locator("[data-stage=representative]")).waitFor();
       const companyStatus = companyPage.getByTestId("company-status");
       check(
-        (await companyPage.locator("#company-status-title").innerText()) === "Waiting for your legal representative" &&
-          flat(await companyPage.getByTestId("company-status-body").innerText()).includes(`We asked ${email}`) &&
+        (await companyPage.locator("#company-status-title").innerText()) === "En espera de tu representante legal" &&
+          flat(await companyPage.getByTestId("company-status-body").innerText()).includes(`Pedimos a ${email}`) &&
           (await companyPage.getByTestId("company-record-rfc").innerText()) === companyRfc,
         "the record is filed: it waits for the legal representative, named by the email of their own account",
       );
@@ -2512,7 +2512,7 @@ try {
       check(
         flat(await owners.getByTestId("beneficial-owners-total").innerText()) === "100.00% declarado" &&
           flat(await owners.getByTestId("beneficial-owner").innerText()).includes("Socia Mayoritaria Prueba"),
-        "the beneficial owner is registered: 100.00% declared",
+        "the beneficial owner is registered: 100.00% declarado",
       );
 
       // The representative accepts from their own account: a notice on their dashboard leads to Treasury.
@@ -2555,21 +2555,21 @@ try {
       // The company sees the answer; the KYC desk reviews the record. The operations console verifies it as
       // the KYC desk's role, naming the operator for the staff trail; the test does the same in SQL, so that
       // it does not enroll the operator's authenticator (e2e/aml.mjs drives the console).
-      await companyStatus.getByRole("button", { name: "Check now" }).click();
+      await companyStatus.getByRole("button", { name: "Revisar ahora" }).click();
       await companyVerification.and(companyPage.locator("[data-stage=review]")).waitFor();
       check(
-        (await companyPage.locator("#company-status-title").innerText()) === "Our KYC desk is reviewing your record",
+        (await companyPage.locator("#company-status-title").innerText()) === "Nuestra mesa de KYC está revisando tu expediente",
         "the company sees the representative's acceptance: the record is with the KYC desk",
       );
       const companyId = sql(`SELECT id FROM kyc.clientes WHERE email = '${companyEmail}'`).trim();
       sql(
         `SELECT set_config('sc.operador_id', c.cliente_id::text, true) FROM kyc.credenciales c JOIN kyc.clientes k ON k.id = c.cliente_id WHERE c.rol = 'OPERADOR' AND k.email = 'operador@synthetic.mx'; SET ROLE sc_kyc_verificador; UPDATE kyc.empresas_perfil SET estado = 'VERIFICADA' WHERE cliente_id = '${companyId}'`,
       );
-      await companyStatus.getByRole("button", { name: "Check now" }).click();
+      await companyStatus.getByRole("button", { name: "Revisar ahora" }).click();
       await companyVerification.and(companyPage.locator("[data-stage=verified]")).waitFor();
       await companyPage.getByTestId("kyc-header-badge").and(companyPage.locator("[data-status=VERIFICADO]")).waitFor();
       check(
-        (await companyPage.locator("#company-status-title").innerText()) === "Your company is verified",
+        (await companyPage.locator("#company-status-title").innerText()) === "Tu empresa está verificada",
         "verified by the KYC desk: the company's dashboard unlocks without a reload",
       );
 
@@ -2921,12 +2921,12 @@ try {
     await page.fill("#municipio", d.municipio);
     await page.fill("#estado", d.estado);
     await page.fill("#codigo-postal", d.codigo_postal);
-    await step1.getByText("Check digit OK").waitFor();
+    await step1.getByText("Dígito verificador correcto").waitFor();
     check(
       (await step1.locator("[aria-invalid=true]").count()) === 0,
       `step 1 accepts the identity ${p.curp} / ${p.rfc} with no field errors`,
     );
-    const born = new Intl.DateTimeFormat("en-US", {
+    const born = new Intl.DateTimeFormat("es-MX", {
       year: "numeric",
       month: "long",
       day: "numeric",
@@ -2934,11 +2934,11 @@ try {
     }).format(new Date(`${identity.fechaNacimiento}T00:00:00Z`));
     check(
       (await step1.getByTestId("identity-birth-date").innerText()) === born &&
-        (await step1.getByTestId("identity-nationality").innerText()) === "Mexican",
+        (await step1.getByTestId("identity-nationality").innerText()) === "Mexicana",
       `step 1 reads the date of birth (${born}) and the nationality from the CURP`,
     );
     await shot(page, "onboarding-1-personal");
-    await page.getByRole("button", { name: "Save and continue" }).click();
+    await page.getByRole("button", { name: "Guardar y continuar" }).click();
 
     // ---------------------------------------------------------------------
     // Step 2: both sides of the INE (two different JPEGs) and its details.
@@ -2954,18 +2954,18 @@ try {
     );
     // Camera privacy: hiding the page turns the INE camera off, and closing it hands focus back.
     await step2.locator("#ine-frente-camera").click();
-    const ineVideo = step2.locator("video[aria-label='Camera preview for the INE front']");
+    const ineVideo = step2.locator("video[aria-label='Vista de la cámara para: Frente del INE']");
     await ineVideo.waitFor();
     await page.waitForFunction(
       () => {
-        const v = document.querySelector("video[aria-label='Camera preview for the INE front']");
+        const v = document.querySelector("video[aria-label='Vista de la cámara para: Frente del INE']");
         return v instanceof HTMLVideoElement && v.srcObject instanceof MediaStream && v.videoWidth > 0;
       },
       undefined,
       { timeout: 15_000 },
     );
     const liveTracks = await page.evaluate(() => {
-      const v = document.querySelector("video[aria-label='Camera preview for the INE front']");
+      const v = document.querySelector("video[aria-label='Vista de la cámara para: Frente del INE']");
       // Keep a handle on the stream to check its tracks after the page hides.
       window.__ineStream = v.srcObject;
       return window.__ineStream.getTracks().filter((t) => t.readyState === "live").length;
@@ -2976,9 +2976,9 @@ try {
       Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await step2.getByText("The camera was turned off").waitFor();
+    await step2.getByText("La cámara se apagó").waitFor();
     const afterHide = await page.evaluate(() => {
-      const v = document.querySelector("video[aria-label='Camera preview for the INE front']");
+      const v = document.querySelector("video[aria-label='Vista de la cámara para: Frente del INE']");
       const stillLive = window.__ineStream.getTracks().filter((t) => t.readyState === "live").length;
       delete window.__ineStream;
       delete document.visibilityState;
@@ -2986,7 +2986,7 @@ try {
       return { srcObject: v?.srcObject ?? null, stillLive };
     });
     check(afterHide.srcObject === null && afterHide.stillLive === 0, "hiding the page stops the INE camera (no live tracks)");
-    await step2.getByRole("button", { name: "Cancel" }).click();
+    await step2.getByRole("button", { name: "Cancelar" }).click();
     await page.waitForFunction(() => document.activeElement?.id === "ine-frente-camera");
     check(true, "closing the INE camera returns keyboard focus to the Use camera button");
 
@@ -3002,14 +3002,14 @@ try {
       return transfer;
     }, back.toString("base64"));
     await step2.getByTestId("ine-reverso-dropzone").dispatchEvent("drop", { dataTransfer: dropped });
-    await step2.getByAltText("Captured front of your INE").waitFor();
-    await step2.getByAltText("Captured back of your INE").waitFor();
+    await step2.getByAltText("Se capturó: frente de tu INE").waitFor();
+    await step2.getByAltText("Se capturó: reverso de tu INE").waitFor();
     check(
       (await step2.getByTestId("ine-frente-dropzone").getAttribute("data-captured")) === "true" &&
         (await step2.getByTestId("ine-reverso-dropzone").getAttribute("data-captured")) === "true",
       "the front is uploaded and the back dropped onto its card, both previewed at once",
     );
-    const thumbs = await step2.locator("img[alt^='Captured']").evaluateAll((imgs) => imgs.map((i) => i.src));
+    const thumbs = await step2.locator("img[alt^='Se capturó']").evaluateAll((imgs) => imgs.map((i) => i.src));
     check(
       thumbs.length === 2 && thumbs.every((s) => s.startsWith("data:image/jpeg;base64,")) && thumbs[0] !== thumbs[1],
       "both INE photos are re-encoded in the browser as distinct JPEGs",
@@ -3020,13 +3020,13 @@ try {
     await page.fill("#identificador", c.identificador_ciudadano);
     await page.fill("#emision", String(c.emision));
     await page.fill("#vigencia", String(c.vigencia));
-    await step2.getByText("Birth date and sex match your CURP").waitFor();
+    await step2.getByText("La fecha de nacimiento y el sexo coinciden con tu CURP").waitFor();
     check(
-      (await step2.locator("[aria-invalid=true]").count()) === 0 && (await step2.getByText("Please double-check").count()) === 0,
+      (await step2.locator("[aria-invalid=true]").count()) === 0 && (await step2.getByText("Revisa de nuevo").count()) === 0,
       `INE details (voter key ${c.clave_elector}, ${c.emision}-${c.vigencia}) match the CURP with no warnings`,
     );
     await shot(page, "onboarding-2-ine");
-    await step2.getByRole("button", { name: "Continue" }).click();
+    await step2.getByRole("button", { name: "Continuar" }).click();
 
     // ---------------------------------------------------------------------
     // Step 3: biometric consent, the liveness check with the fake camera, and
@@ -3034,7 +3034,7 @@ try {
     // ---------------------------------------------------------------------
     const step3 = page.getByTestId("onboarding-step-3");
     await step3.waitFor();
-    const start = step3.getByRole("button", { name: "Start liveness check" });
+    const start = step3.getByRole("button", { name: "Iniciar la prueba de vida" });
     check(await start.isDisabled(), "liveness check cannot start without biometric consent");
     await page.check("#consentimiento");
     check(await start.isEnabled(), "biometric consent enables the liveness check");
@@ -3045,7 +3045,7 @@ try {
     });
     await start.click();
     // The countdown runs while the camera preview is live; then a random challenge.
-    await step3.locator("video").and(page.locator("[aria-label='Camera preview (mirrored)']")).waitFor();
+    await step3.locator("video").and(page.locator("[aria-label='Vista de la cámara (en espejo)']")).waitFor();
     await page.waitForFunction(
       () => {
         const v = document.querySelector("[data-testid=onboarding-step-3] video");
@@ -3111,7 +3111,7 @@ try {
         (await sections.nth(0).innerText()).includes(p.curp) &&
         (await sections.nth(1).innerText()).includes(c.clave_elector) &&
         (await sections.nth(2).getByText("Economist").isVisible()) &&
-        (await sections.nth(2).getByText("Salary or wages").isVisible()),
+        (await sections.nth(2).getByText("Sueldo o salario").isVisible()),
       "the review shows identity, ID and liveness/funds as entered, each with Edit",
     );
     const submit = step4.getByTestId("submit-verification");
@@ -3211,10 +3211,10 @@ try {
     const statusBadge = status.getByTestId("kyc-status-badge");
     await statusBadge.and(page.locator("[data-status=VERIFICADO]")).waitFor();
     check(true, "status badge reads VERIFICADO");
-    await status.getByText("Your identity is verified").waitFor();
-    check(await status.getByText("Approved", { exact: true }).isVisible(), "last verification shows Approved");
+    await status.getByText("Tu identidad está verificada").waitFor();
+    check(await status.getByText("Aprobada", { exact: true }).first().isVisible(), "last verification shows Approved");
     check(
-      (await status.getByText(/^Face match/).count()) === 0,
+      (await status.getByText(/^Comparación de rostro/).count()) === 0,
       "status page shows no face-match score or row (the API withholds it)",
     );
     // The dashboard reloads its summary by itself: the header follows without a page reload.
@@ -3228,7 +3228,7 @@ try {
       "the verified status offers to add funds (Account tab)",
     );
     await shot(page, "onboarding-5-status");
-    await status.getByRole("button", { name: "Go to dashboard" }).click();
+    await status.getByRole("button", { name: "Ir al inicio" }).click();
     await page.waitForURL("**/dashboard");
 
     // ---------------------------------------------------------------------
@@ -5354,7 +5354,7 @@ try {
     await fullList.getByTestId("notification-row").first().waitFor();
     check(
       (await fullList.getByTestId("notification-filter").count()) === 4 &&
-        (await page.getByRole("heading", { name: "Today" }).count()) === 1 &&
+        (await page.getByRole("heading", { name: "Hoy" }).count()) === 1 &&
         !TIP_OFF.test(await page.locator("main").innerText()),
       "the notifications page groups by day, filters by category and says nothing it should not",
     );
@@ -5623,7 +5623,7 @@ try {
         toUnits(isrMaturity.interest) === isrInterest &&
         toUnits(isrMaturity.amount) ===
           toUnits(isrMaturity.principal) + toUnits(isrMaturity.interest) - toUnits(isrMaturity.isr_withheld) &&
-        (await activityRows.and(page.locator(`[data-id="${isrMaturity.id}"]`)).innerText()).includes("ISR withheld"),
+        (await activityRows.and(page.locator(`[data-id="${isrMaturity.id}"]`)).innerText()).includes("ISR retenido"),
       `the maturity of #${isrContract.folio} carries the ISR withheld from its interest: principal + interest − ISR`,
     );
     const shownAmounts = await page.getByTestId("activity-amount").allInnerTexts();
@@ -5666,7 +5666,7 @@ try {
     const tradeRow = activityRows.first();
     const tradeId = await tradeRow.getAttribute("data-id");
     const tradeOrder = (await activityApi("?category=TRADES&limit=200")).entries.find((e) => e.id === tradeId).order_id;
-    await tradeRow.getByTestId("activity-link").filter({ hasText: "Confirmation" }).click();
+    await tradeRow.getByTestId("activity-link").filter({ hasText: "Confirmación" }).click();
     await page.waitForURL(`**/dashboard/documents?id=co_${tradeOrder}`);
     await page.getByTestId("document-viewer").getByTestId("document-screen").waitFor();
     check(true, "a trade's Confirmation opens its trade confirmation in the document viewer");
@@ -5685,7 +5685,7 @@ try {
       (await depositRow.innerText()).includes(depositEntry.counterparty),
       `a deposit names who sent it (${depositEntry.counterparty}), with its bank and the last digits of their account`,
     );
-    await depositRow.getByTestId("activity-link").filter({ hasText: "View transfer" }).click();
+    await depositRow.getByTestId("activity-link").filter({ hasText: "Ver transferencia" }).click();
     await page.waitForURL(`**/dashboard/transfers?transfer=${depositEntry.transfer_id}`);
     const activityInspector = page.getByTestId("transfer-inspector");
     await activityInspector.and(page.locator("[data-status=ready]")).waitFor();
@@ -6070,7 +6070,7 @@ try {
 
     // Revoke: the phone is out at once, the laptop stays.
     await sessionRows.filter({ hasText: "Safari on iPhone" }).getByTestId("revoke-session").click();
-    await page.getByTestId("sessions-status").filter({ hasText: "Safari on iPhone was signed out." }).waitFor();
+    await page.getByTestId("sessions-status").filter({ hasText: "Se cerró la sesión en Safari on iPhone." }).waitFor();
     check(
       (await apiStatus("/api/v1/yo", phoneToken)) === 401 &&
         (await apiStatus("/api/v1/yo", laptopToken)) === 200 &&
@@ -6080,10 +6080,10 @@ try {
 
     // The panic button: one confirmation, with the count, then every other device is out.
     const others = (await sessionRows.count()) - 1;
-    const othersText = others === 1 ? "1 other device" : `${others} other devices`;
+    const othersText = others === 1 ? "1 dispositivo más" : `${others} dispositivos más`;
     await page.getByTestId("panic-button").click();
     check(
-      (await page.getByTestId("panic-confirm-text").innerText()) === `Sign out ${othersText} now?`,
+      (await page.getByTestId("panic-confirm-text").innerText()) === `¿Cerrar ahora la sesión en ${othersText}?`,
       `"Sign out all other devices" asks once before acting: "Sign out ${othersText} now?"`,
     );
     await page.getByTestId("panic-zone").scrollIntoViewIfNeeded();
@@ -6093,7 +6093,7 @@ try {
     check(
       (await sessionRows.count()) === 1 &&
         (await page.getByTestId("sessions-status").innerText()).startsWith(
-          others === 1 ? "1 other device was signed out." : `${others} other devices were signed out.`,
+          others === 1 ? "Se cerró la sesión en 1 dispositivo más." : `Se cerró la sesión en ${others} dispositivos más.`,
         ) &&
         (await apiStatus("/api/v1/yo", laptopToken)) === 401 &&
         (await page.getByTestId("panic-button").isDisabled()),
@@ -6107,13 +6107,13 @@ try {
     await timeoutControl.getByText("15 min", { exact: true }).click();
     await page
       .getByTestId("timeout-status")
-      .filter({ hasText: "Saved: sessions now end after 15 min without activity." })
+      .filter({ hasText: "Guardado: las sesiones ahora terminan tras 15 min sin actividad." })
       .waitFor();
     await page.reload();
     await timeoutControl.waitFor();
     check((await chosenTimeout()) === "15", "15 minutes is saved on the server: it survives a reload");
     await timeoutControl.getByText("30 min", { exact: true }).click();
-    await page.getByTestId("timeout-status").filter({ hasText: "after 30 min" }).waitFor();
+    await page.getByTestId("timeout-status").filter({ hasText: "tras 30 min" }).waitFor();
 
     // The password: a wrong current one is refused (and counted); then the change.
     const newPassword = "hayek-road-to-serfdom-1944";
@@ -6136,7 +6136,7 @@ try {
     await page.getByTestId("password-submit").click();
     await page
       .getByTestId("password-status")
-      .filter({ hasText: "Password changed. No other device was signed in." })
+      .filter({ hasText: "Contraseña cambiada. No había sesión en ningún otro dispositivo." })
       .waitFor();
     const formerPassword = password;
     password = newPassword;
@@ -6154,16 +6154,16 @@ try {
     const logTitles = await page.getByTestId("security-event-title").allInnerTexts();
     check(
       [
-        "Password changed",
-        "Password change refused",
-        "Inactivity timeout changed",
-        "Signed out all other devices",
-        "Device signed out",
-        "Signed in",
-        "Beneficiaries updated",
-        "Identity confirmed",
-        "W-8BEN certified",
-      ].every((title) => logTitles.includes(title)) && logTitles[0] === "Password changed",
+        "Contraseña cambiada",
+        "Cambio de contraseña rechazado",
+        "Cambió el tiempo de inactividad",
+        "Sesión cerrada en los demás dispositivos",
+        "Sesión cerrada en un dispositivo",
+        "Inicio de sesión",
+        "Beneficiarios actualizados",
+        "Identidad confirmada",
+        "W-8BEN certificado",
+      ].every((title) => logTitles.includes(title)) && logTitles[0] === "Contraseña cambiada",
       "the security log shows the change, the refused try, the timeout, both sign-outs, the sign-ins, the new beneficiaries, the identity check and the W-8BEN, newest first",
     );
     await page.mouse.move(0, 0);
@@ -6203,8 +6203,8 @@ try {
     await page.getByTestId("passkeys-empty").waitFor();
     await page.getByTestId("recovery-generate").waitFor();
     check(
-      (await page.getByTestId("passkeys-count").textContent()) === "0 of 10" &&
-        (await page.getByTestId("recovery-remaining").textContent()) === "None yet" &&
+      (await page.getByTestId("passkeys-count").textContent()) === "0 de 10" &&
+        (await page.getByTestId("recovery-remaining").textContent()) === "Aún ninguno" &&
         (await page.getByTestId("passkey-readiness").getAttribute("data-readiness")) === "ready",
       "Security starts with no passkey (0 of 10) and no recovery codes, and sees this device's authenticator",
     );
@@ -6217,7 +6217,7 @@ try {
     await addCheck.and(page.locator("[data-method=password]")).waitFor();
     const addWaiting = await addCheck.getByTestId("step-up-action").innerText();
     check(
-      addWaiting.includes("Add a passkey") && addWaiting.includes("“Work MacBook”"),
+      addWaiting.includes("Agregar una llave de acceso") && addWaiting.includes("“Work MacBook”"),
       "adding a passkey first asks to confirm it's you, with the password (no passkey or two-step yet), naming it",
     );
     await addCheck.getByTestId("step-up-password").fill(password);
@@ -6240,14 +6240,14 @@ try {
     await shot(page, "security-email-code", { fullPage: false });
     await emailCode.getByTestId("email-code-input").fill(await emailCode.getByTestId("email-code-demo").innerText());
     await emailCode.getByRole("button", { name: "Continuar" }).click();
-    await page.getByTestId("passkeys-status").filter({ hasText: "“Work MacBook” was added." }).waitFor();
+    await page.getByTestId("passkeys-status").filter({ hasText: "Se agregó “Work MacBook”." }).waitFor();
     const passkeyRow = page.getByTestId("passkey-row");
     const held = (await webauthn.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
     check(
       (await passkeyRow.count()) === 1 &&
         (await passkeyRow.getByTestId("passkey-row-name").innerText()) === "Work MacBook" &&
-        (await passkeyRow.getByTestId("passkey-last-used").innerText()) === "Not used yet" &&
-        (await page.getByTestId("passkeys-count").textContent()) === "1 of 10" &&
+        (await passkeyRow.getByTestId("passkey-last-used").innerText()) === "Aún sin usar" &&
+        (await page.getByTestId("passkeys-count").textContent()) === "1 de 10" &&
         (await page.getByTestId("passkeys-suggest-codes").isVisible()) &&
         held.length === 1 &&
         held[0].isResidentCredential,
@@ -6282,7 +6282,7 @@ try {
     await page.mouse.move(0, 0);
     await shot(page, "security-recovery-codes", { fullPage: false });
     await page.getByTestId("recovery-done").click();
-    await page.getByTestId("recovery-remaining").filter({ hasText: "8 of 8 left" }).waitFor();
+    await page.getByTestId("recovery-remaining").filter({ hasText: "8 de 8 disponibles" }).waitFor();
     check(
       (await page.getByTestId("recovery-code").count()) === 0,
       "once saved, the codes leave the page: 8 of 8 left",
@@ -6345,7 +6345,7 @@ try {
     check(
       otherWays.includes("Usar un código de recuperación") &&
         !otherWays.includes("Usar tu contraseña") &&
-        (await passkeyCheck.getByTestId("step-up-action").innerText()).includes("Generate new recovery codes") &&
+        (await passkeyCheck.getByTestId("step-up-action").innerText()).includes("Generar códigos de recuperación nuevos") &&
         (await passkeyCheck.evaluate((el) => getComputedStyle(el).borderRadius)) === "0px",
       "the check offers the passkey first and a recovery code as the other way, never the password",
     );
@@ -6355,7 +6355,7 @@ try {
     await page.getByTestId("recovery-fresh").waitFor();
     const secondCodes = await page.getByTestId("recovery-code-value").allInnerTexts();
     await page.getByTestId("recovery-done").click();
-    await page.getByTestId("recovery-remaining").filter({ hasText: "8 of 8 left" }).waitFor();
+    await page.getByTestId("recovery-remaining").filter({ hasText: "8 de 8 disponibles" }).waitFor();
 
     // A code of the replaced set no longer works; a current one confirms once, typed any way.
     const viaApi = await apiLogin(email, password);
@@ -6385,8 +6385,8 @@ try {
     await page.reload();
     await passkeyRow.first().waitFor();
     check(
-      /^Last used .+ · 2 uses$/.test(await passkeyRow.getByTestId("passkey-last-used").innerText()) &&
-        (await page.getByTestId("recovery-remaining").textContent()) === "7 of 8 left",
+      /^Último uso .+ · 2 usos$/.test(await passkeyRow.getByTestId("passkey-last-used").innerText()) &&
+        (await page.getByTestId("recovery-remaining").textContent()) === "7 de 8 disponibles",
       "the passkey shows its two uses (the sign-in and the check), and the codes 7 of 8 left",
     );
     await passkeyRow.getByTestId("passkey-remove").click();
@@ -6397,13 +6397,13 @@ try {
     check(
       isDeepStrictEqual(afterRemoval.metodos, ["CONTRASENA"]) &&
         [
-          "Passkey added",
-          "Recovery codes generated",
-          "Signed in with a passkey",
-          "Recovery code used",
-          "Passkey removed",
+          "Llave de acceso agregada",
+          "Códigos de recuperación generados",
+          "Inicio de sesión con llave de acceso",
+          "Código de recuperación usado",
+          "Llave de acceso quitada",
         ].every((title) => passkeyLog.includes(title)) &&
-        passkeyLog[0] === "Passkey removed" &&
+        passkeyLog[0] === "Llave de acceso quitada" &&
         (await webauthn.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length === 1,
       "removed: the password is the check again (the device still holds a passkey the bank no longer accepts), and the log tells the passkey's story, newest first",
     );
@@ -6473,17 +6473,17 @@ try {
     await phonePage.fill("#totp-code", totpCode(authenticatorKey, enrolledStep));
     await phonePage.getByRole("button", { name: "Activar la verificación en dos pasos" }).click();
     await phonePage.waitForURL("**/dashboard/security");
-    await phonePage.getByText("Every sign-in now asks for a code from your authenticator app.").waitFor();
+    await phonePage.getByText("Cada inicio de sesión pide ahora un código de tu app de autenticación.").waitFor();
     await phonePage.locator("#password-code").waitFor();
     check(
-      (await phonePage.getByTestId("two-step-status").getByText("On", { exact: true }).isVisible()) &&
-        /two-step/i.test(await phonePage.getByTestId("session-row").first().innerText()) &&
+      (await phonePage.getByTestId("two-step-status").getByText("Activada", { exact: true }).isVisible()) &&
+        /dos pasos/i.test(await phonePage.getByTestId("session-row").first().innerText()) &&
         (await phonePage.getByTestId("session-row").count()) === 1,
       "two-step verification turned on from Security: back there, On, a new session that verified the code, and the password form asks for it",
     );
 
     await phonePage.getByTestId("timeout-control").getByText("5 min", { exact: true }).click();
-    await phonePage.getByTestId("timeout-status").filter({ hasText: "after 5 min" }).waitFor();
+    await phonePage.getByTestId("timeout-status").filter({ hasText: "tras 5 min" }).waitFor();
     const guardedToken = await pageToken(phonePage);
     // With two-step verification on, the security check before a sensitive action asks for the
     // authenticator code, not the password (step-up, roadmap item 22), and a code counts once.

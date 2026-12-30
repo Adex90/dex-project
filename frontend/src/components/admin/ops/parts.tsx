@@ -58,7 +58,7 @@ export function ProviderResultBadge({ resultado }: { resultado: ResultadoKyc | n
 export function PepBadge({ className }: { className?: string }) {
   return (
     <Badge tone="warning" className={cx("tracking-[0.08em] uppercase", className)}>
-      {t("ops.declared_pep")}
+      {t("ops.declared_pep_one")}
     </Badge>
   );
 }

@@ -188,7 +188,7 @@ export function ResolutionForm({
   const input = decision ? buildInput(decision) : null;
   const errors = input ? validateResolution(input, alerta, restricted) : [];
   const dictamenProblem = validateNarrative(dictamen, DICTAMEN_MIN, DICTAMEN_MAX);
-  const otherErrors = errors.filter((e) => !e.startsWith(t("aml.dictamen_2")));
+  const otherErrors = errors.filter((e) => !e.startsWith("Dictamen:"));
 
   const send = async (body: ResolverAlertaInput) => {
     const result = await decide.run((clave_idempotencia) => api.amlResolve(token, alerta.id, { ...body, clave_idempotencia }));

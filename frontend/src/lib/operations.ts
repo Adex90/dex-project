@@ -297,7 +297,7 @@ export function kycStepActor(paso: Pick<PasoKyc, "operador_email" | "operador_id
 // -----------------------------------------------------------------------------
 
 export const CLARIFICATION_STATE_LABELS: Readonly<Record<EstadoAclaracion, string>> = {
-  ABIERTA: t("ops.open"),
+  ABIERTA: t("ops.open_state"),
   EN_REVISION: t("ops.in_review"),
   RESUELTA: t("ops.resolved"),
   RECHAZADA: t("ops.declined"),

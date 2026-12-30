@@ -244,7 +244,7 @@ export function parseActivity(value: unknown): Activity | null {
 // ---------------------------------------------------------------------------
 
 export const FILTER_LABELS: Readonly<Record<ActivityFilter, string>> = {
-  ALL: t("inbox.all"),
+  ALL: t("inbox.all_activity"),
   DEPOSITS: t("inbox.deposits"),
   WITHDRAWALS: t("inbox.withdrawals"),
   TRADES: t("inbox.trades"),

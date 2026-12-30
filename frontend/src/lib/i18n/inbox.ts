@@ -151,4 +151,5 @@ export const INBOX = {
   "inbox.unread_many": { en: "{n} unread notifications", es: "{n} notificaciones sin leer" },
   "inbox.from_word": { en: "from", es: "de" },
   "inbox.to_word": { en: "to", es: "a" },
+  "inbox.all_activity": { en: "All", es: "Todo" },
 } as const;

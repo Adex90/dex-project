@@ -16,7 +16,7 @@ import { t } from "@/lib/i18n";
 
 const STATES: [FreezeListState, string][] = [
   ["ACTIVO", t("aml.active")],
-  ["LEVANTADO", t("aml.lifted")],
+  ["LEVANTADO", t("aml.lifted_filter")],
   ["TODOS", t("aml.all")],
 ];
 

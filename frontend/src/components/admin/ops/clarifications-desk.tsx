@@ -153,7 +153,7 @@ export function ClarificationsDesk({
                     {t("ops.status")}
                   </th>
                   <th scope="col" className="px-4 py-2.5">
-                    <span className="sr-only">{t("ops.open")}</span>
+                    <span className="sr-only">{t("ops.open_action")}</span>
                   </th>
                 </tr>
               </thead>
@@ -215,7 +215,7 @@ export function ClarificationsDesk({
                           aria-label={t("ops.open_clarification_of", { numero: row.numero, cliente_nombre: row.cliente_nombre })}
                           data-testid="ops-clarification-open"
                         >
-                          {t("ops.open")}
+                          {t("ops.open_action")}
                           <ChevronRight className="size-3.5" aria-hidden />
                         </Button>
                       </td>

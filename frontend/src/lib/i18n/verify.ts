@@ -93,7 +93,6 @@ export const VERIFY = {
   "verify.you_can_continue_a_person_will": { en: "{value} You can continue; a person will review your file.", es: "{value} Puedes continuar; una persona revisará tu expediente." },
   "verify.continue": { en: "Continue", es: "Continuar" },
   "verify.of_your_ine": { en: "{title} of your INE {choice}.", es: "{title} de tu INE: {choice}." },
-  "verify.files": { en: "Files", es: "Archivos" },
   "verify.processing_photo": { en: "Processing photo…", es: "Procesando la foto…" },
   "verify.we_could_not_read_that_file": { en: "{label}: we could not read that file as an image.", es: "{label}: no pudimos leer ese archivo como imagen." },
   "verify.captured_of_your_ine": { en: "Captured {toLowerCase} of your INE", es: "Se capturó: {toLowerCase} de tu INE" },
@@ -413,4 +412,5 @@ export const VERIFY = {
   "verify.now": { en: "Now: {text}.", es: "Ahora: {text}." },
   "verify.december_31": { en: "December 31, {year}", es: "31 de diciembre de {year}" },
   "verify.simulated": { en: "(simulated)", es: "(simulada)" },
+  "verify.back_side": { en: "Back", es: "Reverso" },
 } as const;

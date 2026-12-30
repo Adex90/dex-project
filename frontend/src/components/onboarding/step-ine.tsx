@@ -32,7 +32,7 @@ const SIDES: Record<Side, { title: string; label: string; contents: string; guid
     guide: t("verify.fit_the_front_of_your_ine"),
   },
   reverso: {
-    title: t("verify.back"),
+    title: t("verify.back_side"),
     label: t("verify.ine_back"),
     contents: t("verify.the_qr_codes_and_the_machine"),
     guide: t("verify.fit_the_back_of_your_ine"),
@@ -326,7 +326,7 @@ function IdSide({
   };
 
   /** A photo dragged onto the card: the same path as an upload. */
-  const carriesFile = (event: DragEvent) => Array.from(event.dataTransfer.types).includes(t("verify.files"));
+  const carriesFile = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     if (!carriesFile(event)) return;
     event.preventDefault();

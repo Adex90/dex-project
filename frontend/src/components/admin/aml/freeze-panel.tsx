@@ -292,7 +292,7 @@ export function FreezePanel({
               {c.intentos_bloqueados}
               {c.ultimo_intento_en ? (
                 <span className="text-muted">
-                  {" "}{t("aml.last")}{" "}<MxTime at={c.ultimo_intento_en} />
+                  {" "}{t("aml.last_attempt")}{" "}<MxTime at={c.ultimo_intento_en} />
                 </span>
               ) : null}
             </span>,
