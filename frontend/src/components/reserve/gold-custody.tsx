@@ -170,7 +170,7 @@ function Inventory({
           </p>
           {audit.ok ? (
             <p className="text-ink-2">
-              {tx("reserve.of_fine_gold_hash_to_the", { value: audit.bars.toLocaleString(LOCALE), choice: audit.bars === 1 ? t("reserve.bar") : t("reserve.bars"), weightMg: formatGrams(audit.weightMg), creado_en: formatDateTime(inventory.creado_en), heldMg: formatGrams(heldMg), owedMg: formatGrams(owedMg) })}
+              {tx("reserve.of_fine_gold_hash_to_the", { value: audit.bars.toLocaleString(LOCALE), choice: audit.bars === 1 ? t("reserve.bar") : t("reserve.bars_word"), weightMg: formatGrams(audit.weightMg), creado_en: formatDateTime(inventory.creado_en), heldMg: formatGrams(heldMg), owedMg: formatGrams(owedMg) })}
             </p>
           ) : (
             <ul className="list-disc space-y-0.5 pl-4 text-ink-2" data-testid="gold-inventory-issues">
@@ -271,7 +271,7 @@ function Attestation({
       data-status={state}
     >
       <p className="text-ink-2">
-        {tx("reserve.fiduciary_s_attestation_of", { fecha_constancia: formatDate(attestation.fecha_constancia), value: attestation.num_lingotes.toLocaleString(LOCALE), choice: attestation.num_lingotes === 1 ? t("reserve.bar") : t("reserve.bars"), peso_fino_total_mg: formatGrams(attestation.peso_fino_total_mg), mark: <span className={state === "matches" ? "font-semibold text-synthetic-yellow" : "font-semibold text-ink"}>
+        {tx("reserve.fiduciary_s_attestation_of", { fecha_constancia: formatDate(attestation.fecha_constancia), value: attestation.num_lingotes.toLocaleString(LOCALE), choice: attestation.num_lingotes === 1 ? t("reserve.bar") : t("reserve.bars_word"), peso_fino_total_mg: formatGrams(attestation.peso_fino_total_mg), mark: <span className={state === "matches" ? "font-semibold text-synthetic-yellow" : "font-semibold text-ink"}>
           {state === "matches" ? t("reserve.the_same_as_these_bars") : t("reserve.not_the_same_as_these_bars")}
         </span> })}
       </p>

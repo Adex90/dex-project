@@ -14,7 +14,6 @@ import { Money } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { newIdempotencyKey } from "@/lib/api/endpoints";
-import { formatOrderTime } from "@/lib/order-history";
 import {
   KIND_LABELS,
   MAX_DESCRIPTION,
@@ -38,6 +37,7 @@ import {
   transferTimeline,
   transferTitle,
   type StepState,
+  formatTransferTime,
 } from "@/lib/transfers";
 import type { Inspected } from "@/store/transfers";
 import type {
@@ -269,7 +269,7 @@ function Summary({ transfer }: { transfer: TrackedTransfer }) {
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <TransferStatusBadge transfer={transfer} />
-            <span className="text-xs text-muted tabular-nums">{formatOrderTime(transfer.initiated_at)}</span>
+            <span className="text-xs text-muted tabular-nums">{formatTransferTime(transfer.initiated_at)}</span>
             {transfer.simulated ? (
               <span className="border border-border px-1.5 py-px text-[10px] font-semibold tracking-[0.16em] text-muted uppercase">
                 {t("transfers.demo")}
@@ -350,7 +350,7 @@ function Timeline({ transfer }: { transfer: TrackedTransfer }) {
         {steps.map((step, i) => {
           const next = steps[i + 1];
           const when = step.at
-            ? formatOrderTime(step.at)
+            ? formatTransferTime(step.at)
             : step.date
               ? formatOperationDate(step.date)
               : step.state === "done"

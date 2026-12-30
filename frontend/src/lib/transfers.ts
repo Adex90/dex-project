@@ -37,7 +37,7 @@ import type {
   TransferStatus,
 } from "../types/transfers.ts";
 import { t } from "./i18n/index.ts";
-import { LOCALE } from "./i18n/format.ts";
+import { LOCALE, dateFormat } from "./i18n/format.ts";
 
 /** The Transfers page, in the Account group. */
 export const TRANSFERS_PATH = "/dashboard/transfers";
@@ -538,6 +538,28 @@ const OPERATION_DATE = new Intl.DateTimeFormat(LOCALE, {
 /** A calendar date ("2026-11-24") as "Nov 24, 2026". */
 export function formatOperationDate(isoDate: string): string {
   return OPERATION_DATE.format(Date.parse(`${isoDate}T00:00:00Z`));
+}
+
+const TIME_PARTS = dateFormat({
+  timeZone: "America/Mexico_City",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
+/** "24 nov · 12:03 p.m." in Mexico City; with the year when it is not `now`'s. */
+export function formatTransferTime(iso: string, now = Date.now()): string {
+  const parts = (ms: number) => {
+    const out: Record<string, string> = {};
+    for (const part of TIME_PARTS.formatToParts(ms)) out[part.type] = part.value;
+    return out;
+  };
+  const p = parts(Date.parse(iso));
+  const year = p.year !== parts(now).year ? ` ${p.year}` : "";
+  return `${p.day} ${p.month}${year} · ${p.hour}:${p.minute} ${p.dayPeriod}`;
 }
 
 // ---------------------------------------------------------------------------

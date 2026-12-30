@@ -8,8 +8,7 @@ import { ClarificationStatusBadge, DirectionMark, TransferStatusBadge } from "@/
 import { Money } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { describeError } from "@/lib/api/client";
-import { formatOrderTime } from "@/lib/order-history";
-import { KIND_LABELS, transferTitle } from "@/lib/transfers";
+import { KIND_LABELS, transferTitle, formatTransferTime } from "@/lib/transfers";
 import { useTransfersStore } from "@/store/transfers";
 import type { TrackedTransfer } from "@/types/transfers";
 import { t } from "@/lib/i18n";
@@ -185,7 +184,7 @@ function TransferRow({
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           <span className="tabular-nums">
-            {KIND_LABELS[transfer.kind]} · {formatOrderTime(transfer.initiated_at)}
+            {KIND_LABELS[transfer.kind]} · {formatTransferTime(transfer.initiated_at)}
           </span>
           <TransferStatusBadge transfer={transfer} />
           {transfer.clarification ? (

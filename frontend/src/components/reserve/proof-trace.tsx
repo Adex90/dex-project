@@ -212,7 +212,7 @@ function Child({
   kind: Trace["kind"];
 }) {
   return (
-    <div className="grid grid-cols-[3.25rem_minmax(0,1fr)_auto] items-center gap-2">
+    <div className="grid grid-cols-[5.75rem_minmax(0,1fr)_auto] items-center gap-2">
       <dt className="font-semibold tracking-[0.12em] text-muted uppercase">{label}</dt>
       <dd className="min-w-0">
         <span className={cx("inline-flex items-center gap-1.5", own ? "text-synthetic-yellow" : "text-ink-2")}>

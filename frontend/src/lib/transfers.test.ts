@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
+import { formatTransferTime,
   CLARIFICATION_REASONS,
   CLARIFICATION_STATUS_LABELS,
   KIND_LABELS,
@@ -668,4 +668,10 @@ test("no wording would tip off a client under review", () => {
     clarificationProblem("other", "x".repeat(501)) ?? "",
   ];
   for (const sentence of words) assert.doesNotMatch(sentence, TIP_OFF, sentence);
+});
+
+test("a transfer's time reads in es-MX, Mexico City", () => {
+  const now = Date.parse("2026-12-01T00:00:00Z");
+  assert.match(formatTransferTime("2026-11-24T18:12:00Z", now), /^24 nov · 12:12\sp\.\s?m\.$/);
+  assert.match(formatTransferTime("2025-12-30T15:15:00Z", now), /^30 dic 2025 · 9:15\sa\.\s?m\.$/);
 });

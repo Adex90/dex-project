@@ -115,7 +115,7 @@ export const TAXES = {
   "taxes.the_rates_for_are_not_published": { en: "The rates for {year} are not published yet, so there is no estimate.", es: "Las tasas de {year} aún no se publican, así que no hay estimación." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "taxes.fixed_term_interest_the_sofom_withholds": { en: "Fixed-term interest: the SOFOM withholds ISR when it pays each contract{choice} (LISR art. 54). It is booked in its ledger and shown above as ISR withheld." },
-  "taxes.a_year_on_the_capital_by": { en: ", {interest_withholding_annual} a year on the capital by days held", es: ", {interest_withholding_annual} anual sobre el capital por días transcurridos" },
+  "taxes.a_year_on_the_capital_by": { en: ", {interest_withholding_annual} a year on the capital by days held" },
   "taxes.commodities_and_fixed_income": { en: "Commodities and fixed income:", es: "Materias primas y renta fija:" },
   "taxes.net_added_to_your_annual_return": { en: "net, added to your annual return. A net loss on listed shares pays nothing this year.", es: "neto, se suma a tu declaración anual. Una pérdida neta en acciones listadas no paga nada este año." },
   "taxes.asset": { en: "Asset", es: "Activo" },

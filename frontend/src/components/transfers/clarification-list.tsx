@@ -7,7 +7,6 @@ import { CARD, QUIET_BUTTON } from "@/components/transfers/transfer-list";
 import { ClarificationStatusBadge } from "@/components/transfers/transfer-parts";
 import { cx } from "@/components/ui/primitives";
 import { describeError } from "@/lib/api/client";
-import { formatOrderTime } from "@/lib/order-history";
 import {
   MAX_ACTIVE_CLARIFICATIONS,
   REASON_LABELS,
@@ -15,6 +14,7 @@ import {
   activeClarifications,
   clarificationStatusText,
   isClosed,
+  formatTransferTime,
 } from "@/lib/transfers";
 import { useTransfersStore } from "@/store/transfers";
 import type { SpeiClarification } from "@/types/transfers";
@@ -192,7 +192,7 @@ function ClarificationCard({
           <li key={`${step.status}-${i}`} className="inline-flex items-center gap-1.5 tabular-nums">
             <span aria-hidden className={cx("size-1.5", i === 0 ? "bg-muted" : "bg-synthetic-yellow")} />
             <span className="font-semibold text-ink-2">{STEP_LABELS[step.status]}</span>
-            {formatOrderTime(step.at)}
+            {formatTransferTime(step.at)}
           </li>
         ))}
       </ol>

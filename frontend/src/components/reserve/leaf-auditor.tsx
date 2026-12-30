@@ -297,7 +297,7 @@ function Leaf({
               href="#gold"
               className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
             >
-              {t("reserve.see_the_bars")}
+              See the bars
             </a> })}
           </p>
         ) : null}

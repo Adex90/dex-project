@@ -14,7 +14,7 @@ export const RESERVE = {
   "reserve.retry": { en: "Retry", es: "Reintentar" },
   "reserve.the_list_of_bars_checks_out": { en: "The list of bars checks out in your browser", es: "La lista de lingotes cuadra en tu navegador" },
   "reserve.the_list_of_bars_does_not": { en: "The list of bars does not check out", es: "La lista de lingotes no cuadra" },
-  "reserve.of_fine_gold_hash_to_the": { en: "{value} {choice} of {weightMg} fine gold hash to the inventory the snapshot of {creado_en} published. They weigh at least the {heldMg} held for clients, which covers the {owedMg} owed to them.", es: "{value} {choice} de {weightMg} de oro fino reproducen con su hash el inventario que publicó el corte del {creado_en}. Pesan al menos los {heldMg} en poder del fiduciario para los clientes, lo que cubre los {owedMg} que se les deben." },
+  "reserve.of_fine_gold_hash_to_the": { en: "{value} {choice} of {weightMg} fine gold hash to the inventory the snapshot of {creado_en} published. They weigh at least the {heldMg} held for clients, which covers the {owedMg} owed to them.", es: "{value} {choice} de {weightMg} de oro fino reproducen con su hash el inventario que publicó el corte del {creado_en}; pesan al menos los {heldMg} en poder del fiduciario para los clientes, lo que cubre los {owedMg} que se les deben." },
   "reserve.inventory_hash_recomputed": { en: "Inventory hash, recomputed:", es: "Hash del inventario, recalculado:" },
   "reserve.recomputed_inventory_hash": { en: "recomputed inventory hash", es: "hash del inventario recalculado" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
@@ -91,7 +91,6 @@ export const RESERVE = {
   "reserve.now_2": { en: "· {saldo_actual_oro_mg} now", es: "· {saldo_actual_oro_mg} ahora" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "reserve.a_leaf_in_the_gold_tree": { en: ". A leaf in the gold tree, under the same account, backed by bars held in trust. {mark}" },
-  "reserve.see_the_bars": { en: "See the bars", es: "Ver los lingotes" },
   "reserve.next_snapshot": { en: "Next snapshot", es: "Siguiente corte" },
   "reserve.verified": { en: "Verified", es: "Verificado" },
   "reserve.failed": { en: "Failed", es: "Falló" },
@@ -226,4 +225,5 @@ export const RESERVE = {
   "reserve.level_word": { en: "level", es: "nivel" },
   "reserve.levels_word": { en: "levels", es: "niveles" },
   "reserve.funds_on_hold": { en: "Funds on hold", es: "Fondos en espera" },
+  "reserve.bars_word": { en: "bars", es: "lingotes" },
 } as const;
