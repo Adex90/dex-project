@@ -603,6 +603,38 @@ pub struct LimitesHttp {
     pub proxy_redes: Vec<RedIp>,
     /// Peticiones por IP de cliente ([`crate::routes::limites`]).
     pub por_ip: LimitesPorIp,
+    /// `HTTP_LIMITE_REDIS_URL`: dónde las cuentan juntas todas las tareas. Sin
+    /// él, cada proceso cuenta en su memoria.
+    pub por_ip_redis: Option<UrlRedis>,
+}
+
+/// La dirección de un Redis. Puede llevar contraseña: nunca se imprime.
+#[derive(Clone)]
+pub struct UrlRedis(String);
+
+impl std::fmt::Debug for UrlRedis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UrlRedis(<oculta>)")
+    }
+}
+
+impl UrlRedis {
+    /// `rediss://` (con TLS), o `redis://` para una red propia sin salida.
+    pub fn nueva(url: &str) -> anyhow::Result<Self> {
+        let url = url.trim();
+        let servidor = url.strip_prefix("rediss://").or_else(|| url.strip_prefix("redis://"));
+        if !servidor.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
+            || url.contains('#')
+            || redis::Client::open(url).is_err()
+        {
+            bail!("HTTP_LIMITE_REDIS_URL debe ser rediss://[usuario:contraseña@]servidor[:puerto]");
+        }
+        Ok(Self(url.to_owned()))
+    }
+
+    pub fn expuesta(&self) -> &str {
+        &self.0
+    }
 }
 
 impl Default for LimitesHttp {
@@ -616,6 +648,7 @@ impl Default for LimitesHttp {
             proxy_confiable: false,
             proxy_redes: redes_internas(),
             por_ip: LimitesPorIp::default(),
+            por_ip_redis: None,
         }
     }
 }
@@ -1155,6 +1188,7 @@ impl Config {
                         api: cuota("API", d.por_ip.api)?,
                         webhook: cuota("WEBHOOK", d.por_ip.webhook)?,
                     },
+                    por_ip_redis: var("HTTP_LIMITE_REDIS_URL")?.map(|u| UrlRedis::nueva(&u)).transpose()?,
                 }
             },
             kyc: {

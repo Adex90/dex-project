@@ -686,13 +686,15 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
     (`HTTP_PROXY_REDES`; private and loopback ranges by default): whoever reaches
     the service without the proxy is counted by their own address.
   - IPv6 counts per /64. `/salud` and `/vivo` are never limited.
-  - Each process counts in memory (`EnMemoria`). With N tasks behind the load
-    balancer an address can reach N times the quota, and a restart forgets; the
-    global per-IP limit is the WAF's. An exact limit across tasks needs a shared
-    store (Redis or ElastiCache) behind the `AlmacenLimites` trait, whose doc says
-    what it must guarantee: count atomically, answer within milliseconds and never
-    let a request through uncounted when it is down. The account lockout does not
-    depend on this: it is in the database.
+  - By default each process counts in memory (`EnMemoria`). With N tasks behind the
+    load balancer an address can reach N times the quota, and a restart forgets;
+    the global per-IP limit is the WAF's.
+  - With `HTTP_LIMITE_REDIS_URL` all tasks count together in one Redis or Valkey
+    (`EnRedis`): a script counts and decides in one step, with the store's clock,
+    and each count expires once the address recovers its burst. A request waits at
+    most 100 ms for it. If it fails, each task counts by itself for 5 s before
+    asking again: nothing passes uncounted.
+  - The account lockout does not depend on this: it is in the database.
   - `HTTP_LIMITE_IP=false` turns them off, for tests and load runs from one
     address only.
 - **Row-level security per client.** The reads made on a client's behalf (profile,

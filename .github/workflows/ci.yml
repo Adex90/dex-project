@@ -156,7 +156,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # The shared rate limiter's tests (backend/tests/limites.rs).
+      valkey:
+        image: docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
+      REDIS_URL_PRUEBAS: redis://localhost:6379
       PGHOST: localhost
       PGPORT: "5432"
       DATABASE_URL: postgres://synthetic:synthetic@localhost:5432/synthetic_capital
@@ -1424,6 +1435,13 @@ jobs:
               AUDIT_EPOCH=${{ github.run_id }}
               NEXT_PUBLIC_API_URL=https://synthetic-capital.example
               NEXT_PUBLIC_COMPLIANCE_EMAIL=compliance@synthetic-capital.example
+          - image: price-relay
+            # The repo root: Cargo resolves the backend its tests use by path.
+            context: .
+            dockerfile: services/price-relay/Dockerfile
+            build-args: |
+              REVISION=${{ github.sha }}
+              AUDIT_EPOCH=${{ github.run_id }}
     env:
       IMAGE: synthetic-capital-${{ matrix.image }}:ci
       DOCKERFILE: ${{ matrix.dockerfile }}
@@ -1764,7 +1782,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [backend, frontend]
+        image: [backend, frontend, price-relay]
     steps:
       - uses: actions/download-artifact@v8
         with:

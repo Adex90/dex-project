@@ -33,6 +33,9 @@ backend_egress_cidrs = [
 # enable_email_provider = true
 # enable_price_oracle   = true
 
+# One per-IP rate limit for all the backend tasks, in Valkey (shared_limits.tf).
+# enable_shared_rate_limiter = true
+
 # Every alarm goes here (alarms.tf): each address confirms its subscription.
 # alarm_emails = ["guardia@example.mx"]
 

@@ -1,4 +1,5 @@
-//! El servidor: `GET /quotes` con `Authorization: Bearer`.
+//! El servidor: `GET /quotes` y `GET /readyz` con `Authorization: Bearer`, y
+//! `GET /healthz`.
 
 use std::{
     convert::Infallible,
@@ -13,7 +14,7 @@ use chrono::Utc;
 use http_body_util::Full;
 use hyper::{
     body::{Bytes, Incoming},
-    header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE},
+    header::{HeaderValue, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER},
     server::conn::http1,
     service::service_fn,
     Method, Request, Response, StatusCode,
@@ -34,6 +35,7 @@ use tokio_rustls::{
 
 use crate::{
     config::ApiKey,
+    limit::Bucket,
     quote::{validate, Published},
     upstream::PriceUpstream,
 };
@@ -46,17 +48,29 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(3);
 /// Toda la conexión, TLS incluido (una petición por conexión).
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_CONNECTIONS: usize = 32;
+/// Avisos de llave incorrecta por minuto: un intento repetido no llena la bitácora.
+const REFUSALS_LOGGED_PER_MINUTE: u32 = 6;
 
 pub struct Relay {
     upstream: Arc<dyn PriceUpstream>,
     api_key: ApiKey,
     max_age_seconds: u32,
     last: Mutex<Option<Published>>,
+    /// Lo que se atiende con la llave: cada petición le pregunta al proveedor.
+    allowed: Bucket,
+    refusals: Bucket,
 }
 
 impl Relay {
-    pub fn new(upstream: Arc<dyn PriceUpstream>, api_key: ApiKey, max_age_seconds: u32) -> Self {
-        Self { upstream, api_key, max_age_seconds, last: Mutex::new(None) }
+    pub fn new(upstream: Arc<dyn PriceUpstream>, api_key: ApiKey, max_age_seconds: u32, max_per_minute: u32) -> Self {
+        Self {
+            upstream,
+            api_key,
+            max_age_seconds,
+            last: Mutex::new(None),
+            allowed: Bucket::new(max_per_minute),
+            refusals: Bucket::new(REFUSALS_LOGGED_PER_MINUTE),
+        }
     }
 
     /// El cuerpo de una observación fresca, o nada (la causa va a la bitácora).
@@ -87,17 +101,31 @@ impl Relay {
     }
 
     async fn answer(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
-        // La llave antes que nada: sin ella no se dice ni qué rutas hay.
+        // Lo único sin llave: que el proceso atiende. Ni el precio ni si lo hay.
+        if request.uri().path() == "/healthz" && request.method() == Method::GET {
+            return json(StatusCode::OK, r#"{"status":"ok"}"#.into());
+        }
+        // La llave antes que lo demás: sin ella no se dice ni qué rutas hay.
         if !self.api_key.authorizes(request.headers().get(AUTHORIZATION).map(|v| v.as_bytes())) {
+            if self.refusals.take() {
+                tracing::warn!("petición sin la llave correcta");
+            }
             return error(StatusCode::UNAUTHORIZED, "unauthorized");
         }
-        if request.uri().path() != "/quotes" {
+        let ready = request.uri().path() == "/readyz";
+        if !ready && request.uri().path() != "/quotes" {
             return error(StatusCode::NOT_FOUND, "not_found");
         }
         if request.method() != Method::GET {
             return error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
         }
+        if !self.allowed.take() {
+            let mut response = error(StatusCode::TOO_MANY_REQUESTS, "too_many_requests");
+            response.headers_mut().insert(RETRY_AFTER, HeaderValue::from_static("5"));
+            return response;
+        }
         match self.quote().await {
+            Some(_) if ready => json(StatusCode::OK, r#"{"status":"ready"}"#.into()),
             Some(body) => json(StatusCode::OK, body),
             None => error(StatusCode::SERVICE_UNAVAILABLE, "price_unavailable"),
         }
@@ -108,8 +136,8 @@ fn json(status: StatusCode, body: String) -> Response<Full<Bytes>> {
     let mut response = Response::new(Full::new(Bytes::from(body)));
     *response.status_mut() = status;
     let headers = response.headers_mut();
-    headers.insert(CONTENT_TYPE, hyper::header::HeaderValue::from_static("application/json"));
-    headers.insert(CACHE_CONTROL, hyper::header::HeaderValue::from_static("no-store"));
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
