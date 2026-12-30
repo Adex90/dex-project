@@ -484,4 +484,5 @@ export const AML = {
   "aml.outgoing_one": { en: "Outgoing", es: "Salida" },
   "aml.held_3_operation": { en: "Held", es: "Retenida" },
   "aml.blocked_operation": { en: "Blocked", es: "Bloqueada" },
+  "aml.auditor_read_only": { en: "Auditor · read-only", es: "Auditor · solo lectura" },
 } as const;

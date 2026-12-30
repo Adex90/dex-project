@@ -57,7 +57,7 @@ export default function AmlLayout({ children }: { children: React.ReactNode }) {
       <StaffHeader
         home={ADMIN_AML_PATH}
         title={t("aml.compliance_console")}
-        roleLabel={auditor ? "Auditor · read-only" : t("aml.compliance_officer")}
+        roleLabel={auditor ? t("aml.auditor_read_only") : t("aml.compliance_officer")}
         roleTone={auditor ? "info" : "accent"}
         roleIcon={<ShieldCheck className="size-3" aria-hidden />}
         email={email}
