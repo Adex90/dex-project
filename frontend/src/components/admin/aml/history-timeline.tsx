@@ -7,6 +7,7 @@ import { MxTime, Section, personLabel } from "@/components/admin/aml/parts";
 import { cx } from "@/components/ui/primitives";
 import type { BitacoraAml, Uuid } from "@/lib/api/types";
 import { ACTOR_TYPE_LABEL, eventLabel, stateLabel } from "@/lib/aml";
+import { t } from "@/lib/i18n";
 
 /** Events that loosen or tighten a restriction stand out in the timeline. */
 const STRONG_EVENTS = new Set([
@@ -30,7 +31,7 @@ export function HistoryTimeline({ historial, me }: { historial: BitacoraAml[]; m
 
   return (
     <Section
-      title="History"
+      title={t("aml.history")}
       icon={<History className="size-3.5" aria-hidden />}
       action={
         views > 0 ? (
@@ -40,13 +41,13 @@ export function HistoryTimeline({ historial, me }: { historial: BitacoraAml[]; m
             aria-pressed={showViews}
             className="text-xs font-medium text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
           >
-            {showViews ? "Hide case-file views" : `Show case-file views (${views})`}
+            {showViews ? t("aml.hide_case_file_views") : t("aml.show_case_file_views", { views })}
           </button>
         ) : null
       }
     >
       {rows.length === 0 ? (
-        <p className="text-xs text-muted">No recorded events yet.</p>
+        <p className="text-xs text-muted">{t("aml.no_recorded_events_yet")}</p>
       ) : (
         <ol className="relative space-y-3 border-l border-border pl-4">
           {rows.map((h) => {

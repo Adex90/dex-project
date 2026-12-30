@@ -16,6 +16,8 @@ import {
   slaRemaining,
   type Thresholds,
 } from "@/lib/aml";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /** Re-renders every `intervalMs` so countdowns and relative times stay current. */
 export function useNow(intervalMs = 30_000): Date {
@@ -70,11 +72,11 @@ export function ScoreMeter({
     <span className={cx("inline-flex items-center gap-2", className)}>
       <span
         role="meter"
-        aria-label="Risk score"
+        aria-label={t("aml.risk_score")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={scorePercent(score)}
-        aria-valuetext={`${formatScore(score)} of 100, ${LEVEL_LABEL[level]}`}
+        aria-valuetext={t("aml.score_of_100", { score: formatScore(score), level: LEVEL_LABEL[level] })}
         className="relative h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-surface-2 ring-1 ring-border"
       >
         <span className={cx("absolute inset-y-0 left-0 rounded-full", METER_FILL[level])} style={{ width: `${scorePercent(score)}%` }} />
@@ -90,7 +92,7 @@ export function ScoreMeter({
 /** "You" for the signed-in officer, the name otherwise; `fallback` when nobody (e.g. "System"). */
 export function personLabel(person: PersonaRefAml | null, me: Uuid, fallback = "—"): string {
   if (!person) return fallback;
-  return person.id === me ? "You" : person.nombre_completo;
+  return person.id === me ? t("aml.you") : person.nombre_completo;
 }
 
 /** A time in Mexico City, relative or absolute, with the absolute time on hover. */
@@ -107,7 +109,7 @@ export function MxTime({
 }) {
   const absolute = formatMexicoCity(at, style);
   return (
-    <time dateTime={at} title={`${formatMexicoCity(at, "datetime")} (Mexico City)`} className="whitespace-nowrap">
+    <time dateTime={at} title={t("aml.mexico_city", { at: formatMexicoCity(at, "datetime") })} className="whitespace-nowrap">
       {relative ? relativeTime(at, now) : absolute}
     </time>
   );
@@ -116,11 +118,11 @@ export function MxTime({
 /** UIF report deadline in Mexico City calendar days: red under 7 days, "Overdue" below 0. */
 export function DeadlineText({ fechaLimite, now }: { fechaLimite: IsoDateTime; now: Date }) {
   const days = daysToDeadline(fechaLimite, now);
-  const text = days < 0 ? "Overdue" : days === 0 ? "Due today" : `${days} ${days === 1 ? "day" : "days"}`;
+  const text = days < 0 ? t("aml.overdue") : days === 0 ? t("aml.due_today") : days === 1 ? t("aml.days_one") : t("aml.days_many", { n: days });
   return (
     <span
       className={cx("whitespace-nowrap tabular-nums", days < 7 ? "font-semibold text-danger" : "text-ink-2")}
-      title={`Report due ${formatMexicoCity(fechaLimite, "datetime")} (Mexico City)`}
+      title={t("aml.report_due_mexico_city", { fechaLimite: formatMexicoCity(fechaLimite, "datetime") })}
     >
       {text}
     </span>
@@ -130,11 +132,11 @@ export function DeadlineText({ fechaLimite, now }: { fechaLimite: IsoDateTime; n
 /** Freeze review countdown ("12 h left", "Overdue by 5 h"). */
 export function SlaText({ slaVenceEn, now }: { slaVenceEn: IsoDateTime; now: Date }) {
   const { overdue, hours } = slaRemaining(slaVenceEn, now);
-  const text = overdue ? `Overdue by ${hours < 1 ? "< 1" : hours} h` : hours < 1 ? "< 1 h left" : `${hours} h left`;
+  const text = overdue ? t("aml.overdue_by_h", { choice: hours < 1 ? "< 1" : hours }) : t("aml.hours_left", { n: hours < 1 ? "< 1" : hours });
   return (
     <span
       className={cx("whitespace-nowrap tabular-nums", overdue ? "font-semibold text-danger" : hours < 12 ? "text-warning" : "text-ink-2")}
-      title={`Review due ${formatMexicoCity(slaVenceEn, "datetime")} (Mexico City)`}
+      title={t("aml.review_due_mexico_city", { slaVenceEn: formatMexicoCity(slaVenceEn, "datetime") })}
     >
       {text}
     </span>
@@ -194,7 +196,7 @@ export function NarrativeField({
           aria-live="polite"
         >
           {count} / {max}
-          {short ? <span className="sr-only"> characters; at least {min} required</span> : <span className="sr-only"> characters</span>}
+          {short ? <span className="sr-only">{" "}{tx("aml.characters_at_least_required", { min })}</span> : <span className="sr-only">{" "}{t("aml.characters")}</span>}
         </span>
       </div>
       <Textarea

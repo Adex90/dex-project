@@ -14,6 +14,7 @@ import {
   describeDetails,
   type AlertDetails,
 } from "@/lib/aml";
+import { t } from "@/lib/i18n";
 
 function OperationFacts({ details }: { details: AlertDetails }) {
   switch (details.kind) {
@@ -22,23 +23,23 @@ function OperationFacts({ details }: { details: AlertDetails }) {
       return (
         <Facts
           rows={[
-            ["Channel", details.canal ? CHANNEL_LABEL[details.canal] : null],
-            ["Direction", details.sentido ? DIRECTION_LABEL[details.sentido] : null],
-            ["Entity", details.entidad ? ENTITY_LABEL[details.entidad] : null],
-            ["Amount", details.monto ? <Money key="m" value={details.monto} /> : null],
-            ["Counterparty", c?.nombre ?? null],
-            ["Counterparty account", c?.cuenta ? <span key="c" className="font-mono">{c.cuenta}</span> : null],
-            ["Counterparty RFC/CURP", c?.rfc_curp ? <span key="r" className="font-mono">{c.rfc_curp}</span> : null],
-            ["Counterparty client id", c?.cliente_id ? <span key="i" className="font-mono text-xs">{c.cliente_id}</span> : null],
+            [t("aml.channel"), details.canal ? CHANNEL_LABEL[details.canal] : null],
+            [t("aml.direction"), details.sentido ? DIRECTION_LABEL[details.sentido] : null],
+            [t("aml.entity"), details.entidad ? ENTITY_LABEL[details.entidad] : null],
+            [t("aml.amount"), details.monto ? <Money key="m" value={details.monto} /> : null],
+            [t("aml.counterparty"), c?.nombre ?? null],
+            [t("aml.counterparty_account"), c?.cuenta ? <span key="c" className="font-mono">{c.cuenta}</span> : null],
+            [t("aml.counterparty_rfc_curp"), c?.rfc_curp ? <span key="r" className="font-mono">{c.rfc_curp}</span> : null],
+            [t("aml.counterparty_client_id"), c?.cliente_id ? <span key="i" className="font-mono text-xs">{c.cliente_id}</span> : null],
             [
-              "Ledger movement",
+              t("aml.ledger_movement"),
               details.transaccion_id ? (
                 <span key="t" className="font-mono text-xs">
                   {details.transaccion_id}
                 </span>
               ) : (
                 <span key="t" className="text-muted">
-                  None (the operation was refused before any ledger write)
+                  {t("aml.none_the_operation_was_refused_before")}
                 </span>
               ),
             ],
@@ -47,17 +48,17 @@ function OperationFacts({ details }: { details: AlertDetails }) {
       );
     }
     case "motivo":
-      return <Facts rows={[["Reason recorded", <span key="m" className="whitespace-pre-wrap">{details.motivo}</span>]]} />;
+      return <Facts rows={[[t("aml.reason_recorded"), <span key="m" className="whitespace-pre-wrap">{details.motivo}</span>]]} />;
     case "legado":
       return (
         <Facts
           rows={[
-            ["Legacy folio", details.folio !== null ? `#${details.folio}` : null],
-            ["Legacy rule", details.regla],
-            ["Description", details.descripcion],
-            ["Detail", details.detalle ? <span key="d" className="font-mono text-xs break-all">{details.detalle}</span> : null],
-            ["Analyst", details.analista],
-            ["Legacy dictamen", details.dictamen ? <span key="x" className="whitespace-pre-wrap">{details.dictamen}</span> : null],
+            [t("aml.legacy_folio"), details.folio !== null ? `#${details.folio}` : null],
+            [t("aml.legacy_rule"), details.regla],
+            [t("aml.description"), details.descripcion],
+            [t("aml.detail"), details.detalle ? <span key="d" className="font-mono text-xs break-all">{details.detalle}</span> : null],
+            [t("aml.analyst"), details.analista],
+            [t("aml.legacy_dictamen"), details.dictamen ? <span key="x" className="whitespace-pre-wrap">{details.dictamen}</span> : null],
           ]}
         />
       );
@@ -65,13 +66,13 @@ function OperationFacts({ details }: { details: AlertDetails }) {
       return (
         <Facts
           rows={[
-            ["Shared counterparty", details.clave ? <span key="k" className="font-mono">{details.clave}</span> : null],
-            ["Clients in the network", String(details.clientes.length)],
+            [t("aml.shared_counterparty"), details.clave ? <span key="k" className="font-mono">{details.clave}</span> : null],
+            [t("aml.clients_in_the_network"), String(details.clientes.length)],
           ]}
         />
       );
     case "ninguno":
-      return <p className="text-sm text-muted">No operation details were recorded with this alert.</p>;
+      return <p className="text-sm text-muted">{t("aml.no_operation_details_were_recorded_with")}</p>;
   }
 }
 
@@ -94,13 +95,13 @@ export function MovementsTable({ movimientos, caption }: { movimientos: Movimien
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-border bg-surface-2/60 text-[11px] text-muted">
-            <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">Time</th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">Channel</th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">Direction</th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">Amount</th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">Counterparty</th>
+            <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">{t("aml.time")}</th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.channel")}</th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.direction")}</th>
+            <th scope="col" className="py-1.5 pr-3 text-right font-medium">{t("aml.amount")}</th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.counterparty")}</th>
             <th scope="col" className="py-1.5 pr-3 font-medium">
-              <span className="sr-only">Held</span>
+              <span className="sr-only">{t("aml.held_3")}</span>
             </th>
           </tr>
         </thead>
@@ -131,7 +132,7 @@ export function MovementsTable({ movimientos, caption }: { movimientos: Movimien
                     <span className="text-muted">—</span>
                   )}
                 </td>
-                <td className="py-1.5 pr-3">{m.retenido ? <Badge tone="warning">Held</Badge> : null}</td>
+                <td className="py-1.5 pr-3">{m.retenido ? <Badge tone="warning">{t("aml.held_3")}</Badge> : null}</td>
               </tr>
             );
           })}
@@ -147,14 +148,14 @@ export function TransactionContext({ detalle }: { detalle: DetalleAlertaAml }) {
   const { movimientos } = detalle;
 
   return (
-    <Section title="Transaction context" icon={<ArrowLeftRight className="size-3.5" aria-hidden />}>
+    <Section title={t("aml.transaction_context")} icon={<ArrowLeftRight className="size-3.5" aria-hidden />}>
       <OperationFacts details={details} />
       <div className="space-y-2">
-        <p className="text-xs font-medium text-ink-2">Movements in the pattern</p>
+        <p className="text-xs font-medium text-ink-2">{t("aml.movements_in_the_pattern")}</p>
         {movimientos.length === 0 ? (
-          <p className="text-xs text-muted">No ledger movements are linked to this alert.</p>
+          <p className="text-xs text-muted">{t("aml.no_ledger_movements_are_linked_to")}</p>
         ) : (
-          <MovementsTable movimientos={movimientos} caption="Ledger movements in the alert's pattern" />
+          <MovementsTable movimientos={movimientos} caption={t("aml.ledger_movements_in_the_alert_s")} />
         )}
       </div>
     </Section>

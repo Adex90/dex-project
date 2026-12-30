@@ -18,12 +18,14 @@ import {
   strongestEvaluation,
   type Thresholds,
 } from "@/lib/aml";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 function Evidence({ evidencia }: { evidencia: Record<string, unknown> | null }) {
   if (!evidencia || Object.keys(evidencia).length === 0) return null;
   return (
     <details className="mt-1 text-[11px] text-muted">
-      <summary className="cursor-pointer select-none hover:text-ink-2">Evidence</summary>
+      <summary className="cursor-pointer select-none hover:text-ink-2">{t("aml.evidence")}</summary>
       <dl className="mt-1 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 rounded-md bg-surface-2 p-2 font-mono">
         {Object.entries(evidencia).map(([key, value]) => (
           <div key={key} className="contents">
@@ -51,7 +53,7 @@ function FactorBar({
           {row.codigo}
         </span>
         {factor?.permite_congelar ? (
-          <span className="text-[10px] font-medium text-danger">May restrict</span>
+          <span className="text-[10px] font-medium text-danger">{t("aml.may_restrict")}</span>
         ) : null}
         <Evidence evidencia={factor?.evidencia ?? null} />
       </div>
@@ -79,7 +81,7 @@ function Breakdown({ calculo, thresholds }: { calculo: CalculoAml; thresholds: T
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <p className="text-xs font-medium text-ink-2">Rules that fired</p>
+        <p className="text-xs font-medium text-ink-2">{t("aml.rules_that_fired")}</p>
         {primaries.length ? (
           <ul className="space-y-2">
             {primaries.map((r) => (
@@ -87,13 +89,13 @@ function Breakdown({ calculo, thresholds }: { calculo: CalculoAml; thresholds: T
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-muted">No rule fired on this evaluation.</p>
+          <p className="text-xs text-muted">{t("aml.no_rule_fired_on_this_evaluation")}</p>
         )}
       </div>
       {modifiers.length ? (
         <div className="space-y-2">
           <p className="text-xs font-medium text-ink-2">
-            Profile modifiers <span className="font-normal text-muted">(count only when a rule fires)</span>
+            {tx("aml.profile_modifiers", { mark: <span className="font-normal text-muted">{t("aml.count_only_when_a_rule_fires")}</span> })}
           </p>
           <ul className="space-y-2">
             {modifiers.map((r) => (
@@ -110,46 +112,46 @@ function Breakdown({ calculo, thresholds }: { calculo: CalculoAml; thresholds: T
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-muted">
-            Critical line at <span className="font-semibold text-ink">{formatScore(thresholds.critico)}</span>
+            {tx("aml.critical_line_at", { critico: <span className="font-semibold text-ink">{formatScore(thresholds.critico)}</span> })}
           </span>
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
-              Raw total <span className="font-mono font-semibold text-ink">{formatScore(calculo.puntaje_bruto)}</span>
+              {tx("aml.raw_total", { puntaje_bruto: <span className="font-mono font-semibold text-ink">{formatScore(calculo.puntaje_bruto)}</span> })}
             </span>
             <span>
-              Score <span className="font-mono font-semibold text-ink">{formatScore(calculo.puntaje)}</span>
-              {Number(calculo.puntaje_bruto) > Number(calculo.puntaje) ? <span className="text-muted"> (capped at 100)</span> : null}
+              {tx("aml.score_2", { puntaje: <span className="font-mono font-semibold text-ink">{formatScore(calculo.puntaje)}</span> })}
+              {Number(calculo.puntaje_bruto) > Number(calculo.puntaje) ? <span className="text-muted">{" "}{t("aml.capped_at_100")}</span> : null}
             </span>
             <LevelBadge level={calculo.nivel} />
           </span>
         </div>
         <p className="text-xs text-muted">
           {calculo.congelar
-            ? "Automatic restriction criteria met: critical score and a rule that may restrict."
-            : "Automatic restriction criteria not met."}
-          {calculo.dominante ? ` Dominant rule: ${calculo.dominante}.` : ""}
+            ? t("aml.automatic_restriction_criteria_met_critical_score")
+            : t("aml.automatic_restriction_criteria_not_met")}
+          {calculo.dominante ? t("aml.dominant_rule", { dominante: calculo.dominante }) : ""}
         </p>
       </div>
 
       <dl className="grid grid-cols-2 gap-3 rounded-lg bg-surface-2 p-3 text-xs sm:grid-cols-4">
         <div>
-          <dt className="text-muted">Window</dt>
-          <dd className="font-semibold text-ink">{v.horas} h</dd>
+          <dt className="text-muted">{t("aml.window")}</dt>
+          <dd className="font-semibold text-ink">{tx("aml.h", { horas: v.horas })}</dd>
         </div>
         <div>
-          <dt className="text-muted">Incoming</dt>
+          <dt className="text-muted">{t("aml.incoming")}</dt>
           <dd className="font-semibold text-ink">
             {v.entradas_n} · <Money value={v.entradas_monto} decimals={0} />
           </dd>
         </div>
         <div>
-          <dt className="text-muted">Outgoing</dt>
+          <dt className="text-muted">{t("aml.outgoing")}</dt>
           <dd className="font-semibold text-ink">
             {v.salidas_n} · <Money value={v.salidas_monto} decimals={0} />
           </dd>
         </div>
         <div>
-          <dt className="text-muted">Pattern funds</dt>
+          <dt className="text-muted">{t("aml.pattern_funds")}</dt>
           <dd className="font-semibold text-ink">
             <Money value={calculo.monto_patron} decimals={0} />
           </dd>
@@ -178,38 +180,37 @@ export function ScoreBreakdown({
   const failed = evaluaciones.filter((e) => isScoringError(e.factores));
 
   return (
-    <Section title="Score breakdown" icon={<Gauge className="size-3.5" aria-hidden />}>
-      {failed.length > 0 ? <Alert tone="warning">Scoring failed; re-evaluated by the monitor.</Alert> : null}
+    <Section title={t("aml.score_breakdown")} icon={<Gauge className="size-3.5" aria-hidden />}>
+      {failed.length > 0 ? <Alert tone="warning">{t("aml.scoring_failed_re_evaluated_by_the")}</Alert> : null}
       {best ? (
         <>
           <p className="text-xs text-muted">
-            Evaluation of <MxTime at={best.creado_en} /> · {CHANNEL_LABEL[best.canal]} · {DIRECTION_LABEL[best.sentido]} ·{" "}
+            {t("aml.evaluation_of")}{" "}<MxTime at={best.creado_en} /> · {CHANNEL_LABEL[best.canal]} · {DIRECTION_LABEL[best.sentido]} ·{" "}
             <Money value={best.monto} /> · {RESULT_LABEL[best.resultado]}
-            {evaluaciones.length > 1 ? ` · highest of ${evaluaciones.length} evaluations` : ""}
+            {evaluaciones.length > 1 ? t("aml.highest_of_evaluations", { length: evaluaciones.length }) : ""}
           </p>
           <Breakdown calculo={best.factores} thresholds={thresholds} />
         </>
       ) : (
         <p className="text-sm text-ink-2">
-          No automatic score breakdown for this alert. Recorded score:{" "}
-          <span className="font-mono font-semibold">{formatScore(alerta.puntaje)}</span>.
+          {tx("aml.no_automatic_score_breakdown_for_this", { puntaje: <span className="font-mono font-semibold">{formatScore(alerta.puntaje)}</span> })}
         </p>
       )}
       {evaluaciones.length > 0 ? (
         <details className="text-xs">
           <summary className="cursor-pointer text-muted select-none hover:text-ink-2">
-            All evaluations ({evaluaciones.length})
+            {tx("aml.all_evaluations", { length: evaluaciones.length })}
           </summary>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full min-w-[560px] text-left">
               <thead>
                 <tr className="border-b border-border text-[11px] text-muted">
-                  <th className="py-1 pr-3 font-medium">Time</th>
-                  <th className="py-1 pr-3 font-medium">Channel</th>
-                  <th className="py-1 pr-3 text-right font-medium">Amount</th>
-                  <th className="py-1 pr-3 font-medium">Score</th>
-                  <th className="py-1 pr-3 font-medium">Result</th>
-                  <th className="py-1 font-medium">Origin</th>
+                  <th className="py-1 pr-3 font-medium">{t("aml.time")}</th>
+                  <th className="py-1 pr-3 font-medium">{t("aml.channel")}</th>
+                  <th className="py-1 pr-3 text-right font-medium">{t("aml.amount")}</th>
+                  <th className="py-1 pr-3 font-medium">{t("aml.score")}</th>
+                  <th className="py-1 pr-3 font-medium">{t("aml.result")}</th>
+                  <th className="py-1 font-medium">{t("aml.origin")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -228,7 +229,7 @@ export function ScoreBreakdown({
                       {e.motivo_bloqueo ? <span className="text-muted"> · {BLOCK_REASON_LABEL[e.motivo_bloqueo]}</span> : null}
                       {isScoringError(e.factores) ? (
                         <Badge tone="warning" className="ml-1">
-                          Scoring failed
+                          {t("aml.scoring_failed")}
                         </Badge>
                       ) : null}
                     </td>

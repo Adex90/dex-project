@@ -29,24 +29,26 @@ import {
   validateNarrative,
   validateResolution,
 } from "@/lib/aml";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 type Decision = "FALSO_POSITIVO" | "CONFIRMAR" | "ESCALAR";
 type Lift = "LEVANTAR_Y_LIBERAR" | "LEVANTAR_CONSERVANDO_RETENCIONES";
 
-const FOUR_EYES_NOTE = "Lifting the restriction requires approval by a second compliance officer.";
+const FOUR_EYES_NOTE = t("aml.lifting_the_restriction_requires_approval_by");
 
 const DECISION_COPY: Record<Decision, { label: string; hint: string }> = {
   FALSO_POSITIVO: {
-    label: "Clear as false positive",
-    hint: "The activity has a legitimate explanation. The alert is closed and this pattern stops alerting up to now.",
+    label: t("aml.clear_as_false_positive"),
+    hint: t("aml.the_activity_has_a_legitimate_explanation"),
   },
   CONFIRMAR: {
-    label: "Confirm suspicious activity (UIF report)",
-    hint: "Closes the alert as confirmed, raises the client to high risk and starts the UIF report deadline.",
+    label: t("aml.confirm_suspicious_activity_uif_report"),
+    hint: t("aml.closes_the_alert_as_confirmed_raises"),
   },
   ESCALAR: {
-    label: "Escalate",
-    hint: "Raises the alert to critical for senior review. It stays open and assigned to you.",
+    label: t("aml.escalate"),
+    hint: t("aml.raises_the_alert_to_critical_for"),
   },
 };
 
@@ -57,35 +59,35 @@ function confirmationText(input: ResolverAlertaInput, a: AlertaAml, restricted: 
     case "CONFIRMAR":
       lines.push(
         input.urgente
-          ? "This confirms the suspicious activity: the alert is closed, the client is raised to high risk and the UIF report is due within 24 hours."
-          : `This confirms the suspicious activity: the alert is closed, the client is raised to high risk and the UIF report is due by ${formatMexicoCity(a.fecha_limite_reporte, "date")}.`,
+          ? t("aml.this_confirms_the_suspicious_activity_the")
+          : t("aml.this_confirms_the_suspicious_activity_the_2", { fecha_limite_reporte: formatMexicoCity(a.fecha_limite_reporte, "date") }),
       );
-      if (restricted) lines.push("The restriction stays in place and is marked as confirmed; any pending unfreeze request is withdrawn.");
+      if (restricted) lines.push(t("aml.the_restriction_stays_in_place_and"));
       break;
     case "FALSO_POSITIVO":
       if (!restricted) {
-        lines.push("This closes the alert as a false positive. A closed alert cannot be reopened.");
+        lines.push(t("aml.this_closes_the_alert_as_a"));
       } else if (pending) {
-        lines.push(`This proposes clearing the alert as a false positive and adds it to pending request #${pending.folio}.`);
+        lines.push(t("aml.this_proposes_clearing_the_alert_as", { folio: pending.folio }));
         lines.push(FOUR_EYES_NOTE);
       } else {
         lines.push(
           input.tipo_levantamiento === "LEVANTAR_CONSERVANDO_RETENCIONES"
-            ? "This proposes clearing the alert as a false positive and requests lifting the restriction while keeping the funds held."
-            : "This proposes clearing the alert as a false positive and requests lifting the restriction and releasing the held funds.",
+            ? t("aml.this_proposes_clearing_the_alert_as_2")
+            : t("aml.this_proposes_clearing_the_alert_as_3"),
         );
-        lines.push(`${FOUR_EYES_NOTE} Until then the alert stays in review and the client stays restricted.`);
+        lines.push(t("aml.until_then_the_alert_stays_in", { FOUR_EYES_NOTE }));
       }
       break;
     case "ESCALAR":
-      lines.push("This escalates the alert to critical.");
+      lines.push(t("aml.this_escalates_the_alert_to_critical"));
       break;
     default:
       break;
   }
   if (input.congelar) {
     lines.push(
-      "The client's account is restricted now: outgoing operations are refused and incoming funds are held. The client is not told why.",
+      t("aml.the_client_s_account_is_restricted"),
     );
   }
   return lines;
@@ -93,22 +95,22 @@ function confirmationText(input: ResolverAlertaInput, a: AlertaAml, restricted: 
 
 function successMessage(r: ResolucionAlertaAml, accion: AccionResolucionAml): string {
   const folio = `#${r.alerta.folio}`;
-  if (r.idempotente) return `This action on alert ${folio} was already recorded.`;
-  const restricted = r.congelamiento && r.congelamiento.estado === "ACTIVO" ? ` The client is restricted (restriction #${r.congelamiento.folio}).` : "";
+  if (r.idempotente) return t("aml.this_action_on_alert_was_already", { folio });
+  const restricted = r.congelamiento && r.congelamiento.estado === "ACTIVO" ? t("aml.the_client_is_restricted_restriction", { folio: r.congelamiento.folio }) : "";
   switch (accion) {
     case "TOMAR":
-      return `Alert ${folio} is assigned to you.`;
+      return t("aml.alert_is_assigned_to_you", { folio });
     case "LIBERAR":
-      return `Alert ${folio} is back in the pending queue.`;
+      return t("aml.alert_is_back_in_the_pending", { folio });
     case "ESCALAR":
-      return `Alert ${folio} escalated to critical.${restricted}`;
+      return t("aml.alert_escalated_to_critical", { folio, restricted });
     case "CONFIRMAR":
-      return `Suspicious activity confirmed on alert ${folio}. Record the UIF folio once the report is filed.${restricted}`;
+      return t("aml.suspicious_activity_confirmed_on_alert_record", { folio, restricted });
     case "FALSO_POSITIVO":
-      if (r.alerta.estado === "FALSO_POSITIVO") return `Alert ${folio} cleared as a false positive.`;
+      if (r.alerta.estado === "FALSO_POSITIVO") return t("aml.alert_cleared_as_a_false_positive", { folio });
       return r.solicitud
-        ? `False positive proposed on alert ${folio}. Request #${r.solicitud.folio} awaits a second compliance officer.`
-        : `False positive proposed on alert ${folio}.`;
+        ? t("aml.false_positive_proposed_on_alert_request", { folio, folio2: r.solicitud.folio })
+        : t("aml.false_positive_proposed_on_alert", { folio });
   }
 }
 
@@ -155,13 +157,13 @@ export function ResolutionForm({
   const actions = allowedActions(role, me, alerta);
 
   let note: string | null = null;
-  if (alerta.cliente.id === me) note = "You cannot act on alerts or restrictions that concern your own client record.";
+  if (alerta.cliente.id === me) note = t("aml.you_cannot_act_on_alerts_or");
   else if (alerta.estado === "EN_REVISION" && alerta.asignada_a?.id !== me) {
-    note = `In review by ${personLabel(alerta.asignada_a, me, "another officer")}. Only the assigned officer can resolve it.`;
+    note = t("aml.in_review_by_only_the_assigned", { asignada_a: personLabel(alerta.asignada_a, me, t("aml.another_officer")) });
   }
   if (actions.length === 0) {
     return note ? (
-      <Section title="Resolution" icon={<ClipboardCheck className="size-3.5" aria-hidden />}>
+      <Section title={t("aml.resolution")} icon={<ClipboardCheck className="size-3.5" aria-hidden />}>
         <p className="text-sm text-ink-2">{note}</p>
       </Section>
     ) : null;
@@ -186,7 +188,7 @@ export function ResolutionForm({
   const input = decision ? buildInput(decision) : null;
   const errors = input ? validateResolution(input, alerta, restricted) : [];
   const dictamenProblem = validateNarrative(dictamen, DICTAMEN_MIN, DICTAMEN_MAX);
-  const otherErrors = errors.filter((e) => !e.startsWith("Dictamen:"));
+  const otherErrors = errors.filter((e) => !e.startsWith(t("aml.dictamen_2")));
 
   const send = async (body: ResolverAlertaInput) => {
     const result = await decide.run((clave_idempotencia) => api.amlResolve(token, alerta.id, { ...body, clave_idempotencia }));
@@ -209,14 +211,14 @@ export function ResolutionForm({
   };
 
   return (
-    <Section title="Resolution" icon={<ClipboardCheck className="size-3.5" aria-hidden />}>
+    <Section title={t("aml.resolution")} icon={<ClipboardCheck className="size-3.5" aria-hidden />}>
       {actions.includes("TOMAR") ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={() => void runQuick("TOMAR")} loading={quick.busy} disabled={busy}>
             <Hand className="size-4" aria-hidden />
-            Take for review
+            {t("aml.take_for_review")}
           </Button>
-          <p className="text-xs text-muted">Assigns the alert to you so you can resolve it.</p>
+          <p className="text-xs text-muted">{t("aml.assigns_the_alert_to_you_so")}</p>
         </div>
       ) : null}
       {quick.error ? <Alert tone="error">{quick.error}</Alert> : null}
@@ -231,12 +233,11 @@ export function ResolutionForm({
         >
           {alerta.resolucion_propuesta === "FALSO_POSITIVO" ? (
             <Alert tone="info">
-              A false-positive proposal is awaiting a second compliance officer. You can still escalate the alert, or confirm it,
-              which withdraws the proposal and the pending unfreeze request.
+              {t("aml.a_false_positive_proposal_is_awaiting")}
             </Alert>
           ) : null}
           <fieldset className="space-y-2">
-            <legend className="mb-1 text-xs font-medium text-ink-2">Decision</legend>
+            <legend className="mb-1 text-xs font-medium text-ink-2">{t("aml.decision")}</legend>
             {decisions.map((d) => (
               <Choice
                 key={d}
@@ -254,7 +255,7 @@ export function ResolutionForm({
           {decision === "CONFIRMAR" ? (
             <div className="space-y-3 rounded-lg border border-border p-3">
               <fieldset className="space-y-2">
-                <legend className="mb-1 text-xs font-medium text-ink-2">Report type</legend>
+                <legend className="mb-1 text-xs font-medium text-ink-2">{t("aml.report_type")}</legend>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {(["INUSUAL", "INTERNA_PREOCUPANTE"] as const).map((t) => (
                     <Choice
@@ -273,16 +274,16 @@ export function ResolutionForm({
                 id={`urgent-${alerta.id}`}
                 checked={urgente}
                 onChange={setUrgente}
-                label="Urgent: 24-hour report"
-                hint="For cases that require reporting to the UIF within 24 hours."
+                label={t("aml.urgent_24_hour_report")}
+                hint={t("aml.for_cases_that_require_reporting_to")}
               />
               {!restricted ? (
                 <Checkbox
                   id={`restrict-confirm-${alerta.id}`}
                   checked={congelar}
                   onChange={setCongelar}
-                  label="Restrict client"
-                  hint="Refuses the client's outgoing operations and holds incoming funds."
+                  label={t("aml.restrict_client")}
+                  hint={t("aml.refuses_the_client_s_outgoing_operations")}
                 />
               ) : null}
             </div>
@@ -294,8 +295,8 @@ export function ResolutionForm({
                 id={`restrict-escalate-${alerta.id}`}
                 checked={congelar}
                 onChange={setCongelar}
-                label="Restrict client"
-                hint="Refuses the client's outgoing operations and holds incoming funds."
+                label={t("aml.restrict_client")}
+                hint={t("aml.refuses_the_client_s_outgoing_operations")}
               />
             </div>
           ) : null}
@@ -305,18 +306,18 @@ export function ResolutionForm({
               <p className="text-sm text-ink-2">{FOUR_EYES_NOTE}</p>
               {pendingRequest ? (
                 <p className="text-xs text-muted">
-                  Request #{pendingRequest.folio} ({REQUEST_TYPE_LABEL[pendingRequest.tipo]}) is already pending; this proposal joins it.
+                  {tx("aml.request_is_already_pending_this_proposal", { folio: pendingRequest.folio, REQUEST_TYPE_LABEL: REQUEST_TYPE_LABEL[pendingRequest.tipo] })}
                 </p>
               ) : (
                 <fieldset className="space-y-2">
-                  <legend className="mb-1 text-xs font-medium text-ink-2">Held funds</legend>
+                  <legend className="mb-1 text-xs font-medium text-ink-2">{t("aml.held_funds_3")}</legend>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <Choice
                       name={`lift-${alerta.id}`}
                       value="LEVANTAR_Y_LIBERAR"
                       checked={lift === "LEVANTAR_Y_LIBERAR"}
                       onChange={() => setLift("LEVANTAR_Y_LIBERAR")}
-                      label="Release held funds"
+                      label={t("aml.release_held_funds")}
                       disabled={busy}
                     />
                     <Choice
@@ -324,7 +325,7 @@ export function ResolutionForm({
                       value="LEVANTAR_CONSERVANDO_RETENCIONES"
                       checked={lift === "LEVANTAR_CONSERVANDO_RETENCIONES"}
                       onChange={() => setLift("LEVANTAR_CONSERVANDO_RETENCIONES")}
-                      label="Keep funds held"
+                      label={t("aml.keep_funds_held")}
                       disabled={busy}
                     />
                   </div>
@@ -336,13 +337,13 @@ export function ResolutionForm({
           {decision ? (
             <NarrativeField
               id={`dictamen-${alerta.id}`}
-              label="Dictamen"
+              label={t("aml.dictamen")}
               value={dictamen}
               onChange={setDictamen}
               min={DICTAMEN_MIN}
               max={DICTAMEN_MAX}
               error={touched ? dictamenProblem : null}
-              hint="Your assessment of the facts. It is part of the permanent case record and is never shown to the client."
+              hint={t("aml.your_assessment_of_the_facts_it")}
               disabled={busy}
             />
           ) : null}
@@ -367,16 +368,16 @@ export function ResolutionForm({
                 onClick={() => void runQuick("LIBERAR")}
                 loading={quick.busy}
                 disabled={busy}
-                title="Unassign the alert and return it to the pending queue"
+                title={t("aml.unassign_the_alert_and_return_it")}
               >
                 <Undo2 className="size-3.5" aria-hidden />
-                Release
+                {t("aml.release")}
               </Button>
             ) : (
               <span />
             )}
             <Button type="submit" disabled={!decision || busy} loading={decide.busy && !confirming}>
-              {decision ? `${DECISION_COPY[decision].label.replace(/ \(UIF report\)$/, "")}` : "Choose a decision"}
+              {decision ? `${DECISION_COPY[decision].label.replace(/ \(UIF report\)$/, "")}` : t("aml.choose_a_decision")}
             </Button>
           </div>
         </form>
@@ -387,18 +388,18 @@ export function ResolutionForm({
           open
           onClose={() => setConfirming(null)}
           busy={decide.busy}
-          title={confirming.accion === "FALSO_POSITIVO" ? "Clear as false positive?" : confirming.accion === "CONFIRMAR" ? "Confirm suspicious activity?" : "Escalate and restrict?"}
+          title={confirming.accion === "FALSO_POSITIVO" ? t("aml.clear_as_false_positive_2") : confirming.accion === "CONFIRMAR" ? t("aml.confirm_suspicious_activity") : t("aml.escalate_and_restrict")}
           footer={
             <>
               <Button variant="ghost" onClick={() => setConfirming(null)} disabled={decide.busy} data-autofocus>
-                Cancel
+                {t("aml.cancel")}
               </Button>
               <Button
                 variant={confirming.accion === "FALSO_POSITIVO" ? "primary" : "danger"}
                 onClick={() => void send(confirming)}
                 loading={decide.busy}
               >
-                {confirming.accion === "FALSO_POSITIVO" ? "Clear alert" : confirming.accion === "CONFIRMAR" ? "Confirm" : "Escalate"}
+                {confirming.accion === "FALSO_POSITIVO" ? t("aml.clear_alert") : confirming.accion === "CONFIRMAR" ? t("aml.confirm") : t("aml.escalate")}
               </Button>
             </>
           }

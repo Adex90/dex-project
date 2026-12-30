@@ -48,6 +48,8 @@ import type {
   Uuid,
 } from "./api/types.ts";
 import { compareAmounts } from "./decimal.ts";
+import { t } from "./i18n/index.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -66,18 +68,18 @@ export const FEED_PAGE_SIZE = 200;
  * is restricted, whatever the cause (OPERACION_NO_DISPONIBLE). It must not hint
  * at compliance, alerts or freezes: Mexican AML rules forbid tipping off.
  */
-export const GENERIC_UNAVAILABLE_MESSAGE = "This operation is not available right now. If you need help, please contact support.";
+export const GENERIC_UNAVAILABLE_MESSAGE = t("aml.this_operation_is_not_available_right");
 /** Vault card suffix for `saldo_bloqueado` ("$435,000.00 MXN on hold (still fully backed)"). */
 export const HOLD_COPY = "on hold (still fully backed)";
 /** Client ledger labels of the hold entries (their concepts are already neutral: "Retención temporal"). */
 export const CLIENT_HOLD_LABELS = { RETENCION: "Funds on hold", LIBERACION_RETENCION: "Hold released" } as const;
 
 /** Why an approve button is disabled for the requester or a false-positive proposer. */
-export const SECOND_OFFICER_REQUIRED = "Requires a second compliance officer";
+export const SECOND_OFFICER_REQUIRED = t("aml.requires_a_second_compliance_officer");
 
-const OWN_RECORD = "You cannot act on alerts or restrictions that concern your own client record.";
-const READ_ONLY = "Auditors have read-only access.";
-const OFFICERS_ONLY = "Only compliance officers can make this decision.";
+const OWN_RECORD = t("aml.you_cannot_act_on_alerts_or");
+const READ_ONLY = t("aml.auditors_have_read_only_access");
+const OFFICERS_ONLY = t("aml.only_compliance_officers_can_make_this");
 
 // -----------------------------------------------------------------------------
 // Roles
@@ -191,7 +193,7 @@ export function slaRemaining(slaVenceEn: IsoDateTime, now: Date = new Date()): {
 
 const MEXICO_CITY = "America/Mexico_City";
 const FORMATS = {
-  datetime: new Intl.DateTimeFormat("en-US", {
+  datetime: new Intl.DateTimeFormat(LOCALE, {
     timeZone: MEXICO_CITY,
     year: "numeric",
     month: "short",
@@ -200,8 +202,8 @@ const FORMATS = {
     minute: "2-digit",
     hourCycle: "h23",
   }),
-  date: new Intl.DateTimeFormat("en-US", { timeZone: MEXICO_CITY, year: "numeric", month: "short", day: "2-digit" }),
-  time: new Intl.DateTimeFormat("en-US", {
+  date: new Intl.DateTimeFormat(LOCALE, { timeZone: MEXICO_CITY, year: "numeric", month: "short", day: "2-digit" }),
+  time: new Intl.DateTimeFormat(LOCALE, {
     timeZone: MEXICO_CITY,
     hour: "2-digit",
     minute: "2-digit",
@@ -222,11 +224,11 @@ export function relativeTime(at: IsoDateTime, now: Date = new Date()): string {
   if (Number.isNaN(ms)) return "—";
   const abs = Math.abs(ms);
   let text: string;
-  if (abs < 45_000) return "just now";
-  if (abs < HOUR_MS) text = `${Math.max(1, Math.round(abs / 60_000))} min`;
+  if (abs < 45_000) return t("aml.just_now");
+  if (abs < HOUR_MS) text = t("aml.min", { value: Math.max(1, Math.round(abs / 60_000)) });
   else if (abs < DAY_MS) text = `${Math.floor(abs / HOUR_MS)} h`;
   else text = `${Math.floor(abs / DAY_MS)} d`;
-  return ms >= 0 ? `${text} ago` : `in ${text}`;
+  return ms >= 0 ? t("aml.ago", { text }) : t("aml.in", { text });
 }
 
 // -----------------------------------------------------------------------------
@@ -443,12 +445,12 @@ export function validateNarrative(text: string, min: number, max: number): strin
   for (const ch of trimmed) {
     const c = ch.codePointAt(0)!;
     if ((c < 0x20 && c !== 0x0a) || (c >= 0x7f && c <= 0x9f)) {
-      return "Remove tabs and other control characters; only line breaks are allowed.";
+      return t("aml.remove_tabs_and_other_control_characters");
     }
   }
   const n = [...trimmed].length;
-  if (n < min) return `Write at least ${min} characters (${n} so far).`;
-  if (n > max) return `Use at most ${max} characters (${n} now).`;
+  if (n < min) return t("aml.write_at_least_characters_so_far", { min, n });
+  if (n > max) return t("aml.use_at_most_characters_now", { max, n });
   return null;
 }
 
@@ -476,22 +478,22 @@ export function validateResolution(
     const problem = validateNarrative(input.dictamen ?? "", DICTAMEN_MIN, DICTAMEN_MAX);
     if (problem) errors.push(`Dictamen: ${problem}`);
   } else if (provided(input.dictamen)) {
-    errors.push("A dictamen is only recorded when escalating, confirming or clearing an alert.");
+    errors.push(t("aml.a_dictamen_is_only_recorded_when"));
   }
   if (provided(input.tipo_reporte) && input.accion !== "CONFIRMAR") {
-    errors.push("The report type only applies when confirming suspicious activity.");
+    errors.push(t("aml.the_report_type_only_applies_when"));
   }
   if (provided(input.urgente) && input.accion !== "CONFIRMAR") {
-    errors.push("The urgent 24-hour report only applies when confirming suspicious activity.");
+    errors.push(t("aml.the_urgent_24_hour_report_only"));
   }
   if (provided(input.congelar) && input.accion !== "ESCALAR" && input.accion !== "CONFIRMAR") {
-    errors.push("Restricting the client only applies when escalating or confirming.");
+    errors.push(t("aml.restricting_the_client_only_applies_when"));
   }
   if (provided(input.tipo_levantamiento)) {
     if (input.accion !== "FALSO_POSITIVO") {
-      errors.push("What happens to held funds is only chosen when clearing a false positive.");
+      errors.push(t("aml.what_happens_to_held_funds_is"));
     } else if (!clientRestricted) {
-      errors.push("The client is not restricted, so there are no held funds to decide on.");
+      errors.push(t("aml.the_client_is_not_restricted_so"));
     }
   }
   return errors;
@@ -501,14 +503,14 @@ const UIF_FOLIO = /^[A-Z0-9-]{4,40}$/;
 
 /** Folio of the SITI report (^[A-Z0-9-]{4,40}$) and its date: between the alert's date and today, in Mexico City. */
 export function validateUifFolio(folio: string, reportadaEn: IsoDate, a: AlertaAml, now: Date = new Date()): string | null {
-  if (!UIF_FOLIO.test(folio.trim())) return "The UIF folio has 4 to 40 characters: capital letters, digits and hyphens.";
+  if (!UIF_FOLIO.test(folio.trim())) return t("aml.the_uif_folio_has_4_to");
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(reportadaEn);
   if (!date || new Date(`${reportadaEn}T00:00:00Z`).toISOString().slice(0, 10) !== reportadaEn) {
-    return "Enter the date the report was filed.";
+    return t("aml.enter_the_date_the_report_was");
   }
   const from = mexicoCityDate(a.timestamp);
-  if (reportadaEn < from) return `The report date cannot be before the alert was raised (${from}).`;
-  if (reportadaEn > mexicoCityDate(now)) return "The report date cannot be in the future.";
+  if (reportadaEn < from) return t("aml.the_report_date_cannot_be_before", { from });
+  if (reportadaEn > mexicoCityDate(now)) return t("aml.the_report_date_cannot_be_in");
   return null;
 }
 
@@ -520,7 +522,7 @@ export function canDecideRequest(
   alertsOfClient: AlertaAml[],
 ): { allowed: boolean; reason: string | null } {
   if (!canAct(role)) return { allowed: false, reason: role === "AUDITOR" ? READ_ONLY : OFFICERS_ONLY };
-  if (s.estado !== "PENDIENTE") return { allowed: false, reason: "This request has already been decided." };
+  if (s.estado !== "PENDIENTE") return { allowed: false, reason: t("aml.this_request_has_already_been_decided") };
   if (s.cliente.id === me) return { allowed: false, reason: OWN_RECORD };
   if (s.solicitada_por.id === me) return { allowed: false, reason: SECOND_OFFICER_REQUIRED };
   const proposer = alertsOfClient.some(
@@ -532,7 +534,7 @@ export function canDecideRequest(
 
 export function canDecideProposal(role: Rol | null, me: Uuid, p: PropuestaAml): { allowed: boolean; reason: string | null } {
   if (!canAct(role)) return { allowed: false, reason: role === "AUDITOR" ? READ_ONLY : OFFICERS_ONLY };
-  if (p.estado !== "PENDIENTE") return { allowed: false, reason: "This proposal has already been decided." };
+  if (p.estado !== "PENDIENTE") return { allowed: false, reason: t("aml.this_proposal_has_already_been_decided") };
   if (p.propuesta_por.id === me) return { allowed: false, reason: SECOND_OFFICER_REQUIRED };
   return { allowed: true, reason: null };
 }
@@ -664,164 +666,164 @@ export function describeDetails(detalles: Record<string, unknown>): AlertDetails
 export function describeCounterpartyKey(key: string | null): { label: string; value: string } | null {
   if (!key) return null;
   const i = key.indexOf(":");
-  if (i < 0) return { label: "Counterparty", value: key };
+  if (i < 0) return { label: t("aml.counterparty"), value: key };
   const kind = key.slice(0, i);
-  const labels: Record<string, string> = { cuenta: "Account", cliente: "Client", clabe: "CLABE", rfc: "RFC", curp: "CURP" };
-  return { label: labels[kind] ?? "Counterparty", value: key.slice(i + 1) };
+  const labels: Record<string, string> = { cuenta: t("aml.account"), cliente: t("aml.client"), clabe: "CLABE", rfc: "RFC", curp: "CURP" };
+  return { label: labels[kind] ?? t("aml.counterparty"), value: key.slice(i + 1) };
 }
 
 // -----------------------------------------------------------------------------
 // English labels (backend enum values are never shown raw)
 // -----------------------------------------------------------------------------
 
-export const LEVEL_LABEL: Record<NivelRiesgoAml, string> = { BAJO: "Low", MEDIO: "Medium", ALTO: "High", CRITICO: "Critical" };
+export const LEVEL_LABEL: Record<NivelRiesgoAml, string> = { BAJO: t("aml.low"), MEDIO: t("aml.medium"), ALTO: t("aml.high"), CRITICO: t("aml.critical") };
 
 export const STATE_LABEL: Record<EstadoAlertaAml, string> = {
-  PENDIENTE: "Pending",
-  EN_REVISION: "In review",
-  CONFIRMADO: "Confirmed",
-  FALSO_POSITIVO: "False positive",
+  PENDIENTE: t("aml.pending_2"),
+  EN_REVISION: t("aml.in_review"),
+  CONFIRMADO: t("aml.confirmed"),
+  FALSO_POSITIVO: t("aml.false_positive"),
 };
 
-export const DECISION_LABEL: Record<DecisionAlertaAml, string> = { REGISTRADA: "Recorded", RETENIDA: "Held", BLOQUEADA: "Blocked" };
+export const DECISION_LABEL: Record<DecisionAlertaAml, string> = { REGISTRADA: t("aml.recorded"), RETENIDA: t("aml.held_3"), BLOQUEADA: t("aml.blocked") };
 
 export const CHANNEL_LABEL: Record<CanalAml, string> = {
-  SPEI_WEBHOOK: "SPEI received",
-  SPEI_OPERADOR: "SPEI (operator capture)",
-  SPEI_DEMO: "Demo deposit",
-  TRANSFERENCIA_RECIBIDA: "Transfer received",
-  TRANSFERENCIA_ENVIADA: "Transfer sent",
-  SPEI_ENVIADO: "SPEI sent",
-  INVERSION_MUTUO: "Mutuum investment",
-  COMPRA_MERCADO: "Market buy",
-  COMPRA_DIVISAS: "USD purchase",
-  DESEMBOLSO_CREDITO: "Credit disbursement",
-  COBRO_CREDITO: "Credit repayment",
+  SPEI_WEBHOOK: t("aml.spei_received"),
+  SPEI_OPERADOR: t("aml.spei_operator_capture"),
+  SPEI_DEMO: t("aml.demo_deposit"),
+  TRANSFERENCIA_RECIBIDA: t("aml.transfer_received"),
+  TRANSFERENCIA_ENVIADA: t("aml.transfer_sent"),
+  SPEI_ENVIADO: t("aml.spei_sent"),
+  INVERSION_MUTUO: t("aml.mutuum_investment"),
+  COMPRA_MERCADO: t("aml.market_buy"),
+  COMPRA_DIVISAS: t("aml.usd_purchase"),
+  DESEMBOLSO_CREDITO: t("aml.credit_disbursement"),
+  COBRO_CREDITO: t("aml.credit_repayment"),
 };
 
 export const REQUEST_TYPE_LABEL: Record<TipoSolicitudAml, string> = {
-  LEVANTAR_Y_LIBERAR: "Lift and release funds",
-  LEVANTAR_CONSERVANDO_RETENCIONES: "Lift and keep funds held",
-  LIBERAR_RETENCIONES: "Release kept funds",
+  LEVANTAR_Y_LIBERAR: t("aml.lift_and_release_funds"),
+  LEVANTAR_CONSERVANDO_RETENCIONES: t("aml.lift_and_keep_funds_held"),
+  LIBERAR_RETENCIONES: t("aml.release_kept_funds"),
 };
 
 export const ORIGIN_LABEL: Record<OrigenAlertaAml, string> = {
-  EN_LINEA: "Real-time scoring",
-  INTENTO_BLOQUEADO: "Blocked attempt",
-  LOTE: "Batch monitor",
-  DIFERIDA: "Deferred scoring",
-  MANUAL: "Manual",
-  LISTA_BLOQUEADAS: "Blocked-persons list",
-  LEGADO: "Legacy (before this module)",
+  EN_LINEA: t("aml.real_time_scoring"),
+  INTENTO_BLOQUEADO: t("aml.blocked_attempt"),
+  LOTE: t("aml.batch_monitor"),
+  DIFERIDA: t("aml.deferred_scoring"),
+  MANUAL: t("aml.manual"),
+  LISTA_BLOQUEADAS: t("aml.blocked_persons_list"),
+  LEGADO: t("aml.legacy_before_this_module"),
 };
 
 export const FREEZE_ORIGIN_LABEL: Record<OrigenCongelamientoAml, string> = {
-  AUTOMATICO: "Automatic",
-  LOTE: "Batch monitor",
-  MANUAL: "Manual",
-  LISTA_BLOQUEADAS: "Blocked-persons list",
+  AUTOMATICO: t("aml.automatic"),
+  LOTE: t("aml.batch_monitor"),
+  MANUAL: t("aml.manual"),
+  LISTA_BLOQUEADAS: t("aml.blocked_persons_list"),
 };
 
-export const FREEZE_STATE_LABEL: Record<EstadoCongelamientoAml, string> = { ACTIVO: "Active", LEVANTADO: "Lifted" };
+export const FREEZE_STATE_LABEL: Record<EstadoCongelamientoAml, string> = { ACTIVO: t("aml.active"), LEVANTADO: t("aml.lifted") };
 
 export const REPORT_TYPE_LABEL: Record<TipoReporteAml, string> = {
-  INUSUAL: "Unusual operation",
-  INTERNA_PREOCUPANTE: "Internal concern",
+  INUSUAL: t("aml.unusual_operation"),
+  INTERNA_PREOCUPANTE: t("aml.internal_concern"),
 };
 
 export const REQUEST_STATE_LABEL: Record<EstadoSolicitudAml, string> = {
-  PENDIENTE: "Pending",
-  APROBADA: "Approved",
-  RECHAZADA: "Rejected",
-  ANULADA: "Withdrawn",
+  PENDIENTE: t("aml.pending_2"),
+  APROBADA: t("aml.approved"),
+  RECHAZADA: t("aml.rejected"),
+  ANULADA: t("aml.withdrawn"),
 };
 
-export const HOLD_STATE_LABEL: Record<EstadoRetencionAml, string> = { VIGENTE: "Held", LIBERADA: "Released" };
+export const HOLD_STATE_LABEL: Record<EstadoRetencionAml, string> = { VIGENTE: t("aml.held_3"), LIBERADA: t("aml.released") };
 
 /** Staff view: the AML freeze is visible here (clients see ACTIVA). */
 export const ACCOUNT_STATE_LABEL: Record<EstadoCuentaInternaAml, string> = {
-  ACTIVA: "Active",
-  CONGELADA: "Frozen (legal order)",
-  CONGELADO_PREVENTIVO: "Preventive restriction",
-  CERRADA: "Closed",
+  ACTIVA: t("aml.active"),
+  CONGELADA: t("aml.frozen_legal_order"),
+  CONGELADO_PREVENTIVO: t("aml.preventive_restriction"),
+  CERRADA: t("aml.closed"),
 };
 
-export const DIRECTION_LABEL: Record<SentidoAlertaAml, string> = { ENTRADA: "Incoming", SALIDA: "Outgoing", NINGUNO: "Not applicable" };
+export const DIRECTION_LABEL: Record<SentidoAlertaAml, string> = { ENTRADA: t("aml.incoming"), SALIDA: t("aml.outgoing"), NINGUNO: t("aml.not_applicable") };
 
 export const RESULT_LABEL: Record<ResultadoEvaluacionAml, string> = {
-  PERMITIDA: "Allowed",
-  ALERTADA: "Alerted",
-  RETENIDA: "Held",
-  BLOQUEADA: "Blocked",
-  PENDIENTE_REEVALUACION: "Awaiting re-scoring",
-  REEVALUADA: "Re-scored",
+  PERMITIDA: t("aml.allowed"),
+  ALERTADA: t("aml.alerted"),
+  RETENIDA: t("aml.held_3"),
+  BLOQUEADA: t("aml.blocked"),
+  PENDIENTE_REEVALUACION: t("aml.awaiting_re_scoring"),
+  REEVALUADA: t("aml.re_scored"),
 };
 
 export const EVALUATION_ORIGIN_LABEL: Record<OrigenEvaluacionAml, string> = {
-  EN_LINEA: "Real-time",
-  DIFERIDA: "Deferred",
-  REEVALUACION: "Re-evaluation",
+  EN_LINEA: t("aml.real_time"),
+  DIFERIDA: t("aml.deferred"),
+  REEVALUACION: t("aml.re_evaluation"),
 };
 
 export const BLOCK_REASON_LABEL: Record<"CONGELADO" | "PUNTAJE_CRITICO", string> = {
-  CONGELADO: "Client already restricted",
-  PUNTAJE_CRITICO: "Critical score",
+  CONGELADO: t("aml.client_already_restricted"),
+  PUNTAJE_CRITICO: t("aml.critical_score"),
 };
 
 export const ACTOR_TYPE_LABEL: Record<ActorTipoAml, string> = {
-  SISTEMA: "System",
-  CUMPLIMIENTO: "Compliance officer",
-  AUDITOR: "Auditor",
-  OPERADOR: "Operator",
-  MIGRACION: "Migration",
+  SISTEMA: t("aml.system"),
+  CUMPLIMIENTO: t("aml.compliance_officer"),
+  AUDITOR: t("aml.auditor"),
+  OPERADOR: t("aml.operator"),
+  MIGRACION: t("aml.migration"),
 };
 
 export const KYC_STATUS_LABEL: Record<"PENDIENTE" | "EN_REVISION" | "VERIFICADO" | "RECHAZADO" | "SUSPENDIDO", string> = {
-  PENDIENTE: "Pending",
-  EN_REVISION: "In review",
-  VERIFICADO: "Verified",
-  RECHAZADO: "Rejected",
-  SUSPENDIDO: "Suspended",
+  PENDIENTE: t("aml.pending_2"),
+  EN_REVISION: t("aml.in_review"),
+  VERIFICADO: t("aml.verified"),
+  RECHAZADO: t("aml.rejected"),
+  SUSPENDIDO: t("aml.suspended"),
 };
 
-export const ENTITY_LABEL: Record<EntidadAml, string> = { IFPE: "Vault (IFPE)", SOFOM: "Credit (SOFOM)" };
+export const ENTITY_LABEL: Record<EntidadAml, string> = { IFPE: t("aml.vault_ifpe"), SOFOM: t("aml.credit_sofom") };
 
 /** Audit-log events (aml.bitacora.evento). */
 export const EVENT_LABEL: Record<string, string> = {
-  ALERTA_CREADA: "Alert raised",
-  ALERTA_AGRUPADA: "New occurrence grouped",
-  ALERTA_TOMADA: "Taken for review",
-  ALERTA_LIBERADA: "Returned to the queue",
-  ALERTA_ESCALADA: "Escalated",
-  ALERTA_FP_PROPUESTO: "False positive proposed",
-  ALERTA_FP_RETIRADO: "False-positive proposal withdrawn",
-  ALERTA_CONFIRMADA: "Suspicious activity confirmed",
-  ALERTA_FALSO_POSITIVO: "Cleared as false positive",
-  REPORTE_UIF_REGISTRADO: "UIF folio recorded",
-  CONGELAMIENTO_APLICADO: "Restriction applied",
-  CONGELAMIENTO_CONFIRMADO: "Restriction confirmed",
-  CONGELAMIENTO_LEVANTADO: "Restriction lifted",
-  RETENCION_APLICADA: "Funds held",
-  RETENCION_LIBERADA: "Held funds released",
-  LEVANTAMIENTO_SOLICITADO: "Unfreeze requested",
-  LEVANTAMIENTO_APROBADO: "Unfreeze approved",
-  LEVANTAMIENTO_RECHAZADO: "Unfreeze rejected",
-  LEVANTAMIENTO_ANULADO: "Unfreeze request withdrawn",
-  OPERACION_BLOQUEADA: "Operation blocked",
-  CARGO_EN_CUENTA_CONGELADA: "Debit on a restricted account",
-  EVALUACION_DIFERIDA: "Scoring deferred",
-  EVALUACION_FALLIDA: "Scoring failed",
-  CONSULTA_EXPEDIENTE: "Case file viewed",
-  RIESGO_CLIENTE_ELEVADO: "Client risk tier raised",
-  RIESGO_CLIENTE_REDUCIDO: "Client risk tier lowered",
-  RIESGO_CLIENTE_REDUCCION_DENEGADA: "Risk tier lowering refused (client under review)",
-  PROPUESTA_CREADA: "Change proposed",
-  PROPUESTA_APROBADA: "Change approved",
-  PROPUESTA_RECHAZADA: "Change rejected",
-  REGLA_VERSION_NUEVA: "New rule version",
-  REGLA_DESACTIVADA: "Rule deactivated",
-  PARAMETROS_VERSION_NUEVA: "New parameters version",
-  MIGRACION_0009: "Compliance module installed",
+  ALERTA_CREADA: t("aml.alert_raised"),
+  ALERTA_AGRUPADA: t("aml.new_occurrence_grouped"),
+  ALERTA_TOMADA: t("aml.taken_for_review"),
+  ALERTA_LIBERADA: t("aml.returned_to_the_queue"),
+  ALERTA_ESCALADA: t("aml.escalated"),
+  ALERTA_FP_PROPUESTO: t("aml.false_positive_proposed"),
+  ALERTA_FP_RETIRADO: t("aml.false_positive_proposal_withdrawn"),
+  ALERTA_CONFIRMADA: t("aml.suspicious_activity_confirmed"),
+  ALERTA_FALSO_POSITIVO: t("aml.cleared_as_false_positive"),
+  REPORTE_UIF_REGISTRADO: t("aml.uif_folio_recorded"),
+  CONGELAMIENTO_APLICADO: t("aml.restriction_applied"),
+  CONGELAMIENTO_CONFIRMADO: t("aml.restriction_confirmed"),
+  CONGELAMIENTO_LEVANTADO: t("aml.restriction_lifted"),
+  RETENCION_APLICADA: t("aml.funds_held"),
+  RETENCION_LIBERADA: t("aml.held_funds_released"),
+  LEVANTAMIENTO_SOLICITADO: t("aml.unfreeze_requested"),
+  LEVANTAMIENTO_APROBADO: t("aml.unfreeze_approved"),
+  LEVANTAMIENTO_RECHAZADO: t("aml.unfreeze_rejected"),
+  LEVANTAMIENTO_ANULADO: t("aml.unfreeze_request_withdrawn"),
+  OPERACION_BLOQUEADA: t("aml.operation_blocked"),
+  CARGO_EN_CUENTA_CONGELADA: t("aml.debit_on_a_restricted_account"),
+  EVALUACION_DIFERIDA: t("aml.scoring_deferred"),
+  EVALUACION_FALLIDA: t("aml.scoring_failed"),
+  CONSULTA_EXPEDIENTE: t("aml.case_file_viewed"),
+  RIESGO_CLIENTE_ELEVADO: t("aml.client_risk_tier_raised"),
+  RIESGO_CLIENTE_REDUCIDO: t("aml.client_risk_tier_lowered"),
+  RIESGO_CLIENTE_REDUCCION_DENEGADA: t("aml.risk_tier_lowering_refused_client_under"),
+  PROPUESTA_CREADA: t("aml.change_proposed"),
+  PROPUESTA_APROBADA: t("aml.change_approved"),
+  PROPUESTA_RECHAZADA: t("aml.change_rejected"),
+  REGLA_VERSION_NUEVA: t("aml.new_rule_version"),
+  REGLA_DESACTIVADA: t("aml.rule_deactivated"),
+  PARAMETROS_VERSION_NUEVA: t("aml.new_parameters_version"),
+  MIGRACION_0009: t("aml.compliance_module_installed"),
 };
 
 /** "SOME_CODE" -> "Some code": last resort for a value without a label. */

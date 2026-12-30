@@ -17,30 +17,32 @@ import type { AgregadoAml, RevisionClienteAml, Rol, Uuid } from "@/lib/api/types
 import { FREEZE_ORIGIN_LABEL, FREEZE_STATE_LABEL } from "@/lib/aml";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 const CREDIT_STATE_LABEL: Record<RevisionClienteAml["creditos"][number]["estado"], string> = {
-  EN_FONDEO: "Funding",
-  VIGENTE: "Current",
-  VENCIDO: "Past due",
-  LIQUIDADO: "Paid off",
-  CASTIGADO: "Written off",
+  EN_FONDEO: t("aml.funding"),
+  VIGENTE: t("aml.current"),
+  VENCIDO: t("aml.past_due"),
+  LIQUIDADO: t("aml.paid_off"),
+  CASTIGADO: t("aml.written_off"),
 };
 
 function Aggregates({ agregados }: { agregados: RevisionClienteAml["agregados"] }) {
   const rows: [string, AgregadoAml][] = [
-    ["Last 24 hours", agregados.h24],
-    ["Last 7 days", agregados.d7],
-    ["Last 30 days", agregados.d30],
+    [t("aml.last_24_hours"), agregados.h24],
+    [t("aml.last_7_days"), agregados.d7],
+    [t("aml.last_30_days"), agregados.d30],
   ];
   return (
     <div className="overflow-x-auto rounded-lg border border-border">
       <table className="w-full min-w-[480px] text-left text-xs">
-        <caption className="sr-only">Incoming and outgoing movements by window</caption>
+        <caption className="sr-only">{t("aml.incoming_and_outgoing_movements_by_window")}</caption>
         <thead>
           <tr className="border-b border-border bg-surface-2/60 text-[11px] text-muted">
-            <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">Window</th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">Incoming</th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">Outgoing</th>
+            <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">{t("aml.window")}</th>
+            <th scope="col" className="py-1.5 pr-3 text-right font-medium">{t("aml.incoming")}</th>
+            <th scope="col" className="py-1.5 pr-3 text-right font-medium">{t("aml.outgoing")}</th>
           </tr>
         </thead>
         <tbody>
@@ -122,8 +124,8 @@ export function ClientReviewDrawer({
       open
       variant="drawer"
       onClose={onClose}
-      title={review ? `Client review: ${review.cliente.nombre_completo}` : "Client review"}
-      description="Viewing this review is recorded in the audit trail."
+      title={review ? t("aml.client_review", { nombre_completo: review.cliente.nombre_completo }) : t("aml.client_review_2")}
+      description={t("aml.viewing_this_review_is_recorded_in")}
     >
       {notice ? (
         <div className="px-5 pt-4">
@@ -132,10 +134,10 @@ export function ClientReviewDrawer({
       ) : null}
       {error ? (
         <div className="px-5 pt-4">
-          <Alert tone={review ? "warning" : "error"} title={review ? "Showing the last data received" : "Could not load the client review"}>
-            {error instanceof ApiError && error.status === 404 ? "This client does not exist." : describeError(error)}{" "}
+          <Alert tone={review ? "warning" : "error"} title={review ? t("aml.showing_the_last_data_received_2") : t("aml.could_not_load_the_client_review")}>
+            {error instanceof ApiError && error.status === 404 ? t("aml.this_client_does_not_exist") : describeError(error)}{" "}
             <Button variant="ghost" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
-              Retry
+              {t("aml.retry")}
             </Button>
           </Alert>
         </div>
@@ -152,21 +154,21 @@ export function ClientReviewDrawer({
         <>
           <ClientPanel cliente={review.cliente} cuentas={review.cuentas} />
 
-          <Section title="Activity" icon={<BarChart3 className="size-3.5" aria-hidden />}>
+          <Section title={t("aml.activity")} icon={<BarChart3 className="size-3.5" aria-hidden />}>
             <Aggregates agregados={review.agregados} />
             <p className="text-xs text-muted">
-              Relevant operations in the register: <span className="font-semibold text-ink">{review.relevantes_n}</span>
+              {tx("aml.relevant_operations_in_the_register", { relevantes_n: <span className="font-semibold text-ink">{review.relevantes_n}</span> })}
             </p>
             {review.movimientos.length === 0 ? (
-              <p className="text-xs text-muted">No movements in the last 30 days.</p>
+              <p className="text-xs text-muted">{t("aml.no_movements_in_the_last_30")}</p>
             ) : (
-              <MovementsTable movimientos={review.movimientos} caption="Movements of the last 30 days, newest first" />
+              <MovementsTable movimientos={review.movimientos} caption={t("aml.movements_of_the_last_30_days")} />
             )}
           </Section>
 
-          <Section title="Pending SPEI orders" icon={<Send className="size-3.5" aria-hidden />}>
+          <Section title={t("aml.pending_spei_orders")} icon={<Send className="size-3.5" aria-hidden />}>
             {review.ordenes_spei_pendientes.length === 0 ? (
-              <p className="text-xs text-muted">No pending orders.</p>
+              <p className="text-xs text-muted">{t("aml.no_pending_orders")}</p>
             ) : (
               <ul className="divide-y divide-border rounded-lg border border-border text-xs">
                 {review.ordenes_spei_pendientes.map((o) => (
@@ -174,9 +176,9 @@ export function ClientReviewDrawer({
                     <Money value={o.monto} className="font-semibold" />
                     <span className="text-ink-2">{o.beneficiario_nombre}</span>
                     <span className="font-mono text-[11px] text-muted">{o.beneficiario_clabe}</span>
-                    <Badge tone={o.estado === "PENDIENTE" ? "warning" : "info"}>{o.estado === "PENDIENTE" ? "Pending" : "Sent"}</Badge>
+                    <Badge tone={o.estado === "PENDIENTE" ? "warning" : "info"}>{o.estado === "PENDIENTE" ? t("aml.pending_2") : t("aml.sent")}</Badge>
                     <span className="ml-auto text-muted">
-                      {o.intentos_envio} {o.intentos_envio === 1 ? "attempt" : "attempts"} · <MxTime at={o.creado_en} />
+                      {o.intentos_envio === 1 ? t("aml.attempts_one") : t("aml.attempts_many", { n: o.intentos_envio })} · <MxTime at={o.creado_en} />
                     </span>
                   </li>
                 ))}
@@ -184,35 +186,35 @@ export function ClientReviewDrawer({
             )}
           </Section>
 
-          <Section title="Fixed term and credit" icon={<Landmark className="size-3.5" aria-hidden />}>
+          <Section title={t("aml.fixed_term_and_credit")} icon={<Landmark className="size-3.5" aria-hidden />}>
             {review.mutuos_vigentes.length === 0 && review.creditos.length === 0 ? (
-              <p className="text-xs text-muted">No fixed-term contracts or credits.</p>
+              <p className="text-xs text-muted">{t("aml.no_fixed_term_contracts_or_credits")}</p>
             ) : (
               <ul className="divide-y divide-border rounded-lg border border-border text-xs">
                 {review.mutuos_vigentes.map((m) => (
                   <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                    <span className="font-medium text-ink">Fixed-term contract #{m.folio}</span>
+                    <span className="font-medium text-ink">{tx("aml.fixed_term_contract", { folio: m.folio })}</span>
                     <Money value={m.principal} />
-                    <span className="ml-auto text-muted">matures {formatDate(m.fecha_vencimiento)}</span>
+                    <span className="ml-auto text-muted">{tx("aml.matures", { fecha_vencimiento: formatDate(m.fecha_vencimiento) })}</span>
                   </li>
                 ))}
                 {review.creditos.map((c) => (
                   <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                    <span className="font-medium text-ink">Credit #{c.folio}</span>
+                    <span className="font-medium text-ink">{tx("aml.credit", { folio: c.folio })}</span>
                     <Badge>{CREDIT_STATE_LABEL[c.estado]}</Badge>
                     <span>
-                      <Money value={c.saldo_insoluto} /> <span className="text-muted">of</span> <Money value={c.principal} />
+                      <Money value={c.saldo_insoluto} /> <span className="text-muted">{t("aml.of")}</span> <Money value={c.principal} />
                     </span>
-                    <span className="ml-auto text-muted">due {formatDate(c.fecha_vencimiento)}</span>
+                    <span className="ml-auto text-muted">{tx("aml.due", { fecha_vencimiento: formatDate(c.fecha_vencimiento) })}</span>
                   </li>
                 ))}
               </ul>
             )}
           </Section>
 
-          <Section title="Alerts" icon={<ListTree className="size-3.5" aria-hidden />}>
+          <Section title={t("aml.alerts")} icon={<ListTree className="size-3.5" aria-hidden />}>
             {review.alertas.length === 0 ? (
-              <p className="text-xs text-muted">No alerts.</p>
+              <p className="text-xs text-muted">{t("aml.no_alerts")}</p>
             ) : (
               <ul className="divide-y divide-border rounded-lg border border-border">
                 {review.alertas.map((a) => (
@@ -252,10 +254,10 @@ export function ClientReviewDrawer({
               onStale={() => setReloadKey((k) => k + 1)}
             />
           ))}
-          <Section title={withPanel.length > 0 ? "Earlier restrictions" : "Restrictions"} icon={<Snowflake className="size-3.5" aria-hidden />}>
+          <Section title={withPanel.length > 0 ? t("aml.earlier_restrictions") : t("aml.restrictions")} icon={<Snowflake className="size-3.5" aria-hidden />}>
             {past.length === 0 ? (
               <p className="text-xs text-muted">
-                {withPanel.length > 0 ? "No earlier restrictions." : "This client has never been restricted."}
+                {withPanel.length > 0 ? t("aml.no_earlier_restrictions") : t("aml.this_client_has_never_been_restricted")}
               </p>
             ) : (
               <ul className="divide-y divide-border rounded-lg border border-border text-xs">
@@ -274,7 +276,7 @@ export function ClientReviewDrawer({
                       ) : null}
                     </span>
                     <span className="ml-auto">
-                      held <Money value={c.retenido_vigente} />
+                      {t("aml.held_2")}{" "}<Money value={c.retenido_vigente} />
                     </span>
                   </li>
                 ))}

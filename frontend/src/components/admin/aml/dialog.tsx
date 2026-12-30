@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
+import { t } from "@/lib/i18n";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -170,7 +171,7 @@ export function Dialog({
             type="button"
             onClick={() => !busy && onClose()}
             className="shrink-0 rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-            aria-label="Close"
+            aria-label={t("aml.close")}
           >
             <X className="size-4" aria-hidden />
           </button>

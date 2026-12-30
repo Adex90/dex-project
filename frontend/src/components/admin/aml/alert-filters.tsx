@@ -5,6 +5,7 @@ import { Search, X } from "lucide-react";
 import { cx } from "@/components/ui/primitives";
 import type { EstadoAlertaAml, NivelRiesgoAml } from "@/lib/api/types";
 import { ALERT_STATES, LEVELS, LEVEL_LABEL, STATE_LABEL, type AlertFilters } from "@/lib/aml";
+import { t } from "@/lib/i18n";
 
 function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -52,17 +53,17 @@ export function AlertFilterBar({
   return (
     <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <div role="group" aria-label="Alert state" className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-semibold tracking-wide text-muted uppercase">State</span>
+        <div role="group" aria-label={t("aml.alert_state")} className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{t("aml.state")}</span>
           {ALERT_STATES.map((s: EstadoAlertaAml) => (
             <Chip key={s} pressed={filters.estados.includes(s)} onClick={() => onChange({ ...filters, estados: toggle(filters.estados, s) })}>
               {STATE_LABEL[s]}
             </Chip>
           ))}
-          {noState ? <span className="text-[11px] text-muted">(all states)</span> : null}
+          {noState ? <span className="text-[11px] text-muted">{t("aml.all_states")}</span> : null}
         </div>
-        <div role="group" aria-label="Risk level" className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Level</span>
+        <div role="group" aria-label={t("aml.risk_level")} className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{t("aml.level")}</span>
           {LEVELS.map((l: NivelRiesgoAml) => (
             <Chip key={l} pressed={filters.niveles.includes(l)} onClick={() => onChange({ ...filters, niveles: toggle(filters.niveles, l) })}>
               {LEVEL_LABEL[l]}
@@ -72,7 +73,7 @@ export function AlertFilterBar({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="aml-rule">
-          Rule
+          {t("aml.rule")}
         </label>
         <select
           id="aml-rule"
@@ -80,7 +81,7 @@ export function AlertFilterBar({
           value={filters.regla ?? ""}
           onChange={(e) => onChange({ ...filters, regla: e.target.value || null })}
         >
-          <option value="">All rules</option>
+          <option value="">{t("aml.all_rules")}</option>
           {filters.regla && !rules.some((r) => r.codigo === filters.regla) ? <option value={filters.regla}>{filters.regla}</option> : null}
           {rules.map((r) => (
             <option key={r.codigo} value={r.codigo}>
@@ -88,12 +89,12 @@ export function AlertFilterBar({
             </option>
           ))}
         </select>
-        <div role="group" aria-label="Assignee" className="inline-flex overflow-hidden rounded-lg border border-border-strong">
+        <div role="group" aria-label={t("aml.assignee")} className="inline-flex overflow-hidden rounded-lg border border-border-strong">
           {(
             [
-              [null, "Anyone"],
-              ["yo", "Assigned to me"],
-              ["nadie", "Unassigned"],
+              [null, t("aml.anyone")],
+              ["yo", t("aml.assigned_to_me")],
+              ["nadie", t("aml.unassigned")],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -117,8 +118,8 @@ export function AlertFilterBar({
             type="search"
             value={search}
             onChange={(e) => onSearch(e.target.value)}
-            placeholder="Folio, client name or id"
-            aria-label="Search loaded alerts by folio, client name or id"
+            placeholder={t("aml.folio_client_name_or_id")}
+            aria-label={t("aml.search_loaded_alerts_by_folio_client")}
             className="h-8 w-full rounded-lg border border-border-strong bg-surface pr-7 pl-8 text-xs text-ink placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none"
           />
           {search ? (
@@ -126,7 +127,7 @@ export function AlertFilterBar({
               type="button"
               onClick={() => onSearch("")}
               className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted hover:text-ink"
-              aria-label="Clear search"
+              aria-label={t("aml.clear_search")}
             >
               <X className="size-3.5" aria-hidden />
             </button>

@@ -12,11 +12,12 @@ import type { CongelamientoAml, Rol, Uuid } from "@/lib/api/types";
 import type { FreezeListState } from "@/hooks/use-aml-feed";
 import { FREEZE_ORIGIN_LABEL, FREEZE_STATE_LABEL, REQUEST_TYPE_LABEL, compareInstants } from "@/lib/aml";
 import { isZero } from "@/lib/decimal";
+import { t } from "@/lib/i18n";
 
 const STATES: [FreezeListState, string][] = [
-  ["ACTIVO", "Active"],
-  ["LEVANTADO", "Lifted"],
-  ["TODOS", "All"],
+  ["ACTIVO", t("aml.active")],
+  ["LEVANTADO", t("aml.lifted")],
+  ["TODOS", t("aml.all")],
 ];
 
 const head = "py-2 pr-3 font-medium whitespace-nowrap";
@@ -48,7 +49,7 @@ export function FreezesTable({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-        <div role="group" aria-label="Restriction state" className="inline-flex overflow-hidden rounded-lg border border-border-strong">
+        <div role="group" aria-label={t("aml.restriction_state")} className="inline-flex overflow-hidden rounded-lg border border-border-strong">
           {STATES.map(([value, label]) => (
             <button
               key={value}
@@ -65,7 +66,7 @@ export function FreezesTable({
             </button>
           ))}
         </div>
-        <p className="text-xs text-muted">Restricted clients cannot send money; incoming funds are held. They are not told why.</p>
+        <p className="text-xs text-muted">{t("aml.restricted_clients_cannot_send_money_incoming")}</p>
       </div>
 
       {rows === null ? (
@@ -77,22 +78,22 @@ export function FreezesTable({
       ) : rows.length === 0 ? (
         <div className="flex flex-col items-center gap-2 p-10 text-center text-sm text-muted">
           <Snowflake className="size-5" aria-hidden />
-          {state === "ACTIVO" ? "No client is restricted right now." : "No restrictions to show."}
+          {state === "ACTIVO" ? t("aml.no_client_is_restricted_right_now") : t("aml.no_restrictions_to_show")}
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
-            <caption className="sr-only">Restricted clients. Press Enter on a row to open the restriction.</caption>
+            <caption className="sr-only">{t("aml.restricted_clients_press_enter_on_a")}</caption>
             <thead>
               <tr className="border-b border-border bg-surface-2/60 text-[11px] tracking-wide text-muted uppercase">
-                <th scope="col" className={cx(head, "pl-5")}>Folio</th>
-                <th scope="col" className={head}>Client</th>
-                <th scope="col" className={head}>Origin</th>
-                <th scope="col" className={head}>Since</th>
-                <th scope="col" className={head}>Review</th>
-                <th scope="col" className={cx(head, "text-right")}>Held</th>
-                <th scope="col" className={cx(head, "text-right")}>Blocked attempts</th>
-                <th scope="col" className={cx(head, "pr-5")}>Pending request</th>
+                <th scope="col" className={cx(head, "pl-5")}>{t("aml.folio")}</th>
+                <th scope="col" className={head}>{t("aml.client")}</th>
+                <th scope="col" className={head}>{t("aml.origin")}</th>
+                <th scope="col" className={head}>{t("aml.since_2")}</th>
+                <th scope="col" className={head}>{t("aml.review_2")}</th>
+                <th scope="col" className={cx(head, "text-right")}>{t("aml.held_3")}</th>
+                <th scope="col" className={cx(head, "text-right")}>{t("aml.blocked_attempts")}</th>
+                <th scope="col" className={cx(head, "pr-5")}>{t("aml.pending_request_2")}</th>
               </tr>
             </thead>
             <tbody>
@@ -114,7 +115,7 @@ export function FreezesTable({
                       <span className="truncate font-medium text-ink" title={c.cliente.nombre_completo}>
                         {c.cliente.nombre_completo}
                       </span>
-                      {c.confirmado ? <Badge tone="danger">Confirmed</Badge> : null}
+                      {c.confirmado ? <Badge tone="danger">{t("aml.confirmed")}</Badge> : null}
                     </span>
                   </td>
                   <td className="py-2 pr-3 text-ink-2">{FREEZE_ORIGIN_LABEL[c.origen]}</td>
