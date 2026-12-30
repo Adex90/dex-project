@@ -61,6 +61,8 @@ pub struct Config {
     /// detrás de quien termine el TLS.
     pub tls: Option<(PathBuf, PathBuf)>,
     pub max_age_seconds: u32,
+    /// Peticiones con llave por minuto, en total.
+    pub max_per_minute: u32,
     /// `PRICE_RELAY_DEV_MOCK=true`: precios fijos de desarrollo.
     pub mock: Option<MockPrices>,
 }
@@ -89,15 +91,18 @@ impl Config {
         if tls.is_none() && !bind.ip().is_loopback() {
             bail!("sin TLS, PRICE_RELAY_BIND debe ser una dirección local (127.0.0.1)");
         }
-        let max_age_seconds = match read("PRICE_RELAY_MAX_AGE_SECONDS") {
-            None => 120,
+        let number = |name: &str, default: u32, range: std::ops::RangeInclusive<u32>| match read(name) {
+            None => Ok(default),
             Some(v) => v
                 .trim()
                 .parse()
                 .ok()
-                .filter(|s| (10..=3600).contains(s))
-                .context("PRICE_RELAY_MAX_AGE_SECONDS debe ser de 10 a 3600")?,
+                .filter(|n| range.contains(n))
+                .with_context(|| format!("{name} debe ser de {} a {}", range.start(), range.end())),
         };
+        let max_age_seconds = number("PRICE_RELAY_MAX_AGE_SECONDS", 120, 10..=3600)?;
+        // Cada tarea del backend pregunta a lo más cada 5 s: 240 alcanzan para 20.
+        let max_per_minute = number("PRICE_RELAY_MAX_PER_MINUTE", 240, 10..=6000)?;
         let mock = match read("PRICE_RELAY_DEV_MOCK").as_deref() {
             None | Some("false") => None,
             Some("true") => {
@@ -116,7 +121,7 @@ impl Config {
             }
             Some(_) => bail!("PRICE_RELAY_DEV_MOCK debe ser true o false"),
         };
-        Ok(Self { bind, api_key: ApiKey::new(&api_key)?, tls, max_age_seconds, mock })
+        Ok(Self { bind, api_key: ApiKey::new(&api_key)?, tls, max_age_seconds, max_per_minute, mock })
     }
 }
 
@@ -138,7 +143,7 @@ mod tests {
     fn by_default_it_listens_locally_with_no_mock() {
         let c = config(&[]).unwrap();
         assert!(c.bind.ip().is_loopback() && c.mock.is_none() && c.tls.is_none());
-        assert_eq!(c.max_age_seconds, 120);
+        assert_eq!((c.max_age_seconds, c.max_per_minute), (120, 240));
     }
 
     #[test]
@@ -152,6 +157,7 @@ mod tests {
         );
         assert!(config(&[tls[0]]).is_err());
         assert!(config(&[("PRICE_RELAY_MAX_AGE_SECONDS", "9")]).is_err());
+        assert!(config(&[("PRICE_RELAY_MAX_PER_MINUTE", "0")]).is_err());
     }
 
     #[test]

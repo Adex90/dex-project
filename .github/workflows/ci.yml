@@ -1410,6 +1410,13 @@ jobs:
               AUDIT_EPOCH=${{ github.run_id }}
               NEXT_PUBLIC_API_URL=https://synthetic-capital.example
               NEXT_PUBLIC_COMPLIANCE_EMAIL=compliance@synthetic-capital.example
+          - image: price-relay
+            # The repo root: Cargo resolves the backend its tests use by path.
+            context: .
+            dockerfile: services/price-relay/Dockerfile
+            build-args: |
+              REVISION=${{ github.sha }}
+              AUDIT_EPOCH=${{ github.run_id }}
     env:
       IMAGE: synthetic-capital-${{ matrix.image }}:ci
       DOCKERFILE: ${{ matrix.dockerfile }}
@@ -1746,7 +1753,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [backend, frontend]
+        image: [backend, frontend, price-relay]
     steps:
       - uses: actions/download-artifact@v8
         with:

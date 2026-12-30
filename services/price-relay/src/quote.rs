@@ -8,7 +8,7 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use crate::upstream::Reading;
 
 /// Holgura entre relojes: hasta 5 s "del futuro".
-const CLOCK_SKEW_SECONDS: i64 = 5;
+pub(crate) const CLOCK_SKEW_SECONDS: i64 = 5;
 /// Mientras el último precio publicado tenga menos de esto, un salto de más
 /// del 10 % se detiene: la `antiguedad_maxima_seg` por omisión de la base de
 /// datos. Después se acepta, para no quedar atorado tras un movimiento real.

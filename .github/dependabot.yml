@@ -80,6 +80,7 @@ updates:
     directories:
       - /backend
       - /frontend
+      - /services/price-relay
     schedule:
       interval: weekly
       day: monday
