@@ -16,6 +16,8 @@ import { inventoryHash } from "@/lib/gold-reserve";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { CustodyBar, CustodyConsole, CustodyTrust, CustodyTrustDetail } from "@/types/gold-custody";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 type Loaded<T> = { data: T | null; error: unknown };
 
@@ -65,11 +67,11 @@ function TrustBadge({ trust }: { trust: CustodyTrust }) {
 }
 
 function AttestationMatch({ trust }: { trust: CustodyTrust }) {
-  if (trust.constancia === null) return <Badge tone="neutral">No attestation</Badge>;
+  if (trust.constancia === null) return <Badge tone="neutral">{t("ops.no_attestation")}</Badge>;
   return trust.constancia_coincide ? (
-    <Badge tone="verified">Attestation matches</Badge>
+    <Badge tone="verified">{t("ops.attestation_matches")}</Badge>
   ) : (
-    <Badge tone="warning">Differs from the latest attestation</Badge>
+    <Badge tone="warning">{t("ops.differs_from_the_latest_attestation")}</Badge>
   );
 }
 
@@ -91,15 +93,15 @@ function BarsTable({
         <thead className="border-b border-border bg-surface-2">
           <tr>
             <th className={TH}>
-              <span className="sr-only">Select to take out</span>
+              <span className="sr-only">{t("ops.select_to_take_out")}</span>
             </th>
-            <th className={TH}>Serial number</th>
-            <th className={TH}>Refiner</th>
-            <th className={TH}>Fineness</th>
-            <th className={cx(TH, "text-right")}>Fine weight</th>
-            <th className={TH}>Vault location</th>
-            <th className={TH}>Status</th>
-            <th className={TH}>In the inventory hash</th>
+            <th className={TH}>{t("ops.serial_number")}</th>
+            <th className={TH}>{t("ops.refiner")}</th>
+            <th className={TH}>{t("ops.fineness")}</th>
+            <th className={cx(TH, "text-right")}>{t("ops.fine_weight")}</th>
+            <th className={TH}>{t("ops.vault_location")}</th>
+            <th className={TH}>{t("ops.status")}</th>
+            <th className={TH}>{t("ops.in_the_inventory_hash")}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -113,7 +115,7 @@ function BarsTable({
                       type="checkbox"
                       checked={selected.has(b.id)}
                       onChange={() => onToggle(b.id)}
-                      aria-label={`Select ${b.numero_serie} of ${b.refinador}`}
+                      aria-label={t("ops.select_of", { numero_serie: b.numero_serie, refinador: b.refinador })}
                       className="size-4 accent-accent"
                     />
                   ) : null}
@@ -124,15 +126,15 @@ function BarsTable({
                 <td className={cx(TD, "text-right text-ink tabular-nums")}>{formatGrams(b.peso_fino_mg)}</td>
                 <td className={TD}>{b.ubicacion_boveda}</td>
                 <td className={TD}>
-                  <Badge tone={held ? "verified" : "neutral"}>{held ? "In custody" : "Taken out"}</Badge>
+                  <Badge tone={held ? "verified" : "neutral"}>{held ? t("ops.in_custody") : t("ops.taken_out")}</Badge>
                   <span className="mt-1 block text-xs text-muted">
                     <MxTime at={held || b.retirado_en === null ? b.ingresado_en : b.retirado_en} />
                   </span>
                 </td>
                 <td className={TD}>
-                  {held ? "Yes" : "No"}
+                  {held ? t("ops.yes") : t("ops.no_2")}
                   <span className="block text-xs text-muted">
-                    {b.en_ultimo_corte ? "Published in the latest cut" : "Not in the latest cut"}
+                    {b.en_ultimo_corte ? t("ops.published_in_the_latest_cut") : t("ops.not_in_the_latest_cut")}
                   </span>
                 </td>
               </tr>
@@ -146,7 +148,7 @@ function BarsTable({
 
 function Attestations({ rows }: { rows: ConstanciaFiduciaria[] }) {
   if (rows.length === 0) {
-    return <p className="text-[13px] text-muted">The fiduciary has not attested to this trust&apos;s bars yet.</p>;
+    return <p className="text-[13px] text-muted">{t("ops.the_fiduciary_has_not_attested_to")}</p>;
   }
   return (
     <ul className="divide-y divide-border border border-border" data-testid="ops-gold-attestations">
@@ -154,12 +156,12 @@ function Attestations({ rows }: { rows: ConstanciaFiduciaria[] }) {
         <li key={a.fecha_constancia} className="px-4 py-3">
           <Facts
             rows={[
-              ["Date", a.fecha_constancia],
-              ["States", `${a.num_lingotes} bars, ${formatGrams(a.peso_fino_total_mg)}`],
-              ["Inventory hash", a.hash_inventario ? <Hash key="i" value={a.hash_inventario} /> : "Not stated"],
-              ["Signed document", a.referencia_documento],
-              ["Document SHA-256", <Hash key="d" value={a.documento_sha256} />],
-              ["Registered", <MxTime key="r" at={a.registrada_en} />],
+              [t("ops.date"), a.fecha_constancia],
+              [t("ops.states"), t("ops.bars", { num_lingotes: a.num_lingotes, peso_fino_total_mg: formatGrams(a.peso_fino_total_mg) })],
+              [t("ops.inventory_hash"), a.hash_inventario ? <Hash key="i" value={a.hash_inventario} /> : t("ops.not_stated")],
+              [t("ops.signed_document"), a.referencia_documento],
+              [t("ops.document_sha_256"), <Hash key="d" value={a.documento_sha256} />],
+              [t("ops.registered"), <MxTime key="r" at={a.registrada_en} />],
             ]}
           />
         </li>
@@ -187,11 +189,11 @@ function TrustHash({ detail }: { detail: CustodyTrustDetail }) {
       <Hash value={detail.hash_inventario} testId="ops-gold-trust-hash" />
       <span className="block text-xs" data-testid="ops-gold-hash-check" data-ok={checked ?? undefined}>
         {checked === null ? (
-          <span className="text-muted">Recomputing it in this browser…</span>
+          <span className="text-muted">{t("ops.recomputing_it_in_this_browser")}</span>
         ) : checked ? (
-          <span className="text-verified">Recomputed in this browser from the bars below: it matches.</span>
+          <span className="text-verified">{t("ops.recomputed_in_this_browser_from_the")}</span>
         ) : (
-          <span className="text-danger">Recomputed in this browser from the bars below: it does not match.</span>
+          <span className="text-danger">{t("ops.recomputed_in_this_browser_from_the_2")}</span>
         )}
       </span>
     </span>
@@ -230,26 +232,26 @@ function TrustDetail({
     <div data-testid="ops-gold-detail" data-id={data.id}>
       {data.es_demostracion ? (
         <div className="px-5 pt-4">
-          <Alert tone="warning" title="Demo trust">
-            Neither this trust nor its bars exist. It is never used outside demo mode.
+          <Alert tone="warning" title={t("ops.demo_trust")}>
+            {t("ops.neither_this_trust_nor_its_bars")}
           </Alert>
         </div>
       ) : null}
-      <Section title="Trust">
+      <Section title={t("ops.trust")}>
         <Facts
           rows={[
-            ["Fiduciary", data.institucion_fiduciaria],
-            ["Folio", data.folio_fideicomiso],
-            ["Contract", data.irrevocable ? "Administration and custody, irrevocable" : data.tipo_contrato],
-            ["Clients' gold", formatGrams(data.clientes_mg)],
-            ["Bars in custody", `${data.num_lingotes} bars, ${formatGrams(data.lingotes_mg)}`],
-            ["Not backing clients", formatGrams(data.libre_mg)],
-            ["Hash of its bars", <TrustHash key="h" detail={data} />],
+            [t("ops.fiduciary"), data.institucion_fiduciaria],
+            [t("ops.folio"), data.folio_fideicomiso],
+            [t("ops.contract"), data.irrevocable ? t("ops.administration_and_custody_irrevocable") : data.tipo_contrato],
+            [t("ops.clients_gold"), formatGrams(data.clientes_mg)],
+            [t("ops.bars_in_custody"), t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
+            [t("ops.not_backing_clients"), formatGrams(data.libre_mg)],
+            [t("ops.hash_of_its_bars"), <TrustHash key="h" detail={data} />],
           ]}
         />
       </Section>
       <Section
-        title="Bars"
+        title={t("ops.bars_3")}
         action={
           <span className="flex flex-wrap justify-end gap-2">
             <Button
@@ -259,7 +261,7 @@ function TrustDetail({
               onClick={() => setCheck({ kind: "withdrawal", bars: chosen })}
               data-testid="ops-gold-check-withdrawal"
             >
-              Check taking out{chosen.length > 0 ? ` (${chosen.length})` : ""}
+              {tx("ops.check_taking_out", { choice: chosen.length > 0 ? ` (${chosen.length})` : "" })}
             </Button>
             <Button
               size="sm"
@@ -267,13 +269,13 @@ function TrustDetail({
               onClick={() => setCheck({ kind: "batch" })}
               data-testid="ops-gold-check-batch"
             >
-              Check new bars
+              {t("ops.check_new_bars")}
             </Button>
           </span>
         }
       >
         {data.lingotes.length === 0 ? (
-          <p className="text-[13px] text-muted">No bars are registered in this trust.</p>
+          <p className="text-[13px] text-muted">{t("ops.no_bars_are_registered_in_this")}</p>
         ) : (
           <BarsTable
             bars={data.lingotes}
@@ -289,7 +291,7 @@ function TrustDetail({
         )}
       </Section>
       <Section
-        title="Fiduciary attestations"
+        title={t("ops.fiduciary_attestations")}
         action={
           <Button
             size="sm"
@@ -297,7 +299,7 @@ function TrustDetail({
             onClick={() => setCheck({ kind: "attestation" })}
             data-testid="ops-gold-check-attestation"
           >
-            Check an attestation
+            {t("ops.check_an_attestation")}
           </Button>
         }
       >
@@ -311,36 +313,35 @@ function TrustDetail({
 function Summary({ data }: { data: CustodyConsole }) {
   const cut = data.ultimo_corte;
   return (
-    <Section title="Gold in custody">
+    <Section title={t("ops.gold_in_custody")}>
       <Facts
         rows={[
           [
-            "Clients' gold",
-            `${formatGrams(data.clientes_mg)} ${data.reserva_100 ? "(100% held in trust)" : "(does not match the reserve)"}`,
+            t("ops.clients_gold"),
+            `${formatGrams(data.clientes_mg)} ${data.reserva_100 ? t("ops.100_held_in_trust") : t("ops.does_not_match_the_reserve")}`,
           ],
-          ["Bars in custody", `${data.num_lingotes} bars, ${formatGrams(data.lingotes_mg)}`],
+          [t("ops.bars_in_custody"), t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
           [
-            "Inventory digest (SC-POR-v1:lingotes)",
+            t("ops.inventory_digest_sc_por_v1_lingotes"),
             <Hash key="h" value={data.hash_inventario} testId="ops-gold-inventory-hash" />,
           ],
           [
-            "Latest reserve cut",
+            t("ops.latest_reserve_cut"),
             cut ? (
               <span key="c">
                 <MxTime at={cut.creado_en} />
-                {cut.coincide ? ", same inventory" : ", the inventory has changed since"}
+                {cut.coincide ? t("ops.same_inventory") : t("ops.the_inventory_has_changed_since")}
               </span>
             ) : (
-              "None with gold yet"
+              t("ops.none_with_gold_yet")
             ),
           ],
           [
-            "Custody fee (read-only)",
+            t("ops.custody_fee_read_only"),
             <ul key="f" data-testid="ops-gold-fees">
-              {data.tarifas.map((t) => (
-                <li key={t.vigente_desde}>
-                  {t.tasa_anual_pb} basis points a year from {t.vigente_desde}
-                  {t.vigente ? " (in force)" : ""}
+              {data.tarifas.map((entry) => (
+                <li key={entry.vigente_desde}>
+                  {tx("ops.basis_points_a_year_from", { tasa_anual_pb: entry.tasa_anual_pb, vigente_desde: entry.vigente_desde, choice: entry.vigente ? t("ops.in_force") : "" })}
                 </li>
               ))}
             </ul>,
@@ -376,7 +377,7 @@ export function GoldCustodyDesk({
   if (data === null) {
     return error ? (
       <div className="p-4">
-        <Alert tone="error" title="Could not load the gold in custody">
+        <Alert tone="error" title={t("ops.could_not_load_the_gold_in")}>
           {opsMessage(error)}
         </Alert>
       </div>
@@ -387,45 +388,44 @@ export function GoldCustodyDesk({
       </div>
     );
   }
-  const current = data.fideicomisos.find((t) => t.id === selectedId) ?? data.fideicomisos[0] ?? null;
+  const current = data.fideicomisos.find((entry) => entry.id === selectedId) ?? data.fideicomisos[0] ?? null;
   return (
     <div data-testid="ops-gold-custody">
       <div className="space-y-2 px-5 pt-4">
-        {error ? <Alert tone="warning">Showing the last data received. {opsMessage(error)}</Alert> : null}
-        <Alert tone="info" title="This console checks changes; it does not register them">
-          Bars and attestations are registered by the database owner, with a ticket and a second approver. A check that
-          passes gives you the exact statement for them.
+        {error ? <Alert tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(error) })}</Alert> : null}
+        <Alert tone="info" title={t("ops.this_console_checks_changes_it_does")}>
+          {t("ops.bars_and_attestations_are_registered_by")}
         </Alert>
       </div>
       <Summary data={data} />
       {current === null ? (
-        <p className="px-5 py-10 text-center text-sm text-muted">No trust is registered.</p>
+        <p className="px-5 py-10 text-center text-sm text-muted">{t("ops.no_trust_is_registered")}</p>
       ) : (
         <>
-          <ul className="divide-y divide-border border-b border-border" aria-label="Trusts">
-            {data.fideicomisos.map((t) => (
-              <li key={t.id}>
+          <ul className="divide-y divide-border border-b border-border" aria-label={t("ops.trusts")}>
+            {data.fideicomisos.map((entry) => (
+              <li key={entry.id}>
                 <button
                   type="button"
-                  aria-pressed={t.id === current.id}
-                  onClick={() => onSelect(t.id)}
+                  aria-pressed={entry.id === current.id}
+                  onClick={() => onSelect(entry.id)}
                   className={cx(
                     "flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 text-left transition hover:bg-surface-2",
                     "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
-                    t.id === current.id && "bg-surface-2",
+                    entry.id === current.id && "bg-surface-2",
                   )}
                   data-testid="ops-gold-trust"
-                  data-id={t.id}
+                  data-id={entry.id}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink">{t.institucion_fiduciaria}</span>
-                    <span className="block font-mono text-xs text-muted">{t.folio_fideicomiso}</span>
+                    <span className="block truncate text-sm font-semibold text-ink">{entry.institucion_fiduciaria}</span>
+                    <span className="block font-mono text-xs text-muted">{entry.folio_fideicomiso}</span>
                   </span>
                   <span className="text-xs text-ink-2 tabular-nums">
-                    {t.num_lingotes} bars, {formatGrams(t.lingotes_mg)}
+                    {tx("ops.bars_2", { num_lingotes: entry.num_lingotes, lingotes_mg: formatGrams(entry.lingotes_mg) })}
                   </span>
-                  <AttestationMatch trust={t} />
-                  <TrustBadge trust={t} />
+                  <AttestationMatch trust={entry} />
+                  <TrustBadge trust={entry} />
                 </button>
               </li>
             ))}

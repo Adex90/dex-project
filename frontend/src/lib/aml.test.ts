@@ -329,15 +329,15 @@ const KEY = "c1a2b3c4-d5e6-4f70-8a91-b2c3d4e5f607";
 const DICTAMEN = "Depósitos fraccionados sin soporte documental.";
 
 test("validateNarrative trims, counts characters and allows only line breaks", () => {
-  assert.match(validateNarrative("x".repeat(29), 30, 2000) ?? "", /at least 30 characters \(29 so far\)/);
+  assert.match(validateNarrative("x".repeat(29), 30, 2000) ?? "", /Escribe al menos 30 caracteres \(van 29\)\./);
   assert.equal(validateNarrative(`   ${"x".repeat(30)}\n  `, 30, 2000), null);
-  assert.match(validateNarrative(`  ${"x".repeat(29)}  `, 30, 2000) ?? "", /29 so far/);
-  assert.match(validateNarrative("x".repeat(2001), 30, 2000) ?? "", /at most 2000/);
+  assert.match(validateNarrative(`  ${"x".repeat(29)}  `, 30, 2000) ?? "", /Escribe al menos 30 caracteres \(van 29\)\./);
+  assert.match(validateNarrative("x".repeat(2001), 30, 2000) ?? "", /Usa máximo 2000 caracteres \(van 2001\)\./);
   assert.equal(validateNarrative("x".repeat(2000), 30, 2000), null);
   assert.equal(validateNarrative(`${"línea uno ".repeat(3)}\nlínea dos`, 30, 2000), null, "\\n accepted");
-  assert.match(validateNarrative(`${"x".repeat(30)}\tmore`, 30, 2000) ?? "", /control characters/);
-  assert.match(validateNarrative(`${"x".repeat(30)}\u0000`.padEnd(40, "y"), 30, 2000) ?? "", /control characters/);
-  assert.match(validateNarrative(`${"x".repeat(30)}\u0085y`, 30, 2000) ?? "", /control characters/);
+  assert.match(validateNarrative(`${"x".repeat(30)}\tmore`, 30, 2000) ?? "", /Quita los tabuladores y otros caracteres de control; solo se permiten /);
+  assert.match(validateNarrative(`${"x".repeat(30)}\u0000`.padEnd(40, "y"), 30, 2000) ?? "", /Quita los tabuladores y otros caracteres de control; solo se permiten /);
+  assert.match(validateNarrative(`${"x".repeat(30)}\u0085y`, 30, 2000) ?? "", /Quita los tabuladores y otros caracteres de control; solo se permiten /);
   assert.equal(validateNarrative("ñ".repeat(30), 30, 2000), null, "characters, not bytes");
 });
 
@@ -549,16 +549,16 @@ test("validateUifFolio checks the folio pattern and the date window", () => {
   const now = new Date("2026-10-21T18:00:00Z");
   assert.equal(validateUifFolio("SITI-2026-000123", "2026-10-21", a, now), null);
   assert.equal(validateUifFolio(" AB12 ", "2026-09-30", a, now), null, "trimmed; the alert's Mexico City date is allowed");
-  assert.match(validateUifFolio("ab12", "2026-10-21", a, now) ?? "", /capital letters/);
-  assert.match(validateUifFolio("AB1", "2026-10-21", a, now) ?? "", /4 to 40/);
-  assert.match(validateUifFolio("A".repeat(41), "2026-10-21", a, now) ?? "", /4 to 40/);
-  assert.match(validateUifFolio("SITI_1", "2026-10-21", a, now) ?? "", /hyphens/);
-  assert.match(validateUifFolio("SITI-1", "2026-09-29", a, now) ?? "", /before the alert/);
-  assert.match(validateUifFolio("SITI-1", "2026-10-22", a, now) ?? "", /future/);
-  assert.match(validateUifFolio("SITI-1", "2026-02-30", a, now) ?? "", /date/);
-  assert.match(validateUifFolio("SITI-1", "21/10/2026", a, now) ?? "", /date/);
+  assert.match(validateUifFolio("ab12", "2026-10-21", a, now) ?? "", /El folio UIF tiene de 4 a 40 caracteres: mayúsculas, dígitos y guiones/);
+  assert.match(validateUifFolio("AB1", "2026-10-21", a, now) ?? "", /El folio UIF tiene de 4 a 40 caracteres: mayúsculas, dígitos y guiones/);
+  assert.match(validateUifFolio("A".repeat(41), "2026-10-21", a, now) ?? "", /El folio UIF tiene de 4 a 40 caracteres: mayúsculas, dígitos y guiones/);
+  assert.match(validateUifFolio("SITI_1", "2026-10-21", a, now) ?? "", /El folio UIF tiene de 4 a 40 caracteres: mayúsculas, dígitos y guiones/);
+  assert.match(validateUifFolio("SITI-1", "2026-09-29", a, now) ?? "", /La fecha del reporte no puede ser anterior a la alerta \(2026-09-30\)\./);
+  assert.match(validateUifFolio("SITI-1", "2026-10-22", a, now) ?? "", /La fecha del reporte no puede ser futura\./);
+  assert.match(validateUifFolio("SITI-1", "2026-02-30", a, now) ?? "", /Escribe la fecha en que se presentó el reporte\./);
+  assert.match(validateUifFolio("SITI-1", "21/10/2026", a, now) ?? "", /Escribe la fecha en que se presentó el reporte\./);
   // 23:30 in Mexico City on Oct 21 is already Oct 22 in UTC: Oct 22 is still the future.
-  assert.match(validateUifFolio("SITI-1", "2026-10-22", a, new Date("2026-10-22T05:30:00Z")) ?? "", /future/);
+  assert.match(validateUifFolio("SITI-1", "2026-10-22", a, new Date("2026-10-22T05:30:00Z")) ?? "", /La fecha del reporte no puede ser futura\./);
 });
 
 test("alert details are read defensively by origin", () => {
@@ -590,8 +590,8 @@ test("alert details are read defensively by origin", () => {
   assert.equal(describeDetails({ legado: { folio: 7, regla: "R02", analista: "ana" } }).kind, "legado");
   assert.deepEqual(describeDetails({ red: { clave: "cuenta:1", clientes: ["c1", 2] } }), { kind: "red", clave: "cuenta:1", clientes: ["c1"] });
   assert.deepEqual(describeDetails({}), { kind: "ninguno" });
-  assert.deepEqual(describeCounterpartyKey("cuenta:012180001234567899"), { label: "Account", value: "012180001234567899" });
-  assert.deepEqual(describeCounterpartyKey("cliente:abc"), { label: "Client", value: "abc" });
+  assert.deepEqual(describeCounterpartyKey("cuenta:012180001234567899"), { label: "Cuenta", value: "012180001234567899" });
+  assert.deepEqual(describeCounterpartyKey("cliente:abc"), { label: "Cliente", value: "abc" });
   assert.equal(describeCounterpartyKey(null), null);
 });
 

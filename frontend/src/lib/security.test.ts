@@ -135,7 +135,7 @@ test("preferences and the revoke-others answer", () => {
 test("inactivity options and labels", () => {
   assert.deepEqual(INACTIVITY_OPTIONS, [5, 15, 30, 60]);
   assert.equal(DEFAULT_INACTIVITY_MINUTES, 30);
-  assert.deepEqual(INACTIVITY_OPTIONS.map(inactivityLabel), ["5 min", "15 min", "30 min", "1 hour"]);
+  assert.deepEqual(INACTIVITY_OPTIONS.map(inactivityLabel), ["5 min", "15 min", "30 min", "1 hora"]);
 });
 
 test("device kinds for the icons", () => {
@@ -162,111 +162,111 @@ function event(kind: string, extra: Partial<SecurityEvent> = {}): SecurityEvent 
 
 test("log entries in words", () => {
   assert.deepEqual(describeEvent(event("INICIO_SESION", { device: "Chrome on macOS" })), {
-    title: "Signed in",
+    title: "Inicio de sesión",
     detail: "Chrome on macOS",
     tone: "neutral",
   });
   assert.equal(describeEvent(event("SESION_REVOCADA", { device: "Safari on iPhone" })).detail, "Safari on iPhone");
   assert.equal(
     describeEvent(event("SESIONES_REVOCADAS", { device: "Chrome on macOS", detail: 2 })).title,
-    "Signed out all other devices",
+    "Sesión cerrada en los demás dispositivos",
   );
   // No session and no device behind it: the server signed every device out.
   assert.deepEqual(describeEvent(event("SESIONES_REVOCADAS", { detail: 1 })), {
-    title: "Signed out on every device",
-    detail: "1 session ended",
+    title: "Sesión cerrada en todos los dispositivos",
+    detail: "1 sesión terminada",
     tone: "accent",
   });
-  assert.equal(describeEvent(event("CONTRASENA_CAMBIADA", { detail: 2 })).detail, "2 other devices signed out");
-  assert.equal(describeEvent(event("CONTRASENA_CAMBIADA", { detail: 0 })).detail, "No other device was signed in");
-  assert.equal(describeEvent(event("PREFERENCIAS_ACTUALIZADAS", { detail: 60 })).detail, "Now 1 hour");
+  assert.equal(describeEvent(event("CONTRASENA_CAMBIADA", { detail: 2 })).detail, "Sesión cerrada en 2 dispositivos más");
+  assert.equal(describeEvent(event("CONTRASENA_CAMBIADA", { detail: 0 })).detail, "No había sesión en ningún otro dispositivo");
+  assert.equal(describeEvent(event("PREFERENCIAS_ACTUALIZADAS", { detail: 60 })).detail, "Ahora 1 hora");
   assert.equal(describeEvent(event("CUENTA_BLOQUEADA")).tone, "danger");
   assert.equal(describeEvent(event("INICIO_FALLIDO")).tone, "warning");
   assert.deepEqual(describeEvent(event("BENEFICIARIOS_DESIGNADOS", { detail: 3 })), {
-    title: "Beneficiaries updated",
-    detail: "Version 3 on record",
+    title: "Beneficiarios actualizados",
+    detail: "Versión 3 registrada",
     tone: "accent",
   });
   assert.deepEqual(describeEvent(event("W8BEN_CERTIFICADO", { detail: 2 })), {
-    title: "W-8BEN certified",
-    detail: "Version 2 on record",
+    title: "W-8BEN certificado",
+    detail: "Versión 2 registrada",
     tone: "accent",
   });
   assert.deepEqual(describeEvent(event("STEP_UP_VERIFICADO", { detail: 300 })), {
-    title: "Identity confirmed",
-    detail: "Sensitive actions unlocked for 5 minutes",
+    title: "Identidad confirmada",
+    detail: "Acciones sensibles desbloqueadas durante 5 minutos",
     tone: "accent",
   });
-  assert.equal(describeEvent(event("STEP_UP_VERIFICADO", { detail: 120 })).detail?.endsWith("2 minutes"), true);
+  assert.equal(describeEvent(event("STEP_UP_VERIFICADO", { detail: 120 })).detail?.endsWith("2 minutos"), true);
   assert.deepEqual(describeEvent(event("STEP_UP_FALLIDO")), {
-    title: "Identity check failed",
-    detail: "Wrong code or password",
+    title: "Falló la verificación de identidad",
+    detail: "Código o contraseña incorrectos",
     tone: "warning",
   });
   // SPEI clarifications (migration 0025): the case number, opened by the client, moved by our team.
   assert.deepEqual(describeEvent(event("ACLARACION_SPEI_ABIERTA", { detail: 7 })), {
-    title: "SPEI clarification opened",
-    detail: "Case #7",
+    title: "Aclaración SPEI abierta",
+    detail: "Caso #7",
     tone: "accent",
   });
   assert.deepEqual(
     ["ACLARACION_SPEI_EN_REVISION", "ACLARACION_SPEI_RESUELTA", "ACLARACION_SPEI_RECHAZADA"].map(
       (kind) => describeEvent(event(kind, { detail: 7 })).title,
     ),
-    ["SPEI clarification in review", "SPEI clarification resolved", "SPEI clarification declined"],
+    ["Aclaración SPEI en revisión", "Aclaración SPEI resuelta", "Aclaración SPEI rechazada"],
   );
   // Passkeys and recovery codes (migration 0027): what is left after each change.
   assert.deepEqual(describeEvent(event("PASSKEY_REGISTRADA", { detail: 2, fromThisSession: true })), {
-    title: "Passkey added",
-    detail: "2 passkeys active",
+    title: "Llave de acceso agregada",
+    detail: "2 llaves de acceso activas",
     tone: "accent",
   });
   assert.equal(
     describeEvent(event("PASSKEY_REVOCADA", { detail: 0, device: "Chrome on macOS" })).detail,
-    "0 passkeys active",
+    "0 llaves de acceso activas",
   );
   // No session and no device: support removed it (the client lost every device).
-  assert.equal(describeEvent(event("PASSKEY_REVOCADA", { detail: 1 })).title, "Passkey removed by support");
+  assert.equal(describeEvent(event("PASSKEY_REVOCADA", { detail: 1 })).title, "Llave de acceso quitada por soporte");
   assert.equal(describeEvent(event("PASSKEY_RECHAZADA")).tone, "warning");
   assert.deepEqual(describeEvent(event("INICIO_SESION_PASSKEY", { device: "Safari on iPhone" })), {
-    title: "Signed in with a passkey",
+    title: "Inicio de sesión con llave de acceso",
     detail: "Safari on iPhone",
     tone: "neutral",
   });
-  assert.equal(describeEvent(event("CODIGO_RECUPERACION_USADO", { detail: 1 })).detail, "1 code left");
-  assert.equal(describeEvent(event("CODIGOS_RECUPERACION_GENERADOS", { detail: 8 })).title, "Recovery codes generated");
+  assert.equal(describeEvent(event("CODIGO_RECUPERACION_USADO", { detail: 1 })).detail, "1 código restante");
+  assert.equal(describeEvent(event("CODIGOS_RECUPERACION_GENERADOS", { detail: 8 })).title, "Códigos de recuperación generados");
   assert.equal(describeEvent(event("CODIGO_RECUPERACION_RECHAZADO")).tone, "warning");
   // Linked bank accounts (migration 0034): the CLABE's last four digits, zeros kept.
   assert.deepEqual(describeEvent(event("CLABE_VERIFICACION_INICIADA", { detail: 42, fromThisSession: true })), {
-    title: "Bank account verification started",
-    detail: "Ending in 0042",
+    title: "Verificación de cuenta bancaria iniciada",
+    detail: "Terminación 0042",
     tone: "accent",
   });
   assert.deepEqual(describeEvent(event("CUENTA_VINCULADA", { detail: 1234 })), {
-    title: "Bank account linked",
-    detail: "Ending in 1234",
+    title: "Cuenta bancaria vinculada",
+    detail: "Terminación 1234",
     tone: "accent",
   });
   // Not in the client's name, or not confirmed in time: the same neutral words.
   assert.deepEqual(describeEvent(event("CLABE_VERIFICACION_RECHAZADA", { detail: 9999 })), {
-    title: "Bank account not linked",
-    detail: "Ending in 9999",
+    title: "Cuenta bancaria no vinculada",
+    detail: "Terminación 9999",
     tone: "warning",
   });
   assert.deepEqual(describeEvent(event("CUENTA_VINCULADA_RETIRADA", { detail: 0, device: "Chrome on macOS" })), {
-    title: "Bank account unlinked",
-    detail: "Ending in 0000",
+    title: "Cuenta bancaria desvinculada",
+    detail: "Terminación 0000",
     tone: "accent",
   });
   // No session and no device: the server unlinked it.
   assert.deepEqual(describeEvent(event("CUENTA_VINCULADA_RETIRADA", { detail: 1234 })), {
-    title: "Bank account unlinked by the bank",
-    detail: "Ending in 1234",
+    title: "Cuenta bancaria desvinculada por el banco",
+    detail: "Terminación 1234",
     tone: "warning",
   });
   assert.equal(describeEvent(event("CUENTA_VINCULADA", { detail: 12345 })).detail, null, "never more than four digits");
   assert.equal(describeEvent(event("CUENTA_VINCULADA")).detail, null);
-  assert.equal(describeEvent(event("ALGO_NUEVO")).title, "Security event");
+  assert.equal(describeEvent(event("ALGO_NUEVO")).title, "Evento de seguridad");
 });
 
 test("no log entry uses words that would tip off a client under review", () => {
@@ -312,19 +312,19 @@ test("no log entry uses words that would tip off a client under review", () => {
   for (const kind of kinds) {
     const { title, detail } = describeEvent(event(kind, { detail: 2 }));
     assert.doesNotMatch(`${title} ${detail ?? ""}`, TIP_OFF, kind);
-    assert.notEqual(title, "Security event", `${kind} has its own words`);
+    assert.notEqual(title, "Evento de seguridad", `${kind} has its own words`);
   }
 });
 
 test("relative and absolute times", () => {
   const now = Date.parse("2026-11-18T12:00:00Z");
-  assert.equal(timeAgo("2026-11-18T11:59:30Z", now), "just now");
-  assert.equal(timeAgo("2026-11-18T11:55:00Z", now), "5 min ago");
-  assert.equal(timeAgo("2026-11-18T09:00:00Z", now), "3 h ago");
-  assert.equal(timeAgo("2026-11-17T12:00:00Z", now), "1 day ago");
-  assert.equal(timeAgo("2026-11-15T12:00:00Z", now), "3 days ago");
-  assert.equal(timeAgo("2026-11-18T12:00:05Z", now), "just now", "a clock slightly ahead is not the future");
-  assert.equal(formatWhen("2026-11-18T14:05:00Z", "UTC"), "Nov 18, 14:05");
+  assert.equal(timeAgo("2026-11-18T11:59:30Z", now), "justo ahora");
+  assert.equal(timeAgo("2026-11-18T11:55:00Z", now), "hace 5 min");
+  assert.equal(timeAgo("2026-11-18T09:00:00Z", now), "hace 3 h");
+  assert.equal(timeAgo("2026-11-17T12:00:00Z", now), "hace 1 día");
+  assert.equal(timeAgo("2026-11-15T12:00:00Z", now), "hace 3 días");
+  assert.equal(timeAgo("2026-11-18T12:00:05Z", now), "justo ahora", "a clock slightly ahead is not the future");
+  assert.equal(formatWhen("2026-11-18T14:05:00Z", "UTC"), "18 nov, 14:05");
 });
 
 test("password rules and the change request", () => {
@@ -341,14 +341,14 @@ test("password rules and the change request", () => {
     request: { current: "old-password-123", next: "new-password-4567" },
   });
   assert.deepEqual(passwordChangeRequest(form, true), {
-    problem: "Enter the 6-digit code from your authenticator app.",
+    problem: "Escribe el código de 6 dígitos de tu app de autenticación.",
   });
   assert.deepEqual(passwordChangeRequest({ ...form, code: "123456" }, true), {
     request: { current: "old-password-123", next: "new-password-4567", code: "123456" },
   });
-  assert.deepEqual(passwordChangeRequest({ ...form, current: "" }, false), { problem: "Enter your current password." });
+  assert.deepEqual(passwordChangeRequest({ ...form, current: "" }, false), { problem: "Escribe tu contraseña actual." });
   assert.deepEqual(passwordChangeRequest({ ...form, confirmation: "other-password-890" }, false), {
-    problem: "New password: both new passwords match.",
+    problem: "Contraseña nueva: las dos contraseñas nuevas coinciden.",
   });
   assert.deepEqual(passwordChangeBody({ current: "a", next: "b" }), { password_actual: "a", password_nueva: "b" });
   assert.deepEqual(passwordChangeBody({ current: "a", next: "b", code: "123456" }), {
@@ -367,6 +367,6 @@ test("idle after the chosen minutes without activity", () => {
 
 test("passkey readiness in words", () => {
   assert.match(passkeyStatus("ready").detail, /Face ID, Touch ID, Windows Hello/);
-  assert.equal(passkeyStatus("unsupported").label, "Not supported here");
-  assert.equal(passkeyStatus("no-authenticator").label, "No built-in authenticator");
+  assert.equal(passkeyStatus("unsupported").label, "No disponible aquí");
+  assert.equal(passkeyStatus("no-authenticator").label, "Sin autenticador integrado");
 });

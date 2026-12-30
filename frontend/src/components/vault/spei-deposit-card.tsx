@@ -22,7 +22,7 @@ import { t } from "@/lib/i18n";
  * money nowhere, so the card warns instead of offering it.
  */
 
-/** How long t("dashboard.spei.copied") stays before the button returns to "Copy". */
+/** How long "Copied!" stays before the button returns to "Copy". */
 const FEEDBACK_MS = 2000;
 
 type CopyState = "idle" | "copied" | "failed";

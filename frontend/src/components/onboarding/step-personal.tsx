@@ -29,8 +29,11 @@ import {
   type ProfileForm,
 } from "./logic";
 import { FormField, OkNote } from "./parts";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
+import { LOCALE } from "@/lib/i18n/format";
 
-const birthDate = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+const birthDate = new Intl.DateTimeFormat(LOCALE, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 
 /** Fields whose error appears as soon as they are complete, without waiting for blur. */
 const COMPLETE_AT: Partial<Record<ProfileField, number>> = { curp: 18, rfc: 13, codigo_postal: 5 };
@@ -157,13 +160,13 @@ export function StepPersonal({
   return (
     <form onSubmit={onSubmit} className="space-y-6" noValidate aria-describedby="step1-intro">
       <p id="step1-intro" className="sr-only">
-        All fields are required unless marked optional. Birth date, sex and birth state are taken from your CURP.
+        {t("verify.all_fields_are_required_unless_marked")}
       </p>
 
       {formError ? <Alert tone="error">{formError}</Alert> : null}
 
       {summary.length > 0 ? (
-        <Alert tone="error" title={summary.length === 1 ? "Check 1 field" : `Check ${summary.length} fields`}>
+        <Alert tone="error" title={summary.length === 1 ? t("verify.check_1_field") : t("verify.check_fields", { length: summary.length })}>
           <ul className="list-disc space-y-0.5 pl-4">
             {summary.map(({ field, message }) => (
               <li key={field}>
@@ -184,19 +187,19 @@ export function StepPersonal({
       ) : null}
 
       <fieldset className="space-y-4">
-        <legend className="mb-3 text-sm font-semibold text-ink">Your name, exactly as on your INE</legend>
+        <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.your_name_exactly_as_on_your")}</legend>
         {text("nombres", { autoComplete: "given-name" })}
         <div className="grid gap-4 sm:grid-cols-2">
           {text("apellido_paterno", { autoComplete: "family-name" })}
-          {text("apellido_materno", { optional: true, hint: "Leave empty if you have only one surname." })}
+          {text("apellido_materno", { optional: true, hint: t("verify.leave_empty_if_you_have_only") })}
         </div>
       </fieldset>
 
       <fieldset className="space-y-4">
-        <legend className="mb-3 text-sm font-semibold text-ink">Fiscal identity</legend>
+        <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.fiscal_identity")}</legend>
         <FormField
           id="curp"
-          label="CURP"
+          label={t("verify.curp")}
           value={form.curp}
           onChange={(e) => set("curp", cleanIdInput(e.target.value).slice(0, 18))}
           onBlur={() => touch("curp")}
@@ -205,20 +208,19 @@ export function StepPersonal({
           autoCapitalize="characters"
           spellCheck={false}
           inputClassName="font-mono tracking-wide uppercase"
-          placeholder="18 characters"
+          placeholder={t("verify.18_characters")}
           note={
             curp ? (
               <OkNote>
-                Born {birthDate.format(new Date(`${curp.fechaNacimiento}T00:00:00Z`))} · {SEXO_LABELS[curp.sexo]} ·{" "}
-                {entidadName(curp.entidad) ?? curp.entidad}
+                {tx("verify.born", { value: birthDate.format(new Date(`${curp.fechaNacimiento}T00:00:00Z`)), SEXO_LABELS: SEXO_LABELS[curp.sexo], value2: entidadName(curp.entidad) ?? curp.entidad })}
               </OkNote>
             ) : null
           }
-          hint={curp ? "Taken from your CURP. If this is not right, check the CURP." : "Your birth date, sex and birth state are read from it."}
+          hint={curp ? t("verify.taken_from_your_curp_if_this") : t("verify.your_birth_date_sex_and_birth")}
         />
         <FormField
           id="rfc"
-          label="RFC"
+          label={t("verify.rfc")}
           value={form.rfc}
           onChange={(e) => set("rfc", cleanIdInput(e.target.value).slice(0, 13))}
           onBlur={() => touch("rfc")}
@@ -227,48 +229,48 @@ export function StepPersonal({
           autoCapitalize="characters"
           spellCheck={false}
           inputClassName="font-mono tracking-wide uppercase"
-          placeholder="13 characters"
-          note={rfcOk ? <OkNote>Check digit OK · birth date matches your CURP</OkNote> : null}
+          placeholder={t("verify.13_characters")}
+          note={rfcOk ? <OkNote>{t("verify.check_digit_ok_birth_date_matches")}</OkNote> : null}
           hint={
             curp
-              ? `Usually starts with ${curp.curp.slice(0, 10)} (from your CURP), followed by a 3-character homoclave.`
-              : "Your tax ID (13 characters), as issued by the SAT."
+              ? t("verify.usually_starts_with_from_your_curp", { value: curp.curp.slice(0, 10) })
+              : t("verify.your_tax_id_13_characters_as")
           }
         />
         {check.warnings.length > 0 ? (
-          <Alert tone="warning" title="Please double-check">
+          <Alert tone="warning" title={t("verify.please_double_check")}>
             <ul className="list-disc space-y-0.5 pl-4">
               {check.warnings.map((w) => (
                 <li key={w}>{w}</li>
               ))}
             </ul>
             <p className="mt-1">
-              You can continue, but a compliance analyst will review your file by hand, which takes longer.
+              {t("verify.you_can_continue_but_a_compliance")}
             </p>
           </Alert>
         ) : null}
         {/* Read from the CURP, never typed: nothing to get wrong, and nothing to retype. */}
         <dl className="grid grid-cols-1 gap-px bg-border ring-1 ring-border sm:grid-cols-2">
           <div className="bg-surface-2 px-4 py-3">
-            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Date of birth</dt>
+            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("verify.date_of_birth")}</dt>
             <dd className="mt-1 text-sm text-ink tabular-nums" data-testid="identity-birth-date">
-              {curp ? birthDate.format(new Date(`${curp.fechaNacimiento}T00:00:00Z`)) : "From your CURP"}
+              {curp ? birthDate.format(new Date(`${curp.fechaNacimiento}T00:00:00Z`)) : t("verify.from_your_curp")}
             </dd>
           </div>
           <div className="bg-surface-2 px-4 py-3">
-            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">Nationality</dt>
+            <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("verify.nationality")}</dt>
             <dd className="mt-1 text-sm text-ink" data-testid="identity-nationality">
-              Mexican
+              {t("verify.mexican")}
             </dd>
           </div>
         </dl>
         <p className="text-xs text-muted">
-          Both are read from your CURP. Verifying remotely with an INE is for Mexican nationals.
+          {t("verify.both_are_read_from_your_curp")}
         </p>
       </fieldset>
 
       <fieldset className="space-y-4">
-        <legend className="mb-3 text-sm font-semibold text-ink">Home address</legend>
+        <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.home_address")}</legend>
         {text("calle", { autoComplete: "address-line1" })}
         <div className="grid grid-cols-2 gap-4">
           {text("numero_exterior")}
@@ -277,7 +279,7 @@ export function StepPersonal({
         {text("colonia", { autoComplete: "address-level3" })}
         <FormField
           id="municipio"
-          label="Municipality or borough (alcaldía)"
+          label={t("verify.municipality_or_borough_alcaldia")}
           value={form.municipio}
           onChange={(e) => set("municipio", e.target.value)}
           onBlur={() => touch("municipio")}
@@ -307,7 +309,7 @@ export function StepPersonal({
             autoComplete="postal-code"
             inputMode="numeric"
             inputClassName="font-mono tabular-nums"
-            placeholder="5 digits"
+            placeholder={t("verify.5_digits")}
           />
         </div>
         <datalist id="onboarding-estados">
@@ -319,16 +321,16 @@ export function StepPersonal({
 
       {saved && savedCurrent ? (
         <div ref={savedAlertRef} tabIndex={-1} className="space-y-3 rounded-lg focus:outline-none">
-          <Alert tone="warning" title="Saved. A person will review these details">
+          <Alert tone="warning" title={t("verify.saved_a_person_will_review_these")}>
             <ul className="list-disc space-y-0.5 pl-4">
               {saved.warnings.map((w) => (
                 <li key={w}>{w}</li>
               ))}
             </ul>
-            <p className="mt-1">Correct them and save again, or continue: your file will go to manual review.</p>
+            <p className="mt-1">{t("verify.correct_them_and_save_again_or")}</p>
           </Alert>
           <Button type="button" className="w-full" size="lg" onClick={onContinue}>
-            Continue with these details
+            {t("verify.continue_with_these_details")}
             <ArrowRight className="size-4" aria-hidden />
           </Button>
         </div>
@@ -342,7 +344,7 @@ export function StepPersonal({
         loading={saving}
       >
         <Save className="size-4" aria-hidden />
-        Save and continue
+        {t("verify.save_and_continue")}
       </Button>
     </form>
   );

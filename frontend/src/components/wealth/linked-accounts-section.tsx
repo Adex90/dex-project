@@ -36,7 +36,7 @@ import { dateFormat } from "@/lib/i18n/format";
  * - The accounts, with the "In your name" seal, and the verifications in
  *   flight or that did not link an account (not in your name, not verified),
  *   with their status, live.
- * - t("account.linked.link") opens the form here (components/wealth/
+ * - "Link a bank account" opens the form here (components/wealth/
  *   link-account-form.tsx). Unlink asks first, then "Confirm it's you"; it is
  *   for good (linking the account again takes a new verification), and
  *   withdrawals already on their way still arrive.

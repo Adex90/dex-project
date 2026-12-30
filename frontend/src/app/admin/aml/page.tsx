@@ -27,15 +27,17 @@ import {
   type AlertFilters,
 } from "@/lib/aml";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 const TABS: { id: ConsoleTab; label: string }[] = [
-  { id: "alertas", label: "Alerts" },
-  { id: "aprobaciones", label: "Approvals" },
-  { id: "congelamientos", label: "Frozen clients" },
+  { id: "alertas", label: t("aml.alerts") },
+  { id: "aprobaciones", label: t("aml.approvals") },
+  { id: "congelamientos", label: t("aml.frozen_clients") },
 ];
 
 function parseTab(value: string | null): ConsoleTab {
-  return TABS.some((t) => t.id === value) ? (value as ConsoleTab) : "alertas";
+  return TABS.some((entry) => entry.id === value) ? (value as ConsoleTab) : "alertas";
 }
 
 /** How long a page-level confirmation stays on screen. */
@@ -53,23 +55,23 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
     refs.current[next.id]?.focus();
   };
   return (
-    <div role="tablist" aria-label="Console sections" className="flex gap-1 overflow-x-auto border-b border-border px-3 sm:px-4">
-      {TABS.map((t, i) => {
-        const selected = t.id === tab;
-        const badge = badges[t.id];
+    <div role="tablist" aria-label={t("aml.console_sections")} className="flex gap-1 overflow-x-auto border-b border-border px-3 sm:px-4">
+      {TABS.map((entry, i) => {
+        const selected = entry.id === tab;
+        const badge = badges[entry.id];
         return (
           <button
-            key={t.id}
+            key={entry.id}
             ref={(el) => {
-              refs.current[t.id] = el;
+              refs.current[entry.id] = el;
             }}
             type="button"
             role="tab"
-            id={`aml-tab-${t.id}`}
+            id={`aml-tab-${entry.id}`}
             aria-selected={selected}
-            aria-controls={`aml-panel-${t.id}`}
+            aria-controls={`aml-panel-${entry.id}`}
             tabIndex={selected ? 0 : -1}
-            onClick={() => onSelect(t.id)}
+            onClick={() => onSelect(entry.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
               "-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition",
@@ -77,11 +79,11 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
               selected ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink",
             )}
           >
-            {t.label}
+            {entry.label}
             {badge ? (
               <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] leading-none font-semibold text-accent-ink tabular-nums">
                 {badge}
-                <span className="sr-only"> pending</span>
+                <span className="sr-only">{" "}{t("aml.pending")}</span>
               </span>
             ) : null}
           </button>
@@ -171,7 +173,7 @@ function AmlConsole() {
   );
 
   const setFilters = (f: AlertFilters) => updateQuery({ ...filtersToQuery(f) });
-  const selectTab = (t: ConsoleTab) => updateQuery({ tab: t === "alertas" ? null : t });
+  const selectTab = (entry: ConsoleTab) => updateQuery({ tab: entry === "alertas" ? null : entry });
   const openAlert = (id: Uuid) => updateQuery({ alerta: id });
   const closeAlert = () => updateQuery({ alerta: null });
 
@@ -210,10 +212,10 @@ function AmlConsole() {
     <main className="mx-auto max-w-[96rem] space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-ink">AML/PLD monitoring</h1>
-          <p className="text-xs text-muted">Alerts, restrictions and four-eyes approvals. Times are Mexico City.</p>
+          <h1 className="text-lg font-semibold tracking-tight text-ink">{t("aml.aml_pld_monitoring")}</h1>
+          <p className="text-xs text-muted">{t("aml.alerts_restrictions_and_four_eyes_approvals")}</p>
         </div>
-        {auditor ? <Badge tone="info">Read-only (auditor)</Badge> : null}
+        {auditor ? <Badge tone="info">{t("aml.read_only_auditor")}</Badge> : null}
       </div>
 
       <SummaryBar
@@ -229,23 +231,23 @@ function AmlConsole() {
       {feed.error && feed.rows.length === 0 && !feed.loading ? (
         feed.error instanceof ApiError && feed.error.status === 400 ? (
           // The API's validation text is Spanish and this request would fail the same way again.
-          <Alert tone="error" title="Could not load the console">
-            This link has filters the console cannot apply.{" "}
+          <Alert tone="error" title={t("aml.could_not_load_the_console")}>
+            {t("aml.this_link_has_filters_the_console")}{" "}
             <Button variant="ghost" size="sm" onClick={() => setFilters(defaultFilters())}>
-              Clear filters
+              {t("aml.clear_filters")}
             </Button>
           </Alert>
         ) : (
-          <Alert tone="error" title="Could not load the console">
+          <Alert tone="error" title={t("aml.could_not_load_the_console")}>
             {describeError(feed.error)}{" "}
             <Button variant="ghost" size="sm" onClick={refresh}>
-              Retry
+              {t("aml.retry")}
             </Button>
           </Alert>
         )
       ) : null}
       {feed.error && feed.rows.length > 0 ? (
-        <Alert tone="warning">Showing the last data received. {describeError(feed.error)}</Alert>
+        <Alert tone="warning">{tx("aml.showing_the_last_data_received", { error: describeError(feed.error) })}</Alert>
       ) : null}
 
       <Card className="overflow-hidden">

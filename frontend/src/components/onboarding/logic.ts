@@ -28,6 +28,7 @@ import {
   trimWs,
   validateCredential,
 } from "../../lib/kyc.ts";
+import { t } from "../../lib/i18n/index.ts";
 
 // -----------------------------------------------------------------------------
 // Steps
@@ -48,10 +49,10 @@ export interface StepInfo {
 }
 
 export const STEPS: readonly StepInfo[] = [
-  { n: 1, label: "Identity", title: "Personal and fiscal identity" },
-  { n: 2, label: "ID document", title: "Your official ID" },
-  { n: 3, label: "Liveness & funds", title: "Liveness and source of funds" },
-  { n: 4, label: "Review & sign", title: "Review and sign" },
+  { n: 1, label: t("verify.identity"), title: t("verify.personal_and_fiscal_identity") },
+  { n: 2, label: t("verify.id_document"), title: t("verify.your_official_id") },
+  { n: 3, label: t("verify.step_label_liveness"), title: t("verify.liveness_and_source_of_funds") },
+  { n: 4, label: t("verify.step_label_review"), title: t("verify.review_and_sign") },
 ];
 
 /** What decides which steps are open (see `effectiveStep`). */
@@ -255,13 +256,13 @@ export function profileProblem(code: string, mensaje: string): ProfileProblem | 
       return { message: kycMessageInEnglish(mensaje) ?? mensaje, field: profileFieldForMessage(mensaje), reload: false };
     case "KYC_MENOR_DE_EDAD":
       return {
-        message: `${KYC_MESSAGES.underage} The birth date in your CURP shows you are under 18.`,
+        message: t("verify.the_birth_date_in_your_curp", { underage: KYC_MESSAGES.underage }),
         field: "curp",
         reload: false,
       };
     case "KYC_EXPEDIENTE_NO_EDITABLE":
       return {
-        message: `Your details can no longer be changed. ${kycMessageInEnglish(mensaje) ?? ""}`.trim(),
+        message: t("verify.your_details_can_no_longer_be", { value: kycMessageInEnglish(mensaje) ?? "" }).trim(),
         field: null,
         reload: true,
       };
@@ -275,13 +276,13 @@ export function profileProblem(code: string, mensaje: string): ProfileProblem | 
 }
 
 export const MORAL_EXPLANATION =
-  "Remote biometric verification is only for individuals (personas físicas). A company (persona moral) is verified through its company record: the acta constitutiva, the folio mercantil and its legal representative, who accepts from their own account.";
+  t("verify.remote_biometric_verification_is_only_for");
 
-export const IDENTITY_IN_USE = `That CURP, RFC or voter key is already linked to another account that is verified or under review. If you think this is a mistake, ${CONTACT_COMPLIANCE.charAt(0).toLowerCase()}${CONTACT_COMPLIANCE.slice(1)}`;
+export const IDENTITY_IN_USE = t("verify.that_curp_rfc_or_voter_key", { toLowerCase: CONTACT_COMPLIANCE.charAt(0).toLowerCase(), value: CONTACT_COMPLIANCE.slice(1) });
 
 /** After an IDENTIDAD_EN_USO on POST /kyc/verificar: every identical retry counts against the account. */
 export const IDENTITY_CONFLICT_RETRY =
-  "Correct your CURP, RFC or voter key before trying again: sending the same details again will be refused, and repeated conflicts lock remote verification for up to 30 days.";
+  t("verify.correct_your_curp_rfc_or_voter");
 
 /**
  * The identity a submission declares (CURP, RFC and voter key), to tell
@@ -355,10 +356,10 @@ export interface CredentialDraftCheck {
 }
 
 const REQUIRED_CREDENTIAL: Record<"clave_elector" | "cic" | "emision" | "vigencia", string> = {
-  clave_elector: "Enter your voter key (clave de elector).",
-  cic: "Enter the 9-digit CIC from the back of your credential.",
-  emision: "Enter the issue year (EMISIÓN).",
-  vigencia: "Enter the expiry year (VIGENCIA).",
+  clave_elector: t("verify.enter_your_voter_key_clave_de"),
+  cic: t("verify.enter_the_9_digit_cic_from"),
+  emision: t("verify.enter_the_issue_year_emision"),
+  vigencia: t("verify.enter_the_expiry_year_vigencia"),
 };
 
 const YEAR = /^[0-9]{4}$/;
@@ -387,7 +388,7 @@ export function checkCredentialDraft(draft: IneDraft, curp: ParsedCurp, today: s
   for (const field of ["emision", "vigencia"] as const) {
     const raw = trimWs(draft[field]);
     if (!raw) fieldErrors[field] = REQUIRED_CREDENTIAL[field];
-    else if (!YEAR.test(raw)) fieldErrors[field] = "Enter a 4-digit year.";
+    else if (!YEAR.test(raw)) fieldErrors[field] = t("verify.enter_a_4_digit_year");
   }
   for (const field of ["clave_elector", "cic"] as const) {
     if (!trimWs(draft[field])) fieldErrors[field] = REQUIRED_CREDENTIAL[field];
@@ -405,10 +406,10 @@ export function expectedClaveDate(curp: ParsedCurp): string {
 /** Missing or repeated INE photos. */
 export function checkIneImages(draft: Pick<IneDraft, "frente" | "reverso">): { frente?: string; reverso?: string } {
   const errors: { frente?: string; reverso?: string } = {};
-  if (!draft.frente) errors.frente = "Add a photo of the front of your INE.";
-  if (!draft.reverso) errors.reverso = "Add a photo of the back of your INE.";
+  if (!draft.frente) errors.frente = t("verify.add_a_photo_of_the_front");
+  if (!draft.reverso) errors.reverso = t("verify.add_a_photo_of_the_back");
   else if (draft.frente && draft.frente === draft.reverso) {
-    errors.reverso = "The back photo is identical to the front one. Capture each side separately.";
+    errors.reverso = t("verify.the_back_photo_is_identical_to");
   }
   return errors;
 }
@@ -465,63 +466,63 @@ export interface CameraProblemCopy {
  * a photo; the liveness selfie cannot (it must come from a live camera).
  */
 export function describeCameraProblem(problem: CameraProblem, purpose: "id" | "selfie"): CameraProblemCopy {
-  const fallback = purpose === "id" ? " You can upload photos of your INE instead." : "";
+  const fallback = purpose === "id" ? t("verify.you_can_upload_photos_of_your") : "";
   switch (problem) {
     case "insecure":
       return {
-        title: "The camera needs a secure connection",
+        title: t("verify.the_camera_needs_a_secure_connection"),
         message:
-          "Browsers only allow the camera on pages served over HTTPS (or on localhost). Open Synthetic Capital from its secure https:// address." +
+          t("verify.browsers_only_allow_the_camera_on") +
           fallback,
       };
     case "unsupported":
       return {
-        title: "This browser cannot use the camera",
-        message: "Use an up-to-date version of Chrome, Safari, Edge or Firefox." + fallback,
+        title: t("verify.this_browser_cannot_use_the_camera"),
+        message: t("verify.use_an_up_to_date_version") + fallback,
       };
     case "NotAllowedError":
     case "SecurityError":
     case "PermissionDeniedError":
       return {
-        title: "Camera access is blocked",
+        title: t("verify.camera_access_is_blocked"),
         message:
-          "Allow camera access for this site: select the camera or lock icon in the address bar, choose Allow, then try again. On a phone, also check that your browser may use the camera in the system settings." +
+          t("verify.allow_camera_access_for_this_site") +
           fallback,
       };
     case "NotFoundError":
     case "DevicesNotFoundError":
     case "OverconstrainedError":
       return {
-        title: "No camera found",
+        title: t("verify.no_camera_found"),
         message:
           purpose === "id"
-            ? "We could not find a camera on this device." + fallback
-            : "We could not find a camera on this device. Continue on a phone or on a computer with a webcam.",
+            ? t("verify.we_could_not_find_a_camera") + fallback
+            : t("verify.we_could_not_find_a_camera_2"),
       };
     case "NotReadableError":
     case "TrackStartError":
     case "AbortError":
       return {
-        title: "The camera is busy",
-        message: "Another app or browser tab may be using the camera. Close it and try again." + fallback,
+        title: t("verify.the_camera_is_busy"),
+        message: t("verify.another_app_or_browser_tab_may") + fallback,
       };
     case "hidden":
       return {
-        title: "The camera was turned off",
-        message: "The camera turns off when you leave this page or switch apps, and nothing was sent. Try again." + fallback,
+        title: t("verify.the_camera_was_turned_off"),
+        message: t("verify.the_camera_turns_off_when_you") + fallback,
       };
     case "ended":
       return {
-        title: "The camera stopped",
-        message: "The camera was disconnected or its permission was revoked. Try again." + fallback,
+        title: t("verify.the_camera_stopped"),
+        message: t("verify.the_camera_was_disconnected_or_its") + fallback,
       };
     case "no-frame":
       return {
-        title: "The camera is not sending images",
-        message: "We could not read an image from the camera. Make sure it is not covered and try again." + fallback,
+        title: t("verify.the_camera_is_not_sending_images"),
+        message: t("verify.we_could_not_read_an_image") + fallback,
       };
     default:
-      return { title: "The camera could not start", message: "Try again, or reload the page." + fallback };
+      return { title: t("verify.the_camera_could_not_start"), message: t("verify.try_again_or_reload_the_page") + fallback };
   }
 }
 
@@ -537,17 +538,17 @@ export interface Challenge {
 }
 
 export const CHALLENGES: readonly Challenge[] = [
-  { code: "PARPADEA_DOS_VECES", text: "Blink twice" },
-  { code: "GIRA_IZQUIERDA", text: "Turn your head slightly left" },
-  { code: "GIRA_DERECHA", text: "Turn your head slightly right" },
-  { code: "SONRIE", text: "Smile" },
-  { code: "ASIENTE", text: "Nod slowly" },
+  { code: "PARPADEA_DOS_VECES", text: t("verify.blink_twice") },
+  { code: "GIRA_IZQUIERDA", text: t("verify.turn_your_head_slightly_left") },
+  { code: "GIRA_DERECHA", text: t("verify.turn_your_head_slightly_right") },
+  { code: "SONRIE", text: t("verify.smile") },
+  { code: "ASIENTE", text: t("verify.nod_slowly") },
 ];
 
 /** Challenge for a uniform random number in [0, 1). */
 export function pickChallenge(random: number): Challenge {
   const i = Math.min(CHALLENGES.length - 1, Math.max(0, Math.floor(random * CHALLENGES.length)));
-  return CHALLENGES[i] ?? { code: "SONRIE", text: "Smile" };
+  return CHALLENGES[i] ?? { code: "SONRIE", text: t("verify.smile") };
 }
 
 /**
@@ -589,27 +590,27 @@ export function verificationProblem(code: string, mensaje: string): Verification
       return { message: DECLARATIONS_INVALID, action: "declarations" };
     case "KYC_SIN_ACEPTACION":
       return {
-        message: "Accept the account agreement, the privacy notice and the sworn statement to submit.",
+        message: t("verify.accept_the_account_agreement_the_privacy"),
         action: "agreements",
       };
     case "KYC_CONTRATOS_DESACTUALIZADOS":
       return { message: AGREEMENTS_OUTDATED, action: "agreements" };
     case "KYC_SIN_CONSENTIMIENTO":
       return {
-        message: "To verify your identity we need your explicit consent to process your biometric data.",
+        message: t("verify.to_verify_your_identity_we_need"),
         action: "consent",
       };
     case "KYC_DATOS_INCOMPLETOS":
-      return { message: "First save your personal details and address (step 1).", action: "profile" };
+      return { message: t("verify.first_save_your_personal_details_and"), action: "profile" };
     case "KYC_SIN_INTENTOS":
     case "KYC_IDENTIDAD_BLOQUEADA":
       return {
-        message: kycMessageInEnglish(mensaje) ?? `You cannot submit another verification right now. ${CONTACT_COMPLIANCE}`,
+        message: kycMessageInEnglish(mensaje) ?? t("verify.you_cannot_submit_another_verification_right", { CONTACT_COMPLIANCE }),
         action: "status",
         lock: true,
       };
     case "KYC_EXPEDIENTE_NO_EDITABLE":
-      return { message: kycMessageInEnglish(mensaje) ?? "Your file can no longer be changed.", action: "status" };
+      return { message: kycMessageInEnglish(mensaje) ?? t("verify.your_file_can_no_longer_be"), action: "status" };
     case "KYC_SOLO_PERSONA_FISICA":
       return { message: MORAL_EXPLANATION, action: "status" };
     case "IDENTIDAD_EN_USO":
@@ -622,8 +623,8 @@ export function verificationProblem(code: string, mensaje: string): Verification
 }
 
 const DECLARATIONS_INVALID =
-  "Complete your occupation, the source of your funds and the politically exposed person question (step 3).";
-const AGREEMENTS_OUTDATED = "Our agreements were updated. Read them again and accept the new version to submit.";
+  t("verify.complete_your_occupation_the_source_of");
+const AGREEMENTS_OUTDATED = t("verify.our_agreements_were_updated_read_them");
 
 // -----------------------------------------------------------------------------
 // Step 3: declarations (migration 0017)
@@ -631,14 +632,14 @@ const AGREEMENTS_OUTDATED = "Our agreements were updated. Read them again and ac
 
 /** The backend's catalog (`kyc.kyc_perfiles.origen_recursos`), in the order offered. */
 export const SOURCES_OF_FUNDS: readonly { value: OrigenRecursos; label: string }[] = [
-  { value: "SALARIO", label: "Salary or wages" },
-  { value: "NEGOCIO_PROPIO", label: "My own business" },
-  { value: "HONORARIOS", label: "Professional fees (self-employed)" },
-  { value: "INVERSIONES", label: "Investment returns" },
-  { value: "PENSION", label: "Pension or retirement" },
-  { value: "HERENCIA_O_DONACION", label: "Inheritance or gift" },
-  { value: "VENTA_DE_BIENES", label: "Sale of property or other assets" },
-  { value: "APOYO_FAMILIAR", label: "Support from my family" },
+  { value: "SALARIO", label: t("verify.salary_or_wages") },
+  { value: "NEGOCIO_PROPIO", label: t("verify.my_own_business") },
+  { value: "HONORARIOS", label: t("verify.professional_fees_self_employed") },
+  { value: "INVERSIONES", label: t("verify.investment_returns") },
+  { value: "PENSION", label: t("verify.pension_or_retirement") },
+  { value: "HERENCIA_O_DONACION", label: t("verify.inheritance_or_gift") },
+  { value: "VENTA_DE_BIENES", label: t("verify.sale_of_property_or_other_assets") },
+  { value: "APOYO_FAMILIAR", label: t("verify.support_from_my_family") },
 ];
 
 export interface DeclarationsDraft {
@@ -678,12 +679,12 @@ export function checkDeclarations(draft: DeclarationsDraft): {
   const errors: Partial<Record<DeclarationField, string>> = {};
   const ocupacion = draft.ocupacion.trim().replace(/\s+/g, " ");
   if (ocupacion.length < 2 || !/\p{L}/u.test(ocupacion)) {
-    errors.ocupacion = "Tell us your occupation, for example \u201cCivil engineer\u201d.";
+    errors.ocupacion = t("verify.tell_us_your_occupation_for_example");
   } else if (ocupacion.length > 120) {
-    errors.ocupacion = "Use at most 120 characters.";
+    errors.ocupacion = t("verify.use_at_most_120_characters");
   }
-  if (draft.origen_recursos === "") errors.origen_recursos = "Choose where the money you will deposit comes from.";
-  if (draft.declara_pep === null) errors.declara_pep = "Answer whether you are a politically exposed person.";
+  if (draft.origen_recursos === "") errors.origen_recursos = t("verify.choose_where_the_money_you_will");
+  if (draft.declara_pep === null) errors.declara_pep = t("verify.answer_whether_you_are_a_politically");
   if (Object.keys(errors).length > 0 || draft.origen_recursos === "" || draft.declara_pep === null) {
     return { input: null, errors };
   }
@@ -739,44 +740,42 @@ export function statusHeadline(
 } {
   if (context.suspended) {
     return {
-      title: "Your account is suspended",
-      body: "Operations on this account are suspended for compliance reasons. Only our compliance team can lift the suspension.",
+      title: t("verify.your_account_is_suspended"),
+      body: t("verify.operations_on_this_account_are_suspended"),
     };
   }
   if (file.estado_kyc === "EN_REVISION" && context.awaitingProvider) {
     return {
-      title: "We are checking your photos",
-      body: "The verification provider is analyzing your submission. This page updates by itself; you can also leave and come back later.",
+      title: t("verify.we_are_checking_your_photos"),
+      body: t("verify.the_verification_provider_is_analyzing_your"),
     };
   }
   switch (file.estado_kyc) {
     case "VERIFICADO":
       return {
-        title: "Your identity is verified",
-        body: "Deposits, withdrawals, trading and fixed-term investments are now enabled on your account.",
+        title: t("verify.your_identity_is_verified"),
+        body: t("verify.deposits_withdrawals_trading_and_fixed_term"),
       };
     case "EN_REVISION":
       return {
-        title: "A compliance analyst is reviewing your file",
-        body: "Some checks need a person to confirm them. This page updates by itself; you can also leave and come back later.",
+        title: t("verify.a_compliance_analyst_is_reviewing_your"),
+        body: t("verify.some_checks_need_a_person_to"),
       };
     case "RECHAZADO":
       return {
-        title: "We could not verify your identity",
-        body: "Your file was closed after the verification checks. Only our compliance team can reopen it.",
+        title: t("verify.we_could_not_verify_your_identity"),
+        body: t("verify.your_file_was_closed_after_the"),
       };
     case "PENDIENTE":
       if (file.bloqueo) return lockMessage(file.bloqueo);
       return canRetry(file)
         ? {
-            title: "Your last attempt was not approved",
-            body: `Review the reasons below and try again. You have ${file.intentos_restantes} ${
-              file.intentos_restantes === 1 ? "attempt" : "attempts"
-            } left.`,
+            title: t("verify.your_last_attempt_was_not_approved"),
+            body: t("verify.review_the_reasons_below_and_try", { intentos_restantes: file.intentos_restantes, choice: file.intentos_restantes === 1 ? t("verify.attempt_word") : t("verify.attempts_word") }),
           }
         : {
-            title: "Verification not completed",
-            body: "Finish the steps to verify your identity and enable money movements.",
+            title: t("verify.verification_not_completed"),
+            body: t("verify.finish_the_steps_to_verify_your"),
           };
   }
 }

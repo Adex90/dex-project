@@ -19,21 +19,23 @@ import {
 } from "./logic";
 import { ImageError, reencodeImageFile } from "./media";
 import { FormField, OkNote } from "./parts";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 type Side = "frente" | "reverso";
 
 const SIDES: Record<Side, { title: string; label: string; contents: string; guide: string }> = {
   frente: {
-    title: "Front",
-    label: "INE front",
-    contents: "Your photo, name, address and voter key.",
-    guide: "Fit the front of your INE inside the frame",
+    title: t("verify.front"),
+    label: t("verify.ine_front"),
+    contents: t("verify.your_photo_name_address_and_voter"),
+    guide: t("verify.fit_the_front_of_your_ine"),
   },
   reverso: {
-    title: "Back",
-    label: "INE back",
-    contents: "The QR codes and the machine-readable lines at the bottom.",
-    guide: "Fit the back of your INE inside the frame",
+    title: t("verify.back_side"),
+    label: t("verify.ine_back"),
+    contents: t("verify.the_qr_codes_and_the_machine"),
+    guide: t("verify.fit_the_back_of_your_ine"),
   },
 };
 
@@ -106,7 +108,7 @@ export function StepIne({
   return (
     <div className="space-y-6">
       {previousAttempt ? (
-        <Alert tone="warning" title="Your previous attempt was not approved">
+        <Alert tone="warning" title={t("verify.your_previous_attempt_was_not_approved")}>
           {previousAttempt.errors.length > 0 ? (
             <ul className="list-disc space-y-0.5 pl-4">
               {previousAttempt.errors.map((e) => (
@@ -115,24 +117,23 @@ export function StepIne({
             </ul>
           ) : null}
           <p className="mt-1">
-            Retake the photos if needed. You have {previousAttempt.remaining}{" "}
-            {previousAttempt.remaining === 1 ? "attempt" : "attempts"} left.{" "}
+            {tx("verify.retake_the_photos_if_needed_you", { remaining: previousAttempt.remaining, choice: previousAttempt.remaining === 1 ? t("verify.attempt_word") : t("verify.attempts_word") })}{" "}
             <button type="button" onClick={onViewStatus} className="font-semibold underline underline-offset-2">
-              View details
+              {t("verify.view_details")}
             </button>
           </p>
         </Alert>
       ) : null}
 
       <fieldset>
-        <legend className="mb-3 text-sm font-semibold text-ink">Document</legend>
+        <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.document")}</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="flex items-start gap-3 border-2 border-synthetic-yellow bg-synthetic-yellow/[0.05] p-4">
             <input type="radio" name="documento" value="INE" checked readOnly className="sr-only" />
             <IdCard className="mt-0.5 size-5 shrink-0 text-synthetic-yellow" aria-hidden />
             <span className="min-w-0">
-              <span className="block text-sm font-semibold text-ink">INE</span>
-              <span className="block text-xs text-muted">Voting credential: front and back</span>
+              <span className="block text-sm font-semibold text-ink">{t("verify.ine")}</span>
+              <span className="block text-xs text-muted">{t("verify.voting_credential_front_and_back")}</span>
             </span>
           </label>
           <label className="flex cursor-not-allowed items-start gap-3 border-2 border-dashed border-border p-4 opacity-60">
@@ -147,27 +148,25 @@ export function StepIne({
             <BookOpen className="mt-0.5 size-5 shrink-0 text-muted" aria-hidden />
             <span className="min-w-0">
               <span className="flex items-center gap-2 text-sm font-semibold text-ink">
-                Passport
-                <span className="border border-border-strong px-1.5 py-px text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">
-                  Not yet
-                </span>
+                {tx("verify.passport", { mark: <span className="border border-border-strong px-1.5 py-px text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">
+                  {t("verify.not_yet")}
+                </span> })}
               </span>
-              <span className="block text-xs text-muted">Photo page</span>
+              <span className="block text-xs text-muted">{t("verify.photo_page")}</span>
             </span>
           </label>
         </div>
         <p id="documento-pasaporte-nota" className="mt-2 text-xs text-muted" data-testid="passport-note">
-          Remote verification checks your INE against the electoral registry. Passport verification is coming; for now,
-          use your INE.
+          {t("verify.remote_verification_checks_your_ine_against")}
         </p>
       </fieldset>
 
       <fieldset className="space-y-4">
-        <legend className="mb-1 text-sm font-semibold text-ink">Photos of your credential</legend>
+        <legend className="mb-1 text-sm font-semibold text-ink">{t("verify.photos_of_your_credential")}</legend>
         <ul className="mb-3 list-disc space-y-0.5 pl-4 text-xs text-muted">
-          <li>Use your original INE, not a photocopy or a picture of a screen.</li>
-          <li>Good light, no glare, all four corners visible and nothing covering the text.</li>
-          <li>Photos are re-encoded on your device; location and device metadata are removed.</li>
+          <li>{t("verify.use_your_original_ine_not_a")}</li>
+          <li>{t("verify.good_light_no_glare_all_four")}</li>
+          <li>{t("verify.photos_are_re_encoded_on_your")}</li>
         </ul>
         {(["frente", "reverso"] as const).map((side) => (
           <IdSide
@@ -187,10 +186,10 @@ export function StepIne({
       </fieldset>
 
       <fieldset className="space-y-4">
-        <legend className="mb-3 text-sm font-semibold text-ink">Credential details</legend>
+        <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.credential_details")}</legend>
         <FormField
           id="clave-elector"
-          label="Voter key (clave de elector)"
+          label={t("verify.voter_key_clave_de_elector")}
           value={draft.clave_elector}
           onChange={(e) => set("clave_elector", cleanIdInput(e.target.value).slice(0, 18))}
           onBlur={() => touch("clave_elector")}
@@ -199,14 +198,14 @@ export function StepIne({
           autoCapitalize="characters"
           spellCheck={false}
           inputClassName="font-mono tracking-wide uppercase"
-          placeholder="18 characters"
-          note={claveOk ? <OkNote>Birth date and sex match your CURP</OkNote> : null}
-          hint={`On the front ("CLAVE DE ELECTOR"). Characters 7–12 are your birth date: ${expectedClaveDate(curp)}.`}
+          placeholder={t("verify.18_characters")}
+          note={claveOk ? <OkNote>{t("verify.birth_date_and_sex_match_your")}</OkNote> : null}
+          hint={t("verify.on_the_front_clave_de_elector", { curp: expectedClaveDate(curp) })}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField
             id="cic"
-            label="CIC"
+            label={t("verify.cic")}
             value={draft.cic}
             onChange={(e) => set("cic", e.target.value.replace(/\D/g, "").slice(0, 9))}
             onBlur={() => touch("cic")}
@@ -214,12 +213,12 @@ export function StepIne({
             autoComplete="off"
             inputMode="numeric"
             inputClassName="font-mono tabular-nums"
-            placeholder="9 digits"
-            hint={'On the back: the 9 digits right after "IDMEX" in the first line at the bottom.'}
+            placeholder={t("verify.9_digits")}
+            hint={t("verify.on_the_back_the_9_digits")}
           />
           <FormField
             id="identificador"
-            label="Citizen identifier"
+            label={t("verify.citizen_identifier")}
             optional
             value={draft.identificador_ciudadano}
             onChange={(e) => set("identificador_ciudadano", e.target.value.replace(/\D/g, "").slice(0, 13))}
@@ -228,14 +227,14 @@ export function StepIne({
             autoComplete="off"
             inputMode="numeric"
             inputClassName="font-mono tabular-nums"
-            placeholder="9 or 13 digits"
-            hint="The last 9 digits of that same line (13-digit OCR on older credentials)."
+            placeholder={t("verify.9_or_13_digits")}
+            hint={t("verify.the_last_9_digits_of_that")}
           />
         </div>
         <div className="grid grid-cols-2 gap-4">
           <FormField
             id="emision"
-            label="Issue year (emisión)"
+            label={t("verify.issue_year_emision")}
             value={draft.emision}
             onChange={(e) => set("emision", e.target.value.replace(/\D/g, "").slice(0, 4))}
             onBlur={() => touch("emision")}
@@ -243,11 +242,11 @@ export function StepIne({
             autoComplete="off"
             inputMode="numeric"
             inputClassName="tabular-nums"
-            placeholder="YYYY"
+            placeholder={t("verify.yyyy")}
           />
           <FormField
             id="vigencia"
-            label="Expiry year (vigencia)"
+            label={t("verify.expiry_year_vigencia")}
             value={draft.vigencia}
             onChange={(e) => set("vigencia", e.target.value.replace(/\D/g, "").slice(0, 4))}
             onBlur={() => touch("vigencia")}
@@ -255,13 +254,13 @@ export function StepIne({
             autoComplete="off"
             inputMode="numeric"
             inputClassName="tabular-nums"
-            placeholder="YYYY"
-            hint="Valid through December 31 of that year."
+            placeholder={t("verify.yyyy")}
+            hint={t("verify.valid_through_december_31_of_that")}
           />
         </div>
         {check.warnings.length > 0 ? (
-          <Alert tone="warning" title="Please double-check">
-            {check.warnings.join(" ")} You can continue; a person will review your file.
+          <Alert tone="warning" title={t("verify.please_double_check")}>
+            {tx("verify.you_can_continue_a_person_will", { value: check.warnings.join(" ") })}
           </Alert>
         ) : null}
       </fieldset>
@@ -269,10 +268,10 @@ export function StepIne({
       <div className="flex gap-3">
         <Button type="button" variant="secondary" size="lg" onClick={onBack}>
           <ArrowLeft className="size-4" aria-hidden />
-          Back
+          {t("verify.back")}
         </Button>
         <Button type="button" size="lg" className="flex-1" onClick={onSubmit}>
-          Continue
+          {t("verify.continue")}
           <ArrowRight className="size-4" aria-hidden />
         </Button>
       </div>
@@ -311,7 +310,7 @@ function IdSide({
   const messageId = `ine-${side}-error`;
 
   const accept = (dataUrl: string) => {
-    setAnnouncement(`${info.title} of your INE ${value ? "replaced" : "captured"}.`);
+    setAnnouncement(t("verify.of_your_ine", { title: info.title, choice: value ? t("verify.replaced_word") : t("verify.captured_word") }));
     setUploadError(null);
     onImage(dataUrl);
   };
@@ -339,12 +338,12 @@ function IdSide({
   const processFile = async (file: File) => {
     setBusy(true);
     setUploadError(null);
-    setAnnouncement("Processing photo…");
+    setAnnouncement(t("verify.processing_photo"));
     try {
       accept(await reencodeImageFile(file, ID_MAX_SIDE, info.label));
     } catch (e) {
       setAnnouncement("");
-      setUploadError(e instanceof ImageError ? e.message : `${info.label}: we could not read that file as an image.`);
+      setUploadError(e instanceof ImageError ? e.message : t("verify.we_could_not_read_that_file", { label: info.label }));
     } finally {
       setBusy(false);
     }
@@ -381,7 +380,7 @@ function IdSide({
             // eslint-disable-next-line @next/next/no-img-element -- local data URL, nothing to optimize
             <img
               src={value}
-              alt={`Captured ${info.title.toLowerCase()} of your INE`}
+              alt={t("verify.captured_of_your_ine", { toLowerCase: info.title.toLowerCase() })}
               className="size-full object-cover"
             />
           ) : busy ? (
@@ -392,17 +391,17 @@ function IdSide({
         </div>
         <div className="min-w-0 flex-1">
           <p id={titleId} className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-            {info.title} of your INE
+            {tx("verify.of_your_ine_2", { title: info.title })}
             {value ? (
               <>
                 <CheckCircle2 className="size-4 text-verified" aria-hidden />
-                <span className="sr-only">(captured)</span>
+                <span className="sr-only">{t("verify.captured")}</span>
               </>
             ) : null}
           </p>
-          <p className="text-xs text-muted">{busy ? "Processing photo…" : info.contents}</p>
+          <p className="text-xs text-muted">{busy ? t("verify.processing_photo") : info.contents}</p>
           {!value && !busy ? (
-            <p className="mt-2 hidden text-xs text-ink-2 sm:block">Drop a photo here, or use the buttons below.</p>
+            <p className="mt-2 hidden text-xs text-ink-2 sm:block">{t("verify.drop_a_photo_here_or_use")}</p>
           ) : null}
         </div>
       </div>
@@ -433,7 +432,7 @@ function IdSide({
             aria-describedby={message ? messageId : undefined}
           >
             <Camera className="size-3.5" aria-hidden />
-            {value ? "Retake with camera" : "Use camera"}
+            {value ? t("verify.retake_with_camera") : t("verify.use_camera")}
           </Button>
           <Button
             type="button"
@@ -444,7 +443,7 @@ function IdSide({
             aria-describedby={message ? messageId : undefined}
           >
             <Upload className="size-3.5" aria-hidden />
-            {value ? "Upload another" : "Upload"}
+            {value ? t("verify.upload_another") : t("verify.upload")}
           </Button>
         </div>
       )}

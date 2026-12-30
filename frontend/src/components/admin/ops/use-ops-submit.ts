@@ -7,13 +7,14 @@ import { ApiError, describeError } from "@/lib/api/client";
 import { isStaleOpsError, opsErrorMessage } from "@/lib/operations";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
 
 /** The console's English message for an operator-route failure. */
 export function opsMessage(error: unknown): string {
   const message = (error instanceof ApiError ? opsErrorMessage(error.code) : undefined) ?? describeError(error);
   // The API ends this one with the serial numbers.
   if (error instanceof ApiError && error.code === "LINGOTE_DUPLICADO") {
-    return `${message} Serial numbers: ${error.message.split(": ").pop()}.`;
+    return t("ops.serial_numbers", { message, pop: error.message.split(": ").pop() ?? "" });
   }
   return message;
 }

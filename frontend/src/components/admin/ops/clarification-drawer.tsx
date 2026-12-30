@@ -35,23 +35,25 @@ import {
 import { useAuthStore } from "@/store/auth";
 import type { CasoAclaracion } from "@/types/operations";
 import type { TrackedTransfer } from "@/types/transfers";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 type Outcome = "RESUELTA" | "RECHAZADA";
 
 const OUTCOME_HINTS: Readonly<Record<Outcome, string>> = {
-  RESUELTA: "The client's claim is settled: the money arrived, came back or was corrected.",
-  RECHAZADA: "The transfer was processed as instructed: there is nothing to correct.",
+  RESUELTA: t("ops.the_client_s_claim_is_settled"),
+  RECHAZADA: t("ops.the_transfer_was_processed_as_instructed"),
 };
 
 function RequestSection({ caso, now }: { caso: CasoAclaracion; now: Date }) {
   const closed = isClosedClarification(caso.estado);
   return (
-    <Section title="The client's request" icon={<MessageSquareText className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.the_client_s_request")} icon={<MessageSquareText className="size-3.5" aria-hidden />}>
       <Facts
         rows={[
-          ["Reason", MOTIVO_LABELS[caso.motivo]],
+          [t("ops.reason"), MOTIVO_LABELS[caso.motivo]],
           [
-            "What they wrote",
+            t("ops.what_they_wrote"),
             caso.descripcion ? (
               <blockquote
                 className="border-l-2 border-border pl-3 whitespace-pre-wrap text-ink"
@@ -61,19 +63,19 @@ function RequestSection({ caso, now }: { caso: CasoAclaracion; now: Date }) {
               </blockquote>
             ) : null,
           ],
-          ["Opened", <MxTime key="abierta" at={caso.creada_en} />],
+          [t("ops.opened"), <MxTime key="abierta" at={caso.creada_en} />],
           closed && caso.cerrada_en
-            ? ["Closed", <MxTime key="cerrada" at={caso.cerrada_en} />]
+            ? [t("ops.closed"), <MxTime key="cerrada" at={caso.cerrada_en} />]
             : [
-                "Answer due",
+                t("ops.answer_due"),
                 <span key="vence" className="inline-flex flex-wrap items-baseline gap-2">
                   <DueText venceEn={caso.vence_en} now={now} />
                   <span className="text-xs text-muted">
-                    (<MxTime at={caso.vence_en} style="date" />, 45 days)
+                    (<MxTime at={caso.vence_en} style="date" />{t("ops.45_days")}
                   </span>
                 </span>,
               ],
-          ["Client", `${caso.cliente_nombre} · ${caso.cliente_email}`],
+          [t("ops.client"), `${caso.cliente_nombre} · ${caso.cliente_email}`],
         ]}
       />
     </Section>
@@ -81,20 +83,20 @@ function RequestSection({ caso, now }: { caso: CasoAclaracion; now: Date }) {
 }
 
 function TransferSection({ caso }: { caso: CasoAclaracion }) {
-  const t: TrackedTransfer = caso.transferencia;
-  const { name, bank, account_last4 } = t.counterparty;
-  const side = t.direction === "incoming" ? "Sender" : "Beneficiary";
-  const steps = transferTimeline(t);
+  const entry: TrackedTransfer = caso.transferencia;
+  const { name, bank, account_last4 } = entry.counterparty;
+  const side = entry.direction === "incoming" ? t("ops.sender") : t("ops.beneficiary");
+  const steps = transferTimeline(entry);
   return (
-    <Section title="Transfer" icon={<ArrowLeftRight className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.transfer")} icon={<ArrowLeftRight className="size-3.5" aria-hidden />}>
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-xl font-semibold text-ink tabular-nums" data-testid="ops-clarification-amount">
-          {formatMoney(t.amount)} <span className="text-xs font-medium text-muted">MXN</span>
+          {formatMoney(entry.amount)} <span className="text-xs font-medium text-muted">{t("ops.mxn")}</span>
         </span>
-        <TransferStatusBadge transfer={t} />
+        <TransferStatusBadge transfer={entry} />
         <span className="text-xs text-muted">
-          {KIND_LABELS[t.kind]} · {t.direction === "incoming" ? "received by the client" : "sent by the client"}
-          {t.simulated ? " · demo" : ""}
+          {KIND_LABELS[entry.kind]} · {entry.direction === "incoming" ? t("ops.received_by_the_client") : t("ops.sent_by_the_client")}
+          {entry.simulated ? t("ops.demo_mark") : ""}
         </span>
       </div>
       <div className="flex items-center gap-3 border border-border bg-bg py-2 pr-2 pl-3">
@@ -102,35 +104,35 @@ function TransferSection({ caso }: { caso: CasoAclaracion }) {
           className="min-w-0 flex-1 font-mono text-sm tracking-[0.06em] break-all text-ink select-all"
           data-testid="ops-clarification-clave"
         >
-          {t.tracking_key}
+          {entry.tracking_key}
         </p>
-        <CopyButton value={t.tracking_key} label="Copy" />
+        <CopyButton value={entry.tracking_key} label={t("ops.copy")} />
       </div>
       <Facts
         rows={
           [
             [side, name],
-            ["Bank", bankLabel(bank)],
+            [t("ops.bank"), bankLabel(bank)],
             [
-              "Account",
+              t("ops.account"),
               account_last4 !== null ? <span className="font-mono">{maskedAccount(account_last4)}</span> : null,
             ],
-            ["Operation date", t.operation_date ? formatOperationDate(t.operation_date) : null],
-            ["Concept", t.concept],
-            ["Numeric reference", t.numeric_reference !== null ? String(t.numeric_reference) : null],
-            ["Returned because", t.status === "returned" ? returnReasonText(t.return_reason) : null],
+            [t("ops.operation_date"), entry.operation_date ? formatOperationDate(entry.operation_date) : null],
+            [t("ops.concept"), entry.concept],
+            [t("ops.numeric_reference"), entry.numeric_reference !== null ? String(entry.numeric_reference) : null],
+            [t("ops.returned_because"), entry.status === "returned" ? returnReasonText(entry.return_reason) : null],
             [
-              "Ledger movement",
-              t.transaction_id ? <span className="font-mono text-xs">{t.transaction_id}</span> : null,
+              t("ops.ledger_movement"),
+              entry.transaction_id ? <span className="font-mono text-xs">{entry.transaction_id}</span> : null,
             ],
             [
-              "Refund movement",
-              t.refund_transaction_id ? <span className="font-mono text-xs">{t.refund_transaction_id}</span> : null,
+              t("ops.refund_movement"),
+              entry.refund_transaction_id ? <span className="font-mono text-xs">{entry.refund_transaction_id}</span> : null,
             ],
           ].filter(([, v]) => v !== null) as [string, ReactNode][]
         }
       />
-      <ol className="grid gap-1.5 sm:grid-cols-2" aria-label="Settlement steps">
+      <ol className="grid gap-1.5 sm:grid-cols-2" aria-label={t("ops.settlement_steps")}>
         {steps.map((s) => (
           <li
             key={s.key}
@@ -150,7 +152,7 @@ function TransferSection({ caso }: { caso: CasoAclaracion }) {
               ) : s.date ? (
                 formatOperationDate(s.date)
               ) : s.state === "current" ? (
-                "In progress"
+                t("ops.in_progress")
               ) : (
                 "—"
               )}
@@ -158,16 +160,16 @@ function TransferSection({ caso }: { caso: CasoAclaracion }) {
           </li>
         ))}
       </ol>
-      {t.cep?.available ? (
+      {entry.cep?.available ? (
         <a
-          href={t.cep.url}
+          href={entry.cep.url}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
         >
-          Banxico CEP lookup
+          {t("ops.banxico_cep_lookup")}
           <ExternalLink className="size-3.5" aria-hidden />
-          <span className="sr-only">(opens Banxico&apos;s site in a new tab)</span>
+          <span className="sr-only">{t("ops.opens_banxico_s_site_in_a")}</span>
         </a>
       ) : null}
     </Section>
@@ -176,7 +178,7 @@ function TransferSection({ caso }: { caso: CasoAclaracion }) {
 
 function TrailSection({ caso }: { caso: CasoAclaracion }) {
   return (
-    <Section title="Staff trail" icon={<History className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.staff_trail")} icon={<History className="size-3.5" aria-hidden />}>
       <ol className="space-y-2.5" data-testid="ops-clarification-trail">
         {caso.pasos.map((paso, i) => (
           <li
@@ -189,7 +191,7 @@ function TrailSection({ caso }: { caso: CasoAclaracion }) {
               <span className="font-medium text-ink">
                 {paso.estado_anterior
                   ? `${CLARIFICATION_STATE_LABELS[paso.estado_anterior]} → ${CLARIFICATION_STATE_LABELS[paso.estado_nuevo]}`
-                  : "Opened"}
+                  : t("ops.opened")}
               </span>
               <span className="text-xs text-muted">
                 <MxTime at={paso.ocurrido_en} />
@@ -232,7 +234,7 @@ function ActionSection({
       await api.opsChangeClarification(token, caso.id, { estado: "EN_REVISION" });
       return true;
     });
-    if (ok) onChanged(`You are reviewing clarification #${caso.numero}.`, false);
+    if (ok) onChanged(t("ops.you_are_reviewing_clarification", { numero: caso.numero }), false);
   };
 
   const close = async () => {
@@ -244,18 +246,17 @@ function ActionSection({
     if (!ok) return;
     setConfirming(false);
     onChanged(
-      `Clarification #${caso.numero} is ${outcome === "RESUELTA" ? "resolved" : "declined"}. The client can read your note.`,
+      t("ops.clarification_is_the_client_can_read", { numero: caso.numero, choice: outcome === "RESUELTA" ? t("ops.resolved_word") : t("ops.declined_word") }),
       true,
     );
   };
 
   return (
-    <Section title="Answer" icon={<CheckCircle2 className="size-3.5" aria-hidden />} className="bg-surface-2/40">
+    <Section title={t("ops.answer")} icon={<CheckCircle2 className="size-3.5" aria-hidden />} className="bg-surface-2/40">
       {allowed.includes("EN_REVISION") ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-surface px-4 py-3">
           <p className="max-w-md text-xs text-ink-2">
-            Start the review to put your name on it, so other operators know it is taken. The client sees it as
-            &ldquo;In review&rdquo;.
+            {t("ops.start_the_review_to_put_your")}
           </p>
           <Button
             variant="secondary"
@@ -265,15 +266,15 @@ function ActionSection({
             data-testid="ops-clarification-start"
           >
             <PlayCircle className="size-3.5" aria-hidden />
-            Start review
+            {t("ops.start_review")}
           </Button>
         </div>
       ) : caso.revisada_por_email ? (
-        <p className="text-xs text-muted">In review by {caso.revisada_por_email}.</p>
+        <p className="text-xs text-muted">{tx("ops.in_review_by", { revisada_por_email: caso.revisada_por_email })}</p>
       ) : null}
 
       <fieldset className="space-y-2">
-        <legend className="mb-2 text-xs font-medium text-ink-2">Close it as</legend>
+        <legend className="mb-2 text-xs font-medium text-ink-2">{t("ops.close_it_as")}</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {(["RESUELTA", "RECHAZADA"] as const).map((o) => (
             <Choice
@@ -292,11 +293,11 @@ function ActionSection({
       {outcome ? (
         <ClientTextField
           id={`note-${caso.id}`}
-          label="Note the client reads"
+          label={t("ops.note_the_client_reads")}
           value={note}
           onChange={setNote}
           templates={NOTE_TEMPLATES[outcome]}
-          placeholder="What you found and what happens next."
+          placeholder={t("ops.what_you_found_and_what_happens")}
           testId="ops-clarification-note"
         />
       ) : null}
@@ -308,7 +309,7 @@ function ActionSection({
           variant={outcome === "RECHAZADA" ? "secondary" : "primary"}
           data-testid="ops-clarification-close"
         >
-          {outcome === "RECHAZADA" ? "Decline clarification" : "Resolve clarification"}
+          {outcome === "RECHAZADA" ? t("ops.decline_clarification") : t("ops.resolve_clarification")}
         </Button>
       </div>
 
@@ -316,8 +317,8 @@ function ActionSection({
 
       <ConfirmDialog
         open={confirming}
-        title={`Close clarification #${caso.numero} as ${outcome ? CLARIFICATION_STATE_LABELS[outcome].toLowerCase() : ""}?`}
-        confirmLabel={outcome === "RECHAZADA" ? "Decline" : "Resolve"}
+        title={t("ops.close_clarification_as", { numero: caso.numero, choice: outcome ? CLARIFICATION_STATE_LABELS[outcome].toLowerCase() : "" })}
+        confirmLabel={outcome === "RECHAZADA" ? t("ops.decline") : t("ops.resolve")}
         busy={submit.busy}
         error={submit.error}
         onConfirm={() => void close()}
@@ -327,7 +328,7 @@ function ActionSection({
         }}
         testId="ops-clarification-confirm"
       >
-        <p>The client reads this note in their app. A closed clarification cannot be reopened.</p>
+        <p>{t("ops.the_client_reads_this_note_in")}</p>
         <blockquote className="border-l-2 border-accent bg-surface-2 px-3 py-2 text-ink whitespace-pre-wrap">
           {note.trim()}
         </blockquote>
@@ -338,7 +339,7 @@ function ActionSection({
 
 function ResolutionSection({ caso }: { caso: CasoAclaracion }) {
   return (
-    <Section title="Answer" icon={<CheckCircle2 className="size-3.5" aria-hidden />}>
+    <Section title={t("ops.answer")} icon={<CheckCircle2 className="size-3.5" aria-hidden />}>
       <div className="space-y-2" data-testid="ops-clarification-closed">
         <p className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
           <ClarificationStateBadge estado={caso.estado} />
@@ -353,7 +354,7 @@ function ResolutionSection({ caso }: { caso: CasoAclaracion }) {
             {caso.nota_resolucion}
           </blockquote>
         ) : null}
-        <p className="text-xs text-muted">Closed clarifications cannot be reopened.</p>
+        <p className="text-xs text-muted">{t("ops.closed_clarifications_cannot_be_reopened")}</p>
       </div>
     </Section>
   );
@@ -441,7 +442,7 @@ export function ClarificationDrawer({
       open
       variant="drawer"
       onClose={onClose}
-      title={shown ? `Clarification #${shown.numero}` : "Clarification"}
+      title={shown ? t("ops.clarification_number", { n: shown.numero }) : t("ops.clarification")}
       description={
         shown ? (
           <span className="flex flex-wrap items-center gap-2">
@@ -460,11 +461,11 @@ export function ClarificationDrawer({
         ) : null}
         {loadError && !shown ? (
           <div className="p-5">
-            <Alert tone="error" title={notFound ? "Clarification not found" : "Could not load the clarification"}>
-              {notFound ? "There is no clarification with this id." : opsMessage(loadError)}{" "}
+            <Alert tone="error" title={notFound ? t("ops.clarification_not_found") : t("ops.could_not_load_the_clarification")}>
+              {notFound ? t("ops.there_is_no_clarification_with_this") : opsMessage(loadError)}{" "}
               {notFound ? null : (
                 <Button variant="ghost" size="sm" onClick={() => setReloads((n) => n + 1)}>
-                  Retry
+                  {t("ops.retry")}
                 </Button>
               )}
             </Alert>

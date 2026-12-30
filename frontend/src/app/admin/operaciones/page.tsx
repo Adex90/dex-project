@@ -19,14 +19,16 @@ import { useSession } from "@/hooks/use-session";
 import type { Uuid } from "@/lib/api/types";
 import { formatMexicoCity } from "@/lib/aml";
 import { deskSummary } from "@/lib/operations";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 type OpsTab = "kyc" | "empresas" | "aclaraciones" | "oro";
 
 const TABS: { id: OpsTab; label: string }[] = [
-  { id: "kyc", label: "KYC & PEP reviews" },
-  { id: "empresas", label: "Corporate KYC (Personas Morales)" },
-  { id: "aclaraciones", label: "SPEI clarifications" },
-  { id: "oro", label: "Gold custody" },
+  { id: "kyc", label: t("ops.kyc_pep_reviews") },
+  { id: "empresas", label: t("ops.corporate_kyc_personas_morales") },
+  { id: "aclaraciones", label: t("ops.spei_clarifications") },
+  { id: "oro", label: t("ops.gold_custody") },
 ];
 
 function parseTab(value: string | null): OpsTab {
@@ -58,38 +60,38 @@ function TabList({
   return (
     <div
       role="tablist"
-      aria-label="Operations queues"
+      aria-label={t("ops.operations_queues")}
       className="flex gap-1 overflow-x-auto border-b border-border px-3 sm:px-4"
     >
-      {TABS.map((t, i) => {
-        const selected = t.id === tab;
-        const badge = badges[t.id];
+      {TABS.map((entry, i) => {
+        const selected = entry.id === tab;
+        const badge = badges[entry.id];
         return (
           <button
-            key={t.id}
+            key={entry.id}
             ref={(el) => {
-              refs.current[t.id] = el;
+              refs.current[entry.id] = el;
             }}
             type="button"
             role="tab"
-            id={`ops-tab-${t.id}`}
+            id={`ops-tab-${entry.id}`}
             aria-selected={selected}
-            aria-controls={`ops-panel-${t.id}`}
+            aria-controls={`ops-panel-${entry.id}`}
             tabIndex={selected ? 0 : -1}
-            onClick={() => onSelect(t.id)}
+            onClick={() => onSelect(entry.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
               "-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition",
               "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
               selected ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink",
             )}
-            data-testid={`ops-tab-${t.id}`}
+            data-testid={`ops-tab-${entry.id}`}
           >
-            {t.label}
+            {entry.label}
             {badge ? (
               <span className="bg-accent px-1.5 py-0.5 text-[10px] leading-none font-semibold text-accent-ink tabular-nums">
                 {badge}
-                <span className="sr-only"> waiting</span>
+                <span className="sr-only">{" "}{t("ops.waiting")}</span>
               </span>
             ) : null}
           </button>
@@ -180,7 +182,7 @@ function OperationsConsole() {
     [params, pathname, router],
   );
 
-  const selectTab = (t: OpsTab) => updateQuery({ tab: t === "kyc" ? null : t });
+  const selectTab = (entry: OpsTab) => updateQuery({ tab: entry === "kyc" ? null : entry });
   const openFile = (id: Uuid) => updateQuery({ expediente: id, aclaracion: null, empresa: null });
   const openClarification = (id: Uuid) => updateQuery({ aclaracion: id, expediente: null, empresa: null });
   const openCompany = (id: Uuid) => updateQuery({ empresa: id, expediente: null, aclaracion: null });
@@ -198,32 +200,32 @@ function OperationsConsole() {
     <main className="mx-auto max-w-[96rem] space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-ink">Operations</h1>
+          <h1 className="text-lg font-semibold tracking-tight text-ink">{t("ops.operations")}</h1>
           <p className="text-xs text-muted">
-            KYC reviews of individuals and companies, SPEI clarifications and gold custody. Times are Mexico City.
+            {t("ops.kyc_reviews_of_individuals_and_companies")}
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted">
           {queues.lastUpdated ? (
             <span aria-live="polite">
-              Updated {formatMexicoCity(new Date(queues.lastUpdated).toISOString(), "time")}
+              {tx("ops.updated", { toISOString: formatMexicoCity(new Date(queues.lastUpdated).toISOString(), "time") })}
             </span>
           ) : null}
           <Button variant="secondary" size="sm" onClick={refresh} loading={queues.loading} data-testid="ops-refresh">
             {queues.loading ? null : <RefreshCw className="size-3.5" aria-hidden />}
-            Refresh
+            {t("ops.refresh")}
           </Button>
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" aria-label="Queues at a glance">
-        <Tile label="Files in review" value={queues.kyc?.length ?? null} testId="ops-stat-kyc" />
-        <Tile label="Declared PEP" value={pepCount} tone="warning" testId="ops-stat-pep" />
-        <Tile label="Company records" value={queues.companies?.length ?? null} testId="ops-stat-companies" />
-        <Tile label="Clarifications open" value={summary?.open ?? null} testId="ops-stat-open" />
-        <Tile label="In review" value={summary?.inReview ?? null} testId="ops-stat-in-review" />
-        <Tile label="Due within 7 days" value={summary?.dueSoon ?? null} tone="warning" testId="ops-stat-due-soon" />
-        <Tile label="Overdue" value={summary?.overdue ?? null} tone="danger" testId="ops-stat-overdue" />
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" aria-label={t("ops.queues_at_a_glance")}>
+        <Tile label={t("ops.files_in_review")} value={queues.kyc?.length ?? null} testId="ops-stat-kyc" />
+        <Tile label={t("ops.declared_pep")} value={pepCount} tone="warning" testId="ops-stat-pep" />
+        <Tile label={t("ops.company_records")} value={queues.companies?.length ?? null} testId="ops-stat-companies" />
+        <Tile label={t("ops.clarifications_open")} value={summary?.open ?? null} testId="ops-stat-open" />
+        <Tile label={t("ops.in_review")} value={summary?.inReview ?? null} testId="ops-stat-in-review" />
+        <Tile label={t("ops.due_within_7_days")} value={summary?.dueSoon ?? null} tone="warning" testId="ops-stat-due-soon" />
+        <Tile label={t("ops.overdue")} value={summary?.overdue ?? null} tone="danger" testId="ops-stat-overdue" />
       </dl>
 
       {notice ? (
@@ -232,15 +234,15 @@ function OperationsConsole() {
         </Alert>
       ) : null}
       {queues.error && nothingLoaded && !queues.loading ? (
-        <Alert tone="error" title="Could not load the queues">
+        <Alert tone="error" title={t("ops.could_not_load_the_queues")}>
           {opsMessage(queues.error)}{" "}
           <Button variant="ghost" size="sm" onClick={refresh}>
-            Retry
+            {t("ops.retry")}
           </Button>
         </Alert>
       ) : null}
       {queues.error && !nothingLoaded ? (
-        <Alert tone="warning">Showing the last data received. {opsMessage(queues.error)}</Alert>
+        <Alert tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(queues.error) })}</Alert>
       ) : null}
 
       <Card className="overflow-hidden">

@@ -19,7 +19,7 @@ import { t } from "@/lib/i18n";
 /*
  * Sign in: email and password, or a passkey (roadmap item 19).
  *
- * - t("auth.login.passkey") asks the device for a passkey it holds for this
+ * - "Sign in with a passkey" asks the device for a passkey it holds for this
  *   site (Face ID, Touch ID, Windows Hello, a security key): no email, no
  *   password, no code. The fingerprint or face never leaves the device.
  * - With two-step verification on, the password leads to a second step: the

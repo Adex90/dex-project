@@ -17,6 +17,7 @@
  */
 
 import type { Ceremony } from "../types/passkeys.ts";
+import { t } from "./i18n/index.ts";
 
 /** How long options are offered for: the server ends a ceremony after five minutes. */
 export const CEREMONY_FRESH_MS = 4 * 60_000;
@@ -26,7 +27,7 @@ const INSTANT_REFUSAL_MS = 400;
 /** The browser wants another tap before it opens the prompt; everything is ready for it. */
 export class PasskeyTapNeeded extends Error {
   constructor() {
-    super("Tap once more to open your passkey.");
+    super(t("security.tap_once_more_to_open_your"));
     this.name = "PasskeyTapNeeded";
   }
 }
@@ -34,7 +35,7 @@ export class PasskeyTapNeeded extends Error {
 /** A passkey prompt is already open. */
 export class PasskeyPromptOpen extends Error {
   constructor() {
-    super("Your device is already asking for a passkey. Finish or cancel that request first.");
+    super(t("security.your_device_is_already_asking_for"));
     this.name = "PasskeyPromptOpen";
   }
 }
@@ -124,7 +125,7 @@ export async function promptPasskey<Options, Answer>(
       if (!ready && refused && now() - opened < INSTANT_REFUSAL_MS) throw new PasskeyTapNeeded();
       throw error;
     }
-    if (!answer) throw new DOMException("No passkey was chosen.", "NotAllowedError");
+    if (!answer) throw new DOMException(t("security.no_passkey_was_chosen"), "NotAllowedError");
     store.spend();
     return { ceremonyId: ceremony.ceremonyId, answer };
   } finally {

@@ -42,6 +42,9 @@ import {
   type CompanyStage,
 } from "@/lib/company";
 import { cleanIdInput, describeKycMessage, todayInMexicoCity } from "@/lib/kyc";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
+import { LOCALE } from "@/lib/i18n/format";
 
 /*
  * A company's verification (persona moral, migration 0036), on
@@ -65,9 +68,9 @@ import { cleanIdInput, describeKycMessage, todayInMexicoCity } from "@/lib/kyc";
 const POLL_MS = 15_000;
 
 const STEPS: readonly { key: "record" | "representative" | "review"; label: string }[] = [
-  { key: "record", label: "Company record" },
-  { key: "representative", label: "Representative" },
-  { key: "review", label: "KYC review" },
+  { key: "record", label: t("verify.company_record") },
+  { key: "representative", label: t("verify.representative") },
+  { key: "review", label: t("verify.kyc_review") },
 ];
 
 /** How far the record got: steps before this index are done. */
@@ -240,8 +243,8 @@ export function CompanyVerification({
       const filed = saved.expediente;
       setNotice(
         filed && companyStage(saved) === "representative"
-          ? `Record filed. ${filed.representante.email} accepts the representation from their own account: let them know it is waiting for them.`
-          : "Record filed. Our KYC desk will review it.",
+          ? t("verify.record_filed_accepts_the_representation_from", { email: filed.representante.email })
+          : t("verify.record_filed_our_kyc_desk_will"),
       );
       requestAnimationFrame(() => statusRef.current?.focus());
     } catch (error) {
@@ -283,7 +286,7 @@ export function CompanyVerification({
 
   if (!view) {
     return loadError ? (
-      <Alert tone="error" title="Could not load your company's record">
+      <Alert tone="error" title={t("verify.could_not_load_your_company_s")}>
         <p>{loadError}</p>
         <Button
           type="button"
@@ -293,12 +296,12 @@ export function CompanyVerification({
           onClick={() => void checkNow()}
           loading={checking}
         >
-          Retry
+          {t("verify.retry")}
         </Button>
       </Alert>
     ) : (
       <div className="space-y-4" role="status" aria-busy="true">
-        <span className="sr-only">Loading your company&apos;s record…</span>
+        <span className="sr-only">{t("verify.loading_your_company_s_record")}</span>
         <Skeleton className="h-2 w-full" />
         <Skeleton className="h-96 w-full" />
       </div>
@@ -314,7 +317,7 @@ export function CompanyVerification({
   return (
     <div className="space-y-6" data-testid="company-verification" data-stage={current}>
       <CompanySteps index={index} stage={current} />
-      {loadError ? <Alert tone="warning">Could not refresh your record: {loadError}</Alert> : null}
+      {loadError ? <Alert tone="warning">{tx("verify.could_not_refresh_your_record", { loadError })}</Alert> : null}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {problem && !problem.field ? <Alert tone="error">{problem.message}</Alert> : null}
 
@@ -331,7 +334,7 @@ export function CompanyVerification({
             polling={polling ? { checking, lastChecked, onCheckNow: () => void checkNow() } : null}
           />
           {warnings.length > 0 && current !== "verified" ? (
-            <Alert tone="warning" title="Our KYC desk will look at this">
+            <Alert tone="warning" title={t("verify.our_kyc_desk_will_look_at")}>
               <ul className="list-disc space-y-0.5 pl-4">
                 {warnings.map((w) => (
                   <li key={w}>{w}</li>
@@ -344,10 +347,10 @@ export function CompanyVerification({
               <>
                 <Button type="button" onClick={() => void file(true)} loading={saving} data-testid="company-reinvite">
                   <Send className="size-4" aria-hidden />
-                  Invite {record.representante.email} again
+                  {tx("verify.invite_again", { email: record.representante.email })}
                 </Button>
                 <Button type="button" variant="secondary" onClick={() => startEditing("representanteEmail")}>
-                  Name another representative
+                  {t("verify.name_another_representative")}
                 </Button>
               </>
             ) : null}
@@ -356,7 +359,7 @@ export function CompanyVerification({
                 href={TREASURY_PATH}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-ink shadow-sm transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none"
               >
-                Set up your treasury users
+                {t("verify.set_up_your_treasury_users")}
                 <ArrowRight className="size-4" aria-hidden />
               </Link>
             ) : (
@@ -367,7 +370,7 @@ export function CompanyVerification({
                 data-testid="company-edit"
               >
                 <FilePenLine className="size-4" aria-hidden />
-                {current === "rejected" ? "Correct the record" : "Edit the record"}
+                {current === "rejected" ? t("verify.correct_the_record") : t("verify.edit_the_record")}
               </Button>
             )}
           </div>
@@ -381,23 +384,22 @@ export function CompanyVerification({
         >
           <div className="space-y-1.5">
             <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-              {record ? "Correct your record" : "Step 1 of 3"}
+              {record ? t("verify.correct_your_record") : t("verify.step_1_of_3")}
             </p>
             <h2 id="company-form-title" className="text-xl font-semibold tracking-tight text-ink">
-              Your company&apos;s record
+              {t("verify.your_company_s_record")}
             </h2>
             <p className="text-sm text-muted">
-              Exactly as on the acta constitutiva and the power of attorney. Keep both deeds at hand.
+              {t("verify.exactly_as_on_the_acta_constitutiva")}
             </p>
           </div>
           {record && current !== "rejected" ? (
             <Alert tone="info">
-              Filing a correction sends the record back to our KYC desk as a new submission
-              {current === "review" ? ", and the review in progress no longer applies" : ""}.
+              {tx("verify.filing_a_correction_sends_the_record", { choice: current === "review" ? t("verify.and_the_review_in_progress_no") : "" })}
             </Alert>
           ) : null}
           {record?.motivo_rechazo ? (
-            <Alert tone="error" title="Why it was not approved">
+            <Alert tone="error" title={t("verify.why_it_was_not_approved")}>
               {describeKycMessage(record.motivo_rechazo)}
             </Alert>
           ) : null}
@@ -410,7 +412,7 @@ export function CompanyVerification({
             submitted={submitted}
             onSubmit={onSubmit}
             saving={saving}
-            submitLabel={record ? "File the corrected record" : "File the record"}
+            submitLabel={record ? t("verify.file_the_corrected_record") : t("verify.file_the_record")}
             unchanged={record !== null && unchanged && (current === "representative" || current === "review")}
             onCancel={record ? cancelEditing : null}
           />
@@ -426,7 +428,7 @@ export function CompanyVerification({
 
 function CompanySteps({ index, stage }: { index: number; stage: CompanyStage }) {
   return (
-    <nav aria-label="Company verification steps" data-testid="company-steps">
+    <nav aria-label={t("verify.company_verification_steps")} data-testid="company-steps">
       <ol className="grid grid-cols-3 gap-1.5">
         {STEPS.map(({ key, label }, i) => {
           const done = i < index;
@@ -458,7 +460,7 @@ function CompanySteps({ index, stage }: { index: number; stage: CompanyStage }) 
                   )}
                 >
                   {label}
-                  <span className="sr-only">{isCurrent ? " (current step)" : done ? " (completed)" : ""}</span>
+                  <span className="sr-only">{isCurrent ? t("verify.current_step") : done ? t("verify.completed_mark") : ""}</span>
                 </span>
               </span>
             </li>
@@ -488,52 +490,47 @@ function StageSummary({
   const copy: Record<Exclude<CompanyStage, "file">, { icon: ReactNode; title: string; body: ReactNode }> = {
     representative: {
       icon: <Hourglass className="size-5" aria-hidden />,
-      title: "Waiting for your legal representative",
+      title: t("verify.waiting_for_your_legal_representative"),
       body: (
         <>
-          We asked <span className="font-medium break-all text-ink">{rep.email}</span> to accept the representation.
-          They sign in to their own account, where the invitation waits for them, and accept it there; their own
-          identity must be verified first. Let them know.
+          {tx("verify.we_asked_to_accept_the_representation", { email: <span className="font-medium break-all text-ink">{rep.email}</span> })}
         </>
       ),
     },
     declined: {
       icon: <UserRoundX className="size-5" aria-hidden />,
-      title: "Your legal representative declined",
+      title: t("verify.your_legal_representative_declined"),
       body: (
         <>
-          <span className="font-medium break-all text-ink">{rep.email}</span> declined the representation. Invite them
-          again with the same record, or name another representative.
+          {tx("verify.declined_the_representation_invite_them_again", { email: <span className="font-medium break-all text-ink">{rep.email}</span> })}
         </>
       ),
     },
     review: {
       icon: <Hourglass className="size-5" aria-hidden />,
-      title: "Our KYC desk is reviewing your record",
+      title: t("verify.our_kyc_desk_is_reviewing_your"),
       body: (
         <>
-          {rep.nombre ?? rep.email} accepted the representation. Deposits, transfers and investments unlock as soon as
-          the record is verified; this page updates on its own.
+          {tx("verify.accepted_the_representation_deposits_transfers_and", { value: rep.nombre ?? rep.email })}
         </>
       ),
     },
     verified: {
       icon: <ShieldCheck className="size-5" aria-hidden />,
-      title: "Your company is verified",
+      title: t("verify.your_company_is_verified"),
       body: (
-        <>Your vault is unlocked. To change the record or the legal representative from now on, contact our KYC desk.</>
+        <>{t("verify.your_vault_is_unlocked_to_change")}</>
       ),
     },
     rejected: {
       icon: <XCircle className="size-5" aria-hidden />,
-      title: "Your record was not approved",
+      title: t("verify.your_record_was_not_approved"),
       body: record.motivo_rechazo ? (
         <>
-          <span className="font-semibold">Reason:</span> {describeKycMessage(record.motivo_rechazo)} Correct the record
-          and file it again.
+          {tx("verify.correct_the_record_and_file_it", { mark: <span className="font-semibold">{t("verify.reason_2")}</span>, motivo_rechazo: describeKycMessage(record.motivo_rechazo) })}
         </>
       ) : (
-        "Correct the record and file it again."
+        t("verify.correct_the_record_and_file_it_2")
       ),
     },
   };
@@ -552,7 +549,7 @@ function StageSummary({
           {COMPANY_STATE_LABELS[record.estado]}
           {record.revisado_en
             ? ` · ${formatDateTime(record.revisado_en)}`
-            : ` · filed ${formatDateTime(record.enviado_en)}`}
+            : t("verify.filed", { enviado_en: formatDateTime(record.enviado_en) })}
         </p>
         <h2
           id="company-status-title"
@@ -569,7 +566,7 @@ function StageSummary({
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" aria-live="polite">
             <span>
               {polling.lastChecked
-                ? `Checked ${polling.lastChecked.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+                ? t("verify.checked", { value: polling.lastChecked.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) })
                 : null}
             </span>
             <button
@@ -579,7 +576,7 @@ function StageSummary({
               className="inline-flex items-center gap-1 font-medium text-accent underline-offset-2 hover:underline disabled:opacity-50"
             >
               <RefreshCw className={cx("size-3", polling.checking && "animate-spin")} aria-hidden />
-              Check now
+              {t("verify.check_now")}
             </button>
           </p>
         ) : null}
@@ -602,8 +599,8 @@ function RecordDetails({ record }: { record: ExpedienteEmpresa }) {
     ],
     [COMPANY_LABELS.fechaConstitucion, formatDate(record.fecha_constitucion)],
     [
-      "Acta constitutiva",
-      `Deed ${record.acta.numero_escritura} · Notary ${record.acta.fedatario_numero}, ${record.acta.fedatario_nombre} (${record.acta.entidad})`,
+      t("verify.acta_constitutiva"),
+      t("verify.deed_notary", { numero_escritura: record.acta.numero_escritura, fedatario_numero: record.acta.fedatario_numero, fedatario_nombre: record.acta.fedatario_nombre, entidad: record.acta.entidad }),
     ],
     [
       COMPANY_LABELS.folioMercantil,
@@ -612,20 +609,20 @@ function RecordDetails({ record }: { record: ExpedienteEmpresa }) {
       </span>,
     ],
     [
-      "Legal representative",
+      t("verify.legal_representative"),
       <>
         {rep.nombre ? `${rep.nombre} · ` : null}
         <span className="break-all">{rep.email}</span>
         {rep.aceptacion === "ACTIVO" ? (
           <span className="ml-1.5 inline-flex items-center gap-0.5 text-xs font-semibold text-verified">
             <Check className="size-3" aria-hidden />
-            Accepted
+            {t("verify.accepted")}
           </span>
         ) : null}
       </>,
       "representative",
     ],
-    ["Power of attorney", `Deed ${rep.poder_numero_escritura} · ${formatDate(rep.poder_fecha)}`],
+    [t("verify.power_of_attorney"), t("verify.deed", { poder_numero_escritura: rep.poder_numero_escritura, poder_fecha: formatDate(rep.poder_fecha) })],
   ];
   return (
     <dl className="grid grid-cols-1 gap-px bg-border ring-1 ring-border sm:grid-cols-2" data-testid="company-record">
@@ -696,7 +693,7 @@ function CompanyForm({
   return (
     <form onSubmit={onSubmit} className="space-y-6" noValidate>
       {summary.length > 0 ? (
-        <Alert tone="error" title={summary.length === 1 ? "Check 1 field" : `Check ${summary.length} fields`}>
+        <Alert tone="error" title={summary.length === 1 ? t("verify.check_1_field") : t("verify.check_fields", { length: summary.length })}>
           <ul className="list-disc space-y-0.5 pl-4">
             {summary.map((f) => (
               <li key={f}>
@@ -717,10 +714,10 @@ function CompanyForm({
       ) : null}
 
       <fieldset className="space-y-4">
-        <legend className="mb-3 text-sm font-semibold text-ink">The company</legend>
+        <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.the_company")}</legend>
         {field("razonSocial", {
           autoComplete: "organization",
-          hint: "The legal name, including its type (S.A. de C.V., S.A.P.I., S.C.…).",
+          hint: t("verify.the_legal_name_including_its_type"),
         })}
         <div className="grid gap-4 sm:grid-cols-2">
           {field("rfc", {
@@ -729,21 +726,20 @@ function CompanyForm({
             autoCapitalize: "characters",
             spellCheck: false,
             inputClassName: "font-mono tracking-wide uppercase",
-            placeholder: "12 characters",
+            placeholder: t("verify.12_characters"),
             note:
               rfc.ok && !errorFor("rfc") ? (
                 <OkNote>
-                  Check digit OK
-                  {rfcMatchesIncorporation(rfc.value, draft.fechaConstitucion)
-                    ? " · matches the incorporation date"
-                    : ""}
+                  {tx("verify.check_digit_ok", { choice: rfcMatchesIncorporation(rfc.value, draft.fechaConstitucion)
+                    ? t("verify.matches_the_incorporation_date")
+                    : "" })}
                 </OkNote>
               ) : null,
           })}
           {field("fechaConstitucion", { type: "date", max: todayInMexicoCity(), min: "1900-01-01" })}
         </div>
         {check.warnings.length > 0 ? (
-          <Alert tone="warning" title="Please double-check">
+          <Alert tone="warning" title={t("verify.please_double_check")}>
             <ul className="list-disc space-y-0.5 pl-4">
               {check.warnings.map((w) => (
                 <li key={w}>{w}</li>
@@ -754,19 +750,19 @@ function CompanyForm({
       </fieldset>
 
       <fieldset className="space-y-4">
-        <legend className="mb-3 text-sm font-semibold text-ink">Acta constitutiva</legend>
+        <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.acta_constitutiva")}</legend>
         <div className="grid gap-4 sm:grid-cols-2">
           {field("actaNumero", {
             autoComplete: "off",
             spellCheck: false,
             inputClassName: "font-mono",
-            hint: "The public deed's number.",
+            hint: t("verify.the_public_deed_s_number"),
           })}
           {field("fedatarioNumero", {
             autoComplete: "off",
             spellCheck: false,
             inputClassName: "font-mono",
-            hint: "The notary's or commercial notary's number.",
+            hint: t("verify.the_notary_s_or_commercial_notary"),
           })}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -774,7 +770,7 @@ function CompanyForm({
           {field("entidad", {
             autoComplete: "off",
             list: "company-notary-states",
-            hint: "Where the notary practices.",
+            hint: t("verify.where_the_notary_practices"),
           })}
         </div>
         <datalist id="company-notary-states">
@@ -786,15 +782,14 @@ function CompanyForm({
           autoComplete: "off",
           spellCheck: false,
           inputClassName: "font-mono",
-          hint: "The electronic commercial folio of the Registro Público de Comercio.",
+          hint: t("verify.the_electronic_commercial_folio_of_the"),
         })}
       </fieldset>
 
       <fieldset className="space-y-4">
-        <legend className="mb-3 text-sm font-semibold text-ink">Legal representative</legend>
+        <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.legal_representative")}</legend>
         <p className="text-sm text-ink-2">
-          An individual with their own account here, and their identity verified. Name them by that account&apos;s
-          email: they accept the representation from it.
+          {t("verify.an_individual_with_their_own_account")}
         </p>
         {field("representanteEmail", { type: "email", autoComplete: "off", spellCheck: false })}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -802,7 +797,7 @@ function CompanyForm({
             autoComplete: "off",
             spellCheck: false,
             inputClassName: "font-mono",
-            hint: "The deed that grants the power.",
+            hint: t("verify.the_deed_that_grants_the_power"),
           })}
           {field("poderFecha", {
             type: "date",
@@ -812,11 +807,11 @@ function CompanyForm({
         </div>
       </fieldset>
 
-      {unchanged ? <p className="text-xs text-muted">Nothing changed yet: this is the record on file.</p> : null}
+      {unchanged ? <p className="text-xs text-muted">{t("verify.nothing_changed_yet_this_is_the")}</p> : null}
       <div className="flex flex-col-reverse gap-3 sm:flex-row">
         {onCancel ? (
           <Button type="button" variant="secondary" size="lg" onClick={onCancel}>
-            Cancel
+            {t("verify.cancel")}
           </Button>
         ) : null}
         <Button

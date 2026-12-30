@@ -188,7 +188,7 @@ test("declarations: all three are required, and the occupation is cleaned like t
   assert.deepEqual(declarationsFromFile(expediente()), EMPTY_DECLARATIONS);
   // The catalog is the backend's, with English labels.
   assert.equal(SOURCES_OF_FUNDS.length, 8);
-  assert.equal(sourceOfFundsLabel("HERENCIA_O_DONACION"), "Inheritance or gift");
+  assert.equal(sourceOfFundsLabel("HERENCIA_O_DONACION"), "Herencia o donación");
   assert.equal(sourceOfFundsLabel(""), "—");
 });
 
@@ -207,12 +207,12 @@ test("retry and headline follow the attempts left", () => {
   assert.equal(canRetry(vista({ intentos: 1, intentos_restantes: 2 })), true);
   assert.equal(canRetry(vista({ intentos: 3, intentos_restantes: 0 })), false);
   assert.equal(canRetry(vista({ estado_kyc: "EN_REVISION", intentos: 1, intentos_restantes: 2 })), false);
-  assert.match(statusHeadline(vista({ intentos: 2, intentos_restantes: 1 })).body, /1 attempt left/);
-  assert.match(statusHeadline(vista({ estado_kyc: "VERIFICADO" })).title, /verified/);
+  assert.match(statusHeadline(vista({ intentos: 2, intentos_restantes: 1 })).body, /Revisa los motivos de abajo e inténtalo de nuevo\. Te quedan 1 intento\./);
+  assert.match(statusHeadline(vista({ estado_kyc: "VERIFICADO" })).title, /Tu identidad está verificada/);
   // 202: the headline must not claim a human review while the provider has not answered.
-  assert.doesNotMatch(statusHeadline(vista({ estado_kyc: "EN_REVISION" }), { awaitingProvider: true }).title, /analyst/);
-  assert.match(statusHeadline(vista({ estado_kyc: "EN_REVISION" })).title, /analyst/);
-  assert.match(statusHeadline(vista({ estado_kyc: "RECHAZADO" }), { suspended: true }).title, /suspended/);
+  assert.doesNotMatch(statusHeadline(vista({ estado_kyc: "EN_REVISION" }), { awaitingProvider: true }).title, /Un analista de cumplimiento está revisando tu expediente/);
+  assert.match(statusHeadline(vista({ estado_kyc: "EN_REVISION" })).title, /Un analista de cumplimiento está revisando tu expediente/);
+  assert.match(statusHeadline(vista({ estado_kyc: "RECHAZADO" }), { suspended: true }).title, /Tu cuenta está suspendida/);
 });
 
 test("a submission lock blocks the retry and replaces the attempts headline", () => {
@@ -307,15 +307,15 @@ test("credential draft: a consistent credential passes and is normalized", () =>
 test("credential draft: empty, partial and inconsistent fields get specific messages", () => {
   const empty = checkCredentialDraft(EMPTY_INE, curp(), TODAY);
   assert.equal(empty.input, null);
-  assert.match(empty.fieldErrors.clave_elector ?? "", /voter key/);
-  assert.match(empty.fieldErrors.cic ?? "", /9-digit CIC/);
-  assert.match(empty.fieldErrors.emision ?? "", /issue year/);
-  assert.match(empty.fieldErrors.vigencia ?? "", /expiry year/);
+  assert.match(empty.fieldErrors.clave_elector ?? "", /Escribe tu clave de elector\./);
+  assert.match(empty.fieldErrors.cic ?? "", /Escribe el CIC de 9 dígitos del reverso de tu credencial\./);
+  assert.match(empty.fieldErrors.emision ?? "", /Escribe el año de emisión\./);
+  assert.match(empty.fieldErrors.vigencia ?? "", /Escribe el año de vigencia\./);
   assert.equal(empty.fieldErrors.identificador_ciudadano, undefined);
 
   const { draft, curp: c } = credentialFor(77);
   const parsed = curp(c);
-  assert.equal(checkCredentialDraft({ ...draft, emision: "20" }, parsed, TODAY).fieldErrors.emision, "Enter a 4-digit year.");
+  assert.equal(checkCredentialDraft({ ...draft, emision: "20" }, parsed, TODAY).fieldErrors.emision, "Escribe un año de 4 dígitos.");
   assert.equal(checkCredentialDraft({ ...draft, cic: "12345" }, parsed, TODAY).fieldErrors.cic, KYC_MESSAGES.cic);
   assert.equal(
     checkCredentialDraft({ ...draft, identificador_ciudadano: "1234567890" }, parsed, TODAY).fieldErrors.identificador_ciudadano,
@@ -350,7 +350,7 @@ test("credential draft: empty, partial and inconsistent fields get specific mess
 
 test("INE photos: both sides required and different", () => {
   assert.deepEqual(Object.keys(checkIneImages(EMPTY_INE)).sort(), ["frente", "reverso"]);
-  assert.match(checkIneImages({ frente: "data:a", reverso: "data:a" }).reverso ?? "", /identical/);
+  assert.match(checkIneImages({ frente: "data:a", reverso: "data:a" }).reverso ?? "", /La foto del reverso es idéntica a la del frente\. Captura cada lado por/);
   assert.deepEqual(checkIneImages({ frente: "data:a", reverso: "data:b" }), {});
 });
 
@@ -381,11 +381,11 @@ test("liveness challenges are picked uniformly and always valid", () => {
 });
 
 test("camera problems explain what to do; only the INE step offers an upload", () => {
-  assert.match(describeCameraProblem("NotAllowedError", "id").message, /upload/);
+  assert.match(describeCameraProblem("NotAllowedError", "id").message, /Permite el acceso a la cámara en este sitio: toca el ícono de cámara o/);
   assert.doesNotMatch(describeCameraProblem("NotAllowedError", "selfie").message, /upload/);
-  assert.match(describeCameraProblem("NotFoundError", "selfie").message, /phone/);
+  assert.match(describeCameraProblem("NotFoundError", "selfie").message, /No encontramos una cámara en este dispositivo\. Continúa en un teléfono/);
   assert.match(describeCameraProblem("insecure", "selfie").message, /HTTPS/);
-  assert.equal(describeCameraProblem("Whatever", "selfie").title, "The camera could not start");
+  assert.equal(describeCameraProblem("Whatever", "selfie").title, "La cámara no pudo iniciar");
 });
 
 test("errors of POST /kyc/verificar map to the next action", () => {
@@ -412,7 +412,7 @@ test("errors of POST /kyc/verificar map to the next action", () => {
   assert.match(blocked?.message ?? "", /equipo de cumplimiento en /);
   assert.equal(verificationProblem("KYC_EXPEDIENTE_NO_EDITABLE", "el expediente ya está en revisión; espera el resultado")?.action, "status");
   assert.equal(verificationProblem("IDENTIDAD_EN_USO", "x")?.action, "identity");
-  assert.match(verificationProblem("IDENTIDAD_EN_USO", "x")?.message ?? "", /30 days/);
+  assert.match(verificationProblem("IDENTIDAD_EN_USO", "x")?.message ?? "", /Esa CURP, ese RFC o esa clave de elector ya están vinculados a otra cu/);
   assert.equal(identityKey("A", "B", " abc "), identityKey("A", "B", "ABC"));
   assert.notEqual(identityKey("A", "B", "ABC"), identityKey("A", "C", "ABC"));
   assert.equal(verificationProblem("CUERPO_DEMASIADO_GRANDE", "x")?.message, KYC_MESSAGES.bodyTooLarge);

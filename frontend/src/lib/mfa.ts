@@ -1,3 +1,4 @@
+import { t } from "./i18n/index.ts";
 /**
  * Two-step verification (TOTP) and password recovery helpers, kept free of
  * React so `node --test` can check them.
@@ -32,9 +33,9 @@ export const PASSWORD_MAX_LENGTH = 128;
 /** Why a new password cannot be submitted yet, or null when it can. */
 export function newPasswordProblem(password: string, confirmation: string): string | null {
   const length = [...password].length;
-  if (length < PASSWORD_MIN_LENGTH) return `Use at least ${PASSWORD_MIN_LENGTH} characters.`;
-  if (length > PASSWORD_MAX_LENGTH) return `Use at most ${PASSWORD_MAX_LENGTH} characters.`;
-  if (password !== confirmation) return "The two passwords do not match.";
+  if (length < PASSWORD_MIN_LENGTH) return t("security.use_at_least_characters", { PASSWORD_MIN_LENGTH });
+  if (length > PASSWORD_MAX_LENGTH) return t("security.use_at_most_characters_2", { PASSWORD_MAX_LENGTH });
+  if (password !== confirmation) return t("security.the_two_passwords_do_not_match");
   return null;
 }
 

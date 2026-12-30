@@ -17,6 +17,7 @@
 
 import { isRecord, isText } from "./vault.ts";
 import type { RecoveryCodes, RecoveryStatus } from "../types/passkeys.ts";
+import { t } from "./i18n/index.ts";
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /** Characters of a code, without its hyphens. */
@@ -81,9 +82,9 @@ function isInstant(value: unknown): value is string {
 
 /** "6 of 8 left", "None yet". */
 export function remainingLabel(status: RecoveryStatus): string {
-  if (status.generatedAt === null) return "None yet";
-  if (status.remaining === 0) return "All used";
-  return `${status.remaining} of ${status.total} left`;
+  if (status.generatedAt === null) return t("security.none_yet");
+  if (status.remaining === 0) return t("security.all_used");
+  return t("security.of_left", { remaining: status.remaining, total: status.total });
 }
 
 /** Running low: time to generate a new set. */
@@ -94,13 +95,13 @@ export function isRunningLow(status: RecoveryStatus): boolean {
 /** The text file a client saves: what the codes are for, then one per line. */
 export function recoveryCodesFile(codes: readonly string[], generatedAt: string, account: string | null): string {
   const lines = [
-    "Synthetic Capital — recovery codes",
-    account ? `Account: ${account}` : null,
-    `Generated: ${new Date(generatedAt).toISOString()}`,
+    t("security.synthetic_capital_recovery_codes"),
+    account ? t("security.account_line", { account }) : null,
+    t("security.generated_line", { at: new Date(generatedAt).toISOString() }),
     "",
-    "Each code works once. Use one when you cannot reach your passkey or authenticator app:",
-    "after your password at sign-in, or when confirming a withdrawal.",
-    "Generating new codes makes these stop working. Keep them somewhere safe, offline.",
+    t("security.each_code_works_once_use_one"),
+    t("security.after_your_password_at_sign_in"),
+    t("security.generating_new_codes_makes_these_stop"),
     "",
     ...codes.map((code, i) => `${String(i + 1).padStart(2, " ")}. ${code}`),
     "",

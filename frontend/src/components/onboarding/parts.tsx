@@ -6,6 +6,8 @@ import { Check, XCircle } from "lucide-react";
 import { Input, cx } from "@/components/ui/primitives";
 
 import { STEPS, type Step, type View } from "./logic";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 // -----------------------------------------------------------------------------
 // Progress
@@ -31,7 +33,7 @@ export function Progress({
   onVisit: (step: Step) => void;
 }) {
   return (
-    <nav aria-label="Verification steps" data-testid="verify-progress">
+    <nav aria-label={t("verify.verification_steps")} data-testid="verify-progress">
       <ol className="grid grid-cols-4 gap-1.5">
         {STEPS.map(({ n, label }) => {
           const isCurrent = n === current;
@@ -65,8 +67,7 @@ export function Progress({
                   {label}
                 </span>
                 <span className="sr-only">
-                  Step {n}: {label}
-                  {isCurrent ? " (current step)" : done ? " (completed)" : ""}
+                  {tx("verify.step", { n, label, choice: isCurrent ? t("verify.current_step") : done ? t("verify.completed_mark") : "" })}
                 </span>
               </span>
             </>
@@ -124,7 +125,7 @@ export function StepFrame({
     >
       <div className="space-y-1.5">
         <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-          {view === "status" ? "Verification status" : `Step ${view} of 4`}
+          {view === "status" ? t("verify.verification_status") : t("verify.step_of_4", { view })}
         </p>
         <h2
           id={headingId}
@@ -178,7 +179,7 @@ export function FormField({
     <div className={cx("min-w-0 space-y-1.5", className)}>
       <label htmlFor={id} className="block text-xs font-medium text-ink-2">
         {label}
-        {optional ? <span className="font-normal text-muted"> (optional)</span> : null}
+        {optional ? <span className="font-normal text-muted">{" "}{t("verify.optional")}</span> : null}
       </label>
       <Input
         id={id}
@@ -229,8 +230,8 @@ export function CheckRow({ ok, label, detail }: { ok: boolean | null; label: str
           ok === null ? "text-muted" : ok ? "text-verified" : "text-danger",
         )}
       >
-        {ok === null ? "Not checked" : ok ? <Check className="size-3.5" aria-hidden /> : <XCircle className="size-3.5" aria-hidden />}
-        {ok === null ? null : ok ? "Passed" : "Failed"}
+        {ok === null ? t("verify.not_checked") : ok ? <Check className="size-3.5" aria-hidden /> : <XCircle className="size-3.5" aria-hidden />}
+        {ok === null ? null : ok ? t("verify.passed") : t("verify.failed")}
         {detail ? <span className="font-normal text-muted">{detail}</span> : null}
       </span>
     </li>

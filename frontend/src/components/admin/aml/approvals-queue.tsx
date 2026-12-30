@@ -22,28 +22,30 @@ import {
   isOpen,
   validateNarrative,
 } from "@/lib/aml";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /** What approving each request type does, in one sentence. */
 const APPROVE_EFFECT: Record<TipoSolicitudAml, string> = {
-  LEVANTAR_Y_LIBERAR: "This lifts the restriction on the client's account and releases the held funds.",
+  LEVANTAR_Y_LIBERAR: t("aml.this_lifts_the_restriction_on_the"),
   LEVANTAR_CONSERVANDO_RETENCIONES:
-    "This lifts the restriction on the client's account; the held funds stay held until a separate approved request releases them.",
-  LIBERAR_RETENCIONES: "This releases the funds still held for the client to their available balance.",
+    t("aml.this_lifts_the_restriction_on_the_2"),
+  LIBERAR_RETENCIONES: t("aml.this_releases_the_funds_still_held"),
 };
-const REJECT_EFFECT = "This rejects the request: the restriction and the held funds stay as they are, and any false-positive proposals on this client are withdrawn.";
+const REJECT_EFFECT = t("aml.this_rejects_the_request_the_restriction");
 
 function decisionMessage(r: DecisionLevantamientoAml): string {
   const folio = `#${r.solicitud.folio}`;
-  if (r.idempotente) return `The decision on request ${folio} was already recorded.`;
-  if (r.solicitud.estado === "RECHAZADA") return `Request ${folio} rejected.`;
-  const parts = [`Request ${folio} approved.`];
-  if (r.congelamiento.estado === "LEVANTADO" && r.solicitud.tipo !== "LIBERAR_RETENCIONES") parts.push("The restriction was lifted.");
+  if (r.idempotente) return t("aml.the_decision_on_request_was_already", { folio });
+  if (r.solicitud.estado === "RECHAZADA") return t("aml.request_rejected", { folio });
+  const parts = [t("aml.request_approved", { folio })];
+  if (r.congelamiento.estado === "LEVANTADO" && r.solicitud.tipo !== "LIBERAR_RETENCIONES") parts.push(t("aml.the_restriction_was_lifted"));
   if (r.liberaciones.length > 0) {
     const total = r.liberaciones.reduce((sum, l) => addUnits(sum, l.monto), "0");
-    parts.push(`${formatMoney(total)} MXN released.`);
+    parts.push(t("aml.mxn_released", { total: formatMoney(total) }));
   }
   if (r.alertas_resueltas.length > 0) {
-    parts.push(`${r.alertas_resueltas.length} ${r.alertas_resueltas.length === 1 ? "alert" : "alerts"} closed as false positive.`);
+    parts.push(r.alertas_resueltas.length === 1 ? t("aml.closed_alerts_one") : t("aml.closed_alerts_many", { n: r.alertas_resueltas.length }));
   }
   return parts.join(" ");
 }
@@ -84,16 +86,16 @@ function DecisionDialog({
       open
       onClose={onClose}
       busy={busy}
-      title={`${aprobar ? "Approve" : "Reject"} request #${solicitud.folio}`}
+      title={t("aml.request", { choice: aprobar ? t("aml.approve") : t("aml.reject"), folio: solicitud.folio })}
       description={aprobar ? APPROVE_EFFECT[solicitud.tipo] : REJECT_EFFECT}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
+            {t("aml.cancel")}
           </Button>
           <Button variant={aprobar ? "primary" : "danger"} onClick={() => void submit()} loading={busy}>
             {aprobar ? <Check className="size-4" aria-hidden /> : <X className="size-4" aria-hidden />}
-            {aprobar ? "Approve" : "Reject"}
+            {aprobar ? t("aml.approve") : t("aml.reject")}
           </Button>
         </>
       }
@@ -113,13 +115,13 @@ function DecisionDialog({
         </div>
         <NarrativeField
           id={`decision-comment-${solicitud.id}`}
-          label="Comment"
+          label={t("aml.comment")}
           value={comentario}
           onChange={setComentario}
           min={COMENTARIO_MIN}
           max={COMENTARIO_MAX}
           error={touched ? problem : null}
-          hint="Why you agree or disagree. It is part of the permanent case record."
+          hint={t("aml.why_you_agree_or_disagree_it")}
           disabled={busy}
         />
         {error ? <Alert tone="error">{error}</Alert> : null}
@@ -179,7 +181,7 @@ export function ApprovalsQueue({
     return (
       <div className="flex flex-col items-center gap-2 p-10 text-center text-sm text-muted">
         <Users className="size-5" aria-hidden />
-        No requests are waiting for a second approval.
+        {t("aml.no_requests_are_waiting_for_a")}
       </div>
     );
   }
@@ -209,12 +211,11 @@ export function ApprovalsQueue({
                     <Badge tone={s.tipo === "LEVANTAR_Y_LIBERAR" ? "warning" : "info"}>{REQUEST_TYPE_LABEL[s.tipo]}</Badge>
                   </p>
                   <p className="text-xs text-muted">
-                    Requested by {personLabel(s.solicitada_por, me)} · <MxTime at={s.solicitada_en} relative now={now} />
+                    {tx("aml.requested_by", { solicitada_por: personLabel(s.solicitada_por, me) })}{" "}<MxTime at={s.solicitada_en} relative now={now} />
                     {freeze ? (
                       <>
-                        {" "}
-                        · restriction #{freeze.folio} review <SlaText slaVenceEn={freeze.sla_vence_en} now={now} />
-                        {" "}· held <Money value={freeze.retenido_vigente} />
+                        {" "}{tx("aml.restriction_review", { folio: freeze.folio })}{" "}<SlaText slaVenceEn={freeze.sla_vence_en} now={now} />
+                        {" "}{t("aml.held")}{" "}<Money value={freeze.retenido_vigente} />
                       </>
                     ) : null}
                   </p>
@@ -229,11 +230,11 @@ export function ApprovalsQueue({
                         onClick={() => setDeciding({ solicitud: s, aprobar: false })}
                       >
                         <X className="size-3.5" aria-hidden />
-                        Reject
+                        {t("aml.reject")}
                       </Button>
                       <Button size="sm" disabled={!check.allowed} onClick={() => setDeciding({ solicitud: s, aprobar: true })}>
                         <Check className="size-3.5" aria-hidden />
-                        Approve
+                        {t("aml.approve")}
                       </Button>
                     </div>
                     {check.reason ? <p className="text-[11px] text-muted">{check.reason}</p> : null}
@@ -243,14 +244,13 @@ export function ApprovalsQueue({
               <p className="rounded-lg bg-surface-2 px-3 py-2 text-[13px] whitespace-pre-wrap text-ink">{s.justificacion}</p>
               {proposals.length > 0 ? (
                 <p className="text-xs text-ink-2">
-                  False positive proposed on{" "}
+                  {t("aml.false_positive_proposed_on")}{" "}
                   {proposals.map((a, i) => (
                     <span key={a.id}>
                       {i > 0 ? ", " : ""}
                       <button type="button" className="font-medium text-accent hover:underline" onClick={() => onOpenAlert(a.id)}>
-                        alert #{a.folio}
-                      </button>{" "}
-                      by {personLabel(a.propuesta_por, me)}
+                        {tx("aml.alert_2", { folio: a.folio })}
+                      </button>{" "}{tx("aml.by", { propuesta_por: personLabel(a.propuesta_por, me) })}
                     </span>
                   ))}
                   .
@@ -258,7 +258,7 @@ export function ApprovalsQueue({
               ) : null}
               {blocking.length > 0 ? (
                 <Alert tone="warning">
-                  Approval will be refused until these open alerts are resolved or proposed as false positives:{" "}
+                  {t("aml.approval_will_be_refused_until_these")}{" "}
                   {blocking.map((a, i) => (
                     <span key={a.id}>
                       {i > 0 ? ", " : ""}

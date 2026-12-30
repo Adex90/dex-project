@@ -39,6 +39,8 @@ import { useAuthStore } from "@/store/auth";
 import { useNotificationsStore } from "@/store/notifications";
 import { useVaultStore } from "@/store/vault";
 import type { Notification, NotificationCategory, NotificationKind } from "@/types/notifications";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The Notification Center (roadmap item 30, migration 0028): everything that
@@ -167,7 +169,7 @@ export function NotificationBell() {
         aria-label={bellLabel(total)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Notifications"
+        title={t("inbox.notifications")}
         data-testid="notification-bell"
         data-unread={total}
         className={cx(
@@ -246,7 +248,7 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
       <header className="shrink-0 border-b border-border px-5 pt-4 pb-3">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Notifications</p>
+            <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("inbox.notifications")}</p>
             <h2
               id={titleId}
               ref={headingRef}
@@ -254,15 +256,15 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
               className="mt-1 truncate text-base font-semibold tracking-tight outline-none"
             >
               {unread.total === 0
-                ? "You are up to date"
-                : `${unread.total} unread ${unread.total === 1 ? "notification" : "notifications"}`}
+                ? t("inbox.you_are_up_to_date")
+                : unread.total === 1 ? t("inbox.unread_one") : t("inbox.unread_many", { n: unread.total })}
             </h2>
           </div>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            aria-label="Close"
-            title="Close"
+            aria-label={t("inbox.close")}
+            title={t("inbox.close")}
             data-testid="notification-drawer-close"
             className="grid size-8 shrink-0 place-items-center text-muted transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
           >
@@ -276,7 +278,7 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
         <NotificationList
           limit={DRAWER_SHOWN}
           onNavigate={() => dialogRef.current?.close()}
-          emptyWords="Price targets, scheduled purchases, transfers and security changes show up here."
+          emptyWords={t("inbox.price_targets_scheduled_purchases_transfers_and")}
         />
       </div>
 
@@ -287,7 +289,7 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
           className="text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
           data-testid="notification-see-all"
         >
-          See all
+          {t("inbox.see_all")}
         </Link>
         <MarkAllButton />
       </footer>
@@ -318,7 +320,7 @@ export function MarkAllButton({ className }: { className?: string }) {
       }}
     >
       {busy ? null : <CheckCheck className="size-3.5" aria-hidden />}
-      Mark all as read
+      {t("inbox.mark_all_as_read")}
     </Button>
   );
 }
@@ -331,7 +333,7 @@ export function CategoryFilters({ className }: { className?: string }) {
   return (
     <div
       role="group"
-      aria-label="Filter notifications"
+      aria-label={t("inbox.filter_notifications")}
       className={cx("flex flex-wrap gap-2", className)}
       data-testid="notification-filters"
     >
@@ -398,7 +400,7 @@ export function NotificationList({
 
   if (status === "loading" && notifications.length === 0) {
     return (
-      <div className="space-y-3 p-5" aria-busy="true" aria-label="Loading your notifications">
+      <div className="space-y-3 p-5" aria-busy="true" aria-label={t("inbox.loading_your_notifications")}>
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
@@ -409,11 +411,11 @@ export function NotificationList({
   if (status === "error" && notifications.length === 0) {
     return (
       <div className="space-y-3 p-5">
-        <Alert tone="error" title="Your notifications could not be loaded">
-          <span data-testid="notification-error">{error?.message ?? "Try again in a moment."}</span>
+        <Alert tone="error" title={t("inbox.your_notifications_could_not_be_loaded")}>
+          <span data-testid="notification-error">{error?.message ?? t("inbox.try_again_in_a_moment")}</span>
         </Alert>
         <Button variant="secondary" size="sm" onClick={() => void load()}>
-          Try again
+          {t("inbox.try_again")}
         </Button>
       </div>
     );
@@ -422,7 +424,7 @@ export function NotificationList({
   if (shown.length === 0) {
     return (
       <div className="p-5" data-testid="notifications-empty">
-        <p className="text-sm font-medium text-ink">Nothing yet</p>
+        <p className="text-sm font-medium text-ink">{t("inbox.nothing_yet")}</p>
         <p className="mt-1 text-sm leading-relaxed text-muted">{emptyWords}</p>
       </div>
     );
@@ -434,14 +436,14 @@ export function NotificationList({
         <div className="px-5 pt-4">
           <Alert tone="warning" className="text-left">
             <span data-testid="notification-notice">
-              That could not be marked as read. It is still unread; try again.
+              {t("inbox.that_could_not_be_marked_as")}
             </span>
             <button
               type="button"
               onClick={dismissNotice}
               className="ml-2 text-xs font-semibold tracking-[0.14em] uppercase underline-offset-4 hover:underline"
             >
-              Dismiss
+              {t("inbox.dismiss")}
             </button>
           </Alert>
         </div>
@@ -470,12 +472,12 @@ export function NotificationList({
             onClick={() => void loadMore()}
             data-testid="notifications-load-more"
           >
-            Load more
+            {t("inbox.load_more")}
           </Button>
         </div>
       ) : null}
       {limit !== undefined && notifications.length > limit ? (
-        <p className="px-5 py-3 text-xs text-muted">{notifications.length - limit} more on the notifications page.</p>
+        <p className="px-5 py-3 text-xs text-muted">{tx("inbox.more_on_the_notifications_page", { value: notifications.length - limit })}</p>
       ) : null}
     </div>
   );
@@ -519,7 +521,7 @@ function NotificationRow({
           <p className={cx("text-sm", n.read ? "text-ink-2" : "font-semibold text-ink")}>{notificationTitle(n)}</p>
           {n.read ? null : (
             <>
-              <span className="sr-only">Unread</span>
+              <span className="sr-only">{t("inbox.unread_2")}</span>
               <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-synthetic-yellow" />
             </>
           )}
@@ -546,8 +548,8 @@ function NotificationRow({
         <button
           type="button"
           onClick={onRead}
-          aria-label={`Mark as read: ${notificationTitle(n)}`}
-          title="Mark as read"
+          aria-label={t("inbox.mark_as_read", { n: notificationTitle(n) })}
+          title={t("inbox.mark_as_read_2")}
           data-testid="notification-mark-read"
           className="grid size-8 shrink-0 place-items-center text-muted transition-colors hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
         >
@@ -583,7 +585,7 @@ export function NotificationCenter() {
         <NotificationList
           grouped
           paged
-          emptyWords="When a price target is reached, a scheduled purchase runs, a transfer settles or your security changes, it shows up here."
+          emptyWords={t("inbox.when_a_price_target_is_reached")}
         />
       </div>
     </section>

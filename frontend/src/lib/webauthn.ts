@@ -21,6 +21,7 @@
 
 import { isRecord, isText } from "./vault.ts";
 import type { AssertionJSON, Ceremony, Passkey, PasskeyList, RegistrationJSON } from "../types/passkeys.ts";
+import { t } from "./i18n/index.ts";
 
 /** At most this many active passkeys per client (the server's `kyc.maximo_passkeys()`). */
 export const MAX_PASSKEYS = 10;
@@ -182,7 +183,7 @@ export interface CredentialLike {
 /** A new passkey, as the server reads it (`RegistrationResponseJSON`). */
 export function registrationToJSON(credential: CredentialLike): RegistrationJSON {
   const { response } = credential;
-  if (!response.attestationObject) throw new Error("The device did not return a new passkey.");
+  if (!response.attestationObject) throw new Error(t("security.the_device_did_not_return_a"));
   let transports: string[] = [];
   try {
     transports = (response.getTransports?.() ?? []).filter((t) => TRANSPORTS.has(t));
@@ -206,7 +207,7 @@ export function registrationToJSON(credential: CredentialLike): RegistrationJSON
 /** A signature with a passkey, as the server reads it (`AuthenticationResponseJSON`). */
 export function assertionToJSON(credential: CredentialLike): AssertionJSON {
   const { response } = credential;
-  if (!response.authenticatorData || !response.signature) throw new Error("The device did not sign in.");
+  if (!response.authenticatorData || !response.signature) throw new Error(t("security.the_device_did_not_sign_in"));
   return {
     id: toBase64url(credential.rawId),
     rawId: toBase64url(credential.rawId),
@@ -241,18 +242,18 @@ export function passkeyErrorMessage(error: unknown): string | null {
   switch (name) {
     case "NotAllowedError":
     case "AbortError":
-      return "The passkey request was cancelled or timed out. Nothing changed.";
+      return t("security.the_passkey_request_was_cancelled_or");
     case "InvalidStateError":
-      return "This device already has a passkey for your account.";
+      return t("security.this_device_already_has_a_passkey");
     case "PasskeyTapNeeded":
     case "PasskeyPromptOpen":
       return (error as Error).message;
     case "OperationError":
-      return "Your device is already asking for a passkey. Finish or cancel that request first.";
+      return t("security.your_device_is_already_asking_for");
     case "SecurityError":
-      return "Passkeys are not available at this address. Open Synthetic Capital from its usual address and try again.";
+      return t("security.passkeys_are_not_available_at_this");
     case "NotSupportedError":
-      return "This device cannot create a passkey with the protections we require (a fingerprint, face or PIN).";
+      return t("security.this_device_cannot_create_a_passkey");
     default:
       return null;
   }
@@ -326,9 +327,9 @@ export function parseNewPasskey(value: unknown): Passkey | null {
 /** The name as it will be saved, or why it cannot be. */
 export function passkeyNameProblem(name: string): string | null {
   const trimmed = name.trim();
-  if (trimmed === "") return "Give this passkey a name, like the device it lives on.";
-  if ([...trimmed].length > PASSKEY_NAME_MAX) return `Use at most ${PASSKEY_NAME_MAX} characters.`;
-  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return "Use letters, numbers and spaces.";
+  if (trimmed === "") return t("security.give_this_passkey_a_name_like");
+  if ([...trimmed].length > PASSKEY_NAME_MAX) return t("security.use_at_most_characters", { PASSKEY_NAME_MAX });
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return t("security.use_letters_numbers_and_spaces");
   return null;
 }
 
@@ -336,17 +337,17 @@ export function passkeyNameProblem(name: string): string | null {
 export function suggestPasskeyName(userAgent: string): string {
   if (/iPhone/.test(userAgent)) return "iPhone";
   if (/iPad/.test(userAgent)) return "iPad";
-  if (/Android/.test(userAgent)) return "Android phone";
-  if (/CrOS/.test(userAgent)) return "Chromebook";
-  if (/Windows/.test(userAgent)) return "Windows PC";
-  if (/Macintosh|Mac OS X/.test(userAgent)) return "Mac";
-  if (/Linux/.test(userAgent)) return "Linux computer";
-  return "This device";
+  if (/Android/.test(userAgent)) return t("security.android_phone");
+  if (/CrOS/.test(userAgent)) return t("security.chromebook");
+  if (/Windows/.test(userAgent)) return t("security.windows_pc");
+  if (/Macintosh|Mac OS X/.test(userAgent)) return t("security.mac");
+  if (/Linux/.test(userAgent)) return t("security.linux_computer");
+  return t("security.this_device_2");
 }
 
 /** "Synced across your devices" or "This device only", from the backup flag. */
 export function passkeyKind(passkey: Pick<Passkey, "synced" | "transports">): string {
-  if (passkey.synced) return "Synced passkey";
-  if (passkey.transports.some((t) => t === "usb" || t === "nfc" || t === "ble")) return "Security key";
-  return "This device only";
+  if (passkey.synced) return t("security.synced_passkey");
+  if (passkey.transports.some((t) => t === "usb" || t === "nfc" || t === "ble")) return t("security.security_key");
+  return t("security.this_device_only");
 }

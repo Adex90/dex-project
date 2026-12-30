@@ -6,6 +6,8 @@ import { HelpCircle, Laptop, LogOut, MonitorSmartphone, RefreshCw, Smartphone, T
 import { Alert, Button, Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
 import { deviceKind, formatWhen, inactivityLabel, timeAgo } from "@/lib/security";
 import type { DeviceSession, InactivityMinutes } from "@/types/security";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Active devices (roadmap item 21): every signed-in session, this one first
@@ -47,11 +49,11 @@ export function SessionsPanel({
     setStatus(null);
     try {
       await onRevoke(session);
-      setStatus({ tone: "success", text: `${session.device} was signed out.` });
+      setStatus({ tone: "success", text: t("security.was_signed_out", { device: session.device }) });
     } catch (error) {
       setStatus({
         tone: "error",
-        text: error instanceof Error ? error.message : "That device could not be signed out.",
+        text: error instanceof Error ? error.message : t("security.that_device_could_not_be_signed"),
       });
     } finally {
       setRevoking(null);
@@ -68,13 +70,13 @@ export function SessionsPanel({
         tone: "success",
         text:
           n === 0
-            ? "No other device was signed in."
-            : `${n === 1 ? "1 other device was" : `${n} other devices were`} signed out. They need your password to sign in again.`,
+            ? t("security.no_other_device_was_signed_in")
+            : t("security.signed_out_they_need_your_password", { choice: n === 1 ? t("security.1_other_device_was") : t("security.other_devices_were_2", { n }) }),
       });
     } catch (error) {
       setStatus({
         tone: "error",
-        text: error instanceof Error ? error.message : "The other devices could not be signed out.",
+        text: error instanceof Error ? error.message : t("security.the_other_devices_could_not_be"),
       });
     } finally {
       setPanicking(false);
@@ -85,22 +87,22 @@ export function SessionsPanel({
     <Card data-testid="sessions-panel">
       <CardHeader
         icon={<MonitorSmartphone className="size-[18px]" aria-hidden />}
-        eyebrow="Active devices"
-        title="Where you're signed in"
+        eyebrow={t("security.active_devices")}
+        title={t("security.where_you_re_signed_in")}
         action={
-          <Button variant="ghost" size="sm" onClick={onRefresh} disabled={refreshing} aria-label="Refresh devices">
+          <Button variant="ghost" size="sm" onClick={onRefresh} disabled={refreshing} aria-label={t("security.refresh_devices")}>
             <RefreshCw className={cx("size-4", refreshing && "animate-spin")} aria-hidden />
           </Button>
         }
       />
 
       {sessions === null ? (
-        <div className="space-y-3 p-5" aria-busy="true" aria-label="Loading your devices">
+        <div className="space-y-3 p-5" aria-busy="true" aria-label={t("security.loading_your_devices")}>
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-16 w-full" />
         </div>
       ) : (
-        <ul className="divide-y divide-border" aria-label="Signed-in devices">
+        <ul className="divide-y divide-border" aria-label={t("security.signed_in_devices")}>
           {sessions.map((session) => (
             <SessionRow
               key={session.id}
@@ -123,15 +125,15 @@ export function SessionsPanel({
         {/* The panic button: high contrast, one confirmation, then every other device is out. */}
         <div className="space-y-3 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-4" data-testid="panic-zone">
           <div className="space-y-1">
-            <p className="text-sm font-semibold text-ink">Lost a device, or see one you don&apos;t recognize?</p>
+            <p className="text-sm font-semibold text-ink">{t("security.lost_a_device_or_see_one")}</p>
             <p className="text-xs leading-relaxed text-muted">
-              Sign out everywhere except here. Then change your password if someone else may know it.
+              {t("security.sign_out_everywhere_except_here_then")}
             </p>
           </div>
           {confirming ? (
-            <div className="space-y-3" role="group" aria-label="Confirm signing out the other devices">
+            <div className="space-y-3" role="group" aria-label={t("security.confirm_signing_out_the_other_devices")}>
               <p className="text-sm font-medium text-ink" data-testid="panic-confirm-text">
-                Sign out {others.length === 1 ? "1 other device" : `${others.length} other devices`} now?
+                {tx("security.sign_out_now", { choice: others.length === 1 ? t("security.1_other_device") : t("security.other_devices", { length: others.length }) })}
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <Button
@@ -141,10 +143,10 @@ export function SessionsPanel({
                   data-testid="panic-confirm"
                   className="bg-synthetic-yellow font-semibold text-black hover:bg-synthetic-yellow-hover"
                 >
-                  Yes, sign them out
+                  {t("security.yes_sign_them_out")}
                 </Button>
                 <Button size="lg" variant="secondary" onClick={() => setConfirming(false)} disabled={panicking}>
-                  Cancel
+                  {t("security.cancel")}
                 </Button>
               </div>
             </div>
@@ -160,19 +162,18 @@ export function SessionsPanel({
               data-testid="panic-button"
             >
               <LogOut className="size-4" aria-hidden />
-              Sign out all other devices
+              {t("security.sign_out_all_other_devices")}
             </Button>
           )}
           {sessions !== null && others.length === 0 && !confirming ? (
             <p className="text-xs text-muted" data-testid="no-other-devices">
-              No other device is signed in.
+              {t("security.no_other_device_is_signed_in")}
             </p>
           ) : null}
         </div>
 
         <p className="text-xs leading-relaxed text-muted">
-          A session ends after {inactivityLabel(inactivityMinutes)} without activity, and always by the time shown on
-          it. Signing out on one device never affects the others.
+          {tx("security.a_session_ends_after_without_activity", { inactivityMinutes: inactivityLabel(inactivityMinutes) })}
         </p>
       </div>
     </Card>
@@ -218,24 +219,24 @@ function SessionRow({
               className="inline-flex items-center bg-synthetic-yellow px-2 py-0.5 text-[10px] font-bold tracking-[0.12em] text-black uppercase"
               data-testid="current-device-badge"
             >
-              Current device
+              {t("security.current_device")}
             </span>
           ) : null}
           {session.twoStep ? (
-            <span className="text-[10px] font-semibold tracking-[0.12em] text-muted uppercase">Two-step</span>
+            <span className="text-[10px] font-semibold tracking-[0.12em] text-muted uppercase">{t("security.two_step")}</span>
           ) : null}
         </div>
         <p className="text-xs text-muted tabular-nums">
-          {session.ip ? <span data-testid="session-ip">IP {session.ip} · </span> : null}
-          Signed in {formatWhen(session.signedInAt)}
+          {session.ip ? <span data-testid="session-ip">{tx("security.ip_2", { ip: session.ip })}{" "}</span> : null}
+          {tx("security.signed_in", { signedInAt: formatWhen(session.signedInAt) })}
         </p>
         <p className="text-xs text-ink-2 tabular-nums">
           {session.current ? (
-            <span className="font-medium text-synthetic-yellow">Active now</span>
+            <span className="font-medium text-synthetic-yellow">{t("security.active_now")}</span>
           ) : (
-            <>Active {timeAgo(session.lastActiveAt)}</>
+            <>{tx("security.active", { lastActiveAt: timeAgo(session.lastActiveAt) })}</>
           )}
-          <span className="text-muted"> · Ends by {formatWhen(session.expiresAt)}</span>
+          <span className="text-muted">{" "}{tx("security.ends_by", { expiresAt: formatWhen(session.expiresAt) })}</span>
         </p>
       </div>
       {session.current ? null : (
@@ -245,11 +246,11 @@ function SessionRow({
           onClick={onRevoke}
           loading={revoking}
           disabled={disabled && !revoking}
-          aria-label={`Revoke ${session.device}`}
+          aria-label={t("security.revoke", { device: session.device })}
           data-testid="revoke-session"
           className="shrink-0 hover:border-danger hover:text-danger"
         >
-          Revoke
+          {t("security.revoke_2")}
         </Button>
       )}
     </li>

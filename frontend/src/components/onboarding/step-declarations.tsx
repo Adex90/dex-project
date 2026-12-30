@@ -6,6 +6,7 @@ import { cx } from "@/components/ui/primitives";
 
 import { SOURCES_OF_FUNDS, type DeclarationField, type DeclarationsDraft } from "./logic";
 import { FormField } from "./parts";
+import { t } from "@/lib/i18n";
 
 /**
  * Step 3, second half: what Mexican financial regulation asks every new
@@ -30,27 +31,27 @@ export function StepDeclarations({
       <div className="space-y-1">
         <h3 id="declarations-title" className="flex items-center gap-2 text-sm font-semibold text-ink">
           <Landmark className="size-4 text-synthetic-yellow" aria-hidden />
-          About you and your funds
+          {t("verify.about_you_and_your_funds")}
         </h3>
         <p className="text-xs text-muted">
-          Mexican financial regulation asks every new client for these three answers. They stay in your file.
+          {t("verify.mexican_financial_regulation_asks_every_new")}
         </p>
       </div>
 
       <FormField
         id="ocupacion"
-        label="Occupation"
+        label={t("verify.occupation")}
         value={draft.ocupacion}
         onChange={(e) => onChange((d) => ({ ...d, ocupacion: e.target.value }))}
         error={errors.ocupacion}
         autoComplete="organization-title"
         maxLength={120}
-        placeholder="For example: Civil engineer"
+        placeholder={t("verify.for_example_civil_engineer")}
       />
 
       <div className="min-w-0 space-y-1.5">
         <label htmlFor="origen-recursos" className="block text-xs font-medium text-ink-2">
-          Source of funds
+          {t("verify.source_of_funds")}
         </label>
         <select
           id="origen-recursos"
@@ -67,7 +68,7 @@ export function StepDeclarations({
           )}
         >
           <option value="" disabled>
-            Choose one
+            {t("verify.choose_one")}
           </option>
           {SOURCES_OF_FUNDS.map((s) => (
             <option key={s.value} value={s.value}>
@@ -81,7 +82,7 @@ export function StepDeclarations({
           </p>
         ) : (
           <p id="origen-recursos-hint" className="text-xs text-muted">
-            Where the money you will deposit mainly comes from.
+            {t("verify.where_the_money_you_will_deposit")}
           </p>
         )}
       </div>
@@ -91,17 +92,15 @@ export function StepDeclarations({
         aria-describedby={errors.declara_pep ? "declara-pep-error" : "declara-pep-hint"}
         aria-invalid={errors.declara_pep ? true : undefined}
       >
-        <legend className="text-xs font-medium text-ink-2">Politically exposed person (PEP)</legend>
+        <legend className="text-xs font-medium text-ink-2">{t("verify.politically_exposed_person_pep")}</legend>
         <p id="declara-pep-hint" className="text-xs leading-relaxed text-muted">
-          Are you, or have you been in the last year, a person with a prominent public function (for example a minister,
-          legislator, judge, governor, mayor, senior official of a state-owned company or a political party leader), or
-          are you the spouse, a relative or a close associate of one?
+          {t("verify.are_you_or_have_you_been")}
         </p>
         <div className="grid grid-cols-2 gap-2">
           {(
             [
-              [false, "No", "declara-pep-no"],
-              [true, "Yes", "declara-pep-si"],
+              [false, t("verify.no"), "declara-pep-no"],
+              [true, t("verify.yes"), "declara-pep-si"],
             ] as const
           ).map(([value, label, id]) => (
             <label
@@ -139,8 +138,7 @@ export function StepDeclarations({
             className="border-l-2 border-synthetic-yellow pl-3 text-xs leading-relaxed text-ink-2"
             data-testid="pep-note"
           >
-            Thank you for telling us. A person on our team reviews and approves your file, instead of the automatic
-            check: it takes a little longer.
+            {t("verify.thank_you_for_telling_us_a")}
           </p>
         ) : null}
       </fieldset>

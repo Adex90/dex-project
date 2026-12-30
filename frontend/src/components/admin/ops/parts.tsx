@@ -19,6 +19,8 @@ import {
   dueStatus,
 } from "@/lib/operations";
 import type { EstadoAclaracion } from "@/types/operations";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Pieces shared by the two tabs of the operations console: status badges, the
@@ -48,7 +50,7 @@ const RESULT_TONES: Readonly<Record<ResultadoKyc, Tone>> = {
 };
 
 export function ProviderResultBadge({ resultado }: { resultado: ResultadoKyc | null }) {
-  if (resultado === null) return <Badge tone="neutral">No result yet</Badge>;
+  if (resultado === null) return <Badge tone="neutral">{t("ops.no_result_yet")}</Badge>;
   return <Badge tone={RESULT_TONES[resultado]}>{PROVIDER_RESULT_LABELS[resultado]}</Badge>;
 }
 
@@ -56,7 +58,7 @@ export function ProviderResultBadge({ resultado }: { resultado: ResultadoKyc | n
 export function PepBadge({ className }: { className?: string }) {
   return (
     <Badge tone="warning" className={cx("tracking-[0.08em] uppercase", className)}>
-      Declared PEP
+      {t("ops.declared_pep_one")}
     </Badge>
   );
 }
@@ -87,7 +89,7 @@ export function DueText({ venceEn, now }: { venceEn: string; now: Date }) {
         "whitespace-nowrap tabular-nums",
         due.overdue ? "font-semibold text-danger" : due.soon ? "font-medium text-warning" : "text-ink-2",
       )}
-      title={`Answer due ${formatMexicoCity(venceEn, "date")} (45 days, LTOSF art. 23)`}
+      title={t("ops.answer_due_45_days_ltosf_art", { venceEn: formatMexicoCity(venceEn, "date") })}
     >
       {due.text}
     </span>
@@ -114,7 +116,7 @@ export function CheckItem({ ok, label, detail }: { ok: boolean | null; label: st
       </span>
       <span className="min-w-0">
         <span className="text-ink">{label}</span>
-        <span className="sr-only">: {ok === null ? "not reported" : ok ? "passed" : "failed"}</span>
+        <span className="sr-only">: {ok === null ? t("ops.not_reported") : ok ? t("ops.passed_word") : t("ops.failed_word")}</span>
         {detail ? <span className="block text-xs text-muted">{detail}</span> : null}
       </span>
     </li>
@@ -127,7 +129,7 @@ export function CheckStrip({ checks }: { checks: { label: string; ok: boolean | 
     <span className="inline-flex items-center gap-1">
       {checks.map((c) => {
         const Icon = c.ok === null ? Minus : c.ok ? Check : X;
-        const word = c.ok === null ? "not reported" : c.ok ? "passed" : "failed";
+        const word = c.ok === null ? t("ops.not_reported") : c.ok ? t("ops.passed_word") : t("ops.failed_word");
         return (
           <span
             key={c.label}
@@ -198,14 +200,13 @@ export function ClientTextField({
         >
           {check.length} / {CLIENT_TEXT_MAX}
           <span className="sr-only">
-            {" "}
-            characters; between {CLIENT_TEXT_MIN} and {CLIENT_TEXT_MAX}
+            {" "}{tx("ops.characters_between_and", { CLIENT_TEXT_MIN, CLIENT_TEXT_MAX })}
           </span>
         </span>
       </div>
       {templates && templates.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5" aria-label="Start from a template" role="group">
-          <span className="text-[11px] text-muted">Start from:</span>
+        <div className="flex flex-wrap items-center gap-1.5" aria-label={t("ops.start_from_a_template")} role="group">
+          <span className="text-[11px] text-muted">{t("ops.start_from")}</span>
           {templates.map((t) => (
             <button
               key={t.label}
@@ -242,7 +243,7 @@ export function ClientTextField({
         data-testid={error ? `${testId}-error` : `${testId}-hint`}
       >
         {error ??
-          "The client reads this in their app, word for word. Say what happened and what they can do, in neutral terms."}
+          t("ops.the_client_reads_this_in_their")}
       </p>
     </div>
   );
@@ -284,7 +285,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t("ops.cancel")}
           </Button>
           <Button
             variant={danger ? "danger" : "primary"}

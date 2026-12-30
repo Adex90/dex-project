@@ -9,6 +9,7 @@ import { Alert, Button, Field, Input, fieldDescribedBy } from "@/components/ui/p
 import { api } from "@/lib/api/endpoints";
 import type { AlertaAml, ReporteUifAml } from "@/lib/api/types";
 import { mexicoCityDate, validateUifFolio } from "@/lib/aml";
+import { t } from "@/lib/i18n";
 
 /**
  * Records the folio the UIF (SITI) gave the report of a CONFIRMADO alert, and
@@ -39,12 +40,12 @@ export function UifFolioForm({
     const result = await run((clave_idempotencia) =>
       api.amlRecordUifReport(token, alerta.id, { folio_uif: folio.trim(), reportada_en: fecha, clave_idempotencia }),
     );
-    if (result) onDone(`UIF folio ${result.alerta.folio_uif ?? folio.trim()} recorded on alert #${alerta.folio}.`, result);
+    if (result) onDone(t("aml.uif_folio_recorded_on_alert", { value: result.alerta.folio_uif ?? folio.trim(), folio: alerta.folio }), result);
   };
 
-  const hint = "Capital letters, digits and hyphens, as issued by SITI.";
+  const hint = t("aml.capital_letters_digits_and_hyphens_as");
   return (
-    <Section title="UIF report" icon={<FileCheck2 className="size-3.5" aria-hidden />}>
+    <Section title={t("aml.uif_report")} icon={<FileCheck2 className="size-3.5" aria-hidden />}>
       <form
         className="grid gap-3 sm:grid-cols-[1fr_12rem_auto] sm:items-start"
         onSubmit={(e) => {
@@ -52,7 +53,7 @@ export function UifFolioForm({
           void submit();
         }}
       >
-        <Field label="UIF folio" htmlFor={`uif-folio-${alerta.id}`} hint={hint} error={touched ? problem : null}>
+        <Field label={t("aml.uif_folio")} htmlFor={`uif-folio-${alerta.id}`} hint={hint} error={touched ? problem : null}>
           <Input
             id={`uif-folio-${alerta.id}`}
             value={folio}
@@ -64,11 +65,11 @@ export function UifFolioForm({
             disabled={busy}
           />
         </Field>
-        <Field label="Filed on (Mexico City)" htmlFor={`uif-date-${alerta.id}`}>
+        <Field label={t("aml.filed_on_mexico_city")} htmlFor={`uif-date-${alerta.id}`}>
           <Input id={`uif-date-${alerta.id}`} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={busy} />
         </Field>
         <Button type="submit" loading={busy} className="sm:mt-[22px]">
-          Record UIF folio
+          {t("aml.record_uif_folio")}
         </Button>
       </form>
       {error ? <Alert tone="error">{error}</Alert> : null}

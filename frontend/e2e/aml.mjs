@@ -467,28 +467,28 @@ try {
   await cp.fill("#municipio", d.municipio);
   await cp.fill("#estado", d.estado);
   await cp.fill("#codigo-postal", d.codigo_postal);
-  await cp.getByTestId("onboarding-step-1").getByText("Check digit OK").waitFor();
-  await cp.getByRole("button", { name: "Save and continue" }).click();
+  await cp.getByTestId("onboarding-step-1").getByText("Dígito verificador correcto").waitFor();
+  await cp.getByRole("button", { name: "Guardar y continuar" }).click();
   const step2 = cp.getByTestId("onboarding-step-2");
   await step2.waitFor();
   const front = await renderJpeg(cp, "INE FRENTE", 200);
   const back = await renderJpeg(cp, "INE REVERSO", 20);
   await cp.setInputFiles("#ine-frente-file", { name: "f.jpg", mimeType: "image/jpeg", buffer: front });
   await cp.setInputFiles("#ine-reverso-file", { name: "r.jpg", mimeType: "image/jpeg", buffer: back });
-  await step2.getByAltText("Captured front of your INE").waitFor();
-  await step2.getByAltText("Captured back of your INE").waitFor();
+  await step2.getByAltText("Se capturó: frente de tu INE").waitFor();
+  await step2.getByAltText("Se capturó: reverso de tu INE").waitFor();
   const c = identity.credential;
   await cp.fill("#clave-elector", c.clave_elector);
   await cp.fill("#cic", c.cic);
   await cp.fill("#identificador", c.identificador_ciudadano);
   await cp.fill("#emision", String(c.emision));
   await cp.fill("#vigencia", String(c.vigencia));
-  await step2.getByText("Birth date and sex match your CURP").waitFor();
-  await step2.getByRole("button", { name: "Continue" }).click();
+  await step2.getByText("La fecha de nacimiento y el sexo coinciden con tu CURP").waitFor();
+  await step2.getByRole("button", { name: "Continuar" }).click();
   const step3 = cp.getByTestId("onboarding-step-3");
   await step3.waitFor();
   await cp.check("#consentimiento");
-  await step3.getByRole("button", { name: "Start liveness check" }).click();
+  await step3.getByRole("button", { name: "Iniciar la prueba de vida" }).click();
   await step3.getByTestId("liveness-captured").waitFor({ timeout: 60_000 });
   await cp.fill("#ocupacion", "Economist");
   await cp.selectOption("#origen-recursos", "SALARIO");
@@ -513,7 +513,7 @@ try {
   const status = cp.getByTestId("onboarding-status");
   await status.waitFor();
   await status.getByTestId("kyc-status-badge").and(cp.locator("[data-status=VERIFICADO]")).waitFor({ timeout: 30_000 });
-  await status.getByRole("button", { name: "Go to dashboard" }).click();
+  await status.getByRole("button", { name: "Ir al inicio" }).click();
   await cp.waitForURL("**/dashboard");
   await cp.getByTestId("kyc-header-badge").and(cp.locator("[data-status=VERIFICADO]")).waitFor();
   check(true, "client completes onboarding (VERIFICADO) and reaches the dashboard");
@@ -1256,42 +1256,42 @@ try {
     await row.click();
     const drawer = o1.getByRole("dialog");
     await drawer.waitFor();
-    await drawer.getByText("Score breakdown").waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await drawer.getByText("Desglose del puntaje").waitFor({ timeout: 10_000 }).catch(() => undefined);
     check(o1.url().includes(`alerta=${critical.id}`), "opening a row deep-links ?alerta=<id>");
     const detail = lastResponse((e) => e.label === "officer1" && e.path === `/api/v1/aml/alertas/${critical.id}`);
     check(detail?.status === 200, `GET /aml/alertas/{id} answered ${detail?.status}`, detail?.resBody);
     state.detail = detail?.resBody;
     const dText = (await drawer.innerText()).replace(/\s+/g, " ");
-    for (const s of ["Score breakdown", "Transaction context", "Client", "Resolution", "History"]) {
+    for (const s of ["Desglose del puntaje", "Contexto de la operación", "Cliente", "Resolución", "Historial"]) {
       check(dText.toLowerCase().includes(s.toLowerCase()), `case file has the "${s}" section`);
     }
     check((detail?.resBody?.movimientos ?? []).length > 0, `case file lists ${(detail?.resBody?.movimientos ?? []).length} pattern movement(s)`);
-    check(/Client restricted|Preventive restriction|restriction/i.test(dText), "case file shows the client is restricted");
+    check(/Cliente restringido|Restricción preventiva|restricci[oó]n/i.test(dText), "case file shows the client is restricted");
     await shot(o1, "officer1-casefile");
 
     // Take.
-    await drawer.getByRole("button", { name: "Take for review" }).click();
-    await drawer.getByText("is assigned to you").waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await drawer.getByRole("button", { name: "Tomar para revisión" }).click();
+    await drawer.getByText("está asignada a ti").waitFor({ timeout: 10_000 }).catch(() => undefined);
     const take = lastResponse((e) => e.label === "officer1" && e.path.endsWith("/resolver") && e.reqBody?.accion === "TOMAR");
     check(take?.status === 201 && take?.resBody?.alerta?.estado === "EN_REVISION", `TOMAR answered ${take?.status} ${take?.resBody?.alerta?.estado ?? JSON.stringify(take?.resBody)}`);
 
     // False positive with an unfreeze request.
-    await drawer.getByText("Clear as false positive").first().waitFor({ timeout: 10_000 }).catch(() => undefined);
-    await drawer.getByRole("radio", { name: /Clear as false positive/ }).check();
+    await drawer.getByText("Descartar como falso positivo").first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await drawer.getByRole("radio", { name: /Descartar como falso positivo/ }).check();
     await drawer.getByLabel("Dictamen").fill("Depósitos de la venta documentada de un inmueble; escritura pública y estado de cuenta verificados.");
-    const releaseChoice = drawer.getByRole("radio", { name: /Release held funds/ });
+    const releaseChoice = drawer.getByRole("radio", { name: /Liberar los fondos retenidos/ });
     check((await releaseChoice.count()) > 0, "restricted client: the form offers lifting with release of held funds");
     if (await releaseChoice.count()) await releaseChoice.check();
-    await drawer.getByRole("button", { name: "Clear as false positive" }).click();
-    const confirm = o1.getByRole("dialog", { name: "Clear as false positive?" });
+    await drawer.getByRole("button", { name: "Descartar como falso positivo" }).click();
+    const confirm = o1.getByRole("dialog", { name: "¿Descartar como falso positivo?" });
     await confirm.waitFor({ timeout: 5000 }).catch(() => undefined);
     await shot(o1, "officer1-confirm-fp");
-    await confirm.getByRole("button", { name: "Clear alert" }).click();
-    await o1.getByText(/False positive proposed on alert|cleared as a false positive/).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await confirm.getByRole("button", { name: "Descartar alerta" }).click();
+    await o1.getByText(/Falso positivo propuesto en la alerta|se descartó como falso positivo/).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
     const fp = lastResponse((e) => e.label === "officer1" && e.path.endsWith("/resolver") && e.reqBody?.accion === "FALSO_POSITIVO");
     state.fp = fp;
     check(fp?.status === 201 && fp?.resBody?.solicitud?.estado === "PENDIENTE", `FALSO_POSITIVO answered ${fp?.status}, request ${fp?.resBody?.solicitud?.folio} ${fp?.resBody?.solicitud?.estado ?? JSON.stringify(fp?.resBody)}`);
-    const shownFp = await o1.getByText(/False positive proposed on alert/).count();
+    const shownFp = await o1.getByText(/Falso positivo propuesto en la alerta/).count();
     check(shownFp > 0, "the case file confirms the false-positive proposal and the pending request");
     await shot(o1, "officer1-after-fp");
 
@@ -1302,13 +1302,13 @@ try {
     for (const a of blocking) {
       await o1.goto(`${BASE}/admin/aml?alerta=${a.id}`);
       const dr = o1.getByRole("dialog");
-      await dr.getByRole("button", { name: "Take for review" }).click();
-      await dr.getByText("is assigned to you").waitFor({ timeout: 10_000 }).catch(() => undefined);
-      await dr.getByRole("radio", { name: /Clear as false positive/ }).check();
+      await dr.getByRole("button", { name: "Tomar para revisión" }).click();
+      await dr.getByText("está asignada a ti").waitFor({ timeout: 10_000 }).catch(() => undefined);
+      await dr.getByRole("radio", { name: /Descartar como falso positivo/ }).check();
       await dr.getByLabel("Dictamen").fill("Mismo origen documentado que la alerta principal: venta de inmueble con escritura pública.");
-      await dr.getByRole("button", { name: "Clear as false positive" }).click();
-      await o1.getByRole("dialog", { name: "Clear as false positive?" }).getByRole("button", { name: "Clear alert" }).click();
-      await o1.getByText(/False positive proposed on alert|cleared as a false positive/).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+      await dr.getByRole("button", { name: "Descartar como falso positivo" }).click();
+      await o1.getByRole("dialog", { name: "¿Descartar como falso positivo?" }).getByRole("button", { name: "Descartar alerta" }).click();
+      await o1.getByText(/Falso positivo propuesto en la alerta|se descartó como falso positivo/).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
       const r = lastResponse((e) => e.label === "officer1" && e.path === `/api/v1/aml/alertas/${a.id}/resolver` && e.reqBody?.accion === "FALSO_POSITIVO");
       check(r?.status === 201, `second high alert #${a.folio} (${a.regla.codigo}) proposed as false positive: ${r?.status} ${r?.resBody?.alerta?.resolucion_propuesta ?? JSON.stringify(r?.resBody)}`);
     }
@@ -1318,7 +1318,7 @@ try {
     await o1.goto(`${BASE}/admin/aml?tab=aprobaciones`);
     await o1.getByTestId("aml-request").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
     const reqRow = o1.getByTestId("aml-request").filter({ hasText: new RegExp(`#${state.fp?.resBody?.solicitud?.folio}(?!\\d)`) }).first();
-    const approveDisabled = await reqRow.getByRole("button", { name: "Approve" }).isDisabled().catch(() => null);
+    const approveDisabled = await reqRow.getByRole("button", { name: "Aprobar" }).isDisabled().catch(() => null);
     check(approveDisabled === true, `officer 1 sees the request with Approve disabled (${approveDisabled})`);
     await shot(o1, "officer1-approvals");
     // Let a poll cycle run with the console open.
@@ -1336,17 +1336,17 @@ try {
   await uiLogin(au, AUDITOR);
   await au.waitForURL("**/admin/aml", { timeout: 15_000 }).catch(() => undefined);
   check(new URL(au.url()).pathname === "/admin/aml", `auditor lands on ${new URL(au.url()).pathname}`);
-  await au.getByText("Auditor · read-only").waitFor({ timeout: 10_000 }).catch(() => undefined);
-  check((await au.getByText("Auditor · read-only").count()) > 0, "header badge says Auditor · read-only");
+  await au.getByText("Auditor · solo lectura").waitFor({ timeout: 10_000 }).catch(() => undefined);
+  check((await au.getByText("Auditor · solo lectura").count()) > 0, "header badge says Auditor · read-only");
   await au.getByTestId("aml-alert-row").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
   await shot(au, "auditor-feed");
   if (state.criticalAlert) {
     await au.goto(`${BASE}/admin/aml?alerta=${state.criticalAlert.id}`);
     const dr = au.getByRole("dialog");
-    await dr.getByText("Score breakdown").waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await dr.getByText("Desglose del puntaje").waitFor({ timeout: 10_000 }).catch(() => undefined);
     const t = await dr.innerText();
     check(!/Take for review|Clear as false positive|Freeze client|Request lift|Release held/i.test(t), "auditor case file has no action controls");
-    check((await dr.getByRole("button", { name: /Take|Clear|Confirm|Escalate|Freeze|Approve|Reject|Request/ }).count()) === 0, "auditor case file has no action buttons");
+    check((await dr.getByRole("button", { name: /Tomar|Descartar|Confirmar|Escalar|Restringir|Aprobar|Rechazar|Solicitar/ }).count()) === 0, "auditor case file has no action buttons");
     await shot(au, "auditor-casefile");
     await au.keyboard.press("Escape");
   }
@@ -1356,7 +1356,7 @@ try {
   // e2e#4: bootstrapped officers have distinct names, so an auditor can tell the requester apart.
   const auReqText = (await au.getByTestId("aml-request").first().innerText().catch(() => "")).replace(/\s+/g, " ");
   check(/Cumplimiento oficial1/.test(auReqText), `auditor sees who requested it by a distinct name ("${(auReqText.match(/Requested by [^·]+/) ?? [auReqText.slice(0, 80)])[0]}")`);
-  check((await au.getByRole("button", { name: /^(Approve|Reject)$/ }).count()) === 0, "auditor has no Approve / Reject buttons");
+  check((await au.getByRole("button", { name: /^(Aprobar|Rechazar)$/ }).count()) === 0, "auditor has no Approve / Reject buttons");
   await shot(au, "auditor-approvals");
   await au.goto(`${BASE}/admin/aml?tab=congelamientos`);
   await au.getByTestId("aml-freeze-row").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
@@ -1364,7 +1364,7 @@ try {
     await au.getByTestId("aml-freeze-row").first().click();
     const dr = au.getByRole("dialog");
     await dr.waitFor();
-    check((await dr.getByRole("button", { name: /Request|Lift|Release|Approve|Reject/ }).count()) === 0, "auditor freeze drawer has no request controls");
+    check((await dr.getByRole("button", { name: /Solicitar|Levantar|Liberar|Aprobar|Rechazar/ }).count()) === 0, "auditor freeze drawer has no request controls");
     await shot(au, "auditor-freeze");
     await au.keyboard.press("Escape");
   }
@@ -1376,8 +1376,8 @@ try {
   // =========================================================================
   const before = traffic.length;
   await cp.goto(`${BASE}/admin/aml`);
-  await cp.getByText("This console is for compliance officers and auditors.").waitFor({ timeout: 10_000 }).catch(() => undefined);
-  check((await cp.getByText("This console is for compliance officers and auditors.").count()) > 0, "CLIENTE opening /admin/aml gets the staff-only notice");
+  await cp.getByText("Esta consola es para oficiales de cumplimiento y auditores.").waitFor({ timeout: 10_000 }).catch(() => undefined);
+  check((await cp.getByText("Esta consola es para oficiales de cumplimiento y auditores.").count()) > 0, "CLIENTE opening /admin/aml gets the staff-only notice");
   check(!traffic.slice(before).some((e) => e.label === "client" && e.path.startsWith("/api/v1/aml")), "CLIENTE page makes no /aml request");
   await shot(cp, "cliente-admin-blocked");
   const cliAml = await pageFetch(cp, "GET", "/api/v1/aml/alertas");
@@ -1459,9 +1459,9 @@ try {
   }, opSession);
   const beforeOp = traffic.length;
   await op.goto(`${BASE}/admin/aml`);
-  await op.getByText("This console is for compliance officers and auditors.").waitFor({ timeout: 10_000 }).catch(() => undefined);
-  check((await op.getByText("This console is for compliance officers and auditors.").count()) > 0, "OPERADOR session opening /admin/aml gets the staff-only notice");
-  check((await op.getByRole("link", { name: "Open the operations console" }).count()) === 1, "the notice points the operator to their own console");
+  await op.getByText("Esta consola es para oficiales de cumplimiento y auditores.").waitFor({ timeout: 10_000 }).catch(() => undefined);
+  check((await op.getByText("Esta consola es para oficiales de cumplimiento y auditores.").count()) > 0, "OPERADOR session opening /admin/aml gets the staff-only notice");
+  check((await op.getByRole("link", { name: "Abrir la consola de operaciones" }).count()) === 1, "the notice points the operator to their own console");
   check(!traffic.slice(beforeOp).some((e) => e.label === "operator" && e.path.startsWith("/api/v1/aml")), "OPERADOR page makes no /aml request");
   await shot(op, "operador-admin-blocked");
 
@@ -1528,8 +1528,8 @@ try {
   );
   await shot(op, "ops-kyc-case-pep");
   await op.getByTestId("ops-kyc-mode-approve").click();
-  const highTier = op.getByRole("radio", { name: /^High/ });
-  const lowTier = op.getByRole("radio", { name: /^Low/ });
+  const highTier = op.getByRole("radio", { name: /^Alto/ });
+  const lowTier = op.getByRole("radio", { name: /^Bajo/ });
   check(
     (await highTier.isChecked()) && (await lowTier.isDisabled()),
     "a declared PEP gets the High tier, which cannot be lowered",
@@ -1604,11 +1604,11 @@ try {
       .textContent()
       .catch(() => null)) ?? "";
   check(
-    /Remove/.test(reasonError) && /AML/.test(reasonError) && (await op.getByTestId("ops-kyc-reject").isDisabled()),
+    /Quita/.test(reasonError) && /AML/.test(reasonError) && (await op.getByTestId("ops-kyc-reject").isDisabled()),
     `a tipping-off reason is flagged as it is typed and cannot be sent (${reasonError})`,
   );
   await shot(op, "ops-kyc-reject-tipoff");
-  await op.getByRole("button", { name: "Unreadable INE" }).click();
+  await op.getByRole("button", { name: "INE ilegible" }).click();
   const reasonText = await op.getByTestId("ops-kyc-reason").inputValue();
   await op.getByTestId("ops-kyc-reject").click();
   await op.getByTestId("ops-kyc-confirm").waitFor({ timeout: 5_000 });
@@ -1700,7 +1700,7 @@ try {
   check(
     companyRowText.includes(companyName) &&
       companyRowText.includes(companyRfc) &&
-      companyRowText.includes("Beneficial owners: 1") &&
+      companyRowText.includes("Beneficiarios controladores: 1") &&
       [...(await companyQueue.innerText()).matchAll(TIP_OFF)].length === 0,
     "the console's Corporate KYC tab lists the company in review: its razón social, its RFC and its beneficial owners",
   );
@@ -1777,7 +1777,7 @@ try {
     started.status() === 200 && /operador@synthetic\.mx/.test(trailText),
     `the review starts with the operator's email on the staff trail (${started.status()})`,
   );
-  await op.getByRole("radio", { name: /^Resolved/ }).check();
+  await op.getByRole("radio", { name: /^Resuelta/ }).check();
   await op.getByTestId("ops-clarification-note").fill("Your transfer was frozen during a compliance review.");
   const noteError =
     (await op
@@ -1785,7 +1785,7 @@ try {
       .textContent()
       .catch(() => null)) ?? "";
   check(
-    /Remove/.test(noteError) &&
+    /Quita/.test(noteError) &&
       /frozen/.test(noteError) &&
       (await op.getByTestId("ops-clarification-close").isDisabled()),
     `a tipping-off note is flagged as it is typed and cannot be sent (${noteError})`,
@@ -1884,7 +1884,7 @@ try {
     "the browser recomputes the trust's SC-POR-v1:lingotes hash and it matches",
   );
   check(
-    /40 basis points a year from 2026-01-01 \(in force\)/.test((await op.getByTestId("ops-gold-fees").textContent()) ?? ""),
+    /40 puntos base al año desde 2026-01-01 \(vigente\)/.test((await op.getByTestId("ops-gold-fees").textContent()) ?? ""),
     "the custody fee is shown, read-only",
   );
   await shot(op, "ops-gold-custody");
@@ -1893,9 +1893,9 @@ try {
   await op.getByTestId("ops-gold-check-batch").click();
   const goldDialog = op.getByRole("dialog");
   const batch = async (serial) => {
-    await goldDialog.getByLabel("Bars, one per line").fill(`${serial}; Refinadora de demostración; 999.9; 1000.125; Vault 1`);
-    await goldDialog.getByLabel("Number of bars").fill("1");
-    await goldDialog.getByLabel("Total fine weight (mg)").fill("1000.125");
+    await goldDialog.getByLabel("Lingotes, uno por línea").fill(`${serial}; Refinadora de demostración; 999.9; 1000.125; Vault 1`);
+    await goldDialog.getByLabel("Número de lingotes").fill("1");
+    await goldDialog.getByLabel("Peso fino total (mg)").fill("1000.125");
     const answered = checkAnswer("lingotes");
     await op.getByTestId("ops-gold-submit").click();
     return (await answered).status();
@@ -1912,7 +1912,7 @@ try {
       (await op.getByTestId("ops-gold-copy").isDisabled()),
     `a valid batch passes; its statement waits for the confirmation (${valid})`,
   );
-  await goldDialog.getByLabel(/I compared every serial number/).check();
+  await goldDialog.getByLabel(/Comparé cada número de serie/).check();
   const statement = (await op.getByTestId("ops-gold-statement").textContent().catch(() => null)) ?? "";
   check(
     statement.includes(`DEMO-${runId}`) && statement.includes("hash_inventario_lingotes") && (await op.getByTestId("ops-gold-copy").isEnabled()),
@@ -1931,26 +1931,26 @@ try {
   const o2 = await o2Ctx.newPage();
   await uiLogin(o2, OFFICER2);
   await o2.waitForURL("**/admin/aml", { timeout: 15_000 }).catch(() => undefined);
-  await o2.getByRole("tab", { name: /Approvals/ }).click();
+  await o2.getByRole("tab", { name: /Aprobaciones/ }).click();
   const req2 = o2.getByTestId("aml-request").filter({ hasText: new RegExp(`#${state.fp?.resBody?.solicitud?.folio}(?!\\d)`) }).first();
   await req2.waitFor({ timeout: 15_000 }).catch(() => undefined);
   await shot(o2, "officer2-approvals");
-  const approve = req2.getByRole("button", { name: "Approve" });
+  const approve = req2.getByRole("button", { name: "Aprobar" });
   check((await approve.count()) > 0 && (await approve.isEnabled()), "officer 2 can approve the request");
   await approve.click();
   const dlg = o2.getByRole("dialog");
-  await dlg.getByLabel("Comment").fill("Expediente revisado: el origen de los fondos está documentado y es consistente.");
-  await dlg.getByRole("button", { name: "Approve" }).click();
-  await o2.getByText(/Request #\d+ approved/).waitFor({ timeout: 10_000 }).catch(() => undefined);
+  await dlg.getByLabel("Comentario").fill("Expediente revisado: el origen de los fondos está documentado y es consistente.");
+  await dlg.getByRole("button", { name: "Aprobar" }).click();
+  await o2.getByText(/Solicitud #\d+ aprobada/).waitFor({ timeout: 10_000 }).catch(() => undefined);
   const dec = lastResponse((e) => e.label === "officer2" && e.path.endsWith("/decision"));
   state.decision = dec;
   check(dec?.status === 201 && dec?.resBody?.congelamiento?.estado === "LEVANTADO", `decision answered ${dec?.status}: freeze ${dec?.resBody?.congelamiento?.estado ?? JSON.stringify(dec?.resBody)}`);
-  check((await o2.getByText(/Request #\d+ approved/).count()) > 0, `approval notice: ${(await o2.getByText(/Request #\d+ approved/).first().innerText().catch(() => "none"))}`);
+  check((await o2.getByText(/Solicitud #\d+ aprobada/).count()) > 0, `approval notice: ${(await o2.getByText(/Solicitud #\d+ aprobada/).first().innerText().catch(() => "none"))}`);
   const reqBy = dec?.resBody?.solicitud?.solicitada_por?.nombre_completo;
   const decBy = dec?.resBody?.solicitud?.decidida_por?.nombre_completo;
   check(Boolean(reqBy && decBy && reqBy !== decBy), `requester and approver have distinct names ("${reqBy}" / "${decBy}")`);
   await shot(o2, "officer2-approved");
-  await o2.getByRole("tab", { name: /Frozen clients/ }).click();
+  await o2.getByRole("tab", { name: /Clientes restringidos/ }).click();
   await o2.waitForTimeout(2000);
   const clientName = state.detail?.cliente?.nombre_completo ?? "~none~";
   check((await o2.getByTestId("aml-freeze-row").filter({ hasText: clientName }).count()) === 0, `Frozen clients tab (ACTIVO) no longer lists ${clientName}`);
@@ -2009,9 +2009,9 @@ try {
   state.bAlerts = bAlerts.map((a) => `#${a.folio} ${a.regla.codigo} ${a.nivel_riesgo} ${a.puntaje}`);
   check(bAlerts.length > 0, `client B has an open alert (${state.bAlerts.join("; ")})`);
   const bAlert = bAlerts[0];
-  const pill = o2.getByRole("button", { name: /\d+ new alerts?/ });
+  const pill = o2.getByRole("button", { name: /alertas? nuevas?/ });
   await pill.waitFor({ timeout: 30_000 }).catch(() => undefined);
-  check((await pill.count()) > 0, `the open console shows the "${await pill.innerText().catch(() => "N new alerts")}" pill after a poll`);
+  check((await pill.count()) > 0, `the open console shows the "${await pill.innerText().catch(() => "N alertas nuevas")}" pill after a poll`);
   if (await pill.count()) {
     await pill.click();
     await o2.waitForTimeout(500);
@@ -2025,11 +2025,11 @@ try {
     // =======================================================================
     await o1.goto(`${BASE}/admin/aml?alerta=${bAlert.id}`);
     const dr = o1.getByRole("dialog").first();
-    await dr.getByRole("button", { name: "Take for review" }).waitFor({ timeout: 15_000 }).catch(() => undefined);
+    await dr.getByRole("button", { name: "Tomar para revisión" }).waitFor({ timeout: 15_000 }).catch(() => undefined);
     // Client review.
-    await dr.getByRole("button", { name: "Open client review" }).click();
-    const review = o1.getByRole("dialog", { name: /Client review/ });
-    await review.getByText(/Activity/i).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await dr.getByRole("button", { name: "Abrir la revisión del cliente" }).click();
+    const review = o1.getByRole("dialog", { name: /Revisión del cliente/ });
+    await review.getByText(/Actividad/i).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
     const rv = lastResponse((e) => e.label === "officer1" && e.path === `/api/v1/aml/clientes/${B.id}`);
     check(rv?.status === 200, `GET /aml/clientes/{id} answered ${rv?.status}`, rv?.resBody);
     await shot(o1, "officer1-client-review");
@@ -2038,26 +2038,26 @@ try {
     check((await o1.getByRole("dialog").count()) === 1, "Esc closes only the client review, the case file stays open");
     const resolveRes = (accion) => lastResponse((e) => e.label === "officer1" && e.path === `/api/v1/aml/alertas/${bAlert.id}/resolver` && e.reqBody?.accion === accion);
     // Take, release, take again.
-    await dr.getByRole("button", { name: "Take for review" }).click();
-    await dr.getByText("is assigned to you").waitFor({ timeout: 10_000 }).catch(() => undefined);
-    await dr.getByRole("button", { name: "Release", exact: true }).click();
-    await dr.getByText("is back in the pending queue").waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await dr.getByRole("button", { name: "Tomar para revisión" }).click();
+    await dr.getByText("está asignada a ti").waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await dr.getByRole("button", { name: "Liberar asignación", exact: true }).click();
+    await dr.getByText("regresó a la cola de pendientes").waitFor({ timeout: 10_000 }).catch(() => undefined);
     check(resolveRes("LIBERAR")?.status === 201 && resolveRes("LIBERAR")?.resBody?.alerta?.estado === "PENDIENTE", `LIBERAR answered ${resolveRes("LIBERAR")?.status} ${resolveRes("LIBERAR")?.resBody?.alerta?.estado ?? JSON.stringify(resolveRes("LIBERAR")?.resBody)}`);
-    await dr.getByRole("button", { name: "Take for review" }).click();
-    await dr.getByText("is assigned to you").waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await dr.getByRole("button", { name: "Tomar para revisión" }).click();
+    await dr.getByText("está asignada a ti").waitFor({ timeout: 10_000 }).catch(() => undefined);
     // Escalate (no restriction).
-    await dr.getByRole("radio", { name: /Escalate/ }).check();
+    await dr.getByRole("radio", { name: /Escalar/ }).check();
     await dr.getByLabel("Dictamen").fill("Escalamiento: patrón de fraccionamiento que requiere revisión del oficial titular.");
-    await dr.getByRole("button", { name: "Escalate", exact: true }).click();
-    await dr.getByText(/escalated to critical/).waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await dr.getByRole("button", { name: "Escalar", exact: true }).click();
+    await dr.getByText(/se escaló a crítica/).waitFor({ timeout: 10_000 }).catch(() => undefined);
     const esc = resolveRes("ESCALAR");
     check(esc?.status === 201 && esc?.resBody?.alerta?.escalada === true, `ESCALAR answered ${esc?.status}, nivel ${esc?.resBody?.alerta?.nivel_riesgo}, escalada ${esc?.resBody?.alerta?.escalada}`, esc?.resBody?.error);
     // Manual freeze linked to the open alert.
-    await dr.getByRole("button", { name: "Freeze client" }).click();
-    const fz = o1.getByRole("dialog", { name: "Freeze client" });
-    await fz.getByLabel("Reason").fill("Congelamiento preventivo manual: fraccionamiento escalado sin documentación del origen.");
-    await fz.getByRole("button", { name: "Restrict client" }).click();
-    await o1.getByText(/Restriction #\d+ applied|already restricted/).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await dr.getByRole("button", { name: "Restringir cliente" }).click();
+    const fz = o1.getByRole("dialog", { name: "Restringir cliente" });
+    await fz.getByLabel("Motivo").fill("Congelamiento preventivo manual: fraccionamiento escalado sin documentación del origen.");
+    await fz.getByRole("button", { name: "Restringir cliente" }).click();
+    await o1.getByText(/Restricción #\d+ aplicada|ya estaba restringido/).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
     const man = lastResponse((e) => e.label === "officer1" && e.path === `/api/v1/aml/clientes/${B.id}/congelar`);
     check(man?.status === 201 && man?.resBody?.congelamiento?.estado === "ACTIVO", `manual freeze answered ${man?.status} ${man?.resBody?.congelamiento?.estado ?? JSON.stringify(man?.resBody)}`);
     state.bFreeze = man?.resBody?.congelamiento;
@@ -2076,47 +2076,47 @@ try {
     // Confirm suspicious activity (urgent), then record the UIF folio.
     await o1.goto(`${BASE}/admin/aml?alerta=${bAlert.id}`);
     const dr2 = o1.getByRole("dialog").first();
-    await dr2.getByRole("radio", { name: /Confirm suspicious activity/ }).waitFor({ timeout: 15_000 }).catch(() => undefined);
-    await dr2.getByRole("radio", { name: /Confirm suspicious activity/ }).check();
-    await dr2.getByLabel(/Urgent: 24-hour report/).check();
+    await dr2.getByRole("radio", { name: /Confirmar operación inusual/ }).waitFor({ timeout: 15_000 }).catch(() => undefined);
+    await dr2.getByRole("radio", { name: /Confirmar operación inusual/ }).check();
+    await dr2.getByLabel(/Urgente: reporte de 24 horas/).check();
     await dr2.getByLabel("Dictamen").fill("Se confirma operación inusual: fraccionamiento sin justificación documental del origen de los recursos.");
-    await dr2.getByRole("button", { name: "Confirm suspicious activity" }).click();
-    await o1.getByRole("dialog", { name: "Confirm suspicious activity?" }).getByRole("button", { name: "Confirm", exact: true }).click();
-    await o1.getByText(/Suspicious activity confirmed on alert/).waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await dr2.getByRole("button", { name: /Confirmar operación inusual/ }).click();
+    await o1.getByRole("dialog", { name: "¿Confirmar operación inusual?" }).getByRole("button", { name: "Confirmar", exact: true }).click();
+    await o1.getByText(/Operación inusual confirmada en la alerta/).waitFor({ timeout: 10_000 }).catch(() => undefined);
     const conf = resolveRes("CONFIRMAR");
     check(conf?.status === 201 && conf?.resBody?.alerta?.estado === "CONFIRMADO", `CONFIRMAR answered ${conf?.status} ${conf?.resBody?.alerta?.estado ?? JSON.stringify(conf?.resBody)}`);
     await shot(o1, "officer1-B-confirmed");
-    const folioInput = dr2.getByLabel("UIF folio");
+    const folioInput = dr2.getByLabel("Folio UIF");
     await folioInput.waitFor({ timeout: 10_000 }).catch(() => undefined);
     check((await folioInput.count()) > 0, "after confirming, the UIF folio form is offered");
     if (await folioInput.count()) {
       await folioInput.fill(`SITI-${runId % 1_000_000}`);
-      await dr2.getByRole("button", { name: "Record UIF folio" }).click();
-      await o1.getByText(/UIF folio .* recorded/).waitFor({ timeout: 10_000 }).catch(() => undefined);
+      await dr2.getByRole("button", { name: "Registrar folio UIF" }).click();
+      await o1.getByText(/Folio UIF .* registrado/).waitFor({ timeout: 10_000 }).catch(() => undefined);
       const uif = lastResponse((e) => e.label === "officer1" && e.path === `/api/v1/aml/alertas/${bAlert.id}/reporte-uif`);
       check(uif?.status === 201 && uif?.resBody?.alerta?.folio_uif, `reporte-uif answered ${uif?.status} folio ${uif?.resBody?.alerta?.folio_uif ?? JSON.stringify(uif?.resBody)}`);
     }
     // Request unfreeze keeping the held funds.
     const requestUnfreeze = async (page, scope, keep) => {
-      await scope.getByRole("button", { name: /Request unfreeze|Release kept funds/ }).first().click();
-      const dlg = page.getByRole("dialog", { name: /Request unfreeze|Release kept funds/ });
+      await scope.getByRole("button", { name: /Solicitar el levantamiento|Liberar fondos conservados/ }).first().click();
+      const dlg = page.getByRole("dialog", { name: /Solicitar el levantamiento|Liberar fondos conservados/ });
       await dlg.waitFor({ timeout: 5000 });
-      if (keep) await dlg.getByRole("radio", { name: /Lift but keep funds held/ }).check();
-      await dlg.getByLabel("Justification").fill("Reporte a la UIF presentado; la restricción preventiva ya no es necesaria para la investigación.");
-      const r = await withResponse(page, (x) => /\/aml\/congelamientos\/[^/]+\/solicitudes$/.test(new URL(x.url()).pathname), () => dlg.getByRole("button", { name: "Send for approval" }).click());
-      await page.getByText(/Request #\d+ sent/).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+      if (keep) await dlg.getByRole("radio", { name: /Levantar pero conservar la retención/ }).check();
+      await dlg.getByLabel("Justificación").fill("Reporte a la UIF presentado; la restricción preventiva ya no es necesaria para la investigación.");
+      const r = await withResponse(page, (x) => /\/aml\/congelamientos\/[^/]+\/solicitudes$/.test(new URL(x.url()).pathname), () => dlg.getByRole("button", { name: "Enviar a aprobación" }).click());
+      await page.getByText(/Solicitud #\d+ enviada/).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
       return { status: r.status(), body: await r.json().catch(() => null) };
     };
     const decide = async (folio, aprobar) => {
       await o2.goto(`${BASE}/admin/aml?tab=aprobaciones`);
       const row = o2.getByTestId("aml-request").filter({ hasText: new RegExp(`#${folio}(?!\\d)`) }).first();
       await row.waitFor({ timeout: 15_000 });
-      await row.getByRole("button", { name: aprobar ? "Approve" : "Reject" }).click();
+      await row.getByRole("button", { name: aprobar ? "Aprobar" : "Rechazar" }).click();
       const dlg = o2.getByRole("dialog");
-      await dlg.getByLabel("Comment").fill(aprobar ? "Revisado: procede conforme a la política vigente." : "No procede todavía: falta el acuse del reporte.");
-      const r = await withResponse(o2, (x) => new URL(x.url()).pathname.endsWith("/decision"), () => dlg.getByRole("button", { name: aprobar ? "Approve" : "Reject" }).click());
-      await o2.getByText(new RegExp(`Request #${folio} (approved|rejected)`)).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
-      return { status: r.status(), body: await r.json().catch(() => null), notice: await o2.getByText(new RegExp(`Request #${folio} (approved|rejected)`)).first().innerText().catch(() => null) };
+      await dlg.getByLabel("Comentario").fill(aprobar ? "Revisado: procede conforme a la política vigente." : "No procede todavía: falta el acuse del reporte.");
+      const r = await withResponse(o2, (x) => new URL(x.url()).pathname.endsWith("/decision"), () => dlg.getByRole("button", { name: aprobar ? "Aprobar" : "Rechazar" }).click());
+      await o2.getByText(new RegExp(`Solicitud #${folio} (aprobada|rechazada)`)).first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+      return { status: r.status(), body: await r.json().catch(() => null), notice: await o2.getByText(new RegExp(`Solicitud #${folio} (aprobada|rechazada)`)).first().innerText().catch(() => null) };
     };
     const req1 = await requestUnfreeze(o1, dr2, true);
     check(req1.status === 201 && req1.body?.solicitud?.tipo === "LEVANTAR_CONSERVANDO_RETENCIONES", `unfreeze request answered ${req1.status} ${req1.body?.solicitud?.tipo ?? JSON.stringify(req1.body)}`);
@@ -2129,7 +2129,7 @@ try {
       check(rej.status === 201 && rej.body?.solicitud?.estado === "RECHAZADA", `reject answered ${rej.status} ${rej.body?.solicitud?.estado ?? JSON.stringify(rej.body)} (${rej.notice})`);
       await o1.goto(`${BASE}/admin/aml?alerta=${bAlert.id}`);
       const dr3 = o1.getByRole("dialog").first();
-      await dr3.getByRole("button", { name: "Request unfreeze" }).waitFor({ timeout: 15_000 }).catch(() => undefined);
+      await dr3.getByRole("button", { name: "Solicitar el levantamiento" }).waitFor({ timeout: 15_000 }).catch(() => undefined);
       const req2 = await requestUnfreeze(o1, dr3, true);
       check(req2.status === 201, `second unfreeze request answered ${req2.status}`, req2.body);
       if (req2.body?.solicitud) {
@@ -2140,17 +2140,17 @@ try {
         check(Number(bTab2.body?.boveda?.saldo_bloqueado) > 0, `client B keeps ${bTab2.body?.boveda?.saldo_bloqueado} held after a lift that keeps holds`);
         // Release the kept funds from the Frozen clients tab (Lifted).
         await o1.goto(`${BASE}/admin/aml?tab=congelamientos`);
-        await o1.getByRole("group", { name: "Restriction state" }).getByRole("button", { name: "Lifted" }).click();
+        await o1.getByRole("group", { name: "Estado de la restricción" }).getByRole("button", { name: "Levantadas" }).click();
         const frow = o1.getByTestId("aml-freeze-row").filter({ hasText: B.nombre.split(" ")[0] }).first();
         await frow.waitFor({ timeout: 15_000 }).catch(() => undefined);
         check((await frow.count()) > 0, "the Lifted filter lists client B's restriction");
         if (await frow.count()) {
           await frow.click();
           const fd = o1.getByRole("dialog").first();
-          await fd.getByRole("button", { name: "Release kept funds" }).waitFor({ timeout: 10_000 }).catch(() => undefined);
+          await fd.getByRole("button", { name: "Liberar fondos conservados" }).waitFor({ timeout: 10_000 }).catch(() => undefined);
           await shot(o1, "officer1-B-lifted-freeze");
-          check((await fd.getByRole("button", { name: "Release kept funds" }).count()) > 0, "a lifted restriction with holds offers Release kept funds");
-          if (await fd.getByRole("button", { name: "Release kept funds" }).count()) {
+          check((await fd.getByRole("button", { name: "Liberar fondos conservados" }).count()) > 0, "a lifted restriction with holds offers Release kept funds");
+          if (await fd.getByRole("button", { name: "Liberar fondos conservados" }).count()) {
             const req3 = await requestUnfreeze(o1, fd, false);
             check(req3.status === 201 && req3.body?.solicitud?.tipo === "LIBERAR_RETENCIONES", `release request answered ${req3.status} ${req3.body?.solicitud?.tipo ?? JSON.stringify(req3.body)}`);
             if (req3.body?.solicitud) {

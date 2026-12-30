@@ -8,6 +8,7 @@ import { Badge, Card, CardHeader, Skeleton, cx } from "@/components/ui/primitive
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { INACTIVITY_OPTIONS, TWO_STEP_SETUP_PATH, inactivityLabel, isInactivityMinutes } from "@/lib/security";
 import type { InactivityMinutes, SecurityPreferences } from "@/types/security";
+import { t } from "@/lib/i18n";
 
 /*
  * Session security preferences (roadmap item 20):
@@ -47,10 +48,10 @@ export function PreferencesCard({
     setStatus(null);
     try {
       await onSaveTimeout(minutes);
-      setStatus({ tone: "ok", text: `Saved: sessions now end after ${inactivityLabel(minutes)} without activity.` });
+      setStatus({ tone: "ok", text: t("security.saved_timeout", { time: inactivityLabel(minutes) }) });
     } catch (error) {
       setShown(previous);
-      setStatus({ tone: "error", text: error instanceof Error ? error.message : "The timeout could not be saved." });
+      setStatus({ tone: "error", text: error instanceof Error ? error.message : t("security.the_timeout_could_not_be_saved") });
     } finally {
       setSaving(false);
     }
@@ -60,8 +61,8 @@ export function PreferencesCard({
     <Card data-testid="preferences-card">
       <CardHeader
         icon={<SlidersHorizontal className="size-[18px]" aria-hidden />}
-        eyebrow="Preferences"
-        title="Session security"
+        eyebrow={t("security.preferences")}
+        title={t("security.session_security")}
       />
       <div className="divide-y divide-border">
         <section className="space-y-3 px-5 py-4" aria-labelledby="timeout-title">
@@ -69,10 +70,10 @@ export function PreferencesCard({
             <Timer className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
             <div className="min-w-0">
               <h3 id="timeout-title" className="text-sm font-semibold text-ink">
-                Sign out after inactivity
+                {t("security.sign_out_after_inactivity")}
               </h3>
               <p className="text-xs leading-relaxed text-muted">
-                On every device: no activity for this long ends the session.
+                {t("security.on_every_device_no_activity_for")}
               </p>
             </div>
           </div>
@@ -80,7 +81,7 @@ export function PreferencesCard({
             <Skeleton className="h-10 w-full" />
           ) : (
             <SegmentedControl
-              legend="Sign out after inactivity"
+              legend={t("security.sign_out_after_inactivity")}
               options={OPTIONS}
               value={String(timeout)}
               onChange={(value) => void choose(value)}
@@ -102,35 +103,34 @@ export function PreferencesCard({
             <div className="flex min-w-0 items-center gap-2.5">
               <ShieldCheck className="size-4 shrink-0 text-synthetic-yellow" aria-hidden />
               <h3 id="two-step-title" className="text-sm font-semibold text-ink">
-                Two-step verification
+                {t("security.two_step_verification")}
               </h3>
             </div>
             {preferences === null ? (
               <Skeleton className="h-5 w-12" />
             ) : preferences.twoStepEnabled ? (
               <Badge tone="accent" className="bg-synthetic-yellow text-black">
-                On
+                {t("security.on")}
               </Badge>
             ) : (
-              <Badge tone="neutral">Off</Badge>
+              <Badge tone="neutral">{t("security.off")}</Badge>
             )}
           </div>
           {preferences?.twoStepEnabled ? (
             <p className="text-xs leading-relaxed text-muted">
-              Every sign-in asks for a code from your authenticator app. Moving it to a new phone goes through support.
+              {t("security.every_sign_in_asks_for_a")}
             </p>
           ) : preferences ? (
             <div className="space-y-3">
               <p className="text-xs leading-relaxed text-muted">
-                Add a code from your phone to every sign-in, so a password alone is never enough. Turning it on signs
-                out every other device.
+                {t("security.add_a_code_from_your_phone")}
               </p>
               <Link
                 href={TWO_STEP_SETUP_PATH}
                 className="inline-flex h-10 w-full items-center justify-center gap-2 border border-synthetic-yellow px-4 text-sm font-semibold text-synthetic-yellow transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                 data-testid="two-step-setup"
               >
-                Turn on two-step verification
+                {t("security.turn_on_two_step_verification")}
               </Link>
             </div>
           ) : null}

@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import type { ResumenAml } from "@/lib/api/types";
 import { formatMexicoCity } from "@/lib/aml";
+import { t } from "@/lib/i18n";
 
 interface Counter {
   label: string;
@@ -37,26 +38,26 @@ export function SummaryBar({
 }) {
   const counters: Counter[] = summary
     ? [
-        { label: "Pending", value: summary.pendientes },
-        { label: "In review", value: summary.en_revision },
-        { label: "Critical open", value: summary.criticas_abiertas, alarm: true },
-        { label: "Frozen clients", value: summary.congelamientos_activos },
+        { label: t("aml.pending_2_count"), value: summary.pendientes },
+        { label: t("aml.in_review"), value: summary.en_revision },
+        { label: t("aml.critical_open"), value: summary.criticas_abiertas, alarm: true },
+        { label: t("aml.frozen_clients"), value: summary.congelamientos_activos },
         {
-          label: "Awaiting second approval",
+          label: t("aml.awaiting_second_approval"),
           value: summary.solicitudes_pendientes + summary.propuestas_pendientes,
-          hint: "Unfreeze and release requests, plus rule changes",
+          hint: t("aml.unfreeze_and_release_requests_plus_rule"),
         },
-        { label: "Freeze review overdue", value: summary.sla_congelamiento_vencidos, alarm: true },
-        { label: `UIF reports due in ${daysNotice} days`, value: summary.reportes_por_vencer },
-        { label: "UIF reports overdue", value: summary.reportes_vencidos, alarm: true },
+        { label: t("aml.freeze_review_overdue"), value: summary.sla_congelamiento_vencidos, alarm: true },
+        { label: t("aml.uif_reports_due_in_days", { daysNotice }), value: summary.reportes_por_vencer },
+        { label: t("aml.uif_reports_overdue"), value: summary.reportes_vencidos, alarm: true },
       ]
     : [];
 
   return (
-    <section aria-label="Summary" className="space-y-3">
+    <section aria-label={t("aml.summary")} className="space-y-3">
       {summary?.modo_observacion ? (
         <Alert tone="warning">
-          Observation mode is on: alerts are recorded but no account is restricted automatically.
+          {t("aml.observation_mode_is_on_alerts_are")}
         </Alert>
       ) : null}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-stretch">
@@ -88,12 +89,12 @@ export function SummaryBar({
               {stale ? null : <span className="absolute inline-flex size-full animate-ping rounded-full bg-verified opacity-60" />}
               <span className={cx("relative inline-flex size-2 rounded-full", stale ? "bg-warning" : "bg-verified")} />
             </span>
-            {stale ? "Reconnecting" : "Live"}
-            {lastUpdated !== null ? ` · updated ${formatMexicoCity(lastUpdated, "time")}` : ""}
+            {stale ? t("aml.reconnecting") : t("aml.live")}
+            {lastUpdated !== null ? t("aml.updated", { lastUpdated: formatMexicoCity(lastUpdated, "time") }) : ""}
           </span>
           <Button variant="secondary" size="sm" onClick={onRefresh} disabled={refreshing}>
             <RefreshCw className={cx("size-3.5", refreshing && "animate-spin")} aria-hidden />
-            Refresh
+            {t("aml.refresh")}
           </Button>
         </div>
       </div>

@@ -101,8 +101,8 @@ export function DashboardHeader({
 }
 
 /**
- * The vault's connection, in words: t("shell.header.live") while its WebSocket streams
- * changes, t("shell.header.reconnecting") while it comes back, and the age of the last
+ * The vault's connection, in words: "Live" while its WebSocket streams
+ * changes, "Reconnecting…" while it comes back, and the age of the last
  * refresh while the dashboard falls back to polling.
  */
 function LiveStatus({ realtime, seconds }: { realtime: RealtimeStatus; seconds: number | null }) {

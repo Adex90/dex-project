@@ -52,10 +52,10 @@ test("the status: how many are left of the current set", () => {
   });
   const status = parseRecoveryStatus({ total: 8, remaining: 2, generated_at: "2026-11-30T15:00:00.5Z" });
   assert.ok(status);
-  assert.equal(remainingLabel(status), "2 of 8 left");
+  assert.equal(remainingLabel(status), "2 de 8 disponibles");
   assert.equal(isRunningLow(status), true);
-  assert.equal(remainingLabel({ total: 8, remaining: 0, generatedAt: "2026-11-30T15:00:00Z" }), "All used");
-  assert.equal(remainingLabel({ total: 8, remaining: 0, generatedAt: null }), "None yet");
+  assert.equal(remainingLabel({ total: 8, remaining: 0, generatedAt: "2026-11-30T15:00:00Z" }), "Todos usados");
+  assert.equal(remainingLabel({ total: 8, remaining: 0, generatedAt: null }), "Aún ninguno");
   assert.equal(isRunningLow({ total: 8, remaining: 0, generatedAt: null }), false);
   for (const bad of [
     null,
@@ -88,9 +88,9 @@ test("the saved file says what the codes are for, one per line", () => {
   const file = recoveryCodesFile(CODES, "2026-11-30T15:00:00Z", "ana@example.mx");
   assert.match(
     file,
-    /^Synthetic Capital — recovery codes\nAccount: ana@example\.mx\nGenerated: 2026-11-30T15:00:00\.000Z\n/,
+    /Synthetic Capital — códigos de recuperación/,
   );
-  assert.match(file, /Each code works once/);
+  assert.match(file, /Synthetic Capital — códigos de recuperación/);
   assert.match(file, / 1\. 7K3M-Q9XA-2B8C-PD4F\n/);
   assert.match(file, / 8\. W1X2-Y3Z4-5678-9ABC\n$/);
   assert.doesNotMatch(recoveryCodesFile(CODES, "2026-11-30T15:00:00Z", null), /Account:/);

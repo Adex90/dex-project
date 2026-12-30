@@ -20,8 +20,10 @@ import {
   canAct,
   validateNarrative,
 } from "@/lib/aml";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
-const FOUR_EYES_NOTE = "A second compliance officer must approve this request before it takes effect.";
+const FOUR_EYES_NOTE = t("aml.a_second_compliance_officer_must_approve");
 
 /** Four-eyes request: lift the restriction (releasing or keeping the held funds) or release funds kept after a lift. */
 export function UnfreezeRequestDialog({
@@ -51,7 +53,7 @@ export function UnfreezeRequestDialog({
     const result = await run((clave_idempotencia) =>
       api.amlRequestUnfreeze(token, congelamiento.id, { tipo, justificacion: justificacion.trim(), clave_idempotencia }),
     );
-    if (result) onDone(`Request #${result.solicitud.folio} sent. ${FOUR_EYES_NOTE}`);
+    if (result) onDone(t("aml.request_sent", { folio: result.solicitud.folio, FOUR_EYES_NOTE }));
   };
 
   const held = congelamiento.retenido_vigente;
@@ -60,19 +62,19 @@ export function UnfreezeRequestDialog({
       open
       onClose={onClose}
       busy={busy}
-      title={release ? "Release kept funds" : "Request unfreeze"}
+      title={release ? t("aml.release_kept_funds") : t("aml.request_unfreeze")}
       description={
         release
-          ? `Requests the release of the funds still held for ${congelamiento.cliente.nombre_completo} after the restriction was lifted.`
-          : `Requests lifting the restriction on ${congelamiento.cliente.nombre_completo}'s account.`
+          ? t("aml.requests_the_release_of_the_funds", { nombre_completo: congelamiento.cliente.nombre_completo })
+          : t("aml.requests_lifting_the_restriction_on_s", { nombre_completo: congelamiento.cliente.nombre_completo })
       }
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
+            {t("aml.cancel")}
           </Button>
           <Button onClick={() => void submit()} loading={busy}>
-            Send for approval
+            {t("aml.send_for_approval")}
           </Button>
         </>
       }
@@ -86,41 +88,40 @@ export function UnfreezeRequestDialog({
       >
         {release ? (
           <p className="text-sm text-ink-2">
-            Held funds: <Money value={held} className="font-semibold text-ink" />. Approval moves them back to the client&apos;s
-            available balance.
+            {t("aml.held_funds")}{" "}<Money value={held} className="font-semibold text-ink" />{t("aml.approval_moves_them_back_to_the")}
           </p>
         ) : (
           <fieldset className="space-y-2">
             <legend className="mb-1 text-xs font-medium text-ink-2">
-              Held funds (<Money value={held} />)
+              {t("aml.held_funds_2")}<Money value={held} />)
             </legend>
             <Choice
               name="tipo-levantamiento"
               value="LEVANTAR_Y_LIBERAR"
               checked={tipo === "LEVANTAR_Y_LIBERAR"}
               onChange={() => setTipo("LEVANTAR_Y_LIBERAR")}
-              label="Lift and release held funds"
-              hint="The account works normally again and the held funds become available."
+              label={t("aml.lift_and_release_held_funds")}
+              hint={t("aml.the_account_works_normally_again_and")}
             />
             <Choice
               name="tipo-levantamiento"
               value="LEVANTAR_CONSERVANDO_RETENCIONES"
               checked={tipo === "LEVANTAR_CONSERVANDO_RETENCIONES"}
               onChange={() => setTipo("LEVANTAR_CONSERVANDO_RETENCIONES")}
-              label="Lift but keep funds held"
-              hint="The account works normally again; releasing the held funds needs a separate approved request."
+              label={t("aml.lift_but_keep_funds_held")}
+              hint={t("aml.the_account_works_normally_again_releasing")}
             />
           </fieldset>
         )}
         <NarrativeField
           id="unfreeze-justification"
-          label="Justification"
+          label={t("aml.justification")}
           value={justificacion}
           onChange={setJustificacion}
           min={DICTAMEN_MIN}
           max={DICTAMEN_MAX}
           error={touched ? problem : null}
-          hint="Why the restriction is no longer needed. It is part of the permanent case record."
+          hint={t("aml.why_the_restriction_is_no_longer")}
           disabled={busy}
         />
         <Alert tone="info">{FOUR_EYES_NOTE}</Alert>
@@ -162,8 +163,8 @@ export function ManualFreezeDialog({
     if (!result) return;
     onDone(
       result.ya_congelado
-        ? `${cliente.nombre_completo} was already restricted (restriction #${result.congelamiento.folio}); nothing changed.`
-        : `Restriction #${result.congelamiento.folio} applied to ${cliente.nombre_completo}.`,
+        ? t("aml.was_already_restricted_restriction_nothing_changed", { nombre_completo: cliente.nombre_completo, folio: result.congelamiento.folio })
+        : t("aml.restriction_applied_to", { folio: result.congelamiento.folio, nombre_completo: cliente.nombre_completo }),
       result.alerta ? [result.alerta] : [],
     );
   };
@@ -173,16 +174,16 @@ export function ManualFreezeDialog({
       open
       onClose={onClose}
       busy={busy}
-      title="Freeze client"
-      description={`This places a preventive restriction on ${cliente.nombre_completo}'s account: outgoing operations are refused and incoming funds are held. Lifting it requires approval by a second compliance officer.`}
+      title={t("aml.freeze_client")}
+      description={t("aml.this_places_a_preventive_restriction_on", { nombre_completo: cliente.nombre_completo })}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
+            {t("aml.cancel")}
           </Button>
           <Button variant="danger" onClick={() => void submit()} loading={busy}>
             <LockKeyhole className="size-3.5" aria-hidden />
-            Restrict client
+            {t("aml.restrict_client")}
           </Button>
         </>
       }
@@ -195,20 +196,19 @@ export function ManualFreezeDialog({
         }}
       >
         <p className="text-sm text-ink-2">
-          {alerta
-            ? `The restriction is linked to alert #${alerta.folio}.`
-            : "No open alert is linked: a manual alert is opened for this restriction."}{" "}
-          The client is not told why; they only see that operations are not available.
+          {tx("aml.the_client_is_not_told_why", { choice: alerta
+            ? t("aml.the_restriction_is_linked_to_alert", { folio: alerta.folio })
+            : t("aml.no_open_alert_is_linked_a") })}
         </p>
         <NarrativeField
           id="freeze-reason"
-          label="Reason"
+          label={t("aml.reason")}
           value={motivo}
           onChange={setMotivo}
           min={DICTAMEN_MIN}
           max={DICTAMEN_MAX}
           error={touched ? problem : null}
-          hint="The facts that justify restricting the account now. It is part of the permanent case record."
+          hint={t("aml.the_facts_that_justify_restricting_the")}
           disabled={busy}
         />
         {error ? <Alert tone="error">{error}</Alert> : null}
@@ -254,63 +254,62 @@ export function FreezePanel({
 
   return (
     <Section
-      title={`Restriction #${c.folio}`}
+      title={t("aml.restriction_number", { folio: c.folio })}
       icon={<Snowflake className="size-3.5" aria-hidden />}
       action={
         canRequestUnfreeze ? (
           <Button variant="secondary" size="sm" onClick={() => setDialog(true)}>
             <LockOpen className="size-3.5" aria-hidden />
-            Request unfreeze
+            {t("aml.request_unfreeze")}
           </Button>
         ) : canReleaseKept ? (
           <Button variant="secondary" size="sm" onClick={() => setDialog(true)}>
             <LockOpen className="size-3.5" aria-hidden />
-            Release kept funds
+            {t("aml.release_kept_funds")}
           </Button>
         ) : null
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={active ? "danger" : "neutral"}>{active ? "Preventive restriction" : FREEZE_STATE_LABEL[c.estado]}</Badge>
+        <Badge tone={active ? "danger" : "neutral"}>{active ? t("aml.preventive_restriction") : FREEZE_STATE_LABEL[c.estado]}</Badge>
         <Badge tone="neutral">{FREEZE_ORIGIN_LABEL[c.origen]}</Badge>
-        {c.confirmado ? <Badge tone="danger">Confirmed by a suspicious-activity report</Badge> : null}
+        {c.confirmado ? <Badge tone="danger">{t("aml.confirmed_by_a_suspicious_activity_report")}</Badge> : null}
         {active ? (
           <span className="text-xs">
-            Review: <SlaText slaVenceEn={c.sla_vence_en} now={now} />
+            {t("aml.review")}{" "}<SlaText slaVenceEn={c.sla_vence_en} now={now} />
           </span>
         ) : null}
       </div>
       <Facts
         rows={[
-          ["Client", c.cliente.nombre_completo],
-          ["Since", <MxTime key="s" at={c.congelado_en} />],
-          ["Restricted by", personLabel(c.congelado_por, me, "System (automatic)")],
-          ["Reason", <span key="m" className="whitespace-pre-wrap">{c.motivo}</span>],
+          [t("aml.client"), c.cliente.nombre_completo],
+          [t("aml.since_2"), <MxTime key="s" at={c.congelado_en} />],
+          [t("aml.restricted_by"), personLabel(c.congelado_por, me, t("aml.system_automatic"))],
+          [t("aml.reason"), <span key="m" className="whitespace-pre-wrap">{c.motivo}</span>],
           [
-            "Blocked attempts",
+            t("aml.blocked_attempts"),
             <span key="b">
               {c.intentos_bloqueados}
               {c.ultimo_intento_en ? (
                 <span className="text-muted">
-                  {" "}
-                  · last <MxTime at={c.ultimo_intento_en} />
+                  {" "}{t("aml.last_attempt")}{" "}<MxTime at={c.ultimo_intento_en} />
                 </span>
               ) : null}
             </span>,
           ],
-          ["Held now", <Money key="h" value={c.retenido_vigente} />],
+          [t("aml.held_now"), <Money key="h" value={c.retenido_vigente} />],
           ...(c.estado === "LEVANTADO"
             ? ([
-                ["Lifted by", personLabel(c.levantado_por, me)],
-                ["Lifted", c.levantado_en ? <MxTime key="l" at={c.levantado_en} /> : null],
+                [t("aml.lifted_by"), personLabel(c.levantado_por, me)],
+                [t("aml.lifted"), c.levantado_en ? <MxTime key="l" at={c.levantado_en} /> : null],
               ] as [string, React.ReactNode][])
             : []),
           [
-            "Alert",
+            t("aml.alert"),
             c.alerta_id ? (
               onOpenAlert ? (
                 <button key="a" type="button" className="font-medium text-accent hover:underline" onClick={() => onOpenAlert(c.alerta_id!)}>
-                  Open the alert
+                  {t("aml.open_the_alert")}
                 </button>
               ) : (
                 <span key="a" className="font-mono text-xs">
@@ -325,13 +324,13 @@ export function FreezePanel({
       {c.retenciones.length > 0 ? (
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full min-w-[480px] text-left text-xs">
-            <caption className="sr-only">Held funds of this restriction</caption>
+            <caption className="sr-only">{t("aml.held_funds_of_this_restriction")}</caption>
             <thead>
               <tr className="border-b border-border bg-surface-2/60 text-[11px] text-muted">
-                <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">Held</th>
-                <th scope="col" className="py-1.5 pr-3 text-right font-medium">Amount</th>
-                <th scope="col" className="py-1.5 pr-3 font-medium">State</th>
-                <th scope="col" className="py-1.5 pr-3 font-medium">Released</th>
+                <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">{t("aml.held_3")}</th>
+                <th scope="col" className="py-1.5 pr-3 text-right font-medium">{t("aml.amount")}</th>
+                <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.state")}</th>
+                <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.released")}</th>
               </tr>
             </thead>
             <tbody>
@@ -353,24 +352,23 @@ export function FreezePanel({
           </table>
         </div>
       ) : (
-        <p className="text-xs text-muted">No funds have been held under this restriction.</p>
+        <p className="text-xs text-muted">{t("aml.no_funds_have_been_held_under")}</p>
       )}
 
       {pending ? (
         <div className="space-y-1.5 rounded-lg border border-info/30 bg-info-soft p-3 text-sm">
           <p className="font-semibold text-info">
-            Pending request #{pending.folio}: {REQUEST_TYPE_LABEL[pending.tipo]}
+            {tx("aml.pending_request", { folio: pending.folio, REQUEST_TYPE_LABEL: REQUEST_TYPE_LABEL[pending.tipo] })}
           </p>
           <p className="text-xs text-ink-2">
-            Requested by {personLabel(pending.solicitada_por, me)} · <MxTime at={pending.solicitada_en} />. Awaiting a second
-            compliance officer.
+            {tx("aml.requested_by", { solicitada_por: personLabel(pending.solicitada_por, me) })}{" "}<MxTime at={pending.solicitada_en} />{t("aml.awaiting_a_second_compliance_officer")}
           </p>
           <p className="text-[13px] whitespace-pre-wrap text-ink">{pending.justificacion}</p>
         </div>
       ) : null}
 
       {ownRecord && canAct(role) ? (
-        <p className="text-xs text-muted">You cannot act on restrictions that concern your own client record.</p>
+        <p className="text-xs text-muted">{t("aml.you_cannot_act_on_restrictions_that")}</p>
       ) : null}
 
       {dialog ? (

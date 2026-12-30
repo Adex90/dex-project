@@ -25,6 +25,9 @@ import type {
   SecurityEvent,
   SecurityPreferences,
 } from "../types/security.ts";
+import { t } from "./i18n/index.ts";
+import { windowLabel } from "./step-up.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 /** The Security Center (roadmap items 20 and 21). */
 export const SECURITY_PATH = "/dashboard/security";
@@ -46,7 +49,7 @@ export function isInactivityMinutes(value: unknown): value is InactivityMinutes 
 
 /** "5 min", "1 hour": the timeout's label. */
 export function inactivityLabel(minutes: InactivityMinutes): string {
-  return minutes === 60 ? "1 hour" : `${minutes} min`;
+  return minutes === 60 ? t("security.one_hour") : t("security.min", { minutes });
 }
 
 // ---------------------------------------------------------------------------
@@ -201,13 +204,7 @@ function plural(n: number, one: string, many: string): string {
 
 /** A CLABE's last four digits as the log keeps them (a number: 71 is "0071"): "Ending in 0071". */
 function clabeEnding(digits: number | null): string | null {
-  return digits === null || digits > 9999 ? null : `Ending in ${String(digits).padStart(4, "0")}`;
-}
-
-/** The security log is not translated yet: the whole line stays in one language. */
-function minutesInEnglish(seconds: number): string {
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  return digits === null || digits > 9999 ? null : t("security.ending_in", { value: String(digits).padStart(4, "0") });
 }
 
 /**
@@ -219,139 +216,139 @@ export function describeEvent(event: SecurityEvent): EventDescription {
   const n = event.detail ?? 0;
   switch (event.kind) {
     case "INICIO_SESION":
-      return { title: "Signed in", detail: event.device, tone: "neutral" };
+      return { title: t("security.signed_in_2"), detail: event.device, tone: "neutral" };
     // Passkeys and recovery codes (migration 0027): `detail` counts the
     // passkeys still active, or the recovery codes still unused.
     case "INICIO_SESION_PASSKEY":
-      return { title: "Signed in with a passkey", detail: event.device, tone: "neutral" };
+      return { title: t("security.signed_in_with_a_passkey"), detail: event.device, tone: "neutral" };
     case "PASSKEY_REGISTRADA":
-      return { title: "Passkey added", detail: plural(n, "passkey active", "passkeys active"), tone: "accent" };
+      return { title: t("security.passkey_added"), detail: plural(n, t("security.passkey_active"), t("security.passkeys_active")), tone: "accent" };
     case "PASSKEY_REVOCADA":
       // Without a session behind it, support removed it at the client's request.
       return event.fromThisSession || event.device
-        ? { title: "Passkey removed", detail: plural(n, "passkey active", "passkeys active"), tone: "accent" }
+        ? { title: t("security.passkey_removed"), detail: plural(n, t("security.passkey_active"), t("security.passkeys_active")), tone: "accent" }
         : {
-            title: "Passkey removed by support",
-            detail: plural(n, "passkey active", "passkeys active"),
+            title: t("security.passkey_removed_by_support"),
+            detail: plural(n, t("security.passkey_active"), t("security.passkeys_active")),
             tone: "warning",
           };
     case "PASSKEY_RECHAZADA":
-      return { title: "Passkey refused", detail: "It could not be verified", tone: "warning" };
+      return { title: t("security.passkey_refused"), detail: t("security.it_could_not_be_verified"), tone: "warning" };
     case "CODIGOS_RECUPERACION_GENERADOS":
-      return { title: "Recovery codes generated", detail: "Earlier codes stopped working", tone: "accent" };
+      return { title: t("security.recovery_codes_generated"), detail: t("security.earlier_codes_stopped_working"), tone: "accent" };
     case "CODIGO_RECUPERACION_USADO":
-      return { title: "Recovery code used", detail: plural(n, "code left", "codes left"), tone: "accent" };
+      return { title: t("security.recovery_code_used"), detail: plural(n, t("security.code_left"), t("security.codes_left")), tone: "accent" };
     case "CODIGO_RECUPERACION_RECHAZADO":
-      return { title: "Wrong recovery code", detail: null, tone: "warning" };
+      return { title: t("security.wrong_recovery_code"), detail: null, tone: "warning" };
     case "INICIO_FALLIDO":
-      return { title: "Failed sign-in attempt", detail: "Wrong password", tone: "warning" };
+      return { title: t("security.failed_sign_in_attempt"), detail: t("security.wrong_password"), tone: "warning" };
     case "CUENTA_BLOQUEADA":
-      return { title: "Sign-in locked for 15 minutes", detail: "Too many wrong passwords or codes", tone: "danger" };
+      return { title: t("security.sign_in_locked_for_15_minutes"), detail: t("security.too_many_wrong_passwords_or_codes"), tone: "danger" };
     case "SESION_CERRADA":
-      return { title: "Signed out", detail: event.device, tone: "neutral" };
+      return { title: t("security.signed_out"), detail: event.device, tone: "neutral" };
     case "SESION_REVOCADA":
-      return { title: "Device signed out", detail: event.device, tone: "accent" };
+      return { title: t("security.device_signed_out"), detail: event.device, tone: "accent" };
     case "SESIONES_REVOCADAS":
       // Without a session behind it, the server signed every device out.
       return event.fromThisSession || event.device
         ? {
-            title: "Signed out all other devices",
-            detail: plural(n, "session ended", "sessions ended"),
+            title: t("security.signed_out_all_other_devices"),
+            detail: plural(n, t("security.session_ended"), t("security.sessions_ended")),
             tone: "accent",
           }
-        : { title: "Signed out on every device", detail: plural(n, "session ended", "sessions ended"), tone: "accent" };
+        : { title: t("security.signed_out_on_every_device"), detail: plural(n, t("security.session_ended"), t("security.sessions_ended")), tone: "accent" };
     case "CONTRASENA_CAMBIADA":
       return {
-        title: "Password changed",
-        detail: n > 0 ? `${plural(n, "other device", "other devices")} signed out` : "No other device was signed in",
+        title: t("security.password_changed"),
+        detail: n > 0 ? t("security.signed_out_2", { n: plural(n, t("security.other_device"), t("security.other_devices_2")) }) : t("security.no_other_device_was_signed_in_2"),
         tone: "accent",
       };
     case "CAMBIO_CONTRASENA_RECHAZADO":
-      return { title: "Password change refused", detail: "Wrong current password or code", tone: "warning" };
+      return { title: t("security.password_change_refused"), detail: t("security.wrong_current_password_or_code"), tone: "warning" };
     case "RESTABLECIMIENTO_SOLICITADO":
-      return { title: "Password reset requested", detail: "A reset link was emailed", tone: "neutral" };
+      return { title: t("security.password_reset_requested"), detail: t("security.a_reset_link_was_emailed"), tone: "neutral" };
     case "CONTRASENA_RESTABLECIDA":
       return {
-        title: "Password reset with an email link",
-        detail: n > 0 ? `${plural(n, "device", "devices")} signed out` : null,
+        title: t("security.password_reset_with_an_email_link"),
+        detail: n > 0 ? t("security.signed_out_2", { n: plural(n, "device", "devices") }) : null,
         tone: "accent",
       };
     case "PREFERENCIAS_ACTUALIZADAS":
       return {
-        title: "Inactivity timeout changed",
-        detail: isInactivityMinutes(n) ? `Now ${inactivityLabel(n)}` : null,
+        title: t("security.inactivity_timeout_changed"),
+        detail: isInactivityMinutes(n) ? t("security.now", { n: inactivityLabel(n) }) : null,
         tone: "neutral",
       };
     case "BENEFICIARIOS_DESIGNADOS":
       // Who inherits the account changed: worth noticing if it was not the client.
-      return { title: "Beneficiaries updated", detail: n > 0 ? `Version ${n} on record` : null, tone: "accent" };
+      return { title: t("security.beneficiaries_updated"), detail: n > 0 ? t("security.version_on_record", { n }) : null, tone: "accent" };
     case "W8BEN_CERTIFICADO":
-      return { title: "W-8BEN certified", detail: n > 0 ? `Version ${n} on record` : null, tone: "accent" };
+      return { title: t("security.w_8ben_certified"), detail: n > 0 ? t("security.version_on_record", { n }) : null, tone: "accent" };
     // The investor profile (migration 0029): `detail` is the version answered.
     case "PERFIL_INVERSIONISTA_ACTUALIZADO":
-      return { title: "Investor profile updated", detail: n > 0 ? `Version ${n} on record` : null, tone: "accent" };
+      return { title: t("security.investor_profile_updated"), detail: n > 0 ? t("security.version_on_record", { n }) : null, tone: "accent" };
     // SPEI clarifications (migration 0025): `detail` is the case number. The client opens
     // one (from their session); our team moves it to review and closes it (no session).
     case "ACLARACION_SPEI_ABIERTA":
-      return { title: "SPEI clarification opened", detail: n > 0 ? `Case #${n}` : null, tone: "accent" };
+      return { title: t("security.spei_clarification_opened"), detail: n > 0 ? t("security.case_number", { n }) : null, tone: "accent" };
     case "ACLARACION_SPEI_EN_REVISION":
-      return { title: "SPEI clarification in review", detail: n > 0 ? `Case #${n}` : null, tone: "neutral" };
+      return { title: t("security.spei_clarification_in_review"), detail: n > 0 ? t("security.case_number", { n }) : null, tone: "neutral" };
     case "ACLARACION_SPEI_RESUELTA":
-      return { title: "SPEI clarification resolved", detail: n > 0 ? `Case #${n}` : null, tone: "neutral" };
+      return { title: t("security.spei_clarification_resolved"), detail: n > 0 ? t("security.case_number", { n }) : null, tone: "neutral" };
     case "ACLARACION_SPEI_RECHAZADA":
-      return { title: "SPEI clarification declined", detail: n > 0 ? `Case #${n}` : null, tone: "neutral" };
+      return { title: t("security.spei_clarification_declined"), detail: n > 0 ? t("security.case_number", { n }) : null, tone: "neutral" };
     // Linked bank accounts (migration 0034): `detail` is the CLABE's last four digits.
     case "CLABE_VERIFICACION_INICIADA":
-      return { title: "Bank account verification started", detail: clabeEnding(event.detail), tone: "accent" };
+      return { title: t("security.bank_account_verification_started"), detail: clabeEnding(event.detail), tone: "accent" };
     case "CUENTA_VINCULADA":
-      return { title: "Bank account linked", detail: clabeEnding(event.detail), tone: "accent" };
+      return { title: t("security.bank_account_linked"), detail: clabeEnding(event.detail), tone: "accent" };
     // Not in the client's name, or the bank did not confirm the holder: either way, not linked.
     case "CLABE_VERIFICACION_RECHAZADA":
-      return { title: "Bank account not linked", detail: clabeEnding(event.detail), tone: "warning" };
+      return { title: t("security.bank_account_not_linked"), detail: clabeEnding(event.detail), tone: "warning" };
     case "CUENTA_VINCULADA_RETIRADA":
       // Without a session behind it, the server unlinked it.
       return event.fromThisSession || event.device
-        ? { title: "Bank account unlinked", detail: clabeEnding(event.detail), tone: "accent" }
-        : { title: "Bank account unlinked by the bank", detail: clabeEnding(event.detail), tone: "warning" };
+        ? { title: t("security.bank_account_unlinked"), detail: clabeEnding(event.detail), tone: "accent" }
+        : { title: t("security.bank_account_unlinked_by_the_bank"), detail: clabeEnding(event.detail), tone: "warning" };
     // Step-up (migration 0022): `detail` is the window's length in seconds.
     case "STEP_UP_VERIFICADO":
       return {
-        title: "Identity confirmed",
-        detail: n > 0 ? `Sensitive actions unlocked for ${minutesInEnglish(n)}` : null,
+        title: t("security.identity_confirmed"),
+        detail: n > 0 ? t("security.sensitive_actions_unlocked_for", { n: windowLabel(n) }) : null,
         tone: "accent",
       };
     case "STEP_UP_FALLIDO":
-      return { title: "Identity check failed", detail: "Wrong code or password", tone: "warning" };
+      return { title: t("security.identity_check_failed"), detail: t("security.wrong_code_or_password"), tone: "warning" };
     case "MFA_SECRETO_GENERADO":
-      return { title: "Two-step verification setup started", detail: null, tone: "neutral" };
+      return { title: t("security.two_step_verification_setup_started"), detail: null, tone: "neutral" };
     case "MFA_ACTIVADO":
-      return { title: "Two-step verification turned on", detail: "Other devices were signed out", tone: "accent" };
+      return { title: t("security.two_step_verification_turned_on"), detail: t("security.other_devices_were_signed_out"), tone: "accent" };
     case "MFA_VERIFICADO":
-      return { title: "Authenticator code accepted", detail: null, tone: "neutral" };
+      return { title: t("security.authenticator_code_accepted"), detail: null, tone: "neutral" };
     case "MFA_CODIGO_RECHAZADO":
-      return { title: "Wrong authenticator code", detail: null, tone: "warning" };
+      return { title: t("security.wrong_authenticator_code"), detail: null, tone: "warning" };
     case "MFA_DESACTIVADO":
-      return { title: "Two-step verification reset by support", detail: null, tone: "warning" };
+      return { title: t("security.two_step_verification_reset_by_support"), detail: null, tone: "warning" };
     default:
-      return { title: "Security event", detail: null, tone: "neutral" };
+      return { title: t("security.security_event"), detail: null, tone: "neutral" };
   }
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */
 export function timeAgo(iso: string, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (seconds < 60) return "just now";
+  if (seconds < 60) return t("security.just_now");
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return t("security.min_ago", { minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return t("security.hours_ago", { n: hours });
   const days = Math.floor(hours / 24);
-  return plural(days, "day", "days") + " ago";
+  return days === 1 ? t("security.days_ago_one") : t("security.days_ago_many", { n: days });
 }
 
 /** "Nov 18, 14:05": a date and time in the reader's time zone. */
 export function formatWhen(iso: string, timeZone?: string): string {
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(LOCALE, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -383,11 +380,11 @@ export function passwordRules(
   const length = [...next].length;
   return [
     {
-      label: `${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters`,
+      label: t("security.to_characters", { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH }),
       met: length >= PASSWORD_MIN_LENGTH && length <= PASSWORD_MAX_LENGTH,
     },
-    { label: "Different from your current password", met: next.length > 0 && next !== current },
-    { label: "Both new passwords match", met: next.length > 0 && next === confirmation },
+    { label: t("security.different_from_your_current_password"), met: next.length > 0 && next !== current },
+    { label: t("security.both_new_passwords_match"), met: next.length > 0 && next === confirmation },
   ];
 }
 
@@ -396,11 +393,11 @@ export function passwordChangeRequest(
   form: { current: string; next: string; confirmation: string; code: string },
   twoStepEnabled: boolean,
 ): { request: PasswordChange } | { problem: string } {
-  if (!form.current) return { problem: "Enter your current password." };
+  if (!form.current) return { problem: t("security.enter_your_current_password") };
   const unmet = passwordRules(form.current, form.next, form.confirmation).find((rule) => !rule.met);
-  if (unmet) return { problem: `New password: ${unmet.label.toLowerCase()}.` };
+  if (unmet) return { problem: t("security.new_password_2", { toLowerCase: unmet.label.toLowerCase() }) };
   if (twoStepEnabled && !/^\d{6}$/.test(form.code))
-    return { problem: "Enter the 6-digit code from your authenticator app." };
+    return { problem: t("security.enter_the_6_digit_code_from") };
   return {
     request: twoStepEnabled
       ? { current: form.current, next: form.next, code: form.code }
@@ -434,18 +431,18 @@ export type PasskeyReadiness = "checking" | "ready" | "no-authenticator" | "unsu
 export function passkeyStatus(readiness: PasskeyReadiness): { label: string; detail: string } {
   switch (readiness) {
     case "checking":
-      return { label: "Checking this device", detail: "Looking for a built-in authenticator." };
+      return { label: t("security.checking_this_device"), detail: t("security.looking_for_a_built_in_authenticator") };
     case "ready":
       return {
-        label: "This device is ready",
-        detail: "It can keep a passkey behind Face ID, Touch ID, Windows Hello or its PIN.",
+        label: t("security.this_device_is_ready"),
+        detail: t("security.it_can_keep_a_passkey_behind"),
       };
     case "no-authenticator":
       return {
-        label: "No built-in authenticator",
-        detail: "Use a security key, or a phone nearby: your browser offers it when you add a passkey.",
+        label: t("security.no_built_in_authenticator"),
+        detail: t("security.use_a_security_key_or_a"),
       };
     case "unsupported":
-      return { label: "Not supported here", detail: "This browser does not support passkeys. Try a current browser." };
+      return { label: t("security.not_supported_here"), detail: t("security.this_browser_does_not_support_passkeys") };
   }
 }

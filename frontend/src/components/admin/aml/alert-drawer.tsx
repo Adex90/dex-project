@@ -40,43 +40,44 @@ import {
 } from "@/lib/aml";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /** Header of the case file: everything the feed row says, in full. */
 function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"]; thresholds: Thresholds; me: Uuid; now: Date }) {
   const reportDue = a.estado !== "FALSO_POSITIVO" && !a.folio_uif;
   return (
-    <Section title="Alert" icon={<FileText className="size-3.5" aria-hidden />}>
+    <Section title={t("aml.alert")} icon={<FileText className="size-3.5" aria-hidden />}>
       <div className="flex flex-wrap items-center gap-2">
         <LevelBadge level={a.nivel_riesgo} />
         <ScoreMeter score={a.puntaje} level={a.nivel_riesgo} thresholds={thresholds} />
         <AlertStateBadge estado={a.estado} />
-        {a.escalada ? <Badge tone="danger">Escalated</Badge> : null}
-        {a.urgente ? <Badge tone="danger">Urgent</Badge> : null}
-        {a.resolucion_propuesta === "FALSO_POSITIVO" ? <Badge tone="info">False positive proposed</Badge> : null}
-        {a.congelamiento?.estado === "ACTIVO" ? <Badge tone="danger">Client restricted</Badge> : null}
+        {a.escalada ? <Badge tone="danger">{t("aml.escalated")}</Badge> : null}
+        {a.urgente ? <Badge tone="danger">{t("aml.urgent")}</Badge> : null}
+        {a.resolucion_propuesta === "FALSO_POSITIVO" ? <Badge tone="info">{t("aml.false_positive_proposed")}</Badge> : null}
+        {a.congelamiento?.estado === "ACTIVO" ? <Badge tone="danger">{t("aml.client_restricted")}</Badge> : null}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Facts
           rows={[
             [
-              "Rule",
+              t("aml.rule"),
               <span key="r">
                 <span className="font-mono text-xs">{a.regla.codigo}</span> · {a.regla.nombre}{" "}
-                <span className="text-muted">(version {a.regla.version})</span>
+                <span className="text-muted">{tx("aml.version", { version: a.regla.version })}</span>
               </span>,
             ],
-            ["Decision", DECISION_LABEL[a.decision]],
-            ["Report type", REPORT_TYPE_LABEL[a.tipo_reporte]],
-            ["Origin", ORIGIN_LABEL[a.origen]],
-            ["Detected", <MxTime key="d" at={a.timestamp} />],
+            [t("aml.decision"), DECISION_LABEL[a.decision]],
+            [t("aml.report_type"), REPORT_TYPE_LABEL[a.tipo_reporte]],
+            [t("aml.origin"), ORIGIN_LABEL[a.origen]],
+            [t("aml.detected"), <MxTime key="d" at={a.timestamp} />],
             [
-              "Occurrences",
+              t("aml.occurrences"),
               <span key="o">
                 {a.ocurrencias}
                 {a.ocurrencias > 1 ? (
                   <span className="text-muted">
-                    {" "}
-                    · last <MxTime at={a.ultima_ocurrencia_en} />
+                    {" "}{t("aml.last")}{" "}<MxTime at={a.ultima_ocurrencia_en} />
                   </span>
                 ) : null}
               </span>,
@@ -86,7 +87,7 @@ function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"];
         <Facts
           rows={[
             [
-              "UIF deadline",
+              t("aml.uif_deadline"),
               reportDue ? (
                 <span key="u">
                   <DeadlineText fechaLimite={a.fecha_limite_reporte} now={now} />{" "}
@@ -95,31 +96,30 @@ function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"];
                   </span>
                 </span>
               ) : a.folio_uif ? (
-                "Reported"
+                t("aml.reported")
               ) : (
-                "Not applicable"
+                t("aml.not_applicable")
               ),
             ],
             [
-              "Assignee",
+              t("aml.assignee"),
               a.asignada_a ? (
                 <span key="a">
                   {personLabel(a.asignada_a, me)}
                   {a.tomada_en ? (
                     <span className="text-muted">
-                      {" "}
-                      · since <MxTime at={a.tomada_en} />
+                      {" "}{t("aml.since")}{" "}<MxTime at={a.tomada_en} />
                     </span>
                   ) : null}
                 </span>
               ) : (
-                "Unassigned"
+                t("aml.unassigned")
               ),
             ],
             ...(a.resuelta_por
               ? ([
                   [
-                    "Resolved by",
+                    t("aml.resolved_by"),
                     <span key="rb">
                       {personLabel(a.resuelta_por, me)}
                       {a.resuelta_en ? (
@@ -132,14 +132,14 @@ function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"];
                   ],
                 ] as [string, React.ReactNode][])
               : []),
-            ...(a.aprobada_por ? ([["Approved by", personLabel(a.aprobada_por, me)]] as [string, React.ReactNode][]) : []),
+            ...(a.aprobada_por ? ([[t("aml.approved_by"), personLabel(a.aprobada_por, me)]] as [string, React.ReactNode][]) : []),
             ...(a.folio_uif
               ? ([
                   [
-                    "UIF folio",
+                    t("aml.uif_folio"),
                     <span key="f">
                       <span className="font-mono">{a.folio_uif}</span>
-                      {a.reportada_uif_en ? <span className="text-muted"> · filed {a.reportada_uif_en}</span> : null}
+                      {a.reportada_uif_en ? <span className="text-muted">{" "}{tx("aml.filed", { reportada_uif_en: a.reportada_uif_en })}</span> : null}
                     </span>,
                   ],
                 ] as [string, React.ReactNode][])
@@ -155,31 +155,31 @@ function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"];
 function DictamenRecord({ a, me }: { a: DetalleAlertaAml["alerta"]; me: Uuid }) {
   if (!a.dictamen && !a.dictamen_propuesto && !a.legado_analista) return null;
   return (
-    <Section title="Dictamen" icon={<ScrollText className="size-3.5" aria-hidden />}>
+    <Section title={t("aml.dictamen")} icon={<ScrollText className="size-3.5" aria-hidden />}>
       {a.dictamen ? (
         <div className="space-y-1">
-          <p className="text-xs text-muted">Recorded by {personLabel(a.resuelta_por, me)}</p>
+          <p className="text-xs text-muted">{tx("aml.recorded_by", { resuelta_por: personLabel(a.resuelta_por, me) })}</p>
           <p className="text-[13px] whitespace-pre-wrap text-ink">{a.dictamen}</p>
         </div>
       ) : null}
       {a.dictamen_propuesto ? (
         <div className="space-y-1 rounded-lg border border-info/30 bg-info-soft p-3">
           <p className="text-xs font-semibold text-info">
-            False-positive proposal by {personLabel(a.propuesta_por, me)}, awaiting a second compliance officer
+            {tx("aml.false_positive_proposal_by_awaiting_a", { propuesta_por: personLabel(a.propuesta_por, me) })}
           </p>
           <p className="text-[13px] whitespace-pre-wrap text-ink">{a.dictamen_propuesto}</p>
         </div>
       ) : null}
-      {a.legado_analista ? <p className="text-xs text-muted">Legacy analyst: {a.legado_analista}</p> : null}
+      {a.legado_analista ? <p className="text-xs text-muted">{tx("aml.legacy_analyst", { legado_analista: a.legado_analista })}</p> : null}
     </Section>
   );
 }
 
 function OtherAlerts({ alertas, onOpen }: { alertas: AlertaAml[]; onOpen: (id: Uuid) => void }) {
   return (
-    <Section title="Other alerts of this client" icon={<ListTree className="size-3.5" aria-hidden />}>
+    <Section title={t("aml.other_alerts_of_this_client")} icon={<ListTree className="size-3.5" aria-hidden />}>
       {alertas.length === 0 ? (
-        <p className="text-xs text-muted">No other alerts.</p>
+        <p className="text-xs text-muted">{t("aml.no_other_alerts")}</p>
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border">
           {alertas.map((o) => (
@@ -316,7 +316,7 @@ export function AlertDrawer({
       open
       variant="drawer"
       onClose={onClose}
-      title={a ? `Alert #${a.folio}` : "Alert"}
+      title={a ? t("aml.alert_number", { folio: a.folio }) : t("aml.alert")}
       description={
         a ? (
           <span>
@@ -333,18 +333,18 @@ export function AlertDrawer({
         ) : null}
         {conflict ? (
           <div className="px-5 pt-4">
-            <Alert tone="warning" title="The alert changed">
-              {conflict} The case file was refreshed.
+            <Alert tone="warning" title={t("aml.the_alert_changed")}>
+              {tx("aml.the_case_file_was_refreshed", { conflict })}
             </Alert>
           </div>
         ) : null}
         {error || notFound ? (
           <div className="px-5 pt-4">
-            <Alert tone={detalle ? "warning" : "error"} title={notFound ? "Alert not found" : detalle ? "Showing the last data received" : "Could not load the case file"}>
-              {notFound ? "This alert does not exist or is no longer available." : describeError(error)}{" "}
+            <Alert tone={detalle ? "warning" : "error"} title={notFound ? t("aml.alert_not_found") : detalle ? t("aml.showing_the_last_data_received_2") : t("aml.could_not_load_the_case_file")}>
+              {notFound ? t("aml.this_alert_does_not_exist_or") : describeError(error)}{" "}
               {notFound ? null : (
                 <Button variant="ghost" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
-                  Retry
+                  {t("aml.retry")}
                 </Button>
               )}
             </Alert>

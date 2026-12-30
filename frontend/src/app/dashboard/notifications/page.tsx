@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { useVaultStore } from "@/store/vault";
 import { useNotificationsStore } from "@/store/notifications";
+import { t } from "@/lib/i18n";
 
 /*
  * Notifications: /dashboard/notifications, in the Account group (roadmap item
@@ -32,10 +33,9 @@ export default function NotificationsPage() {
   return (
     <div className="space-y-6">
       <header className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight text-ink">Notifications</h2>
+        <h2 className="text-lg font-semibold tracking-tight text-ink">{t("inbox.notifications")}</h2>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-2">
-          Price targets reached, scheduled purchases, transfers and the changes to your account, all in one place. The
-          last 90 days; your full history stays in Orders, Transfers and the security log.
+          {t("inbox.price_targets_reached_scheduled_purchases_transfers")}
         </p>
       </header>
       <NotificationCenter />

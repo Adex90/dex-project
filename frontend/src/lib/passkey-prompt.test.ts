@@ -137,9 +137,9 @@ test("options are asked for once, renewed before the server ends them, and a fai
 });
 
 test("both are said in words, and one more tap is not an error", () => {
-  assert.match(passkeyErrorMessage(new PasskeyTapNeeded()) ?? "", /Tap once more/);
-  assert.match(passkeyErrorMessage(new PasskeyPromptOpen()) ?? "", /already asking/);
-  assert.match(passkeyErrorMessage(new DOMException("pending", "OperationError")) ?? "", /already asking/);
+  assert.match(passkeyErrorMessage(new PasskeyTapNeeded()) ?? "", /Toca una vez más para abrir tu llave de acceso\./);
+  assert.match(passkeyErrorMessage(new PasskeyPromptOpen()) ?? "", /Tu dispositivo ya está pidiendo una llave de acceso\. Termina o cancela/);
+  assert.match(passkeyErrorMessage(new DOMException("pending", "OperationError")) ?? "", /Tu dispositivo ya está pidiendo una llave de acceso\. Termina o cancela/);
   assert.equal(isPasskeyCancelled(new PasskeyTapNeeded()), true);
   assert.equal(isPasskeyCancelled(new PasskeyPromptOpen()), false);
 });

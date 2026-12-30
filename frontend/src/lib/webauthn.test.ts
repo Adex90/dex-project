@@ -183,9 +183,9 @@ test("the browser's errors in words; cancelling is not a failure", () => {
   assert.equal(isPasskeyCancelled(error("NotAllowedError")), true);
   assert.equal(isPasskeyCancelled(error("AbortError")), true);
   assert.equal(isPasskeyCancelled(error("InvalidStateError")), false);
-  assert.match(passkeyErrorMessage(error("NotAllowedError")) ?? "", /cancelled or timed out/);
-  assert.match(passkeyErrorMessage(error("InvalidStateError")) ?? "", /already has a passkey/);
-  assert.match(passkeyErrorMessage(error("SecurityError")) ?? "", /usual address/);
+  assert.match(passkeyErrorMessage(error("NotAllowedError")) ?? "", /La solicitud de la llave de acceso se canceló o venció\. No cambió nada/);
+  assert.match(passkeyErrorMessage(error("InvalidStateError")) ?? "", /Este dispositivo ya tiene una llave de acceso para tu cuenta\./);
+  assert.match(passkeyErrorMessage(error("SecurityError")) ?? "", /Las llaves de acceso no están disponibles en esta dirección\. Abre Synt/);
   assert.equal(passkeyErrorMessage(new Error("network")), null, "an API error is described by the caller");
   assert.equal(passkeyErrorMessage(null), null);
 });
@@ -240,18 +240,18 @@ test("the client's passkeys, validated whole", () => {
 
 test("names, suggestions and kinds", () => {
   assert.equal(passkeyNameProblem("  MacBook  "), null);
-  assert.match(passkeyNameProblem("   ") ?? "", /Give this passkey a name/);
-  assert.match(passkeyNameProblem("x".repeat(61)) ?? "", /at most 60/);
-  assert.match(passkeyNameProblem("Mac\nBook") ?? "", /letters, numbers/);
+  assert.match(passkeyNameProblem("   ") ?? "", /Ponle un nombre a la llave de acceso, como el dispositivo donde vive\./);
+  assert.match(passkeyNameProblem("x".repeat(61)) ?? "", /Usa máximo 60 caracteres\./);
+  assert.match(passkeyNameProblem("Mac\nBook") ?? "", /Usa letras, números y espacios\./);
   assert.equal(
     suggestPasskeyName("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15"),
     "iPhone",
   );
   assert.equal(suggestPasskeyName("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/126"), "Mac");
-  assert.equal(suggestPasskeyName("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126"), "Windows PC");
-  assert.equal(suggestPasskeyName("Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/126"), "Android phone");
-  assert.equal(suggestPasskeyName("curl/8.4"), "This device");
-  assert.equal(passkeyKind({ synced: true, transports: ["internal"] }), "Synced passkey");
-  assert.equal(passkeyKind({ synced: false, transports: ["usb", "nfc"] }), "Security key");
-  assert.equal(passkeyKind({ synced: false, transports: ["internal"] }), "This device only");
+  assert.equal(suggestPasskeyName("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126"), "PC con Windows");
+  assert.equal(suggestPasskeyName("Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/126"), "Teléfono Android");
+  assert.equal(suggestPasskeyName("curl/8.4"), "Este dispositivo");
+  assert.equal(passkeyKind({ synced: true, transports: ["internal"] }), "Llave de acceso sincronizada");
+  assert.equal(passkeyKind({ synced: false, transports: ["usb", "nfc"] }), "Llave de seguridad");
+  assert.equal(passkeyKind({ synced: false, transports: ["internal"] }), "Solo este dispositivo");
 });

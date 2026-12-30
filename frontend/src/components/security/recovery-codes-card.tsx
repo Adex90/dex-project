@@ -9,6 +9,8 @@ import { saveFile } from "@/lib/download";
 import { isRunningLow, recoveryCodesFile, recoveryCodesFileName, remainingLabel } from "@/lib/recovery-codes";
 import { formatWhen } from "@/lib/security";
 import type { RecoveryCodes, RecoveryStatus } from "@/types/passkeys";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Recovery codes (roadmap item 19, migration 0027): eight single-use codes for
@@ -52,7 +54,7 @@ export function RecoveryCodesCard({
       setConfirming(false);
       setCopied(false);
     } catch (error) {
-      setNotice({ tone: "error", text: error instanceof Error ? error.message : "New codes could not be generated." });
+      setNotice({ tone: "error", text: error instanceof Error ? error.message : t("security.new_codes_could_not_be_generated") });
     } finally {
       setGenerating(false);
     }
@@ -78,8 +80,8 @@ export function RecoveryCodesCard({
     <Card id="recovery-codes" data-testid="recovery-codes-card" className="scroll-mt-24">
       <CardHeader
         icon={<ListChecks className="size-[18px]" aria-hidden />}
-        eyebrow="Backup"
-        title="Recovery codes"
+        eyebrow={t("security.backup")}
+        title={t("security.recovery_codes")}
         action={
           status === null ? null : (
             <span
@@ -104,8 +106,7 @@ export function RecoveryCodesCard({
 
       <div className="space-y-4 px-5 py-4">
         <p className="text-sm leading-relaxed text-ink-2">
-          Single-use codes for when you can&apos;t reach your passkey or authenticator app: one stands in for them after
-          your password at sign-in, or to confirm a withdrawal.
+          {t("security.single_use_codes_for_when_you")}
         </p>
 
         {status === null ? (
@@ -115,13 +116,12 @@ export function RecoveryCodesCard({
             <div className="flex gap-2.5 border border-synthetic-yellow/50 bg-synthetic-yellow/[0.06] px-3 py-3 text-sm text-ink">
               <TriangleAlert className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
               <p>
-                <span className="font-semibold">Save these now: they won&apos;t be shown again.</span> Keep them
-                offline, somewhere only you can reach. Your earlier codes no longer work.
+                {tx("security.keep_them_offline_somewhere_only_you", { mark: <span className="font-semibold">{t("security.save_these_now_they_won_t")}</span> })}
               </p>
             </div>
             <ol
               className="grid grid-cols-1 gap-px border border-border bg-border @md:grid-cols-2"
-              aria-label="Your new recovery codes"
+              aria-label={t("security.your_new_recovery_codes")}
             >
               {fresh.codes.map((code, i) => (
                 <li
@@ -143,51 +143,48 @@ export function RecoveryCodesCard({
                 ) : (
                   <Copy className="size-4" aria-hidden />
                 )}
-                {copied ? "Copied" : "Copy all"}
+                {copied ? t("security.copied") : t("security.copy_all")}
               </Button>
               <Button variant="secondary" onClick={download} data-testid="recovery-download">
                 <Download className="size-4" aria-hidden />
-                Download .txt
+                {t("security.download_txt")}
               </Button>
             </div>
             <Button
               className="w-full bg-synthetic-yellow font-semibold tracking-wide text-black uppercase hover:bg-synthetic-yellow-hover"
               onClick={() => {
                 setFresh(null);
-                setNotice({ tone: "success", text: "Your recovery codes are saved. Each works once." });
+                setNotice({ tone: "success", text: t("security.your_recovery_codes_are_saved_each") });
               }}
               data-testid="recovery-done"
             >
-              I&apos;ve saved them
+              {t("security.i_ve_saved_them")}
             </Button>
           </div>
         ) : (
           <div className="space-y-3">
             {status.generatedAt ? (
               <p className="text-xs text-muted tabular-nums" data-testid="recovery-generated-at">
-                Generated {formatWhen(status.generatedAt)}.{" "}
-                {status.remaining === 0
-                  ? "Every code has been used: generate a new set."
+                {tx("security.generated", { generatedAt: formatWhen(status.generatedAt), choice: status.remaining === 0
+                  ? t("security.every_code_has_been_used_generate")
                   : low
-                    ? "Running low: generate a new set soon."
-                    : null}
+                    ? t("security.running_low_generate_a_new_set")
+                    : null })}
               </p>
             ) : null}
             {strongFactor ? null : (
               <p className="text-xs leading-relaxed text-muted" data-testid="recovery-needs-factor">
-                Codes stand in for a passkey or two-step verification: add one of those first.
+                {t("security.codes_stand_in_for_a_passkey")}
               </p>
             )}
             {confirming ? (
               <div
                 className="space-y-3 border border-warning/40 bg-warning-soft/40 p-3"
                 role="group"
-                aria-label="Confirm new recovery codes"
+                aria-label={t("security.confirm_new_recovery_codes")}
               >
                 <p className="text-sm text-ink">
-                  Generate a new set? Your{" "}
-                  {status.remaining === 1 ? "unused code stops" : `${status.remaining} unused codes stop`} working at
-                  once.
+                  {tx("security.generate_a_new_set_your_working", { choice: status.remaining === 1 ? t("security.unused_code_stops") : t("security.unused_codes_stop", { remaining: status.remaining }) })}
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Button
@@ -196,10 +193,10 @@ export function RecoveryCodesCard({
                     className="bg-synthetic-yellow font-semibold text-black hover:bg-synthetic-yellow-hover"
                     data-testid="recovery-confirm"
                   >
-                    Generate new codes
+                    {t("security.generate_new_codes")}
                   </Button>
                   <Button variant="secondary" onClick={() => setConfirming(false)} disabled={generating}>
-                    Cancel
+                    {t("security.cancel")}
                   </Button>
                 </div>
               </div>
@@ -216,7 +213,7 @@ export function RecoveryCodesCard({
                 }}
                 data-testid="recovery-generate"
               >
-                {status.generatedAt === null ? "Generate recovery codes" : "Generate new codes"}
+                {status.generatedAt === null ? t("security.generate_recovery_codes") : t("security.generate_new_codes")}
               </Button>
             )}
           </div>
