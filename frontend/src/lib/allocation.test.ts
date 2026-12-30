@@ -44,7 +44,7 @@ test("allocation: cash first, then the investments largest first, shares adding 
   assert.deepEqual(
     result.parts.map((p) => [p.key, p.kind, p.label, p.value, p.basisPoints]),
     [
-      ["cash", "cash", "Cash", "40000.00000000", 4000],
+      ["cash", "cash", "Efectivo", "40000.00000000", 4000],
       ["STSLA", "holding", "STSLA", "45000.00000000", 4500],
       ["AUG1", "holding", "AUG1", "15000.00000000", 1500],
     ],
@@ -66,9 +66,9 @@ test("allocation: cash includes what is held for orders and on hold; fixed term 
   assert.deepEqual(
     result.parts.map((p) => [p.label, p.value]),
     [
-      ["Cash", "11750.00000000"],
+      ["Efectivo", "11750.00000000"],
       ["AUG1", "30000.00000000"],
-      ["Fixed term", "8000.00000000"],
+      ["Plazo fijo", "8000.00000000"],
     ],
   );
   assert.equal(result.parts[2]!.detail, "SOFOM mutuum contracts");
@@ -132,11 +132,11 @@ test("allocation: past four investments the smallest fold into Other, which name
   assert.deepEqual(
     result.parts.map((p) => [p.label, p.value]),
     [
-      ["Cash", "10000.00000000"],
+      ["Efectivo", "10000.00000000"],
       ["TA", "6000.00000000"],
       ["TB", "5000.00000000"],
       ["TC", "4000.00000000"],
-      ["Other", "6000.00000000"],
+      ["Otros", "6000.00000000"],
     ],
   );
   const other = result.parts.at(-1)!;
@@ -166,10 +166,10 @@ test("allocation: past four investments the smallest fold into Other, which name
       ["TA", "6000.00000000"],
       ["TB", "5000.00000000"],
       ["TC", "4000.00000000"],
-      ["Other", "5500.00000000"],
+      ["Otros", "5500.00000000"],
     ],
   );
-  assert.equal(noCash.parts.at(-1)!.detail, "TD, Fixed term", "fixed term (2,500) folds after TD (3,000)");
+  assert.equal(noCash.parts.at(-1)!.detail, "TD, Plazo fijo", "fixed term (2,500) folds after TD (3,000)");
   assert.deepEqual(noCash.parts.at(-1)!.tickers, ["TD"]);
 });
 
@@ -194,7 +194,7 @@ test("allocation: nothing worth anything is left out; an empty vault has no part
   );
   assert.deepEqual(
     allCash.parts.map((p) => [p.label, p.basisPoints]),
-    [["Cash", 10_000]],
+    [["Efectivo", 10_000]],
   );
 });
 
@@ -206,7 +206,7 @@ test("allocation: holdings worth more than the invested total (a vault caught mi
   assert.deepEqual(
     result.parts.map((p) => [p.label, p.value]),
     [
-      ["Cash", "500.00000000"],
+      ["Efectivo", "500.00000000"],
       ["AUG1", "700.00000000"],
     ],
   );

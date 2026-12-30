@@ -10,22 +10,29 @@ export function RangePicker({
   ranges,
   value,
   onChange,
+  words,
 }: {
   ranges: readonly ChartRangeId[];
   value: ChartRangeId;
   onChange: (id: ChartRangeId) => void;
+  /** The picker's words in the caller's language; English without them. */
+  words?: {
+    group: string;
+    show: (range: string) => string;
+    ranges: Readonly<Record<ChartRangeId, { label: string; name: string }>>;
+  };
 }) {
   return (
-    <div role="group" aria-label="Time range" className="flex border border-border bg-bg p-0.5">
+    <div role="group" aria-label={words?.group ?? "Time range"} className="flex border border-border bg-bg p-0.5">
       {ranges.map((id) => {
-        const range = CHART_RANGES.find((r) => r.id === id)!;
+        const range = words?.ranges[id] ?? CHART_RANGES.find((r) => r.id === id)!;
         const selected = id === value;
         return (
           <button
             key={id}
             type="button"
             aria-pressed={selected}
-            aria-label={`Show ${range.name}`}
+            aria-label={words ? words.show(range.name) : `Show ${range.name}`}
             onClick={() => onChange(id)}
             className={cx(
               "min-h-8 min-w-10 px-2.5 font-mono text-xs font-semibold transition-colors",

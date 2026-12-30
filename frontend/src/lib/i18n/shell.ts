@@ -43,4 +43,15 @@ export const SHELL = {
   "shell.console_ops": { en: "operations console", es: "consola de operaciones" },
   "shell.console_aml": { en: "compliance console", es: "consola de cumplimiento" },
   "shell.back_to": { en: "Back to {section}", es: "Volver a {section}" },
+  "shell.landing.sign_in": { en: "Sign in", es: "Iniciar sesión" },
+  "shell.landing.open_account": { en: "Open an account", es: "Abrir una cuenta" },
+  "shell.landing.ticker_unavailable": { en: "Live reserve data is unavailable right now.", es: "Los datos de la reserva no están disponibles en este momento." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.client_deposits": { en: "Client deposits" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.cash_in_custody": { en: "Cash in custody" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.reserve_ratio": { en: "Reserve ratio" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.reserve_mismatch": { en: "Mismatch" },
 } as const;

@@ -20,6 +20,7 @@
  */
 
 import type { RolEmpresa } from "./api/types";
+import { t } from "./i18n/index.ts";
 
 export type CompanyPermission = "read" | "operate" | "administer";
 
@@ -180,5 +181,5 @@ export function companyHeaderFor(method: string, path: string, signedIn = true):
 /** The limits of a payments operator, as the banner shows them. */
 export function limitsLabel(limit: { limite_operacion: string | null; limite_diario: string | null }): string | null {
   if (!limit.limite_operacion || !limit.limite_diario) return null;
-  return `Up to MXN ${limit.limite_operacion} per operation and MXN ${limit.limite_diario} per day`;
+  return t("ui.acting_limits", { operation: limit.limite_operacion, daily: limit.limite_diario });
 }

@@ -1966,7 +1966,8 @@ try {
   await cp.waitForTimeout(1500);
   const tab2 = lastResponse((e) => e.label === "client" && e.path === "/api/v1/tablero" && e.status === 200);
   check(/^0(\.0+)?$/.test(tab2?.resBody?.boveda?.saldo_bloqueado ?? "x"), `held funds released (saldo_bloqueado ${tab2?.resBody?.boveda?.saldo_bloqueado})`);
-  check((await cp.getByText(/on hold \(still fully backed\)|Fondos en espera/).count()) === 0, "no hold line on the vault after release");
+  // The vault's cash row, not the page: the ledger keeps the past hold as a movement.
+  check((await cp.getByTestId("allocation-parts").getByText(/on hold|en espera/i).count()) === 0, "no hold line on the vault after release");
   await openTab(cp, "Invertir");
   await cp.fill("#bridge-amount", "1000");
   await cp.getByText("182d").click();

@@ -3,6 +3,7 @@ import { Activity, ArrowRight } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { ACTIVITY_PATH } from "@/lib/activity";
+import { t } from "@/lib/i18n";
 
 /**
  * A card's last line to the activity ledger: from the Vault's assets and
@@ -20,7 +21,7 @@ export function ActivityLink({ testId, className }: { testId: string; className?
     >
       <span className="inline-flex items-center gap-2">
         <Activity className="size-4" aria-hidden />
-        All activity
+        {t("dashboard.activity.all")}
       </span>
       <ArrowRight className="size-4" aria-hidden />
     </Link>

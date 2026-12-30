@@ -276,12 +276,12 @@ export function nextAttemptAt(data: Pick<LinkedAccounts, "verifications" | "limi
 export function linkingBlockMessage(block: LinkingBlock, limits: LinkingLimits, when: string | null): string {
   switch (block) {
     case "unavailable":
-      return "Linking a new bank account isn't available right now. Your linked accounts still work for withdrawals.";
+      return t("account.link.block_unavailable");
     case "max_accounts":
-      return `You have the maximum of ${limits.max_accounts} linked accounts, counting those being verified. Unlink one to add another.`;
+      return t("account.link.block_max", { max: limits.max_accounts });
     case "no_attempts":
       return when
-        ? `You've used the ${limits.attempts_per_day} account verifications allowed in 24 hours. You can verify another after ${when}.`
-        : `You've used the ${limits.attempts_per_day} account verifications allowed in 24 hours. Please try again later.`;
+        ? t("account.link.block_attempts_until", { attempts: limits.attempts_per_day, when })
+        : t("account.link.block_attempts", { attempts: limits.attempts_per_day });
   }
 }

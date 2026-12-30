@@ -48,6 +48,7 @@ import type {
   VaultRealtimeMessage,
   VaultSnapshot,
 } from "../types/vault.ts";
+import { t } from "../lib/i18n/index.ts";
 
 /** How many pushed SPEI transfers the store keeps for an activity feed or toasts. */
 export const MAX_RECENT_TRANSFERS = 20;
@@ -188,7 +189,7 @@ export const useVaultStore = create<VaultState>()((set, get) => ({
       const body = await fetchVault(controller.signal);
       if (controller.signal.aborted) return;
       const snapshot = parseVaultSnapshot(body);
-      if (!snapshot) throw new Error("The vault response does not match the expected format.");
+      if (!snapshot) throw new Error(t("dashboard.load.vault_format"));
       get().hydrate(snapshot);
     } catch (cause) {
       if (controller.signal.aborted) return;

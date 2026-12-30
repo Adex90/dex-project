@@ -306,7 +306,7 @@ function WithdrawalDialog({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-              Withdraw · SPEI
+              {t("account.drawer.withdraw_spei")}
             </p>
             <h2
               id={titleId}
@@ -496,7 +496,7 @@ function WithdrawalDialog({
                     <span className="font-medium text-danger">{t("account.drawer.more")}</span>
                   ) : (
                     <span className="text-muted">
-                      Available: <span data-testid="withdraw-available">{formatMoney(cash)}</span>
+                      {t("account.drawer.available_label")} <span data-testid="withdraw-available">{formatMoney(cash)}</span>
                     </span>
                   )}
                   {assessment.max !== "" ? (
@@ -625,7 +625,7 @@ function Progress({ step }: { step: EntryStep }) {
               i === index ? "text-ink" : i < index ? "text-synthetic-yellow" : "text-muted",
             )}
           >
-            <span className="sr-only">{`Step ${i + 1} of ${STEPS.length}: `}</span>
+            <span className="sr-only">{t("account.drawer.step_of", { n: i + 1, total: STEPS.length })}</span>
             {s.label}
           </span>
         </li>

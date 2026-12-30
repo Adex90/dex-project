@@ -48,6 +48,9 @@ test("no sentence runs into the value or the element beside it", () => {
       (ts.isJsxElement(node) && INLINE.has(node.openingElement.tagName.getText())) ||
       (ts.isJsxSelfClosingElement(node) && VALUES.has(node.tagName.getText())) ||
       (ts.isJsxExpression(node) && !!node.expression && (ts.isIdentifier(node.expression) || ts.isPropertyAccessExpression(node.expression)));
+    /** An element whose own text opens with a space keeps it, newline or not. */
+    const spacedInside = (node: import("typescript").Node) =>
+      ts.isJsxElement(node) && !!node.children[0] && ts.isJsxText(node.children[0]) && /^ /.test(node.children[0].text);
     (function walk(node: import("typescript").Node) {
       if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
         // Layout containers space their children themselves.
@@ -59,7 +62,7 @@ test("no sentence runs into the value or the element beside it", () => {
           const before = textOf(a);
           const after = textOf(b);
           const line = sf.getLineAndCharacterOfPosition(b.getStart(sf)).line + 1;
-          if (before !== null && /[\p{L}\p{N}:,;.]$/u.test(before) && inline(b)) stuck.push(`${file}:${line} after "${before}"`);
+          if (before !== null && /[\p{L}\p{N}:,;.]$/u.test(before) && inline(b) && !spacedInside(b)) stuck.push(`${file}:${line} after "${before}"`);
           if (after !== null && /^[\p{L}\p{N}(]/u.test(after) && inline(a)) stuck.push(`${file}:${line} before "${after}"`);
         }
       }

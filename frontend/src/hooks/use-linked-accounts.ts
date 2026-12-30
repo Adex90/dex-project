@@ -14,11 +14,12 @@ import { useAuthStore } from "@/store/auth";
 import { POLL_MS, useLinkedAccountsStore } from "@/store/linked-accounts";
 import { useVaultStore } from "@/store/vault";
 import type { ClabeVerification, LinkedAccount, RetiredAccount } from "@/types/wealth";
+import { t } from "@/lib/i18n";
 
-const INVALID_CLABE = "Check the CLABE: it must be the 18 digits of a bank account in your name.";
+const INVALID_CLABE = t("account.link.invalid_clabe");
 const UNREADABLE_LINK =
-  "The verification started, but its answer could not be read. It shows in your linked accounts as the bank answers.";
-const UNREADABLE_RETIRE = "The account was unlinked, but the answer could not be read. Your accounts were refreshed.";
+  t("account.link.unreadable_verification");
+const UNREADABLE_RETIRE = t("account.link.unreadable_unlink");
 
 export interface LinkedAccountsControls {
   /** Loads the accounts again; a failure keeps what is on screen. */

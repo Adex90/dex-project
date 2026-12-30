@@ -23,6 +23,7 @@ import { create } from "zustand";
 
 import { parseActivity } from "../lib/activity.ts";
 import type { ActivityEntry, ActivityFilter, ActivityTotals } from "../types/activity.ts";
+import { t } from "../lib/i18n/index.ts";
 
 export type ActivityFetcher = (filter: ActivityFilter, cursor: string | null, signal: AbortSignal) => Promise<unknown>;
 
@@ -98,7 +99,7 @@ export const useActivityStore = create<ActivityState>()((set, get) => ({
       const body = await fetchPage(wanted, null, controller.signal);
       if (controller.signal.aborted || started !== epoch) return;
       const page = parseActivity(body);
-      if (!page) throw new Error("Your activity could not be read.");
+      if (!page) throw new Error(t("dashboard.load.activity"));
       set({
         entries: page.entries,
         totals: page.totals,
@@ -132,7 +133,7 @@ export const useActivityStore = create<ActivityState>()((set, get) => ({
       const body = await fetchPage(filter, cursor, new AbortController().signal);
       if (started !== epoch || get().filter !== filter) return;
       const page = parseActivity(body);
-      if (!page) throw new Error("The next page could not be read.");
+      if (!page) throw new Error(t("dashboard.load.next_page"));
       set((state) => {
         // A page that arrives twice (a retry) never duplicates a movement.
         const seen = new Set(state.entries.map((e) => e.id));

@@ -153,4 +153,6 @@ export const INBOX = {
   "inbox.to_word": { en: "to", es: "a" },
   "inbox.all_activity": { en: "All", es: "Todo" },
   "inbox.fixed_term_number": { en: "Fixed-term #{folio}", es: "Plazo fijo #{folio}" },
+  "inbox.bell_one": { en: "Notifications: 1 unread", es: "Notificaciones: 1 sin leer" },
+  "inbox.bell_many": { en: "Notifications: {total} unread", es: "Notificaciones: {total} sin leer" },
 } as const;

@@ -152,7 +152,7 @@ export function LinkedAccountsSection({
             limits={data.limits}
             holderName={holderName}
             onLinked={() => setAdding(false)}
-            linkedLabel="Done"
+            linkedLabel={t("account.linked.done")}
             onCancel={() => setAdding(false)}
             autoFocus
           />

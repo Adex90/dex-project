@@ -104,7 +104,7 @@ export function LedgerFeed({
         title={<span id="ledger-title">{t("account.ledger.title")}</span>}
         action={
           <Badge tone="neutral" icon={<Link2 className="size-3" aria-hidden />}>
-            SHA-256 chained · append-only
+            {t("account.ledger.chained_append_only")}
           </Badge>
         }
       />
@@ -229,14 +229,14 @@ function MovementDetails({ tx }: { tx: TransaccionIfpe }) {
   const rows: [string, React.ReactNode][] = [];
   if (isSpeiMovement(tx)) {
     rows.push([
-      "SPEI transfer",
+      t("account.ledger.spei_transfer"),
       <Link
         key="t"
         href={transfersPath({ transfer: tx.id })}
         className="font-semibold text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
         data-testid="ledger-track-details"
       >
-        Inspect: settlement steps, tracking key and Banxico CEP
+        {t("account.ledger.inspect")}
       </Link>,
     ]);
   }

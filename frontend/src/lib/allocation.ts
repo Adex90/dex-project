@@ -21,6 +21,7 @@
 
 import { fromUnits, toUnits } from "./decimal.ts";
 import type { DecimalString, Holding, VaultBalance } from "../types/vault.ts";
+import { t } from "./i18n/index.ts";
 
 export type AllocationKind = "cash" | "usd" | "gold" | "holding" | "fixed_term" | "other";
 
@@ -81,8 +82,8 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
     investments.push({
       key: "fixed-term",
       kind: "fixed_term",
-      label: "Fixed term",
-      detail: "SOFOM mutuum contracts",
+      label: t("dashboard.allocation.fixed_term"),
+      detail: t("dashboard.allocation.sofom_contracts"),
       units: fixedTerm,
       tickers: [],
     });
@@ -98,7 +99,7 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
       {
         key: "other",
         kind: "other",
-        label: "Other",
+        label: t("dashboard.allocation.other"),
         detail: folded.map((part) => part.label).join(", "),
         units: folded.reduce((sum, part) => sum + part.units, 0n),
         tickers: folded.flatMap((part) => part.tickers),
@@ -112,23 +113,23 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
           {
             key: "cash",
             kind: "cash" as const,
-            label: "Cash",
-            detail: "In your vault account",
+            label: t("dashboard.allocation.cash"),
+            detail: t("dashboard.allocation.in_vault_account"),
             units: cash,
             tickers: [],
           },
         ]
       : []),
     ...(usd > 0n
-      ? [{ key: "usd", kind: "usd" as const, label: "USD", detail: "Dollars at the mid rate", units: usd, tickers: [] }]
+      ? [{ key: "usd", kind: "usd" as const, label: "USD", detail: t("dashboard.allocation.usd_detail"), units: usd, tickers: [] }]
       : []),
     ...(gold > 0n
       ? [
           {
             key: "gold",
             kind: "gold" as const,
-            label: "Gold",
-            detail: "Allocated gold at the mid price",
+            label: t("dashboard.allocation.gold"),
+            detail: t("dashboard.allocation.gold_detail"),
             units: gold,
             tickers: [],
           },

@@ -9,15 +9,16 @@
 
 import type { CodigoContrato, ContratoLegal, SignedAgreement } from "./api/types.ts";
 import type { StepUpRequest } from "../types/step-up.ts";
+import { t } from "./i18n/index.ts";
 
 export const AGREEMENTS_PATH = "/dashboard/agreements";
 
 export const CONTRACT_NAMES: Readonly<Record<CodigoContrato, string>> = {
-  IFPE_CUENTA: "Electronic payment funds account",
-  FIDEICOMISO_ORO: "Gold custody trust",
-  BROKER_MERCADO: "Securities brokerage",
-  SOFOM_MUTUO: "Mutuum with the credit division",
-  AVISO_PRIVACIDAD: "Privacy notice",
+  IFPE_CUENTA: t("accept.contract_ifpe"),
+  FIDEICOMISO_ORO: t("accept.contract_gold_trust"),
+  BROKER_MERCADO: t("accept.contract_brokerage"),
+  SOFOM_MUTUO: t("accept.contract_mutuum"),
+  AVISO_PRIVACIDAD: t("accept.contract_privacy"),
 };
 
 /** The order the agreements are listed in. */
@@ -66,9 +67,9 @@ export function agreementStatuses(contracts: readonly ContratoLegal[], signed: r
 /** The check before accepting: "Accept Privacy notice", "Version 2026-12". */
 export function acceptCheck(contract: Pick<ContratoLegal, "codigo" | "version">): StepUpRequest {
   return {
-    action: `Accept: ${CONTRACT_NAMES[contract.codigo]}`,
-    detail: `Version ${contract.version}`,
-    cancelled: "Not confirmed: the agreement was not accepted.",
+    action: t("accept.check_action", { name: CONTRACT_NAMES[contract.codigo] }),
+    detail: t("accept.check_version", { version: contract.version }),
+    cancelled: t("accept.check_cancelled"),
   };
 }
 

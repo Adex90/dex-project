@@ -175,8 +175,8 @@ test("the badge counts up to 9, then says 9+", () => {
   assert.equal(badgeText(BADGE_MAX + 1), "9+");
   assert.equal(badgeText(120), "9+");
   assert.equal(bellLabel(0), "Notificaciones");
-  assert.equal(bellLabel(1), "Notifications: 1 unread");
-  assert.equal(bellLabel(4), "Notifications: 4 unread");
+  assert.equal(bellLabel(1), "Notificaciones: 1 sin leer");
+  assert.equal(bellLabel(4), "Notificaciones: 4 sin leer");
 });
 
 test("each filter knows how many of its own are unread", () => {

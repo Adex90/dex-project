@@ -297,7 +297,7 @@ function Leaf({
               href="#gold"
               className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
             >
-              See the bars
+              {t("reserve.fragment_see_the_bars")}
             </a> })}
           </p>
         ) : null}
@@ -364,10 +364,12 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
               ) : null}
               {gold ? <>{tx("reserve.your_of_gold", { saldo_mg: formatMg(gold.hoja.saldo_mg) })}</> : null}
               {tx("reserve.synthetic_capital_published_identical_to_its", { choice: count > 0
-                ? ` and your ${count === 1 ? "position" : `${count} positions`} hash up to the roots`
+                ? count === 1
+                  ? t("reserve.fragment_one_position")
+                  : t("reserve.fragment_positions", { count })
                 : dollars || gold
-                  ? " hash up to the roots"
-                  : " hashes up to the root", choice2: gold ? " and the gold held in trust" : "" })}
+                  ? t("reserve.fragment_roots")
+                  : t("reserve.fragment_root"), choice2: gold ? t("reserve.fragment_gold_in_trust") : "" })}
             </p>
           ) : (
             <>

@@ -71,7 +71,7 @@ test("the first page fills the list and the totals; a malformed one is refused w
   // A bad payload keeps what is on screen and says so.
   await store().load(async () => ({ ...page([buy(4)]), entries: [{ ...buy(4), kind: "HOLD" }] }));
   assert.equal(store().status, "ready");
-  assert.match(store().error?.message ?? "", /could not be read/);
+  assert.match(store().error?.message ?? "", /No se pud(o|ieron) leer/);
   assert.equal(store().entries.length, 2);
 });
 

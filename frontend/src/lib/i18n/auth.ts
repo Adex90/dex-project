@@ -117,4 +117,7 @@ export const AUTH = {
   "auth.mfa.again": { en: "Try again", es: "Reintentar" },
   "auth.mfa.preparing": { en: "Preparing your authenticator key", es: "Preparando tu clave de autenticación" },
   "auth.mfa.back_security": { en: "Back to Security", es: "Volver a Seguridad" },
+  "auth.login.passkey_start_failed": { en: "Passkey sign-in could not start. Please try again.", es: "No se pudo iniciar sesión con la llave de acceso. Inténtalo de nuevo." },
+  "auth.login.again_for_two_step": { en: "Sign in again to set up two-step verification.", es: "Inicia sesión de nuevo para configurar la verificación en dos pasos." },
+  "auth.login.again_for_code": { en: "Sign in again to enter your code.", es: "Inicia sesión de nuevo para escribir tu código." },
 } as const;

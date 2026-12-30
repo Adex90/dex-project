@@ -292,12 +292,12 @@ test("linkingBlockMessage: what to do about each block, in neutral words", () =>
     linkingBlockMessage("no_attempts", LIMITS, "Dec 9, 04:00"),
     linkingBlockMessage("no_attempts", LIMITS, null),
   ];
-  assert.match(messages[0] ?? "", /isn't available right now/);
-  assert.match(messages[1] ?? "", /maximum of 3 linked accounts/);
+  assert.match(messages[0] ?? "", /Por ahora no se puede vincular una cuenta bancaria nueva\. Tus cuentas /);
+  assert.match(messages[1] ?? "", /Tienes el máximo de 3 cuentas vinculadas, contando las que se están ve/);
   assert.match(
     messages[2] ?? "",
-    /5 account verifications allowed in 24 hours\. You can verify another after Dec 9, 04:00\./,
+    /Usaste las 5 verificaciones de cuenta permitidas en 24 horas\. Podrás v/,
   );
-  assert.match(messages[3] ?? "", /try again later/);
+  assert.match(messages[3] ?? "", /Usaste las 5 verificaciones de cuenta permitidas en 24 horas\. Inténtal/);
   for (const message of messages) assert.doesNotMatch(message, TIP_OFF);
 });

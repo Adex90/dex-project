@@ -1668,7 +1668,7 @@ try {
       check(
         (await linkedAdd.isDisabled()) &&
           (await linkedBlock.getAttribute("data-block")) === "max_accounts" &&
-          (await linkedBlock.innerText()).includes("maximum of 3 linked accounts") &&
+          (await linkedBlock.innerText()).includes("máximo de 3 cuentas vinculadas") &&
           flat(await linkedLimits.innerText()).includes("3 de 3 cuentas vinculadas") &&
           flat(await linkedLimits.innerText()).includes("Quedan 1 de 5 verificaciones en 24 horas"),
         "with 3 accounts linked, Link a bank account waits, and says why: unlink one to add another",
