@@ -5,6 +5,8 @@ import { cx } from "@/components/ui/primitives";
 import { RELATIONSHIP_LABELS, centsToPercent, percentToCents } from "@/lib/beneficiaries";
 import { documentTime } from "@/lib/documents";
 import type { BeneficiariesView } from "@/types/beneficiaries";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * What the server holds: the designation on record and every earlier
@@ -19,10 +21,10 @@ export function DesignationRecord({ view }: { view: BeneficiariesView }) {
     <div className="space-y-6">
       <section className="border border-border bg-surface" data-testid="designation-record">
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-          <h3 className="text-sm font-semibold text-ink">On record</h3>
+          <h3 className="text-sm font-semibold text-ink">{t("beneficiaries.on_record")}</h3>
           {current ? (
             <span className="font-mono text-xs text-muted" data-testid="designation-version">
-              Version {current.version}
+              {tx("beneficiaries.version", { version: current.version })}
             </span>
           ) : null}
         </header>
@@ -30,8 +32,8 @@ export function DesignationRecord({ view }: { view: BeneficiariesView }) {
           {!current || current.beneficiaries.length === 0 ? (
             <p className="text-sm text-muted">
               {current
-                ? `No beneficiaries on record since version ${current.version}.`
-                : "No beneficiaries on record yet."}
+                ? t("beneficiaries.no_beneficiaries_on_record_since_version", { version: current.version })
+                : t("beneficiaries.no_beneficiaries_on_record_yet")}
             </p>
           ) : (
             <ul className="divide-y divide-border" data-testid="record-beneficiaries">
@@ -41,7 +43,7 @@ export function DesignationRecord({ view }: { view: BeneficiariesView }) {
                     <span className="block truncate text-sm font-medium text-ink">{b.fullName}</span>
                     <span className="block text-xs text-muted">
                       {RELATIONSHIP_LABELS[b.relationship]}
-                      {b.curp ? ` · ${b.curp}` : b.birthDate ? ` · born ${b.birthDate}` : ""}
+                      {b.curp ? ` · ${b.curp}` : b.birthDate ? t("beneficiaries.born", { birthDate: b.birthDate }) : ""}
                     </span>
                   </span>
                   <span className="shrink-0 text-sm font-semibold text-synthetic-yellow tabular-nums">
@@ -53,15 +55,15 @@ export function DesignationRecord({ view }: { view: BeneficiariesView }) {
           )}
           {current ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-3 text-xs">
-              <dt className="text-muted">Saved</dt>
+              <dt className="text-muted">{t("beneficiaries.saved")}</dt>
               <dd className="text-ink-2">{documentTime(current.savedAt)}</dd>
               {current.device ? (
                 <>
-                  <dt className="text-muted">From</dt>
+                  <dt className="text-muted">{t("beneficiaries.from")}</dt>
                   <dd className="truncate text-ink-2">{current.device}</dd>
                 </>
               ) : null}
-              <dt className="text-muted">Hash</dt>
+              <dt className="text-muted">{t("beneficiaries.hash")}</dt>
               <dd className="truncate font-mono text-ink-2" title={current.hash}>
                 {truncateHash(current.hash, 12, 8)}
               </dd>
@@ -74,18 +76,18 @@ export function DesignationRecord({ view }: { view: BeneficiariesView }) {
       <section className="border border-border bg-surface" data-testid="designation-history">
         <header className="flex items-center gap-2 border-b border-border px-4 py-3">
           <History className="size-4 text-muted" aria-hidden />
-          <h3 className="text-sm font-semibold text-ink">Version history</h3>
+          <h3 className="text-sm font-semibold text-ink">{t("beneficiaries.version_history")}</h3>
         </header>
         {view.history.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-muted">Every save will appear here, signed and chained.</p>
+          <p className="px-4 py-4 text-sm text-muted">{t("beneficiaries.every_save_will_appear_here_signed")}</p>
         ) : (
           <ol className="divide-y divide-border">
             {view.history.map((v) => (
               <li key={v.version} className="space-y-0.5 px-4 py-3" data-testid="history-row">
                 <p className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="font-semibold text-ink">Version {v.version}</span>
+                  <span className="font-semibold text-ink">{tx("beneficiaries.version", { version: v.version })}</span>
                   <span className="text-xs text-muted">
-                    {v.count === 0 ? "No beneficiaries" : `${v.count} beneficiar${v.count === 1 ? "y" : "ies"}`}
+                    {v.count === 0 ? t("beneficiaries.no_beneficiaries") : v.count === 1 ? t("beneficiaries.one_named") : t("beneficiaries.many_named", { count: v.count })}
                   </span>
                 </p>
                 <p className="text-xs text-ink-2">{documentTime(v.savedAt)}</p>
@@ -121,11 +123,10 @@ function ChainSeal({ verified, versions }: { verified: boolean; versions: number
       <span>
         {verified ? (
           <>
-            <span className="font-semibold text-synthetic-yellow">Chain verified.</span> All {versions} version
-            {versions === 1 ? "" : "s"} recomputed and linked, hash by hash.
+            {versions === 1 ? tx("beneficiaries.one_version_checked", { mark: <span className="font-semibold text-synthetic-yellow">{t("beneficiaries.chain_verified")}</span>, versions }) : tx("beneficiaries.all_versions_checked", { mark: <span className="font-semibold text-synthetic-yellow">{t("beneficiaries.chain_verified")}</span>, versions })}
           </>
         ) : (
-          "The version history could not be confirmed. Please contact support before making changes."
+          t("beneficiaries.the_version_history_could_not_be")
         )}
       </span>
     </p>

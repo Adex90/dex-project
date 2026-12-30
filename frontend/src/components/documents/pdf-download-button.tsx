@@ -5,6 +5,8 @@ import { FileDown } from "lucide-react";
 
 import { Button } from "@/components/ui/primitives";
 import { shortDigest } from "@/lib/pdf";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /** What a download saved: its name and the digest of the JSON document it renders. */
 export interface SavedPdf {
@@ -40,7 +42,7 @@ export function PdfDownloadButton({
     try {
       setSaved(await download());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The PDF could not be downloaded.");
+      setError(cause instanceof Error ? cause.message : t("documents.the_pdf_could_not_be_downloaded"));
     } finally {
       setBusy(false);
     }
@@ -58,14 +60,14 @@ export function PdfDownloadButton({
           className="mr-auto min-w-0 truncate text-xs text-muted"
           data-testid={`${testId}-saved`}
           data-digest={saved.digest ?? ""}
-          title={saved.digest ? `SHA-256 of the document: ${saved.digest}` : undefined}
+          title={saved.digest ? t("documents.sha_256_of_the_document", { digest: saved.digest }) : undefined}
         >
-          Saved {saved.name}
-          {saved.digest ? <span className="font-mono"> · SHA-256 {shortDigest(saved.digest)}</span> : null}
+          {tx("documents.saved", { name: saved.name })}
+          {saved.digest ? <span className="font-mono">{" "}{tx("documents.sha_256", { digest: shortDigest(saved.digest) })}</span> : null}
         </p>
       ) : null}
       <Button onClick={() => void run()} loading={busy} disabled={disabled} data-testid={testId}>
-        <FileDown className="size-4" aria-hidden /> Download PDF
+        <FileDown className="size-4" aria-hidden />{" "}{t("documents.download_pdf")}
       </Button>
     </>
   );

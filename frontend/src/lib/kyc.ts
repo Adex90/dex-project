@@ -18,6 +18,7 @@
  */
 import type { BloqueoKyc, DatosIneInput, DatosPersonalesInput, Domicilio, EstadoKyc, Sexo } from "./api/types.ts";
 import { COMPLIANCE_EMAIL } from "./config.ts";
+import { t } from "./i18n/index.ts";
 
 /** Result of a validator: the normalized value, or a stable code plus an English message. */
 export type Validated<T, C extends string> = { ok: true; value: T } | { ok: false; code: C; error: string };
@@ -72,7 +73,7 @@ export const ENTIDADES: readonly Entidad[] = [
   { code: "VZ", name: "Veracruz", inegi: 30 },
   { code: "YN", name: "Yucatán", inegi: 31 },
   { code: "ZS", name: "Zacatecas", inegi: 32 },
-  { code: "NE", name: "Born abroad", inegi: 0 },
+  { code: "NE", name: t("kyc.born_abroad"), inegi: 0 },
 ];
 
 /** The 32 federal entities (for an address "state" select): the catalog without NE. */
@@ -89,13 +90,13 @@ export function inegiCode(code: string): number | null {
   return n !== undefined && n > 0 ? n : null;
 }
 
-export const SEXO_LABELS: Record<Sexo, string> = { H: "Male", M: "Female", X: "Non-binary" };
+export const SEXO_LABELS: Record<Sexo, string> = { H: t("kyc.male"), M: t("kyc.female"), X: t("kyc.non_binary") };
 
 export const ESTADO_KYC_LABELS: Record<EstadoKyc, string> = {
-  PENDIENTE: "Pending",
-  EN_REVISION: "In review",
-  VERIFICADO: "Verified",
-  RECHAZADO: "Rejected",
+  PENDIENTE: t("kyc.pending"),
+  EN_REVISION: t("kyc.in_review"),
+  VERIFICADO: t("kyc.verified"),
+  RECHAZADO: t("kyc.rejected"),
 };
 
 // -----------------------------------------------------------------------------
@@ -106,46 +107,46 @@ const MIN_SELFIE = 3;
 const MAX_SELFIE = 8;
 
 export const KYC_MESSAGES = {
-  curpLength: "The CURP must have 18 characters.",
+  curpLength: t("kyc.the_curp_must_have_18_characters"),
   curpStructure:
-    "The CURP does not follow the official format (4 letters, birth date YYMMDD, sex, state, 3 consonants, homoclave and check digit).",
-  curpDate: "The birth date in the CURP does not exist.",
-  curpEntity: (code: string) => `Birth state ${code} in the CURP does not exist.`,
-  curpCheckDigit: "The CURP check digit does not match.",
+    t("kyc.the_curp_does_not_follow_the"),
+  curpDate: t("kyc.the_birth_date_in_the_curp"),
+  curpEntity: (code: string) => t("kyc.birth_state_in_the_curp_does", { code }),
+  curpCheckDigit: t("kyc.the_curp_check_digit_does_not"),
   curpLetters: (real: string, expected: string) =>
-    `The CURP letters (${real.slice(0, 4)}…${real.slice(4)}) do not match the name you entered (expected ${expected.slice(0, 4)}…${expected.slice(4)}).`,
-  rfcLength: "An individual's RFC has 13 characters.",
-  rfcStructure: "The RFC does not follow the official format (4 letters, date YYMMDD and homoclave).",
-  rfcDate: "The date in the RFC does not exist.",
-  rfcCheckDigit: "The RFC check digit does not match.",
-  rfcGeneric: "A generic RFC does not identify a person.",
-  rfcInvalid: "Invalid RFC.",
-  rfcDateMismatch: "The birth date in the RFC does not match the one in the CURP.",
-  rfcLettersMismatch: "The RFC letters do not match the CURP's.",
+    t("kyc.the_curp_letters_do_not_match", { value: real.slice(0, 4), value2: real.slice(4), value3: expected.slice(0, 4), value4: expected.slice(4) }),
+  rfcLength: t("kyc.an_individual_s_rfc_has_13"),
+  rfcStructure: t("kyc.the_rfc_does_not_follow_the"),
+  rfcDate: t("kyc.the_date_in_the_rfc_does"),
+  rfcCheckDigit: t("kyc.the_rfc_check_digit_does_not"),
+  rfcGeneric: t("kyc.a_generic_rfc_does_not_identify"),
+  rfcInvalid: t("kyc.invalid_rfc"),
+  rfcDateMismatch: t("kyc.the_birth_date_in_the_rfc"),
+  rfcLettersMismatch: t("kyc.the_rfc_letters_do_not_match"),
   claveFormat:
-    "The voter key (clave de elector) has 18 characters: 6 letters, birth date YYMMDD, state, sex and 3 digits.",
-  claveDate: "The date in the voter key does not exist.",
-  cic: "The credential's CIC has 9 digits.",
-  citizenId: "The citizen identifier has 9 or 13 digits.",
-  claveDateMismatch: "The birth date in the voter key does not match the one in the CURP.",
-  claveSexMismatch: "The sex in the voter key does not match the one in the CURP.",
-  claveEntityMismatch: "The birth state in the voter key does not match the one in the CURP.",
-  issueYear: (year: number | string) => `Issue year ${year} is not valid.`,
-  validitySpan: "A voting credential is valid for up to 10 years from its issue year.",
-  expired: (year: number | string) => `The credential expired in ${year}.`,
-  postalCode: "The postal code has 5 digits.",
-  underage: "Remote account opening is only available to adults (18 or older).",
-  implausibleBirth: "The birth date in the CURP is not plausible.",
-  required: (label: string) => `${label} is required.`,
-  tooLong: (label: string, max: number | string) => `${label} can have at most ${max} characters.`,
-  invalidChars: (label: string) => `${label} contains invalid characters.`,
-  needsLetters: (label: string) => `${label} must contain letters.`,
-  imageBase64: (label: string) => `${label}: the image must be base64-encoded.`,
-  imageSize: (label: string) => `${label}: the image must be between 1 KB and 3 MB.`,
-  imageType: (label: string) => `${label}: only JPEG, PNG or WebP images are accepted.`,
-  frameCount: `The liveness check needs ${MIN_SELFIE} to ${MAX_SELFIE} camera frames.`,
-  distinctImages: "Each image (front, back and every selfie frame) must be different.",
-  bodyTooLarge: "The photos are too large to send together (12 MB maximum). Retake them at a lower resolution.",
+    t("kyc.the_voter_key_clave_de_elector"),
+  claveDate: t("kyc.the_date_in_the_voter_key"),
+  cic: t("kyc.the_credential_s_cic_has_9"),
+  citizenId: t("kyc.the_citizen_identifier_has_9_or"),
+  claveDateMismatch: t("kyc.the_birth_date_in_the_voter"),
+  claveSexMismatch: t("kyc.the_sex_in_the_voter_key"),
+  claveEntityMismatch: t("kyc.the_birth_state_in_the_voter"),
+  issueYear: (year: number | string) => t("kyc.issue_year_is_not_valid", { year }),
+  validitySpan: t("kyc.a_voting_credential_is_valid_for"),
+  expired: (year: number | string) => t("kyc.the_credential_expired_in", { year }),
+  postalCode: t("kyc.the_postal_code_has_5_digits"),
+  underage: t("kyc.remote_account_opening_is_only_available"),
+  implausibleBirth: t("kyc.the_birth_date_in_the_curp_2"),
+  required: (label: string) => t("kyc.is_required", { label }),
+  tooLong: (label: string, max: number | string) => t("kyc.can_have_at_most_characters", { label, max }),
+  invalidChars: (label: string) => t("kyc.contains_invalid_characters", { label }),
+  needsLetters: (label: string) => t("kyc.must_contain_letters", { label }),
+  imageBase64: (label: string) => t("kyc.the_image_must_be_base64_encoded", { label }),
+  imageSize: (label: string) => t("kyc.the_image_must_be_between_1", { label }),
+  imageType: (label: string) => t("kyc.only_jpeg_png_or_webp_images", { label }),
+  frameCount: t("kyc.the_liveness_check_needs_to_camera", { MIN_SELFIE, MAX_SELFIE }),
+  distinctImages: t("kyc.each_image_front_back_and_every"),
+  bodyTooLarge: t("kyc.the_photos_are_too_large_to"),
 } as const;
 
 const M = KYC_MESSAGES;
@@ -670,18 +671,18 @@ export function validatePostalCode(cp: string): string | null {
 export type ProfileField = Exclude<keyof DatosPersonalesInput, "domicilio"> | keyof Domicilio;
 
 export const PROFILE_LABELS: Record<ProfileField, string> = {
-  nombres: "Given names",
-  apellido_paterno: "Paternal surname",
-  apellido_materno: "Maternal surname",
+  nombres: t("kyc.given_names"),
+  apellido_paterno: t("kyc.paternal_surname"),
+  apellido_materno: t("kyc.maternal_surname"),
   curp: "CURP",
   rfc: "RFC",
-  calle: "Street",
-  numero_exterior: "Exterior number",
-  numero_interior: "Interior number",
-  colonia: "Neighborhood (colonia)",
-  municipio: "Municipality",
-  estado: "State",
-  codigo_postal: "Postal code",
+  calle: t("kyc.street"),
+  numero_exterior: t("kyc.exterior_number"),
+  numero_interior: t("kyc.interior_number"),
+  colonia: t("kyc.neighborhood_colonia"),
+  municipio: t("kyc.municipality"),
+  estado: t("kyc.state"),
+  codigo_postal: t("kyc.postal_code"),
 };
 
 /** Maximum lengths of the step 1 text fields (characters). */
@@ -861,9 +862,9 @@ export function inspectImage(label: string, input: string): Validated<InspectedI
 
 /** Labels the backend uses for each image field, in English. */
 export function imageLabel(field: "frente" | "reverso" | number): string {
-  if (field === "frente") return "INE front";
-  if (field === "reverso") return "INE back";
-  return `Selfie frame ${field + 1}`;
+  if (field === "frente") return t("kyc.ine_front");
+  if (field === "reverso") return t("kyc.ine_back");
+  return t("kyc.selfie_frame", { value: field + 1 });
 }
 
 /**
@@ -1016,21 +1017,21 @@ function backendImageLabel(field: string): string {
 }
 
 /** Where every "contact compliance" message points (one team name, one channel). */
-export const CONTACT_COMPLIANCE = `Contact our compliance team at ${COMPLIANCE_EMAIL}.`;
+export const CONTACT_COMPLIANCE = t("kyc.contact_our_compliance_team_at", { COMPLIANCE_EMAIL });
 /** Face-match findings, without the hidden score or threshold. */
-export const FACE_NO_MATCH = "Your face did not match the photo on your INE closely enough.";
-export const FACE_NEEDS_REVIEW = "The face match needs a person to confirm it.";
-const ADMIN_RESTRICTION = `Your account was restricted by our compliance team. ${CONTACT_COMPLIANCE}`;
+export const FACE_NO_MATCH = t("kyc.your_face_did_not_match_the");
+export const FACE_NEEDS_REVIEW = t("kyc.the_face_match_needs_a_person");
+const ADMIN_RESTRICTION = t("kyc.your_account_was_restricted_by_our", { CONTACT_COMPLIANCE });
 
 /** Reasons the provider gives after "prueba de vida fallida:" / "credencial no válida:". */
 const PROVIDER_REASONS: Record<string, string> = {
-  "no se detectó un rostro vivo frente a la cámara": "no live face was detected in front of the camera",
+  "no se detectó un rostro vivo frente a la cámara": t("kyc.no_live_face_was_detected_in"),
   "los cuadros de la cámara son idénticos (posible foto o repetición)":
-    "the camera frames are identical (possible photo or replay)",
-  "la credencial no está vigente en la lista nominal": "the credential is not current in the voter registry",
-  "anverso y reverso son la misma imagen": "front and back are the same image",
-  "sin detalle del proveedor": "no details from the provider",
-  "foto de una pantalla": "photo of a screen",
+    t("kyc.the_camera_frames_are_identical_possible"),
+  "la credencial no está vigente en la lista nominal": t("kyc.the_credential_is_not_current_in"),
+  "anverso y reverso son la misma imagen": t("kyc.front_and_back_are_the_same"),
+  "sin detalle del proveedor": t("kyc.no_details_from_the_provider"),
+  "foto de una pantalla": t("kyc.photo_of_a_screen"),
 };
 
 const EXACT: Record<string, string> = {
@@ -1039,7 +1040,7 @@ const EXACT: Record<string, string> = {
   "la similitud facial entre la selfie y la credencial requiere revisión humana": FACE_NEEDS_REVIEW,
   // verificacion.rs: a declared PEP is approved by a person, not by the automatic check.
   "declaraste ser persona políticamente expuesta: una persona de nuestro equipo revisa y aprueba tu expediente":
-    "You told us you are a politically exposed person, so a person on our team reviews and approves your file.",
+    t("kyc.you_told_us_you_are_a"),
   // curp.rs
   "la CURP debe tener 18 caracteres": M.curpLength,
   "la CURP no tiene la estructura oficial (4 letras, fecha AAMMDD, sexo, entidad, 3 consonantes, homoclave y dígito)":
@@ -1065,34 +1066,34 @@ const EXACT: Record<string, string> = {
   "la entidad de nacimiento de la clave de elector no coincide con la de la CURP": M.claveEntityMismatch,
   "la vigencia de una credencial es de hasta 10 años desde su emisión": M.validitySpan,
   // ine.rs: what the provider read from the credential
-  "la CURP de la credencial no es la del expediente": "The CURP on the credential is not the one in your file.",
-  "la clave de elector de la credencial no es la capturada": "The voter key on the credential is not the one you entered.",
-  "la fecha de nacimiento de la credencial no coincide": "The birth date on the credential does not match.",
-  "el sexo de la credencial no coincide": "The sex on the credential does not match.",
-  "el CIC de la credencial no es el capturado": "The CIC on the credential is not the one you entered.",
+  "la CURP de la credencial no es la del expediente": t("kyc.the_curp_on_the_credential_is"),
+  "la clave de elector de la credencial no es la capturada": t("kyc.the_voter_key_on_the_credential"),
+  "la fecha de nacimiento de la credencial no coincide": t("kyc.the_birth_date_on_the_credential"),
+  "el sexo de la credencial no coincide": t("kyc.the_sex_on_the_credential_does"),
+  "el CIC de la credencial no es el capturado": t("kyc.the_cic_on_the_credential_is"),
   "la emisión o la vigencia de la credencial no son las capturadas":
-    "The issue or expiry year on the credential is not the one you entered.",
-  "la credencial está vencida": "The credential has expired.",
+    t("kyc.the_issue_or_expiry_year_on"),
+  "la credencial está vencida": t("kyc.the_credential_has_expired"),
   "la MRZ de una credencial TD1 tiene 3 líneas de 30 caracteres (A-Z, 0-9, <)":
-    "The machine-readable zone (MRZ) of the credential could not be read.",
-  "la MRZ no es de una identificación mexicana": "The machine-readable zone is not from a Mexican ID.",
-  "el número de documento de la MRZ no es el CIC": "The document number in the machine-readable zone is not the CIC.",
-  "la fecha de nacimiento de la MRZ no coincide": "The birth date in the machine-readable zone does not match.",
-  "el sexo de la MRZ no coincide": "The sex in the machine-readable zone does not match.",
-  "el vencimiento de la MRZ no coincide con la vigencia": "The expiry in the machine-readable zone does not match the credential.",
-  "el nombre de la MRZ no coincide con el capturado": "The name in the machine-readable zone does not match the one you entered.",
+    t("kyc.the_machine_readable_zone_mrz_of"),
+  "la MRZ no es de una identificación mexicana": t("kyc.the_machine_readable_zone_is_not"),
+  "el número de documento de la MRZ no es el CIC": t("kyc.the_document_number_in_the_machine"),
+  "la fecha de nacimiento de la MRZ no coincide": t("kyc.the_birth_date_in_the_machine"),
+  "el sexo de la MRZ no coincide": t("kyc.the_sex_in_the_machine_readable"),
+  "el vencimiento de la MRZ no coincide con la vigencia": t("kyc.the_expiry_in_the_machine_readable"),
+  "el nombre de la MRZ no coincide con el capturado": t("kyc.the_name_in_the_machine_readable"),
   "el nombre impreso en la credencial no coincide con el capturado":
-    "The name printed on the credential does not match the one you entered.",
+    t("kyc.the_name_printed_on_the_credential"),
   "el código postal de la credencial no es el del domicilio declarado":
-    "The postal code on the credential is not the one of the address you declared.",
-  "el identificador del ciudadano no coincide": "The citizen identifier does not match.",
+    t("kyc.the_postal_code_on_the_credential"),
+  "el identificador del ciudadano no coincide": t("kyc.the_citizen_identifier_does_not_match"),
   // verificacion.rs
   "las imágenes analizadas por el proveedor no son las que envió el cliente":
-    "The images analyzed by the provider are not the ones you sent.",
-  "el proveedor no entregó la lectura de la credencial": "The provider did not return a reading of the credential.",
-  "score de similitud fuera de rango": "The face similarity score is out of range.",
+    t("kyc.the_images_analyzed_by_the_provider"),
+  "el proveedor no entregó la lectura de la credencial": t("kyc.the_provider_did_not_return_a"),
+  "score de similitud fuera de rango": t("kyc.the_face_similarity_score_is_out"),
   "no se encontró un rostro comparable entre la selfie y la credencial":
-    "No comparable face was found between the selfie and the credential.",
+    t("kyc.no_comparable_face_was_found_between"),
   // expediente.rs
   "el código postal tiene 5 dígitos": M.postalCode,
   "la fecha de nacimiento de la CURP no es plausible": M.implausibleBirth,
@@ -1100,31 +1101,31 @@ const EXACT: Record<string, string> = {
   [`la prueba de vida requiere de ${MIN_SELFIE} a ${MAX_SELFIE} cuadros de la cámara`]: M.frameCount,
   "la apertura remota es solo para mayores de edad": M.underage,
   // KYC_SOLO_PERSONA_FISICA, translated part by part (the backend joins them with "; ").
-  "la identificación biométrica remota es para personas físicas": "Remote biometric verification is only for individuals.",
-  "una persona moral se verifica con el expediente de su empresa": "A company is verified through its company record.",
-  "el expediente ya está en revisión; espera el resultado": "Your file is already under review; please wait for the result.",
-  "el expediente ya está verificado": "Your identity is already verified.",
+  "la identificación biométrica remota es para personas físicas": t("kyc.remote_biometric_verification_is_only_for"),
+  "una persona moral se verifica con el expediente de su empresa": t("kyc.a_company_is_verified_through_its"),
+  "el expediente ya está en revisión; espera el resultado": t("kyc.your_file_is_already_under_review"),
+  "el expediente ya está verificado": t("kyc.your_identity_is_already_verified"),
   "el expediente fue rechazado; solo cumplimiento puede reabrirlo":
-    "Your file was rejected; only the compliance team can reopen it.",
-  "el expediente no se pudo actualizar": "Your file could not be updated.",
+    t("kyc.your_file_was_rejected_only_the"),
+  "el expediente no se pudo actualizar": t("kyc.your_file_could_not_be_updated"),
   "para verificar tu identidad necesitamos tu consentimiento expreso para tratar tus datos biométricos":
-    "To verify your identity we need your explicit consent to process your biometric data.",
-  "primero captura tus datos personales y tu domicilio": "First save your personal details and address.",
-  "el expediente no tiene completos sus datos de identidad": "Your file does not have complete identity details yet.",
-  "expediente KYC no encontrado": "Identity file not found.",
+    t("kyc.to_verify_your_identity_we_need"),
+  "primero captura tus datos personales y tu domicilio": t("kyc.first_save_your_personal_details_and"),
+  "el expediente no tiene completos sus datos de identidad": t("kyc.your_file_does_not_have_complete"),
+  "expediente KYC no encontrado": t("kyc.identity_file_not_found"),
   // mod.rs: KYC_PROVEEDOR_ERROR (the second part only when the attempt was refunded)
-  "el proveedor biométrico no pudo evaluar tu envío": "The verification service could not evaluate your submission.",
-  "intenta de nuevo (este intento no se contó)": "Please try again; this attempt was not counted.",
+  "el proveedor biométrico no pudo evaluar tu envío": t("kyc.the_verification_service_could_not_evaluate"),
+  "intenta de nuevo (este intento no se contó)": t("kyc.please_try_again_this_attempt_was"),
   // KYC_SIN_INTENTOS / KYC_IDENTIDAD_BLOQUEADA (expediente.rs, migration 0007)
-  "agotaste tus intentos de verificación": "You have used all your verification attempts.",
-  "cumplimiento revisará tu expediente": "Our compliance team will review your file.",
-  "demasiados envíos con identidades registradas en otra cuenta": `Remote verification is locked for up to 30 days: too many submissions used a CURP, RFC or voter key that is registered to another account. ${CONTACT_COMPLIANCE}`,
+  "agotaste tus intentos de verificación": t("kyc.you_have_used_all_your_verification"),
+  "cumplimiento revisará tu expediente": t("kyc.our_compliance_team_will_review_your"),
+  "demasiados envíos con identidades registradas en otra cuenta": t("kyc.remote_verification_is_locked_for_up", { CONTACT_COMPLIANCE }),
   "esa CURP acumula verificaciones rechazadas en otras cuentas":
-    "This CURP has too many rejected verifications in other accounts, so it cannot be verified remotely.",
+    t("kyc.this_curp_has_too_many_rejected"),
   "acude a cumplimiento": CONTACT_COMPLIANCE,
   // error.rs (unique indexes of kyc_perfiles)
   "esa CURP, RFC o clave de elector ya está en un expediente verificado o en revisión":
-    "That CURP, RFC or voter key is already in a verified or in-review file.",
+    t("kyc.that_curp_rfc_or_voter_key"),
 };
 
 const PATTERNS: [RegExp, (m: RegExpExecArray) => string][] = [
@@ -1156,13 +1157,13 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(ine\.frente|ine\.reverso|selfie\.frames\[\d+\]): se admite JPEG, PNG o WebP$/, (m) => M.imageType(backendImageLabel(m[1] ?? ""))],
   [
     /^dígito de control inválido en la MRZ \((.+)\)$/,
-    () => "A check digit in the machine-readable zone (MRZ) of the credential is invalid.",
+    () => t("kyc.a_check_digit_in_the_machine"),
   ],
   [
     /^prueba de vida fallida: (.*)$/s,
-    (m) => `Liveness check failed: ${PROVIDER_REASONS[m[1] ?? ""] ?? m[1]}.`,
+    (m) => t("kyc.liveness_check_failed", { value: PROVIDER_REASONS[m[1] ?? ""] ?? m[1] ?? "" }),
   ],
-  [/^credencial no válida: (.*)$/s, (m) => `The credential is not valid: ${PROVIDER_REASONS[m[1] ?? ""] ?? m[1]}.`],
+  [/^credencial no válida: (.*)$/s, (m) => t("kyc.the_credential_is_not_valid", { value: PROVIDER_REASONS[m[1] ?? ""] ?? m[1] ?? "" })],
   // The vault never discloses the similarity score or the threshold (the API
   // nulls score_similitud / umbral_aplicado), so these findings, which carry
   // both numbers, get fixed copy without them.
@@ -1170,13 +1171,13 @@ const PATTERNS: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^similitud facial \S+ menor que \S+: requiere revisión humana$/, () => FACE_NEEDS_REVIEW],
   [
     /^el expediente \S+ agotó sus (\d+) intentos$/,
-    (m) => `You have used all ${m[1]} verification attempts. ${CONTACT_COMPLIANCE}`,
+    (m) => t("kyc.you_have_used_all_verification_attempts", { m: m[1] ?? "", CONTACT_COMPLIANCE }),
   ],
   // Administrative states carried over by migration 0006 (database-internal text).
   [/^(estado (SUSPENDIDO|RECHAZADO) anterior a 0006|alta administrativa en estado \S+)$/, () => ADMIN_RESTRICTION],
   [
     /^la identidad del expediente \S+ no cambia en estado (\S+)$/,
-    (m) => `Your identity details cannot change while your file is ${(ESTADO_KYC_LABELS[m[1] as EstadoKyc] ?? m[1] ?? "").toLowerCase()}.`,
+    (m) => t("kyc.your_identity_details_cannot_change_while", { toLowerCase: (ESTADO_KYC_LABELS[m[1] as EstadoKyc] ?? m[1] ?? "").toLowerCase() }),
   ],
 ];
 
@@ -1190,7 +1191,7 @@ function translateOne(message: string): string | null {
   const exhausted = /^intentos agotados: (.*)$/s.exec(message);
   if (exhausted) {
     const reason = exhausted[1] ?? "";
-    return `No verification attempts left. ${reason ? (translateOne(reason) ?? reason) : ""}`.trim();
+    return t("kyc.no_verification_attempts_left", { choice: reason ? (translateOne(reason) ?? reason) : "" }).trim();
   }
   // Any other wording of a face-similarity finding would carry the hidden score.
   if (/similitud facial/.test(message)) return FACE_NO_MATCH;
@@ -1215,18 +1216,18 @@ export function lockMessage(bloqueo: BloqueoKyc): { title: string; body: string 
   switch (bloqueo) {
     case "SIN_INTENTOS":
       return {
-        title: "No verification attempts left",
-        body: `You have used all your verification attempts. ${CONTACT_COMPLIANCE}`,
+        title: t("kyc.no_verification_attempts_left_2"),
+        body: t("kyc.you_have_used_all_your_verification_2", { CONTACT_COMPLIANCE }),
       };
     case "CONFLICTOS_IDENTIDAD":
       return {
-        title: "Remote verification is locked",
-        body: `Too many submissions used a CURP, RFC or voter key that is registered to another account, so remote verification is locked for up to 30 days. ${CONTACT_COMPLIANCE}`,
+        title: t("kyc.remote_verification_is_locked"),
+        body: t("kyc.too_many_submissions_used_a_curp", { CONTACT_COMPLIANCE }),
       };
     case "IDENTIDAD_BLOQUEADA":
       return {
-        title: "This CURP cannot be verified remotely",
-        body: `Verifications with this CURP were rejected on other accounts, so it is locked for up to 30 days. ${CONTACT_COMPLIANCE}`,
+        title: t("kyc.this_curp_cannot_be_verified_remotely"),
+        body: t("kyc.verifications_with_this_curp_were_rejected", { CONTACT_COMPLIANCE }),
       };
   }
 }

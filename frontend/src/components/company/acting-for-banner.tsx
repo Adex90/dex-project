@@ -10,6 +10,8 @@ import { api } from "@/lib/api/endpoints";
 import type { VistaActuacion } from "@/lib/api/types";
 import { stopActingFor, type ActingFor } from "@/lib/acting-for";
 import { ROLE_RESTRICTIONS, TREASURY_PATH } from "@/lib/company";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Shown on every dashboard page while this tab acts for a company
@@ -41,7 +43,7 @@ export function ActingForBanner({ token, acting }: { token: string; acting: Acti
           return;
         }
         setError(e instanceof ApiError && e.code === "ROL_EMPRESA_INSUFICIENTE"
-          ? "Your role in this company is no longer active."
+          ? t("ui.your_role_in_this_company_is")
           : describeError(e));
       });
     return () => controller.abort();
@@ -64,13 +66,12 @@ export function ActingForBanner({ token, acting }: { token: string; acting: Acti
           <Building2 className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
           <div className="min-w-0 space-y-0.5">
             <p className="font-semibold text-ink">
-              Acting for {view?.empresa.razon_social ?? acting.companyName}
+              {tx("ui.acting_for", { value: view?.empresa.razon_social ?? acting.companyName })}
             </p>
             {view ? <p className="text-xs text-ink-2">{ROLE_RESTRICTIONS[view.rol]}</p> : null}
             {view?.limite_operacion && view.limite_diario ? (
               <p className="text-xs text-ink-2 tabular-nums" data-testid="acting-for-limits">
-                Up to MXN {view.limite_operacion} per operation · MXN {view.disponible_hoy ?? "0.00"} left today of MXN{" "}
-                {view.limite_diario}
+                {tx("ui.up_to_mxn_per_operation_mxn", { limite_operacion: view.limite_operacion, value: view.disponible_hoy ?? "0.00", limite_diario: view.limite_diario })}
               </p>
             ) : null}
             {error ? <p className="text-xs text-danger">{error}</p> : null}
@@ -79,7 +80,7 @@ export function ActingForBanner({ token, acting }: { token: string; acting: Acti
         <div className="flex items-center gap-2">
           {view ? <RoleBadge rol={view.rol} /> : null}
           <Button type="button" size="sm" variant="secondary" onClick={stop} data-testid="acting-for-stop">
-            Back to my own vault
+            {t("ui.back_to_my_own_vault")}
           </Button>
         </div>
       </div>

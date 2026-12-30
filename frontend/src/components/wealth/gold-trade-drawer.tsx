@@ -35,6 +35,8 @@ import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import { useVaultStore } from "@/store/vault";
 import type { GoldConvertRequest, GoldDirection, GoldQuote, GoldReceipt } from "@/types/gold";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Gold Trade Drawer: buying allocated gold with pesos, or selling it for
@@ -69,7 +71,7 @@ export function GoldTradeDrawer({ open, ...rest }: GoldTradeDrawerProps) {
   return open ? <TradeDialog {...rest} /> : null;
 }
 
-const DIRECTION_LABEL: Record<GoldDirection, string> = { MXN_TO_GOLD: "Buy gold", GOLD_TO_MXN: "Sell gold" };
+const DIRECTION_LABEL: Record<GoldDirection, string> = { MXN_TO_GOLD: t("gold.buy_gold"), GOLD_TO_MXN: t("gold.sell_gold") };
 
 function TradeDialog({
   onClose,
@@ -128,7 +130,7 @@ function TradeDialog({
       setReceipt(await onTrade({ ...body, idempotency_key: attempt.current.key }));
     } catch (cause) {
       if (cause instanceof ApiError && GOLD_NEEDS_NEW_QUOTE.has(cause.code)) {
-        setNotice("The price moved. Review the new figures and confirm again.");
+        setNotice(t("gold.the_price_moved_review_the_new_2"));
         rounds.next();
       } else {
         setError(cause);
@@ -140,8 +142,8 @@ function TradeDialog({
 
   return (
     <GoldDialog
-      eyebrow="Allocated gold · 999.9"
-      title={receipt ? (receipt.direction === "MXN_TO_GOLD" ? "Gold bought" : "Gold sold") : "Buy or sell gold"}
+      eyebrow={t("gold.allocated_gold_999_9")}
+      title={receipt ? (receipt.direction === "MXN_TO_GOLD" ? t("gold.gold_bought") : t("gold.gold_sold")) : t("gold.buy_or_sell_gold")}
       busy={busy}
       onClose={onClose}
       initialFocus={amountRef}
@@ -156,7 +158,7 @@ function TradeDialog({
             <div
               className="grid grid-cols-2 gap-px border border-border bg-border"
               role="group"
-              aria-label="Buy or sell"
+              aria-label={t("gold.buy_or_sell")}
             >
               {(["MXN_TO_GOLD", "GOLD_TO_MXN"] as const).map((d) => (
                 <button
@@ -182,7 +184,7 @@ function TradeDialog({
             <div>
               <div className="flex items-baseline justify-between gap-3">
                 <label htmlFor={amountId} className={FIELD_LABEL}>
-                  {buying ? "You pay (MXN)" : "You sell (milligrams)"}
+                  {buying ? t("gold.you_pay_mxn") : t("gold.you_sell_milligrams")}
                 </label>
                 <button
                   type="button"
@@ -191,7 +193,7 @@ function TradeDialog({
                   className="text-[11px] font-semibold tracking-wide text-synthetic-yellow uppercase underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                   data-testid="gold-max"
                 >
-                  Max
+                  {t("gold.max")}
                 </button>
               </div>
               <div className="mt-2 flex items-center border border-border-strong bg-bg focus-within:border-synthetic-yellow">
@@ -226,10 +228,10 @@ function TradeDialog({
                     {preview.error}
                   </span>
                 ) : buying ? (
-                  <>Available: {formatMoney(available)} MXN</>
+                  <>{tx("gold.available_mxn", { available: formatMoney(available) })}</>
                 ) : (
                   <>
-                    Your gold: {formatMg(available)} ({formatGrams(available)})
+                    {tx("gold.your_gold_2", { available: formatMg(available), available2: formatGrams(available) })}
                   </>
                 )}
               </p>
@@ -238,18 +240,18 @@ function TradeDialog({
             {preview?.ok ? (
               <dl className="divide-y divide-border border border-border" data-testid="gold-preview">
                 <Row
-                  label={buying ? "You receive" : "You receive (MXN)"}
+                  label={buying ? t("gold.you_receive") : t("gold.you_receive_mxn")}
                   value={buying ? formatMg(preview.preview.mg) : `${formatMoney(preview.preview.mxn)} MXN`}
                   strong
                   testId="gold-credit"
                 />
-                {buying ? <Row label="In grams" value={formatGrams(preview.preview.mg)} /> : null}
+                {buying ? <Row label={t("gold.in_grams")} value={formatGrams(preview.preview.mg)} /> : null}
                 <Row
-                  label={buying ? "Price (ask)" : "Price (bid)"}
+                  label={buying ? t("gold.price_ask") : t("gold.price_bid")}
                   value={`${formatGoldPrice(preview.preview.price)} / g`}
                 />
                 <Row
-                  label="Spread cost vs. mid"
+                  label={t("gold.spread_cost_vs_mid")}
                   value={`${formatMoney(preview.preview.spread_cost_mxn)} MXN`}
                   testId="gold-spread-cost"
                 />
@@ -259,12 +261,12 @@ function TradeDialog({
             <FormMessage notice={notice} error={error} />
 
             <button type="submit" disabled={!ready} className={PRIMARY} data-testid="gold-confirm">
-              {busy ? "Confirming…" : buying ? "Buy gold" : "Sell gold"}
+              {busy ? t("gold.confirming") : buying ? t("gold.buy_gold") : t("gold.sell_gold")}
             </button>
             <p className="text-center text-[11px] leading-relaxed text-muted">
               {buying
-                ? "Bought gold is allocated metal in the custody trust's segregated bars; every bar is listed with the reserve proof."
-                : "A sale is a disposition for the SAT: its gain or loss at the weighted-average cost shows in your Tax Center."}
+                ? t("gold.bought_gold_is_allocated_metal_in")
+                : t("gold.a_sale_is_a_disposition_for")}
             </p>
           </form>
         )
@@ -279,27 +281,27 @@ function TradeReceipt({ receipt, onDone }: { receipt: GoldReceipt; onDone: () =>
   return (
     <div className="space-y-4 px-5 py-5" data-testid="gold-receipt">
       <p className="flex items-center gap-2 text-sm text-verified">
-        <CheckCircle2 className="size-4" aria-hidden /> {buying ? "Allocated to your vault" : "Paid into your vault"}
+        <CheckCircle2 className="size-4" aria-hidden /> {buying ? t("gold.allocated_to_your_vault") : t("gold.paid_into_your_vault")}
       </p>
       <dl className="divide-y divide-border border border-border">
-        <Row label="Gold" value={`${buying ? "+" : "−"}${formatMg(gold.mg)}`} strong testId="gold-receipt-mg" />
-        <Row label="Pesos" value={`${buying ? "−" : "+"}${formatMoney(gold.mxn)} MXN`} testId="gold-receipt-mxn" />
-        <Row label="Price" value={`${formatGoldPrice(gold.price_per_gram)} / g`} />
-        <Row label="Mid" value={`${formatGoldPrice(gold.mid_per_gram)} / g`} />
-        <Row label="Spread cost" value={`${formatPesos(gold.spread_cost_mxn)} MXN`} />
-        <Row label="Gold now" value={formatMg(receipt.balances.gold_mg)} testId="gold-receipt-balance" />
-        <Row label="Available MXN now" value={`${formatMoney(receipt.balances.mxn_available)} MXN`} />
+        <Row label={t("gold.gold")} value={`${buying ? "+" : "−"}${formatMg(gold.mg)}`} strong testId="gold-receipt-mg" />
+        <Row label={t("gold.pesos")} value={`${buying ? "−" : "+"}${formatMoney(gold.mxn)} MXN`} testId="gold-receipt-mxn" />
+        <Row label={t("gold.price")} value={`${formatGoldPrice(gold.price_per_gram)} / g`} />
+        <Row label={t("gold.mid")} value={`${formatGoldPrice(gold.mid_per_gram)} / g`} />
+        <Row label={t("gold.spread_cost")} value={`${formatPesos(gold.spread_cost_mxn)} MXN`} />
+        <Row label={t("gold.gold_now")} value={formatMg(receipt.balances.gold_mg)} testId="gold-receipt-balance" />
+        <Row label={t("gold.available_mxn_now")} value={`${formatMoney(receipt.balances.mxn_available)} MXN`} />
       </dl>
       <button type="button" onClick={onDone} className={PRIMARY} data-testid="gold-done">
-        Done
+        {t("gold.done")}
       </button>
     </div>
   );
 }
 
-const UNREADABLE_QUOTE = "The gold price could not be read. Please try again.";
+const UNREADABLE_QUOTE = t("gold.the_gold_price_could_not_be");
 const UNREADABLE_RECEIPT =
-  "The trade went through, but its receipt could not be read. Check your balances before trying again: retrying this same trade cannot run it twice.";
+  t("gold.the_trade_went_through_but_its");
 
 /** The drawer, wired to the API and the vault store: `open("MXN_TO_GOLD")` shows it. */
 export function useGoldTrade(): { open: (direction?: GoldDirection) => void; drawer: ReactNode } {

@@ -40,6 +40,7 @@ import {
   type GoldReceipt,
   type GoldTradePreview,
 } from "../types/gold.ts";
+import { t } from "./i18n/index.ts";
 
 /** The most one operation moves: 999 999 999.99 MXN, or 999 999 999.999 mg. */
 const MAX_CENTS = 99_999_999_999n;
@@ -271,28 +272,28 @@ export function previewGoldTrade(
   available: string,
 ): GoldPreviewResult {
   const typed = amount.trim();
-  if (typed === "") return { ok: false, error: "Enter an amount." };
+  if (typed === "") return { ok: false, error: t("gold.enter_an_amount") };
   const buying = direction === "MXN_TO_GOLD";
   const pattern = buying ? /^\d{1,12}(\.\d{0,2})?$/ : /^\d{1,12}(\.\d{0,3})?$/;
   if (!pattern.test(typed)) {
     return {
       ok: false,
-      error: buying ? "Use digits and at most two decimals." : "Use digits and at most three decimals (a microgram).",
+      error: buying ? t("gold.use_digits_and_at_most_two") : t("gold.use_digits_and_at_most_three"),
     };
   }
   const given = scaled(typedAmount(typed), buying ? 2 : 3);
   const mid = priceSteps(quote.mid);
   const bid = priceSteps(quote.bid);
   const ask = priceSteps(quote.ask);
-  if (given === null || mid === null || bid === null || ask === null) return { ok: false, error: "Enter an amount." };
-  if (given <= 0n) return { ok: false, error: "The amount must be greater than zero." };
-  if (given > (buying ? MAX_CENTS : MAX_UG)) return { ok: false, error: "That is more than one trade allows." };
+  if (given === null || mid === null || bid === null || ask === null) return { ok: false, error: t("gold.enter_an_amount") };
+  if (given <= 0n) return { ok: false, error: t("gold.the_amount_must_be_greater_than") };
+  if (given > (buying ? MAX_CENTS : MAX_UG)) return { ok: false, error: t("gold.that_is_more_than_one_trade") };
   if (!covers(available, given, buying)) {
-    return { ok: false, error: buying ? "That is more than your available MXN." : "That is more than your gold." };
+    return { ok: false, error: buying ? t("gold.that_is_more_than_your_available") : t("gold.that_is_more_than_your_gold") };
   }
   if (buying) {
     const ug = (given * 100_000_000n) / ask;
-    if (ug <= 0n) return { ok: false, error: "Too little to buy a microgram of gold." };
+    if (ug <= 0n) return { ok: false, error: t("gold.too_little_to_buy_a_microgram") };
     return {
       ok: true,
       preview: {
@@ -305,7 +306,7 @@ export function previewGoldTrade(
     };
   }
   const cents = (given * bid) / 100_000_000n;
-  if (cents <= 0n) return { ok: false, error: "Too little gold to sell for a cent." };
+  if (cents <= 0n) return { ok: false, error: t("gold.too_little_gold_to_sell_for") };
   return {
     ok: true,
     preview: {
@@ -517,9 +518,9 @@ const SPEI_TEXT_RE = /^[A-Za-z0-9ÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛáàä�
 
 /** Why SPEI would not carry `text` (at most `max` characters), or null. */
 export function speiTextProblem(text: string, max: number): string | null {
-  const t = text.trim().replace(/\s+/g, " ");
-  if ([...t].length > max) return `At most ${max} characters.`;
-  return SPEI_TEXT_RE.test(t) ? null : "Use letters, digits, spaces and . , / - only.";
+  const clean = text.trim().replace(/\s+/g, " ");
+  if ([...clean].length > max) return t("gold.at_most_characters", { max });
+  return SPEI_TEXT_RE.test(clean) ? null : t("gold.use_letters_digits_spaces_and_only");
 }
 
 export type DestinationProblem = { field: "clabe" | "name" | "rfcCurp"; message: string } | null;
@@ -527,14 +528,14 @@ export type DestinationProblem = { field: "clabe" | "name" | "rfcCurp"; message:
 /** A third party's details as the backend accepts them (it checks the CLABE's digit and the holder too). */
 export function destinationProblem(d: GoldPaymentDestination): DestinationProblem {
   if (d.kind === "linked") return null;
-  if (!CLABE_RE.test(d.clabe.trim())) return { field: "clabe", message: "A CLABE is 18 digits." };
+  if (!CLABE_RE.test(d.clabe.trim())) return { field: "clabe", message: t("gold.a_clabe_is_18_digits") };
   const name = d.name.trim().replace(/\s+/g, " ");
-  if (name.length < 2) return { field: "name", message: "Enter the account holder's name." };
+  if (name.length < 2) return { field: "name", message: t("gold.enter_the_account_holder_s_name") };
   const nameProblem = speiTextProblem(name, 40);
   if (nameProblem) return { field: "name", message: nameProblem };
   const id = d.rfcCurp.trim().toUpperCase();
   if (id !== "" && !/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$|^[A-Z]{4}\d{6}[HMX][A-Z]{5}[A-Z0-9]\d$/.test(id)) {
-    return { field: "rfcCurp", message: "Check the RFC or CURP, or leave it empty." };
+    return { field: "rfcCurp", message: t("gold.check_the_rfc_or_curp_or") };
   }
   return null;
 }
@@ -623,7 +624,7 @@ export function maxAmount(direction: GoldDirection, available: string): string {
 
 /** "0.40% a year". */
 export function custodyFeeLabel(fee: Pick<CustodyFee, "annual_bps">): string {
-  return `${(fee.annual_bps / 100).toFixed(2)}% a year`;
+  return t("gold.fee_a_year", { rate: (fee.annual_bps / 100).toFixed(2) });
 }
 
 /**

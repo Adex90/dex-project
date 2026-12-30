@@ -6,6 +6,8 @@ import { documentDate } from "@/lib/documents";
 import { formatGrams } from "@/lib/gold";
 import { GOLD_REASON_LABELS, constanciaFigures, countryName, formatRate, goldLines } from "@/lib/taxes";
 import type { TaxCenter } from "@/types/taxes";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The Constancia de Retenciones, as a preview the client can print: the
@@ -35,53 +37,53 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
           <p className="text-[11px] font-bold tracking-[0.3em] text-synthetic-yellow uppercase">Synthetic Capital</p>
           <p className="text-[10px] tracking-[0.16em] text-muted uppercase">{BRAND_DESCRIPTOR}</p>
           <h3 className="text-xl font-semibold tracking-tight text-ink">Constancia de Retenciones</h3>
-          <p className="text-xs text-muted">Annual withholding and income summary · Preview</p>
+          <p className="text-xs text-muted">{t("taxes.annual_withholding_and_income_summary_preview")}</p>
         </div>
         <dl className="grid shrink-0 grid-cols-[auto_auto] gap-x-4 gap-y-1 text-xs">
-          <dt className="text-muted">Fiscal year</dt>
+          <dt className="text-muted">{t("taxes.fiscal_year")}</dt>
           <dd className="text-right font-mono font-semibold text-ink" data-testid="constancia-year">
             {summary.year}
           </dd>
-          <dt className="text-muted">Period</dt>
+          <dt className="text-muted">{t("taxes.period")}</dt>
           <dd className="text-right text-ink">{period}</dd>
-          <dt className="text-muted">Status</dt>
+          <dt className="text-muted">{t("taxes.status")}</dt>
           <dd className="text-right font-semibold text-ink">
-            {summary.in_progress ? "Year in progress" : "Year closed"}
+            {summary.in_progress ? t("taxes.year_in_progress") : t("taxes.year_closed")}
           </dd>
         </dl>
       </header>
 
-      <Section title="Recipient (receptor)">
+      <Section title={t("taxes.recipient_receptor")}>
         <Rows>
-          <Row label="Name">{profile.name}</Row>
-          <Row label="RFC">
+          <Row label={t("taxes.name")}>{profile.name}</Row>
+          <Row label={t("taxes.rfc")}>
             <span className="font-mono">{profile.rfc ?? "—"}</span>
           </Row>
-          <Row label="CURP">
+          <Row label={t("taxes.curp")}>
             <span className="font-mono">{profile.curp ?? "—"}</span>
           </Row>
-          <Row label="Nationality">{countryName(profile.nationality)}</Row>
-          <Row label="Tax residence">{countryName(profile.tax_residence)}</Row>
+          <Row label={t("taxes.nationality")}>{countryName(profile.nationality)}</Row>
+          <Row label={t("taxes.tax_residence")}>{countryName(profile.tax_residence)}</Row>
         </Rows>
       </Section>
 
-      <Section title="Interest · Complemento de intereses" testId="constancia-interest">
+      <Section title={t("taxes.interest_complemento_de_intereses")} testId="constancia-interest">
         <Rows>
-          <Row label="Paid by a member of the financial system">Yes (SOFOM)</Row>
-          <Row label="Nominal interest paid">
+          <Row label={t("taxes.paid_by_a_member_of_the")}>{t("taxes.yes_sofom")}</Row>
+          <Row label={t("taxes.nominal_interest_paid")}>
             <span data-testid="constancia-nominal-interest">
               <Money value={figures.nominalInterest} />
             </span>
           </Row>
-          <Row label="Real interest">
-            <span className="text-ink-2">Determined with the INPC when the CFDI is issued</span>
+          <Row label={t("taxes.real_interest")}>
+            <span className="text-ink-2">{t("taxes.determined_with_the_inpc_when_the")}</span>
           </Row>
-          <Row label="ISR withheld at payment (LISR art. 54)" strong>
+          <Row label={t("taxes.isr_withheld_at_payment_lisr_art")} strong>
             <span data-testid="constancia-withheld">
               <Money value={figures.withheld} decimals="exact" />
             </span>
           </Row>
-          <Row label="Net interest received">
+          <Row label={t("taxes.net_interest_received")}>
             <span data-testid="constancia-net-interest">
               <Money value={figures.netInterest} decimals="exact" />
             </span>
@@ -89,27 +91,27 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
         </Rows>
       </Section>
 
-      <Section title="Sale of shares · Complemento de enajenación de acciones" testId="constancia-shares">
+      <Section title={t("taxes.sale_of_shares_complemento_de_enajenacion")} testId="constancia-shares">
         <Rows>
-          <Row label="Gain">
+          <Row label={t("taxes.gain")}>
             <span data-testid="constancia-gain">
               <Money value={figures.listedGain} />
             </span>
           </Row>
-          <Row label="Loss">
+          <Row label={t("taxes.loss")}>
             <span data-testid="constancia-loss">
               <Money value={figures.listedLoss} />
             </span>
           </Row>
         </Rows>
         {isZero(figures.listedLoss) ? null : (
-          <p className="text-xs text-muted">A net loss can be applied against gains of the same kind in later years.</p>
+          <p className="text-xs text-muted">{t("taxes.a_net_loss_can_be_applied")}</p>
         )}
       </Section>
 
-      <Section title="Other results for the annual return">
+      <Section title={t("taxes.other_results_for_the_annual_return")}>
         <Rows>
-          <Row label="Commodities and fixed income (net)">
+          <Row label={t("taxes.commodities_and_fixed_income_net")}>
             <Money
               value={figures.otherResult.replace(/^-/, "")}
               sign={figures.otherResult.startsWith("-") ? "-" : undefined}
@@ -118,9 +120,9 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
         </Rows>
       </Section>
 
-      <Section title="Allocated gold · Enajenación de oro" testId="constancia-gold">
+      <Section title={t("taxes.allocated_gold_enajenacion_de_oro")} testId="constancia-gold">
         {gold.dispositions === 0 ? (
-          <p className="text-sm text-ink-2">No allocated gold was disposed of in {summary.year}.</p>
+          <p className="text-sm text-ink-2">{tx("taxes.no_allocated_gold_was_disposed_of", { year: summary.year })}</p>
         ) : (
           <Rows>
             {goldLines(gold, "disposition").map((line) => (
@@ -128,23 +130,23 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
                 <Money value={line.amount} />
               </Row>
             ))}
-            <Row label="Proceeds">
+            <Row label={t("taxes.proceeds")}>
               <span data-testid="constancia-gold-proceeds">
                 <Money value={gold.proceeds} />
               </span>
             </Row>
-            <Row label="Cost basis released (weighted average)">
+            <Row label={t("taxes.cost_basis_released_weighted_average")}>
               <span data-testid="constancia-gold-cost-basis">
                 <Money value={gold.cost_basis} decimals="exact" />
               </span>
             </Row>
-            <Row label="Gains">
+            <Row label={t("taxes.gains")}>
               <Money value={gold.gains} decimals="exact" />
             </Row>
-            <Row label="Losses">
+            <Row label={t("taxes.losses")}>
               <Money value={gold.losses} decimals="exact" />
             </Row>
-            <Row label="Net result (nominal)" strong>
+            <Row label={t("taxes.net_result_nominal")} strong>
               <span data-testid="constancia-gold-net">
                 <Money
                   value={gold.net_result.replace(/^-/, "")}
@@ -156,39 +158,38 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
           </Rows>
         )}
         <Rows>
-          <Row label="Gold held at period end">
+          <Row label={t("taxes.gold_held_at_period_end")}>
             <span data-testid="constancia-gold-holding">
-              {formatGrams(gold.holding_mg)} · cost <Money value={gold.holding_cost} />
+              {tx("taxes.cost", { holding_mg: formatGrams(gold.holding_mg) })}{" "}<Money value={gold.holding_cost} />
             </span>
           </Row>
         </Rows>
         <p className="text-[11px] text-muted">
-          Nominal figures from the gold tax lots: the cost is not adjusted for inflation (INPC). A transfer sent and the
-          custody fee paid in gold are valued at the reference (mid) price.
+          {t("taxes.nominal_figures_from_the_gold_tax")}
         </p>
       </Section>
 
-      <Section title="Estimated ISR · not withheld" testId="constancia-estimate">
+      <Section title={t("taxes.estimated_isr_not_withheld")} testId="constancia-estimate">
         {estimate && rates ? (
           <Rows>
             {isZero(estimate.interest_withholding) ? null : (
               <Row
-                label={`Fixed-term interest paid without withholding (${formatRate(rates.interest_withholding_annual)} a year)`}
+                label={t("taxes.fixed_term_interest_paid_without_withholding", { interest_withholding_annual: formatRate(rates.interest_withholding_annual) })}
               >
                 <Money value={estimate.interest_withholding} />
               </Row>
             )}
-            <Row label={`Listed shares (${formatRate(rates.listed_shares)} of the net gain)`}>
+            <Row label={t("taxes.listed_shares_of_the_net_gain", { listed_shares: formatRate(rates.listed_shares) })}>
               <Money value={estimate.listed_shares_tax} />
             </Row>
-            <Row label="Estimated total" strong>
+            <Row label={t("taxes.estimated_total")} strong>
               <span data-testid="constancia-estimated-total">
                 <Money value={estimate.total} />
               </span>
             </Row>
           </Rows>
         ) : (
-          <p className="text-sm text-ink-2">No rates are published for {summary.year} yet, so there is no estimate.</p>
+          <p className="text-sm text-ink-2">{tx("taxes.no_rates_are_published_for_yet", { year: summary.year })}</p>
         )}
         {rates ? (
           <p className="text-[11px] text-muted">
@@ -197,18 +198,16 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
         ) : null}
       </Section>
 
-      <Section title="Reference">
+      <Section title={t("taxes.reference")}>
         <Rows>
-          <Row label="Summary hash">
-            <Hash value={summary.reference} variant={variant} label="summary hash" testId="constancia-reference" />
+          <Row label={t("taxes.summary_hash")}>
+            <Hash value={summary.reference} variant={variant} label={t("taxes.summary_hash_2")} testId="constancia-reference" />
           </Row>
         </Rows>
       </Section>
 
       <p className="border-t border-border pt-4 text-[11px] leading-relaxed text-muted">
-        Preview from Synthetic Capital&apos;s hash-chained ledgers. It is not a CFDI: the Constancia de Retenciones is
-        issued as a CFDI with its SAT fiscal stamp once the year closes. Estimates are not a tax determination; your
-        annual return determines the tax.
+        {t("taxes.preview_from_synthetic_capital_s_hash")}
       </p>
     </article>
   );

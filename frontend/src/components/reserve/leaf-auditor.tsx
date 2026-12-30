@@ -11,6 +11,9 @@ import type { Engine, VerificationResult } from "@/lib/merkle-verifier";
 import { ISSUE_MESSAGES, type Verdict } from "@/lib/proof-verdict";
 import { formatUnits, includedBalances, positionRows } from "@/lib/solvency";
 import type { Holding } from "@/types/vault";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
+import { LOCALE } from "@/lib/i18n/format";
 
 export type ProofLoad =
   | { status: "loading" }
@@ -60,12 +63,12 @@ export function LeafAuditor({
       <div className="space-y-6 p-5 sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Your leaf</p>
+            <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("reserve.your_leaf")}</p>
             <h3 id="leaf-title" className="text-lg font-semibold text-ink">
-              Leaf node auditor
+              {t("reserve.leaf_node_auditor")}
             </h3>
             <p className="text-xs leading-relaxed text-muted">
-              What the snapshot committed for your account. Verify it against the public root.
+              {t("reserve.what_the_snapshot_committed_for_your")}
             </p>
           </div>
           {proof ? <DownloadProof proof={proof} /> : null}
@@ -73,21 +76,21 @@ export function LeafAuditor({
 
         {load.status === "loading" && !proof ? (
           <div className="space-y-3" role="status" aria-busy="true">
-            <span className="sr-only">Loading your leaf…</span>
+            <span className="sr-only">{t("reserve.loading_your_leaf")}</span>
             <Skeleton className="h-14 w-full" />
             <Skeleton className="h-28 w-full" />
           </div>
         ) : null}
         {load.status === "pending" && !proof ? (
-          <Alert tone="info" title="Your account joins the next snapshot">
+          <Alert tone="info" title={t("reserve.your_account_joins_the_next_snapshot")}>
             {load.message}
           </Alert>
         ) : null}
         {load.status === "error" && !proof ? (
-          <Alert tone="error" title="Could not load your leaf">
+          <Alert tone="error" title={t("reserve.could_not_load_your_leaf")}>
             <p>{load.message}</p>
             <Button type="button" variant="secondary" size="sm" className="mt-2" onClick={onRetry}>
-              Retry
+              {t("reserve.retry")}
             </Button>
           </Alert>
         ) : null}
@@ -111,7 +114,7 @@ export function LeafAuditor({
           ) : (
             <ShieldCheck className="size-5" aria-hidden />
           )}
-          {verifying ? "Verifying…" : audit || verifyError ? "Verify again" : "Verify My Inclusion"}
+          {verifying ? t("reserve.verifying") : audit || verifyError ? t("reserve.verify_again") : t("reserve.verify_my_inclusion")}
         </button>
 
         {verifyError ? <Alert tone="error">{verifyError}</Alert> : null}
@@ -144,8 +147,7 @@ function Leaf({
       <div className="space-y-2 border-l-2 border-synthetic-yellow pl-4">
         <p className="flex flex-wrap items-center gap-2 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
           <Fingerprint className="size-3.5 text-synthetic-yellow" aria-hidden />
-          Leaf hash
-          <span
+          {tx("reserve.leaf_hash", { mark: <span
             className={cx(
               "border px-1.5 py-px text-[10px] tracking-[0.14em]",
               audit === null
@@ -156,34 +158,33 @@ function Leaf({
             )}
             data-testid="leaf-hash-source"
           >
-            {audit === null ? "As published" : recomputed ? "Recomputed in your browser" : "Does not match"}
-          </span>
+            {audit === null ? t("reserve.as_published") : recomputed ? t("reserve.recomputed_in_your_browser") : t("reserve.does_not_match")}
+          </span> })}
         </p>
         <p className="font-mono text-xs leading-relaxed break-all text-ink sm:text-sm" data-testid="leaf-hash">
           {leafHash}
         </p>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           <span>
-            Leaf index <span className="font-mono text-ink-2">{proof.indice}</span> ·{" "}
-            {proof.corte.num_hojas.toLocaleString("en-US")} leaves
+            {tx("reserve.leaf_index_leaves", { indice: <span className="font-mono text-ink-2">{proof.indice}</span>, value: proof.corte.num_hojas.toLocaleString(LOCALE) })}
           </span>
           <span>
-            Account <span className="font-mono text-ink-2">{proof.hoja.cuenta_id.slice(0, 8)}…</span>
+            {tx("reserve.account", { mark: <span className="font-mono text-ink-2">{proof.hoja.cuenta_id.slice(0, 8)}…</span> })}
             {yours ? (
-              <span className="text-ink-2"> (yours)</span>
+              <span className="text-ink-2">{" "}{t("reserve.yours")}</span>
             ) : (
-              <span className="text-danger"> (not your account)</span>
+              <span className="text-danger">{" "}{t("reserve.not_your_account")}</span>
             )}
           </span>
           <span className="inline-flex items-center gap-1">
-            Salt <HashText value={proof.hoja.sal} head={6} tail={4} label="salt" />
+            {t("reserve.salt")}{" "}<HashText value={proof.hoja.sal} head={6} tail={4} label={t("reserve.salt_2")} />
           </span>
         </p>
       </div>
 
       <section aria-labelledby="balances-title" className="space-y-2" data-testid="included-balances">
         <h4 id="balances-title" className="text-[11px] font-semibold tracking-[0.2em] text-ink-2 uppercase">
-          Included balances · cash
+          {t("reserve.included_balances_cash")}
         </h4>
         <dl className="divide-y divide-border border border-border">
           {lines.map((line) => (
@@ -200,21 +201,21 @@ function Leaf({
             </div>
           ))}
           <div className="flex items-baseline justify-between gap-4 border-t-2 border-synthetic-yellow bg-surface-2 px-4 py-3 text-sm">
-            <dt className="font-semibold text-ink">Committed in your leaf</dt>
+            <dt className="font-semibold text-ink">{t("reserve.committed_in_your_leaf")}</dt>
             <dd data-testid="leaf-total">
               <Money value={proof.hoja.saldo} className="font-semibold text-ink" />
             </dd>
           </div>
         </dl>
         {lines.length === 0 ? (
-          <p className="text-xs text-muted">This snapshot predates the breakdown: your leaf commits to the total.</p>
+          <p className="text-xs text-muted">{t("reserve.this_snapshot_predates_the_breakdown_your")}</p>
         ) : null}
         {changed ? (
           <p className="flex items-start gap-1.5 text-xs text-muted" data-testid="balance-changed">
             <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
             <span>
-              Your cash has changed since this snapshot (now <Money value={proof.saldo_actual} />
-              ). The next snapshot includes it.
+              {t("reserve.your_cash_has_changed_since_this")}{" "}<Money value={proof.saldo_actual} />
+              {t("reserve.the_next_snapshot_includes_it")}
             </span>
           </p>
         ) : null}
@@ -222,13 +223,13 @@ function Leaf({
 
       <section aria-labelledby="positions-title" className="space-y-2" data-testid="included-positions">
         <h4 id="positions-title" className="text-[11px] font-semibold tracking-[0.2em] text-ink-2 uppercase">
-          Included balances · asset positions
+          {t("reserve.included_balances_asset_positions")}
         </h4>
         {rows.length === 0 ? (
           <p className="text-xs text-muted">
             {proof.divisas?.length || proof.oro
-              ? "No asset positions."
-              : "No asset positions: nothing else in this snapshot is yours."}
+              ? t("reserve.no_asset_positions")
+              : t("reserve.no_asset_positions_nothing_else_in")}
           </p>
         ) : (
           // Rows that stack on a phone and line up as columns from sm up.
@@ -237,10 +238,10 @@ function Leaf({
               aria-hidden
               className="hidden grid-cols-[minmax(0,1fr)_6rem_6rem_7.5rem] gap-3 bg-surface-2 px-3 py-2 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase sm:grid"
             >
-              <span>Asset</span>
-              <span className="text-right">In snapshot</span>
-              <span className="text-right">Now</span>
-              <span>Status</span>
+              <span>{t("reserve.asset")}</span>
+              <span className="text-right">{t("reserve.in_snapshot")}</span>
+              <span className="text-right">{t("reserve.now")}</span>
+              <span>{t("reserve.status")}</span>
             </li>
             {rows.map((row) => {
               const checked = audit?.verdict.positions.find((p) => p.ticker === row.ticker);
@@ -260,11 +261,11 @@ function Leaf({
                     <PositionStatus status={row.status} checked={checked?.ok ?? null} />
                   </span>
                   <span className="font-mono text-xs text-ink-2 tabular-nums sm:text-right sm:text-sm">
-                    <span className="font-sans text-muted sm:sr-only">In snapshot </span>
+                    <span className="font-sans text-muted sm:sr-only">{t("reserve.in_snapshot")}{" "}</span>
                     {row.atSnapshot === null ? "—" : formatUnits(row.atSnapshot)}
                   </span>
                   <span className="text-right font-mono text-xs text-ink-2 tabular-nums sm:text-sm">
-                    <span className="font-sans text-muted sm:sr-only">Now </span>
+                    <span className="font-sans text-muted sm:sr-only">{t("reserve.now")}{" "}</span>
                     {row.now === null ? "—" : formatUnits(row.now)}
                   </span>
                 </li>
@@ -274,33 +275,30 @@ function Leaf({
         )}
         {rows.length > 0 ? (
           <p className="text-xs leading-relaxed text-muted">
-            Each position is a leaf in its asset&apos;s own tree, under the same account. A change since the snapshot is
-            included in the next one.
+            {t("reserve.each_position_is_a_leaf_in")}
           </p>
         ) : null}
         {proof.divisas?.length ? (
           <p className="border-t border-border pt-3 text-xs leading-relaxed text-ink-2" data-testid="auditor-usd">
-            Dollars: <Money value={proof.divisas[0]!.hoja.saldo} /> USD at the snapshot
+            {t("reserve.dollars")}{" "}<Money value={proof.divisas[0]!.hoja.saldo} />{" "}{t("reserve.usd_at_the_snapshot")}
             {proof.saldo_actual_usd !== undefined ? (
               <>
                 {" "}
-                · <Money value={proof.saldo_actual_usd} /> USD now
+                · <Money value={proof.saldo_actual_usd} />{" "}{t("reserve.usd_now")}
               </>
             ) : null}
-            . A leaf in the USD tree, under the same account, backed by the dollars in custody.
+            {t("reserve.a_leaf_in_the_usd_tree")}
           </p>
         ) : null}
         {proof.oro ? (
           <p className="border-t border-border pt-3 text-xs leading-relaxed text-ink-2" data-testid="auditor-gold">
-            Gold: {formatMg(proof.oro.hoja.saldo_mg)} at the snapshot
-            {proof.saldo_actual_oro_mg !== undefined ? <> · {formatMg(proof.saldo_actual_oro_mg)} now</> : null}. A leaf
-            in the gold tree, under the same account, backed by bars held in trust.{" "}
-            <a
+            {tx("reserve.gold_at_the_snapshot", { saldo_mg: formatMg(proof.oro.hoja.saldo_mg) })}
+            {proof.saldo_actual_oro_mg !== undefined ? <>{" "}{tx("reserve.now_2", { saldo_actual_oro_mg: formatMg(proof.saldo_actual_oro_mg) })}</> : null}{tx("reserve.a_leaf_in_the_gold_tree", { mark: <a
               href="#gold"
               className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
             >
-              See the bars
-            </a>
+              {t("reserve.see_the_bars")}
+            </a> })}
           </p>
         ) : null}
       </section>
@@ -310,23 +308,23 @@ function Leaf({
 
 function PositionStatus({ status, checked }: { status: "included" | "changed" | "after"; checked: boolean | null }) {
   if (status === "after") {
-    return <span className="text-muted">Next snapshot</span>;
+    return <span className="text-muted">{t("reserve.next_snapshot")}</span>;
   }
   if (checked === true) {
     return (
       <span className="inline-flex items-center gap-1 font-semibold text-synthetic-yellow">
-        <CheckCircle2 className="size-3.5" aria-hidden /> Verified
+        <CheckCircle2 className="size-3.5" aria-hidden />{" "}{t("reserve.verified")}
       </span>
     );
   }
   if (checked === false) {
     return (
       <span className="inline-flex items-center gap-1 font-semibold text-danger">
-        <XCircle className="size-3.5" aria-hidden /> Failed
+        <XCircle className="size-3.5" aria-hidden />{" "}{t("reserve.failed")}
       </span>
     );
   }
-  return <span className="text-ink-2">{status === "changed" ? "Included · changed since" : "Included"}</span>;
+  return <span className="text-ink-2">{status === "changed" ? t("reserve.included_changed_since") : t("reserve.included")}</span>;
 }
 
 function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVerificacionPrueba | null }) {
@@ -354,24 +352,22 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
         )}
         <div className="min-w-0 space-y-1 text-sm">
           <p className={cx("font-semibold", ok ? "text-synthetic-yellow" : "text-danger")}>
-            {ok ? "Verified: you are included in the published reserve" : "Verification failed"}
+            {ok ? t("reserve.verified_you_are_included_in_the") : t("reserve.verification_failed")}
           </p>
           {ok ? (
             <p className="text-ink-2">
-              Your cash of <Money value={proof.hoja.saldo} />
+              {t("reserve.your_cash_of")}{" "}<Money value={proof.hoja.saldo} />
               {dollars ? (
                 <>
-                  , your <Money value={dollars.hoja.saldo} /> USD
+                  {t("reserve.your")}{" "}<Money value={dollars.hoja.saldo} />{" "}{t("reserve.usd")}
                 </>
               ) : null}
-              {gold ? <>, your {formatMg(gold.hoja.saldo_mg)} of gold</> : null}
-              {count > 0
+              {gold ? <>{tx("reserve.your_of_gold", { saldo_mg: formatMg(gold.hoja.saldo_mg) })}</> : null}
+              {tx("reserve.synthetic_capital_published_identical_to_its", { choice: count > 0
                 ? ` and your ${count === 1 ? "position" : `${count} positions`} hash up to the roots`
                 : dollars || gold
                   ? " hash up to the roots"
-                  : " hashes up to the root"}{" "}
-              Synthetic Capital published, identical to its public copy, and all balances together equal the cash held
-              in custody{gold ? " and the gold held in trust" : ""}.
+                  : " hashes up to the root", choice2: gold ? " and the gold held in trust" : "" })}
             </p>
           ) : (
             <>
@@ -394,23 +390,22 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
                   )),
                 )}
                 {verdict.gold && !verdict.gold.ok
-                  ? verdict.gold.issues.map((issue) => <li key={`gold-${issue}`}>Gold: {ISSUE_MESSAGES[issue]}</li>)
+                  ? verdict.gold.issues.map((issue) => <li key={`gold-${issue}`}>{tx("reserve.gold", { ISSUE_MESSAGES: ISSUE_MESSAGES[issue] })}</li>)
                   : null}
               </ul>
-              <p className="text-ink-2">Download the proof and contact Synthetic Capital.</p>
+              <p className="text-ink-2">{t("reserve.download_the_proof_and_contact_synthetic")}</p>
             </>
           )}
         </div>
       </div>
-      <ul className="flex flex-wrap gap-2 text-[11px]" aria-label="How the check ran">
-        <Chip>Hashed in your browser · {audit.engine === "webcrypto" ? "WebCrypto SHA-256" : "JS SHA-256"}</Chip>
+      <ul className="flex flex-wrap gap-2 text-[11px]" aria-label={t("reserve.how_the_check_ran")}>
+        <Chip>{tx("reserve.hashed_in_your_browser", { choice: audit.engine === "webcrypto" ? "WebCrypto SHA-256" : "JS SHA-256" })}</Chip>
         <Chip tone={audit.publicCopy === "matches" ? "ok" : "bad"}>
-          Public snapshot copy:{" "}
-          {audit.publicCopy === "matches" ? "matches" : audit.publicCopy === "differs" ? "differs" : "unavailable"}
+          {tx("reserve.public_snapshot_copy", { choice: audit.publicCopy === "matches" ? t("reserve.copy_matches") : audit.publicCopy === "differs" ? t("reserve.copy_differs") : t("reserve.copy_unavailable") })}
         </Chip>
         {server ? (
           <Chip tone={server.valida ? "ok" : "bad"} icon={<Server className="size-3" aria-hidden />}>
-            Server check: {server.valida ? "agrees" : "disagrees"}
+            {tx("reserve.server_check", { choice: server.valida ? t("reserve.server_agrees") : t("reserve.server_disagrees") })}
           </Chip>
         ) : null}
       </ul>
@@ -459,7 +454,7 @@ function DownloadProof({ proof }: { proof: PruebaReserva }) {
       type="button"
       onClick={download}
       className="inline-flex h-9 shrink-0 items-center gap-1.5 border border-border-strong px-3 text-[11px] font-semibold tracking-[0.14em] text-ink-2 uppercase hover:border-synthetic-yellow hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
-      aria-label="Download your proof as JSON"
+      aria-label={t("reserve.download_your_proof_as_json")}
     >
       <Download className="size-3.5" aria-hidden />
       JSON

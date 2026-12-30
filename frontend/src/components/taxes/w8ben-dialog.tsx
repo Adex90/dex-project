@@ -10,6 +10,8 @@ import { formatDate } from "@/components/ui/data";
 import { todayInMexicoCity } from "@/lib/kyc";
 import { certificationRequest, countryName, formatTaxDate, signatureMatches } from "@/lib/taxes";
 import type { TaxProfile, W8benCertification, W8benState } from "@/types/taxes";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Certifying (or renewing) Form W-8BEN, in three steps:
@@ -29,17 +31,17 @@ const STATEMENTS = [
   {
     key: "beneficialOwner",
     testId: "w8ben-check-beneficial-owner",
-    text: "I am the individual who is the beneficial owner of the income this form relates to.",
+    text: t("taxes.i_am_the_individual_who_is"),
   },
   {
     key: "notUsPerson",
     testId: "w8ben-check-not-us-person",
-    text: "I am not a U.S. person: neither a citizen nor a resident of the United States for tax purposes.",
+    text: t("taxes.i_am_not_a_u_s"),
   },
   {
     key: "treatyResident",
     testId: "w8ben-check-treaty-resident",
-    text: "I am a resident of Mexico within the meaning of the income tax treaty between the United States and Mexico.",
+    text: t("taxes.i_am_a_resident_of_mexico"),
   },
 ] as const;
 
@@ -88,22 +90,22 @@ export function W8benDialog({
   }
 
   const steps: { id: Step; label: string }[] = [
-    { id: "details", label: "Details" },
-    { id: "statements", label: "Certify" },
-    { id: "sign", label: "Sign" },
+    { id: "details", label: t("taxes.details") },
+    { id: "statements", label: t("taxes.certify") },
+    { id: "sign", label: t("taxes.sign") },
   ];
   const current = steps.findIndex((s) => s.id === step);
 
   return (
     <DocumentDialog
-      eyebrow="Form W-8BEN"
-      title={renewing ? "Renew your foreign status" : "Certify your foreign status"}
+      eyebrow={t("taxes.form_w_8ben_2")}
+      title={renewing ? t("taxes.renew_your_foreign_status") : t("taxes.certify_your_foreign_status")}
       testId="w8ben-dialog"
       onClose={onClose}
       footer={
         step === "done" ? (
           <Button size="lg" onClick={onClose} data-testid="w8ben-done" className="min-w-40">
-            Done
+            {t("taxes.done")}
           </Button>
         ) : (
           <>
@@ -114,7 +116,7 @@ export function W8benDialog({
                 onClick={() => setStep(step === "sign" ? "statements" : "details")}
                 disabled={busy}
               >
-                Back
+                {t("taxes.back")}
               </Button>
             ) : null}
             {step === "sign" ? (
@@ -126,7 +128,7 @@ export function W8benDialog({
                 className="min-w-56 font-semibold"
                 data-testid="w8ben-sign"
               >
-                <FileSignature className="size-4" aria-hidden /> Sign and certify
+                <FileSignature className="size-4" aria-hidden />{" "}{t("taxes.sign_and_certify")}
               </Button>
             ) : (
               <Button
@@ -136,7 +138,7 @@ export function W8benDialog({
                 className="min-w-40"
                 data-testid="w8ben-continue"
               >
-                Continue
+                {t("taxes.continue")}
               </Button>
             )}
           </>
@@ -144,7 +146,7 @@ export function W8benDialog({
       }
     >
       {step !== "done" ? (
-        <ol className="mb-5 grid grid-cols-3 border border-border" aria-label="Steps">
+        <ol className="mb-5 grid grid-cols-3 border border-border" aria-label={t("taxes.steps")}>
           {steps.map((s, i) => (
             <li
               key={s.id}
@@ -163,16 +165,15 @@ export function W8benDialog({
       {step === "details" ? (
         <div className="space-y-4" data-testid="w8ben-step-details">
           <p className="text-sm text-ink-2">
-            Part I identifies you as the beneficial owner. It comes from your verified identity: if anything here
-            changes, certify again.
+            {t("taxes.part_i_identifies_you_as_the")}
           </p>
           <dl className="divide-y divide-border border border-border">
             {[
-              ["Name", profile.name],
-              ["Country of citizenship", countryName(profile.nationality)],
-              ["Permanent residence address", profile.address],
-              ["Foreign tax identifying number (RFC)", profile.rfc ?? "—"],
-              ["Date of birth", profile.birth_date ? formatDate(profile.birth_date) : "—"],
+              [t("taxes.name"), profile.name],
+              [t("taxes.country_of_citizenship"), countryName(profile.nationality)],
+              [t("taxes.permanent_residence_address"), profile.address],
+              [t("taxes.foreign_tax_identifying_number_rfc"), profile.rfc ?? "—"],
+              [t("taxes.date_of_birth"), profile.birth_date ? formatDate(profile.birth_date) : "—"],
             ].map(([label, value]) => (
               <div key={label} className="grid gap-1 px-4 py-3 sm:grid-cols-[14rem_1fr] sm:gap-4">
                 <dt className="text-xs text-muted">{label}</dt>
@@ -186,12 +187,10 @@ export function W8benDialog({
       {step === "statements" ? (
         <div className="space-y-4" data-testid="w8ben-step-statements">
           <p className="text-sm text-ink-2">
-            Part II claims the U.S.–Mexico treaty: U.S.-source dividends, and dividend equivalents on U.S.-linked
-            synthetic equities, are withheld at {treatyRate ? `${Number(treatyRate)}%` : "the treaty rate"} instead of
-            the statutory 30%. Part III is what you certify. Confirm each statement.
+            {tx("taxes.part_ii_claims_the_u_s", { choice: treatyRate ? `${Number(treatyRate)}%` : t("taxes.the_treaty_rate") })}
           </p>
           <fieldset className="space-y-2">
-            <legend className="sr-only">Statements</legend>
+            <legend className="sr-only">{t("taxes.statements")}</legend>
             {STATEMENTS.map((s) => (
               <label
                 key={s.key}
@@ -219,15 +218,14 @@ export function W8benDialog({
       {step === "sign" ? (
         <div className="space-y-4" data-testid="w8ben-step-sign">
           <p className="border-l-2 border-synthetic-yellow pl-3 text-sm text-ink-2">
-            Under penalties of perjury, I declare that I have examined the information on this form and to the best of
-            my knowledge and belief it is true, correct, and complete.
+            {t("taxes.under_penalties_of_perjury_i_declare")}
           </p>
           <Field
-            label="Signature: type your full legal name"
+            label={t("taxes.signature_type_your_full_legal_name")}
             htmlFor="w8ben-signature"
             hint={
               <span>
-                As in your file: <span className="font-semibold text-ink">{profile.name}</span>
+                {tx("taxes.as_in_your_file", { name: <span className="font-semibold text-ink">{profile.name}</span> })}
               </span>
             }
           >
@@ -250,13 +248,13 @@ export function W8benDialog({
             data-matches={matches}
           >
             {matches ? <Check className="size-3.5" aria-hidden /> : <X className="size-3.5" aria-hidden />}
-            {matches ? "Matches your legal name" : "Does not match your legal name yet"}
+            {matches ? t("taxes.matches_your_legal_name") : t("taxes.does_not_match_your_legal_name")}
           </p>
           <p className="text-xs text-muted">
-            Signed today, valid through {formatTaxDate(validUntil)}, unless your details change.
+            {tx("taxes.signed_today_valid_through_unless_your", { validUntil: formatTaxDate(validUntil) })}
           </p>
           {error ? (
-            <Alert tone="error" title="Not certified">
+            <Alert tone="error" title={t("taxes.not_certified")}>
               {describeError(error)}
             </Alert>
           ) : null}
@@ -265,13 +263,11 @@ export function W8benDialog({
 
       {step === "done" && result?.current ? (
         <div className="space-y-4" data-testid="w8ben-step-done">
-          <Alert tone="success" title="W-8BEN certified">
-            Version {result.current.version} is on record, valid through {formatTaxDate(result.current.valid_until)}.
+          <Alert tone="success" title={t("taxes.w_8ben_certified")}>
+            {tx("taxes.version_is_on_record_valid_through", { version: result.current.version, valid_until: formatTaxDate(result.current.valid_until) })}
           </Alert>
           <p className="text-sm text-ink-2">
-            U.S.-source dividends are now withheld at{" "}
-            {result.us_dividend_rate ? `${Number(result.us_dividend_rate)}%` : "the treaty rate"}. The certification is
-            also in your security log.
+            {tx("taxes.u_s_source_dividends_are_now", { choice: result.us_dividend_rate ? `${Number(result.us_dividend_rate)}%` : t("taxes.the_treaty_rate") })}
           </p>
         </div>
       ) : null}

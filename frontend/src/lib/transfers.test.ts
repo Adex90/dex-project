@@ -461,13 +461,13 @@ test("the timeline of an order: initiated, sent to Banxico via STP, settled, and
 
   const returned = transferTimeline(parsed(returnedOrder()));
   assert.equal(returned[3]?.at, "2026-11-24T19:30:00Z");
-  assert.match(returned[3]?.detail ?? "", /account is closed\. The full amount went back to your available cash\./);
+  assert.match(returned[3]?.detail ?? "", /cuenta está cancelada\. El monto completo regresó a tu efectivo disponible\./);
   const settled = transferTimeline(parsed(withdrawal()));
   assert.deepEqual(
     settled.map((s) => s.at),
     ["2026-11-24T18:00:00Z", "2026-11-24T18:00:05Z", "2026-11-24T18:00:09Z"],
   );
-  assert.equal(settled[2]?.detail, "BBVA México received it.");
+  assert.equal(settled[2]?.detail, "BBVA México la recibió.");
 });
 
 test("the timeline of a deposit: sent by the other bank, received via STP, credited or sent back", () => {
@@ -480,7 +480,7 @@ test("the timeline of a deposit: sent by the other bank, received via STP, credi
       ["settled", "done", "2026-11-23T15:00:00Z", null],
     ],
   );
-  assert.equal(credited[0]?.detail, "BBVA México sent it by SPEI.");
+  assert.equal(credited[0]?.detail, "BBVA México la envió por SPEI.");
   const back = transferTimeline(parsed(returnedDeposit()));
   assert.deepEqual(
     back.map((s) => `${s.key}:${s.state}`),
@@ -495,60 +495,60 @@ test("the timeline of a deposit: sent by the other bank, received via STP, credi
 });
 
 test("the words for a transfer", () => {
-  assert.equal(transferTitle(parsed(withdrawal())), "Withdrawal to BBVA México •••• 1234");
+  assert.equal(transferTitle(parsed(withdrawal())), "Retiro a BBVA México •••• 1234");
   assert.equal(transferTitle(parsed(deposit())), "Deposit from Juan Pérez");
   assert.equal(transferTitle(parsed(demoDeposit())), "Demo deposit");
   assert.equal(
     transferTitle(
       parsed(pending({ kind: "payment", counterparty: { name: "ACME SA", bank: BBVA, account_last4: "5555" } })),
     ),
-    "Payment to ACME SA",
+    "Pago a ACME SA",
   );
   assert.equal(
     counterpartyLabel(
       parsed(deposit({ counterparty: { name: null, bank: { code: "137", name: null }, account_last4: null } })),
     ),
-    "Bank 137",
+    "Banco 137",
   );
   assert.equal(
     counterpartyLabel(
       parsed(withdrawal({ counterparty: { name: null, bank: { code: null, name: null }, account_last4: null } })),
     ),
-    "Your linked account",
+    "Tu cuenta vinculada",
   );
   assert.deepEqual(
     [withdrawal(), pending(), returnedOrder(), rejectedOrder(), returnedDeposit()].map((r) =>
       transferStatusLabel(parsed(r)),
     ),
-    ["Settled", "Processing", "Returned", "Not completed", "Returned"],
+    ["Liquidada", "En proceso", "Devuelta", "No completada", "Devuelta"],
   );
-  assert.equal(formatOperationDate("2026-11-24"), "Nov 24, 2026");
-  assert.equal(returnReasonText("account_not_found"), "The receiving bank says the account does not exist.");
-  assert.equal(returnReasonText(null), "The receiving bank sent it back.");
+  assert.equal(formatOperationDate("2026-11-24"), "24 nov 2026");
+  assert.equal(returnReasonText("account_not_found"), "El banco receptor dice que la cuenta no existe.");
+  assert.equal(returnReasonText(null), "El banco receptor la devolvió.");
 });
 
 test("the CEP: what Banxico asks for, or why there is none to look up", () => {
   assert.equal(cepNotice(parsed(withdrawal())), null);
-  assert.equal(cepNotice(parsed(pending())), "Banxico issues the CEP once the transfer settles.");
-  assert.equal(cepNotice(parsed(rejectedOrder())), "It never settled, so Banxico has no CEP for it.");
+  assert.equal(cepNotice(parsed(pending())), "Banxico emite el CEP cuando la transferencia se liquida.");
+  assert.equal(cepNotice(parsed(rejectedOrder())), "Nunca se liquidó, así que Banxico no tiene CEP.");
   assert.equal(
     cepNotice(parsed(returnedDeposit())),
     "It was never credited to your account, so there is no CEP for it.",
   );
-  assert.match(cepNotice(parsed(demoDeposit())) ?? "", /^A simulated transfer: Banxico has no CEP for it\./);
+  assert.match(cepNotice(parsed(demoDeposit())) ?? "", /^Transferencia simulada: Banxico no tiene CEP\./);
   assert.match(
     cepNotice(parsed(withCep(withdrawal({ operation_date: null }), { available: false, operation_date: null }))) ?? "",
-    /operation date yet/,
+    /aún no le asigna fecha de operación/,
   );
   assert.equal(
     cepDetailsText(parsed(withdrawal()).cep!),
     [
-      "Operation date: 2026-11-24",
-      "Tracking key: SC20261124000001",
-      "Sender: STP (646)",
-      "Receiver: BBVA México (012)",
-      "Beneficiary account: •••• 1234",
-      "Amount: 1250.50 MXN",
+      "Fecha de operación: 2026-11-24",
+      "Clave de rastreo: SC20261124000001",
+      "Emisor: STP (646)",
+      "Receptor: BBVA México (012)",
+      "Cuenta beneficiaria: •••• 1234",
+      "Monto: 1250.50 MXN",
     ].join("\n"),
   );
   // The API's amounts carry 8 decimals; Banxico's form takes them to the cent, without separators.
@@ -560,8 +560,8 @@ test("the CEP: what Banxico asks for, or why there is none to look up", () => {
   const own = cepDetailsText(
     parsed(deposit({ cep: { ...(deposit().cep as Raw), receiver_bank: { code: "646", name: null } } })).cep!,
   );
-  assert.match(own, /Receiver: Bank 646\n/);
-  assert.match(own, new RegExp(`Beneficiary account: ${OWN_CLABE}\n`));
+  assert.match(own, /Receptor: Banco 646\n/);
+  assert.match(own, new RegExp(`Cuenta beneficiaria: ${OWN_CLABE}\n`));
 });
 
 test("one active clarification per transfer, within 90 days, at most 10 open", () => {
@@ -578,7 +578,7 @@ test("one active clarification per transfer, within 90 days, at most 10 open", (
   assert.equal(clarificationBlock({ ...settled, initiated_at: "2026-08-27T12:00:00Z" }, 0, now), null);
   assert.equal(
     clarificationBlockText({ kind: "active", number: 3 }),
-    "Clarification #3 is already open for this transfer. Follow it in Clarifications.",
+    "La aclaración #3 ya está abierta para esta transferencia. Síguela en Aclaraciones.",
   );
   assert.equal(
     activeClarifications([
@@ -601,12 +601,12 @@ test("the reasons offered fit where the transfer is", () => {
 test("the description is cleaned as the backend wants it, and counted as it counts", () => {
   assert.equal(cleanDescription("  Line one\r\nline\ttwo\u0007\r  "), "Line one\nline two");
   assert.equal(characterCount("𝔸𝔸"), 2);
-  assert.equal(clarificationProblem(null, ""), "Choose what happened.");
+  assert.equal(clarificationProblem(null, ""), "Elige qué pasó.");
   assert.equal(clarificationProblem("delayed", ""), null);
-  assert.equal(clarificationProblem("other", "  short  "), "Tell us what happened, in at least 10 characters.");
+  assert.equal(clarificationProblem("other", "  short  "), "Cuéntanos qué pasó, en al menos 10 caracteres.");
   assert.equal(clarificationProblem("other", "It arrived twice."), null);
   assert.equal(clarificationProblem("wrong_amount", "𝔸".repeat(500)), null);
-  assert.equal(clarificationProblem("wrong_amount", "𝔸".repeat(501)), "Keep the description to 500 characters.");
+  assert.equal(clarificationProblem("wrong_amount", "𝔸".repeat(501)), "La descripción no debe pasar de 500 caracteres.");
 });
 
 test("the request: no description when there is none; one key per set of terms", () => {

@@ -211,7 +211,7 @@ export function CompanyCaseDrawer({
             </Section>
 
             {!inReview ? (
-              <Alert tone="info">This record already has its verdict: {COMPANY_STATE_LABELS[e.estado]}.</Alert>
+              <Alert tone="info">This record already has its verdict, shown above.</Alert>
             ) : null}
           </>
         )}

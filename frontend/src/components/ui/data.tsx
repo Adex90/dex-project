@@ -6,6 +6,7 @@ import { Check, Copy } from "lucide-react";
 
 import { formatMoney, formatMoneyExact } from "@/lib/decimal";
 import { cx } from "./primitives";
+import { t } from "@/lib/i18n";
 
 /** Amount with currency suffix; exact (BigInt-based) formatting. */
 export function Money({
@@ -69,8 +70,8 @@ export function HashText({
         type="button"
         onClick={copy}
         className="shrink-0 rounded p-0.5 text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-        aria-label={copied ? `${label} copied` : `Copy ${label}`}
-        title={copied ? "Copied" : `Copy ${label}`}
+        aria-label={copied ? t("ui.copied", { label }) : t("ui.copy", { label })}
+        title={copied ? t("ui.copied_2") : t("ui.copy", { label })}
       >
         {copied ? <Check className="size-3 text-verified" aria-hidden /> : <Copy className="size-3" aria-hidden />}
       </button>

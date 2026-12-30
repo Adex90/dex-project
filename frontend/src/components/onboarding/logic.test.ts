@@ -220,10 +220,10 @@ test("a submission lock blocks the retry and replaces the attempts headline", ()
   const locked = vista({ intentos: 1, intentos_restantes: 0, bloqueo: "CONFLICTOS_IDENTIDAD" });
   assert.equal(canRetry(locked), false);
   assert.equal(canRetry({ ...locked, intentos_restantes: 2 }), false);
-  assert.match(statusHeadline(locked).title, /locked/);
+  assert.match(statusHeadline(locked).title, /bloqueada/);
   assert.doesNotMatch(statusHeadline(locked).body, /attempts? left/);
   assert.match(statusHeadline(vista({ bloqueo: "IDENTIDAD_BLOQUEADA", intentos_restantes: 0 })).title, /CURP/);
-  assert.match(statusHeadline(vista({ bloqueo: "SIN_INTENTOS", intentos_restantes: 0 })).title, /No verification attempts/);
+  assert.match(statusHeadline(vista({ bloqueo: "SIN_INTENTOS", intentos_restantes: 0 })).title, /No quedan intentos de verificación/);
 });
 
 test("saving step 1 keeps the view-only fields and recomputes the attempts left", () => {
@@ -402,14 +402,14 @@ test("errors of POST /kyc/verificar map to the next action", () => {
   // The conflict lockout and the identity lock are terminal: shown on the status page, no retry.
   const locked = verificationProblem("KYC_SIN_INTENTOS", "demasiados envíos con identidades registradas en otra cuenta");
   assert.equal(locked?.lock, true);
-  assert.match(locked?.message ?? "", /locked for up to 30 days/);
+  assert.match(locked?.message ?? "", /bloqueada hasta por 30 días/);
   const blocked = verificationProblem(
     "KYC_IDENTIDAD_BLOQUEADA",
     "esa CURP acumula verificaciones rechazadas en otras cuentas; acude a cumplimiento",
   );
   assert.equal(blocked?.action, "status");
   assert.equal(blocked?.lock, true);
-  assert.match(blocked?.message ?? "", /compliance team at /);
+  assert.match(blocked?.message ?? "", /equipo de cumplimiento en /);
   assert.equal(verificationProblem("KYC_EXPEDIENTE_NO_EDITABLE", "el expediente ya está en revisión; espera el resultado")?.action, "status");
   assert.equal(verificationProblem("IDENTIDAD_EN_USO", "x")?.action, "identity");
   assert.match(verificationProblem("IDENTIDAD_EN_USO", "x")?.message ?? "", /30 days/);
@@ -428,7 +428,7 @@ test("status page formatting", () => {
     { tipo: "ERROR", mensaje: "credencial no válida: anverso y reverso son la misma imagen" },
     { tipo: "ADVERTENCIA", mensaje: "texto libre de un operador" },
   ]);
-  assert.deepEqual(split.errors, ["The credential is not valid: front and back are the same image."]);
+  assert.deepEqual(split.errors, ["La credencial no es válida: el frente y el reverso son la misma imagen."]);
   assert.deepEqual(split.warnings, ["texto libre de un operador"]);
 });
 

@@ -205,7 +205,7 @@ test("an account statement: balances, entries, positions and its seal", () => {
   ]) {
     assert.equal(parseDocument(bad), null, JSON.stringify(bad).slice(0, 90));
   }
-  assert.equal(periodLabel("2026-11"), "November 2026");
+  assert.equal(periodLabel("2026-11"), "noviembre de 2026");
 });
 
 test("no document wording would tip off a client under review", () => {
@@ -214,13 +214,13 @@ test("no document wording would tip off a client under review", () => {
   for (const words of [...Object.values(ENTRY_LABELS), ...Object.values(ORDER_TYPE_LABELS), STATEMENT_HOLD_LABEL]) {
     assert.doesNotMatch(words, TIP_OFF, words);
   }
-  assert.equal(STATEMENT_HOLD_LABEL, "Funds on hold (still fully backed)");
+  assert.equal(STATEMENT_HOLD_LABEL, "Fondos en espera");
 });
 
 test("documents tell time as the ledgers do: in Mexico City", () => {
-  assert.equal(documentTime("2026-11-23T12:00:00Z"), "Nov 23, 2026, 06:00:00 Mexico City");
+  assert.equal(documentTime("2026-11-23T12:00:00Z"), "23 nov 2026, 06:00:00 Ciudad de México");
   // 03:00 UTC on the 1st is still the last day of the month before in Mexico City.
-  assert.equal(documentDate("2026-12-01T03:00:00Z"), "Nov 30, 2026");
-  assert.equal(SIDE_LABELS.sell, "Sell");
+  assert.equal(documentDate("2026-12-01T03:00:00Z"), "30 nov 2026");
+  assert.equal(SIDE_LABELS.sell, "Venta");
   assert.doesNotMatch(Object.values(PRICE_SOURCE_LABELS).join(" "), /risk|alert/i);
 });

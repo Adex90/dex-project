@@ -5,6 +5,8 @@ import { MailCheck } from "lucide-react";
 
 import { Alert, Button, Field, Input } from "@/components/ui/primitives";
 import { formatEmailCode, isEmailCode, type EmailCodeSent } from "@/lib/first-factor";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The emailed code that adds an account's first passkey or authenticator app
@@ -42,19 +44,17 @@ export function EmailCodeForm({
   return (
     <form onSubmit={submit} className="space-y-4" noValidate data-testid="email-code-form">
       <p className="text-sm text-ink-2">
-        We sent a code to <span className="font-medium text-ink">{sent.sentTo}</span>. Enter it to continue: it proves
-        that adding this protection is your decision, not just someone with your password.
+        {tx("stepup.we_sent_a_code_to_enter", { sentTo: <span className="font-medium text-ink">{sent.sentTo}</span> })}
       </p>
       {sent.demoCode ? (
         <Alert tone="info">
-          Demo: no email is sent. Your code is{" "}
-          <span className="font-mono font-semibold" data-testid="email-code-demo">
+          {tx("stepup.demo_no_email_is_sent_your", { mark: <span className="font-mono font-semibold" data-testid="email-code-demo">
             {sent.demoCode}
-          </span>
+          </span> })}
         </Alert>
       ) : null}
       {error ? <Alert tone="error">{error}</Alert> : null}
-      <Field label="Code from your email" htmlFor={id} hint="8 letters and numbers. It works for 10 minutes.">
+      <Field label={t("stepup.code_from_your_email")} htmlFor={id} hint={t("stepup.8_letters_and_numbers_it_works")}>
         <Input
           ref={input}
           id={id}
@@ -72,7 +72,7 @@ export function EmailCodeForm({
       </Field>
       <Button type="submit" className="w-full" size="lg" loading={busy} disabled={!isEmailCode(code)}>
         <MailCheck className="size-4" aria-hidden />
-        Continue
+        {t("stepup.continue")}
       </Button>
       <button
         type="button"
@@ -81,7 +81,7 @@ export function EmailCodeForm({
         className="block w-full text-center text-sm font-medium text-accent hover:underline disabled:opacity-50"
         data-testid="email-code-resend"
       >
-        Send a new code
+        {t("stepup.send_a_new_code")}
       </button>
     </form>
   );

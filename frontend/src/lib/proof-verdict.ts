@@ -25,6 +25,7 @@
  * milligrams owed, and the bars in custody weigh at least that reserve.
  */
 import { compareAmounts } from "./decimal.ts";
+import { t } from "./i18n/index.ts";
 
 export type VerdictIssue =
   | "ROOT_MISMATCH"
@@ -290,17 +291,17 @@ export function proofVerdict({
 
 /** Customer-facing explanation of each failed check. */
 export const ISSUE_MESSAGES: Record<VerdictIssue, string> = {
-  ROOT_MISMATCH: "The computed root does not match the published root.",
-  TOTAL_MISMATCH: "The tree's total does not match the published total.",
-  LEAF_HASH_MISMATCH: "Your leaf does not hash to the value our server sent.",
-  PATH_SHAPE_MISMATCH: "The path's left and right turns do not match your leaf's position in the tree.",
-  WRONG_ACCOUNT: "The proof is for a different account than yours.",
-  RESERVE_SHORT: "The published cash in custody (pesos or dollars) is less than what is owed in it.",
-  ASSET_ROOT_MISSING: "The snapshot publishes no root for this asset.",
-  CURRENCY_ROOT_MISSING: "The snapshot publishes no root for this currency.",
-  GOLD_ROOT_MISSING: "The snapshot publishes no root for gold.",
+  ROOT_MISMATCH: t("reserve.the_computed_root_does_not_match"),
+  TOTAL_MISMATCH: t("reserve.the_tree_s_total_does_not"),
+  LEAF_HASH_MISMATCH: t("reserve.your_leaf_does_not_hash_to"),
+  PATH_SHAPE_MISMATCH: t("reserve.the_path_s_left_and_right"),
+  WRONG_ACCOUNT: t("reserve.the_proof_is_for_a_different"),
+  RESERVE_SHORT: t("reserve.the_published_cash_in_custody_pesos"),
+  ASSET_ROOT_MISSING: t("reserve.the_snapshot_publishes_no_root_for"),
+  CURRENCY_ROOT_MISSING: t("reserve.the_snapshot_publishes_no_root_for_2"),
+  GOLD_ROOT_MISSING: t("reserve.the_snapshot_publishes_no_root_for_3"),
   GOLD_BACKING_SHORT:
-    "The gold published as held in trust, or the bars backing it, weigh less than the gold owed to clients.",
-  PUBLIC_CUT_MISMATCH: "The snapshot in your proof differs from the public copy of it.",
-  PUBLIC_CUT_UNAVAILABLE: "The public copy of this snapshot could not be fetched, so the root cannot be confirmed.",
+    t("reserve.the_gold_published_as_held_in"),
+  PUBLIC_CUT_MISMATCH: t("reserve.the_snapshot_in_your_proof_differs"),
+  PUBLIC_CUT_UNAVAILABLE: t("reserve.the_public_copy_of_this_snapshot"),
 };

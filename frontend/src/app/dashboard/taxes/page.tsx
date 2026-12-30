@@ -22,9 +22,11 @@ import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { exportFileName, parseTaxCenter, parseW8benState, verifyExport, type ExportCheck } from "@/lib/taxes";
 import { useAuthStore } from "@/store/auth";
 import type { TaxCenter, W8benCertification, W8benState } from "@/types/taxes";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
-const UNREADABLE = "Your tax information could not be read. Please try again.";
-const UNREADABLE_PDF = "The PDF could not be read. Please try again.";
+const UNREADABLE = t("taxes.your_tax_information_could_not_be");
+const UNREADABLE_PDF = t("taxes.the_pdf_could_not_be_read");
 
 /*
  * Taxes (roadmap item 26): the Tax Center.
@@ -151,19 +153,18 @@ export default function TaxesPage() {
   return (
     <div className="space-y-6" data-testid="taxes-page">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">Tax center</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Your taxes, from the ledgers</h2>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("taxes.tax_center")}</p>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("taxes.your_taxes_from_the_ledgers")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          Your fiscal status{MODULOS_PROTOTIPO ? " and W-8BEN" : ""}, what you realized and earned this fiscal year, and
-          the files your accountant needs. Every figure comes from the same hash-chained ledgers as your statements.
+          {tx("taxes.your_fiscal_status_what_you_realized", { choice: MODULOS_PROTOTIPO ? t("taxes.and_w_8ben") : "" })}
         </p>
       </div>
 
       {loadError ? (
-        <Alert tone="error" title="Could not load your tax information">
+        <Alert tone="error" title={t("taxes.could_not_load_your_tax_information")}>
           {loadError}{" "}
           <Button variant="ghost" size="sm" onClick={() => void load(year)}>
-            Retry
+            {t("taxes.retry")}
           </Button>
         </Alert>
       ) : null}
@@ -210,15 +211,15 @@ export default function TaxesPage() {
 
       {previewing && center ? (
         <DocumentDialog
-          eyebrow="Constancia de Retenciones"
-          title={`Fiscal year ${center.summary.year} · preview`}
+          eyebrow={t("taxes.constancia_de_retenciones")}
+          title={t("taxes.fiscal_year_preview", { year: center.summary.year })}
           testId="constancia-viewer"
           onClose={() => setPreviewing(false)}
           printCopy={<ConstanciaBody center={center} variant="print" />}
           footer={
             <>
               <Button variant="secondary" onClick={() => window.print()} data-testid="constancia-print">
-                <Printer className="size-4" aria-hidden /> Print / Save as PDF
+                <Printer className="size-4" aria-hidden />{" "}{t("taxes.print_save_as_pdf")}
               </Button>
               <PdfDownloadButton download={downloadConstancia} testId="constancia-pdf" />
             </>

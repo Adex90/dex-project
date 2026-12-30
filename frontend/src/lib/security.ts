@@ -16,7 +16,6 @@
  */
 
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./mfa.ts";
-import { windowLabel } from "./step-up.ts";
 import { isRecord, isText } from "./vault.ts";
 import type {
   DeviceSession,
@@ -205,6 +204,12 @@ function clabeEnding(digits: number | null): string | null {
   return digits === null || digits > 9999 ? null : `Ending in ${String(digits).padStart(4, "0")}`;
 }
 
+/** The security log is not translated yet: the whole line stays in one language. */
+function minutesInEnglish(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}
+
 /**
  * The log entry in words. The device in `detail` is the one concerned (the
  * one signed out, for a single revocation); the row also shows where the
@@ -312,7 +317,7 @@ export function describeEvent(event: SecurityEvent): EventDescription {
     case "STEP_UP_VERIFICADO":
       return {
         title: "Identity confirmed",
-        detail: n > 0 ? `Sensitive actions unlocked for ${windowLabel(n)}` : null,
+        detail: n > 0 ? `Sensitive actions unlocked for ${minutesInEnglish(n)}` : null,
         tone: "accent",
       };
     case "STEP_UP_FALLIDO":

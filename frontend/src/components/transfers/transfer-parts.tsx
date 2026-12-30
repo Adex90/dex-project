@@ -7,6 +7,7 @@ import { cx } from "@/components/ui/primitives";
 import { writeToClipboard } from "@/lib/clipboard";
 import { CLARIFICATION_STATUS_LABELS, transferStatusLabel } from "@/lib/transfers";
 import type { ClarificationStatus, TrackedTransfer } from "@/types/transfers";
+import { t } from "@/lib/i18n";
 
 /*
  * Pieces the Transfers page shares between its list, the inspector and the
@@ -99,7 +100,7 @@ const FEEDBACK_MS = 2000;
 export function CopyButton({
   value,
   label,
-  copiedLabel = "Copied",
+  copiedLabel = t("transfers.copied"),
   variant = "quiet",
   className,
   testId,
@@ -147,13 +148,13 @@ export function CopyButton({
         )}
       >
         <Icon className="size-3.5" aria-hidden />
-        {state === "copied" ? copiedLabel : state === "failed" ? "Select and copy" : label}
+        {state === "copied" ? copiedLabel : state === "failed" ? t("transfers.select_and_copy") : label}
       </button>
       <span className="sr-only" role="status">
         {state === "copied"
           ? `${copiedLabel}.`
           : state === "failed"
-            ? "Couldn't copy. Select the text and copy it."
+            ? t("transfers.couldn_t_copy_select_the_text")
             : ""}
       </span>
     </>

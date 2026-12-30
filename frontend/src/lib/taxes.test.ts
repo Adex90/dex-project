@@ -340,14 +340,14 @@ test("rates, countries and treatments in words", () => {
   assert.equal(formatRate("30.00"), "30%");
   assert.equal(formatRate("0.125"), "0.125%");
   assert.equal(countryName("MX"), "México");
-  assert.equal(countryName("US"), "United States");
+  assert.equal(countryName("US"), "Estados Unidos");
   assert.equal(
     treatmentLabel("listed_shares", parseTaxCenter(CENTER)!.summary.isr.rates),
-    "Listed shares · 10% (LISR art. 129)",
+    "Acciones listadas · 10% (art. 129 LISR)",
   );
-  assert.equal(treatmentLabel("annual_return", null), "Added to your annual return");
-  assert.equal(validThrough("2029-12-31"), "Valid through Dec 31, 2029");
-  assert.equal(formatTaxDate("2029-12-31"), "Dec 31, 2029");
+  assert.equal(treatmentLabel("annual_return", null), "Se suma a tu declaración anual");
+  assert.equal(validThrough("2029-12-31"), "Vigente hasta 31 dic 2029");
+  assert.equal(formatTaxDate("2029-12-31"), "31 dic 2029");
   assert.equal(exportFileName(2026), "synthetic-capital-taxes-2026.csv");
 });
 
@@ -494,39 +494,39 @@ test("the export is reconciled with the summary before it is saved", () => {
     const r = verifyExport(text, summary);
     return r.ok ? null : r.problem;
   };
-  assert.match(problem(changed(4, { realized_result: "201.00" })) ?? "", /realized result/);
-  assert.match(problem(changed(7, { interest: "36.95" })) ?? "", /interest/);
-  assert.match(problem(changed(7, { isr_withheld: "3.45205478" })) ?? "", /ISR withheld/);
-  assert.match(problem(changed(7, { isr_withheld: "" })) ?? "", /ISR withheld/);
-  assert.match(problem(changed(7, { isr_withheld: "3,45" })) ?? "", /not a number/);
-  assert.match(problem(changed(2, { amount: "-2000.01" })) ?? "", /purchases or sales/);
-  assert.match(problem(changed(5, { type: "deposit" })) ?? "", /trades/);
-  assert.match(problem(changed(1, { date: "2025-12-31T23:00:00-06:00" })) ?? "", /outside 2026/);
-  assert.match(problem(changed(1, { amount: "1,000" })) ?? "", /not a number/);
-  assert.match(problem(csv([["date", "kind"], ...EXPORT_ROWS.slice(1)])) ?? "", /columns/);
-  assert.match(problem(text.slice(0, -2)) ?? "", /not valid CSV/);
+  assert.match(problem(changed(4, { realized_result: "201.00" })) ?? "", /resultado realizado/);
+  assert.match(problem(changed(7, { interest: "36.95" })) ?? "", /intereses/);
+  assert.match(problem(changed(7, { isr_withheld: "3.45205478" })) ?? "", /ISR retenido/);
+  assert.match(problem(changed(7, { isr_withheld: "" })) ?? "", /ISR retenido/);
+  assert.match(problem(changed(7, { isr_withheld: "3,45" })) ?? "", /no es un número/);
+  assert.match(problem(changed(2, { amount: "-2000.01" })) ?? "", /compras o ventas/);
+  assert.match(problem(changed(5, { type: "deposit" })) ?? "", /operaciones/);
+  assert.match(problem(changed(1, { date: "2025-12-31T23:00:00-06:00" })) ?? "", /fuera de 2026/);
+  assert.match(problem(changed(1, { amount: "1,000" })) ?? "", /no es un número/);
+  assert.match(problem(csv([["date", "kind"], ...EXPORT_ROWS.slice(1)])) ?? "", /columnas/);
+  assert.match(problem(text.slice(0, -2)) ?? "", /no es un CSV válido/);
 
   // Allocated gold: rows 9 to 15.
   const withoutGold = csv(EXPORT_ROWS.slice(0, 9));
-  assert.match(problem(withoutGold) ?? "", /gold movements/);
+  assert.match(problem(withoutGold) ?? "", /movimientos de oro/);
   const noGold = parseTaxCenter({ ...CENTER, summary: { ...SUMMARY, gold: NO_GOLD } })!.summary;
   assert.deepEqual(verifyExport(withoutGold, noGold), { ok: true, rows: 8, goldRows: 0 });
-  assert.match(problem(changed(15, { type: "gold_deposit" })) ?? "", /gold movements/);
-  assert.match(problem(changed(9, { quantity: "0.423415" })) ?? "", /gold quantities/);
-  assert.match(problem(changed(13, { quantity: "0.0006" })) ?? "", /gold quantities/);
-  assert.match(problem(changed(9, { quantity: "" })) ?? "", /without its quantity/);
-  assert.match(problem(changed(9, { quantity: "0,42" })) ?? "", /not a number/);
-  assert.match(problem(changed(9, { amount: "-1000.01" })) ?? "", /gold purchases or sales/);
-  assert.match(problem(changed(12, { amount: "100.01" })) ?? "", /gold purchases or sales/);
-  assert.match(problem(changed(13, { commission: "1.18" })) ?? "", /gold purchases or sales/);
-  assert.match(problem(changed(14, { cost_basis: "117.97544583" })) ?? "", /gold cost basis or result/);
-  assert.match(problem(changed(11, { realized_result: "18.09821672" })) ?? "", /gold cost basis or result/);
-  assert.match(problem(changed(15, { cost_basis: "23.59508917" })) ?? "", /gold cost basis or result/);
-  assert.match(problem(changed(15, { realized_result: "1.00" })) ?? "", /gold cost basis or result/);
-  assert.match(problem(changed(10, { cost_basis: "1.00" })) ?? "", /gold cost basis or result/);
-  assert.match(problem(changed(11, { type: "gold_gift" })) ?? "", /unknown kind/);
+  assert.match(problem(changed(15, { type: "gold_deposit" })) ?? "", /movimientos de oro/);
+  assert.match(problem(changed(9, { quantity: "0.423415" })) ?? "", /cantidades de oro/);
+  assert.match(problem(changed(13, { quantity: "0.0006" })) ?? "", /cantidades de oro/);
+  assert.match(problem(changed(9, { quantity: "" })) ?? "", /sin su cantidad/);
+  assert.match(problem(changed(9, { quantity: "0,42" })) ?? "", /no es un número/);
+  assert.match(problem(changed(9, { amount: "-1000.01" })) ?? "", /compras o ventas de oro/);
+  assert.match(problem(changed(12, { amount: "100.01" })) ?? "", /compras o ventas de oro/);
+  assert.match(problem(changed(13, { commission: "1.18" })) ?? "", /compras o ventas de oro/);
+  assert.match(problem(changed(14, { cost_basis: "117.97544583" })) ?? "", /costo o resultado de oro/);
+  assert.match(problem(changed(11, { realized_result: "18.09821672" })) ?? "", /costo o resultado de oro/);
+  assert.match(problem(changed(15, { cost_basis: "23.59508917" })) ?? "", /costo o resultado de oro/);
+  assert.match(problem(changed(15, { realized_result: "1.00" })) ?? "", /costo o resultado de oro/);
+  assert.match(problem(changed(10, { cost_basis: "1.00" })) ?? "", /costo o resultado de oro/);
+  assert.match(problem(changed(11, { type: "gold_gift" })) ?? "", /tipo desconocido/);
   // A gold sale is not a market trade: its result is not the market's.
-  assert.match(problem(changed(11, { type: "market_sell" })) ?? "", /trades/);
+  assert.match(problem(changed(11, { type: "market_sell" })) ?? "", /operaciones/);
 });
 
 test("the Constancia de Retenciones preview reads the summary", () => {

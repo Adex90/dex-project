@@ -13,6 +13,8 @@ import { api } from "@/lib/api/endpoints";
 import type { OperacionDelegada, PapelPropio, VistaActuacion, VistaUsuarios } from "@/lib/api/types";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Treasury (migrations 0036 and 0037), GET /empresa/usuarios:
@@ -93,15 +95,15 @@ export default function TreasuryPage() {
     return (
       <div className="space-y-6" data-testid="treasury-page">
         {loadError ? (
-          <Alert tone="error" title="Could not load your treasury">
+          <Alert tone="error" title={t("treasury.could_not_load_your_treasury")}>
             {loadError}{" "}
             <Button variant="ghost" size="sm" onClick={() => void retry()} loading={retrying}>
-              Retry
+              {t("treasury.retry")}
             </Button>
           </Alert>
         ) : (
           <div className="grid gap-6 xl:grid-cols-3" aria-busy="true">
-            <span className="sr-only">Loading your treasury…</span>
+            <span className="sr-only">{t("treasury.loading_your_treasury")}</span>
             <Skeleton className="h-96 xl:col-span-2" />
             <Skeleton className="h-64" />
           </div>
@@ -114,7 +116,7 @@ export default function TreasuryPage() {
 
   return (
     <div className="space-y-6" data-testid="treasury-page">
-      {loadError ? <Alert tone="warning">Could not refresh your treasury: {loadError}</Alert> : null}
+      {loadError ? <Alert tone="warning">{tx("treasury.could_not_refresh_your_treasury", { loadError })}</Alert> : null}
       {company ? (
         <>
           <TreasuryUsers

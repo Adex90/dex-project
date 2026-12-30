@@ -29,6 +29,7 @@ import { scaled, unscaled } from "./gold.ts";
 import { bytesToHex, defaultEngine, sha256, type Engine } from "./merkle-verifier.ts";
 import type { GoldAnchor } from "./proof-verdict.ts";
 import type { FideicomisoCorte, InventarioCorte, LingoteCorteVista } from "./api/types.ts";
+import { t } from "./i18n/index.ts";
 
 /** What a bar commits to, in the inventory's encoding. */
 export type BarFields = Pick<
@@ -260,12 +261,12 @@ export async function auditInventory(
 
 /** Customer-facing explanation of each failed check of the bar list. */
 export const INVENTORY_MESSAGES: Record<InventoryIssue, string> = {
-  HASH_MISMATCH: "The list of bars does not hash to the inventory hash the snapshot published.",
-  COUNT_MISMATCH: "The list holds a different number of bars than the snapshot published.",
-  WEIGHT_MISMATCH: "The bars in the list weigh a different amount of fine gold than the snapshot published.",
-  ORDER_INVALID: "The bars are not in the published order, or one appears twice.",
-  TOTALS_MISMATCH: "The list's totals are not those of the published snapshot.",
-  TRUSTS_MISMATCH: "A trust's bars do not add up to what the list says of it.",
-  BARS_SHORT: "The bars weigh less than the gold held in trust.",
-  RESERVE_SHORT: "The gold held in trust is less than the gold owed to clients.",
+  HASH_MISMATCH: t("reserve.the_list_of_bars_does_not_2"),
+  COUNT_MISMATCH: t("reserve.the_list_holds_a_different_number"),
+  WEIGHT_MISMATCH: t("reserve.the_bars_in_the_list_weigh"),
+  ORDER_INVALID: t("reserve.the_bars_are_not_in_the"),
+  TOTALS_MISMATCH: t("reserve.the_list_s_totals_are_not"),
+  TRUSTS_MISMATCH: t("reserve.a_trust_s_bars_do_not"),
+  BARS_SHORT: t("reserve.the_bars_weigh_less_than_the"),
+  RESERVE_SHORT: t("reserve.the_gold_held_in_trust_is"),
 };

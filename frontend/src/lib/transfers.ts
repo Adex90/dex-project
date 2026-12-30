@@ -36,6 +36,8 @@ import type {
   TransferStage,
   TransferStatus,
 } from "../types/transfers.ts";
+import { t } from "./i18n/index.ts";
+import { LOCALE } from "./i18n/format.ts";
 
 /** The Transfers page, in the Account group. */
 export const TRANSFERS_PATH = "/dashboard/transfers";
@@ -452,27 +454,27 @@ export function isSpeiMovement(movement: { tipo: string; clave_idempotencia: str
 // ---------------------------------------------------------------------------
 
 export const KIND_LABELS: Readonly<Record<TransferKind, string>> = {
-  deposit: "Deposit",
-  withdrawal: "Withdrawal",
-  payment: "Payment",
+  deposit: t("transfers.deposit"),
+  withdrawal: t("transfers.withdrawal"),
+  payment: t("transfers.payment"),
 };
 
 /** "Processing", "Settled", "Returned"; an order that never went out is "Not completed". */
 export function transferStatusLabel(transfer: Pick<TrackedTransfer, "status" | "stage">): string {
-  if (transfer.stage === "rejected") return "Not completed";
+  if (transfer.stage === "rejected") return t("transfers.not_completed");
   switch (transfer.status) {
     case "pending":
-      return "Processing";
+      return t("transfers.processing");
     case "settled":
-      return "Settled";
+      return t("transfers.settled");
     case "returned":
-      return "Returned";
+      return t("transfers.returned");
   }
 }
 
 /** The bank's name; "Bank 137" when the catalog does not have it; null when not even its code is known. */
 export function bankLabel(bank: TransferBank): string | null {
-  return bank.name ?? (bank.code !== null ? `Bank ${bank.code}` : null);
+  return bank.name ?? (bank.code !== null ? t("transfers.bank_2", { code: bank.code }) : null);
 }
 
 /** An account as the screens show it: "•••• 1234". */
@@ -495,38 +497,38 @@ export function counterpartyLabel(transfer: Pick<TrackedTransfer, "kind" | "coun
   const { name, bank, account_last4 } = transfer.counterparty;
   switch (transfer.kind) {
     case "deposit":
-      return name ?? bankLabel(bank) ?? (transfer.simulated ? "Demo deposit" : "Another bank");
+      return name ?? bankLabel(bank) ?? (transfer.simulated ? t("transfers.demo_deposit") : t("transfers.another_bank"));
     case "withdrawal":
-      return accountLabel(bank, account_last4) ?? "Your linked account";
+      return accountLabel(bank, account_last4) ?? t("transfers.your_linked_account");
     case "payment":
-      return name ?? accountLabel(bank, account_last4) ?? "Another account";
+      return name ?? accountLabel(bank, account_last4) ?? t("transfers.another_account");
   }
 }
 
 /** "Deposit from María López", "Withdrawal to BBVA México •••• 1234", "Payment to Juan Pérez". */
 export function transferTitle(transfer: Pick<TrackedTransfer, "kind" | "counterparty" | "simulated">): string {
   const who = counterpartyLabel(transfer);
-  if (transfer.kind === "deposit") return who === "Demo deposit" ? who : `Deposit from ${who}`;
-  return `${KIND_LABELS[transfer.kind]} to ${who}`;
+  if (transfer.kind === "deposit") return who === "Demo deposit" ? who : t("transfers.deposit_from", { who });
+  return t("transfers.to_2", { KIND_LABELS: KIND_LABELS[transfer.kind], who });
 }
 
 /** Why the receiving bank sent an outgoing transfer back, in plain words. */
 export function returnReasonText(reason: ReturnReason | null): string {
   switch (reason) {
     case "account_not_found":
-      return "The receiving bank says the account does not exist.";
+      return t("transfers.the_receiving_bank_says_the_account");
     case "account_blocked":
-      return "The receiving bank says the account cannot receive transfers right now.";
+      return t("transfers.the_receiving_bank_says_the_account_2");
     case "account_closed":
-      return "The receiving bank says the account is closed.";
+      return t("transfers.the_receiving_bank_says_the_account_3");
     case "missing_information":
-      return "The receiving bank says some required details were missing.";
+      return t("transfers.the_receiving_bank_says_some_required");
     default:
-      return "The receiving bank sent it back.";
+      return t("transfers.the_receiving_bank_sent_it_back");
   }
 }
 
-const OPERATION_DATE = new Intl.DateTimeFormat("en-US", {
+const OPERATION_DATE = new Intl.DateTimeFormat(LOCALE, {
   timeZone: "UTC",
   month: "short",
   day: "numeric",
@@ -562,7 +564,7 @@ export interface TimelineStep {
   state: StepState;
 }
 
-const REFUNDED = "The full amount went back to your available cash.";
+const REFUNDED = t("transfers.the_full_amount_went_back_to");
 
 /**
  * Initiated → Sent to Banxico via STP → Settled, and Returned (or Not
@@ -576,18 +578,18 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
     const steps: TimelineStep[] = [
       {
         key: "initiated",
-        title: "Initiated",
+        title: t("transfers.initiated"),
         detail: transfer.simulated
-          ? "A simulated deposit: no bank sent it."
-          : `${sender ?? "The sending bank"} sent it by SPEI.`,
+          ? t("transfers.a_simulated_deposit_no_bank_sent")
+          : t("transfers.sent_it_by_spei", { value: sender ?? t("transfers.the_sending_bank") }),
         at: null,
         date: transfer.operation_date,
         state: "done",
       },
       {
         key: "sent",
-        title: "Received from Banxico via STP",
-        detail: "It reached your CLABE through Banxico's SPEI network.",
+        title: t("transfers.received_from_banxico_via_stp"),
+        detail: t("transfers.it_reached_your_clabe_through_banxico"),
         at: transfer.initiated_at,
         date: null,
         state: "done",
@@ -597,16 +599,16 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
       stage === "settled"
         ? {
             key: "settled",
-            title: "Settled",
-            detail: "Credited to your available cash.",
+            title: t("transfers.settled"),
+            detail: t("transfers.credited_to_your_available_cash"),
             at: transfer.settled_at,
             date: null,
             state: "done",
           }
         : {
             key: "returned",
-            title: "Returned to the sender",
-            detail: "Your account could not receive it, so it went back to the sending bank. Nothing was credited.",
+            title: t("transfers.returned_to_the_sender"),
+            detail: t("transfers.your_account_could_not_receive_it"),
             at: transfer.returned_at,
             date: null,
             state: "returned",
@@ -615,15 +617,15 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
     return steps;
   }
 
-  const receiver = bankLabel(transfer.counterparty.bank) ?? "The receiving bank";
+  const receiver = bankLabel(transfer.counterparty.bank) ?? t("transfers.the_receiving_bank");
   const steps: TimelineStep[] = [
     {
       key: "initiated",
-      title: "Initiated",
+      title: t("transfers.initiated"),
       detail:
         transfer.kind === "withdrawal"
-          ? "You asked for the withdrawal, and the amount left your available cash."
-          : "You sent the payment, and the amount left your available cash.",
+          ? t("transfers.you_asked_for_the_withdrawal_and")
+          : t("transfers.you_sent_the_payment_and_the"),
       at: transfer.initiated_at,
       date: null,
       state: "done",
@@ -632,8 +634,8 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
   if (stage === "initiated") {
     steps.push({
       key: "sent",
-      title: "Sent to Banxico via STP",
-      detail: "Waiting for our settlement provider, STP, to send it through Banxico's SPEI network.",
+      title: t("transfers.sent_to_banxico_via_stp"),
+      detail: t("transfers.waiting_for_our_settlement_provider_stp"),
       at: null,
       date: null,
       state: "current",
@@ -641,8 +643,8 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
   } else if (stage === "rejected" && transfer.sent_at === null) {
     steps.push({
       key: "sent",
-      title: "Sent to Banxico via STP",
-      detail: "It was not sent.",
+      title: t("transfers.sent_to_banxico_via_stp"),
+      detail: t("transfers.it_was_not_sent"),
       at: null,
       date: null,
       state: "skipped",
@@ -650,8 +652,8 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
   } else {
     steps.push({
       key: "sent",
-      title: "Sent to Banxico via STP",
-      detail: "Our settlement provider, STP, sent it through Banxico's SPEI network.",
+      title: t("transfers.sent_to_banxico_via_stp"),
+      detail: t("transfers.our_settlement_provider_stp_sent_it"),
       at: transfer.sent_at,
       date: null,
       state: "done",
@@ -660,8 +662,8 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
   if (stage === "initiated" || stage === "sent") {
     steps.push({
       key: "settled",
-      title: "Settled",
-      detail: `${receiver} credits it once SPEI settles it, usually within seconds.`,
+      title: t("transfers.settled"),
+      detail: t("transfers.credits_it_once_spei_settles_it", { receiver }),
       at: null,
       date: null,
       state: stage === "sent" ? "current" : "upcoming",
@@ -669,8 +671,8 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
   } else if (stage === "rejected") {
     steps.push({
       key: "not_completed",
-      title: "Not completed",
-      detail: `It could not be completed and never settled. ${REFUNDED}`,
+      title: t("transfers.not_completed"),
+      detail: t("transfers.it_could_not_be_completed_and", { REFUNDED }),
       at: transfer.returned_at,
       date: null,
       state: "returned",
@@ -678,8 +680,8 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
   } else {
     steps.push({
       key: "settled",
-      title: "Settled",
-      detail: `${receiver} received it.`,
+      title: t("transfers.settled"),
+      detail: t("transfers.received_it", { receiver }),
       at: transfer.settled_at,
       date: null,
       state: "done",
@@ -687,7 +689,7 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
     if (stage === "returned") {
       steps.push({
         key: "returned",
-        title: "Returned",
+        title: t("transfers.returned"),
         detail: `${returnReasonText(transfer.return_reason)} ${REFUNDED}`,
         at: transfer.returned_at,
         date: null,
@@ -706,14 +708,14 @@ export function transferTimeline(transfer: TrackedTransfer): TimelineStep[] {
 export function cepNotice(transfer: TrackedTransfer): string | null {
   const { cep } = transfer;
   if (cep === null) {
-    if (transfer.status === "pending") return "Banxico issues the CEP once the transfer settles.";
+    if (transfer.status === "pending") return t("transfers.banxico_issues_the_cep_once_the");
     return transfer.direction === "incoming"
-      ? "It was never credited to your account, so there is no CEP for it."
-      : "It never settled, so Banxico has no CEP for it.";
+      ? t("transfers.it_was_never_credited_to_your")
+      : t("transfers.it_never_settled_so_banxico_has");
   }
   if (transfer.simulated)
-    return "A simulated transfer: Banxico has no CEP for it. These are the details it would ask for.";
-  if (!cep.available) return "Banxico has not assigned its operation date yet. Try again in a few minutes.";
+    return t("transfers.a_simulated_transfer_banxico_has_no");
+  if (!cep.available) return t("transfers.banxico_has_not_assigned_its_operation");
   return null;
 }
 
@@ -730,12 +732,12 @@ export function cepDetailsText(cep: CepData): string {
     cep.beneficiary_account ??
     (cep.beneficiary_account_last4 !== null ? maskedAccount(cep.beneficiary_account_last4) : "—");
   return [
-    `Operation date: ${cep.operation_date ?? "—"}`,
-    `Tracking key: ${cep.tracking_key}`,
-    `Sender: ${bank(cep.sender_bank)}`,
-    `Receiver: ${bank(cep.receiver_bank)}`,
-    `Beneficiary account: ${account}`,
-    `Amount: ${cepAmount(cep.amount)} MXN`,
+    t("transfers.operation_date_2", { value: cep.operation_date ?? "—" }),
+    t("transfers.tracking_key_2", { tracking_key: cep.tracking_key }),
+    t("transfers.cep_sender", { bank: bank(cep.sender_bank) }),
+    t("transfers.cep_receiver", { bank: bank(cep.receiver_bank) }),
+    t("transfers.beneficiary_account_2", { account }),
+    t("transfers.cep_amount", { amount: cepAmount(cep.amount) }),
   ].join("\n");
 }
 
@@ -748,41 +750,41 @@ export function isClosed(status: ClarificationStatus): boolean {
 }
 
 export const CLARIFICATION_STATUS_LABELS: Readonly<Record<ClarificationStatus, string>> = {
-  open: "Open",
-  in_review: "In review",
-  resolved: "Resolved",
-  declined: "Declined",
+  open: t("transfers.open"),
+  in_review: t("transfers.in_review"),
+  resolved: t("transfers.resolved"),
+  declined: t("transfers.declined"),
 };
 
 /** Where it is, in a sentence. */
 export function clarificationStatusText(status: ClarificationStatus): string {
   switch (status) {
     case "open":
-      return "We received it. Our team will review it and reply here.";
+      return t("transfers.we_received_it_our_team_will");
     case "in_review":
-      return "Our team is reviewing it. You will see the outcome here.";
+      return t("transfers.our_team_is_reviewing_it_you");
     case "resolved":
-      return "Resolved. The note from our team explains the outcome.";
+      return t("transfers.resolved_the_note_from_our_team");
     case "declined":
-      return "Closed without a change. The note from our team explains why.";
+      return t("transfers.closed_without_a_change_the_note");
   }
 }
 
 /** The history's steps: "Opened", "In review", "Resolved", "Declined". */
 export const STEP_LABELS: Readonly<Record<ClarificationStatus, string>> = {
-  open: "Opened",
-  in_review: "In review",
-  resolved: "Resolved",
-  declined: "Declined",
+  open: t("transfers.opened"),
+  in_review: t("transfers.in_review"),
+  resolved: t("transfers.resolved"),
+  declined: t("transfers.declined"),
 };
 
 export const REASON_LABELS: Readonly<Record<ClarificationReason, string>> = {
-  delayed: "It's taking too long",
-  not_received: "It settled, but it didn't arrive",
-  returned: "It came back",
-  wrong_amount: "The amount is wrong",
-  not_recognized: "I don't recognize it",
-  other: "Something else",
+  delayed: t("transfers.it_s_taking_too_long"),
+  not_received: t("transfers.it_settled_but_it_didn_t"),
+  returned: t("transfers.it_came_back"),
+  wrong_amount: t("transfers.the_amount_is_wrong"),
+  not_recognized: t("transfers.i_don_t_recognize_it"),
+  other: t("transfers.something_else"),
 };
 
 /** The reasons that fit where the transfer is; "Something else" always. */
@@ -816,11 +818,11 @@ export function clarificationBlock(
 export function clarificationBlockText(block: ClarificationBlock): string {
   switch (block.kind) {
     case "active":
-      return `Clarification #${block.number} is already open for this transfer. Follow it in Clarifications.`;
+      return t("transfers.clarification_is_already_open_for_this", { number: block.number });
     case "expired":
-      return `Clarifications can be opened within ${CLARIFICATION_WINDOW_DAYS} days of the transfer.`;
+      return t("transfers.clarifications_can_be_opened_within_days", { CLARIFICATION_WINDOW_DAYS });
     case "limit":
-      return `You have ${MAX_ACTIVE_CLARIFICATIONS} open clarifications. Once one is closed you can open another.`;
+      return t("transfers.you_have_open_clarifications_once_one", { MAX_ACTIVE_CLARIFICATIONS });
   }
 }
 
@@ -844,11 +846,11 @@ export function characterCount(text: string): number {
 
 /** What stops the form from being sent; null when it can be. */
 export function clarificationProblem(reason: ClarificationReason | null, rawDescription: string): string | null {
-  if (reason === null) return "Choose what happened.";
+  if (reason === null) return t("transfers.choose_what_happened");
   const length = characterCount(cleanDescription(rawDescription));
-  if (length > MAX_DESCRIPTION) return `Keep the description to ${MAX_DESCRIPTION} characters.`;
+  if (length > MAX_DESCRIPTION) return t("transfers.keep_the_description_to_characters", { MAX_DESCRIPTION });
   if (reason === "other" && length < MIN_OTHER_DESCRIPTION) {
-    return `Tell us what happened, in at least ${MIN_OTHER_DESCRIPTION} characters.`;
+    return t("transfers.tell_us_what_happened_in_at", { MIN_OTHER_DESCRIPTION });
   }
   return null;
 }

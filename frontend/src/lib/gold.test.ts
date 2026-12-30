@@ -161,13 +161,13 @@ test("what a trade refuses before asking the server", () => {
     assert.equal(r.ok, false, amount);
     return r.ok ? "" : r.error;
   };
-  assert.equal(fail("MXN_TO_GOLD", "", "100"), "Enter an amount.");
-  assert.match(fail("MXN_TO_GOLD", "1.234", "100"), /two decimals/);
-  assert.match(fail("GOLD_TO_MXN", "1.2345", "100"), /three decimals/);
-  assert.equal(fail("MXN_TO_GOLD", "0", "100"), "The amount must be greater than zero.");
-  assert.equal(fail("MXN_TO_GOLD", "100.01", "100.00000000"), "That is more than your available MXN.");
-  assert.equal(fail("GOLD_TO_MXN", "10.001", "10.000"), "That is more than your gold.");
-  assert.equal(fail("GOLD_TO_MXN", "0.001", "10.000"), "Too little gold to sell for a cent.");
+  assert.equal(fail("MXN_TO_GOLD", "", "100"), "Escribe un monto.");
+  assert.match(fail("MXN_TO_GOLD", "1.234", "100"), /dos decimales/);
+  assert.match(fail("GOLD_TO_MXN", "1.2345", "100"), /tres decimales/);
+  assert.equal(fail("MXN_TO_GOLD", "0", "100"), "El monto debe ser mayor que cero.");
+  assert.equal(fail("MXN_TO_GOLD", "100.01", "100.00000000"), "Eso es más que tus MXN disponibles.");
+  assert.equal(fail("GOLD_TO_MXN", "10.001", "10.000"), "Eso es más que tu oro.");
+  assert.equal(fail("GOLD_TO_MXN", "0.001", "10.000"), "Es muy poco oro para venderlo por un centavo.");
   // Cash with sub-cent remainders still covers whole cents.
   assert.ok(previewGoldTrade("MXN_TO_GOLD", "100.", XAU, "100.00456789").ok);
 });
@@ -263,7 +263,7 @@ test("a third party's details are checked as SPEI carries them", () => {
   assert.equal(destinationProblem(ok), null);
   assert.equal(destinationProblem({ ...ok, clabe: "0121800150" })?.field, "clabe");
   assert.equal(destinationProblem({ ...ok, name: "A" })?.field, "name");
-  assert.equal(destinationProblem({ ...ok, name: "x".repeat(41) })?.message, "At most 40 characters.");
+  assert.equal(destinationProblem({ ...ok, name: "x".repeat(41) })?.message, "Máximo 40 caracteres.");
   assert.equal(destinationProblem({ ...ok, name: "Ana <script>" })?.field, "name");
   assert.equal(destinationProblem({ ...ok, rfcCurp: "LOPA800101AB1" }), null);
   assert.equal(destinationProblem({ ...ok, rfcCurp: "SAT970701NN3" }), null);
@@ -271,7 +271,7 @@ test("a third party's details are checked as SPEI carries them", () => {
   assert.equal(destinationProblem({ ...ok, rfcCurp: "12345" })?.field, "rfcCurp");
   assert.equal(destinationProblem({ kind: "linked", linkedAccountId: QUOTE_ID }), null);
   assert.equal(speiTextProblem("Pago factura 12/2026", 40), null);
-  assert.equal(speiTextProblem("Pago #12", 40), "Use letters, digits, spaces and . , / - only.");
+  assert.equal(speiTextProblem("Pago #12", 40), "Usa solo letras, dígitos, espacios y . , / -");
 });
 
 test("receipts are read whole", () => {

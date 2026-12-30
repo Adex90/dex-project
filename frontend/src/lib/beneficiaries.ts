@@ -24,6 +24,7 @@ import type {
   DesignationSummary,
   Relationship,
 } from "../types/beneficiaries.ts";
+import { t } from "./i18n/index.ts";
 
 /** The Legal Beneficiaries page. */
 export const BENEFICIARIES_PATH = "/dashboard/beneficiaries";
@@ -44,14 +45,14 @@ export const RELATIONSHIPS: readonly Relationship[] = [
 ];
 
 export const RELATIONSHIP_LABELS: Record<Relationship, string> = {
-  CONYUGE: "Spouse",
-  CONCUBINO: "Common-law partner",
-  HIJO: "Child",
-  PADRE: "Parent",
-  HERMANO: "Sibling",
-  NIETO: "Grandchild",
-  ABUELO: "Grandparent",
-  OTRO: "Other",
+  CONYUGE: t("beneficiaries.spouse"),
+  CONCUBINO: t("beneficiaries.common_law_partner"),
+  HIJO: t("beneficiaries.child"),
+  PADRE: t("beneficiaries.parent"),
+  HERMANO: t("beneficiaries.sibling"),
+  NIETO: t("beneficiaries.grandchild"),
+  ABUELO: t("beneficiaries.grandparent"),
+  OTRO: t("beneficiaries.other"),
 };
 
 const NAME_MIN = 3;
@@ -105,10 +106,10 @@ export function allocation(drafts: readonly BeneficiaryDraft[]): Allocation {
 
 /** "100% allocated", "85% allocated · 15% left", "110% allocated · 10% over". */
 export function allocationLabel(a: Allocation): string {
-  const allocated = `${centsToPercent(a.allocated)}% allocated`;
-  if (a.status === "empty") return "No beneficiaries";
-  if (a.allocated < FULL) return `${allocated} · ${centsToPercent(FULL - a.allocated)}% left`;
-  if (a.allocated > FULL) return `${allocated} · ${centsToPercent(a.allocated - FULL)}% over`;
+  const allocated = t("beneficiaries.allocated", { n: centsToPercent(a.allocated) });
+  if (a.status === "empty") return t("beneficiaries.no_beneficiaries");
+  if (a.allocated < FULL) return t("beneficiaries.allocated_left", { allocated, n: centsToPercent(FULL - a.allocated) });
+  if (a.allocated > FULL) return t("beneficiaries.allocated_over", { allocated, n: centsToPercent(a.allocated - FULL) });
   return allocated;
 }
 
@@ -143,13 +144,13 @@ export function draftErrors(d: BeneficiaryDraft, today: string, holderCurp: stri
   const errors: DraftErrors = {};
   const name = normalizeLegalName(d.fullName);
   const length = [...name].length;
-  if (length === 0) errors.fullName = "Enter the full legal name.";
-  else if (length < NAME_MIN || length > NAME_MAX) errors.fullName = `Use ${NAME_MIN} to ${NAME_MAX} characters.`;
+  if (length === 0) errors.fullName = t("beneficiaries.enter_the_full_legal_name");
+  else if (length < NAME_MIN || length > NAME_MAX) errors.fullName = t("beneficiaries.use_to_characters", { NAME_MIN, NAME_MAX });
   else if (!/^[\p{L} .'-]+$/u.test(name))
-    errors.fullName = "Use letters, spaces, apostrophes, hyphens and periods only.";
+    errors.fullName = t("beneficiaries.use_letters_spaces_apostrophes_hyphens_and");
   else if (name.split(" ").filter((w) => /\p{L}/u.test(w)).length < 2)
-    errors.fullName = "Enter given name(s) and surname(s).";
-  if (d.relationship === "") errors.relationship = "Choose the relationship.";
+    errors.fullName = t("beneficiaries.enter_given_name_s_and_surname");
+  if (d.relationship === "") errors.relationship = t("beneficiaries.choose_the_relationship");
 
   const curpInput = d.curp.trim();
   let curpDate: string | null = null;
@@ -158,22 +159,22 @@ export function draftErrors(d: BeneficiaryDraft, today: string, holderCurp: stri
     if (!parsed.ok) errors.curp = parsed.error;
     else {
       curpDate = parsed.value.fechaNacimiento;
-      if (holderCurp && parsed.value.curp === holderCurp) errors.curp = "You cannot name yourself as a beneficiary.";
+      if (holderCurp && parsed.value.curp === holderCurp) errors.curp = t("beneficiaries.you_cannot_name_yourself_as_a");
     }
   }
   if (d.birthDate) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.birthDate) || Number.isNaN(Date.parse(`${d.birthDate}T00:00:00Z`))) {
-      errors.birthDate = "Enter a valid date.";
-    } else if (d.birthDate > today) errors.birthDate = "The date of birth cannot be in the future.";
-    else if (d.birthDate < "1900-01-01") errors.birthDate = "The date of birth is before 1900.";
-    else if (curpDate && curpDate !== d.birthDate) errors.birthDate = `The CURP says ${curpDate}.`;
+      errors.birthDate = t("beneficiaries.enter_a_valid_date");
+    } else if (d.birthDate > today) errors.birthDate = t("beneficiaries.the_date_of_birth_cannot_be");
+    else if (d.birthDate < "1900-01-01") errors.birthDate = t("beneficiaries.the_date_of_birth_is_before");
+    else if (curpDate && curpDate !== d.birthDate) errors.birthDate = t("beneficiaries.the_curp_says", { curpDate });
   }
-  if (!curpInput && !d.birthDate) errors.identity = "Enter their CURP or date of birth.";
+  if (!curpInput && !d.birthDate) errors.identity = t("beneficiaries.enter_their_curp_or_date_of");
 
   const cents = percentToCents(d.percent);
-  if (d.percent.trim() === "") errors.percent = "Enter a percentage.";
-  else if (cents === null) errors.percent = "Use a number with at most two decimals.";
-  else if (cents <= 0 || cents > FULL) errors.percent = "Between 0.01 and 100.";
+  if (d.percent.trim() === "") errors.percent = t("beneficiaries.enter_a_percentage");
+  else if (cents === null) errors.percent = t("beneficiaries.use_a_number_with_at_most");
+  else if (cents <= 0 || cents > FULL) errors.percent = t("beneficiaries.percent_range");
   return errors;
 }
 
@@ -187,13 +188,13 @@ export function designationProblem(
   today: string,
   holderCurp: string | null = null,
 ): string | null {
-  if (drafts.length > MAX_BENEFICIARIES) return `Name at most ${MAX_BENEFICIARIES} beneficiaries.`;
+  if (drafts.length > MAX_BENEFICIARIES) return t("beneficiaries.name_at_most_beneficiaries", { MAX_BENEFICIARIES });
   const invalid = drafts.findIndex((d) => hasErrors(draftErrors(d, today, holderCurp)));
-  if (invalid >= 0) return `Check beneficiary ${invalid + 1}.`;
+  if (invalid >= 0) return t("beneficiaries.check_beneficiary", { value: invalid + 1 });
   const curps = drafts.map((d) => d.curp.trim().toUpperCase()).filter(Boolean);
-  if (new Set(curps).size !== curps.length) return "The same CURP appears twice.";
+  if (new Set(curps).size !== curps.length) return t("beneficiaries.the_same_curp_appears_twice");
   const a = allocation(drafts);
-  if (drafts.length > 0 && a.allocated !== FULL) return "The percentages must add up to exactly 100%.";
+  if (drafts.length > 0 && a.allocated !== FULL) return t("beneficiaries.the_percentages_must_add_up_to");
   return null;
 }
 

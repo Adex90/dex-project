@@ -25,6 +25,7 @@ import { isTotpCode, normalizeTotpInput } from "./mfa.ts";
 import { canonicalRecoveryCode } from "./recovery-codes.ts";
 import { isRecord, isText } from "./vault.ts";
 import type { StepUpCredential, StepUpMethod, StepUpRequest, StepUpStatus, StepUpWindow } from "../types/step-up.ts";
+import { t } from "./i18n/index.ts";
 
 /** The API's 403 for an action that needs a fresh check. */
 export const STEP_UP_REQUIRED = "STEP_UP_REQUERIDO";
@@ -42,15 +43,15 @@ const MIN_USEFUL_SECONDS = 10;
 const MAX_SECONDS = 86_400;
 
 /** What the person sees after a lockout that ended this session. */
-export const SESSION_LOCKED_MESSAGE = `Too many failed attempts. For your security, your account is locked for ${LOCK_MINUTES} minutes and this session has ended.`;
+export const SESSION_LOCKED_MESSAGE = t("stepup.too_many_failed_attempts_for_your", { LOCK_MINUTES });
 /** ...and after a lockout from somewhere else: this session stays, the check cannot run. */
-export const ACCOUNT_LOCKED_MESSAGE = `Too many failed attempts. Your account is locked for ${LOCK_MINUTES} minutes; try again later. Nothing was counted.`;
+export const ACCOUNT_LOCKED_MESSAGE = t("stepup.too_many_failed_attempts_your_account", { LOCK_MINUTES });
 
 /** The check's own words where the general ones would not fit (there is no "current" password here). */
 const CHECK_MESSAGES: Readonly<Record<string, string>> = {
-  CONTRASENA_ACTUAL_INCORRECTA: "That password is not correct.",
-  CODIGO_RECUPERACION_INVALIDO: "That recovery code is not valid or was already used.",
-  PASSKEY_RECHAZADA: "Your passkey could not be verified. Try again, or use another way to confirm.",
+  CONTRASENA_ACTUAL_INCORRECTA: t("stepup.that_password_is_not_correct"),
+  CODIGO_RECUPERACION_INVALIDO: t("stepup.that_recovery_code_is_not_valid"),
+  PASSKEY_RECHAZADA: t("stepup.your_passkey_could_not_be_verified"),
 };
 
 /** Thrown to the action when the person closes the check: the action shows `message` and nothing happened. */
@@ -178,22 +179,22 @@ export function credentialReady(credential: StepUpCredential): boolean {
 
 /** How each method is offered as an alternative: "Use your authenticator app". */
 export const METHOD_LABELS: Readonly<Record<StepUpMethod, string>> = {
-  passkey: "Use your passkey",
-  totp: "Use your authenticator app",
-  recovery: "Use a recovery code",
-  password: "Use your password",
+  passkey: t("stepup.use_your_passkey"),
+  totp: t("stepup.use_your_authenticator_app"),
+  recovery: t("stepup.use_a_recovery_code"),
+  password: t("stepup.use_your_password"),
 };
 
 /** "5 minutes", "1 minute": a window's length in words. */
 export function windowLabel(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
-  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  return `${minutes} ${minutes === 1 ? t("stepup.minute") : t("stepup.minutes")}`;
 }
 
 /** "3 attempts left before your account locks for 15 minutes." */
 export function attemptsLeftLabel(remaining: number): string {
-  if (remaining <= 1) return `Last attempt before your account locks for ${LOCK_MINUTES} minutes.`;
-  return `${remaining} attempts left before your account locks for ${LOCK_MINUTES} minutes.`;
+  if (remaining <= 1) return t("stepup.last_attempt_before_your_account_locks", { LOCK_MINUTES });
+  return t("stepup.attempts_left_before_your_account_locks", { remaining, LOCK_MINUTES });
 }
 
 /** What the check shows after a refused try. */
@@ -238,36 +239,36 @@ export function stepUpFeedback(error: unknown, describe: (error: unknown) => str
 /** The check before a withdrawal: "Withdraw $1,250.50", "To BBVA ••0019, by SPEI". */
 export function withdrawalCheck(amount: string, account: string): StepUpRequest {
   return {
-    action: `Withdraw ${formatMoney(amount)}`,
-    detail: `To ${account}, by SPEI`,
-    cancelled: "Not confirmed: nothing was sent.",
+    action: t("stepup.withdraw", { amount: formatMoney(amount) }),
+    detail: t("stepup.to_by_spei", { account }),
+    cancelled: t("stepup.not_confirmed_nothing_was_sent"),
   };
 }
 
 /** The check before paying with gold: "Pay $1,000.00 with gold", "To BBVA ••0019, by SPEI · sells 427.671 mg". */
 export function goldPaymentCheck(amount: string, destination: string, goldMg: string): StepUpRequest {
   return {
-    action: `Pay ${formatMoney(amount)} with gold`,
-    detail: `To ${destination}, by SPEI · sells ${goldMg}`,
-    cancelled: "Not confirmed: no gold was sold and nothing was sent.",
+    action: t("stepup.pay_with_gold", { amount: formatMoney(amount) }),
+    detail: t("stepup.to_by_spei_sells", { destination, goldMg }),
+    cancelled: t("stepup.not_confirmed_no_gold_was_sold"),
   };
 }
 
 /** The check before linking a bank account: "Link Banorte •••• 0071", confirmed by a 1-cent transfer. */
 export function linkAccountCheck(account: string): StepUpRequest {
   return {
-    action: `Link ${account}`,
-    detail: "We send it 1 cent to confirm it's in your name",
-    cancelled: "Not confirmed: nothing was sent.",
+    action: t("stepup.link", { account }),
+    detail: t("stepup.we_send_it_1_cent_to"),
+    cancelled: t("stepup.not_confirmed_nothing_was_sent"),
   };
 }
 
 /** The check before unlinking one, for good: "Unlink BBVA México •••• 1234". */
 export function unlinkAccountCheck(account: string): StepUpRequest {
   return {
-    action: `Unlink ${account}`,
-    detail: "Withdrawals can no longer go to it",
-    cancelled: "Not confirmed: the account is still linked.",
+    action: t("stepup.unlink", { account }),
+    detail: t("stepup.withdrawals_can_no_longer_go_to"),
+    cancelled: t("stepup.not_confirmed_the_account_is_still"),
   };
 }
 
@@ -279,16 +280,16 @@ function shareLabel(percent: string): string {
 
 /** The check before saving the beneficiaries: who, and each one's share. */
 export function designationCheck(drafts: readonly { fullName: string; percent: string }[]): StepUpRequest {
-  const cancelled = "Not confirmed: nothing was saved.";
+  const cancelled = t("stepup.not_confirmed_nothing_was_saved");
   if (drafts.length === 0) {
     return {
-      action: "Remove every beneficiary",
-      detail: "Saves a version with no one named",
+      action: t("stepup.remove_every_beneficiary"),
+      detail: t("stepup.saves_a_version_with_no_one"),
       cancelled,
     };
   }
   return {
-    action: `Save ${drafts.length} ${drafts.length === 1 ? "beneficiary" : "beneficiaries"}`,
+    action: t("stepup.save", { length: drafts.length, choice: drafts.length === 1 ? t("stepup.beneficiary_word") : t("stepup.beneficiaries_word") }),
     detail: drafts.map((d) => `${d.fullName.trim().replace(/\s+/g, " ")} ${shareLabel(d.percent)}%`).join(" · "),
     cancelled,
   };

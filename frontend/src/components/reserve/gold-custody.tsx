@@ -11,6 +11,9 @@ import type { ConstanciaFiduciaria, CorteReserva, InventarioCorte } from "@/lib/
 import { formatGrams } from "@/lib/gold";
 import { INVENTORY_MESSAGES, auditInventory, type InventoryAudit, type TrustAudit } from "@/lib/gold-reserve";
 import { defaultEngine } from "@/lib/merkle-verifier";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
+import { LOCALE } from "@/lib/i18n/format";
 
 /*
  * The bars behind the allocated gold (migration 0036), for everyone: the
@@ -57,7 +60,7 @@ export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
           message:
             error instanceof ApiError
               ? describeError(error)
-              : `The list of bars cannot be verified: ${error instanceof Error ? error.message : "it is malformed"}.`,
+              : t("reserve.the_list_of_bars_cannot_be", { choice: error instanceof Error ? error.message : t("reserve.it_is_malformed") }),
         });
       }
     })();
@@ -85,33 +88,30 @@ export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
       <div className="space-y-6 p-5 sm:p-7">
         <header className="space-y-2">
           <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-            <Gem className="size-3.5" aria-hidden /> Allocated gold · custody trust
+            <Gem className="size-3.5" aria-hidden />{" "}{t("reserve.allocated_gold_custody_trust")}
           </p>
           <h2 id="gold-custody-title" className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">
-            The bars behind the gold
+            {t("reserve.the_bars_behind_the_gold")}
           </h2>
           <p className="max-w-3xl text-sm leading-relaxed text-ink-2">
-            The gold clients hold is fine gold (999.9) in numbered bars, held by an irrevocable administration and
-            custody trust (fideicomiso de administración y custodia) outside our balance sheet. Each snapshot publishes
-            the list of the bars in custody, never where they sit in the vault. Your browser rehashes the list and
-            checks it against the snapshot.
+            {t("reserve.the_gold_clients_hold_is_fine")}
           </p>
         </header>
 
         {status === "loading" && load.status !== "error" ? (
           <div className="space-y-3" role="status" aria-busy="true">
-            <span className="sr-only">Loading the list of bars…</span>
+            <span className="sr-only">{t("reserve.loading_the_list_of_bars")}</span>
             <Skeleton className="h-20 w-full" />
             <Skeleton className="h-40 w-full" />
           </div>
         ) : null}
         {load.status === "none" ? (
-          <Alert tone="info" title="No gold in this snapshot">
-            This snapshot was published before gold custody began. The next one includes the gold and its bars.
+          <Alert tone="info" title={t("reserve.no_gold_in_this_snapshot")}>
+            {t("reserve.this_snapshot_was_published_before_gold")}
           </Alert>
         ) : null}
         {load.status === "error" ? (
-          <Alert tone="error" title="Could not verify the list of bars">
+          <Alert tone="error" title={t("reserve.could_not_verify_the_list_of")}>
             <p>{load.message}</p>
             <Button
               type="button"
@@ -120,7 +120,7 @@ export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
               className="mt-2"
               onClick={() => setAttempt((n) => n + 1)}
             >
-              Retry
+              {t("reserve.retry")}
             </Button>
           </Alert>
         ) : null}
@@ -166,14 +166,11 @@ function Inventory({
         )}
         <div className="min-w-0 space-y-1.5 text-sm">
           <p className={cx("font-semibold", audit.ok ? "text-synthetic-yellow" : "text-danger")}>
-            {audit.ok ? "The list of bars checks out in your browser" : "The list of bars does not check out"}
+            {audit.ok ? t("reserve.the_list_of_bars_checks_out") : t("reserve.the_list_of_bars_does_not")}
           </p>
           {audit.ok ? (
             <p className="text-ink-2">
-              {audit.bars.toLocaleString("en-US")} {audit.bars === 1 ? "bar" : "bars"} of {formatGrams(audit.weightMg)}{" "}
-              fine gold hash to the inventory the snapshot of {formatDateTime(inventory.creado_en)} published. They
-              weigh at least the {formatGrams(heldMg)} held for clients, which covers the {formatGrams(owedMg)} owed to
-              them.
+              {tx("reserve.of_fine_gold_hash_to_the", { value: audit.bars.toLocaleString(LOCALE), choice: audit.bars === 1 ? t("reserve.bar") : t("reserve.bars"), weightMg: formatGrams(audit.weightMg), creado_en: formatDateTime(inventory.creado_en), heldMg: formatGrams(heldMg), owedMg: formatGrams(owedMg) })}
             </p>
           ) : (
             <ul className="list-disc space-y-0.5 pl-4 text-ink-2" data-testid="gold-inventory-issues">
@@ -183,15 +180,15 @@ function Inventory({
             </ul>
           )}
           <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
-            Inventory hash, recomputed:
-            <HashText value={audit.hash} head={10} tail={6} label="recomputed inventory hash" />
+            {t("reserve.inventory_hash_recomputed")}
+            <HashText value={audit.hash} head={10} tail={6} label={t("reserve.recomputed_inventory_hash")} />
           </p>
         </div>
       </div>
 
       {audit.demo ? (
-        <Alert tone="warning" title="Demo trust">
-          These bars are simulated for the demo: they do not exist, and no fiduciary holds them.
+        <Alert tone="warning" title={t("reserve.demo_trust")}>
+          {t("reserve.these_bars_are_simulated_for_the")}
         </Alert>
       ) : null}
 
@@ -201,42 +198,42 @@ function Inventory({
   );
 }
 
-const CONTRACTS: Record<string, string> = { ADMINISTRACION_Y_CUSTODIA: "Administration and custody trust" };
+const CONTRACTS: Record<string, string> = { ADMINISTRACION_Y_CUSTODIA: t("reserve.administration_and_custody_trust") };
 
 function Trusts({ trusts, inventory }: { trusts: TrustAudit[]; inventory: InventarioCorte }) {
   return (
     <section aria-labelledby="gold-trusts-title" className="space-y-3">
       <h3 id="gold-trusts-title" className="text-sm font-semibold text-ink">
-        {trusts.length === 1 ? "The trust" : `The ${trusts.length} trusts`}
+        {trusts.length === 1 ? t("reserve.the_trust") : t("reserve.the_trusts", { length: trusts.length })}
       </h3>
       <ul className="divide-y divide-border border border-border">
-        {trusts.map((t, i) => (
+        {trusts.map((trust, i) => (
           <li
-            key={`${t.institution}-${t.folio}`}
+            key={`${trust.institution}-${trust.folio}`}
             className="space-y-3 px-4 py-4"
             data-testid="gold-trust"
-            data-folio={t.folio}
+            data-folio={trust.folio}
           >
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <p className="font-semibold text-ink">{t.institution}</p>
-              <p className="font-mono text-xs text-ink-2">Folio {t.folio}</p>
+              <p className="font-semibold text-ink">{trust.institution}</p>
+              <p className="font-mono text-xs text-ink-2">{tx("reserve.folio", { folio: trust.folio })}</p>
             </div>
             <p className="text-xs text-muted">
-              {CONTRACTS[t.contract] ?? t.contract}
-              {t.irrevocable ? " · irrevocable" : ""}
-              {t.demo ? " · demo" : ""}
+              {CONTRACTS[trust.contract] ?? trust.contract}
+              {trust.irrevocable ? " · irrevocable" : ""}
+              {trust.demo ? t("reserve.demo_mark") : ""}
             </p>
             <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
-              <Figure label="Bars" value={t.bars.toLocaleString("en-US")} />
-              <Figure label="Fine gold" value={formatGrams(t.weightMg)} />
+              <Figure label={t("reserve.bars")} value={trust.bars.toLocaleString(LOCALE)} />
+              <Figure label={t("reserve.fine_gold")} value={formatGrams(trust.weightMg)} />
               <div className="min-w-0 bg-surface-2 px-3.5 py-2.5">
-                <dt className="text-[10px] tracking-[0.16em] text-muted uppercase">Its bars&apos; hash</dt>
+                <dt className="text-[10px] tracking-[0.16em] text-muted uppercase">{t("reserve.its_bars_hash")}</dt>
                 <dd className="mt-1 text-xs text-ink-2">
-                  <HashText value={t.hash} head={8} tail={4} label={`trust ${t.folio} hash`} />
+                  <HashText value={trust.hash} head={8} tail={4} label={t("reserve.trust_hash", { folio: trust.folio })} />
                 </dd>
               </div>
             </dl>
-            <Attestation attestation={inventory.fideicomisos[i]?.constancia ?? null} state={t.attestation} />
+            <Attestation attestation={inventory.fideicomisos[i]?.constancia ?? null} state={trust.attestation} />
           </li>
         ))}
       </ul>
@@ -263,7 +260,7 @@ function Attestation({
   if (attestation === null || state === "none") {
     return (
       <p className="text-xs text-muted" data-testid="gold-attestation" data-status="none">
-        No attestation from the fiduciary yet.
+        {t("reserve.no_attestation_from_the_fiduciary_yet")}
       </p>
     );
   }
@@ -274,21 +271,18 @@ function Attestation({
       data-status={state}
     >
       <p className="text-ink-2">
-        Fiduciary&apos;s attestation of {formatDate(attestation.fecha_constancia)}:{" "}
-        {attestation.num_lingotes.toLocaleString("en-US")} {attestation.num_lingotes === 1 ? "bar" : "bars"},{" "}
-        {formatGrams(attestation.peso_fino_total_mg)} ·{" "}
-        <span className={state === "matches" ? "font-semibold text-synthetic-yellow" : "font-semibold text-ink"}>
-          {state === "matches" ? "the same as these bars" : "not the same as these bars"}
-        </span>
+        {tx("reserve.fiduciary_s_attestation_of", { fecha_constancia: formatDate(attestation.fecha_constancia), value: attestation.num_lingotes.toLocaleString(LOCALE), choice: attestation.num_lingotes === 1 ? t("reserve.bar") : t("reserve.bars"), peso_fino_total_mg: formatGrams(attestation.peso_fino_total_mg), mark: <span className={state === "matches" ? "font-semibold text-synthetic-yellow" : "font-semibold text-ink"}>
+          {state === "matches" ? t("reserve.the_same_as_these_bars") : t("reserve.not_the_same_as_these_bars")}
+        </span> })}
       </p>
       {state === "differs" ? (
         <p className="text-muted">
-          An attestation is dated before the snapshot: bars deposited or withdrawn since then make the two differ.
+          {t("reserve.an_attestation_is_dated_before_the")}
         </p>
       ) : null}
       <p className="flex flex-wrap items-center gap-x-2 text-muted">
-        Signed document (SHA-256):
-        <HashText value={attestation.documento_sha256} head={8} tail={4} label="attestation document hash" />
+        {t("reserve.signed_document_sha_256")}
+        <HashText value={attestation.documento_sha256} head={8} tail={4} label={t("reserve.attestation_document_hash")} />
         <span className="break-all">· {attestation.referencia_documento}</span>
       </p>
     </div>
@@ -314,13 +308,13 @@ function Bars({ inventory }: { inventory: InventarioCorte }) {
     <section aria-labelledby="gold-bars-title" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 id="gold-bars-title" className="text-sm font-semibold text-ink">
-          Bars in custody
+          {t("reserve.bars_in_custody")}
         </h3>
         <button
           type="button"
           onClick={download}
           className="inline-flex h-9 items-center gap-1.5 border border-border-strong px-3 text-[11px] font-semibold tracking-[0.14em] text-ink-2 uppercase hover:border-synthetic-yellow hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
-          aria-label="Download the list of bars as JSON"
+          aria-label={t("reserve.download_the_list_of_bars_as")}
         >
           <Download className="size-3.5" aria-hidden />
           JSON
@@ -333,19 +327,19 @@ function Bars({ inventory }: { inventory: InventarioCorte }) {
               #
             </th>
             <th scope="col" className="px-3 py-2">
-              Serial number
+              {t("reserve.serial_number")}
             </th>
             <th scope="col" className="hidden px-3 py-2 sm:table-cell">
-              Refiner
+              {t("reserve.refiner")}
             </th>
             <th scope="col" className="hidden w-16 px-3 py-2 text-right md:table-cell">
-              Fineness
+              {t("reserve.fineness")}
             </th>
             <th scope="col" className="w-28 px-3 py-2 text-right">
-              Fine gold
+              {t("reserve.fine_gold")}
             </th>
             <th scope="col" className="hidden w-32 px-3 py-2 lg:table-cell">
-              Trust folio
+              {t("reserve.trust_folio")}
             </th>
           </tr>
         </thead>
@@ -369,14 +363,11 @@ function Bars({ inventory }: { inventory: InventarioCorte }) {
       </table>
       {bars.length > shown.length ? (
         <Button type="button" variant="secondary" size="sm" onClick={() => setAll(true)}>
-          Show all {bars.length.toLocaleString("en-US")} bars
+          {tx("reserve.show_all_bars", { value: bars.length.toLocaleString(LOCALE) })}
         </Button>
       ) : null}
       <p className="text-xs leading-relaxed text-muted">
-        To check it yourself: write “SC-POR-v1:lingotes”, the number of bars and, for each bar in the order listed, its
-        fiduciary, folio, refiner, serial number, fineness (one decimal), fine gold in milligrams (eight decimals) and
-        CUSTODIA (DEMOSTRACION for a demo bar). Each field is its length in UTF-8 bytes, a colon and the value; join
-        them with “|”. The SHA-256 of that text is the inventory hash.
+        {t("reserve.to_check_it_yourself_write_sc")}
       </p>
     </section>
   );

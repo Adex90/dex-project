@@ -59,14 +59,14 @@ test("the allocation bar adds cents, never floats", () => {
   const a = allocation(three);
   assert.equal(a.allocated, FULL);
   assert.equal(a.status, "exact");
-  assert.equal(allocationLabel(a), "100% allocated");
+  assert.equal(allocationLabel(a), "100% asignado");
   assert.equal(
     allocationLabel(allocation([draft({ percent: "60" }), draft({ percent: "25" })])),
-    "85% allocated · 15% left",
+    "85% asignado · 15% por asignar",
   );
   assert.equal(
     allocationLabel(allocation([draft({ percent: "60" }), draft({ percent: "50" })])),
-    "110% allocated · 10% over",
+    "110% asignado · 10% de más",
   );
   assert.equal(allocation([draft({ percent: "33.333" })]).status, "invalid");
   assert.equal(allocation([]).status, "empty");
@@ -87,7 +87,7 @@ test("each draft is checked like the server checks it", () => {
   assert.ok(draftErrors(draft({ curp: `${MARIA.slice(0, 17)}${MARIA.endsWith("0") ? "1" : "0"}` }), TODAY).curp);
   assert.match(
     draftErrors(draft({ curp: MARIA, birthDate: "1991-01-01" }), TODAY).birthDate ?? "",
-    /CURP says 1990-01-01/,
+    /CURP dice 1990-01-01/,
   );
   assert.ok(draftErrors(draft({ birthDate: "2026-11-24" }), TODAY).birthDate, "future");
   assert.ok(draftErrors(draft({ birthDate: "1899-12-31" }), TODAY).birthDate);
@@ -101,16 +101,16 @@ test("the whole designation: count, duplicates and exactly 100%", () => {
   assert.equal(designationProblem([draft({ percent: "60" }), draft({ percent: "40" })], TODAY), null);
   assert.equal(
     designationProblem([draft({ percent: "60" }), draft({ percent: "30" })], TODAY),
-    "The percentages must add up to exactly 100%.",
+    "Los porcentajes deben sumar exactamente 100%.",
   );
   assert.equal(
     designationProblem(
       Array.from({ length: 6 }, () => draft({ percent: "10" })),
       TODAY,
     ),
-    "Name at most 5 beneficiaries.",
+    "Designa máximo 5 beneficiarios.",
   );
-  assert.equal(designationProblem([draft({ fullName: "" })], TODAY), "Check beneficiary 1.");
+  assert.equal(designationProblem([draft({ fullName: "" })], TODAY), "Revisa al beneficiario 1.");
   assert.equal(
     designationProblem(
       [
@@ -119,7 +119,7 @@ test("the whole designation: count, duplicates and exactly 100%", () => {
       ],
       TODAY,
     ),
-    "The same CURP appears twice.",
+    "La misma CURP aparece dos veces.",
   );
 });
 

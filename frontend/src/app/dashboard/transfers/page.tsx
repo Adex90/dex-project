@@ -19,6 +19,7 @@ import {
 import { useTransfersStore } from "@/store/transfers";
 import { useVaultStore } from "@/store/vault";
 import type { SpeiClarification, SpeiClarificationRequest } from "@/types/transfers";
+import { t } from "@/lib/i18n";
 
 /*
  * Transfers: /dashboard/transfers, in the Account group. Every SPEI transfer
@@ -43,7 +44,7 @@ import type { SpeiClarification, SpeiClarificationRequest } from "@/types/transf
 const RELOAD_MS = 150;
 
 const UNREADABLE_CLARIFICATION =
-  "Your clarification was sent, but its answer could not be read. Check Clarifications before sending it again: sending the same one again cannot open two.";
+  t("transfers.your_clarification_was_sent_but_its");
 
 export default function TransfersPage() {
   const { token } = useDashboard();
@@ -132,22 +133,21 @@ export default function TransfersPage() {
   };
 
   const tabs: readonly SegmentOption<TransfersTab>[] = [
-    { value: "transfers", label: "Transfers" },
-    { value: "clarifications", label: active > 0 ? `Clarifications · ${active}` : "Clarifications" },
+    { value: "transfers", label: t("transfers.transfers") },
+    { value: "clarifications", label: active > 0 ? t("transfers.clarifications_count", { active }) : t("transfers.clarifications") },
   ];
 
   return (
     <div className="space-y-4" data-testid="transfers-page">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-2xl font-semibold tracking-tight text-ink">Transfers</h2>
+          <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("transfers.transfers")}</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted">
-            Every SPEI transfer in and out of your vault: where it is, its tracking key and its Banxico receipt (CEP).
-            Something wrong? Open a clarification from the transfer.
+            {t("transfers.every_spei_transfer_in_and_out")}
           </p>
         </div>
         <SegmentedControl
-          legend="Show"
+          legend={t("transfers.show")}
           options={tabs}
           value={tab ?? "transfers"}
           onChange={choose}

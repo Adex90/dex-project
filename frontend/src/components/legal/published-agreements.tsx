@@ -8,6 +8,8 @@ import { describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { CodigoContrato, ContratoLegal } from "@/lib/api/types";
 import { AGREEMENTS_PATH, CONTRACT_ORDER } from "@/lib/legal";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * The full texts of the agreements in force (GET /legal/contratos, public), on
@@ -17,7 +19,7 @@ import { AGREEMENTS_PATH, CONTRACT_ORDER } from "@/lib/legal";
  */
 export function PublishedAgreements({
   codes,
-  title = "The full texts",
+  title = t("documents.the_full_texts"),
   signedIn = false,
 }: {
   /** Only these, in this order; all of them when absent. */
@@ -45,7 +47,7 @@ export function PublishedAgreements({
     .filter((c) => order.includes(c.codigo))
     .sort((a, b) => order.indexOf(a.codigo) - order.indexOf(b.codigo));
 
-  if (error) return <p className="text-xs text-muted">The full texts could not be loaded right now: {error}</p>;
+  if (error) return <p className="text-xs text-muted">{tx("documents.the_full_texts_could_not_be", { error })}</p>;
   if (!contracts || shown.length === 0) return null;
   return (
     <section className="space-y-2" data-testid="published-agreements">
@@ -56,14 +58,12 @@ export function PublishedAgreements({
       <p className="text-xs text-muted">
         {signedIn ? (
           <>
-            Accept each version and download your signed copy in{" "}
-            <Link href={AGREEMENTS_PATH} className="font-medium text-accent underline underline-offset-2">
-              Agreements
-            </Link>
-            .
+            {tx("documents.accept_each_version_and_download_your", { link: <Link href={AGREEMENTS_PATH} className="font-medium text-accent underline underline-offset-2">
+              {t("documents.agreements")}
+            </Link> })}
           </>
         ) : (
-          "Once signed in, you accept each version in Agreements and download your signed copy as a PDF."
+          t("documents.once_signed_in_you_accept_each")
         )}
       </p>
     </section>

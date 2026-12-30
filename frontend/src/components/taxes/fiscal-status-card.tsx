@@ -14,6 +14,8 @@ import {
   validThrough,
 } from "@/lib/taxes";
 import type { TaxProfile, W8benState } from "@/types/taxes";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
 /*
  * Fiscal status: what the identity file says for tax purposes (RFC, CURP,
@@ -52,21 +54,21 @@ export function FiscalStatusCard({
     >
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
         <h3 id="fiscal-status-title" className="text-sm font-semibold text-ink">
-          Fiscal status
+          {t("taxes.fiscal_status")}
         </h3>
         {profile.identity_verified ? (
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-synthetic-yellow">
-            <BadgeCheck className="size-3.5" aria-hidden /> Identity verified
+            <BadgeCheck className="size-3.5" aria-hidden />{" "}{t("taxes.identity_verified")}
           </span>
         ) : null}
       </header>
 
       <dl className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2">
         {[
-          ["RFC", profile.rfc ?? "Not on file", "fiscal-rfc", true],
-          ["CURP", profile.curp ?? "Not on file", "fiscal-curp", true],
-          ["Tax residence", countryName(profile.tax_residence), "fiscal-residence", false],
-          ["Citizenship", countryName(profile.nationality), "fiscal-citizenship", false],
+          ["RFC", profile.rfc ?? t("taxes.not_on_file"), "fiscal-rfc", true],
+          ["CURP", profile.curp ?? t("taxes.not_on_file"), "fiscal-curp", true],
+          [t("taxes.tax_residence"), countryName(profile.tax_residence), "fiscal-residence", false],
+          [t("taxes.citizenship"), countryName(profile.nationality), "fiscal-citizenship", false],
         ].map(([label, value, testId, mono]) => (
           <div key={String(label)} className="bg-surface px-4 py-3 sm:px-5">
             <dt className="text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">{label}</dt>
@@ -86,8 +88,7 @@ export function FiscalStatusCard({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-                <FileSignature className="size-4 text-synthetic-yellow" aria-hidden /> Form W-8BEN
-                <span
+                <FileSignature className="size-4 text-synthetic-yellow" aria-hidden />{" "}{tx("taxes.form_w_8ben", { mark: <span
                   className={cx(
                     "border px-1.5 py-px text-[10px] font-bold tracking-[0.14em] uppercase",
                     STATUS_STYLE[w8ben.status],
@@ -95,15 +96,14 @@ export function FiscalStatusCard({
                   data-testid="w8ben-status"
                 >
                   {W8BEN_STATUS_LABELS[w8ben.status]}
-                </span>
+                </span> })}
               </p>
               {current ? (
                 <p className="text-xs text-ink-2" data-testid="w8ben-validity">
-                  {w8ben.status === "expired" ? "Expired" : validThrough(current.valid_until)} · signed{" "}
-                  {documentTime(current.signed_at)} · version {current.version}
+                  {tx("taxes.signed_version", { choice: w8ben.status === "expired" ? t("taxes.expired") : validThrough(current.valid_until), signed_at: documentTime(current.signed_at), version: current.version })}
                 </p>
               ) : (
-                <p className="text-xs text-ink-2">Not certified yet.</p>
+                <p className="text-xs text-ink-2">{t("taxes.not_certified_yet")}</p>
               )}
             </div>
             <Button
@@ -113,14 +113,14 @@ export function FiscalStatusCard({
               className="font-semibold"
               data-testid="w8ben-certify"
             >
-              <FileSignature className="size-4" aria-hidden /> {renew ? "Renew W-8BEN" : "Certify W-8BEN"}
+              <FileSignature className="size-4" aria-hidden /> {renew ? t("taxes.renew_w_8ben") : t("taxes.certify_w_8ben")}
             </Button>
           </div>
 
           {w8ben.status === "outdated" ? (
             <p className="flex items-start gap-2 border border-warning px-3 py-2 text-xs text-warning">
               <AlertTriangle className="mt-px size-4 shrink-0" aria-hidden />
-              Your details changed since you signed. Certify again so the form matches your file.
+              {t("taxes.your_details_changed_since_you_signed")}
             </p>
           ) : null}
           {w8ben.blocked_reason ? (
@@ -128,24 +128,20 @@ export function FiscalStatusCard({
               {W8BEN_BLOCK_MESSAGES[w8ben.blocked_reason]}{" "}
               {w8ben.blocked_reason === "identity_unverified" ? (
                 <Link href={ONBOARDING_PATH} className="font-semibold text-synthetic-yellow underline underline-offset-4">
-                  Verify your identity
+                  {t("taxes.verify_your_identity")}
                 </Link>
               ) : null}
             </p>
           ) : null}
 
           <p className="text-sm text-ink-2">
-            For U.S.-linked synthetic equities such as STSLA: with an active W-8BEN, U.S.-source dividends and dividend
-            equivalents are withheld at the U.S.–Mexico treaty rate
-            {w8ben.us_dividend_rate_treaty ? ` of ${formatRate(w8ben.us_dividend_rate_treaty)}` : ""} instead of
-            {w8ben.us_dividend_rate_statutory
+            {tx("taxes.for_u_s_linked_synthetic_equities", { choice: w8ben.us_dividend_rate_treaty ? t("taxes.of", { us_dividend_rate_treaty: formatRate(w8ben.us_dividend_rate_treaty) }) : "", choice2: w8ben.us_dividend_rate_statutory
               ? ` ${formatRate(w8ben.us_dividend_rate_statutory)}`
-              : " the statutory rate"}
-            .
+              : t("taxes.the_statutory_rate") })}
           </p>
           {w8ben.us_dividend_rate ? (
             <p className="text-sm">
-              <span className="text-muted">U.S. withholding on dividends today: </span>
+              <span className="text-muted">{t("taxes.u_s_withholding_on_dividends_today")}{" "}</span>
               <span className="font-semibold text-ink tabular-nums" data-testid="w8ben-us-rate">
                 {formatRate(w8ben.us_dividend_rate)}
               </span>
@@ -169,11 +165,10 @@ export function FiscalStatusCard({
                 )}
                 {w8ben.chain_verified ? (
                   <span>
-                    <span className="font-semibold text-synthetic-yellow">Chain verified.</span> Every certification is
-                    kept, signed and linked to the one before.
+                    {tx("taxes.every_certification_is_kept_signed_and", { mark: <span className="font-semibold text-synthetic-yellow">{t("taxes.chain_verified")}</span> })}
                   </span>
                 ) : (
-                  "The certification history could not be confirmed. Please contact support."
+                  t("taxes.the_certification_history_could_not_be")
                 )}
               </p>
               <ol className="divide-y divide-border border border-border" data-testid="w8ben-history">
@@ -182,11 +177,10 @@ export function FiscalStatusCard({
                     key={h.version}
                     className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-2"
                   >
-                    <span className="text-xs font-semibold text-ink">Version {h.version}</span>
+                    <span className="text-xs font-semibold text-ink">{tx("taxes.version", { version: h.version })}</span>
                     <span className="text-xs text-ink-2">{documentTime(h.signed_at)}</span>
                     <span className="w-full truncate font-mono text-[11px] text-muted" title={h.hash}>
-                      {truncateHash(h.hash, 10, 6)}
-                      {h.device ? ` · ${h.device}` : ""} · valid through {formatTaxDate(h.valid_until)}
+                      {tx("taxes.valid_through", { hash: truncateHash(h.hash, 10, 6), choice: h.device ? ` · ${h.device}` : "", valid_until: formatTaxDate(h.valid_until) })}
                     </span>
                   </li>
                 ))}

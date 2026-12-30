@@ -34,9 +34,11 @@ import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { designationCheck } from "@/lib/step-up";
 import { useAuthStore } from "@/store/auth";
 import type { BeneficiariesView, BeneficiaryDraft } from "@/types/beneficiaries";
+import { t } from "@/lib/i18n";
+import { tx } from "@/lib/i18n/rich";
 
-const UNREADABLE = "Your beneficiaries could not be read. Please try again.";
-const SAVED_UNREADABLE = "Your beneficiaries were saved, but the answer could not be read. Showing what is on record.";
+const UNREADABLE = t("beneficiaries.your_beneficiaries_could_not_be_read");
+const SAVED_UNREADABLE = t("beneficiaries.your_beneficiaries_were_saved_but_the");
 
 /*
  * Legal beneficiaries (roadmap item 25): who receives the account, in what
@@ -125,7 +127,7 @@ export default function BeneficiariesPage() {
     const invalid = drafts.findIndex((d) => hasErrors(draftErrors(d, today, holderCurp)));
     if (invalid >= 0) {
       const first = Object.values(draftErrors(drafts[invalid]!, today, holderCurp))[0];
-      return `Beneficiary ${invalid + 1}: ${first}`;
+      return t("beneficiaries.beneficiary", { value: invalid + 1, first });
     }
     return designationProblem(drafts, today, holderCurp);
   }, [drafts, today, holderCurp]);
@@ -211,30 +213,28 @@ export default function BeneficiariesPage() {
     <div className="space-y-6" data-testid="beneficiaries-page">
       <div className="space-y-1">
         <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-          Legal beneficiaries
+          {t("beneficiaries.legal_beneficiaries")}
         </p>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Who receives your account</h2>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("beneficiaries.who_receives_your_account")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          Name up to {MAX_BENEFICIARIES} people to receive your funds and investments, in the shares you choose. The
-          shares must add up to exactly 100%. Every save is kept as a signed version, chained to the one before.
+          {tx("beneficiaries.name_up_to_people_to_receive", { MAX_BENEFICIARIES })}
         </p>
       </div>
 
       {loadError ? (
-        <Alert tone="error" title="Could not load your beneficiaries">
+        <Alert tone="error" title={t("beneficiaries.could_not_load_your_beneficiaries")}>
           {loadError}{" "}
           <Button variant="ghost" size="sm" onClick={() => void load()}>
-            Retry
+            {t("beneficiaries.retry")}
           </Button>
         </Alert>
       ) : null}
 
       {view && !canDesignate ? (
-        <Alert tone="info" title="Verify your identity to name beneficiaries">
-          Beneficiaries can be designated once your identity is verified.{" "}
-          <Link href={ONBOARDING_PATH} className="font-semibold underline underline-offset-4">
-            Verify your identity
-          </Link>
+        <Alert tone="info" title={t("beneficiaries.verify_your_identity_to_name_beneficiaries")}>
+          {tx("beneficiaries.beneficiaries_can_be_designated_once_your", { link: <Link href={ONBOARDING_PATH} className="font-semibold underline underline-offset-4">
+            {t("beneficiaries.verify_your_identity")}
+          </Link> })}
         </Alert>
       ) : null}
 
@@ -255,11 +255,11 @@ export default function BeneficiariesPage() {
               <div className="flex items-center gap-2">
                 <Users className="size-4 text-synthetic-yellow" aria-hidden />
                 <h3 id="designation-title" className="text-sm font-semibold text-ink">
-                  Designation
+                  {t("beneficiaries.designation")}
                 </h3>
               </div>
               <span className="text-xs text-muted tabular-nums">
-                {drafts.length} of {MAX_BENEFICIARIES}
+                {tx("beneficiaries.of", { length: drafts.length, MAX_BENEFICIARIES })}
               </span>
             </header>
 
@@ -269,8 +269,8 @@ export default function BeneficiariesPage() {
               {drafts.length === 0 ? (
                 <p className="border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted">
                   {current && current.beneficiaries.length > 0
-                    ? "Saving now withdraws every beneficiary."
-                    : "No beneficiaries yet. Add the first one: they receive 100% until you add more."}
+                    ? t("beneficiaries.saving_now_withdraws_every_beneficiary")
+                    : t("beneficiaries.no_beneficiaries_yet_add_the_first")}
                 </p>
               ) : (
                 <div className="space-y-4">
@@ -300,11 +300,11 @@ export default function BeneficiariesPage() {
                   onClick={add}
                   disabled={!canDesignate || saving || drafts.length >= MAX_BENEFICIARIES}
                 >
-                  <Plus className="size-4" aria-hidden /> Add beneficiary
+                  <Plus className="size-4" aria-hidden />{" "}{t("beneficiaries.add_beneficiary")}
                 </Button>
                 {drafts.length >= 2 ? (
                   <Button variant="ghost" onClick={splitShares} disabled={!canDesignate || saving}>
-                    <Divide className="size-4" aria-hidden /> Split evenly
+                    <Divide className="size-4" aria-hidden />{" "}{t("beneficiaries.split_evenly")}
                   </Button>
                 ) : null}
               </div>
@@ -312,23 +312,23 @@ export default function BeneficiariesPage() {
 
             <footer className="space-y-3 border-t border-border px-4 py-4 sm:px-5">
               {savedVersion !== null ? (
-                <Alert tone="success" title={`Saved as version ${savedVersion}`}>
-                  Your beneficiaries are on record, signed and chained to the previous version.
+                <Alert tone="success" title={t("beneficiaries.saved_as_version", { savedVersion })}>
+                  {t("beneficiaries.your_beneficiaries_are_on_record_signed")}
                 </Alert>
               ) : null}
               {saveError ? (
-                <Alert tone="error" title="Not saved">
+                <Alert tone="error" title={t("beneficiaries.not_saved")}>
                   {saveError}
                 </Alert>
               ) : null}
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <p id="designation-status" className="min-h-5 text-xs text-muted" data-testid="designation-status">
-                  {!dirty ? "No unsaved changes." : (problem ?? "Ready to save.")}
+                  {!dirty ? t("beneficiaries.no_unsaved_changes") : (problem ?? t("beneficiaries.ready_to_save"))}
                 </p>
                 <div className="flex flex-col-reverse gap-2 sm:flex-row">
                   {dirty ? (
                     <Button variant="ghost" size="lg" onClick={discard} disabled={saving}>
-                      Discard changes
+                      {t("beneficiaries.discard_changes")}
                     </Button>
                   ) : null}
                   <Button
@@ -341,8 +341,8 @@ export default function BeneficiariesPage() {
                     data-testid="save-beneficiaries"
                   >
                     {drafts.length === 0 && current && current.beneficiaries.length > 0
-                      ? "Save with no beneficiaries"
-                      : "Save beneficiaries"}
+                      ? t("beneficiaries.save_with_no_beneficiaries")
+                      : t("beneficiaries.save_beneficiaries")}
                   </Button>
                 </div>
               </div>
