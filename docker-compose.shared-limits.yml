@@ -8,7 +8,7 @@ name: synthetic-capital
 
 services:
   limits:
-    image: docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
+    image: docker.io/valkey/valkey:9.2.2-alpine3.25@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     user: "999:1000"
     read_only: true
     cap_drop: [ALL]
