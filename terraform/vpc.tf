@@ -180,7 +180,8 @@ resource "aws_route_table_association" "data" {
 # -----------------------------------------------------------------------------------------
 
 # S3 gateway endpoint for the app tier: ECR serves image layers from S3. The policy only
-# allows reading ECR's layer bucket (presigned by ECR, so no account condition here).
+# allows reading ECR's layer bucket (presigned by ECR, so no account condition here) and,
+# with enable_kyb_documents, the backend's prefix of the document bucket.
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.this.id
   service_name      = "com.amazonaws.${var.region}.s3"
@@ -189,13 +190,22 @@ resource "aws_vpc_endpoint" "s3" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid       = "EcrImageLayersOnly"
-      Effect    = "Allow"
-      Principal = "*"
-      Action    = ["s3:GetObject"]
-      Resource  = ["arn:${local.partition}:s3:::prod-${var.region}-starport-layer-bucket/*"]
-    }]
+    Statement = concat(
+      [{
+        Sid       = "EcrImageLayersOnly"
+        Effect    = "Allow"
+        Principal = { AWS = "*" }
+        Action    = ["s3:GetObject"]
+        Resource  = ["arn:${local.partition}:s3:::prod-${var.region}-starport-layer-bucket/*"]
+      }],
+      [for b in aws_s3_bucket.kyb_documents : {
+        Sid       = "KybDocumentsOfTheBackend"
+        Effect    = "Allow"
+        Principal = { AWS = aws_iam_role.backend_task[0].arn }
+        Action    = ["s3:PutObject", "s3:GetObject"]
+        Resource  = ["${b.arn}/${local.kyb_documents_prefix}*"]
+      }],
+    )
   })
 
   tags = { Name = "${local.name}-s3" }

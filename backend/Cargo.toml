@@ -105,7 +105,7 @@ unicode-normalization = "0.1"
 anyhow = "1"
 dotenvy = "0.15"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [dev-dependencies]
 # Cliente WebSocket de las pruebas de la bóveda (la misma versión que usa axum).
