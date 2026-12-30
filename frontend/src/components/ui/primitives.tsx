@@ -42,7 +42,7 @@ export function CardHeader({
           {eyebrow ? (
             <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{eyebrow}</p>
           ) : null}
-          <h2 className="truncate text-base font-semibold text-ink">{title}</h2>
+          <h2 className="text-base leading-snug font-semibold text-ink sm:truncate">{title}</h2>
         </div>
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}

@@ -293,8 +293,8 @@ function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: ()
       <span className="hidden text-sm text-ink-2 tabular-nums md:block">{documentDate(summary.date)}</span>
 
       <span className="min-w-0">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-semibold text-ink">{summary.title}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:flex-nowrap">
+          <span className="text-sm md:truncate font-semibold text-ink">{summary.title}</span>
           {summary.provisional ? (
             <span className="shrink-0 border border-border-strong px-1.5 py-px text-[10px] font-bold tracking-[0.12em] text-ink-2 uppercase">
               {t("documents.in_progress")}

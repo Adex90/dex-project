@@ -264,6 +264,12 @@ fn descripcion(tipo: TipoAsiento, ticker: Option<&str>) -> String {
     }
 }
 
+/// La clave de rastreo sola: el ledger la guarda tras el banco y la fecha
+/// (`banco:fecha:clave`), que ya están en la fila o no los usa el cliente.
+fn clave_visible(referencia: &str) -> String {
+    referencia.rsplit(':').next().unwrap_or(referencia).to_owned()
+}
+
 fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
     let periodo = nombre_periodo(&e.period);
     let mut d = pdf::Documento::nuevo(
@@ -305,7 +311,7 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
             vec![
                 (a.date - Duration::hours(6)).format("%Y-%m-%d %H:%M").to_string(),
                 descripcion(a.kind, a.ticker.as_deref()),
-                a.tracking_key.clone().unwrap_or_else(|| a.hash[..16].to_owned()),
+                a.tracking_key.as_deref().map(clave_visible).unwrap_or_else(|| a.hash[..16].to_owned()),
                 format!("#{}", a.sequence),
                 con_signo(a.amount),
                 pesos(a.balance),
@@ -315,11 +321,11 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
     d.tabla(
         &[
             Columna::mono(t::FECHA_CDMX, 0.16),
-            Columna::texto(t::DESCRIPCION, 0.22),
-            Columna::mono(t::RASTREO_HASH, 0.17),
+            Columna::texto(t::DESCRIPCION, 0.20),
+            Columna::mono(t::RASTREO_HASH, 0.29),
             Columna::mono(t::LIBRO, 0.07),
-            Columna::cifra(t::MONTO, 0.19),
-            Columna::cifra(t::SALDO, 0.19),
+            Columna::cifra(t::MONTO, 0.14),
+            Columna::cifra(t::SALDO, 0.14),
         ],
         &filas,
     );
@@ -482,6 +488,8 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
 
     oro_constancia(&mut d, c);
 
+    // Los renglones y su total, en la misma página.
+    d.reservar(100.0);
     d.seccion(t::ISR_ESTIMADO);
     match (&c.estimated, &c.rates) {
         (Some(e), Some(r)) => {
@@ -603,6 +611,16 @@ mod pruebas {
         assert_eq!(cantidad(d("1234.50000000")), "1,234.5");
         assert_eq!(cantidad(d("3")), "3");
         assert_eq!(cantidad(d("0.12345678")), "0.12345678");
+    }
+
+    #[test]
+    fn la_clave_de_rastreo_se_ve_sin_el_banco_ni_la_fecha_y_cabe_entera() {
+        let clave = "A".repeat(30);
+        assert_eq!(clave_visible(&format!("40012:20261230:{clave}")), clave);
+        assert_eq!(clave_visible("SCAP2026121500000001"), "SCAP2026121500000001");
+        // La columna: 0.29 del ancho útil de una hoja carta, con su relleno.
+        assert!(pdf::ancho(&clave, Fuente::Mono, 7.5) <= 0.29 * 504.0 - 8.0);
+        assert!(pdf::ancho(t::RASTREO_HASH, Fuente::Negrita, 7.5) <= 0.29 * 504.0 - 8.0);
     }
 
     #[test]
