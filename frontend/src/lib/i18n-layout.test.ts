@@ -48,7 +48,7 @@ test("no sentence runs into the value or the element beside it", () => {
       (ts.isJsxElement(node) && INLINE.has(node.openingElement.tagName.getText())) ||
       (ts.isJsxSelfClosingElement(node) && VALUES.has(node.tagName.getText())) ||
       (ts.isJsxExpression(node) && !!node.expression && (ts.isIdentifier(node.expression) || ts.isPropertyAccessExpression(node.expression)));
-    (function walk(node) {
+    (function walk(node: import("typescript").Node) {
       if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
         // Layout containers space their children themselves.
         const open = ts.isJsxElement(node) ? node.openingElement.getText() : "";
