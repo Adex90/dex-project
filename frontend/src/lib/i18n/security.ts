@@ -110,7 +110,7 @@ export const SECURITY = {
   "security.no_security_activity_yet": { en: "No security activity yet.", es: "Aún no hay actividad de seguridad." },
   "security.security_activity_newest_first": { en: "Security activity, newest first", es: "Actividad de seguridad, de la más reciente a la más antigua" },
   "security.ip": { en: " · IP {ip}", es: " · IP {ip}" },
-  "security.this_device": { en: "· This device", es: " · Este dispositivo" },
+  "security.this_device": { en: "· This device", es: "· Este dispositivo" },
   "security.this_log_is_append_only_entries": { en: "This log is append-only: entries cannot be edited or deleted.", es: "Este registro es de solo adición: sus entradas no se pueden editar ni borrar." },
   "security.was_signed_out": { en: "{device} was signed out.", es: "Se cerró la sesión en {device}." },
   "security.that_device_could_not_be_signed": { en: "That device could not be signed out.", es: "No se pudo cerrar la sesión de ese dispositivo." },
