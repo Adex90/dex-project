@@ -273,7 +273,7 @@ function LoginForm() {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
+            placeholder={t("auth.email_placeholder")}
           />
         </Field>
         <Field label={t("auth.login.password")} htmlFor="password">

@@ -27,6 +27,8 @@ DBA      -> Session Manager port forwarding -> bastion (app subnet, no inbound) 
 | `ecr.tf`, `ecs.tf` | repositories; cluster, task definitions (backend, frontend, migrate), services, autoscaling |
 | `shared_limits.tf` | optional: Valkey for one per-IP rate limit across the backend tasks (`enable_shared_rate_limiter`) |
 | `alb.tf`, `waf.tf` | load balancer, certificate, DNS; web ACL |
+| `alarms.tf` | alarms of the load balancer, the database and the backend's log, to one SNS topic |
+| `documents.tf` | optional: private bucket for companies' documents, its key and the backend's task role (`enable_kyb_documents`; nothing uses it yet) |
 | `bastion.tf` | DBA access path: Session Manager-only bastion, its security group rules, the `dba-tunnel` IAM policy (see "DBA access") |
 | `outputs.tf` | endpoints, secret ARNs, the migrate `run-task` command, `dba_tunnel` |
 
@@ -43,7 +45,10 @@ resets) and `enable_price_oracle` (gold and dollar prices), with their settings 
 `app_environment` (Secrets, below).
 See `terraform.tfvars.example`. No secret is ever a variable.
 
-Optional: `github_deploy_enabled` creates the GitHub OIDC role that pushes release images
+Optional: `api_domain_name` gives the API a name of its own on the same site
+(`app.example.mx` and `api.example.mx`): one certificate for both, and the frontend built
+with `NEXT_PUBLIC_API_URL=https://<api_domain_name>`. The two must share the parent domain,
+or the browser would never send the session cookie (`SameSite=Strict`). `github_deploy_enabled` creates the GitHub OIDC role that pushes release images
 (DEPLOYMENT.md §4.3). `enable_shared_rate_limiter` counts the per-IP rate limits of all the
 backend tasks in one Valkey (DEPLOYMENT.md §12.1, risk 20). `db_pgaudit_log` sets what pgaudit logs for every session (§4.2).
 
@@ -57,7 +62,7 @@ backend tasks in one Valkey (DEPLOYMENT.md §12.1, risk 20). `db_pgaudit_log` se
    `terraform output acm_validation_records` at the DNS provider, then apply (it waits
    for validation), and point `domain_name` at `alb_dns_name`.
 3. Push the images to `ecr_repository_urls` (immutable tags; the frontend built with
-   `NEXT_PUBLIC_API_URL=https://<domain_name>`).
+   `NEXT_PUBLIC_API_URL=https://<domain_name>`, or `<api_domain_name>` if set).
 4. Populate the secrets listed in `secrets_to_populate`.
 5. Run the migrate task: `TASK=$(eval "$(terraform output -raw migrate_run_task_command)")`,
    then `aws ecs wait tasks-stopped --cluster <cluster> --tasks "$TASK"`; the exit code
@@ -257,8 +262,8 @@ GuardDuty (with RDS Protection and ECS Runtime Monitoring), AWS Config and Secur
 (FSBP, CIS), IAM Access Analyzer, account-level S3 Block Public Access, EBS default
 encryption, SCPs restricting regions to the residency region and protecting the
 security services, AWS Backup with vault lock (cross-account copies of RDS snapshots),
-a log archive account, and alarms/notifications (ALB 5xx and target health, RDS
-CPU/storage/connections, proxy borrow timeouts, WAF blocks, ECS task failures),
+a log archive account, notifications for proxy borrow timeouts, WAF blocks and ECS task
+failures (the other alarms are in `alarms.tf`),
 Session Manager preferences (idle timeout, optional KMS encryption), and an SCP that
 denies shell sessions on instances tagged `Component = dba-access`.
 Optional: Shield Advanced on the ALB.

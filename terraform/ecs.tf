@@ -10,8 +10,9 @@
 #   explicitly. With every capability dropped from the bounding set, a non-root user and
 #   distroless images (no setuid binaries, no shell), there is no privilege to gain.
 #
-# No task role: the application calls no AWS API, so its containers get no AWS
-# credentials at all. Each task definition has its own execution role (used by the
+# No task role by default: the application calls no AWS API, so its containers get no AWS
+# credentials at all. Only enable_kyb_documents gives the backend one, for its own prefix
+# of the document bucket (documents.tf). Each task definition has its own execution role (used by the
 # Fargate agent to pull the image, write logs and inject secrets); only the migrate
 # task's role can read the schema owner's secret.
 
@@ -174,8 +175,9 @@ locals {
     DB_MAX_CONEXIONES        = tostring(var.backend_db_max_connections)
     JWT_TTL_MINUTOS          = tostring(var.jwt_ttl_minutes)
     JWT_TTL_PERSONAL_MINUTOS = tostring(var.jwt_ttl_staff_minutes)
-    FRONTEND_ORIGIN          = local.public_url
+    FRONTEND_ORIGIN          = local.public_url # the page's origin, also with api_domain_name
     RUST_LOG                 = var.backend_rust_log
+    LOG_FORMATO              = "json" # one object per line, for CloudWatch Logs Insights
     MODO_DEMO                = "false"
     MIGRAR_AL_INICIO         = "false" # migrations run only in the migrate task
     ARRANQUE_AL_INICIO       = "false" # bootstrap runs only in the migrate task
@@ -326,6 +328,7 @@ resource "aws_ecs_task_definition" "backend" {
   cpu                      = tostring(var.backend_cpu)
   memory                   = tostring(var.backend_memory)
   execution_role_arn       = aws_iam_role.ecs_execution["backend"].arn
+  task_role_arn            = one(aws_iam_role.backend_task[*].arn)
   container_definitions    = jsonencode([local.backend_container])
 
   runtime_platform {

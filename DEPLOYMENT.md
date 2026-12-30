@@ -203,7 +203,8 @@ Apply these before the first production release:
   approvals, no force pushes.
 - **Required status checks:**
   - **CI result:** every job in `ci.yml`.
-  - **Security result:** the lockfiles and the third-party images, from `security.yml`.
+  - **Security result:** the lockfiles, the third-party images and the PostgreSQL image,
+    from `security.yml`.
 - **Dependabot:** enable alerts and security updates. Version updates are configured
   in `.github/dependabot.yml`.
 - **Secret scanning:** enable it with push protection.
@@ -218,6 +219,7 @@ Apply these before the first production release:
 |---|---|---|---|
 | backend | `backend/Dockerfile` (repo root: migrations are embedded) | `gcr.io/distroless/cc-debian13:nonroot` | 65532 |
 | frontend | `frontend/Dockerfile` (`frontend/`) | `gcr.io/distroless/nodejs22-debian13:nonroot` | 65532 |
+| postgres (single host only) | `deploy/postgres/Dockerfile` (`deploy/postgres/`), targets `postgres` and `pgaudit` | `postgres:16.16-alpine3.24` with `gosu` 1.20 recompiled by `golang:1.27.5` | 70 |
 
 - **Tags are immutable.** Use the git SHA, and never `latest`. ECR repositories reject
   overwriting a tag.
@@ -226,7 +228,7 @@ Apply these before the first production release:
 - **One frontend image per public origin.** `NEXT_PUBLIC_*` values are compiled into
   the browser bundle, so the frontend image is built once per origin. The build refuses
   a missing, relative or whitespace-containing `NEXT_PUBLIC_API_URL`.
-- **Labels.** Both images carry OCI labels (`org.opencontainers.image.revision`, base
+- **Labels.** The backend and frontend images carry OCI labels (`org.opencontainers.image.revision`, base
   name).
 
 ```bash
@@ -261,8 +263,9 @@ guarantee the same bytes.
     `gh attestation verify <image>.oci.tar --repo Adex90/dex-project`.
   - **Infrastructure and scripts:** Terraform fmt, validate and tflint; Trivy
     misconfiguration and secret scans; ShellCheck; actionlint.
-- **Security result** (`security.yml`, also weekly): Trivy on the lockfiles and on the
-  third-party images pinned in `docker-compose*.yml`.
+- **Security result** (`security.yml`, also weekly): Trivy on the lockfiles, on the
+  third-party images pinned in `docker-compose*.yml` and on both targets of
+  `deploy/postgres/Dockerfile`.
 
 Exceptions live only in `.github/trivyignore.yaml` (Trivy) and
 `backend/.cargo/audit.toml` (cargo audit). Each has a statement, an approver and an
@@ -751,8 +754,9 @@ This starts the stack in order:
 3. **backend, frontend, nginx.** The backend starts only after migrate succeeded.
 
 On a fresh volume this takes about 12 s. To run prebuilt images instead of building,
-set `BACKEND_IMAGE` and `FRONTEND_IMAGE` (by digest) in `deploy/compose.env` and drop
-`--build`.
+set `POSTGRES_IMAGE`, `BACKEND_IMAGE` and `FRONTEND_IMAGE` (by digest) in
+`deploy/compose.env` and drop `--build`. A host that ran the plain `postgres` image keeps
+its volume: the PostgreSQL version, the user and the data directory are the same.
 
 ### 5.7 Verify
 
@@ -794,9 +798,11 @@ $C logs migrate | tail -3                  # "migraciones y arranque completos"
 
 ### 5.9 Backups and restore
 
-**Backup** (as the schema owner, never the superuser):
+**Backup** (as the schema owner, never the superuser). The manifest goes first: it is what
+the drill below compares with.
 
 ```bash
+sudo scripts/db-client.sh -- -q -At -f - < scripts/dr-manifest.sql > manifest.txt
 sudo scripts/db-client.sh --tool pg_dumpall -- --globals-only --no-role-passwords > globals.sql
 sudo scripts/db-client.sh --tool pg_dump -- -Fc > synthetic_capital.dump
 ```
@@ -824,7 +830,17 @@ $C up -d --wait                     # migrate re-sets the sc_app password; then 
   secrets (the owner and superuser passwords are set at init).
 - **Check the result:** row counts match, and `SELECT * FROM aml.verificar_bitacora()`
   reports `valido = t`.
-- **Restore drill:** run it quarterly on a scratch host, and record the duration.
+- **Restore drill:** run it quarterly, and record the duration it prints.
+  ```bash
+  sudo scripts/dr-drill.sh --globals globals.sql --dump synthetic_capital.dump --manifest manifest.txt
+  ```
+  It restores into a clean PostgreSQL 16 with pgaudit, in a throwaway container with no
+  network, and fails unless every fact of the manifest is there, the `SC-POR-v1`,
+  `SC-POR-v1:oro` and `SC-POR-v1:lingotes` hashes recomputed from the rows equal the
+  published ones, the reserve equals the liabilities, row-level security isolates the
+  clients and pgaudit records DDL. The files hold client data: run it only on a host
+  allowed to hold them. On AWS, restore a point in time to a scratch instance, dump that
+  one and run the same command. CI runs it on every change.
 
 ### 5.10 Logs and monitoring
 
@@ -922,9 +938,9 @@ Turn it on when the host is shared or a policy asks for encryption in transit:
 
 ### 5.13 pgaudit (opt-in)
 
-`docker-compose.pgaudit.yml` builds PostgreSQL 16 from the same pinned base image with
-`pgaudit` compiled from its source release (pinned by checksum;
-`deploy/postgres/pgaudit.Dockerfile`). The build needs Alpine's package mirror.
+`docker-compose.pgaudit.yml` runs the same PostgreSQL 16 image with `pgaudit` compiled
+from its source release (pinned by checksum; the `pgaudit` target of
+`deploy/postgres/Dockerfile`). The build needs Alpine's package mirror.
 
 1. Add the file to `COMPOSE_FILE` in `deploy/compose.env`
    (`docker-compose.yml:docker-compose.pgaudit.yml`, with `:docker-compose.db-tls.yml`
@@ -944,9 +960,8 @@ Turn it on when the host is shared or a policy asks for encryption in transit:
 - **Limits.** A superuser can turn their own logging off (`SET pgaudit.log`), so ship the
   log off the host (§5.10). No `CREATE EXTENSION` is run: session logging does not need
   it, and a dump stays restorable on the plain image.
-- **Updates.** Keep the base digest equal to `docker-compose.yml`'s when you bump it. The
-  image contains the same `gosu` (Appendix C, dated exceptions); CI builds and exercises
-  it, but the security workflow does not scan it.
+- **Updates.** Both targets share one base digest, so a bump covers both. CI builds and
+  exercises this one, and the security workflow scans it.
 
 ---
 
@@ -1665,10 +1680,12 @@ link).
       region SCPs, AWS Backup with vault lock, log archive.
 - [ ] Terraform state bucket hardened. `terraform plan` shows no drift.
 - [ ] Two to three availability zones pinned. Multi-AZ RDS. Deletion protection on.
-- [ ] Alarms wired to the on-call rota: ALB 5xx and target health, RDS CPU, storage and
-      connections, proxy borrow timeouts, WAF blocks, ECS task failures.
-- [ ] Restore drill done (RDS point-in-time restore to a scratch instance; single host:
-      §5.9). Duration recorded.
+- [ ] Alarms wired to the on-call rota: every `alarm_emails` subscription confirmed, or
+      the on-call tool subscribed to `alarm_topic_arn` (`terraform/alarms.tf`, §10.5),
+      and one test alarm received (`aws cloudwatch set-alarm-state`). Not in Terraform:
+      proxy borrow timeouts, WAF blocks, ECS task failures.
+- [ ] Restore drill done (`scripts/dr-drill.sh`, §5.9; on AWS, on a point-in-time restore
+      to a scratch instance). Duration recorded.
 
 **Security**
 - [ ] Every CI gate green on the release commit (§3). No unexpired exception without an
@@ -1896,6 +1913,21 @@ already enrolled are not affected.
   "Rotate secret immediately"). ECS Exec stays disabled.
 
 ### 10.5 Incidents worth a runbook
+
+On AWS, `terraform/alarms.tf` sends these to one SNS topic. The log ones count phrases of
+the backend's messages; `backend/tests/alarmas.rs` fails if a phrase leaves the code.
+
+| Alarm | Fires on | Start with |
+|---|---|---|
+| `alb-5xx`, `backend-5xx`, `backend-unhealthy` | 10 or more 5xx in 5 minutes (`alarm_5xx_per_5_minutes`), or a task failing `/salud` | the first row of the next table |
+| `db-cpu`, `db-storage`, `db-connections` | over 80 % for 15 minutes; under 10 GiB free; more connections than the backend can open | Performance Insights; `db_max_allocated_storage`; who else is connected (`pg_stat_activity`) |
+| `reserve-mismatch` | any `SC_RESERVA_*`, `SC_LINGOTES_RESPALDO_100`, `SC_CORTE_*`, or the reserve not equal to the liabilities | an integrity incident: the row on those codes, next table |
+| `price-oracle-stale` | no fresh price for gold or the dollar | §10.13 |
+| `spei-webhook-refused` | 5 bad signatures in 5 minutes | the row on refused webhooks, next table |
+| `spei-held` | an authentic notification not applied | the SPEI queues of the operations console (§10.9) |
+| `email-not-sent` | 3 failures in 15 minutes. There is no email queue: a message that fails is not retried later | §10.10 |
+| `mfa-failures`, `account-lockouts` | 20 wrong codes, or 5 locked accounts, in 5 minutes | `kyc.eventos_autenticacion` by address; the WAF's sampled requests |
+| `attention` | any `ALERTA:` line | the text of the line |
 
 | Symptom | First checks |
 |---|---|
@@ -3141,7 +3173,7 @@ to the specific provisions.
 | 9 | The ALB cannot add Referrer-Policy, Permissions-Policy, COOP or CORP | headers missing on API responses on AWS | pages get the first two from `next.config.ts` | add them in the backend (backend) |
 | 10 | RDS Proxy pins every backend connection (session `SET`, prepared statements, `SET LOCAL ROLE`) | no multiplexing | the proxy still gives failover, a connection cap and a public-CA certificate | size `backend_max_tasks × backend_db_max_connections` under the proxy cap |
 | 11 | Migrations run with `statement_timeout = 30s` | a long migration statement fails | per-migration `SET LOCAL` (§6) | none |
-| 12 | Third-party image findings: `gosu` (Go stdlib) in postgres; curl and brotli in nginx | none reachable: gosu never runs (db starts as uid 70); nginx never invokes curl | path-scoped, dated exception for the CRITICAL gosu finding; weekly scan | take Dependabot's digest bumps (infrastructure) |
+| 12 | Third-party image findings: `busybox` in postgres; curl and brotli in nginx. **`gosu` (Go stdlib, `CVE-2025-68121`) closed:** `deploy/postgres/Dockerfile` recompiles it with Go 1.27.5 | none reachable: nginx never invokes curl | no exceptions in force; weekly scan | take Dependabot's digest bumps (infrastructure) |
 | 13 | Single host: nginx's default uid 101 maps to a host account | with the default, that account can read the nginx logs and TLS key | warning from `hardening.sh`; `NGINX_UID` sets the uid in one place (§5.2) | set an unused uid at deployment (operations) |
 | 14 | Single host: buffered KYC uploads (up to 13 MB) use nginx's memory-backed `/tmp`, 128 MB by default | many simultaneous uploads could exhaust it (413 or 500) | 2 concurrent uploads per address; mounted `noexec,nosuid,nodev`; its size and the memory limit are settings (§5.3) | raise `NGINX_TMP_SIZE` and `NGINX_MEMORY_LIMIT` with traffic |
 | 15 | **Closed in code:** the operator provisioned with a generated password must replace it before writing anything (§5.8) | the password still has to be handed over securely, and until it is changed whoever holds it and the mailbox can sign in and read the operations console | 0400 root-readable file; it only creates the account; two-step verification at the first sign-in; 403 `CAMBIO_CONTRASENA_REQUERIDO` on every operator write until changed; `migrate` logs `ALERTA:` while it still works | none planned (the rule covers operators; compliance and audit accounts are provisioned by promotion, §10.3) |
@@ -3197,7 +3229,7 @@ to the specific provisions.
 | 65 | The gold's tax lots give the nominal result only: the weighted-average cost and the gain or loss of each disposition, with no inflation adjustment (INPC), no withholding and no CFDI | a client's annual return may need figures the platform does not compute; if the law requires the institution to withhold on, or report, an individual's disposition, it is not done | triggers write the lots from the ledger, and they add up to each gold account at COMMIT; the Tax Center, the CSV and the Constancia show the nominal figures and say they are not a tax determination | tax counsel's opinion on the gold's treatment (the real gain with the INPC, and any withholding, report or CFDI the institution owes), then compute it (tax, backend) |
 | 66 | The custody fee (40 bp a year, Actual/365 on each day's closing balance, charged monthly in gold) is a commercial parameter; a vault that cannot be debited waits, and what the balance no longer covers is waived | a frozen vault's months are charged when it is released; waived fees are revenue lost | the database computes each month from the ledger and accepts no other amount; every month is recorded, even at zero, with the rate, the fee, what was charged and what was waived; a new rate is a new version from the first day of a month | the business approves the rate and its disclosure in the contract; a report of waived fees for the treasury (business, backend) |
 | 67 | **Partly closed by acting for a company (migration `0037`).** A person with a role acts for the company from their own sign-in, with the role's permissions and a payments operator's limits, but a payment needs no second person | one person can still move money up to their limits alone; the company's own sign-in keeps every right; while acting, opening a SPEI clarification or marking notifications as read is refused (403) | the route layer admits only the routes used for a company, per role, and only for an active role in a company that can operate; read-only roles run read-only transactions; the database checks the role on every ledger movement and administrative write, counts the limits per operation and per Mexico City day, and records each write with its person and role in `kyc.operaciones_empresa`; the company's sign-in has its own two-step verification, passkeys and step-up | four-eyes for payments above a threshold the company sets, a way to restrict the company's own sign-in once its roles are in place, and clarifications opened while acting, with the person recorded (backend, frontend, compliance) |
-| 68 | **Partly closed by the beneficial owners and the console's Corporate KYC tab (migration `0037`).** The record has no documents (the deed, the power of attorney and each owner's identity document are typed references, not uploads), and a verified record cannot change, so a new legal representative or new company data has no route | the desk checks the documents outside the platform; a change of representative needs a process the platform lacks | the record is validated (a 12-character RFC with its check digit, dates, deed numbers); the beneficial owners are captured with their CURP, ownership, control mechanism and identity document, append-only, at most 100 % declared, with at least one to verify and to stay verified; the desk works in the console, where a verdict needs the representative's acceptance and verified KYC and a beneficial owner, keeps its operator, and never comes from the company's own operator; the rejection reason passes `ifpe.nota_neutral`; companies verified before `0037` declare their owners afterwards (§6.5) | document uploads in the record, and a route to change the representative or the data with a new review (compliance, backend, frontend) |
+| 68 | **Partly closed by the beneficial owners and the console's Corporate KYC tab (migration `0037`).** The record has no documents (the deed, the power of attorney and each owner's identity document are typed references, not uploads), and a verified record cannot change, so a new legal representative or new company data has no route | the desk checks the documents outside the platform; a change of representative needs a process the platform lacks | the record is validated (a 12-character RFC with its check digit, dates, deed numbers); the beneficial owners are captured with their CURP, ownership, control mechanism and identity document, append-only, at most 100 % declared, with at least one to verify and to stay verified; the desk works in the console, where a verdict needs the representative's acceptance and verified KYC and a beneficial owner, keeps its operator, and never comes from the company's own operator; the rejection reason passes `ifpe.nota_neutral`; companies verified before `0037` declare their owners afterwards (§6.5) | document uploads in the record (prepared and off: the private bucket, `enable_kyb_documents`, and the validations in `backend/src/almacen.rs`; missing: the S3 adapter, malware scanning, a migration for the reference and the retention period, risk 26), and a route to change the representative or the data with a new review (compliance, backend, frontend) |
 | 69 | The AML engine screens gold as pesos: a purchase is the `COMPRA_ORO` channel, a transfer between clients `ORO_ENVIADO` and `ORO_RECIBIDO` (entity `ORO`), valued at the mid | the rules for precious metals under the LFPIORPI, and any threshold or notice they set, are not applied | gold enters the structuring bands, the rapid pass-through (R11), the circular flows (R25) and the batch monitor like pesos; both sides of a transfer are evaluated and covered at COMMIT; a frozen client cannot debit gold | compliance's analysis of the LFPIORPI and the IFPE provisions for gold, then their rules and thresholds in the engine (compliance, backend) |
 | 70 | The rebrand removed "bank" from the client-facing texts, the metadata and the PDFs, but LIC art. 105 also reserves other terms (such as *crédito*, *ahorro* or *fiduciario*), and their equivalents in any language, to authorized institutions, with exceptions | a name or text that uses a reserved term without authorization could breach the law | the platform calls itself a custody vault and treasury (*Bóveda de Custodia Patrimonial y Tesorería*); the smoke test checks the landing and its metadata, and a PDF test each page, for that descriptor and no bank wording; references to the client's own bank stay | legal review of the name, the domain, the texts and the PDFs against the article and its exceptions before launch (legal, frontend) |
 | 71 | The price relay is in the repository (`services/price-relay/`, §10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider, add a second source to compare against, deploy the relay and monitor it (operations, treasury, backend) |
@@ -3238,7 +3270,7 @@ Every other open row above, and the checklist in §9, still applies.
 
 | Advisory | Where | Expires | What enforces the date | Accepted by |
 |---|---|---|---|---|
-| `CVE-2025-68121` (Go standard library in the postgres image's `gosu`) | `.github/trivyignore.yaml`, `expired_at` | 2027-01-31 | Trivy: the gate fails again after it | no person is named: "whoever approves that change" (proposed 2026-10-28) |
+| none | | | | |
 
 ### 12.2 Pre-code risks for Pactum Clearing (independent repository)
 
@@ -3300,7 +3332,9 @@ These belong to a separate product in a separate repository. They are not residu
   dollars and the W-8BEN have no routes, pages or background tasks. `true` turns
   them on, and only on both sides together. Turn them off only on a database with
   no mutuum contracts, market positions or dollar balances: their holders would
-  have no way to take them out. The investor profile is part of them: its route and
+  have no way to take them out. Without them, the public reserve
+  (`/reserva/estado`) leaves the dollars out while none are owed or held, and the
+  brokerage and mutuum agreements are neither offered nor accepted. The investor profile is part of them: its route and
   page exist only with them. `docker-compose.yml` passes both, `false` unless the
   env file says otherwise; the frontend's half needs the image rebuilt.
 
@@ -3317,7 +3351,8 @@ hand:
 | Trivy, Terraform, tflint, hadolint, ShellCheck, actionlint versions and checksums | `ci.yml` / `security.yml` `env:` |
 | SBOM generator (`docker/buildkit-syft-scanner`, by digest) | `ci.yml`, job `docker`; §3 |
 | tflint AWS ruleset | `.github/linters/.tflint.hcl` |
-| PostgreSQL major (16) | `docker-compose*.yml` tag, `db_engine_version` in Terraform |
+| `gosu` (1.20) and pgaudit (16.1) sources, by checksum | `deploy/postgres/Dockerfile` |
+| PostgreSQL major (16) | `deploy/postgres/Dockerfile` tag, `db_engine_version` in Terraform |
 | RDS CA (`rds-ca-rsa2048-g1`) | `terraform/rds.tf` |
 
 ## Appendix C. Verification evidence

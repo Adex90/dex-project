@@ -1352,6 +1352,20 @@ jobs:
         timeout-minutes: 15
         run: node e2e/aml.mjs "${E2E_OUT}/aml"
 
+      # What the two suites left behind (clients, ledgers, Proof of Reserve snapshots) is
+      # dumped and restored elsewhere, as after losing the database (DEPLOYMENT.md §5.9).
+      - name: Disaster recovery drill (dump, restore into a clean PostgreSQL, verify)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          SOURCE: postgres://synthetic:synthetic@localhost:5432
+        run: |
+          work="$(mktemp -d)"
+          psql "${SOURCE}/sc_e2e_aml" -X -q -At -v ON_ERROR_STOP=1 -f scripts/dr-manifest.sql > "${work}/manifest.txt"
+          pg_dumpall -d "${SOURCE}/postgres" --globals-only --no-role-passwords > "${work}/globals.sql"
+          pg_dump -Fc "${SOURCE}/sc_e2e_aml" > "${work}/db.dump"
+          scripts/dr-drill.sh --globals "${work}/globals.sql" --dump "${work}/db.dump" --manifest "${work}/manifest.txt"
+
       - name: Route A, the default without the prototype modules (rebuild, restart, test)
         if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
         working-directory: frontend

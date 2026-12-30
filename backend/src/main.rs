@@ -41,10 +41,17 @@ fn main() -> ExitCode {
 /// Colores ANSI solo en una terminal: en contenedores la salida va a un
 /// colector de logs (docker, CloudWatch) que guardaría los códigos de escape.
 fn ejecutar(comando: impl Future<Output = anyhow::Result<()>>) -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
-        .with_ansi(std::io::stdout().is_terminal())
-        .init();
+    let filtro = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let bitacora = tracing_subscriber::fmt().with_env_filter(filtro).with_ansi(std::io::stdout().is_terminal());
+    match std::env::var("LOG_FORMATO").as_deref() {
+        // Un objeto por línea, con los campos aparte del mensaje: para un colector.
+        Ok("json") => bitacora.json().flatten_event(true).init(),
+        Ok("" | "texto") | Err(_) => bitacora.init(),
+        Ok(_) => {
+            eprintln!("Error: LOG_FORMATO debe ser texto o json");
+            return ExitCode::FAILURE;
+        }
+    }
     let resultado = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

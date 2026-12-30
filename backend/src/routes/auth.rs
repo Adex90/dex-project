@@ -513,7 +513,7 @@ async fn tablero(State(e): State<AppState>, u: Usuario) -> AppResult<Json<Tabler
                 Ok(Posicion::default())
             }
         },
-        reserva::estado_actual(&e.pool),
+        reserva::estado_actual(&e.pool, e.config.modulos_prototipo),
     )?;
     Ok(Json(Tablero { cliente: cliente.into(), boveda, inversion, reserva }))
 }

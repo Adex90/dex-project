@@ -38,9 +38,9 @@ export function ContractText({ contract, defaultOpen = false }: { contract: Cont
       data-version={contract.version}
     >
       <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium text-ink select-none">
-        <FileText className="size-4 text-synthetic-yellow" aria-hidden />
-        <span className="min-w-0 truncate">{CONTRACT_NAMES[contract.codigo]}</span>
-        <span className="text-xs font-normal text-muted">{tx("documents.version", { version: contract.version })}</span>
+        <FileText className="size-4 shrink-0 text-synthetic-yellow" aria-hidden />
+        <span className="min-w-0">{CONTRACT_NAMES[contract.codigo]}</span>
+        <span className="shrink-0 text-xs font-normal text-muted">{tx("documents.version", { version: contract.version })}</span>
       </summary>
       <div className="space-y-3 border-t border-border px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">

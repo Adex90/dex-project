@@ -70,7 +70,11 @@ x-bootstrap-env: &bootstrap-env
 services:
   db:
     <<: *hardening
-    image: docker.io/library/postgres:16.16-alpine3.24@sha256:42914b05f8e415ea80eb523e0e969468b03c9275dbe9de3fe7d465d2b0f3b7c9
+    # The official image with its gosu rebuilt by a patched Go (deploy/postgres/Dockerfile).
+    image: ${POSTGRES_IMAGE:-synthetic-capital-postgres:local}
+    build:
+      context: deploy/postgres
+      target: postgres
     user: "70:70"
     environment:
       # Bootstrap superuser: break-glass administration only, used by no service.

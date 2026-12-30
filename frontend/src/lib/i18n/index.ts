@@ -4,8 +4,10 @@
  * (vault, custody, trust, IFPE, SOFOM, deposit, savings, credit, yield) have
  * no `es` on purpose and a [LEGAL_REVIEW] comment: their Spanish is for legal
  * to approve (art. 105 LIC, risk 70), not for us to write.
+ * An entry that names a prototype module says it without the module in `routeA`.
  */
 
+import { MODULOS_PROTOTIPO } from "../config.ts";
 import { AGREEMENTS } from "./agreements.ts";
 import { ERRORS } from "./errors.ts";
 import { SHELL } from "./shell.ts";
@@ -33,6 +35,11 @@ import { KYC } from "./kyc.ts";
 export interface Message {
   en: string;
   es?: string;
+  /**
+   * The message without the prototype modules (lib/config.ts): the same text
+   * minus what they add. Only for entries that name them.
+   */
+  routeA?: { en: string; es?: string };
 }
 
 export const CATALOG = { ...SHELL, ...AUTH, ...DASHBOARD, ...ACCOUNT, ...ERRORS, ...AGREEMENTS, ...STEPUP, ...GOLD, ...RESERVE, ...TRANSFERS, ...DOCUMENTS, ...TAXES, ...TREASURY, ...BENEFICIARIES, ...UI, ...KYC, ...OWNERS, ...SECURITY, ...INBOX, ...VERIFY, ...ACCEPT, ...AML, ...OPS } satisfies Record<string, Message>;
@@ -42,7 +49,8 @@ export type MessageKey = keyof typeof CATALOG;
 /** The message for `key`, with each `{name}` replaced by `params.name`. */
 export function t(key: MessageKey, params?: Readonly<Record<string, string | number>>): string {
   const message: Message = CATALOG[key];
-  const text = message.es ?? message.en;
+  const shown = MODULOS_PROTOTIPO ? message : (message.routeA ?? message);
+  const text = shown.es ?? shown.en;
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in params ? String(params[name]) : whole));
 }

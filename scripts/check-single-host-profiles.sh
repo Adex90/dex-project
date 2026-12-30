@@ -67,7 +67,7 @@ if scripts/egress-firewall.sh --allow 0.0.0.0/0 --dry-run >/dev/null 2>&1; then 
 ok "egress rules: one jump, replaced on each run, closed by a reject"
 
 "${stack[@]}" up -d --wait --build db
-image="$("${base[@]}" config --images db)"
+image="$("${stack[@]}" config --images db)"
 client() { # client SSLMODE_AND_OPTIONS SQL: psql over the data network, verifying the CA
   docker run --rm --network sc-profiles_data --user 65532:65532 -v "$work/secrets/db_ca:/ca.crt:ro" \
     -e PGPASSWORD="$(cat "$work/secrets/db_owner_password")" "$image" \

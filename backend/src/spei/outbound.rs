@@ -952,8 +952,11 @@ async fn reembolsar(tx: &mut Tx, o: &SpeiOutbound, estado: &str, causa: i16, mot
         .bind(reserva_id)
         .execute(&mut **tx)
         .await?;
+    // El cliente lee este concepto en su ledger: solo la orden. El motivo puede
+    // ser texto interno de un operador, que podría nombrar la prevención de
+    // lavado de dinero (aviso indebido): queda en la orden y en su resolución.
     let motivo: String = motivo.chars().filter(|c| !c.is_control()).take(100).collect();
-    let concepto = format!("Devolución SPEI {}: {}", o.clave_rastreo, motivo);
+    let concepto = format!("Devolución SPEI {}", o.clave_rastreo);
     let t = ledger::abonar_efectivo(
         tx,
         Uuid::new_v4(),
@@ -976,7 +979,8 @@ async fn reembolsar(tx: &mut Tx, o: &SpeiOutbound, estado: &str, causa: i16, mot
     .bind(&motivo)
     .fetch_one(&mut **tx)
     .await?;
-    tracing::warn!(rastreo = %o.clave_rastreo, monto = %o.monto, estado, causa, %motivo, "orden SPEI reembolsada al cliente");
+    // Sin el motivo: puede ser texto de un operador, y queda en la orden.
+    tracing::warn!(rastreo = %o.clave_rastreo, monto = %o.monto, estado, causa, "orden SPEI reembolsada al cliente");
     Ok(orden)
 }
 

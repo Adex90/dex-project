@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
-import { CATALOG, t, type Message } from "./i18n/index.ts";
+import { CATALOG, t, type Message, type MessageKey } from "./i18n/index.ts";
 
 /** Wording that regulation reserves: its Spanish is for legal to approve (art. 105 LIC, risk 70). */
 const REGULATED =
@@ -40,6 +40,12 @@ test("each regulated message is marked for legal review in the source", () => {
     "reserve.fragment_root",
     "reserve.fragment_roots",
     "reserve.fragment_see_the_bars",
+    // The landing page is commercial copy as a whole: legal approves its Spanish together.
+    "shell.landing.headline",
+    "shell.landing.headline_accent",
+    "shell.landing.lending_body",
+    "shell.landing.proof_body",
+    "shell.landing.proof_title",
     "shell.landing.reserve_mismatch",
     "shell.landing.reserve_ratio",
     // "Investment returns": its Spanish would be "rendimientos", a reserved word.
@@ -102,5 +108,18 @@ test("no client wording in Spanish tips anyone off", () => {
     if (staff.test(key) || key.startsWith("error.AML_") || key === "error.RETENCION_PROTEGIDA" || key === "dashboard.kyc.regulatory") continue;
     assert.doesNotMatch(message.es ?? "", tipOff, key);
     if (!key.startsWith("taxes.")) assert.doesNotMatch(message.es ?? "", held, key);
+  }
+});
+
+test("without the prototype modules, no message promises them", () => {
+  // The unit tests run with the modules off, as the app ships.
+  const prototype = /\b(invest(ing|ments?)?|trading|fixed-term|price targets?|scheduled purchases?|inver(tir|siones)|plazo fijo|precios? objetivo|compras? programadas?)\b/i;
+  const variants = messages.filter(([, m]) => m.routeA);
+  assert.ok(variants.length >= 16);
+  for (const [key, m] of variants) {
+    assert.doesNotMatch(m.routeA!.en, prototype, key);
+    assert.equal(m.routeA!.es === undefined, m.es === undefined, `${key}: Spanish in both or in neither`);
+    assert.doesNotMatch(t(key as MessageKey), prototype, key);
+    assert.equal(holes(m.routeA!.en), holes(m.en), key);
   }
 });

@@ -9,6 +9,7 @@ export const AUTH = {
   "auth.login.use_app": { en: "Use your authenticator app instead", es: "Usar tu app de autenticación" },
   "auth.login.use_recovery": { en: "Can't use your app? Use a recovery code", es: "¿No puedes usar tu app? Usa un código de recuperación" },
   "auth.login.other_account": { en: "Use a different account", es: "Usar otra cuenta" },
+  "auth.email_placeholder": { en: "you@example.com", es: "tu@ejemplo.com" },
   "auth.login.sign_in": { en: "Sign in", es: "Iniciar sesión" },
   "auth.login.locked_title": { en: "Signed out after too many failed attempts", es: "Sesión cerrada por demasiados intentos fallidos" },
   "auth.login.idle_title": { en: "Signed out after inactivity", es: "Sesión cerrada por inactividad" },
@@ -26,7 +27,7 @@ export const AUTH = {
   "auth.login.locked_body": { en: "For your security, your account is locked for 15 minutes after too many wrong codes or passwords. Sign in again once it ends.", es: "Por tu seguridad, tu cuenta se bloquea 15 minutos tras demasiados códigos o contraseñas erróneos. Inicia sesión de nuevo cuando termine." },
   "auth.login.idle_body": { en: "For your security, you were signed out after the inactivity time set in Security. Please sign in again.", es: "Por tu seguridad, se cerró tu sesión tras el tiempo de inactividad definido en Seguridad. Inicia sesión de nuevo." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "auth.login.access": { en: "Access your vault and fixed-term contracts." },
+  "auth.login.access": { en: "Access your vault and fixed-term contracts.", routeA: { en: "Access your vault." } },
   "auth.login.passkey_hint": { en: "Face ID, Touch ID, Windows Hello or a security key. Add one in Security once you're signed in.", es: "Face ID, Touch ID, Windows Hello o una llave de seguridad. Agrega una en Seguridad cuando hayas iniciado sesión." },
   "auth.login.enter_recovery": { en: "Enter one of your recovery codes for", es: "Escribe uno de tus códigos de recuperación para" },
   "auth.login.works_once": { en: "Each code works once.", es: "Cada código funciona una sola vez." },
@@ -65,9 +66,9 @@ export const AUTH = {
   "auth.register.password_hint": { en: "{min}+ characters", es: "{min} o más caracteres" },
   "auth.register.born": { en: "Born", es: "Nació el" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "auth.register.intro_company": { en: "Your company gets a vault account with its own CLABE right away. Next, file its record (acta constitutiva, folio mercantil and legal representative): deposits, transfers and investments unlock once our KYC desk verifies it." },
+  "auth.register.intro_company": { en: "Your company gets a vault account with its own CLABE right away. Next, file its record (acta constitutiva, folio mercantil and legal representative): deposits, transfers and investments unlock once our KYC desk verifies it.", routeA: { en: "Your company gets a vault account with its own CLABE right away. Next, file its record (acta constitutiva, folio mercantil and legal representative): deposits and transfers unlock once our KYC desk verifies it." } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "auth.register.intro_person": { en: "You get a vault account with its own CLABE right away. Next, verify your identity to unlock deposits, transfers and investments." },
+  "auth.register.intro_person": { en: "You get a vault account with its own CLABE right away. Next, verify your identity to unlock deposits, transfers and investments.", routeA: { en: "You get a vault account with its own CLABE right away. Next, verify your identity to unlock deposits and transfers." } },
   "auth.register.manual_review": { en: "You can still open the account, but your identity verification will be reviewed by a person instead of being approved automatically. Check for typos first.", es: "Aun así puedes abrir la cuenta, pero una persona revisará tu verificación de identidad en lugar de aprobarse automáticamente. Primero revisa que no haya errores." },
   "auth.register.privacy": { en: "Synthetic Capital is responsible for the personal data you give here (name, email, CURP, RFC). To get our full privacy notice (aviso de privacidad integral) or exercise your ARCO rights, write to", es: "Synthetic Capital es responsable de los datos personales que proporcionas aquí (nombre, correo, CURP, RFC). Para obtener el aviso de privacidad integral o ejercer tus derechos ARCO, escribe a" },
   "auth.no_console": { en: "This app has no console for this account. Sign in with a client or staff account.", es: "Esta aplicación no tiene consola para esta cuenta. Entra con una cuenta de cliente o de personal." },

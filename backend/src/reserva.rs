@@ -99,7 +99,8 @@ pub struct EstadoReservaVista {
     pub custodia: Vec<CustodiaVista>,
     pub ledger: LedgerCabeza,
     pub actualizado_en: DateTime<Utc>,
-    /// Cada divisa en custodia (0030): hoy, los dólares.
+    /// Cada divisa en custodia (0030): hoy, los dólares. Vacío sin los módulos
+    /// prototipo mientras no se deban ni se tengan (riesgo 53).
     pub divisas: Vec<EstadoDivisaVista>,
     /// El oro asignado y los fideicomisos que lo custodian (0036).
     pub oro: EstadoOroVista,
@@ -155,7 +156,10 @@ pub struct CustodiaVista {
     pub saldo: Decimal,
 }
 
-pub async fn estado_actual(pool: &PgPool) -> AppResult<EstadoReservaVista> {
+/// Con `prototipo` (`MODULOS_PROTOTIPO`), siempre con los dólares. Sin él, la
+/// custodia en dólares no se ofrece ni se anuncia (riesgo 53); si ya hubiera
+/// dólares de clientes, se publican igual: la reserva nunca calla un pasivo.
+pub async fn estado_actual(pool: &PgPool, prototipo: bool) -> AppResult<EstadoReservaVista> {
     let mut tx = db::begin_lectura_instantanea(pool, Rol::Auditor).await?;
     let estado: EstadoReserva = sqlx::query_as(
         "SELECT pasivo_clientes, activo_reserva, coeficiente_reserva, actualizado_en FROM ifpe.estado_reserva",
@@ -219,7 +223,11 @@ pub async fn estado_actual(pool: &PgPool) -> AppResult<EstadoReservaVista> {
             .collect(),
         ledger: ledger_oro,
     };
-    let usd = EstadoDivisaVista {
+    let con_dolares = prototipo
+        || !pasivo_usd.is_zero()
+        || !activo_usd.is_zero()
+        || custodia_usd.iter().any(|(_, saldo)| !saldo.is_zero());
+    let usd = con_dolares.then(|| EstadoDivisaVista {
         moneda: "USD".into(),
         reserva_100: pasivo_usd == activo_usd,
         pasivo_clientes: pasivo_usd,
@@ -229,9 +237,9 @@ pub async fn estado_actual(pool: &PgPool) -> AppResult<EstadoReservaVista> {
             .map(|(institucion, saldo)| CustodiaVista { institucion, tipo: "BANCO_CUSTODIO".into(), saldo })
             .collect(),
         ledger: ledger_usd,
-    };
+    });
     Ok(EstadoReservaVista {
-        divisas: vec![usd],
+        divisas: usd.into_iter().collect(),
         oro,
         reserva_100: estado.pasivo_clientes == estado.activo_reserva,
         pasivo_clientes: estado.pasivo_clientes,

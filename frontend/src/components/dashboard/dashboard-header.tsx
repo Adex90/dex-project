@@ -51,15 +51,15 @@ export function DashboardHeader({
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {/* From lg up the sidebar carries the brand: the header names the section. */}
           <span className="shrink-0 lg:hidden">
             <Brand href="/dashboard" compact />
           </span>
-          <h1 className="truncate text-lg font-semibold tracking-tight text-ink">{title}</h1>
+          <h1 className="text-base leading-tight font-semibold tracking-tight text-ink max-sm:line-clamp-2 sm:truncate sm:text-lg">{title}</h1>
         </div>
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <LiveStatus realtime={realtime} seconds={seconds} />
           {/* The bell: on every screen, with its gold badge when something is unread. */}
           <NotificationBell />

@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   CandlestickChart,
   DollarSign,
+  Gem,
   Landmark,
   PiggyBank,
   RefreshCw,
@@ -30,6 +31,7 @@ import {
   signedNet,
   totalFor,
 } from "@/lib/activity";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { formatAmount } from "@/lib/decimal";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useActivityStore, type ActivityFetcher } from "@/store/activity";
@@ -131,7 +133,9 @@ export function ActivityLedger() {
       ) : null}
 
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("inbox.filter_activity")}>
-        {ACTIVITY_FILTERS.map((f) => {
+        {ACTIVITY_FILTERS.filter(
+          (f) => f !== "YIELD" || MODULOS_PROTOTIPO || (totals !== null && countFor(totals, f) > 0),
+        ).map((f) => {
           const active = f === filter;
           return (
             <button
@@ -278,7 +282,9 @@ function Row({ entry: e }: { entry: ActivityEntry }) {
       ? Landmark
       : e.kind === "FX_TO_USD" || e.kind === "FX_TO_MXN"
         ? DollarSign
-        : ICONS[e.category];
+        : e.kind === "GOLD_BUY" || e.kind === "GOLD_SELL"
+          ? Gem
+          : ICONS[e.category];
   const links = entryLinks(e);
   const detail = entryDetail(e);
   return (

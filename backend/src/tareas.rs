@@ -246,12 +246,20 @@ pub fn lanzar(estado: AppState) {
 /// inventario de lingotes en custodia (0036), desde el último publicado.
 async fn corte_si_hay_cambios(e: &AppState) -> crate::AppResult<()> {
     let ultimo = reserva::ultimo_corte(&e.pool).await?;
-    let actual = reserva::estado_actual(&e.pool).await?;
+    let actual = reserva::estado_actual(&e.pool, true).await?;
     let hay_cambios = ultimo.map_or(true, |c| {
         c.secuencia_ledger != actual.ledger.ultima_secuencia
             || c.oro.as_ref().map(|o| (o.secuencia_ledger, o.hash_inventario.as_str()))
                 != Some((actual.oro.ledger.ultima_secuencia, actual.oro.hash_inventario.as_str()))
     });
+    if !actual.reserva_100 || !actual.oro.reserva_100 {
+        // La base de datos lo impide en cada transacción: verlo es un incidente.
+        tracing::error!(
+            pesos = actual.reserva_100,
+            oro = actual.oro.reserva_100,
+            "ALERTA: la reserva no cuadra con el pasivo de los clientes"
+        );
+    }
     if hay_cambios {
         match reserva::generar_corte(&e.pool).await {
             Err(crate::AppError::Conflicto { codigo, .. }) if codigo == "CORTE_EN_CURSO" => {}
