@@ -1,6 +1,7 @@
 # Vulnerability audit of the dependency lockfiles (backend/Cargo.lock,
 # frontend/package-lock.json, .github/e2e-tools/package-lock.json) and of the
-# third-party images the docker compose deployment runs (PostgreSQL, nginx).
+# third-party images the docker compose deployment runs (nginx, and PostgreSQL as
+# deploy/postgres/Dockerfile builds it).
 #
 # Runs on every PR and push to main, so a new dependency with a known critical
 # vulnerability fails, and every Monday, so advisories published after a change
@@ -150,12 +151,63 @@ jobs:
           cache-dir: ${{ runner.temp }}/trivy
           trivyignores: .github/trivyignore.yaml
 
+  # The official PostgreSQL image with its gosu rebuilt (deploy/postgres/Dockerfile), and the
+  # same with pgaudit: what docker-compose*.yml runs, so what is scanned.
+  postgres-image:
+    name: PostgreSQL image (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [postgres, pgaudit]
+    env:
+      IMAGE: synthetic-capital-${{ matrix.target }}:ci
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build ${{ env.IMAGE }} (not pushed)
+        run: docker build --target "${TARGET}" --tag "${IMAGE}" deploy/postgres
+
+      - name: Trivy - CRITICAL and HIGH vulnerabilities that have a fix (report)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+          cache-dir: ${{ runner.temp }}/trivy
+          trivyignores: .github/trivyignore.yaml
+
+      - name: Trivy - fail on CRITICAL vulnerabilities that have a fix
+        uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: "true"
+          TRIVY_SKIP_JAVA_DB_UPDATE: "true"
+        with:
+          skip-setup-trivy: true
+          cache: false
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          cache-dir: ${{ runner.temp }}/trivy
+          trivyignores: .github/trivyignore.yaml
+
   # One stable check for branch protection (the matrix job names carry the image digest,
   # which changes with every Dependabot bump).
   security-ok:
     name: Security result
     if: ${{ always() }}
-    needs: [dependencies, compose-image-list, compose-images]
+    needs: [dependencies, compose-image-list, compose-images, postgres-image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
