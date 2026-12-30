@@ -557,7 +557,7 @@ Every sign-in, failure, lockout, enrollment, step-up, passkey or code change and
 - **Containers.** Distroless, non-root (uid 65532), read-only root filesystem, all capabilities dropped. On AWS there is no task role and no public IP.
 - **Secrets.** No secret is in code, images or plain environment variables: AWS Secrets Manager with customer KMS keys, or Docker secrets files (0400) read through `NAME_FILE`. That includes the STP key, its passphrase and certificate, the email API key and the price relay's key (`enable_stp`, `enable_email_provider`, `enable_price_oracle`); `app_environment` refuses their names.
 - **Supply chain.**
-  - `cargo audit` denies vulnerable, unsound and yanked crates, with 2 documented exceptions that are never compiled. It also reports one warning the policy allows: `chrono` is unmaintained (RUSTSEC-2026-0543).
+  - `cargo audit` denies vulnerable, unsound and yanked crates, with no exceptions in force: `RUSTSEC-2026-0459` and `RUSTSEC-2023-0071` went away with the upgrade to `sqlx 0.9.1` (PR #122). The 1 documented vulnerability exception is Trivy's, not `cargo audit`'s: `CVE-2025-68121` (`gosu` in the Postgres image, `.github/trivyignore.yaml`), expiring 2027-01-31. `cargo audit` also reports one warning the policy allows: `chrono` is unmaintained (RUSTSEC-2026-0543).
   - `npm audit` has no runtime exceptions.
   - Both run inside each Dockerfile's `audit` stage with `AUDIT_EPOCH`.
   - Trivy scans images, lockfiles, IaC and third-party images; actionlint, shellcheck, hadolint and tflint also run.
