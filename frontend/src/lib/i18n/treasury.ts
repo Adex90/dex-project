@@ -167,4 +167,6 @@ export const TREASURY = {
   "treasury.notary_state": { en: "Notary's state", es: "Estado de la notaría" },
   "treasury.representative_email": { en: "Representative's email", es: "Correo del representante" },
   "treasury.notary_state_rule": { en: "Notary's state: 2 to 60 characters.", es: "Estado de la notaría: de 2 a 60 caracteres." },
+  "treasury.declined_on": { en: "declined {when}", es: "rechazado el {when}" },
+  "treasury.accepted_on": { en: "accepted {when}", es: "aceptado el {when}" },
 } as const;

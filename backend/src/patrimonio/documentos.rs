@@ -37,6 +37,7 @@
 //! el saldo) y no se listan; el desglose final dice cuánto está retenido, con
 //! la redacción neutral de toda pantalla del cliente.
 
+use crate::plantillas::pdf as plantillas;
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, TimeZone, Utc};
@@ -259,18 +260,18 @@ fn limites(periodo: &str) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
 }
 
 const MESES: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
+    plantillas::ENERO,
+    plantillas::FEBRERO,
+    plantillas::MARZO,
+    plantillas::ABRIL,
+    plantillas::MAYO,
+    plantillas::JUNIO,
+    plantillas::JULIO,
+    plantillas::AGOSTO,
+    plantillas::SEPTIEMBRE,
+    plantillas::OCTUBRE,
+    plantillas::NOVIEMBRE,
+    plantillas::DICIEMBRE,
 ];
 
 fn nombre_periodo(periodo: &str) -> String {
@@ -479,8 +480,7 @@ fn ventana(antes_de: Option<&str>, ahora: DateTime<Utc>) -> AppResult<(DateTime<
 }
 
 fn titulo_orden(o: &Orden) -> String {
-    let lado = if o.lado == "COMPRA" { "Buy" } else { "Sell" };
-    format!("{lado} {} {}", o.cantidad.normalize(), o.ticker)
+    plantillas::titulo_orden(o.lado == "COMPRA", o.cantidad.normalize(), &o.ticker)
 }
 
 /// Los documentos del cliente en una ventana de meses: los estados de cuenta de
@@ -495,7 +495,7 @@ pub async fn listar(pool: &PgPool, cliente_id: Uuid, antes_de: Option<&str>) -> 
         .map(|e| ResumenDocumento {
             id: format!("ec_{}", e.period),
             kind: "account_statement",
-            title: format!("Account statement · {}", nombre_periodo(&e.period)),
+            title: plantillas::titulo_estado(&nombre_periodo(&e.period)),
             folio: e.folio.clone(),
             date: e.period_end,
             reference: e.reference.clone(),

@@ -107,7 +107,8 @@ function RepresentativeBadge() {
 function roleDates(role: Pick<PapelEnEmpresa, "estado" | "otorgado_en" | "respondido_en" | "revocado_en">): string {
   const parts = [t("treasury.invited", { otorgado_en: formatDateTime(role.otorgado_en) })];
   if (role.respondido_en) {
-    parts.push(`${role.estado === "RECHAZADO" ? "declined" : "accepted"} ${formatDateTime(role.respondido_en)}`);
+    const when = formatDateTime(role.respondido_en);
+    parts.push(role.estado === "RECHAZADO" ? t("treasury.declined_on", { when }) : t("treasury.accepted_on", { when }));
   }
   if (role.revocado_en) parts.push(t("treasury.revoked", { revocado_en: formatDateTime(role.revocado_en) }));
   return parts.join(" · ");

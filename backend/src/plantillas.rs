@@ -195,6 +195,15 @@ pub mod pdf {
     pub fn stop(precio: &str) -> String {
         format!("Stop a {precio} MXN")
     }
+    /// El título de un comprobante en la bandeja de documentos: "Venta 0.5 STSLA".
+    pub fn titulo_orden(compra: bool, cantidad: impl std::fmt::Display, ticker: &str) -> String {
+        let lado = if compra { "Compra" } else { "Venta" };
+        format!("{lado} {cantidad} {ticker}")
+    }
+    /// El título de un estado de cuenta en la bandeja: "Estado de cuenta · noviembre 2026".
+    pub fn titulo_estado(periodo: &str) -> String {
+        format!("Estado de cuenta · {periodo}")
+    }
     pub fn compra_de(ticker: &str) -> String {
         format!("Compra {ticker}")
     }

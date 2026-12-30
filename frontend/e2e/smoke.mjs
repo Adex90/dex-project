@@ -2501,7 +2501,7 @@ try {
       await ownerCheck.getByTestId("step-up-password").waitFor();
       check(
         flat(await ownerCheck.getByTestId("step-up-action").innerText()).includes(
-          "Register Socia Mayoritaria Prueba as a beneficial owner",
+          "Registrar a Socia Mayoritaria Prueba como beneficiario controlador",
         ),
         "declaring a beneficial owner first asks to confirm it's you, naming the person",
       );
@@ -2510,7 +2510,7 @@ try {
       await ownerCheck.waitFor({ state: "detached" });
       await owners.getByTestId("beneficial-owner").waitFor();
       check(
-        flat(await owners.getByTestId("beneficial-owners-total").innerText()) === "100.00% declared" &&
+        flat(await owners.getByTestId("beneficial-owners-total").innerText()) === "100.00% declarado" &&
           flat(await owners.getByTestId("beneficial-owner").innerText()).includes("Socia Mayoritaria Prueba"),
         "the beneficial owner is registered: 100.00% declared",
       );

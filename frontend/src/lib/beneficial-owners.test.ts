@@ -62,7 +62,7 @@ test("the ownership declared never goes over 100%", () => {
   assert.ok(checkOwner(draft({ percent: "40" }), "60.00").input);
   const over = checkOwner(draft({ percent: "40.01" }), "60.00");
   assert.equal(over.input, null);
-  assert.match(over.errors.percent ?? "", /at most 40\.00% is left/);
+  assert.match(over.errors.percent ?? "", /queda como máximo 40\.00%/);
 });
 
 test("a removal needs its reason; rows read plainly", () => {
@@ -70,9 +70,9 @@ test("a removal needs its reason; rows read plainly", () => {
   assert.equal(checkReason("Sold their stake"), null);
   assert.equal(
     ownerSummary({ porcentaje_participacion: "60.00", mecanismo_control: "PROPIEDAD", tipo_participacion: "DIRECTA" }),
-    "60.00%, ownership of the capital (direct)",
+    "60.00%, titularidad del capital (directa)",
   );
-  assert.equal(registrantLabel({ tipo: "EMPRESA", email: null }), "the company");
+  assert.equal(registrantLabel({ tipo: "EMPRESA", email: null }), "la empresa");
   assert.equal(registrantLabel({ tipo: "PERSONA", email: "rosa@example.mx" }), "rosa@example.mx");
-  assert.equal(registrantLabel({ tipo: "MESA", email: null }), "our KYC desk");
+  assert.equal(registrantLabel({ tipo: "MESA", email: null }), "nuestra mesa de KYC");
 });

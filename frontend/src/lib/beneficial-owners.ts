@@ -16,19 +16,20 @@ import type {
 } from "./api/types.ts";
 import { parseCurp, validateRfc } from "./kyc.ts";
 import type { StepUpRequest } from "../types/step-up.ts";
+import { t } from "./i18n/index.ts";
 
 export const MECHANISMS: readonly MecanismoControl[] = ["PROPIEDAD", "DERECHOS_DE_VOTO", "DESIGNACION_ADMINISTRACION", "OTRO"];
 
 export const MECHANISM_LABELS: Readonly<Record<MecanismoControl, string>> = {
-  PROPIEDAD: "Ownership of the capital",
-  DERECHOS_DE_VOTO: "Voting rights",
-  DESIGNACION_ADMINISTRACION: "Appoints the board or management",
-  OTRO: "Other means (described)",
+  PROPIEDAD: t("owners.ownership_of_the_capital"),
+  DERECHOS_DE_VOTO: t("owners.voting_rights"),
+  DESIGNACION_ADMINISTRACION: t("owners.appoints_the_board_or_management"),
+  OTRO: t("owners.other_means_described"),
 };
 
 export const PARTICIPATION_LABELS: Readonly<Record<TipoParticipacion, string>> = {
-  DIRECTA: "Direct",
-  INDIRECTA: "Indirect (through other entities)",
+  DIRECTA: t("owners.direct"),
+  INDIRECTA: t("owners.indirect_through_other_entities"),
 };
 
 export const DOCUMENTS: readonly DocumentoIdentidad[] = [
@@ -40,11 +41,11 @@ export const DOCUMENTS: readonly DocumentoIdentidad[] = [
 ];
 
 export const DOCUMENT_LABELS: Readonly<Record<DocumentoIdentidad, string>> = {
-  INE: "INE voter card",
-  PASAPORTE: "Passport",
-  CEDULA_PROFESIONAL: "Professional license",
-  TARJETA_RESIDENCIA: "Residence card",
-  OTRO: "Other official ID",
+  INE: t("owners.ine_voter_card"),
+  PASAPORTE: t("owners.passport"),
+  CEDULA_PROFESIONAL: t("owners.professional_license"),
+  TARJETA_RESIDENCIA: t("owners.residence_card"),
+  OTRO: t("owners.other_official_id"),
 };
 
 /** What the form holds while typing. */
@@ -96,17 +97,17 @@ export function checkOwner(draft: OwnerDraft, currentPercent: string): OwnerChec
   const errors: Partial<Record<OwnerField, string>> = {};
   const fullName = draft.fullName.trim().split(/\s+/).join(" ");
   if ([...fullName].length < 3 || [...fullName].length > 200) {
-    errors.fullName = "Their full name, as on their ID (3 to 200 characters).";
+    errors.fullName = t("owners.their_full_name_as_on_their");
   }
   const nationality = draft.nationality.trim().toUpperCase();
-  if (!COUNTRY.test(nationality)) errors.nationality = "The two-letter country code (ISO 3166-1), e.g. MX or US.";
+  if (!COUNTRY.test(nationality)) errors.nationality = t("owners.the_two_letter_country_code_iso");
   let curp: string | null = null;
   if (draft.curp.trim()) {
     const parsed = parseCurp(draft.curp);
     if (parsed.ok) curp = parsed.value.curp;
     else errors.curp = parsed.error;
   } else if (nationality === "MX") {
-    errors.curp = "A Mexican national's CURP is required.";
+    errors.curp = t("owners.a_mexican_national_s_curp_is");
   }
   let rfc: string | null = null;
   if (draft.rfc.trim()) {
@@ -116,21 +117,21 @@ export function checkOwner(draft: OwnerDraft, currentPercent: string): OwnerChec
   }
   const percent = draft.percent.trim();
   if (!PERCENT.test(percent)) {
-    errors.percent = "A percentage from 0 to 100, with up to two decimals.";
+    errors.percent = t("owners.a_percentage_from_0_to_100");
   } else if (draft.mechanism === "PROPIEDAD" && cents(percent) === 0) {
-    errors.percent = "An owner of the capital holds more than 0%.";
+    errors.percent = t("owners.an_owner_of_the_capital_holds");
   } else if (cents(currentPercent) + cents(percent) > 10000) {
     const left = (10000 - cents(currentPercent)) / 100;
-    errors.percent = `The declared ownership would exceed 100%: at most ${left.toFixed(2)}% is left.`;
+    errors.percent = t("owners.the_declared_ownership_would_exceed_100", { value: left.toFixed(2) });
   }
   const description = draft.description.trim().split(/\s+/).join(" ");
   if (draft.mechanism === "OTRO" && [...description].length < 3) {
-    errors.description = "Describe how they control the company.";
+    errors.description = t("owners.describe_how_they_control_the_company");
   } else if ([...description].length > 300) {
-    errors.description = "Up to 300 characters.";
+    errors.description = t("owners.up_to_300_characters");
   }
   const documentNumber = draft.documentNumber.trim().toUpperCase();
-  if (!DOCUMENT.test(documentNumber)) errors.documentNumber = "3 to 40 letters, digits or dashes.";
+  if (!DOCUMENT.test(documentNumber)) errors.documentNumber = t("owners.3_to_40_letters_digits_or");
   if (Object.keys(errors).length > 0) return { errors, input: null };
   return {
     errors,
@@ -152,7 +153,7 @@ export function checkOwner(draft: OwnerDraft, currentPercent: string): OwnerChec
 /** A removal's reason, as the backend takes it (3 to 300 characters). */
 export function checkReason(reason: string): string | null {
   const length = [...reason.trim()].length;
-  return length < 3 || length > 300 ? "Say why they no longer qualify (3 to 300 characters)." : null;
+  return length < 3 || length > 300 ? t("owners.say_why_they_no_longer_qualify") : null;
 }
 
 /** "60.00%, ownership of the capital (direct)". */
@@ -164,26 +165,26 @@ export function ownerSummary(owner: Pick<BeneficiarioControlador, "porcentaje_pa
 export function registrantLabel(r: BeneficiarioControlador["registrado_por"]): string {
   switch (r.tipo) {
     case "EMPRESA":
-      return "the company";
+      return t("owners.the_company");
     case "PERSONA":
-      return r.email ?? "a treasury admin";
+      return r.email ?? t("owners.a_treasury_admin");
     case "MESA":
-      return "our KYC desk";
+      return t("owners.our_kyc_desk");
   }
 }
 
 export function addOwnerCheck(name: string, percent: string): StepUpRequest {
   return {
-    action: `Register ${name} as a beneficial owner`,
-    detail: `${percent}% declared`,
-    cancelled: "Not confirmed: nothing was registered.",
+    action: t("owners.register_as_a_beneficial_owner", { name }),
+    detail: t("owners.declared", { participacion_vigente: percent }),
+    cancelled: t("owners.not_confirmed_nothing_was_registered"),
   };
 }
 
 export function removeOwnerCheck(name: string): StepUpRequest {
   return {
-    action: `Remove ${name} as a beneficial owner`,
-    detail: "The removal stays on record",
-    cancelled: "Not confirmed: they stay registered.",
+    action: t("owners.remove_as_a_beneficial_owner", { name }),
+    detail: t("owners.the_removal_stays_on_record"),
+    cancelled: t("owners.not_confirmed_they_stay_registered"),
   };
 }
