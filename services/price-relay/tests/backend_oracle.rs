@@ -14,7 +14,7 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use price_relay::{
-    serve, tls_acceptor, ApiKey, PriceUpstream, Reading, Relay, UpstreamError, UpstreamFuture, MAX_BODY,
+    probe, serve, tls_acceptor, ApiKey, Config, PriceUpstream, Reading, Relay, UpstreamError, UpstreamFuture, MAX_BODY,
 };
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
 use rust_decimal::Decimal;
@@ -82,7 +82,11 @@ fn pki() -> Pki {
 }
 
 async fn start(upstream: Arc<Scripted>, pki: &Pki) -> SocketAddr {
-    let relay = Arc::new(Relay::new(upstream, ApiKey::new(KEY).unwrap(), 120));
+    start_limited(upstream, pki, 240).await
+}
+
+async fn start_limited(upstream: Arc<Scripted>, pki: &Pki, per_minute: u32) -> SocketAddr {
+    let relay = Arc::new(Relay::new(upstream, ApiKey::new(KEY).unwrap(), 120, per_minute));
     let acceptor = tls_acceptor(&pki.cert, &pki.key).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -156,4 +160,57 @@ async fn without_the_key_nothing_is_served_and_the_body_stays_small() {
     assert_eq!(ok.estado, 200);
     assert!(ok.cuerpo.len() < MAX_BODY, "{}", ok.cuerpo.len());
     assert_eq!(send("/other").await.estado, 404);
+}
+
+#[tokio::test]
+async fn health_needs_no_key_and_readiness_follows_the_price() {
+    let pki = pki();
+    let upstream = Arc::new(Scripted(Mutex::new(Err("caído".into()))));
+    let address = start(Arc::clone(&upstream), &pki).await;
+    let base = UrlHttps::nueva("U", &format!("https://{address}")).unwrap();
+    let send = |path: &str, key: bool| {
+        let mut request = Peticion::get(base.destino(path));
+        if key {
+            request = request.con_cabecera("authorization", LlaveApi::nueva("K", KEY).unwrap().portador());
+        }
+        let client = client(&pki);
+        async move { client.enviar(request).await.unwrap().estado }
+    };
+    // Vivo sin proveedor, pero no listo; y eso solo se dice con la llave.
+    assert_eq!((send("/healthz", false).await, send("/readyz", true).await), (200, 503));
+    assert_eq!((send("/readyz", false).await, send("/quotes", false).await), (401, 401));
+    upstream.says("2650", "18", Utc::now());
+    assert_eq!(send("/readyz", true).await, 200);
+    // La sonda del contenedor, con el certificado de esa configuración.
+    let config = |cert: &std::path::Path| {
+        let cert = cert.to_str().unwrap().to_owned();
+        let key = pki.key.to_str().unwrap().to_owned();
+        Config::from_vars(move |name| match name {
+            "PRICE_RELAY_API_KEY" => Some(KEY.into()),
+            "PRICE_RELAY_BIND" => Some(address.to_string()),
+            "PRICE_RELAY_TLS_CERT_FILE" => Some(cert.clone()),
+            "PRICE_RELAY_TLS_KEY_FILE" => Some(key.clone()),
+            _ => None,
+        })
+        .unwrap()
+    };
+    probe(&config(&pki.cert)).await.unwrap();
+    assert!(probe(&config(&self::pki().cert)).await.is_err(), "another certificate");
+}
+
+#[tokio::test]
+async fn too_many_requests_are_refused_before_asking_the_provider() {
+    let pki = pki();
+    let upstream = Arc::new(Scripted(Mutex::new(Err(String::new()))));
+    upstream.says("2650", "18", Utc::now());
+    let address = start_limited(upstream, &pki, 10).await;
+    let backend = oracle(address, KEY, &pki);
+    for _ in 0..10 {
+        backend.observar().await.unwrap();
+    }
+    let refused = backend.observar().await;
+    assert!(matches!(refused, Err(ErrorOraculo::Estado(429))), "{refused:?}");
+    // Sin llave no gasta el cupo del backend, ni se atiende.
+    let wrong = oracle(address, "Z9y8X7w6V5u4T3s2R1q0P9o8", &pki).observar().await;
+    assert!(matches!(wrong, Err(ErrorOraculo::Estado(401))), "{wrong:?}");
 }
