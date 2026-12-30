@@ -19,6 +19,7 @@
 # It never connects to the source or to production, and removes the container and its data
 # at the end. The files hold client data: run it on a host allowed to hold them.
 # On AWS, restore a point in time to a scratch instance first, dump that, and run this on it.
+# With pipefail, a reader that stops early (head, grep -q) fails the pipe: files instead.
 set -euo pipefail
 
 die() { echo "dr-drill: $*" >&2; exit 1; }
@@ -50,7 +51,8 @@ if [[ -z "$image" ]]; then
   grep -ohE '\$\{[A-Z_]+:\?' "$repo"/docker-compose*.yml | tr -d '${:?' | sort -u | sed 's/$/=drill/' > "$work/env"
   compose=(docker compose --env-file "$work/env" -f "$repo/docker-compose.yml" -f "$repo/docker-compose.pgaudit.yml")
   "${compose[@]}" build --quiet db
-  image="$("${compose[@]}" config --images db | head -n 1)"
+  "${compose[@]}" config --images db > "$work/images"
+  read -r image < "$work/images"
 fi
 
 # A password nobody needs: everything goes through the container's own socket.
@@ -72,16 +74,16 @@ echo "ok - clean PostgreSQL $(sql -At -d postgres -c 'SHOW server_version') star
 started=$SECONDS
 # The only error expected: the superuser exists already.
 sql -v ON_ERROR_STOP=0 -d postgres < "$globals" 2> "$work/globals.err" || true
-if grep -v 'role "postgres" already exists' "$work/globals.err" | grep -q 'ERROR'; then
+if grep 'ERROR' "$work/globals.err" | grep -vF 'role "postgres" already exists' > /dev/null; then
   cat "$work/globals.err" >&2; die "the roles were not restored"
 fi
-owner="$(docker exec -i "$name" pg_restore -l < "$dump" | awk '/ SCHEMA - ifpe / { print $NF; exit }')"
+docker exec -i "$name" pg_restore -l < "$dump" > "$work/toc"
+owner="$(awk '/ SCHEMA - ifpe / { print $NF; exit }' "$work/toc")"
 [[ "$owner" =~ ^[a-z_][a-z0-9_]*$ ]] || die "the dump has no ifpe schema: is it this system's?"
 sql -d postgres -c "CREATE DATABASE dr OWNER \"$owner\" ENCODING 'UTF8' TEMPLATE template0"
 docker exec -i "$name" pg_restore --exit-on-error -h /var/run/postgresql -U postgres -d dr < "$dump"
 echo "ok - restored in $((SECONDS - started)) s, without errors"
 
-docker exec -i "$name" pg_restore -l < "$dump" > "$work/toc"
 for kind in "ROW SECURITY:SELECT count(*) FROM pg_class WHERE relrowsecurity" "POLICY:SELECT count(*) FROM pg_policies"; do
   want="$(grep -cE " ${kind%%:*} " "$work/toc" || true)"
   got="$(sql -At -d dr -c "${kind#*:}")"
@@ -93,6 +95,7 @@ sql -At -d dr -v manifest_lines="$([[ -z "$manifest" ]] || cat "$manifest")" -f 
 
 sql -d dr -c 'CREATE TABLE dr_audit_probe (id int); DROP TABLE dr_audit_probe;'
 sleep 1
-docker logs "$name" 2>&1 | grep -q 'AUDIT: SESSION.*CREATE TABLE.*dr_audit_probe' || die "pgaudit did not record a DDL statement"
+docker logs "$name" > "$work/log" 2>&1
+grep -q 'AUDIT: SESSION.*CREATE TABLE.*dr_audit_probe' "$work/log" || die "pgaudit did not record a DDL statement"
 echo "ok - pgaudit records DDL"
 echo "Drill passed in ${SECONDS} s."
