@@ -10,7 +10,7 @@ services:
     image: ${POSTGRES_PGAUDIT_IMAGE:-synthetic-capital-postgres-pgaudit:local}
     build:
       context: deploy/postgres
-      dockerfile: pgaudit.Dockerfile
+      target: pgaudit
     pull_policy: build
     entrypoint: ["/usr/local/bin/sc-pg-entry.sh"]
     environment:

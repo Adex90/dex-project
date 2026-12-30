@@ -9,12 +9,12 @@ export const VERIFY = {
   "verify.company_verification": { en: "Company verification", es: "Verificación de empresa" },
   "verify.verify_your_company": { en: "Verify your company", es: "Verifica tu empresa" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.mexican_financial_regulation_requires_it_before": { en: "Mexican financial regulation requires it before your company can deposit, withdraw or invest. Keep the acta constitutiva and your legal representative's power of attorney at hand." },
+  "verify.mexican_financial_regulation_requires_it_before": { en: "Mexican financial regulation requires it before your company can deposit, withdraw or invest. Keep the acta constitutiva and your legal representative's power of attorney at hand.", routeA: { en: "Mexican financial regulation requires it before your company can deposit or withdraw. Keep the acta constitutiva and your legal representative's power of attorney at hand." } },
   "verify.identity_verification": { en: "Identity verification", es: "Verificación de identidad" },
   "verify.verify_your_identity": { en: "Verify your identity", es: "Verifica tu identidad" },
   "verify.about_4_minutes": { en: "About 4 minutes", es: "Unos 4 minutos" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.mexican_financial_regulation_requires_it_before_2": { en: "Mexican financial regulation requires it before you can deposit, withdraw or invest. Keep your INE at hand." },
+  "verify.mexican_financial_regulation_requires_it_before_2": { en: "Mexican financial regulation requires it before you can deposit, withdraw or invest. Keep your INE at hand.", routeA: { en: "Mexican financial regulation requires it before you can deposit or withdraw. Keep your INE at hand." } },
   "verify.could_not_load_your_verification_file": { en: "Could not load your verification file", es: "No se pudo cargar tu expediente de verificación" },
   "verify.retry": { en: "Retry", es: "Reintentar" },
   "verify.loading_your_verification_file": { en: "Loading your verification file…", es: "Cargando tu expediente de verificación…" },
@@ -327,7 +327,7 @@ export const VERIFY = {
   "verify.the_verification_provider_is_analyzing_your": { en: "The verification provider is analyzing your submission. This page updates by itself; you can also leave and come back later.", es: "El proveedor de verificación está analizando tu envío. Esta página se actualiza sola; también puedes salir y volver después." },
   "verify.your_identity_is_verified": { en: "Your identity is verified", es: "Tu identidad está verificada" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.deposits_withdrawals_trading_and_fixed_term": { en: "Deposits, withdrawals, trading and fixed-term investments are now enabled on your account." },
+  "verify.deposits_withdrawals_trading_and_fixed_term": { en: "Deposits, withdrawals, trading and fixed-term investments are now enabled on your account.", routeA: { en: "Deposits and withdrawals are now enabled on your account." } },
   "verify.a_compliance_analyst_is_reviewing_your": { en: "A compliance analyst is reviewing your file", es: "Un analista de cumplimiento está revisando tu expediente" },
   "verify.some_checks_need_a_person_to": { en: "Some checks need a person to confirm them. This page updates by itself; you can also leave and come back later.", es: "Algunas comprobaciones necesitan que una persona las confirme. Esta página se actualiza sola; también puedes salir y volver después." },
   "verify.we_could_not_verify_your_identity": { en: "We could not verify your identity", es: "No pudimos verificar tu identidad" },
@@ -374,7 +374,7 @@ export const VERIFY = {
   "verify.declined_the_representation_invite_them_again": { en: "{email} declined the representation. Invite them again with the same record, or name another representative.", es: "{email} rechazó la representación. Invítale de nuevo con el mismo expediente o nombra a otro representante." },
   "verify.our_kyc_desk_is_reviewing_your": { en: "Our KYC desk is reviewing your record", es: "Nuestra mesa de KYC está revisando tu expediente" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.accepted_the_representation_deposits_transfers_and": { en: "{value} accepted the representation. Deposits, transfers and investments unlock as soon as the record is verified; this page updates on its own." },
+  "verify.accepted_the_representation_deposits_transfers_and": { en: "{value} accepted the representation. Deposits, transfers and investments unlock as soon as the record is verified; this page updates on its own.", routeA: { en: "{value} accepted the representation. Deposits and transfers unlock as soon as the record is verified; this page updates on its own." } },
   "verify.your_company_is_verified": { en: "Your company is verified", es: "Tu empresa está verificada" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "verify.your_vault_is_unlocked_to_change": { en: "Your vault is unlocked. To change the record or the legal representative from now on, contact our KYC desk." },

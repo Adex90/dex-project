@@ -22,15 +22,15 @@ export const DASHBOARD = {
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.kyc.regulatory": { en: "Mexican anti-money-laundering rules require us to identify our clients before moving their money." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.company_body": { en: "Deposits, transfers and fixed-term investments are locked until our KYC desk verifies your company's record. {reason} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account." },
+  "dashboard.kyc.company_body": { en: "Deposits, transfers and fixed-term investments are locked until our KYC desk verifies your company's record. {reason} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account.", routeA: { en: "Deposits and transfers are locked until our KYC desk verifies your company's record. {reason} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account." } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.person_body": { en: "Deposits, transfers and fixed-term investments are locked until your identity verification is complete. {reason} It takes a few minutes: your personal details, both sides of your INE voting credential and a short selfie." },
+  "dashboard.kyc.person_body": { en: "Deposits, transfers and fixed-term investments are locked until your identity verification is complete. {reason} It takes a few minutes: your personal details, both sides of your INE voting credential and a short selfie.", routeA: { en: "Deposits and transfers are locked until your identity verification is complete. {reason} It takes a few minutes: your personal details, both sides of your INE voting credential and a short selfie." } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.review_body": { en: "We received your documents and are checking them. Deposits, transfers and fixed-term investments unlock as soon as your identity is verified; this page updates on its own." },
+  "dashboard.kyc.review_body": { en: "We received your documents and are checking them. Deposits, transfers and fixed-term investments unlock as soon as your identity is verified; this page updates on its own.", routeA: { en: "We received your documents and are checking them. Deposits and transfers unlock as soon as your identity is verified; this page updates on its own." } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.rejected_body": { en: "Deposits, transfers and fixed-term investments remain locked on this account. If you believe this is a mistake, contact our compliance team:" },
+  "dashboard.kyc.rejected_body": { en: "Deposits, transfers and fixed-term investments remain locked on this account. If you believe this is a mistake, contact our compliance team:", routeA: { en: "Deposits and transfers remain locked on this account. If you believe this is a mistake, contact our compliance team:" } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.suspended_body": { en: "Operations on this account are suspended for compliance reasons: deposits, transfers and fixed-term investments are locked. For details, contact our compliance team:" },
+  "dashboard.kyc.suspended_body": { en: "Operations on this account are suspended for compliance reasons: deposits, transfers and fixed-term investments are locked. For details, contact our compliance team:", routeA: { en: "Operations on this account are suspended for compliance reasons: deposits and transfers are locked. For details, contact our compliance team:" } },
   "dashboard.kyc.badge_prefix": { en: "Identity verification", es: "Verificación de identidad" },
   "dashboard.kyc.open": { en: "Open verification", es: "Abrir verificación" },
   "dashboard.kyc.not_approved": { en: "Your last attempt was not approved", es: "Tu último intento no fue aprobado" },

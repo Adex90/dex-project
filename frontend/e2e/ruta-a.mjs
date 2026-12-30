@@ -248,6 +248,23 @@ try {
   await page.getByTestId("gold-sell").and(page.locator(":enabled")).waitFor();
   check(true, "gold bought at a live price");
 
+  // The purchase is in the activity, and nothing there promises a module that is off.
+  await visit("/dashboard/activity", page.getByTestId("activity-row").first());
+  check(
+    (await page.getByTestId("activity-row").first().getAttribute("data-kind")) === "GOLD_BUY",
+    "the activity lists the gold purchase",
+  );
+  check((await page.locator("[data-testid=activity-filter][data-filter=YIELD]").count()) === 0, "with no yield filter");
+  for (const path of ["activity", "notifications", "agreements", "verify"]) {
+    await visit(`/dashboard/${path}`, page.locator("main h1, main h2, main h3").first());
+    const words = await page.locator("main").innerText();
+    check(
+      !/\b(invest(ments?)?|trading|fixed-term|brokerage|mutuum|precios? objetivo|compras? programadas?)\b/i.test(words),
+      `${path} promises no module that is off`,
+    );
+  }
+  await visit("/dashboard", page.getByTestId("gold-card"));
+
   // A drawer already open, with a quote and a figure typed, when the price goes stale.
   await page.getByTestId("gold-buy").click();
   await page.getByTestId("gold-quote").waitFor();

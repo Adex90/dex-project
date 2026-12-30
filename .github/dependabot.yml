@@ -91,7 +91,25 @@ updates:
       docker-base-images:
         patterns: ["*"]
 
-  # Images pinned in docker-compose*.yml (PostgreSQL, nginx).
+  # PostgreSQL and the Go that rebuilds its gosu. A PostgreSQL major is a data migration,
+  # never a bump (DEPLOYMENT.md, Appendix B).
+  - package-ecosystem: docker
+    directory: /deploy/postgres
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Mexico_City
+    cooldown:
+      default-days: 7
+    groups:
+      postgres-image:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*postgres"
+        update-types: ["version-update:semver-major"]
+
+  # Images pinned in docker-compose*.yml (nginx).
   - package-ecosystem: docker-compose
     directory: /
     schedule:

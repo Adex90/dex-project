@@ -58,7 +58,7 @@ export function SegmentedControl<T extends string>({
               />
               <span
                 className={cx(
-                  "flex min-h-10 items-center justify-center px-1 text-center text-[11px] leading-tight font-semibold tracking-[0.08em] uppercase transition-colors",
+                  "flex min-h-10 items-center justify-center px-1 text-center text-[11px] leading-tight font-semibold tracking-[0.08em] uppercase max-sm:tracking-normal max-sm:normal-case transition-colors",
                   "peer-focus-visible:ring-2 peer-focus-visible:ring-synthetic-yellow peer-focus-visible:ring-inset",
                   "peer-disabled:opacity-50",
                   selected ? "bg-synthetic-yellow text-black" : "text-muted hover:bg-surface-2 hover:text-ink",

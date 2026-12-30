@@ -29,7 +29,7 @@ export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
  * What the movement was. Deposits: a SPEI received, a transfer from another
  * client. Withdrawals: a withdrawal to the client's own account, a payment to
  * someone else, the refund of one that came back, a transfer to another
- * client. Trades: buys and sells. Yield: fixed-term investments and their
+ * client. Trades: buys and sells, of assets, dollars and gold. Yield: fixed-term investments and their
  * maturities.
  */
 export const ACTIVITY_KINDS = [
@@ -46,6 +46,9 @@ export const ACTIVITY_KINDS = [
   // Currency conversions (migration 0030), in Trades: the pesos that left or came in.
   "FX_TO_USD",
   "FX_TO_MXN",
+  // Allocated gold (migration 0036), in Trades: the pesos that left or came in.
+  "GOLD_BUY",
+  "GOLD_SELL",
 ] as const;
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 
@@ -106,7 +109,13 @@ export interface ActivityEntry {
   fx_amount?: DecimalString;
   /** The rate applied, MXN per dollar (4 decimals). */
   fx_rate?: DecimalString;
+  /** A conversion of dollars or of gold. */
   conversion_id?: string;
+  // Allocated gold
+  /** Milligrams of fine gold bought or sold, exact. */
+  gold_mg?: DecimalString;
+  /** The price applied, MXN per gram (4 decimals). */
+  gold_price_per_gram?: DecimalString;
 }
 
 /** How many movements, and how much came in and went out, in MXN. */

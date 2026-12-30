@@ -13562,7 +13562,7 @@
       "items": {
        "$ref": "#/components/schemas/EstadoDivisaVista"
       },
-      "description": "Cada divisa en custodia (0030): hoy, los dólares."
+      "description": "Cada divisa en custodia (0030): hoy, los dólares. Vacío sin los módulos prototipo mientras no se deban ni se tengan (riesgo 53)."
      },
      "oro": {
       "allOf": [

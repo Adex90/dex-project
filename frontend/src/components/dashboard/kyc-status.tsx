@@ -19,7 +19,7 @@ import { ONBOARDING_PATH } from "@/hooks/use-client-home";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { Cliente, EstatusKyc, TipoPersona, VistaExpediente } from "@/lib/api/types";
-import { COMPLIANCE_EMAIL } from "@/lib/config";
+import { COMPLIANCE_EMAIL, MODULOS_PROTOTIPO } from "@/lib/config";
 import { describeKycMessage, lockMessage } from "@/lib/kyc";
 import { t } from "@/lib/i18n";
 
@@ -61,9 +61,10 @@ const linkClass = "font-medium underline underline-offset-2 hover:no-underline";
 export function KycHeaderBadge({ status }: { status: EstatusKyc }) {
   const { label, tone, icon: Icon } = STATUS[status];
   const badge = (
-    <Badge tone={tone} icon={<Icon className="size-3" aria-hidden />}>
+    // On phones, the icon alone: the word would leave no room for the page's title.
+    <Badge tone={tone} icon={<Icon className="size-3" aria-hidden />} className="max-sm:size-8 max-sm:justify-center max-sm:gap-0 max-sm:p-0">
       <span className="sr-only">{t("dashboard.kyc.badge_prefix")}: </span>
-      {label}
+      <span className="max-sm:sr-only">{label}</span>
     </Badge>
   );
   const title = `${t("dashboard.kyc.badge_prefix")}: ${label}`;
@@ -273,7 +274,7 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
             className="flex flex-wrap gap-1.5 pt-1"
             aria-label={client.tipo_persona === "MORAL" ? t("dashboard.kyc.locked_company") : t("dashboard.kyc.locked_identity")}
           >
-            {[t("dashboard.kyc.deposits"), t("dashboard.kyc.transfers"), t("dashboard.kyc.fixed_term")].map((feature) => (
+            {[t("dashboard.kyc.deposits"), t("dashboard.kyc.transfers"), ...(MODULOS_PROTOTIPO ? [t("dashboard.kyc.fixed_term")] : [])].map((feature) => (
               <li key={feature}>
                 <Badge tone="neutral" icon={<Lock className="size-3" aria-hidden />}>
                   {feature}

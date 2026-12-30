@@ -1220,6 +1220,20 @@ async fn revision_manual_se_resuelve_con_reembolso_del_operador(pool: PgPool) {
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("1000"));
     assert_eq!(contar_reversos(&pool).await, 2);
     assert_eq!(contar(&pool, "SELECT count(*) FROM ifpe.spei_resoluciones").await, 2);
+    // El cliente ve la devolución en su ledger, sin el texto del operador (aviso indebido).
+    let (s, movimientos) =
+        b.obtener(&b.token(ana.cliente.id, RolUsuario::Cliente).await, "/api/v1/ifpe/movimientos").await;
+    assert_eq!(s, StatusCode::OK, "{movimientos}");
+    let concepto = |rastreo: &str| format!("Devolución SPEI {rastreo}");
+    let devueltos: Vec<&str> = movimientos
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["concepto"].as_str())
+        .filter(|c| c.starts_with("Devolución"))
+        .collect();
+    assert_eq!(devueltos, [concepto(&o_b.clave_rastreo), concepto(&o.clave_rastreo)]);
+    assert!(!movimientos.to_string().contains("STP confirma"), "{movimientos}");
     b.despachar(3).await;
     assert_eq!(b.orden(o.id).await.estado, "RECHAZADA");
     let custodio: Decimal =
