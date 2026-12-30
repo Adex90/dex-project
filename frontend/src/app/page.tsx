@@ -8,23 +8,23 @@ import { t } from "@/lib/i18n";
 const PRINCIPLES = [
   {
     icon: Vault,
-    title: "100% reserve vault",
-    body: "Every peso you deposit stays in custody as a real, liquid peso. Vault money is never lent, and the database rejects any transaction that would break that rule.",
+    title: t("shell.landing.vault_title"),
+    body: t("shell.landing.vault_body"),
   },
   {
     icon: Gem,
-    title: "Allocated gold, held in trust",
-    body: "Gold you buy is metal in numbered bars, held by an irrevocable custody trust (fideicomiso) outside our balance sheet. Every bar's serial number is published with the reserve proof.",
+    title: t("shell.landing.gold_title"),
+    body: t("shell.landing.gold_body"),
   },
   {
     icon: CalendarClock,
-    title: "Lending only from time deposits",
-    body: "Loans are funded only by money you choose to lock in a fixed-term mutuum contract, and only to borrowers whose loans mature on or before your contract does.",
+    title: t("shell.landing.lending_title"),
+    body: t("shell.landing.lending_body"),
   },
   {
     icon: Fingerprint,
-    title: "Proof of Reserve you can check",
-    body: "Every balance is a leaf in a Merkle sum tree. Your browser recomputes the published root from your own leaf, without trusting us.",
+    title: t("shell.landing.proof_title"),
+    body: t("shell.landing.proof_body"),
   },
 ];
 
@@ -49,16 +49,14 @@ export default function Home() {
       <main className="flex flex-1 flex-col justify-center gap-14 py-12">
         <section className="max-w-3xl space-y-6">
           <p className="text-xs font-semibold tracking-[0.18em] text-accent uppercase">
-            Custody Vault &amp; Treasury · Austrian school
+            {t("shell.landing.eyebrow")}
           </p>
           <h1 className="text-4xl font-semibold tracking-tight text-balance text-ink sm:text-5xl">
-            Your money is actually there.
-            <span className="text-muted"> All of it, all the time.</span>
+            {t("shell.landing.headline")}
+            <span className="text-muted"> {t("shell.landing.headline_accent")}</span>
           </h1>
           <p className="max-w-2xl text-lg leading-relaxed text-ink-2">
-            Synthetic Capital is a custody vault and treasury in Mexico for people and businesses: your pesos stay in
-            custody 1:1, your gold is allocated metal held in trust, and nothing is lent with a maturity mismatch. Every
-            balance comes with cryptographic proof that it is backed.
+            {t("shell.landing.description")}
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <Link
@@ -91,9 +89,7 @@ export default function Home() {
       <footer className="space-y-1.5 border-t border-border py-6 text-xs text-muted">
         <p className="font-medium text-ink-2">Synthetic Capital · {BRAND_DESCRIPTOR_ES}</p>
         <p>
-          IFPE (electronic payment fund institution) and SOFOM (multiple-purpose financial company) operate as
-          segregated entities. Allocated gold is held in an irrevocable custody trust (fideicomiso), outside our balance
-          sheet.
+          {t("shell.landing.footer")}
         </p>
       </footer>
     </div>
