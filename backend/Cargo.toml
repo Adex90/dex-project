@@ -31,7 +31,7 @@ hyper = { version = "1", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
 http-body-util = "0.1"
 bytes = "1"
-tower-http = { version = "0.6", features = ["cors", "trace", "timeout"] }
+tower-http = { version = "0.7", features = ["cors", "trace", "timeout"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "net"] }
 # Cliente HTTPS saliente (src/https.rs: STP con mTLS y el proveedor de correo):
 # rustls con ring (ni OpenSSL ni aws-lc) y las raíces de Mozilla en el binario
