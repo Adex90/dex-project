@@ -785,7 +785,7 @@ try {
       }
       check(
         (await page.getByTestId("position-row").evaluateAll((rows) => rows.map((r) => r.innerText).join(" "))).includes(
-          "Verified",
+          "Verificado",
         ),
         "the verified positions are marked in the leaf auditor",
       );
@@ -964,8 +964,8 @@ try {
       await stepUpPassword.waitFor();
       const waiting = await stepUp.getByTestId("step-up-action").innerText();
       check(
-        waiting.includes("Withdraw $1,250.50") &&
-          waiting.includes("To BBVA México •••• 1234, by SPEI") &&
+        waiting.includes("Retirar $1,250.50") &&
+          waiting.includes("A BBVA México •••• 1234, por SPEI") &&
           (await withdrawDrawer.isVisible()) &&
           (await stepUpPassword.evaluate((el) => el === document.activeElement)) &&
           !(await stepUp.getByTestId("step-up-submit").isEnabled()),
@@ -981,7 +981,7 @@ try {
       // Cancel: nothing is sent, the drawer says so, and Confirm asks again (the same withdrawal, the same key).
       await stepUp.getByTestId("step-up-cancel").click();
       await stepUp.waitFor({ state: "detached" });
-      await withdrawDrawer.getByRole("alert").filter({ hasText: "Not confirmed: nothing was sent." }).waitFor();
+      await withdrawDrawer.getByRole("alert").filter({ hasText: "Sin confirmar: no se envió nada." }).waitFor();
       check(
         (await withdrawDrawer.getByTestId("withdraw-step-review").isVisible()) && (await confirmWithdrawal.isEnabled()),
         "Cancel closes the check: nothing was sent, the drawer says so and keeps the review to confirm again",
@@ -995,9 +995,9 @@ try {
       await stepUp.getByTestId("step-up-submit").click();
       await stepUp.getByTestId("step-up-error").waitFor();
       check(
-        (await stepUp.getByTestId("step-up-error").innerText()).includes("That password is not correct.") &&
+        (await stepUp.getByTestId("step-up-error").innerText()).includes("Esa contraseña no es correcta.") &&
           (await stepUp.getByTestId("step-up-attempts").innerText()) ===
-            "4 attempts left before your account locks for 15 minutes." &&
+            "Quedan 4 intentos antes de que tu cuenta se bloquee durante 15 minutos." &&
           (await stepUpPassword.inputValue()) === "" &&
           (await stepUpPassword.evaluate((el) => el === document.activeElement)),
         "a wrong password is refused: 4 tries left before the lockout, the field cleared and focused again",
@@ -1033,7 +1033,7 @@ try {
       // settlement steps, its tracking key, its Banxico CEP, and the clarification a client opens on one.
       // Only links inside the app from here on: the vault keeps its one socket.
       const TRACKER_TIP_OFF =
-        /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/i;
+        /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*|cuentas? retenidas?|fondos retenidos|saldos? retenidos?|operaci[oó]n(es)? retenidas?)\b/i;
       await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
       const ownClabe = sql(
         `SELECT c.clabe FROM ifpe.cuentas c JOIN kyc.clientes k ON k.id = c.cliente_id WHERE k.email = '${email}'`,
@@ -1082,12 +1082,12 @@ try {
           .evaluateAll((all) => all.map((s) => `${s.dataset.step}:${s.dataset.state}`).join(" "));
       check(
         (await inspector.getAttribute("data-transfer-id")) === withdrawalId &&
-          (await inspector.getByTestId("inspector-title").innerText()) === "Withdrawal to BBVA México •••• 1234" &&
+          (await inspector.getByTestId("inspector-title").innerText()) === "Retiro a BBVA México •••• 1234" &&
           (await inspector.getByTestId("inspector-tracking-key").innerText()) === trackingKey &&
           (await inspector.getByTestId("transfer-status").getAttribute("data-status")) === "pending" &&
           (await steps()) === "initiated:done sent:current settled:upcoming" &&
           (await inspector.getByTestId("cep-notice").innerText()) ===
-            "Banxico issues the CEP once the transfer settles." &&
+            "Banxico emite el CEP cuando la transferencia se liquida." &&
           (await mainNav(page).getByRole("link", { name: "Transferencias", exact: true }).getAttribute("aria-current")) ===
             "page",
         "Track opens the withdrawal in the inspector: Processing, its tracking key, waiting to be sent to Banxico via STP, no CEP yet",
@@ -1113,7 +1113,7 @@ try {
       );
       await clarificationForm.getByTestId("clarification-reason").and(page.locator("[data-reason=other]")).click();
       await clarificationForm.getByTestId("clarification-submit").click();
-      await clarificationForm.getByText("Tell us what happened, in at least 10 characters.").waitFor();
+      await clarificationForm.getByText("Cuéntanos qué pasó, en al menos 10 caracteres.").waitFor();
       check(true, "Something else needs ten characters of description before anything is sent");
       await clarificationForm.getByTestId("clarification-reason").and(page.locator("[data-reason=delayed]")).click();
       await clarificationForm.getByTestId("clarification-description").fill("My bank still doesn't show it.");
@@ -1123,7 +1123,7 @@ try {
       await openedNotice.waitFor();
       const caseNumber = Number(/#(\d+)/.exec(await openedNotice.innerText())?.[1]);
       check(
-        caseNumber === 1 && flat(await openedNotice.innerText()).startsWith("Clarification #1 opened"),
+        caseNumber === 1 && flat(await openedNotice.innerText()).startsWith("Aclaración #1 abierta"),
         "the clarification opens as case #1",
       );
       const again = await fetch(`${API}/api/v1/wealth/spei/disputes`, {
@@ -1150,7 +1150,7 @@ try {
         new URL(page.url()).pathname === "/dashboard/transfers" &&
           new URL(page.url()).search === "" &&
           flat(await withdrawalListed.getByTestId("transfer-clarification").innerText()).includes("#1") &&
-          (await page.getByTestId("transfers-tabs").innerText()).toUpperCase().includes("CLARIFICATIONS · 1"),
+          (await page.getByTestId("transfers-tabs").innerText()).toUpperCase().includes("ACLARACIONES · 1"),
         "Escape closes the inspector; the withdrawal's row shows clarification #1, and the tab counts one open",
       );
 
@@ -1184,12 +1184,12 @@ try {
       await cep.getByTestId("copy-cep").and(page.locator("[data-copied=true]")).waitFor();
       const cepCopied = await page.evaluate(() => navigator.clipboard.readText());
       const cepExpected = [
-        `Operation date: ${operationDay}`,
-        `Tracking key: ${depositKey}`,
-        "Sender: BBVA México (012)",
-        `Receiver: Synthetic Capital (${ownClabe.slice(0, 3)})`,
-        `Beneficiary account: ${ownClabe}`,
-        "Amount: 2500.00 MXN",
+        `Fecha de operación: ${operationDay}`,
+        `Clave de rastreo: ${depositKey}`,
+        "Emisor: BBVA México (012)",
+        `Receptor: Synthetic Capital (${ownClabe.slice(0, 3)})`,
+        `Cuenta beneficiaria: ${ownClabe}`,
+        "Monto: 2500.00 MXN",
       ].join("\n");
       check(
         cepCopied === cepExpected,
@@ -1215,10 +1215,10 @@ try {
         (await steps()) === "initiated:done sent:done settled:done" &&
           (await cep.getAttribute("data-available")) === "false" &&
           (await cep.getByTestId("cep-notice").innerText()).startsWith(
-            "A simulated transfer: Banxico has no CEP for it.",
+            "Transferencia simulada: Banxico no tiene CEP.",
           ) &&
           (await cep.getByTestId("cep-link").count()) === 0 &&
-          flat(await inspector.getByTestId("clarification-active").innerText()).includes("Clarification #1") &&
+          flat(await inspector.getByTestId("clarification-active").innerText()).includes("Aclaración #1") &&
           (await inspector.getByTestId("clarification-start").count()) === 0,
         "live: the withdrawal settled (no CEP for the demo's simulated gateway), and case #1 stays open on it",
       );
@@ -1243,7 +1243,7 @@ try {
       );
       await withdrawalListed.getByTestId("clarification-status").and(page.locator("[data-status=resolved]")).waitFor();
       check(true, "the row follows the clarification live: in review, then resolved");
-      await page.getByTestId("transfers-tabs").getByText("Clarifications", { exact: true }).click();
+      await page.getByTestId("transfers-tabs").getByText("Aclaraciones", { exact: true }).click();
       await page.waitForURL("**/dashboard/transfers?tab=clarifications");
       const caseCard = page.getByTestId("clarification").and(page.locator("[data-number='1']"));
       await caseCard.waitFor();
@@ -1251,10 +1251,10 @@ try {
         (await caseCard.getAttribute("data-status")) === "resolved" &&
           (await caseCard.getByTestId("clarification-note").innerText()).includes(resolution) &&
           flat(await caseCard.getByTestId("clarification-history").innerText()).match(
-            /^Opened .+ In review .+ Resolved /,
+            /^Abierta .+ En revisión .+ Resuelta /,
           ) !== null &&
-          (await caseCard.getByTestId("clarification-reason-label").innerText()) === "It's taking too long" &&
-          flat(await page.getByTestId("clarifications-count").innerText()) === "None open right now",
+          (await caseCard.getByTestId("clarification-reason-label").innerText()) === "Está tardando demasiado" &&
+          flat(await page.getByTestId("clarifications-count").innerText()) === "No hay ninguna abierta",
         "Clarifications: case #1 resolved, with the team's note and its history (opened, in review, resolved)",
       );
       check(
@@ -1267,7 +1267,7 @@ try {
       await inspector.and(page.locator("[data-status=ready]")).waitFor();
       check(
         (await inspector.getAttribute("data-transfer-id")) === withdrawalId &&
-          (await inspector.getByTestId("clarification-closed").innerText()).includes("Clarification #1"),
+          (await inspector.getByTestId("clarification-closed").innerText()).includes("Aclaración #1"),
         "View transfer opens the withdrawal, which says its clarification was resolved",
       );
       await page.keyboard.press("Escape");
@@ -1472,8 +1472,8 @@ try {
       await linkCheck.getByTestId("step-up-password").waitFor();
       const linkWaiting = flat(await linkCheck.getByTestId("step-up-action").innerText());
       check(
-        linkWaiting.includes(`Link Bank ${ownClabe.slice(0, 3)} •••• ${ownClabe.slice(-4)}`) &&
-          linkWaiting.includes("We send it 1 cent to confirm it's in your name"),
+        linkWaiting.includes(`Vincular Banco ${ownClabe.slice(0, 3)} •••• ${ownClabe.slice(-4)}`) &&
+          linkWaiting.includes("Le enviamos 1 centavo para confirmar que está a tu nombre"),
         `Verify first asks to confirm it's you, naming the account and the cent (${linkWaiting})`,
       );
       await linkCheck.getByTestId("step-up-password").fill(password);
@@ -1625,7 +1625,7 @@ try {
           flat(await accountOption.nth(1).innerText()).includes("Nu México") &&
           /a tu nombre/i.test(await accountOption.nth(1).innerText()) &&
           (await withdrawDrawer.getByTestId("withdraw-verifications").getByTestId("verification-row").count()) === 2,
-        "Withdraw lists both linked accounts In your name, and the verifications that did not link one",
+        "Retirar lists both linked accounts In your name, and the verifications that did not link one",
       );
       await withdrawDrawer.getByTestId("withdraw-link-another").click();
       const drawerLink = withdrawDrawer.getByTestId("withdraw-step-link");
@@ -1657,7 +1657,7 @@ try {
       await withdrawDrawer.getByTestId("withdraw-step-amount").waitFor();
       check(
         flat(await withdrawDrawer.getByTestId("withdraw-step-amount").innerText()).includes("A BBVA México •••• 3215"),
-        "Withdraw to it: the withdrawal goes on to the amount, to the account just linked",
+        "Retirar to it: the withdrawal goes on to the amount, to the account just linked",
       );
       await page.keyboard.press("Escape");
       await withdrawDrawer.waitFor({ state: "detached" });
@@ -1695,8 +1695,8 @@ try {
       await unlinkCheck.getByTestId("step-up-password").waitFor();
       const unlinkWaiting = flat(await unlinkCheck.getByTestId("step-up-action").innerText());
       check(
-        unlinkWaiting.includes("Unlink Nu México •••• 8912") &&
-          unlinkWaiting.includes("Withdrawals can no longer go to it"),
+        unlinkWaiting.includes("Desvincular Nu México •••• 8912") &&
+          unlinkWaiting.includes("Ya no se podrá retirar a ella"),
         `Unlink account asks to confirm it's you, naming the account (${unlinkWaiting})`,
       );
       await unlinkCheck.getByTestId("step-up-password").fill(password);
@@ -2002,7 +2002,7 @@ try {
       // cent, as the drawers show a spread's cost.
       const showCost = (tenTen) => `${formatMoney(divRoundHalfEven(tenTen, 100n))} MXN`;
       const goldTerms = await asFxClient("/api/v1/ifpe/oro/cuenta");
-      const feeLabel = `${(goldTerms.custody_fee.annual_bps / 100).toFixed(2)}% a year`;
+      const feeLabel = `${(goldTerms.custody_fee.annual_bps / 100).toFixed(2)}% anual`;
       check(
         goldTerms.account_id === null &&
           toUnits(goldTerms.balance_mg) === 0n &&
@@ -2038,7 +2038,7 @@ try {
           (await goldQuotePanel.getByTestId("gold-ask").innerText()) === showPrice(goldAsk) &&
           (await goldQuotePanel.getByTestId("gold-mid").innerText()) === showPrice(goldMid) &&
           (await goldQuotePanel.getByTestId("gold-bid").innerText()) === showPrice(goldBid) &&
-          /^\d+s$/.test(await goldQuotePanel.getByTestId("gold-quote-left").innerText()) &&
+          /^\d+ s$/.test(await goldQuotePanel.getByTestId("gold-quote-left").innerText()) &&
           (await goldDrawer.getAttribute("data-step")) === "trade" &&
           (await goldDirection()) === "MXN_TO_GOLD",
         `the live gold quote: ${showPrice(goldAsk)} to buy a gram, ${showPrice(goldBid)} to sell one, mid ${showPrice(goldMid)} (${goldSpreadBps} bps a side), and how long it holds`,
@@ -2048,7 +2048,7 @@ try {
       const goldAmount = goldDrawer.getByTestId("gold-amount");
       const goldConfirm = goldDrawer.getByTestId("gold-confirm");
       await goldAmount.fill("99999999");
-      await goldDrawer.getByTestId("gold-amount-error").filter({ hasText: "more than your available MXN" }).waitFor();
+      await goldDrawer.getByTestId("gold-amount-error").filter({ hasText: "más que tus MXN disponibles" }).waitFor();
       check(await goldConfirm.isDisabled(), "more pesos than available buy no gold: refused before anything is sent");
       await goldAmount.fill("1000");
       const ugBought = (100_000n * 100_000_000n) / goldAsk;
@@ -2149,14 +2149,14 @@ try {
         goldLinked.length >= 1 &&
           (await payRadios.count()) === goldLinked.length + 1 &&
           (await payRadios.first().isChecked()) &&
-          flat(await payDestinations.innerText()).startsWith(`${accountLabel(goldLinked[0])} Your account`),
+          flat(await payDestinations.innerText()).startsWith(`${accountLabel(goldLinked[0])} Tu cuenta`),
         `Pay with gold offers the client's ${goldLinked.length} linked account(s), ${accountLabel(goldLinked[0])} first and chosen, and someone else's CLABE`,
       );
       const payAmount = payDrawer.getByTestId("gold-pay-amount");
       await payAmount.fill("100000");
       await payDrawer.getByTestId("gold-pay-not-enough").waitFor();
       check(
-        (await payDrawer.getByTestId("gold-pay-not-enough").innerText()).endsWith(`you hold ${showMg(ugAfterSale)}.`) &&
+        (await payDrawer.getByTestId("gold-pay-not-enough").innerText()).endsWith(`tienes ${showMg(ugAfterSale)}.`) &&
           (await payDrawer.getByTestId("gold-pay-confirm").isDisabled()),
         "more pesos than the gold yields are refused before anything is sent, saying how much gold it holds",
       );
@@ -2182,7 +2182,7 @@ try {
           (await payPreview.getByTestId("gold-pay-excess").count()) === (payProceeds > payCents ? 1 : 0) &&
           (await payPreview.getByTestId("gold-pay-basis").innerText()) === `${formatMoney(releasedByPayment)} MXN` &&
           (await payPreview.getByTestId("gold-pay-gain").innerText()) === showResult(paymentResult) &&
-          (await payDrawer.getByTestId("gold-pay-confirm").innerText()) === "Pay $100.00 with gold",
+          (await payDrawer.getByTestId("gold-pay-confirm").innerText()) === "Pagar $100.00 con oro",
         `paying 100.00 MXN sells ${showMg(ugToPay)} at the bid (rounded up to the microgram), releases ${formatMoney(releasedByPayment)} of cost basis and books ${showResult(paymentResult)} for the SAT`,
       );
       await shot(page, "gold-pay-drawer", { fullPage: false });
@@ -2193,8 +2193,8 @@ try {
       await payCheck.getByTestId("step-up-password").waitFor();
       const payWaiting = flat(await payCheck.getByTestId("step-up-action").innerText());
       check(
-        payWaiting.includes("Pay $100.00 with gold") &&
-          payWaiting.includes(`To ${accountLabel(goldLinked[0])}, by SPEI · sells ${showMg(ugToPay)}`) &&
+        payWaiting.includes("Pagar $100.00 con oro") &&
+          payWaiting.includes(`A ${accountLabel(goldLinked[0])}, por SPEI · vende ${showMg(ugToPay)}`) &&
           (await payDrawer.isVisible()),
         `Pay first asks to confirm it's you, naming the payment, the account and the gold it sells (${payWaiting})`,
       );
@@ -2290,7 +2290,7 @@ try {
       const auditorGold = page.getByTestId("auditor-gold");
       await auditorGold.waitFor();
       check(
-        (await auditorGold.innerText()).includes(`Gold: ${showMg(ugAfterPayment)} at the snapshot`),
+        (await auditorGold.innerText()).includes(`Oro: ${showMg(ugAfterPayment)} en el corte`),
         `the leaf auditor shows this client's ${showMg(ugAfterPayment)} of gold at the snapshot`,
       );
       await page.getByTestId("verify-inclusion").click();
@@ -2360,14 +2360,14 @@ try {
               .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-reason"))),
           ) === JSON.stringify(["purchase", "sale", "spei_payment"]) &&
           flat(await goldSection.getByTestId("tax-gold-holding").innerText()).includes(
-            `${formatGrams(mgText(ugHeld))} at a cost of ${formatMoney(goldCost - goldBasis)}`,
+            `${formatGrams(mgText(ugHeld))} con un costo de ${formatMoney(goldCost - goldBasis)}`,
           ),
         `the Tax Center shows the gold: ${formatMoney(goldProceeds)} from 2 dispositions, ${formatMoney(goldBasis)} of cost basis, ${goldNetText} net, each movement and the ${formatGrams(mgText(ugHeld))} carried into next year`,
       );
       await shot(page, "taxes-gold");
       // The CSV: the purchase and both dispositions on their movements in pesos, reconciled before it is saved.
       const [goldCsvFile] = await Promise.all([page.waitForEvent("download"), page.getByTestId("tax-csv").click()]);
-      await page.getByTestId("tax-csv-verified").filter({ hasText: "in gold" }).waitFor();
+      await page.getByTestId("tax-csv-verified").filter({ hasText: "en oro" }).waitFor();
       const goldCsvPath = `${OUT}/gold-${goldCsvFile.suggestedFilename()}`;
       await goldCsvFile.saveAs(goldCsvPath);
       const csvColumn = (name) => CSV_HEADER.indexOf(name);
@@ -2388,7 +2388,7 @@ try {
       const csvPayment = { cents: payProceeds, ug: ugToPay, released: releasedByPayment };
       const expectedSells = [csvSale, csvPayment].sort((a, b) => (a.ug < b.ug ? -1 : 1));
       check(
-        (await page.getByTestId("tax-csv-verified").innerText()).includes("(3 in gold)") &&
+        (await page.getByTestId("tax-csv-verified").innerText()).includes("(3 en oro)") &&
           goldCsvRows.length === 3 &&
           goldCsvRows.every(
             (row) => row[csvColumn("ticker")] === "XAU" && /^XAU-\d{8}$/.test(row[csvColumn("reference")]),
@@ -2525,10 +2525,10 @@ try {
       const invitationNotice = representativePage.getByTestId("treasury-invitations-notice");
       await invitationNotice.waitFor();
       check(
-        flat(await invitationNotice.innerText()).includes(`${razonSocial} named you its legal representative.`),
+        flat(await invitationNotice.innerText()).includes(`${razonSocial} te nombró su representante legal.`),
         "the representative's dashboard says the company named them its legal representative",
       );
-      await invitationNotice.getByRole("link", { name: "Review" }).click();
+      await invitationNotice.getByRole("link", { name: "Revisar" }).click();
       await representativePage.waitForURL("**/dashboard/treasury");
       const invitation = representativePage
         .getByTestId("company-invitation")
@@ -2537,7 +2537,7 @@ try {
       check(
         flat(await invitation.innerText()).includes(razonSocial) &&
           // Case-blind: the badge is set in capitals by CSS, which innerText reports.
-          /legal representative/i.test(await invitation.innerText()) &&
+          /representante legal/i.test(await invitation.innerText()) &&
           (await invitation.getByTestId("company-invitation-accept").isEnabled()),
         "Treasury lists the invitation, as legal representative, ready to accept (the client's identity is verified)",
       );
@@ -2546,7 +2546,7 @@ try {
       await activeRole.waitFor();
       check(
         (await representativePage.getByTestId("company-invitation").count()) === 0 &&
-          /legal representative/i.test(await activeRole.innerText()),
+          /representante legal/i.test(await activeRole.innerText()),
         "accepted: the role moves to Your roles, as legal representative",
       );
       await shot(representativePage, "treasury-representative");
@@ -2590,7 +2590,7 @@ try {
         (await treasuryCompany.getAttribute("data-status")) === "VERIFICADA" &&
           flat(await treasuryCompany.innerText()).includes(companyRfc) &&
           (await representativeRow.getAttribute("data-status")) === "ACTIVO" &&
-          /legal representative/i.test(await representativeRow.innerText()) &&
+          /representante legal/i.test(await representativeRow.innerText()) &&
           (await representativeRow.getByTestId("treasury-revoke").count()) === 0,
         "the company's Treasury: verified, with its legal representative active (not revocable from here)",
       );
@@ -2606,8 +2606,8 @@ try {
       await inviteCheck.getByTestId("step-up-password").waitFor();
       const inviteWaiting = flat(await inviteCheck.getByTestId("step-up-action").innerText());
       check(
-        inviteWaiting.includes(`Invite ${auditorEmail} as External auditor`) &&
-          inviteWaiting.includes("They accept the role from their own account"),
+        inviteWaiting.includes(`Invitar a ${auditorEmail} como Auditor externo`) &&
+          inviteWaiting.includes("Acepta el rol desde su propia cuenta"),
         `Send invitation first asks to confirm it's you, naming the person and the role (${inviteWaiting})`,
       );
       await inviteCheck.getByTestId("step-up-password").fill(password);
@@ -2623,7 +2623,7 @@ try {
       check(
         (await auditorRow.getAttribute("data-status")) === "PENDIENTE" &&
           // Case-blind: the role badge is set in capitals by CSS, which innerText reports.
-          /external auditor/i.test(await auditorRow.innerText()) &&
+          /auditor externo/i.test(await auditorRow.innerText()) &&
           auditorRole?.rol === "AUDITOR_EXTERNO" &&
           auditorRole.estado === "PENDIENTE" &&
           !auditorRole.es_representante,
@@ -2638,7 +2638,7 @@ try {
       await revokeCheck.getByTestId("step-up-password").waitFor();
       const revokeWaiting = flat(await revokeCheck.getByTestId("step-up-action").innerText());
       check(
-        revokeWaiting.includes(`Revoke ${auditorEmail}'s role`) && revokeWaiting.includes("External auditor"),
+        revokeWaiting.includes(`Revocar el rol de ${auditorEmail}`) && revokeWaiting.includes("Auditor externo"),
         `withdrawing it asks to confirm it's you too (${revokeWaiting})`,
       );
       await revokeCheck.getByTestId("step-up-password").fill(password);
@@ -2654,8 +2654,8 @@ try {
         rolesAfter.find((u) => u.id === auditorRole.id)?.estado === "REVOCADO" &&
           rolesAfter.find((u) => u.persona.email === email)?.estado === "ACTIVO" &&
           (await companyPage.getByTestId("treasury-role").count()) === 1 &&
-          flat(await roleHistory.locator("summary").innerText()) === "History (1)" &&
-          /revoked/i.test(await revokedRow.innerText()),
+          flat(await roleHistory.locator("summary").innerText()) === "Historial (1)" &&
+          /revocado/i.test(await revokedRow.innerText()),
         "withdrawn: the invitation leaves the current roles for the history, and the representative's stays",
       );
       // The company's Treasury also lists its beneficial owners and its delegated activity (none yet).
@@ -2713,8 +2713,8 @@ try {
       const banner = actingPage.getByTestId("acting-for-banner");
       await banner.and(actingPage.locator("[data-role=ADMIN_TESORERIA]")).waitFor();
       check(
-        flat(await banner.innerText()).includes(`Acting for ${razonSocial}`) &&
-          flat(await banner.innerText()).includes("Everything: payments, conversions, roles"),
+        flat(await banner.innerText()).includes(`Actuando por ${razonSocial}`) &&
+          flat(await banner.innerText()).includes("Todo: pagos, conversiones, roles"),
         "acting for the company: the banner names it and what the treasury admin's role allows",
       );
       await shot(actingPage, "acting-for-company");
@@ -3358,7 +3358,7 @@ try {
       };
     });
     await page.getByTestId("copy-root").click();
-    await page.getByTestId("copy-root").filter({ hasText: "Copied" }).waitFor();
+    await page.getByTestId("copy-root").filter({ hasText: "Copiado" }).waitFor();
     check(
       (await page.evaluate(() => window.__copiedRoot)) === snapshot.merkle_root,
       "Copy root copies the published root",
@@ -3368,7 +3368,7 @@ try {
     await leafAuditor.getByTestId("leaf-hash").waitFor();
     const publishedLeaf = (await leafAuditor.getByTestId("leaf-hash").innerText()).trim();
     check(
-      /^[0-9a-f]{64}$/.test(publishedLeaf) && /as published/i.test(await leafAuditor.getByTestId("leaf-hash-source").innerText()),
+      /^[0-9a-f]{64}$/.test(publishedLeaf) && /como se publicó/i.test(await leafAuditor.getByTestId("leaf-hash-source").innerText()),
       "the leaf auditor shows the leaf hash as published",
     );
     check(
@@ -3395,7 +3395,7 @@ try {
     await verifyButton.click();
     const proof = page.getByTestId("proof-verdict");
     await proof.and(page.locator("[data-status=verified]")).waitFor({ timeout: 15_000 });
-    check((await proof.innerText()).includes("Verified"), "browser verifies the Merkle proof against the published root");
+    check((await proof.innerText()).includes("Verificado"), "browser verifies the Merkle proof against the published root");
     await page.getByTestId("match-seal").and(page.locator("[data-status=match]")).waitFor();
     check(
       (await page.getByTestId("computed-root").innerText()).trim() === snapshot.merkle_root &&
@@ -3404,7 +3404,7 @@ try {
     );
     check(
       (await leafAuditor.getByTestId("leaf-hash").innerText()).trim() === publishedLeaf &&
-        /recomputed in your browser/i.test(await leafAuditor.getByTestId("leaf-hash-source").innerText()),
+        /recalculado en tu navegador/i.test(await leafAuditor.getByTestId("leaf-hash-source").innerText()),
       "the browser recomputes the same leaf hash",
     );
     const levels = await page.getByTestId("trace-level").count();
@@ -3412,7 +3412,7 @@ try {
       levels >= 1 && levels <= Math.ceil(Math.log2(snapshot.num_hojas)),
       `the trace shows each level from the leaf to the root (${levels} for ${snapshot.num_hojas} leaves)`,
     );
-    await page.getByText("Server check: agrees").waitFor();
+    await page.getByText("Comprobación del servidor: coincide").waitFor();
     check(true, "server-side verification agrees");
     await shot(page, "reserve-verified");
 
@@ -3453,14 +3453,14 @@ try {
         const response = await route.fetch();
         await route.fulfill({ response, json: edit(await response.json()) });
       });
-      await page.getByRole("button", { name: "Verify again" }).click();
-      await page.getByTestId("proof-verdict").filter({ hasText: "Verification failed" }).waitFor({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Verificar de nuevo" }).click();
+      await page.getByTestId("proof-verdict").filter({ hasText: "La verificación falló" }).waitFor({ timeout: 15_000 });
       const issues = await page.getByTestId("proof-issues").innerText();
       await page.unroute(pattern);
       return issues;
     };
     let issues = await tamper("**/api/v1/reserva/cortes/*", (cut) => ({ ...cut, merkle_root: "00".repeat(32) }));
-    check(issues.includes("public copy"), "a root that differs from the public cut fails verification");
+    check(issues.includes("copia pública"), "a root that differs from the public cut fails verification");
     check(
       (await page.getByTestId("match-seal").getAttribute("data-status")) === "mismatch",
       "against a private root the trace ends without the match seal",
@@ -3469,7 +3469,7 @@ try {
       ...pr,
       hoja: { ...pr.hoja, cuenta_id: "00000000-0000-4000-8000-000000000000" },
     }));
-    check(issues.includes("different account"), "a proof for another account fails verification");
+    check(issues.includes("cuenta distinta"), "a proof for another account fails verification");
 
     // Overdraft attempt through the bridge is blocked client-side. Back on the
     // Invest tab the form starts fresh (the receipt stayed with the old page).
@@ -4039,7 +4039,7 @@ try {
       "the inbox lists every document the API serves, newest first, each with its folio and reference hash",
     );
     const inboxFilter = page.getByTestId("documents-filter");
-    await inboxFilter.getByText(`Confirmations · ${confirmations.length}`).click();
+    await inboxFilter.getByText(`Confirmaciones · ${confirmations.length}`).click();
     await page.waitForFunction(
       (n) => document.querySelectorAll("[data-testid=document-row]").length === n,
       confirmations.length,
@@ -4068,20 +4068,20 @@ try {
     await viewer.getByTestId("document-screen").waitFor();
     await page.waitForURL(`**/dashboard/documents?id=${latest.id}`);
     const headline = flat(await viewer.getByTestId("confirmation-headline").innerText());
-    check(headline === "Sold 0.2264 STSLA at $4,415.30 MXN", `the confirmation reads "${headline}"`);
+    check(headline === "Venta: 0.2264 STSLA a $4,415.30 MXN", `the confirmation reads "${headline}"`);
     check(
       (await viewer.getByTestId("document-folio").innerText()) === sale.folio &&
         (await viewer.getByTestId("document-reference").getAttribute("data-value")) === sale.reference &&
         (await viewer.getByTestId("confirmation-commission").innerText()).includes("$0.00") &&
-        (await viewer.getByTestId("commission-breakdown").getByText("Zero commission").isVisible()) &&
+        (await viewer.getByTestId("commission-breakdown").getByText("Sin comisión").isVisible()) &&
         (await viewer.getByTestId("confirmation-net").innerText()).includes(formatMoney(sale.net_amount)),
-      "the viewer shows the folio, the reference hash, a $0.00 commission marked Zero commission and the net credited",
+      "the viewer shows the folio, the hash de referencia, a $0.00 commission marked Sin comisión and the net credited",
     );
     check(
       (await viewer.getByTestId("reserve-seal").getAttribute("data-status")) === sale.reserve_seal.status,
       `before a new Proof of Reserve snapshot covers it, the seal reads ${sale.reserve_seal.status}`,
     );
-    await viewer.getByRole("button", { name: "Close" }).click();
+    await viewer.getByRole("button", { name: "Cerrar" }).click();
     await viewer.waitFor({ state: "detached" });
     await page.waitForURL((url) => url.pathname === "/dashboard/documents" && url.search === "");
 
@@ -4102,7 +4102,7 @@ try {
     await viewer.getByTestId("reserve-seal").and(page.locator("[data-status=sealed]")).waitFor();
     check(
       (await viewer.getByTestId("seal-root").getAttribute("data-value")) === seal.root &&
-        flat(await viewer.getByTestId("reserve-seal").textContent()).includes("Reserve verified · 100.00% backed"),
+        flat(await viewer.getByTestId("reserve-seal").textContent()).includes("Reserva verificada · 100.00% respaldada"),
       "the viewer shows the seal: Reserve verified · 100.00% backed, with the snapshot's Merkle root",
     );
     await shot(page, "document-confirmation", { fullPage: false });
@@ -4185,11 +4185,11 @@ try {
       confirmationPdf.subarray(0, 5).toString() === "%PDF-" && confirmationPdf.length > 10_000,
       `Print / Save as PDF renders the confirmation (${Math.round(confirmationPdf.length / 1024)} KB)`,
     );
-    await viewer.getByRole("button", { name: "Close" }).click();
+    await viewer.getByRole("button", { name: "Cerrar" }).click();
     await viewer.waitFor({ state: "detached" });
 
     // The month's statement: the account's balance, every movement, zero commissions.
-    await inboxFilter.getByText(`Statements · ${statements.length}`).click();
+    await inboxFilter.getByText(`Estados de cuenta · ${statements.length}`).click();
     await page.waitForFunction(
       (n) => document.querySelectorAll("[data-testid=document-row]").length === n,
       statements.length,
@@ -4239,7 +4239,7 @@ try {
       statementPdf.subarray(0, 5).toString() === "%PDF-" && statementPdf.length > 10_000,
       `Print / Save as PDF renders the statement (${Math.round(statementPdf.length / 1024)} KB)`,
     );
-    await viewer.getByRole("button", { name: "Close" }).click();
+    await viewer.getByRole("button", { name: "Cerrar" }).click();
     await viewer.waitFor({ state: "detached" });
 
     // A document's address opens it; Escape closes it and the address returns to the inbox.
@@ -4307,25 +4307,25 @@ try {
     const saveDesignation = page.getByTestId("save-beneficiaries");
     const designationStatus = page.getByTestId("designation-status");
     const beneficiaryCards = page.getByTestId("beneficiary-card");
-    const addBeneficiary = page.getByRole("button", { name: "Add beneficiary" });
+    const addBeneficiary = page.getByRole("button", { name: "Agregar beneficiario" });
     const shares = () =>
       beneficiaryCards.getByTestId("beneficiary-percent").evaluateAll((inputs) => inputs.map((i) => i.value));
-    await page.getByText("No beneficiaries yet.", { exact: false }).waitFor();
+    await page.getByText("Aún no hay beneficiarios.", { exact: false }).waitFor();
     check(
-      (await allocationText.innerText()) === "No beneficiaries" && !(await saveDesignation.isEnabled()),
+      (await allocationText.innerText()) === "Sin beneficiarios" && !(await saveDesignation.isEnabled()),
       "with no beneficiaries yet the allocation is empty and there is nothing to save",
     );
     await addBeneficiary.click();
     const firstHeir = beneficiaryCards.nth(0);
     check(
       (await firstHeir.getByTestId("beneficiary-percent").inputValue()) === "100" &&
-        (await firstHeir.getByLabel("Full legal name").evaluate((el) => el === document.activeElement)) &&
-        (await allocationText.innerText()) === "100% allocated",
+        (await firstHeir.getByLabel("Nombre legal completo").evaluate((el) => el === document.activeElement)) &&
+        (await allocationText.innerText()) === "100% asignado",
       "the first beneficiary takes 100%, and the cursor waits in their name",
     );
-    await firstHeir.getByLabel("Full legal name").fill("María López Rojas");
-    await firstHeir.getByLabel("Relationship").selectOption("HIJO");
-    await firstHeir.getByLabel("Date of birth").fill("2005-06-07");
+    await firstHeir.getByLabel("Nombre legal completo").fill("María López Rojas");
+    await firstHeir.getByLabel("Parentesco").selectOption("HIJO");
+    await firstHeir.getByLabel("Fecha de nacimiento").fill("2005-06-07");
     await firstHeir.getByTestId("beneficiary-percent").fill("60");
     await addBeneficiary.click();
     const secondHeir = beneficiaryCards.nth(1);
@@ -4333,28 +4333,28 @@ try {
       (await secondHeir.getByTestId("beneficiary-percent").inputValue()) === "40",
       "a second beneficiary takes what is left: 40%",
     );
-    await secondHeir.getByLabel("Full legal name").fill("José López Rojas");
-    await secondHeir.getByLabel("Relationship").selectOption("CONYUGE");
+    await secondHeir.getByLabel("Nombre legal completo").fill("José López Rojas");
+    await secondHeir.getByLabel("Parentesco").selectOption("CONYUGE");
     await secondHeir.getByLabel("CURP").fill(spouseCurp);
     check(
-      (await secondHeir.getByLabel("Date of birth").inputValue()) === "1990-01-01",
+      (await secondHeir.getByLabel("Fecha de nacimiento").inputValue()) === "1990-01-01",
       "a valid CURP fills in the date of birth it carries",
     );
     await secondHeir.getByTestId("beneficiary-percent").fill("30");
     check(
-      (await allocationText.innerText()) === "90% allocated · 10% left" &&
-        (await allocationMeter.getAttribute("aria-valuetext")) === "90% allocated · 10% left" &&
+      (await allocationText.innerText()) === "90% asignado · 10% por asignar" &&
+        (await allocationMeter.getAttribute("aria-valuetext")) === "90% asignado · 10% por asignar" &&
         (await allocationMeter.getAttribute("data-status")) === "under" &&
         !(await saveDesignation.isEnabled()) &&
-        (await designationStatus.innerText()) === "The percentages must add up to exactly 100%.",
+        (await designationStatus.innerText()) === "Los porcentajes deben sumar exactamente 100%.",
       "60% + 30% reads 90% allocated · 10% left, and Save stays off until the shares add up to exactly 100%",
     );
     await secondHeir.getByTestId("beneficiary-percent").fill("40");
     check(
-      (await allocationText.innerText()) === "100% allocated" &&
+      (await allocationText.innerText()) === "100% asignado" &&
         (await settledStyle(allocationMeter, "borderTopColor")) === "rgb(234, 179, 8)" &&
         (await saveDesignation.isEnabled()) &&
-        (await designationStatus.innerText()) === "Ready to save.",
+        (await designationStatus.innerText()) === "Listo para guardar.",
       "60% + 40%: 100% allocated, the bar outlined in gold, and Save turns on",
     );
     await shot(page, "beneficiaries-draft");
@@ -4366,16 +4366,16 @@ try {
     await designationCheck.getByTestId("step-up-password").waitFor();
     const designationWaiting = await designationCheck.getByTestId("step-up-action").innerText();
     check(
-      designationWaiting.includes("Save 2 beneficiaries") &&
+      designationWaiting.includes("Guardar 2 beneficiarios") &&
         designationWaiting.includes("María López Rojas 60% · José López Rojas 40%") &&
-        (await page.getByText("Saved as version 1").count()) === 0,
+        (await page.getByText("Guardado como versión 1").count()) === 0,
       "Save first asks to confirm it's you, naming the two beneficiaries and their shares; nothing is saved yet",
     );
     await shot(page, "step-up-beneficiaries", { fullPage: false });
     await designationCheck.getByTestId("step-up-password").fill(password);
     await designationCheck.getByTestId("step-up-submit").click();
     await designationCheck.waitFor({ state: "detached" });
-    await page.getByText("Saved as version 1").waitFor();
+    await page.getByText("Guardado como versión 1").waitFor();
     check(true, "confirmed: the same save goes on, as version 1");
     const firstVersion = (await asClient("/api/v1/kyc/beneficiarios")).body;
     check(
@@ -4397,17 +4397,17 @@ try {
       "saved as version 1: legal names in capitals, 60.00% and 40.00%, the chain verified by the server",
     );
     check(
-      (await page.getByTestId("designation-version").innerText()) === "Version 1" &&
+      (await page.getByTestId("designation-version").innerText()) === "Versión 1" &&
         (await page.getByTestId("chain-seal").getAttribute("data-verified")) === "true" &&
         (await page.getByTestId("history-row").count()) === 1 &&
-        (await designationStatus.innerText()) === "No unsaved changes.",
+        (await designationStatus.innerText()) === "No hay cambios sin guardar.",
       "the record shows version 1 with its chain verified, and its history",
     );
     await page.reload();
     await beneficiaryCards.nth(1).waitFor();
     check(
       JSON.stringify(await shares()) === JSON.stringify(["60", "40"]) &&
-        (await allocationText.innerText()) === "100% allocated",
+        (await allocationText.innerText()) === "100% asignado",
       "after a reload the editor holds what is on record: 60% and 40%",
     );
 
@@ -4418,17 +4418,17 @@ try {
       (await thirdHeir.getByTestId("beneficiary-percent").inputValue()) === "",
       "with nothing left, a third beneficiary starts without a share",
     );
-    await thirdHeir.getByLabel("Full legal name").fill("Ana López Rojas");
-    await thirdHeir.getByLabel("Relationship").selectOption("NIETO");
-    await thirdHeir.getByLabel("Date of birth").fill("2015-03-04");
-    await page.getByRole("button", { name: "Split evenly" }).click();
+    await thirdHeir.getByLabel("Nombre legal completo").fill("Ana López Rojas");
+    await thirdHeir.getByLabel("Parentesco").selectOption("NIETO");
+    await thirdHeir.getByLabel("Fecha de nacimiento").fill("2015-03-04");
+    await page.getByRole("button", { name: "Repartir en partes iguales" }).click();
     check(
       JSON.stringify(await shares()) === JSON.stringify(["33.34", "33.33", "33.33"]) &&
-        (await allocationText.innerText()) === "100% allocated",
+        (await allocationText.innerText()) === "100% asignado",
       "Split evenly gives 33.34%, 33.33% and 33.33%: exactly 100%",
     );
     await saveDesignation.click();
-    await page.getByText("Saved as version 2").waitFor();
+    await page.getByText("Guardado como versión 2").waitFor();
     check(
       (await page.getByTestId("step-up-modal").count()) === 0,
       "within the five minutes the next save goes straight through: no second check",
@@ -4436,8 +4436,8 @@ try {
 
     // Another device saves first: this page's save is refused (409); the newer
     // version shows and the edits stay, to be saved again on top of it.
-    await thirdHeir.getByRole("button", { name: "Remove beneficiary 3" }).click();
-    await page.getByRole("button", { name: "Split evenly" }).click();
+    await thirdHeir.getByRole("button", { name: "Quitar beneficiario 3" }).click();
+    await page.getByRole("button", { name: "Repartir en partes iguales" }).click();
     const otherDevice = await apiLogin(email, password, WINDOWS_UA);
     const otherDeviceHeaders = {
       "content-type": "application/json",
@@ -4480,13 +4480,13 @@ try {
     await saveDesignation.click();
     await page.getByText("Tus beneficiarios cambiaron desde otra sesión.", { exact: false }).waitFor();
     check(
-      (await page.getByTestId("designation-version").innerText()) === "Version 3" &&
+      (await page.getByTestId("designation-version").innerText()) === "Versión 3" &&
         JSON.stringify(await shares()) === JSON.stringify(["50", "50"]) &&
         (await saveDesignation.isEnabled()),
       "this page's save on top of version 2 is refused (409): version 3 shows on record, the 50/50 edits stay",
     );
     await saveDesignation.click();
-    await page.getByText("Saved as version 4").waitFor();
+    await page.getByText("Guardado como versión 4").waitFor();
     check(
       (await page.getByTestId("history-row").count()) === 4,
       "saved again, as version 4: four versions in the history",
@@ -4705,7 +4705,7 @@ try {
       (await page.getByTestId("fiscal-rfc").innerText()) === taxes.profile.rfc &&
         (await page.getByTestId("fiscal-residence").innerText()) === "México" &&
         (await page.getByTestId("w8ben-panel").getAttribute("data-status")) === "pending" &&
-        (await page.getByTestId("w8ben-status").textContent()) === "Not certified" &&
+        (await page.getByTestId("w8ben-status").textContent()) === "Sin certificar" &&
         (await page.getByTestId("w8ben-us-rate").innerText()) === "30%",
       "fiscal status: the RFC on file, residence in México, no W-8BEN yet (US dividends at 30%)",
     );
@@ -4747,9 +4747,9 @@ try {
     await signButton.click();
     const done = w8Dialog.getByTestId("w8ben-step-done");
     await done.waitFor();
-    const validUntil = `Dec 31, ${fiscalYear + 3}`;
+    const validUntil = `31 dic ${fiscalYear + 3}`;
     check(
-      (await done.innerText()).includes("Version 1") && (await done.innerText()).includes(`valid through ${validUntil}`),
+      (await done.innerText()).includes("La versión 1") && (await done.innerText()).includes(`vigente hasta ${validUntil}`),
       `certified: version 1, valid through ${validUntil} (the end of the third year after signing)`,
     );
     await w8Dialog.getByTestId("w8ben-done").click();
@@ -4757,7 +4757,7 @@ try {
     check(
       (await page.getByTestId("w8ben-panel").getAttribute("data-status")) === "active" &&
         (await page.getByTestId("w8ben-us-rate").innerText()) === "10%" &&
-        (await page.getByTestId("w8ben-validity").innerText()).includes(`Valid through ${validUntil}`) &&
+        (await page.getByTestId("w8ben-validity").innerText()).includes(`Vigente hasta ${validUntil}`) &&
         (await page.getByTestId("w8ben-chain").getAttribute("data-verified")) === "true",
       "the W-8BEN is active: US dividends at the treaty's 10%, valid through the date, its chain verified",
     );
@@ -4794,7 +4794,7 @@ try {
         csvText === servedCsv &&
         JSON.stringify(csvRows[0]) === JSON.stringify(CSV_HEADER) &&
         csvRows.length - 1 === yearMovements.length &&
-        (await page.getByTestId("tax-csv-verified").innerText()).includes(`${yearMovements.length} movement`),
+        (await page.getByTestId("tax-csv-verified").innerText()).includes(`${yearMovements.length} movimiento`),
       `the accounting CSV is saved only after it reconciles: ${yearMovements.length} movements, RFC 4180, exactly what the API serves`,
     );
     const isrCol = (name) => CSV_HEADER.indexOf(name);
@@ -4820,7 +4820,7 @@ try {
           formatMoneyExact(fromUnits(isrInterest - toUnits(isrWithheld))),
         ) &&
         /^[0-9a-f]{64}$/.test((await constancia.getByTestId("constancia-reference").getAttribute("data-value")) ?? "") &&
-        (await constancia.innerText()).includes("It is not a CFDI"),
+        (await constancia.innerText()).includes("No es un CFDI"),
       "the Constancia preview shows the fiscal year, the ISR withheld at payment and the net interest, the summary's hash, and says it is not a CFDI",
     );
     await shot(page, "constancia", { fullPage: false });
@@ -5097,7 +5097,7 @@ try {
     // notice on any page), the Vault's Watchlist and the Orders page
     // ---------------------------------------------------------------------
     const TIP_OFF =
-      /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/i;
+      /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*|cuentas? retenidas?|fondos retenidos|saldos? retenidos?|operaci[oó]n(es)? retenidas?)\b/i;
     /** Polls `probe` until it returns something truthy (or `timeout` ms pass); returns its last value. */
     const eventually = async (probe, timeout = 5_000) => {
       const end = Date.now() + timeout;
@@ -6228,7 +6228,7 @@ try {
     const emailedTo = await emailCode.innerText();
     await emailCode.getByTestId("email-code-input").fill("0000-0000");
     expectFailure("/api/v1/auth/passkeys/register/start");
-    await emailCode.getByRole("button", { name: "Continue" }).click();
+    await emailCode.getByRole("button", { name: "Continuar" }).click();
     await emailCode.getByText("Ese código no es válido o ya expiró.").waitFor();
     check(
       emailedTo.includes("e•••@example.mx") &&
@@ -6239,7 +6239,7 @@ try {
     await page.getByTestId("passkeys-card").scrollIntoViewIfNeeded();
     await shot(page, "security-email-code", { fullPage: false });
     await emailCode.getByTestId("email-code-input").fill(await emailCode.getByTestId("email-code-demo").innerText());
-    await emailCode.getByRole("button", { name: "Continue" }).click();
+    await emailCode.getByRole("button", { name: "Continuar" }).click();
     await page.getByTestId("passkeys-status").filter({ hasText: "“Work MacBook” was added." }).waitFor();
     const passkeyRow = page.getByTestId("passkey-row");
     const held = (await webauthn.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
@@ -6343,8 +6343,8 @@ try {
     await passkeyCheck.getByTestId("step-up-passkey").waitFor();
     const otherWays = await passkeyCheck.getByTestId("step-up-alternatives").innerText();
     check(
-      otherWays.includes("Use a recovery code") &&
-        !otherWays.includes("Use your password") &&
+      otherWays.includes("Usar un código de recuperación") &&
+        !otherWays.includes("Usar tu contraseña") &&
         (await passkeyCheck.getByTestId("step-up-action").innerText()).includes("Generate new recovery codes") &&
         (await passkeyCheck.evaluate((el) => getComputedStyle(el).borderRadius)) === "0px",
       "the check offers the passkey first and a recovery code as the other way, never the password",
@@ -6467,7 +6467,7 @@ try {
     );
     await shot(phonePage, "mfa-email-code-mobile");
     await phonePage.getByTestId("email-code-input").fill(await phonePage.getByTestId("email-code-demo").innerText());
-    await phonePage.getByRole("button", { name: "Continue" }).click();
+    await phonePage.getByRole("button", { name: "Continuar" }).click();
     const authenticatorKey = base32Decode(await phonePage.getByTestId("mfa-secret").innerText());
     const enrolledStep = Math.floor(Date.now() / 30_000);
     await phonePage.fill("#totp-code", totpCode(authenticatorKey, enrolledStep));

@@ -149,7 +149,7 @@ export function TaxSummary({
               {tx("taxes.fixed_term_interest_the_sofom_withholds", { choice: rates ? t("taxes.a_year_on_the_capital_by", { interest_withholding_annual: formatRate(rates.interest_withholding_annual) }) : "" })}
             </p>
             <p className="text-xs text-muted">
-              {t("taxes.commodities_and_fixed_income")}
+              {t("taxes.commodities_and_fixed_income")}{" "}
               <span className="font-semibold text-ink-2">
                 <PnL value={isr.annual_return_result} />
               </span>{" "}{t("taxes.net_added_to_your_annual_return")}
@@ -341,7 +341,7 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
           <p className="border-t border-border px-4 py-3 text-xs text-ink-2 sm:px-5" data-testid="tax-gold-holding">
             {held ? (
               <>
-                {tx("taxes.held_at_the_end_of_the", { holding_mg: <span className="font-semibold text-ink tabular-nums">{formatGrams(gold.holding_mg)}</span> })}
+                {tx("taxes.held_at_the_end_of_the", { holding_mg: <span className="font-semibold text-ink tabular-nums">{formatGrams(gold.holding_mg)}</span> })}{" "}
                 <Money value={gold.holding_cost} />{tx("taxes.a_gram_on_average_carried_into", { average_cost_per_gram: formatMoney(gold.average_cost_per_gram) })}
               </>
             ) : (

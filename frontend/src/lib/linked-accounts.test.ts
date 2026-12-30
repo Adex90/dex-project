@@ -183,7 +183,7 @@ test("bankName, maskedClabe and accountLabel", () => {
   assert.equal(bankName(ACCOUNT), "BBVA México");
   // Without the API's name, the catalog's; without either, the code.
   assert.equal(bankName({ bank_code: "137", bank_name: null }), "BanCoppel");
-  assert.equal(bankName({ bank_code: "999", bank_name: null }), "Bank 999");
+  assert.equal(bankName({ bank_code: "999", bank_name: null }), "Banco 999");
   assert.equal(maskedClabe(ACCOUNT), "•••• 1234");
   assert.equal(accountLabel(ACCOUNT), "BBVA México •••• 1234");
   assert.equal(accountLabel({ bank_code: "722", bank_name: null, clabe_last4: "0042" }), "Mercado Pago •••• 0042");

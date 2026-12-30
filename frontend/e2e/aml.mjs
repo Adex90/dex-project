@@ -426,7 +426,7 @@ async function apiOnboard(page, seed, email, { pep = false } = {}) {
 }
 
 /** Words that would tip a client off if they appeared on the client's own screens. */
-const TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*)\b/gi;
+const TIP_OFF = /\b(compliance hold|compliance review|frozen|freeze|restrict\w*|AML|PLD|suspicious|alert|congel\w*|preventiv\w*|UIF|investigat\w*|risk|sospech\w*|alerta\w*|cuentas? retenidas?|fondos retenidos|saldos? retenidos?|operaci[oó]n(es)? retenidas?)\b/gi;
 
 let exitCode = 0;
 let officer1Token;

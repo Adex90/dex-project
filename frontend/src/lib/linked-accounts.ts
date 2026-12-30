@@ -165,7 +165,7 @@ type BankFields = Pick<LinkedAccount, "bank_code" | "bank_name">;
 
 /** The bank's name: the API's, else the catalog's (lib/banks.ts), else its code: "Bank 999". */
 export function bankName(account: BankFields): string {
-  return account.bank_name ?? institutionName(account.bank_code) ?? `Bank ${account.bank_code}`;
+  return account.bank_name ?? institutionName(account.bank_code) ?? t("account.link.bank_n", { code: account.bank_code });
 }
 
 /** The CLABE as the screens show it: "•••• 1234". */

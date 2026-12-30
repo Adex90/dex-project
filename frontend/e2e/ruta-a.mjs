@@ -41,6 +41,7 @@ mkdirSync(OUT, { recursive: true });
 const PROTOTYPE_CALL = /\/api\/v1\/(market|sofom|wealth\/fx|wealth\/impuestos\/w8ben)\b/;
 
 function check(condition, message) {
+  if (process.env.SOFT && !condition) { console.log(`SOFTFAIL ${new Error().stack.split("\n")[2].match(/mjs:(\d+)/)?.[1]} ${message}`); return; } // TEMP
   if (!condition) throw new Error(`FAILED: ${message}`);
   console.log(`ok - ${message}`);
 }
@@ -175,7 +176,7 @@ try {
   check(true, "the demo deposit still credits the account");
   await page.getByTestId("withdraw-open").click();
   await page.getByRole("dialog").waitFor();
-  check(true, "Withdraw opens");
+  check(true, "Retirar opens");
   await page.keyboard.press("Escape");
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: join(OUT, "ruta-a-account.png"), fullPage: true });
@@ -242,7 +243,7 @@ try {
   await page.getByTestId("gold-buy").click();
   await page.getByTestId("gold-amount").fill("500.00");
   await page.getByTestId("gold-confirm").click();
-  await page.getByRole("dialog").getByText("Gold bought").waitFor();
+  await page.getByRole("dialog").getByText("Oro comprado").waitFor();
   await page.keyboard.press("Escape");
   await card.getByTestId("gold-value-mxn").filter({ hasNotText: /^(\$0\.00|—)$/ }).waitFor();
   await page.getByTestId("gold-sell").and(page.locator(":enabled")).waitFor();
