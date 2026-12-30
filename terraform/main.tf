@@ -10,7 +10,7 @@
 # File map: vpc.tf (network, endpoints, flow logs, NACLs), security_groups.tf, kms.tf,
 # logs.tf (log groups, ALB log bucket), secrets.tf, rds.tf (database + proxy), ecr.tf,
 # ecs.tf (cluster, task definitions, services, autoscaling), alb.tf (load balancer, TLS,
-# DNS), waf.tf, bastion.tf (DBA access path), outputs.tf.
+# DNS), waf.tf, shared_limits.tf (optional: shared rate limits), bastion.tf (DBA access path), outputs.tf.
 
 data "aws_caller_identity" "current" {}
 

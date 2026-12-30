@@ -583,8 +583,8 @@ variable "app_environment" {
     # Secrets go to Secrets Manager, never into tfvars or task definition environments
     # (the STP key, its passphrase and certificate, CORREO_API_KEY and
     # ORACULO_PRECIOS_API_KEY: enable_stp, enable_email_provider and enable_price_oracle).
-    condition     = alltrue([for k in keys(var.app_environment) : !can(regex("(SECRET|PASSWORD|TOKEN|DATABASE_URL|_FILE$|^PG|^STP_(LLAVE|CLAVE|CERTIFICADO)_|^CORREO_API_KEY$|^ORACULO_PRECIOS_API_KEY$)", k))])
-    error_message = "app_environment must not contain secrets (STP_LLAVE_PRIVADA_PEM, STP_CLAVE_PRIVADA_PASS, STP_CERTIFICADO_PEM, CORREO_API_KEY and ORACULO_PRECIOS_API_KEY included), database URLs, *_FILE indirections or libpq PG* variables."
+    condition     = alltrue([for k in keys(var.app_environment) : !can(regex("(SECRET|PASSWORD|TOKEN|DATABASE_URL|_FILE$|^PG|^STP_(LLAVE|CLAVE|CERTIFICADO)_|^CORREO_API_KEY$|^ORACULO_PRECIOS_API_KEY$|^HTTP_LIMITE_REDIS_URL$)", k))])
+    error_message = "app_environment must not contain secrets (STP_LLAVE_PRIVADA_PEM, STP_CLAVE_PRIVADA_PASS, STP_CERTIFICADO_PEM, CORREO_API_KEY, ORACULO_PRECIOS_API_KEY and HTTP_LIMITE_REDIS_URL included), database URLs, *_FILE indirections or libpq PG* variables."
   }
 
   validation {
@@ -650,6 +650,23 @@ variable "enable_email_provider" {
   validation {
     condition     = var.enable_email_provider || !anytrue([for k in keys(var.app_environment) : startswith(k, "CORREO_")])
     error_message = "CORREO_* settings in app_environment need enable_email_provider = true: the backend refuses to start with part of CORREO_*."
+  }
+}
+
+variable "enable_shared_rate_limiter" {
+  description = "Count the backend's per-IP rate limits (HTTP_LIMITE_*) in one Valkey replication group shared by every task (shared_limits.tf), instead of in each task's memory. Off: with N tasks an address can make up to N times the quota, and the WAF's limits are the global ones."
+  type        = bool
+  default     = false
+}
+
+variable "shared_rate_limiter_node_type" {
+  description = "ElastiCache node type of the shared rate limiter (two nodes, in two zones). Check that the region offers it."
+  type        = string
+  default     = "cache.t4g.micro"
+
+  validation {
+    condition     = startswith(var.shared_rate_limiter_node_type, "cache.")
+    error_message = "shared_rate_limiter_node_type must be an ElastiCache node type (cache.*)."
   }
 }
 

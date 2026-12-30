@@ -76,6 +76,7 @@ locals {
     backend = concat(
       [aws_secretsmanager_secret.backend_database_url.arn],
       [for s in aws_secretsmanager_secret.backend : s.arn],
+      aws_secretsmanager_secret.shared_limits_url[*].arn,
     )
     frontend = []
     migrate = concat(
@@ -192,6 +193,7 @@ locals {
   backend_secrets = merge(
     { DATABASE_URL = aws_secretsmanager_secret.backend_database_url.arn },
     { for name, s in aws_secretsmanager_secret.backend : name => s.arn },
+    { for s in aws_secretsmanager_secret.shared_limits_url : "HTTP_LIMITE_REDIS_URL" => s.arn },
   )
 
   # Migrate task: `synthetic-capital migrar` (migrations, bootstrap, application login).

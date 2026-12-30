@@ -141,6 +141,7 @@ mod ifpe;
 mod kyc;
 mod legal;
 pub mod limites;
+pub mod limites_redis;
 mod mercado;
 mod operaciones;
 mod oro;

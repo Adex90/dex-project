@@ -25,6 +25,7 @@ DBA      -> Session Manager port forwarding -> bastion (app subnet, no inbound) 
 | `secrets.tf` | Secrets Manager secrets (see "Secrets") |
 | `rds.tf` | parameter group, Multi-AZ instance, RDS Proxy |
 | `ecr.tf`, `ecs.tf` | repositories; cluster, task definitions (backend, frontend, migrate), services, autoscaling |
+| `shared_limits.tf` | optional: Valkey for one per-IP rate limit across the backend tasks (`enable_shared_rate_limiter`) |
 | `alb.tf`, `waf.tf` | load balancer, certificate, DNS; web ACL |
 | `bastion.tf` | DBA access path: Session Manager-only bastion, its security group rules, the `dba-tunnel` IAM policy (see "DBA access") |
 | `outputs.tf` | endpoints, secret ARNs, the migrate `run-task` command, `dba_tunnel` |
@@ -43,7 +44,8 @@ resets) and `enable_price_oracle` (gold and dollar prices), with their settings 
 See `terraform.tfvars.example`. No secret is ever a variable.
 
 Optional: `github_deploy_enabled` creates the GitHub OIDC role that pushes release images
-(DEPLOYMENT.md §4.3). `db_pgaudit_log` sets what pgaudit logs for every session (§4.2).
+(DEPLOYMENT.md §4.3). `enable_shared_rate_limiter` counts the per-IP rate limits of all the
+backend tasks in one Valkey (DEPLOYMENT.md §12.1, risk 20). `db_pgaudit_log` sets what pgaudit logs for every session (§4.2).
 
 ## Deploying (summary)
 
@@ -83,6 +85,7 @@ need the backend drained first.
 | `<name>/backend/STP_LLAVE_PRIVADA_PEM`, `STP_CLAVE_PRIVADA_PASS`, `STP_CERTIFICADO_PEM` (with `enable_stp`): the company's STP signing key (encrypted PKCS#8 PEM), its passphrase and its certificate (DEPLOYMENT.md §10.9) | put out of band | no |
 | `<name>/backend/CORREO_API_KEY` (with `enable_email_provider`): the transactional email provider's API key (DEPLOYMENT.md §10.10) | put out of band | no |
 | `<name>/backend/ORACULO_PRECIOS_API_KEY` (with `enable_price_oracle`): the price relay's API key (DEPLOYMENT.md §10.13) | put out of band | no |
+| `<name>/backend/HTTP_LIMITE_REDIS_URL` (with `enable_shared_rate_limiter`) | `rediss://:...@<valkey>:6379` | yes (generated) |
 | `<name>/migrate/BOOTSTRAP_OPERADOR_PASSWORD` (with `bootstrap_operator_email`) | put out of band | no |
 | RDS-managed master secret (`db_master_user_secret_arn`) | generated and rotated by RDS | no |
 

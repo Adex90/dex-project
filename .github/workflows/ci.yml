@@ -156,7 +156,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # The shared rate limiter's tests (backend/tests/limites.rs).
+      valkey:
+        image: docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
+      REDIS_URL_PRUEBAS: redis://localhost:6379
       PGHOST: localhost
       PGPORT: "5432"
       DATABASE_URL: postgres://synthetic:synthetic@localhost:5432/synthetic_capital

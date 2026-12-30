@@ -1,0 +1,36 @@
+# Opt-in: the per-IP rate limits counted in Valkey instead of the backend's memory
+# (risk 20). A single host runs one backend, whose own count is already exact: this is to
+# try the store, or to run several backends. Add this file to every compose command:
+#   docker compose --env-file deploy/compose.env \
+#     -f docker-compose.yml -f docker-compose.shared-limits.yml up -d --wait
+# On AWS: enable_shared_rate_limiter (terraform/shared_limits.tf).
+name: synthetic-capital
+
+services:
+  limits:
+    image: docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
+    user: "999:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    # Counters that expire within minutes, in memory only.
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "volatile-ttl", "--protected-mode", "no"]
+    # The internal network of the backend and the database: no way in or out of the host.
+    networks: [data]
+    logging:
+      driver: local
+      options: {max-size: "20m", max-file: "5"}
+    deploy:
+      resources:
+        limits: {cpus: "0.50", memory: 128m, pids: 64}
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # It starts and serves without Valkey, so it does not wait for it.
+  backend:
+    environment:
+      HTTP_LIMITE_REDIS_URL: redis://limits:6379
