@@ -9,6 +9,7 @@ export const AUTH = {
   "auth.login.use_app": { en: "Use your authenticator app instead", es: "Usar tu app de autenticación" },
   "auth.login.use_recovery": { en: "Can't use your app? Use a recovery code", es: "¿No puedes usar tu app? Usa un código de recuperación" },
   "auth.login.other_account": { en: "Use a different account", es: "Usar otra cuenta" },
+  "auth.email_placeholder": { en: "you@example.com", es: "tu@ejemplo.com" },
   "auth.login.sign_in": { en: "Sign in", es: "Iniciar sesión" },
   "auth.login.locked_title": { en: "Signed out after too many failed attempts", es: "Sesión cerrada por demasiados intentos fallidos" },
   "auth.login.idle_title": { en: "Signed out after inactivity", es: "Sesión cerrada por inactividad" },

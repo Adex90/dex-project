@@ -61,9 +61,10 @@ const linkClass = "font-medium underline underline-offset-2 hover:no-underline";
 export function KycHeaderBadge({ status }: { status: EstatusKyc }) {
   const { label, tone, icon: Icon } = STATUS[status];
   const badge = (
-    <Badge tone={tone} icon={<Icon className="size-3" aria-hidden />}>
+    // On phones, the icon alone: the word would leave no room for the page's title.
+    <Badge tone={tone} icon={<Icon className="size-3" aria-hidden />} className="max-sm:size-8 max-sm:justify-center max-sm:gap-0 max-sm:p-0">
       <span className="sr-only">{t("dashboard.kyc.badge_prefix")}: </span>
-      {label}
+      <span className="max-sm:sr-only">{label}</span>
     </Badge>
   );
   const title = `${t("dashboard.kyc.badge_prefix")}: ${label}`;
