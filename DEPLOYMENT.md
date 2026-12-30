@@ -1698,8 +1698,8 @@ link).
       the nginx `allowlist/`; both refuse every webhook until they are listed). A test
       delivery from each provider is accepted.
 - [ ] Every secret generated fresh for production. Nothing reused from staging.
-- [ ] External penetration test of the deployed environment, with findings closed or
-      accepted.
+- [ ] External penetration test of the deployed environment (scope and claims:
+      `docs/PENTEST_GUIDE.md`), with findings closed or accepted.
 - [ ] **Launch blockers in §12 resolved or formally accepted.** Before the market
       trades for real, the custody attestations (item 25); before allocated gold is
       offered, the trust (item 62). Items 1 (email), 23 (the agreements), 57 (STP)
@@ -1913,6 +1913,9 @@ already enrolled are not affected.
   "Rotate secret immediately"). ECS Exec stays disabled.
 
 ### 10.5 Incidents worth a runbook
+
+Step by step, in Spanish: [`docs/RUNBOOK_INCIDENTES.md`](docs/RUNBOOK_INCIDENTES.md). This
+table is the quick reference.
 
 On AWS, `terraform/alarms.tf` sends these to one SNS topic. The log ones count phrases of
 the backend's messages; `backend/tests/alarmas.rs` fails if a phrase leaves the code.
@@ -3245,6 +3248,7 @@ to the specific provisions.
 | 71 | The price relay is in the repository (`services/price-relay/`, §10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider and a second one to compare against (the relay already compares them: `CrossChecked`), deploy the relay and monitor it (operations, treasury, backend) |
 | 72 | Accepting the agreements in force is recorded, but operating does not require it: a client who has not accepted a new version keeps operating | a client could operate under a version they did not accept | the KYC submission still records the onboarding acceptance; each new acceptance is immutable, with its digest, session, IP and browser; the Agreements page shows each version to accept | legal decides which agreements gate which operations, and the backend enforces it (legal, backend) |
 | 73 | No post-quantum key exchange on the connections that use `ring`: the backend's outbound HTTPS (STP, email, the price relay) and its database connections, and the price relay's TLS. `ring` is intentionally retained for now; `rustls` marks `crypto::ring::default_provider` deprecated for this reason, and the warning is silenced only on the statements that choose it (`backend/src/https.rs`, `backend/src/spei/stp.rs`, `backend/tests/https.rs`, `services/price-relay/src/server.rs`) | traffic recorded today could be decrypted later by an attacker with a capable quantum computer | TLS with classical key exchange; inbound, the single host's nginx offers the hybrid `X25519MLKEM768`, and on AWS `alb_ssl_policy` can select a `-PQ-` policy (the default does not) | move to a `rustls` provider with hybrid key exchange (for example `aws-lc-rs`), first checking the build, the distroless image and each provider's compatibility, then remove the `allow(deprecated)` attributes (backend, infrastructure) |
+| 74 | One operator alone can register a manual deposit (`POST /operaciones/depositos`), and its pesos can be spent at once | a mistaken or dishonest entry becomes a balance the bank does not hold until the reconciliation finds it | staff two-step verification; each entry keeps its operator, and the same payment is credited once; the daily reconciliation against the custodian (`docs/RUNBOOK_INCIDENTES.md` §5); a wrong entry is reversed with its own movement | a second person who approves each manual deposit before it is credited: it needs a migration (treasury, compliance, backend) |
 
 ### 12.1 Path B: what stays open to reactivate the `depositum` Warehouse
 

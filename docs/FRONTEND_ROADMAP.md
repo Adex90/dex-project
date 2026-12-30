@@ -98,7 +98,8 @@ what the module waits on. They do not change its scope.
   - Wired to `POST /api/v1/market/order`. The receipt is validated before it
     is shown, and the page never writes the vault store: the order's commit
     raises the vault's `seq` and the WebSocket brings the new cash and
-    position. Refusals (400, 409, 422, 503) show their reason in English.
+    position. Refusals (400, 409, 422, 503) show their reason in English
+    (since December 2026, in Spanish: README, "Interface language").
   - Smoke e2e: a buy whose answer is lost is retried with the same key and
     fills once; "Max" sells the whole position on a phone.
   - Left: swipe-to-trade. Confirm Order is the keyboard-accessible path a
