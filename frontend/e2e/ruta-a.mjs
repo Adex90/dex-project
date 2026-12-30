@@ -41,7 +41,6 @@ mkdirSync(OUT, { recursive: true });
 const PROTOTYPE_CALL = /\/api\/v1\/(market|sofom|wealth\/fx|wealth\/impuestos\/w8ben)\b/;
 
 function check(condition, message) {
-  if (process.env.SOFT && !condition) { console.log(`SOFTFAIL ${new Error().stack.split("\n")[2].match(/mjs:(\d+)/)?.[1]} ${message}`); return; } // TEMP
   if (!condition) throw new Error(`FAILED: ${message}`);
   console.log(`ok - ${message}`);
 }
