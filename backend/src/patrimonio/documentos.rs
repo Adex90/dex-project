@@ -911,7 +911,7 @@ mod pruebas {
         for malo in ["2026-13", "2026-1", "26-11", "2026/11", "abcd-ef", ""] {
             assert!(limites(malo).is_none(), "{malo}");
         }
-        assert_eq!(nombre_periodo("2026-11"), "November 2026");
+        assert_eq!(nombre_periodo("2026-11"), "noviembre 2026");
     }
 
     fn mov(tipo: &str, monto: &str, _origen: Option<Uuid>, destino: Option<Uuid>) -> Movimiento {
