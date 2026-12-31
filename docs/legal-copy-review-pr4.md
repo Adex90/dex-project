@@ -19,6 +19,7 @@ Of the 245 locked messages that were English only on `main`, 241 now have a prop
 | Public legal pages | `/privacidad`, `/terminos`, `/ayuda`, `/reserva`, `/estado` (keys under `public.*`): new text, not a translation, so it is not in the table below. Review it on the pages. |
 | Restricted-account wording | `error.CUENTA_CONGELADA` reads “no está disponible para esta operación”, not “congelada”: a client message must not reveal a compliance hold. |
 | Anti-money-laundering wording | “las reglas para prevenir operaciones con recursos de procedencia ilícita” replaces “contra el lavado de dinero” in client messages, for the same reason. |
+| Changed after review of the screens | `dashboard.kyc.balances` gains a variant without “contratos vencidos” for when that module is off; `documents.still_open_body` now says “Tu estado de cuenta”; `taxes.computed_at` no longer repeats “CDMX”. |
 | New wording without an English original | `security.data.*` (ARCO rights and closing the account by mail), `security.only_second_factor`, `shell.idle.*`, `shell.context.*`. |
 
 ## Kept in English on purpose
