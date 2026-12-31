@@ -79,7 +79,7 @@ export function AssetEventsCard({ ticker, token, className }: { ticker: string; 
         </Link>
       </header>
       {state.status === "loading" ? (
-        <div className="h-16 motion-safe:animate-pulse" aria-busy="true" />
+        <div className="h-16 skeleton" aria-busy="true" />
       ) : state.status === "error" ? (
         <p className="px-5 py-4 text-sm text-muted">The dates could not be loaded. The full calendar has them.</p>
       ) : state.events.length === 0 ? (

@@ -38,7 +38,7 @@ export function TransferStatusBadge({
   return (
     <span className={cx(BADGE, tone, className)} data-testid="transfer-status" data-status={transfer.status}>
       {transfer.status === "pending" ? (
-        <span aria-hidden className="size-1.5 bg-synthetic-yellow motion-safe:animate-pulse" />
+        <span aria-hidden className="size-1.5 bg-action" />
       ) : null}
       {transferStatusLabel(transfer)}
     </span>

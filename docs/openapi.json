@@ -18404,7 +18404,17 @@
      "unrealized_pnl_percentage": {
       "type": "string",
       "pattern": "^-?\\d+(\\.\\d+)?$",
-      "description": "Ganancia o pérdida no realizada sobre lo invertido, en por ciento: (valor de las posiciones − su costo) / (mutuos + costo de las posiciones). Los mutuos se llevan a costo y su interés se realiza al liquidarse, así que solo el mercado la mueve; 0.00 sin inversiones."
+      "description": "Ganancia o pérdida no realizada, en por ciento de `cost_basis_mxn`: (valor de las posiciones y del oro − su costo) / (mutuos + costo de las posiciones y del oro). Los mutuos se llevan a costo y su interés se realiza al liquidarse, así que solo el mercado y el oro la mueven; 0.00 sin inversiones."
+     },
+     "unrealized_pnl_mxn": {
+      "type": "string",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "description": "Esa ganancia o pérdida en pesos, con signo."
+     },
+     "cost_basis_mxn": {
+      "type": "string",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "description": "El costo sobre el que se mide: mutuos vigentes, costo de las posiciones y costo promedio del oro según su último lote fiscal (0036). El oro no cuenta mientras no haya precio con que valorarlo."
      },
      "usd_cash": {
       "type": "string",
@@ -18449,6 +18459,8 @@
      "held_cash",
      "invested_assets",
      "unrealized_pnl_percentage",
+     "unrealized_pnl_mxn",
+     "cost_basis_mxn",
      "usd_cash",
      "usd_cash_mxn",
      "gold_mg",

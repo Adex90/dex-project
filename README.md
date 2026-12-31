@@ -736,10 +736,15 @@ it, with a cash-balance chart rebuilt from the IFPE ledger.
       in force or matured and not yet settled, plus the market value of their
       positions in the market (migration `0013`);
     - `total_mxn`: available plus held plus invested;
-    - `unrealized_pnl_percentage`: (market value − cost of the positions) /
-      (mutuums + cost of the positions), in percent. Mutuums are carried at
-      cost and their interest is realized at settlement, so only market
-      positions move it; `"0.00"` with nothing invested.
+    - `unrealized_pnl_mxn`: (value − cost of the market positions) + (value −
+      cost of the allocated gold), in pesos and signed. Gold is valued at the
+      mid price and costs what its last tax lot says (`kyc.lotes_fiscales_oro`,
+      weighted average); without a price it is left out. Mutuums are carried
+      at cost and their interest is realized at settlement;
+    - `cost_basis_mxn`: what that is measured against: mutuums, plus the cost
+      of the positions and of the gold;
+    - `unrealized_pnl_percentage`: the first as a percentage of the second;
+      `"0.00"` with nothing invested.
   - `reserve_proof`: the Merkle root of the last published reserve cut
     (`zk_root_hash`) and its status:
     - `verified` when that cut covers the deposits and the live reserve is at 100 %;

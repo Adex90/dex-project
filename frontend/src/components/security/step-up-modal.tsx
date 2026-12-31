@@ -75,7 +75,7 @@ const SECONDARY =
   "inline-flex h-12 items-center justify-center border border-border-strong px-5 text-sm font-semibold text-ink-2 transition-colors hover:border-ink-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40";
 
 const ALTERNATIVE =
-  "inline-flex h-10 w-full items-center gap-2.5 border border-border bg-black/40 px-3 text-left text-sm text-ink-2 transition-colors hover:border-synthetic-yellow/60 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40";
+  "inline-flex h-10 w-full items-center gap-2.5 border border-border bg-surface-2 px-3 text-left text-sm text-ink-2 transition-colors hover:border-synthetic-yellow/60 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40";
 
 const ICONS: Readonly<Record<StepUpMethod, typeof Fingerprint>> = {
   passkey: Fingerprint,
@@ -273,7 +273,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
         // Phone: a sheet along the bottom edge. Wider: a panel in the middle.
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t-2 border-synthetic-yellow bg-surface text-ink sm:m-auto sm:max-w-md sm:border sm:border-t-2 sm:border-x-border sm:border-b-border",
-        "backdrop:bg-black/80 backdrop:backdrop-blur-[2px]",
+        "backdrop:bg-black/80",
         "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
       )}
       data-testid="step-up-modal"
@@ -291,7 +291,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
 
       <form onSubmit={onSubmit} noValidate>
         <div className="space-y-4 px-5 py-5">
-          <div className="border border-border bg-black/40 px-4 py-3" data-testid="step-up-action">
+          <div className="border border-border bg-surface-2 px-4 py-3" data-testid="step-up-action">
             <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">{t("stepup.waiting_for_you")}</p>
             <p className="mt-1 text-sm font-semibold break-words text-ink">{request.action}</p>
             {request.detail ? <p className="mt-0.5 text-xs break-words text-ink-2">{request.detail}</p> : null}
@@ -364,7 +364,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   disabled={busy}
                   aria-invalid={feedback ? true : undefined}
                   aria-describedby={feedback ? feedbackId : undefined}
-                  className="h-16 w-full border border-border-strong bg-black px-4 text-center font-mono text-3xl font-semibold tracking-[0.5em] text-ink tabular-nums placeholder:text-muted/40 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
+                  className="h-16 w-full border border-border-strong bg-bg px-4 text-center font-mono text-3xl font-semibold tracking-[0.5em] text-ink tabular-nums placeholder:text-muted/40 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                   data-testid="step-up-code"
                 />
               ) : method === "recovery" ? (
@@ -384,7 +384,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   disabled={busy}
                   aria-invalid={feedback ? true : undefined}
                   aria-describedby={feedback ? feedbackId : undefined}
-                  className="h-14 w-full border border-border-strong bg-black px-3 text-center font-mono text-lg font-semibold tracking-[0.14em] text-ink uppercase placeholder:text-muted/40 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60 sm:text-xl"
+                  className="h-14 w-full border border-border-strong bg-bg px-3 text-center font-mono text-lg font-semibold tracking-[0.14em] text-ink uppercase placeholder:text-muted/40 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60 sm:text-xl"
                   data-testid="step-up-recovery"
                 />
               ) : (
@@ -402,7 +402,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   disabled={busy}
                   aria-invalid={feedback ? true : undefined}
                   aria-describedby={feedback ? feedbackId : undefined}
-                  className="h-12 w-full border border-border-strong bg-black px-4 text-base text-ink focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
+                  className="h-12 w-full border border-border-strong bg-bg px-4 text-base text-ink focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                   data-testid="step-up-password"
                 />
               )}

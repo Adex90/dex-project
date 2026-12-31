@@ -110,7 +110,7 @@ export function RecoveryCodesCard({
         </p>
 
         {status === null ? (
-          <Skeleton className="h-10 w-full" />
+          <div aria-busy="true"><Skeleton className="h-10 w-full" /></div>
         ) : fresh ? (
           <div className="@container space-y-3" data-testid="recovery-fresh">
             <div className="flex gap-2.5 border border-synthetic-yellow/50 bg-synthetic-yellow/[0.06] px-3 py-3 text-sm text-ink">
@@ -126,7 +126,7 @@ export function RecoveryCodesCard({
               {fresh.codes.map((code, i) => (
                 <li
                   key={code}
-                  className="flex items-center gap-2 bg-black px-3 py-2.5 font-mono text-sm tracking-[0.06em] text-ink tabular-nums"
+                  className="flex items-center gap-2 bg-bg px-3 py-2.5 font-mono text-sm tracking-[0.06em] text-ink tabular-nums"
                   data-testid="recovery-code"
                 >
                   <span className="w-4 text-right text-[11px] text-muted">{i + 1}</span>

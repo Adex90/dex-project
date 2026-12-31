@@ -203,7 +203,10 @@ export type TipoTxIfpe =
   | "LIBERACION_ORDEN"
   // A currency conversion (migration 0030): buying dollars pays pesos out of the vault, selling them pays pesos in.
   | "COMPRA_DIVISAS"
-  | "VENTA_DIVISAS";
+  | "VENTA_DIVISAS"
+  // Allocated gold (migration 0036): buying it pays pesos out of the vault, selling it pays pesos in.
+  | "COMPRA_ORO"
+  | "VENTA_ORO";
 
 export interface TransaccionIfpe {
   id: Uuid;

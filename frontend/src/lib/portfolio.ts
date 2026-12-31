@@ -12,7 +12,7 @@
 import type { TransaccionIfpe } from "./api/types.ts";
 import { SCALE, divRoundHalfEven, fromUnits, toUnits } from "./decimal.ts";
 import type { DecimalString } from "../types/vault.ts";
-import { LOCALE } from "./i18n/format.ts";
+import { mexicoCityFormat } from "./time.ts";
 
 /** A balance that holds from `at` (epoch milliseconds) until the next point. */
 export interface BalancePoint {
@@ -38,11 +38,13 @@ export function cashDelta(tx: Pick<LedgerEntry, "tipo" | "monto" | "cuenta_orige
     case "RETORNO_DE_SOFOM":
     case "VENTA_MERCADO":
     case "VENTA_DIVISAS":
+    case "VENTA_ORO":
       return amount;
     case "RETIRO":
     case "TRASPASO_A_SOFOM":
     case "COMPRA_MERCADO":
     case "COMPRA_DIVISAS":
+    case "COMPRA_ORO":
       return -amount;
     case "TRANSFERENCIA":
       return tx.cuenta_origen_id === accountId ? -amount : amount;
@@ -282,12 +284,12 @@ export function axisMoney(ticks: readonly number[]): string[] {
   return ticks.map((t) => `${t < 0 ? "−" : ""}$${full.format(Math.abs(t))}`);
 }
 
-const shortDate = new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric" });
-const shortDateYear = new Intl.DateTimeFormat(LOCALE, { month: "short", day: "numeric", year: "numeric" });
-const timeOfDay = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
+const shortDate = mexicoCityFormat({ month: "short", day: "numeric" });
+const shortDateYear = mexicoCityFormat({ month: "short", day: "numeric", year: "numeric" });
+const timeOfDay = mexicoCityFormat({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /**
- * A time-axis label sized to the span shown: the time of day within two days,
+ * A time-axis label in Mexico City, sized to the span shown: the time of day within two days,
  * "Nov 9" within a year, "Nov 9, 2025" beyond.
  */
 export function axisDate(at: number, span: number): string {
@@ -295,17 +297,17 @@ export function axisDate(at: number, span: number): string {
   return span <= 365 * DAY_MS ? shortDate.format(at) : shortDateYear.format(at);
 }
 
-const POINT_PARTS: Intl.DateTimeFormatOptions = {
+const POINT_PARTS = {
   month: "short",
   day: "numeric",
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
-};
-const pointDate = new Intl.DateTimeFormat("en-US", POINT_PARTS);
+} as const;
+const pointDate = mexicoCityFormat(POINT_PARTS, "en-US");
 
-/** "Nov 9, 2025, 02:05 PM": the date in the chart's readout. */
+/** "Nov 9, 2025, 02:05 PM", in Mexico City: the date in the chart's readout. */
 export function readoutDate(at: number, locale?: string): string {
   if (!locale) return pointDate.format(at);
-  return new Intl.DateTimeFormat(locale, POINT_PARTS).format(at);
+  return mexicoCityFormat(POINT_PARTS, locale).format(at);
 }

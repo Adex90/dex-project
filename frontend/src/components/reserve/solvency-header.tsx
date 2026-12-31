@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Check, Copy, Gem, Layers, Vault } from "lucide-react";
 
-import { HashText, Money, formatDateTime } from "@/components/ui/data";
+import { HashText, Money } from "@/components/ui/data";
+import { Time } from "@/components/ui/time";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import type { ActivoCorte, CorteReserva, OroCorte } from "@/lib/api/types";
 import { writeToClipboard } from "@/lib/clipboard";
@@ -92,7 +93,7 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
             <CopyRoot root={cut.merkle_root} />
             <span data-testid="snapshot-time">
-              {tx("reserve.snapshot", { creado_en: <span className="text-ink-2 tabular-nums">{formatDateTime(cut.creado_en)}</span> })}
+              {tx("reserve.snapshot", { creado_en: <Time at={cut.creado_en} className="text-ink-2" /> })}
             </span>
             <span>
               {tx("reserve.accounts_in_the_tree", { value: <span className="text-ink-2 tabular-nums">{cut.num_hojas.toLocaleString(LOCALE)}</span> })}

@@ -78,7 +78,7 @@ export function PreferencesCard({
             </div>
           </div>
           {timeout === null ? (
-            <Skeleton className="h-10 w-full" />
+            <div aria-busy="true"><Skeleton className="h-10 w-full" /></div>
           ) : (
             <SegmentedControl
               legend={t("security.sign_out_after_inactivity")}
@@ -107,7 +107,7 @@ export function PreferencesCard({
               </h3>
             </div>
             {preferences === null ? (
-              <Skeleton className="h-5 w-12" />
+              <div aria-busy="true"><Skeleton className="h-5 w-12" /></div>
             ) : preferences.twoStepEnabled ? (
               <Badge tone="accent" className="bg-synthetic-yellow text-black">
                 {t("security.on")}

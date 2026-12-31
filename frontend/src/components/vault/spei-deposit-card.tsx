@@ -152,9 +152,9 @@ function CopyButton({ copied, onCopy }: { copied: boolean; onCopy: () => void })
 /** Placeholder with the same footprint, for while the account loads. */
 export function SpeiDepositCardSkeleton({ className }: { className?: string }) {
   return (
-    <div className={cx("rounded-2xl border border-border bg-surface p-5 sm:p-6", className)} role="status">
+    <div className={cx("rounded-2xl border border-border bg-surface p-5 sm:p-6", className)} role="status" aria-busy="true">
       <span className="sr-only">{t("dashboard.spei.loading")}</span>
-      <div aria-hidden className="motion-safe:animate-pulse">
+      <div aria-hidden className="skeleton">
         <div className="flex items-start gap-3">
           <div className="size-10 rounded-xl bg-surface-2" />
           <div className="flex-1 space-y-2 pt-1">

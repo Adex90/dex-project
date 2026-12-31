@@ -57,9 +57,9 @@ export function ClarificationList({
 
   if (clarifications.length === 0 && (status === "idle" || status === "loading")) {
     return (
-      <div className={cx(CARD, "px-5 py-6 sm:px-6")} role="status" data-testid="clarifications-loading">
+      <div className={cx(CARD, "px-5 py-6 sm:px-6")} role="status" aria-busy="true" data-testid="clarifications-loading">
         <span className="sr-only">{t("transfers.loading_your_clarifications")}</span>
-        <div aria-hidden className="space-y-3 motion-safe:animate-pulse">
+        <div aria-hidden className="space-y-3 skeleton">
           <div className="h-4 w-40 bg-surface-2" />
           <div className="h-16 w-full bg-surface-2" />
           <div className="h-16 w-full bg-surface-2" />

@@ -286,7 +286,7 @@ function CollectionCard({
 export function DiscoverHighlightsSkeleton() {
   const card = <div className="h-36 border border-border bg-surface" />;
   return (
-    <div className="grid gap-6 motion-safe:animate-pulse xl:grid-cols-5 xl:gap-4" aria-hidden>
+    <div className="grid gap-6 skeleton xl:grid-cols-5 xl:gap-4" aria-hidden>
       <div className="xl:col-span-2">
         <div className="mb-3 h-3 w-32 bg-surface-2" />
         <div className="grid grid-cols-2 gap-3 sm:gap-4">

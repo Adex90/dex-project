@@ -39,7 +39,7 @@ import { useAuthStore } from "@/store/auth";
 import { useVaultStore } from "@/store/vault";
 import { ACTIVITY_FILTERS, type ActivityCategory, type ActivityEntry, type ActivityFilter } from "@/types/activity";
 import { t } from "@/lib/i18n";
-import { LOCALE } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 
 /*
  * The activity ledger: every money movement of the vault, newest first, as
@@ -61,8 +61,6 @@ const ICONS: Readonly<Record<ActivityCategory, LucideIcon>> = {
   TRADES: CandlestickChart,
   YIELD: PiggyBank,
 };
-
-const AS_OF = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** The store's fetcher, bound to the session's token. */
 function useActivityFetcher(): ActivityFetcher {
@@ -127,7 +125,7 @@ export function ActivityLedger() {
           <Figure
             label={t("inbox.movements")}
             value={String(shown.count)}
-            hint={asOf ? t("inbox.as_of", { value: AS_OF.format(new Date(asOf)) }) : undefined}
+            hint={asOf ? t("inbox.as_of", { value: formatMexicoCity(asOf, "clock") }) : undefined}
           />
         </dl>
       ) : null}
@@ -206,7 +204,7 @@ export function ActivityLedger() {
         <div className="border border-border bg-surface" data-testid="activity-ledger">
           {groups.map((g) => (
             <section key={g.day} aria-labelledby={`day-${g.day}`}>
-              <header className="sticky top-16 z-10 flex items-center justify-between gap-3 border-b border-border bg-bg/95 px-4 py-2 backdrop-blur-sm sm:px-5">
+              <header className="sticky top-16 z-10 flex items-center justify-between gap-3 border-b border-border bg-bg px-4 py-2 sm:px-5">
                 <h3
                   id={`day-${g.day}`}
                   className="text-[11px] font-semibold tracking-[0.2em] text-synthetic-yellow uppercase"

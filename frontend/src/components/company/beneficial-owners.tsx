@@ -102,7 +102,7 @@ export function BeneficialOwners({
         {loadError}
       </Alert>
     ) : (
-      <Skeleton className="h-48" />
+      <div aria-busy="true"><Skeleton className="h-48" /></div>
     );
   }
 

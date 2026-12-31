@@ -510,6 +510,17 @@ async fn compra_y_venta_exactas_con_su_recibo_su_cuenta_sus_lotes_y_su_ledger(po
     );
     assert_eq!(b["balance"]["available_cash"], "12338.25000000");
     assert_eq!(b["balance"]["total_mxn"], "19938.49000000");
+    // Lo no ganado: su valor a la media menos el costo promedio de su último
+    // lote (7638.24977304), en pesos y en por ciento de ese costo.
+    assert_eq!(
+        (
+            &b["balance"]["unrealized_pnl_mxn"],
+            &b["balance"]["cost_basis_mxn"],
+            &b["balance"]["unrealized_pnl_percentage"]
+        ),
+        (&json!("-38.00977304"), &json!("7638.24977304"), &json!("-0.50")),
+        "{b}"
+    );
 
     // La actividad: cada conversión con su oro y su precio, como operación.
     let a = api.get(&token, "/api/v1/wealth/activity").await;

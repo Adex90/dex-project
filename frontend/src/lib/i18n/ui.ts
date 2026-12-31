@@ -1,4 +1,5 @@
 export const UI = {
+  "ui.loading_page": { en: "Loading the page…", es: "Cargando la página…" },
   "ui.copied": { en: "{label} copied", es: "{label} copiado" },
   "ui.copy": { en: "Copy {label}", es: "Copiar {label}" },
   "ui.copied_2": { en: "Copied", es: "Copiado" },

@@ -8,23 +8,24 @@ import { cx } from "@/components/ui/primitives";
 import { allocation, cashBreakdown, formatShare, type AllocationPart } from "@/lib/allocation";
 import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { formatMoney, isZero } from "@/lib/decimal";
+import { formatGrams } from "@/lib/gold";
 import { assetPath } from "@/lib/market-data";
 import type { Holding, VaultBalance } from "@/types/vault";
 import { t } from "@/lib/i18n";
 
 /*
  * Portfolio Analytics: where the vault's money sits, as one segmented bar
- * over the list of its parts, in the Sovereign Gold identity.
+ * over the list of its parts.
  *
- * - The header leads with the split: what share is invested, what share is
- *   cash.
- * - The bar: cash in Synthetic Gold, then each investment, largest first, on
- *   a zinc scale (lighter is larger; Other, the smallest holdings folded
- *   together, is the darkest). Widths are the exact shares, with a 2 px gap
- *   of the card's surface between parts; a part under a hundredth of a
- *   percent draws nothing (the list still names it). The scale was checked
- *   against the charcoal surface: gold and four zinc steps stay apart, which
- *   is why the bar holds at most five parts (lib/allocation.ts).
+ * - The header leads with the split, in the same three figures as the balance
+ *   above it (sovereign-balance.tsx): cash, allocated gold, and fixed term.
+ *   Gold is never called invested, so the two cards cannot disagree.
+ * - The bar: cash in ink, physical gold in the gold of data, then each
+ *   investment, largest first, in lighter steps of ink. Widths are the exact
+ *   shares, with a 2 px gap of the card's surface between parts; a part under
+ *   a hundredth of a percent draws nothing (the list still names it). Every
+ *   step keeps 3:1 on the card, which is why the bar holds at most five parts
+ *   (lib/allocation.ts).
  * - Pointing at a part, or at its row, lights up both and reads its figures
  *   under the bar; the gaps, the order and the list carry identity too, so
  *   color is never the only cue.
@@ -44,18 +45,20 @@ export interface PortfolioAnalyticsProps {
   goldAtLastPrice?: boolean;
 }
 
-/** The parts' colors: gold for cash, then the zinc scale by place among the investments, lighter first. */
-const CASH_SWATCH = "bg-synthetic-yellow";
-const ZINC_SWATCHES = ["bg-zinc-200", "bg-zinc-400", "bg-zinc-500", "bg-zinc-600"] as const;
+/** The parts' colors: ink for cash, gold's own for gold, then steps of ink by place among the investments. */
+const SWATCHES = { cash: "bg-ink", gold: "bg-gold-data", usd: "bg-info" } as const;
+const INVESTMENT_SWATCHES = ["bg-muted", "bg-control", "bg-ink-2", "bg-muted"] as const;
 
 function swatchesFor(parts: readonly AllocationPart[]): string[] {
   let investment = 0;
   return parts.map((part) =>
-    part.kind === "cash" ? CASH_SWATCH : ZINC_SWATCHES[Math.min(investment++, ZINC_SWATCHES.length - 1)]!,
+    part.kind === "cash" || part.kind === "gold" || part.kind === "usd"
+      ? SWATCHES[part.kind]
+      : INVESTMENT_SWATCHES[Math.min(investment++, INVESTMENT_SWATCHES.length - 1)]!,
   );
 }
 
-const CARD = "border border-border bg-surface p-5 sm:p-6";
+const CARD = "border border-rule bg-surface p-5 sm:p-6";
 
 export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, className }: PortfolioAnalyticsProps) {
   const titleId = useId();
@@ -64,7 +67,8 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
   const [hovered, setHovered] = useState<string | null>(null);
   const empty = split.parts.length === 0;
   const focus = split.parts.find((part) => part.key === hovered) ?? null;
-  const invested = empty ? 0 : 10_000 - split.cashBasisPoints;
+  // With the markets on, what is invested is more than the fixed term.
+  const investedLabel = t(MODULOS_PROTOTIPO ? "dashboard.allocation.invested" : "dashboard.allocation.fixed_term");
   const allCash = !empty && split.parts.every((part) => part.kind === "cash");
 
   return (
@@ -75,7 +79,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
           <header className="flex min-w-0 items-start gap-3">
             <span
               aria-hidden
-              className="grid size-10 shrink-0 place-items-center bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
+              className="grid size-10 shrink-0 place-items-center bg-surface-2 text-ink ring-1 ring-rule"
             >
               <ChartPie className="size-[18px]" />
             </span>
@@ -89,9 +93,14 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
 
           <div className="mt-6 xl:mt-auto xl:pt-6">
             {empty ? null : (
-              <dl className="flex gap-8" data-testid="allocation-split">
-                <Headline term={t("dashboard.allocation.invested")} value={formatShare(invested)} />
-                <Headline term={t("dashboard.allocation.cash")} value={formatShare(split.cashBasisPoints)} gold />
+              <dl className="flex flex-wrap gap-x-8 gap-y-4" data-testid="allocation-split">
+                <Headline term={t("dashboard.allocation.cash")} value={formatShare(split.cashBasisPoints)} swatch="bg-ink" />
+                <Headline
+                  term={t("dashboard.allocation.gold")}
+                  value={formatShare(split.goldBasisPoints, balance.gold_mxn)}
+                  swatch="bg-gold-data"
+                />
+                <Headline term={investedLabel} value={formatShare(split.investedBasisPoints, balance.invested_assets)} swatch="bg-muted" />
               </dl>
             )}
 
@@ -145,7 +154,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
                     part.kind === "cash"
                       ? cashDescription(balance)
                       : part.kind === "gold" && goldAtLastPrice
-                        ? t("dashboard.allocation.stale")
+                        ? t("dashboard.allocation.stale", { grams: formatGrams(balance.gold_mg) })
                         : part.detail
                   }
                   lit={hovered === part.key}
@@ -175,11 +184,11 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
 /* ------------------------------------------------------------------------ */
 
 /** A headline share: large, in the same sans, proportional figures. */
-function Headline({ term, value, gold = false }: { term: string; value: string; gold?: boolean }) {
+function Headline({ term, value, swatch }: { term: string; value: string; swatch: string }) {
   return (
     <div>
       <dt className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
-        <span aria-hidden className={cx("size-2", gold ? "bg-synthetic-yellow" : "bg-zinc-400")} />
+        <span aria-hidden className={cx("size-2", swatch)} />
         {term}
       </dt>
       <dd className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{value}</dd>
@@ -226,7 +235,7 @@ function AllocationBar({
         <span
           key={part.key}
           className={cx(
-            "h-full min-w-px basis-0 transition-[flex-grow,opacity] duration-500 motion-reduce:transition-none",
+            "h-full min-w-px basis-0 transition-opacity",
             swatch,
             hovered !== null && hovered !== part.key && "opacity-35",
           )}
@@ -288,7 +297,7 @@ function PartRow({
     </>
   );
   const row = cx(
-    "flex items-center gap-3 px-4 py-3 transition-[background-color,opacity] duration-300",
+    "flex items-center gap-3 px-4 py-3 transition-opacity",
     lit ? "bg-surface-2" : "bg-surface",
     dim && "opacity-60",
   );
@@ -343,11 +352,11 @@ function EmptyParts() {
 /** Placeholder with the same footprint, while the vault loads. */
 export function PortfolioAnalyticsSkeleton({ className }: { className?: string }) {
   return (
-    <div className={cx(CARD, className)} role="status">
+    <div className={cx(CARD, className)} role="status" aria-busy="true">
       <span className="sr-only">{t("dashboard.allocation.loading")}</span>
       <div
         aria-hidden
-        className="grid gap-6 motion-safe:animate-pulse xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-10"
+        className="grid gap-6 skeleton xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-10"
       >
         <div>
           <div className="flex items-center gap-3">

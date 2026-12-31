@@ -255,7 +255,7 @@ function Seal({ trace }: { trace: Trace }) {
         <span
           className={cx(
             "grid size-12 shrink-0 place-items-center",
-            match ? "bg-synthetic-yellow text-black" : "bg-danger text-white",
+            match ? "bg-action text-action-ink" : "bg-danger-solid text-danger-solid-ink",
           )}
           aria-hidden
         >

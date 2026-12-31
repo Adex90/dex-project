@@ -109,9 +109,9 @@ export function DailyChange({ pct, suffix, className }: { pct: string; suffix: s
 /** Placeholder with a table card's footprint, for while it loads. */
 export function AssetTableSkeleton({ label, className, rows = 3 }: { label: string; className?: string; rows?: number }) {
   return (
-    <div className={cx(TABLE_CARD, className)} role="status">
+    <div className={cx(TABLE_CARD, className)} role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
-      <div aria-hidden className="motion-safe:animate-pulse">
+      <div aria-hidden className="skeleton">
         <div className="flex items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
           <div className="size-10 rounded-xl bg-surface-2" />
           <div className="space-y-2">

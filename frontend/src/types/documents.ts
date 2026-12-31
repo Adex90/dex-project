@@ -93,7 +93,10 @@ export type StatementEntryKind =
   | "market_sell"
   // Currency conversions (migration 0030): the pesos that left or came in.
   | "fx_to_usd"
-  | "fx_to_mxn";
+  | "fx_to_mxn"
+  // Allocated gold (migration 0036): the pesos that bought it or that it brought in.
+  | "gold_buy"
+  | "gold_sell";
 
 export interface StatementEntry {
   date: string;

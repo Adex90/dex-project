@@ -69,8 +69,8 @@ export function DocumentDialog({
           // Phone: the whole screen. Wider: a sheet in the middle.
           "inset-0 m-0 h-dvh max-h-dvh w-full max-w-full overflow-hidden p-0",
           "bg-surface text-ink sm:m-auto sm:h-[min(92dvh,1100px)] sm:max-w-3xl sm:border sm:border-border",
-          "backdrop:bg-black/80 backdrop:backdrop-blur-[2px]",
-          "transition duration-200 starting:translate-y-4 starting:opacity-0 motion-reduce:transition-none",
+          "backdrop:bg-black/80",
+          "transition-[transform,opacity] duration-(--dur-panel) ease-enter starting:translate-y-4 starting:opacity-0",
         )}
         data-testid={testId}
       >

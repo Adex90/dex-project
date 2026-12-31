@@ -8,7 +8,6 @@ import {
   LEVEL_LABEL,
   STATE_LABEL,
   daysToDeadline,
-  formatMexicoCity,
   formatScore,
   levelTone,
   relativeTime,
@@ -16,6 +15,7 @@ import {
   slaRemaining,
   type Thresholds,
 } from "@/lib/aml";
+import { formatMexicoCity, utcTitle } from "@/lib/time";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
 
@@ -109,7 +109,7 @@ export function MxTime({
 }) {
   const absolute = formatMexicoCity(at, style);
   return (
-    <time dateTime={at} title={t("aml.mexico_city", { at: formatMexicoCity(at, "datetime") })} className="whitespace-nowrap">
+    <time dateTime={at} title={`${t("aml.mexico_city", { at: formatMexicoCity(at, "exact") })} · ${utcTitle(at)}`} className="whitespace-nowrap">
       {relative ? relativeTime(at, now) : absolute}
     </time>
   );

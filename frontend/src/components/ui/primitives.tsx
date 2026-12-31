@@ -11,7 +11,7 @@ export function cx(...classes: (string | false | null | undefined)[]): string {
 
 export function Card({ className, children, ...rest }: HTMLAttributes<HTMLElement>) {
   return (
-    <section className={cx("rounded-xl border border-border bg-surface shadow-sm", className)} {...rest}>
+    <section className={cx("rounded-xl border border-rule bg-surface", className)} {...rest}>
       {children}
     </section>
   );
@@ -57,10 +57,11 @@ export function CardHeader({
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-accent-ink hover:brightness-110 shadow-sm",
-  secondary: "border border-border-strong bg-surface text-ink hover:bg-surface-2",
+  primary: "bg-action text-action-ink hover:bg-action-hover",
+  secondary: "border border-control bg-surface text-ink hover:bg-surface-2",
   ghost: "text-ink-2 hover:bg-surface-2 hover:text-ink",
-  danger: "bg-danger text-white hover:brightness-110",
+  // The solid pair, never white on `danger`: on graphite that is 2.27:1.
+  danger: "bg-danger-solid text-danger-solid-ink hover:opacity-90",
 };
 
 export function Button({
@@ -105,12 +106,12 @@ export function Button({
 export type Tone = "verified" | "accent" | "info" | "warning" | "danger" | "neutral";
 
 const TONES: Record<Tone, string> = {
-  verified: "bg-verified-soft text-verified border-verified/25",
-  accent: "bg-accent-soft text-accent border-accent/25",
-  info: "bg-info-soft text-info border-info/25",
-  warning: "bg-warning-soft text-warning border-warning/25",
-  danger: "bg-danger-soft text-danger border-danger/25",
-  neutral: "bg-surface-2 text-ink-2 border-border",
+  verified: "bg-verified-soft text-verified border-rule",
+  accent: "bg-surface-2 text-ink border-control",
+  info: "bg-info-soft text-info border-rule",
+  warning: "bg-warning-soft text-warning border-rule",
+  danger: "bg-danger-soft text-danger border-rule",
+  neutral: "bg-surface-2 text-ink-2 border-rule",
 };
 
 export function Badge({
@@ -188,9 +189,9 @@ export function Input({
   return (
     <input
       className={cx(
-        "h-10 w-full rounded-lg border bg-surface px-3 text-sm text-ink placeholder:text-muted/70 transition",
-        "focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none",
-        invalid ? "border-danger" : "border-border-strong",
+        "h-10 w-full rounded-lg border bg-surface px-3 text-sm text-ink placeholder:text-muted transition",
+        "focus:border-action focus:ring-2 focus:ring-action/25 focus:outline-none",
+        invalid ? "border-danger" : "border-control",
         className,
       )}
       aria-invalid={invalid || undefined}
@@ -211,10 +212,10 @@ const ALERT_ICONS = {
 };
 
 const ALERT_TONES = {
-  error: "border-danger/30 bg-danger-soft text-danger",
-  success: "border-verified/30 bg-verified-soft text-verified",
-  info: "border-info/30 bg-info-soft text-info",
-  warning: "border-warning/30 bg-warning-soft text-warning",
+  error: "border-danger bg-danger-soft text-danger",
+  success: "border-verified bg-verified-soft text-verified",
+  info: "border-info bg-info-soft text-info",
+  warning: "border-warning bg-warning-soft text-warning",
 };
 
 export function Alert({
@@ -244,8 +245,24 @@ export function Alert({
   );
 }
 
+/**
+ * The place of a figure still loading: a still block that keeps its height,
+ * shown only when the wait passes 150 ms (`.skeleton`, globals.css). It never
+ * pulses or shimmers. Put it inside a `LoadingRegion`, which says so to
+ * assistive technology.
+ */
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cx("animate-pulse rounded-md bg-surface-2", className)} aria-hidden />;
+  return <div className={cx("skeleton bg-rule", className)} aria-hidden />;
+}
+
+/** The part of a page that is loading: `aria-busy`, with what is awaited said once. */
+export function LoadingRegion({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div role="status" aria-busy="true" className={className}>
+      <span className="sr-only">{label}</span>
+      {children}
+    </div>
+  );
 }
 
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {

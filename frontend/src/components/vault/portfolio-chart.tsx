@@ -15,14 +15,14 @@ import {
   type BalancePoint,
   type ChartRangeId,
 } from "@/lib/portfolio";
-import { signedPercent, type Trend } from "@/lib/vault";
+import { formatMexicoCity } from "@/lib/time";
+import { signedMoney, signedPercent, type Trend } from "@/lib/vault";
 import { t } from "@/lib/i18n";
 import { LOCALE } from "@/lib/i18n/format";
 
 /*
- * Portfolio Chart: the trend of the client's balance, drawn in Synthetic
- * Gold on a charcoal card ("Sovereign Gold", globals.css). The plot is the
- * shared TrendChart (components/charts); this card adds the title, the time
+ * Portfolio Chart: the trend of the client's balance, drawn in ink. The plot
+ * is the shared TrendChart (components/charts); this card adds the title, the time
  * ranges and the readout.
  *
  * - By default a balance is drawn as steps: it holds its value until the
@@ -91,7 +91,7 @@ export function PortfolioChart({
         <div className="flex min-w-0 items-start gap-3">
           <span
             aria-hidden
-            className="grid size-10 shrink-0 place-items-center bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
+            className="grid size-10 shrink-0 place-items-center bg-surface-2 text-ink ring-1 ring-rule"
           >
             <ChartLine className="size-[18px]" />
           </span>
@@ -100,6 +100,9 @@ export function PortfolioChart({
               {title}
             </h2>
             {caption ? <p className="mt-0.5 text-sm text-muted">{caption}</p> : null}
+            <p className="mt-0.5 text-xs text-muted tabular-nums" data-testid="chart-updated-at">
+              {t("dashboard.balance.updated", { time: formatMexicoCity(now, "time") })}
+            </p>
           </div>
         </div>
         <RangePicker
@@ -172,13 +175,14 @@ const TREND: Record<Trend, { Icon: LucideIcon; className: string }> = {
   flat: { Icon: Minus, className: "text-muted" },
 };
 
-/** "+$1,250.00 (+5.26%) over the last month": sign, arrow and color agree. */
+/**
+ * "+$1,250.00 (+5.26%) net over the last month": what came in minus what went
+ * out, that is, the last balance less the first. Sign, arrow and color agree.
+ */
 function ChangeLine({ amount, percent, rangeName }: { amount: string; percent: string | null; rangeName: string }) {
   // The trend follows the amount as displayed (to the cent), like the percentage's sign.
-  const trend = signedPercent(amount).trend;
+  const { text: signed, trend } = signedMoney(amount);
   const style = TREND[trend];
-  const money = formatMoney(amount);
-  const signed = trend === "up" ? `+${money}` : trend === "down" ? `−${money.slice(1)}` : money;
   return (
     <p className={cx("mt-1 inline-flex flex-wrap items-center gap-x-1.5 text-sm font-medium tabular-nums", style.className)}>
       <style.Icon className="size-4" aria-hidden />

@@ -217,7 +217,7 @@ function FxDialog({
       className={cx(
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
+        "backdrop:bg-black/75",
         "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
       )}
       data-testid="fx-drawer"
@@ -460,7 +460,7 @@ function QuotePanel({
     );
   }
   if (!quote) {
-    return <div className="h-[92px] border border-border bg-surface-2 motion-safe:animate-pulse" aria-busy="true" />;
+    return <div className="h-[92px] border border-border bg-surface-2 skeleton" aria-busy="true" />;
   }
   const share = Math.min(1, left / quote.valid_for_seconds);
   return (
@@ -504,8 +504,8 @@ function QuotePanel({
       </div>
       <div className="h-0.5 bg-border" aria-hidden>
         <div
-          className="h-full bg-synthetic-yellow transition-[width] duration-500"
-          style={{ width: `${share * 100}%` }}
+          className="h-full origin-left bg-action transition-transform duration-500 ease-linear"
+          style={{ transform: `scaleX(${share})` }}
         />
       </div>
     </section>

@@ -37,7 +37,8 @@ import type {
   TransferStatus,
 } from "../types/transfers.ts";
 import { t } from "./i18n/index.ts";
-import { LOCALE, dateFormat } from "./i18n/format.ts";
+import { LOCALE } from "./i18n/format.ts";
+import { mexicoCityFormat } from "./time.ts";
 
 /** The Transfers page, in the Account group. */
 export const TRANSFERS_PATH = "/dashboard/transfers";
@@ -540,8 +541,7 @@ export function formatOperationDate(isoDate: string): string {
   return OPERATION_DATE.format(Date.parse(`${isoDate}T00:00:00Z`));
 }
 
-const TIME_PARTS = dateFormat({
-  timeZone: "America/Mexico_City",
+const TIME_PARTS = mexicoCityFormat({
   month: "short",
   day: "numeric",
   year: "numeric",

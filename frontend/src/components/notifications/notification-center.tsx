@@ -238,7 +238,7 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
         "inset-0 mx-0 mt-auto mb-0 flex h-fit max-h-[88dvh] w-full max-w-full flex-col overflow-hidden p-0",
         "sm:my-0 sm:mr-0 sm:ml-auto sm:h-dvh sm:max-h-dvh sm:max-w-md",
         "border-t border-border bg-surface text-ink sm:border-t-0 sm:border-l",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
+        "backdrop:bg-black/75",
         "transition duration-200 starting:translate-y-6 starting:opacity-0 sm:starting:translate-x-6 sm:starting:translate-y-0",
         "motion-reduce:transition-none",
       )}
@@ -451,7 +451,7 @@ export function NotificationList({
       {groups.map(([day, items]) => (
         <section key={day} aria-label={day === "" ? undefined : day}>
           {day === "" ? null : (
-            <h3 className="sticky top-0 z-[1] border-y border-border bg-bg/90 px-5 py-2 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase backdrop-blur-sm">
+            <h3 className="sticky top-0 z-[1] border-y border-border bg-bg px-5 py-2 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
               {day}
             </h3>
           )}

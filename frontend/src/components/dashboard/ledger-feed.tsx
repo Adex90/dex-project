@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 
 import { ActivityLink } from "@/components/activity/activity-link";
-import { HashText, Money, formatDateTime } from "@/components/ui/data";
+import { HashText, Money } from "@/components/ui/data";
+import { Time } from "@/components/ui/time";
 import { Badge, Button, Card, CardHeader, Skeleton, cx, type Tone } from "@/components/ui/primitives";
 import type { TipoTxIfpe, TransaccionIfpe } from "@/lib/api/types";
 import { CLIENT_HOLD_LABELS } from "@/lib/aml";
@@ -58,6 +59,9 @@ function describe(tx: TransaccionIfpe, accountId: string | null): Kind {
     // The peso side of a currency conversion; the dollars are in the vault's USD balance.
     COMPRA_DIVISAS: { label: t("account.ledger.to_usd"), icon: DollarSign, tone: "accent", direction: "out" },
     VENTA_DIVISAS: { label: t("account.ledger.from_usd"), icon: DollarSign, tone: "verified", direction: "in" },
+    // The peso side of a gold purchase or sale; the gold is in the vault's allocated gold.
+    COMPRA_ORO: { label: t("account.ledger.gold_buy"), icon: Coins, tone: "accent", direction: "out" },
+    VENTA_ORO: { label: t("account.ledger.gold_sale"), icon: Coins, tone: "verified", direction: "in" },
   };
   // A kind this build does not know yet: a plain movement, never a broken feed.
   return (
@@ -109,7 +113,7 @@ export function LedgerFeed({
         }
       />
       {loading && movements.length === 0 ? (
-        <div className="space-y-2 p-5">
+        <div className="space-y-2 p-5" aria-busy="true">
           {Array.from({ length: 4 }, (_, i) => (
             <Skeleton key={i} className="h-8 w-full" />
           ))}
@@ -159,7 +163,9 @@ export function LedgerFeed({
                         </button>
                       </td>
                       <td className="py-2 pr-3 font-mono text-xs text-muted">#{tx.secuencia}</td>
-                      <td className="py-2 pr-3 whitespace-nowrap text-ink-2">{formatDateTime(tx.creado_en)}</td>
+                      <td className="py-2 pr-3 whitespace-nowrap text-ink-2">
+                        <Time at={tx.creado_en} />
+                      </td>
                       <td className="py-2 pr-3">
                         <span className="inline-flex items-center gap-2">
                           <Badge tone={kind.tone} icon={<Icon className="size-3" aria-hidden />}>

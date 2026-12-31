@@ -210,9 +210,9 @@ function TransferRow({
 
 function ListSkeleton() {
   return (
-    <div className={CARD} role="status" data-testid="transfers-loading">
+    <div className={CARD} role="status" aria-busy="true" data-testid="transfers-loading">
       <span className="sr-only">{t("transfers.loading_your_transfers")}</span>
-      <div aria-hidden className="motion-safe:animate-pulse">
+      <div aria-hidden className="skeleton">
         <div className="flex items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
           <div className="size-10 bg-surface-2" />
           <div className="space-y-2">

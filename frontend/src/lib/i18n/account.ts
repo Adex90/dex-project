@@ -44,6 +44,8 @@ export const ACCOUNT = {
   "account.ledger.released": { en: "Order hold released", es: "Apartado de orden liberado" },
   "account.ledger.to_usd": { en: "Converted to USD", es: "Convertido a USD" },
   "account.ledger.from_usd": { en: "Converted from USD", es: "Convertido desde USD" },
+  "account.ledger.gold_buy": { en: "Gold bought", es: "Compra de oro" },
+  "account.ledger.gold_sale": { en: "Gold sold", es: "Venta de oro" },
   "account.ledger.movement": { en: "Movement", es: "Movimiento" },
   "account.ledger.eyebrow": { en: "Immutable ledger", es: "Libro inmutable" },
   "account.ledger.title": { en: "Transaction history", es: "Historial de movimientos" },

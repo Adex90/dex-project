@@ -29,12 +29,14 @@ import type {
 } from "../types/documents.ts";
 import { t } from "./i18n/index.ts";
 import { LOCALE } from "./i18n/format.ts";
+import { formatMexicoCity } from "./time.ts";
 
 /** The Document Inbox page. */
 export const DOCUMENTS_PATH = "/dashboard/documents";
 
 const KINDS: readonly DocumentKind[] = ["trade_confirmation", "account_statement"];
-const ENTRY_KINDS: readonly StatementEntryKind[] = [
+/** Every kind the server writes (`TipoAsiento`): a statement with one missing here cannot be read at all. */
+export const ENTRY_KINDS: readonly StatementEntryKind[] = [
   "deposit",
   "withdrawal",
   "transfer_in",
@@ -45,6 +47,8 @@ const ENTRY_KINDS: readonly StatementEntryKind[] = [
   "market_sell",
   "fx_to_usd",
   "fx_to_mxn",
+  "gold_buy",
+  "gold_sell",
 ];
 const MAX_DOCUMENTS = 1_000;
 const MAX_ENTRIES = 10_000;
@@ -341,6 +345,8 @@ export const ENTRY_LABELS: Record<StatementEntryKind, string> = {
   market_sell: t("documents.market_sell"),
   fx_to_usd: t("documents.converted_to_usd"),
   fx_to_mxn: t("documents.converted_from_usd"),
+  gold_buy: t("documents.gold_bought"),
+  gold_sell: t("documents.gold_sold"),
 };
 
 export const ORDER_TYPE_LABELS: Record<TradeConfirmation["order_type"], string> = {
@@ -383,32 +389,15 @@ export const PRICE_SOURCE_LABELS: Record<TradeConfirmation["price_source"], stri
   oracle: t("documents.price_oracle"),
 };
 
-const MEXICO_CITY_TIME = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: "America/Mexico_City",
-  year: "numeric",
-  month: "short",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-const MEXICO_CITY_DATE = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: "America/Mexico_City",
-  year: "numeric",
-  month: "short",
-  day: "2-digit",
-});
-
 /**
  * A document's time, in Mexico City as the ledgers' days and months are:
  * "Nov 23, 2026, 06:00:00 Mexico City".
  */
 export function documentTime(iso: string): string {
-  return t("documents.mexico_city", { value: MEXICO_CITY_TIME.format(new Date(iso)) });
+  return t("documents.mexico_city", { value: formatMexicoCity(iso, "exact") });
 }
 
 /** A document's day in Mexico City: "Nov 23, 2026". */
 export function documentDate(iso: string): string {
-  return MEXICO_CITY_DATE.format(new Date(iso));
+  return formatMexicoCity(iso, "date");
 }

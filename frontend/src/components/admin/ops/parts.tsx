@@ -6,7 +6,7 @@ import { Check, Minus, X } from "lucide-react";
 import { Dialog } from "@/components/admin/aml/dialog";
 import { Textarea } from "@/components/admin/aml/parts";
 import { Alert, Badge, Button, cx, type Tone } from "@/components/ui/primitives";
-import { formatMexicoCity } from "@/lib/aml";
+import { formatMexicoCity } from "@/lib/time";
 import type { EstadoKyc, ResultadoKyc } from "@/lib/api/types";
 import {
   CLARIFICATION_STATE_LABELS,

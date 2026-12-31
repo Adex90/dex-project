@@ -49,7 +49,6 @@ import type {
 } from "./api/types.ts";
 import { compareAmounts } from "./decimal.ts";
 import { t } from "./i18n/index.ts";
-import { LOCALE } from "./i18n/format.ts";
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -194,32 +193,8 @@ export function slaRemaining(slaVenceEn: IsoDateTime, now: Date = new Date()): {
   return { overdue: ms < 0, hours: Math.floor(Math.abs(ms) / HOUR_MS) };
 }
 
-const MEXICO_CITY = "America/Mexico_City";
-const FORMATS = {
-  datetime: new Intl.DateTimeFormat(LOCALE, {
-    timeZone: MEXICO_CITY,
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }),
-  date: new Intl.DateTimeFormat(LOCALE, { timeZone: MEXICO_CITY, year: "numeric", month: "short", day: "2-digit" }),
-  time: new Intl.DateTimeFormat(LOCALE, {
-    timeZone: MEXICO_CITY,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }),
-};
-
-/** An instant in Mexico City time, e.g. "Oct 21, 2026, 09:04" / "Oct 21, 2026" / "09:04:31". */
-export function formatMexicoCity(at: IsoDateTime | Date | number, style: keyof typeof FORMATS = "datetime"): string {
-  const date = at instanceof Date ? at : new Date(at);
-  return Number.isNaN(date.getTime()) ? "—" : FORMATS[style].format(date);
-}
+// Moved to lib/time.ts, the one clock of every screen; exported here too for the modules that already import it from here.
+export { formatMexicoCity } from "./time.ts";
 
 /** "just now", "5 min ago", "3 h ago", "2 d ago" (or "in 5 min" for the future). */
 export function relativeTime(at: IsoDateTime, now: Date = new Date()): string {

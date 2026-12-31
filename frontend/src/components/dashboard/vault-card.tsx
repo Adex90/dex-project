@@ -102,7 +102,7 @@ export function VaultCard({
             {kycLocked ? <LockedDeposit /> : <DemoDeposit token={token} onDone={onChanged} />}
           </>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3" aria-busy="true">
             <Skeleton className="h-10 w-2/3" />
             <Skeleton className="h-16 w-full" />
           </div>
