@@ -402,7 +402,7 @@ export default function RegisterPage() {
       </p>
 
       {/* Migration 0037: the full, versioned texts, with their SHA-256. */}
-      <PublishedAgreements title={t("auth.register.agreements")} />
+      <PublishedAgreements title={t("auth.register.agreements")} heading="h2" />
 
       <p className="text-center text-sm text-muted">
         {t("auth.register.already")}{" "}

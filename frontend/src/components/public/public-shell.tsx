@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 
 import { BRAND_DESCRIPTOR, Brand } from "@/components/brand";
+import { SkipLink } from "@/components/skip-link";
 import { t } from "@/lib/i18n";
 
 /** The frame of the public pages: the name and the way in above, the public pages' links below. */
 export function PublicShell({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto flex min-h-dvh max-w-5xl flex-col px-5 sm:px-8">
+      <SkipLink />
       <header className="flex items-center justify-between gap-3 border-b border-rule py-5">
         <Brand tagline />
         <nav className="flex items-center gap-1 text-sm" aria-label={t("public.nav.links")}>
@@ -25,7 +27,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
           </Link>
         </nav>
       </header>
-      <main id="contenido" className="flex-1 py-10">
+      <main id="contenido" tabIndex={-1} className="flex-1 py-10">
         {children}
       </main>
       <PublicFooter />

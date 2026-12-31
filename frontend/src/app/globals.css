@@ -890,3 +890,24 @@ select {
     border-left: 0;
   }
 }
+
+/*
+ * iOS Safari zooms into a field set under 16 px and stays zoomed. On phones and touch screens every field reads at
+ * 16 px at least; one deliberately set larger keeps its size. Unlayered, so it wins over the text utilities.
+ */
+@media (max-width: 639px), (pointer: coarse) {
+  :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], .text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl) {
+    font-size: 16px;
+  }
+}
+
+/*
+ * The keyboard's place, in both themes: a 2 px outline in the action colour. In the base layer, so a control that
+ * draws its own ring still does.
+ */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+  }
+}

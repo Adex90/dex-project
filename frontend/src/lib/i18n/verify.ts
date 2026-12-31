@@ -1,4 +1,5 @@
 export const VERIFY = {
+  "verify.loading": { en: "Loading your verification…", es: "Cargando tu verificación…" },
   "verify.exactly_as_on_your_ine_we": { en: "Exactly as on your INE. We check your CURP and RFC as you type.", es: "Tal como aparece en tu INE. Revisamos tu CURP y tu RFC mientras escribes." },
   "verify.photograph_or_upload_both_sides_of": { en: "Photograph or upload both sides of your INE, and type the details printed on it.", es: "Fotografía o sube ambos lados de tu INE y escribe los datos impresos en ella." },
   "verify.a_short_live_check_that_you": { en: "A short live check that you are the person on the INE, and three questions about you and your funds.", es: "Una breve prueba en vivo de que eres la persona del INE y tres preguntas sobre ti y tus fondos." },

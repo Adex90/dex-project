@@ -5,6 +5,7 @@ import { ExplorerExcerpt } from "@/components/landing/explorer-excerpt";
 import { Brand } from "@/components/brand";
 import { PublicFooter } from "@/components/public/public-shell";
 import { ReserveTicker } from "@/components/reserve-ticker";
+import { SkipLink } from "@/components/skip-link";
 import { t } from "@/lib/i18n";
 
 /*
@@ -22,6 +23,7 @@ const PARTS = [
 export default function Home() {
   return (
     <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 sm:px-8">
+      <SkipLink />
       <header className="flex items-center justify-between gap-3 border-b border-rule py-5">
         <Brand tagline />
         <nav className="flex items-center gap-1 text-sm">
@@ -34,7 +36,7 @@ export default function Home() {
         </nav>
       </header>
 
-      <main className="flex-1">
+      <main id="contenido" tabIndex={-1} className="flex-1">
         <div className="grid gap-10 py-12 md:grid-cols-[minmax(0,1fr)_22rem] md:gap-14 md:py-16">
           <section className="max-w-2xl space-y-6">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">{t("shell.landing.eyebrow")}</p>

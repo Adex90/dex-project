@@ -240,6 +240,11 @@ docker build --build-arg REVISION="$REV" \
   -t <registry>/synthetic-capital-frontend:"$REV" frontend/
 ```
 
+Set `NEXT_PUBLIC_COMPLIANCE_EMAIL` in production: clients are sent to it for locks,
+rejections, personal-data (ARCO) requests and closing an account. Optional:
+`--build-arg NEXT_PUBLIC_SITE_URL=https://bank.example.mx`, for absolute addresses in the
+sitemap and link previews (Compose sets it from `PUBLIC_HOST`).
+
 Behind a TLS-intercepting proxy, add `--secret id=extra_ca,src=<ca.pem>`. The CA is used
 only while dependencies download and never reaches a layer. Behind a pull-through
 registry mirror, configure `registry-mirrors` in `/etc/docker/daemon.json`. The digests

@@ -556,6 +556,10 @@ try {
           )),
         "discreet mode masks the total and the holdings, is kept for the tab and never reaches localStorage",
       );
+      check(
+        (await page.locator("[data-previous]").evaluateAll((nodes) => nodes.filter((n) => /[0-9]/.test(n.dataset.previous ?? "")).length)) === 0,
+        "no amount from before stays in the page while discreet",
+      );
       await page.getByTestId("discreet-toggle").click();
       await page.getByTestId("vault-total").filter({ hasText: "25,020.51" }).waitFor();
       await page.getByTestId("reserve-badge").and(page.locator("[data-status=verified]")).waitFor();

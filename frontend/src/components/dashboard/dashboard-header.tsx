@@ -61,9 +61,9 @@ export function DashboardHeader({
           <Button variant="ghost" size="sm" onClick={onRefresh} aria-label={t("shell.header.refresh")} disabled={refreshing}>
             <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
           </Button>
-          {/* From lg only: on a tablet it would squeeze the section's name out. */}
+          {/* From xl only: any narrower and it squeezes the section's name out. */}
           {name ? (
-            <div className="hidden text-right lg:block">
+            <div className="hidden text-right xl:block">
               <p className="text-sm leading-tight font-medium">{name}</p>
               <p className="text-[11px] leading-tight text-muted">{client?.email}</p>
             </div>
@@ -105,7 +105,8 @@ function LiveStatus({ realtime, updatedAt }: { realtime: RealtimeStatus; updated
     realtime === "connecting" ? t("shell.header.connecting") : realtime === "reconnecting" ? t("shell.header.reconnecting") : null;
   return (
     <span
-      className="hidden items-center gap-1.5 text-xs text-muted sm:inline-flex"
+      // While live, the time only where there is room for it beside the title; a lost connection shows from sm up.
+      className={cx("hidden items-center gap-1.5 text-xs text-muted", words ? "sm:inline-flex" : "xl:inline-flex")}
       data-testid="realtime-status"
       data-status={realtime}
     >

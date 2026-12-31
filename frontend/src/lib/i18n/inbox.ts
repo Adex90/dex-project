@@ -1,4 +1,5 @@
 export const INBOX = {
+  "inbox.loading": { en: "Loading your notifications…", es: "Cargando tus notificaciones…" },
   "inbox.notifications": { en: "Notifications", es: "Notificaciones" },
   "inbox.price_targets_reached_scheduled_purchases_transfers": { en: "Price targets reached, scheduled purchases, transfers and the changes to your account, all in one place. The last 90 days; your full history stays in Orders, Transfers and the security log.", es: "Precios objetivo alcanzados, compras programadas, transferencias y cambios en tu cuenta, todo en un solo lugar. Los últimos 90 días; tu historial completo sigue en Órdenes, Transferencias y el registro de seguridad.", routeA: { en: "Transfers and the changes to your account, all in one place. The last 90 days; your full history stays in Transfers and the security log.", es: "Transferencias y cambios en tu cuenta, todo en un solo lugar. Los últimos 90 días; tu historial completo sigue en Transferencias y el registro de seguridad." } },
   "inbox.activity": { en: "Activity", es: "Actividad" },

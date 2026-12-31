@@ -238,7 +238,19 @@ export const useAuthStore = create<AuthState>()(
       // Version 0 kept the JWT itself: forget it and sign in again.
       version: 1,
       migrate: () => EMPTY,
-      partialize: ({ token, expiresAt, clientId, role, email }) => ({ token, expiresAt, clientId, role, email }),
+      // No personal data in storage: the email stays in memory, asked again of the server after a reload
+      // (the staff consoles show it).
+      partialize: ({ token, expiresAt, clientId, role }) => ({ token, expiresAt, clientId, role }),
+      onRehydrateStorage: () => (state) => {
+        const token = state?.token;
+        if (!token || !isSessionUsable(state)) return;
+        api.me(token).then(
+          (me) => {
+            if (useAuthStore.getState().token === token) useAuthStore.setState({ email: me.email.trim().toLowerCase() });
+          },
+          () => undefined,
+        );
+      },
     },
   ),
 );

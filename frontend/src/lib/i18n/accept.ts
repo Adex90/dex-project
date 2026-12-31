@@ -1,4 +1,5 @@
 export const ACCEPT = {
+  "accept.loading": { en: "Loading the agreements…", es: "Cargando los acuerdos…" },
   "accept.the_signed_agreement_could_not_be": { en: "The signed agreement could not be read as a PDF. Please try again.", es: "No se pudo leer el acuerdo firmado como PDF. Inténtalo de nuevo." },
   "accept.could_not_load_the_agreements": { en: "Could not load the agreements", es: "No se pudieron cargar los acuerdos" },
   "accept.legal": { en: "Legal", es: "Legal" },

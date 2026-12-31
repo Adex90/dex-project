@@ -1,4 +1,5 @@
 export const BENEFICIARIES = {
+  "beneficiaries.loading": { en: "Loading your beneficiaries…", es: "Cargando tus beneficiarios…" },
   "beneficiaries.your_beneficiaries_could_not_be_read": { en: "Your beneficiaries could not be read. Please try again.", es: "No se pudieron leer tus beneficiarios. Inténtalo de nuevo." },
   "beneficiaries.your_beneficiaries_were_saved_but_the": { en: "Your beneficiaries were saved, but the answer could not be read. Showing what is on record.", es: "Tus beneficiarios se guardaron, pero no se pudo leer la respuesta. Se muestra lo que está registrado." },
   "beneficiaries.beneficiary": { en: "Beneficiary {value}: {first}", es: "Beneficiario {value}: {first}" },

@@ -294,6 +294,12 @@ export function Changing({ children, inline = false }: { children: ReactNode; in
     const previous = written.current;
     written.current = text;
     if (previous === null || previous === text) return;
+    // Hiding or showing balances (discreet mode) is not a change to fade: the old figure must not stay in the page.
+    if (text.includes("••") || previous.includes("••")) {
+      delete node.dataset.previous;
+      node.classList.remove("cell-changed");
+      return;
+    }
     node.dataset.previous = previous;
     node.classList.remove("cell-changed");
     void node.offsetWidth; // restart the fade

@@ -184,7 +184,9 @@ export default function DiscoverPage() {
           )
         ) : (
           <>
-            <DiscoverHighlightsSkeleton />
+            <div aria-busy="true">
+              <DiscoverHighlightsSkeleton />
+            </div>
             <AssetTableSkeleton label="Loading the market…" rows={5} />
           </>
         )

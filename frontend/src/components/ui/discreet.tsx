@@ -45,7 +45,7 @@ export function DiscreetToggle() {
       type="button"
       onClick={toggle}
       aria-pressed={discreet}
-      className="inline-flex size-10 shrink-0 items-center justify-center border border-control text-ink hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none aria-pressed:bg-ink aria-pressed:text-bg"
+      className="inline-flex size-8 shrink-0 items-center justify-center border border-control text-ink hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none aria-pressed:bg-ink aria-pressed:text-bg"
       aria-label={t("shell.discreet")}
       title={t("shell.discreet")}
       data-testid="discreet-toggle"

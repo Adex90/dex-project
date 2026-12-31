@@ -1,4 +1,5 @@
 export const AUTH = {
+  "auth.change.page_title": { en: "Your initial password", es: "Tu contraseña inicial" },
   "auth.hashed": { en: "Passwords are hashed with Argon2id. Sessions expire automatically.", es: "Las contraseñas se protegen con Argon2id. Las sesiones expiran automáticamente." },
   "auth.login.two_step": { en: "Two-step verification", es: "Verificación en dos pasos" },
   "auth.login.recovery_label": { en: "Recovery code", es: "Código de recuperación" },

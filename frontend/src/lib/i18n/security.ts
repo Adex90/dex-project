@@ -1,4 +1,5 @@
 export const SECURITY = {
+  "security.loading": { en: "Loading your security settings…", es: "Cargando tu configuración de seguridad…" },
   "security.your_security_settings_could_not_be": { en: "Your security settings could not be read. Please try again.", es: "No se pudo leer tu configuración de seguridad. Inténtalo de nuevo." },
   "security.had_already_signed_out": { en: "{device} had already signed out.", es: "{device} ya había cerrado sesión." },
   "security.change_your_password": { en: "Change your password", es: "Cambiar tu contraseña" },

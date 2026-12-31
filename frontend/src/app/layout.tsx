@@ -7,6 +7,7 @@ import { LOCALE } from "@/lib/i18n/format";
 import { siteOrigin } from "@/lib/site";
 
 import "./globals.css";
+import { ConnectionBanner } from "@/components/layout/connection-banner";
 
 export async function generateMetadata(): Promise<Metadata> {
   const description = t("shell.metadata.description");
@@ -44,7 +45,10 @@ export const viewport: Viewport = { themeColor: "#f6f3ec" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang={LOCALE} data-theme="hueso" className={`${GeistSans.variable} ${GeistMono.variable}`}>
-      <body className="min-h-dvh font-sans antialiased">{children}</body>
+      <body className="min-h-dvh font-sans antialiased">
+        {children}
+        <ConnectionBanner />
+      </body>
     </html>
   );
 }

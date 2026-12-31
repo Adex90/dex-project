@@ -71,8 +71,9 @@ export function KycHeaderBadge({ status }: { status: EstatusKyc }) {
   );
   const title = `${t("dashboard.kyc.badge_prefix")}: ${label}`;
   if (status === "VERIFICADO") {
+    // Nothing to do when verified: phones give the room to the page's title. Any other state stays in sight.
     return (
-      <span className="inline-flex" data-testid="kyc-header-badge" data-status={status} title={title}>
+      <span className="hidden sm:inline-flex" data-testid="kyc-header-badge" data-status={status} title={title}>
         {badge}
       </span>
     );

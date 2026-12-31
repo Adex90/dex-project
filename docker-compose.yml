@@ -281,6 +281,7 @@ services:
       args:
         # Inlined into the browser bundle at build time: one image per public origin.
         NEXT_PUBLIC_API_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST}
+        NEXT_PUBLIC_SITE_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST}
         NEXT_PUBLIC_COMPLIANCE_EMAIL: ${NEXT_PUBLIC_COMPLIANCE_EMAIL:-}
         # The frontend's half of MODULOS_PROTOTIPO, inlined at build time.
         NEXT_PUBLIC_MODULOS_PROTOTIPO: ${NEXT_PUBLIC_MODULOS_PROTOTIPO:-false}

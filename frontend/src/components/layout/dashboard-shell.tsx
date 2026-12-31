@@ -9,6 +9,7 @@ import { TreasuryInvitations } from "@/components/company/treasury-invitations";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { KycBanner, isKycLocked } from "@/components/dashboard/kyc-status";
 import { IdleWarning } from "@/components/layout/idle-warning";
+import { SkipLink } from "@/components/skip-link";
 import { AccountLinks, BackToAccount, Navigation, activeItem, navFor, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
 import { FollowingSync } from "@/components/markets/following-sync";
 import { PriceTargetNotices } from "@/components/markets/price-target-notices";
@@ -212,6 +213,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   return (
     <DashboardContext value={context}>
       <StepUpProvider token={context.token} onSessionEnded={endStepUpSession}>
+        <SkipLink />
         <Navigation items={nav} />
         {idle.endsAt === null ? null : (
           <IdleWarning
@@ -238,7 +240,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             securityActive={pathname === SECURITY_PATH}
           />
           {/* Bottom padding below lg: the tab bar (and the phone's home indicator) never covers content. */}
-          <main className="mx-auto max-w-7xl space-y-6 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-10">
+          <main id="contenido" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-10">
             {error && !summary ? (
               <Alert tone="error" title={t("shell.load_failed")}>
                 {describeError(error)}{" "}

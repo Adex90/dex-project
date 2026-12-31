@@ -197,6 +197,7 @@ function LoginForm() {
               name="totp-code"
               inputMode="numeric"
               autoComplete="one-time-code"
+              enterKeyHint="go"
               pattern="[0-9]*"
               required
               value={code}
@@ -271,6 +272,7 @@ function LoginForm() {
             id="email"
             type="email"
             autoComplete="email"
+            enterKeyHint="next"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -281,6 +283,7 @@ function LoginForm() {
           <PasswordInput
             id="password"
             autoComplete="current-password"
+            enterKeyHint="go"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
