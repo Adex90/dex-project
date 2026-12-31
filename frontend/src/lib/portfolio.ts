@@ -60,6 +60,24 @@ export function cashDelta(tx: Pick<LedgerEntry, "tipo" | "monto" | "cuenta_orige
 }
 
 /**
+ * The account's cash after each movement, by movement id: rebuilt backwards
+ * from the current balance, read in the same refresh as the movements.
+ */
+export function balancesAfter(
+  movements: readonly (LedgerEntry & Pick<TransaccionIfpe, "id">)[],
+  accountId: string,
+  current: DecimalString,
+): Map<string, DecimalString> {
+  let balance = toUnits(current);
+  const after = new Map<string, DecimalString>();
+  for (const tx of [...movements].sort((a, b) => b.secuencia - a.secuencia)) {
+    after.set(tx.id, fromUnits(balance));
+    balance -= cashDelta(tx, accountId);
+  }
+  return after;
+}
+
+/**
  * The account's cash balance over time, oldest first: the balance before the
  * oldest movement given, the balance after each movement, and `current` at
  * `now`. Rebuilt backwards from `current` (the balance read together with

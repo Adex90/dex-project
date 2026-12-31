@@ -29,9 +29,12 @@ export function useNow(intervalMs = 30_000): Date {
   return now;
 }
 
+const LEVEL_SHAPE: Record<NivelRiesgoAml, string> = { BAJO: "○", MEDIO: "◐", ALTO: "▲", CRITICO: "■" };
+
 export function LevelBadge({ level, className }: { level: NivelRiesgoAml; className?: string }) {
   return (
-    <Badge tone={levelTone(level)} className={className}>
+    // A shape as well as a word and a color: the four levels differ in black and white.
+    <Badge tone={levelTone(level)} className={className} icon={<span aria-hidden className="font-mono leading-none">{LEVEL_SHAPE[level]}</span>}>
       {LEVEL_LABEL[level]}
     </Badge>
   );

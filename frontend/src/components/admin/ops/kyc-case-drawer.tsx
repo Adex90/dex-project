@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, BadgeCheck, FileWarning, History, IdCard, ScanFace, ScrollText, ShieldX } from "lucide-react";
@@ -407,13 +408,13 @@ function DecisionSection({
               </p>
             ) : null}
             <div className="flex justify-end pt-2">
-              <Button
+              <ActionButton
                 onClick={() => setConfirming(true)}
                 disabled={!chosenTier || !caso.verificacion_en_curso}
                 data-testid="ops-kyc-approve"
               >
                 {t("ops.approve_file")}
-              </Button>
+              </ActionButton>
             </div>
           </fieldset>
         )
@@ -431,14 +432,14 @@ function DecisionSection({
             testId="ops-kyc-reason"
           />
           <div className="flex justify-end">
-            <Button
+            <ActionButton
               variant="danger"
               onClick={() => setConfirming(true)}
               disabled={!reasonCheck.ok}
               data-testid="ops-kyc-reject"
             >
               {t("ops.reject_file")}
-            </Button>
+            </ActionButton>
           </div>
         </div>
       ) : null}

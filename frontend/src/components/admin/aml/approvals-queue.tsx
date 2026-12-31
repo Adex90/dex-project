@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useState } from "react";
 import { Check, Users, X } from "lucide-react";
 
@@ -93,10 +94,10 @@ function DecisionDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t("aml.cancel")}
           </Button>
-          <Button variant={aprobar ? "primary" : "danger"} onClick={() => void submit()} loading={busy}>
+          <ActionButton variant={aprobar ? "primary" : "danger"} onClick={() => void submit()} loading={busy}>
             {aprobar ? <Check className="size-4" aria-hidden /> : <X className="size-4" aria-hidden />}
             {aprobar ? t("aml.approve") : t("aml.reject")}
-          </Button>
+          </ActionButton>
         </>
       }
     >
@@ -188,7 +189,7 @@ export function ApprovalsQueue({
 
   return (
     <div>
-      <ul className="divide-y divide-border">
+      <ul className="divide-y divide-rule">
         {pending.map((s) => {
           const freeze = freezes?.find((f) => f.id === s.congelamiento_id) ?? null;
           const check = canDecideRequest(role, me, s, alerts);
@@ -223,7 +224,7 @@ export function ApprovalsQueue({
                 {officer ? (
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <div className="flex gap-2">
-                      <Button
+                      <ActionButton
                         variant="secondary"
                         size="sm"
                         disabled={!check.allowed}
@@ -231,11 +232,11 @@ export function ApprovalsQueue({
                       >
                         <X className="size-3.5" aria-hidden />
                         {t("aml.reject")}
-                      </Button>
-                      <Button size="sm" disabled={!check.allowed} onClick={() => setDeciding({ solicitud: s, aprobar: true })}>
+                      </ActionButton>
+                      <ActionButton size="sm" disabled={!check.allowed} onClick={() => setDeciding({ solicitud: s, aprobar: true })}>
                         <Check className="size-3.5" aria-hidden />
                         {t("aml.approve")}
-                      </Button>
+                      </ActionButton>
                     </div>
                     {check.reason ? <p className="text-[11px] text-muted">{check.reason}</p> : null}
                   </div>

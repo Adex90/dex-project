@@ -3,7 +3,7 @@
 import { Gauge } from "lucide-react";
 
 import { LevelBadge, MxTime, Section } from "@/components/admin/aml/parts";
-import { Money } from "@/components/ui/data";
+import { DataTable, Flow, Money, type Column } from "@/components/ui/data";
 import { Alert, Badge, cx } from "@/components/ui/primitives";
 import type { AlertaAml, CalculoAml, EvaluacionAml, FactorAml } from "@/lib/api/types";
 import {
@@ -16,8 +16,11 @@ import {
   formatScore,
   isScoringError,
   strongestEvaluation,
+  windowWithOperation,
+  type Occurrence,
   type Thresholds,
 } from "@/lib/aml";
+import { formatMoney } from "@/lib/decimal";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
 
@@ -68,7 +71,21 @@ function FactorBar({
   );
 }
 
-function Breakdown({ calculo, thresholds }: { calculo: CalculoAml; thresholds: Thresholds }) {
+function WindowFigure({ label, n, amount, before, testId }: { label: string; n: number; amount: string; before: [number, string]; testId: string }) {
+  return (
+    <div>
+      <dt className="text-muted">{label}</dt>
+      <dd className="font-semibold text-ink tabular-nums" data-testid={testId}>
+        {n} · <Money value={amount} />
+      </dd>
+      <dd className="text-muted tabular-nums" data-testid={`${testId}-before`}>
+        {t("aml.before_this", { n: before[0], amount: formatMoney(before[1]) })}
+      </dd>
+    </div>
+  );
+}
+
+function Breakdown({ calculo, operation, thresholds }: { calculo: CalculoAml; operation: EvaluacionAml; thresholds: Thresholds }) {
   const rows = factorRows(calculo);
   const byCode = new Map(calculo.factores.map((f) => [`${f.tipo}:${f.codigo}`, f]));
   const primaries = rows.filter((r) => r.tipo === "PRIMARIA");
@@ -77,6 +94,7 @@ function Breakdown({ calculo, thresholds }: { calculo: CalculoAml; thresholds: T
   const criticalAt = Math.min(100, (Number(thresholds.critico) / scale) * 100);
   const totalWidth = Math.min(100, ((Number(calculo.puntaje_bruto) || 0) / scale) * 100);
   const v = calculo.ventana;
+  const w = windowWithOperation(v, operation);
 
   return (
     <div className="space-y-4">
@@ -133,28 +151,20 @@ function Breakdown({ calculo, thresholds }: { calculo: CalculoAml; thresholds: T
         </p>
       </div>
 
-      <dl className="grid grid-cols-2 gap-3 rounded-lg bg-surface-2 p-3 text-xs sm:grid-cols-4">
+      <p className="text-xs text-muted">{t("aml.window_note")}</p>
+      <dl className="grid grid-cols-2 gap-3 bg-surface-2 p-3 text-xs sm:grid-cols-4" data-testid="aml-window">
         <div>
           <dt className="text-muted">{t("aml.window")}</dt>
           <dd className="font-semibold text-ink">{tx("aml.h", { horas: v.horas })}</dd>
         </div>
-        <div>
-          <dt className="text-muted">{t("aml.incoming")}</dt>
-          <dd className="font-semibold text-ink">
-            {v.entradas_n} · <Money value={v.entradas_monto} decimals={0} />
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted">{t("aml.outgoing")}</dt>
-          <dd className="font-semibold text-ink">
-            {v.salidas_n} · <Money value={v.salidas_monto} decimals={0} />
-          </dd>
-        </div>
+        <WindowFigure label={t("aml.incoming_with_this")} n={w.entradas_n} amount={w.entradas_monto} before={[v.entradas_n, v.entradas_monto]} testId="aml-window-incoming" />
+        <WindowFigure label={t("aml.outgoing_with_this")} n={w.salidas_n} amount={w.salidas_monto} before={[v.salidas_n, v.salidas_monto]} testId="aml-window-outgoing" />
         <div>
           <dt className="text-muted">{t("aml.pattern_funds")}</dt>
-          <dd className="font-semibold text-ink">
-            <Money value={calculo.monto_patron} decimals={0} />
+          <dd className="font-semibold text-ink" data-testid="aml-pattern-funds">
+            <Money value={calculo.monto_patron} />
           </dd>
+          {calculo.transacciones_patron.length === 0 ? <dd className="text-muted">{t("aml.only_this_operation")}</dd> : null}
         </div>
       </dl>
     </div>
@@ -162,34 +172,74 @@ function Breakdown({ calculo, thresholds }: { calculo: CalculoAml; thresholds: T
 }
 
 /**
- * Why the alert scored what it did: the evaluation with the highest score,
- * one bar per factor (primaries and modifiers apart), the raw total, the
- * capped score and the critical line. Scores are computed by the database
- * from ledger data; this panel only displays them.
+ * Why an operation scored what it did: one bar per factor (primaries and
+ * modifiers apart), the raw total, the capped score and the critical line, for
+ * the occurrence chosen in the case file (by default the one that set the
+ * alert's score). Scores are computed by the database from ledger data; this
+ * panel only displays them.
  */
 export function ScoreBreakdown({
   alerta,
-  evaluaciones,
+  occurrences,
+  selected,
   thresholds,
 }: {
   alerta: AlertaAml;
-  evaluaciones: EvaluacionAml[];
+  occurrences: readonly Occurrence[];
+  selected: Occurrence | null;
   thresholds: Thresholds;
 }) {
-  const best = strongestEvaluation(evaluaciones);
+  const evaluaciones = occurrences.map((o) => o.evaluation);
   const failed = evaluaciones.filter((e) => isScoringError(e.factores));
+  const e = selected?.evaluation ?? null;
+  const calculo = e && strongestEvaluation([e])?.factores;
+  const columns: Column<EvaluacionAml>[] = [
+    { key: "time", header: t("aml.time"), width: "9rem", cell: (x) => <MxTime at={x.creado_en} /> },
+    { key: "channel", header: t("aml.channel"), stack: "primary", cell: (x) => CHANNEL_LABEL[x.canal] },
+    {
+      key: "amount",
+      header: t("aml.amount"),
+      unit: "MXN",
+      width: "9rem",
+      numeric: true,
+      stack: "amount",
+      cell: (x) => <Flow value={x.monto} direction={x.sentido === "ENTRADA" ? "in" : "out"} />,
+    },
+    { key: "score", header: t("aml.score"), width: "4.5rem", numeric: true, cell: (x) => (x.puntaje ? formatScore(x.puntaje) : null) },
+    {
+      key: "result",
+      header: t("aml.result"),
+      width: "9rem",
+      cell: (x) => (
+        <span>
+          {RESULT_LABEL[x.resultado]}
+          {x.motivo_bloqueo ? <span className="text-muted"> · {BLOCK_REASON_LABEL[x.motivo_bloqueo]}</span> : null}
+          {isScoringError(x.factores) ? (
+            <Badge tone="warning" className="ml-1">
+              {t("aml.scoring_failed")}
+            </Badge>
+          ) : null}
+        </span>
+      ),
+    },
+    { key: "origin", header: t("aml.origin"), width: "8rem", stack: "hidden", cell: (x) => EVALUATION_ORIGIN_LABEL[x.origen] },
+  ];
 
   return (
     <Section title={t("aml.score_breakdown")} icon={<Gauge className="size-3.5" aria-hidden />}>
       {failed.length > 0 ? <Alert tone="warning">{t("aml.scoring_failed_re_evaluated_by_the")}</Alert> : null}
-      {best ? (
+      {e ? (
         <>
-          <p className="text-xs text-muted">
-            {t("aml.evaluation_of")}{" "}<MxTime at={best.creado_en} /> · {CHANNEL_LABEL[best.canal]} · {DIRECTION_LABEL[best.sentido]} ·{" "}
-            <Money value={best.monto} /> · {RESULT_LABEL[best.resultado]}
-            {evaluaciones.length > 1 ? t("aml.highest_of_evaluations", { length: evaluaciones.length }) : ""}
+          <p className="text-xs text-muted" data-testid="aml-breakdown-of">
+            {t("aml.evaluation_of")}{" "}<MxTime at={e.creado_en} /> · {CHANNEL_LABEL[e.canal]} · {DIRECTION_LABEL[e.sentido]} ·{" "}
+            <Money value={e.monto} /> · {RESULT_LABEL[e.resultado]}
+            {occurrences.length > 1 ? ` · ${t("aml.occurrence_of", { n: selected!.position, total: occurrences.length })}` : ""}
           </p>
-          <Breakdown calculo={best.factores} thresholds={thresholds} />
+          {calculo ? (
+            <Breakdown calculo={calculo} operation={e} thresholds={thresholds} />
+          ) : (
+            <p className="text-sm text-ink-2">{t("aml.no_breakdown_for_occurrence")}</p>
+          )}
         </>
       ) : (
         <p className="text-sm text-ink-2">
@@ -201,43 +251,14 @@ export function ScoreBreakdown({
           <summary className="cursor-pointer text-muted select-none hover:text-ink-2">
             {tx("aml.all_evaluations", { length: evaluaciones.length })}
           </summary>
-          <div className="mt-2 overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left">
-              <thead>
-                <tr className="border-b border-border text-[11px] text-muted">
-                  <th className="py-1 pr-3 font-medium">{t("aml.time")}</th>
-                  <th className="py-1 pr-3 font-medium">{t("aml.channel")}</th>
-                  <th className="py-1 pr-3 text-right font-medium">{t("aml.amount")}</th>
-                  <th className="py-1 pr-3 font-medium">{t("aml.score")}</th>
-                  <th className="py-1 pr-3 font-medium">{t("aml.result")}</th>
-                  <th className="py-1 font-medium">{t("aml.origin")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {evaluaciones.map((e) => (
-                  <tr key={e.id} className="border-b border-border/60">
-                    <td className="py-1 pr-3 text-ink-2">
-                      <MxTime at={e.creado_en} />
-                    </td>
-                    <td className="py-1 pr-3">{CHANNEL_LABEL[e.canal]}</td>
-                    <td className="py-1 pr-3 text-right">
-                      <Money value={e.monto} />
-                    </td>
-                    <td className="py-1 pr-3 font-mono">{e.puntaje ? formatScore(e.puntaje) : "—"}</td>
-                    <td className="py-1 pr-3">
-                      {RESULT_LABEL[e.resultado]}
-                      {e.motivo_bloqueo ? <span className="text-muted"> · {BLOCK_REASON_LABEL[e.motivo_bloqueo]}</span> : null}
-                      {isScoringError(e.factores) ? (
-                        <Badge tone="warning" className="ml-1">
-                          {t("aml.scoring_failed")}
-                        </Badge>
-                      ) : null}
-                    </td>
-                    <td className="py-1">{EVALUATION_ORIGIN_LABEL[e.origen]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-2">
+            <DataTable
+              caption={t("aml.all_evaluations", { length: evaluaciones.length })}
+              columns={columns}
+              rows={evaluaciones}
+              rowKey={(x) => x.id}
+              minWidth="40rem"
+            />
           </div>
         </details>
       ) : null}

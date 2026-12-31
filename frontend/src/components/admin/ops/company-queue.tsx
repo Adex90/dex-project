@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Building2, ChevronRight, Search } from "lucide-react";
+import { Search } from "lucide-react";
 
 import { MxTime } from "@/components/admin/aml/parts";
 import { CheckStrip } from "@/components/admin/ops/parts";
-import { Input, Skeleton, cx } from "@/components/ui/primitives";
+import { DataTable, type Column } from "@/components/ui/data";
+import { Input } from "@/components/ui/primitives";
 import type { EmpresaEnRevision, Uuid } from "@/lib/api/types";
 import { t } from "@/lib/i18n";
 
@@ -36,6 +37,33 @@ export function CompanyQueue({
 }) {
   const [query, setQuery] = useState("");
   const visible = useMemo(() => (rows ?? []).filter((r) => matches(r, query)), [rows, query]);
+  const columns: Column<EmpresaEnRevision>[] = [
+    {
+      key: "company",
+      header: t("ops.client"),
+      stack: "primary",
+      cell: (row) => (
+        <span className="block min-w-0">
+          <span className="block truncate font-semibold text-ink">{row.razon_social}</span>
+          <span className="block truncate font-mono text-xs text-muted">{row.rfc}</span>
+        </span>
+      ),
+    },
+    {
+      key: "checks",
+      header: t("ops.checks"),
+      width: "20rem",
+      cell: (row) => (
+        <CheckStrip
+          checks={[
+            { label: t("ops.representative_accepted"), ok: row.representante_acepto },
+            { label: t("ops.beneficial_owners_2", { beneficiarios_vigentes: row.beneficiarios_vigentes }), ok: row.beneficiarios_vigentes > 0 },
+          ]}
+        />
+      ),
+    },
+    { key: "submitted", header: t("ops.submitted"), width: "8rem", stack: "amount", cell: (row) => <MxTime at={row.enviado_en} relative now={now} /> },
+  ];
 
   return (
     <div data-testid="ops-company-queue">
@@ -53,50 +81,25 @@ export function CompanyQueue({
         </label>
         <p className="text-xs text-muted">{t("ops.oldest_submission_first")}</p>
       </div>
-      {rows === null ? (
-        <div className="space-y-2 p-4" aria-busy="true">
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
-        </div>
-      ) : visible.length === 0 ? (
-        <p className="px-4 py-10 text-center text-sm text-muted" data-testid="ops-company-empty">
-          {rows.length === 0 ? t("ops.no_company_records_are_waiting_for") : t("ops.no_company_record_matches_the_search")}
-        </p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {visible.map((row) => (
-            <li key={row.cliente_id}>
-              <button
-                type="button"
-                onClick={() => onOpen(row.cliente_id)}
-                className={cx(
-                  "flex w-full items-center gap-4 px-4 py-3 text-left transition hover:bg-surface-2",
-                  "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
-                  selectedId === row.cliente_id && "bg-surface-2",
-                )}
-                data-testid="ops-company-row"
-                data-id={row.cliente_id}
-              >
-                <Building2 className="size-4 shrink-0 text-synthetic-yellow" aria-hidden />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="truncate text-sm font-semibold text-ink">{row.razon_social}</p>
-                  <p className="font-mono text-xs text-muted">{row.rfc}</p>
-                </div>
-                <CheckStrip
-                  checks={[
-                    { label: t("ops.representative_accepted"), ok: row.representante_acepto },
-                    { label: t("ops.beneficial_owners_2", { beneficiarios_vigentes: row.beneficiarios_vigentes }), ok: row.beneficiarios_vigentes > 0 },
-                  ]}
-                />
-                <span className="hidden text-xs text-muted sm:block">
-                  <MxTime at={row.enviado_en} relative now={now} />
-                </span>
-                <ChevronRight className="size-4 text-muted" aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <DataTable
+        caption={t("ops.search_company_records")}
+        columns={columns}
+        rows={rows === null ? null : visible}
+        rowKey={(row) => row.cliente_id}
+        onRowClick={(row) => onOpen(row.cliente_id)}
+        rowProps={(row) => ({
+          "data-testid": "ops-company-row",
+          "data-id": row.cliente_id,
+          "data-selected": row.cliente_id === selectedId ? "true" : undefined,
+        })}
+        minWidth="46rem"
+        placeholders={2}
+        empty={
+          <p className="px-4 py-10 text-center text-sm text-muted" data-testid="ops-company-empty">
+            {rows?.length === 0 ? t("ops.no_company_records_are_waiting_for") : t("ops.no_company_record_matches_the_search")}
+          </p>
+        }
+      />
     </div>
   );
 }

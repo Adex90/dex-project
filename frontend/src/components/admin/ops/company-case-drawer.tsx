@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState } from "react";
 import { Building2, ScrollText, ShieldCheck, Users } from "lucide-react";
 
@@ -7,7 +8,7 @@ import { Dialog } from "@/components/admin/aml/dialog";
 import { Facts, MxTime, Section } from "@/components/admin/aml/parts";
 import { CheckItem, ClientTextField, ConfirmDialog } from "@/components/admin/ops/parts";
 import { opsMessage, useOpsSubmit } from "@/components/admin/ops/use-ops-submit";
-import { Alert, Badge, Button, Skeleton } from "@/components/ui/primitives";
+import { Alert, Badge, Skeleton } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
 import type { CasoEmpresa, Uuid } from "@/lib/api/types";
 import { ownerSummary } from "@/lib/beneficial-owners";
@@ -102,17 +103,17 @@ export function CompanyCaseDrawer({
       footer={
         caso && inReview ? (
           <>
-            <Button variant="secondary" size="sm" onClick={() => setVerdict("RECHAZADA")} data-testid="ops-company-reject">
+            <ActionButton variant="secondary" size="sm" onClick={() => setVerdict("RECHAZADA")} data-testid="ops-company-reject">
               {t("ops.ask_for_corrections")}
-            </Button>
-            <Button
+            </ActionButton>
+            <ActionButton
               size="sm"
               onClick={() => setVerdict("VERIFICADA")}
               disabled={!accepted || !hasOwners}
               data-testid="ops-company-verify"
             >
               {t("ops.verify_the_company")}
-            </Button>
+            </ActionButton>
           </>
         ) : null
       }

@@ -1,12 +1,14 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Facts, MxTime, Section } from "@/components/admin/aml/parts";
 import { CustodyCheckDialog, type CustodyCheck } from "@/components/admin/ops/gold-custody-dialog";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
-import { Alert, Badge, Button, Skeleton, cx } from "@/components/ui/primitives";
+import { DataTable, type Column } from "@/components/ui/data";
+import { Alert, Badge, Skeleton, cx } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { ConstanciaFiduciaria, Uuid } from "@/lib/api/types";
@@ -75,8 +77,6 @@ function AttestationMatch({ trust }: { trust: CustodyTrust }) {
   );
 }
 
-const TH = "px-3 py-2 text-left text-[11px] font-semibold tracking-[0.08em] text-muted uppercase";
-const TD = "px-3 py-2 align-top text-[13px] text-ink-2";
 
 function BarsTable({
   bars,
@@ -87,62 +87,78 @@ function BarsTable({
   selected: ReadonlySet<Uuid>;
   onToggle: (id: Uuid) => void;
 }) {
+  const held = (b: CustodyBar) => b.estado === "EN_CUSTODIA";
+  const columns: Column<CustodyBar>[] = [
+    {
+      key: "select",
+      header: t("ops.select_to_take_out"),
+      quiet: true,
+      width: "3rem",
+      stack: "hidden",
+      cell: (b) =>
+        held(b) ? (
+          <input
+            type="checkbox"
+            checked={selected.has(b.id)}
+            onChange={() => onToggle(b.id)}
+            aria-label={t("ops.select_of", { numero_serie: b.numero_serie, refinador: b.refinador })}
+            className="size-4 accent-accent"
+          />
+        ) : null,
+    },
+    { key: "serial", header: t("ops.serial_number"), width: "10rem", mono: true, stack: "primary", cell: (b) => <span className="text-ink">{b.numero_serie}</span> },
+    { key: "refiner", header: t("ops.refiner"), cell: (b) => <span className="block truncate">{b.refinador}</span> },
+    { key: "fineness", header: t("ops.fineness"), width: "4.5rem", numeric: true, stack: "hidden", cell: (b) => b.ley },
+    {
+      key: "weight",
+      header: t("ops.fine_weight"),
+      unit: "g",
+      width: "8rem",
+      numeric: true,
+      stack: "amount",
+      cell: (b) => <span className="text-gold-data">{formatGrams(b.peso_fino_mg).replace(/ g$/, "")}</span>,
+      text: (b) => b.peso_fino_mg,
+    },
+    { key: "location", header: t("ops.vault_location"), width: "12rem", stack: "hidden", cell: (b) => <span className="block truncate">{b.ubicacion_boveda}</span> },
+    {
+      key: "status",
+      header: t("ops.status"),
+      width: "11rem",
+      cell: (b) => (
+        <span className="block">
+          <Badge tone={held(b) ? "verified" : "neutral"}>{held(b) ? t("ops.in_custody") : t("ops.taken_out")}</Badge>
+          <span className="mt-0.5 block text-xs text-muted max-sm:hidden">
+            <MxTime at={held(b) || b.retirado_en === null ? b.ingresado_en : b.retirado_en} />
+          </span>
+        </span>
+      ),
+      text: (b) => b.estado,
+    },
+    {
+      key: "hash",
+      header: t("ops.in_the_inventory_hash"),
+      width: "10rem",
+      cell: (b) => (
+        <span className="block">
+          {held(b) ? t("ops.yes") : t("ops.no_2")}
+          <span className="block truncate text-xs text-muted max-sm:hidden">
+            {b.en_ultimo_corte ? t("ops.published_in_the_latest_cut") : t("ops.not_in_the_latest_cut")}
+          </span>
+        </span>
+      ),
+    },
+  ];
   return (
-    <div className="overflow-x-auto border border-border">
-      <table className="w-full min-w-[52rem]" data-testid="ops-gold-bars">
-        <thead className="border-b border-border bg-surface-2">
-          <tr>
-            <th className={TH}>
-              <span className="sr-only">{t("ops.select_to_take_out")}</span>
-            </th>
-            <th className={TH}>{t("ops.serial_number")}</th>
-            <th className={TH}>{t("ops.refiner")}</th>
-            <th className={TH}>{t("ops.fineness")}</th>
-            <th className={cx(TH, "text-right")}>{t("ops.fine_weight")}</th>
-            <th className={TH}>{t("ops.vault_location")}</th>
-            <th className={TH}>{t("ops.status")}</th>
-            <th className={TH}>{t("ops.in_the_inventory_hash")}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {bars.map((b) => {
-            const held = b.estado === "EN_CUSTODIA";
-            return (
-              <tr key={b.id} data-testid="ops-gold-bar" data-estado={b.estado}>
-                <td className={TD}>
-                  {held ? (
-                    <input
-                      type="checkbox"
-                      checked={selected.has(b.id)}
-                      onChange={() => onToggle(b.id)}
-                      aria-label={t("ops.select_of", { numero_serie: b.numero_serie, refinador: b.refinador })}
-                      className="size-4 accent-accent"
-                    />
-                  ) : null}
-                </td>
-                <td className={cx(TD, "font-mono text-ink")}>{b.numero_serie}</td>
-                <td className={TD}>{b.refinador}</td>
-                <td className={cx(TD, "tabular-nums")}>{b.ley}</td>
-                <td className={cx(TD, "text-right text-ink tabular-nums")}>{formatGrams(b.peso_fino_mg)}</td>
-                <td className={TD}>{b.ubicacion_boveda}</td>
-                <td className={TD}>
-                  <Badge tone={held ? "verified" : "neutral"}>{held ? t("ops.in_custody") : t("ops.taken_out")}</Badge>
-                  <span className="mt-1 block text-xs text-muted">
-                    <MxTime at={held || b.retirado_en === null ? b.ingresado_en : b.retirado_en} />
-                  </span>
-                </td>
-                <td className={TD}>
-                  {held ? t("ops.yes") : t("ops.no_2")}
-                  <span className="block text-xs text-muted">
-                    {b.en_ultimo_corte ? t("ops.published_in_the_latest_cut") : t("ops.not_in_the_latest_cut")}
-                  </span>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      caption={t("ops.serial_number")}
+      columns={columns}
+      rows={bars}
+      rowKey={(b) => b.id}
+      rowProps={(b) => ({ "data-testid": "ops-gold-bar", "data-estado": b.estado })}
+      fits="xl"
+      minWidth="70rem"
+      testId="ops-gold-bars"
+    />
   );
 }
 
@@ -254,7 +270,7 @@ function TrustDetail({
         title={t("ops.bars_3")}
         action={
           <span className="flex flex-wrap justify-end gap-2">
-            <Button
+            <ActionButton
               variant="secondary"
               size="sm"
               disabled={chosen.length === 0}
@@ -262,15 +278,15 @@ function TrustDetail({
               data-testid="ops-gold-check-withdrawal"
             >
               {tx("ops.check_taking_out", { choice: chosen.length > 0 ? ` (${chosen.length})` : "" })}
-            </Button>
-            <Button
+            </ActionButton>
+            <ActionButton
               size="sm"
               disabled={!accepts}
               onClick={() => setCheck({ kind: "batch" })}
               data-testid="ops-gold-check-batch"
             >
               {t("ops.check_new_bars")}
-            </Button>
+            </ActionButton>
           </span>
         }
       >
@@ -293,14 +309,14 @@ function TrustDetail({
       <Section
         title={t("ops.fiduciary_attestations")}
         action={
-          <Button
+          <ActionButton
             size="sm"
             disabled={!accepts}
             onClick={() => setCheck({ kind: "attestation" })}
             data-testid="ops-gold-check-attestation"
           >
             {t("ops.check_an_attestation")}
-          </Button>
+          </ActionButton>
         }
       >
         <Attestations rows={data.constancias} />

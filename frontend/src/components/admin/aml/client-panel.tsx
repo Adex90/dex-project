@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { FileSearch, LockKeyhole, UserRound } from "lucide-react";
 
 import { Facts, MxTime, Section } from "@/components/admin/aml/parts";
@@ -61,10 +62,10 @@ export function ClientPanel({
               </Button>
             ) : null}
             {onFreezeClient ? (
-              <Button variant="danger" size="sm" onClick={onFreezeClient}>
+              <ActionButton variant="danger" size="sm" onClick={onFreezeClient}>
                 <LockKeyhole className="size-3.5" aria-hidden />
                 {t("aml.freeze_client")}
-              </Button>
+              </ActionButton>
             ) : null}
           </span>
         ) : null

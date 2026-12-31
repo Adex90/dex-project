@@ -2,7 +2,7 @@
 
 import { LOCALE } from "@/lib/i18n/format";
 import { formatMexicoCity } from "@/lib/time";
-import { useState } from "react";
+import { Fragment, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 
 import { formatMoney, formatMoneyExact } from "@/lib/decimal";
@@ -90,4 +90,192 @@ export function formatDateTime(iso: string): string {
 /** "YYYY-MM-DD" (a calendar date, no time zone shift). */
 export function formatDate(isoDate: string): string {
   return dateOnly.format(new Date(`${isoDate}T00:00:00Z`));
+}
+
+/*
+ * The one table for money and records. Hairlines between rows and nothing
+ * else: no vertical rules, no box around it. Figures are tabular and aligned
+ * right, their unit said once in the column's header, their direction by an
+ * explicit sign (color only repeats it); references, CLABEs, tracking keys
+ * and hashes are monospaced.
+ *
+ * Under 640 px each row stacks into two lines (globals.css, `.fin-table`):
+ * what it is and how much, then the rest. It is one DOM either way, with the
+ * table's roles written out, since a restyled table loses them in some
+ * browsers.
+ */
+
+export interface Column<R> {
+  key: string;
+  header: string;
+  /** A column of controls: its name is for screen readers only. */
+  quiet?: boolean;
+  /** Said once, in the header: "Monto (MXN)". */
+  unit?: string;
+  /** The column's width on wide screens; columns without one share the rest. */
+  width?: string;
+  /** Figures: right-aligned and tabular. */
+  numeric?: boolean;
+  mono?: boolean;
+  /** Its place in the stacked row: line one holds `primary` and `amount`, line two `meta`. */
+  stack?: "primary" | "amount" | "meta" | "hidden";
+  /** Null reads as a dash, and takes no room in a stacked row. */
+  cell: (row: R) => ReactNode;
+  /** The figure or word as written: the cell fades in when a later read changes it. */
+  text?: (row: R) => string | null | undefined;
+}
+
+/** What a click on a row must leave alone. */
+const INTERACTIVE = "a, button, input, label, select, textarea, summary";
+
+export function DataTable<R>({
+  caption,
+  columns,
+  rows,
+  rowKey,
+  rowProps,
+  onRowClick,
+  detail,
+  fits = "lg",
+  minWidth,
+  placeholders = 5,
+  empty,
+  testId,
+}: {
+  caption: string;
+  columns: readonly Column<R>[];
+  /** Null while the first answer is awaited. */
+  rows: readonly R[] | null;
+  rowKey: (row: R) => string;
+  /** Test hooks, state attributes and classes of a row. */
+  rowProps?: (row: R) => HTMLAttributes<HTMLTableRowElement> & { [data: `data-${string}`]: string | undefined };
+  onRowClick?: (row: R) => void;
+  /** A second row under one that is open. */
+  detail?: (row: R) => ReactNode;
+  /** From this width the table fits without scrolling, and its header sticks to the page. */
+  fits?: "lg" | "xl";
+  /** Below this it scrolls inside its own box (from 640 px; narrower, rows stack). It must fit at `fits`. */
+  minWidth?: string;
+  placeholders?: number;
+  empty?: ReactNode;
+  testId?: string;
+}) {
+  if (rows !== null && rows.length === 0) return <>{empty}</>;
+  const loading = rows === null;
+  return (
+    <div className="fin-wrap" data-fits={fits} aria-busy={loading || undefined}>
+      <table
+        role="table"
+        className="fin-table"
+        data-testid={testId}
+        style={minWidth ? ({ "--fin-min": minWidth } as CSSProperties) : undefined}
+      >
+        <caption className="sr-only">{caption}</caption>
+        <colgroup>
+          {columns.map((c) => (
+            <col key={c.key} style={c.width ? { width: c.width } : undefined} />
+          ))}
+        </colgroup>
+        <thead role="rowgroup">
+          <tr role="row">
+            {columns.map((c) => (
+              <th key={c.key} role="columnheader" scope="col" data-numeric={c.numeric || undefined}>
+                {c.quiet ? <span className="sr-only">{c.header}</span> : c.unit ? `${c.header} (${c.unit})` : c.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {loading
+            ? Array.from({ length: placeholders }, (_, i) => (
+                <tr key={i} role="row" className="fin-row" aria-hidden>
+                  {columns.map((c) => (
+                    <td key={c.key} role="cell" data-numeric={c.numeric || undefined} data-stack={c.stack ?? "meta"}>
+                      {/* The cell and its height are already the row's: only the dashes wait 150 ms. */}
+                      <span className="skeleton text-muted">--</span>
+                    </td>
+                  ))}
+                </tr>
+              ))
+            : rows.map((row) => {
+                const props = rowProps?.(row) ?? {};
+                const open = detail?.(row);
+                return (
+                  <Fragment key={rowKey(row)}>
+                    <tr
+                      role="row"
+                      {...props}
+                      className={cx("fin-row", onRowClick && "fin-clickable", props.className)}
+                      tabIndex={onRowClick ? 0 : undefined}
+                      onClick={(event) => {
+                        if (!(event.target as Element).closest(INTERACTIVE)) onRowClick?.(row);
+                      }}
+                      onKeyDown={(event) => {
+                        if (!onRowClick || event.target !== event.currentTarget) return;
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        onRowClick(row);
+                      }}
+                    >
+                      {columns.map((c) => {
+                        const content = c.cell(row);
+                        const none = content === null || content === undefined || content === false;
+                        return (
+                          <td
+                            key={c.key}
+                            role="cell"
+                            data-numeric={c.numeric || undefined}
+                            data-stack={c.stack ?? "meta"}
+                            data-empty={none || undefined}
+                            className={c.mono ? "font-mono" : undefined}
+                          >
+                            {none ? (
+                              <span className="text-muted">—</span>
+                            ) : c.text ? (
+                              <Changing value={c.text(row) ?? ""}>{content}</Changing>
+                            ) : (
+                              content
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    {open ? (
+                      <tr role="row" className="fin-detail">
+                        <td role="cell" colSpan={columns.length}>
+                          {open}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * A figure that may change under the reader: when its written form changes it
+ * fades in over 150 ms. The same text read again stays exactly as it was.
+ */
+export function Changing({ value, children }: { value: string; children: ReactNode }) {
+  const [seen, setSeen] = useState({ value, changes: 0 });
+  if (seen.value !== value) setSeen({ value, changes: seen.changes + 1 });
+  return (
+    <span key={seen.changes} className={seen.changes > 0 ? "cell-changed contents-block" : "contents-block"}>
+      {children}
+    </span>
+  );
+}
+
+/** "+$4,800,000.00" or "−$1,000.00": the sign says which way; green only repeats "in". */
+export function Flow({ value, direction, className }: { value: string; direction: "in" | "out" | "none"; className?: string }) {
+  return (
+    <span className={cx("font-semibold whitespace-nowrap tabular-nums", direction === "in" ? "text-verified" : "text-ink", className)}>
+      {direction === "in" ? "+" : direction === "out" ? "−" : ""}
+      {formatMoney(value)}
+    </span>
+  );
 }

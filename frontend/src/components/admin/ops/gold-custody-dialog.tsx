@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useState, type FormEvent } from "react";
 
 import { Dialog } from "@/components/admin/aml/dialog";
@@ -121,9 +122,9 @@ export function CustodyCheckDialog({
             <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
               {t("ops.cancel")}
             </Button>
-            <Button size="sm" type="submit" form="gold-check" loading={busy} data-testid="ops-gold-submit">
+            <ActionButton size="sm" type="submit" form="gold-check" loading={busy} data-testid="ops-gold-submit">
               {t("ops.run_the_check")}
-            </Button>
+            </ActionButton>
           </>
         )
       }

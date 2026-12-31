@@ -10,8 +10,11 @@ import { ApprovalsQueue } from "@/components/admin/aml/approvals-queue";
 import { FreezeDrawer, FreezesTable } from "@/components/admin/aml/freezes-table";
 import { useNow } from "@/components/admin/aml/parts";
 import { SummaryBar } from "@/components/admin/aml/summary-bar";
-import { Alert, Badge, Button, Card, Skeleton, cx } from "@/components/ui/primitives";
+import { PollBar } from "@/components/admin/poll-bar";
+import { StaleProvider } from "@/components/admin/stale";
+import { Alert, Badge, Button, Skeleton, cx } from "@/components/ui/primitives";
 import { useAmlFeed, type ConsoleTab, type FreezeListState } from "@/hooks/use-aml-feed";
+import { useHeldRows } from "@/hooks/use-held-rows";
 import { useSession } from "@/hooks/use-session";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
@@ -28,7 +31,6 @@ import {
 } from "@/lib/aml";
 import { useAuthStore } from "@/store/auth";
 import { t } from "@/lib/i18n";
-import { tx } from "@/lib/i18n/rich";
 
 const TABS: { id: ConsoleTab; label: string }[] = [
   { id: "alertas", label: t("aml.alerts") },
@@ -39,6 +41,8 @@ const TABS: { id: ConsoleTab; label: string }[] = [
 function parseTab(value: string | null): ConsoleTab {
   return TABS.some((entry) => entry.id === value) ? (value as ConsoleTab) : "alertas";
 }
+
+const rowId = (row: { id: string }) => row.id;
 
 /** How long a page-level confirmation stays on screen. */
 const NOTICE_MS = 8000;
@@ -74,7 +78,7 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
             onClick={() => onSelect(entry.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
-              "-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition",
+              "-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition max-sm:px-1.5",
               "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
               selected ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink",
             )}
@@ -140,6 +144,13 @@ function AmlConsole() {
 
   const feed = useAmlFeed({ token, filters, tab, freezeState });
   const { refresh, upsert } = feed;
+  // Only a refresh the officer asked for shows as under way; a scheduled poll shows nothing.
+  const [asked, setAsked] = useState<number | null | false>(false);
+  const refreshing = asked !== false && asked === feed.lastUpdated && !feed.error;
+  const manualRefresh = () => {
+    setAsked(feed.lastUpdated);
+    refresh();
+  };
 
   // Thresholds for the score meters and the UIF notice window. GET /aml/reglas
   // may be unavailable (it is optional); the seeded defaults are used then.
@@ -205,11 +216,20 @@ function AmlConsole() {
   // The open restriction follows the polled list; the last copy stays while it is out of the list.
   const shownFreeze = freezeOpen ? (feed.freezes?.find((f) => f.id === freezeOpen.id) ?? freezeOpen) : null;
 
+  // New requests and restrictions wait for "Show", as new alerts do.
+  const requests = useHeldRows(feed.requests, rowId);
+  const freezes = useHeldRows(feed.freezes, rowId, freezeState);
+  const held = tab === "aprobaciones" ? requests.held : tab === "congelamientos" ? freezes.held : 0;
+
+  // The last poll failed and there is something on screen: keep it, say since when, and stop decisions.
+  const failed = Boolean(feed.error) && feed.lastUpdated !== null;
+
   if (!token) return null;
   const auditor = role === "AUDITOR";
 
   return (
-    <main className="mx-auto max-w-[96rem] space-y-5 px-4 py-6 sm:px-6">
+    <StaleProvider since={failed ? feed.lastUpdated : null}>
+    <main className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-ink">{t("aml.aml_pld_monitoring")}</h1>
@@ -218,13 +238,20 @@ function AmlConsole() {
         {auditor ? <Badge tone="info">{t("aml.read_only_auditor")}</Badge> : null}
       </div>
 
-      <SummaryBar
-        summary={feed.summary}
+      <SummaryBar summary={feed.summary} daysNotice={parametros?.dias_aviso_plazo ?? 7} />
+
+      <PollBar
         lastUpdated={feed.lastUpdated}
-        refreshing={feed.loading}
-        stale={Boolean(feed.error)}
-        daysNotice={parametros?.dias_aviso_plazo ?? 7}
-        onRefresh={refresh}
+        failed={failed}
+        refreshing={refreshing}
+        onRefresh={manualRefresh}
+        newLabel={
+          tab === "alertas"
+            ? pendingCount === 0 ? null : pendingCount === 1 ? t("aml.new_alerts_one") : t("aml.new_alerts_many", { n: pendingCount })
+            : held === 0 ? null : held === 1 ? t("ui.new_cases_one") : t("ui.new_cases_many", { n: held })
+        }
+        onShowNew={tab === "alertas" ? feed.mergePending : tab === "aprobaciones" ? requests.show : freezes.show}
+        testId="aml-poll"
       />
 
       {notice ? <Alert tone="success">{notice}</Alert> : null}
@@ -246,19 +273,13 @@ function AmlConsole() {
           </Alert>
         )
       ) : null}
-      {feed.error && feed.rows.length > 0 ? (
-        <Alert tone="warning">{tx("aml.showing_the_last_data_received", { error: describeError(feed.error) })}</Alert>
-      ) : null}
-
-      <Card className="overflow-hidden">
+      <section className="min-w-0 bg-surface">
         <TabList tab={tab} onSelect={selectTab} badges={{ aprobaciones: feed.summary?.solicitudes_pendientes }} />
 
         <TabPanel id="alertas" tab={tab}>
           <AlertFilterBar filters={filters} onChange={setFilters} rules={rules} search={search} onSearch={setSearch} />
           <AlertFeed
             rows={visible}
-            pendingCount={pendingCount}
-            onMergePending={feed.mergePending}
             highlighted={feed.highlighted}
             thresholds={thresholds}
             me={me}
@@ -275,7 +296,7 @@ function AmlConsole() {
 
         <TabPanel id="aprobaciones" tab={tab}>
           <ApprovalsQueue
-            requests={feed.requests}
+            requests={requests.visible}
             freezes={feed.freezes}
             alerts={knownAlerts}
             role={role}
@@ -292,7 +313,7 @@ function AmlConsole() {
 
         <TabPanel id="congelamientos" tab={tab}>
           <FreezesTable
-            freezes={feed.freezes}
+            freezes={freezes.visible}
             state={freezeState}
             onStateChange={setFreezeState}
             onOpen={(id) => {
@@ -301,7 +322,7 @@ function AmlConsole() {
             }}
           />
         </TabPanel>
-      </Card>
+      </section>
 
       {shownFreeze ? (
         <FreezeDrawer
@@ -336,6 +357,7 @@ function AmlConsole() {
         />
       ) : null}
     </main>
+    </StaleProvider>
   );
 }
 

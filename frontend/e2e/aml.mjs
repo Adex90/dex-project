@@ -2011,7 +2011,8 @@ try {
   check(bAlerts.length > 0, `client B has an open alert (${state.bAlerts.join("; ")})`);
   const bAlert = bAlerts[0];
   const pill = o2.getByRole("button", { name: /alertas? nuevas?/ });
-  await pill.waitFor({ timeout: 30_000 }).catch(() => undefined);
+  // The console polls every 30 s.
+  await pill.waitFor({ timeout: 45_000 }).catch(() => undefined);
   check((await pill.count()) > 0, `the open console shows the "${await pill.innerText().catch(() => "N alertas nuevas")}" pill after a poll`);
   if (await pill.count()) {
     await pill.click();
