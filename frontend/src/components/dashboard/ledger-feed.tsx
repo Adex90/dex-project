@@ -2,22 +2,7 @@
 
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowDownLeft,
-  ArrowLeftRight,
-  ArrowUpRight,
-  Banknote,
-  ChevronRight,
-  Coins,
-  DollarSign,
-  FileSearch,
-  Link2,
-  Hourglass,
-  Lock,
-  ScrollText,
-  Unlock,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, ChevronRight, Coins, DollarSign, FileSearch, Link2, Hourglass, Lock, Unlock, type LucideIcon } from "lucide-react";
 
 import { ActivityLink } from "@/components/activity/activity-link";
 import { DataTable, Flow, HashText, type Column } from "@/components/ui/data";
@@ -78,7 +63,7 @@ function describe(tx: TransaccionIfpe, accountId: string | null): Kind {
 }
 
 const TRACK_LINK =
-  "inline-flex h-6 items-center gap-1 border border-synthetic-yellow/40 px-1.5 text-[10px] font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none";
+  "inline-flex h-6 items-center gap-1 border border-control px-1.5 text-[10px] font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none";
 
 /**
  * Your entries in the vault's append-only, SHA-256-chained IFPE ledger. A SPEI
@@ -205,14 +190,13 @@ export function LedgerFeed({
           </span>
         );
       },
-      text: (tx) => balances.get(tx.id),
+      live: true,
     },
   ];
 
   return (
     <section aria-labelledby="ledger-title" className="bg-surface">
       <CardHeader
-        icon={<ScrollText className="size-4.5" aria-hidden />}
         eyebrow={t("account.ledger.eyebrow")}
         title={<span id="ledger-title">{t("account.ledger.title")}</span>}
       />

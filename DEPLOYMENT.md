@@ -671,7 +671,9 @@ cp deploy/compose.env.example deploy/compose.env   # PUBLIC_HOST, CLABE_PREFIJO,
   `CLABE_PREFIJO`, the custody accounts) make compose fail fast when the file is
   missing.
 - **Production values:**
-  - `MODO_DEMO=false` (the default);
+  - `MODO_DEMO=false` (the default). The backend then starts only with every provider
+    configured: `STP_*` (§10.9), `SPEI_VERIFICACION_*`, `CORREO_*` (§10.10) and
+    `ORACULO_*` (§10.13). Missing ones stop it at startup, all named in the log;
   - `PUBLIC_HOST`: one host name;
   - `DB_OWNER` and `POSTGRES_DB`: fixed once the volume is initialised.
 - **Upload buffer.** nginx receives each request body whole before passing it on, KYC
@@ -1200,8 +1202,7 @@ participant, never a client's:
   Without it, every verification fails after `SPEI_VERIFICACION_ESPERA_HORAS`.
 - **When linking turns on.** `linking_available` needs the operating account **and**
   a gateway that sends money: STP (§10.9), or the simulated one with `MODO_DEMO`.
-  - Outside `MODO_DEMO` without `STP_*` there is no gateway: linking answers 503, and
-    so do withdrawals (`SPEI_NO_DISPONIBLE`).
+  - Outside `MODO_DEMO` the server does not start without `STP_*`.
   - The database also refuses the simulated gateway's verifications outside
     `MODO_DEMO` (`SC_VERIFICACION_CLABE_SIMULADA`).
 
@@ -1541,8 +1542,8 @@ code, and closes part of risks 67 and 68 (§12). What it changes:
 - **The agreements stay empty in production** until legal's texts are published
   (§10.14). Outside `MODO_DEMO` the backend seeds none, and `/dashboard/agreements`
   says no text is published yet.
-- **The price oracle can come later** (§10.13). Without `ORACULO_*`, outside
-  `MODO_DEMO`, gold and the dollar do not quote (503), as before.
+- **The price oracle** (§10.13): outside `MODO_DEMO` the server no longer starts
+  without `ORACULO_*`.
 - **Single host:** run `scripts/generate-secrets.sh` again before `up`. It creates
   the new `price_oracle_api_key` empty, and compose refuses to start without the file.
 

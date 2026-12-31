@@ -1,3 +1,4 @@
+import { Skeleton } from "@/components/ui/skeleton";
 import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
 
@@ -9,41 +10,35 @@ export function cx(...classes: (string | false | null | undefined)[]): string {
 // Card
 // ---------------------------------------------------------------------------
 
+/**
+ * A section of a page: one step of paper over the ground, no border and no
+ * shadow. What it holds is divided by hairlines and space, never by boxes
+ * inside the box.
+ */
 export function Card({ className, children, ...rest }: HTMLAttributes<HTMLElement>) {
   return (
-    <section className={cx("rounded-xl border border-rule bg-surface", className)} {...rest}>
+    <section className={cx("min-w-0 bg-surface", className)} {...rest}>
       {children}
     </section>
   );
 }
 
 export function CardHeader({
-  icon,
   eyebrow,
   title,
   action,
   className,
 }: {
-  icon?: ReactNode;
   eyebrow?: string;
   title: ReactNode;
   action?: ReactNode;
   className?: string;
 }) {
   return (
-    <header className={cx("flex items-start justify-between gap-4 border-b border-border px-5 py-4", className)}>
-      <div className="flex min-w-0 items-start gap-3">
-        {icon ? (
-          <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-accent">
-            {icon}
-          </div>
-        ) : null}
-        <div className="min-w-0">
-          {eyebrow ? (
-            <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{eyebrow}</p>
-          ) : null}
-          <h2 className="text-base leading-snug font-semibold text-ink sm:truncate">{title}</h2>
-        </div>
+    <header className={cx("flex items-start justify-between gap-4 border-b border-rule px-5 py-4", className)}>
+      <div className="min-w-0">
+        {eyebrow ? <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{eyebrow}</p> : null}
+        <h2 className="text-base leading-snug font-semibold text-ink sm:truncate">{title}</h2>
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </header>
@@ -82,7 +77,7 @@ export function Button({
   return (
     <button
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition",
+        "inline-flex items-center justify-center gap-2 font-medium transition",
         "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none",
         "disabled:cursor-not-allowed disabled:opacity-50",
         BUTTON_VARIANTS[variant],
@@ -128,7 +123,7 @@ export function Badge({
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap",
+        "inline-flex items-center gap-1 border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap",
         TONES[tone],
         className,
       )}
@@ -189,8 +184,8 @@ export function Input({
   return (
     <input
       className={cx(
-        "h-10 w-full rounded-lg border bg-surface px-3 text-sm text-ink placeholder:text-muted transition",
-        "focus:border-action focus:ring-2 focus:ring-action/25 focus:outline-none",
+        "h-10 w-full border bg-surface px-3 text-sm text-ink placeholder:text-muted transition",
+        "focus:border-action focus:ring-1 focus:ring-action focus:outline-none",
         invalid ? "border-danger" : "border-control",
         className,
       )}
@@ -223,19 +218,22 @@ export function Alert({
   title,
   children,
   className,
+  band = false,
 }: {
   tone: keyof typeof ALERT_ICONS;
   title?: string;
   children?: ReactNode;
   className?: string;
+  /** A compliance notice: a solid band across its column, words only. */
+  band?: boolean;
 }) {
   const Icon = ALERT_ICONS[tone];
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={cx("flex gap-2.5 rounded-lg border px-3 py-2.5 text-sm", ALERT_TONES[tone], className)}
+      className={cx("flex gap-2.5 px-3 py-2.5 text-sm", band ? "border-y" : "border", ALERT_TONES[tone], className)}
     >
-      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {band ? null : <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />}
       <div className="min-w-0 space-y-0.5">
         {title ? <p className="font-semibold">{title}</p> : null}
         {/* No opacity: the warning tone on its soft background needs full strength for 4.5:1. */}
@@ -245,15 +243,8 @@ export function Alert({
   );
 }
 
-/**
- * The place of a figure still loading: a still block that keeps its height,
- * shown only when the wait passes 150 ms (`.skeleton`, globals.css). It never
- * pulses or shimmers. Put it inside a `LoadingRegion`, which says so to
- * assistive technology.
- */
-export function Skeleton({ className }: { className?: string }) {
-  return <div className={cx("skeleton bg-rule", className)} aria-hidden />;
-}
+/* A client component of its own: loading screens render on the server, and it takes a ref. */
+export { Skeleton };
 
 /** The part of a page that is loading: `aria-busy`, with what is awaited said once. */
 export function LoadingRegion({ label, className, children }: { label: string; className?: string; children: ReactNode }) {

@@ -23,7 +23,7 @@ export default function VaultLoading() {
   return (
     <PageLoading label={t("dashboard.balance.loading")}>
       <div className="grid gap-4 sm:gap-6 xl:grid-cols-3">
-        <section className="min-w-0 border border-rule bg-surface p-5 sm:p-7 xl:col-span-2">
+        <section className="min-w-0 bg-surface p-5 sm:p-7 xl:col-span-2">
           <p className="text-sm text-muted">{t("dashboard.balance.total")}</p>
           <Skeleton className="mt-3 h-14 w-4/5 max-w-md" />
           <FigureSlots

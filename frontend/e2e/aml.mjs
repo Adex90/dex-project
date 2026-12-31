@@ -1323,8 +1323,9 @@ try {
     await o1.goto(`${BASE}/admin/aml?tab=aprobaciones`);
     await o1.getByTestId("aml-request").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
     const reqRow = o1.getByTestId("aml-request").filter({ hasText: new RegExp(`#${state.fp?.resBody?.solicitud?.folio}(?!\\d)`) }).first();
-    const approveDisabled = await reqRow.getByRole("button", { name: "Aprobar" }).isDisabled().catch(() => null);
-    check(approveDisabled === true, `officer 1 sees the request with Approve disabled (${approveDisabled})`);
+    const approveButtons = await reqRow.getByRole("button", { name: "Aprobar" }).count();
+    const why = await reqRow.getByTestId("aml-request-blocked").innerText().catch(() => "");
+    check(approveButtons === 0 && why.startsWith("No puedes decidir esta solicitud"), `officer 1 sees why they cannot approve their own request (${why})`);
     await shot(o1, "officer1-approvals");
     // Let a poll cycle run with the console open.
     await o1.goto(`${BASE}/admin/aml`);

@@ -82,7 +82,7 @@ export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
       id="gold"
       ref={sectionRef}
       aria-labelledby="gold-custody-title"
-      className="scroll-mt-20 border border-border bg-surface"
+      className="scroll-mt-20 bg-surface"
       data-testid="gold-custody"
       data-status={status}
     >
@@ -154,7 +154,7 @@ function Inventory({
       <div
         className={cx(
           "flex gap-3 border-2 p-4",
-          audit.ok ? "border-synthetic-yellow bg-synthetic-yellow/[0.06]" : "border-danger bg-danger-soft",
+          audit.ok ? "border-synthetic-yellow bg-surface-2" : "border-danger bg-danger-soft",
         )}
         data-testid="gold-inventory-verdict"
         data-status={audit.ok ? "verified" : "failed"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useId, useState } from "react";
 import { Info, Loader2, Plus, Unlink } from "lucide-react";
 
@@ -104,7 +105,7 @@ export function LinkedAccountsSection({
     <section
       id="linked-accounts"
       aria-labelledby={titleId}
-      className={cx("scroll-mt-24 border border-border bg-surface", className)}
+      className={cx("scroll-mt-24 bg-surface", className)}
       data-testid="linked-accounts"
     >
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
@@ -165,7 +166,7 @@ export function LinkedAccountsSection({
 
       {data === null ? (
         status === "error" ? (
-          <div role="alert" className="m-5 border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger">
+          <div role="alert" className="m-5 border border-danger bg-danger-soft px-3 py-3 text-sm text-danger">
             <p>{describeError(error)}</p>
             <button
               type="button"
@@ -176,7 +177,7 @@ export function LinkedAccountsSection({
             </button>
           </div>
         ) : (
-          <div className="h-28 skeleton" aria-busy="true" aria-label={t("account.linked.loading")} />
+          <div ref={placeholderRef} className="h-28 skeleton" aria-busy="true" aria-label={t("account.linked.loading")} />
         )
       ) : (
         <>
@@ -299,7 +300,7 @@ function AccountRow({
         </div>
       </div>
       {confirming ? (
-        <div className="mt-4 border border-danger/40 bg-danger-soft/40 p-4" data-testid="linked-unlink-confirm">
+        <div className="mt-4 border border-danger bg-danger-soft p-4" data-testid="linked-unlink-confirm">
           <p className="text-sm font-semibold">{t("account.linked.unlink_q", { account: accountLabel(account) })}</p>
           <p className="mt-1 text-xs leading-relaxed text-ink-2">
             {t("account.linked.permanent")}

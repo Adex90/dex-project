@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, ArrowUpFromLine, Gem, Send } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Send } from "lucide-react";
 
+import { Changing } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
 import { formatMoney, isZero } from "@/lib/decimal";
@@ -79,7 +80,7 @@ export function useGoldAccount(token: string, goldMg: string | null, pricePerGra
 }
 
 const ACTION =
-  "inline-flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold tracking-[0.12em] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted";
+  "inline-flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold tracking-[0.12em] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none disabled:cursor-not-allowed disabled:border-rule disabled:bg-transparent disabled:text-muted";
 
 export function AllocatedGoldCard({
   balance,
@@ -112,36 +113,31 @@ export function AllocatedGoldCard({
   return (
     <section
       aria-label={t("dashboard.gold.title")}
-      className={cx("border border-border bg-surface p-5 sm:p-6", className)}
+      className={cx("bg-surface p-5 sm:p-6", className)}
       data-testid="gold-card"
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-          <Gem className="size-3.5" aria-hidden /> {t("dashboard.gold.title")}
-        </p>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-ink uppercase">{t("dashboard.gold.title")}</p>
         <p className="text-[11px] tracking-[0.14em] text-muted uppercase">{t("dashboard.gold.fine")}</p>
       </header>
 
-      <div className="mt-5 grid gap-5 sm:grid-cols-[1fr_auto] sm:items-end">
+      <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
         <div className="min-w-0">
-          <p
-            className="text-[clamp(1.75rem,6vw,2.75rem)] leading-none font-light tracking-tight text-gold-data tabular-nums"
-            data-testid="gold-grams"
-          >
-            {formatGrams(balance.gold_mg)}
+          <p className="text-2xl leading-none font-medium tracking-tight text-gold-data tabular-nums" data-testid="gold-grams">
+            <Changing inline>{formatGrams(balance.gold_mg)}</Changing>
           </p>
-          <p className="mt-2 font-mono text-sm text-muted tabular-nums" data-testid="gold-mg">
+          <p className="mt-1.5 font-mono text-sm text-muted tabular-nums" data-testid="gold-mg">
             {formatMg(balance.gold_mg)}
           </p>
         </div>
-        <dl className="grid grid-cols-2 gap-px border border-border bg-border text-right sm:min-w-64">
-          <div className="bg-surface-2 px-3.5 py-2.5">
+        <dl className="grid grid-cols-2 gap-6 text-right sm:min-w-64">
+          <div>
             <dt className="text-[10px] tracking-[0.16em] text-muted uppercase">{t("dashboard.gold.value")}</dt>
             <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid="gold-value-mxn">
               {valued ? formatMoney(balance.gold_mxn) : "—"}
             </dd>
           </div>
-          <div className="bg-surface-2 px-3.5 py-2.5">
+          <div>
             <dt className="text-[10px] tracking-[0.16em] text-muted uppercase">≈ USD</dt>
             <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid="gold-value-usd">
               {usd === null ? "—" : formatMoney(usd)}
@@ -175,7 +171,7 @@ export function AllocatedGoldCard({
           type="button"
           onClick={onBuy}
           disabled={disabled}
-          className={cx(ACTION, "border-synthetic-yellow bg-synthetic-yellow text-black hover:bg-synthetic-yellow/90")}
+          className={cx(ACTION, "border-action bg-action text-action-ink hover:bg-action-hover")}
           data-testid="gold-buy"
         >
           <ArrowDownToLine className="size-3.5" aria-hidden /> {t("dashboard.gold.buy")}
@@ -184,10 +180,7 @@ export function AllocatedGoldCard({
           type="button"
           onClick={onSell}
           disabled={disabled || none}
-          className={cx(
-            ACTION,
-            "border-synthetic-yellow/60 text-synthetic-yellow hover:bg-synthetic-yellow hover:text-black",
-          )}
+          className={cx(ACTION, "border-control text-ink hover:bg-surface-2")}
           data-testid="gold-sell"
         >
           <ArrowUpFromLine className="size-3.5" aria-hidden /> {t("dashboard.gold.sell")}
@@ -196,10 +189,7 @@ export function AllocatedGoldCard({
           type="button"
           onClick={onPay}
           disabled={disabled || none}
-          className={cx(
-            ACTION,
-            "border-synthetic-yellow/60 text-synthetic-yellow hover:bg-synthetic-yellow hover:text-black",
-          )}
+          className={cx(ACTION, "border-control text-ink hover:bg-surface-2")}
           data-testid="gold-pay"
         >
           <Send className="size-3.5" aria-hidden /> {t("dashboard.gold.pay")}
@@ -211,7 +201,7 @@ export function AllocatedGoldCard({
         </p>
       ) : null}
 
-      <p className="mt-5 border-t border-border pt-4 text-xs leading-relaxed text-muted">
+      <p className="mt-5 border-t border-rule pt-4 text-xs leading-relaxed text-muted">
         {t("dashboard.gold.held")}
         {account?.custody_fee ? (
           <>
@@ -225,7 +215,7 @@ export function AllocatedGoldCard({
         ) : null}{" "}
         <Link
           href="/dashboard/reserve#gold"
-          className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+          className="font-medium text-ink underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"
         >
           {t("dashboard.gold.verify")}
         </Link>

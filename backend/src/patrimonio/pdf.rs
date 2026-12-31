@@ -330,10 +330,24 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
         &filas,
     );
 
-    d.seccion(t::OPERACIONES);
-    d.campo(&t::compras(e.trades.buys), &pesos(e.trades.bought), Fuente::Mono);
-    d.campo(&t::ventas(e.trades.sells), &pesos(e.trades.sold), Fuente::Mono);
-    d.campo(t::COMISIONES, &pesos(e.trades.commission), Fuente::Mono);
+    // `trades` son solo órdenes de valores; el oro físico comprado con pesos es
+    // un movimiento propio. Cada uno en su sección: ninguno parece faltar.
+    if e.trades.buys + e.trades.sells > 0 {
+        d.seccion(t::ORDENES_DE_VALORES);
+        d.campo(&t::compras(e.trades.buys), &pesos(e.trades.bought), Fuente::Mono);
+        d.campo(&t::ventas(e.trades.sells), &pesos(e.trades.sold), Fuente::Mono);
+        d.campo(t::COMISIONES, &pesos(e.trades.commission), Fuente::Mono);
+    }
+    let oro = |tipo: TipoAsiento| {
+        let movidos: Vec<Decimal> = e.entries.iter().filter(|a| a.kind == tipo).map(|a| a.amount.abs()).collect();
+        (movidos.len(), movidos.into_iter().sum::<Decimal>())
+    };
+    let (compras_oro, ventas_oro) = (oro(TipoAsiento::GoldBuy), oro(TipoAsiento::GoldSell));
+    if compras_oro.0 + ventas_oro.0 > 0 {
+        d.seccion(t::COMPRAS_Y_VENTAS_DE_ORO);
+        d.campo(&t::compras_de_oro(compras_oro.0), &pesos(compras_oro.1), Fuente::Mono);
+        d.campo(&t::ventas_de_oro(ventas_oro.0), &pesos(ventas_oro.1), Fuente::Mono);
+    }
 
     d.seccion(t::POSICIONES);
     let posiciones: Vec<Vec<String>> =

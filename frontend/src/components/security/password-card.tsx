@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Check, Circle, KeyRound } from "lucide-react";
+import { Check, Circle } from "lucide-react";
 
 import { Alert, Button, Card, CardHeader, Field, Input, cx } from "@/components/ui/primitives";
 import { normalizeTotpInput } from "@/lib/mfa";
@@ -72,7 +72,6 @@ export function PasswordCard({
   return (
     <Card data-testid="password-card">
       <CardHeader
-        icon={<KeyRound className="size-[18px]" aria-hidden />}
         eyebrow={t("security.credentials")}
         title={t("security.change_password")}
       />

@@ -13571,6 +13571,10 @@
        }
       ],
       "description": "El oro asignado y los fideicomisos que lo custodian (0036)."
+     },
+     "modo_demo": {
+      "type": "boolean",
+      "description": "El servidor corre con `MODO_DEMO`: sus cifras son de demostración y la app muestra sus controles de prueba."
      }
     },
     "required": [
@@ -13582,7 +13586,8 @@
      "ledger",
      "actualizado_en",
      "divisas",
-     "oro"
+     "oro",
+     "modo_demo"
     ],
     "description": "Estado de la reserva en tiempo real (público)."
    },

@@ -67,9 +67,9 @@ export function FreezesTable({
       numeric: true,
       stack: "amount",
       cell: (c) => (isZero(c.retenido_vigente) ? null : <span className="font-semibold">{formatMoney(c.retenido_vigente)}</span>),
-      text: (c) => c.retenido_vigente,
+      live: true,
     },
-    { key: "attempts", header: t("aml.blocked_attempts"), width: "6rem", numeric: true, stack: "hidden", cell: (c) => c.intentos_bloqueados, text: (c) => String(c.intentos_bloqueados) },
+    { key: "attempts", header: t("aml.blocked_attempts"), width: "6rem", numeric: true, stack: "hidden", cell: (c) => c.intentos_bloqueados, live: true },
     {
       key: "request",
       header: t("aml.pending_request_2"),
@@ -86,7 +86,7 @@ export function FreezesTable({
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-        <div role="group" aria-label={t("aml.restriction_state")} className="inline-flex overflow-hidden rounded-lg border border-border-strong">
+        <div role="group" aria-label={t("aml.restriction_state")} className="inline-flex overflow-hidden border border-border-strong">
           {STATES.map(([value, label]) => (
             <button
               key={value}

@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, MessageSquareText } from "lucide-react";
+import { MessageSquareText } from "lucide-react";
 
 import { ClarificationStatusBadge, TransferStatusBadge } from "@/components/transfers/transfer-parts";
 import { DataTable, Flow, type Column } from "@/components/ui/data";
@@ -28,7 +28,7 @@ import { tx } from "@/lib/i18n/rich";
 export const QUIET_BUTTON = cx(
   "inline-flex h-10 items-center gap-1.5 border border-border px-4",
   "text-[11px] font-semibold tracking-[0.18em] text-muted uppercase transition-colors",
-  "hover:border-synthetic-yellow/60 hover:text-synthetic-yellow disabled:cursor-wait disabled:opacity-60",
+  "hover:border-control hover:text-synthetic-yellow disabled:cursor-wait disabled:opacity-60",
   "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
 );
 
@@ -71,12 +71,6 @@ export function TransferList({
   return (
     <section aria-labelledby={titleId} className={CARD} data-testid="transfers-list">
       <header className="flex min-w-0 items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
-        <span
-          aria-hidden
-          className="grid size-10 shrink-0 place-items-center bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
-        >
-          <ArrowLeftRight className="size-[18px]" />
-        </span>
         <div className="min-w-0">
           <h3 id={titleId} className="text-base font-semibold tracking-tight">
             {t("transfers.spei_transfers")}
@@ -195,7 +189,7 @@ const columns: Column<TrackedTransfer>[] = [
         ) : null}
       </span>
     ),
-    text: (transfer) => `${transfer.status}:${transfer.clarification?.status ?? ""}`,
+    live: true,
   },
   {
     key: "amount",
@@ -212,7 +206,7 @@ const columns: Column<TrackedTransfer>[] = [
         className={transfer.status === "returned" ? "text-muted" : undefined}
       />
     ),
-    text: (transfer) => transfer.amount,
+    live: true,
   },
 ];
 

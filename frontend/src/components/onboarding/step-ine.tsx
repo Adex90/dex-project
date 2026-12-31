@@ -128,7 +128,7 @@ export function StepIne({
       <fieldset>
         <legend className="mb-3 text-sm font-semibold text-ink">{t("verify.document")}</legend>
         <div className="grid gap-2 sm:grid-cols-2">
-          <label className="flex items-start gap-3 border-2 border-synthetic-yellow bg-synthetic-yellow/[0.05] p-4">
+          <label className="flex items-start gap-3 border-y-2 border-action py-4">
             <input type="radio" name="documento" value="INE" checked readOnly className="sr-only" />
             <IdCard className="mt-0.5 size-5 shrink-0 text-synthetic-yellow" aria-hidden />
             <span className="min-w-0">
@@ -364,9 +364,9 @@ function IdSide({
       className={cx(
         "space-y-4 border-2 p-4 transition-colors",
         dragging
-          ? "border-dashed border-synthetic-yellow bg-synthetic-yellow/[0.05]"
+          ? "border-dashed border-synthetic-yellow bg-surface-2"
           : message
-            ? "border-dashed border-danger/60"
+            ? "border-dashed border-danger"
             : value
               ? "border-border-strong"
               : "border-dashed border-border-strong",
@@ -375,7 +375,7 @@ function IdSide({
       data-captured={value !== null}
     >
       <div className="flex items-start gap-4">
-        <div className="flex aspect-[86/54] w-32 shrink-0 items-center justify-center overflow-hidden border border-border-strong bg-surface-2 sm:w-40">
+        <div className="flex aspect-[86/54] w-32 shrink-0 items-center justify-center overflow-hidden bg-surface-2 sm:w-40">
           {value ? (
             // eslint-disable-next-line @next/next/no-img-element -- local data URL, nothing to optimize
             <img

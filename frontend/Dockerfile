@@ -104,7 +104,7 @@ RUN case "${NEXT_PUBLIC_API_URL:-}" in \
       *) echo "error: build arg NEXT_PUBLIC_API_URL must be an absolute http(s) URL (the public origin behind the edge)" >&2; exit 1 ;; \
     esac; \
     if [ -z "${NEXT_PUBLIC_COMPLIANCE_EMAIL:-}" ]; then \
-      echo "warning: NEXT_PUBLIC_COMPLIANCE_EMAIL not set; the bundle keeps the placeholder address" >&2; \
+      echo "warning: NEXT_PUBLIC_COMPLIANCE_EMAIL not set; the screens will show no compliance address" >&2; \
       unset NEXT_PUBLIC_COMPLIANCE_EMAIL; \
     fi; \
     rm -rf node_modules/sharp node_modules/@img; \

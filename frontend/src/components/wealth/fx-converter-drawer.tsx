@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownUp, CheckCircle2, RefreshCw, X } from "lucide-react";
@@ -25,6 +26,7 @@ import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import { useVaultStore } from "@/store/vault";
 import type { FxConvertRequest, FxDirection, FxQuote, FxReceipt } from "@/types/fx";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * FX Converter Drawer: pesos to dollars and back (roadmap item 6, migration
@@ -72,7 +74,7 @@ const REFRESH_AHEAD_S = 3;
 const DIRECTION_LABEL: Record<FxDirection, string> = { MXN_TO_USD: "MXN → USD", USD_TO_MXN: "USD → MXN" };
 
 const PRIMARY =
-  "inline-flex h-12 w-full items-center justify-center gap-2 border border-synthetic-yellow bg-synthetic-yellow px-4 text-sm font-semibold text-black transition-colors hover:bg-synthetic-yellow/90 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-2 disabled:text-muted";
+  "inline-flex h-12 w-full items-center justify-center gap-2 border border-synthetic-yellow bg-synthetic-yellow px-4 text-sm font-semibold text-black transition-colors hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-2 disabled:text-muted";
 
 /** Codes after which the quote must be read again before converting. */
 const NEEDS_NEW_QUOTE = new Set(["FX_COTIZACION_VENCIDA", "FX_COTIZACION_USADA", "FX_IMPORTE_DISTINTO"]);
@@ -154,8 +156,9 @@ function FxDialog({
   const preview = quote && amount.trim() !== "" ? previewConversion(direction, amount, quote, available) : null;
   const ready = Boolean(quote && preview?.ok && left > 0 && !busy);
 
+  /** Plays the exit, then closes (not while a request is in flight). */
   function requestClose() {
-    if (!busy) dialogRef.current?.close();
+    if (!busy && dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
   }
 
   function flip() {
@@ -208,7 +211,8 @@ function FxDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={(event) => {
-        if (busy) event.preventDefault();
+        event.preventDefault();
+        requestClose();
       }}
       onClose={onClose}
       onClick={(event) => {
@@ -218,8 +222,8 @@ function FxDialog({
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
         "backdrop:bg-black/75",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
       )}
+      data-motion="sheet"
       data-testid="fx-drawer"
       data-step={receipt ? "done" : "convert"}
     >
@@ -365,7 +369,7 @@ function FxDialog({
           {notice ? (
             <p
               role="status"
-              className="border border-synthetic-yellow/50 bg-synthetic-yellow/10 px-3 py-2 text-xs text-ink"
+              className="border border-control bg-surface-2 px-3 py-2 text-xs text-ink"
               data-testid="fx-notice"
             >
               {notice}
@@ -374,7 +378,7 @@ function FxDialog({
           {error !== null ? (
             <p
               role="alert"
-              className="border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger"
+              className="border border-danger bg-danger-soft px-3 py-2 text-sm text-danger"
               data-testid="fx-error"
             >
               {describeError(error)}
@@ -445,7 +449,7 @@ function QuotePanel({
     return (
       <div
         role="alert"
-        className="border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger"
+        className="border border-danger bg-danger-soft px-3 py-3 text-sm text-danger"
         data-testid="fx-quote-error"
       >
         <p>{describeError(error)}</p>
@@ -460,7 +464,7 @@ function QuotePanel({
     );
   }
   if (!quote) {
-    return <div className="h-[92px] border border-border bg-surface-2 skeleton" aria-busy="true" />;
+    return <div ref={placeholderRef} className="h-[92px] border border-border bg-surface-2 skeleton" aria-busy="true" />;
   }
   const share = Math.min(1, left / quote.valid_for_seconds);
   return (

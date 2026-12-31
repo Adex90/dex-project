@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Download, ListChecks, TriangleAlert } from "lucide-react";
+import { Check, Copy, Download, TriangleAlert } from "lucide-react";
 
 import { Alert, Button, Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
 import { writeToClipboard } from "@/lib/clipboard";
@@ -79,7 +79,6 @@ export function RecoveryCodesCard({
   return (
     <Card id="recovery-codes" data-testid="recovery-codes-card" className="scroll-mt-24">
       <CardHeader
-        icon={<ListChecks className="size-[18px]" aria-hidden />}
         eyebrow={t("security.backup")}
         title={t("security.recovery_codes")}
         action={
@@ -90,7 +89,7 @@ export function RecoveryCodesCard({
                 status.generatedAt === null
                   ? "border border-border text-muted"
                   : low
-                    ? "border border-warning/50 bg-warning-soft text-warning"
+                    ? "border border-warning bg-warning-soft text-warning"
                     : "bg-synthetic-yellow text-black",
               )}
               data-testid="recovery-remaining"
@@ -113,7 +112,7 @@ export function RecoveryCodesCard({
           <div aria-busy="true"><Skeleton className="h-10 w-full" /></div>
         ) : fresh ? (
           <div className="@container space-y-3" data-testid="recovery-fresh">
-            <div className="flex gap-2.5 border border-synthetic-yellow/50 bg-synthetic-yellow/[0.06] px-3 py-3 text-sm text-ink">
+            <div className="flex gap-2.5 border border-control bg-surface-2 px-3 py-3 text-sm text-ink">
               <TriangleAlert className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
               <p>
                 {tx("security.keep_them_offline_somewhere_only_you", { mark: <span className="font-semibold">{t("security.save_these_now_they_won_t")}</span> })}
@@ -179,7 +178,7 @@ export function RecoveryCodesCard({
             )}
             {confirming ? (
               <div
-                className="space-y-3 border border-warning/40 bg-warning-soft/40 p-3"
+                className="space-y-3 border border-warning bg-warning-soft p-3"
                 role="group"
                 aria-label={t("security.confirm_new_recovery_codes")}
               >

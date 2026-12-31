@@ -14,6 +14,8 @@ import { KycQueue } from "@/components/admin/ops/kyc-queue";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import { useOpsQueues } from "@/hooks/use-ops-queues";
+import { SlidingIndicator } from "@/components/ui/motion";
+import { SplitLayout, SplitProvider } from "@/components/admin/split";
 import { useHeldRows } from "@/hooks/use-held-rows";
 import { PollBar } from "@/components/admin/poll-bar";
 import { StaleProvider } from "@/components/admin/stale";
@@ -62,7 +64,7 @@ function TabList({
     <div
       role="tablist"
       aria-label={t("ops.operations_queues")}
-      className="flex gap-1 overflow-x-auto border-b border-border px-3 sm:px-4"
+      className="relative flex gap-1 overflow-x-auto border-b border-rule px-3 sm:px-4"
     >
       {TABS.map((entry, i) => {
         const selected = entry.id === tab;
@@ -82,9 +84,9 @@ function TabList({
             onClick={() => onSelect(entry.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
-              "-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition",
+              "inline-flex h-11 items-center gap-2 px-3 text-sm font-medium whitespace-nowrap transition",
               "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
-              selected ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink",
+              selected ? "text-ink" : "text-ink-2 hover:text-ink",
             )}
             data-testid={`ops-tab-${entry.id}`}
           >
@@ -98,6 +100,7 @@ function TabList({
           </button>
         );
       })}
+      <SlidingIndicator active='[aria-selected="true"]' className="bottom-0 h-0.5 bg-action" />
     </div>
   );
 }
@@ -127,7 +130,7 @@ function Tile({
   testId: string;
 }) {
   return (
-    <div className="min-w-0 border border-border bg-surface px-4 py-3">
+    <div className="min-w-0 border-t border-rule py-3">
       <dt className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{label}</dt>
       <dd
         className={cx(
@@ -136,7 +139,7 @@ function Tile({
         )}
         data-testid={testId}
       >
-        <Changing value={String(value ?? "—")}>
+        <Changing>
           <span>{value ?? "—"}</span>
         </Changing>
       </dd>
@@ -219,6 +222,7 @@ function OperationsConsole() {
 
   return (
     <StaleProvider since={failed ? queues.lastUpdated : null}>
+    <SplitProvider>
     <main className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
@@ -265,6 +269,7 @@ function OperationsConsole() {
         testId="ops-poll"
       />
 
+      <SplitLayout open={Boolean(expediente || empresa || aclaracion)}>
       <section className="min-w-0 bg-surface">
         <TabList
           tab={tab}
@@ -298,6 +303,7 @@ function OperationsConsole() {
           />
         </TabPanel>
       </section>
+      </SplitLayout>
 
       {expediente ? (
         <KycCaseDrawer
@@ -347,6 +353,7 @@ function OperationsConsole() {
         />
       ) : null}
     </main>
+    </SplitProvider>
     </StaleProvider>
   );
 }

@@ -1,4 +1,5 @@
 export const AML = {
+  "aml.you_cannot_decide": { en: "You cannot decide this one.", es: "No puedes decidir esta solicitud." },
   "aml.checking_your_session": { en: "Checking your session…", es: "Revisando tu sesión…" },
   "aml.this_console_is_for_compliance_officers": { en: "This console is for compliance officers and auditors.", es: "Esta consola es para oficiales de cumplimiento y auditores." },
   "aml.open_the_operations_console": { en: "Open the operations console", es: "Abrir la consola de operaciones" },

@@ -135,7 +135,7 @@ export function CompanyCaseDrawer({
                 ]}
               />
               {caso.advertencias.map((w) => (
-                <Alert key={w} tone="warning">
+                <Alert band key={w} tone="warning">
                   {companyWarningInEnglish(w)}
                 </Alert>
               ))}
@@ -174,7 +174,7 @@ export function CompanyCaseDrawer({
               {owners && owners.vigentes.length > 0 ? (
                 <ul className="space-y-2" data-testid="ops-company-owners">
                   {owners.vigentes.map((o) => (
-                    <li key={o.id} className="border border-border px-3 py-2 text-[13px]" data-testid="ops-company-owner">
+                    <li key={o.id} className="border-l-2 border-rule pl-3 py-1 text-[13px]" data-testid="ops-company-owner">
                       <p className="font-medium text-ink">{o.nombre_completo}</p>
                       <p className="text-muted">{ownerSummary(o)}</p>
                       <p className="text-muted">
@@ -218,7 +218,7 @@ export function CompanyCaseDrawer({
             </Section>
 
             {!inReview ? (
-              <Alert tone="info">{t("ops.this_record_already_has_its_verdict")}</Alert>
+              <Alert band tone="info">{t("ops.this_record_already_has_its_verdict")}</Alert>
             ) : null}
           </>
         )}

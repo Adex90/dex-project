@@ -109,8 +109,8 @@ export function CheckItem({ ok, label, detail }: { ok: boolean | null; label: st
           ok === null
             ? "border-border text-muted"
             : ok
-              ? "border-verified/40 bg-verified-soft text-verified"
-              : "border-danger/40 bg-danger-soft text-danger",
+              ? "border-verified bg-verified-soft text-verified"
+              : "border-danger bg-danger-soft text-danger",
         )}
       >
         <Icon className="size-3" strokeWidth={2.75} />
@@ -140,8 +140,8 @@ export function CheckStrip({ checks }: { checks: { label: string; ok: boolean | 
               c.ok === null
                 ? "border-border text-muted"
                 : c.ok
-                  ? "border-verified/40 text-verified"
-                  : "border-danger/40 bg-danger-soft text-danger",
+                  ? "border-verified text-verified"
+                  : "border-danger bg-danger-soft text-danger",
             )}
           >
             <Icon className="size-3" strokeWidth={2.75} aria-hidden />
@@ -216,7 +216,7 @@ export function ClientTextField({
               onClick={() => onChange(t.text)}
               className={cx(
                 "border border-border px-2 py-1 text-[11px] font-medium text-ink-2 transition",
-                "hover:border-accent/60 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50",
+                "hover:border-action hover:text-accent disabled:cursor-not-allowed disabled:opacity-50",
                 "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
               )}
             >
@@ -231,7 +231,7 @@ export function ClientTextField({
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => setTouched(true)}
         invalid={Boolean(error)}
-        className={error ? "focus:border-danger! focus:ring-danger/25!" : undefined}
+        className={error ? "focus:border-danger! focus:ring-danger!" : undefined}
         disabled={disabled}
         placeholder={placeholder}
         aria-describedby={`${id}-feedback ${id}-count`}

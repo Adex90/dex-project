@@ -177,6 +177,10 @@ export interface EstadoReservaVista {
   custodia: { institucion: string; tipo: string; saldo: Decimal }[];
   ledger: { ultima_secuencia: number; ultimo_hash: string };
   actualizado_en: IsoDateTime;
+  /** The allocated gold's reserve (0036): the bars in custody behind it, by trust. */
+  oro?: { num_lingotes: number; fideicomisos: { es_demostracion: boolean }[] };
+  /** The API runs with MODO_DEMO: demo controls show only then. */
+  modo_demo?: boolean;
 }
 
 export interface Tablero {

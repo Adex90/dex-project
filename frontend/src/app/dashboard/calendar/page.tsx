@@ -59,7 +59,7 @@ const SCOPES: readonly SegmentOption<CalendarScope>[] = CALENDAR_SCOPES.map((val
 const TYPE_BADGE: Readonly<Record<CorporateEventType, string>> = {
   DIVIDEND: "border-synthetic-yellow bg-synthetic-yellow text-black",
   QUARTERLY_REPORT: "border-ink-2 text-ink",
-  MATURITY: "border-synthetic-yellow/70 text-synthetic-yellow",
+  MATURITY: "border-action text-synthetic-yellow",
   COUPON: "border-border-strong bg-surface-2 text-ink-2",
 };
 
@@ -119,7 +119,7 @@ export default function CalendarPage() {
     <div className="space-y-6" data-testid="calendar-page">
       <Link
         href={back.href}
-        className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-synthetic-yellow/60 hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none"
+        className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-control hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none"
         data-testid="calendar-back"
       >
         <ArrowLeft className="size-4" aria-hidden />

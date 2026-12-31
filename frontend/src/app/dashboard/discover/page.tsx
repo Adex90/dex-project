@@ -147,7 +147,7 @@ export default function DiscoverPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href={calendarPath()}
-          className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-synthetic-yellow/60 hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+          className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-control hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
           data-testid="discover-calendar"
         >
           <CalendarDays className="size-4" aria-hidden />

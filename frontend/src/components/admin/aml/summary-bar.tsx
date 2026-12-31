@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { Changing } from "@/components/ui/data";
 import { Alert, cx } from "@/components/ui/primitives";
 import type { ResumenAml } from "@/lib/api/types";
@@ -46,7 +47,7 @@ export function SummaryBar({
   return (
     <section aria-label={t("aml.summary")} className="space-y-3">
       {summary?.modo_observacion ? (
-        <Alert tone="warning">
+        <Alert band tone="warning">
           {t("aml.observation_mode_is_on_alerts_are")}
         </Alert>
       ) : null}
@@ -56,9 +57,9 @@ export function SummaryBar({
             <dt className="text-[11px] leading-tight font-medium text-muted">{c.label}</dt>
             <dd className={cx("mt-1 text-xl font-semibold tabular-nums", c.alarm && c.value !== null && c.value > 0 ? "text-danger" : "text-ink")}>
               {c.value === null ? (
-                <span className="skeleton text-muted">--</span>
+                <span ref={placeholderRef} className="skeleton text-muted">--</span>
               ) : (
-                <Changing value={String(c.value)}>
+                <Changing>
                   <span>{c.value}</span>
                 </Changing>
               )}

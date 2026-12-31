@@ -59,7 +59,7 @@ export function LeafAuditor({
 }) {
   const proof = audit?.proof ?? (load.status === "ready" ? load.proof : null);
   return (
-    <section aria-labelledby="leaf-title" className="border border-border bg-surface" data-testid="leaf-auditor">
+    <section aria-labelledby="leaf-title" className="min-w-0 bg-surface" data-testid="leaf-auditor">
       <div className="space-y-6 p-5 sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
@@ -200,7 +200,7 @@ function Leaf({
               </dd>
             </div>
           ))}
-          <div className="flex items-baseline justify-between gap-4 border-t-2 border-synthetic-yellow bg-surface-2 px-4 py-3 text-sm">
+          <div className="flex items-baseline justify-between gap-4 border-t-2 border-action px-4 py-3 text-sm">
             <dt className="font-semibold text-ink">{t("reserve.committed_in_your_leaf")}</dt>
             <dd data-testid="leaf-total">
               <Money value={proof.hoja.saldo} className="font-semibold text-ink" />
@@ -340,7 +340,7 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
       <div
         className={cx(
           "flex gap-3 border-2 p-4",
-          ok ? "border-synthetic-yellow bg-synthetic-yellow/[0.06]" : "border-danger bg-danger-soft",
+          ok ? "border-synthetic-yellow bg-surface-2" : "border-danger bg-danger-soft",
         )}
         data-testid="proof-verdict"
         data-status={ok ? "verified" : "failed"}
@@ -429,7 +429,7 @@ function Chip({
       className={cx(
         "inline-flex items-center gap-1.5 border px-2 py-1 font-medium",
         tone === "ok"
-          ? "border-synthetic-yellow/60 text-synthetic-yellow"
+          ? "border-control text-synthetic-yellow"
           : tone === "bad"
             ? "border-danger text-danger"
             : "border-border-strong text-ink-2",

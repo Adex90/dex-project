@@ -5,9 +5,9 @@ import { useId } from "react";
 import { cx } from "@/components/ui/primitives";
 
 /*
- * Segmented Control: one choice among a few, as square hairline segments; the
- * chosen one is solid Synthetic Gold with black text, like the chart's range
- * picker and the phone's active tab.
+ * Segmented Control: one choice among a few, as square segments; a solid block
+ * in the action color slides under the chosen one, like the chart's range
+ * picker.
  *
  * Native radio buttons underneath: Tab enters the group, the arrow keys move
  * the choice, and screen readers announce "radio, 2 of 4" under the legend.
@@ -41,9 +41,18 @@ export function SegmentedControl<T extends string>({
     <fieldset className={cx("min-w-0", className)} disabled={disabled} data-testid={testId}>
       <legend className="sr-only">{legend}</legend>
       <div
-        className="grid border border-border bg-bg p-0.5"
+        className="relative grid border border-control bg-bg p-0.5"
         style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       >
+        {/* Equal columns, so the block moves a whole column at a time: transform only. */}
+        <span
+          aria-hidden
+          className="slider pointer-events-none absolute inset-y-0.5 left-0.5 bg-action"
+          style={{
+            width: `calc((100% - 0.25rem) / ${options.length})`,
+            transform: `translateX(${Math.max(0, options.findIndex((o) => o.value === value)) * 100}%)`,
+          }}
+        />
         {options.map((option) => {
           const selected = option.value === value;
           return (
@@ -58,10 +67,10 @@ export function SegmentedControl<T extends string>({
               />
               <span
                 className={cx(
-                  "flex min-h-10 items-center justify-center px-1 text-center text-[11px] leading-tight font-semibold tracking-[0.08em] uppercase max-sm:tracking-normal max-sm:normal-case transition-colors",
+                  "relative flex min-h-10 items-center justify-center px-1 text-center text-[11px] leading-tight font-semibold tracking-[0.08em] uppercase max-sm:tracking-normal max-sm:normal-case transition-colors",
                   "peer-focus-visible:ring-2 peer-focus-visible:ring-synthetic-yellow peer-focus-visible:ring-inset",
                   "peer-disabled:opacity-50",
-                  selected ? "bg-synthetic-yellow text-black" : "text-muted hover:bg-surface-2 hover:text-ink",
+                  selected ? "text-action-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
                 {option.label}

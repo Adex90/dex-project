@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 
-import Link from "next/link";
-
 import { Brand } from "@/components/brand";
+import { NotFoundExit } from "@/components/not-found-exit";
 import { t } from "@/lib/i18n";
 
 export const metadata: Metadata = { title: t("shell.not_found.title") };
@@ -15,12 +14,7 @@ export default function NotFound() {
         <h1 className="text-2xl font-semibold tracking-tight text-ink">{t("shell.not_found.title")}</h1>
         <p className="text-sm text-ink-2">{t("shell.not_found.body")}</p>
       </div>
-      <Link
-        href="/"
-        className="text-sm font-semibold text-synthetic-yellow underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
-      >
-        {t("shell.not_found.home")}
-      </Link>
+      <NotFoundExit />
     </main>
   );
 }

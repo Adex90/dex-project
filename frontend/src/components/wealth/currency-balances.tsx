@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useId } from "react";
 import { ArrowLeftRight } from "lucide-react";
 
@@ -43,14 +44,14 @@ export function CurrencyBalances({ onConvert, locked = false, className }: Curre
           type="button"
           onClick={onConvert}
           disabled={locked || balance === null}
-          className="inline-flex h-10 items-center gap-2 border border-synthetic-yellow bg-synthetic-yellow px-4 text-xs font-semibold tracking-[0.14em] text-black uppercase transition-colors hover:bg-synthetic-yellow/90 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-2 disabled:text-muted"
+          className="inline-flex h-10 items-center gap-2 border border-synthetic-yellow bg-synthetic-yellow px-4 text-xs font-semibold tracking-[0.14em] text-black uppercase transition-colors hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-2 disabled:text-muted"
           data-testid="account-fx-convert"
         >
           <ArrowLeftRight className="size-3.5" aria-hidden /> Convert MXN / USD
         </button>
       </header>
       {balance === null ? (
-        <div className="h-24 skeleton" aria-busy="true" />
+        <div ref={placeholderRef} className="h-24 skeleton" aria-busy="true" />
       ) : (
         <dl className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
           <div className="bg-surface px-5 py-4" data-testid="account-mxn">

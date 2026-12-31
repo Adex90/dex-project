@@ -51,6 +51,7 @@ import type {
   SavingsPlan,
 } from "@/types/market";
 import type { DecimalString } from "@/types/vault";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * Order Checkout Drawer: the order's type, its amount (and price, or
@@ -202,8 +203,9 @@ function CheckoutDialog({
   }, [phase]);
 
   /** Closing goes through the dialog, which hands focus back; its "close" event unmounts us. */
+  /** Plays the exit, then closes (not while a request is in flight). */
   function requestClose() {
-    if (!busy) dialogRef.current?.close();
+    if (!busy && dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
   }
 
   function editAmount(next: string) {
@@ -267,8 +269,8 @@ function CheckoutDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={(event) => {
-        // Escape: not while an order is in flight.
-        if (busy) event.preventDefault();
+        event.preventDefault();
+        requestClose();
       }}
       onClose={onClose}
       onClick={(event) => {
@@ -280,8 +282,8 @@ function CheckoutDialog({
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
         "backdrop:bg-black/75",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
       )}
+      data-motion="sheet"
       data-testid="order-checkout"
     >
       <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
@@ -366,7 +368,7 @@ function CheckoutDialog({
                   readOnly={busy}
                   className={cx(
                     AMOUNT_TYPE,
-                    "col-start-1 row-start-1 w-0 min-w-full bg-transparent p-0 text-ink caret-synthetic-yellow outline-none placeholder:text-muted/60",
+                    "col-start-1 row-start-1 w-0 min-w-full bg-transparent p-0 text-ink caret-synthetic-yellow outline-none placeholder:text-muted",
                   )}
                   data-testid="order-amount"
                 />
@@ -433,7 +435,7 @@ function CheckoutDialog({
                   aria-describedby={priceHintId}
                   aria-invalid={order.priceProblem === "wrong_side" || undefined}
                   readOnly={busy}
-                  className="min-w-0 flex-1 bg-transparent p-0 font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums caret-synthetic-yellow outline-none placeholder:text-muted/50"
+                  className="min-w-0 flex-1 bg-transparent p-0 font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums caret-synthetic-yellow outline-none placeholder:text-muted"
                   data-testid="order-price"
                 />
                 <span className="text-xs font-semibold tracking-[0.16em] text-muted">MXN</span>
@@ -544,7 +546,7 @@ function CheckoutDialog({
           </dl>
 
           {error ? (
-            <p role="alert" className="mx-5 mb-4 border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger">
+            <p role="alert" className="mx-5 mb-4 border border-danger bg-danger-soft px-3 py-2.5 text-sm text-danger">
               {describeError(error)}
             </p>
           ) : null}
@@ -732,7 +734,7 @@ function OrderReceiptView({
           fill
             ? "bg-synthetic-yellow text-black"
             : waiting
-              ? "border border-synthetic-yellow/60 text-synthetic-yellow"
+              ? "border border-control text-synthetic-yellow"
               : "border border-border-strong text-muted",
         )}
       >

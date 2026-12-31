@@ -59,9 +59,9 @@ export function KycQueue({
       ),
     },
     { key: "submitted", header: t("ops.submitted"), width: "7rem", cell: (row) => <MxTime at={row.enviado_en ?? row.actualizado_en} relative now={now} /> },
-    { key: "attempt", header: t("ops.attempt_2"), width: "5rem", numeric: true, stack: "hidden", cell: (row) => row.intentos, text: (row) => String(row.intentos) },
-    { key: "provider", header: t("ops.provider"), width: "8rem", cell: (row) => <ProviderResultBadge resultado={row.resultado} />, text: (row) => row.resultado },
-    { key: "similarity", header: t("ops.similarity"), width: "6rem", numeric: true, mono: true, cell: (row) => formatScore(row.score_similitud), text: (row) => formatScore(row.score_similitud) },
+    { key: "attempt", header: t("ops.attempt_2"), width: "5rem", numeric: true, stack: "hidden", cell: (row) => row.intentos, live: true },
+    { key: "provider", header: t("ops.provider"), width: "8rem", cell: (row) => <ProviderResultBadge resultado={row.resultado} />, live: true },
+    { key: "similarity", header: t("ops.similarity"), width: "6rem", numeric: true, mono: true, cell: (row) => formatScore(row.score_similitud), live: true },
     {
       key: "checks",
       header: t("ops.checks"),

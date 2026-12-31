@@ -80,9 +80,9 @@ export function ScoreMeter({
         aria-valuemax={100}
         aria-valuenow={scorePercent(score)}
         aria-valuetext={t("aml.score_of_100", { score: formatScore(score), level: LEVEL_LABEL[level] })}
-        className="relative h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-surface-2 ring-1 ring-border"
+        className="relative h-1.5 w-16 shrink-0 overflow-hidden bg-surface-2 ring-1 ring-border"
       >
-        <span className={cx("absolute inset-y-0 left-0 rounded-full", METER_FILL[level])} style={{ width: `${scorePercent(score)}%` }} />
+        <span className={cx("absolute inset-y-0 left-0", METER_FILL[level])} style={{ width: `${scorePercent(score)}%` }} />
         {ticks.map((t) => (
           <span key={t} className="absolute inset-y-0 w-px bg-ink/50" style={{ left: `${scorePercent(t)}%` }} aria-hidden />
         ))}
@@ -150,8 +150,8 @@ export function Textarea({ className, invalid, ...rest }: TextareaHTMLAttributes
   return (
     <textarea
       className={cx(
-        "min-h-28 w-full rounded-lg border bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-muted transition",
-        "focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none",
+        "min-h-28 w-full border bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-muted transition",
+        "focus:border-accent focus:ring-1 focus:ring-action focus:outline-none",
         invalid ? "border-danger" : "border-border-strong",
         className,
       )}
@@ -287,8 +287,8 @@ export function Choice({
   return (
     <label
       className={cx(
-        "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition",
-        checked ? "border-accent bg-accent-soft/60" : "border-border hover:bg-surface-2",
+        "flex cursor-pointer items-start gap-2.5 border px-3 py-2 text-sm transition",
+        checked ? "border-accent bg-accent-soft" : "border-border hover:bg-surface-2",
         disabled && "cursor-not-allowed opacity-60",
       )}
     >

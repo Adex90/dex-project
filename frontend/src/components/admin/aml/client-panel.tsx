@@ -134,7 +134,7 @@ export function ClientPanel({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-2 rounded-lg border border-border p-3">
+        <div className="space-y-2 border-t border-rule pt-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-ink">{t("aml.vault_ifpe")}</p>
             {ifpe ? <AccountState estado={ifpe.estado} /> : null}
@@ -153,7 +153,7 @@ export function ClientPanel({
             <p className="text-xs text-muted">{t("aml.no_vault_account")}</p>
           )}
         </div>
-        <div className="space-y-2 rounded-lg border border-border p-3">
+        <div className="space-y-2 border-t border-rule pt-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-ink">{t("aml.fixed_term_sofom")}</p>
             {sofom ? <AccountState estado={sofom.estado} /> : null}

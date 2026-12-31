@@ -175,7 +175,8 @@ implementations that `AppState::nuevo` chooses at startup:
 - **The simulated gateway**, only with `MODO_DEMO`. It reproduces STP's
   behaviour, including duplicate rejections on resend and delayed status
   queries, and moves no money.
-- **None** (`PasarelaNoConfigurada`) outside `MODO_DEMO` without `STP_*`:
+- **None** (`PasarelaNoConfigurada`) without `STP_*` and `MODO_DEMO` (the server
+  itself does not start that way; tests build it):
   nothing can be sent. The dispatchers do not run, and withdrawals,
   `POST /spei/transfer` and linking answer 503 (`SPEI_NO_DISPONIBLE`,
   `VINCULACION_NO_DISPONIBLE`) before anything is written.

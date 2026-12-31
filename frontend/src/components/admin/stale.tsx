@@ -31,7 +31,7 @@ export function StaleNotice({ className }: { className?: string }) {
   if (reason === null) return null;
   return (
     <div className={className} data-testid="stale-notice">
-      <Alert tone="warning">{reason}</Alert>
+      <Alert band tone="warning">{reason}</Alert>
     </div>
   );
 }

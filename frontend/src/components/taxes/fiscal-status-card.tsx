@@ -48,7 +48,7 @@ export function FiscalStatusCard({
   const renew = w8ben.status !== "pending";
   return (
     <section
-      className="border border-border bg-surface"
+      className="min-w-0 bg-surface"
       aria-labelledby="fiscal-status-title"
       data-testid="fiscal-status"
     >

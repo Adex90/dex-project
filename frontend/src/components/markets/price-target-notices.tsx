@@ -88,7 +88,7 @@ export function PriceTargetNotices({ clientId, className }: { clientId: string; 
   return (
     <section
       aria-labelledby="price-targets-title"
-      className={cx("relative border border-synthetic-yellow/40 bg-surface pl-[3px]", className)}
+      className={cx("relative border border-control bg-surface pl-[3px]", className)}
       data-testid="price-target-notices"
     >
       <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-synthetic-yellow" />

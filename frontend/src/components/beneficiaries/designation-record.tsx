@@ -19,7 +19,7 @@ export function DesignationRecord({ view }: { view: BeneficiariesView }) {
   const current = view.current;
   return (
     <div className="space-y-6">
-      <section className="border border-border bg-surface" data-testid="designation-record">
+      <section className="bg-surface" data-testid="designation-record">
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <h3 className="text-sm font-semibold text-ink">{t("beneficiaries.on_record")}</h3>
           {current ? (
@@ -73,7 +73,7 @@ export function DesignationRecord({ view }: { view: BeneficiariesView }) {
         </div>
       </section>
 
-      <section className="border border-border bg-surface" data-testid="designation-history">
+      <section className="bg-surface" data-testid="designation-history">
         <header className="flex items-center gap-2 border-b border-border px-4 py-3">
           <History className="size-4 text-muted" aria-hidden />
           <h3 className="text-sm font-semibold text-ink">{t("beneficiaries.version_history")}</h3>

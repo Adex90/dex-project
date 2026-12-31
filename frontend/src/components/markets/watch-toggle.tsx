@@ -82,8 +82,8 @@ export function WatchToggle({ ticker, asset, variant = "icon", className }: Watc
           : cx(
               "inline-flex h-8 items-center gap-1.5 border px-2.5 text-[11px] font-semibold tracking-[0.18em] uppercase",
               watched
-                ? "border-synthetic-yellow/60 bg-synthetic-yellow/10 text-synthetic-yellow hover:bg-synthetic-yellow/15"
-                : "border-border text-muted hover:border-synthetic-yellow/60 hover:text-synthetic-yellow",
+                ? "border-control bg-surface-2 text-synthetic-yellow hover:bg-surface-2"
+                : "border-border text-muted hover:border-control hover:text-synthetic-yellow",
             ),
         className,
       )}

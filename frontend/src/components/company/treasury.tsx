@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Building2, Check, History, ListChecks, Lock, MailPlus, UserRoundCheck, UserRoundX, Users } from "lucide-react";
+import { Building2, History, Lock, MailPlus, UserRoundCheck, UserRoundX } from "lucide-react";
 
 import { useStepUp } from "@/components/security/step-up-provider";
 import { DataTable, formatDateTime } from "@/components/ui/data";
@@ -115,15 +115,12 @@ function roleDates(role: Pick<PapelEnEmpresa, "estado" | "otorgado_en" | "respon
   return parts.join(" · ");
 }
 
-function SectionHeader({ icon, title, id, aside }: { icon: ReactNode; title: string; id: string; aside?: ReactNode }) {
+function SectionHeader({ title, id, aside }: { title: string; id: string; aside?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-      <div className="flex items-center gap-2">
-        <span className="text-synthetic-yellow">{icon}</span>
-        <h3 id={id} className="text-sm font-semibold text-ink">
-          {title}
-        </h3>
-      </div>
+      <h3 id={id} className="text-sm font-semibold text-ink">
+        {title}
+      </h3>
       {aside}
     </header>
   );
@@ -281,7 +278,6 @@ export function TreasuryUsers({
           data-testid="treasury-roles"
         >
           <SectionHeader
-            icon={<Users className="size-4" aria-hidden />}
             title={t("treasury.people_and_roles")}
             id="treasury-roles-title"
             aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.current", { length: current.length })}</span>}
@@ -376,7 +372,6 @@ export function TreasuryUsers({
           data-testid="treasury-invite"
         >
           <SectionHeader
-            icon={<MailPlus className="size-4" aria-hidden />}
             title={t("treasury.invite_someone")}
             id="treasury-invite-title"
           />
@@ -411,7 +406,7 @@ export function TreasuryUsers({
                   className={cx(
                     "flex cursor-pointer gap-3 border px-3 py-2.5 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-synthetic-yellow",
                     rol === value
-                      ? "border-synthetic-yellow bg-synthetic-yellow/10"
+                      ? "border-synthetic-yellow bg-surface-2"
                       : "border-border hover:bg-surface-2",
                     !verified && "cursor-not-allowed opacity-60",
                   )}
@@ -474,7 +469,7 @@ export function TreasuryUsers({
           </form>
         </section>
         ) : (
-          <p className="border border-border bg-surface px-4 py-5 text-xs leading-relaxed text-muted sm:px-5" data-testid="treasury-read-only">
+          <p className="bg-surface px-4 py-5 text-xs leading-relaxed text-muted sm:px-5" data-testid="treasury-read-only">
             {t("treasury.your_role_does_not_change_who")}
           </p>
         )}
@@ -488,7 +483,6 @@ export function DelegatedActivity({ operations }: { operations: readonly Operaci
   return (
     <section aria-labelledby="delegated-activity-title" className="min-w-0 bg-surface" data-testid="delegated-activity">
       <SectionHeader
-        icon={<ListChecks className="size-4" aria-hidden />}
         title={t("treasury.delegated_activity")}
         id="delegated-activity-title"
         aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.recent", { length: operations.length })}</span>}
@@ -603,7 +597,6 @@ export function CompanyRoles({
         data-testid="company-invitations"
       >
         <SectionHeader
-          icon={<MailPlus className="size-4" aria-hidden />}
           title={t("treasury.invitations")}
           id="company-invitations-title"
           aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.waiting", { length: invitations.length })}</span>}
@@ -707,7 +700,7 @@ export function CompanyRoles({
         className="min-w-0 bg-surface"
         data-testid="company-active-roles"
       >
-        <SectionHeader icon={<Check className="size-4" aria-hidden />} title={t("treasury.your_roles")} id="company-active-title" />
+        <SectionHeader title={t("treasury.your_roles")} id="company-active-title" />
         {active.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.you_hold_no_role_in_a")}</p>
         ) : (

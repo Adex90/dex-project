@@ -29,7 +29,7 @@ import type {
 } from "../types/documents.ts";
 import { t } from "./i18n/index.ts";
 import { LOCALE } from "./i18n/format.ts";
-import { formatMexicoCity } from "./time.ts";
+import { formatMexicoCity, mexicoCityFormat } from "./time.ts";
 
 /** The Document Inbox page. */
 export const DOCUMENTS_PATH = "/dashboard/documents";
@@ -370,6 +370,37 @@ export type InboxFilter = "all" | DocumentKind;
 
 export function filterDocuments(documents: readonly DocumentSummary[], filter: InboxFilter): DocumentSummary[] {
   return filter === "all" ? [...documents] : documents.filter((d) => d.kind === filter);
+}
+
+/** A month of the inbox: its documents, newest first, under its fiscal year. */
+export interface DocumentMonth {
+  /** "2026-12": the statement's period, or the month of an execution in Mexico City. */
+  period: string;
+  documents: DocumentSummary[];
+}
+
+const MONTH_PARTS = mexicoCityFormat({ year: "numeric", month: "2-digit" }, "en-CA");
+
+function periodOf(d: DocumentSummary): string {
+  const statement = /^ec_(\d{4}-\d{2})$/.exec(d.id);
+  if (statement) return statement[1]!;
+  const parts = Object.fromEntries(MONTH_PARTS.formatToParts(new Date(d.date)).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}`;
+}
+
+/** The inbox grouped by fiscal year and month, newest first; the order within a month is the list's. */
+export function byFiscalPeriod(documents: readonly DocumentSummary[]): { year: string; months: DocumentMonth[] }[] {
+  const months = new Map<string, DocumentSummary[]>();
+  for (const d of documents) {
+    const period = periodOf(d);
+    months.set(period, [...(months.get(period) ?? []), d]);
+  }
+  const years = new Map<string, DocumentMonth[]>();
+  for (const period of [...months.keys()].sort().reverse()) {
+    const year = period.slice(0, 4);
+    years.set(year, [...(years.get(year) ?? []), { period, documents: months.get(period)! }]);
+  }
+  return [...years.entries()].map(([year, list]) => ({ year, months: list }));
 }
 
 /** The file name of a downloaded document: "synthetic-capital-CO-00000042.json". */

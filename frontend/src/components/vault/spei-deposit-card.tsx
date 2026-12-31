@@ -1,7 +1,8 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, ArrowDownToLine, Check, Copy } from "lucide-react";
+import { AlertTriangle, Check, Copy } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { formatClabe, isValidClabe } from "@/lib/clabe";
@@ -12,9 +13,7 @@ import { t } from "@/lib/i18n";
  * SPEI Deposit Card: where the client sees, and copies in one tap, the CLABE
  * that receives transfers into the vault.
  *
- * "Sovereign Gold" identity (globals.css): a charcoal card, the CLABE on a
- * black inset, and the one primary action, Copy CLABE, in solid Synthetic
- * Capital Yellow with black text (10.9:1).
+ * The CLABE in full over a hairline, and the one primary action, Copy CLABE.
  *
  * The CLABE is grouped for reading (bank · plaza · account · check digit)
  * but copied as the 18 bare digits banks expect. It is checked against its
@@ -59,26 +58,14 @@ export function SpeiDepositCard({ clabe, bankName, className }: SpeiDepositCardP
   return (
     <section
       aria-labelledby={titleId}
-      className={cx("rounded-2xl border border-border bg-surface p-5 text-ink sm:p-6", className)}
+      className={cx("bg-surface p-5 text-ink sm:p-6", className)}
     >
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
-        >
-          <ArrowDownToLine className="size-[18px]" />
-        </span>
-        <div className="min-w-0">
-          <h2 id={titleId} className="text-base font-semibold tracking-tight">
-            {t("dashboard.spei.title")}
-          </h2>
-          <p className="mt-1 text-sm text-muted">
-            {t("dashboard.spei.send")}
-          </p>
-        </div>
-      </div>
+      <h2 id={titleId} className="text-base font-semibold tracking-tight">
+        {t("dashboard.spei.title")}
+      </h2>
+      <p className="mt-1 text-sm text-muted">{t("dashboard.spei.send")}</p>
 
-      <div className="mt-6 rounded-xl border border-border bg-bg p-4">
+      <div className="mt-5 border-t border-rule pt-4">
         <p className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">CLABE</p>
         {/* Never truncated: the full number must be readable before anyone sends money to it. */}
         <p
@@ -135,11 +122,11 @@ function CopyButton({ copied, onCopy }: { copied: boolean; onCopy: () => void })
       data-testid="spei-copy"
       className={cx(
         // Full width and 44 px tall: one obvious, comfortable tap target at any card width.
-        "mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition",
+        "mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 px-4 text-sm font-semibold transition",
         // Solid brand yellow, black text: the primary action. Pressing darkens it; the
         // confirmation keeps the yellow and swaps the icon and the words.
-        "bg-synthetic-yellow text-black hover:bg-synthetic-yellow-hover active:bg-synthetic-yellow-pressed",
-        "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none",
+        "bg-action text-action-ink hover:bg-action-hover",
+        "focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none",
         "active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100",
       )}
     >
@@ -152,18 +139,17 @@ function CopyButton({ copied, onCopy }: { copied: boolean; onCopy: () => void })
 /** Placeholder with the same footprint, for while the account loads. */
 export function SpeiDepositCardSkeleton({ className }: { className?: string }) {
   return (
-    <div className={cx("rounded-2xl border border-border bg-surface p-5 sm:p-6", className)} role="status" aria-busy="true">
+    <div className={cx("bg-surface p-5 sm:p-6", className)} role="status" aria-busy="true">
       <span className="sr-only">{t("dashboard.spei.loading")}</span>
-      <div aria-hidden className="skeleton">
-        <div className="flex items-start gap-3">
-          <div className="size-10 rounded-xl bg-surface-2" />
-          <div className="flex-1 space-y-2 pt-1">
-            <div className="h-4 w-36 rounded-sm bg-surface-2" />
-            <div className="h-3 w-3/4 rounded-sm bg-surface-2" />
+      <div ref={placeholderRef} aria-hidden className="skeleton">
+        <div>
+          <div className="space-y-2 pt-1">
+            <div className="h-4 w-36 bg-surface-2" />
+            <div className="h-3 w-3/4 bg-surface-2" />
           </div>
         </div>
-        <div className="mt-6 h-[92px] rounded-xl bg-surface-2" />
-        <div className="mt-5 h-4 rounded-sm bg-surface-2" />
+        <div className="mt-6 h-[92px] bg-surface-2" />
+        <div className="mt-5 h-4 bg-surface-2" />
       </div>
     </div>
   );

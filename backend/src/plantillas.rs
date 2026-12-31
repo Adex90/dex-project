@@ -77,7 +77,8 @@ pub mod pdf {
     pub const LIBRO: &str = "Libro";
     pub const MONTO: &str = "Monto";
     pub const SALDO: &str = "Saldo";
-    pub const OPERACIONES: &str = "Operaciones";
+    pub const ORDENES_DE_VALORES: &str = "Órdenes de valores";
+    pub const COMPRAS_Y_VENTAS_DE_ORO: &str = "Compras y ventas de oro";
     pub const COMISIONES: &str = "Comisiones";
     pub const POSICIONES: &str = "Posiciones al cierre del periodo";
     pub const REFERENCIA_LIBRO: &str = "Referencia del libro";
@@ -224,6 +225,12 @@ pub mod pdf {
     }
     pub fn ventas(n: impl std::fmt::Display) -> String {
         format!("Ventas ({n})")
+    }
+    pub fn compras_de_oro(n: impl std::fmt::Display) -> String {
+        format!("Compras de oro ({n})")
+    }
+    pub fn ventas_de_oro(n: impl std::fmt::Display) -> String {
+        format!("Ventas de oro ({n})")
     }
     pub fn constancia_folio(anio: impl std::fmt::Display, folio: &str) -> String {
         format!("Constancia de Retenciones {anio} {folio}")

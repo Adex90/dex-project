@@ -110,9 +110,9 @@ export function StepDeclarations({
                 "flex cursor-pointer items-center gap-2.5 border-2 px-4 py-3 text-sm font-semibold transition-colors",
                 "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-synthetic-yellow",
                 draft.declara_pep === value
-                  ? "border-synthetic-yellow bg-synthetic-yellow/[0.06] text-ink"
+                  ? "border-synthetic-yellow bg-surface-2 text-ink"
                   : errors.declara_pep
-                    ? "border-danger/60 text-ink-2"
+                    ? "border-danger text-ink-2"
                     : "border-border text-ink-2 hover:border-border-strong",
               )}
             >

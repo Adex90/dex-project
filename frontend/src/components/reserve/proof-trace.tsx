@@ -43,7 +43,7 @@ export function ProofTrace({
 }) {
   const trace = traces.find((t) => t.key === selected) ?? traces[0] ?? null;
   return (
-    <section aria-labelledby="trace-title" className="border border-border bg-surface" data-testid="proof-trace">
+    <section aria-labelledby="trace-title" className="min-w-0 bg-surface" data-testid="proof-trace">
       <div className="space-y-5 p-5 sm:p-7">
         <div className="space-y-1">
           <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
@@ -124,7 +124,7 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
         aria-label={t("reserve.hash_chain_from_your_leaf_to", { choice: kind === "cash" || kind === "gold" ? kind : trace.label })}
       >
         <Node visible={revealed >= 1} last={false}>
-          <div className="border-2 border-synthetic-yellow bg-synthetic-yellow/[0.05] p-3" data-testid="trace-leaf">
+          <div className="border-l-2 border-action pl-3" data-testid="trace-leaf">
             <NodeHeader
               title={
                 kind === "cash"
@@ -152,7 +152,7 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
           const ownIsLeft = step.side === "DERECHA";
           return (
             <Node key={step.level} visible={revealed >= i + 2} last={false}>
-              <div className="border border-border bg-surface-2 p-3" data-testid="trace-level">
+              <div className="border-l-2 border-rule pl-3" data-testid="trace-level">
                 <NodeHeader title={t("reserve.level", { level: step.level })}>
                   Σ <Amount kind={kind} value={step.nodeSum} />
                 </NodeHeader>
@@ -184,7 +184,7 @@ function Node({ visible, last, children }: { visible: boolean; last: boolean; ch
   return (
     <li className={cx("relative animate-reveal", !last && "pb-4")}>
       {children}
-      {!last ? <span aria-hidden className="absolute bottom-0 left-6 h-4 w-px bg-synthetic-yellow/60" /> : null}
+      {!last ? <span aria-hidden className="absolute bottom-0 left-6 h-4 w-px bg-action" /> : null}
     </li>
   );
 }
@@ -246,7 +246,7 @@ function Seal({ trace }: { trace: Trace }) {
       <div
         className={cx(
           "flex items-center gap-4 border-2 p-4",
-          match ? "border-synthetic-yellow bg-synthetic-yellow/[0.08]" : "border-danger bg-danger-soft",
+          match ? "border-synthetic-yellow bg-surface-2" : "border-danger bg-danger-soft",
         )}
         data-testid="match-seal"
         data-status={match ? "match" : "mismatch"}

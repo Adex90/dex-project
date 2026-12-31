@@ -154,7 +154,7 @@ export function OpenOrdersList({ token, historyHref, standalone = false, classNa
         <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
+            className="grid shrink-0 place-items-center text-ink"
           >
             <Clock className="size-[18px]" />
           </span>
@@ -314,7 +314,7 @@ function OrderRow({
           className={cx(
             "inline-flex h-10 items-center gap-1.5 border border-border px-2.5 sm:px-3",
             "text-[11px] font-semibold tracking-[0.14em] text-muted uppercase transition-colors sm:tracking-[0.18em]",
-            "hover:border-danger/60 hover:bg-danger-soft hover:text-danger",
+            "hover:border-danger hover:bg-danger-soft hover:text-danger",
             "focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
           )}
           data-testid="open-order-cancel"
@@ -341,7 +341,7 @@ function Notice({ notice }: { notice: OrdersNotice }) {
     <div
       className={cx(
         "flex items-start gap-2.5 border-b px-5 py-3 text-sm sm:px-6",
-        failed ? "border-danger/40 bg-danger-soft text-danger" : "border-border bg-bg text-ink-2",
+        failed ? "border-danger bg-danger-soft text-danger" : "border-border bg-bg text-ink-2",
       )}
       data-testid="open-orders-notice"
       data-kind={notice.kind}

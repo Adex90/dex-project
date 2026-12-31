@@ -53,6 +53,8 @@ export default function TaxesPage() {
   const { token } = useDashboard();
   const [year, setYear] = useState<number | null>(null);
   const [center, setCenter] = useState<TaxCenter | null>(null);
+  // The server computes the figures on each read: this is when the ones shown were.
+  const [computedAt, setComputedAt] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [certifying, setCertifying] = useState(false);
@@ -83,6 +85,7 @@ export default function TaxesPage() {
       setLoading(true);
       try {
         setCenter(await fetchCenter(wanted, signal));
+        setComputedAt(Date.now());
         setLoadError(null);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -123,6 +126,7 @@ export default function TaxesPage() {
     // The summary again, then the export: both from the ledgers as they are now.
     const fresh = await fetchCenter(wanted);
     setCenter(fresh);
+    setComputedAt(Date.now());
     let text: string;
     try {
       ({ text } = await api.taxExport(token, wanted));
@@ -143,7 +147,7 @@ export default function TaxesPage() {
       const pdf = readPdf(await api.taxCertificatePdf(token, wanted), `synthetic-capital-constancia-${wanted}.pdf`);
       if (!pdf) throw new Error(UNREADABLE_PDF);
       saveFile(pdf.name, pdf.bytes, "application/pdf");
-      return { name: pdf.name, digest: pdf.digest };
+      return { name: pdf.name, digest: pdf.digest, bytes: pdf.bytes.byteLength };
     } catch (error) {
       if (error instanceof ApiError && error.isUnauthorized) endSession();
       throw new Error(describeError(error));
@@ -180,7 +184,7 @@ export default function TaxesPage() {
             />
           </div>
           <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-span-2 xl:row-start-1">
-            <TaxSummary summary={center.summary} years={center.years} onYear={setYear} loading={loading} />
+            <TaxSummary summary={center.summary} years={center.years} onYear={setYear} loading={loading} computedAt={computedAt} />
           </div>
           <div className="min-w-0 xl:col-start-3 xl:row-start-2">
             <TaxExportPanel

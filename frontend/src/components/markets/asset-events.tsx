@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CalendarDays } from "lucide-react";
@@ -59,7 +60,7 @@ export function AssetEventsCard({ ticker, token, className }: { ticker: string; 
         <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden
-            className="grid size-9 shrink-0 place-items-center border border-synthetic-yellow/40 bg-synthetic-yellow/10 text-synthetic-yellow"
+            className="grid size-9 shrink-0 place-items-center border border-control bg-surface-2 text-synthetic-yellow"
           >
             <CalendarDays className="size-4" />
           </span>
@@ -72,14 +73,14 @@ export function AssetEventsCard({ ticker, token, className }: { ticker: string; 
         </div>
         <Link
           href={calendarPath()}
-          className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-synthetic-yellow/60 hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+          className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-control hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
           data-testid="asset-calendar-link"
         >
           Corporate calendar <ArrowRight className="size-3.5" aria-hidden />
         </Link>
       </header>
       {state.status === "loading" ? (
-        <div className="h-16 skeleton" aria-busy="true" />
+        <div ref={placeholderRef} className="h-16 skeleton" aria-busy="true" />
       ) : state.status === "error" ? (
         <p className="px-5 py-4 text-sm text-muted">The dates could not be loaded. The full calendar has them.</p>
       ) : state.events.length === 0 ? (
