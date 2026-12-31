@@ -1787,7 +1787,7 @@ fn csv(datos: &Datos, anio: i32) -> String {
         let referencia = match (orden, mutuo) {
             (Some(o), _) => format!("CO-{:08}", o.secuencia),
             (None, Some(c)) => format!("MUTUO-{}", c.folio),
-            _ => m.referencia_externa.clone().unwrap_or_default(),
+            _ => m.referencia_externa.as_deref().and_then(documentos::referencia_visible).unwrap_or_default(),
         };
         let venta = orden.filter(|o| o.lado == "VENTA");
         let fila = [

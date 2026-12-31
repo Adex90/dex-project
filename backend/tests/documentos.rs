@@ -253,6 +253,43 @@ async fn comprobantes_y_estado_de_cuenta_de_operaciones_reales(pool: PgPool) {
     );
 }
 
+/// Un retiro enseña la clave de rastreo de su SPEI, nunca la CLABE de destino
+/// (que es lo que guarda el ledger): ni en el estado de cuenta, en JSON y en
+/// PDF, ni en el CSV del centro fiscal.
+#[sqlx::test(migrations = "../migrations")]
+async fn ningun_documento_ensena_la_clabe_de_destino(pool: PgPool) {
+    use synthetic_capital::pdf::textos;
+    const DESTINO: &str = "012180001234567899";
+    let api = Api::nueva(&pool).await;
+    let cfg = api.estado.config.clone();
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let token = token_de(&api.estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "25000").await;
+    let orden = retirar(&pool, &cfg, ana.cliente.id, "1500", DESTINO, None, "clabe-retiro").await.unwrap().orden;
+
+    let periodo = mes_en_curso();
+    let estado = api.documento(&token, &format!("ec_{periodo}")).await;
+    let asientos = estado["entries"].as_array().unwrap();
+    let retiro = asientos.iter().find(|a| a["kind"] == "withdrawal").expect("el retiro está en el estado");
+    assert_eq!(retiro["tracking_key"], orden.clave_rastreo);
+    for a in asientos {
+        let clave = a["tracking_key"].as_str().unwrap_or_default();
+        assert!(!(clave.len() == 18 && clave.bytes().all(|b| b.is_ascii_digit())), "una CLABE como rastreo: {a}");
+    }
+    assert!(!estado.to_string().contains(DESTINO), "{estado}");
+
+    let (_, bytes, _) = api.pdf(&token, &format!("/api/v1/wealth/documentos/ec_{periodo}/pdf")).await;
+    let pdf = textos(&bytes).join("\n");
+    assert!(pdf.contains(&orden.clave_rastreo), "{pdf}");
+    assert!(!pdf.contains(DESTINO), "{pdf}");
+
+    let (s, _, csv) = api.crudo(&token, "/api/v1/wealth/impuestos/export.csv").await;
+    assert_eq!(s, StatusCode::OK);
+    let csv = String::from_utf8(csv.to_vec()).unwrap();
+    assert!(csv.contains(&orden.clave_rastreo), "{csv}");
+    assert!(!csv.contains(DESTINO), "{csv}");
+}
+
 /// Los PDF del servidor: las cifras exactas del documento, el resumen SHA-256
 /// de su JSON (el que sirve la API) y la raíz Merkle del corte que lo sella.
 #[sqlx::test(migrations = "../migrations")]

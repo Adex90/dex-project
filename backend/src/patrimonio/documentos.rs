@@ -77,9 +77,25 @@ pub(crate) struct Movimiento {
     pub(crate) creado_en: DateTime<Utc>,
 }
 
-/// Las columnas de [`Movimiento`], para leerlo con `query_as`.
-pub(crate) const COLUMNAS_MOVIMIENTO: &str =
-    "secuencia, tipo, monto, cuenta_destino_id, referencia_externa, ref_movimiento_espejo, tx_hash, creado_en";
+/// Las columnas de [`Movimiento`], para leerlo con `query_as` de
+/// `ifpe.transacciones` sin alias. En un RETIRO el ledger guarda la CLABE de
+/// destino en `referencia_externa` (va dentro del hash de la cadena, así que
+/// lo guardado no cambia): aquí se lee en su lugar la clave de rastreo de la
+/// orden SPEI. Ver [`referencia_visible`].
+pub(crate) const COLUMNAS_MOVIMIENTO: &str = "secuencia, tipo, monto, cuenta_destino_id, \
+     coalesce((SELECT s.clave_rastreo::text FROM ifpe.spei_outbound s \
+                WHERE s.tx_retiro_id = ifpe.transacciones.id), referencia_externa) AS referencia_externa, \
+     ref_movimiento_espejo, tx_hash, creado_en";
+
+/// La referencia de un movimiento tal como puede salir en un documento: nunca
+/// una CLABE completa (un retiro sin orden SPEI enseña solo sus 4 últimos) ni
+/// la marca interna de una corrección, que no es una clave de rastreo.
+pub(crate) fn referencia_visible(referencia: &str) -> Option<String> {
+    if referencia.len() == 18 && referencia.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(format!("•••• {}", &referencia[14..]));
+    }
+    (!referencia.starts_with("correccion:")).then(|| referencia.to_owned())
+}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct Orden {
@@ -181,7 +197,7 @@ async fn leer(pool: &PgPool, cliente_id: Uuid, alcance: Alcance) -> AppResult<Da
         (Some(c), None) => {
             // Los anteriores, uno por tipo y dirección: `asiento` y los totales de
             // retenciones y compromisos son sumas, y la secuencia es la mayor.
-            sqlx::query_as(
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT max(secuencia) AS secuencia, tipo, sum(monto) AS monto, \
                         CASE WHEN cuenta_destino_id = $1 THEN $1 END AS cuenta_destino_id, \
                         NULL::text AS referencia_externa, NULL::uuid AS ref_movimiento_espejo, \
@@ -190,12 +206,10 @@ async fn leer(pool: &PgPool, cliente_id: Uuid, alcance: Alcance) -> AppResult<Da
                   WHERE (cuenta_origen_id = $1 OR cuenta_destino_id = $1) AND creado_en < $2 \
                   GROUP BY tipo, CASE WHEN cuenta_destino_id = $1 THEN $1 END \
                  UNION ALL \
-                 SELECT secuencia, tipo, monto, cuenta_destino_id, referencia_externa, \
-                        ref_movimiento_espejo, tx_hash, creado_en \
-                   FROM ifpe.transacciones \
+                 SELECT {COLUMNAS_MOVIMIENTO} FROM ifpe.transacciones \
                   WHERE (cuenta_origen_id = $1 OR cuenta_destino_id = $1) AND creado_en >= $2 AND creado_en < $3 \
-                  ORDER BY secuencia",
-            )
+                  ORDER BY secuencia"
+            )))
             .bind(c.id)
             .bind(desde)
             .bind(hasta)
@@ -828,7 +842,9 @@ fn estados(datos: &Datos, cliente_id: Uuid, ahora: DateTime<Utc>) -> Vec<EstadoC
                     _ => None,
                 };
                 let tracking_key = match tipo {
-                    TipoAsiento::Deposit | TipoAsiento::Withdrawal => m.referencia_externa.clone(),
+                    TipoAsiento::Deposit | TipoAsiento::Withdrawal => {
+                        m.referencia_externa.as_deref().and_then(referencia_visible)
+                    }
                     _ => None,
                 };
                 asientos.push(Asiento {
@@ -986,6 +1002,15 @@ mod pruebas {
             assert!(limites(malo).is_none(), "{malo}");
         }
         assert_eq!(nombre_periodo("2026-11"), "noviembre 2026");
+    }
+
+    #[test]
+    fn una_referencia_visible_nunca_es_una_clabe_completa() {
+        assert_eq!(referencia_visible("012180001234567899").as_deref(), Some("•••• 7899"));
+        for entera in ["SC20261231000000000001", "40012:20261231:ABC123", "devolucion:SC1"] {
+            assert_eq!(referencia_visible(entera).as_deref(), Some(entera));
+        }
+        assert_eq!(referencia_visible("correccion:0d5f"), None);
     }
 
     fn mov(tipo: &str, monto: &str, _origen: Option<Uuid>, destino: Option<Uuid>) -> Movimiento {
