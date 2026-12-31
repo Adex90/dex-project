@@ -38,7 +38,7 @@ export const FX = {
   "fx.you_buy_usd": { en: "You buy USD", es: "Compras USD" },
   "fx.you_sell_usd": { en: "You sell USD", es: "Vendes USD" },
   "fx.spread": { en: "Spread", es: "Diferencial" },
-  "fx.per_side": { en: "{spread} / side", es: "{spread} por lado" },
+  "fx.per_side": { en: "{spread} / side", es: "{spread} / lado" },
   "fx.quote_holds": { en: "Quote holds {left}s", es: "Cotización vigente {left} s" },
   "fx.new_quote": { en: "Getting a new quote…", es: "Obteniendo una cotización nueva…" },
 

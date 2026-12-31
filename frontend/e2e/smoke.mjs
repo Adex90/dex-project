@@ -1861,7 +1861,7 @@ try {
           (await fxQuotePanel.getByTestId("fx-ask").innerText()) === showRate(ask) &&
           (await fxQuotePanel.getByTestId("fx-bid").innerText()) === showRate(bid) &&
           (await fxQuotePanel.getByTestId("fx-spread").innerText()) ===
-            `${(Number(spreadBps) / 100).toFixed(2)}% por lado` &&
+            `${(Number(spreadBps) / 100).toFixed(2)}% / lado` &&
           /^Cotización vigente \d+ s$/.test(await fxQuotePanel.getByTestId("fx-countdown").innerText()),
         `the live quote: mid ${showRate(mid)}, ${showRate(ask)} to buy a dollar and ${showRate(bid)} to sell one (${spreadBps} bps a side), and how long it holds`,
       );
