@@ -34,6 +34,7 @@ import type {
 import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { LinkAccountRequest, WithdrawalRequest } from "@/types/wealth";
 
+import { API_URL } from "../config.ts";
 import { request, requestFile, requestText } from "./client";
 import type {
   AmlAlertsQuery,
@@ -656,6 +657,9 @@ export const api = {
 
   /** The latest published cut (public): its roots, totals and anchors. */
   latestCut: (signal?: AbortSignal) => request<CorteReserva>("/api/v1/reserva/cortes/ultimo", { signal }),
+
+  /** Whether the API and its database answer (GET /salud, public). */
+  health: (signal?: AbortSignal) => fetch(`${API_URL}/salud`, { signal, cache: "no-store" }).then((response) => response.ok),
 
   /** The published cuts, newest first (public): an empty list before the first one, never a 404. */
   cuts: (limit: number, signal?: AbortSignal) => request<CorteReserva[]>(`/api/v1/reserva/cortes?limite=${limit}`, { signal }),

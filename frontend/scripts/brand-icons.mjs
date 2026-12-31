@@ -14,7 +14,7 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
-const INK = [0x1b, 0x1a, 0x17];
+const INK = [0x14, 0x15, 0x16];
 const PAPER = [0xf6, 0xf3, 0xec];
 
 /** Whether the grid's unit cell (x, y) is drawn: the hollow slab (3..13 x 3..7, one unit thick) or the solid one (3..13 x 9..13). */

@@ -1,6 +1,10 @@
 export const SHELL = {
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "shell.nav.vault": { en: "Vault" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.metadata.description": {
+    en: "Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería). Every peso and every gram of gold in your vault is held 1:1 in custody, and you can verify it cryptographically.",
+  },
   "shell.nav.discover": { en: "Discover", es: "Explorar" },
   "shell.nav.account": { en: "Account", es: "Cuenta" },
   "shell.nav.invest": { en: "Invest", es: "Invertir" },

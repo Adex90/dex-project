@@ -723,3 +723,20 @@ dialog[data-closing]::backdrop,
     margin: 16mm 14mm;
   }
 }
+
+/*
+ * Safari rounds selects on its own: draw them as the other fields, square, with
+ * one chevron. Unlayered, so the room for the chevron holds over padding classes.
+ */
+select {
+  appearance: none;
+  border-radius: 0;
+  padding-right: 2rem;
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235A564D' stroke-width='1.5'/%3E%3C/svg%3E");
+}
+
+[data-theme="grafito"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23A8A59C' stroke-width='1.5'/%3E%3C/svg%3E");
+}

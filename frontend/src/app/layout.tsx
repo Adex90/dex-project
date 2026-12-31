@@ -2,15 +2,21 @@ import type { Metadata, Viewport } from "next";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 
+import { t } from "@/lib/i18n";
 import { LOCALE } from "@/lib/i18n/format";
+import { siteOrigin } from "@/lib/site";
 
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: { default: "Synthetic Capital", template: "%s · Synthetic Capital" },
-  description:
-    "Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería). Every peso and every gram of gold in your vault is held 1:1 in custody, and you can verify it cryptographically.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const description = t("shell.metadata.description");
+  return {
+    metadataBase: new URL(await siteOrigin()),
+    title: { default: "Synthetic Capital", template: "%s · Synthetic Capital" },
+    description,
+    openGraph: { siteName: "Synthetic Capital", locale: "es_MX", type: "website", description },
+  };
+}
 
 /** Rendered per request: each page's scripts carry that response's nonce (src/middleware.ts). */
 export const dynamic = "force-dynamic";

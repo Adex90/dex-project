@@ -1,7 +1,8 @@
 import Link from "next/link";
 
 import { ExplorerExcerpt } from "@/components/landing/explorer-excerpt";
-import { BRAND_DESCRIPTOR_ES, Brand } from "@/components/brand";
+import { Brand } from "@/components/brand";
+import { PublicFooter } from "@/components/public/public-shell";
 import { ReserveTicker } from "@/components/reserve-ticker";
 import { t } from "@/lib/i18n";
 
@@ -77,10 +78,9 @@ export default function Home() {
         ))}
       </main>
 
-      <footer className="space-y-1.5 border-t border-rule py-6 text-xs text-muted">
-        <p className="font-medium text-ink-2">Synthetic Capital · {BRAND_DESCRIPTOR_ES}</p>
+      <PublicFooter>
         <p>{t("shell.landing.footer")}</p>
-      </footer>
+      </PublicFooter>
     </div>
   );
 }
