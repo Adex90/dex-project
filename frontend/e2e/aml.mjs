@@ -47,6 +47,8 @@ import { curpCheckDigit, rfcCheckDigit, sampleIdentity, SAMPLE_IDENTITY_SPACE, t
 import { toUnits } from "../src/lib/decimal.ts";
 import { pdfText } from "./pdf-text.mjs";
 
+import { sweep } from "./surface.mjs";
+
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -2199,6 +2201,14 @@ try {
       comentario: "Rechazada: solo es una prueba e2e del contrato.",
       clave_idempotencia: crypto.randomUUID(),
     });
+  }
+  // Every console screen holds at phone and tablet widths (surface.mjs).
+  for (const [who, tab, paths] of [
+    ["officer", o2, ["/admin/aml", "/admin/aml?tab=aprobaciones"]],
+    ["operator", op, ["/admin/operaciones", "/admin/operaciones?tab=empresas", "/admin/operaciones?tab=aclaraciones", "/admin/operaciones?tab=oro"]],
+  ]) {
+    const flaws = await sweep(tab, BASE, paths);
+    check(flaws.length === 0, `the ${who}'s console holds at 390 and 768 px: ${flaws.slice(0, 8).join(" | ")}`);
   }
   for (const [k, v] of Object.entries(probes)) check(v.status < 300, `probe ${k} answered ${v.status}`, v.status < 300 ? undefined : v.body);
   check(probes.bitacora.body?.valido === true, `audit log verification: ${JSON.stringify(probes.bitacora.body)}`);

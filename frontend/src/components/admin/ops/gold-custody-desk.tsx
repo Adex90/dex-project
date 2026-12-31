@@ -409,6 +409,8 @@ export function GoldCustodyDesk({
   const current = data.fideicomisos.find((entry) => entry.id === selectedId) ?? data.fideicomisos[0] ?? null;
   return (
     <div data-testid="ops-gold-custody">
+      {/* The tab's name, for the heading order: the sections below are one level further in. */}
+      <h2 className="sr-only">{t("ops.gold_custody")}</h2>
       <div className="space-y-2 px-5 pt-4">
         {error ? <Alert band tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(error) })}</Alert> : null}
         <Alert band tone="info" title={t("ops.this_console_checks_changes_it_does")}>

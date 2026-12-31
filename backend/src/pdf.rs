@@ -735,6 +735,8 @@ mod pruebas {
     #[test]
     fn el_texto_va_en_win_ansi() {
         assert_eq!(codificar("Núñez · 100%"), b"N\xfa\xf1ez \xb7 100%");
+        // Una razón social mexicana entera, sin perder una letra.
+        assert_eq!(codificar("Güemes & Ñandú, S.A.P.I. de C.V."), b"G\xfcemes & \xd1and\xfa, S.A.P.I. de C.V.");
         assert_eq!(codificar("a—b − c"), b"a\x97b - c");
         assert_eq!(codificar("中"), b"?", "lo que no está en la tabla se ve, no se pierde");
     }

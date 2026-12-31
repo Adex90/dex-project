@@ -26,8 +26,16 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SAMPLE_IDENTITY_SPACE, sampleIdentity, todayInMexicoCity } from "../src/lib/kyc.ts";
+import {
+  SAMPLE_IDENTITY_SPACE,
+  buildClaveElector,
+  buildCurp,
+  buildRfcFromCurp,
+  sampleIdentity,
+  todayInMexicoCity,
+} from "../src/lib/kyc.ts";
 import { PROTOTYPE_PATHS } from "../src/lib/prototype.ts";
+import { surface, sweep } from "./surface.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 
@@ -55,8 +63,23 @@ async function apiCall(method, path, { token, body } = {}) {
 }
 
 /** A new client, verified through the API by the simulated biometric provider. */
-async function verifiedClient(page, email, password) {
+async function verifiedClient(page, email, password, person) {
   const id = sampleIdentity(Date.now() % SAMPLE_IDENTITY_SPACE, todayInMexicoCity());
+  // A name of the caller's: its CURP, RFC and voter key are built from it, so the simulated INE still matches.
+  if (person) {
+    const [nombres, apellidoPaterno, apellidoMaterno] = person;
+    const who = { nombres, apellidoPaterno, apellidoMaterno };
+    const curp = buildCurp({ ...who, fechaNacimiento: id.fechaNacimiento, sexo: "M", entidad: "DF", homoclave: 0 });
+    const tag = Date.now() % 900;
+    Object.assign(id.profile, {
+      nombres,
+      apellido_paterno: apellidoPaterno,
+      apellido_materno: apellidoMaterno,
+      curp,
+      rfc: buildRfcFromCurp(curp, `${tag % 10}${(tag >> 4) % 10}`),
+    });
+    id.credential.clave_elector = buildClaveElector({ ...who, fechaNacimiento: id.fechaNacimiento, entidadInegi: 9, sexo: "M", homoclave: tag });
+  }
   const reg = await apiCall("POST", "/auth/registro", {
     body: {
       tipo_persona: "FISICA",
@@ -194,6 +217,77 @@ try {
   }
   check(true, "the other pages of Route A open");
   check(problems.length === 0, `no failed call, no console error, no prototype call: ${JSON.stringify(problems)}`);
+
+  const client = ["", "/account", "/activity", "/agreements", "/beneficiaries", "/documents", "/notifications", "/reserve", "/security", "/taxes", "/transfers", "/treasury", "/verify"].map((p) => `/dashboard${p}`);
+  const flaws = await sweep(page, BASE, client);
+  check(flaws.length === 0, `every signed-in screen holds at 390 and 768 px: ${flaws.slice(0, 8).join(" | ")}`);
+
+  // The longest of what a screen may have to hold: a long name with Mexican characters and a hundred million pesos.
+  const longContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const long = await longContext.newPage();
+  await long.goto(BASE);
+  const longEmail = `larga-${Date.now()}@example.mx`;
+  const longName = ["María Guadalupe de la Luz", "Hernández", "Villalobos Güemes"];
+  const longToken = await verifiedClient(long, longEmail, password, longName);
+  await long.goto(`${BASE}/auth/login`);
+  await long.fill("#email", longEmail);
+  await long.fill("#password", password);
+  await long.click("button[type=submit]");
+  await long.waitForURL("**/dashboard");
+  await long.getByTestId("vault-total").filter({ hasText: "0.00" }).waitFor();
+  check((await long.evaluate(surface)).length === 0, "an empty vault ($0.00) holds on a phone");
+  const credited = await apiCall("POST", "/ifpe/depositos/simulados", {
+    token: longToken,
+    body: { monto: "100000000.00", clave_idempotencia: crypto.randomUUID() },
+  });
+  check(credited.status === 201, `a hundred million pesos are credited (answered ${credited.status})`);
+  const big = await sweep(long, BASE, ["/dashboard", "/dashboard/account", "/dashboard/activity", "/dashboard/documents", "/dashboard/beneficiaries"]);
+  await long.goto(`${BASE}/dashboard`);
+  await long.getByTestId("vault-total").filter({ hasText: "100,000,000.00" }).waitFor();
+  check(big.length === 0, `$100,000,000.00 and a long name do not overflow: ${big.slice(0, 8).join(" | ")}`);
+  await long.screenshot({ path: join(OUT, "ruta-a-long-390.png"), fullPage: true });
+  await longContext.close();
+
+  // Signed out: the public pages.
+  const publicContext = await browser.newContext();
+  const visitor = await publicContext.newPage();
+  const open = await sweep(visitor, BASE, ["/", "/reserva", "/estado", "/ayuda", "/privacidad", "/terminos", "/auth/login", "/auth/register", "/auth/forgot-password", "/no-existe"]);
+  check(open.length === 0, `every public screen holds at 390 and 768 px: ${open.slice(0, 8).join(" | ")}`);
+  await publicContext.close();
+
+  // A server that says it is not a demonstration, with a live price: nothing on a new client's screens says "demo"
+  // or offers its deposit. Every answer of the API is rewritten so, as the real one would read.
+  const realContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const real = await realContext.newPage();
+  await real.route(`${API}/api/v1/**`, async (route) => {
+    const response = await route.fetch();
+    if (!(response.headers()["content-type"] ?? "").includes("application/json")) return route.fulfill({ response });
+    const body = (await response.text())
+      .replaceAll('"modo_demo":true', '"modo_demo":false')
+      .replaceAll('"es_demostracion":true', '"es_demostracion":false')
+      .replaceAll('source":"simulated"', 'source":"oracle"')
+      // The demo links a bank account on its own; a real one is linked by the client.
+      .replaceAll('"source":"demo"', '"source":"verified"');
+    await route.fulfill({ response, body });
+  });
+  await real.goto(BASE);
+  const realEmail = `real-${Date.now()}@example.mx`;
+  await verifiedClient(real, realEmail, password);
+  await real.goto(`${BASE}/auth/login`);
+  await real.fill("#email", realEmail);
+  await real.fill("#password", password);
+  await real.click("button[type=submit]");
+  await real.waitForURL("**/dashboard");
+  const leaks = [];
+  for (const path of ["/dashboard", "/dashboard/account", "/dashboard/transfers", "/dashboard/documents", "/dashboard/activity", "/dashboard/security"]) {
+    await real.goto(`${BASE}${path}`);
+    await real.waitForLoadState("networkidle");
+    const words = await real.locator("body").innerText();
+    const hit = words.match(/.{0,30}\b(demo|demostraci[oó]n|simulad[oa]s?)\b.{0,30}/i);
+    if (hit) leaks.push(`${path}: ${hit[0]}`);
+  }
+  check(leaks.length === 0, `with MODO_DEMO off the screens say nothing of a demonstration: ${leaks.join(" | ")}`);
+  await realContext.close();
 
   // The session's token stays out of reach of the page's scripts, and an injected script does not run.
   watching = false;

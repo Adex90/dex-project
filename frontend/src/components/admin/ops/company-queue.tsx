@@ -9,11 +9,12 @@ import { DataTable, type Column } from "@/components/ui/data";
 import { Button, Input } from "@/components/ui/primitives";
 import type { EmpresaEnRevision, Uuid } from "@/lib/api/types";
 import { t } from "@/lib/i18n";
+import { fold } from "@/lib/search";
 
 function matches(row: EmpresaEnRevision, query: string): boolean {
-  const q = query.trim().toLowerCase();
+  const q = fold(query.trim());
   if (!q) return true;
-  return [row.razon_social, row.rfc].some((v) => v.toLowerCase().includes(q));
+  return [row.razon_social, row.rfc].some((v) => fold(v).includes(q));
 }
 
 /**

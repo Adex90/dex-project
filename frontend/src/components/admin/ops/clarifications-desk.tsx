@@ -11,6 +11,7 @@ import type { Uuid } from "@/lib/api/types";
 import { MOTIVO_LABELS, dueStatus } from "@/lib/operations";
 import type { AclaracionEnCola } from "@/types/operations";
 import { t } from "@/lib/i18n";
+import { fold } from "@/lib/search";
 import { tx } from "@/lib/i18n/rich";
 
 type DeskFilter = "TODAS" | "ABIERTA" | "EN_REVISION" | "VENCE";
@@ -23,10 +24,10 @@ const FILTERS: { id: DeskFilter; label: string }[] = [
 ];
 
 function matches(row: AclaracionEnCola, query: string): boolean {
-  const q = query.trim().toLowerCase().replace(/^#/, "");
+  const q = fold(query.trim()).replace(/^#/, "");
   if (!q) return true;
   return [String(row.numero), row.clave_rastreo, row.cliente_nombre, row.cliente_email].some((v) =>
-    v.toLowerCase().includes(q),
+    fold(v).includes(q),
   );
 }
 

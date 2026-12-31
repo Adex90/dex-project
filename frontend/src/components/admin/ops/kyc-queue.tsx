@@ -11,14 +11,15 @@ import type { Uuid } from "@/lib/api/types";
 import { formatScore, kycName } from "@/lib/operations";
 import type { ExpedienteEnRevision } from "@/types/operations";
 import { t } from "@/lib/i18n";
+import { fold } from "@/lib/search";
 import { tx } from "@/lib/i18n/rich";
 
 function matches(row: ExpedienteEnRevision, query: string): boolean {
-  const q = query.trim().toLowerCase();
+  const q = fold(query.trim());
   if (!q) return true;
   return [kycName(row), row.email, row.curp, row.rfc, row.ine_clave_elector]
     .filter((v): v is string => Boolean(v))
-    .some((v) => v.toLowerCase().includes(q));
+    .some((v) => fold(v).includes(q));
 }
 
 /**
