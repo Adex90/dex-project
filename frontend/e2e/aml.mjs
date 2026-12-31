@@ -1244,6 +1244,22 @@ try {
   check(clientAlerts.length > 0, `the client's alerts are in the feed page (${clientAlerts.map((a) => `#${a.folio} ${a.regla.codigo} ${a.nivel_riesgo} ${a.puntaje}`).join("; ")})`);
   const critical = clientAlerts.find((a) => a.congelamiento) ?? clientAlerts[0];
   state.criticalAlert = critical;
+  // On a phone the case file covers the screen from its top: nothing behind it may scroll the dialog away.
+  if (critical) {
+    await o1.setViewportSize({ width: 390, height: 844 });
+    await alertRow(o1, critical.folio).first().click();
+    await o1.locator("dialog[open]").first().waitFor({ timeout: 15_000 });
+    await o1.waitForTimeout(1500);
+    const panel = await o1.evaluate(() => {
+      const dialog = document.querySelector("dialog[open]");
+      const box = dialog.firstElementChild.getBoundingClientRect();
+      return { top: Math.round(box.top), height: Math.round(box.height), scrolled: dialog.scrollTop };
+    });
+    check(panel.top === 0 && panel.height === 844 && panel.scrolled === 0, `the case file fills a phone from the top: ${JSON.stringify(panel)}`);
+    await o1.keyboard.press("Escape");
+    await o1.locator("dialog[open]").first().waitFor({ state: "detached", timeout: 15_000 });
+    await o1.setViewportSize({ width: 1440, height: 1000 });
+  }
   if (critical) {
     const row = alertRow(o1, critical.folio).first();
     const rowText = (await row.innerText().catch(() => "")).replace(/\s+/g, " ");
@@ -2202,20 +2218,6 @@ try {
       clave_idempotencia: crypto.randomUUID(),
     });
   }
-  // On a phone the case file covers the screen from its top: nothing behind it may scroll the dialog away.
-  await o2.setViewportSize({ width: 390, height: 844 });
-  await o2.goto(`${BASE}/admin/aml`);
-  await o2.getByTestId("aml-alert-row").first().click();
-  await o2.locator("dialog[open]").first().waitFor({ timeout: 15_000 });
-  await o2.waitForTimeout(1500);
-  const panel = await o2.evaluate(() => {
-    const dialog = document.querySelector("dialog[open]");
-    const box = dialog.firstElementChild.getBoundingClientRect();
-    return { top: Math.round(box.top), height: Math.round(box.height), scrolled: dialog.scrollTop };
-  });
-  check(panel.top === 0 && panel.height === 844 && panel.scrolled === 0, `the case file fills a phone from the top: ${JSON.stringify(panel)}`);
-  await o2.keyboard.press("Escape");
-
   // Every console screen holds at phone and tablet widths (surface.mjs).
   for (const [who, tab, paths] of [
     ["officer", o2, ["/admin/aml", "/admin/aml?tab=aprobaciones"]],
