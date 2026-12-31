@@ -462,6 +462,11 @@ dialog .fin-wrap {
   --sticky-under: 0px;
 }
 
+/* A dialog is narrower than the screen: its wide tables always scroll in their own box. */
+dialog .fin-wrap[data-fits] {
+  overflow-x: auto;
+}
+
 /* Narrow (a phone, a list column): a row is two lines, what and how much, then the rest. Nothing scrolls sideways. */
 @container fin (max-width: 639.98px) {
   .fin-table,
@@ -845,4 +850,42 @@ select {
 /* A button's words changing place: a short fade, none under reduced motion (the global rule). */
 .copy-swap {
   animation: fade-in var(--dur-micro) var(--ease-enter) backwards;
+}
+
+/*
+ * The alert's severity on a 2 px rail at the row's left edge. Never the only
+ * cue: the level and the state are written in the row too.
+ */
+.fin-table tr.fin-row[data-rail] {
+  --rail: var(--muted);
+}
+
+.fin-table tr.fin-row[data-rail="MEDIO"] {
+  --rail: var(--gold-data);
+}
+
+.fin-table tr.fin-row[data-rail="ALTO"] {
+  --rail: var(--warning);
+}
+
+.fin-table tr.fin-row[data-rail="CRITICO"] {
+  --rail: var(--danger);
+}
+
+.fin-table tr.fin-row[data-rail="RESUELTA"] {
+  --rail: var(--verified);
+}
+
+.fin-table tr.fin-row[data-rail] > td:first-child {
+  border-left: 2px solid var(--rail);
+}
+
+@container fin (max-width: 639.98px) {
+  .fin-table tbody tr.fin-row[data-rail] {
+    border-left: 2px solid var(--rail);
+  }
+
+  .fin-table tbody tr.fin-row[data-rail] > td:first-child {
+    border-left: 0;
+  }
 }

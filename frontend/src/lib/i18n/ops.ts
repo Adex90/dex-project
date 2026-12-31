@@ -10,13 +10,16 @@ export const OPS = {
   "ops.kyc_pep_reviews": { en: "KYC & PEP reviews", es: "Revisiones de KYC y PEP" },
   "ops.corporate_kyc_personas_morales": { en: "Corporate KYC (Personas Morales)", es: "KYC de empresas (personas morales)" },
   "ops.spei_clarifications": { en: "SPEI clarifications", es: "Aclaraciones SPEI" },
+  "ops.one_new": { en: "{n} new", es: "{n} nuevo" },
+  "ops.n_new": { en: "{n} new", es: "{n} nuevos" },
+  "ops.clear_filters": { en: "Clear filters", es: "Limpiar filtros" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.gold_custody": { en: "Gold custody" },
+  "ops.gold_custody": { en: "Gold custody", es: "Custodia de oro" },
   "ops.operations_queues": { en: "Operations queues", es: "Colas de operaciones" },
   "ops.waiting": { en: "waiting", es: "en espera" },
   "ops.operations": { en: "Operations", es: "Operaciones" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.kyc_reviews_of_individuals_and_companies": { en: "KYC reviews of individuals and companies, SPEI clarifications and gold custody. Times are Mexico City." },
+  "ops.kyc_reviews_of_individuals_and_companies": { en: "KYC reviews of individuals and companies, SPEI clarifications and gold custody. Times are Mexico City.", es: "Revisiones de KYC de personas y empresas, aclaraciones SPEI y custodia de oro. Las horas son de la Ciudad de México." },
   "ops.updated": { en: "Updated {toISOString}", es: "Actualizado {toISOString}" },
   "ops.refresh": { en: "Refresh", es: "Actualizar" },
   "ops.queues_at_a_glance": { en: "Queues at a glance", es: "Las colas de un vistazo" },
@@ -158,18 +161,18 @@ export const OPS = {
   "ops.fineness": { en: "Fineness", es: "Ley" },
   "ops.fine_weight": { en: "Fine weight", es: "Peso fino" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.vault_location": { en: "Vault location" },
+  "ops.vault_location": { en: "Vault location", es: "Ubicación en bóveda" },
   "ops.in_the_inventory_hash": { en: "In the inventory hash", es: "En el hash del inventario" },
   "ops.select_of": { en: "Select {numero_serie} of {refinador}", es: "Seleccionar {numero_serie} de {refinador}" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.in_custody": { en: "In custody" },
+  "ops.in_custody": { en: "In custody", es: "En custodia" },
   "ops.taken_out": { en: "Taken out", es: "Retirado" },
   "ops.yes": { en: "Yes", es: "Sí" },
   "ops.no_2": { en: "No", es: "No" },
   "ops.published_in_the_latest_cut": { en: "Published in the latest cut", es: "Publicado en el último corte" },
   "ops.not_in_the_latest_cut": { en: "Not in the latest cut", es: "No está en el último corte" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.the_fiduciary_has_not_attested_to": { en: "The fiduciary has not attested to this trust's bars yet." },
+  "ops.the_fiduciary_has_not_attested_to": { en: "The fiduciary has not attested to this trust's bars yet.", es: "El fiduciario aún no ha emitido una constancia de los lingotes de este fideicomiso." },
   "ops.date": { en: "Date", es: "Fecha" },
   "ops.states": { en: "States", es: "Declara" },
   "ops.bars": { en: "{num_lingotes} bars, {peso_fino_total_mg}", es: "{num_lingotes} lingotes, {peso_fino_total_mg}" },
@@ -182,18 +185,18 @@ export const OPS = {
   "ops.recomputed_in_this_browser_from_the": { en: "Recomputed in this browser from the bars below: it matches.", es: "Recalculado en este navegador a partir de los lingotes de abajo: coincide." },
   "ops.recomputed_in_this_browser_from_the_2": { en: "Recomputed in this browser from the bars below: it does not match.", es: "Recalculado en este navegador a partir de los lingotes de abajo: no coincide." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.demo_trust": { en: "Demo trust" },
+  "ops.demo_trust": { en: "Demo trust", es: "Fideicomiso de demostración" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.neither_this_trust_nor_its_bars": { en: "Neither this trust nor its bars exist. It is never used outside demo mode." },
+  "ops.neither_this_trust_nor_its_bars": { en: "Neither this trust nor its bars exist. It is never used outside demo mode.", es: "Ni este fideicomiso ni sus lingotes existen. Nunca se usa fuera del modo de demostración." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.trust": { en: "Trust" },
+  "ops.trust": { en: "Trust", es: "Fideicomiso" },
   "ops.fiduciary": { en: "Fiduciary", es: "Fiduciario" },
   "ops.folio": { en: "Folio", es: "Folio" },
   "ops.contract": { en: "Contract", es: "Contrato" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.administration_and_custody_irrevocable": { en: "Administration and custody, irrevocable" },
+  "ops.administration_and_custody_irrevocable": { en: "Administration and custody, irrevocable", es: "Administración y custodia, irrevocable" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.bars_in_custody": { en: "Bars in custody" },
+  "ops.bars_in_custody": { en: "Bars in custody", es: "Lingotes en custodia" },
   "ops.bars_2": { en: "{num_lingotes} bars, {lingotes_mg}", es: "{num_lingotes} lingotes, {lingotes_mg}" },
   "ops.not_backing_clients": { en: "Not backing clients", es: "No respalda a clientes" },
   "ops.hash_of_its_bars": { en: "Hash of its bars", es: "Hash de sus lingotes" },
@@ -201,13 +204,13 @@ export const OPS = {
   "ops.check_taking_out": { en: "Check taking out{choice}", es: "Revisar la salida{choice}" },
   "ops.check_new_bars": { en: "Check new bars", es: "Revisar lingotes nuevos" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.no_bars_are_registered_in_this": { en: "No bars are registered in this trust." },
+  "ops.no_bars_are_registered_in_this": { en: "No bars are registered in this trust.", es: "No hay lingotes registrados en este fideicomiso." },
   "ops.fiduciary_attestations": { en: "Fiduciary attestations", es: "Constancias del fiduciario" },
   "ops.check_an_attestation": { en: "Check an attestation", es: "Revisar una constancia" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.gold_in_custody": { en: "Gold in custody" },
+  "ops.gold_in_custody": { en: "Gold in custody", es: "Oro en custodia" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.100_held_in_trust": { en: "(100% held in trust)" },
+  "ops.100_held_in_trust": { en: "(100% held in trust)", es: "(100% en fideicomiso)" },
   "ops.does_not_match_the_reserve": { en: "(does not match the reserve)", es: "(no coincide con la reserva)" },
   "ops.inventory_digest_sc_por_v1_lingotes": { en: "Inventory digest (SC-POR-v1:lingotes)", es: "Huella del inventario (SC-POR-v1:lingotes)" },
   "ops.latest_reserve_cut": { en: "Latest reserve cut", es: "Último corte de reserva" },
@@ -215,21 +218,21 @@ export const OPS = {
   "ops.the_inventory_has_changed_since": { en: ", the inventory has changed since", es: ", el inventario cambió desde entonces" },
   "ops.none_with_gold_yet": { en: "None with gold yet", es: "Aún ninguno con oro" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.custody_fee_read_only": { en: "Custody fee (read-only)" },
+  "ops.custody_fee_read_only": { en: "Custody fee (read-only)", es: "Comisión de custodia (solo lectura)" },
   "ops.basis_points_a_year_from": { en: "{tasa_anual_pb} basis points a year from {vigente_desde}{choice}", es: "{tasa_anual_pb} puntos base al año desde {vigente_desde}{choice}" },
   "ops.in_force": { en: " (in force)", es: " (vigente)" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.could_not_load_the_gold_in": { en: "Could not load the gold in custody" },
+  "ops.could_not_load_the_gold_in": { en: "Could not load the gold in custody", es: "No se pudo cargar el oro en custodia" },
   "ops.this_console_checks_changes_it_does": { en: "This console checks changes; it does not register them", es: "Esta consola revisa cambios; no los registra" },
   "ops.bars_and_attestations_are_registered_by": { en: "Bars and attestations are registered by the database owner, with a ticket and a second approver. A check that passes gives you the exact statement for them.", es: "Los lingotes y las constancias los registra el dueño de la base de datos, con un ticket y una segunda aprobación. Una revisión aprobada te da la instrucción exacta para hacerlo." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.no_trust_is_registered": { en: "No trust is registered." },
+  "ops.no_trust_is_registered": { en: "No trust is registered.", es: "No hay ningún fideicomiso registrado." },
   "ops.trusts": { en: "Trusts", es: "Fideicomisos" },
   "ops.check_taking_bars_out": { en: "Check taking bars out", es: "Revisar la salida de lingotes" },
   "ops.i_compared_every_serial_number_and": { en: "I compared every serial number and weight with the fiduciary's signed inventory. A registered bar cannot be edited.", es: "Comparé cada número de serie y peso con el inventario firmado del fiduciario. Un lingote registrado no se puede editar." },
   "ops.i_compared_these_figures_with_the": { en: "I compared these figures with the signed document. A registered attestation cannot be edited.", es: "Comparé estas cifras con el documento firmado. Una constancia registrada no se puede editar." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.i_confirmed_with_the_fiduciary_that": { en: "I confirmed with the fiduciary that these bars leave the vault. A bar taken out never comes back." },
+  "ops.i_confirmed_with_the_fiduciary_that": { en: "I confirmed with the fiduciary that these bars leave the vault. A bar taken out never comes back.", es: "Confirmé con el fiduciario que estos lingotes salen de la bóveda. Un lingote retirado nunca regresa." },
   "ops.demo_its_bars_do_not_exist": { en: " (demo: its bars do not exist)", es: " (demostración: sus lingotes no existen)" },
   "ops.back": { en: "Back", es: "Atrás" },
   "ops.copy_the_statement": { en: "Copy the statement", es: "Copiar la instrucción" },
@@ -237,10 +240,10 @@ export const OPS = {
   "ops.run_the_check": { en: "Run the check", es: "Ejecutar la revisión" },
   "ops.the_check_passed_nothing_is_registered": { en: "The check passed. Nothing is registered yet.", es: "La revisión pasó. Aún no se registra nada." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.the_attestation_states_what_is_in": { en: "The attestation states what is in custody." },
+  "ops.the_attestation_states_what_is_in": { en: "The attestation states what is in custody.", es: "La constancia declara lo que está en custodia." },
   "ops.once_this_is_registered_ask_the": { en: "Once this is registered, ask the fiduciary for a new attestation: the latest one will no longer match.", es: "Cuando esto se registre, pide una constancia nueva al fiduciario: la última dejará de coincidir." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.bars_in_the_trust": { en: "Bars in the trust" },
+  "ops.bars_in_the_trust": { en: "Bars in the trust", es: "Lingotes en el fideicomiso" },
   "ops.inventory_digest": { en: "Inventory digest", es: "Huella del inventario" },
   "ops.attach_this_to_the_ticket_for": { en: "Attach this to the ticket for the database owner. It registers nothing if the inventory has changed since this check.", es: "Adjunta esto al ticket para el dueño de la base de datos. No registra nada si el inventario cambió desde esta revisión." },
   "ops.statement": { en: "Statement", es: "Instrucción" },
@@ -250,15 +253,15 @@ export const OPS = {
   "ops.separate_them_with_or_tabs": { en: "{BAR_COLUMNS}. Separate them with ; or tabs.", es: "{BAR_COLUMNS}. Sepáralos con ; o tabuladores." },
   "ops.date_of_the_attestation": { en: "Date of the attestation", es: "Fecha de la constancia" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.it_is_compared_with_the_bars": { en: "It is compared with the bars in custody now, not on that date." },
+  "ops.it_is_compared_with_the_bars": { en: "It is compared with the bars in custody now, not on that date.", es: "Se compara con los lingotes en custodia ahora, no en esa fecha." },
   "ops.totals_of_this_batch_as_the": { en: "Totals of this batch, as the fiduciary's document states them.", es: "Totales de este lote, como los declara el documento del fiduciario." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.totals_of_the_trust_as_the": { en: "Totals of the trust, as the signed document states them." },
+  "ops.totals_of_the_trust_as_the": { en: "Totals of the trust, as the signed document states them.", es: "Totales del fideicomiso, como los declara el documento firmado." },
   "ops.number_of_bars": { en: "Number of bars", es: "Número de lingotes" },
   "ops.total_fine_weight_mg": { en: "Total fine weight (mg)", es: "Peso fino total (mg)" },
   "ops.inventory_hash_optional": { en: "Inventory hash (optional)", es: "Hash del inventario (opcional)" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.of_every_bar_in_the_trust": { en: "Of every bar in the trust once this batch is in, if the fiduciary states it." },
+  "ops.of_every_bar_in_the_trust": { en: "Of every bar in the trust once this batch is in, if the fiduciary states it.", es: "De todos los lingotes del fideicomiso una vez ingresado este lote, si el fiduciario lo declara." },
   "ops.only_if_the_document_states_it": { en: "Only if the document states it.", es: "Solo si el documento lo declara." },
   "ops.sha_256_of_the_signed_document": { en: "SHA-256 of the signed document", es: "SHA-256 del documento firmado" },
   "ops.the_document_itself_stays_outside_this": { en: "The document itself stays outside this system.", es: "El documento en sí queda fuera de este sistema." },
@@ -337,7 +340,7 @@ export const OPS = {
   "ops.verify_identity": { en: "Verify identity", es: "Verificar identidad" },
   "ops.reject_submission": { en: "Reject submission", es: "Rechazar envío" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.their_account_opens_for_deposits_transfers": { en: "Their account opens for deposits, transfers and investing, with a {choice} onboarding risk tier." },
+  "ops.their_account_opens_for_deposits_transfers": { en: "Their account opens for deposits, transfers and investing, with a {choice} onboarding risk tier.", es: "Su cuenta se abre para depósitos, transferencias e inversiones, con un nivel de riesgo inicial {choice}." },
   "ops.this_verifies_the_submission_the_provider": { en: "This verifies the submission the provider evaluated (attempt {intentos}). If the client submitted again meanwhile, nothing is changed and the file reloads.", es: "Esto verifica el envío que evaluó el proveedor (intento {intentos}). Si el cliente volvió a enviar mientras tanto, no cambia nada y el expediente se recarga." },
   "ops.they_read_this_reason_in_their": { en: "They read this reason in their app and can submit again while they have attempts left:", es: "Lee este motivo en su app y puede enviar de nuevo mientras le queden intentos:" },
   "ops.attempts_used_of": { en: "Attempts used: {intentos} of {max_intentos}.", es: "Intentos usados: {intentos} de {max_intentos}." },
@@ -395,15 +398,15 @@ export const OPS = {
   "ops.this_clarification_is_already_closed_it": { en: "This clarification is already closed. It was reloaded.", es: "Esta aclaración ya está cerrada. Se recargó." },
   "ops.a_bar_in_this_batch_is": { en: "A bar in this batch is already registered (even if it was taken out) or repeated in the list.", es: "Un lingote de este lote ya está registrado (aunque haya salido) o está repetido en la lista." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.one_of_those_bars_is_no": { en: "One of those bars is no longer in custody in this trust. Refresh the inventory." },
+  "ops.one_of_those_bars_is_no": { en: "One of those bars is no longer in custody in this trust. Refresh the inventory.", es: "Uno de esos lingotes ya no está en custodia en este fideicomiso. Actualiza el inventario." },
   "ops.those_bars_cannot_leave_the_ones": { en: "Those bars cannot leave: the ones that stay would not cover the clients' gold.", es: "Esos lingotes no pueden salir: los que quedan no cubrirían el oro de los clientes." },
   "ops.the_number_of_bars_the_weight": { en: "The number of bars, the weight or the hash does not match the inventory. Check it with the fiduciary before going on.", es: "El número de lingotes, el peso o el hash no coinciden con el inventario. Revísalo con el fiduciario antes de seguir." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.this_trust_already_has_an_attestation": { en: "This trust already has an attestation of that date or a later one." },
+  "ops.this_trust_already_has_an_attestation": { en: "This trust already has an attestation of that date or a later one.", es: "Este fideicomiso ya tiene una constancia de esa fecha o posterior." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.demo_and_live_gold_cannot_be": { en: "Demo and live gold cannot be mixed: check the trust and the serial numbers (DEMO-…)." },
+  "ops.demo_and_live_gold_cannot_be": { en: "Demo and live gold cannot be mixed: check the trust and the serial numbers (DEMO-…).", es: "No se puede mezclar oro de demostración con oro real: revisa el fideicomiso y los números de serie (DEMO-…)." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.this_trust_is_not_active_it": { en: "This trust is not active: it takes no new bars or attestations." },
+  "ops.this_trust_is_not_active_it": { en: "This trust is not active: it takes no new bars or attestations.", es: "Este fideicomiso no está activo: no admite lingotes ni constancias nuevas." },
   "ops.that_record_was_not_found_it": { en: "That record was not found. It may have been removed; reload the queue.", es: "No se encontró ese registro. Puede que se haya eliminado; recarga la cola." },
   "ops.pending": { en: "Pending", es: "Pendiente" },
   "ops.rejected": { en: "Rejected", es: "Rechazada" },
@@ -437,9 +440,9 @@ export const OPS = {
   "ops.left": { en: "{days} left", es: "Quedan {days}" },
   "ops.spei_operations_before_the_staff_trail": { en: "SPEI operations (before the staff trail)", es: "Operaciones SPEI (antes del rastro del personal)" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.credited_by_the_receiving_bank": { en: "Credited by the receiving bank" },
+  "ops.credited_by_the_receiving_bank": { en: "Credited by the receiving bank", es: "Abonado por el banco receptor" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.the_receiving_bank_confirmed_that_the": { en: "The receiving bank confirmed that the transfer was credited to the destination account." },
+  "ops.the_receiving_bank_confirmed_that_the": { en: "The receiving bank confirmed that the transfer was credited to the destination account.", es: "El banco receptor confirmó que la transferencia se abonó en la cuenta de destino." },
   "ops.returned_and_refunded": { en: "Returned and refunded", es: "Devuelta y reembolsada" },
   "ops.the_transfer_was_returned_by_the": { en: "The transfer was returned by the receiving bank and the full amount is back in your account.", es: "El banco receptor devolvió la transferencia y el monto completo está de nuevo en tu cuenta." },
   "ops.corrected": { en: "Corrected", es: "Corregida" },
@@ -448,7 +451,7 @@ export const OPS = {
   "ops.we_reviewed_the_transfer_and_it": { en: "We reviewed the transfer and it was processed exactly as instructed. Its CEP receipt shows the details.", es: "Revisamos la transferencia y se procesó exactamente como se instruyó. Su comprobante CEP muestra los detalles." },
   "ops.amount_confirmed": { en: "Amount confirmed", es: "Monto confirmado" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.the_receiving_bank_confirmed_that_the_2": { en: "The receiving bank confirmed that the amount credited matches the amount that was sent." },
+  "ops.the_receiving_bank_confirmed_that_the_2": { en: "The receiving bank confirmed that the amount credited matches the amount that was sent.", es: "El banco receptor confirmó que el monto abonado coincide con el monto enviado." },
   "ops.sent_by_the_client_s_bank": { en: "Sent by the client's bank", es: "Enviada por el banco del cliente" },
   "ops.the_sending_bank_confirmed_this_transfer": { en: "The sending bank confirmed this transfer was sent from an account in your name, as shown on its CEP receipt.", es: "El banco emisor confirmó que esta transferencia se envió desde una cuenta a tu nombre, como muestra su comprobante CEP." },
   "ops.unreadable_ine": { en: "Unreadable INE", es: "INE ilegible" },
@@ -458,7 +461,7 @@ export const OPS = {
   "ops.selfie": { en: "Selfie", es: "Selfie" },
   "ops.we_could_not_match_your_selfie": { en: "We could not match your selfie to your INE photo. Please take a new selfie facing the camera in good light.", es: "No pudimos comparar tu selfie con la foto de tu INE. Toma una selfie nueva de frente y con buena luz." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.serial_refiner_fineness_fine_weight_mg": { en: "serial; refiner; fineness; fine weight (mg); vault location" },
+  "ops.serial_refiner_fineness_fine_weight_mg": { en: "serial; refiner; fineness; fine weight (mg); vault location", es: "serie; refinador; ley; peso fino (mg); ubicación en bóveda" },
   "ops.paste_at_least_one_bar": { en: "Paste at least one bar.", es: "Pega al menos un lingote." },
   "ops.a_batch_takes_at_most_bars": { en: "A batch takes at most {MAX_BATCH} bars.", es: "Un lote admite máximo {MAX_BATCH} lingotes." },
   "ops.line": { en: "Line {value}: ", es: "Línea {value}: " },
@@ -468,7 +471,7 @@ export const OPS = {
   "ops.only_gold_of_999_9_fineness": { en: "{at}only gold of 999.9 fineness is accepted.", es: "{at}solo se acepta oro de ley 999.9." },
   "ops.the_fine_weight_is_in_milligrams": { en: "{at}the fine weight is in milligrams, with up to 3 decimals and no thousands separators.", es: "{at}el peso fino va en miligramos, con hasta 3 decimales y sin separadores de miles." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ops.the_vault_location_has_1_to": { en: "{at}the vault location has 1 to 200 characters, without | or \\." },
+  "ops.the_vault_location_has_1_to": { en: "{at}the vault location has 1 to 200 characters, without | or \\.", es: "{at}la ubicación en bóveda tiene de 1 a 200 caracteres, sin | ni \\." },
   "ops.is_repeated_in_the_list": { en: "{at}{serial} is repeated in the list.", es: "{at}{serial} está repetido en la lista." },
   "ops.enter_how_many_bars_the_fiduciary": { en: "Enter how many bars the fiduciary's document states.", es: "Escribe cuántos lingotes declara el documento del fiduciario." },
   "ops.enter_the_total_fine_weight_the": { en: "Enter the total fine weight the document states, in milligrams with up to 3 decimals.", es: "Escribe el peso fino total que declara el documento, en miligramos con hasta 3 decimales." },

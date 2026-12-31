@@ -187,7 +187,20 @@ export function ClarificationsDesk({
           </p>
         </div>
           ) : (
-            <p className="px-4 py-10 text-center text-sm text-muted">{t("ops.no_clarification_matches")}</p>
+            <div className="px-4 py-10 text-center text-sm text-muted">
+              <p>{t("ops.no_clarification_matches")}</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-3"
+                onClick={() => {
+                  setQuery("");
+                  setFilter("TODAS");
+                }}
+              >
+                {t("ops.clear_filters")}
+              </Button>
+            </div>
           )
         }
       />

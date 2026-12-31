@@ -14,24 +14,34 @@ import { formatMexicoCity } from "@/lib/time";
  * this keeps a person from deciding blind.
  */
 
-const StaleContext = createContext<string | null>(null);
+const StaleContext = createContext<{ reason: string; retry: (() => void) | null } | null>(null);
 
-/** `since`: the last good read (epoch ms) while the polls fail; null while they answer. */
-export function StaleProvider({ since, children }: { since: number | null; children: ReactNode }) {
+/**
+ * `since`: the last good read (epoch ms) while the polls fail; null while they
+ * answer. `onRetry` reads again now, offered where the notice shows.
+ */
+export function StaleProvider({ since, onRetry, children }: { since: number | null; onRetry?: () => void; children: ReactNode }) {
   const reason = since === null ? null : t("ui.stale_actions", { time: formatMexicoCity(since, "time") });
-  return <StaleContext value={reason}>{children}</StaleContext>;
+  return <StaleContext value={reason === null ? null : { reason, retry: onRetry ?? null }}>{children}</StaleContext>;
 }
 
 export function useStaleReason(): string | null {
-  return useContext(StaleContext);
+  return useContext(StaleContext)?.reason ?? null;
 }
 
 export function StaleNotice({ className }: { className?: string }) {
-  const reason = useStaleReason();
-  if (reason === null) return null;
+  const stale = useContext(StaleContext);
+  if (stale === null) return null;
   return (
     <div className={className} data-testid="stale-notice">
-      <Alert band tone="warning">{reason}</Alert>
+      <Alert band tone="warning">
+        {stale.reason}{" "}
+        {stale.retry ? (
+          <Button type="button" variant="secondary" size="sm" className="ml-1" onClick={stale.retry} data-testid="stale-retry">
+            {t("ui.retry_now")}
+          </Button>
+        ) : null}
+      </Alert>
     </div>
   );
 }

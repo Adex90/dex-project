@@ -3,6 +3,7 @@ export const UI = {
   "ui.retry": { en: "Retry", es: "Reintentar" },
   "ui.show": { en: "Show", es: "Mostrar" },
   "ui.not_updated_since": { en: "Not updated since {time}", es: "Sin actualizar desde {time}" },
+  "ui.retry_now": { en: "Retry now", es: "Reintentar ahora" },
   "ui.stale_actions": { en: "Not updated since {time}: approving and resolving are off until the console reads again. You can keep reading.", es: "Sin actualizar desde {time}: aprobar y resolver quedan deshabilitados hasta que la consola vuelva a leer. Puedes seguir consultando." },
   "ui.new_cases_one": { en: "1 new case", es: "1 caso nuevo" },
   "ui.new_cases_many": { en: "{n} new cases", es: "{n} casos nuevos" },

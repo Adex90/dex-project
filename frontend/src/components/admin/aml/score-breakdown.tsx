@@ -194,7 +194,7 @@ export function ScoreBreakdown({
   const e = selected?.evaluation ?? null;
   const calculo = e && strongestEvaluation([e])?.factores;
   const columns: Column<EvaluacionAml>[] = [
-    { key: "time", header: t("aml.time"), width: "9rem", cell: (x) => <MxTime at={x.creado_en} /> },
+    { key: "time", header: t("aml.time"), width: "12rem", cell: (x) => <MxTime at={x.creado_en} /> },
     { key: "channel", header: t("aml.channel"), stack: "primary", cell: (x) => CHANNEL_LABEL[x.canal] },
     {
       key: "amount",
@@ -257,7 +257,7 @@ export function ScoreBreakdown({
               columns={columns}
               rows={evaluaciones}
               rowKey={(x) => x.id}
-              minWidth="40rem"
+              minWidth="52rem"
             />
           </div>
         </details>

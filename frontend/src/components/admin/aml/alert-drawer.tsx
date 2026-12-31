@@ -7,6 +7,7 @@ import { FileText, ListTree, ScrollText } from "lucide-react";
 import { ClientPanel } from "@/components/admin/aml/client-panel";
 import { ClientReviewDrawer } from "@/components/admin/aml/client-review";
 import { Dialog } from "@/components/admin/aml/dialog";
+import { DualKey } from "@/components/admin/aml/dual-key";
 import { FreezePanel, ManualFreezeDialog } from "@/components/admin/aml/freeze-panel";
 import { HistoryTimeline } from "@/components/admin/aml/history-timeline";
 import {
@@ -35,11 +36,13 @@ import {
   alertOccurrences,
   canAct,
   canRecordUifFolio,
+  daysToDeadline,
   defaultOccurrence,
   isOpen,
   isUuid,
   type Thresholds,
 } from "@/lib/aml";
+import { formatTaxDate } from "@/lib/taxes";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import { t } from "@/lib/i18n";
@@ -91,7 +94,11 @@ function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"];
             [
               t("aml.uif_deadline"),
               reportDue ? (
-                <span key="u">
+                // A deadline within the week stands out as a band, not only in red.
+                <span
+                  key="u"
+                  className={daysToDeadline(a.fecha_limite_reporte, now) < 7 ? "border-l-2 border-danger bg-danger-soft py-0.5 pl-2" : undefined}
+                >
                   <DeadlineText fechaLimite={a.fecha_limite_reporte} now={now} />{" "}
                   <span className="text-muted">
                     · <MxTime at={a.fecha_limite_reporte} />
@@ -141,7 +148,7 @@ function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"];
                     t("aml.uif_folio"),
                     <span key="f">
                       <span className="font-mono">{a.folio_uif}</span>
-                      {a.reportada_uif_en ? <span className="text-muted">{" "}{tx("aml.filed", { reportada_uif_en: a.reportada_uif_en })}</span> : null}
+                      {a.reportada_uif_en ? <span className="text-muted">{" "}{tx("aml.filed", { reportada_uif_en: formatTaxDate(a.reportada_uif_en) })}</span> : null}
                     </span>,
                   ],
                 ] as [string, React.ReactNode][])
@@ -170,6 +177,7 @@ function DictamenRecord({ a, me }: { a: DetalleAlertaAml["alerta"]; me: Uuid }) 
             {tx("aml.false_positive_proposal_by_awaiting_a", { propuesta_por: personLabel(a.propuesta_por, me) })}
           </p>
           <p className="text-[13px] whitespace-pre-wrap text-ink">{a.dictamen_propuesto}</p>
+          <DualKey first={personLabel(a.propuesta_por, me)} />
         </div>
       ) : null}
       {a.legado_analista ? <p className="text-xs text-muted">{tx("aml.legacy_analyst", { legado_analista: a.legado_analista })}</p> : null}

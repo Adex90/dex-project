@@ -18,6 +18,7 @@ import { SlidingIndicator } from "@/components/ui/motion";
 import { SplitLayout, SplitProvider } from "@/components/admin/split";
 import { useHeldRows } from "@/hooks/use-held-rows";
 import { PollBar } from "@/components/admin/poll-bar";
+import { ScrollCue } from "@/components/admin/scroll-cue";
 import { StaleProvider } from "@/components/admin/stale";
 import { Changing } from "@/components/ui/data";
 import { useSession } from "@/hooks/use-session";
@@ -221,7 +222,13 @@ function OperationsConsole() {
   const nothingLoaded = queues.kyc === null && queues.clarifications === null && queues.companies === null;
 
   return (
-    <StaleProvider since={failed ? queues.lastUpdated : null}>
+    <StaleProvider
+      since={failed ? queues.lastUpdated : null}
+      onRetry={() => {
+        showAll();
+        refresh();
+      }}
+    >
     <SplitProvider>
     <main className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -271,6 +278,7 @@ function OperationsConsole() {
 
       <SplitLayout open={Boolean(expediente || empresa || aclaracion)}>
       <section className="min-w-0 bg-surface">
+        <ScrollCue active={tab}>
         <TabList
           tab={tab}
           onSelect={selectTab}
@@ -280,8 +288,9 @@ function OperationsConsole() {
             aclaraciones: summary ? summary.open + summary.inReview : undefined,
           }}
         />
+        </ScrollCue>
         <TabPanel id="kyc" tab={tab}>
-          <KycQueue rows={kyc.visible} selectedId={expediente} onOpen={openFile} now={now} />
+          <KycQueue rows={kyc.visible} held={kyc.held} selectedId={expediente} onOpen={openFile} now={now} />
         </TabPanel>
         <TabPanel id="empresas" tab={tab}>
           <CompanyQueue rows={companies.visible} selectedId={empresa} onOpen={openCompany} now={now} />

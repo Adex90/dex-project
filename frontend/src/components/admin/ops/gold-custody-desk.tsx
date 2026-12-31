@@ -108,7 +108,7 @@ function BarsTable({
         ) : null,
     },
     { key: "serial", header: t("ops.serial_number"), width: "10rem", mono: true, stack: "primary", cell: (b) => <span className="text-ink">{b.numero_serie}</span> },
-    { key: "refiner", header: t("ops.refiner"), cell: (b) => <span className="block truncate">{b.refinador}</span> },
+    { key: "refiner", header: t("ops.refiner"), cell: (b) => <span className="block break-words whitespace-normal">{b.refinador}</span> },
     { key: "fineness", header: t("ops.fineness"), width: "4.5rem", numeric: true, stack: "hidden", cell: (b) => b.ley },
     {
       key: "weight",
@@ -120,7 +120,7 @@ function BarsTable({
       cell: (b) => <span className="text-gold-data">{formatGrams(b.peso_fino_mg).replace(/ g$/, "")}</span>,
       live: true,
     },
-    { key: "location", header: t("ops.vault_location"), width: "14.5rem", stack: "hidden", cell: (b) => <span className="block truncate">{b.ubicacion_boveda}</span> },
+    { key: "location", header: t("ops.vault_location"), width: "14.5rem", stack: "hidden", cell: (b) => <span className="block break-words whitespace-normal">{b.ubicacion_boveda}</span> },
     {
       key: "status",
       header: t("ops.status"),
@@ -142,7 +142,7 @@ function BarsTable({
       cell: (b) => (
         <span className="block">
           {held(b) ? t("ops.yes") : t("ops.no_2")}
-          <span className="block truncate text-xs text-muted max-sm:hidden">
+          <span className="block text-xs whitespace-normal text-muted max-sm:hidden">
             {b.en_ultimo_corte ? t("ops.published_in_the_latest_cut") : t("ops.not_in_the_latest_cut")}
           </span>
         </span>
@@ -358,7 +358,7 @@ function Summary({ data }: { data: CustodyConsole }) {
             <ul key="f" data-testid="ops-gold-fees">
               {data.tarifas.map((entry) => (
                 <li key={entry.vigente_desde}>
-                  {tx("ops.basis_points_a_year_from", { tasa_anual_pb: entry.tasa_anual_pb, vigente_desde: entry.vigente_desde, choice: entry.vigente ? t("ops.in_force") : "" })}
+                  {tx("ops.basis_points_a_year_from", { tasa_anual_pb: entry.tasa_anual_pb, vigente_desde: formatDate(entry.vigente_desde), choice: entry.vigente ? t("ops.in_force") : "" })}
                 </li>
               ))}
             </ul>,
@@ -434,8 +434,9 @@ export function GoldCustodyDesk({
                   data-testid="ops-gold-trust"
                   data-id={entry.id}
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink">{entry.institucion_fiduciaria}</span>
+                  {/* On a phone the trust's name and folio take the first line whole. */}
+                  <span className="min-w-0 basis-full sm:basis-0 sm:grow">
+                    <span className="block text-sm font-semibold break-words text-ink">{entry.institucion_fiduciaria}</span>
                     <span className="block font-mono text-xs text-muted">{entry.folio_fideicomiso}</span>
                   </span>
                   <span className="text-xs text-ink-2 tabular-nums">

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Fragment, useEffect, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
 
 import { Badge, cx, type Tone } from "@/components/ui/primitives";
@@ -187,6 +188,7 @@ export function NarrativeField({
 }) {
   const count = [...value.trim()].length;
   const short = count < min;
+  useUnsavedGuard(count > 0 && !disabled);
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3">

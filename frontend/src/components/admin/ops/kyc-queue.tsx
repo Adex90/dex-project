@@ -28,17 +28,24 @@ function matches(row: ExpedienteEnRevision, query: string): boolean {
  * and the decision (approve with a risk tier, or reject with a reason).
  */
 export function KycQueue({
+  held = 0,
   rows,
   selectedId,
   onOpen,
   now,
 }: {
+  /** New cases waiting behind "Show". */
+  held?: number;
   rows: ExpedienteEnRevision[] | null;
   selectedId: string | null;
   onOpen: (clienteId: Uuid) => void;
   now: Date;
 }) {
   const [query, setQuery] = useState("");
+  const clear = () => {
+    setQuery("");
+    setPepOnly(false);
+  };
   const [pepOnly, setPepOnly] = useState(false);
   const visible = useMemo(
     () => (rows ?? []).filter((r) => matches(r, query) && (!pepOnly || r.declara_pep === true)),
@@ -61,7 +68,21 @@ export function KycQueue({
     { key: "submitted", header: t("ops.submitted"), width: "7rem", cell: (row) => <MxTime at={row.enviado_en ?? row.actualizado_en} relative now={now} /> },
     { key: "attempt", header: t("ops.attempt_2"), width: "5rem", numeric: true, stack: "hidden", cell: (row) => row.intentos, live: true },
     { key: "provider", header: t("ops.provider"), width: "8rem", cell: (row) => <ProviderResultBadge resultado={row.resultado} />, live: true },
-    { key: "similarity", header: t("ops.similarity"), width: "6rem", numeric: true, mono: true, cell: (row) => formatScore(row.score_similitud), live: true },
+    {
+      key: "similarity",
+      header: t("ops.similarity"),
+      width: "6rem",
+      numeric: true,
+      mono: true,
+      // A stacked row has no column header: the figure says what it is.
+      cell: (row) => (
+        <span>
+          <span className="font-sans sm:hidden">{t("ops.similarity")} </span>
+          {formatScore(row.score_similitud)}
+        </span>
+      ),
+      live: true,
+    },
     {
       key: "checks",
       header: t("ops.checks"),
@@ -127,6 +148,8 @@ export function KycQueue({
         </label>
         <span className="ml-auto text-xs text-muted tabular-nums" aria-live="polite">
           {rows === null ? t("ops.loading") : rows.length === 1 ? t("ops.of_one_file", { n: visible.length }) : t("ops.of_many_files", { n: visible.length, total: rows.length })}
+          {/* Cases that arrived wait behind "Show": the tab's badge already counts them. */}
+          {held > 0 ? ` · ${t(held === 1 ? "ops.one_new" : "ops.n_new", { n: held })}` : null}
         </span>
       </div>
 
@@ -155,7 +178,12 @@ export function KycQueue({
           </p>
         </div>
           ) : (
-            <p className="px-4 py-10 text-center text-sm text-muted">{t("ops.no_file_matches_the_search")}</p>
+            <div className="px-4 py-10 text-center text-sm text-muted">
+              <p>{t("ops.no_file_matches_the_search")}</p>
+              <Button variant="secondary" size="sm" className="mt-3" onClick={clear}>
+                {t("ops.clear_filters")}
+              </Button>
+            </div>
           )
         }
       />

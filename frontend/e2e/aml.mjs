@@ -1890,7 +1890,7 @@ try {
     "the browser recomputes the trust's SC-POR-v1:lingotes hash and it matches",
   );
   check(
-    /40 puntos base al año desde 2026-01-01 \(vigente\)/.test((await op.getByTestId("ops-gold-fees").textContent()) ?? ""),
+    /40 puntos base al año desde 01 ene 2026 \(vigente\)/.test((await op.getByTestId("ops-gold-fees").textContent()) ?? ""),
     "the custody fee is shown, read-only",
   );
   await shot(op, "ops-gold-custody");
