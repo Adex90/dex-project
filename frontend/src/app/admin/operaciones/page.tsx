@@ -65,7 +65,8 @@ function TabList({
     <div
       role="tablist"
       aria-label={t("ops.operations_queues")}
-      className="relative flex gap-1 overflow-x-auto border-b border-rule px-3 sm:px-4"
+      // On a phone the ends keep the fade's width; a tab reached by keyboard stops clear of the chevrons.
+      className="relative flex scroll-px-14 gap-1 overflow-x-auto border-b border-rule px-6 sm:px-4"
     >
       {TABS.map((entry, i) => {
         const selected = entry.id === tab;
@@ -85,7 +86,8 @@ function TabList({
             onClick={() => onSelect(entry.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
-              "inline-flex h-11 items-center gap-2 px-3 text-sm font-medium whitespace-nowrap transition",
+              // The longest name has to fit between the two cues on the narrowest phones.
+              "inline-flex h-11 items-center gap-2 px-3 text-sm font-medium whitespace-nowrap transition max-[379px]:text-[13px]",
               "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
               selected ? "text-ink" : "text-ink-2 hover:text-ink",
             )}

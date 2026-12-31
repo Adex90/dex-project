@@ -81,7 +81,7 @@ export function useGoldAccount(token: string, goldMg: string | null, pricePerGra
 }
 
 const ACTION =
-  "inline-flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold tracking-[0.12em] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none disabled:cursor-not-allowed disabled:border-rule disabled:bg-surface-2 disabled:text-muted";
+  "inline-flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold tracking-[0.12em] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-fill disabled:bg-disabled-fill disabled:text-disabled-ink";
 
 export function AllocatedGoldCard({
   balance,

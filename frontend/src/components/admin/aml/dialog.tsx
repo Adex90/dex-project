@@ -215,7 +215,8 @@ export function Dialog({
           {/* `relative`: screen-reader text is absolutely placed, and must scroll with the content it belongs to. */}
           <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">{children}</div>
           {/* Below what is being read: when a poll fails, nothing above it moves. */}
-          <StaleNotice className="border-t border-rule" />
+          {/* 20 px clear above it: what scrolls is cut off before the notice, never against it. */}
+          <StaleNotice className="pt-5" />
           {footer ? (
             <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-rule px-5 py-3">{footer}</footer>
           ) : null}

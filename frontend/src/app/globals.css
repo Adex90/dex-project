@@ -70,6 +70,10 @@
   /* A notice on paper is bone and ink: blue is off this palette. */
   --info: #3b3832;
   --info-soft: #ece7dc;
+
+  /* An action that cannot be taken: flat stone and faded words, plainly not a button. */
+  --disabled-fill: #e2dcd0;
+  --disabled-ink: #8a8477;
 }
 
 :root:has([data-theme="grafito"]),
@@ -223,6 +227,8 @@
   --color-warning-soft: var(--warning-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-disabled-fill: var(--disabled-fill);
+  --color-disabled-ink: var(--disabled-ink);
   /* Older names (see above). */
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);

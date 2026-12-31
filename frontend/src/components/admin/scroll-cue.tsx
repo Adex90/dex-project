@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-/** What a cue covers of the strip's edge: the tab in use is brought clear of it. */
-const CUE_PX = 44;
+/** The fade beside a chevron: 24 px of the card's ground in six steps, so no letter ends hard against the arrow. */
+const FADE = ["bg-surface/95", "bg-surface/85", "bg-surface/70", "bg-surface/55", "bg-surface/35", "bg-surface/15"];
 
 /**
  * A tab strip that scrolls sideways on a phone: the tab in use is brought into
@@ -17,21 +17,21 @@ export function ScrollCue({ active, children }: { active: string; children: Reac
   useEffect(() => {
     const strip = box.current?.querySelector<HTMLElement>('[role="tablist"]');
     if (!strip) return;
+    // Sideways only: `scrollIntoView` would also move the page. In the middle, clear of both cues.
+    const center = () => {
+      const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (tab) strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+    };
     const read = () =>
       setMore({ left: strip.scrollLeft > 4, right: strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 4 });
-    // Sideways only: `scrollIntoView` would also move the page.
-    const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (tab) {
-      const from = tab.offsetLeft - strip.offsetLeft;
-      if (from < strip.scrollLeft) strip.scrollLeft = from - CUE_PX;
-      else if (from + tab.offsetWidth > strip.scrollLeft + strip.clientWidth) {
-        strip.scrollLeft = from + tab.offsetWidth - strip.clientWidth + CUE_PX;
-      }
-    }
-    read();
     strip.addEventListener("scroll", read, { passive: true });
-    const resize = new ResizeObserver(read);
+    // Also when a tab grows (a queue's count arrives): the one in use stays in the middle.
+    const resize = new ResizeObserver(() => {
+      center();
+      read();
+    });
     resize.observe(strip);
+    for (const entry of strip.querySelectorAll('[role="tab"]')) resize.observe(entry);
     return () => {
       strip.removeEventListener("scroll", read);
       resize.disconnect();
@@ -43,18 +43,20 @@ export function ScrollCue({ active, children }: { active: string; children: Reac
       {children}
       {more.left ? (
         <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 flex" data-testid="tabs-more-left">
-          <span className="flex items-center border-r border-control bg-surface px-1.5 text-muted">
+          <span className="flex items-center border-r border-control bg-surface px-1.5 text-muted max-[379px]:px-0.5">
             <ChevronLeft className="size-4" />
           </span>
-          <span className="w-2 bg-surface/80" />
-          <span className="w-2 bg-surface/50" />
+          {FADE.map((step) => (
+            <span key={step} className={`w-1 ${step}`} />
+          ))}
         </span>
       ) : null}
       {more.right ? (
         <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 flex" data-testid="tabs-more-right">
-          <span className="w-2 bg-surface/50" />
-          <span className="w-2 bg-surface/80" />
-          <span className="flex items-center border-l border-control bg-surface px-1.5 text-muted">
+          {FADE.toReversed().map((step) => (
+            <span key={step} className={`w-1 ${step}`} />
+          ))}
+          <span className="flex items-center border-l border-control bg-surface px-1.5 text-muted max-[379px]:px-0.5">
             <ChevronRight className="size-4" />
           </span>
         </span>

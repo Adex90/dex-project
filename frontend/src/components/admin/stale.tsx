@@ -35,7 +35,7 @@ export function StaleNotice({ className }: { className?: string }) {
   return (
     <div className={className} data-testid="stale-notice">
       {/* One compact band in the dialog's own flow: it covers nothing and takes little. */}
-      <div role="status" className="flex items-center gap-3 border-l-4 border-warning bg-warning-soft px-3 py-1.5 text-xs text-warning">
+      <div role="status" className="flex items-center gap-3 border-t border-l-4 border-t-rule border-l-warning bg-warning-soft px-3 py-1.5 text-xs text-warning">
         <span className="min-w-0 flex-1">{stale.reason}</span>
         {stale.retry ? (
           <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={stale.retry} data-testid="stale-retry">

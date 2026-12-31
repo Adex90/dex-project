@@ -17,7 +17,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         </main>
         {/* The shield is part of the first line, so two lines of text stay aligned with it. */}
         <p className="text-center text-xs text-balance text-muted">
-          <ShieldCheck className="mr-1.5 inline size-3.5 align-[-0.125em]" aria-hidden />
+          <ShieldCheck className="mr-1.5 inline size-3.5 align-[-0.25em]" aria-hidden />
           {t("auth.hashed")}
         </p>
       </div>
