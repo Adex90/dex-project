@@ -3,16 +3,22 @@ import { FULL, allocationLabel, type Allocation } from "@/lib/beneficiaries";
 import { t } from "@/lib/i18n";
 
 /*
- * The live allocation: one gold segment per beneficiary, in their order, over
+ * The live allocation: one segment per beneficiary, in their order, over
  * a track that is exactly 100%. The label says the exact sum in cents of a
  * percent ("100% allocated", "85% allocated · 15% left"); over 100% the track
- * stretches to the sum, a white line marks 100% and the excess turns red.
+ * stretches to the sum, a line marks 100% and the excess turns red.
  *
  * A meter for assistive technology, valued in percent and read as its label.
  */
 
-/** Five golds, one per beneficiary: the cards' chips use the same. */
-export const SEGMENT_COLORS = ["#eab308", "#a16207", "#facc15", "#ca8a04", "#fde047"] as const;
+/** Five steps of the theme's ink, one per beneficiary, dark and light by turns: the cards' chips use the same. */
+export const SEGMENT_COLORS = [
+  "var(--ink)",
+  "var(--border-control)",
+  "var(--muted)",
+  "color-mix(in oklab, var(--ink) 55%, var(--bg))",
+  "var(--ink-2)",
+] as const;
 
 export function segmentColor(index: number): string {
   return SEGMENT_COLORS[index % SEGMENT_COLORS.length]!;
@@ -55,7 +61,7 @@ export function AllocationBar({ value, className }: { value: Allocation; classNa
           segment.cents > 0 ? (
             <span
               key={segment.key}
-              className="h-full border-r-2 border-black last:border-r-0 transition-[width] duration-200 motion-reduce:transition-none"
+              className="h-full border-r-2 border-bg last:border-r-0"
               style={{ width: `${(segment.cents / scale) * 100}%`, backgroundColor: segmentColor(i) }}
             />
           ) : null,
@@ -70,7 +76,7 @@ export function AllocationBar({ value, className }: { value: Allocation; classNa
             />
             <span
               aria-hidden
-              className="absolute inset-y-0 w-0.5 bg-white"
+              className="absolute inset-y-0 w-0.5 bg-ink"
               style={{ left: `${(FULL / scale) * 100}%` }}
             />
           </>

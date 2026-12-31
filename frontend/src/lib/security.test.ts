@@ -324,7 +324,7 @@ test("relative and absolute times", () => {
   assert.equal(timeAgo("2026-11-17T12:00:00Z", now), "hace 1 día");
   assert.equal(timeAgo("2026-11-15T12:00:00Z", now), "hace 3 días");
   assert.equal(timeAgo("2026-11-18T12:00:05Z", now), "justo ahora", "a clock slightly ahead is not the future");
-  assert.equal(formatWhen("2026-11-18T14:05:00Z", "UTC"), "18 nov, 14:05");
+  assert.equal(formatWhen("2026-11-18T14:05:00Z"), "18 nov, 08:05");
 });
 
 test("password rules and the change request", () => {

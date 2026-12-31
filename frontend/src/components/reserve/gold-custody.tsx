@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Download, Gem, XCircle } from "lucide-react";
 
-import { HashText, formatDate, formatDateTime } from "@/components/ui/data";
+import { HashText, formatDate } from "@/components/ui/data";
+import { Time } from "@/components/ui/time";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
@@ -170,7 +171,7 @@ function Inventory({
           </p>
           {audit.ok ? (
             <p className="text-ink-2">
-              {tx("reserve.of_fine_gold_hash_to_the", { value: audit.bars.toLocaleString(LOCALE), choice: audit.bars === 1 ? t("reserve.bar") : t("reserve.bars_word"), weightMg: formatGrams(audit.weightMg), creado_en: formatDateTime(inventory.creado_en), heldMg: formatGrams(heldMg), owedMg: formatGrams(owedMg) })}
+              {tx("reserve.of_fine_gold_hash_to_the", { value: audit.bars.toLocaleString(LOCALE), choice: audit.bars === 1 ? t("reserve.bar") : t("reserve.bars_word"), weightMg: formatGrams(audit.weightMg), creado_en: <Time key="at" at={inventory.creado_en} />, heldMg: formatGrams(heldMg), owedMg: formatGrams(owedMg) })}
             </p>
           ) : (
             <ul className="list-disc space-y-0.5 pl-4 text-ink-2" data-testid="gold-inventory-issues">

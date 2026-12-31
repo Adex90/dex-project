@@ -1,11 +1,12 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useState } from "react";
 import { FileCheck2 } from "lucide-react";
 
 import { Section } from "@/components/admin/aml/parts";
 import { useSubmit } from "@/components/admin/aml/use-submit";
-import { Alert, Button, Field, Input, fieldDescribedBy } from "@/components/ui/primitives";
+import { Alert, Field, Input, fieldDescribedBy } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
 import type { AlertaAml, ReporteUifAml } from "@/lib/api/types";
 import { mexicoCityDate, validateUifFolio } from "@/lib/aml";
@@ -68,9 +69,9 @@ export function UifFolioForm({
         <Field label={t("aml.filed_on_mexico_city")} htmlFor={`uif-date-${alerta.id}`}>
           <Input id={`uif-date-${alerta.id}`} type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={busy} />
         </Field>
-        <Button type="submit" loading={busy} className="sm:mt-[22px]">
+        <ActionButton type="submit" loading={busy} className="sm:mt-[22px]">
           {t("aml.record_uif_folio")}
-        </Button>
+        </ActionButton>
       </form>
       {error ? <Alert tone="error">{error}</Alert> : null}
     </Section>

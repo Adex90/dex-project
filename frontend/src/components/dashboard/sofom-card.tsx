@@ -107,7 +107,7 @@ export function SofomCard({
           )}
         </div>
       ) : (
-        <div className="space-y-3 p-5">
+        <div className="space-y-3 p-5" aria-busy="true">
           <Skeleton className="h-10 w-1/2" />
           <Skeleton className="h-24 w-full" />
         </div>
@@ -181,7 +181,7 @@ function ContractRow({
             aria-valuemax={100}
             aria-label={`Contract ${c.folio} term elapsed`}
           >
-            <div className="h-full rounded-sm bg-accent transition-all" style={{ width: `${progress}%` }} />
+            <div className="h-full origin-left bg-action" style={{ transform: `scaleX(${progress / 100})` }} />
           </div>
           <div className="mt-1.5 flex justify-between text-[11px] text-muted">
             <span>{formatDate(c.fecha_inicio)}</span>

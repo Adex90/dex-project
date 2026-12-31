@@ -1,9 +1,11 @@
 /** Run with: npm test */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { TransaccionIfpe } from "./api/types.ts";
 import {
+  balancesAfter,
   cashBalanceHistory,
   drawable,
   cashDelta,
@@ -54,6 +56,27 @@ test("cashDelta: credits, debits, transfers by side, and holds that change nothi
   // Market orders: a buy pays from the vault's cash, a sale pays into it.
   assert.equal(cashDelta(tx("COMPRA_MERCADO", "1249.93", 0, ACCOUNT), ACCOUNT), -124_993_000_000n);
   assert.equal(cashDelta(tx("VENTA_MERCADO", "499.84", 0), ACCOUNT), 49_984_000_000n);
+  // Allocated gold (0036): buying it pays pesos out, selling it pays them in.
+  assert.equal(cashDelta(tx("COMPRA_ORO", "275000", 0, ACCOUNT), ACCOUNT), -27_500_000_000_000n);
+  assert.equal(cashDelta(tx("VENTA_ORO", "2338.25", 0), ACCOUNT), 233_825_000_000n);
+});
+
+test("cashDelta knows every kind the API serves", () => {
+  const api = JSON.parse(readFileSync(new URL("../../../docs/openapi.json", import.meta.url), "utf8"));
+  const inside = ["RETENCION", "LIBERACION_RETENCION", "COMPROMISO_ORDEN", "LIBERACION_ORDEN"];
+  for (const kind of api.components.schemas.TipoTxIfpe.enum as TransaccionIfpe["tipo"][]) {
+    assert.equal(cashDelta(tx(kind, "1", 0, ACCOUNT), ACCOUNT) === 0n, inside.includes(kind), kind);
+  }
+});
+
+test("the change over a range is net: a gold purchase counts as money out (SC-03)", () => {
+  const movements = [
+    tx("DEPOSITO", "4926420.65", 0),
+    tx("COMPRA_ORO", "275000", 1, ACCOUNT),
+  ];
+  const points = cashBalanceHistory(movements, ACCOUNT, "4651420.65", T0 + 2 * DAY);
+  assert.equal(points[0]?.value, "0.00000000", "the account started empty, not at −275,000");
+  assert.equal(rangeChange(points)?.amount, "4651420.65000000");
 });
 
 test("cashBalanceHistory: rebuilt backwards from the current balance, exact, oldest first", () => {
@@ -215,4 +238,14 @@ test("drawable: a lone point gets a twin a millisecond earlier; anything else is
   ]);
   assert.deepEqual(drawable(series), series);
   assert.deepEqual(drawable([]), []);
+});
+
+test("the ledger's balance column: the cash after each movement, holds changing nothing", () => {
+  const movements = [
+    { ...tx("DEPOSITO", "1000", 0), id: "a" },
+    { ...tx("COMPRA_ORO", "300", 1, ACCOUNT), id: "b" },
+    { ...tx("RETENCION", "100", 2, ACCOUNT), id: "c" },
+  ];
+  const after = balancesAfter(movements, ACCOUNT, "700");
+  assert.deepEqual([after.get("a"), after.get("b"), after.get("c")], ["1000.00000000", "700.00000000", "700.00000000"]);
 });

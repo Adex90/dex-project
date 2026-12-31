@@ -316,7 +316,7 @@ function LoginForm() {
             type="button"
             variant="secondary"
             size="lg"
-            className="w-full border-synthetic-yellow/60 bg-black hover:border-synthetic-yellow hover:bg-synthetic-yellow/10"
+            className="w-full border-control bg-surface hover:border-action hover:bg-surface-2"
             // Ready by the time of the tap: Safari opens the prompt only straight from it.
             onPointerEnter={() => passkeySignIn.warm()}
             onPointerDown={() => passkeySignIn.warm()}

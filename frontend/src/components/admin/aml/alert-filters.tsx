@@ -120,7 +120,7 @@ export function AlertFilterBar({
             onChange={(e) => onSearch(e.target.value)}
             placeholder={t("aml.folio_client_name_or_id")}
             aria-label={t("aml.search_loaded_alerts_by_folio_client")}
-            className="h-8 w-full rounded-lg border border-border-strong bg-surface pr-7 pl-8 text-xs text-ink placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none"
+            className="h-8 w-full rounded-lg border border-border-strong bg-surface pr-7 pl-8 text-xs text-ink placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none"
           />
           {search ? (
             <button

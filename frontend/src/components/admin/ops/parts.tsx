@@ -1,12 +1,13 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useState, type ReactNode } from "react";
 import { Check, Minus, X } from "lucide-react";
 
 import { Dialog } from "@/components/admin/aml/dialog";
 import { Textarea } from "@/components/admin/aml/parts";
 import { Alert, Badge, Button, cx, type Tone } from "@/components/ui/primitives";
-import { formatMexicoCity } from "@/lib/aml";
+import { formatMexicoCity } from "@/lib/time";
 import type { EstadoKyc, ResultadoKyc } from "@/lib/api/types";
 import {
   CLARIFICATION_STATE_LABELS,
@@ -287,7 +288,7 @@ export function ConfirmDialog({
           <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
             {t("ops.cancel")}
           </Button>
-          <Button
+          <ActionButton
             variant={danger ? "danger" : "primary"}
             size="sm"
             onClick={onConfirm}
@@ -296,7 +297,7 @@ export function ConfirmDialog({
             data-autofocus
           >
             {confirmLabel}
-          </Button>
+          </ActionButton>
         </>
       }
     >

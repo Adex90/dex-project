@@ -13,6 +13,8 @@ function balance(overrides: Partial<VaultBalance> = {}): VaultBalance {
     held_cash: "0.00000000",
     invested_assets: "60000.00000000",
     unrealized_pnl_percentage: "0.00",
+    unrealized_pnl_mxn: "0.00000000",
+    cost_basis_mxn: "60000.00000000",
     usd_cash: "0.00000000",
     usd_cash_mxn: "0.00000000",
     usd_mxn_rate: "18.4500",
@@ -68,7 +70,7 @@ test("allocation: cash includes what is held for orders and on hold; fixed term 
     [
       ["Efectivo", "11750.00000000"],
       ["AUG1", "30000.00000000"],
-      ["Plazo fijo", "8000.00000000"],
+      ["A plazo / Mutuum", "8000.00000000"],
     ],
   );
   assert.equal(result.parts[2]!.detail, "SOFOM mutuum contracts");
@@ -169,7 +171,7 @@ test("allocation: past four investments the smallest fold into Other, which name
       ["Otros", "5500.00000000"],
     ],
   );
-  assert.equal(noCash.parts.at(-1)!.detail, "TD, Plazo fijo", "fixed term (2,500) folds after TD (3,000)");
+  assert.equal(noCash.parts.at(-1)!.detail, "TD, A plazo / Mutuum", "fixed term (2,500) folds after TD (3,000)");
   assert.deepEqual(noCash.parts.at(-1)!.tickers, ["TD"]);
 });
 
@@ -187,7 +189,7 @@ test("allocation: nothing worth anything is left out; an empty vault has no part
     balance({ total_mxn: "0.00000000", available_cash: "0.00000000", invested_assets: "0.00000000" }),
     [],
   );
-  assert.deepEqual(empty, { total: "0.00000000", parts: [], cashBasisPoints: 0 });
+  assert.deepEqual(empty, { total: "0.00000000", parts: [], cashBasisPoints: 0, goldBasisPoints: 0, investedBasisPoints: 0 });
   const allCash = allocation(
     balance({ total_mxn: "250.00000000", available_cash: "250.00000000", invested_assets: "0.00000000" }),
     [],
@@ -242,4 +244,28 @@ test("dollars (0030) are their own part, at the mid rate, right after cash", () 
     10_000,
   );
   assert.equal(split.parts[1]?.kind, "usd");
+});
+
+test("gold is its own figure, never invested (SC-05)", () => {
+  const result = allocation(
+    balance({
+      total_mxn: "4925052.49000000",
+      available_cash: "4651420.65000000",
+      invested_assets: "0.00000000",
+      gold_mg: "116439.081",
+      gold_mxn: "273631.84000000",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    [result.cashBasisPoints, result.goldBasisPoints, result.investedBasisPoints],
+    [9444, 556, 0],
+  );
+  assert.deepEqual(
+    result.parts.map((p) => [p.label, p.detail]),
+    [
+      ["Efectivo", "In your vault account"],
+      ["Oro asignado", "116.439081 g al precio medio"],
+    ],
+  );
 });

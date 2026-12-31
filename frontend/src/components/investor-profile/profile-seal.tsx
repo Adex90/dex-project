@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ShieldCheck, ShieldQuestion } from "lucide-react";
 
 import { TierBadge } from "@/components/investor-profile/profile-result";
+import { mexicoCityFormat } from "@/lib/time";
 import { cx } from "@/components/ui/primitives";
 import { QUESTIONS, answerLabel, verifyProfileChain, type ChainCheck } from "@/lib/investor-profile";
 import { shortHash } from "@/lib/vault";
@@ -19,13 +20,16 @@ import type { InvestorProfile } from "@/types/investor-profile";
  * record that does not verify "could not be verified".
  */
 
-const WHEN = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const WHEN = mexicoCityFormat(
+  {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  },
+  "en-US",
+);
 
 export function ProfileSeal({ profile }: { profile: InvestorProfile }) {
   const [check, setCheck] = useState<ChainCheck | null>(null);

@@ -8,7 +8,6 @@ import {
   LEVEL_LABEL,
   STATE_LABEL,
   daysToDeadline,
-  formatMexicoCity,
   formatScore,
   levelTone,
   relativeTime,
@@ -16,6 +15,7 @@ import {
   slaRemaining,
   type Thresholds,
 } from "@/lib/aml";
+import { formatMexicoCity, utcTitle } from "@/lib/time";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
 
@@ -29,9 +29,12 @@ export function useNow(intervalMs = 30_000): Date {
   return now;
 }
 
+const LEVEL_SHAPE: Record<NivelRiesgoAml, string> = { BAJO: "○", MEDIO: "◐", ALTO: "▲", CRITICO: "■" };
+
 export function LevelBadge({ level, className }: { level: NivelRiesgoAml; className?: string }) {
   return (
-    <Badge tone={levelTone(level)} className={className}>
+    // A shape as well as a word and a color: the four levels differ in black and white.
+    <Badge tone={levelTone(level)} className={className} icon={<span aria-hidden className="font-mono leading-none">{LEVEL_SHAPE[level]}</span>}>
       {LEVEL_LABEL[level]}
     </Badge>
   );
@@ -109,7 +112,7 @@ export function MxTime({
 }) {
   const absolute = formatMexicoCity(at, style);
   return (
-    <time dateTime={at} title={t("aml.mexico_city", { at: formatMexicoCity(at, "datetime") })} className="whitespace-nowrap">
+    <time dateTime={at} title={`${t("aml.mexico_city", { at: formatMexicoCity(at, "exact") })} · ${utcTitle(at)}`} className="whitespace-nowrap">
       {relative ? relativeTime(at, now) : absolute}
     </time>
   );
@@ -147,7 +150,7 @@ export function Textarea({ className, invalid, ...rest }: TextareaHTMLAttributes
   return (
     <textarea
       className={cx(
-        "min-h-28 w-full rounded-lg border bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-muted/70 transition",
+        "min-h-28 w-full rounded-lg border bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-muted transition",
         "focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none",
         invalid ? "border-danger" : "border-border-strong",
         className,

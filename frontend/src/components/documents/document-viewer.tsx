@@ -79,15 +79,20 @@ export function DocumentViewer({
           <Button variant="secondary" onClick={() => window.print()} disabled={!doc} data-testid="document-print">
             <Printer className="size-4" aria-hidden />{" "}{t("documents.print_save_as_pdf")}
           </Button>
-          <PdfDownloadButton download={() => downloadPdf(summary)} disabled={!doc} testId="document-pdf" />
+          {/* The server writes the PDF on its own: it stays available when the view could not be shown. */}
+          <PdfDownloadButton download={() => downloadPdf(summary)} disabled={!doc && !error} testId="document-pdf" />
         </>
       }
     >
       {doc ? (
         <DocumentBody doc={doc} />
       ) : error ? (
-        <Alert tone="error" title={t("documents.could_not_open_this_document")}>
-          {describeError(error)}{" "}
+        // The month in progress is no failure: it says so, and what can be done meanwhile.
+        <Alert
+          tone={summary.provisional ? "info" : "error"}
+          title={t(summary.provisional ? "documents.still_open" : "documents.could_not_open_this_document")}
+        >
+          {summary.provisional ? t("documents.still_open_body") : describeError(error)}{" "}
           <Button variant="ghost" size="sm" onClick={() => setRound((n) => n + 1)}>
             {t("documents.try_again")}
           </Button>

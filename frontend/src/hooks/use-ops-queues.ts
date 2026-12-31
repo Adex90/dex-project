@@ -29,6 +29,8 @@ export interface OpsQueues {
   loading: boolean;
   /** The last failure (null once every queue answers again). */
   error: unknown;
+  /** A read the person asked for is under way; scheduled polls show nothing. */
+  refreshing: boolean;
   /** Loads the queues now (after an action, or the Refresh button). */
   refresh: () => void;
 }
@@ -51,6 +53,7 @@ export function useOpsQueues(token: string | null): OpsQueues {
   const [captures, setCaptures] = useState<PagoCapturado[] | null>(null);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const refreshRef = useRef<() => void>(() => undefined);
 
@@ -111,6 +114,7 @@ export function useOpsQueues(token: string | null): OpsQueues {
         setLastUpdated(Date.now());
       }
       setLoading(false);
+      setRefreshing(false);
       schedule();
     }
 
@@ -118,7 +122,10 @@ export function useOpsQueues(token: string | null): OpsQueues {
       if (!document.hidden && alive && controller === null) void load();
     };
 
-    refreshRef.current = () => void load();
+    refreshRef.current = () => {
+      setRefreshing(true);
+      void load();
+    };
     document.addEventListener("visibilitychange", onVisibility);
     void load();
 
@@ -133,5 +140,5 @@ export function useOpsQueues(token: string | null): OpsQueues {
 
   const refresh = useCallback(() => refreshRef.current(), []);
 
-  return { kyc, clarifications, companies, captures, lastUpdated, loading, error, refresh };
+  return { kyc, clarifications, companies, captures, lastUpdated, loading, refreshing, error, refresh };
 }

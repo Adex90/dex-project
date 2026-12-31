@@ -248,6 +248,45 @@ try {
   await page.getByTestId("gold-sell").and(page.locator(":enabled")).waitFor();
   check(true, "gold bought at a live price");
 
+  // What the gold has not earned: its value at the mid price against the ledger's cost, signed, with its basis.
+  const { balance: worth } = (await apiCall("GET", "/vault", { token })).body;
+  const pnl = await page.getByTestId("vault-pnl").innerText();
+  check(
+    worth.cost_basis_mxn === "500.00000000" &&
+      Number(worth.unrealized_pnl_mxn) < 0 &&
+      pnl.includes(`−$${Math.abs(Number(worth.unrealized_pnl_mxn)).toFixed(2)} MXN`) &&
+      pnl.includes("Sobre el costo de tu oro, $500.00 MXN"),
+    `the loss on the gold is signed and says what it is measured on: ${pnl.replaceAll("\n", " ")}`,
+  );
+  // One convention in both cards: gold is its own figure, and nothing is at fixed term.
+  const split = await page.getByTestId("allocation-split").innerText();
+  check(
+    /\$0\.00/.test(await page.getByTestId("vault-fixed-term").innerText()) &&
+      /oro asignado/i.test(split) &&
+      /a plazo \/ mutuum\s*0\.00%/i.test(split) &&
+      !/invertido/i.test(await page.locator("main").innerText()),
+    "gold is never called invested: the balance and the allocation agree",
+  );
+
+  // The month's statement, still open, with a gold purchase in it: it opens, and its PDF downloads.
+  await visit("/dashboard/documents", page.getByTestId("document-row").first());
+  await page.getByTestId("document-row").filter({ hasText: "Estado de cuenta" }).first().click();
+  const viewer = page.getByTestId("document-viewer");
+  await viewer.getByText("Compra de oro").first().waitFor();
+  const [pdf] = await Promise.all([page.waitForEvent("download"), viewer.getByTestId("document-pdf").click()]);
+  check(
+    /\.pdf$/.test(pdf.suggestedFilename()) && (await viewer.getByTestId("document-download").isEnabled()),
+    "the statement in progress opens with its gold purchase, and downloads as PDF and JSON",
+  );
+  await page.keyboard.press("Escape");
+
+  // The client's side is bone paper with ink; the browser finds its icon.
+  const icon = await fetch(`${BASE}/favicon.ico`);
+  check(
+    (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === "rgb(246, 243, 236)" && icon.status === 200,
+    `the vault wears the "hueso" theme, and /favicon.ico answers ${icon.status}`,
+  );
+
   // The purchase is in the activity, and nothing there promises a module that is off.
   await visit("/dashboard/activity", page.getByTestId("activity-row").first());
   check(
@@ -295,7 +334,7 @@ try {
   check(
     (await text("gold-value-mxn")) === "—" &&
       (await disabled("gold-buy", "gold-sell", "gold-pay")) &&
-      !(await page.getByTestId("portfolio-analytics").innerText()).includes("mid price"),
+      !(await page.getByTestId("portfolio-analytics").innerText()).includes("precio medio"),
     "without a price the gold has no value on screen and nothing trades",
   );
   await page.setViewportSize({ width: 390, height: 844 });

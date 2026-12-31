@@ -125,7 +125,7 @@ export function AllocatedGoldCard({
       <div className="mt-5 grid gap-5 sm:grid-cols-[1fr_auto] sm:items-end">
         <div className="min-w-0">
           <p
-            className="text-[clamp(1.75rem,6vw,2.75rem)] leading-none font-light tracking-tight text-ink tabular-nums"
+            className="text-[clamp(1.75rem,6vw,2.75rem)] leading-none font-light tracking-tight text-gold-data tabular-nums"
             data-testid="gold-grams"
           >
             {formatGrams(balance.gold_mg)}

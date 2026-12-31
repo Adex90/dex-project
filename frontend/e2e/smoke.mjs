@@ -144,6 +144,9 @@ import { accountLabel } from "../src/lib/linked-accounts.ts";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.env.FRONTEND_URL ?? "http://localhost:3000";
+// The "hueso" theme's action and the text on it (src/app/globals.css).
+const INK = "rgb(27, 26, 23)";
+const PAPER = "rgb(246, 243, 236)";
 // The backend the frontend was built against (NEXT_PUBLIC_API_URL): for deposits made outside the browser.
 const API = process.env.API_URL ?? "http://localhost:8080";
 const OUT = process.argv[2] ?? ".";
@@ -948,10 +951,10 @@ try {
       const confirmWithdrawal = withdrawDrawer.getByTestId("withdraw-confirm");
       await page.mouse.move(0, 0);
       check(
-        (await confirmWithdrawal.evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(234, 179, 8)" &&
-          (await confirmWithdrawal.evaluate((el) => getComputedStyle(el).color)) === "rgb(0, 0, 0)" &&
+        (await confirmWithdrawal.evaluate((el) => getComputedStyle(el).backgroundColor)) === INK &&
+          (await confirmWithdrawal.evaluate((el) => getComputedStyle(el).color)) === PAPER &&
           /confirmar retiro/i.test(await confirmWithdrawal.innerText()),
-        "Confirm withdrawal is the stark action: black on Synthetic Capital Yellow",
+        "Confirm withdrawal is the stark action: paper on ink",
       );
       await shot(page, "withdraw-review-desktop", { fullPage: false });
       // Money leaving needs a fresh check (step-up, roadmap item 22): this session has none, so the
@@ -972,10 +975,10 @@ try {
         "Confirm withdrawal first asks to confirm it's you: the withdrawal waits behind, named, and the password field has the focus",
       );
       check(
-        (await settledStyle(stepUp, "borderTopColor")) === "rgb(234, 179, 8)" &&
+        (await settledStyle(stepUp, "borderTopColor")) === INK &&
           (await stepUp.evaluate((el) => getComputedStyle(el).borderRadius)) === "0px" &&
-          (await settledStyle(stepUp.getByTestId("step-up-submit"), "backgroundColor")) === "rgb(234, 179, 8)",
-        "the check is square, under a gold rule, with one gold action",
+          (await settledStyle(stepUp.getByTestId("step-up-submit"), "backgroundColor")) === INK,
+        "the check is square, under an ink rule, with one ink action",
       );
       await shot(page, "step-up-withdraw-desktop", { fullPage: false });
       // Cancel: nothing is sent, the drawer says so, and Confirm asks again (the same withdrawal, the same key).
@@ -1284,7 +1287,7 @@ try {
         "the security log lists the clarification's steps, newest first",
       );
 
-      // On a phone: Transfers gold in the account pages' strip (eight links, two by two), the list fits,
+      // On a phone: Transfers in ink in the account pages' strip (eight links, two by two), the list fits,
       // and the inspector is a sheet along the bottom.
       await mainNav(page).getByRole("link", { name: "Transferencias", exact: true }).click();
       await page.waitForURL("**/dashboard/transfers");
@@ -1309,7 +1312,7 @@ try {
             "Seguridad",
             "Notificaciones",
           ]) &&
-          (await settledStyle(transfersLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
+          (await settledStyle(transfersLink, "backgroundColor")) === INK &&
           stripBox !== null &&
           lastBox !== null &&
           securityBox !== null &&
@@ -1318,7 +1321,7 @@ try {
           Math.abs(lastBox.y - securityBox.y) <= 2 &&
           Math.abs(securityBox.width + lastBox.width - (stripBox.width - 1)) <= 2 &&
           (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-        "on a phone the account pages' strip has Transfers gold and four full rows, Security beside Notifications on the last; the list fits",
+        "on a phone the account pages' strip has Transfers in ink and four full rows, Security beside Notifications on the last; the list fits",
       );
       await shot(page, "transfers-phone");
       await withdrawalListed.click();
@@ -2903,10 +2906,10 @@ try {
     check(
       progress.length === 4 &&
         progress[0].current === "step" &&
-        progress[0].color === "rgb(234, 179, 8)" &&
-        progress.slice(1).every((s) => s.current === null && s.color !== "rgb(234, 179, 8)") &&
+        progress[0].color === INK &&
+        progress.slice(1).every((s) => s.current === null && s.color !== INK) &&
         progress.every((s) => s.radius === "0px"),
-      "a four-step progress bar fills step 1 in gold, with square segments",
+      "a four-step progress bar fills step 1 in ink, with square segments",
     );
     const p = identity.profile;
     const d = p.domicilio;
@@ -3132,8 +3135,8 @@ try {
       radius: getComputedStyle(el).borderRadius,
     }));
     check(
-      submitStyle.color === "rgb(234, 179, 8)" && submitStyle.radius === "0px",
-      "Submit for Verification is a square, solid gold button",
+      submitStyle.color === INK && submitStyle.radius === "0px",
+      "Submit for Verification is a square, solid ink button",
     );
     await shot(page, "onboarding-4-review");
     const verify = page.waitForResponse((r) => r.url().includes("/kyc/verificar") && r.request().method() === "POST", {
@@ -3243,8 +3246,8 @@ try {
     const copy = page.getByTestId("spei-copy");
     await copy.waitFor();
     check(
-      (await copy.evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(234, 179, 8)",
-      "Copy CLABE is solid Synthetic Capital Yellow",
+      (await copy.evaluate((el) => getComputedStyle(el).backgroundColor)) === INK,
+      "Copy CLABE is a solid ink action",
     );
     await copy.click();
     await copy.filter({ hasText: "¡Copiada!" }).waitFor();
@@ -3388,8 +3391,8 @@ try {
       radius: getComputedStyle(el).borderRadius,
     }));
     check(
-      verifyStyle.color === "rgb(234, 179, 8)" && verifyStyle.radius === "0px",
-      "Verify My Inclusion is a square, solid gold button",
+      verifyStyle.color === INK && verifyStyle.radius === "0px",
+      "Verify My Inclusion is a square, solid ink button",
     );
     await shot(page, "reserve-before");
     await verifyButton.click();
@@ -3434,8 +3437,8 @@ try {
     const line = page.getByTestId("portfolio-line");
     await line.waitFor();
     check(
-      (await line.evaluate((el) => getComputedStyle(el).stroke)) === "rgb(234, 179, 8)",
-      "the balance line is drawn in Synthetic Capital Yellow",
+      (await line.evaluate((el) => getComputedStyle(el).stroke)) === INK,
+      "the balance line is drawn in ink",
     );
     check(
       (await page.getByTestId("portfolio-chart").innerText()).includes("15,000.00"),
@@ -4269,9 +4272,9 @@ try {
           "Notificaciones",
         ]) &&
         (await documentsLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(documentsLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
+        (await settledStyle(documentsLink, "backgroundColor")) === INK &&
         (await mainNav(page).getByRole("link").count()) === 5,
-      "on a phone the account pages are a strip of links, Documents gold while current; the tab bar keeps its five tabs",
+      "on a phone the account pages are a strip of links, Documents in ink while current; the tab bar keeps its five tabs",
     );
     check(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -4352,10 +4355,10 @@ try {
     await secondHeir.getByTestId("beneficiary-percent").fill("40");
     check(
       (await allocationText.innerText()) === "100% asignado" &&
-        (await settledStyle(allocationMeter, "borderTopColor")) === "rgb(234, 179, 8)" &&
+        (await settledStyle(allocationMeter, "borderTopColor")) === INK &&
         (await saveDesignation.isEnabled()) &&
         (await designationStatus.innerText()) === "Listo para guardar.",
-      "60% + 40%: 100% allocated, the bar outlined in gold, and Save turns on",
+      "60% + 40%: 100% allocated, the bar outlined in ink, and Save turns on",
     );
     await shot(page, "beneficiaries-draft");
     // Saving needs a fresh check (step-up, roadmap item 22): this session has none yet, so the
@@ -4884,9 +4887,9 @@ try {
     await taxesLink.waitFor();
     check(
       (await taxesLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(taxesLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
+        (await settledStyle(taxesLink, "backgroundColor")) === INK &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-      "on a phone the Tax Center fits the width, Taxes gold in the account pages' strip",
+      "on a phone the Tax Center fits the width, Taxes in ink in the account pages' strip",
     );
     await shot(page, "taxes-phone");
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -5128,9 +5131,9 @@ try {
     check(
       new URL(page.url()).pathname === "/dashboard/discover" &&
         (await silverStar.getAttribute("aria-label")) === "Remove AGT1 from your watchlist" &&
-        (await settledStyle(silverStar, "color")) === "rgb(234, 179, 8)" &&
+        (await settledStyle(silverStar, "color")) === INK &&
         (await eventually(async () => (await watchedTickers()) === "AGT1")),
-      "pressed, the star turns solid gold at once and stays on Discover; the server follows AGT1",
+      "pressed, the star turns solid at once and stays on Discover; the server follows AGT1",
     );
     await silverRow.scrollIntoViewIfNeeded();
     await shot(page, "discover-watch-star", { fullPage: false });
@@ -6021,10 +6024,10 @@ try {
     await profileLink.waitFor();
     check(
       (await profileLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(profileLink, "backgroundColor")) === "rgb(234, 179, 8)" &&
+        (await settledStyle(profileLink, "backgroundColor")) === INK &&
         (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 1 &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-      "on a phone the profile fits the width, gold in the one account pages' strip",
+      "on a phone the profile fits the width, in ink in the one account pages' strip",
     );
     await shot(page, "investor-profile-phone", { fullPage: false });
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -6038,8 +6041,8 @@ try {
     await openTab(page, "Seguridad");
     const securityLink = mainNav(page).getByRole("link", { name: "Seguridad", exact: true });
     check(
-      (await settledStyle(securityLink, "color")) === "rgb(234, 179, 8)",
-      "Security sits in the sidebar's Account group, Sovereign Gold while current",
+      (await settledStyle(securityLink, "color")) === INK,
+      "Security sits in the sidebar's Account group, in ink while current",
     );
     const sessionRows = page.getByTestId("session-row");
     const listed = await (
@@ -6055,11 +6058,11 @@ try {
         (await sessionRows.first().getAttribute("data-session-id")) === sidOf(await pageToken(page)) &&
         (await page.getByTestId("current-device-badge").count()) === 1 &&
         (await sessionRows.first().getByTestId("current-device-badge").isVisible()) &&
-        badge.background === "rgb(234, 179, 8)" &&
+        badge.background === INK &&
         badge.radius === "0px" &&
         devices.includes("Safari on iPhone") &&
         devices.includes("Edge on Windows"),
-      `Security lists all ${listed.sesiones.length} sessions: this browser first, with the only gold, square "Current device" badge; the phone and the laptop by name`,
+      `Security lists all ${listed.sesiones.length} sessions: this browser first, with the only solid, square "Current device" badge; the phone and the laptop by name`,
     );
     check(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -6438,10 +6441,10 @@ try {
     await phonePage.getByTestId("session-row").first().waitFor();
     check(
       (await lockButton.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(lockButton, "backgroundColor")) === "rgb(234, 179, 8)" &&
+        (await settledStyle(lockButton, "backgroundColor")) === INK &&
         (await mainNav(phonePage).getByRole("link").count()) === 5 &&
         (await mainNav(phonePage).getByRole("link", { name: "Seguridad" }).count()) === 0,
-      "on a phone, Security opens from the header's lock (gold while current); the tab bar keeps its five tabs",
+      "on a phone, Security opens from the header's lock (ink while current); the tab bar keeps its five tabs",
     );
     check(
       await phonePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),

@@ -25,7 +25,7 @@ import {
 import type { LinkedAccountsStatus } from "@/store/linked-accounts";
 import type { ClabeVerification, LinkedAccount, LinkedAccounts, RetiredAccount } from "@/types/wealth";
 import { t } from "@/lib/i18n";
-import { dateFormat } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 
 /*
  * Linked bank accounts (roadmap item 16, migrations 0016 and 0034): where a
@@ -57,8 +57,6 @@ export interface LinkedAccountsSectionProps {
   holderName: string | null;
   className?: string;
 }
-
-const WHEN_LINKED = dateFormat({ month: "short", day: "numeric", year: "numeric" });
 
 export function LinkedAccountsSection({
   data,
@@ -144,7 +142,7 @@ export function LinkedAccountsSection({
       ) : null}
 
       {adding && data ? (
-        <div className="border-b border-border bg-black/40 px-5 py-5" data-testid="linked-add-panel">
+        <div className="border-b border-border bg-surface-2 px-5 py-5" data-testid="linked-add-panel">
           <p className="mb-4 text-sm font-semibold">{t("account.linked.link_own")}</p>
           <LinkAccountForm
             onLink={onLink}
@@ -178,7 +176,7 @@ export function LinkedAccountsSection({
             </button>
           </div>
         ) : (
-          <div className="h-28 motion-safe:animate-pulse" aria-busy="true" aria-label={t("account.linked.loading")} />
+          <div className="h-28 skeleton" aria-busy="true" aria-label={t("account.linked.loading")} />
         )
       ) : (
         <>
@@ -284,7 +282,7 @@ function AccountRow({
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <InYourNameSeal />
-              <span className="text-[11px] text-muted">{t("account.linked.on", { when: WHEN_LINKED.format(new Date(account.linked_at)) })}</span>
+              <span className="text-[11px] text-muted">{t("account.linked.on", { when: formatMexicoCity(account.linked_at, "date") })}</span>
             </span>
             {confirming ? null : (
               <button
@@ -324,7 +322,7 @@ function AccountRow({
               type="button"
               onClick={onRetire}
               disabled={retiring}
-              className="inline-flex h-10 items-center gap-2 border border-danger bg-danger px-4 text-xs font-semibold tracking-[0.14em] text-black uppercase hover:bg-danger/90 focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:opacity-60"
+              className="inline-flex h-10 items-center gap-2 border border-danger-solid bg-danger-solid px-4 text-xs font-semibold tracking-[0.14em] text-black uppercase hover:bg-danger/90 focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:opacity-60"
               data-testid="linked-unlink-confirm-button"
             >
               {retiring ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}

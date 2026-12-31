@@ -22,7 +22,7 @@ import {
 } from "@/components/admin/aml/parts";
 import { ResolutionForm } from "@/components/admin/aml/resolution-form";
 import { ScoreBreakdown } from "@/components/admin/aml/score-breakdown";
-import { TransactionContext } from "@/components/admin/aml/transaction-context";
+import { OccurrencePicker, TransactionContext } from "@/components/admin/aml/transaction-context";
 import { UifFolioForm } from "@/components/admin/aml/uif-folio-form";
 import { Alert, Badge, Button, Skeleton } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
@@ -32,8 +32,10 @@ import {
   DECISION_LABEL,
   ORIGIN_LABEL,
   REPORT_TYPE_LABEL,
+  alertOccurrences,
   canAct,
   canRecordUifFolio,
+  defaultOccurrence,
   isOpen,
   isUuid,
   type Thresholds,
@@ -251,6 +253,8 @@ export function AlertDrawer({
   const [freezing, setFreezing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [shownId, setShownId] = useState(alertId);
+  // The occurrence chosen in the case file; null shows the one that set the score.
+  const [picked, setPicked] = useState<Uuid | null>(null);
 
   // Another alert opened from this drawer: start clean.
   if (shownId !== alertId) {
@@ -261,6 +265,7 @@ export function AlertDrawer({
     setConflict(null);
     setFreezing(false);
     setReviewing(false);
+    setPicked(null);
   }
 
   useEffect(() => {
@@ -307,6 +312,8 @@ export function AlertDrawer({
 
   const a = detalle?.alerta ?? null;
   const freeze = detalle?.congelamiento ?? null;
+  const occurrences = detalle && a ? alertOccurrences(a, detalle.evaluaciones) : [];
+  const selected = occurrences.find((o) => o.evaluation.id === picked) ?? defaultOccurrence(occurrences);
   const restricted = freeze?.estado === "ACTIVO";
   const mayFreeze = Boolean(detalle && canAct(role) && detalle.cliente.id !== me && !restricted);
   const notFound = !validId || (error instanceof ApiError && error.status === 404);
@@ -364,8 +371,9 @@ export function AlertDrawer({
           <>
             <CaseHeader a={a} thresholds={thresholds} me={me} now={now} />
             <DictamenRecord a={a} me={me} />
-            <ScoreBreakdown alerta={a} evaluaciones={detalle.evaluaciones} thresholds={thresholds} />
-            <TransactionContext detalle={detalle} />
+            <OccurrencePicker occurrences={occurrences} total={a.ocurrencias} selected={selected} onSelect={setPicked} />
+            <ScoreBreakdown alerta={a} occurrences={occurrences} selected={selected} thresholds={thresholds} />
+            <TransactionContext detalle={detalle} selected={selected} />
             <ClientPanel
               cliente={detalle.cliente}
               cuentas={detalle.cuentas}

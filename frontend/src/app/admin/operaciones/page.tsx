@@ -2,7 +2,6 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { RefreshCw } from "lucide-react";
 
 import { useNow } from "@/components/admin/aml/parts";
 import { CapturedPaymentsDesk } from "@/components/admin/ops/captured-payments-desk";
@@ -14,15 +13,17 @@ import { GoldCustodyDesk } from "@/components/admin/ops/gold-custody-desk";
 import { KycCaseDrawer } from "@/components/admin/ops/kyc-case-drawer";
 import { KycQueue } from "@/components/admin/ops/kyc-queue";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
-import { Alert, Button, Card, Skeleton, cx } from "@/components/ui/primitives";
+import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import { useOpsQueues } from "@/hooks/use-ops-queues";
+import { useHeldRows } from "@/hooks/use-held-rows";
+import { PollBar } from "@/components/admin/poll-bar";
+import { StaleProvider } from "@/components/admin/stale";
+import { Changing } from "@/components/ui/data";
 import { useSession } from "@/hooks/use-session";
 import type { Uuid } from "@/lib/api/types";
-import { formatMexicoCity } from "@/lib/aml";
 import { captureSummary } from "@/lib/captured-payments";
 import { deskSummary } from "@/lib/operations";
 import { t } from "@/lib/i18n";
-import { tx } from "@/lib/i18n/rich";
 
 type OpsTab = "kyc" | "empresas" | "aclaraciones" | "pagos" | "oro";
 
@@ -104,6 +105,10 @@ function TabList({
   );
 }
 
+const kycId = (row: { cliente_id: string }) => row.cliente_id;
+const companyId = kycId;
+const clarificationId = (row: { id: string }) => row.id;
+
 function TabPanel({ id, tab, children }: { id: OpsTab; tab: OpsTab; children: ReactNode }) {
   if (id !== tab) return null;
   return (
@@ -134,7 +139,9 @@ function Tile({
         )}
         data-testid={testId}
       >
-        {value ?? "—"}
+        <Changing value={String(value ?? "—")}>
+          <span>{value ?? "—"}</span>
+        </Changing>
       </dd>
     </div>
   );
@@ -191,34 +198,40 @@ function OperationsConsole() {
   const openClarification = (id: Uuid) => updateQuery({ aclaracion: id, expediente: null, empresa: null });
   const openCompany = (id: Uuid) => updateQuery({ empresa: id, expediente: null, aclaracion: null });
 
+  // New cases wait for "Show": the counters and tab badges already count them.
+  const kyc = useHeldRows(queues.kyc, kycId);
+  const companies = useHeldRows(queues.companies, companyId);
+  const clarifications = useHeldRows(queues.clarifications, clarificationId);
+  const captures = useHeldRows(queues.captures, clarificationId);
+  const held = { kyc: kyc.held, empresas: companies.held, aclaraciones: clarifications.held, pagos: captures.held, oro: 0 }[tab];
+  const showAll = () => {
+    kyc.show();
+    companies.show();
+    clarifications.show();
+    captures.show();
+  };
+
   const summary = useMemo(
     () => (queues.clarifications ? deskSummary(queues.clarifications, now) : null),
     [queues.clarifications, now],
   );
   const pepCount = queues.kyc ? queues.kyc.filter((r) => r.declara_pep === true).length : null;
 
+  // The last poll failed with data on screen: keep it, say since when, and stop decisions.
+  const failed = Boolean(queues.error) && queues.lastUpdated !== null;
+
   if (!token) return null;
   const nothingLoaded = queues.kyc === null && queues.clarifications === null && queues.companies === null && queues.captures === null;
 
   return (
-    <main className="mx-auto max-w-[96rem] space-y-5 px-4 py-6 sm:px-6">
+    <StaleProvider since={failed ? queues.lastUpdated : null}>
+    <main className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-ink">{t("ops.operations")}</h1>
           <p className="text-xs text-muted">
             {t("ops.kyc_reviews_of_individuals_and_companies")}
           </p>
-        </div>
-        <div className="flex items-center gap-3 text-xs text-muted">
-          {queues.lastUpdated ? (
-            <span aria-live="polite">
-              {tx("ops.updated", { toISOString: formatMexicoCity(new Date(queues.lastUpdated).toISOString(), "time") })}
-            </span>
-          ) : null}
-          <Button variant="secondary" size="sm" onClick={refresh} loading={queues.loading} data-testid="ops-refresh">
-            {queues.loading ? null : <RefreshCw className="size-3.5" aria-hidden />}
-            {t("ops.refresh")}
-          </Button>
         </div>
       </div>
 
@@ -245,11 +258,20 @@ function OperationsConsole() {
           </Button>
         </Alert>
       ) : null}
-      {queues.error && !nothingLoaded ? (
-        <Alert tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(queues.error) })}</Alert>
-      ) : null}
+      <PollBar
+        lastUpdated={queues.lastUpdated}
+        failed={failed}
+        refreshing={queues.refreshing}
+        onRefresh={() => {
+          showAll();
+          refresh();
+        }}
+        newLabel={held === 0 ? null : held === 1 ? t("ui.new_cases_one") : t("ui.new_cases_many", { n: held })}
+        onShowNew={showAll}
+        testId="ops-poll"
+      />
 
-      <Card className="overflow-hidden">
+      <section className="min-w-0 bg-surface">
         <TabList
           tab={tab}
           onSelect={selectTab}
@@ -261,14 +283,14 @@ function OperationsConsole() {
           }}
         />
         <TabPanel id="kyc" tab={tab}>
-          <KycQueue rows={queues.kyc} selectedId={expediente} onOpen={openFile} now={now} />
+          <KycQueue rows={kyc.visible} selectedId={expediente} onOpen={openFile} now={now} />
         </TabPanel>
         <TabPanel id="empresas" tab={tab}>
-          <CompanyQueue rows={queues.companies} selectedId={empresa} onOpen={openCompany} now={now} />
+          <CompanyQueue rows={companies.visible} selectedId={empresa} onOpen={openCompany} now={now} />
         </TabPanel>
         <TabPanel id="aclaraciones" tab={tab}>
           <ClarificationsDesk
-            rows={queues.clarifications}
+            rows={clarifications.visible}
             selectedId={aclaracion}
             onOpen={openClarification}
             now={now}
@@ -276,8 +298,10 @@ function OperationsConsole() {
         </TabPanel>
         <TabPanel id="pagos" tab={tab}>
           <CapturedPaymentsDesk
-            rows={queues.captures}
+            rows={captures.visible}
             token={token}
+            // What the operator has just entered is not news to hold back.
+            onEntered={captures.release}
             onChanged={(message) => {
               setNotice(message);
               refresh();
@@ -293,7 +317,7 @@ function OperationsConsole() {
             onSelect={(id) => updateQuery({ fideicomiso: id })}
           />
         </TabPanel>
-      </Card>
+      </section>
 
       {expediente ? (
         <KycCaseDrawer
@@ -343,6 +367,7 @@ function OperationsConsole() {
         />
       ) : null}
     </main>
+    </StaleProvider>
   );
 }
 

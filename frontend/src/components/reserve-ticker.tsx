@@ -37,7 +37,7 @@ export function ReserveTicker() {
   if (failed) {
     return <p className="text-sm text-muted">{t("shell.landing.ticker_unavailable")}</p>;
   }
-  if (!status) return <Skeleton className="h-16 w-full max-w-xl" />;
+  if (!status) return <div aria-busy="true"><Skeleton className="h-16 w-full max-w-xl" /></div>;
 
   const ok = status.reserva_100;
   return (

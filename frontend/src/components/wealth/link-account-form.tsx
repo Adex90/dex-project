@@ -211,7 +211,7 @@ export function LinkAccountForm({
           aria-invalid={showProblem || undefined}
           readOnly={busy}
           className={cx(
-            "mt-2 h-14 w-full border bg-black px-4 font-mono text-lg tracking-[0.12em] text-ink tabular-nums caret-synthetic-yellow",
+            "mt-2 h-14 w-full border bg-bg px-4 font-mono text-lg tracking-[0.12em] text-ink tabular-nums caret-synthetic-yellow",
             "placeholder:text-muted/40 focus-visible:outline-none",
             showProblem ? "border-danger" : "border-border-strong focus:border-synthetic-yellow",
           )}

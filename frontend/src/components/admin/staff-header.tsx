@@ -30,11 +30,11 @@ export function StaffHeader({
   onSignOut: () => void;
 }) {
   return (
-    <header className="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-border bg-bg">
       <div className="mx-auto flex h-14 max-w-[96rem] items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Brand href={home} compact />
-          <span className="truncate text-sm font-semibold tracking-tight text-ink">{title}</span>
+          <span className="line-clamp-2 min-w-0 text-sm leading-tight font-semibold tracking-tight text-ink">{title}</span>
         </div>
         <div className="flex items-center gap-2 sm:gap-3">
           <Badge tone={roleTone} icon={roleIcon}>

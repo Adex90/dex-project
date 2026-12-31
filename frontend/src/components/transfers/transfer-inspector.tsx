@@ -153,7 +153,7 @@ function InspectorDialog({
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto overscroll-contain p-0",
         "sm:my-0 sm:mr-0 sm:ml-auto sm:h-dvh sm:max-h-dvh sm:max-w-lg",
         "border-t border-border bg-surface text-ink sm:border-t-0 sm:border-l",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
+        "backdrop:bg-black/75",
         "transition duration-200 starting:translate-y-6 starting:opacity-0 sm:starting:translate-x-6 sm:starting:translate-y-0",
         "motion-reduce:transition-none",
       )}
@@ -322,7 +322,7 @@ function StepMarker({ state }: { state: StepState }) {
     case "current":
       return (
         <span aria-hidden className={cx(base, "border-2 border-synthetic-yellow bg-surface")}>
-          <span className="size-2 bg-synthetic-yellow motion-safe:animate-pulse" />
+          <span className="size-2 bg-action" />
         </span>
       );
     case "upcoming":
@@ -781,7 +781,7 @@ function ClarificationForm({
                     selected ? "border-synthetic-yellow bg-synthetic-yellow" : "border-border-strong",
                   )}
                 >
-                  {selected ? <span className="size-1.5 bg-black" /> : null}
+                  {selected ? <span className="size-1.5 bg-action-ink" /> : null}
                 </span>
                 {REASON_LABELS[option]}
               </label>
@@ -850,7 +850,7 @@ function ClarificationForm({
 
 function InspectorSkeleton() {
   return (
-    <div className="space-y-4 px-5 py-5 motion-safe:animate-pulse" role="status" data-testid="inspector-loading">
+    <div className="space-y-4 px-5 py-5 skeleton" role="status" aria-busy="true" data-testid="inspector-loading">
       <span className="sr-only">{t("transfers.loading_the_transfer")}</span>
       <div aria-hidden className="flex items-start gap-3">
         <div className="size-10 bg-surface-2" />

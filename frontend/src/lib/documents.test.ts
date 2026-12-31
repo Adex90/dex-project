@@ -1,8 +1,10 @@
 /** Run with: npm test */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
+  ENTRY_KINDS,
   ENTRY_LABELS,
   ORDER_TYPE_LABELS,
   PRICE_SOURCE_LABELS,
@@ -218,9 +220,29 @@ test("no document wording would tip off a client under review", () => {
 });
 
 test("documents tell time as the ledgers do: in Mexico City", () => {
-  assert.equal(documentTime("2026-11-23T12:00:00Z"), "23 nov 2026, 06:00:00 Ciudad de México");
+  assert.equal(documentTime("2026-11-23T12:00:00Z"), "23 nov 2026, 06:00:00 CDMX");
   // 03:00 UTC on the 1st is still the last day of the month before in Mexico City.
   assert.equal(documentDate("2026-12-01T03:00:00Z"), "30 nov 2026");
   assert.equal(SIDE_LABELS.sell, "Venta");
   assert.doesNotMatch(Object.values(PRICE_SOURCE_LABELS).join(" "), /risk|alert/i);
+});
+
+test("a statement with gold bought or sold opens (SC-01)", () => {
+  for (const [kind, label] of [
+    ["gold_buy", "Compra de oro"],
+    ["gold_sell", "Venta de oro"],
+  ] as const) {
+    const doc = parseDocument({
+      ...STATEMENT,
+      provisional: true,
+      entries: [{ ...STATEMENT.entries[0], kind, ticker: null, tracking_key: null }],
+    });
+    assert.equal(doc?.kind === "account_statement" && doc.entries[0]?.kind, kind);
+    assert.equal(ENTRY_LABELS[kind], label);
+  }
+});
+
+test("every kind of entry the API writes can be read", () => {
+  const api = JSON.parse(readFileSync(new URL("../../../docs/openapi.json", import.meta.url), "utf8"));
+  assert.deepEqual([...ENTRY_KINDS].sort(), [...api.components.schemas.TipoAsiento.enum].sort());
 });

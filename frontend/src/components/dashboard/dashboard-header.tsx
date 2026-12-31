@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { LockKeyhole, LogOut, RefreshCw } from "lucide-react";
 
@@ -10,17 +9,9 @@ import { NotificationBell } from "@/components/notifications/notification-center
 import { Button, cx } from "@/components/ui/primitives";
 import { SECURITY_PATH } from "@/lib/security";
 import type { Cliente } from "@/lib/api/types";
-import type { RealtimeStatus } from "@/store/vault";
+import { useVaultStore, type RealtimeStatus } from "@/store/vault";
+import { formatMexicoCity, MEXICO_CITY_LABEL } from "@/lib/time";
 import { t } from "@/lib/i18n";
-
-function useSecondsSince(timestamp: number | null): number | null {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  return timestamp === null ? null : Math.max(0, Math.round((now - timestamp) / 1000));
-}
 
 export function DashboardHeader({
   title,
@@ -44,13 +35,15 @@ export function DashboardHeader({
   /** The Security page is on screen: its shortcut is current. */
   securityActive?: boolean;
 }) {
-  const seconds = useSecondsSince(lastUpdated);
+  // The vault's own reading moves with its socket, between the dashboard's refreshes.
+  const vaultUpdated = useVaultStore((s) => s.updatedAt);
+  const updatedAt = Math.max(lastUpdated ?? 0, vaultUpdated ?? 0) || null;
   const name = client
     ? [client.nombre, client.apellido_paterno].filter(Boolean).join(" ")
     : null;
 
   return (
-    <header className="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur-md">
+    <header className="sticky top-0 z-20 border-b border-border bg-bg">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {/* From lg up the sidebar carries the brand: the header names the section. */}
@@ -60,7 +53,7 @@ export function DashboardHeader({
           <h1 className="text-base leading-tight font-semibold tracking-tight text-ink max-sm:line-clamp-2 sm:truncate sm:text-lg">{title}</h1>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-3">
-          <LiveStatus realtime={realtime} seconds={seconds} />
+          <LiveStatus realtime={realtime} updatedAt={updatedAt} />
           {/* The bell: on every screen, with its gold badge when something is unread. */}
           <NotificationBell />
           <Button variant="ghost" size="sm" onClick={onRefresh} aria-label={t("shell.header.refresh")} disabled={refreshing}>
@@ -102,10 +95,10 @@ export function DashboardHeader({
 
 /**
  * The vault's connection, in words: "Live" while its WebSocket streams
- * changes, "Reconnecting…" while it comes back, and the age of the last
- * refresh while the dashboard falls back to polling.
+ * changes, "Reconnecting…" while it comes back, and always when the figures
+ * on screen were read. The dot is still: the time is the proof of life.
  */
-function LiveStatus({ realtime, seconds }: { realtime: RealtimeStatus; seconds: number | null }) {
+function LiveStatus({ realtime, updatedAt }: { realtime: RealtimeStatus; updatedAt: number | null }) {
   const live = realtime === "live";
   const words = live
     ? t("shell.header.live")
@@ -113,22 +106,22 @@ function LiveStatus({ realtime, seconds }: { realtime: RealtimeStatus; seconds: 
       ? t("shell.header.connecting")
       : realtime === "reconnecting"
         ? t("shell.header.reconnecting")
-        : t("shell.header.updated");
+        : null;
   return (
     <span
       className="hidden items-center gap-1.5 text-xs text-muted sm:inline-flex"
       data-testid="realtime-status"
       data-status={realtime}
     >
-      <span className="relative flex size-2" aria-hidden>
-        {live ? (
-          <span className="absolute inline-flex size-full rounded-full bg-synthetic-yellow opacity-60 motion-safe:animate-ping" />
-        ) : null}
-        <span className={cx("relative inline-flex size-2 rounded-full", live ? "bg-synthetic-yellow" : "bg-muted")} />
-      </span>
-      {/* The state is announced when it changes; the ticking age is not, every second. */}
+      <span className={cx("inline-flex size-2 rounded-full", live ? "bg-verified" : "bg-control")} aria-hidden />
+      {/* The state is announced when it changes; the time of each reading is not. */}
       <span aria-live="polite">{words}</span>
-      {realtime === "offline" && seconds !== null ? <span aria-hidden>{t("shell.header.seconds_ago", { seconds })}</span> : null}
+      {updatedAt !== null ? (
+        <span className="tabular-nums" title={MEXICO_CITY_LABEL} data-testid="updated-at">
+          {words ? "· " : null}
+          {t("shell.header.updated", { time: formatMexicoCity(updatedAt, "time") })}
+        </span>
+      ) : null}
     </span>
   );
 }

@@ -6,7 +6,9 @@ import { Inbox, Plus } from "lucide-react";
 import { Dialog } from "@/components/admin/aml/dialog";
 import { Checkbox, Facts, MxTime, Textarea } from "@/components/admin/aml/parts";
 import { useOpsSubmit } from "@/components/admin/ops/use-ops-submit";
-import { Alert, Badge, Button, Field, Input, Skeleton, cx, fieldDescribedBy, type Tone } from "@/components/ui/primitives";
+import { ActionButton } from "@/components/admin/stale";
+import { DataTable, Flow, type Column } from "@/components/ui/data";
+import { Alert, Badge, Button, Field, Input, fieldDescribedBy, type Tone } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import {
@@ -108,9 +110,9 @@ function CaptureDialog({
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
             {t("ops.cancel")}
           </Button>
-          <Button size="sm" type="submit" form="capture-payment" loading={busy} data-testid="ops-capture-send">
+          <ActionButton size="sm" type="submit" form="capture-payment" loading={busy} data-testid="ops-capture-send">
             {t("ops.cap_send")}
-          </Button>
+          </ActionButton>
         </>
       }
     >
@@ -193,12 +195,12 @@ function ReviewDialog({
             {t("ops.back")}
           </Button>
           {may.cancel ? (
-            <Button variant="danger" size="sm" onClick={() => void decide("CANCELAR")} loading={busy} data-testid="ops-capture-cancel">
+            <ActionButton variant="danger" size="sm" onClick={() => void decide("CANCELAR")} loading={busy} data-testid="ops-capture-cancel">
               {t("ops.cap_cancel_it")}
-            </Button>
+            </ActionButton>
           ) : null}
           {may.reject ? (
-            <Button
+            <ActionButton
               variant="danger"
               size="sm"
               onClick={() => (rejecting ? void reject() : setRejecting(true))}
@@ -207,10 +209,10 @@ function ReviewDialog({
               data-testid="ops-capture-reject"
             >
               {t("ops.cap_reject")}
-            </Button>
+            </ActionButton>
           ) : null}
           {may.approve && !rejecting ? (
-            <Button
+            <ActionButton
               size="sm"
               onClick={() => void decide("APROBAR")}
               loading={busy}
@@ -218,7 +220,7 @@ function ReviewDialog({
               data-testid="ops-capture-approve"
             >
               {t("ops.cap_approve")}
-            </Button>
+            </ActionButton>
           ) : null}
         </>
       }
@@ -270,8 +272,6 @@ function ReviewDialog({
   );
 }
 
-const TH = "px-3 py-2.5 font-semibold";
-
 /**
  * SPEI payments entered by hand (migration 0041). Whoever enters one can only
  * cancel it: another operator compares it with the bank statement and approves
@@ -281,17 +281,72 @@ const TH = "px-3 py-2.5 font-semibold";
 export function CapturedPaymentsDesk({
   rows,
   token,
+  onEntered,
   onChanged,
   onStale,
 }: {
   rows: PagoCapturado[] | null;
   token: string;
+  /** This operator has just entered a payment. */
+  onEntered: () => void;
   onChanged: (message: string) => void;
   onStale: () => void;
 }) {
   const [entering, setEntering] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = rows?.find((r) => r.id === openId) ?? null;
+  const columns: Column<PagoCapturado>[] = [
+    {
+      key: "client",
+      header: t("ops.client"),
+      stack: "primary",
+      cell: (row) => <span className="block truncate font-medium text-ink">{row.cliente_nombre}</span>,
+    },
+    {
+      key: "amount",
+      header: t("ops.amount"),
+      unit: "MXN",
+      width: "9rem",
+      numeric: true,
+      stack: "amount",
+      // Signed once it has reached the client's balance.
+      cell: (row) => <Flow value={row.monto} direction={row.estado === "APROBADA" ? "in" : "none"} />,
+      text: (row) => row.monto,
+    },
+    {
+      key: "key",
+      header: t("ops.clave_de_rastreo"),
+      width: "16rem",
+      mono: true,
+      cell: (row) => <span className="block truncate text-xs text-ink-2 max-sm:max-w-28">{row.clave_rastreo}</span>,
+    },
+    {
+      key: "by",
+      header: t("ops.cap_entered_by"),
+      width: "13rem",
+      stack: "hidden",
+      cell: (row) => (
+        <span className="block truncate text-ink-2" title={enteredBy(row)}>
+          {enteredBy(row)}
+        </span>
+      ),
+    },
+    { key: "entered", header: t("ops.cap_entered"), width: "10rem", cell: (row) => <MxTime at={row.solicitada_en} /> },
+    { key: "status", header: t("ops.status"), width: "8rem", cell: (row) => <StateBadge estado={row.estado} />, text: (row) => row.estado },
+    {
+      key: "open",
+      header: t("ops.open_action"),
+      quiet: true,
+      width: "7rem",
+      numeric: true,
+      stack: "hidden",
+      cell: (row) => (
+        <Button variant="secondary" size="sm" onClick={() => setOpenId(row.id)} data-testid="ops-capture-review-open">
+          {row.estado === "PENDIENTE" && !row.propia ? t("ops.cap_review") : t("ops.open_action")}
+        </Button>
+      ),
+    },
+  ];
 
   return (
     <div data-testid="ops-captures-desk">
@@ -303,71 +358,24 @@ export function CapturedPaymentsDesk({
         </Button>
       </div>
 
-      {rows === null ? (
-        <div className="space-y-2 p-4" aria-busy="true">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-14 w-full" />
-          ))}
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-4 py-14 text-center" data-testid="ops-captures-empty">
-          <Inbox className="size-6 text-accent" aria-hidden />
-          <p className="text-sm font-medium text-ink">{t("ops.cap_none")}</p>
-          <p className="max-w-md text-xs text-muted">{t("ops.cap_none_hint")}</p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[56rem] text-left text-[13px]">
-            <caption className="sr-only">{t("ops.cap_caption")}</caption>
-            <thead className="border-b border-border text-[11px] tracking-[0.12em] text-muted uppercase">
-              <tr>
-                <th scope="col" className={cx(TH, "pl-4")}>
-                  {t("ops.client")}
-                </th>
-                <th scope="col" className={cx(TH, "text-right")}>
-                  {t("ops.amount")}
-                </th>
-                <th scope="col" className={TH}>
-                  {t("ops.clave_de_rastreo")}
-                </th>
-                <th scope="col" className={TH}>
-                  {t("ops.cap_entered_by")}
-                </th>
-                <th scope="col" className={TH}>
-                  {t("ops.cap_entered")}
-                </th>
-                <th scope="col" className={TH}>
-                  {t("ops.status")}
-                </th>
-                <th scope="col" className={cx(TH, "pr-4")}>
-                  <span className="sr-only">{t("ops.open_action")}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((row) => (
-                <tr key={row.id} data-testid="ops-capture" data-estado={row.estado} data-key={row.clave_rastreo}>
-                  <td className="px-3 py-3 pl-4 text-ink">{row.cliente_nombre}</td>
-                  <td className="px-3 py-3 text-right font-medium text-ink tabular-nums">{formatMoney(row.monto)}</td>
-                  <td className="px-3 py-3 font-mono text-xs text-ink-2">{row.clave_rastreo}</td>
-                  <td className="px-3 py-3 text-ink-2">{enteredBy(row)}</td>
-                  <td className="px-3 py-3 text-ink-2">
-                    <MxTime at={row.solicitada_en} />
-                  </td>
-                  <td className="px-3 py-3">
-                    <StateBadge estado={row.estado} />
-                  </td>
-                  <td className="px-3 py-3 pr-4 text-right">
-                    <Button variant="secondary" size="sm" onClick={() => setOpenId(row.id)} data-testid="ops-capture-review-open">
-                      {row.estado === "PENDIENTE" && !row.propia ? t("ops.cap_review") : t("ops.open_action")}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        caption={t("ops.cap_caption")}
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.id}
+        onRowClick={(row) => setOpenId(row.id)}
+        rowProps={(row) => ({ "data-testid": "ops-capture", "data-estado": row.estado, "data-key": row.clave_rastreo })}
+        fits="xl"
+        minWidth="73rem"
+        placeholders={3}
+        empty={
+          <div className="flex flex-col items-center gap-2 px-4 py-14 text-center" data-testid="ops-captures-empty">
+            <Inbox className="size-6 text-accent" aria-hidden />
+            <p className="text-sm font-medium text-ink">{t("ops.cap_none")}</p>
+            <p className="max-w-md text-xs text-muted">{t("ops.cap_none_hint")}</p>
+          </div>
+        }
+      />
 
       {entering ? (
         <CaptureDialog
@@ -375,6 +383,7 @@ export function CapturedPaymentsDesk({
           onClose={() => setEntering(false)}
           onSent={(message) => {
             setEntering(false);
+            onEntered();
             onChanged(message);
           }}
         />

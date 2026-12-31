@@ -64,6 +64,7 @@ export default function VaultPage() {
   const account = useVaultStore((s) => s.account);
   const status = useVaultStore((s) => s.status);
   const error = useVaultStore((s) => s.error);
+  const vaultUpdated = useVaultStore((s) => s.updatedAt);
   const cashAccount = useDashboardStore((s) => s.summary?.boveda ?? null);
   const movements = useDashboardStore((s) => s.movements);
   const lastUpdated = useDashboardStore((s) => s.lastUpdated);
@@ -106,6 +107,7 @@ export default function VaultPage() {
               balance={balance}
               reserveProof={reserveProof}
               goldPrice={gold.price}
+              updatedAt={vaultUpdated}
               className="h-full"
               onConvert={MODULOS_PROTOTIPO ? () => fx.open() : undefined}
               convertLocked={kycLocked}
@@ -126,7 +128,7 @@ export default function VaultPage() {
               onPay={goldPayment.open}
             />
           ) : (
-            <div className="h-64 border border-border bg-surface motion-safe:animate-pulse" aria-hidden />
+            <div className="skeleton h-64 border border-border bg-surface" aria-busy="true" />
           )}
         </div>
 
@@ -254,9 +256,9 @@ function DepositLocked() {
 
 function ChartSkeleton() {
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6" role="status">
+    <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6" role="status" aria-busy="true">
       <span className="sr-only">{t("dashboard.home.loading")}</span>
-      <div aria-hidden className="motion-safe:animate-pulse">
+      <div aria-hidden className="skeleton">
         <div className="flex items-center justify-between gap-3">
           <div className="h-4 w-32 rounded-sm bg-surface-2" />
           <div className="h-8 w-48 rounded-lg bg-surface-2" />

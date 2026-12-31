@@ -2,10 +2,10 @@
 
 import { useId } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ChevronRight, MessageSquareText } from "lucide-react";
+import { ArrowLeftRight, MessageSquareText } from "lucide-react";
 
-import { ClarificationStatusBadge, DirectionMark, TransferStatusBadge } from "@/components/transfers/transfer-parts";
-import { Money } from "@/components/ui/data";
+import { ClarificationStatusBadge, TransferStatusBadge } from "@/components/transfers/transfer-parts";
+import { DataTable, Flow, type Column } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { describeError } from "@/lib/api/client";
 import { KIND_LABELS, transferTitle, formatTransferTime } from "@/lib/transfers";
@@ -32,7 +32,8 @@ export const QUIET_BUTTON = cx(
   "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
 );
 
-export const CARD = "border border-border bg-surface";
+/** A section of the page: hairlines inside it, no box around it. */
+export const CARD = "min-w-0 bg-surface";
 
 export function TransferList({
   onOpen,
@@ -84,7 +85,24 @@ export function TransferList({
         </div>
       </header>
 
-      {transfers.length === 0 ? (
+      <DataTable
+        caption={t("transfers.spei_transfers")}
+        columns={columns}
+        rows={transfers}
+        rowKey={(transfer) => transfer.transfer_id}
+        onRowClick={(transfer) => onOpen(transfer.transfer_id)}
+        rowProps={(transfer) => ({
+          "data-testid": "transfer-row",
+          "data-transfer-id": transfer.transfer_id,
+          "data-direction": transfer.direction,
+          "data-status": transfer.status,
+          "aria-haspopup": "dialog",
+          "aria-current": transfer.transfer_id === openId ? "true" : undefined,
+        })}
+        fits="xl"
+        minWidth="55rem"
+        empty={
+          
         <div className="flex flex-col items-start gap-3 px-5 py-6 sm:px-6" data-testid="transfers-empty">
           <p className="text-sm text-ink-2">
             {t("transfers.no_spei_transfers_yet_deposits_to")}
@@ -93,15 +111,8 @@ export function TransferList({
             {t("transfers.go_to_your_account")}
           </Link>
         </div>
-      ) : (
-        <ul className="divide-y divide-border">
-          {transfers.map((transfer) => (
-            <li key={transfer.transfer_id}>
-              <TransferRow transfer={transfer} open={transfer.transfer_id === openId} onOpen={onOpen} />
-            </li>
-          ))}
-        </ul>
-      )}
+        }
+      />
 
       {transfers.length > 0 ? (
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3 sm:px-6">
@@ -135,104 +146,83 @@ export function TransferList({
 
 /* ------------------------------------------------------------------------ */
 
-function TransferRow({
-  transfer,
-  open,
-  onOpen,
-}: {
-  transfer: TrackedTransfer;
-  open: boolean;
-  onOpen: (transferId: string) => void;
-}) {
-  const incoming = transfer.direction === "incoming";
-  // A transfer that came back moved no money in the end: no sign, in zinc.
-  const back = transfer.status === "returned";
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(transfer.transfer_id)}
-      aria-haspopup="dialog"
-      aria-current={open ? "true" : undefined}
-      data-testid="transfer-row"
-      data-transfer-id={transfer.transfer_id}
-      data-direction={transfer.direction}
-      data-status={transfer.status}
-      className={cx(
-        "group relative flex w-full min-w-0 items-start gap-3 px-5 py-3.5 text-left transition-colors sm:px-6",
-        "hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none",
-        // The yellow edge: on hover, on focus and on the one open in the inspector.
-        "before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:bg-synthetic-yellow before:opacity-0 before:transition-opacity",
-        "hover:before:opacity-100 focus-visible:before:opacity-100",
-        open && "bg-surface-2 before:opacity-100",
-      )}
-    >
-      <DirectionMark transfer={transfer} />
-      <span className="min-w-0 flex-1">
-        {/* On a phone the title has the whole width (the amount goes under it); from sm up, side by side. */}
-        <span className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-          <span className="min-w-0 font-medium break-words text-ink sm:truncate" data-testid="transfer-title">
-            {transferTitle(transfer)}
-          </span>
-          <Money
-            value={transfer.amount}
-            sign={back ? undefined : incoming ? "+" : "-"}
-            className={cx(
-              "shrink-0 text-sm font-semibold",
-              back ? "text-muted" : incoming ? "text-synthetic-yellow" : "text-ink",
-            )}
-          />
+const incoming = (transfer: TrackedTransfer) => transfer.direction === "incoming";
+
+const columns: Column<TrackedTransfer>[] = [
+  {
+    key: "date",
+    header: t("account.ledger.date"),
+    width: "9.5rem",
+    cell: (transfer) => <span className="tabular-nums">{formatTransferTime(transfer.initiated_at)}</span>,
+  },
+  {
+    key: "concept",
+    header: t("account.ledger.concept"),
+    stack: "primary",
+    cell: (transfer) => (
+      <span className="block min-w-0">
+        <span className="block font-medium break-words whitespace-normal text-ink" data-testid="transfer-title">
+          {transferTitle(transfer)}
         </span>
-        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-          <span className="tabular-nums">
-            {KIND_LABELS[transfer.kind]} · {formatTransferTime(transfer.initiated_at)}
-          </span>
-          <TransferStatusBadge transfer={transfer} />
-          {transfer.clarification ? (
-            <span className="inline-flex items-center gap-1.5" data-testid="transfer-clarification">
-              <MessageSquareText className="size-3.5 text-muted" aria-hidden />
-              <span className="sr-only">{t("transfers.clarification_2")}</span>#{transfer.clarification.number}
-              <ClarificationStatusBadge status={transfer.clarification.status} />
-            </span>
-          ) : null}
-        </span>
-        <span className="mt-1 block truncate font-mono text-[11px] tracking-wide text-muted" data-testid="transfer-key">
-          <span className="sr-only">{t("transfers.tracking_key")}{" "}</span>
-          {transfer.tracking_key}
-        </span>
+        <span className="block text-xs text-muted max-sm:hidden">{KIND_LABELS[transfer.kind]}</span>
       </span>
-      <ChevronRight
-        aria-hidden
-        className="mt-2.5 size-4 shrink-0 text-muted transition-colors group-hover:text-synthetic-yellow"
+    ),
+  },
+  {
+    key: "key",
+    header: t("transfers.tracking_key"),
+    width: "15rem",
+    mono: true,
+    cell: (transfer) => (
+      <span className="block truncate text-[11px] tracking-wide text-muted max-sm:max-w-24" data-testid="transfer-key">
+        {transfer.tracking_key}
+      </span>
+    ),
+  },
+  {
+    key: "status",
+    header: t("account.ledger.status"),
+    width: "11rem",
+    cell: (transfer) => (
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <TransferStatusBadge transfer={transfer} />
+        {transfer.clarification ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted" data-testid="transfer-clarification">
+            <MessageSquareText className="size-3.5" aria-hidden />
+            <span className="sr-only">{t("transfers.clarification_2")}</span>#{transfer.clarification.number}
+            <ClarificationStatusBadge status={transfer.clarification.status} />
+          </span>
+        ) : null}
+      </span>
+    ),
+    text: (transfer) => `${transfer.status}:${transfer.clarification?.status ?? ""}`,
+  },
+  {
+    key: "amount",
+    header: t("account.ledger.amount"),
+    unit: "MXN",
+    width: "10rem",
+    numeric: true,
+    stack: "amount",
+    // A transfer that came back moved no money in the end: no sign.
+    cell: (transfer) => (
+      <Flow
+        value={transfer.amount}
+        direction={transfer.status === "returned" ? "none" : incoming(transfer) ? "in" : "out"}
+        className={transfer.status === "returned" ? "text-muted" : undefined}
       />
-    </button>
-  );
-}
+    ),
+    text: (transfer) => transfer.amount,
+  },
+];
 
 function ListSkeleton() {
   return (
-    <div className={CARD} role="status" data-testid="transfers-loading">
-      <span className="sr-only">{t("transfers.loading_your_transfers")}</span>
-      <div aria-hidden className="motion-safe:animate-pulse">
-        <div className="flex items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
-          <div className="size-10 bg-surface-2" />
-          <div className="space-y-2">
-            <div className="h-4 w-28 bg-surface-2" />
-            <div className="h-3 w-44 bg-surface-2" />
-          </div>
-        </div>
-        {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="flex items-start gap-3 border-b border-border px-5 py-4 last:border-b-0 sm:px-6">
-            <div className="size-9 shrink-0 bg-surface-2" />
-            <div className="flex-1 space-y-2">
-              <div className="flex justify-between gap-3">
-                <div className="h-4 w-40 bg-surface-2" />
-                <div className="h-4 w-20 bg-surface-2" />
-              </div>
-              <div className="h-3 w-52 bg-surface-2" />
-            </div>
-          </div>
-        ))}
-      </div>
+    <div className={CARD} data-testid="transfers-loading">
+      <span className="sr-only" role="status">
+        {t("transfers.loading_your_transfers")}
+      </span>
+      <DataTable caption={t("transfers.spei_transfers")} columns={columns} rows={null} rowKey={(row) => row.transfer_id} minWidth="55rem" />
     </div>
   );
 }

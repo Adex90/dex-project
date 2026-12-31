@@ -742,10 +742,15 @@ it, with a cash-balance chart rebuilt from the IFPE ledger.
       in force or matured and not yet settled, plus the market value of their
       positions in the market (migration `0013`);
     - `total_mxn`: available plus held plus invested;
-    - `unrealized_pnl_percentage`: (market value − cost of the positions) /
-      (mutuums + cost of the positions), in percent. Mutuums are carried at
-      cost and their interest is realized at settlement, so only market
-      positions move it; `"0.00"` with nothing invested.
+    - `unrealized_pnl_mxn`: (value − cost of the market positions) + (value −
+      cost of the allocated gold), in pesos and signed. Gold is valued at the
+      mid price and costs what its last tax lot says (`kyc.lotes_fiscales_oro`,
+      weighted average); without a price it is left out. Mutuums are carried
+      at cost and their interest is realized at settlement;
+    - `cost_basis_mxn`: what that is measured against: mutuums, plus the cost
+      of the positions and of the gold;
+    - `unrealized_pnl_percentage`: the first as a percentage of the second;
+      `"0.00"` with nothing invested.
   - `reserve_proof`: the Merkle root of the last published reserve cut
     (`zk_root_hash`) and its status:
     - `verified` when that cut covers the deposits and the live reserve is at 100 %;
@@ -1406,14 +1411,14 @@ order that is no longer open. The backend is
 
 ## Pro chart and portfolio allocation (frontend)
 
-Two analytics views in the Sovereign Gold identity, in native SVG and HTML (no
+Two analytics views in the app's own tokens, in native SVG and HTML (no
 charting library, nothing new for the CSP). Money stays exact: decimal strings
 and BigInt (`frontend/src/lib/decimal.ts`); only pixel positions and axis
 labels use floating point.
 
 - **Pro chart** (`frontend/src/components/charts/pro-candlestick-chart.tsx`,
   on the asset page):
-  - A gold line or candlesticks. A rising candle (close at or above its open)
+  - An ink line or candlesticks. A rising candle (close at or above its open)
     is hollow green, a falling one solid red, so direction never rests on
     color alone. The toggle sits beside the ranges, and the device remembers
     the choice (`localStorage`, a convenience only).
@@ -2681,7 +2686,7 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
   text. Neutral templates per
   outcome start a text. A frozen client's clarification reads like anyone's.
 - **The UI** (`frontend/src/app/admin/operaciones`,
-  `frontend/src/components/admin/ops/`), Sovereign Gold: seven tiles (files in
+  `frontend/src/components/admin/ops/`), in the "grafito" theme: seven tiles (files in
   review, declared PEP, company records, clarifications open, in review, due
   within 7 days, overdue); the queues polled every 30 s (paused while the
   tab is hidden, backing off after an error) with search and filters; a drawer
@@ -3173,7 +3178,7 @@ backend/      Rust: axum + sqlx + tokio
   src/routes/            HTTP API (/api/v1)
 frontend/     Next.js app: the client dashboard (tabs Vault, Discover, Account, Invest, Reserve) with identity verification
               and, for a company, Business Treasury; the compliance console (/admin/aml) and the operations console
-              (/admin/operaciones); "Sovereign Gold" theme tokens in src/app/globals.css
+              (/admin/operaciones); theme tokens in src/app/globals.css ("hueso" for clients, "grafito" for /admin)
 tests/db/     SQL invariant tests for the schema
 terraform/    AWS reference architecture (VPC, RDS, ECS Fargate, ALB + WAF)
 nginx/        TLS edge for the single-host deployment
