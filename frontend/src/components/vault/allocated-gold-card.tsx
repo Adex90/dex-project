@@ -80,8 +80,9 @@ export function useGoldAccount(token: string, goldMg: string | null, pricePerGra
   return { account, price: account ? goldPriceState(account.price) : failed ? "none" : "loading" };
 }
 
+// Colours fade on hover only: an action that becomes available is readable at once, never halfway out of its disabled look.
 const ACTION =
-  "inline-flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold tracking-[0.12em] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-fill disabled:bg-disabled-fill disabled:text-disabled-ink";
+  "inline-flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold tracking-[0.12em] uppercase enabled:hover:transition-colors focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-fill disabled:bg-disabled-fill disabled:text-disabled-ink";
 
 export function AllocatedGoldCard({
   balance,

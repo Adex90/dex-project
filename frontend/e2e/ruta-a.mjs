@@ -235,7 +235,8 @@ try {
   await long.click("button[type=submit]");
   await long.waitForURL("**/dashboard");
   await long.getByTestId("vault-total").filter({ hasText: "0.00" }).waitFor();
-  check((await long.evaluate(surface)).length === 0, "an empty vault ($0.00) holds on a phone");
+  const empty = await long.evaluate(surface);
+  check(empty.length === 0, `an empty vault ($0.00) holds on a phone: ${empty.slice(0, 8).join(" | ")}`);
   const credited = await apiCall("POST", "/ifpe/depositos/simulados", {
     token: longToken,
     body: { monto: "100000000.00", clave_idempotencia: crypto.randomUUID() },
