@@ -159,7 +159,11 @@ fn sello(d: &mut pdf::Documento, s: &SelloReserva) {
         let mercado = s.market_anchor.map_or_else(|| "-".to_owned(), |m| format!("#{m}"));
         lineas.push((t::ANCLAS.to_owned(), t::anclas(a, &mercado)));
     }
-    lineas.push((t::CUBRE_HASTA.to_owned(), t::cubre(s.covers_ledger_sequence, s.covers_market_sequence)));
+    // Si el corte llega justo hasta el documento, la segunda fila repetiría las anclas.
+    let cubre = t::cubre(s.covers_ledger_sequence, s.covers_market_sequence);
+    if !lineas.iter().any(|(e, v)| e == t::ANCLAS && *v == cubre) {
+        lineas.push((t::CUBRE_HASTA.to_owned(), cubre));
+    }
     d.recuadro(t::SELLO_RESERVA, &lineas);
 }
 
@@ -264,7 +268,8 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
         &t::estado_cabecera(&e.folio),
         &format!("SHA-256 {resumen}"),
         t::NOTA_PIE,
-    );
+    )
+    .denso();
     let mut subtitulos = vec![
         format!("{periodo} · Folio {}", e.folio),
         t::del_al(&pdf::fecha_hora_cdmx(e.period_start), &pdf::fecha_hora_cdmx(e.period_end)),

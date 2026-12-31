@@ -290,6 +290,64 @@ async fn ningun_documento_ensena_la_clabe_de_destino(pool: PgPool) {
     assert!(!csv.contains(DESTINO), "{csv}");
 }
 
+/// El estado de un mes corto cabe en una hoja, con su sello y su huella; uno
+/// largo sigue en las que necesite, sin perder renglones.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_estado_corto_cabe_en_una_hoja(pool: PgPool) {
+    use synthetic_capital::{
+        oro::{
+            self,
+            conversion::{self, Direccion, SolicitudConversionOro},
+        },
+        pdf::{paginas, textos},
+    };
+    let api = Api::nueva(&pool).await;
+    let cfg = api.estado.config.clone();
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let token = token_de(&api.estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    // Cinco movimientos: tres abonos, una compra de oro y un retiro.
+    for monto in ["25000", "430.55", "990.10"] {
+        depositar(&pool, &cfg, ana.cuenta_ifpe.id, monto).await;
+    }
+    let q = oro::cotizar(&pool, &cfg, ana.cliente.id).await.unwrap();
+    conversion::convertir(
+        &pool,
+        &cfg,
+        &SolicitudConversionOro {
+            cliente_id: ana.cliente.id,
+            cotizacion_id: q.id,
+            cotizacion_divisas_id: None,
+            direccion: Direccion::MxnAOro,
+            monto: Decimal::from(1000),
+            esperado: "423.414".parse().unwrap(),
+            clave_idempotencia: "hoja-compra-oro".into(),
+        },
+    )
+    .await
+    .unwrap();
+    retirar(&pool, &cfg, ana.cliente.id, "1500", "012180001234567899", None, "hoja-retiro").await.unwrap();
+    reserva::generar_corte(&pool).await.unwrap();
+
+    let ruta = format!("/api/v1/wealth/documentos/ec_{}/pdf", mes_en_curso());
+    let (_, bytes, _) = api.pdf(&token, &ruta).await;
+    let texto = textos(&bytes).join("\n");
+    assert_eq!(paginas(&bytes), 1, "{texto}");
+    assert!(texto.contains("HUELLA DEL DOCUMENTO") && texto.contains("Anclas del corte"), "{texto}");
+    // El corte llega justo hasta el documento: las anclas no se repiten.
+    assert!(!texto.contains("Cubre hasta"), "{texto}");
+
+    for _ in 0..39 {
+        depositar(&pool, &cfg, ana.cuenta_ifpe.id, "10").await;
+    }
+    let (_, bytes, _) = api.pdf(&token, &ruta).await;
+    let texto = textos(&bytes).join("\n");
+    assert!(paginas(&bytes) >= 2, "{texto}");
+    for secuencia in ["#1", "#44"] {
+        assert!(texto.lines().any(|l| l == secuencia), "falta el movimiento {secuencia}: {texto}");
+    }
+    assert!(texto.contains("HUELLA DEL DOCUMENTO"), "{texto}");
+}
+
 /// Los PDF del servidor: las cifras exactas del documento, el resumen SHA-256
 /// de su JSON (el que sirve la API) y la raíz Merkle del corte que lo sella.
 #[sqlx::test(migrations = "../migrations")]

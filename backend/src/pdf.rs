@@ -246,6 +246,40 @@ fn alinear_decimales(celdas: &mut [String]) {
 // -----------------------------------------------------------------------------
 
 /// Un PDF en construcción, de arriba hacia abajo, con saltos de página.
+/// El ritmo vertical de un documento, en puntos.
+struct Ritmo {
+    /// Antes y después del título, entre subtítulos y tras ellos.
+    titulo: [f32; 4],
+    /// Antes y después del encabezado de una sección.
+    seccion: [f32; 2],
+    /// Una fila etiqueta: valor y el aire que la sigue.
+    campo: [f32; 2],
+    /// Alto fijo de un recuadro y el de cada una de sus líneas.
+    recuadro: [f32; 2],
+    tras_tabla: f32,
+    tras_parrafo: f32,
+}
+
+/// El de siempre. Lo usan los contratos firmados, cuyo archivo no cambia.
+const NORMAL: Ritmo = Ritmo {
+    titulo: [18.0, 6.0, 12.0, 8.0],
+    seccion: [16.0, 8.0],
+    campo: [12.0, 2.0],
+    recuadro: [22.0, 11.0],
+    tras_tabla: 8.0,
+    tras_parrafo: 3.0,
+};
+
+/// El del estado de cuenta: un mes corto cabe en una hoja.
+const DENSO: Ritmo = Ritmo {
+    titulo: [15.0, 4.0, 11.0, 2.0],
+    seccion: [13.0, 5.0],
+    campo: [11.0, 1.0],
+    recuadro: [20.0, 10.0],
+    tras_tabla: 5.0,
+    tras_parrafo: 1.0,
+};
+
 pub struct Documento {
     titulo: String,
     /// El encabezado de cada página, a la derecha (el documento y su folio).
@@ -256,6 +290,7 @@ pub struct Documento {
     paginas: Vec<Content>,
     actual: Content,
     y: f32,
+    ritmo: &'static Ritmo,
 }
 
 impl Documento {
@@ -268,9 +303,16 @@ impl Documento {
             paginas: Vec::new(),
             actual: Content::new(),
             y: CUERPO_ARRIBA,
+            ritmo: &NORMAL,
         };
         d.encabezado_de_pagina();
         d
+    }
+
+    /// El mismo documento con menos aire entre renglones.
+    pub fn denso(mut self) -> Self {
+        self.ritmo = &DENSO;
+        self
     }
 
     fn texto(&mut self, x: f32, y: f32, fuente: Fuente, tam: f32, texto: &str) {
@@ -344,27 +386,29 @@ impl Documento {
 
     /// El título del documento y sus subtítulos.
     pub fn titulo(&mut self, titulo: &str, subtitulos: &[&str]) {
-        self.reservar(24.0 + 12.0 * subtitulos.len() as f32);
-        self.y -= 18.0;
+        let [antes, tras_titulo, renglon, despues] = self.ritmo.titulo;
+        self.reservar(24.0 + renglon * subtitulos.len() as f32);
+        self.y -= antes;
         let y = self.y;
         self.texto(MARGEN, y, Fuente::Negrita, 17.0, titulo);
-        self.y -= 6.0;
+        self.y -= tras_titulo;
         for s in subtitulos {
-            self.y -= 12.0;
+            self.y -= renglon;
             let y = self.y;
             self.texto(MARGEN, y, Fuente::Normal, 9.0, s);
         }
-        self.y -= 8.0;
+        self.y -= despues;
     }
 
     /// El título de una sección, con una línea debajo.
     pub fn seccion(&mut self, titulo: &str) {
-        self.reservar(44.0);
-        self.y -= 16.0;
+        let [antes, despues] = self.ritmo.seccion;
+        self.reservar(antes + 28.0);
+        self.y -= antes;
         let y = self.y;
         self.texto(MARGEN, y, Fuente::Negrita, 9.5, &titulo.to_uppercase());
         self.linea(MARGEN, DERECHA, y - 4.0, 0.6);
-        self.y -= 8.0;
+        self.y -= despues;
     }
 
     /// Una fila etiqueta: valor (el valor a la derecha; partido en varias
@@ -390,25 +434,26 @@ impl Documento {
         let disponible = DERECHA - MARGEN - ancho_etiqueta - 14.0;
         let lineas = partir(valor, fuente, tam, disponible);
         let etiquetas = partir(etiqueta, fuente_etiqueta, tam, 230.0);
+        let [renglon, tras] = self.ritmo.campo;
         if lineas.len() > 1 && ancho(valor, fuente, tam) <= DERECHA - MARGEN {
             // Un valor que no cabe junto a la etiqueta (un hash) va entero en
             // el renglón siguiente: nunca partido.
-            self.reservar(12.0 * (etiquetas.len() + 1) as f32 + 2.0);
+            self.reservar(renglon * (etiquetas.len() + 1) as f32 + tras);
             for e in &etiquetas {
-                self.y -= 12.0;
+                self.y -= renglon;
                 let y = self.y;
                 self.texto(MARGEN, y, fuente_etiqueta, tam, e);
             }
-            self.y -= 12.0;
+            self.y -= renglon;
             let y = self.y;
             self.texto_derecha(DERECHA, y, fuente, tam, valor);
-            self.y -= 2.0;
+            self.y -= tras;
             return;
         }
         let n = lineas.len().max(etiquetas.len());
-        self.reservar(12.0 * n as f32 + 2.0);
+        self.reservar(renglon * n as f32 + tras);
         for i in 0..n {
-            self.y -= 12.0;
+            self.y -= renglon;
             let y = self.y;
             if let Some(e) = etiquetas.get(i) {
                 self.texto(MARGEN, y, fuente_etiqueta, tam, e);
@@ -417,7 +462,7 @@ impl Documento {
                 self.texto_derecha(DERECHA, y, fuente, tam, v);
             }
         }
-        self.y -= 2.0;
+        self.y -= tras;
     }
 
     /// Un párrafo partido a lo ancho de la página.
@@ -429,7 +474,7 @@ impl Documento {
             let y = self.y;
             self.texto(MARGEN, y, Fuente::Normal, tam, &linea);
         }
-        self.y -= 3.0;
+        self.y -= self.ritmo.tras_parrafo;
     }
 
     /// Una tabla con su encabezado (repetido en cada página). `filas` en texto.
@@ -500,7 +545,7 @@ impl Documento {
             }
         }
         self.linea(MARGEN, DERECHA, self.y - 4.0, 0.6);
-        self.y -= 8.0;
+        self.y -= self.ritmo.tras_tabla;
     }
 
     fn encabezado_de_tabla(&mut self, columnas: &[Columna<'_>], anchos: &[f32], tam: f32) {
@@ -525,7 +570,8 @@ impl Documento {
     /// Un recuadro de líneas monoespaciadas (el sello y el resumen).
     pub fn recuadro(&mut self, titulo: &str, lineas: &[(String, String)]) {
         let tam = 7.5;
-        let alto = 22.0 + 11.0 * lineas.len() as f32;
+        let [base, renglon] = self.ritmo.recuadro;
+        let alto = base + renglon * lineas.len() as f32;
         self.reservar(alto + 8.0);
         self.y -= 6.0;
         let arriba = self.y;
@@ -537,7 +583,7 @@ impl Documento {
         self.texto(MARGEN + 8.0, y, Fuente::Negrita, 8.5, titulo);
         self.y -= 3.0;
         for (etiqueta, valor) in lineas {
-            self.y -= 11.0;
+            self.y -= renglon;
             let y = self.y;
             self.texto(MARGEN + 8.0, y, Fuente::Normal, tam, etiqueta);
             let valor = recortar(valor, Fuente::Mono, tam, DERECHA - MARGEN - 140.0);
