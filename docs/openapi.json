@@ -5045,6 +5045,69 @@
    }
   },
   "/api/v1/operaciones/depositos": {
+   "get": {
+    "operationId": "operaciones_depositos_capturados",
+    "tags": [
+     "operaciones"
+    ],
+    "security": [
+     {
+      "sessionCookie": [],
+      "sessionId": []
+     },
+     {
+      "bearer": []
+     }
+    ],
+    "x-access": [
+     "operator or auditor"
+    ],
+    "summary": "Los depósitos capturados a mano: primero los que esperan a otro operador, el más antiguo primero, y después los últimos decididos",
+    "description": "**Access:** operator or auditor.\n\nLos depósitos capturados a mano: primero los que esperan a otro operador, el más antiguo primero, y después los últimos decididos.",
+    "parameters": [
+     {
+      "name": "limite",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/DepositoEnCola"
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "429": {
+      "$ref": "#/components/responses/E429"
+     },
+     "500": {
+      "$ref": "#/components/responses/E500"
+     },
+     "default": {
+      "$ref": "#/components/responses/Rule"
+     }
+    }
+   },
    "post": {
     "operationId": "operaciones_deposito",
     "tags": [
@@ -5072,15 +5135,15 @@
     "x-access": [
      "operator"
     ],
-    "summary": "SPEI entrante capturado por el operador (conciliación manual)",
-    "description": "**Access:** operator.\n\nSPEI entrante capturado por el operador (conciliación manual). Pasa por el mismo proceso que el webhook del proveedor: misma identidad de pago, así que un pago capturado a mano y notificado por el proveedor se abona una sola vez. Si la cuenta no puede recibir, se rechaza la captura (el operador decide la devolución). Con `clave_rastreo_devolucion`, el pago se registra como devolución de esa orden: solo una orden liquidada, que regresa a su CLABE ordenante, que no es del operador y que el proveedor informa devuelta en ese momento. Con `distinto_de` y `motivo`, el operador confirma que el pago es distinto del abono previo que señaló la búsqueda de posibles duplicados (auditado).",
+    "summary": "Captura de un SPEI recibido (conciliación manual)",
+    "description": "**Access:** operator.\n\nCaptura de un SPEI recibido (conciliación manual). No abona nada: queda pendiente hasta que otro operador la aprueba (0041). Se revisa lo mismo que al abonar: si la cuenta no puede recibir, se rechaza la captura (el operador decide la devolución). La misma identidad de pago que el webhook del proveedor, así que un pago capturado a mano y notificado por el proveedor se abona una sola vez. Con `clave_rastreo_devolucion`, el pago se registra en ese momento como devolución de esa orden: solo una orden liquidada, que regresa a su CLABE ordenante, que no es del operador y que el proveedor informa devuelta. Con `distinto_de` y `motivo`, el operador confirma que el pago es distinto del abono previo que señaló la búsqueda de posibles duplicados (auditado).",
     "responses": {
      "201": {
       "description": "Done now.",
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ResultadoAbono"
+         "$ref": "#/components/schemas/ResultadoCaptura"
         }
        }
       }
@@ -5090,7 +5153,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ResultadoAbono"
+         "$ref": "#/components/schemas/ResultadoCaptura"
         }
        }
       }
@@ -5103,6 +5166,82 @@
      },
      "403": {
       "$ref": "#/components/responses/E403"
+     },
+     "429": {
+      "$ref": "#/components/responses/E429"
+     },
+     "500": {
+      "$ref": "#/components/responses/E500"
+     },
+     "default": {
+      "$ref": "#/components/responses/Rule"
+     }
+    }
+   }
+  },
+  "/api/v1/operaciones/depositos/{id}": {
+   "post": {
+    "operationId": "operaciones_decidir_deposito",
+    "tags": [
+     "operaciones"
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DecisionDeposito"
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "sessionCookie": [],
+      "sessionId": []
+     },
+     {
+      "bearer": []
+     }
+    ],
+    "x-access": [
+     "operator"
+    ],
+    "summary": "Decide un depósito capturado: otro operador lo aprueba (se abona en ese momento) o lo rechaza con un motivo; quien lo capturó solo lo cancela",
+    "description": "**Access:** operator.\n\nDecide un depósito capturado: otro operador lo aprueba (se abona en ese momento) o lo rechaza con un motivo; quien lo capturó solo lo cancela.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ResultadoCaptura"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/E400"
+     },
+     "401": {
+      "$ref": "#/components/responses/E401"
+     },
+     "403": {
+      "$ref": "#/components/responses/E403"
+     },
+     "404": {
+      "$ref": "#/components/responses/E404"
      },
      "429": {
       "$ref": "#/components/responses/E429"
@@ -12430,6 +12569,34 @@
     "additionalProperties": false,
     "description": "El representante legal: una persona física con su propia cuenta, y su poder."
    },
+   "Decision": {
+    "type": "string",
+    "enum": [
+     "APROBAR",
+     "RECHAZAR",
+     "CANCELAR"
+    ],
+    "description": "Qué hace un operador con una solicitud."
+   },
+   "DecisionDeposito": {
+    "type": "object",
+    "properties": {
+     "decision": {
+      "$ref": "#/components/schemas/Decision"
+     },
+     "motivo": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "Obligatorio al rechazar (5 a 200 caracteres)."
+     }
+    },
+    "required": [
+     "decision"
+    ],
+    "additionalProperties": false
+   },
    "Declaraciones": {
     "type": "object",
     "properties": {
@@ -12471,6 +12638,149 @@
      "clientes"
     ],
     "description": "`GET /operaciones/kyc/declaraciones-faltantes`."
+   },
+   "DepositoEnCola": {
+    "allOf": [
+     {
+      "$ref": "#/components/schemas/DepositoSolicitado"
+     },
+     {
+      "type": "object",
+      "properties": {
+       "cliente_nombre": {
+        "type": "string"
+       },
+       "solicitada_por_email": {
+        "type": "string"
+       },
+       "decidida_por_email": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "propia": {
+        "type": "boolean",
+        "description": "La pidió quien consulta: la puede cancelar, no aprobar."
+       },
+       "ya_registrado": {
+        "type": "boolean",
+        "description": "El pago ya se abonó por otro camino (lo informó el proveedor): ya no se puede aprobar."
+       }
+      },
+      "required": [
+       "cliente_nombre",
+       "solicitada_por_email",
+       "propia",
+       "ya_registrado"
+      ]
+     }
+    ],
+    "description": "Una solicitud como la ve la consola de operaciones."
+   },
+   "DepositoSolicitado": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "institucion_emisora": {
+      "type": "string"
+     },
+     "clave_rastreo": {
+      "type": "string"
+     },
+     "fecha_operacion": {
+      "type": "string",
+      "format": "date"
+     },
+     "receptor_clabe": {
+      "type": "string"
+     },
+     "cuenta_id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "monto": {
+      "type": "string",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "description": "Exact decimal, as a string."
+     },
+     "concepto": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "distinto_de_tx": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid",
+      "description": "Abono previo parecido del que el operador lo declaró distinto, y por qué."
+     },
+     "motivo_distinto": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "solicitada_por": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "solicitada_en": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "estado": {
+      "type": "string",
+      "description": "PENDIENTE, APROBADA, RECHAZADA o CANCELADA."
+     },
+     "decidida_por": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid"
+     },
+     "decidida_en": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "motivo_rechazo": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "spei_inbound_id": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "uuid",
+      "description": "El abono que produjo, si se aprobó."
+     }
+    },
+    "required": [
+     "id",
+     "institucion_emisora",
+     "clave_rastreo",
+     "fecha_operacion",
+     "receptor_clabe",
+     "cuenta_id",
+     "monto",
+     "solicitada_por",
+     "solicitada_en",
+     "estado"
+    ],
+    "description": "Registro de `ifpe.solicitudes_deposito`."
    },
    "Descarte": {
     "type": "object",
@@ -17415,6 +17725,52 @@
      "en_curso"
     ],
     "description": "Un resultado del proveedor biométrico (`kyc.kyc_auditoria_biometrica`), sin la evidencia, la firma ni el resultado crudo."
+   },
+   "ResultadoCaptura": {
+    "type": "object",
+    "properties": {
+     "solicitud": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DepositoSolicitado"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "La solicitud (ausente en la devolución de una orden y en un pago que ya estaba registrado)."
+     },
+     "spei": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SpeiInbound"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "El registro del pago, si ya se abonó o se aplicó."
+     },
+     "transaccion": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TransaccionIfpe"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "El DEPOSITO del ledger, si ya se abonó."
+     },
+     "idempotente": {
+      "type": "boolean",
+      "description": "`true` si no cambió nada: ya estaba pedido, registrado o decidido así."
+     }
+    },
+    "required": [
+     "idempotente"
+    ],
+    "description": "Lo que resulta de capturar un pago o de decidir una solicitud."
    },
    "ResultadoCorreccion": {
     "type": "object",

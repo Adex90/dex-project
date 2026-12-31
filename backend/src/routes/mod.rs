@@ -80,7 +80,9 @@
 //! | POST | `/api/v1/empresa/usuarios` | persona moral verificada, con verificación reforzada: otorga un papel de tesorería a una persona física registrada |
 //! | POST | `/api/v1/empresa/usuarios/{id}/aceptar`, `/rechazar` | persona física: responde a un papel pendiente (aceptar exige su KYC) |
 //! | POST | `/api/v1/empresa/usuarios/{id}/revocar` | persona moral, con verificación reforzada: revoca un papel (no el del representante legal) |
-//! | POST | `/api/v1/operaciones/depositos` | operador (SPEI entrante) |
+//! | POST | `/api/v1/operaciones/depositos` | operador: captura un SPEI recibido; no se abona hasta que otro lo aprueba (0041) |
+//! | GET  | `/api/v1/operaciones/depositos` | operador / auditor: los capturados, primero los pendientes |
+//! | POST | `/api/v1/operaciones/depositos/{id}` | otro operador lo aprueba (se abona) o lo rechaza; quien lo capturó lo cancela |
 //! | POST | `/api/v1/operaciones/retenciones` | operador |
 //! | GET  | `/api/v1/operaciones/kyc/pendientes` | operador |
 //! | GET  | `/api/v1/operaciones/kyc/{cliente_id}` | operador: el expediente para el dictamen (identidad, declaraciones, resultados del proveedor, historial; sin PLD) |

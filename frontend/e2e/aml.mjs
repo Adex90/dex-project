@@ -1924,6 +1924,79 @@ try {
   await goldBars.first().waitFor({ timeout: 15_000 }).catch(() => undefined);
   check((await goldBars.count()) === barsBefore, "checking a batch registers nothing");
 
+  // A payment entered by hand (0041, risk 74): whoever enters it cannot approve it, and
+  // the client's balance changes only when another operator does.
+  const payee = await apiOnboard(op, runId + 9, `e2e-captura-${runId}@example.mx`);
+  const payeeBalance = async () => {
+    const vault = await apiCall("GET", "/api/v1/tablero", { token: payee.token });
+    return Number(vault.body?.boveda?.saldo_disponible);
+  };
+  const captureKey = `E2ECAPTURA${runId}`;
+  const rowOf = (page) => page.locator(`[data-testid=ops-capture][data-key="${captureKey}"]`);
+  const answerOf = (page) =>
+    page.waitForResponse((x) => x.request().method() === "POST" && x.url().includes("/operaciones/depositos"), { timeout: 15_000 });
+  await op.getByTestId("ops-tab-pagos").click();
+  await op.getByTestId("ops-capture-open").click();
+  const entry = op.getByRole("dialog");
+  await entry.getByLabel("CLABE del cliente").fill(payee.clabe);
+  await entry.getByLabel("Monto (MXN)").fill("1,321.09");
+  await entry.getByLabel("Fecha de operación SPEI").fill(todayInMexicoCity());
+  await entry.getByLabel("Banco emisor (clave SPEI)").fill("40012");
+  await entry.getByLabel("Clave de rastreo").fill(captureKey.toLowerCase());
+  await shot(op, "ops-capture-form");
+  const sent = answerOf(op);
+  await op.getByTestId("ops-capture-send").click();
+  const sentStatus = (await sent).status();
+  await rowOf(op).waitFor({ timeout: 10_000 }).catch(() => undefined);
+  check(
+    sentStatus === 201 && (await rowOf(op).getAttribute("data-estado").catch(() => null)) === "PENDIENTE",
+    `a payment entered by hand waits for another operator (${sentStatus})`,
+  );
+  check((await payeeBalance()) === 0, `entering it changes no balance (${await payeeBalance()})`);
+  await rowOf(op).getByTestId("ops-capture-review-open").click();
+  await op.getByTestId("ops-capture-review").waitFor({ timeout: 5_000 }).catch(() => undefined);
+  check(
+    (await op.getByTestId("ops-capture-approve").count()) === 0 && (await op.getByTestId("ops-capture-cancel").count()) === 1,
+    "whoever entered it is offered to cancel it, never to approve it",
+  );
+  await op.keyboard.press("Escape");
+  const enteredList = await apiCall("GET", "/api/v1/operaciones/depositos", { token: opSession.token });
+  const captureId = enteredList.body?.find?.((d) => d.clave_rastreo === captureKey)?.id;
+  const ownApproval = await apiCall("POST", `/api/v1/operaciones/depositos/${captureId}`, {
+    token: opSession.token,
+    body: { decision: "APROBAR" },
+  });
+  check(
+    ownApproval.status === 422 && ownApproval.body?.error?.codigo === "DEPOSITO_CUATRO_OJOS",
+    `the API refuses their own approval too (${ownApproval.status} ${ownApproval.body?.error?.codigo})`,
+  );
+
+  const secondCtx = await newContext("operator-second");
+  const second = await secondCtx.newPage();
+  await uiLogin(second, PROMOTED_OPERATOR);
+  await second.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
+  await second.getByTestId("ops-tab-pagos").click();
+  await rowOf(second).getByTestId("ops-capture-review-open").click();
+  await second.getByTestId("ops-capture-review").waitFor({ timeout: 5_000 }).catch(() => undefined);
+  const reviewText = (await second.getByTestId("ops-capture-review").textContent().catch(() => null)) ?? "";
+  check(
+    reviewText.includes(captureKey) && (await second.getByTestId("ops-capture-approve").isDisabled()),
+    "the second operator sees the payment, and approves only after confirming they compared it",
+  );
+  await second.getByLabel(/Encontré este pago en el estado de cuenta/).check();
+  await shot(second, "ops-capture-review");
+  const secondAnswer = answerOf(second);
+  await second.getByTestId("ops-capture-approve").click();
+  const approvedStatus = (await secondAnswer).status();
+  await second.locator(`[data-testid=ops-capture][data-key="${captureKey}"][data-estado=APROBADA]`).waitFor({ timeout: 10_000 }).catch(() => undefined);
+  check(
+    approvedStatus === 200 && (await rowOf(second).getAttribute("data-estado").catch(() => null)) === "APROBADA",
+    `another operator approves it (${approvedStatus})`,
+  );
+  check((await payeeBalance()) === 1321.09, `and only then is it in the client's balance (${await payeeBalance()})`);
+  await shot(second, "ops-captures");
+  await secondCtx.close();
+
   // =========================================================================
   phase("8-officer2-approves");
   // =========================================================================

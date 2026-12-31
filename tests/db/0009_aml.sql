@@ -173,6 +173,16 @@ BEGIN
     IF d.decision = 'RETENER' THEN
         PERFORM ifpe.aml_retener(d.evaluacion_id);
     END IF;
+    -- Una captura del operador, con la aprobación de otro en la misma transacción (0041).
+    IF p_origen = 'OPERADOR' THEN
+        INSERT INTO ifpe.solicitudes_deposito (institucion_emisora, clave_rastreo, fecha_operacion, receptor_clabe, cuenta_id,
+                                               monto, solicitada_por)
+        VALUES ('40012', v_rastreo, '2026-10-01', v_clabe, p_cuenta, p_monto, '0f000000-0000-0000-0000-0000000000f0');
+        UPDATE ifpe.solicitudes_deposito
+           SET estado = 'APROBADA', decidida_por = '0f000000-0000-0000-0000-0000000000f1',
+               spei_inbound_id = (SELECT id FROM ifpe.spei_inbound WHERE transaccion_id = v_tx)
+         WHERE clave_rastreo = v_rastreo;
+    END IF;
     RESET ROLE;
     SET CONSTRAINTS ALL IMMEDIATE;
     SET CONSTRAINTS ALL DEFERRED;
@@ -326,8 +336,11 @@ INSERT INTO ifpe.reserva_custodia (id, institucion, tipo, numero_cuenta) VALUES
 INSERT INTO sofom.caja (id, institucion, numero_cuenta) VALUES
   ('f0000000-0000-0000-0000-00000000000f', 'Banco Custodio SOFOM', 'SC-SOFOM-001');
 INSERT INTO kyc.clientes (id, tipo_persona, nombre, apellido_paterno, email, estatus_kyc, kyc_verificado_en, nivel_riesgo_pld)
-VALUES ('0f000000-0000-0000-0000-0000000000f0', 'FISICA', 'Operador', 'Mesa', 'op@banco.mx', 'VERIFICADO', now(), 'BAJO');
-INSERT INTO kyc.credenciales (cliente_id, password_hash, rol) VALUES ('0f000000-0000-0000-0000-0000000000f0', 'x', 'OPERADOR');
+VALUES ('0f000000-0000-0000-0000-0000000000f0', 'FISICA', 'Operador', 'Mesa', 'op@banco.mx', 'VERIFICADO', now(), 'BAJO'),
+       ('0f000000-0000-0000-0000-0000000000f1', 'FISICA', 'Operador', 'Segundo', 'op2@banco.mx', 'VERIFICADO', now(), 'BAJO');
+INSERT INTO kyc.credenciales (cliente_id, password_hash, rol) VALUES
+  ('0f000000-0000-0000-0000-0000000000f0', 'x', 'OPERADOR'),
+  ('0f000000-0000-0000-0000-0000000000f1', 'x', 'OPERADOR');
 SELECT pg_temp.oficial('Oficial1');
 SELECT pg_temp.oficial('Oficial2');
 SELECT pg_temp.oficial('Auditora', 'AUDITOR');

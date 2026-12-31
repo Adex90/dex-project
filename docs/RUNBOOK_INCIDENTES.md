@@ -164,7 +164,7 @@ Todos los días hábiles, tesorería. Tarda unos minutos y es lo que detecta cas
 2. `incidentes_conciliacion` en 0. Si no, `SELECT * FROM ifpe.spei_incidentes ORDER BY registrado_en DESC`.
 3. `ordenes_en_revision` en 0, o cada una con un ticket ([sección 2](#2-stp-no-responde), paso 5).
 4. `GET /api/v1/spei/en-revision`: las notificaciones retenidas. Cada una se resuelve:
-   - es otro pago distinto: se captura con `distinto_de` en `POST /api/v1/operaciones/depositos`;
+   - es otro pago distinto: se captura con `distinto_de` en `POST /api/v1/operaciones/depositos`, y otro operador lo aprueba;
    - es un duplicado: `POST /api/v1/operaciones/spei/en-revision/{id}/descarte`.
 5. Compara las órdenes del día en el portal de STP con `ifpe.spei_outbound` y `ifpe.verificaciones_clabe`: cada una debe tener su pareja y ninguna debe estar dos veces.
 
@@ -195,10 +195,10 @@ Todos los días hábiles, tesorería. Tarda unos minutos y es lo que detecta cas
    | Está abonado | Nada | Su fecha y hora: está en su actividad |
    | `retenido=true`, o aparece en `GET /api/v1/spei/en-revision` | Resuélvelo ([sección 5](#5-conciliación-diaria-de-spei-y-lingotes), paso 4) | Que lo estamos localizando. **Nunca que está retenido** |
    | Se devolvió al emisor | Nada | Que su banco lo recibió de vuelta |
-   | No existe aquí, pero está en el portal de STP | Pide a STP que reenvíe la notificación. Si no se puede, `POST /api/v1/operaciones/depositos` con los datos de STP | Que ya lo localizamos |
+   | No existe aquí, pero está en el portal de STP | Pide a STP que reenvíe la notificación. Si no se puede, captúralo con los datos de STP en la consola de operaciones, pestaña "Pagos capturados"; se abona cuando otro operador lo aprueba | Que ya lo localizamos |
    | No existe en ningún lado | Nada | Que pida a su banco el comprobante (CEP) y revise la CLABE |
 
-5. **Nunca captures un depósito solo con lo que dice el cliente.** Debe estar en el estado de cuenta del custodio o en el portal de STP. Que otra persona revise la captura: el sistema no lo exige (riesgo 74).
+5. **Nunca captures un depósito solo con lo que dice el cliente.** Debe estar en el estado de cuenta del custodio o en el portal de STP. Quien lo aprueba también lo busca ahí: no basta con lo que escribió quien lo capturó.
 
 Las aclaraciones que abre el cliente sobre un SPEI suyo están en `GET /api/v1/operaciones/spei/aclaraciones`.
 

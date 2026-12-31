@@ -2,8 +2,9 @@
 //! a través de un participante liquidador como STP.
 //!
 //! - [`clabe`]: validación (dígito verificador módulo 10) y generación de CLABEs.
+//! - [`depositos`]: SPEI recibidos capturados a mano, que aprueba otro operador.
 //! - [`firma`]: firma HMAC-SHA256 de los webhooks del proveedor.
-//! - [`inbound`]: SPEI recibidos (webhook y captura manual del operador).
+//! - [`inbound`]: SPEI recibidos (webhook y captura del operador).
 //! - [`outbound`]: órdenes de envío, despachador y reversos.
 //! - [`pasarela`]: interfaz con el proveedor, la pasarela simulada (solo
 //!   `MODO_DEMO`) y la que falla cerrado sin proveedor.
@@ -20,6 +21,7 @@
 
 pub mod cep;
 pub mod clabe;
+pub mod depositos;
 pub mod firma;
 pub mod inbound;
 pub mod outbound;

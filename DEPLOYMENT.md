@@ -250,7 +250,7 @@ guarantee the same bytes.
 - **CI result** (`ci.yml`) covers:
   - **Code checks:** lint, typecheck and unit tests (frontend); rustfmt, clippy
     `-D warnings` and every test (backend).
-  - **Database and browser tests:** the thirty-two SQL invariant suites, and the
+  - **Database and browser tests:** the thirty-three SQL invariant suites, and the
     Playwright e2e runs (smoke and AML).
   - **Images:** hadolint, then the build. Each build includes a dependency audit
     stage that fails it on a known vulnerability: `cargo audit` (RustSec), and
@@ -1597,6 +1597,32 @@ code, and closes part of risks 67 and 68 (§12). What it changes:
 
 ---
 
+### 6.6 Migration `0041`: a second operator for manual deposits
+
+It closes risk 74 (§12). An incoming SPEI that an operator enters by hand waits in
+`ifpe.solicitudes_deposito` and changes no balance. Another operator approves it in the
+operations console ("Pagos capturados"), and only then is it credited.
+
+- **The database enforces it.** At `COMMIT`, an `ABONADO` row of origin `OPERADOR` in
+  `ifpe.spei_inbound` must belong to a request approved in that same transaction, by an
+  operator who did not ask for it, for the same payment, account and amount
+  (`SC_DEPOSITO_SIN_APROBACION`).
+- **Unchanged:** what the provider reports, the simulated deposits of `MODO_DEMO`, and the
+  return of an order of ours (`clave_rastreo_devolucion`), which the provider confirms at
+  that moment and never exceeds the order.
+- **Nothing is rewritten:** one empty table, functions and triggers. Deposits registered
+  before it keep their single operator.
+- **Its number.** `0038` to `0040` are still in review. This one does not depend on them:
+  it can be applied before or after.
+
+**Before the release:** have at least two operators in service (§10.3). With one, manual
+deposits wait until there is another.
+
+**Apply** as in §6, step 4: migrate, then the backend, then the frontend. An old backend on
+a migrated database keeps working, but a deposit it enters by hand answers 422
+`DEPOSITO_SIN_APROBACION` and credits nothing: enter them once the new backend is in
+service. A new backend needs the migration.
+
 ## 7. DNS and TLS
 
 - **Records.**
@@ -1775,6 +1801,8 @@ link).
       representative and for four-eyes on payments (items 67 and 68); companies
       verified before `0037` have declared their beneficial owners, and payments
       operators granted before it hold limits again (§6.5).
+- [ ] At least two operators in service (§10.3): one enters a deposit by hand, another
+      approves it (§6.6).
 - [ ] Legal reviewed the platform's name and wording against LIC art. 105: a
       custody vault and treasury, never a bank, and no other reserved term (item 70).
 - [ ] Provider contracts signed. Webhook keys exchanged through the agreed channel.
@@ -3248,7 +3276,7 @@ to the specific provisions.
 | 71 | The price relay is in the repository (`services/price-relay/`, §10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider and a second one to compare against (the relay already compares them: `CrossChecked`), deploy the relay and monitor it (operations, treasury, backend) |
 | 72 | Accepting the agreements in force is recorded, but operating does not require it: a client who has not accepted a new version keeps operating | a client could operate under a version they did not accept | the KYC submission still records the onboarding acceptance; each new acceptance is immutable, with its digest, session, IP and browser; the Agreements page shows each version to accept | legal decides which agreements gate which operations, and the backend enforces it (legal, backend) |
 | 73 | No post-quantum key exchange on the connections that use `ring`: the backend's outbound HTTPS (STP, email, the price relay) and its database connections, and the price relay's TLS. `ring` is intentionally retained for now; `rustls` marks `crypto::ring::default_provider` deprecated for this reason, and the warning is silenced only on the statements that choose it (`backend/src/https.rs`, `backend/src/spei/stp.rs`, `backend/tests/https.rs`, `services/price-relay/src/server.rs`) | traffic recorded today could be decrypted later by an attacker with a capable quantum computer | TLS with classical key exchange; inbound, the single host's nginx offers the hybrid `X25519MLKEM768`, and on AWS `alb_ssl_policy` can select a `-PQ-` policy (the default does not) | move to a `rustls` provider with hybrid key exchange (for example `aws-lc-rs`), first checking the build, the distroless image and each provider's compatibility, then remove the `allow(deprecated)` attributes (backend, infrastructure) |
-| 74 | One operator alone can register a manual deposit (`POST /operaciones/depositos`), and its pesos can be spent at once | a mistaken or dishonest entry becomes a balance the bank does not hold until the reconciliation finds it | staff two-step verification; each entry keeps its operator, and the same payment is credited once; the daily reconciliation against the custodian (`docs/RUNBOOK_INCIDENTES.md` §5); a wrong entry is reversed with its own movement | a second person who approves each manual deposit before it is credited: it needs a migration (treasury, compliance, backend) |
+| 74 | **Closed in code by the second operator (migration `0041`, §6.6).** One operator alone could register a manual deposit (`POST /operaciones/depositos`), and its pesos could be spent at once | none left in code: two operators who agree can still register a payment that never arrived | whoever enters a deposit can only cancel it; another operator approves it, and only then is it credited, in the same transaction. The database refuses anything else at `COMMIT`, an operator's own account included; an approved deposit keeps both operators, and the daily reconciliation against the custodian is unchanged | at least two operators in service in every shift that enters deposits (operations) |
 
 ### 12.1 Path B: what stays open to reactivate the `depositum` Warehouse
 

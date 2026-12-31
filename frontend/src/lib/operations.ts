@@ -158,6 +158,14 @@ const OPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   FIDEICOMISO_DE_DEMOSTRACION: t("ops.demo_and_live_gold_cannot_be"),
   FIDEICOMISO_INACTIVO: t("ops.this_trust_is_not_active_it"),
   NO_ENCONTRADO: t("ops.that_record_was_not_found_it"),
+  // SPEI payments entered by hand (0041).
+  DEPOSITO_CUATRO_OJOS: t("ops.cap_error_four_eyes"),
+  DEPOSITO_NO_PENDIENTE: t("ops.cap_error_decided"),
+  DEPOSITO_YA_SOLICITADO: t("ops.cap_error_already_entered"),
+  DEPOSITO_PROPIO: t("ops.cap_error_own_account"),
+  SPEI_YA_REGISTRADO: t("ops.cap_error_already_registered"),
+  SPEI_POSIBLE_DUPLICADO: t("ops.cap_error_possible_duplicate"),
+  SPEI_IDENTIDAD_REUTILIZADA: t("ops.cap_error_other_data"),
 };
 
 /** The console's message for an operator-route error code, if it has its own. */

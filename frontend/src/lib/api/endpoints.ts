@@ -26,10 +26,14 @@ import type { MarkReadRequest, NotificationCategory } from "@/types/notification
 import type {
   AclaracionEnCola,
   CambioAclaracionInput,
+  CapturaInput,
   CasoAclaracion,
   CasoKyc,
+  DecisionCapturaInput,
   DictamenKycInput,
   ExpedienteEnRevision,
+  PagoCapturado,
+  ResultadoCaptura,
 } from "@/types/operations";
 import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { LinkAccountRequest, WithdrawalRequest } from "@/types/wealth";
@@ -949,6 +953,17 @@ export const api = {
   /** One clarification, open or closed, with its transfer and the staff trail. */
   opsClarification: (token: string, id: Uuid, signal?: AbortSignal) =>
     request<CasoAclaracion>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { token, signal }),
+
+  /** The SPEI payments entered by hand, the ones waiting for another operator first. */
+  opsCaptures: (token: string, signal?: AbortSignal) => request<PagoCapturado[]>(`${OPS}/depositos`, { token, signal }),
+
+  /** Enters a SPEI payment. No balance changes until another operator approves it. */
+  opsCapture: (token: string, body: CapturaInput) =>
+    request<ResultadoCaptura>(`${OPS}/depositos`, { method: "POST", token, body }),
+
+  /** Another operator approves or rejects it; whoever entered it can only cancel it. */
+  opsDecideCapture: (token: string, id: Uuid, body: DecisionCapturaInput) =>
+    request<ResultadoCaptura>(`${OPS}/depositos/${encodeURIComponent(id)}`, { method: "POST", token, body }),
 
   /** Moves a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing takes a note for the client). */
   opsChangeClarification: (token: string, id: Uuid, body: CambioAclaracionInput) =>
