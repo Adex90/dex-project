@@ -277,7 +277,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
   };
 
   return (
-    <div className="space-y-6" data-testid="solvency-explorer">
+    <div className="space-y-10 sm:space-y-14" data-testid="solvency-explorer">
       <SolvencyHeader cut={cut} missing={cutMissing} error={cutError} onRetry={() => void loadCut()} />
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <LeafAuditor

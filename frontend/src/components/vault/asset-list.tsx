@@ -71,7 +71,7 @@ export function AssetList({ holdings, footer, className }: AssetListProps) {
         </div>
         {total !== null ? (
           <div className="text-right">
-            <p className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">{t("dashboard.assets.market")}</p>
+            <p className="text-xs text-muted">{t("dashboard.assets.market")}</p>
             <p className="text-lg font-medium tracking-tight text-ink tabular-nums" data-testid="asset-total">
               {formatMoney(total)}
             </p>

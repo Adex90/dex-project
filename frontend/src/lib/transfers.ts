@@ -38,7 +38,7 @@ import type {
 } from "../types/transfers.ts";
 import { t } from "./i18n/index.ts";
 import { LOCALE } from "./i18n/format.ts";
-import { mexicoCityFormat } from "./time.ts";
+import { MEXICO_CITY_LABEL, mexicoCityFormat } from "./time.ts";
 
 /** The Transfers page, in the Account group. */
 export const TRANSFERS_PATH = "/dashboard/transfers";
@@ -545,12 +545,12 @@ const TIME_PARTS = mexicoCityFormat({
   month: "short",
   day: "numeric",
   year: "numeric",
-  hour: "numeric",
+  hour: "2-digit",
   minute: "2-digit",
-  hour12: true,
+  hourCycle: "h23",
 });
 
-/** "24 nov · 12:03 p.m." in Mexico City; with the year when it is not `now`'s. */
+/** "24 nov · 12:03 CDMX"; with the year when it is not `now`'s. */
 export function formatTransferTime(iso: string, now = Date.now()): string {
   const parts = (ms: number) => {
     const out: Record<string, string> = {};
@@ -559,7 +559,7 @@ export function formatTransferTime(iso: string, now = Date.now()): string {
   };
   const p = parts(Date.parse(iso));
   const year = p.year !== parts(now).year ? ` ${p.year}` : "";
-  return `${p.day} ${p.month}${year} · ${p.hour}:${p.minute} ${p.dayPeriod}`;
+  return `${p.day} ${p.month}${year} · ${p.hour}:${p.minute}\u00a0${MEXICO_CITY_LABEL}`;
 }
 
 // ---------------------------------------------------------------------------

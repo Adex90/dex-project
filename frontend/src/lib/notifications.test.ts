@@ -436,7 +436,7 @@ test("when it happened, in words that age", () => {
   assert.equal(notificationWhen("2026-11-30T17:57:00Z", now), "hace 3 min");
   assert.equal(notificationWhen("2026-11-30T14:00:00Z", now), "4 h ago");
   // Older than a day: a date, not a count.
-  assert.match(notificationWhen("2026-11-20T14:00:00Z", now), /^20 nov, 08:00$/);
+  assert.match(notificationWhen("2026-11-20T14:00:00Z", now), /^20 nov, 08:00\u00a0CDMX$/);
 });
 
 test("the page groups by day, newest first", () => {

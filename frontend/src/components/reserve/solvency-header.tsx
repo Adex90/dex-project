@@ -1,5 +1,6 @@
 "use client";
 
+import { HexCode } from "@/components/ui/grouped";
 import { useState } from "react";
 import { Check, Copy, Gem, Layers, Vault } from "lucide-react";
 
@@ -43,7 +44,7 @@ export function SolvencyHeader({
     >
       <div className="space-y-6 p-5 sm:p-7">
         <div className="space-y-2">
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
+          <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">
             {t("reserve.proof_of_reserve_public_snapshot")}
           </p>
           <h2 id="solvency-title" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
@@ -86,9 +87,9 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
     <>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="min-w-0 space-y-3">
-          <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">{t("reserve.reserve_root")}</p>
-          <p className="font-mono text-sm leading-relaxed break-all text-ink sm:text-base" data-testid="reserve-root">
-            {cut.merkle_root}
+          <p className="text-xs text-muted">{t("reserve.reserve_root")}</p>
+          <p className="text-sm leading-relaxed text-ink sm:text-base">
+            <HexCode value={cut.merkle_root} testId="reserve-root" />
           </p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
             <CopyRoot root={cut.merkle_root} />
@@ -101,7 +102,7 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
           </div>
         </div>
         <div className="border-l-2 border-synthetic-yellow pl-5" data-testid="reserve-ratio-block">
-          <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">{t("reserve.reserve_ratio")}</p>
+          <p className="text-xs text-muted">{t("reserve.reserve_ratio")}</p>
           <p
             className="font-mono text-5xl font-semibold tracking-tight text-synthetic-yellow tabular-nums"
             data-testid="reserve-ratio"
@@ -127,7 +128,7 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
         />
       </dl>
 
-      <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
+      <dl className="grid gap-px border-y border-rule bg-border sm:grid-cols-3">
         <Anchor label={t("reserve.cash_ledger_anchor")} sequence={cut.secuencia_ledger} hash={cut.hash_ledger} />
         <Anchor label={t("reserve.market_ledger_anchor")} sequence={cut.secuencia_mercado ?? null} hash={cut.hash_mercado ?? null} />
         <div className="bg-surface-2 px-4 py-3">
@@ -192,7 +193,7 @@ function GoldRoot({ oro }: { oro: OroCorte }) {
           {t("reserve.the_gold_clients_hold_has_its")}
         </p>
       </div>
-      <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
+      <dl className="grid gap-px border-y border-rule bg-border sm:grid-cols-3">
         <GoldStat label={t("reserve.owed_to_clients")} value={formatGrams(oro.total_pasivo_mg)} testId="gold-owed" />
         <GoldStat
           label={t("reserve.held_in_trust_for_clients")}
@@ -205,7 +206,7 @@ function GoldRoot({ oro }: { oro: OroCorte }) {
           testId="gold-bars"
         />
       </dl>
-      <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
+      <dl className="grid gap-px border-y border-rule bg-border sm:grid-cols-3">
         <div className="min-w-0 bg-surface-2 px-4 py-3">
           <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("reserve.gold_root")}</dt>
           <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">

@@ -112,7 +112,7 @@ export function MxTime({
 }) {
   const absolute = formatMexicoCity(at, style);
   return (
-    <time dateTime={at} title={`${t("aml.mexico_city", { at: formatMexicoCity(at, "exact") })} · ${utcTitle(at)}`} className="whitespace-nowrap">
+    <time dateTime={at} title={`${t("aml.mexico_city", { at: formatMexicoCity(at, "exact", { label: false }) })} · ${utcTitle(at)}`} className="whitespace-nowrap">
       {relative ? relativeTime(at, now) : absolute}
     </time>
   );
@@ -125,7 +125,7 @@ export function DeadlineText({ fechaLimite, now }: { fechaLimite: IsoDateTime; n
   return (
     <span
       className={cx("whitespace-nowrap tabular-nums", days < 7 ? "font-semibold text-danger" : "text-ink-2")}
-      title={t("aml.report_due_mexico_city", { fechaLimite: formatMexicoCity(fechaLimite, "datetime") })}
+      title={t("aml.report_due_mexico_city", { fechaLimite: formatMexicoCity(fechaLimite, "datetime", { label: false }) })}
     >
       {text}
     </span>
@@ -139,7 +139,7 @@ export function SlaText({ slaVenceEn, now }: { slaVenceEn: IsoDateTime; now: Dat
   return (
     <span
       className={cx("whitespace-nowrap tabular-nums", overdue ? "font-semibold text-danger" : hours < 12 ? "text-warning" : "text-ink-2")}
-      title={t("aml.review_due_mexico_city", { slaVenceEn: formatMexicoCity(slaVenceEn, "datetime") })}
+      title={t("aml.review_due_mexico_city", { slaVenceEn: formatMexicoCity(slaVenceEn, "datetime", { label: false }) })}
     >
       {text}
     </span>

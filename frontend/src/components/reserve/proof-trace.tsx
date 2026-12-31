@@ -1,5 +1,6 @@
 "use client";
 
+import { HexCode } from "@/components/ui/grouped";
 import type { ReactNode } from "react";
 import { ArrowUp, GitBranch, ShieldCheck, ShieldX } from "lucide-react";
 
@@ -46,7 +47,7 @@ export function ProofTrace({
     <section aria-labelledby="trace-title" className="min-w-0 bg-surface" data-testid="proof-trace">
       <div className="space-y-5 p-5 sm:p-7">
         <div className="space-y-1">
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
+          <p className="text-sm font-semibold text-ink">
             {t("reserve.step_by_step_proof_trace")}
           </p>
           <h3 id="trace-title" className="text-lg font-semibold text-ink">
@@ -136,7 +137,9 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
             >
               Σ <Amount kind={kind} value={result.leafSum} />
             </NodeHeader>
-            <p className="mt-1 font-mono text-[11px] leading-relaxed break-all text-ink">{result.leafHash}</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-ink">
+              <HexCode value={result.leafHash} />
+            </p>
             <p className="mt-1 text-[11px] text-muted">
               {tx("reserve.sha_256_of_your_account_id", { choice: kind === "cash"
                 ? "“SC-POR-v1:hoja”"
@@ -164,7 +167,9 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
                   <ArrowUp className="size-3 text-synthetic-yellow" aria-hidden />
                   SHA-256(“SC-POR-v1:nodo” ‖ left ‖ Σ ‖ right ‖ Σ) =
                 </p>
-                <p className="font-mono text-[11px] break-all text-ink">{step.nodeHash}</p>
+                <p className="text-[11px] text-ink">
+                  <HexCode value={step.nodeHash} />
+                </p>
               </div>
             </Node>
           );
@@ -235,12 +240,16 @@ function Seal({ trace }: { trace: Trace }) {
         <NodeHeader title={t("reserve.computed_root")}>
           Σ <Amount kind={trace.kind} value={result.rootSum} />
         </NodeHeader>
-        <p className="mt-1 font-mono text-[11px] break-all text-ink" data-testid="computed-root">
-          {result.rootHash}
+        <p className="mt-1 text-[11px] text-ink">
+          <HexCode value={result.rootHash} testId="computed-root" />
         </p>
-        <p className="mt-2 text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("reserve.published_root")}</p>
-        <p className="mt-1 font-mono text-[11px] break-all text-ink-2" data-testid="published-root">
-          {trace.publishedRoot ?? t("reserve.none_published_for_this_tree")}
+        <p className="mt-2 text-xs text-muted">{t("reserve.published_root")}</p>
+        <p className="mt-1 text-[11px] text-ink-2">
+          {trace.publishedRoot ? (
+            <HexCode value={trace.publishedRoot} testId="published-root" />
+          ) : (
+            <span data-testid="published-root">{t("reserve.none_published_for_this_tree")}</span>
+          )}
         </p>
       </div>
       <div

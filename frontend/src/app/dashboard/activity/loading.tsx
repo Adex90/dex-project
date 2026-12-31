@@ -5,7 +5,6 @@ export default function ActivityLoading() {
   return (
     <PageLoading label={t("ui.loading_page")}>
       <PageHeading
-        eyebrow={t("inbox.activity")}
         title={t("inbox.every_movement_of_your_money")}
         body={t("inbox.deposits_withdrawals_trades_and_fixed_term")}
       />

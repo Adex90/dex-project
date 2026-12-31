@@ -162,7 +162,7 @@ export function AssetDetail({
               {headline.negative ? "−" : null}
               <span className="mr-[0.06em] text-[0.5em] font-medium text-synthetic-yellow">$</span>
               {headline.integer}
-              <span className="text-[0.5em] text-muted">.{headline.fraction}</span>
+              <span>.{headline.fraction}</span>
             </p>
             {focus ? (
               <p className="mt-2 text-sm text-muted tabular-nums" data-testid="asset-focus-date">

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { HexCode } from "@/components/ui/grouped";
+import { formatClabe } from "@/lib/clabe";
 import Link from "next/link";
 import { Clock, ShieldCheck } from "lucide-react";
 
@@ -80,7 +82,7 @@ function Letterhead({ doc }: { doc: FinancialDocument }) {
         <dt className="text-muted">{t("documents.account")}</dt>
         <dd className="text-right font-mono text-ink">
           {doc.kind === "account_statement"
-            ? doc.account_clabe
+            ? formatClabe(doc.account_clabe)
             : doc.account_clabe_last4
               ? `CLABE ···${doc.account_clabe_last4}`
               : "—"}
@@ -515,8 +517,8 @@ export function Hash({
 }) {
   if (variant === "print") {
     return (
-      <span className="font-mono text-[10px] break-all" data-testid={testId}>
-        {value}
+      <span className="text-[10px]" data-testid={testId}>
+        <HexCode value={value} />
       </span>
     );
   }

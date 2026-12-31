@@ -148,7 +148,6 @@ export function PasskeysCard({
   return (
     <Card data-testid="passkeys-card">
       <CardHeader
-        eyebrow={t("security.passkeys")}
         title={t("security.sign_in_with_a_touch")}
         action={
           list === null ? null : (

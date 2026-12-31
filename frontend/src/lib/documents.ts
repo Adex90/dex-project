@@ -425,7 +425,7 @@ export const PRICE_SOURCE_LABELS: Record<TradeConfirmation["price_source"], stri
  * "Nov 23, 2026, 06:00:00 Mexico City".
  */
 export function documentTime(iso: string): string {
-  return t("documents.mexico_city", { value: formatMexicoCity(iso, "exact") });
+  return t("documents.mexico_city", { value: formatMexicoCity(iso, "exact", { label: false }) });
 }
 
 /** A document's day in Mexico City: "Nov 23, 2026". */

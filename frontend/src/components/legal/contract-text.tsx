@@ -1,5 +1,6 @@
 "use client";
 
+import { HexCode } from "@/components/ui/grouped";
 import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
 
@@ -55,7 +56,7 @@ export function ContractText({ contract, defaultOpen = false }: { contract: Cont
           {contract.texto}
         </pre>
         <p className="text-xs break-all text-muted">
-          {tx("documents.sha_256_of_the_text", { hash_contenido: <code className="font-mono text-ink-2">{contract.hash_contenido}</code> })}
+          {tx("documents.sha_256_of_the_text", { hash_contenido: <HexCode value={contract.hash_contenido} className="text-ink-2" /> })}
           {matches === true ? (
             <span className="ml-1 text-verified" data-testid="contract-digest-ok">
               {t("documents.matches_the_text_shown_checked_in")}

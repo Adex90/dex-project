@@ -131,7 +131,7 @@ export function TaxSummary({
           </dl>
 
           <div className="space-y-2 border-t border-border px-4 py-4 sm:px-5" data-testid="isr-preview">
-            <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("taxes.isr_preview")}</p>
+            <p className="text-sm font-semibold text-ink">{t("taxes.isr_preview")}</p>
             {isr.estimated && rates ? (
               <dl className="divide-y divide-rule text-sm">
                 {isZero(isr.estimated.interest_withholding) ? null : (
@@ -221,7 +221,7 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
   return (
     <div className="border-t border-border" data-testid="tax-gold" aria-labelledby="tax-gold-title">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pt-4 sm:px-5">
-        <p id="tax-gold-title" className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">
+        <p id="tax-gold-title" className="text-sm font-semibold text-ink">
           {t("taxes.allocated_gold")}
         </p>
         <p className="text-[11px] text-muted">{t("taxes.weighted_average_cost_nominal_pesos")}</p>

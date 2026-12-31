@@ -72,7 +72,6 @@ export function PasswordCard({
   return (
     <Card data-testid="password-card">
       <CardHeader
-        eyebrow={t("security.credentials")}
         title={t("security.change_password")}
       />
       <form onSubmit={submit} className="space-y-4 p-5" noValidate>

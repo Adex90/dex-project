@@ -117,8 +117,8 @@ export function AllocatedGoldCard({
       data-testid="gold-card"
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-ink uppercase">{t("dashboard.gold.title")}</p>
-        <p className="text-[11px] tracking-[0.14em] text-muted uppercase">{t("dashboard.gold.fine")}</p>
+        <p className="text-sm font-semibold text-ink">{t("dashboard.gold.title")}</p>
+        <p className="text-xs text-muted">{t("dashboard.gold.fine")}</p>
       </header>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">

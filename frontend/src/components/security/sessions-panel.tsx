@@ -86,7 +86,6 @@ export function SessionsPanel({
   return (
     <Card data-testid="sessions-panel">
       <CardHeader
-        eyebrow={t("security.active_devices")}
         title={t("security.where_you_re_signed_in")}
         action={
           <Button variant="ghost" size="sm" onClick={onRefresh} disabled={refreshing} aria-label={t("security.refresh_devices")}>

@@ -11,7 +11,7 @@ import type { TipoTxIfpe, TransaccionIfpe } from "@/lib/api/types";
 import { CLIENT_HOLD_LABELS } from "@/lib/aml";
 import { addUnits, formatMoney } from "@/lib/decimal";
 import { balancesAfter } from "@/lib/portfolio";
-import { formatMexicoCity, MEXICO_CITY_LABEL, utcTitle } from "@/lib/time";
+import { formatMexicoCity, utcTitle } from "@/lib/time";
 import { isSpeiMovement, transfersPath } from "@/lib/transfers";
 import { useDashboardStore } from "@/store/dashboard";
 import { t } from "@/lib/i18n";
@@ -117,7 +117,7 @@ export function LedgerFeed({
           <time dateTime={tx.creado_en} title={utcTitle(tx.creado_en)} className="tabular-nums">
             <span className="block max-sm:inline">{formatMexicoCity(tx.creado_en, "date")}</span>
             <span className="block text-xs text-muted max-sm:ml-1 max-sm:inline">
-              {formatMexicoCity(tx.creado_en, "clock")} {MEXICO_CITY_LABEL}
+              {formatMexicoCity(tx.creado_en, "clock")}
             </span>
           </time>
         </span>
@@ -197,7 +197,6 @@ export function LedgerFeed({
   return (
     <section aria-labelledby="ledger-title" className="bg-surface">
       <CardHeader
-        eyebrow={t("account.ledger.eyebrow")}
         title={<span id="ledger-title">{t("account.ledger.title")}</span>}
       />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-xs text-muted">

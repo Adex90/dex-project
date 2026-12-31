@@ -1,5 +1,6 @@
 "use client";
 
+import { HexCode } from "@/components/ui/grouped";
 import { CheckCircle2, Clock, Download, Fingerprint, Loader2, Server, ShieldCheck, XCircle } from "lucide-react";
 
 import { HashText, Money } from "@/components/ui/data";
@@ -63,7 +64,7 @@ export function LeafAuditor({
       <div className="space-y-6 p-5 sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("reserve.your_leaf")}</p>
+            <p className="text-sm font-semibold text-ink">{t("reserve.your_leaf")}</p>
             <h3 id="leaf-title" className="text-lg font-semibold text-ink">
               {t("reserve.leaf_node_auditor")}
             </h3>
@@ -145,7 +146,7 @@ function Leaf({
   return (
     <div className="space-y-6">
       <div className="space-y-2 border-l-2 border-synthetic-yellow pl-4">
-        <p className="flex flex-wrap items-center gap-2 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
           <Fingerprint className="size-3.5 text-synthetic-yellow" aria-hidden />
           {tx("reserve.leaf_hash", { mark: <span
             className={cx(
@@ -161,8 +162,8 @@ function Leaf({
             {audit === null ? t("reserve.as_published") : recomputed ? t("reserve.recomputed_in_your_browser") : t("reserve.does_not_match")}
           </span> })}
         </p>
-        <p className="font-mono text-xs leading-relaxed break-all text-ink sm:text-sm" data-testid="leaf-hash">
-          {leafHash}
+        <p className="text-xs leading-relaxed text-ink sm:text-sm">
+          <HexCode value={leafHash} testId="leaf-hash" />
         </p>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           <span>

@@ -4925,10 +4925,10 @@ try {
         planSummary.includes("Each purchase $500.00") &&
         planSummary.includes("Frequency Weekly") &&
         planSummary.includes("First purchase Now") &&
-        planSummary.includes("Then Every week · 9:00 AM") &&
+        planSummary.includes("Then Every week · 09:00 CDMX") &&
         planSummary.includes("About a month $2,166.67") &&
-        (await footnote.innerText()).includes("9:00 a.m. Mexico City time"),
-      "a weekly 500.00 plan of gold: the first purchase now, then every week at 9:00 AM, about $2,166.67 a month",
+        (await footnote.innerText()).includes("09:00 CDMX"),
+      "a weekly 500.00 plan of gold: the first purchase now, then every week at 09:00, about $2,166.67 a month",
     );
     const sentBeforePlan = ordersSent;
     await confirmButton.click();
@@ -4952,7 +4952,7 @@ try {
         Date.parse(planCreated.next_execution_at) > Date.now() &&
         new Date(planCreated.next_execution_at).getUTCHours() === 15 &&
         Date.parse(planCreated.upcoming[1]) - Date.parse(planCreated.upcoming[0]) === 7 * 86_400_000,
-      "the backend owns the calendar: the next purchase a week from today at 9:00 AM Mexico City (15:00 UTC), then weekly",
+      "the backend owns the calendar: the next purchase a week from today at 09:00 Mexico City (15:00 UTC), then weekly",
     );
     await shot(page, "checkout-plan-receipt");
     await drawer.getByRole("button", { name: "Done" }).click();

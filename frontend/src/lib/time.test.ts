@@ -9,13 +9,15 @@ import { dayBefore, formatMexicoCity, mexicoCityDay, utcTitle } from "./time.ts"
 const AT = "2026-12-31T01:19:04.123456Z";
 
 test("an instant reads in Mexico City, whatever the browser's zone", () => {
-  assert.equal(formatMexicoCity(AT), "30 dic 2026, 19:19");
-  assert.equal(formatMexicoCity(AT, "exact"), "30 dic 2026, 19:19:04");
-  assert.equal(formatMexicoCity(AT, "short"), "30 dic, 19:19");
+  assert.equal(formatMexicoCity(AT), "30 dic 2026, 19:19\u00a0CDMX");
+  assert.equal(formatMexicoCity(AT, "exact"), "30 dic 2026, 19:19:04\u00a0CDMX");
+  assert.equal(formatMexicoCity(AT, "short"), "30 dic, 19:19\u00a0CDMX");
   assert.equal(formatMexicoCity(AT, "date"), "30 dic 2026");
   assert.equal(formatMexicoCity(AT, "longDate"), "30 de diciembre de 2026");
-  assert.equal(formatMexicoCity(AT, "time"), "19:19:04");
-  assert.equal(formatMexicoCity(Date.parse(AT), "clock"), "19:19");
+  assert.equal(formatMexicoCity(AT, "time"), "19:19:04\u00a0CDMX");
+  assert.equal(formatMexicoCity(Date.parse(AT), "clock"), "19:19\u00a0CDMX");
+  // Where the column or the sentence already says whose time it is.
+  assert.equal(formatMexicoCity(AT, "clock", { label: false }), "19:19");
   assert.equal(formatMexicoCity("not a date"), "—");
 });
 

@@ -44,8 +44,12 @@ export function VaultCard({
   return (
     <Card className="flex flex-col" aria-labelledby="vault-title">
       <CardHeader
-        eyebrow={t("account.vault.eyebrow")}
-        title={<span id="vault-title">{t("account.vault.title")}</span>}
+        title={
+          <span id="vault-title">
+            <span className="block text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{t("account.vault.eyebrow")}</span>{" "}
+            {t("account.vault.title")}
+          </span>
+        }
         action={
           reserve ? (
             backed ? (

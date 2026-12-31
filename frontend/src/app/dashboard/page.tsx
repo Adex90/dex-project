@@ -89,7 +89,7 @@ export default function VaultPage() {
   const loaded = balance !== null && reserveProof !== null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-10 sm:space-y-14">
       {status === "error" && !loaded ? (
         <Alert tone="error" title={t("dashboard.home.load_failed")}>
           {describeError(error)}{" "}

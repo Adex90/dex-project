@@ -155,9 +155,9 @@ export default function TaxesPage() {
   }, [center, token, endSession]);
 
   return (
-    <div className="space-y-6" data-testid="taxes-page">
+    <div className="space-y-10 sm:space-y-14" data-testid="taxes-page">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("taxes.tax_center")}</p>
+        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("taxes.tax_center")}</p>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("taxes.your_taxes_from_the_ledgers")}</h2>
         <p className="max-w-2xl text-sm text-muted">
           {tx("taxes.your_fiscal_status_what_you_realized", { choice: MODULOS_PROTOTIPO ? t("taxes.and_w_8ben") : "" })}

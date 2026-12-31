@@ -100,7 +100,6 @@ export function BridgeForm({
   return (
     <Card aria-labelledby="bridge-title">
       <CardHeader
-        eyebrow="IFPE → SOFOM bridge"
         title={<span id="bridge-title">Invest at a fixed term</span>}
       />
       <div className="p-5">

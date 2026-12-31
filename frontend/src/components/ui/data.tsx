@@ -1,5 +1,6 @@
 "use client";
 
+import { Grouped } from "@/components/ui/grouped";
 import { LOCALE } from "@/lib/i18n/format";
 import { formatMexicoCity } from "@/lib/time";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
@@ -26,7 +27,7 @@ export function Money({
   currencyClassName?: string;
 }) {
   return (
-    <span className={cx("tabular-nums", className)}>
+    <span className={cx("tabular-nums lining-nums", className)}>
       {sign === "-" ? "−" : sign === "+" ? "+" : ""}
       {decimals === "exact" ? formatMoneyExact(value) : formatMoney(value, decimals)}
       <span className={cx("ml-1 text-[0.7em] font-medium text-muted", currencyClassName)}>MXN</span>
@@ -64,8 +65,14 @@ export function HashText({
   };
   return (
     <span className={cx("inline-flex max-w-full items-center gap-1 font-mono text-xs", className)}>
-      <span className="truncate" title={value}>
-        {truncateHash(value, head, tail)}
+      <span className="truncate" title={value} aria-label={value} role="group">
+        {value.length <= head + tail + 1 ? (
+          <Grouped value={value} />
+        ) : (
+          <>
+            <Grouped value={value.slice(0, head)} />…<Grouped value={value.slice(-tail)} fromEnd />
+          </>
+        )}
       </span>
       <button
         type="button"

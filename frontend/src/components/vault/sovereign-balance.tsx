@@ -175,12 +175,12 @@ export function SovereignBalance({
       <p className="sr-only">{formatMoney(balance.total_mxn)} MXN</p>
       <p aria-hidden className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1" data-testid="vault-total">
         {/* Fluid size: large on desktop, never wider than a 360 px phone for 8-figure balances. */}
-        <span className="text-[clamp(2.5rem,10vw,5rem)] leading-none font-light tracking-tighter text-ink tabular-nums">
+        <span className="text-[clamp(2rem,8.5vw,4.5rem)] leading-none font-light tracking-[-0.03em] text-ink tabular-nums lining-nums">
           <Changing inline>
             {total.negative ? "−" : null}
             <span className="mr-[0.06em] text-[0.5em] font-normal text-muted">$</span>
             {total.integer}
-            <span className="text-[0.5em] text-muted">.{total.fraction}</span>
+            <span>.{total.fraction}</span>
           </Changing>
         </span>
         <span className="text-sm font-medium tracking-[0.12em] text-muted">MXN</span>

@@ -79,7 +79,6 @@ export function RecoveryCodesCard({
   return (
     <Card id="recovery-codes" data-testid="recovery-codes-card" className="scroll-mt-24">
       <CardHeader
-        eyebrow={t("security.backup")}
         title={t("security.recovery_codes")}
         action={
           status === null ? null : (

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate } from "@/components/ui/data";
 import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -172,7 +173,7 @@ function Attestations({ rows }: { rows: ConstanciaFiduciaria[] }) {
         <li key={a.fecha_constancia} className="px-4 py-3">
           <Facts
             rows={[
-              [t("ops.date"), a.fecha_constancia],
+              [t("ops.date"), formatDate(a.fecha_constancia)],
               [t("ops.states"), t("ops.bars", { num_lingotes: a.num_lingotes, peso_fino_total_mg: formatGrams(a.peso_fino_total_mg) })],
               [t("ops.inventory_hash"), a.hash_inventario ? <Hash key="i" value={a.hash_inventario} /> : t("ops.not_stated")],
               [t("ops.signed_document"), a.referencia_documento],

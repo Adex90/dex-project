@@ -88,7 +88,7 @@ export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
     >
       <div className="space-y-6 p-5 sm:p-7">
         <header className="space-y-2">
-          <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
+          <p className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
             <Gem className="size-3.5" aria-hidden />{" "}{t("reserve.allocated_gold_custody_trust")}
           </p>
           <h2 id="gold-custody-title" className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">
@@ -224,7 +224,7 @@ function Trusts({ trusts, inventory }: { trusts: TrustAudit[]; inventory: Invent
               {trust.irrevocable ? " · irrevocable" : ""}
               {trust.demo ? t("reserve.demo_mark") : ""}
             </p>
-            <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
+            <dl className="grid gap-px border-y border-rule bg-border sm:grid-cols-3">
               <Figure label={t("reserve.bars")} value={trust.bars.toLocaleString(LOCALE)} />
               <Figure label={t("reserve.fine_gold")} value={formatGrams(trust.weightMg)} />
               <div className="min-w-0 bg-surface-2 px-3.5 py-2.5">

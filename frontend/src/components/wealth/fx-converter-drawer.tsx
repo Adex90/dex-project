@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMexicoCity } from "@/lib/time";
 import { placeholderRef } from "@/lib/motion";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
@@ -545,7 +546,7 @@ function Receipt({
           value={`${formatAmount(receipt.spread_cost_mxn, 4)} MXN`}
           testId="fx-receipt-spread"
         />
-        <Row label="Executed" value={new Date(receipt.executed_at).toLocaleString("en-US")} />
+        <Row label="Executed" value={formatMexicoCity(receipt.executed_at, "exact")} />
         <Row label="MXN ledger" value={`#${receipt.ledger.mxn.sequence} · ${receipt.ledger.mxn.hash.slice(0, 10)}…`} />
         <Row label="USD ledger" value={`#${receipt.ledger.usd.sequence} · ${receipt.ledger.usd.hash.slice(0, 10)}…`} />
         <Row label="MXN available" value={money(receipt.balances.mxn_available, "MXN")} testId="fx-receipt-mxn" />

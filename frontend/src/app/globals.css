@@ -11,8 +11,10 @@
  *   the ground behind an overscroll) wears it too.
  *
  * Color is reserved for meaning. The primary action is ink, not a brand color;
- * gold is only for figures of physical gold; green and red are money gained
- * and lost, and what verified or failed.
+ * gold is only for figures of physical gold; banknote pine and carmine wax are
+ * money gained and lost, and what verified or failed. The bone theme has three
+ * weights of paper (recessed, ground, slip) and one dark anchor, the ink slab
+ * ("slab" below), at most once per view.
  *
  * Contrast (WCAG 2.2), on the ground of each theme:
  *
@@ -20,10 +22,10 @@
  *   ink                15.70:1        15.20:1
  *   muted               6.60:1         7.42:1
  *   gold-data           5.74:1         7.62:1
- *   danger (text)       7.35:1         8.05:1
- *   border-control      3.40:1         3.69:1   (a control's edge needs 3:1)
- *   rule                1.35:1         1.51:1   (hairlines only, never a control's edge)
- *   danger-solid text   8.15:1         8.05:1   (graphite on #F0938B; white on it would be 2.27:1)
+ *   danger (text)       8.16:1         8.05:1
+ *   border-control      3.63:1         3.69:1   (a control's edge needs 3:1)
+ *   rule                1.40:1         1.51:1   (hairlines only, never a control's edge)
+ *   danger-solid text   9.04:1         8.05:1   (graphite on #F0938B; white on it would be 2.27:1)
  *
  * Every text token also keeps 4.5:1 on surface, surface-2 and surface-hover,
  * and each state on its own soft ground. lib/theme.test.ts computes them from
@@ -33,15 +35,15 @@
 [data-theme="hueso"] {
   color-scheme: light;
 
-  /* Ground and tonal surfaces: a card is lighter paper, what sits on it a darker step. */
+  /* Three weights of paper: the ground, the slip a card is, the recessed step under it. */
   --bg: #f6f3ec;
-  --surface: #fbf9f4;
-  --surface-2: #efebe1;
-  --surface-hover: #ebe6da;
+  --surface: #fdfbf7;
+  --surface-2: #ece7dc;
+  --surface-hover: #eee9df;
 
   /* Lines: hairlines, and the edge of what can be operated. */
-  --rule: #d9d3c6;
-  --border-control: #8a8374;
+  --rule: #d5cfc2;
+  --border-control: #857e70;
 
   /* Text. */
   --ink: #1b1a17;
@@ -56,12 +58,12 @@
   /* Figures of physical gold: grams, bars, their value. Never a button. */
   --gold-data: #7a5a12;
 
-  /* States, each with its soft ground. */
-  --verified: #1e6440;
-  --verified-soft: #e2ece2;
-  --danger: #9b1c1c;
+  /* States, each with its soft ground: banknote pine and carmine wax. */
+  --verified: #1f513f;
+  --verified-soft: #e2ece6;
+  --danger: #8e1b1b;
   --danger-soft: #f6e3df;
-  --danger-solid: #9b1c1c;
+  --danger-solid: #8e1b1b;
   --danger-solid-ink: #ffffff;
   --warning: #8c4308;
   --warning-soft: #f6e7d6;
@@ -91,11 +93,48 @@
 
   --gold-data: #c9a24a;
 
-  --verified: #7cc59c;
+  --verified: #9abcac;
   --verified-soft: #16261d;
   --danger: #f0938b;
   --danger-soft: #2f1b1a;
   /* Graphite on the light red: white on it is 2.27:1. */
+  --danger-solid: #f0938b;
+  --danger-solid-ink: #141516;
+  --warning: #efa66e;
+  --warning-soft: #2d2016;
+  --info: #9cbce6;
+  --info-soft: #18222f;
+}
+
+/*
+ * The ink slab: the one dark anchor of a bone view (the reserve monument, the
+ * live audit slip). What sits inside reads these, so the same components work.
+ */
+[data-theme="slab"] {
+  color-scheme: dark;
+
+  --bg: #141516;
+  --surface: #141516;
+  --surface-2: #1f2123;
+  --surface-hover: #24272a;
+
+  --rule: #33363a;
+  --border-control: #6e7074;
+
+  --ink: #f6f3ec;
+  --ink-2: #dcd9d1;
+  --muted: #a8a59c;
+
+  --action: #f6f3ec;
+  --action-ink: #141516;
+  --action-hover: #dcd9d1;
+
+  --gold-data: #c9a24a;
+
+  --verified: #9abcac;
+  --verified-soft: #16261d;
+  --danger: #f0938b;
+  --danger-soft: #2f1b1a;
   --danger-solid: #f0938b;
   --danger-solid-ink: #141516;
   --warning: #efa66e;
@@ -113,6 +152,11 @@
  */
 :root,
 [data-theme] {
+  --surface-recessed: var(--surface-2);
+  --surface-slip: var(--surface);
+  --ink-slab: #141516;
+  --ink-secondary: var(--muted);
+  --hairline: var(--rule);
   --border: var(--rule);
   --border-strong: var(--border-control);
   --accent: var(--action);
@@ -155,6 +199,10 @@
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-hover: var(--surface-hover);
+  --color-slip: var(--surface-slip);
+  --color-recessed: var(--surface-recessed);
+  --color-slab: var(--ink-slab);
+  --color-hairline: var(--hairline);
   --color-rule: var(--rule);
   --color-control: var(--border-control);
   --color-ink: var(--ink);
@@ -206,6 +254,11 @@
   /* What `transition` uses when a class names no duration or curve. */
   --default-transition-duration: 150ms;
   --default-transition-timing-function: cubic-bezier(0, 0, 0.15, 1);
+}
+
+/* Figures are lining and tabular everywhere, so amounts line up and never shift as they change. */
+body {
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 body {

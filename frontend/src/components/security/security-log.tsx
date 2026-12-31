@@ -59,7 +59,6 @@ export function SecurityLog({ events }: { events: SecurityEvent[] | null }) {
   return (
     <Card data-testid="security-log">
       <CardHeader
-        eyebrow={t("security.audit_trail")}
         title={t("security.recent_security_activity")}
       />
       {events === null ? (
