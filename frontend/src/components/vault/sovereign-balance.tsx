@@ -47,6 +47,8 @@ export interface SovereignBalanceProps {
   convertLocked?: boolean;
   /** The bars all clients' gold is a share of (the reserve's gold); absent until read. */
   bars?: { count: number; demo: boolean } | null;
+  /** An account not yet verified: a proof that verified reads in neutral, beside the card that asks to verify. */
+  quietReserve?: boolean;
 }
 
 /** The section both the balance and its skeleton sit in. */
@@ -70,6 +72,7 @@ export function SovereignBalance({
   onConvert,
   convertLocked = false,
   bars = null,
+  quietReserve = false,
 }: SovereignBalanceProps) {
   const { hidden, money, grams } = useBalanceText();
   const total = moneyParts(balance.total_mxn);
@@ -181,7 +184,7 @@ export function SovereignBalance({
               {t("dashboard.balance.updated", { time: formatMexicoCity(updatedAt, "time") })}
             </span>
           ) : null}
-          <ReserveBadge status={reserveProof.status} />
+          <ReserveBadge status={reserveProof.status} quiet={quietReserve} />
         </div>
       </header>
 
@@ -326,8 +329,8 @@ const RESERVE_BADGE: Record<ReserveProofStatus, { label: string; pill: string; d
   },
 };
 
-function ReserveBadge({ status }: { status: ReserveProofStatus }) {
-  const badge = RESERVE_BADGE[status];
+function ReserveBadge({ status, quiet }: { status: ReserveProofStatus; quiet: boolean }) {
+  const badge = quiet && status === "verified" ? { ...RESERVE_BADGE.pending, label: RESERVE_BADGE.verified.label } : RESERVE_BADGE[status];
   return (
     <span
       className={cx("inline-flex items-center gap-2 border px-3 py-1 text-xs font-semibold tracking-wide uppercase", badge.pill)}

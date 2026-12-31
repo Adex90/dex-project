@@ -15,8 +15,10 @@ import { t } from "@/lib/i18n";
  * typed, confirmed or listed as a movement stays in view.
  */
 
-export const HIDDEN_MONEY = "$ ••••••.••";
-export const HIDDEN_WEIGHT = "•••• g";
+/** Five dots for every figure, whatever its size: the mask says nothing about magnitude. */
+export const HIDDEN = "•••••";
+export const HIDDEN_MONEY = `$ ${HIDDEN}`;
+export const HIDDEN_WEIGHT = `${HIDDEN} g`;
 
 export const useDiscreetStore = create<{ discreet: boolean; toggle: () => void }>()(
   persist((set) => ({ discreet: false, toggle: () => set((s) => ({ discreet: !s.discreet })) }), {
@@ -32,7 +34,7 @@ export function useBalanceText() {
     hidden,
     money: (value: string | bigint) => (hidden ? HIDDEN_MONEY : formatMoney(value)),
     grams: (mg: string) => (hidden ? HIDDEN_WEIGHT : formatGrams(mg)),
-    mg: (mg: string) => (hidden ? "•••• mg" : formatMg(mg)),
+    mg: (mg: string) => (hidden ? `${HIDDEN} mg` : formatMg(mg)),
   };
 }
 

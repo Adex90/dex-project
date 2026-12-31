@@ -7,7 +7,7 @@ import { RangePicker } from "@/components/charts/range-picker";
 import { TrendChart } from "@/components/charts/trend-chart";
 import { useBalanceText } from "@/components/ui/discreet";
 import { cx } from "@/components/ui/primitives";
-import { formatMoney, fromUnits, toUnits } from "@/lib/decimal";
+import { formatMoney, fromUnits, isZero, toUnits } from "@/lib/decimal";
 import { crossfade, snapshot } from "@/lib/motion";
 import {
   drawable,
@@ -99,6 +99,8 @@ export function PortfolioChart({
   const empty = points.length === 0;
   // The balance is known but nothing has moved it yet: a flat line, no change to report.
   const noMovements = points.length === 1;
+  // Nothing ever held and nothing moved: a flat line at zero would be a picture of nothing.
+  const nothingYet = noMovements && isZero(points[0]!.value);
 
   return (
     <section
@@ -176,7 +178,7 @@ export function PortfolioChart({
       ) : (
       <TrendChart
         className="mt-4"
-        points={shown}
+        points={nothingYet ? [] : shown}
         curve={curve}
         label={t("dashboard.chart.aria", { title })}
         active={active}

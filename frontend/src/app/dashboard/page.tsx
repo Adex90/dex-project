@@ -117,6 +117,7 @@ export default function VaultPage() {
               className="h-full"
               onConvert={MODULOS_PROTOTIPO ? () => fx.open() : undefined}
               convertLocked={kycLocked}
+              quietReserve={kycLocked}
             />
           ) : (
             <SovereignBalanceSkeleton className="h-full" />

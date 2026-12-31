@@ -157,11 +157,6 @@ const columns: Column<TrackedTransfer>[] = [
         <span className="block font-medium break-words whitespace-normal text-ink" data-testid="transfer-title">
           {transferTitle(transfer)}
         </span>
-        {transfer.simulated ? (
-          <span className="mt-0.5 inline-block border border-control px-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase" data-testid="transfer-demo">
-            {t("transfers.demo_tag")}
-          </span>
-        ) : null}
         <span className="block text-xs text-muted max-sm:hidden">{KIND_LABELS[transfer.kind]}</span>
       </span>
     ),
@@ -186,6 +181,11 @@ const columns: Column<TrackedTransfer>[] = [
     cell: (transfer) => (
       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
         <TransferStatusBadge transfer={transfer} />
+        {transfer.simulated ? (
+          <span className="border border-control px-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase" data-testid="transfer-demo">
+            {t("transfers.demo_tag")}
+          </span>
+        ) : null}
         {transfer.clarification ? (
           <span className="inline-flex items-center gap-1.5 text-xs text-muted" data-testid="transfer-clarification">
             <MessageSquareText className="size-3.5" aria-hidden />
