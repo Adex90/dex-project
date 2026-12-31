@@ -20,6 +20,7 @@ Of the 245 locked messages that were English only on `main`, 241 now have a prop
 | Restricted-account wording | `error.CUENTA_CONGELADA` reads “no está disponible para esta operación”, not “congelada”: a client message must not reveal a compliance hold. |
 | Anti-money-laundering wording | “las reglas para prevenir operaciones con recursos de procedencia ilícita” replaces “contra el lavado de dinero” in client messages, for the same reason. |
 | Changed after review of the screens | `dashboard.kyc.balances` gains a variant without “contratos vencidos” for when that module is off; `documents.still_open_body` now says “Tu estado de cuenta”; `taxes.computed_at` no longer repeats “CDMX”. |
+| Currency card and converter | Spanish added for the `fx.*` keys (`frontend/src/lib/i18n/fx.ts`). The module is off unless an operator builds it in. `fx.how_it_is_charged` says the spread is the only charge: please confirm. |
 | New wording without an English original | `security.data.*` (ARCO rights and closing the account by mail), `security.only_second_factor`, `shell.idle.*`, `shell.context.*`. |
 
 ## Kept in English on purpose

@@ -1839,7 +1839,7 @@ try {
       const accountUsd = page.getByTestId("account-usd");
       await accountUsd.waitFor();
       check(
-        (await accountUsd.innerText()).includes("$0.00") && (await accountUsd.innerText()).includes("No dollars yet"),
+        (await accountUsd.innerText()).includes("$0.00") && (await accountUsd.innerText()).includes("Aún no tienes dólares"),
         "the Account page shows the dollars beside the pesos: none yet",
       );
       const pesosBeforeFx = (await asFxClient("/api/v1/vault")).balance.available_cash;
@@ -1861,8 +1861,8 @@ try {
           (await fxQuotePanel.getByTestId("fx-ask").innerText()) === showRate(ask) &&
           (await fxQuotePanel.getByTestId("fx-bid").innerText()) === showRate(bid) &&
           (await fxQuotePanel.getByTestId("fx-spread").innerText()) ===
-            `${(Number(spreadBps) / 100).toFixed(2)}% / side` &&
-          /^Quote holds \d+s$/.test(await fxQuotePanel.getByTestId("fx-countdown").innerText()),
+            `${(Number(spreadBps) / 100).toFixed(2)}% por lado` &&
+          /^Cotización vigente \d+ s$/.test(await fxQuotePanel.getByTestId("fx-countdown").innerText()),
         `the live quote: mid ${showRate(mid)}, ${showRate(ask)} to buy a dollar and ${showRate(bid)} to sell one (${spreadBps} bps a side), and how long it holds`,
       );
 
@@ -1870,7 +1870,7 @@ try {
       const fxAmount = fxDrawer.getByTestId("fx-amount");
       const fxConfirm = fxDrawer.getByTestId("fx-confirm");
       await fxAmount.fill("99999999");
-      await fxDrawer.getByTestId("fx-amount-error").filter({ hasText: "more than your available MXN" }).waitFor();
+      await fxDrawer.getByTestId("fx-amount-error").filter({ hasText: "disponible en MXN" }).waitFor();
       check(await fxConfirm.isDisabled(), "more pesos than available are refused before anything is sent");
       await fxAmount.fill("1000");
       const usdBought = (100_000n * 10_000n) / ask;
@@ -1879,7 +1879,7 @@ try {
       check(
         (await fxDrawer.getByTestId("fx-debit").innerText()) === "$1,000.00 MXN" &&
           (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents(usdBought)} USD` &&
-          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(ask)} MXN per USD` &&
+          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(ask)} MXN por USD` &&
           (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `${formatAmount(buyCost * 100n, 4)} MXN`,
         `1,000.00 MXN buys ${showCents(usdBought)} USD at ${showRate(ask)}, rounded down to the cent; the spread costs ${formatAmount(buyCost * 100n, 4)} MXN against the mid`,
       );
@@ -1891,7 +1891,7 @@ try {
       check(
         (await fxReceipt.getByTestId("fx-receipt-debit").innerText()) === "$1,000.00 MXN" &&
           (await fxReceipt.getByTestId("fx-receipt-credit").innerText()) === `$${showCents(usdBought)} USD` &&
-          (await fxReceipt.getByTestId("fx-receipt-rate").innerText()) === `${showRate(ask)} MXN per USD` &&
+          (await fxReceipt.getByTestId("fx-receipt-rate").innerText()) === `${showRate(ask)} MXN por USD` &&
           (await fxReceipt.getByTestId("fx-receipt-spread").innerText()) === `${formatAmount(buyCost * 100n, 4)} MXN` &&
           (await fxReceipt.getByTestId("fx-receipt-usd").innerText()) === `$${showCents(usdBought)} USD` &&
           (await fxReceipt.getByTestId("fx-receipt-mxn").innerText()) === `$${formatAmount(pesosAfterBuy, 2)} MXN`,
@@ -1911,7 +1911,7 @@ try {
       await accountUsd.filter({ hasText: `$${showCents(usdBought)}` }).waitFor();
       await page.getByText("Convertido a USD", { exact: true }).first().waitFor();
       check(
-        (await accountUsd.innerText()).includes(`≈ ${formatMoney(vaultAfterBuy.usd_cash_mxn)} MXN at the mid rate`) &&
+        (await accountUsd.innerText()).includes(`≈ ${formatMoney(vaultAfterBuy.usd_cash_mxn)} MXN al tipo medio`) &&
           (await page.getByTestId("account-fx-mid").innerText()) === showRate(mid),
         "the Account page follows live: the dollars, their worth at the mid rate, and the peso side in the ledger",
       );
@@ -1931,7 +1931,7 @@ try {
       check(
         (await fxDrawer.getByTestId("fx-debit").innerText()) === "$20.00 USD" &&
           (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents(pesosBack)} MXN` &&
-          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(bid)} MXN per USD` &&
+          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(bid)} MXN por USD` &&
           (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `${formatAmount(sellCost * 100n, 4)} MXN`,
         `20.00 USD bring ${showCents(pesosBack)} MXN at ${showRate(bid)}; the spread costs ${formatAmount(sellCost * 100n, 4)} MXN`,
       );
