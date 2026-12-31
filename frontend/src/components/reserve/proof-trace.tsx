@@ -2,10 +2,10 @@
 
 import { HexCode } from "@/components/ui/grouped";
 import type { ReactNode } from "react";
-import { ArrowUp, GitBranch, ShieldCheck, ShieldX } from "lucide-react";
+import { GitBranch, ShieldCheck, ShieldX } from "lucide-react";
 
 import { HashText, Money } from "@/components/ui/data";
-import { cx } from "@/components/ui/primitives";
+import { Button, cx } from "@/components/ui/primitives";
 import type { VerificationResult } from "@/lib/merkle-verifier";
 import { formatUnits } from "@/lib/solvency";
 import { t } from "@/lib/i18n";
@@ -35,12 +35,15 @@ export function ProofTrace({
   selected,
   onSelect,
   revealed,
+  onShowResult,
 }: {
   traces: Trace[];
   selected: string;
   onSelect: (key: string) => void;
   /** Nodes of the selected trace shown so far (leaf, levels, root), for the reveal. */
   revealed: number;
+  /** Shows the whole path at once, skipping the reveal. */
+  onShowResult: () => void;
 }) {
   const trace = traces.find((t) => t.key === selected) ?? traces[0] ?? null;
   return (
@@ -71,6 +74,11 @@ export function ProofTrace({
         ) : (
           <>
             {traces.length > 1 ? <Tabs traces={traces} selected={trace.key} onSelect={onSelect} /> : null}
+            {revealed < trace.result.steps.length + 2 ? (
+              <Button type="button" variant="secondary" size="sm" onClick={onShowResult} data-testid="trace-skip">
+                {t("reserve.see_result")}
+              </Button>
+            ) : null}
             <Chain trace={trace} revealed={revealed} />
           </>
         )}
@@ -116,6 +124,11 @@ function Amount({ kind, value }: { kind: Trace["kind"]; value: string }) {
   );
 }
 
+/**
+ * The path as a pedigree in square hairlines: your leaf beside its sibling,
+ * the two joined into their parent, that parent beside the next sibling, and
+ * so on up to the root that is compared with the published one.
+ */
 function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
   const { result, kind } = trace;
   const steps = result.steps;
@@ -125,7 +138,7 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
         aria-label={t("reserve.hash_chain_from_your_leaf_to", { choice: kind === "cash" || kind === "gold" ? kind : trace.label })}
       >
         <Node visible={revealed >= 1} last={false}>
-          <div className="border-l-2 border-action pl-3" data-testid="trace-leaf">
+          <div className="border border-ink p-3" data-testid="trace-leaf">
             <NodeHeader
               title={
                 kind === "cash"
@@ -155,21 +168,24 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
           const ownIsLeft = step.side === "DERECHA";
           return (
             <Node key={step.level} visible={revealed >= i + 2} last={false}>
-              <div className="border-l-2 border-rule pl-3" data-testid="trace-level">
-                <NodeHeader title={t("reserve.level", { level: step.level })}>
-                  Σ <Amount kind={kind} value={step.nodeSum} />
-                </NodeHeader>
-                <dl className="mt-2 grid gap-1 text-[11px]">
+              <div data-testid="trace-level">
+                {/* The pair that is hashed together, in hashing order. */}
+                <dl className="grid grid-cols-2 gap-3">
                   <Child label={t("reserve.left")} own={ownIsLeft} hash={step.leftHash} sum={step.leftSum} kind={kind} />
                   <Child label={t("reserve.right")} own={!ownIsLeft} hash={step.rightHash} sum={step.rightSum} kind={kind} />
                 </dl>
-                <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted">
-                  <ArrowUp className="size-3 text-synthetic-yellow" aria-hidden />
-                  SHA-256(“SC-POR-v1:nodo” ‖ left ‖ Σ ‖ right ‖ Σ) =
-                </p>
-                <p className="text-[11px] text-ink">
-                  <HexCode value={step.nodeHash} />
-                </p>
+                {/* Two lines down, one across, one down to the parent. */}
+                <div aria-hidden className="mx-[25%] h-4 border-x border-b border-control" />
+                <div aria-hidden className="mx-auto h-4 w-px bg-control" />
+                <div className="border border-control p-3">
+                  <NodeHeader title={t("reserve.level", { level: step.level })}>
+                    Σ <Amount kind={kind} value={step.nodeSum} />
+                  </NodeHeader>
+                  <p className="mt-1 text-[11px] text-ink">
+                    <HexCode value={step.nodeHash} />
+                  </p>
+                  <p className="mt-1 text-[11px] break-words text-muted">SHA-256(“SC-POR-v1:nodo” ‖ left ‖ Σ ‖ right ‖ Σ)</p>
+                </div>
               </div>
             </Node>
           );
@@ -184,12 +200,12 @@ function Chain({ trace, revealed }: { trace: Trace; revealed: number }) {
 
 function Node({ visible, last, children }: { visible: boolean; last: boolean; children: ReactNode }) {
   if (!visible) {
-    return <li className="mb-4 h-16 border border-dashed border-border" aria-hidden />;
+    return <li className="mb-4 h-16 border border-dashed border-rule" aria-hidden />;
   }
   return (
-    <li className={cx("relative animate-reveal", !last && "pb-4")}>
+    <li className="animate-reveal">
       {children}
-      {!last ? <span aria-hidden className="absolute bottom-0 left-6 h-4 w-px bg-action" /> : null}
+      {!last ? <div aria-hidden className="mx-auto h-4 w-px bg-control" /> : null}
     </li>
   );
 }
@@ -197,12 +213,13 @@ function Node({ visible, last, children }: { visible: boolean; last: boolean; ch
 function NodeHeader({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <span className="text-[11px] font-semibold tracking-[0.18em] text-ink uppercase">{title}</span>
+      <span className="text-xs font-semibold text-ink">{title}</span>
       <span className="text-xs text-ink-2 tabular-nums">{children}</span>
     </div>
   );
 }
 
+/** One of the two children: your branch in an ink frame, its sibling in a hairline. */
 function Child({
   label,
   own,
@@ -217,16 +234,16 @@ function Child({
   kind: Trace["kind"];
 }) {
   return (
-    <div className="grid grid-cols-[5.75rem_minmax(0,1fr)_auto] items-center gap-2">
-      <dt className="font-semibold tracking-[0.12em] text-muted uppercase">{label}</dt>
-      <dd className="min-w-0">
-        <span className={cx("inline-flex items-center gap-1.5", own ? "text-synthetic-yellow" : "text-ink-2")}>
-          <HashText value={hash} head={12} tail={6} label={t("reserve.child_hash", { toLowerCase: label.toLowerCase() })} />
-          <span className="shrink-0 text-[10px] tracking-[0.12em] uppercase">{own ? t("reserve.from_below") : t("reserve.sibling")}</span>
-        </span>
+    <div className={cx("min-w-0 border p-2.5 text-[11px]", own ? "border-ink" : "border-rule bg-surface-2")}>
+      <dt className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span className="font-semibold text-ink">{label}</span>
+        <span className="text-muted">{own ? t("reserve.from_below") : t("reserve.sibling")}</span>
+      </dt>
+      <dd className="mt-1 min-w-0 text-ink-2">
+        <HashText value={hash} head={6} tail={4} label={t("reserve.child_hash", { toLowerCase: label.toLowerCase() })} />
       </dd>
-      <dd className="text-right text-ink-2">
-        <Amount kind={kind} value={sum} />
+      <dd className="mt-1 text-ink-2">
+        Σ <Amount kind={kind} value={sum} />
       </dd>
     </div>
   );

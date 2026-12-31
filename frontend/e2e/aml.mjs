@@ -342,7 +342,7 @@ async function withResponse(page, pred, action, timeout = 20_000) {
 /** Opens a client dashboard tab from its main navigation (the sidebar at this viewport). */
 async function openTab(page, name) {
   await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name, exact: true }).click();
-  const path = { Vault: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
+  const path = { Bóveda: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
   await page.waitForURL(`**/dashboard${path}`);
 }
 /** The tipping-off words in the text of the client page on screen. */
@@ -612,7 +612,7 @@ try {
   check(hits.length === 0, `dashboard text has no tipping-off words (${hits.join(", ") || "none"})`, hits);
   await shot(cp, "client-dashboard-frozen");
   // The Vault's Savings plans (migration 0023): the plan, active, its skipped purchase in neutral words.
-  await openTab(cp, "Vault");
+  await openTab(cp, "Bóveda");
   const planRow = cp.getByTestId("savings-plan").and(cp.locator(`[data-plan-id="${state.plan?.plan_id}"]`));
   await planRow.waitFor({ timeout: 10_000 }).catch(() => undefined);
   const plans = await pageFetch(cp, "GET", "/api/v1/market/savings-plans");
@@ -1058,7 +1058,7 @@ try {
   );
   await shot(cp, "client-calendar-frozen");
   // The Vault home (balance, reserve seal, deposit card, chart) must not tip off either.
-  await openTab(cp, "Vault");
+  await openTab(cp, "Bóveda");
   await cp.getByTestId("vault-total").waitFor();
   await cp.getByTestId("spei-copy").waitFor();
   const homeHits = await tipOffWords(cp);
@@ -1995,7 +1995,7 @@ try {
   const hits2 = await tipOffWords(cp);
   check(hits2.length === 0, `dashboard after release has no tipping-off words (${hits2.join(", ") || "none"})`);
   await shot(cp, "client-dashboard-released");
-  await openTab(cp, "Vault");
+  await openTab(cp, "Bóveda");
   await cp.getByTestId("vault-total").waitFor();
   const homeHits2 = await tipOffWords(cp);
   check(homeHits2.length === 0, `vault home after release has no tipping-off words (${homeHits2.join(", ") || "none"})`, homeHits2);

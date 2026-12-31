@@ -7,7 +7,7 @@ export const ACCOUNT = {
   "account.vault.title": { en: "Vault balance" },
   "account.vault.backed_short": { en: "100% backed", es: "100% respaldado" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.backed": { en: "100% Fully Backed in Custody" },
+  "account.vault.backed": { en: "100% Fully Backed in Custody", es: "100% respaldado en custodia" },
   "account.vault.mismatch": { en: "Reserve mismatch", es: "La reserva no cuadra" },
   "account.vault.available": { en: "Available now, 100% liquid", es: "Disponible ahora, 100% líquido" },
   "account.vault.clabe": { en: "Your CLABE", es: "Tu CLABE" },
@@ -32,7 +32,7 @@ export const ACCOUNT = {
   "account.vault.rises": { en: "The cash in custody rises by the same amount, in the same transaction." },
   "account.vault.state": { en: "Account {state}", es: "Cuenta {state}" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.ledger.deposit": { en: "Deposit" },
+  "account.ledger.deposit": { en: "Deposit", es: "Depósito" },
   "account.ledger.withdrawal": { en: "Withdrawal", es: "Retiro" },
   "account.ledger.out": { en: "Transfer out", es: "Transferencia enviada" },
   "account.ledger.in": { en: "Transfer in", es: "Transferencia recibida" },
@@ -59,7 +59,7 @@ export const ACCOUNT = {
   "account.ledger.eyebrow": { en: "Immutable ledger", es: "Libro inmutable" },
   "account.ledger.title": { en: "Transaction history", es: "Historial de movimientos" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.ledger.empty": { en: "No movements yet. Fund your vault to get started." },
+  "account.ledger.empty": { en: "No movements yet. Fund your vault to get started.", es: "Aún no hay movimientos. Deposita en tu bóveda para empezar." },
   "account.ledger.details": { en: "Details", es: "Detalles" },
   "account.ledger.seq": { en: "Seq", es: "Sec." },
   "account.ledger.time": { en: "Time", es: "Hora" },
@@ -192,6 +192,9 @@ export const ACCOUNT = {
   "account.drawer.steps": { en: "Withdrawal steps", es: "Pasos del retiro" },
   "account.drawer.loading": { en: "Loading your linked accounts…", es: "Cargando tus cuentas vinculadas…" },
   "account.drawer.status": { en: "Status", es: "Estado" },
+  "account.drawer.hours": { en: "SPEI hours", es: "Horario SPEI" },
+  "account.drawer.spei_hours": { en: "24 hours, every day; usually seconds", es: "24 horas, todos los días; normalmente en segundos" },
+  "account.drawer.receipt_title": { en: "Withdrawal receipt", es: "Comprobante de retiro" },
   "account.drawer.key": { en: "SPEI tracking key", es: "Clave de rastreo SPEI" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "account.drawer.find": { en: "Your bank can find it with the tracking key. If it is returned, the money comes back to your vault." },

@@ -413,12 +413,27 @@ async function streamStatus(page, status, timeout = 15_000) {
 /** The dashboard's main navigation (the sidebar from lg up, the bottom tab bar below). */
 const mainNav = (page) => page.getByRole("navigation", { name: "Principal" });
 
+/**
+ * On a phone an account page carries only the way back to the Account tab,
+ * which lists them all. Checks that here, goes there and returns the list.
+ */
+async function phoneAccountStrip(page) {
+  const strip = page.getByRole("navigation", { name: "Páginas de la cuenta" });
+  const back = page.getByTestId("back-to-account");
+  await back.waitFor();
+  check((await strip.count()) === 0, "on a phone the account page has no grid of links above it, only the way back");
+  await back.click();
+  await page.waitForURL("**/dashboard/account");
+  await strip.waitFor();
+  return strip;
+}
+
 /** Opens a dashboard tab from the main navigation and checks it is marked current. */
 async function openTab(page, name) {
   const link = mainNav(page).getByRole("link", { name, exact: true });
   await link.click();
   // The label is translated; the address is not.
-  const path = { Vault: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
+  const path = { Bóveda: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
   await page.waitForURL(`**/dashboard${path}`);
   check((await link.getAttribute("aria-current")) === "page", `the ${name} tab is the current page`);
 }
@@ -595,7 +610,7 @@ try {
       // position and the cash on screen can only follow the WebSocket (an
       // order's commit raises the vault's seq), never a write by the page.
       // -------------------------------------------------------------------
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       await page.getByTestId("asset-list-empty").waitFor();
       await page.route("**/api/v1/vault", (route) => route.abort());
       const elsewhere = await apiOrder(otherDevice, { ticker: "AUG1", side: "buy", amount: "1250.00" });
@@ -740,7 +755,7 @@ try {
           (await page.getByTestId("collections").locator("ul").evaluate((row) => row.scrollWidth > row.clientWidth + 200)),
         "on a phone the top movers and the collections are rows that swipe sideways, inside the page",
       );
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
       await page.getByTestId("portfolio-line").waitFor();
       await shot(page, "vault-mobile");
@@ -803,7 +818,7 @@ try {
       // On the phone: the holding's name opens its page, and "Máximo" in the
       // bottom sheet sells the whole position (REST for the vault blocked again).
       await page.route("**/api/v1/vault", (route) => route.abort());
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       const goldLink = page.getByTestId("asset-row-link").filter({ hasText: "Tokenized gold" });
       await goldLink.waitFor();
       check(
@@ -1287,13 +1302,17 @@ try {
         "the security log lists the clarification's steps, newest first",
       );
 
-      // On a phone: Transfers in ink in the account pages' strip (eight links, two by two), the list fits,
-      // and the inspector is a sheet along the bottom.
+      // On a phone: the list fits and Transfers offers the way back to the Account tab, whose list of pages
+      // is eight links two by two; the inspector is a sheet along the bottom.
       await mainNav(page).getByRole("link", { name: "Transferencias", exact: true }).click();
       await page.waitForURL("**/dashboard/transfers");
       await page.getByTestId("transfer-row").first().waitFor();
       await page.setViewportSize({ width: 390, height: 844 });
-      const strip = page.getByRole("navigation", { name: "Páginas de la cuenta" });
+      check(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        "on a phone the transfers list fits the width",
+      );
+      const strip = await phoneAccountStrip(page);
       const transfersLink = strip.getByRole("link", { name: "Transferencias" });
       await transfersLink.waitFor();
       const stripBox = await strip.boundingBox();
@@ -1312,7 +1331,6 @@ try {
             "Seguridad",
             "Notificaciones",
           ]) &&
-          (await settledStyle(transfersLink, "backgroundColor")) === INK &&
           stripBox !== null &&
           lastBox !== null &&
           securityBox !== null &&
@@ -1321,8 +1339,11 @@ try {
           Math.abs(lastBox.y - securityBox.y) <= 2 &&
           Math.abs(securityBox.width + lastBox.width - (stripBox.width - 1)) <= 2 &&
           (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-        "on a phone the account pages' strip has Transfers in ink and four full rows, Security beside Notifications on the last; the list fits",
+        "on a phone the Account tab's list of pages has four full rows, Security beside Notifications on the last",
       );
+      await transfersLink.click();
+      await page.waitForURL("**/dashboard/transfers");
+      await page.getByTestId("transfer-row").first().waitFor();
       await shot(page, "transfers-phone");
       await withdrawalListed.click();
       await inspector.and(page.locator("[data-status=ready]")).waitFor();
@@ -1873,7 +1894,7 @@ try {
       await shot(page, "account-currencies");
 
       // And back from the Vault: 20 dollars to pesos at the bid, rounded down to the cent.
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       const vaultUsd = page.getByTestId("vault-usd");
       await vaultUsd.filter({ hasText: showCents(usdBought) }).waitFor();
       await page.getByTestId("vault-fx-convert").click();
@@ -1994,7 +2015,7 @@ try {
       // verified by the browser (the inventory rehashed here too); and the
       // gold in the Tax Center and its CSV.
       // ---------------------------------------------------------------------
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       const goldCard = page.getByTestId("gold-card");
       await goldCard.getByTestId("gold-fee").waitFor();
       // Prices in steps of 0.0001 a gram (rateSteps reads them), pesos in cents, gold in micrograms.
@@ -2087,15 +2108,15 @@ try {
       await goldDrawer.getByTestId("gold-done").click();
       await goldDrawer.waitFor({ state: "detached" });
       await goldCard.getByTestId("gold-mg").filter({ hasText: showMg(ugBought) }).waitFor();
-      const usdOfGold =
-        (toUnits(vaultWithGold.gold_mxn) * 10_000n) / rateSteps(vaultWithGold.usd_mxn_rate) / 1_000_000n;
       check(
         (await goldCard.getByTestId("gold-grams").innerText()) === formatGrams(mgText(ugBought)) &&
           (await goldCard.getByTestId("gold-value-mxn").innerText()) === formatMoney(vaultWithGold.gold_mxn) &&
-          (await goldCard.getByTestId("gold-value-usd").innerText()) === formatMoney(usdOfGold * 1_000_000n) &&
+          (await goldCard.getByTestId("gold-value-usd").count()) === 0 &&
+          (await goldCard.getByTestId("gold-liquidation").innerText()).includes("al precio de venta") &&
+          /^[\d,]+\.\d{3} mg$/.test(await goldCard.getByTestId("gold-month-fee").locator("span").last().innerText()) &&
           (await goldCard.getByTestId("gold-sell").isEnabled()) &&
           (await goldCard.getByTestId("gold-pay").isEnabled()),
-        `the gold card follows live: ${formatGrams(mgText(ugBought))}, ${formatMoney(vaultWithGold.gold_mxn)} MXN and about ${formatMoney(usdOfGold * 1_000_000n)} USD at the mid rates`,
+        `the gold card follows live: ${formatGrams(mgText(ugBought))}, ${formatMoney(vaultWithGold.gold_mxn)} MXN at the mid price, what selling now would pay and the month's fee, with no dollar figure`,
       );
       const goldSplit = await expectedAllocation(fxToken);
       await allocationShows(page, goldSplit);
@@ -2864,7 +2885,7 @@ try {
     check(true, "the vault stream is live for a new account (snapshot at version 0)");
     // The Vault home offers no CLABE to deposit to: the bank would return the transfer.
     check(
-      (await mainNav(page).getByRole("link", { name: "Vault", exact: true }).getAttribute("aria-current")) === "page",
+      (await mainNav(page).getByRole("link", { name: "Bóveda", exact: true }).getAttribute("aria-current")) === "page",
       "the dashboard opens on the Vault tab",
     );
     await page.getByTestId("vault-deposit-locked").waitFor();
@@ -2873,7 +2894,7 @@ try {
 
     await openTab(page, "Cuenta");
     await page.getByTestId("vault-available").filter({ hasText: "0.00" }).waitFor();
-    check(await page.getByText("100% Fully Backed in Custody").isVisible(), "vault shows the 100% backed badge");
+    check(await page.getByText("100% respaldado en custodia").isVisible(), "vault shows the 100% backed badge");
     check(
       (await page.getByTestId("deposit-locked").getAttribute("aria-disabled")) === "true",
       "deposit control is disabled until verified",
@@ -3252,6 +3273,11 @@ try {
     await copy.click();
     await copy.filter({ hasText: "¡Copiada!" }).waitFor();
     check(true, "Copy CLABE confirms the copy");
+    check(
+      (await page.getByTestId("spei-beneficiary").innerText()).trim().split(" ").length >= 2 &&
+        /^SPEI 24\/7 · Sin comisión$/.test(await page.getByTestId("spei-terms").innerText()),
+      "the deposit slip names who receives the money and says SPEI is round the clock with no fee",
+    );
     check((await page.getByTestId("asset-list-empty").count()) === 1, "the asset list shows its empty state");
     check(
       (await page.getByTestId("asset-list-discover").getAttribute("href")) === "/dashboard/discover",
@@ -3433,7 +3459,7 @@ try {
     await shot(page, "dashboard-account");
 
     // The Vault home after it all: 15,000 cash and 10,000 invested, and the cash line drawn in yellow.
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     await page.getByRole("button", { name: "Actualizar saldos" }).click();
     await page.getByTestId("vault-total").filter({ hasText: "25,000" }).waitFor();
     const line = page.getByTestId("portfolio-line");
@@ -3505,8 +3531,8 @@ try {
       "AUG1 shows its quote ($1,612.40, +0.84%) and says the prices are simulated",
     );
     check(
-      (await mainNav(page).getByRole("link", { name: "Vault", exact: true }).getAttribute("aria-current")) === "page" &&
-        (await page.getByRole("heading", { level: 1 }).innerText()) === "Vault",
+      (await mainNav(page).getByRole("link", { name: "Bóveda", exact: true }).getAttribute("aria-current")) === "page" &&
+        (await page.getByRole("heading", { level: 1 }).innerText()) === "Bóveda",
       "an asset's page belongs to the Vault (current tab and title)",
     );
     check(await page.getByRole("button", { name: "Sell", exact: true }).isDisabled(), "Sell is disabled without a position");
@@ -3870,7 +3896,7 @@ try {
     await listing(TRENDING);
 
     // The Vault: the open limit buy sits above the assets, with the cash it holds.
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     const openOrders = page.getByTestId("open-orders");
     const openRows = openOrders.getByTestId("open-order");
     const limitRow = openRows.filter({ hasText: "Limit buy" });
@@ -3952,7 +3978,7 @@ try {
     await page.waitForURL("**/dashboard/asset/STSLA");
     await page.getByTestId("asset-detail").getByText("0.2264 STSLA", { exact: true }).waitFor();
     check(
-      (await assetBack.getAttribute("href")) === "/dashboard" && /volver a vault/i.test(await assetBack.innerText()),
+      (await assetBack.getAttribute("href")) === "/dashboard" && /volver a bóveda/i.test(await assetBack.innerText()),
       "opened from the Vault's holdings, the asset's Back link returns to the Vault",
     );
     await page.getByRole("button", { name: "Sell", exact: true }).click();
@@ -4256,9 +4282,14 @@ try {
     await page.waitForURL((url) => url.pathname === "/dashboard/documents" && url.search === "");
     check(true, "Escape closes the viewer, and the address returns to the inbox");
 
-    // On a phone: the account pages as a strip of links, the viewer full screen.
+    // On a phone: the way back to the Account tab and its list of pages; the viewer full screen.
     await page.setViewportSize({ width: 390, height: 844 });
-    const accountPages = page.getByRole("navigation", { name: "Páginas de la cuenta" });
+    check(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      "the inbox fits a phone's width",
+    );
+    await shot(page, "documents-phone");
+    const accountPages = await phoneAccountStrip(page);
     const documentsLink = accountPages.getByRole("link", { name: "Documentos" });
     await documentsLink.waitFor();
     check(
@@ -4272,17 +4303,11 @@ try {
           "Perfil de inversión",
           "Seguridad",
           "Notificaciones",
-        ]) &&
-        (await documentsLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(documentsLink, "backgroundColor")) === INK &&
-        (await mainNav(page).getByRole("link").count()) === 5,
-      "on a phone the account pages are a strip of links, Documents in ink while current; the tab bar keeps its five tabs",
+        ]) && (await mainNav(page).getByRole("link").count()) === 5,
+      "on a phone the Account tab lists the account pages; the tab bar keeps its five tabs",
     );
-    check(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      "the inbox fits a phone's width",
-    );
-    await shot(page, "documents-phone");
+    await documentsLink.click();
+    await page.waitForURL("**/dashboard/documents");
     await docRows.and(page.locator("[data-kind=trade_confirmation]")).first().click();
     await viewer.getByTestId("document-screen").waitFor();
     // Measured once the sheet has slid into place.
@@ -4535,14 +4560,11 @@ try {
     await fetch(`${API}/api/v1/auth/logout`, { method: "POST", headers: { authorization: `Bearer ${otherDevice}` } });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const beneficiariesLink = page
-      .getByRole("navigation", { name: "Páginas de la cuenta" })
-      .getByRole("link", { name: "Beneficiarios" });
-    await beneficiariesLink.waitFor();
+    await page.getByTestId("back-to-account").waitFor();
     check(
-      (await beneficiariesLink.getAttribute("aria-current")) === "page" &&
+      (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 0 &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-      "on a phone the Beneficiaries page fits the width, gold in the account pages' strip",
+      "on a phone the Beneficiaries page fits the width, with only the way back above it",
     );
     await shot(page, "beneficiaries-phone");
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -4785,7 +4807,7 @@ try {
     const csvPath = `${OUT}/${csvFile.suggestedFilename()}`;
     await csvFile.saveAs(csvPath);
     const csvText = readFileSync(csvPath, "utf8");
-    const csvRows = parseCsv(csvText);
+    const csvRows = parseCsv(csvText.slice(1));
     const servedCsv = await (
       await fetch(`${API}/api/v1/wealth/impuestos/export.csv?year=${fiscalYear}`, {
         headers: { authorization: `Bearer ${accountToken}` },
@@ -4796,7 +4818,8 @@ try {
     );
     check(
       csvFile.suggestedFilename() === `synthetic-capital-taxes-${fiscalYear}.csv` &&
-        csvText === servedCsv &&
+        // The saved file is the served one behind a byte-order mark, for Excel on Windows.
+        csvText === `\uFEFF${servedCsv}` &&
         JSON.stringify(csvRows[0]) === JSON.stringify(CSV_HEADER) &&
         csvRows.length - 1 === yearMovements.length &&
         (await page.getByTestId("tax-csv-verified").innerText()).includes(`${yearMovements.length} movimiento`),
@@ -4883,15 +4906,13 @@ try {
     await page.keyboard.press("Escape");
     await constancia.waitFor({ state: "detached" });
 
-    // On a phone: the account pages as a strip two wide (the fifth across the row), Taxes gold; the page fits.
+    // On a phone: only the way back above the page, which fits.
     await page.setViewportSize({ width: 390, height: 844 });
-    const taxesLink = page.getByRole("navigation", { name: "Páginas de la cuenta" }).getByRole("link", { name: "Impuestos" });
-    await taxesLink.waitFor();
+    await page.getByTestId("back-to-account").waitFor();
     check(
-      (await taxesLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(taxesLink, "backgroundColor")) === INK &&
+      (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 0 &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-      "on a phone the Tax Center fits the width, Taxes in ink in the account pages' strip",
+      "on a phone the Tax Center fits the width, with only the way back above it",
     );
     await shot(page, "taxes-phone");
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -4941,7 +4962,7 @@ try {
         (await planReceipt.innerText()).includes("Buys $500.00 of AUG1 every week.") &&
         flat(await drawer.getByTestId("receipt-first-purchase").innerText()) === "First purchase 0.31 AUG1 at $1,612.40" &&
         flat(await drawer.getByTestId("receipt-next-purchase").innerText()) ===
-          `Next purchase ${formatPlanDate(planCreated.next_execution_at)}` &&
+          flat(`Next purchase ${formatPlanDate(planCreated.next_execution_at)}`) &&
         (await planReceipt.innerText()).includes("$499.84") &&
         ordersSent === sentBeforePlan + 1,
       `Create Savings Plan: the first purchase at once (0.31 AUG1 for $499.84), the next one ${formatPlanDate(planCreated.next_execution_at)}`,
@@ -4961,7 +4982,7 @@ try {
     check(true, "the first purchase reaches the asset's page through the vault's WebSocket: 0.31 AUG1");
 
     // The Vault: the plan after the open orders and before the assets.
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     const plansPanel = page.getByTestId("savings-plans");
     const planRows = plansPanel.getByTestId("savings-plan");
     const goldPlan = planRows.and(page.locator(`[data-plan-id="${planCreated.plan_id}"]`));
@@ -5206,7 +5227,7 @@ try {
 
     // The market worker reaches the 560.00 target when silver trades above it (the price moves in the
     // database, as the price oracle will move it); the notice shows wherever the client is.
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     sql("UPDATE mercado.activos SET precio = 560.35 WHERE ticker = 'AGT1'");
     const reachedNotice = page.getByTestId("price-target-notices");
     try {
@@ -5468,7 +5489,7 @@ try {
         (await eventually(async () => (await watchedTickers()) === "")),
       "the header star unfollows AGT1: Watch again, and the server agrees",
     );
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     await page.getByTestId("asset-list").waitFor();
     await page.waitForTimeout(300);
     check((await watchlist.count()) === 0, "with nothing followed, the Watchlist is not on the Vault");
@@ -5494,11 +5515,11 @@ try {
     const ordersTabs = page.getByTestId("orders-tabs");
     const historyRows = page.getByTestId("history-row");
     await historyRows.first().waitFor();
-    const vaultTab = mainNav(page).getByRole("link", { name: "Vault", exact: true });
+    const vaultTab = mainNav(page).getByRole("link", { name: "Bóveda", exact: true });
     check(
       (await ordersTabs.getByRole("radio", { name: "History" }).isChecked()) &&
         (await vaultTab.getAttribute("aria-current")) === "page" &&
-        (await page.getByTestId("orders-back").innerText()).toLowerCase() === "volver a vault",
+        (await page.getByTestId("orders-back").innerText()).toLowerCase() === "volver a bóveda",
       "Order history opens the Orders page on History; the Vault stays the current tab, and Back returns to it",
     );
     const more = page.getByTestId("order-history-more");
@@ -6018,18 +6039,13 @@ try {
       "as received, the seal verifies again; and the page never says risk, alert, frozen or compliance",
     );
 
-    // On a phone: the questions fit, Investor profile gold in the account pages' strip.
+    // On a phone: the questions fit, with only the way back above them.
     await page.setViewportSize({ width: 390, height: 844 });
-    const profileLink = page.getByRole("navigation", { name: "Páginas de la cuenta" }).getByRole("link", {
-      name: "Perfil de inversión",
-    });
-    await profileLink.waitFor();
+    await page.getByTestId("back-to-account").waitFor();
     check(
-      (await profileLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(profileLink, "backgroundColor")) === INK &&
-        (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 1 &&
+      (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 0 &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-      "on a phone the profile fits the width, in ink in the one account pages' strip",
+      "on a phone the profile fits the width, with only the way back above it",
     );
     await shot(page, "investor-profile-phone", { fullPage: false });
     await page.setViewportSize({ width: 1440, height: 1000 });

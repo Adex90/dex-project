@@ -3504,7 +3504,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/ifpe/depositos/simulados` | client with verified KYC, `MODO_DEMO` only |
 | GET | `/api/v1/ifpe/oro/cuenta`, `/api/v1/ifpe/oro/movimientos?limit=&before=` | client: its allocated gold (milligrams, value at the mid, fineness, price, custody fee) and its gold ledger entries |
 | GET | `/api/v1/ifpe/oro/cotizacion` | client: a gold quote of its own (`GoldQuote`: mid, bid, ask per gram, spread, expiry); moves nothing; 503 `ORO_NO_DISPONIBLE` for a simulated price outside `MODO_DEMO` |
-| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw (201 `GoldReceipt`; 200 for a repeated key) |
+| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw; selling gold needs step-up (201 `GoldReceipt`; 200 for a repeated key) |
 | POST | `/api/v1/ifpe/oro/transferencias` | client with a step-up window: gold milligrams to another client's vault (by its CLABE), with no fee |
 | GET | `/api/v1/sofom/tasas` | public: terms and rates |
 | GET | `/api/v1/sofom/posicion` | client |

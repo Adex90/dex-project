@@ -10,7 +10,7 @@ import { Button, cx } from "@/components/ui/primitives";
 import { SECURITY_PATH } from "@/lib/security";
 import type { Cliente } from "@/lib/api/types";
 import { useVaultStore, type RealtimeStatus } from "@/store/vault";
-import { formatMexicoCity, MEXICO_CITY_LABEL } from "@/lib/time";
+import { formatMexicoCity } from "@/lib/time";
 import { t } from "@/lib/i18n";
 
 export function DashboardHeader({
@@ -43,7 +43,7 @@ export function DashboardHeader({
     : null;
 
   return (
-    <header className="sticky top-0 z-20 border-b border-border bg-bg">
+    <header data-print="hide" className="sticky top-0 z-20 border-b border-border bg-bg">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {/* From lg up the sidebar carries the brand: the header names the section. */}
@@ -59,8 +59,9 @@ export function DashboardHeader({
           <Button variant="ghost" size="sm" onClick={onRefresh} aria-label={t("shell.header.refresh")} disabled={refreshing}>
             <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
           </Button>
+          {/* From lg only: on a tablet it would squeeze the section's name out. */}
           {name ? (
-            <div className="hidden text-right md:block">
+            <div className="hidden text-right lg:block">
               <p className="text-sm leading-tight font-medium">{name}</p>
               <p className="text-[11px] leading-tight text-muted">{client?.email}</p>
             </div>
@@ -94,30 +95,23 @@ export function DashboardHeader({
 }
 
 /**
- * The vault's connection, in words: "Live" while its WebSocket streams
- * changes, "Reconnecting…" while it comes back, and always when the figures
- * on screen were read. The dot is still: the time is the proof of life.
+ * When the figures on screen were read. While the vault's WebSocket streams
+ * changes that is all it says; connecting or reconnecting, it says so.
  */
 function LiveStatus({ realtime, updatedAt }: { realtime: RealtimeStatus; updatedAt: number | null }) {
-  const live = realtime === "live";
-  const words = live
-    ? t("shell.header.live")
-    : realtime === "connecting"
-      ? t("shell.header.connecting")
-      : realtime === "reconnecting"
-        ? t("shell.header.reconnecting")
-        : null;
+  const words =
+    realtime === "connecting" ? t("shell.header.connecting") : realtime === "reconnecting" ? t("shell.header.reconnecting") : null;
   return (
     <span
       className="hidden items-center gap-1.5 text-xs text-muted sm:inline-flex"
       data-testid="realtime-status"
       data-status={realtime}
     >
-      <span className={cx("inline-flex size-2 rounded-full", live ? "bg-verified" : "bg-control")} aria-hidden />
+      {words ? <span className="inline-flex size-2 rounded-full bg-control" aria-hidden /> : null}
       {/* The state is announced when it changes; the time of each reading is not. */}
       <span aria-live="polite">{words}</span>
       {updatedAt !== null ? (
-        <span className="tabular-nums" title={MEXICO_CITY_LABEL} data-testid="updated-at">
+        <span className="tabular-nums" data-testid="updated-at">
           {words ? "· " : null}
           {t("shell.header.updated", { time: formatMexicoCity(updatedAt, "time") })}
         </span>

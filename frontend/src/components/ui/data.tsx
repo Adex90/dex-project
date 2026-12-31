@@ -125,7 +125,8 @@ export interface Column<R> {
   numeric?: boolean;
   mono?: boolean;
   /** Its place in the stacked row: line one holds `primary` and `amount`, line two `meta`. */
-  stack?: "primary" | "amount" | "meta" | "hidden";
+  /** "tail" takes a line of its own, under the others. */
+  stack?: "primary" | "amount" | "meta" | "tail" | "hidden";
   /** Null reads as a dash, and takes no room in a stacked row. */
   cell: (row: R) => ReactNode;
   /** A later read may change it: what is written crossfades when it does. */

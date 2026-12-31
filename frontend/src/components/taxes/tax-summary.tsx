@@ -142,12 +142,15 @@ export function TaxSummary({
                     <Money value={isr.estimated.interest_withholding} />
                   </PreviewRow>
                 )}
-                <PreviewRow
-                  label={t("taxes.listed_shares_of_the_year_s", { listed_shares: formatRate(rates.listed_shares) })}
-                  basis={rates.listed_shares_basis}
-                >
-                  <Money value={isr.estimated.listed_shares_tax} />
-                </PreviewRow>
+                {/* Listed shares belong to the markets, which are off unless enabled. */}
+                {!MODULOS_PROTOTIPO && isZero(isr.estimated.listed_shares_tax) ? null : (
+                  <PreviewRow
+                    label={t("taxes.listed_shares_of_the_year_s", { listed_shares: formatRate(rates.listed_shares) })}
+                    basis={rates.listed_shares_basis}
+                  >
+                    <Money value={isr.estimated.listed_shares_tax} />
+                  </PreviewRow>
+                )}
               </dl>
             ) : (
               <p className="text-sm text-ink-2">

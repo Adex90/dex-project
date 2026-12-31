@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
+import { ArrowLeft,
   ArrowLeftRight,
   Bell,
   Building2,
@@ -199,6 +199,7 @@ export function Navigation({ items = DASHBOARD_NAV }: { items?: readonly NavItem
   return (
     <>
       <aside
+        data-print="hide"
         className={cx(
           "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-border bg-bg lg:flex",
           SIDEBAR_WIDTH,
@@ -235,6 +236,7 @@ export function Navigation({ items = DASHBOARD_NAV }: { items?: readonly NavItem
       </aside>
 
       <nav
+        data-print="hide"
         aria-label={t("shell.main")}
         className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
@@ -303,10 +305,25 @@ function TabLink({ item, active }: { item: NavItem; active: boolean }) {
   );
 }
 
+/** Phones only, on an account page: the way back to the Account tab and its list of pages. */
+export function BackToAccount() {
+  return (
+    <Link
+      href="/dashboard/account"
+      aria-label={t("shell.back_to_account")}
+      className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none lg:hidden"
+      data-testid="back-to-account"
+      data-print="hide"
+    >
+      <ArrowLeft className="size-4" aria-hidden />
+      {t("shell.nav.account")}
+    </Link>
+  );
+}
+
 /**
  * Phones only (the sidebar lists them from `lg` up): the account pages as a
- * strip of links, on the Account tab and on each account page. The current
- * one is solid gold.
+ * strip of links on the Account tab.
  */
 /** From `sm`, four columns: the last page spans what its row has left, never leaving a hole. */
 const LAST_SPAN: Readonly<Record<number, string>> = {
@@ -321,7 +338,7 @@ export function AccountLinks({ className, items = DASHBOARD_NAV }: { className?:
   const pages = items === DASHBOARD_NAV ? ACCOUNT_PAGES : items.filter((item) => item.settings);
   const lastSpan = LAST_SPAN[4 - ((pages.length - 1) % 4)] ?? "";
   return (
-    <nav aria-label={t("shell.account_pages")} className={cx("lg:hidden", className)}>
+    <nav data-print="hide" aria-label={t("shell.account_pages")} className={cx("lg:hidden", className)}>
       {/* Hairlines between the cells whatever the columns: the gaps show the border color. */}
       <ul className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4">
         {pages.map((item) => {

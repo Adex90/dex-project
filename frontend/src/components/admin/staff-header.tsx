@@ -30,7 +30,7 @@ export function StaffHeader({
   onSignOut: () => void;
 }) {
   return (
-    <header className="sticky top-0 z-20 border-b border-border bg-bg">
+    <header data-print="hide" className="sticky top-0 z-20 border-b border-border bg-bg">
       <div className="mx-auto flex h-14 max-w-[96rem] items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Brand href={home} compact />

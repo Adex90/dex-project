@@ -73,12 +73,27 @@ export function SegmentedControl<T extends string>({
                   selected ? "text-action-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
-                {option.label}
+                <SegmentLabel label={option.label} />
               </span>
             </label>
           );
         })}
       </div>
     </fieldset>
+  );
+}
+
+/** "Confirmations · 3": on a phone the count takes a second line, so that no word is broken. */
+function SegmentLabel({ label }: { label: string }) {
+  const at = label.lastIndexOf(" · ");
+  if (at < 0) return label;
+  return (
+    <span>
+      <span className="max-sm:block">{label.slice(0, at)}</span>
+      <span className="max-sm:block">
+        <span className="max-sm:hidden"> · </span>
+        {label.slice(at + 3)}
+      </span>
+    </span>
   );
 }

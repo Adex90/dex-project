@@ -72,12 +72,23 @@ export function DocumentViewer({
             variant="secondary"
             onClick={() => doc && saveFile(downloadName(doc), downloadContent(doc), "application/json")}
             disabled={!doc}
+            aria-label={t("documents.download_json")}
             data-testid="document-download"
           >
-            <Download className="size-4" aria-hidden />{" "}{t("documents.download_json")}
+            <Download className="size-4" aria-hidden />{" "}
+            <span className="sm:hidden">{t("documents.json")}</span>
+            <span className="max-sm:hidden">{t("documents.download_json")}</span>
           </Button>
-          <Button variant="secondary" onClick={() => window.print()} disabled={!doc} data-testid="document-print">
-            <Printer className="size-4" aria-hidden />{" "}{t("documents.print_save_as_pdf")}
+          <Button
+            variant="secondary"
+            onClick={() => window.print()}
+            disabled={!doc}
+            aria-label={t("documents.print_save_as_pdf")}
+            data-testid="document-print"
+          >
+            <Printer className="size-4" aria-hidden />{" "}
+            <span className="sm:hidden">{t("documents.print")}</span>
+            <span className="max-sm:hidden">{t("documents.print_save_as_pdf")}</span>
           </Button>
           {/* The server writes the PDF on its own: it stays available when the view could not be shown. */}
           <PdfDownloadButton download={() => downloadPdf(summary)} disabled={!doc && !error} testId="document-pdf" />

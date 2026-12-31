@@ -156,7 +156,7 @@ try {
   await page.waitForLoadState("networkidle");
   const nav = await page.getByRole("navigation", { name: "Principal" }).first().innerText();
   check(
-    nav.includes("Vault") && nav.includes("Reserva") && !/Discover|Invest/.test(nav),
+    nav.includes("Bóveda") && nav.includes("Reserva") && !/Discover|Invest/.test(nav),
     "the navigation offers the Vault, the Account and the Reserve, not Discover, Invest or the investor profile",
   );
   for (const testId of ["vault-watchlist", "savings-plans", "open-orders", "vault-fx-convert", "vault-usd", "asset-list"]) {
@@ -260,12 +260,13 @@ try {
   );
   // One convention in both cards: gold is its own figure, and nothing is at fixed term.
   const split = await page.getByTestId("allocation-split").innerText();
+  const main = await page.locator("main").innerText();
   check(
-    /\$0\.00/.test(await page.getByTestId("vault-fixed-term").innerText()) &&
+    (await page.getByTestId("vault-fixed-term").count()) === 0 &&
       /oro asignado/i.test(split) &&
-      /a plazo \/ mutuum\s*0\.00%/i.test(split) &&
-      !/invertido/i.test(await page.locator("main").innerText()),
-    "gold is never called invested: the balance and the allocation agree",
+      !/a plazo|mutuum/i.test(split) &&
+      !/invertido|invertir/i.test(main),
+    "gold is never called invested, and the switched-off fixed term is not listed",
   );
 
   // The month's statement, still open, with a gold purchase in it: it opens, and its PDF downloads.
@@ -321,7 +322,8 @@ try {
   await card.getByTestId("gold-price").filter({ hasText: "Último precio" }).waitFor({ timeout: 25_000 });
   check(
     (await text("gold-price")).includes("No es para operar") &&
-      (await text("gold-value-usd")) === "—" &&
+      (await count("gold-liquidation")) === 0 &&
+      (await text("gold-not-trading")).includes("El oro no se está operando") &&
       (await disabled("gold-buy", "gold-sell", "gold-pay")) &&
       (await count("vault-gold-price-note")) === 1,
     "a stale price is named as the last one, with its time, and nothing trades on it",

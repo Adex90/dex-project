@@ -276,7 +276,7 @@ test("the transfers, with their counterparty and no cause", () => {
     amount: "20000.00000000",
     name: "Carlos Remitente",
   });
-  assert.equal(notificationTitle(deposito), "Deposit received");
+  assert.equal(notificationTitle(deposito), "Depósito recibido");
   assert.equal(notificationDetail(deposito), "$20,000.00 de Carlos Remitente");
 
   const regresado = say({ ...base, id: "tb-d2", kind: "DEPOSIT_RETURNED", detail: "deposit", amount: "3000.00000000" });

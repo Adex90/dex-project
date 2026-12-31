@@ -49,7 +49,7 @@ use uuid::Uuid;
 use crate::{
     db::{self, Rol},
     error::{AppError, AppResult},
-    ledger::hash::sha256_hex,
+    ledger::hash::hash_campos,
 };
 
 /// Comprobantes que devuelve la lista (los más recientes).
@@ -139,6 +139,15 @@ struct Datos {
     anteriores: Vec<OrdenesAnteriores>,
     /// Donde empieza la ventana: antes de aquí no hay estados que emitir.
     desde: Option<DateTime<Utc>>,
+    /// El oro de la cuenta hasta el fin de la ventana; `None` sin cuenta en oro.
+    oro: Option<Vec<MovimientoOro>>,
+}
+
+/// Un movimiento de la cuenta en oro, con su signo.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct MovimientoOro {
+    creado_en: DateTime<Utc>,
+    mg: Decimal,
 }
 
 /// Las órdenes de un activo anteriores a la ventana, sumadas.
@@ -229,8 +238,32 @@ async fn leer(pool: &PgPool, cliente_id: Uuid, alcance: Alcance) -> AppResult<Da
         }
         None => Vec::new(),
     };
+    // El oro de la cuenta hasta el fin de la ventana, con su signo.
+    let oro: Option<Vec<MovimientoOro>> = match desde {
+        Some(_) => {
+            let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ifpe.cuentas_oro WHERE cliente_id = $1")
+                .bind(cliente_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            match id {
+                Some(id) => Some(
+                    sqlx::query_as(
+                        "SELECT creado_en, CASE WHEN cuenta_destino_id = $1 THEN monto_mg ELSE -monto_mg END AS mg \
+                           FROM ifpe.transacciones_oro \
+                          WHERE (cuenta_origen_id = $1 OR cuenta_destino_id = $1) AND creado_en < $2",
+                    )
+                    .bind(id)
+                    .bind(hasta)
+                    .fetch_all(&mut *tx)
+                    .await?,
+                ),
+                None => None,
+            }
+        }
+        None => None,
+    };
     tx.commit().await?;
-    Ok(Datos { titular, cuenta, movimientos, ordenes, anteriores, desde })
+    Ok(Datos { titular, cuenta, movimientos, ordenes, anteriores, desde, oro })
 }
 
 // -----------------------------------------------------------------------------
@@ -671,6 +704,39 @@ pub struct Posicion {
 }
 
 /// `AccountStatement`.
+/// Lo que entra en la referencia de un estado de cuenta y no está en sus
+/// cifras: con ello y con ellas, cualquiera la recalcula.
+#[derive(Debug, Clone, Serialize)]
+pub struct EntradasReferencia {
+    /// "SC-EDC-v1".
+    pub version: &'static str,
+    pub client_id: Uuid,
+    pub account_id: Uuid,
+    /// Cada movimiento del mes en el ledger IFPE, "secuencia:tx_hash", en
+    /// orden (incluye las reclasificaciones que `entries` no muestra).
+    pub movement_entries: Vec<String>,
+    /// Cada orden del mes, "secuencia:tx_hash", en orden.
+    pub order_entries: Vec<String>,
+}
+
+/// SC-EDC-v1: SHA-256 de los campos `longitud:valor` unidos con `|`: la
+/// versión, el cliente, la cuenta, el periodo, el saldo inicial, el final, el
+/// disponible, el retenido y el comprometido (sin ceros a la derecha), los
+/// movimientos y las órdenes.
+fn referencia_estado(entradas: &EntradasReferencia, periodo: &str, cifras: [Decimal; 5]) -> String {
+    let mut campos = vec![
+        entradas.version.to_owned(),
+        entradas.client_id.to_string(),
+        entradas.account_id.to_string(),
+        periodo.to_owned(),
+    ];
+    campos.extend(cifras.map(|c| c.normalize().to_string()));
+    campos.extend(entradas.movement_entries.iter().cloned());
+    campos.extend(entradas.order_entries.iter().cloned());
+    let refs: Vec<&str> = campos.iter().map(String::as_str).collect();
+    hash_campos(&refs)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct EstadoCuenta {
     pub id: String,
@@ -692,8 +758,12 @@ pub struct EstadoCuenta {
     pub entries: Vec<Asiento>,
     pub trades: ResumenOperaciones,
     pub positions: Vec<Posicion>,
-    /// SHA-256 del contenido (SC-EDC-v1).
+    /// Oro fino asignado al cierre, en miligramos; `null` sin cuenta en oro. No
+    /// entra en `reference`, que cubre saldos, movimientos y órdenes.
+    pub gold_mg_at_close: Option<Decimal>,
+    /// SHA-256 del contenido (SC-EDC-v1); ver [`referencia_estado`].
     pub reference: String,
+    pub reference_inputs: EntradasReferencia,
     /// Último movimiento IFPE y última orden incluidos (lo que el sello debe cubrir).
     #[serde(skip)]
     secuencia_ifpe: i64,
@@ -812,21 +882,20 @@ fn estados(datos: &Datos, cliente_id: Uuid, ahora: DateTime<Utc>) -> Vec<EstadoC
             };
 
             // SC-EDC-v1: lo que dice el estado de cuenta, y los movimientos y
-            // órdenes que lo respaldan (por su hash en cada ledger).
-            let mut p = vec![
-                VERSION_ESTADO.to_owned(),
-                cliente_id.to_string(),
-                cuenta.id.to_string(),
-                periodo.clone(),
-                apertura.normalize().to_string(),
-                cierre.normalize().to_string(),
-                desglose.available.normalize().to_string(),
-                desglose.on_hold.normalize().to_string(),
-                desglose.held_for_orders.normalize().to_string(),
-            ];
-            p.extend(del_periodo.iter().map(|m| format!("{}:{}", m.secuencia, m.tx_hash)));
-            p.extend(ordenes_periodo.iter().map(|o| format!("{}:{}", o.secuencia, o.tx_hash)));
-            let payload = p.iter().map(|c| format!("{}:{c}", c.len())).collect::<Vec<_>>().join("|");
+            // órdenes que lo respaldan (por su hash en cada ledger). El JSON
+            // lleva lo que no está ya en él, para recalcularlo sin el servidor.
+            let entradas = EntradasReferencia {
+                version: VERSION_ESTADO,
+                client_id: cliente_id,
+                account_id: cuenta.id,
+                movement_entries: del_periodo.iter().map(|m| format!("{}:{}", m.secuencia, m.tx_hash)).collect(),
+                order_entries: ordenes_periodo.iter().map(|o| format!("{}:{}", o.secuencia, o.tx_hash)).collect(),
+            };
+            let referencia = referencia_estado(
+                &entradas,
+                &periodo,
+                [apertura, cierre, desglose.available, desglose.on_hold, desglose.held_for_orders],
+            );
 
             Some(EstadoCuenta {
                 id: format!("ec_{periodo}"),
@@ -845,7 +914,12 @@ fn estados(datos: &Datos, cliente_id: Uuid, ahora: DateTime<Utc>) -> Vec<EstadoC
                 entries: asientos,
                 trades,
                 positions,
-                reference: sha256_hex(payload.as_bytes()),
+                gold_mg_at_close: datos
+                    .oro
+                    .as_ref()
+                    .map(|movs| crate::oro::mg_api(movs.iter().filter(|m| m.creado_en < fin).map(|m| m.mg).sum())),
+                reference: referencia,
+                reference_inputs: entradas,
                 secuencia_ifpe,
                 secuencia_mercado,
                 reserve_seal: None,
@@ -977,6 +1051,7 @@ mod pruebas {
             ordenes: vec![orden],
             anteriores: Vec::new(),
             desde: None,
+            oro: None,
         };
         let lista = estados(&datos, cliente, en("2026-11-23T12:00:00Z"));
         assert_eq!(lista.iter().map(|e| e.period.as_str()).collect::<Vec<_>>(), ["2026-10", "2026-11"]);

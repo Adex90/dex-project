@@ -1,4 +1,5 @@
 export const UI = {
+  "ui.print_receipt": { en: "Print / save receipt", es: "Imprimir / guardar comprobante" },
   "ui.retry": { en: "Retry", es: "Reintentar" },
   "ui.show": { en: "Show", es: "Mostrar" },
   "ui.not_updated_since": { en: "Not updated since {time}", es: "Sin actualizar desde {time}" },

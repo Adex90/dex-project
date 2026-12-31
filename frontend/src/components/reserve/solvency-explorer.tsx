@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { GoldCustody } from "@/components/reserve/gold-custody";
+import { GoldCustody, type InventoryStatus } from "@/components/reserve/gold-custody";
 import { LeafAuditor, type AuditOutcome, type ProofLoad } from "@/components/reserve/leaf-auditor";
+import { ProofLimits } from "@/components/reserve/proof-limits";
 import { ProofTrace, type Trace } from "@/components/reserve/proof-trace";
 import { SolvencyHeader } from "@/components/reserve/solvency-header";
 import { ApiError, describeError } from "@/lib/api/client";
@@ -23,8 +24,8 @@ import { useAuthStore } from "@/store/auth";
 import { useVaultStore } from "@/store/vault";
 import { t } from "@/lib/i18n";
 
-/** Time between two revealed nodes of the proof trace. */
-const STEP_DELAY_MS = 160;
+/** Time between two revealed nodes of the proof trace: at most 220 ms, the whole path under about 1.8 s. */
+const stepDelay = (levels: number) => Math.min(220, 1800 / Math.max(levels, 1));
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
@@ -56,6 +57,8 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [server, setServer] = useState<ResultadoVerificacionPrueba | null>(null);
+  // Judged on its own: your inclusion says nothing about the bar list, nor the other way round.
+  const [inventory, setInventory] = useState<InventoryStatus>("loading");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const run = useRef(0);
 
@@ -123,7 +126,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
         if (n + 1 >= total && timer.current) clearInterval(timer.current);
         return n + 1;
       });
-    }, STEP_DELAY_MS);
+    }, stepDelay(total - 2));
   };
 
   const verify = async () => {
@@ -279,6 +282,7 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
   return (
     <div className="space-y-10 sm:space-y-14" data-testid="solvency-explorer">
       <SolvencyHeader cut={cut} missing={cutMissing} error={cutError} onRetry={() => void loadCut()} />
+      <ProofLimits />
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <LeafAuditor
           load={load}
@@ -288,12 +292,19 @@ export function SolvencyExplorer({ token, accountId }: { token: string; accountI
           server={server}
           verifying={verifying}
           verifyError={verifyError}
+          inventory={inventory}
           onVerify={() => void verify()}
           onRetry={() => void loadProof()}
         />
-        <ProofTrace traces={traces} selected={selected} onSelect={select} revealed={revealed} />
+        <ProofTrace
+          traces={traces}
+          selected={selected}
+          onSelect={select}
+          revealed={revealed}
+          onShowResult={() => select(selected)}
+        />
       </div>
-      <GoldCustody cut={cut} />
+      <GoldCustody cut={cut} onStatus={setInventory} />
     </div>
   );
 }

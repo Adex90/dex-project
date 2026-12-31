@@ -89,13 +89,18 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
           <div className="mt-6 xl:mt-auto xl:pt-6">
             {empty ? null : (
               <dl className="flex flex-wrap gap-x-8 gap-y-4" data-testid="allocation-split">
+                {/* One headline per part that holds something, so the count below agrees. */}
                 <Headline term={t("dashboard.allocation.cash")} value={formatShare(split.cashBasisPoints)} swatch="bg-ink" />
-                <Headline
-                  term={t("dashboard.allocation.gold")}
-                  value={formatShare(split.goldBasisPoints, balance.gold_mxn)}
-                  swatch="bg-gold-data"
-                />
-                <Headline term={investedLabel} value={formatShare(split.investedBasisPoints, balance.invested_assets)} swatch="bg-muted" />
+                {isZero(balance.gold_mg) ? null : (
+                  <Headline
+                    term={t("dashboard.allocation.gold")}
+                    value={formatShare(split.goldBasisPoints, balance.gold_mxn)}
+                    swatch="bg-gold-data"
+                  />
+                )}
+                {isZero(balance.invested_assets) && !MODULOS_PROTOTIPO ? null : (
+                  <Headline term={investedLabel} value={formatShare(split.investedBasisPoints, balance.invested_assets)} swatch="bg-muted" />
+                )}
               </dl>
             )}
 

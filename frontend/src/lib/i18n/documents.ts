@@ -69,7 +69,7 @@ export const DOCUMENTS = {
   "documents.summary": { en: "Summary", es: "Resumen" },
   "documents.opening_balance": { en: "Opening balance", es: "Saldo inicial" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "documents.credits": { en: "Credits" },
+  "documents.credits": { en: "Credits", es: "Abonos" },
   "documents.debits": { en: "Debits", es: "Cargos" },
   "documents.available": { en: "Available", es: "Disponible" },
   "documents.held_for_open_orders": { en: "Held for open orders", es: "Apartado para órdenes abiertas" },
@@ -85,6 +85,8 @@ export const DOCUMENTS = {
   "documents.description": { en: "Description", es: "Descripción" },
   "documents.balance": { en: "Balance", es: "Saldo" },
   "documents.positions_at_the_end_of_the": { en: "Positions at the end of the period", es: "Posiciones al final del periodo" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "documents.allocated_gold_in_custody": { en: "ORO · Allocated gold in custody", es: "ORO · Oro asignado en custodia" },
   "documents.no_positions": { en: "No positions.", es: "No hay posiciones." },
   "documents.units": { en: "{quantity} units", es: "{quantity} unidades" },
   "documents.statement_hash": { en: "Statement hash", es: "Hash del estado de cuenta" },
@@ -102,6 +104,8 @@ export const DOCUMENTS = {
   "documents.verify_it_on_the_reserve_tab": { en: "Verify it on the Reserve tab →", es: "Verifícalo en la pestaña Reserva →" },
   "documents.the_next_proof_of_reserve_snapshot": { en: "The next Proof of Reserve snapshot that includes {covers} seals this document. Its figures are final already; the seal adds the snapshot's Merkle root.", es: "El siguiente corte de Prueba de Reserva que incluya {covers} sella este documento. Sus cifras ya son definitivas; el sello agrega la raíz de Merkle del corte." },
   "documents.close": { en: "Close", es: "Cerrar" },
+  "documents.json": { en: "JSON", es: "JSON" },
+  "documents.print": { en: "Print", es: "Imprimir" },
   "documents.download_json": { en: "Download (.json)", es: "Descargar (.json)" },
   "documents.print_save_as_pdf": { en: "Print / Save as PDF", es: "Imprimir / Guardar como PDF" },
   "documents.could_not_open_this_document": { en: "Could not open this document", es: "No se pudo abrir este documento" },
@@ -124,7 +128,7 @@ export const DOCUMENTS = {
   "documents.agreements": { en: "Agreements", es: "Acuerdos" },
   "documents.once_signed_in_you_accept_each": { en: "Once signed in, you accept each version in Agreements and download your signed copy as a PDF.", es: "Con tu sesión iniciada, aceptas cada versión en Acuerdos y descargas tu copia firmada en PDF." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "documents.deposit": { en: "Deposit" },
+  "documents.deposit": { en: "Deposit", es: "Depósito (SPEI)" },
   "documents.withdrawal_to_your_bank": { en: "Withdrawal to your bank", es: "Retiro a tu banco" },
   "documents.transfer_received": { en: "Transfer received", es: "Transferencia recibida" },
   "documents.transfer_sent": { en: "Transfer sent", es: "Transferencia enviada" },

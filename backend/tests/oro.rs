@@ -350,7 +350,9 @@ async fn sin_modo_demo_solo_un_precio_real_y_solo_lingotes_reales(pool: PgPool) 
         .unwrap();
     assert_eq!(api.llamar("GET", COTIZAR, Some(&token), None).await.0, StatusCode::SERVICE_UNAVAILABLE);
     // Y con la cotización ya emitida tampoco se vende: el precio no se ofrece.
-    let (s, v) = api.convertir(&token, conversion(&q, "GOLD_TO_MXN", "100.000", "233.82", "r4")).await;
+    let (s, v) = api
+        .convertir(&api.token_reforzado(ana.cliente.id).await, conversion(&q, "GOLD_TO_MXN", "100.000", "233.82", "r4"))
+        .await;
     assert_eq!((s, codigo(&v)), (StatusCode::SERVICE_UNAVAILABLE, "ORO_NO_DISPONIBLE".into()), "{v}");
     assert_eq!(saldo_oro(&pool, ana.cliente.id).await, d("423.414"));
     verificar_invariantes(&pool).await;
@@ -376,6 +378,8 @@ async fn compra_y_venta_exactas_con_su_recibo_su_cuenta_sus_lotes_y_su_ledger(po
     );
     assert_eq!(c["fineness"], "999.9");
     assert_eq!(c["custody_fee"], json!({ "annual_bps": 40, "since": "2026-01-01" }));
+    // Sin oro todavía no hay comisión que estimar.
+    assert_eq!(c["month_fee"], Value::Null);
     assert_eq!(api.get(&token, MOVIMIENTOS).await, json!([]));
 
     // 10 000.00 MXN a 2 361.75: ⌊10^9 / 2 361.75⌋ µg = 4 234.148 mg; 49.7522 MXN de diferencial.
@@ -419,7 +423,15 @@ async fn compra_y_venta_exactas_con_su_recibo_su_cuenta_sus_lotes_y_su_ledger(po
     // 1 000.000 mg a 2 338.25: 2 338.25 MXN; 11.75 MXN de diferencial.
     let q2 = api.cotizacion(&token).await;
     assert_ne!(q2["quote_id"], q["quote_id"], "una cotización usada no se reusa");
-    let r2 = api.convertido(&token, conversion(&q2, "GOLD_TO_MXN", "1000.000", "2338.25", "c2")).await;
+    // Vender no se deshace: sin verificación reforzada no sale un gramo.
+    let (s, v) = api.convertir(&token, conversion(&q2, "GOLD_TO_MXN", "1000.000", "2338.25", "c2")).await;
+    assert_eq!((s, codigo(&v)), (StatusCode::FORBIDDEN, "STEP_UP_REQUERIDO".into()), "{v}");
+    let r2 = api
+        .convertido(
+            &api.token_reforzado(ana.cliente.id).await,
+            conversion(&q2, "GOLD_TO_MXN", "1000.000", "2338.25", "c2"),
+        )
+        .await;
     assert_eq!(r2["debit"], json!({ "currency": "XAU_MG", "amount": "1000.000" }));
     assert_eq!(r2["credit"], json!({ "currency": "MXN", "amount": "2338.25000000" }));
     assert_eq!(
@@ -438,6 +450,15 @@ async fn compra_y_venta_exactas_con_su_recibo_su_cuenta_sus_lotes_y_su_ledger(po
     // La cuenta en oro: 3 234.148 mg, a la media 7 600.24 MXN (al centavo hacia abajo).
     let c = api.get(&token, CUENTA).await;
     assert_eq!((&c["balance_mg"], &c["value_mxn"]), (&json!("3234.148"), &json!("7600.24000000")));
+    // La comisión del mes, la misma que cobraría su cierre si nada cambiara.
+    let esperada: Decimal = sqlx::query_scalar(
+        "SELECT comision_mg FROM ifpe.comision_custodia_oro($1, date_trunc('month', ifpe.dia_cdmx(now()))::date)",
+    )
+    .bind(cuenta_oro(&pool, ana.cliente.id).await)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(c["month_fee"]["fee_mg"].as_str().unwrap().parse::<Decimal>().unwrap(), esperada);
     assert!(c["account_id"].is_string(), "{c}");
     assert_eq!(
         (&c["price"]["mid"], &c["price"]["bid"], &c["price"]["ask"], &c["price"]["tradable"]),
@@ -618,7 +639,12 @@ async fn con_dolares_los_dos_tramos_van_juntos_y_cada_uno_muestra_su_diferencial
     // Los 155.770 mg a 2 338.25 = 364.22 MXN, que a 18.5054 compran 19.68 USD.
     let q = api.cotizacion(&token).await;
     let fx = api.cotizacion_fx(&token).await;
-    let r = api.convertido(&token, con_dolares(&q, &fx, "GOLD_TO_USD", "155.770", "19.68", "u2")).await;
+    let r = api
+        .convertido(
+            &api.token_reforzado(ana.cliente.id).await,
+            con_dolares(&q, &fx, "GOLD_TO_USD", "155.770", "19.68", "u2"),
+        )
+        .await;
     assert_eq!(r["debit"], json!({ "currency": "XAU_MG", "amount": "155.770" }));
     assert_eq!(r["credit"], json!({ "currency": "USD", "amount": "19.68000000" }));
     assert_eq!(
@@ -703,13 +729,17 @@ async fn lo_que_no_convierte(pool: PgPool) {
     // Más pesos de los que tiene, u oro que no tiene.
     let (s, v) = api.convertir(&token, conversion(&q, "MXN_TO_GOLD", "1000.01", "423.419", "n2")).await;
     assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "SALDO_INSUFICIENTE".into()), "{v}");
-    let (s, v) = api.convertir(&token, conversion(&q, "GOLD_TO_MXN", "1.000", "2.33", "n3")).await;
+    let (s, v) = api
+        .convertir(&api.token_reforzado(ana.cliente.id).await, conversion(&q, "GOLD_TO_MXN", "1.000", "2.33", "n3"))
+        .await;
     assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "SALDO_INSUFICIENTE".into()), "{v}");
     // Lo que no compra un microgramo, ni el oro que no vale un centavo.
     let (s, v) = api.convertir(&token, conversion(&q, "MXN_TO_GOLD", "0.01", "0.004", "n4")).await;
     assert_eq!(s, StatusCode::CREATED, "un centavo sí compra 4 µg: {v}");
     let q = api.cotizacion(&token).await;
-    let (s, v) = api.convertir(&token, conversion(&q, "GOLD_TO_MXN", "0.004", "0.01", "n5")).await;
+    let (s, v) = api
+        .convertir(&api.token_reforzado(ana.cliente.id).await, conversion(&q, "GOLD_TO_MXN", "0.004", "0.01", "n5"))
+        .await;
     assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "MONTO_INSUFICIENTE".into()), "{v}");
     // Fracciones de centavo o de µg, cero, un campo de más o uno que falta, otra dirección: 400.
     for cuerpo in [
@@ -728,7 +758,8 @@ async fn lo_que_no_convierte(pool: PgPool) {
         if cuerpo["idempotency_key"] == "oro-prueba-corta" {
             cuerpo["idempotency_key"] = json!("corta");
         }
-        let (s, v) = api.convertir(&token, cuerpo.clone()).await;
+        // El de venta llega ya verificado, para que lo rechace su cifra.
+        let (s, v) = api.convertir(&api.token_reforzado(ana.cliente.id).await, cuerpo.clone()).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{cuerpo} -> {v}");
     }
     // Una cotización vencida: 409, se pide otra.
@@ -787,7 +818,12 @@ async fn sin_lingotes_libres_no_hay_compra_y_la_venta_siempre_sale(pool: PgPool)
     let q = api.cotizacion(&token).await;
     let (s, v) = api.convertir(&token, conversion(&q, "MXN_TO_GOLD", "100.00", "42.341", "l3")).await;
     assert_eq!((s, codigo(&v)), (StatusCode::UNPROCESSABLE_ENTITY, "ORO_SIN_EXISTENCIAS".into()), "{v}");
-    let (s, v) = api.convertir(&token, conversion(&q, "GOLD_TO_MXN", "1270.243", "2970.14", "l4")).await;
+    let (s, v) = api
+        .convertir(
+            &api.token_reforzado(ana.cliente.id).await,
+            conversion(&q, "GOLD_TO_MXN", "1270.243", "2970.14", "l4"),
+        )
+        .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(saldo_oro(&pool, ana.cliente.id).await, Decimal::ZERO);
     assert_eq!(fideicomisos(&pool).await, [("DEMO-FID-0001".to_owned(), true, Decimal::ZERO)]);

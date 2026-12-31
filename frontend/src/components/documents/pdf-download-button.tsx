@@ -58,13 +58,13 @@ export function PdfDownloadButton({
   return (
     <>
       {error ? (
-        <p role="alert" className="mr-auto min-w-0 text-xs text-danger" data-testid={`${testId}-error`}>
+        <p role="alert" className="mr-auto min-w-0 text-xs text-danger max-sm:col-span-2" data-testid={`${testId}-error`}>
           {error}
         </p>
       ) : saved ? (
         <p
           role="status"
-          className="mr-auto min-w-0 truncate text-xs text-muted"
+          className="mr-auto min-w-0 truncate text-xs text-muted max-sm:col-span-2"
           data-testid={`${testId}-saved`}
           data-digest={saved.digest ?? ""}
           title={saved.digest ? t("documents.sha_256_of_the_document", { digest: saved.digest }) : undefined}
@@ -75,7 +75,8 @@ export function PdfDownloadButton({
           {saved.digest ? <span className="font-mono">{" "}{tx("documents.sha_256", { digest: shortDigest(saved.digest) })}</span> : null}
         </p>
       ) : null}
-      <Button onClick={() => void run()} loading={busy} disabled={disabled} data-testid={testId}>
+      {/* In a phone's footer grid, the PDF is the whole first row. */}
+      <Button onClick={() => void run()} loading={busy} disabled={disabled} className="max-sm:order-first max-sm:col-span-2" data-testid={testId}>
         <FileDown className="size-4" aria-hidden />{" "}{t("documents.download_pdf")}
       </Button>
     </>

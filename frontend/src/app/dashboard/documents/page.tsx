@@ -183,30 +183,29 @@ export default function DocumentsPage() {
       ) : null}
 
       <section className="bg-surface" aria-labelledby="inbox-title">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-3 sm:px-5">
-          <h3 id="inbox-title" className="text-sm font-semibold text-ink">
+        {/* On a phone the filter has a line of its own, the whole width; refresh stays by the title. */}
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-rule px-4 py-3 sm:flex sm:px-5">
+          <h3 id="inbox-title" className="text-sm font-semibold text-ink sm:mr-auto">
             {t("documents.inbox")}
           </h3>
-          <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
-            <SegmentedControl
-              legend={t("documents.show")}
-              options={options}
-              value={filter}
-              onChange={setFilter}
-              className="min-w-0 flex-1 sm:w-[30rem] sm:flex-none"
-              testId="documents-filter"
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void load()}
-              disabled={loading}
-              aria-label={t("documents.refresh_documents")}
-              className="h-10 shrink-0"
-            >
-              <RefreshCw className={cx("size-4", loading && "animate-spin")} aria-hidden />
-            </Button>
-          </div>
+          <SegmentedControl
+            legend={t("documents.show")}
+            options={options}
+            value={filter}
+            onChange={setFilter}
+            className="min-w-0 max-sm:order-3 max-sm:col-span-2 sm:w-[30rem]"
+            testId="documents-filter"
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void load()}
+            disabled={loading}
+            aria-label={t("documents.refresh_documents")}
+            className="h-10 shrink-0"
+          >
+            <RefreshCw className={cx("size-4", loading && "animate-spin")} aria-hidden />
+          </Button>
         </header>
 
         {shown === null ? (
@@ -278,7 +277,7 @@ function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: ()
     <button
       type="button"
       onClick={onOpen}
-      className="group grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none focus-visible:ring-inset"
+      className="group grid w-full items-baseline gap-x-4 gap-y-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none focus-visible:ring-inset"
       data-testid="document-row"
       data-kind={summary.kind}
       data-id={summary.id}
@@ -295,12 +294,12 @@ function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: ()
           {statement ? t("documents.account_statement") : t("documents.trade_confirmation")} ·{" "}
           {t("documents.issued", { date: documentDate(summary.date) })}
         </span>
-        <span className="block truncate font-mono text-[11px] text-muted" title={summary.reference}>
+        <span className="block font-mono text-[11px] break-words text-muted sm:truncate" title={summary.reference}>
           {summary.folio} · SHA-256 {truncateHash(summary.reference, 8, 6)}
         </span>
       </span>
 
-      <span className="text-right">
+      <span className="sm:text-right">
         <Money value={summary.amount} className="text-sm font-semibold text-ink" />
         <span className="block text-[10px] text-muted">{statement ? t("documents.closing_balance") : t("documents.order_amount")}</span>
       </span>

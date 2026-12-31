@@ -509,7 +509,7 @@ export function counterpartyLabel(transfer: Pick<TrackedTransfer, "kind" | "coun
 /** "Deposit from María López", "Withdrawal to BBVA México •••• 1234", "Payment to Juan Pérez". */
 export function transferTitle(transfer: Pick<TrackedTransfer, "kind" | "counterparty" | "simulated">): string {
   const who = counterpartyLabel(transfer);
-  if (transfer.kind === "deposit") return who === "Demo deposit" ? who : t("transfers.deposit_from", { who });
+  if (transfer.kind === "deposit") return who === t("transfers.demo_deposit") ? who : t("transfers.deposit_from", { who });
   return t("transfers.to_2", { KIND_LABELS: KIND_LABELS[transfer.kind], who });
 }
 

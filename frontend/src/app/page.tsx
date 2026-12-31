@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { CustodyFlow } from "@/components/landing/custody-flow";
 import { ExplorerExcerpt } from "@/components/landing/explorer-excerpt";
 import { Brand } from "@/components/brand";
 import { PublicFooter } from "@/components/public/public-shell";
@@ -60,22 +61,24 @@ export default function Home() {
           <ExplorerExcerpt title={t("shell.landing.proof_title")} body={t("shell.landing.proof_body")} />
         </div>
 
-        {PARTS.map((part) => (
-          <section
-            key={part.id}
-            aria-labelledby={`landing-${part.id}`}
-            className="grid gap-3 border-t border-rule py-10 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10"
-          >
-            <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">{part.eyebrow}</p>
-            <div className="max-w-2xl space-y-3">
-              <h2 id={`landing-${part.id}`} className="text-2xl font-semibold tracking-tight text-ink">
-                {part.title}
-              </h2>
-              <p className="leading-relaxed text-ink-2">{part.body}</p>
-              {part.id === "cash" ? <ReserveTicker /> : null}
-            </div>
-          </section>
-        ))}
+        <ol>
+          {PARTS.map((part, i) => (
+            <li key={part.id} aria-labelledby={`landing-${part.id}`} className="grid gap-3 border-t border-rule py-10 sm:grid-cols-[5rem_minmax(0,1fr)] md:grid-cols-[7rem_14rem_minmax(0,1fr)] md:gap-10">
+              <p aria-hidden className="text-4xl font-light tracking-[-0.03em] text-muted tabular-nums">
+                {String(i + 1).padStart(2, "0")}
+              </p>
+              <p className="text-sm font-semibold text-muted sm:col-start-2 md:pt-2">{part.eyebrow}</p>
+              <div className="max-w-2xl space-y-3 sm:col-start-2 md:col-start-3">
+                <h2 id={`landing-${part.id}`} className="text-2xl font-semibold tracking-tight text-ink">
+                  {part.title}
+                </h2>
+                <p className="leading-relaxed text-ink-2">{part.body}</p>
+                {part.id === "cash" ? <ReserveTicker /> : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+        <CustodyFlow />
       </main>
 
       <PublicFooter>

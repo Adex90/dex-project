@@ -497,7 +497,7 @@ test("the timeline of a deposit: sent by the other bank, received via STP, credi
 test("the words for a transfer", () => {
   assert.equal(transferTitle(parsed(withdrawal())), "Retiro a BBVA México •••• 1234");
   assert.equal(transferTitle(parsed(deposit())), "Deposit from Juan Pérez");
-  assert.equal(transferTitle(parsed(demoDeposit())), "Demo deposit");
+  assert.equal(transferTitle(parsed(demoDeposit())), "Depósito de demostración");
   assert.equal(
     transferTitle(
       parsed(pending({ kind: "payment", counterparty: { name: "ACME SA", bank: BBVA, account_last4: "5555" } })),

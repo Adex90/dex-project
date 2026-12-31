@@ -2199,6 +2199,19 @@ mod pruebas {
     }
 
     #[test]
+    fn una_prueba_con_saldo_o_suma_negativos_se_rechaza() {
+        let hoja = HojaJson {
+            cuenta_id: Uuid::nil(),
+            saldo: "-0.00000001".parse().unwrap(),
+            sal: "00".repeat(32),
+            hash: None,
+        };
+        assert!(hoja.a_hoja().unwrap_err().to_string().contains("saldo inválido"));
+        let ruta = [PasoJson { lado: Lado::Derecha, hash: "00".repeat(32), suma: "-1".parse().unwrap() }];
+        assert!(ruta_desde_json(&ruta).unwrap_err().to_string().contains("suma inválida"));
+    }
+
+    #[test]
     fn el_inventario_es_el_del_vector_de_referencia() {
         // El mismo vector que tests/db/0036_fideicomiso_oro_y_b2b.sql: AB1001 como único lingote.
         let ab = lingote(0, "F/1234", "Refinadora Uno", "AB1001", "1000000", false);

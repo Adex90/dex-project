@@ -7,7 +7,7 @@ import { ActingForBanner } from "@/components/company/acting-for-banner";
 import { TreasuryInvitations } from "@/components/company/treasury-invitations";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { KycBanner, isKycLocked } from "@/components/dashboard/kyc-status";
-import { AccountLinks, Navigation, activeItem, navFor, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
+import { AccountLinks, BackToAccount, Navigation, activeItem, navFor, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
 import { FollowingSync } from "@/components/markets/following-sync";
 import { PriceTargetNotices } from "@/components/markets/price-target-notices";
 import { StepUpProvider } from "@/components/security/step-up-provider";
@@ -203,8 +203,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       ? t("shell.verify_company")
       : t("shell.verify_identity")
     : (section?.label ?? (pathname === TREASURY_PATH ? t("shell.company_roles") : t("shell.title")));
-  // Phones reach the account pages from the Account tab and from one another.
-  const accountLinks = section?.settings === true || pathname === ACCOUNT_TAB_PATH;
+  // Phones reach the account pages from the Account tab, and go back to it from each.
+  const accountHub = pathname === ACCOUNT_TAB_PATH;
+  const accountPage = section?.settings === true;
 
   return (
     <DashboardContext value={context}>
@@ -212,7 +213,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <Navigation items={nav} />
         {/* The watchlist and price alerts are the person's: never loaded for a company. */}
         {acting || !MODULOS_PROTOTIPO ? null : <FollowingSync token={context.token} />}
-        <div className="lg:pl-60">
+        <div className="lg:pl-60 print:pl-0">
           <DashboardHeader
             title={title}
             client={client}
@@ -243,7 +244,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             {client && !company && !acting ? (
               <TreasuryInvitations key={`invitations:${client.id}`} token={context.token} />
             ) : null}
-            {accountLinks ? <AccountLinks items={nav} /> : null}
+            {accountHub ? <AccountLinks items={nav} /> : null}
+            {accountPage ? <BackToAccount /> : null}
             {children}
           </main>
         </div>

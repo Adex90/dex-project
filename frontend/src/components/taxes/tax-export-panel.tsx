@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 
 import { Alert, Button } from "@/components/ui/primitives";
-import { exportFileName, type ExportCheck } from "@/lib/taxes";
+import type { ExportCheck } from "@/lib/taxes";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
 
@@ -73,7 +73,7 @@ export function TaxExportPanel({
             className="w-full"
             data-testid="tax-csv"
           >
-            {tx("taxes.download", { year: exportFileName(year) })}
+            {t("taxes.download_csv", { year })}
           </Button>
           {check?.ok ? (
             <p className="flex items-center gap-1.5 text-xs text-verified" data-testid="tax-csv-verified">

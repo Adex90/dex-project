@@ -174,7 +174,7 @@ export function NotificationBell() {
         data-testid="notification-bell"
         data-unread={total}
         className={cx(
-          "relative inline-flex size-8 items-center justify-center transition-colors",
+          "inline-flex h-8 min-w-8 items-center justify-center gap-1 px-2 transition-colors",
           "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none",
           total > 0
             ? "border border-control text-synthetic-yellow hover:bg-surface-2"
@@ -182,15 +182,9 @@ export function NotificationBell() {
         )}
       >
         {total > 0 ? <BellRing className="size-4" aria-hidden /> : <Bell className="size-4" aria-hidden />}
+        {/* Beside the bell, never over it: nothing to clip at any width. */}
         {badge === "" ? null : (
-          <span
-            aria-hidden
-            data-testid="notification-badge"
-            className={cx(
-              "absolute -top-1.5 -right-1.5 min-w-4 px-1 py-px",
-              "bg-synthetic-yellow text-[10px] leading-4 font-bold text-black tabular-nums",
-            )}
-          >
+          <span aria-hidden data-testid="notification-badge" className="text-[11px] leading-none font-bold text-ink tabular-nums">
             {badge}
           </span>
         )}

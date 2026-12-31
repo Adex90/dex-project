@@ -135,7 +135,8 @@ export default function TaxesPage() {
       throw new Error(describeError(error));
     }
     const check = verifyExport(text, fresh.summary);
-    if (check.ok) saveFile(exportFileName(wanted), text, "text/csv;charset=utf-8");
+    // With a byte-order mark, so that Excel on Windows reads the accents and the ñ.
+    if (check.ok) saveFile(exportFileName(wanted), `\uFEFF${text}`, "text/csv;charset=utf-8");
     return check;
   }, [center, fetchCenter, token, endSession]);
 

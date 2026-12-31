@@ -1,5 +1,6 @@
 "use client";
 
+import { PrintableReceipt } from "@/components/ui/printable-receipt";
 import { placeholderRef } from "@/lib/motion";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -490,6 +491,17 @@ function PaymentReceipt({
         <Row label={t("gold.capital_gain_sat")} value={formatGain(receipt.disposition.gain_mxn)} />
         <Row label={t("gold.gold_now")} value={formatMg(receipt.balances.gold_mg)} />
       </dl>
+      <PrintableReceipt
+        title={t("gold.pay_receipt")}
+        rows={[
+          [t("gold.sent"), `${formatMoney(receipt.amount)} MXN`],
+          [t("gold.to"), destination],
+          [t("gold.tracking_key"), transfer.tracking_key],
+          [t("gold.gold_sold"), formatMg(receipt.gold.mg)],
+          [t("gold.price_bid"), `${formatGoldPrice(receipt.gold.price_per_gram)} / g`],
+          [t("gold.capital_gain_sat"), formatGain(receipt.disposition.gain_mxn)],
+        ]}
+      />
       <button type="button" onClick={onDone} className={PRIMARY} data-testid="gold-pay-done">
         {t("gold.done")}
       </button>

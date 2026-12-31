@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { GoldCustody } from "@/components/reserve/gold-custody";
+import { ProofLimits } from "@/components/reserve/proof-limits";
 import { SolvencyHeader } from "@/components/reserve/solvency-header";
 import { describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
@@ -33,6 +34,7 @@ export function PublicReserve() {
   return (
     <div className="space-y-10">
       <SolvencyHeader cut={cut} missing={missing} error={error} onRetry={() => setAttempt((n) => n + 1)} />
+      <ProofLimits />
       {cut ? <GoldCustody cut={cut} /> : null}
     </div>
   );

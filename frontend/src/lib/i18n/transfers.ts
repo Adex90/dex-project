@@ -86,7 +86,7 @@ export const TRANSFERS = {
   "transfers.could_not_load_your_transfers": { en: "Could not load your transfers. {error}", es: "No se pudieron cargar tus transferencias. {error}" },
   "transfers.spei_transfers": { en: "SPEI transfers", es: "Transferencias SPEI" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.deposits_withdrawals_and_payments_newest_first": { en: "Deposits, withdrawals and payments, newest first" },
+  "transfers.deposits_withdrawals_and_payments_newest_first": { en: "Deposits, withdrawals and payments, newest first", es: "Depósitos, retiros y pagos, del más reciente al más antiguo" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "transfers.no_spei_transfers_yet_deposits_to": { en: "No SPEI transfers yet. Deposits to your CLABE and withdrawals to your bank account show here, with their tracking key and Banxico receipt." },
   "transfers.go_to_your_account": { en: "Go to your account", es: "Ir a tu cuenta" },
@@ -107,7 +107,8 @@ export const TRANSFERS = {
   "transfers.returned": { en: "Returned", es: "Devuelta" },
   "transfers.bank_2": { en: "Bank {code}", es: "Banco {code}" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.demo_deposit": { en: "Demo deposit" },
+  "transfers.demo_deposit": { en: "Demo deposit", es: "Depósito de demostración" },
+  "transfers.demo_tag": { en: "Demo", es: "Demo" },
   "transfers.another_bank": { en: "Another bank", es: "Otro banco" },
   "transfers.your_linked_account": { en: "Your linked account", es: "Tu cuenta vinculada" },
   "transfers.another_account": { en: "Another account", es: "Otra cuenta" },

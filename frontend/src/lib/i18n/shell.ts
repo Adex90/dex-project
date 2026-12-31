@@ -1,6 +1,6 @@
 export const SHELL = {
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "shell.nav.vault": { en: "Vault" },
+  "shell.nav.vault": { en: "Vault", es: "Bóveda" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "shell.metadata.description": {
     en: "Custody Vault & Treasury (Bóveda de Custodia Patrimonial y Tesorería). Every peso and every gram of gold in your vault is held 1:1 in custody, and you can verify it cryptographically.",
@@ -19,6 +19,7 @@ export const SHELL = {
   "shell.nav.notifications": { en: "Notifications", es: "Notificaciones" },
   "shell.nav.treasury": { en: "Treasury", es: "Tesorería" },
   "shell.main": { en: "Main", es: "Principal" },
+  "shell.back_to_account": { en: "Back to Account", es: "Volver a Cuenta" },
   "shell.account_pages": { en: "Account pages", es: "Páginas de la cuenta" },
   "shell.menu": { en: "Menu", es: "Menú" },
   "shell.full_reserve": { en: "100% reserve.", es: "Reserva del 100%." },
@@ -59,7 +60,18 @@ export const SHELL = {
   "shell.landing.cash_eyebrow": { en: "Cash", es: "Efectivo" },
   "shell.landing.gold_eyebrow": { en: "Gold", es: "Oro" },
   "shell.landing.mutuum_eyebrow": { en: "Mutuum", es: "Mutuo" },
-  "shell.landing.example": { en: "Example", es: "Ejemplo" },
+  "shell.landing.demo": { en: "Demo", es: "Demo" },
+  "shell.landing.no_cut": { en: "No cut has been published yet", es: "Aún sin corte publicado" },
+  "shell.landing.verify_now": { en: "Verify now", es: "Verificar ahora" },
+  "shell.landing.assets": { en: "Assets", es: "Activos" },
+  "shell.landing.liabilities": { en: "Liabilities", es: "Pasivos" },
+  "shell.landing.flow_title": { en: "Where the money goes", es: "El recorrido del dinero" },
+  "shell.landing.flow_client": { en: "You (SPEI)", es: "Cliente (SPEI)" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.flow_clabe": { en: "IFPE CLABE", es: "CLABE IFPE" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "shell.landing.flow_custody": { en: "Trust / Banxico", es: "Fideicomiso / Banxico" },
+  "shell.landing.flow_root": { en: "Public Merkle root", es: "Raíz Merkle pública" },
   "shell.landing.explorer_root": { en: "Merkle root", es: "Raíz de Merkle" },
   "shell.landing.explorer_date": { en: "Cut taken", es: "Fecha del corte" },
   "shell.landing.explorer_bars": { en: "Bars counted", es: "Lingotes en el corte" },

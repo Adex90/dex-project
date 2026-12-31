@@ -531,6 +531,13 @@ dialog .fin-wrap {
     font-size: 0.75rem;
   }
 
+  .fin-table tbody tr.fin-row > td[data-stack="tail"] {
+    order: 5;
+    flex: 1 0 100%;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
   .fin-table tbody tr.fin-row > td[data-stack="hidden"],
   .fin-table tbody tr.fin-row > td[data-empty] {
     display: none;
@@ -778,6 +785,31 @@ dialog[data-closing]::backdrop,
 }
 
 /*
+ * Printing a page as it is (a receipt, a proof): the app's frame stays out,
+ * rows and boxed receipts are not cut across pages, and paper gets margins.
+ */
+@media print {
+  [data-print="hide"] {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+  }
+
+  tr,
+  dl,
+  figure,
+  [data-print="keep"] {
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 16mm 14mm;
+  }
+}
+
+/*
  * Safari rounds selects on its own: draw them as the other fields, square, with
  * one chevron. Unlayered, so the room for the chevron holds over padding classes.
  */
@@ -792,4 +824,25 @@ select {
 
 [data-theme="grafito"] select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23A8A59C' stroke-width='1.5'/%3E%3C/svg%3E");
+}
+
+/* An arrow leans 2 px towards where it leads. */
+.arrow-nudge {
+  transition: transform 120ms var(--ease-enter);
+}
+
+:is(a, button):hover .arrow-nudge,
+:is(a, button):focus-visible .arrow-nudge {
+  transform: translateX(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow-nudge {
+    transition: none;
+  }
+}
+
+/* A button's words changing place: a short fade, none under reduced motion (the global rule). */
+.copy-swap {
+  animation: fade-in var(--dur-micro) var(--ease-enter) backwards;
 }

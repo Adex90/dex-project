@@ -1,4 +1,5 @@
 import { BRAND_DESCRIPTOR } from "@/components/brand";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { Hash, Row, Rows, Section, type Variant } from "@/components/documents/document-body";
 import { Money } from "@/components/ui/data";
 import { isZero } from "@/lib/decimal";
@@ -179,9 +180,11 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
                 <Money value={estimate.interest_withholding} />
               </Row>
             )}
-            <Row label={t("taxes.listed_shares_of_the_net_gain", { listed_shares: formatRate(rates.listed_shares) })}>
-              <Money value={estimate.listed_shares_tax} />
-            </Row>
+            {!MODULOS_PROTOTIPO && isZero(estimate.listed_shares_tax) ? null : (
+              <Row label={t("taxes.listed_shares_of_the_net_gain", { listed_shares: formatRate(rates.listed_shares) })}>
+                <Money value={estimate.listed_shares_tax} />
+              </Row>
+            )}
             <Row label={t("taxes.estimated_total")} strong>
               <span data-testid="constancia-estimated-total">
                 <Money value={estimate.total} />
@@ -193,7 +196,8 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
         )}
         {rates ? (
           <p className="text-[11px] text-muted">
-            {rates.interest_basis} · {rates.listed_shares_basis}
+            {rates.interest_basis}
+            {MODULOS_PROTOTIPO ? <> · {rates.listed_shares_basis}</> : null}
           </p>
         ) : null}
       </Section>

@@ -56,7 +56,7 @@ export const INBOX = {
   "inbox.scheduled_purchase_of": { en: "Scheduled purchase of {ticker}", es: "Compra programada de {ticker}" },
   "inbox.scheduled_purchase_of_did_not_happen": { en: "Scheduled purchase of {ticker} did not happen", es: "La compra programada de {ticker} no se realizó" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.deposit_received": { en: "Deposit received" },
+  "inbox.deposit_received": { en: "Deposit received", es: "Depósito recibido" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "inbox.a_deposit_went_back_to_the": { en: "A deposit went back to the sender" },
   "inbox.withdrawal_completed": { en: "Withdrawal completed", es: "Retiro completado" },

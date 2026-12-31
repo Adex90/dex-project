@@ -6,7 +6,7 @@ import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-rea
 import { RangePicker } from "@/components/charts/range-picker";
 import { TrendChart } from "@/components/charts/trend-chart";
 import { cx } from "@/components/ui/primitives";
-import { formatMoney } from "@/lib/decimal";
+import { formatMoney, fromUnits, toUnits } from "@/lib/decimal";
 import { crossfade, snapshot } from "@/lib/motion";
 import {
   drawable,
@@ -49,6 +49,16 @@ export interface PortfolioChartProps {
   className?: string;
 }
 
+
+/** "31 dic 2026, 00:17 · +$1,000.00 · saldo $5,000.00": when, what moved and what was left. */
+function movementNote(point: BalancePoint, previous: BalancePoint | null): string {
+  const moved = previous ? fromUnits(toUnits(point.value) - toUnits(previous.value)) : null;
+  return [
+    readoutDate(point.at, LOCALE),
+    moved === null || toUnits(moved) === 0n ? t("dashboard.chart.no_change") : signedMoney(moved).text,
+    t("dashboard.chart.left", { amount: formatMoney(point.value) }),
+  ].join(" · ");
+}
 
 /* The ranges' words here; the market pages keep the English of CHART_RANGES. */
 const RANGE_WORDS: Record<ChartRangeId, { label: string; name: string }> = {
@@ -168,6 +178,7 @@ export function PortfolioChart({
         lineTestId="portfolio-line"
         unit="MXN"
         legend={t("dashboard.chart.legend")}
+        movement={movementNote}
       />
       </div>
     </section>

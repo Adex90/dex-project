@@ -107,7 +107,7 @@ export function DocumentDialog({
           </div>
 
           {footer ? (
-            <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-rule px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:pb-3">
+            <footer className="grid shrink-0 grid-cols-2 items-center gap-2 border-t border-rule px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:justify-end sm:px-5 sm:pb-3">
               {footer}
             </footer>
           ) : null}

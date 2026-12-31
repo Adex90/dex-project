@@ -4,6 +4,7 @@ import { placeholderRef } from "@/lib/motion";
 import { Changing, DataTable, type Column } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { MODULOS_PROTOTIPO } from "@/lib/config";
+import { allocation, formatShare } from "@/lib/allocation";
 import { formatMoney, isZero } from "@/lib/decimal";
 import { formatGoldPrice, formatGrams, type GoldPriceState } from "@/lib/gold";
 import { formatMexicoCity } from "@/lib/time";
@@ -49,9 +50,10 @@ export interface SovereignBalanceProps {
 const CARD = "bg-surface p-5 sm:p-7";
 
 /** The gold's value in pesos, as far as the price allows saying it. */
-function goldHint(balance: VaultBalance, price: GoldPriceState): string {
+function goldHint(balance: VaultBalance, price: GoldPriceState): string | undefined {
   if (isZero(balance.gold_mg)) return t("dashboard.balance.no_gold");
-  if (price === "live") return `≈ ${formatMoney(balance.gold_mxn)} MXN`;
+  // The row's own value column already says what it is worth.
+  if (price === "live") return undefined;
   if (price === "last-known") return t("dashboard.balance.last_price", { amount: formatMoney(balance.gold_mxn) });
   return price === "loading" ? t("dashboard.balance.reading") : t("dashboard.balance.no_price");
 }
@@ -83,13 +85,18 @@ export function SovereignBalance({
       value: !gold || goldPrice === "live" || goldPrice === "last-known" ? formatMoney(balance.gold_mxn) : null,
       note: goldHint(balance, goldPrice),
     },
-    {
-      key: "fixed_term",
-      testId: "vault-fixed-term",
-      // With the markets on, what is invested is more than the fixed term.
-      label: t(MODULOS_PROTOTIPO ? "dashboard.balance.invested" : "dashboard.balance.fixed_term"),
-      value: formatMoney(balance.invested_assets),
-    },
+    // A switched-off module is listed only if something is still in it.
+    ...(MODULOS_PROTOTIPO || !isZero(balance.invested_assets)
+      ? [
+          {
+            key: "fixed_term",
+            testId: "vault-fixed-term",
+            // With the markets on, what is invested is more than the fixed term.
+            label: t(MODULOS_PROTOTIPO ? "dashboard.balance.invested" : "dashboard.balance.fixed_term"),
+            value: formatMoney(balance.invested_assets),
+          },
+        ]
+      : []),
     ...(MODULOS_PROTOTIPO
       ? [
           {
@@ -138,6 +145,8 @@ export function SovereignBalance({
         row.bars ? (
           <span title={t("dashboard.holdings.bars_note")}>
             {t("dashboard.holdings.bars_of", { n: row.bars.count })}
+            {/* A stacked row has no column header to name what is counted. */}
+            {row.bars.demo ? null : <span className="sm:hidden"> {t("dashboard.holdings.bars_word")}</span>}
             {row.bars.demo ? <span className="block text-[11px] text-muted">{t("dashboard.holdings.demo_bars")}</span> : null}
           </span>
         ) : null,
@@ -185,6 +194,7 @@ export function SovereignBalance({
         </span>
         <span className="text-sm font-medium tracking-[0.12em] text-muted">MXN</span>
       </p>
+      <BalanceBar balance={balance} />
 
       {/* The sign and the arrow carry the direction too, so color is never the only cue. */}
       {pnl ? (
@@ -245,11 +255,16 @@ export function SovereignBalance({
         </p>
       ) : null}
 
-      <p className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-        <span className="font-medium tracking-[0.14em] uppercase">{t("dashboard.balance.zk")}</span>
-        <code className="font-mono text-ink-2" title={reserveProof.zk_root_hash}>
-          {shortHash(reserveProof.zk_root_hash)}
-        </code>
+      <p className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted" data-testid="vault-reserve-root">
+        <span>{t("dashboard.balance.zk")}</span>
+        {/* All zeros until the first cut is published: there is no root to show yet. */}
+        {/^(0x)?0+$/.test(reserveProof.zk_root_hash) ? (
+          <span className="text-ink-2">{t("dashboard.balance.root_pending")}</span>
+        ) : (
+          <code className="font-mono text-ink-2" title={reserveProof.zk_root_hash}>
+            {shortHash(reserveProof.zk_root_hash)}
+          </code>
+        )}
       </p>
     </section>
   );
@@ -309,6 +324,48 @@ function ReserveBadge({ status }: { status: ReserveProofStatus }) {
       <span className={cx("inline-flex size-2 rounded-full", badge.dot)} aria-hidden />
       {badge.label}
     </span>
+  );
+}
+
+/**
+ * How the total is made up, on one thin bar: cash in ink, gold in bronze and
+ * anything else muted, with a tick at each quarter.
+ */
+function BalanceBar({ balance }: { balance: VaultBalance }) {
+  const split = allocation(balance, []);
+  if (split.parts.length === 0) return null;
+  const segments = [
+    { key: "cash", label: t("dashboard.allocation.cash"), share: split.cashBasisPoints, fill: "bg-ink" },
+    { key: "gold", label: t("dashboard.allocation.gold"), share: split.goldBasisPoints, fill: "bg-gold-data" },
+    { key: "other", label: t("dashboard.allocation.other"), share: split.investedBasisPoints, fill: "bg-muted" },
+  ].filter((segment) => segment.share > 0);
+  return (
+    <div className="mt-5 max-w-2xl" data-testid="vault-balance-bar">
+      <div
+        role="img"
+        aria-label={t("dashboard.allocation.summary", {
+          parts: segments.map((segment) => `${segment.label} ${formatShare(segment.share)}`).join(", "),
+        })}
+        className="flex h-1.5 gap-px"
+      >
+        {segments.map((segment) => (
+          <span key={segment.key} className={cx("h-full min-w-px basis-0", segment.fill)} style={{ flexGrow: segment.share }} />
+        ))}
+      </div>
+      <div aria-hidden className="flex justify-between">
+        {[0, 25, 50, 75, 100].map((tick) => (
+          <span key={tick} className="h-1.5 w-px bg-rule" />
+        ))}
+      </div>
+      <p aria-hidden className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted tabular-nums">
+        {segments.map((segment) => (
+          <span key={segment.key} className="inline-flex items-center gap-1.5">
+            <span className={cx("size-2", segment.fill)} />
+            {segment.label} {formatShare(segment.share)}
+          </span>
+        ))}
+      </p>
+    </div>
   );
 }
 

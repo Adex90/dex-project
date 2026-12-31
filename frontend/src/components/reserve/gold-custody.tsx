@@ -33,7 +33,10 @@ type Load =
   | { status: "ready"; inventory: InventarioCorte; audit: InventoryAudit }
   | { status: "error"; message: string };
 
-export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
+/** Whether the published list of bars matches what the snapshot committed to. */
+export type InventoryStatus = "loading" | "none" | "error" | "verified" | "failed";
+
+export function GoldCustody({ cut, onStatus }: { cut: CorteReserva | null; onStatus?: (status: InventoryStatus) => void }) {
   const sectionRef = useRef<HTMLElement>(null);
   const scrolled = useRef(false);
   const [load, setLoad] = useState<Load>({ status: "loading" });
@@ -75,8 +78,9 @@ export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
     if (window.location.hash === "#gold") sectionRef.current?.scrollIntoView({ block: "start" });
   }, [load.status]);
 
-  const status =
+  const status: InventoryStatus =
     load.status === "ready" ? (load.audit.ok ? "verified" : "failed") : cut === null ? "loading" : load.status;
+  useEffect(() => onStatus?.(status), [onStatus, status]);
   return (
     <section
       id="gold"

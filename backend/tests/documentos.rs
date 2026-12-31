@@ -217,6 +217,8 @@ async fn comprobantes_y_estado_de_cuenta_de_operaciones_reales(pool: PgPool) {
             .unwrap();
     assert_eq!((&e["positions"][0]["ticker"], d(&e["positions"][0]["quantity"])), (&json!("AUG1"), posicion));
     assert_eq!(e["account_clabe"], ana.cuenta_ifpe.clabe);
+    // La referencia se recalcula solo con el JSON (SC-EDC-v1).
+    assert_eq!(e["reference"], referencia_recalculada(&e), "{}", e["reference_inputs"]);
     // Determinista: la misma referencia en cada lectura.
     let otra_vez = api.documento(&token, &format!("ec_{periodo}")).await;
     assert_eq!(otra_vez["reference"], e["reference"]);
@@ -306,7 +308,11 @@ async fn los_pdf_llevan_las_cifras_su_resumen_y_el_sello(pool: PgPool) {
         "Provisional".to_owned(),
         pesos(disponible + bloqueado + comprometido),
         "Fondos en espera (siguen totalmente respaldados)".to_owned(),
-        ana.cuenta_ifpe.clabe.clone(),
+        // La CLABE, agrupada: banco, plaza, cuenta y dígito de control.
+        {
+            let c = &ana.cuenta_ifpe.clabe;
+            format!("{} {} {} {}", &c[..3], &c[3..6], &c[6..17], &c[17..])
+        },
         corte.merkle_root.clone(),
     ] {
         assert!(texto.contains(&esperado), "el estado de cuenta dice «{esperado}»: {texto}");
@@ -480,4 +486,31 @@ async fn un_mes_suelto_da_las_mismas_cifras_que_el_historial_completo(pool: PgPo
         let (s, v) = api.get(&token, &format!("/api/v1/wealth/documentos?before={mala}")).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{mala:?}: {v}");
     }
+}
+
+/// SC-EDC-v1 rehecho con lo que sirve la API, como lo haría quien no confía en ella.
+fn referencia_recalculada(e: &Value) -> Value {
+    let entradas = &e["reference_inputs"];
+    let texto = |v: &Value| v.as_str().unwrap().to_owned();
+    let mut campos = vec![
+        texto(&entradas["version"]),
+        texto(&entradas["client_id"]),
+        texto(&entradas["account_id"]),
+        texto(&e["period"]),
+    ];
+    let desglose = &e["closing_breakdown"];
+    for cifra in [
+        &e["opening_balance"],
+        &e["closing_balance"],
+        &desglose["available"],
+        &desglose["on_hold"],
+        &desglose["held_for_orders"],
+    ] {
+        campos.push(d(cifra).normalize().to_string());
+    }
+    for lista in ["movement_entries", "order_entries"] {
+        campos.extend(entradas[lista].as_array().unwrap().iter().map(texto));
+    }
+    let payload = campos.iter().map(|c| format!("{}:{c}", c.len())).collect::<Vec<_>>().join("|");
+    json!(synthetic_capital::ledger::hash::sha256_hex(payload.as_bytes()))
 }

@@ -3,6 +3,7 @@
 import { HexCode } from "@/components/ui/grouped";
 import { CheckCircle2, Clock, Download, Fingerprint, Loader2, Server, ShieldCheck, XCircle } from "lucide-react";
 
+import { type InventoryStatus } from "@/components/reserve/gold-custody";
 import { HashText, Money } from "@/components/ui/data";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import type { PruebaReserva, ResultadoVerificacionPrueba } from "@/lib/api/types";
@@ -45,6 +46,7 @@ export function LeafAuditor({
   server,
   verifying,
   verifyError,
+  inventory,
   onVerify,
   onRetry,
 }: {
@@ -55,6 +57,7 @@ export function LeafAuditor({
   server: ResultadoVerificacionPrueba | null;
   verifying: boolean;
   verifyError: string | null;
+  inventory: InventoryStatus;
   onVerify: () => void;
   onRetry: () => void;
 }) {
@@ -120,6 +123,20 @@ export function LeafAuditor({
 
         {verifyError ? <Alert tone="error">{verifyError}</Alert> : null}
         {audit ? <Outcome audit={audit} server={server} /> : null}
+        {audit && inventory !== "loading" ? (
+          <p className="border-t border-rule pt-3 text-sm text-ink-2" data-testid="inventory-verdict" data-status={inventory}>
+            <span className="font-semibold text-ink">{t("reserve.bar_inventory_separately")}</span>{" "}
+            {t(
+              inventory === "verified"
+                ? "reserve.inventory_matches"
+                : inventory === "failed"
+                  ? "reserve.inventory_does_not_match"
+                  : inventory === "none"
+                    ? "reserve.inventory_none"
+                    : "reserve.inventory_unread",
+            )}
+          </p>
+        ) : null}
       </div>
     </section>
   );

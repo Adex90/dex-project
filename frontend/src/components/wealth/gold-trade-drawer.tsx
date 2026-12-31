@@ -1,5 +1,9 @@
 "use client";
 
+import { useStepUp } from "@/components/security/step-up-provider";
+import { PrintableReceipt } from "@/components/ui/printable-receipt";
+import { goldSaleCheck } from "@/lib/step-up";
+import { formatMexicoCity } from "@/lib/time";
 import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
@@ -18,7 +22,7 @@ import {
 } from "@/components/wealth/gold-parts";
 import { ApiError } from "@/lib/api/client";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
-import { formatMoney } from "@/lib/decimal";
+import { formatMoney, fromUnits, toUnits } from "@/lib/decimal";
 import {
   GOLD_NEEDS_NEW_QUOTE,
   formatGoldPrice,
@@ -255,6 +259,12 @@ function TradeDialog({
                   value={`${formatMoney(preview.preview.spread_cost_mxn)} MXN`}
                   testId="gold-spread-cost"
                 />
+                {buying ? null : (
+                  <>
+                    <Row label={t("gold.gold_after")} value={formatMg(goldAfter(balances.goldMg, preview.preview.mg))} testId="gold-after" />
+                    <Row label={t("gold.paid_when")} value={t("gold.at_once_into_your_vault")} />
+                  </>
+                )}
               </dl>
             ) : null}
 
@@ -275,6 +285,11 @@ function TradeDialog({
   );
 }
 
+/** What is left after selling `sold` milligrams of `held`, to the microgram. */
+function goldAfter(held: string, sold: string): string {
+  return fromUnits(toUnits(held) - toUnits(sold));
+}
+
 function TradeReceipt({ receipt, onDone }: { receipt: GoldReceipt; onDone: () => void }): ReactNode {
   const buying = receipt.direction === "MXN_TO_GOLD";
   const { gold } = receipt;
@@ -292,6 +307,20 @@ function TradeReceipt({ receipt, onDone }: { receipt: GoldReceipt; onDone: () =>
         <Row label={t("gold.gold_now")} value={formatMg(receipt.balances.gold_mg)} testId="gold-receipt-balance" />
         <Row label={t("gold.available_mxn_now")} value={`${formatMoney(receipt.balances.mxn_available)} MXN`} />
       </dl>
+      {buying ? null : (
+        <PrintableReceipt
+          title={t("gold.sale_receipt")}
+          rows={[
+            [t("gold.gold"), `−${formatMg(gold.mg)}`],
+            [t("gold.pesos"), `+${formatMoney(gold.mxn)} MXN`],
+            [t("gold.price"), `${formatGoldPrice(gold.price_per_gram)} / g`],
+            [t("gold.mid"), `${formatGoldPrice(gold.mid_per_gram)} / g`],
+            [t("gold.spread_cost"), `${formatPesos(gold.spread_cost_mxn)} MXN`],
+            [t("gold.executed"), formatMexicoCity(receipt.executed_at, "exact")],
+            [t("gold.operation_id"), receipt.conversion_id],
+          ]}
+        />
+      )}
       <button type="button" onClick={onDone} className={PRIMARY} data-testid="gold-done">
         {t("gold.done")}
       </button>
@@ -307,6 +336,7 @@ const UNREADABLE_RECEIPT =
 export function useGoldTrade(): { open: (direction?: GoldDirection) => void; drawer: ReactNode } {
   const router = useRouter();
   const { token, refresh } = useDashboard();
+  const guard = useStepUp();
   const balance = useVaultStore((s) => s.balance);
   const [state, setState] = useState<{ open: boolean; direction: GoldDirection }>({
     open: false,
@@ -336,7 +366,11 @@ export function useGoldTrade(): { open: (direction?: GoldDirection) => void; dra
     async (request: GoldConvertRequest): Promise<GoldReceipt> => {
       let body: unknown;
       try {
-        body = await api.goldConvert(token, request);
+        // A sale asks who you are again when the server says so; a purchase never does.
+        body =
+          request.direction === "GOLD_TO_MXN"
+            ? await guard(() => api.goldConvert(token, request), goldSaleCheck(request.amount, request.expected_credit))
+            : await api.goldConvert(token, request);
       } catch (error) {
         if (error instanceof ApiError && error.isUnauthorized) endSession();
         throw error;
@@ -349,7 +383,7 @@ export function useGoldTrade(): { open: (direction?: GoldDirection) => void; dra
       void refresh();
       return receipt;
     },
-    [token, endSession, refresh],
+    [token, endSession, refresh, guard],
   );
 
   const open = useCallback((direction: GoldDirection = "MXN_TO_GOLD") => setState({ open: true, direction }), []);

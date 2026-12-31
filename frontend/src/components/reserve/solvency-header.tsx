@@ -2,7 +2,7 @@
 
 import { HexCode } from "@/components/ui/grouped";
 import { useState } from "react";
-import { Check, Copy, Gem, Layers, Vault } from "lucide-react";
+import { Check, Copy, Gem, Layers } from "lucide-react";
 
 import { HashText, Money } from "@/components/ui/data";
 import { Time } from "@/components/ui/time";
@@ -82,57 +82,15 @@ export function SolvencyHeader({
 }
 
 function Snapshot({ cut }: { cut: CorteReserva }) {
-  const ratio = reserveRatioPct(cut.total_reserva, cut.total_pasivo);
   return (
     <>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-        <div className="min-w-0 space-y-3">
-          <p className="text-xs text-muted">{t("reserve.reserve_root")}</p>
-          <p className="text-sm leading-relaxed text-ink sm:text-base">
-            <HexCode value={cut.merkle_root} testId="reserve-root" />
-          </p>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
-            <CopyRoot root={cut.merkle_root} />
-            <span data-testid="snapshot-time">
-              {tx("reserve.snapshot", { creado_en: <Time at={cut.creado_en} className="text-ink-2" /> })}
-            </span>
-            <span>
-              {tx("reserve.accounts_in_the_tree", { value: <span className="text-ink-2 tabular-nums">{cut.num_hojas.toLocaleString(LOCALE)}</span> })}
-            </span>
-          </div>
-        </div>
-        <div className="border-l-2 border-synthetic-yellow pl-5" data-testid="reserve-ratio-block">
-          <p className="text-xs text-muted">{t("reserve.reserve_ratio")}</p>
-          <p
-            className="font-mono text-5xl font-semibold tracking-tight text-synthetic-yellow tabular-nums"
-            data-testid="reserve-ratio"
-          >
-            {ratio === null ? "—" : `${ratio}%`}
-          </p>
-          <p className="text-xs text-muted">{t("reserve.cash_in_custody_what_we_owe")}</p>
-        </div>
-      </div>
+      <Monument cut={cut} />
 
-      <dl className="grid gap-4 sm:grid-cols-2" aria-label={t("reserve.custody_against_liabilities")}>
-        <Bar
-          label={t("reserve.total_custody_assets")}
-          testId="custody-total"
-          amount={cut.total_reserva}
-          share={barShare(cut.total_reserva, cut.total_pasivo)}
-        />
-        <Bar
-          label={t("reserve.total_client_liabilities")}
-          testId="liabilities-total"
-          amount={cut.total_pasivo}
-          share={barShare(cut.total_pasivo, cut.total_reserva)}
-        />
-      </dl>
-
-      <dl className="grid gap-px border-y border-rule bg-border sm:grid-cols-3">
+      <dl className="grid gap-px border-y border-rule bg-rule sm:grid-cols-3">
         <Anchor label={t("reserve.cash_ledger_anchor")} sequence={cut.secuencia_ledger} hash={cut.hash_ledger} />
         <Anchor label={t("reserve.market_ledger_anchor")} sequence={cut.secuencia_mercado ?? null} hash={cut.hash_mercado ?? null} />
         <div className="bg-surface-2 px-4 py-3">
-          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("reserve.algorithm")}</dt>
+          <dt className="text-xs text-muted">{t("reserve.algorithm")}</dt>
           <dd className="mt-1 font-mono text-xs text-ink-2">{cut.algoritmo}</dd>
         </div>
       </dl>
@@ -144,18 +102,75 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
   );
 }
 
-function Bar({ label, testId, amount, share }: { label: string; testId: string; amount: string; share: number }) {
+/**
+ * The snapshot's headline on the page's one dark anchor: the reserve ratio,
+ * custody and liabilities as the brand's two slabs on one scale (hollow for
+ * what is held, solid for what is owed), and the root that commits to it all.
+ */
+export function Monument({ cut }: { cut: CorteReserva }) {
+  const ratio = reserveRatioPct(cut.total_reserva, cut.total_pasivo);
   return (
-    <div className="space-y-2">
-      <dt className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-muted uppercase">
-        <Vault className="size-3.5 text-synthetic-yellow" aria-hidden />
-        {label}
-      </dt>
-      <dd className="space-y-2">
-        <Money value={amount} className="text-xl font-semibold text-ink" />
-        <span className="block h-2 bg-surface-2" aria-hidden data-testid={testId} data-amount={amount}>
-          <span className="block h-full bg-synthetic-yellow" style={{ width: `${share}%` }} />
-        </span>
+    <div data-theme="slab" className="bg-surface p-5 text-ink sm:p-8 lg:p-10">
+      <div data-testid="reserve-ratio-block">
+        <p className="text-sm text-muted">{t("reserve.reserve_ratio")}</p>
+        <p
+          className="mt-2 text-[clamp(3.25rem,15vw,8rem)] leading-none font-light tracking-[-0.04em] text-ink tabular-nums lining-nums"
+          data-testid="reserve-ratio"
+        >
+          {ratio === null ? "—" : `${ratio}%`}
+        </p>
+        <p className="mt-2 text-sm text-muted">{t("reserve.cash_in_custody_what_we_owe")}</p>
+      </div>
+
+      <dl className="mt-8 space-y-2" aria-label={t("reserve.custody_against_liabilities")}>
+        <Slab
+          label={t("reserve.total_custody_assets")}
+          testId="custody-total"
+          amount={cut.total_reserva}
+          share={barShare(cut.total_reserva, cut.total_pasivo)}
+          className="border-2 border-ink"
+        />
+        <Slab
+          label={t("reserve.total_client_liabilities")}
+          testId="liabilities-total"
+          amount={cut.total_pasivo}
+          share={barShare(cut.total_pasivo, cut.total_reserva)}
+          className="bg-ink"
+        />
+      </dl>
+
+      <div className="mt-8 space-y-3 border-t border-rule pt-5">
+        <p className="text-xs text-muted">{t("reserve.reserve_root")}</p>
+        <p className="text-sm leading-7 text-ink sm:text-base">
+          <HexCode value={cut.merkle_root} testId="reserve-root" />
+        </p>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+          <CopyRoot root={cut.merkle_root} />
+          <span data-testid="snapshot-time">
+            {tx("reserve.snapshot", { creado_en: <Time at={cut.creado_en} className="text-ink-2" /> })}
+          </span>
+          <span>
+            {tx("reserve.accounts_in_the_tree", { value: <span className="text-ink-2 tabular-nums">{cut.num_hojas.toLocaleString(LOCALE)}</span> })}
+          </span>
+        </div>
+        {/* A touch screen has no hover to reveal a time zone, so it is said outright. */}
+        <p className="text-xs text-muted">{t("reserve.times_cdmx")}</p>
+      </div>
+    </div>
+  );
+}
+
+function Slab({ label, testId, amount, share, className }: { label: string; testId: string; amount: string; share: number; className: string }) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <dt className="text-xs text-muted">{label}</dt>
+        <dd>
+          <Money value={amount} className="text-lg font-medium text-ink sm:text-xl" />
+        </dd>
+      </div>
+      <dd className="mt-1.5 h-6 sm:h-8" aria-hidden data-testid={testId} data-amount={amount}>
+        <span className={cx("block h-full", className)} style={{ width: `${share}%` }} />
       </dd>
     </div>
   );
@@ -164,9 +179,12 @@ function Bar({ label, testId, amount, share }: { label: string; testId: string; 
 function Anchor({ label, sequence, hash }: { label: string; sequence: number | null; hash: string | null }) {
   return (
     <div className="min-w-0 bg-surface-2 px-4 py-3">
-      <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
-        {sequence !== null && hash ? (
+        {/* Sequence 0 is the ledger's genesis: nothing had moved yet. */}
+        {sequence === 0 ? (
+          <span data-testid="anchor-genesis">{t("reserve.no_movements_genesis")}</span>
+        ) : sequence !== null && hash ? (
           <>
             <span className="font-mono tabular-nums">#{sequence}</span>
             <HashText value={hash} head={8} tail={4} label={label.toLowerCase()} />
@@ -208,14 +226,14 @@ function GoldRoot({ oro }: { oro: OroCorte }) {
       </dl>
       <dl className="grid gap-px border-y border-rule bg-border sm:grid-cols-3">
         <div className="min-w-0 bg-surface-2 px-4 py-3">
-          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("reserve.gold_root")}</dt>
+          <dt className="text-xs text-muted">{t("reserve.gold_root")}</dt>
           <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
             <HashText value={oro.merkle_root} head={8} tail={4} label={t("reserve.gold_root_2")} />
             <span className="shrink-0 tabular-nums">{tx("reserve.leaves", { value: oro.num_hojas.toLocaleString(LOCALE) })}</span>
           </dd>
         </div>
         <div className="min-w-0 bg-surface-2 px-4 py-3">
-          <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{t("reserve.bar_inventory_hash")}</dt>
+          <dt className="text-xs text-muted">{t("reserve.bar_inventory_hash")}</dt>
           <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
             <HashText value={oro.hash_inventario} head={8} tail={4} label={t("reserve.bar_inventory_hash_2")} />
             <a
@@ -235,7 +253,7 @@ function GoldRoot({ oro }: { oro: OroCorte }) {
 function GoldStat({ label, value, testId }: { label: string; value: string; testId: string }) {
   return (
     <div className="bg-surface-2 px-4 py-3">
-      <dt className="text-[11px] font-medium tracking-[0.16em] text-muted uppercase">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid={testId}>
         {value}
       </dd>
@@ -305,11 +323,9 @@ function CopyRoot({ root }: { root: string }) {
       type="button"
       onClick={copy}
       className={cx(
-        "inline-flex h-9 items-center gap-2 border px-3 text-[11px] font-semibold tracking-[0.16em] uppercase transition-colors",
-        "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none",
-        copied
-          ? "border-synthetic-yellow bg-synthetic-yellow text-black"
-          : "border-control text-synthetic-yellow hover:border-synthetic-yellow hover:bg-surface-2",
+        "inline-flex h-10 items-center gap-2 border border-control px-3 text-xs font-semibold transition-colors",
+        "focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none",
+        copied ? "bg-action text-action-ink" : "text-ink hover:bg-surface-2",
       )}
       data-testid="copy-root"
       aria-live="polite"

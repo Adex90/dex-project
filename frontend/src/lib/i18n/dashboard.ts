@@ -61,7 +61,8 @@ export const DASHBOARD = {
   "dashboard.balance.no_usd": { en: "No dollars yet", es: "Aún no tienes dólares" },
   "dashboard.balance.convert": { en: "Convert MXN / USD", es: "Convertir MXN / USD" },
   "dashboard.balance.open_orders": { en: "open orders", es: "órdenes abiertas" },
-  "dashboard.balance.zk": { en: "ZK reserve root", es: "Raíz de reserva ZK" },
+  "dashboard.balance.zk": { en: "Merkle root", es: "Raíz de Merkle" },
+  "dashboard.balance.root_pending": { en: "Pending: no cut published yet", es: "Pendiente: aún sin corte publicado" },
   "dashboard.balance.reserve_ok": { en: "100% Reserve Verified", es: "Reserva del 100% verificada" },
   "dashboard.balance.reserve_checking": { en: "Verifying reserve", es: "Verificando la reserva" },
   "dashboard.balance.reserve_bad": { en: "Reserve not verified", es: "Reserva no verificada" },
@@ -70,6 +71,8 @@ export const DASHBOARD = {
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.spei.title": { en: "Deposit via SPEI" },
   "dashboard.spei.send": { en: "Send pesos from any bank in Mexico. Transfers usually arrive within seconds, 24/7.", es: "Envía pesos desde cualquier banco de México. Las transferencias suelen llegar en segundos, 24/7." },
+  "dashboard.spei.beneficiary": { en: "Beneficiary", es: "Beneficiario" },
+  "dashboard.spei.terms": { en: "SPEI 24/7 · No fee", es: "SPEI 24/7 · Sin comisión" },
   "dashboard.spei.bad_clabe": { en: "This CLABE failed its check-digit validation. Don't send money to it; contact support.", es: "Esta CLABE no pasó la validación del dígito verificador. No le envíes dinero; comunícate con soporte." },
   "dashboard.spei.institution": { en: "Institution", es: "Institución" },
   "dashboard.spei.enter": { en: "Enter this CLABE as the destination account in your bank's app. Pesos (MXN) over SPEI only.", es: "Escribe esta CLABE como cuenta de destino en la app de tu banco. Solo pesos (MXN) por SPEI." },
@@ -80,6 +83,10 @@ export const DASHBOARD = {
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.spei.loading": { en: "Loading deposit details…" },
   "dashboard.gold.title": { en: "Allocated gold", es: "Oro asignado" },
+  "dashboard.chart.now": { en: "Now", es: "Ahora" },
+  "dashboard.chart.times_cdmx": { en: "Times in Mexico City (CDMX)", es: "Horas en CDMX" },
+  "dashboard.chart.no_change": { en: "no movement", es: "sin movimiento" },
+  "dashboard.chart.left": { en: "balance {amount}", es: "saldo {amount}" },
   "dashboard.chart.legend": { en: "Cash balance after each movement (stepped)", es: "Saldo en efectivo tras cada movimiento (escalonado)" },
   "dashboard.chart.not_from_zero": { en: "The vertical axis does not start at zero: it begins at {value}.", es: "El eje vertical no empieza en cero: inicia en {value}." },
   "dashboard.allocation.one_part": { en: "1 part", es: "1 parte" },
@@ -90,6 +97,7 @@ export const DASHBOARD = {
   "dashboard.holdings.bars": { en: "Bars", es: "Lingotes" },
   "dashboard.holdings.bars_of": { en: "Share of {n}", es: "Parte de {n}" },
   "dashboard.holdings.bars_note": { en: "Your gold is an undivided share of all the bars, not particular ones.", es: "Tu oro es una parte indivisa del conjunto de lingotes, no lingotes en particular." },
+  "dashboard.holdings.bars_word": { en: "bars", es: "lingotes" },
   "dashboard.holdings.demo_bars": { en: "demonstration bars", es: "lingotes de demostración" },
   "dashboard.holdings.value": { en: "Value", es: "Valor" },
   "dashboard.gold.fine": { en: "Fine gold · 999.9", es: "Oro fino · 999.9" },
@@ -100,13 +108,31 @@ export const DASHBOARD = {
   "dashboard.gold.sell": { en: "Sell gold", es: "Vender oro" },
   "dashboard.gold.pay": { en: "Pay MXN via SPEI", es: "Pagar MXN por SPEI" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.gold.not_trading": { en: "Gold isn't trading right now. Your gold stays in custody." },
+  "dashboard.gold.not_trading": { en: "Gold isn't trading right now. Your gold stays in custody.", es: "El oro no se está operando en este momento. Tu oro sigue en custodia." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.gold.held": { en: "Held as segregated, numbered bars by an irrevocable custody trust (fideicomiso), outside our balance sheet." },
+  "dashboard.gold.held": { en: "Held as segregated, numbered bars by an irrevocable custody trust (fideicomiso), outside our balance sheet.", es: "Resguardado en lingotes segregados y numerados por un fideicomiso irrevocable de custodia, fuera de nuestro balance." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.gold.fee": { en: "Custody fee (storage and insurance):" },
+  "dashboard.gold.fee": { en: "Custody fee (storage and insurance):", es: "Comisión de custodia (almacenaje y seguro):" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.gold.on_gold": { en: "on the gold held each day, charged in gold at each month's close." },
+  "dashboard.gold.on_gold": { en: "on the gold held each day, charged in gold at each month's close.", es: "sobre el oro resguardado cada día, cobrada en oro al cierre de cada mes." },
+  "dashboard.gold.cost": { en: "Cost of your gold", es: "Costo de tu oro" },
+  "dashboard.gold.spread": { en: "Spread {rate}% each side", es: "Diferencial {rate}% por lado" },
+  "dashboard.gold.source_simulated": { en: "Simulated price (demo)", es: "Precio simulado (demostración)" },
+  "dashboard.gold.source_oracle": { en: "Price oracle", es: "Oráculo de precios" },
+  "dashboard.gold.sell_now": {
+    en: "Selling it all now would pay {amount} MXN, at the sell price ({price} / g). The value above uses the mid price.",
+    es: "Si vendes todo ahora recibirías {amount} MXN, al precio de venta ({price} / g). El valor de arriba usa el precio medio.",
+  },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "dashboard.gold.month_fee": {
+    en: "This month's custody fee, if your gold does not change",
+    es: "Comisión de custodia del mes, si tu oro no cambia",
+  },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "dashboard.bars.title": { en: "Bars in custody at the latest cut", es: "Lingotes en custodia al último corte" },
+  "dashboard.bars.hint": { en: "Point at or tap a bar to see its serial number", es: "Señala o toca un lingote para ver su número de serie" },
+  "dashboard.bars.one": { en: "{serial} · {refiner} · {grams}", es: "{serial} · {refiner} · {grams}" },
+  "dashboard.bars.all": { en: "See every bar", es: "Ver todos los lingotes" },
   "dashboard.gold.verify": { en: "Verify the bars", es: "Verificar los lingotes" },
   "dashboard.gold.last_price": { en: "Last price {price} / g, {when}. Not for trading.", es: "Último precio {price} / g, {when}. No es para operar." },
   "dashboard.gold.mid": { en: "Mid {price} / g", es: "Medio {price} / g" },
@@ -147,7 +173,11 @@ export const DASHBOARD = {
   "dashboard.allocation.all_cash": { en: "Everything is in cash.", es: "Todo está en efectivo." },
   "dashboard.allocation.discover": { en: "Discover assets", es: "Explorar activos" },
   "dashboard.allocation.nothing_label": { en: "Allocation: nothing yet", es: "Distribución: nada todavía" },
-  "dashboard.allocation.available": { en: "Available to invest or withdraw", es: "Disponible para invertir o retirar" },
+  "dashboard.allocation.available": {
+    en: "Available to invest or withdraw",
+    es: "Disponible para invertir o retirar",
+    routeA: { en: "Available to withdraw", es: "Disponible para retirar" },
+  },
   "dashboard.allocation.nothing": { en: "Nothing to allocate yet", es: "Nada que distribuir todavía" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.allocation.appear": { en: "Cash and investments appear here as your vault fills." },
