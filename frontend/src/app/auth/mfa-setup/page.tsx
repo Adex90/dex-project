@@ -181,7 +181,7 @@ function MfaSetup() {
     return (
       <div className="space-y-5">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">{t("auth.mfa.title")}</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-balance">{t("auth.mfa.title")}</h1>
           <p className="text-sm text-muted">{t("auth.mfa.sign_first")}</p>
         </div>
         {error ? <Alert tone="error">{error}</Alert> : null}
@@ -195,7 +195,7 @@ function MfaSetup() {
   return (
     <div className="space-y-5">
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">{t("auth.mfa.title")}</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-balance">{t("auth.mfa.title")}</h1>
         <p className="text-sm text-muted">
           {fromSecurity
             ? `${t("auth.mfa.also")} `

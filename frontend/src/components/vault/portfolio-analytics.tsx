@@ -47,7 +47,7 @@ export interface PortfolioAnalyticsProps {
 }
 
 /** The parts' colors: ink for cash, gold's own for gold, then steps of ink by place among the investments. */
-const SWATCHES = { cash: "bg-ink", gold: "bg-gold-data", usd: "bg-info" } as const;
+const SWATCHES = { cash: "bg-ink", gold: "bg-gold-data", usd: "bg-muted" } as const;
 const INVESTMENT_SWATCHES = ["bg-muted", "bg-control", "bg-ink-2", "bg-muted"] as const;
 
 function swatchesFor(parts: readonly AllocationPart[]): string[] {

@@ -15,8 +15,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <main id="contenido" tabIndex={-1} className="bg-surface p-4 sm:p-8">
           {children}
         </main>
-        <p className="flex items-center justify-center gap-1.5 text-xs text-muted">
-          <ShieldCheck className="size-3.5" aria-hidden />
+        {/* The shield is part of the first line, so two lines of text stay aligned with it. */}
+        <p className="text-center text-xs text-balance text-muted">
+          <ShieldCheck className="mr-1.5 inline size-3.5 align-[-0.125em]" aria-hidden />
           {t("auth.hashed")}
         </p>
       </div>

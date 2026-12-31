@@ -48,17 +48,18 @@ export function DashboardHeader({
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {/* From lg up the sidebar carries the brand: the header names the section. */}
-          <span className="shrink-0 lg:hidden">
+          {/* A narrow phone gives the section's name the mark's room: the tab bar leads home. */}
+          <span className="shrink-0 max-[419px]:hidden lg:hidden">
             <Brand href="/dashboard" compact />
           </span>
-          <h1 className="text-base leading-tight font-semibold tracking-tight text-ink max-sm:line-clamp-2 sm:truncate sm:text-lg">{title}</h1>
+          <h1 className="text-[15px] leading-tight font-semibold tracking-tight text-ink max-sm:line-clamp-2 sm:truncate sm:text-lg">{title}</h1>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <LiveStatus realtime={realtime} updatedAt={updatedAt} />
           <DiscreetToggle />
           {/* The bell: on every screen, with its gold badge when something is unread. */}
           <NotificationBell />
-          <Button variant="ghost" size="sm" onClick={onRefresh} aria-label={t("shell.header.refresh")} disabled={refreshing}>
+          <Button variant="ghost" size="sm" onClick={onRefresh} aria-label={t("shell.header.refresh")} disabled={refreshing} className="max-sm:w-8 max-sm:px-0">
             <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
           </Button>
           {/* From xl only: any narrower and it squeezes the section's name out. */}
@@ -86,7 +87,7 @@ export function DashboardHeader({
             <LockKeyhole className="size-4" strokeWidth={securityActive ? 2.25 : 1.75} aria-hidden />
           </Link>
           {/* Named for screen readers on phones too, where only the icon shows. */}
-          <Button variant="secondary" size="sm" onClick={onLogout} aria-label={t("shell.header.sign_out")}>
+          <Button variant="secondary" size="sm" onClick={onLogout} aria-label={t("shell.header.sign_out")} className="max-sm:w-8 max-sm:px-0">
             <LogOut className="size-3.5" aria-hidden />
             <span className="hidden sm:inline">{t("shell.header.sign_out")}</span>
           </Button>

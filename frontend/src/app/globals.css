@@ -67,8 +67,9 @@
   --danger-solid-ink: #ffffff;
   --warning: #8c4308;
   --warning-soft: #f6e7d6;
-  --info: #234e80;
-  --info-soft: #e1e8f0;
+  /* A notice on paper is bone and ink: blue is off this palette. */
+  --info: #3b3832;
+  --info-soft: #ece7dc;
 }
 
 :root:has([data-theme="grafito"]),

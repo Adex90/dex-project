@@ -25,12 +25,13 @@ export function Brand({
       className="inline-flex items-center gap-2.5 text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"
     >
       {/* Whole multiples of its 10-unit grid, so every edge lands on a pixel. */}
-      <BrandMark className={tagline ? "size-[30px] shrink-0" : "size-5 shrink-0"} />
+      <BrandMark className={tagline ? "size-[30px] shrink-0 max-md:size-5" : "size-5 shrink-0"} />
       {compact ? null : (
         <span className="flex flex-col leading-tight">
           <span className="text-[15px] font-semibold tracking-tight">Synthetic Capital</span>
           {tagline ? (
-            <span className="text-[9px] font-medium tracking-[0.12em] text-muted uppercase" data-testid="brand-tagline">
+            // Narrow headers have room for the name only, on every page alike.
+            <span className="text-[9px] font-medium tracking-[0.12em] text-muted uppercase max-md:hidden" data-testid="brand-tagline">
               {BRAND_DESCRIPTOR}
             </span>
           ) : null}

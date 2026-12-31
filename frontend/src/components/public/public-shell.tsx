@@ -6,7 +6,7 @@ import { SkipLink } from "@/components/skip-link";
 import { t } from "@/lib/i18n";
 
 /** The frame of the public pages: the name and the way in above, the public pages' links below. */
-export function PublicShell({ children }: { children: ReactNode }) {
+export function PublicShell({ children, signIn = true }: { children: ReactNode; signIn?: boolean }) {
   return (
     <div className="mx-auto flex min-h-dvh max-w-5xl flex-col px-5 sm:px-8">
       <SkipLink />
@@ -22,9 +22,11 @@ export function PublicShell({ children }: { children: ReactNode }) {
               {label}
             </Link>
           ))}
-          <Link href="/auth/login" className="px-3 py-2 font-medium whitespace-nowrap text-ink hover:bg-surface-2">
-            {t("shell.landing.sign_in")}
-          </Link>
+          {signIn ? (
+            <Link href="/auth/login" className="px-3 py-2 font-medium whitespace-nowrap text-ink hover:bg-surface-2">
+              {t("shell.landing.sign_in")}
+            </Link>
+          ) : null}
         </nav>
       </header>
       <main id="contenido" tabIndex={-1} className="flex-1 py-10">
