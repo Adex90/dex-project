@@ -42,7 +42,8 @@ export function PollBar({
       {failed && time ? (
         <span className="flex min-w-0 items-center gap-2 text-warning">
           <span className="size-2 shrink-0 bg-warning" aria-hidden />
-          <span className="truncate tabular-nums" data-testid={`${testId}-failed`}>
+          {/* Two lines on a phone rather than a cut time zone. */}
+          <span className="min-w-0 leading-tight whitespace-normal tabular-nums" data-testid={`${testId}-failed`}>
             {t("ui.not_updated_since", { time })}
           </span>
           <Button variant="secondary" size="sm" onClick={onRefresh} disabled={refreshing}>

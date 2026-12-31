@@ -14,9 +14,10 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
       aria-pressed={pressed}
       onClick={onClick}
       className={cx(
-        "h-7 border px-2.5 text-xs font-medium transition",
+        "h-7 border px-2.5 text-xs font-medium whitespace-nowrap transition max-sm:px-1 max-sm:text-[11px]",
         "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
-        pressed ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface text-ink-2 hover:bg-surface-2",
+        // An unpressed filter keeps an edge that reads against graphite.
+        pressed ? "border-accent bg-accent-soft text-accent" : "border-control bg-surface text-ink-2 hover:bg-surface-2",
       )}
     >
       {children}
@@ -76,15 +77,15 @@ export function AlertFilterBar({
         ) : null}
       </div>
       <div className="flex flex-col gap-3 @3xl:flex-row @3xl:flex-wrap @3xl:items-center @3xl:gap-x-5 @3xl:gap-y-2">
-        {/* In a narrow bar (a phone, the split view) two by two, so that no state is left alone on a line. */}
-        <div role="group" aria-label={t("aml.alert_state")} className="grid grid-cols-2 gap-1.5 @xl:flex @xl:flex-wrap @xl:items-center">
-          <span className="col-span-2 text-[11px] font-semibold tracking-wide text-muted uppercase @xl:mr-1">{t("aml.state")}</span>
+        {/* In a narrow bar (a phone, the split view) the four share a line, like the levels. */}
+        <div role="group" aria-label={t("aml.alert_state")} className="grid grid-cols-[repeat(4,auto)] gap-1.5 @xl:flex @xl:flex-wrap @xl:items-center">
+          <span className="col-span-4 text-[11px] font-semibold tracking-wide text-muted uppercase @xl:mr-1">{t("aml.state")}</span>
           {ALERT_STATES.map((s: EstadoAlertaAml) => (
             <Chip key={s} pressed={filters.estados.includes(s)} onClick={() => onChange({ ...filters, estados: toggle(filters.estados, s) })}>
               {STATE_LABEL[s]}
             </Chip>
           ))}
-          {noState ? <span className="col-span-2 text-[11px] text-muted">{t("aml.all_states")}</span> : null}
+          {noState ? <span className="col-span-4 text-[11px] text-muted">{t("aml.all_states")}</span> : null}
         </div>
         <div role="group" aria-label={t("aml.risk_level")} className="grid grid-cols-4 gap-1.5 @xl:flex @xl:flex-wrap @xl:items-center">
           <span className="col-span-4 text-[11px] font-semibold tracking-wide text-muted uppercase @xl:mr-1">{t("aml.level")}</span>

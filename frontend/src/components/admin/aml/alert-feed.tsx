@@ -10,7 +10,7 @@ import { DECISION_LABEL, formatScore, isOpen } from "@/lib/aml";
 import { t } from "@/lib/i18n";
 
 function Key({ children }: { children: string }) {
-  return <kbd className="border border-rule px-1.5 font-mono text-[10px] text-ink-2">{children}</kbd>;
+  return <kbd className="border border-control px-1.5 font-mono text-[10px] text-ink">{children}</kbd>;
 }
 
 /** UIF deadline cell: only meaningful while a report may still be due. */
@@ -77,9 +77,11 @@ export function AlertFeed({
           {a.cliente.es_interno ? <Badge tone="accent">{t("aml.staff")}</Badge> : null}
           {a.cliente.es_pep ? <Badge tone="warning">{t("aml.pep")}</Badge> : null}
           {a.congelamiento?.estado === "ACTIVO" ? (
-            <span title={t("aml.client_restricted")} className="inline-flex shrink-0 text-danger">
-              <LockKeyhole className="size-3.5" aria-hidden />
-              <span className="sr-only">{t("aml.client_restricted")}</span>
+            <span title={t("aml.client_restricted")} className="inline-flex shrink-0">
+              <Badge tone="danger" icon={<LockKeyhole className="size-3" aria-hidden />}>
+                <span aria-hidden>{t("aml.restricted_badge")}</span>
+                <span className="sr-only">{t("aml.client_restricted")}</span>
+              </Badge>
             </span>
           ) : null}
         </span>
@@ -163,7 +165,7 @@ export function AlertFeed({
   return (
     <div>
       {/* For a keyboard and a mouse only: a touch screen has no keys to press. */}
-      <p className="hidden flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule px-4 py-1.5 text-[11px] text-muted lg:pointer-fine:flex" data-testid="aml-keys">
+      <p className="hidden flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule px-4 py-1.5 text-[11px] text-ink-2 lg:pointer-fine:flex" data-testid="aml-keys">
         <span><Key>J</Key> <Key>K</Key> {t("aml.keys_move")}</span>
         <span><Key>Enter</Key> {t("aml.keys_open")}</span>
         <span><Key>/</Key> {t("aml.keys_search")}</span>

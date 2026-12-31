@@ -8,7 +8,7 @@ export const UI = {
   "ui.connection.offline": { en: "No internet connection. What you see may be out of date.", es: "Sin conexión a internet. Lo que ves puede estar desactualizado." },
   "ui.connection.limited": { en: "Too many requests. Wait a moment before trying again.", es: "Demasiadas solicitudes. Espera un momento antes de intentar de nuevo." },
   "ui.connection.unavailable": { en: "The service is not responding; it may be under maintenance. What you see may be out of date.", es: "El servicio no responde; puede estar en mantenimiento. Lo que ves puede estar desactualizado." },
-  "ui.stale_actions": { en: "Not updated since {time}: approving and resolving are off until the console reads again. You can keep reading.", es: "Sin actualizar desde {time}: aprobar y resolver quedan deshabilitados hasta que la consola vuelva a leer. Puedes seguir consultando." },
+  "ui.stale_actions": { en: "Not updated since {time}: approving and resolving are paused.", es: "Sin actualizar desde {time}: aprobar y resolver en pausa." },
   "ui.new_cases_one": { en: "1 new case", es: "1 caso nuevo" },
   "ui.new_cases_many": { en: "{n} new cases", es: "{n} casos nuevos" },
   "ui.loading_page": { en: "Loading the page…", es: "Cargando la página…" },

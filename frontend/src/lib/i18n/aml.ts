@@ -212,6 +212,7 @@ export const AML = {
   "aml.confirmed_by_a_suspicious_activity_report": { en: "Confirmed by a suspicious-activity report", es: "Confirmada por un reporte de operación inusual" },
   "aml.review": { en: "Review:", es: "Revisión:" },
   "aml.since_2": { en: "Since", es: "Desde" },
+  "aml.restricted_badge": { en: "Restricted", es: "Restringido" },
   "aml.restricted_by": { en: "Restricted by", es: "Restringido por" },
   "aml.system_automatic": { en: "System (automatic)", es: "Sistema (automático)" },
   "aml.blocked_attempts": { en: "Blocked attempts", es: "Intentos bloqueados" },

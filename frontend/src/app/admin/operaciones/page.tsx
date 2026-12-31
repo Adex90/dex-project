@@ -131,7 +131,7 @@ function Tile({
   testId: string;
 }) {
   return (
-    <div className="min-w-0 border-t border-rule py-3">
+    <div className="flex min-w-0 flex-col justify-between border-t border-rule py-3 max-sm:w-32 max-sm:shrink-0">
       <dt className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{label}</dt>
       <dd
         className={cx(
@@ -240,7 +240,12 @@ function OperationsConsole() {
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" aria-label={t("ops.queues_at_a_glance")}>
+      {/* On a phone, one strip that swipes sideways: the queues stay on the first screen. */}
+      <dl
+        tabIndex={0}
+        className="grid grid-cols-2 gap-2 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none max-sm:flex max-sm:overflow-x-auto sm:grid-cols-4 lg:grid-cols-7"
+        aria-label={t("ops.queues_at_a_glance")}
+      >
         <Tile label={t("ops.files_in_review")} value={queues.kyc?.length ?? null} testId="ops-stat-kyc" />
         <Tile label={t("ops.declared_pep")} value={pepCount} tone="warning" testId="ops-stat-pep" />
         <Tile label={t("ops.company_records")} value={queues.companies?.length ?? null} testId="ops-stat-companies" />

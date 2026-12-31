@@ -137,7 +137,7 @@ export function ClarificationsDesk({
             className="h-9 pl-9"
           />
         </label>
-        <div className="flex flex-wrap gap-1" role="group" aria-label={t("ops.show")}>
+        <div className="flex flex-wrap gap-1 max-sm:grid max-sm:w-full max-sm:grid-cols-2" role="group" aria-label={t("ops.show")}>
           {FILTERS.map((f) => (
             <button
               key={f.id}
@@ -145,7 +145,7 @@ export function ClarificationsDesk({
               aria-pressed={filter === f.id}
               onClick={() => setFilter(f.id)}
               className={cx(
-                "h-8 border px-2.5 text-[11px] font-semibold tracking-[0.08em] uppercase transition",
+                "h-8 border px-2.5 text-[11px] font-semibold tracking-[0.08em] uppercase transition max-sm:px-1 max-sm:tracking-normal",
                 "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
                 filter === f.id
                   ? "border-accent bg-accent text-accent-ink"
@@ -156,7 +156,7 @@ export function ClarificationsDesk({
             </button>
           ))}
         </div>
-        <span className="ml-auto text-xs text-muted tabular-nums" aria-live="polite">
+        <span className="ml-auto text-xs text-muted tabular-nums max-sm:ml-0 max-sm:w-full" aria-live="polite">
           {rows === null ? t("ops.loading") : t("ops.of", { length: visible.length, length2: rows.length })}
         </span>
       </div>

@@ -52,7 +52,7 @@ export function AlertStateBadge({ estado }: { estado: EstadoAlertaAml }) {
   return <Badge tone={STATE_TONES[estado]}>{STATE_LABEL[estado]}</Badge>;
 }
 
-const METER_FILL: Record<NivelRiesgoAml, string> = {
+export const METER_FILL: Record<NivelRiesgoAml, string> = {
   BAJO: "bg-muted",
   MEDIO: "bg-info",
   ALTO: "bg-warning",
