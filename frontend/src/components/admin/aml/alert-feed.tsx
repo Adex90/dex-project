@@ -2,7 +2,7 @@
 
 import { LockKeyhole } from "lucide-react";
 
-import { AlertStateBadge, DeadlineText, LevelBadge, MxTime, ScoreMeter, personLabel } from "@/components/admin/aml/parts";
+import { AlertStateBadge, DeadlineText, LevelBadge, MxTime, personLabel } from "@/components/admin/aml/parts";
 import { DataTable, Flow, type Column } from "@/components/ui/data";
 import { Badge, Button, cx } from "@/components/ui/primitives";
 import type { AlertaAml, Uuid } from "@/lib/api/types";
@@ -52,7 +52,7 @@ export function AlertFeed({
 }) {
   const amountOf = (a: AlertaAml) => a.monto_acumulado ?? a.monto;
   const columns: Column<AlertaAml>[] = [
-    { key: "folio", header: t("aml.folio"), width: "3.5rem", mono: true, cell: (a) => <span className="text-xs font-semibold text-ink">#{a.folio}</span> },
+    { key: "folio", header: t("aml.folio"), width: "4rem", mono: true, cell: (a) => <span className="text-xs font-semibold text-ink">#{a.folio}</span> },
     {
       key: "detected",
       header: t("aml.detected"),
@@ -93,14 +93,19 @@ export function AlertFeed({
         </span>
       ),
     },
-    { key: "level", header: t("aml.level"), width: "6rem", stack: "hidden", cell: (a) => <LevelBadge level={a.nivel_riesgo} />, text: (a) => a.nivel_riesgo },
     {
-      key: "score",
-      header: t("aml.score"),
-      width: "5.5rem",
+      // Severity and score in one cell: shape, word and number. The meter is in the case file.
+      key: "level",
+      header: `${t("aml.level")} · ${t("aml.score")}`,
+      width: "8.5rem",
       stack: "hidden",
-      cell: (a) => <ScoreMeter score={a.puntaje} level={a.nivel_riesgo} thresholds={thresholds} />,
-      text: (a) => formatScore(a.puntaje),
+      cell: (a) => (
+        <span className="flex items-center gap-2">
+          <LevelBadge level={a.nivel_riesgo} />
+          <span className="font-mono text-xs font-semibold text-ink tabular-nums">{formatScore(a.puntaje)}</span>
+        </span>
+      ),
+      text: (a) => `${a.nivel_riesgo} ${formatScore(a.puntaje)}`,
     },
     {
       key: "amount",
@@ -118,36 +123,34 @@ export function AlertFeed({
     },
     { key: "hits", header: t("aml.hits"), width: "5rem", numeric: true, stack: "hidden", cell: (a) => a.ocurrencias, text: (a) => String(a.ocurrencias) },
     {
-      key: "decision",
-      header: t("aml.decision"),
-      width: "6.5rem",
-      stack: "hidden",
-      cell: (a) => (
-        <span className={cx(a.decision === "BLOQUEADA" && "font-semibold text-danger", a.decision === "RETENIDA" && "font-semibold text-warning")}>
-          {DECISION_LABEL[a.decision]}
-        </span>
-      ),
-      text: (a) => a.decision,
-    },
-    {
       key: "status",
       header: t("aml.status"),
-      width: "8rem",
+      width: "7.5rem",
       cell: (a) => (
-        <span className="flex min-w-0 flex-wrap items-center gap-1">
-          <AlertStateBadge estado={a.estado} />
-          {a.escalada ? <Badge tone="danger">{t("aml.escalated")}</Badge> : null}
+        <span className="block min-w-0">
+          <span className="flex min-w-0 flex-wrap items-center gap-1">
+            <AlertStateBadge estado={a.estado} />
+            {a.escalada ? <Badge tone="danger">{t("aml.escalated")}</Badge> : null}
+          </span>
+          <span
+            className={cx(
+              "mt-0.5 block text-xs max-sm:hidden",
+              a.decision === "BLOQUEADA" ? "font-semibold text-danger" : a.decision === "RETENIDA" ? "font-semibold text-warning" : "text-muted",
+            )}
+          >
+            {DECISION_LABEL[a.decision]}
+          </span>
         </span>
       ),
-      text: (a) => `${a.estado}${a.escalada ? "!" : ""}`,
+      text: (a) => `${a.estado}${a.escalada ? "!" : ""} ${a.decision}`,
     },
-    { key: "deadline", header: t("aml.uif_deadline"), width: "6.5rem", stack: "hidden", cell: (a) => <DeadlineCell a={a} now={now} /> },
+    { key: "deadline", header: t("aml.uif_deadline"), width: "6rem", stack: "hidden", cell: (a) => <DeadlineCell a={a} now={now} /> },
     {
       key: "assignee",
       header: t("aml.assignee"),
-      width: "7.5rem",
+      width: "7rem",
       stack: "hidden",
-      cell: (a) => <span className="block truncate">{personLabel(a.asignada_a, me, "—")}</span>,
+      cell: (a) => <span className="block truncate" title={personLabel(a.asignada_a, me, "—")}>{personLabel(a.asignada_a, me, "—")}</span>,
       text: (a) => personLabel(a.asignada_a, me, "—"),
     },
   ];
@@ -168,7 +171,7 @@ export function AlertFeed({
           className: isOpen(a) ? undefined : "text-ink-2",
         })}
         fits="xl"
-        minWidth="76.5rem"
+        minWidth="73.5rem"
         placeholders={6}
         empty={
           <p className="p-10 text-center text-sm text-muted">

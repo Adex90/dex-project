@@ -119,7 +119,7 @@ function BarsTable({
       cell: (b) => <span className="text-gold-data">{formatGrams(b.peso_fino_mg).replace(/ g$/, "")}</span>,
       text: (b) => b.peso_fino_mg,
     },
-    { key: "location", header: t("ops.vault_location"), width: "12rem", stack: "hidden", cell: (b) => <span className="block truncate">{b.ubicacion_boveda}</span> },
+    { key: "location", header: t("ops.vault_location"), width: "14.5rem", stack: "hidden", cell: (b) => <span className="block truncate">{b.ubicacion_boveda}</span> },
     {
       key: "status",
       header: t("ops.status"),
@@ -137,7 +137,7 @@ function BarsTable({
     {
       key: "hash",
       header: t("ops.in_the_inventory_hash"),
-      width: "10rem",
+      width: "11.5rem",
       cell: (b) => (
         <span className="block">
           {held(b) ? t("ops.yes") : t("ops.no_2")}
@@ -156,7 +156,7 @@ function BarsTable({
       rowKey={(b) => b.id}
       rowProps={(b) => ({ "data-testid": "ops-gold-bar", "data-estado": b.estado })}
       fits="xl"
-      minWidth="70rem"
+      minWidth="74rem"
       testId="ops-gold-bars"
     />
   );

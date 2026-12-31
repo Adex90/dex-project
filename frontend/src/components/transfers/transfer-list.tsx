@@ -100,7 +100,7 @@ export function TransferList({
           "aria-current": transfer.transfer_id === openId ? "true" : undefined,
         })}
         fits="xl"
-        minWidth="52rem"
+        minWidth="55rem"
         empty={
           
         <div className="flex flex-col items-start gap-3 px-5 py-6 sm:px-6" data-testid="transfers-empty">
@@ -171,7 +171,7 @@ const columns: Column<TrackedTransfer>[] = [
   {
     key: "key",
     header: t("transfers.tracking_key"),
-    width: "13rem",
+    width: "15rem",
     mono: true,
     cell: (transfer) => (
       <span className="block truncate text-[11px] tracking-wide text-muted max-sm:max-w-24" data-testid="transfer-key">
@@ -222,7 +222,7 @@ function ListSkeleton() {
       <span className="sr-only" role="status">
         {t("transfers.loading_your_transfers")}
       </span>
-      <DataTable caption={t("transfers.spei_transfers")} columns={columns} rows={null} rowKey={(row) => row.transfer_id} minWidth="52rem" />
+      <DataTable caption={t("transfers.spei_transfers")} columns={columns} rows={null} rowKey={(row) => row.transfer_id} minWidth="55rem" />
     </div>
   );
 }
