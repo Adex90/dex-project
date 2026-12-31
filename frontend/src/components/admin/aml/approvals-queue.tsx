@@ -108,7 +108,7 @@ function DecisionDialog({
           void submit();
         }}
       >
-        <div className="space-y-1 rounded-lg bg-surface-2 p-3 text-xs">
+        <div className="space-y-1 bg-surface-2 p-3 text-xs">
           <p className="text-ink">
             <span className="font-semibold">{solicitud.cliente.nombre_completo}</span> · {REQUEST_TYPE_LABEL[solicitud.tipo]}
           </p>
@@ -221,28 +221,25 @@ export function ApprovalsQueue({
                     ) : null}
                   </p>
                 </div>
-                {officer ? (
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <div className="flex gap-2">
-                      <ActionButton
-                        variant="secondary"
-                        size="sm"
-                        disabled={!check.allowed}
-                        onClick={() => setDeciding({ solicitud: s, aprobar: false })}
-                      >
-                        <X className="size-3.5" aria-hidden />
-                        {t("aml.reject")}
-                      </ActionButton>
-                      <ActionButton size="sm" disabled={!check.allowed} onClick={() => setDeciding({ solicitud: s, aprobar: true })}>
-                        <Check className="size-3.5" aria-hidden />
-                        {t("aml.approve")}
-                      </ActionButton>
-                    </div>
-                    {check.reason ? <p className="text-[11px] text-muted">{check.reason}</p> : null}
+                {officer && check.allowed ? (
+                  <div className="flex shrink-0 gap-2">
+                    <ActionButton variant="secondary" size="sm" onClick={() => setDeciding({ solicitud: s, aprobar: false })}>
+                      <X className="size-3.5" aria-hidden />
+                      {t("aml.reject")}
+                    </ActionButton>
+                    <ActionButton size="sm" onClick={() => setDeciding({ solicitud: s, aprobar: true })}>
+                      <Check className="size-3.5" aria-hidden />
+                      {t("aml.approve")}
+                    </ActionButton>
                   </div>
                 ) : null}
               </div>
-              <p className="rounded-lg bg-surface-2 px-3 py-2 text-[13px] whitespace-pre-wrap text-ink">{s.justificacion}</p>
+              {officer && !check.allowed && check.reason ? (
+                <p className="border-l-2 border-warning pl-3 text-sm font-semibold text-ink" data-testid="aml-request-blocked">
+                  {t("aml.you_cannot_decide")} {check.reason}
+                </p>
+              ) : null}
+              <p className="bg-surface-2 px-3 py-2 text-[13px] whitespace-pre-wrap text-ink">{s.justificacion}</p>
               {proposals.length > 0 ? (
                 <p className="text-xs text-ink-2">
                   {t("aml.false_positive_proposed_on")}{" "}
@@ -258,7 +255,7 @@ export function ApprovalsQueue({
                 </p>
               ) : null}
               {blocking.length > 0 ? (
-                <Alert tone="warning">
+                <Alert band tone="warning">
                   {t("aml.approval_will_be_refused_until_these")}{" "}
                   {blocking.map((a, i) => (
                     <span key={a.id}>

@@ -148,7 +148,6 @@ export function PasskeysCard({
   return (
     <Card data-testid="passkeys-card">
       <CardHeader
-        icon={<Fingerprint className="size-[18px]" aria-hidden />}
         eyebrow={t("security.passkeys")}
         title={t("security.sign_in_with_a_touch")}
         action={
@@ -215,7 +214,7 @@ export function PasskeysCard({
         ) : null}
         {suggestCodes ? (
           <div
-            className="flex flex-col gap-2 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-3 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-2 border-y border-rule py-3 sm:flex-row sm:items-center sm:justify-between"
             data-testid="passkeys-suggest-codes"
           >
             <p className="text-xs leading-relaxed text-ink-2">
@@ -231,7 +230,7 @@ export function PasskeysCard({
         ) : null}
 
         {sent ? (
-          <div className="space-y-3 border border-border bg-surface-2 p-4">
+          <div className="space-y-3 border-y border-rule py-4">
             <EmailCodeForm
               sent={sent}
               busy={adding}
@@ -244,7 +243,7 @@ export function PasskeysCard({
             </Button>
           </div>
         ) : tapNeeded ? (
-          <div className="space-y-3 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-4">
+          <div className="space-y-3 border-y border-action py-4">
             <p className="text-sm text-ink">{t("security.you_re_confirmed_one_more_tap")}</p>
             <Button
               size="lg"
@@ -275,7 +274,7 @@ export function PasskeysCard({
                 disabled={adding || atLimit}
                 placeholder={t("security.iphone_macbook_yubikey")}
                 aria-invalid={name !== "" && problem !== null ? true : undefined}
-                className="h-11 min-w-0 flex-1 border border-border-strong bg-bg px-3 text-sm text-ink placeholder:text-muted/50 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
+                className="h-11 min-w-0 flex-1 border border-border-strong bg-bg px-3 text-sm text-ink placeholder:text-muted focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                 data-testid="passkey-name"
               />
               <Button
@@ -324,9 +323,7 @@ function PasskeyRow({
   return (
     <li className="space-y-3 px-5 py-4" data-testid="passkey-row" data-passkey-id={passkey.id}>
       <div className="flex items-start gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center border border-synthetic-yellow/40 bg-synthetic-yellow/10 text-synthetic-yellow">
-          <Icon className="size-5" aria-hidden />
-        </div>
+        <Icon className="mt-0.5 size-5 shrink-0 text-ink" aria-hidden />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="min-w-0 truncate text-sm font-semibold text-ink" data-testid="passkey-row-name">
@@ -366,7 +363,7 @@ function PasskeyRow({
       </div>
       {confirming ? (
         <div
-          className="space-y-3 border border-danger/40 bg-danger-soft/40 p-3"
+          className="space-y-3 border border-danger bg-danger-soft p-3"
           role="group"
           aria-label={t("security.confirm_removing", { name: passkey.name })}
         >

@@ -5,7 +5,7 @@ import { Clock, ShieldCheck } from "lucide-react";
 import { BRAND_DESCRIPTOR } from "@/components/brand";
 import { HashText, Money, truncateHash } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
-import { compareAmounts, formatMoney, isZero } from "@/lib/decimal";
+import { addUnits, compareAmounts, formatMoney, isZero } from "@/lib/decimal";
 import {
   ENTRY_LABELS,
   ORDER_TYPE_LABELS,
@@ -196,8 +196,16 @@ function ConfirmationBody({ doc, variant }: { doc: TradeConfirmation; variant: V
 /* Account statement                                                         */
 /* ------------------------------------------------------------------------ */
 
+/** How many times pesos went to gold (or back), and the pesos that moved, as the entries record them. */
+function goldTotal(doc: AccountStatement, kind: "gold_buy" | "gold_sell"): { count: number; total: string } {
+  const moves = doc.entries.filter((entry) => entry.kind === kind);
+  return { count: moves.length, total: addUnits("0", ...moves.map((entry) => entry.amount.replace(/^-/, ""))) };
+}
+
 function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Variant }) {
   const { available, on_hold: onHold, held_for_orders: heldForOrders } = doc.closing_breakdown;
+  const goldBuys = goldTotal(doc, "gold_buy");
+  const goldSells = goldTotal(doc, "gold_sell");
   return (
     <>
       <section className="space-y-1">
@@ -248,30 +256,49 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
         </Rows>
       </Section>
 
-      <Section title={t("documents.trading")} testId="commission-breakdown">
-        <Rows>
-          <Row label={t("documents.buys", { buys: doc.trades.buys })}>
-            <Money value={doc.trades.bought} />
-          </Row>
-          <Row label={t("documents.sells", { sells: doc.trades.sells })}>
-            <Money value={doc.trades.sold} />
-          </Row>
-          <Row
-            label={t("documents.commissions")}
-            badge={
-              isZero(doc.trades.commission) ? (
-                <span className="border border-synthetic-yellow px-1.5 py-px text-[10px] font-bold tracking-[0.14em] text-synthetic-yellow uppercase">
-                  {t("documents.zero_commission")}
-                </span>
-              ) : null
-            }
-          >
-            <span data-testid="statement-commission">
-              <Money value={doc.trades.commission} />
-            </span>
-          </Row>
-        </Rows>
-      </Section>
+      {/*
+        `trades` counts securities orders only; physical gold bought with pesos is
+        a movement of its own. Each has its section, so neither reads as missing.
+      */}
+      {doc.trades.buys + doc.trades.sells > 0 ? (
+        <Section title={t("documents.trading")} testId="commission-breakdown">
+          <Rows>
+            <Row label={t("documents.buys", { buys: doc.trades.buys })}>
+              <Money value={doc.trades.bought} />
+            </Row>
+            <Row label={t("documents.sells", { sells: doc.trades.sells })}>
+              <Money value={doc.trades.sold} />
+            </Row>
+            <Row
+              label={t("documents.commissions")}
+              badge={
+                isZero(doc.trades.commission) ? (
+                  <span className="border border-synthetic-yellow px-1.5 py-px text-[10px] font-bold tracking-[0.14em] text-synthetic-yellow uppercase">
+                    {t("documents.zero_commission")}
+                  </span>
+                ) : null
+              }
+            >
+              <span data-testid="statement-commission">
+                <Money value={doc.trades.commission} />
+              </span>
+            </Row>
+          </Rows>
+        </Section>
+      ) : null}
+
+      {goldBuys.count + goldSells.count > 0 ? (
+        <Section title={t("documents.gold_operations")} testId="statement-gold">
+          <Rows>
+            <Row label={t("documents.gold_buys", { n: goldBuys.count })}>
+              <Money value={goldBuys.total} />
+            </Row>
+            <Row label={t("documents.gold_sells", { n: goldSells.count })}>
+              <Money value={goldSells.total} />
+            </Row>
+          </Rows>
+        </Section>
+      ) : null}
 
       <Section title={t("documents.movements", { length: doc.entries.length })}>
         {doc.entries.length === 0 ? (
@@ -299,7 +326,7 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
                 {doc.entries.map((entry) => {
                   const negative = entry.amount.startsWith("-");
                   return (
-                    <tr key={entry.sequence} className="border-b border-border/60 align-top">
+                    <tr key={entry.sequence} className="border-b border-rule align-top">
                       <td className="px-1 py-2 whitespace-nowrap text-ink-2">{documentDate(entry.date)}</td>
                       <td className="px-1 py-2 text-ink">
                         {ENTRY_LABELS[entry.kind]}
@@ -448,7 +475,7 @@ export function Section({ title, children, testId }: { title: string; children: 
 }
 
 export function Rows({ children }: { children: ReactNode }) {
-  return <dl className="divide-y divide-border/60">{children}</dl>;
+  return <dl className="divide-y divide-rule">{children}</dl>;
 }
 
 export function Row({

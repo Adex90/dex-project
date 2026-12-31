@@ -1,8 +1,9 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useMemo } from "react";
 import Link from "next/link";
-import { ArrowRight, History, Lock } from "lucide-react";
+import { ArrowRight, History } from "lucide-react";
 
 import { ActivityLink } from "@/components/activity/activity-link";
 import { useDashboard } from "@/components/layout/dashboard-shell";
@@ -66,6 +67,7 @@ export default function VaultPage() {
   const error = useVaultStore((s) => s.error);
   const vaultUpdated = useVaultStore((s) => s.updatedAt);
   const cashAccount = useDashboardStore((s) => s.summary?.boveda ?? null);
+  const reserveGold = useDashboardStore((s) => s.summary?.reserva.oro ?? null);
   const movements = useDashboardStore((s) => s.movements);
   const lastUpdated = useDashboardStore((s) => s.lastUpdated);
   // Pesos <-> dollars (roadmap item 6): the drawer lives here, the action in the balance card.
@@ -108,6 +110,7 @@ export default function VaultPage() {
               reserveProof={reserveProof}
               goldPrice={gold.price}
               updatedAt={vaultUpdated}
+              bars={reserveGold ? { count: reserveGold.num_lingotes, demo: reserveGold.fideicomisos.some((f) => f.es_demostracion) } : null}
               className="h-full"
               onConvert={MODULOS_PROTOTIPO ? () => fx.open() : undefined}
               convertLocked={kycLocked}
@@ -128,7 +131,7 @@ export default function VaultPage() {
               onPay={goldPayment.open}
             />
           ) : (
-            <div className="skeleton h-64 border border-border bg-surface" aria-busy="true" />
+            <div ref={placeholderRef} className="skeleton h-64 bg-surface" aria-busy="true" />
           )}
         </div>
 
@@ -189,7 +192,7 @@ export default function VaultPage() {
             )}
           </div>
         ) : (
-          <div className="min-w-0 border border-border bg-surface xl:col-span-3">
+          <div className="min-w-0 bg-surface xl:col-span-3">
             <ActivityLink testId="vault-activity" />
           </div>
         )}
@@ -225,28 +228,18 @@ function DepositLocked() {
   return (
     <section
       aria-labelledby="deposit-locked-title"
-      className="h-full rounded-2xl border border-border bg-surface p-5 sm:p-6"
+      className="h-full bg-surface p-5 sm:p-6"
       data-testid="vault-deposit-locked"
     >
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
-        >
-          <Lock className="size-[18px]" />
-        </span>
-        <div className="min-w-0">
-          <h2 id="deposit-locked-title" className="text-base font-semibold tracking-tight">
-            {t("dashboard.home.open_after")}
-          </h2>
-          <p className="mt-1 text-sm text-muted">
-            {t("dashboard.home.returned")}
-          </p>
-        </div>
-      </div>
+      <h2 id="deposit-locked-title" className="text-base font-semibold tracking-tight">
+        {t("dashboard.home.open_after")}
+      </h2>
+      <p className="mt-1 text-sm text-muted">
+        {t("dashboard.home.returned")}
+      </p>
       <Link
         href={ONBOARDING_PATH}
-        className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-synthetic-yellow px-4 text-sm font-semibold text-black transition hover:bg-synthetic-yellow-hover focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none active:bg-synthetic-yellow-pressed"
+        className="mt-6 inline-flex min-h-11 w-full items-center justify-center bg-action px-4 text-sm font-semibold text-action-ink transition hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
       >
         {t("dashboard.home.continue")}
       </Link>
@@ -256,15 +249,15 @@ function DepositLocked() {
 
 function ChartSkeleton() {
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6" role="status" aria-busy="true">
+    <div className="bg-surface p-5 sm:p-6" role="status" aria-busy="true">
       <span className="sr-only">{t("dashboard.home.loading")}</span>
-      <div aria-hidden className="skeleton">
+      <div ref={placeholderRef} aria-hidden className="skeleton">
         <div className="flex items-center justify-between gap-3">
-          <div className="h-4 w-32 rounded-sm bg-surface-2" />
-          <div className="h-8 w-48 rounded-lg bg-surface-2" />
+          <div className="h-4 w-32 bg-surface-2" />
+          <div className="h-8 w-48 bg-surface-2" />
         </div>
-        <div className="mt-5 h-8 w-44 rounded-lg bg-surface-2" />
-        <div className="mt-6 h-44 rounded-lg bg-surface-2 sm:h-52" />
+        <div className="mt-5 h-8 w-44 bg-surface-2" />
+        <div className="mt-6 h-44 bg-surface-2 sm:h-52" />
       </div>
     </div>
   );

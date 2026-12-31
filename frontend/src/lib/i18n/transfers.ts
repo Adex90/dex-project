@@ -36,6 +36,7 @@ export const TRANSFERS = {
   "transfers.did_not_happen": { en: "Did not happen", es: "No ocurrió" },
   "transfers.came_back": { en: "Came back", es: "Regresó" },
   "transfers.settlement": { en: "Settlement", es: "Liquidación" },
+  "transfers.settlement_cdmx": { en: "Tracking · Mexico City time", es: "Seguimiento · hora de CDMX" },
   "transfers.from": { en: "From", es: "De" },
   "transfers.to": { en: "To", es: "Para" },
   "transfers.assigned_when_it_is_sent": { en: "Assigned when it is sent", es: "Se asigna al enviarla" },

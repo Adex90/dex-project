@@ -177,6 +177,10 @@ export const ACCOUNT = {
   "account.drawer.to": { en: "To", es: "A" },
   "account.drawer.holder": { en: "Account holder", es: "Titular de la cuenta" },
   "account.drawer.transfer": { en: "Transfer", es: "Transferencia" },
+  "account.drawer.beneficiary": { en: "Beneficiary", es: "Beneficiario" },
+  "account.drawer.bank": { en: "Bank", es: "Banco" },
+  "account.drawer.total": { en: "Total", es: "Total" },
+  "account.drawer.requested": { en: "Requested", es: "Solicitado" },
   "account.drawer.fee": { en: "Fee", es: "Comisión" },
   "account.drawer.after": { en: "Available after", es: "Disponible después" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)

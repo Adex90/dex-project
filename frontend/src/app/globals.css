@@ -265,6 +265,8 @@ body {
  */
 .fin-wrap {
   overflow-x: auto;
+  /* The layout follows the room the table has, not the screen: a console's list column is narrow on a wide one. */
+  container: fin / inline-size;
 }
 
 .fin-table {
@@ -275,7 +277,7 @@ body {
   font-size: 0.8125rem;
 }
 
-@media (min-width: 640px) {
+@container fin (min-width: 640px) {
   .fin-table {
     min-width: var(--fin-min, 0);
   }
@@ -346,17 +348,29 @@ body {
   display: contents;
 }
 
-/* A new value: opacity only, 150 ms. */
-.cell-changed > * {
-  animation: cell-in var(--dur-micro) var(--ease-enter) both;
+/* Data landing in the placeholders: the "--" leaves as the value arrives, in the same cell. */
+.fin-table[data-arrived] tbody tr.fin-row > td {
+  position: relative;
 }
 
-@keyframes cell-in {
-  from {
-    opacity: 0;
+.fin-table[data-arrived] tbody tr.fin-row > td > * {
+  animation: fade-in var(--dur-micro) var(--ease-enter) backwards;
+}
+
+@container fin (min-width: 640px) {
+  .fin-table[data-arrived] tbody tr.fin-row > td::before {
+    content: "--" / "";
+    position: absolute;
+    inset: 0 0.5rem;
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+    pointer-events: none;
+    animation: fade-out var(--dur-micro) var(--ease-enter) forwards;
   }
-  to {
-    opacity: 1;
+
+  .fin-table[data-arrived] tbody tr.fin-row > td[data-numeric]::before {
+    justify-content: flex-end;
   }
 }
 
@@ -395,15 +409,12 @@ dialog .fin-wrap {
   --sticky-under: 0px;
 }
 
-/* Phones: a row is two lines, what and how much, then the rest. Nothing scrolls sideways. */
-@media (max-width: 639.98px) {
-  .fin-wrap {
-    overflow: visible;
-  }
-
+/* Narrow (a phone, a list column): a row is two lines, what and how much, then the rest. Nothing scrolls sideways. */
+@container fin (max-width: 639.98px) {
   .fin-table,
   .fin-table tbody {
     display: block;
+    min-width: 0;
   }
 
   .fin-table colgroup {
@@ -478,6 +489,152 @@ dialog .fin-wrap {
   }
 }
 
+/*
+ * The motion system. Each move says one thing, and only `transform` and
+ * `opacity` move. Reduced motion (below) leaves every one at its final state.
+ */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* A new page: its content comes up 4 px. The header and the sidebar stay put. */
+.route-enter {
+  animation: reveal var(--dur-panel) var(--ease-enter) backwards;
+}
+
+/*
+ * A figure whose written value changed (components/ui/data.tsx): the old one
+ * fades out over the new one fading in. Never a count up from zero.
+ */
+.changing {
+  display: block;
+  position: relative;
+  min-width: 0;
+}
+
+.changing[data-inline] {
+  display: inline-block;
+}
+
+.changing.cell-changed > span {
+  animation: fade-in var(--dur-micro) var(--ease-enter) backwards;
+}
+
+.changing.cell-changed::after {
+  content: attr(data-previous) / "";
+  position: absolute;
+  inset: 0 0 auto;
+  white-space: pre;
+  pointer-events: none;
+  animation: fade-out var(--dur-micro) var(--ease-enter) forwards;
+}
+
+/* The indicator of tabs and segmented controls slides to the choice. */
+.slider {
+  transform-origin: left center;
+  transition: transform var(--dur-panel) var(--ease-enter);
+}
+
+.slider[data-still] {
+  transition: none;
+}
+
+/*
+ * Dialogs (lib/motion.ts closes them after their exit). A drawer comes from the
+ * right, and from the bottom on a phone; a modal fades and grows from 98 %.
+ */
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes drawer-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes modal-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+[data-motion="drawer"] {
+  animation: drawer-in var(--dur-drawer) var(--ease-enter) backwards;
+}
+
+[data-closing] [data-motion="drawer"],
+[data-motion="drawer"][data-closing] {
+  animation: drawer-out var(--dur-exit) var(--ease-exit) forwards;
+}
+
+[data-motion="modal"],
+[data-motion="sheet"] {
+  animation: modal-in var(--dur-panel) var(--ease-enter) backwards;
+}
+
+[data-closing] [data-motion="modal"],
+[data-motion="modal"][data-closing],
+[data-closing] [data-motion="sheet"],
+[data-motion="sheet"][data-closing] {
+  animation: modal-out var(--dur-exit) var(--ease-exit) forwards;
+}
+
+@media (max-width: 639.98px) {
+  [data-motion="drawer"],
+  [data-motion="sheet"] {
+    animation: sheet-in var(--dur-drawer) var(--ease-enter) backwards;
+  }
+
+  [data-closing] [data-motion="drawer"],
+  [data-motion="drawer"][data-closing],
+  [data-closing] [data-motion="sheet"],
+  [data-motion="sheet"][data-closing] {
+    animation: sheet-out var(--dur-exit) var(--ease-exit) forwards;
+  }
+}
+
+dialog[open]::backdrop,
+[data-scrim] {
+  animation: fade-in var(--dur-panel) var(--ease-enter) backwards;
+}
+
+dialog[data-closing]::backdrop,
+[data-scrim][data-closing] {
+  animation: fade-out var(--dur-exit) var(--ease-exit) forwards;
+}
+
 /* Reduced motion: everything is at its final state at once, with no travel on the way. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -496,6 +653,11 @@ dialog .fin-wrap {
   .skeleton {
     animation-delay: 150ms !important;
   }
+}
+
+/* A document on screen keeps a page's proportions; a long one grows past them. */
+.document-sheet {
+  aspect-ratio: 8.5 / 11;
 }
 
 /*

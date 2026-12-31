@@ -12,7 +12,7 @@ import { ONBOARDING_PATH, useClientHomeRedirect } from "@/hooks/use-client-home"
 import { describeError } from "@/lib/api/client";
 import type { RegistroInput, TipoPersona } from "@/lib/api/types";
 import { rfcDates, validateCompanyRfc } from "@/lib/company";
-import { COMPLIANCE_EMAIL } from "@/lib/config";
+import { ComplianceContact } from "@/components/compliance-contact";
 import {
   KYC_MESSAGES,
   SEXO_LABELS,
@@ -209,13 +209,13 @@ export default function RegisterPage() {
 
       {error ? <Alert tone="error">{error}</Alert> : null}
 
-      <fieldset className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-2 p-1" data-testid="register-holder-type">
+      <fieldset className="grid grid-cols-2 gap-1 border border-border bg-surface-2 p-1" data-testid="register-holder-type">
         <legend className="sr-only">{t("auth.register.holder_type")}</legend>
         {HOLDER_TYPES.map(({ value, label, legal }) => (
           <label
             key={value}
             className={cx(
-              "cursor-pointer rounded-md px-3 py-1.5 text-center text-sm font-medium transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent",
+              "cursor-pointer px-3 py-1.5 text-center text-sm font-medium transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent",
               form.tipo === value ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
             )}
           >
@@ -327,7 +327,7 @@ export default function RegisterPage() {
 
       {form.tipo === "FISICA" ? (
         <details
-          className="group rounded-lg border border-border px-3 py-2 text-sm"
+          className="group border border-border px-3 py-2 text-sm"
           open={idsOpen}
           onToggle={(e) => setIdsOpen(e.currentTarget.open)}
         >
@@ -373,7 +373,7 @@ export default function RegisterPage() {
           </div>
           {ids.warnings.length && !allErrors.curp && !allErrors.rfc ? (
             <div
-              className="mt-3 flex gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[12px] leading-relaxed text-warning"
+              className="mt-3 flex gap-2 border border-warning bg-warning-soft px-3 py-2 text-[12px] leading-relaxed text-warning"
               role="status"
               data-testid="register-id-warnings"
             >
@@ -398,9 +398,7 @@ export default function RegisterPage() {
 
       <p className="text-xs leading-relaxed text-ink-2">
         {t("auth.register.privacy")}{" "}
-        <a href={`mailto:${COMPLIANCE_EMAIL}`} className="font-medium break-all text-accent hover:underline">
-          {COMPLIANCE_EMAIL}
-        </a>
+        <ComplianceContact className="font-medium break-all text-accent hover:underline" />
         .
       </p>
 

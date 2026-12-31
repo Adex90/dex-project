@@ -14,6 +14,8 @@ import { PollBar } from "@/components/admin/poll-bar";
 import { StaleProvider } from "@/components/admin/stale";
 import { Alert, Badge, Button, Skeleton, cx } from "@/components/ui/primitives";
 import { useAmlFeed, type ConsoleTab, type FreezeListState } from "@/hooks/use-aml-feed";
+import { SlidingIndicator } from "@/components/ui/motion";
+import { SplitLayout, SplitProvider } from "@/components/admin/split";
 import { useHeldRows } from "@/hooks/use-held-rows";
 import { useSession } from "@/hooks/use-session";
 import { ApiError, describeError } from "@/lib/api/client";
@@ -59,7 +61,7 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
     refs.current[next.id]?.focus();
   };
   return (
-    <div role="tablist" aria-label={t("aml.console_sections")} className="flex gap-1 overflow-x-auto border-b border-border px-3 sm:px-4">
+    <div role="tablist" aria-label={t("aml.console_sections")} className="relative flex gap-1 overflow-x-auto border-b border-rule px-3 sm:px-4">
       {TABS.map((entry, i) => {
         const selected = entry.id === tab;
         const badge = badges[entry.id];
@@ -78,14 +80,14 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
             onClick={() => onSelect(entry.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
-              "-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition max-sm:px-1.5",
+              "inline-flex h-11 items-center gap-2 px-3 text-sm font-medium whitespace-nowrap transition max-sm:px-1.5",
               "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
-              selected ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink",
+              selected ? "text-ink" : "text-ink-2 hover:text-ink",
             )}
           >
             {entry.label}
             {badge ? (
-              <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] leading-none font-semibold text-accent-ink tabular-nums">
+              <span className="bg-accent px-1.5 py-0.5 text-[10px] leading-none font-semibold text-accent-ink tabular-nums">
                 {badge}
                 <span className="sr-only">{" "}{t("aml.pending")}</span>
               </span>
@@ -93,6 +95,7 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
           </button>
         );
       })}
+      <SlidingIndicator active='[aria-selected="true"]' className="bottom-0 h-0.5 bg-action" />
     </div>
   );
 }
@@ -229,6 +232,7 @@ function AmlConsole() {
 
   return (
     <StaleProvider since={failed ? feed.lastUpdated : null}>
+    <SplitProvider>
     <main className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
@@ -273,6 +277,7 @@ function AmlConsole() {
           </Alert>
         )
       ) : null}
+      <SplitLayout open={Boolean(alertId || shownFreeze)}>
       <section className="min-w-0 bg-surface">
         <TabList tab={tab} onSelect={selectTab} badges={{ aprobaciones: feed.summary?.solicitudes_pendientes }} />
 
@@ -281,7 +286,6 @@ function AmlConsole() {
           <AlertFeed
             rows={visible}
             highlighted={feed.highlighted}
-            thresholds={thresholds}
             me={me}
             now={now}
             selectedId={alertId}
@@ -323,6 +327,7 @@ function AmlConsole() {
           />
         </TabPanel>
       </section>
+      </SplitLayout>
 
       {shownFreeze ? (
         <FreezeDrawer
@@ -357,6 +362,7 @@ function AmlConsole() {
         />
       ) : null}
     </main>
+    </SplitProvider>
     </StaleProvider>
   );
 }

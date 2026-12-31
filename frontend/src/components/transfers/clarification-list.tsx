@@ -1,7 +1,8 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef } from "react";
-import { ArrowRight, MessagesSquare } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { CARD, QUIET_BUTTON } from "@/components/transfers/transfer-list";
 import { ClarificationStatusBadge } from "@/components/transfers/transfer-parts";
@@ -59,7 +60,7 @@ export function ClarificationList({
     return (
       <div className={cx(CARD, "px-5 py-6 sm:px-6")} role="status" aria-busy="true" data-testid="clarifications-loading">
         <span className="sr-only">{t("transfers.loading_your_clarifications")}</span>
-        <div aria-hidden className="space-y-3 skeleton">
+        <div ref={placeholderRef} aria-hidden className="space-y-3 skeleton">
           <div className="h-4 w-40 bg-surface-2" />
           <div className="h-16 w-full bg-surface-2" />
           <div className="h-16 w-full bg-surface-2" />
@@ -83,12 +84,6 @@ export function ClarificationList({
   return (
     <section aria-labelledby={titleId} className={CARD} data-testid="clarifications">
       <header className="flex min-w-0 items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
-        <span
-          aria-hidden
-          className="grid size-10 shrink-0 place-items-center bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
-        >
-          <MessagesSquare className="size-[18px]" />
-        </span>
         <div className="min-w-0">
           <h3 id={titleId} ref={titleRef} tabIndex={-1} className="text-base font-semibold tracking-tight outline-none">
             {t("transfers.clarifications")}
@@ -171,10 +166,7 @@ function ClarificationCard({
 
       {clarification.resolution_note !== null ? (
         <div
-          className={cx(
-            "mt-3 border px-3 py-2.5",
-            closed ? "border-synthetic-yellow/40 bg-synthetic-yellow/5" : "border-border bg-surface-2",
-          )}
+          className={cx("mt-3 border-l-2 pl-3", closed ? "border-action" : "border-rule")}
           data-testid="clarification-note"
         >
           <p className="text-[11px] font-semibold tracking-[0.16em] text-synthetic-yellow uppercase">

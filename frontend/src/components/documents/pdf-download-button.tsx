@@ -12,6 +12,13 @@ import { tx } from "@/lib/i18n/rich";
 export interface SavedPdf {
   name: string;
   digest: string | null;
+  /** The file's size in bytes. */
+  bytes: number;
+}
+
+/** "42 KB" or "1.3 MB". */
+function fileSize(bytes: number): string {
+  return bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
 /*
@@ -63,6 +70,8 @@ export function PdfDownloadButton({
           title={saved.digest ? t("documents.sha_256_of_the_document", { digest: saved.digest }) : undefined}
         >
           {tx("documents.saved", { name: saved.name })}
+          {" · "}
+          {fileSize(saved.bytes)}
           {saved.digest ? <span className="font-mono">{" "}{tx("documents.sha_256", { digest: shortDigest(saved.digest) })}</span> : null}
         </p>
       ) : null}

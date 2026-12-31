@@ -1,34 +1,32 @@
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
 
+import { placeholderRef } from "@/lib/motion";
+import { Changing, DataTable, type Column } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { formatMoney, isZero } from "@/lib/decimal";
 import { formatGoldPrice, formatGrams, type GoldPriceState } from "@/lib/gold";
 import { formatMexicoCity } from "@/lib/time";
 import { moneyParts, shortHash, signedMoney, signedPercent, unrealizedPnl, type Trend } from "@/lib/vault";
-import type { DecimalString, ReserveProof, ReserveProofStatus, VaultBalance } from "@/types/vault";
+import type { ReserveProof, ReserveProofStatus, VaultBalance } from "@/types/vault";
 import { t } from "@/lib/i18n";
 
 /*
- * Sovereign Balance: the hero of the client's dashboard.
+ * Sovereign Balance: the hero of the client's dashboard. One dominant figure,
+ * the total, with when it was read; under it, what it is made of as a table:
+ * pesos, allocated gold (grams, the bars it is a share of, value) and the
+ * fixed term (and dollars, with the prototype modules).
  *
- * Ink on paper: the total leads, and color appears only for profit and loss
- * and, on the gold's own figure, for physical gold.
+ * - Color appears only for profit and loss and, on the gold's own figure, for
+ *   physical gold. The unrealized profit or loss is signed, in pesos and in
+ *   percent, and says what it is measured against.
+ * - Gold is never counted as invested. A client's gold is an undivided share
+ *   of the bars in custody, never particular bars, so the bar count is the
+ *   whole set's and says so.
  *
- * - The unrealized profit or loss is signed, in pesos and in percent, and says
- *   what it is measured against: the cost in the tax lots, since the
- *   purchase, valued at the mid price.
- * - "Fixed term / Mutuum" and "Allocated gold" are two figures, here and in the
- *   allocation (portfolio-analytics.tsx): gold is never counted as invested.
- *
- * Presentational and hook-free, so it renders as a Server Component or
- * inside a client tree alike. Feed it from `useVaultStore` (balance,
- * reserveProof). Amounts are decimal strings, formatted exactly.
- *
- * The dollars (migration 0030) sit beside the pesos and the investments, with
- * their value in pesos at the mid rate; `onConvert` adds the "Convert MXN /
- * USD" action (the page owns the drawer). The allocated gold (migration
- * 0036) closes the row, in grams with its value in pesos at the mid price.
+ * Presentational: feed it from `useVaultStore` (balance, reserveProof) and the
+ * reserve's gold (the dashboard summary). Amounts are decimal strings,
+ * formatted exactly.
  */
 
 export interface SovereignBalanceProps {
@@ -43,10 +41,12 @@ export interface SovereignBalanceProps {
   onConvert?: () => void;
   /** Shown disabled (identity not verified yet). */
   convertLocked?: boolean;
+  /** The bars all clients' gold is a share of (the reserve's gold); absent until read. */
+  bars?: { count: number; demo: boolean } | null;
 }
 
-/** The card both the balance and its skeleton sit in. */
-const CARD = "border border-rule bg-surface p-5 sm:p-7";
+/** The section both the balance and its skeleton sit in. */
+const CARD = "bg-surface p-5 sm:p-7";
 
 /** The gold's value in pesos, as far as the price allows saying it. */
 function goldHint(balance: VaultBalance, price: GoldPriceState): string {
@@ -64,11 +64,95 @@ export function SovereignBalance({
   className,
   onConvert,
   convertLocked = false,
+  bars = null,
 }: SovereignBalanceProps) {
   const total = moneyParts(balance.total_mxn);
   const pnl = unrealizedPnl(balance, goldPrice === "live" || goldPrice === "last-known");
   const change = signedMoney(pnl?.amount ?? "0");
   const trend = TREND[change.trend];
+  const gold = !isZero(balance.gold_mg);
+  const rows: Holding[] = [
+    { key: "cash", testId: "vault-cash", label: t("dashboard.balance.cash"), value: formatMoney(balance.available_cash) },
+    {
+      key: "gold",
+      testId: "vault-gold",
+      label: t("dashboard.gold.title"),
+      grams: formatGrams(balance.gold_mg).replace(/ g$/, ""),
+      bars: gold && bars ? bars : null,
+      // No gold is worth zero whatever the price; some gold needs one.
+      value: !gold || goldPrice === "live" || goldPrice === "last-known" ? formatMoney(balance.gold_mxn) : null,
+      note: goldHint(balance, goldPrice),
+    },
+    {
+      key: "fixed_term",
+      testId: "vault-fixed-term",
+      // With the markets on, what is invested is more than the fixed term.
+      label: t(MODULOS_PROTOTIPO ? "dashboard.balance.invested" : "dashboard.balance.fixed_term"),
+      value: formatMoney(balance.invested_assets),
+    },
+    ...(MODULOS_PROTOTIPO
+      ? [
+          {
+            key: "usd",
+            testId: "vault-usd",
+            label: "USD",
+            value: formatMoney(balance.usd_cash_mxn),
+            note: isZero(balance.usd_cash) ? t("dashboard.balance.no_usd") : `${formatMoney(balance.usd_cash)} USD`,
+          },
+        ]
+      : []),
+  ];
+  const columns: Column<Holding>[] = [
+    {
+      key: "asset",
+      header: t("dashboard.holdings.asset"),
+      stack: "primary",
+      cell: (row) => (
+        <span className="block min-w-0">
+          <span className="block font-medium text-ink">{row.label}</span>
+          {row.note ? <span className="block text-xs text-muted">{row.note}</span> : null}
+        </span>
+      ),
+    },
+    {
+      key: "grams",
+      header: t("dashboard.holdings.fine_weight"),
+      unit: "g",
+      width: "9rem",
+      numeric: true,
+      live: true,
+      cell: (row) =>
+        row.grams === undefined ? null : (
+          <span className="text-gold-data">
+            {row.grams}
+            <span className="sm:hidden"> g</span>
+          </span>
+        ),
+    },
+    {
+      key: "bars",
+      header: t("dashboard.holdings.bars"),
+      width: "9rem",
+      numeric: true,
+      cell: (row) =>
+        row.bars ? (
+          <span title={t("dashboard.holdings.bars_note")}>
+            {t("dashboard.holdings.bars_of", { n: row.bars.count })}
+            {row.bars.demo ? <span className="block text-[11px] text-muted">{t("dashboard.holdings.demo_bars")}</span> : null}
+          </span>
+        ) : null,
+    },
+    {
+      key: "value",
+      header: t("dashboard.holdings.value"),
+      unit: "MXN",
+      width: "10rem",
+      numeric: true,
+      stack: "amount",
+      live: true,
+      cell: (row) => (row.value === null ? null : <span className="font-medium text-ink">{row.value}</span>),
+    },
+  ];
 
   return (
     <section aria-label={t("dashboard.balance.aria")} className={cx(CARD, className)}>
@@ -92,10 +176,12 @@ export function SovereignBalance({
       <p aria-hidden className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1" data-testid="vault-total">
         {/* Fluid size: large on desktop, never wider than a 360 px phone for 8-figure balances. */}
         <span className="text-[clamp(2.5rem,10vw,5rem)] leading-none font-light tracking-tighter text-ink tabular-nums">
-          {total.negative ? "−" : null}
-          <span className="mr-[0.06em] text-[0.5em] font-normal text-muted">$</span>
-          {total.integer}
-          <span className="text-[0.5em] text-muted">.{total.fraction}</span>
+          <Changing inline>
+            {total.negative ? "−" : null}
+            <span className="mr-[0.06em] text-[0.5em] font-normal text-muted">$</span>
+            {total.integer}
+            <span className="text-[0.5em] text-muted">.{total.fraction}</span>
+          </Changing>
         </span>
         <span className="text-sm font-medium tracking-[0.12em] text-muted">MXN</span>
       </p>
@@ -125,40 +211,16 @@ export function SovereignBalance({
         </p>
       ) : null}
 
-      {/* Hairline grid: a 1 px gap over the border color draws the dividers. */}
-      <dl
-        className={cx(
-          "mt-7 grid grid-cols-2 gap-px overflow-hidden border border-rule bg-rule",
-          MODULOS_PROTOTIPO ? "sm:grid-cols-4" : "sm:grid-cols-3",
-        )}
-      >
-        <BalanceStat label={t("dashboard.balance.cash")} value={balance.available_cash} />
-        {/* With the markets on, what is invested is more than the fixed term. */}
-        <BalanceStat
-          label={t(MODULOS_PROTOTIPO ? "dashboard.balance.invested" : "dashboard.balance.fixed_term")}
-          value={balance.invested_assets}
-          testId="vault-fixed-term"
+      <div className="mt-7 border-t border-rule">
+        <DataTable
+          caption={t("dashboard.holdings.caption")}
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.key}
+          rowProps={(row) => ({ "data-testid": row.testId, "data-holding": row.key })}
+          testId="vault-holdings"
         />
-        {MODULOS_PROTOTIPO ? (
-          <BalanceStat
-            label="USD"
-            value={balance.usd_cash}
-            suffix="USD"
-            hint={isZero(balance.usd_cash) ? t("dashboard.balance.no_usd") : `≈ ${formatMoney(balance.usd_cash_mxn)} MXN`}
-            testId="vault-usd"
-          />
-        ) : null}
-        <BalanceStat
-          label={t("dashboard.gold.title")}
-          value={balance.gold_mg}
-          gold={!isZero(balance.gold_mg)}
-          display={formatGrams(balance.gold_mg)}
-          hint={goldHint(balance, goldPrice)}
-          testId="vault-gold"
-          // Without the dollars, three cells: on two columns the gold takes the second row whole.
-          className={MODULOS_PROTOTIPO ? undefined : "col-span-2 sm:col-span-1"}
-        />
-      </dl>
+      </div>
       {onConvert ? (
         <button
           type="button"
@@ -195,6 +257,18 @@ export function SovereignBalance({
 
 /* ------------------------------------------------------------------------ */
 
+/** A line of what the total is made of. */
+interface Holding {
+  key: string;
+  testId: string;
+  label: string;
+  grams?: string;
+  bars?: { count: number; demo: boolean } | null;
+  /** Null: held, but no price to value it with. */
+  value: string | null;
+  note?: string;
+}
+
 const TREND: Record<Trend, { Icon: LucideIcon; className: string }> = {
   up: { Icon: ArrowUpRight, className: "text-gain" },
   down: { Icon: ArrowDownRight, className: "text-loss" },
@@ -228,7 +302,7 @@ function ReserveBadge({ status }: { status: ReserveProofStatus }) {
   const badge = RESERVE_BADGE[status];
   return (
     <span
-      className={cx("inline-flex items-center gap-2 rounded-sm border px-3 py-1 text-xs font-semibold tracking-wide uppercase", badge.pill)}
+      className={cx("inline-flex items-center gap-2 border px-3 py-1 text-xs font-semibold tracking-wide uppercase", badge.pill)}
       data-testid="reserve-badge"
       data-status={status}
     >
@@ -238,53 +312,20 @@ function ReserveBadge({ status }: { status: ReserveProofStatus }) {
   );
 }
 
-function BalanceStat({
-  label,
-  value,
-  display,
-  suffix,
-  hint,
-  testId,
-  gold = false,
-  className,
-}: {
-  label: string;
-  value: DecimalString;
-  /** The figure as shown, when it is not money ("0.423414 g"). */
-  display?: string;
-  suffix?: string;
-  hint?: string;
-  testId?: string;
-  /** A figure of physical gold. */
-  gold?: boolean;
-  className?: string;
-}) {
-  return (
-    <div className={cx("bg-surface-2 px-4 py-3.5", className)} data-testid={testId}>
-      <dt className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">{label}</dt>
-      <dd className={cx("mt-1.5 text-lg font-medium tracking-tight tabular-nums", gold ? "text-gold-data" : "text-ink")}>
-        {display ?? formatMoney(value)}
-        {suffix ? <span className="ml-1 text-xs font-normal text-muted">{suffix}</span> : null}
-      </dd>
-      {hint ? <dd className="mt-0.5 text-[11px] text-muted tabular-nums">{hint}</dd> : null}
-    </div>
-  );
-}
-
 /** Placeholder with the same footprint, for the store's `loading` state. */
 export function SovereignBalanceSkeleton({ className }: { className?: string }) {
   return (
     <div className={cx(CARD, className)} role="status" aria-busy="true">
       <span className="sr-only">{t("dashboard.balance.loading")}</span>
-      <div aria-hidden className="skeleton">
+      <div ref={placeholderRef} aria-hidden className="skeleton">
         <div className="flex items-center justify-between gap-3">
-          <div className="h-3 w-28 rounded-sm bg-surface-2" />
-          <div className="h-6 w-40 rounded-sm bg-surface-2" />
+          <div className="h-3 w-28 bg-surface-2" />
+          <div className="h-6 w-40 bg-surface-2" />
         </div>
-        <div className="mt-7 h-3 w-24 rounded-sm bg-surface-2" />
-        <div className="mt-3 h-14 w-4/5 max-w-md rounded-2xl bg-surface-2" />
-        <div className="mt-5 h-4 w-44 rounded-sm bg-surface-2" />
-        <div className="mt-7 h-[74px] rounded-xl bg-surface-2" />
+        <div className="mt-7 h-3 w-24 bg-surface-2" />
+        <div className="mt-3 h-14 w-4/5 max-w-md bg-surface-2" />
+        <div className="mt-5 h-4 w-44 bg-surface-2" />
+        <div className="mt-7 h-44 bg-surface-2" />
       </div>
     </div>
   );

@@ -117,7 +117,7 @@ function BarsTable({
       numeric: true,
       stack: "amount",
       cell: (b) => <span className="text-gold-data">{formatGrams(b.peso_fino_mg).replace(/ g$/, "")}</span>,
-      text: (b) => b.peso_fino_mg,
+      live: true,
     },
     { key: "location", header: t("ops.vault_location"), width: "14.5rem", stack: "hidden", cell: (b) => <span className="block truncate">{b.ubicacion_boveda}</span> },
     {
@@ -132,7 +132,7 @@ function BarsTable({
           </span>
         </span>
       ),
-      text: (b) => b.estado,
+      live: true,
     },
     {
       key: "hash",
@@ -167,7 +167,7 @@ function Attestations({ rows }: { rows: ConstanciaFiduciaria[] }) {
     return <p className="text-[13px] text-muted">{t("ops.the_fiduciary_has_not_attested_to")}</p>;
   }
   return (
-    <ul className="divide-y divide-border border border-border" data-testid="ops-gold-attestations">
+    <ul className="divide-y divide-rule border-y border-rule" data-testid="ops-gold-attestations">
       {rows.map((a) => (
         <li key={a.fecha_constancia} className="px-4 py-3">
           <Facts
@@ -248,7 +248,7 @@ function TrustDetail({
     <div data-testid="ops-gold-detail" data-id={data.id}>
       {data.es_demostracion ? (
         <div className="px-5 pt-4">
-          <Alert tone="warning" title={t("ops.demo_trust")}>
+          <Alert band tone="warning" title={t("ops.demo_trust")}>
             {t("ops.neither_this_trust_nor_its_bars")}
           </Alert>
         </div>
@@ -408,8 +408,8 @@ export function GoldCustodyDesk({
   return (
     <div data-testid="ops-gold-custody">
       <div className="space-y-2 px-5 pt-4">
-        {error ? <Alert tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(error) })}</Alert> : null}
-        <Alert tone="info" title={t("ops.this_console_checks_changes_it_does")}>
+        {error ? <Alert band tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(error) })}</Alert> : null}
+        <Alert band tone="info" title={t("ops.this_console_checks_changes_it_does")}>
           {t("ops.bars_and_attestations_are_registered_by")}
         </Alert>
       </div>

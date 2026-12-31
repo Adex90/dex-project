@@ -104,6 +104,9 @@ pub struct EstadoReservaVista {
     pub divisas: Vec<EstadoDivisaVista>,
     /// El oro asignado y los fideicomisos que lo custodian (0036).
     pub oro: EstadoOroVista,
+    /// El servidor corre con `MODO_DEMO`: sus cifras son de demostración y la
+    /// app muestra sus controles de prueba.
+    pub modo_demo: bool,
 }
 
 /// El oro asignado en tiempo real (0036): lo que se debe a los clientes, la
@@ -159,7 +162,7 @@ pub struct CustodiaVista {
 /// Con `prototipo` (`MODULOS_PROTOTIPO`), siempre con los dólares. Sin él, la
 /// custodia en dólares no se ofrece ni se anuncia (riesgo 53); si ya hubiera
 /// dólares de clientes, se publican igual: la reserva nunca calla un pasivo.
-pub async fn estado_actual(pool: &PgPool, prototipo: bool) -> AppResult<EstadoReservaVista> {
+pub async fn estado_actual(pool: &PgPool, prototipo: bool, modo_demo: bool) -> AppResult<EstadoReservaVista> {
     let mut tx = db::begin_lectura_instantanea(pool, Rol::Auditor).await?;
     let estado: EstadoReserva = sqlx::query_as(
         "SELECT pasivo_clientes, activo_reserva, coeficiente_reserva, actualizado_en FROM ifpe.estado_reserva",
@@ -239,6 +242,7 @@ pub async fn estado_actual(pool: &PgPool, prototipo: bool) -> AppResult<EstadoRe
         ledger: ledger_usd,
     });
     Ok(EstadoReservaVista {
+        modo_demo,
         divisas: usd.into_iter().collect(),
         oro,
         reserva_100: estado.pasivo_clientes == estado.activo_reserva,

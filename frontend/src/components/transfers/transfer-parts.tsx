@@ -31,10 +31,10 @@ export function TransferStatusBadge({
 }) {
   const tone =
     transfer.status === "settled"
-      ? "border-synthetic-yellow/50 bg-synthetic-yellow/10 text-synthetic-yellow"
+      ? "border-control bg-surface-2 text-synthetic-yellow"
       : transfer.status === "pending"
         ? "border-border-strong text-ink-2"
-        : "border-warning/50 bg-warning-soft text-warning";
+        : "border-warning bg-warning-soft text-warning";
   return (
     <span className={cx(BADGE, tone, className)} data-testid="transfer-status" data-status={transfer.status}>
       {transfer.status === "pending" ? (
@@ -46,9 +46,9 @@ export function TransferStatusBadge({
 }
 
 const CLARIFICATION_TONES: Readonly<Record<ClarificationStatus, string>> = {
-  open: "border-synthetic-yellow/60 text-synthetic-yellow",
-  in_review: "border-synthetic-yellow/50 bg-synthetic-yellow/10 text-synthetic-yellow",
-  resolved: "border-verified/40 bg-verified-soft text-verified",
+  open: "border-control text-synthetic-yellow",
+  in_review: "border-control bg-surface-2 text-synthetic-yellow",
+  resolved: "border-verified bg-verified-soft text-verified",
   declined: "border-border text-muted",
 };
 
@@ -64,7 +64,7 @@ export function ClarificationStatusBadge({ status, className }: { status: Clarif
   );
 }
 
-/** In or out: an arrow in a square, gold for money that came in. */
+/** In or out, by the arrow's direction. */
 export function DirectionMark({
   transfer,
   className,
@@ -75,16 +75,7 @@ export function DirectionMark({
   const incoming = transfer.direction === "incoming";
   const Icon = incoming ? ArrowDownLeft : ArrowUpRight;
   return (
-    <span
-      aria-hidden
-      className={cx(
-        "grid size-9 shrink-0 place-items-center border",
-        incoming
-          ? "border-synthetic-yellow/40 bg-synthetic-yellow/10 text-synthetic-yellow"
-          : "border-border text-ink-2",
-        className,
-      )}
-    >
+    <span aria-hidden className={cx("grid shrink-0 place-items-center", incoming ? "text-ink" : "text-muted", className)}>
       <Icon className="size-4" />
     </span>
   );
@@ -143,7 +134,7 @@ export function CopyButton({
           "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
           variant === "primary"
             ? "bg-synthetic-yellow text-black hover:bg-synthetic-yellow-hover active:bg-synthetic-yellow-pressed"
-            : "border border-border text-ink-2 hover:border-synthetic-yellow/60 hover:text-synthetic-yellow",
+            : "border border-border text-ink-2 hover:border-control hover:text-synthetic-yellow",
           className,
         )}
       >

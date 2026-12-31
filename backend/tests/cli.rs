@@ -194,7 +194,7 @@ async fn migrar_aprovisiona_y_el_servicio_corre_solo_con_el_login(pool: PgPool) 
     assert!(String::from_utf8_lossy(&salida.stderr).contains("DB_APP_PASSWORD y DB_APP_PASSWORD_FILE"));
     assert!(entra(&pool, usuario, &segunda).await);
 
-    // El servicio, como lo despliega producción.
+    // El servicio, con el login de la aplicación como en producción.
     let opciones = pool.connect_options().as_ref().clone().username(usuario).password(&segunda);
     let url_app = Archivo::nuevo(opciones.to_url_lossy().as_str());
     let jwt = Archivo::nuevo(&hex::encode(rand::random::<[u8; 32]>()));
@@ -210,12 +210,31 @@ async fn migrar_aprovisiona_y_el_servicio_corre_solo_con_el_login(pool: PgPool) 
         "{}",
         texto(&sin_clave)
     );
+    // Fuera de MODO_DEMO y sin proveedores tampoco arranca, y los nombra.
+    let sin_proveedores = correr(
+        &[],
+        &[
+            ("DATABASE_URL_FILE", url_app.ruta()),
+            ("JWT_SECRET_FILE", jwt.ruta()),
+            ("MFA_CLAVE_CIFRADO_FILE", mfa.ruta()),
+            ("BIND_ADDR", &bind),
+        ],
+    )
+    .await;
+    assert_eq!(sin_proveedores.status.code(), Some(1), "{}", texto(&sin_proveedores));
+    assert!(
+        String::from_utf8_lossy(&sin_proveedores.stderr).contains("MODO_DEMO=false exige credenciales reales"),
+        "{}",
+        texto(&sin_proveedores)
+    );
+    // Con MODO_DEMO, que no necesita proveedores, el servicio corre con ese login.
     let servicio = binario(
         &[],
         &[
             ("DATABASE_URL_FILE", url_app.ruta()),
             ("JWT_SECRET_FILE", jwt.ruta()),
             ("MFA_CLAVE_CIFRADO_FILE", mfa.ruta()),
+            ("MODO_DEMO", "true"),
             ("BIND_ADDR", &bind),
             ("MIGRAR_AL_INICIO", "false"),
             ("ARRANQUE_AL_INICIO", "false"),

@@ -100,7 +100,7 @@ function TransferSection({ caso }: { caso: CasoAclaracion }) {
           {entry.simulated ? t("ops.demo_mark") : ""}
         </span>
       </div>
-      <div className="flex items-center gap-3 border border-border bg-bg py-2 pr-2 pl-3">
+      <div className="flex items-center gap-3 border-y border-rule py-2">
         <p
           className="min-w-0 flex-1 font-mono text-sm tracking-[0.06em] break-all text-ink select-all"
           data-testid="ops-clarification-clave"
@@ -137,7 +137,7 @@ function TransferSection({ caso }: { caso: CasoAclaracion }) {
         {steps.map((s) => (
           <li
             key={s.key}
-            className="flex items-baseline justify-between gap-3 border border-border px-3 py-1.5 text-xs"
+            className="flex items-baseline justify-between gap-3 border-b border-rule py-1.5 text-xs"
           >
             <span
               className={cx(
@@ -255,7 +255,7 @@ function ActionSection({
   return (
     <Section title={t("ops.answer")} icon={<CheckCircle2 className="size-3.5" aria-hidden />} className="bg-surface-2/40">
       {allowed.includes("EN_REVISION") ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-surface px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-rule py-3">
           <p className="max-w-md text-xs text-ink-2">
             {t("ops.start_the_review_to_put_your")}
           </p>

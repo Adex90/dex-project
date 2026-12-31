@@ -657,6 +657,9 @@ export const api = {
   /** The latest published cut (public): its roots, totals and anchors. */
   latestCut: (signal?: AbortSignal) => request<CorteReserva>("/api/v1/reserva/cortes/ultimo", { signal }),
 
+  /** The published cuts, newest first (public): an empty list before the first one, never a 404. */
+  cuts: (limit: number, signal?: AbortSignal) => request<CorteReserva[]>(`/api/v1/reserva/cortes?limite=${limit}`, { signal }),
+
   verifyProof: (proof: PruebaReserva) =>
     request<ResultadoVerificacionPrueba>("/api/v1/reserva/verificar", {
       method: "POST",

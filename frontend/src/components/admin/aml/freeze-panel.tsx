@@ -126,7 +126,7 @@ export function UnfreezeRequestDialog({
           hint={t("aml.why_the_restriction_is_no_longer")}
           disabled={busy}
         />
-        <Alert tone="info">{FOUR_EYES_NOTE}</Alert>
+        <Alert band tone="info">{FOUR_EYES_NOTE}</Alert>
         {error ? <Alert tone="error">{error}</Alert> : null}
       </form>
     </Dialog>
@@ -340,7 +340,7 @@ export function FreezePanel({
       )}
 
       {pending ? (
-        <div className="space-y-1.5 rounded-lg border border-info/30 bg-info-soft p-3 text-sm">
+        <div className="space-y-1.5 border border-info bg-info-soft p-3 text-sm">
           <p className="font-semibold text-info">
             {tx("aml.pending_request", { folio: pending.folio, REQUEST_TYPE_LABEL: REQUEST_TYPE_LABEL[pending.tipo] })}
           </p>

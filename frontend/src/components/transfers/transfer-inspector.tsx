@@ -1,7 +1,8 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Check, ExternalLink, FileCheck2, MessageSquareText, Minus, Undo2, X } from "lucide-react";
+import { Check, ExternalLink, MessageSquareText, Minus, Undo2, X } from "lucide-react";
 
 import { CARD } from "@/components/transfers/transfer-list";
 import {
@@ -50,6 +51,7 @@ import type {
 } from "@/types/transfers";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * The Transfer Inspector: one SPEI transfer in a drawer (a sheet along the
@@ -97,7 +99,7 @@ const PRIMARY = cx(
 );
 const QUIET = cx(
   "inline-flex min-h-11 items-center justify-center gap-2 border border-border px-4 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors",
-  "hover:border-synthetic-yellow/60 hover:text-synthetic-yellow disabled:cursor-not-allowed disabled:opacity-40",
+  "hover:border-control hover:text-synthetic-yellow disabled:cursor-not-allowed disabled:opacity-40",
   "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
 );
 
@@ -131,8 +133,9 @@ function InspectorDialog({
   }, []);
 
   /** Closing goes through the dialog, which hands focus back; its "close" event tells the page. */
+  /** Plays the exit, then closes (not while a request is in flight). */
   function requestClose() {
-    if (!busy) dialogRef.current?.close();
+    if (!busy && dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
   }
 
   return (
@@ -140,8 +143,8 @@ function InspectorDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={(event) => {
-        // Escape: not while a clarification is on its way.
-        if (busy) event.preventDefault();
+        event.preventDefault();
+        requestClose();
       }}
       onClose={onClose}
       onClick={(event) => {
@@ -154,9 +157,8 @@ function InspectorDialog({
         "sm:my-0 sm:mr-0 sm:ml-auto sm:h-dvh sm:max-h-dvh sm:max-w-lg",
         "border-t border-border bg-surface text-ink sm:border-t-0 sm:border-l",
         "backdrop:bg-black/75",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 sm:starting:translate-x-6 sm:starting:translate-y-0",
-        "motion-reduce:transition-none",
       )}
+      data-motion="drawer"
       data-testid="transfer-inspector"
       data-transfer-id={transfer?.transfer_id}
       data-status={inspected.status}
@@ -183,7 +185,7 @@ function InspectorDialog({
             disabled={busy}
             aria-label={t("transfers.close")}
             data-testid="inspector-close"
-            className="grid size-10 shrink-0 place-items-center border border-border text-muted transition-colors hover:border-border-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40"
+            className="grid size-10 shrink-0 place-items-center text-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none disabled:opacity-40"
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -285,7 +287,7 @@ function Summary({ transfer }: { transfer: TrackedTransfer }) {
 function TrackingKey({ transfer }: { transfer: TrackedTransfer }) {
   return (
     <Section title={t("transfers.clave_de_rastreo_tracking_key")} testId="inspector-key">
-      <div className="mt-2 flex items-center gap-3 border border-border bg-bg py-2 pr-2 pl-3">
+      <div className="mt-2 flex items-center gap-3 bg-bg py-2 pr-2 pl-3">
         {/* Never truncated: banks need every character. */}
         <p
           className="min-w-0 flex-1 font-mono text-base tracking-[0.06em] break-all text-ink select-all"
@@ -335,7 +337,7 @@ function StepMarker({ state }: { state: StepState }) {
       );
     case "returned":
       return (
-        <span aria-hidden className={cx(base, "border border-warning/60 bg-warning-soft text-warning")}>
+        <span aria-hidden className={cx(base, "border border-warning bg-warning-soft text-warning")}>
           <Undo2 className="size-3.5" />
         </span>
       );
@@ -345,7 +347,7 @@ function StepMarker({ state }: { state: StepState }) {
 function Timeline({ transfer }: { transfer: TrackedTransfer }) {
   const steps = transferTimeline(transfer);
   return (
-    <Section title={t("transfers.settlement")}>
+    <Section title={t("transfers.settlement_cdmx")}>
       <ol className="mt-4" data-testid="transfer-timeline">
         {steps.map((step, i) => {
           const next = steps[i + 1];
@@ -369,7 +371,7 @@ function Timeline({ transfer }: { transfer: TrackedTransfer }) {
                   aria-hidden
                   className={cx(
                     "absolute top-7 bottom-0 left-[13px] w-px",
-                    next.state === "done" ? "bg-synthetic-yellow/60" : "bg-border",
+                    next.state === "done" ? "bg-action" : "bg-border",
                   )}
                 />
               ) : null}
@@ -462,7 +464,7 @@ function bankWithCode(bank: TransferBank): string {
 function CepFields({ cep, outgoing }: { cep: CepData; outgoing: boolean }) {
   return (
     <dl
-      className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 border border-border bg-bg px-3 py-3 text-sm"
+      className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 border-y border-rule py-3 text-sm"
       data-testid="cep-fields"
     >
       <Row label={t("transfers.operation_date")}>
@@ -500,12 +502,6 @@ function CepInspector({ transfer }: { transfer: TrackedTransfer }) {
       data-available={cep?.available ? "true" : "false"}
     >
       <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="grid size-9 shrink-0 place-items-center bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
-        >
-          <FileCheck2 className="size-4" />
-        </span>
         <div className="min-w-0">
           <h3 className="text-sm font-semibold tracking-tight">{t("transfers.banxico_cep")}</h3>
           <p className="mt-0.5 text-xs leading-relaxed text-muted">
@@ -515,7 +511,7 @@ function CepInspector({ transfer }: { transfer: TrackedTransfer }) {
       </div>
       {notice !== null ? (
         <p
-          className="mt-3 border border-border bg-surface-2 px-3 py-2.5 text-xs leading-relaxed text-ink-2"
+          className="mt-3 border-l-2 border-rule pl-3 text-xs leading-relaxed text-ink-2"
           data-testid="cep-notice"
         >
           {notice}
@@ -583,7 +579,7 @@ function ClarificationSection({
       {opened ? (
         <div
           role="status"
-          className="mt-3 border border-synthetic-yellow/50 bg-synthetic-yellow/10 px-4 py-3"
+          className="mt-3 border-y border-rule py-3"
           data-testid="clarification-opened"
         >
           <p
@@ -602,7 +598,7 @@ function ClarificationSection({
           </button>
         </div>
       ) : latest !== null && !isClosed(latest.status) ? (
-        <div className="mt-3 border border-border bg-surface-2 px-4 py-3" data-testid="clarification-active">
+        <div className="mt-3 border-y border-rule py-3" data-testid="clarification-active">
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
             <MessageSquareText className="size-4 text-muted" aria-hidden />
             {tx("transfers.clarification_3", { number: latest.number })}
@@ -749,7 +745,7 @@ function ClarificationForm({
         <legend ref={legendRef} className="text-sm font-semibold text-ink">
           {t("transfers.what_happened")}
         </legend>
-        <div ref={groupRef} className="mt-3 grid gap-px border border-border bg-border">
+        <div ref={groupRef} className="mt-3 divide-y divide-rule border-y border-rule">
           {reasons.map((option) => {
             const selected = option === reason;
             return (
@@ -758,7 +754,7 @@ function ClarificationForm({
                 className={cx(
                   "flex min-h-11 cursor-pointer items-center gap-3 px-3 text-sm transition-colors",
                   "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-synthetic-yellow has-[:focus-visible]:ring-inset",
-                  selected ? "bg-synthetic-yellow/10 text-ink" : "bg-surface text-ink-2 hover:bg-surface-hover",
+                  selected ? "bg-surface-2 text-ink" : "bg-surface text-ink-2 hover:bg-surface-hover",
                 )}
                 data-testid="clarification-reason"
                 data-reason={option}
@@ -826,7 +822,7 @@ function ClarificationForm({
       {error !== null ? (
         <p
           role="alert"
-          className="mt-3 border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger"
+          className="mt-3 border border-danger bg-danger-soft px-3 py-2 text-xs text-danger"
           data-testid="clarification-error"
         >
           {clarificationError(error)}
@@ -850,7 +846,7 @@ function ClarificationForm({
 
 function InspectorSkeleton() {
   return (
-    <div className="space-y-4 px-5 py-5 skeleton" role="status" aria-busy="true" data-testid="inspector-loading">
+    <div ref={placeholderRef} className="space-y-4 px-5 py-5 skeleton" role="status" aria-busy="true" data-testid="inspector-loading">
       <span className="sr-only">{t("transfers.loading_the_transfer")}</span>
       <div aria-hidden className="flex items-start gap-3">
         <div className="size-10 bg-surface-2" />

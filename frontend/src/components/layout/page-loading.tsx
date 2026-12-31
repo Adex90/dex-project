@@ -34,7 +34,7 @@ export function CardSlot({
   className?: string;
 }) {
   return (
-    <section className={cx("min-w-0 border border-rule bg-surface p-5 sm:p-6", className)}>
+    <section className={cx("min-w-0 bg-surface p-5 sm:p-6", className)}>
       {title ? <h3 className="mb-4 text-base font-semibold tracking-tight text-ink">{title}</h3> : null}
       {rows > 0 ? (
         <div className="space-y-3">

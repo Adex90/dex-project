@@ -173,6 +173,15 @@ export function maskedClabe(account: Pick<LinkedAccount, "clabe_last4">): string
   return `•••• ${account.clabe_last4}`;
 }
 
+/**
+ * The 18 digits grouped as a CLABE reads (bank, branch, account, check digit),
+ * with what the API does not send left as dots: "012 ••• •••••••• 1234" (its
+ * last four are the account's end and the check digit).
+ */
+export function groupedClabe(account: Pick<LinkedAccount, "bank_code" | "clabe_last4">): string {
+  return `${account.bank_code} ••• •••••••• ${account.clabe_last4}`;
+}
+
 /** "BBVA México •••• 1234". */
 export function accountLabel(account: BankFields & Pick<LinkedAccount, "clabe_last4">): string {
   return `${bankName(account)} ${maskedClabe(account)}`;

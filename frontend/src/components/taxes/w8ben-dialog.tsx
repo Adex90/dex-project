@@ -197,7 +197,7 @@ export function W8benDialog({
                 className={cx(
                   "flex cursor-pointer items-start gap-3 border px-4 py-3 text-sm transition-colors",
                   checked[s.key]
-                    ? "border-synthetic-yellow bg-synthetic-yellow/5 text-ink"
+                    ? "border-synthetic-yellow bg-surface-2 text-ink"
                     : "border-border text-ink-2",
                 )}
               >

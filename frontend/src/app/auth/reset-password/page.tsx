@@ -64,11 +64,13 @@ export default function ResetPasswordPage() {
         <Alert tone="error">
           {error ?? t("auth.reset.invalid")}
         </Alert>
-        <p className="text-center text-sm text-muted">
-          <Link href="/auth/forgot-password" className="font-medium text-accent hover:underline">
-            {t("auth.reset.request")}
-          </Link>
-        </p>
+        <Link
+          href="/auth/forgot-password"
+          className="flex h-11 w-full items-center justify-center bg-action text-sm font-semibold text-action-ink hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
+          data-testid="reset-request-new"
+        >
+          {t("auth.reset.request")}
+        </Link>
       </div>
     );
   }

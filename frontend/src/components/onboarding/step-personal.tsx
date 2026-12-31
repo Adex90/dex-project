@@ -320,7 +320,7 @@ export function StepPersonal({
       </fieldset>
 
       {saved && savedCurrent ? (
-        <div ref={savedAlertRef} tabIndex={-1} className="space-y-3 rounded-lg focus:outline-none">
+        <div ref={savedAlertRef} tabIndex={-1} className="space-y-3 focus:outline-none">
           <Alert tone="warning" title={t("verify.saved_a_person_will_review_these")}>
             <ul className="list-disc space-y-0.5 pl-4">
               {saved.warnings.map((w) => (

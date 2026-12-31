@@ -32,7 +32,7 @@ export function ContractText({ contract, defaultOpen = false }: { contract: Cont
   return (
     <details
       open={defaultOpen}
-      className="border border-border bg-surface"
+      className="border-y border-rule"
       data-testid="contract-text"
       data-code={contract.codigo}
       data-version={contract.version}
@@ -49,7 +49,7 @@ export function ContractText({ contract, defaultOpen = false }: { contract: Cont
         </div>
         <p className="text-xs text-muted">{tx("documents.in_force_since", { vigente_desde: formatDateTime(contract.vigente_desde) })}</p>
         <pre
-          className="max-h-96 overflow-auto border border-border bg-surface-2 p-3 font-sans text-sm leading-relaxed whitespace-pre-wrap text-ink-2"
+          className="max-h-96 overflow-auto border-l-2 border-rule pl-3 font-sans text-sm leading-relaxed whitespace-pre-wrap text-ink-2"
           data-testid="contract-full-text"
         >
           {contract.texto}

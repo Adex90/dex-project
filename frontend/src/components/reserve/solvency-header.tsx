@@ -37,7 +37,7 @@ export function SolvencyHeader({
   return (
     <section
       aria-labelledby="solvency-title"
-      className="border border-border bg-surface"
+      className="min-w-0 bg-surface"
       data-testid="solvency-header"
       data-status={cut ? "loaded" : missing ? "missing" : error ? "error" : "loading"}
     >
@@ -308,7 +308,7 @@ function CopyRoot({ root }: { root: string }) {
         "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none",
         copied
           ? "border-synthetic-yellow bg-synthetic-yellow text-black"
-          : "border-synthetic-yellow/60 text-synthetic-yellow hover:border-synthetic-yellow hover:bg-synthetic-yellow/10",
+          : "border-control text-synthetic-yellow hover:border-synthetic-yellow hover:bg-surface-2",
       )}
       data-testid="copy-root"
       aria-live="polite"

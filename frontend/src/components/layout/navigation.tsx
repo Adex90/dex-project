@@ -259,10 +259,10 @@ function SidebarLink({ item, active }: { item: NavItem; active: boolean }) {
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cx(
-        "relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
+        "relative flex min-h-10 items-center gap-3 px-3 text-sm font-medium transition-colors",
         "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none",
         active
-          ? "bg-synthetic-yellow/10 font-semibold text-synthetic-yellow"
+          ? "bg-surface-2 font-semibold text-synthetic-yellow"
           : "text-muted hover:bg-surface hover:text-ink",
       )}
     >
@@ -284,7 +284,7 @@ function TabLink({ item, active }: { item: NavItem; active: boolean }) {
     >
       <span
         className={cx(
-          "grid h-8 w-14 place-items-center rounded-sm transition-colors",
+          "grid h-8 w-14 place-items-center transition-colors",
           "group-focus-visible:ring-2 group-focus-visible:ring-synthetic-yellow",
           active ? "bg-synthetic-yellow text-black" : "text-muted group-hover:text-ink",
         )}

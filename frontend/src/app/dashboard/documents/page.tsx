@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeftRight, ChevronRight, FileText, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
 import { DocumentViewer } from "@/components/documents/document-viewer";
 import type { SavedPdf } from "@/components/documents/pdf-download-button";
@@ -15,6 +15,8 @@ import { api } from "@/lib/api/endpoints";
 import {
   DOCUMENTS_PATH,
   documentDate,
+  periodLabel,
+  byFiscalPeriod,
   filterDocuments,
   isDocumentId,
   parseDocument,
@@ -123,7 +125,7 @@ export default function DocumentsPage() {
         const pdf = readPdf(await api.documentPdf(token, summary.id), `synthetic-capital-${summary.folio}.pdf`);
         if (!pdf) throw new Error(UNREADABLE_PDF);
         saveFile(pdf.name, pdf.bytes, "application/pdf");
-        return { name: pdf.name, digest: pdf.digest };
+        return { name: pdf.name, digest: pdf.digest, bytes: pdf.bytes.byteLength };
       } catch (error) {
         if (error instanceof ApiError && error.isUnauthorized) endSession();
         if (error instanceof ApiError && error.status === 404) throw new Error(NOT_AVAILABLE);
@@ -180,8 +182,8 @@ export default function DocumentsPage() {
         </Alert>
       ) : null}
 
-      <section className="border border-border bg-surface" aria-labelledby="inbox-title">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+      <section className="bg-surface" aria-labelledby="inbox-title">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-3 sm:px-5">
           <h3 id="inbox-title" className="text-sm font-semibold text-ink">
             {t("documents.inbox")}
           </h3>
@@ -207,22 +209,12 @@ export default function DocumentsPage() {
           </div>
         </header>
 
-        {/* Column headings, from md: the rows below are the table's body. */}
-        <div
-          aria-hidden
-          className="hidden grid-cols-[8.5rem_minmax(0,1fr)_11rem_10rem_1.25rem] gap-4 border-b border-border px-5 py-2 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase md:grid"
-        >
-          <span>{t("documents.date")}</span>
-          <span>{t("documents.document")}</span>
-          <span>{t("documents.reference")}</span>
-          <span className="text-right">{t("documents.amount")}</span>
-          <span />
-        </div>
-
         {shown === null ? (
-          <div className="space-y-px p-4" aria-busy="true">
+          <div className="divide-y divide-rule px-4 sm:px-5" aria-busy="true">
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-14 w-full" />
+              <div key={i} className="py-3">
+                <Skeleton className="h-10 w-full" />
+              </div>
             ))}
           </div>
         ) : shown.length === 0 ? (
@@ -234,13 +226,30 @@ export default function DocumentsPage() {
                 : t("documents.no_documents_yet_your_first_statement")}
           </p>
         ) : (
-          <ul className="divide-y divide-border" data-testid="documents-list">
-            {shown.map((d) => (
-              <li key={d.id}>
-                <DocumentRow summary={d} onOpen={() => openDocument(d)} />
-              </li>
+          // An editorial list: fiscal year, then month, newest first.
+          <div data-testid="documents-list">
+            {byFiscalPeriod(shown).map(({ year, months }) => (
+              <section key={year} aria-labelledby={`documents-${year}`}>
+                <h4 id={`documents-${year}`} className="px-4 pt-5 pb-1 text-2xl font-light tracking-tight text-ink tabular-nums sm:px-5">
+                  {year}
+                </h4>
+                {months.map(({ period, documents }) => (
+                  <section key={period} aria-labelledby={`documents-${period}`} className="px-4 sm:px-5">
+                    <h5 id={`documents-${period}`} className="border-b border-rule pt-3 pb-1.5 text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">
+                      {periodLabel(period)}
+                    </h5>
+                    <ul className="divide-y divide-rule">
+                      {documents.map((d) => (
+                        <li key={d.id}>
+                          <DocumentRow summary={d} onOpen={() => openDocument(d)} />
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </section>
             ))}
-          </ul>
+          </div>
         )}
 
         {list?.truncated ? (
@@ -265,64 +274,36 @@ export default function DocumentsPage() {
 
 function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: () => void }) {
   const statement = summary.kind === "account_statement";
-  const Icon = statement ? FileText : ArrowLeftRight;
   return (
     <button
       type="button"
       onClick={onOpen}
-      className={cx(
-        "group grid w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-left transition-colors sm:px-5",
-        "md:grid-cols-[8.5rem_minmax(0,1fr)_11rem_10rem_1.25rem] md:gap-x-4",
-        "hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none focus-visible:ring-inset",
-      )}
+      className="group grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none focus-visible:ring-inset"
       data-testid="document-row"
       data-kind={summary.kind}
       data-id={summary.id}
       aria-label={t("documents.open", { title: summary.title, folio: summary.folio })}
     >
-      {/* Phones: an icon tile. From md: the date column. */}
-      <span
-        aria-hidden
-        className={cx(
-          "grid size-10 place-items-center border md:hidden",
-          statement ? "border-synthetic-yellow text-synthetic-yellow" : "border-border-strong text-ink-2",
-        )}
-      >
-        <Icon className="size-4" />
-      </span>
-      <span className="hidden text-sm text-ink-2 tabular-nums md:block">{documentDate(summary.date)}</span>
-
       <span className="min-w-0">
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:flex-nowrap">
-          <span className="text-sm md:truncate font-semibold text-ink">{summary.title}</span>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="text-sm font-semibold text-ink">{summary.title}</span>
           {summary.provisional ? (
-            <span className="shrink-0 border border-border-strong px-1.5 py-px text-[10px] font-bold tracking-[0.12em] text-ink-2 uppercase">
-              {t("documents.in_progress")}
-            </span>
+            <span className="shrink-0 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">{t("documents.in_progress")}</span>
           ) : null}
         </span>
-        <span className="block truncate font-mono text-[11px] text-muted">
-          {summary.folio}
-          <span className="md:hidden">
-            {" "}
-            · {documentDate(summary.date)} · {truncateHash(summary.reference, 6, 4)}
-          </span>
+        <span className="block text-xs text-muted">
+          {statement ? t("documents.account_statement") : t("documents.trade_confirmation")} ·{" "}
+          {t("documents.issued", { date: documentDate(summary.date) })}
         </span>
-      </span>
-
-      <span className="hidden truncate font-mono text-xs text-ink-2 md:block" title={summary.reference}>
-        {truncateHash(summary.reference, 8, 6)}
+        <span className="block truncate font-mono text-[11px] text-muted" title={summary.reference}>
+          {summary.folio} · SHA-256 {truncateHash(summary.reference, 8, 6)}
+        </span>
       </span>
 
       <span className="text-right">
         <Money value={summary.amount} className="text-sm font-semibold text-ink" />
         <span className="block text-[10px] text-muted">{statement ? t("documents.closing_balance") : t("documents.order_amount")}</span>
       </span>
-
-      <ChevronRight
-        className="hidden size-4 text-muted transition-colors group-hover:text-synthetic-yellow md:block"
-        aria-hidden
-      />
     </button>
   );
 }

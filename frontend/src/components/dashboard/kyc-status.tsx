@@ -19,7 +19,8 @@ import { ONBOARDING_PATH } from "@/hooks/use-client-home";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { Cliente, EstatusKyc, TipoPersona, VistaExpediente } from "@/lib/api/types";
-import { COMPLIANCE_EMAIL, MODULOS_PROTOTIPO } from "@/lib/config";
+import { ComplianceContact } from "@/components/compliance-contact";
+import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { describeKycMessage, lockMessage } from "@/lib/kyc";
 import { t } from "@/lib/i18n";
 
@@ -78,7 +79,7 @@ export function KycHeaderBadge({ status }: { status: EstatusKyc }) {
   return (
     <Link
       href={ONBOARDING_PATH}
-      className="inline-flex rounded-sm focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+      className="inline-flex focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
       data-testid="kyc-header-badge"
       data-status={status}
       title={`${title}. ${t("dashboard.kyc.open")}`}
@@ -90,18 +91,18 @@ export function KycHeaderBadge({ status }: { status: EstatusKyc }) {
 
 const BANNER_TONES: Record<"warning" | "info" | "danger", { box: string; icon: string; cta: string }> = {
   warning: {
-    box: "border-warning/35 bg-warning-soft",
-    icon: "bg-warning/15 text-warning",
+    box: "border-warning bg-warning-soft",
+    icon: "bg-warning-soft text-warning",
     cta: "bg-accent text-accent-ink shadow-sm hover:brightness-110",
   },
   info: {
-    box: "border-info/35 bg-info-soft",
-    icon: "bg-info/15 text-info",
+    box: "border-info bg-info-soft",
+    icon: "bg-info-soft text-info",
     cta: "border border-border-strong bg-surface text-ink hover:bg-surface-2",
   },
   danger: {
-    box: "border-danger/35 bg-danger-soft",
-    icon: "bg-danger/15 text-danger",
+    box: "border-danger bg-danger-soft",
+    icon: "bg-danger-soft text-danger",
     cta: "border border-border-strong bg-surface text-ink hover:bg-surface-2",
   },
 };
@@ -241,10 +242,10 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
       data-testid="kyc-banner"
       data-status={status}
       aria-labelledby="kyc-banner-title"
-      className={cx("rounded-xl border p-4 shadow-sm sm:p-5", tone.box)}
+      className={cx("border p-4 shadow-sm sm:p-5", tone.box)}
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-        <div className={cx("flex size-10 shrink-0 items-center justify-center rounded-lg", tone.icon)}>
+        <div className={cx("flex size-10 shrink-0 items-center justify-center", tone.icon)}>
           <Icon className="size-5" aria-hidden />
         </div>
         <div className="min-w-0 flex-1 space-y-2">
@@ -256,9 +257,7 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
             {contact ? (
               <>
                 {" "}
-                <a href={`mailto:${COMPLIANCE_EMAIL}`} className={cx(linkClass, "break-all")}>
-                  {COMPLIANCE_EMAIL}
-                </a>
+                <ComplianceContact className={cx(linkClass, "break-all")} />
                 {copy.body.endsWith(":") ? "." : null}
               </>
             ) : null}
@@ -290,7 +289,7 @@ export function KycBanner({ client, token }: { client: Cliente; token: string })
           href={ONBOARDING_PATH}
           data-testid="kyc-banner-cta"
           className={cx(
-            "inline-flex h-10 shrink-0 items-center justify-center gap-2 self-start rounded-lg px-4 text-sm font-medium transition",
+            "inline-flex h-10 shrink-0 items-center justify-center gap-2 self-start px-4 text-sm font-medium transition",
             "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none",
             tone.cta,
           )}

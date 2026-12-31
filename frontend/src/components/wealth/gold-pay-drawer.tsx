@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Copy } from "lucide-react";
@@ -382,13 +383,13 @@ function PreviewPanel({
 }) {
   if (server.state === "idle") return null;
   if (server.state === "loading") {
-    return <div className="h-[220px] border border-border bg-surface-2 skeleton" aria-busy="true" />;
+    return <div ref={placeholderRef} className="h-[220px] bg-surface-2 skeleton" aria-busy="true" />;
   }
   if (server.state === "error") {
     return (
       <p
         role="alert"
-        className="border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger"
+        className="border border-danger bg-danger-soft px-3 py-2.5 text-sm text-danger"
         data-testid="gold-pay-preview-error"
       >
         {describeError(server.error)}
@@ -397,7 +398,7 @@ function PreviewPanel({
   }
   if (!preview || !agreed) {
     return (
-      <p role="alert" className="border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger">
+      <p role="alert" className="border border-danger bg-danger-soft px-3 py-2.5 text-sm text-danger">
         {t("gold.the_payment_s_figures_could_not")}
       </p>
     );

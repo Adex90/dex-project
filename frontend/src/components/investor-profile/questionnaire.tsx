@@ -51,7 +51,7 @@ export function Questionnaire({
                         "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-synthetic-yellow",
                         "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60",
                         selected
-                          ? "border-synthetic-yellow bg-synthetic-yellow/10 text-ink"
+                          ? "border-synthetic-yellow bg-surface-2 text-ink"
                           : "border-border bg-bg text-ink-2 hover:border-border-strong hover:text-ink",
                       )}
                     >

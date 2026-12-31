@@ -10,7 +10,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <div className="flex justify-center">
           <Brand tagline />
         </div>
-        <div className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-8">{children}</div>
+        <div className="bg-surface p-4 sm:p-8">{children}</div>
         <p className="flex items-center justify-center gap-1.5 text-xs text-muted">
           <ShieldCheck className="size-3.5" aria-hidden />
           {t("auth.hashed")}

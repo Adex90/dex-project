@@ -100,7 +100,7 @@ export default function AgreementsPage() {
         const pdf = readPdf(await api.signedAgreementPdf(token, s.id), signedPdfName(s));
         if (!pdf) throw new Error(t("accept.the_signed_agreement_could_not_be"));
         saveFile(pdf.name, pdf.bytes, "application/pdf");
-        return { name: pdf.name, digest: pdf.digest };
+        return { name: pdf.name, digest: pdf.digest, bytes: pdf.bytes.byteLength };
       } catch (error) {
         if (error instanceof ApiError && error.isUnauthorized) endSession();
         throw new Error(describeError(error));
@@ -143,7 +143,7 @@ export default function AgreementsPage() {
           {statuses.map(({ contract, signed: firmado, earlier }) => (
             <li
               key={contract.id}
-              className="space-y-3 border border-border bg-surface p-4"
+              className="space-y-3 border-t border-rule py-4"
               data-testid="agreement"
               data-code={contract.codigo}
               data-status={firmado ? "accepted" : "pending"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { cx } from "@/components/ui/primitives";
@@ -59,9 +60,6 @@ export function CashYieldSection({ className, onWithdraw, withdrawLocked = false
       aria-labelledby={titleId}
       className={cx(
         "@container relative overflow-hidden border border-border bg-surface p-5 sm:p-7",
-        // A gold hairline along the top edge, as on the vault's balance.
-        "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
-        "before:bg-gradient-to-r before:from-transparent before:via-synthetic-yellow/70 before:to-transparent",
         className,
       )}
       data-testid="cash-yield"
@@ -75,7 +73,7 @@ export function CashYieldSection({ className, onWithdraw, withdrawLocked = false
           Sovereign Yield
         </h2>
         <span
-          className="border border-synthetic-yellow/40 px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] text-synthetic-yellow uppercase"
+          className="border border-control px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] text-synthetic-yellow uppercase"
           data-testid="cash-yield-preview"
         >
           Preview · {RATE_LABEL} a year
@@ -219,7 +217,7 @@ function CounterSkeleton() {
   return (
     <div role="status" aria-busy="true" className="mt-7">
       <span className="sr-only">Loading your cash…</span>
-      <div aria-hidden className="skeleton">
+      <div ref={placeholderRef} aria-hidden className="skeleton">
         <div className="h-4 w-32 bg-surface-2" />
         <div className="mt-3 h-14 w-72 max-w-full bg-surface-2" />
         <div className="mt-6 h-1.5 bg-surface-2" />

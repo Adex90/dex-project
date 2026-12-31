@@ -99,8 +99,9 @@ export function DocumentViewer({
         </Alert>
       ) : (
         <div className="space-y-4" aria-busy="true">
+          {/* The API sends the document whole, not in pages, so there is no "page 1 of N" to count. */}
           <p className="flex items-center gap-2 text-sm text-muted">
-            <Loader2 className="size-4 animate-spin text-synthetic-yellow" aria-hidden />{" "}{tx("documents.opening", { folio: summary.folio })}
+            <Loader2 className="size-4 animate-spin text-ink" aria-hidden />{" "}{tx("documents.opening", { folio: summary.folio })}
           </p>
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-40 w-full" />

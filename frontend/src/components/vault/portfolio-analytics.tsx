@@ -1,8 +1,9 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useId, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, ChartPie } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { allocation, cashBreakdown, formatShare, type AllocationPart } from "@/lib/allocation";
@@ -58,7 +59,7 @@ function swatchesFor(parts: readonly AllocationPart[]): string[] {
   );
 }
 
-const CARD = "border border-rule bg-surface p-5 sm:p-6";
+const CARD = "bg-surface p-5 sm:p-6";
 
 export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, className }: PortfolioAnalyticsProps) {
   const titleId = useId();
@@ -76,13 +77,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-10">
         {/* From xl the figures and the bar sit at the bottom, level with the end of the list beside them. */}
         <div className="flex min-w-0 flex-col">
-          <header className="flex min-w-0 items-start gap-3">
-            <span
-              aria-hidden
-              className="grid size-10 shrink-0 place-items-center bg-surface-2 text-ink ring-1 ring-rule"
-            >
-              <ChartPie className="size-[18px]" />
-            </span>
+          <header className="min-w-0">
             <div className="min-w-0">
               <h2 id={titleId} className="text-base font-semibold tracking-tight">
                 {t("dashboard.allocation.title")}
@@ -132,7 +127,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
                   <span>{t("dashboard.allocation.total")}</span>
                   <span className="font-semibold text-ink">{formatMoney(split.total)} MXN</span>
                   <span>
-                    · {split.parts.length} {split.parts.length === 1 ? "part" : "parts"}
+                    · {split.parts.length === 1 ? t("dashboard.allocation.one_part") : t("dashboard.allocation.n_parts", { n: split.parts.length })}
                   </span>
                 </>
               )}
@@ -144,7 +139,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
           <EmptyParts />
         ) : (
           <div className="min-w-0">
-            <ul className="divide-y divide-border border border-border" data-testid="allocation-parts">
+            <ul className="divide-y divide-rule border-y border-rule" data-testid="allocation-parts">
               {split.parts.map((part, i) => (
                 <PartRow
                   key={part.key}
@@ -225,7 +220,7 @@ function AllocationBar({
       aria-label={name}
       className={cx(
         "flex h-3 gap-0.5",
-        drawn.length === 0 && "border border-dashed border-border-strong/60",
+        drawn.length === 0 && "border border-dashed border-control",
         className,
       )}
       onPointerLeave={() => onHover(null)}
@@ -338,7 +333,7 @@ function cashDescription(balance: VaultBalance): string {
 function EmptyParts() {
   return (
     <div
-      className="grid min-h-28 place-items-center border border-dashed border-border-strong/60 px-4 text-center"
+      className="grid min-h-28 place-items-center border border-dashed border-control px-4 text-center"
       data-testid="allocation-empty"
     >
       <div>
@@ -354,13 +349,12 @@ export function PortfolioAnalyticsSkeleton({ className }: { className?: string }
   return (
     <div className={cx(CARD, className)} role="status" aria-busy="true">
       <span className="sr-only">{t("dashboard.allocation.loading")}</span>
-      <div
+      <div ref={placeholderRef}
         aria-hidden
         className="grid gap-6 skeleton xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-10"
       >
         <div>
-          <div className="flex items-center gap-3">
-            <div className="size-10 bg-surface-2" />
+          <div>
             <div className="space-y-2">
               <div className="h-4 w-24 bg-surface-2" />
               <div className="h-3 w-40 max-w-full bg-surface-2" />

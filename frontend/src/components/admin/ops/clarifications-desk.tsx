@@ -75,7 +75,7 @@ export function ClarificationsDesk({
       stack: "amount",
       // The sign says which way the transfer went: out of the client's account, or into it.
       cell: (row) => <Flow value={row.monto} direction={row.direccion === "SALIENTE" ? "out" : "in"} />,
-      text: (row) => row.monto,
+      live: true,
     },
     {
       key: "client",
@@ -101,7 +101,7 @@ export function ClarificationsDesk({
           {row.revisada_por_email ? <span className="block truncate text-[11px] text-muted max-sm:hidden">{tx("ops.by", { revisada_por_email: row.revisada_por_email })}</span> : null}
         </span>
       ),
-      text: (row) => row.estado,
+      live: true,
     },
     {
       key: "open",

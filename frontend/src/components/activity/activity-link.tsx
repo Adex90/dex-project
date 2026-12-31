@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { ACTIVITY_PATH } from "@/lib/activity";
@@ -19,10 +19,7 @@ export function ActivityLink({ testId, className }: { testId: string; className?
       )}
       data-testid={testId}
     >
-      <span className="inline-flex items-center gap-2">
-        <Activity className="size-4" aria-hidden />
-        {t("dashboard.activity.all")}
-      </span>
+      <span>{t("dashboard.activity.all")}</span>
       <ArrowRight className="size-4" aria-hidden />
     </Link>
   );

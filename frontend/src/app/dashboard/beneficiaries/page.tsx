@@ -248,7 +248,7 @@ export default function BeneficiariesPage() {
       ) : (
         <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
           <section
-            className="min-w-0 border border-border bg-surface xl:col-span-2"
+            className="min-w-0 bg-surface xl:col-span-2"
             aria-labelledby="designation-title"
           >
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">

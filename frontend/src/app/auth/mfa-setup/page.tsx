@@ -230,7 +230,7 @@ function MfaSetup() {
                 alt={t("auth.mfa.qr_alt")}
                 width={192}
                 height={192}
-                className="rounded-lg border border-border bg-white p-2"
+                className="border border-border bg-white p-2"
                 data-testid="mfa-qr"
               />
             </div>
@@ -238,7 +238,7 @@ function MfaSetup() {
               <p className="text-xs text-muted">{t("auth.mfa.cannot")}</p>
               <code
                 data-testid="mfa-secret"
-                className="block break-all rounded-lg bg-surface-2 px-3 py-2 text-center font-mono text-sm tracking-wider text-ink"
+                className="block break-all bg-surface-2 px-3 py-2 text-center font-mono text-sm tracking-wider text-ink"
               >
                 {formatSecretForManualEntry(config.secreto)}
               </code>

@@ -6,7 +6,7 @@ import { AlertStateBadge, DeadlineText, LevelBadge, MxTime, personLabel } from "
 import { DataTable, Flow, type Column } from "@/components/ui/data";
 import { Badge, Button, cx } from "@/components/ui/primitives";
 import type { AlertaAml, Uuid } from "@/lib/api/types";
-import { DECISION_LABEL, formatScore, isOpen, type Thresholds } from "@/lib/aml";
+import { DECISION_LABEL, formatScore, isOpen } from "@/lib/aml";
 import { t } from "@/lib/i18n";
 
 /** UIF deadline cell: only meaningful while a report may still be due. */
@@ -25,7 +25,6 @@ function DeadlineCell({ a, now }: { a: AlertaAml; now: Date }) {
 export function AlertFeed({
   rows,
   highlighted,
-  thresholds,
   me,
   now,
   selectedId,
@@ -38,7 +37,6 @@ export function AlertFeed({
 }: {
   rows: AlertaAml[];
   highlighted: ReadonlySet<string>;
-  thresholds: Thresholds;
   me: Uuid;
   now: Date;
   selectedId: string | null;
@@ -105,7 +103,7 @@ export function AlertFeed({
           <span className="font-mono text-xs font-semibold text-ink tabular-nums">{formatScore(a.puntaje)}</span>
         </span>
       ),
-      text: (a) => `${a.nivel_riesgo} ${formatScore(a.puntaje)}`,
+      live: true,
     },
     {
       key: "amount",
@@ -119,9 +117,9 @@ export function AlertFeed({
         if (!amount) return null;
         return <Flow value={amount} direction={a.sentido === "ENTRADA" ? "in" : a.sentido === "SALIDA" ? "out" : "none"} />;
       },
-      text: (a) => amountOf(a),
+      live: true,
     },
-    { key: "hits", header: t("aml.hits"), width: "5rem", numeric: true, stack: "hidden", cell: (a) => a.ocurrencias, text: (a) => String(a.ocurrencias) },
+    { key: "hits", header: t("aml.hits"), width: "5rem", numeric: true, stack: "hidden", cell: (a) => a.ocurrencias, live: true },
     {
       key: "status",
       header: t("aml.status"),
@@ -142,7 +140,7 @@ export function AlertFeed({
           </span>
         </span>
       ),
-      text: (a) => `${a.estado}${a.escalada ? "!" : ""} ${a.decision}`,
+      live: true,
     },
     { key: "deadline", header: t("aml.uif_deadline"), width: "6rem", stack: "hidden", cell: (a) => <DeadlineCell a={a} now={now} /> },
     {
@@ -151,7 +149,7 @@ export function AlertFeed({
       width: "7rem",
       stack: "hidden",
       cell: (a) => <span className="block truncate" title={personLabel(a.asignada_a, me, "—")}>{personLabel(a.asignada_a, me, "—")}</span>,
-      text: (a) => personLabel(a.asignada_a, me, "—"),
+      live: true,
     },
   ];
 

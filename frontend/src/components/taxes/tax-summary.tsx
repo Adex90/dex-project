@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { PnL } from "@/components/documents/document-body";
-import { Money } from "@/components/ui/data";
+import { Money, DataTable } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { formatMoney, formatMoneyExact, isZero } from "@/lib/decimal";
@@ -18,6 +18,7 @@ import {
 } from "@/lib/taxes";
 import type { GoldTaxSummary, TaxYearSummary } from "@/types/taxes";
 import { t } from "@/lib/i18n";
+import { formatMexicoCity } from "@/lib/time";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -39,17 +40,20 @@ export function TaxSummary({
   years,
   onYear,
   loading,
+  computedAt = null,
 }: {
   summary: TaxYearSummary;
   years: number[];
   onYear: (year: number) => void;
   loading: boolean;
+  /** When the server computed these figures (epoch ms). */
+  computedAt?: number | null;
 }) {
   const { market, fixed_term: fixedTerm, isr } = summary;
   const rates = isr.rates;
   const options = years.includes(summary.year) ? years : [summary.year, ...years].sort((a, b) => b - a);
   return (
-    <section className="border border-border bg-surface" aria-labelledby="tax-summary-title" data-testid="tax-summary">
+    <section className="min-w-0 bg-surface" aria-labelledby="tax-summary-title" data-testid="tax-summary">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <h3 id="tax-summary-title" className="text-sm font-semibold text-ink">
@@ -59,6 +63,11 @@ export function TaxSummary({
             {documentDate(summary.period_start)} – {documentDate(summary.period_end)}
             {summary.in_progress ? t("taxes.year_in_progress_figures_to_date") : t("taxes.year_closed_2")}
           </p>
+          {computedAt !== null ? (
+            <p className="text-xs text-muted tabular-nums" data-testid="tax-computed-at">
+              {t("taxes.computed_at", { time: formatMexicoCity(computedAt, "exact") })}
+            </p>
+          ) : null}
         </div>
         <label className="flex items-center gap-2 text-xs text-muted">
           {t("taxes.fiscal_year")}
@@ -82,7 +91,7 @@ export function TaxSummary({
       {MODULOS_PROTOTIPO ? (
         <>
           <dl
-            className={cx("grid grid-cols-2 gap-px bg-border lg:grid-cols-3", loading && "opacity-60")}
+            className={cx("grid grid-cols-2 border-b border-rule lg:grid-cols-3", loading && "opacity-60")}
             aria-busy={loading}
           >
             <Tile label={t("taxes.gross_sales")} hint={t("taxes.sale", { sells: market.sells, choice: market.sells === 1 ? "" : "s" })} testId="tax-proceeds">
@@ -124,7 +133,7 @@ export function TaxSummary({
           <div className="space-y-2 border-t border-border px-4 py-4 sm:px-5" data-testid="isr-preview">
             <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("taxes.isr_preview")}</p>
             {isr.estimated && rates ? (
-              <dl className="divide-y divide-border/60 text-sm">
+              <dl className="divide-y divide-rule text-sm">
                 {isZero(isr.estimated.interest_withholding) ? null : (
                   <PreviewRow
                     label={t("taxes.fixed_term_interest_paid_without_withholding_2", { interest_withholding_annual: formatRate(rates.interest_withholding_annual) })}
@@ -156,63 +165,37 @@ export function TaxSummary({
             </p>
           </div>
 
-          {market.by_asset.length > 0 ? (
-            <div className="overflow-x-auto border-t border-border">
-              <table className="w-full min-w-[640px] text-left text-xs" data-testid="tax-assets">
-                <thead>
-                  <tr className="border-b border-border text-[10px] tracking-[0.12em] text-muted uppercase">
-                    <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
-                      {t("taxes.asset")}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      {t("taxes.sales")}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      {t("taxes.gross_sales")}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      {t("taxes.cost_basis")}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      {t("taxes.net_result")}
-                    </th>
-                    <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
-                      {t("taxes.treatment")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {market.by_asset.map((a) => (
-                    <tr
-                      key={a.ticker}
-                      className="border-b border-border/60 align-top last:border-b-0"
-                      data-testid="tax-asset-row"
-                    >
-                      <td className="px-4 py-2.5 sm:px-5">
-                        <span className="font-semibold text-ink">{a.ticker}</span>
-                        <span className="block text-[11px] text-muted">
-                          {a.asset_name} · {ASSET_CLASS_LABELS[a.asset_class]}
-                        </span>
-                      </td>
-                      <td className="px-2 py-2.5 text-right text-ink-2 tabular-nums">{a.sells}</td>
-                      <td className="px-2 py-2.5 text-right whitespace-nowrap">
-                        <Money value={a.proceeds} />
-                      </td>
-                      <td className="px-2 py-2.5 text-right whitespace-nowrap">
-                        <Money value={a.cost_basis} />
-                      </td>
-                      <td className="px-2 py-2.5 text-right whitespace-nowrap">
-                        <PnL value={a.net_result} />
-                      </td>
-                      <td className="px-4 py-2.5 text-ink-2 sm:px-5">{treatmentLabel(a.treatment, rates)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="border-t border-border px-4 py-4 text-sm text-muted sm:px-5">{tx("taxes.no_sales_in", { year: summary.year })}</p>
-          )}
+          <div className="border-t border-rule">
+            <DataTable
+              caption={t("taxes.realized_gains_withholding")}
+              rows={market.by_asset}
+              rowKey={(a) => a.ticker}
+              rowProps={() => ({ "data-testid": "tax-asset-row" })}
+              testId="tax-assets"
+              minWidth="40rem"
+              empty={<p className="px-4 py-4 text-sm text-muted sm:px-5">{tx("taxes.no_sales_in", { year: summary.year })}</p>}
+              columns={[
+                {
+                  key: "asset",
+                  header: t("taxes.asset"),
+                  stack: "primary",
+                  cell: (a) => (
+                    <span className="block min-w-0">
+                      <span className="font-semibold text-ink">{a.ticker}</span>
+                      <span className="block text-[11px] text-muted">
+                        {a.asset_name} · {ASSET_CLASS_LABELS[a.asset_class]}
+                      </span>
+                      <span className="block text-[11px] text-muted">{treatmentLabel(a.treatment, rates)}</span>
+                    </span>
+                  ),
+                },
+                { key: "sales", header: t("taxes.sales"), width: "4.5rem", numeric: true, stack: "hidden", cell: (a) => a.sells },
+                { key: "gross", header: t("taxes.gross_sales"), width: "7.5rem", numeric: true, stack: "hidden", cell: (a) => <Money value={a.proceeds} /> },
+                { key: "basis", header: t("taxes.cost_basis"), width: "7.5rem", numeric: true, cell: (a) => <Money value={a.cost_basis} /> },
+                { key: "net", header: t("taxes.net_result"), width: "7.5rem", numeric: true, stack: "amount", cell: (a) => <PnL value={a.net_result} /> },
+              ]}
+            />
+          </div>
         </>
       ) : null}
 
@@ -247,7 +230,7 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
         <>
           <dl
             className={cx(
-              "mt-3 grid grid-cols-1 gap-px border-y border-border bg-border sm:grid-cols-3",
+              "mt-3 grid grid-cols-1 border-y border-rule sm:grid-cols-3",
               loading && "opacity-60",
             )}
             aria-busy={loading}
@@ -270,74 +253,53 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
               <PnL value={gold.net_result} />
             </Tile>
           </dl>
-          {gold.by_reason.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-xs" data-testid="tax-gold-reasons">
-                <thead>
-                  <tr className="border-b border-border text-[10px] tracking-[0.12em] text-muted uppercase">
-                    <th scope="col" className="px-4 py-2 font-semibold sm:px-5">
-                      {t("taxes.movement")}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      {t("taxes.gold")}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      {t("taxes.value")}
-                    </th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      {t("taxes.cost_basis")}
-                    </th>
-                    <th scope="col" className="px-4 py-2 text-right font-semibold sm:px-5">
-                      {t("taxes.result")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {gold.by_reason.map((line) => (
-                    <tr
-                      key={line.reason}
-                      className="border-b border-border/60 align-top last:border-b-0"
-                      data-testid="tax-gold-reason"
-                      data-reason={line.reason}
-                    >
-                      <td className="px-4 py-2.5 sm:px-5">
-                        <span className="font-semibold text-ink">{GOLD_REASON_LABELS[line.reason]}</span>
-                        <span className="block text-[11px] text-muted">
-                          {line.count} · {GOLD_EVENT_LABELS[line.event]} · {GOLD_REASON_BASIS[line.reason]}
-                        </span>
-                      </td>
-                      <td className="px-2 py-2.5 text-right whitespace-nowrap text-ink-2 tabular-nums">
-                        {formatGrams(line.mg)}
-                      </td>
-                      <td className="px-2 py-2.5 text-right whitespace-nowrap">
-                        {line.event === "outflow" ? (
-                          <span className="text-muted">—</span>
-                        ) : (
-                          <Money value={line.amount} />
-                        )}
-                      </td>
-                      <td className="px-2 py-2.5 text-right whitespace-nowrap">
-                        {line.event === "acquisition" ? (
-                          <span className="text-muted">—</span>
-                        ) : (
-                          <Money value={line.cost_basis} />
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-right whitespace-nowrap sm:px-5">
-                        {line.event === "disposition" ? (
-                          <PnL value={line.net_result} />
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="px-4 pt-3 text-sm text-muted sm:px-5">{tx("taxes.no_gold_entered_or_left_your", { year })}</p>
-          )}
+          <DataTable
+            caption={t("taxes.allocated_gold")}
+            rows={gold.by_reason}
+            rowKey={(line) => line.reason}
+            rowProps={(line) => ({ "data-testid": "tax-gold-reason", "data-reason": line.reason })}
+            testId="tax-gold-reasons"
+            minWidth="40rem"
+            empty={<p className="px-4 pt-3 text-sm text-muted sm:px-5">{tx("taxes.no_gold_entered_or_left_your", { year })}</p>}
+            columns={[
+              {
+                key: "movement",
+                header: t("taxes.movement"),
+                stack: "primary",
+                cell: (line) => (
+                  <span className="block min-w-0">
+                    <span className="font-semibold text-ink">{GOLD_REASON_LABELS[line.reason]}</span>
+                    <span className="block text-[11px] text-muted">
+                      {line.count} · {GOLD_EVENT_LABELS[line.event]} · {GOLD_REASON_BASIS[line.reason]}
+                    </span>
+                  </span>
+                ),
+              },
+              { key: "gold", header: t("taxes.gold"), width: "7.5rem", numeric: true, cell: (line) => formatGrams(line.mg) },
+              {
+                key: "value",
+                header: t("taxes.value"),
+                width: "7.5rem",
+                numeric: true,
+                cell: (line) => (line.event === "outflow" ? null : <Money value={line.amount} />),
+              },
+              {
+                key: "basis",
+                header: t("taxes.cost_basis"),
+                width: "7.5rem",
+                numeric: true,
+                cell: (line) => (line.event === "acquisition" ? null : <Money value={line.cost_basis} />),
+              },
+              {
+                key: "result",
+                header: t("taxes.result"),
+                width: "7.5rem",
+                numeric: true,
+                stack: "amount",
+                cell: (line) => (line.event === "disposition" ? <PnL value={line.net_result} /> : null),
+              },
+            ]}
+          />
           <p className="border-t border-border px-4 py-3 text-xs text-ink-2 sm:px-5" data-testid="tax-gold-holding">
             {held ? (
               <>
@@ -375,9 +337,7 @@ function Tile({
   children: ReactNode;
 }) {
   return (
-    <div
-      className={cx("bg-surface px-4 py-4 sm:px-5", accent && "outline-2 -outline-offset-2 outline-synthetic-yellow")}
-    >
+    <div className={cx("px-4 py-4 sm:px-5", accent && "border-l-2 border-action")}>
       <dt className="text-[11px] font-semibold tracking-[0.14em] text-muted uppercase">{label}</dt>
       <dd className="mt-1.5 text-lg font-semibold text-ink tabular-nums" data-testid={testId}>
         {children}
