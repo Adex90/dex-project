@@ -106,11 +106,11 @@ export function ExplorerExcerpt({ title, body }: { title: string; body: string }
   );
 }
 
-/** Custody against what is owed, as two bars on one scale: a hollow one for assets, a solid one for liabilities. */
+/** Custody against what is owed, as two solid bars on one scale: assets in the stronger tone. */
 function Schematic({ assets, liabilities }: { assets: string; liabilities: string }) {
   const rows = [
-    { label: t("shell.landing.assets"), value: assets, share: barShare(assets, liabilities), bar: "border border-ink" },
-    { label: t("shell.landing.liabilities"), value: liabilities, share: barShare(liabilities, assets), bar: "bg-ink" },
+    { label: t("shell.landing.assets"), value: assets, share: barShare(assets, liabilities), bar: "bg-ink" },
+    { label: t("shell.landing.liabilities"), value: liabilities, share: barShare(liabilities, assets), bar: "bg-muted" },
   ];
   return (
     <dl className="space-y-3">

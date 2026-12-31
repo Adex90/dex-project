@@ -105,8 +105,9 @@ function Snapshot({ cut }: { cut: CorteReserva }) {
 
 /**
  * The snapshot's headline on the page's one dark anchor: the reserve ratio,
- * custody and liabilities as the brand's two slabs on one scale (hollow for
- * what is held, solid for what is owed), and the root that commits to it all.
+ * custody and liabilities as two solid bars on one scale (the stronger tone
+ * for what is held, the quieter one for what is owed), and the root that
+ * commits to it all.
  */
 export function Monument({ cut }: { cut: CorteReserva }) {
   const ratio = reserveRatioPct(cut.total_reserva, cut.total_pasivo);
@@ -129,14 +130,14 @@ export function Monument({ cut }: { cut: CorteReserva }) {
           testId="custody-total"
           amount={cut.total_reserva}
           share={barShare(cut.total_reserva, cut.total_pasivo)}
-          className="border-2 border-ink"
+          className="bg-ink"
         />
         <Slab
           label={t("reserve.total_client_liabilities")}
           testId="liabilities-total"
           amount={cut.total_pasivo}
           share={barShare(cut.total_pasivo, cut.total_reserva)}
-          className="bg-ink"
+          className="bg-muted"
         />
       </dl>
 
@@ -145,7 +146,7 @@ export function Monument({ cut }: { cut: CorteReserva }) {
         <p className="text-sm leading-7 text-ink sm:text-base">
           <HexCode value={cut.merkle_root} testId="reserve-root" />
         </p>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-2">
           <CopyRoot root={cut.merkle_root} />
           <span data-testid="snapshot-time">
             {tx("reserve.snapshot", { creado_en: <Time at={cut.creado_en} className="text-ink-2" /> })}
@@ -159,7 +160,7 @@ export function Monument({ cut }: { cut: CorteReserva }) {
           </span>
         </div>
         {/* A touch screen has no hover to reveal a time zone, so it is said outright. */}
-        <p className="text-xs text-muted">{t("reserve.times_cdmx")}</p>
+        <p className="text-xs text-ink-2">{t("reserve.times_cdmx")}</p>
       </div>
     </div>
   );
@@ -239,7 +240,8 @@ function GoldRoot({ oro }: { oro: OroCorte }) {
         </div>
         <div className="min-w-0 bg-surface-2 px-4 py-3">
           <dt className="text-xs text-muted">{t("reserve.bar_inventory_hash")}</dt>
-          <dd className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+          {/* The link takes its own line: beside the hash it crowds a third of the card. */}
+          <dd className="mt-1 flex min-w-0 flex-col items-start gap-1 text-xs text-ink-2">
             <HashText value={oro.hash_inventario} head={8} tail={4} label={t("reserve.bar_inventory_hash_2")} />
             <a
               href="#gold"
