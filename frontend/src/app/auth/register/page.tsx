@@ -301,7 +301,8 @@ export default function RegisterPage() {
         />
       </Field>
 
-      <div className="grid grid-cols-2 gap-3">
+      {/* One column: beside its "Show" button, half of this card leaves no room to type. */}
+      <div className="grid gap-3">
         <Field label={t("auth.register.password")} htmlFor="password" error={errors.password} hint={t("auth.register.password_hint", { min: MIN_PASSWORD })}>
           <PasswordInput
             id="password"
