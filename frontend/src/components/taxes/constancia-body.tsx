@@ -70,13 +70,15 @@ export function ConstanciaBody({ center, variant = "screen" }: { center: TaxCent
 
       <Section title={t("taxes.interest_complemento_de_intereses")} testId="constancia-interest">
         <Rows>
-          <Row label={t("taxes.paid_by_a_member_of_the")}>{t("taxes.yes_sofom")}</Row>
+          <Row label={t("taxes.paid_by_a_member_of_the")} wordy>
+            {t("taxes.yes_sofom")}
+          </Row>
           <Row label={t("taxes.nominal_interest_paid")}>
             <span data-testid="constancia-nominal-interest">
               <Money value={figures.nominalInterest} />
             </span>
           </Row>
-          <Row label={t("taxes.real_interest")}>
+          <Row label={t("taxes.real_interest")} wordy>
             <span className="text-ink-2">{t("taxes.determined_with_the_inpc_when_the")}</span>
           </Row>
           <Row label={t("taxes.isr_withheld_at_payment_lisr_art")} strong>

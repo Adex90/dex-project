@@ -498,15 +498,24 @@ export function Row({
   badge,
   strong = false,
   sub = false,
+  wordy = false,
 }: {
   label: string;
   children: ReactNode;
   badge?: ReactNode;
   strong?: boolean;
   sub?: boolean;
+  /** A sentence on either side: on a phone the value goes under its label. */
+  wordy?: boolean;
 }) {
   return (
-    <div className={cx("flex items-baseline justify-between gap-4 py-1.5 text-sm", sub && "pl-4 text-xs")}>
+    <div
+      className={cx(
+        "flex items-baseline justify-between gap-4 py-1.5 text-sm",
+        sub && "pl-4 text-xs",
+        wordy && "max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:[&>dd]:text-left",
+      )}
+    >
       <dt className={cx("flex min-w-0 items-center gap-2", strong ? "font-semibold text-ink" : "text-ink-2")}>
         <span className="min-w-0">{label}</span>
         {badge}
