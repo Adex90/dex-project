@@ -50,6 +50,8 @@ pub struct ArchivoPdf {
 
 /// La cabecera de la respuesta con el resumen SHA-256 del documento.
 pub const CABECERA_RESUMEN: &str = "x-document-digest";
+/// La cabecera con el número de páginas del PDF.
+pub const CABECERA_PAGINAS: &str = "x-page-count";
 
 /// El resumen SHA-256 de un documento: el de su JSON tal como lo sirve la API.
 pub fn resumen_de<T: Serialize>(documento: &T) -> AppResult<String> {

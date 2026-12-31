@@ -4263,6 +4263,12 @@ try {
         (await viewer.getByTestId("statement-entries").locator("tbody tr").count()) === statement.entries.length,
       "the viewer shows the statement's folio, closing balance, every movement and $0.00 in commissions",
     );
+    const pdfInfo = viewer.getByTestId("document-pdf-info");
+    await pdfInfo.waitFor();
+    check(
+      /^PDF · \d+ páginas? · [\d.]+ (KB|MB)$/.test(await pdfInfo.innerText()),
+      `before downloading, the viewer says what the statement's PDF holds: ${await pdfInfo.innerText()}`,
+    );
     await page.emulateMedia({ media: "print" });
     const statementPdf = await page.pdf({ path: `${OUT}/account-statement.pdf`, format: "A4" });
     await page.emulateMedia({ media: null });

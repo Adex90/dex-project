@@ -119,6 +119,8 @@ export default function DocumentsPage() {
   );
 
   /** The server's PDF of a document: checked, then saved under the server's name. */
+  const pdfInfo = useCallback((id: string, signal: AbortSignal) => api.documentPdfInfo(token, id, signal), [token]);
+
   const downloadPdf = useCallback(
     async (summary: DocumentSummary): Promise<SavedPdf> => {
       try {
@@ -264,6 +266,7 @@ export default function DocumentsPage() {
           summary={open}
           load={loadDocument}
           downloadPdf={downloadPdf}
+          pdfInfo={pdfInfo}
           onClose={closeDocument}
         />
       ) : null}

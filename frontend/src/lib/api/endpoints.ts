@@ -35,7 +35,7 @@ import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { LinkAccountRequest, WithdrawalRequest } from "@/types/wealth";
 
 import { API_URL } from "../config.ts";
-import { request, requestFile, requestText } from "./client";
+import { request, requestFile, requestFileInfo, requestText } from "./client";
 import type {
   AmlAlertsQuery,
   Cliente,
@@ -589,6 +589,10 @@ export const api = {
       signal,
       accept: "application/pdf",
     }),
+
+  /** The size and pages of a document's PDF, from a `HEAD`: nothing is downloaded. */
+  documentPdfInfo: (token: string, id: string, signal?: AbortSignal) =>
+    requestFileInfo(`/api/v1/wealth/documentos/${encodeURIComponent(id)}/pdf`, { token, signal }),
 
   /**
    * The Tax Center for a fiscal year (the current one by default): the fiscal

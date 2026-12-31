@@ -177,6 +177,37 @@ export interface FileResponse {
   digest: string;
 }
 
+/** What a file weighs and, for a PDF, how many pages it has, without downloading it. */
+export interface FileInfo {
+  bytes: number;
+  pages: number | null;
+}
+
+/** A `HEAD` of a download. Null when it cannot be told: the download itself says why. */
+export async function requestFileInfo(
+  path: string,
+  options: Pick<RequestOptions, "token" | "signal">,
+): Promise<FileInfo | null> {
+  const headers: Record<string, string> = {};
+  withSession(headers, options.token);
+  withCompany(headers, "GET", path, options.token);
+  try {
+    const response = await fetch(`${API_URL}${path}`, {
+      method: "HEAD",
+      headers,
+      signal: options.signal,
+      credentials: "include",
+      cache: "no-store",
+    });
+    const bytes = Number(response.headers.get("content-length"));
+    const pages = Number(response.headers.get("x-page-count"));
+    if (!response.ok || !Number.isInteger(bytes) || bytes <= 0) return null;
+    return { bytes, pages: Number.isInteger(pages) && pages > 0 ? pages : null };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A binary download: the bytes once the API answers 2xx, otherwise the API's
  * error, like `request`. Never cached.

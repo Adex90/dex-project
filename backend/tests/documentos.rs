@@ -43,9 +43,14 @@ impl Api {
 
     /// GET sin interpretar: estado, cabeceras y bytes (los PDF).
     async fn crudo(&self, token: &str, ruta: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        self.pedir_crudo("GET", token, ruta).await
+    }
+
+    async fn pedir_crudo(&self, metodo: &str, token: &str, ruta: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
         use http_body_util::BodyExt;
         use tower::ServiceExt;
         let req = axum::http::Request::builder()
+            .method(metodo)
             .uri(ruta)
             .header("authorization", format!("Bearer {token}"))
             .body(axum::body::Body::empty())
@@ -67,6 +72,12 @@ impl Api {
         assert!(resumen.len() == 64 && resumen.chars().all(|c| c.is_ascii_hexdigit()), "{resumen}");
         let texto = synthetic_capital::pdf::textos(&bytes).join("\n");
         assert!(texto.contains(&resumen), "el PDF lleva su resumen: {texto}");
+        // Un HEAD dice cuánto pesa y cuántas páginas tiene sin bajarlo.
+        let (s, h, vacio) = self.pedir_crudo("HEAD", token, ruta).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(vacio.is_empty());
+        assert_eq!(h["content-length"].to_str().unwrap(), bytes.len().to_string());
+        assert_eq!(h["x-page-count"].to_str().unwrap(), synthetic_capital::pdf::paginas(&bytes).to_string());
         (cabecera("content-disposition"), bytes, resumen)
     }
 

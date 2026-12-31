@@ -628,6 +628,18 @@ fn incrustar(pdf: &mut Pdf, f: &Incrustada, id: Ref, descriptor: Ref, archivo: R
     pdf.stream(archivo, f.datos).filter(Filter::FlateDecode).pair(Name(b"Length1"), f.largo);
 }
 
+/// Cuántas páginas tiene un PDF de este módulo (el `/Count` de su árbol).
+pub fn paginas(pdf: &[u8]) -> usize {
+    pdf.windows(7)
+        .position(|w| w == b"/Count ")
+        .and_then(|i| {
+            let digitos: String =
+                pdf[i + 7..].iter().take_while(|b| b.is_ascii_digit()).map(|&b| char::from(b)).collect();
+            digitos.parse().ok()
+        })
+        .unwrap_or(0)
+}
+
 /// Saca los textos de un PDF de este módulo (los literales `(...)` y los
 /// hexadecimales `<...>` de los flujos, en WinAnsi): para las pruebas y para
 /// revisar que un documento no diga lo que no debe.
@@ -793,6 +805,7 @@ mod pruebas {
         assert!(textos.iter().any(|t| t == &"f".repeat(64)));
         assert!(textos.iter().any(|t| t == "Depósito"), "el texto no ASCII se lee de vuelta");
         assert!(textos.iter().any(|t| t == "Página 1 de 3"), "120 filas no caben en una página: {textos:?}");
+        assert_eq!(paginas(&a), 3);
         assert!(textos.iter().any(|t| t == "Página 3 de 3"));
         assert_eq!(textos.iter().filter(|t| *t == "SYNTHETIC CAPITAL").count(), 3, "encabezado en cada página");
         assert_eq!(textos.iter().filter(|t| *t == DESCRIPTOR).count(), 3, "con lo que es, en cada página");

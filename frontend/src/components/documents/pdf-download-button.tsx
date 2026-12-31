@@ -30,9 +30,12 @@ function fileSize(bytes: number): string {
  */
 export function PdfDownloadButton({
   download,
+  info = null,
   disabled = false,
   testId,
 }: {
+  /** The PDF's size and pages, shown before downloading. */
+  info?: { bytes: number; pages: number | null } | null;
   /** Fetches, checks and saves the PDF; rejects with the message to show. */
   download: () => Promise<SavedPdf>;
   disabled?: boolean;
@@ -73,6 +76,12 @@ export function PdfDownloadButton({
           {" · "}
           {fileSize(saved.bytes)}
           {saved.digest ? <span className="font-mono">{" "}{tx("documents.sha_256", { digest: shortDigest(saved.digest) })}</span> : null}
+        </p>
+      ) : info ? (
+        <p className="mr-auto text-xs text-muted tabular-nums max-sm:col-span-2" data-testid={`${testId}-info`}>
+          {info.pages === null
+            ? t("documents.pdf_size", { size: fileSize(info.bytes) })
+            : t(info.pages === 1 ? "documents.pdf_one_page" : "documents.pdf_pages", { pages: info.pages, size: fileSize(info.bytes) })}
         </p>
       ) : null}
       {/* In a phone's footer grid, the PDF is the whole first row. */}
