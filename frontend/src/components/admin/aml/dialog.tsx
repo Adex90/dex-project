@@ -174,7 +174,7 @@ export function Dialog({
           "m-0 max-w-none border-0 bg-transparent p-0 text-ink open:flex",
           side
             ? "static h-full max-h-full w-full"
-            : cx("fixed inset-0 h-dvh max-h-dvh w-screen backdrop:bg-black/60", drawer ? "justify-end" : "items-center justify-center p-4"),
+            : cx("fixed inset-0 h-dvh max-h-dvh w-screen overflow-clip backdrop:bg-black/60", drawer ? "justify-end" : "items-center justify-center p-4"),
         )}
       >
         <div
@@ -212,7 +212,8 @@ export function Dialog({
               <X className="size-4" aria-hidden />
             </button>
           </header>
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">{children}</div>
+          {/* `relative`: screen-reader text is absolutely placed, and must scroll with the content it belongs to. */}
+          <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">{children}</div>
           {/* Below what is being read: when a poll fails, nothing above it moves. */}
           <StaleNotice className="border-t border-rule px-4 py-2 sm:px-5" />
           {footer ? (
