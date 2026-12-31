@@ -164,8 +164,8 @@ export function TrendChart({
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="size-full overflow-visible" aria-hidden>
             <defs>
               <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor="var(--color-synthetic-yellow)" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="var(--color-synthetic-yellow)" stopOpacity="0" />
+                <stop offset="0%" stopColor="var(--action)" stopOpacity="0.1" />
+                <stop offset="100%" stopColor="var(--action)" stopOpacity="0" />
               </linearGradient>
             </defs>
             {chart.ticks.map((tick) => (
@@ -227,17 +227,12 @@ export function TrendChart({
                   style={{ left: `${markerLeft}%` }}
                 />
               ) : null}
+              {/* The latest point, or the one being read: a still marker (the card says when it was read). */}
               <span
                 aria-hidden
-                className="pointer-events-none absolute flex size-3 -translate-x-1/2 -translate-y-1/2"
+                className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-action ring-2 ring-bg"
                 style={{ left: `${markerLeft}%`, top: `${markerTop}%` }}
-              >
-                {/* The latest point breathes (it is live); a point being read holds still. */}
-                {focus ? null : (
-                  <span className="absolute inline-flex size-full rounded-full bg-synthetic-yellow opacity-50 motion-safe:animate-ping motion-safe:[animation-duration:2.4s]" />
-                )}
-                <span className="relative inline-flex size-3 rounded-full bg-synthetic-yellow ring-2 ring-bg" />
-              </span>
+              />
             </>
           ) : null}
         </div>

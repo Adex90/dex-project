@@ -164,7 +164,7 @@ export function BridgeForm({
               <fieldset className="space-y-2">
                 <legend className="text-xs font-medium text-ink-2">Term</legend>
                 {rates.length === 0 ? (
-                  <Skeleton className="h-16 w-full" />
+                  <div aria-busy="true"><Skeleton className="h-16 w-full" /></div>
                 ) : (
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                     {rates.map((r) => (

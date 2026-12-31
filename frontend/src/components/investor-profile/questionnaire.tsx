@@ -72,7 +72,7 @@ export function Questionnaire({
                           selected ? "border-synthetic-yellow bg-synthetic-yellow" : "border-border-strong",
                         )}
                       >
-                        {selected ? <span className="size-1.5 bg-black" /> : null}
+                        {selected ? <span className="size-1.5 bg-action-ink" /> : null}
                       </span>
                       <span className={cx("min-w-0", selected ? "font-semibold" : "font-medium")}>{o.label}</span>
                     </label>

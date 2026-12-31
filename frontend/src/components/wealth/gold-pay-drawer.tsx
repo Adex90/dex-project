@@ -382,7 +382,7 @@ function PreviewPanel({
 }) {
   if (server.state === "idle") return null;
   if (server.state === "loading") {
-    return <div className="h-[220px] border border-border bg-surface-2 motion-safe:animate-pulse" aria-busy="true" />;
+    return <div className="h-[220px] border border-border bg-surface-2 skeleton" aria-busy="true" />;
   }
   if (server.state === "error") {
     return (

@@ -4,7 +4,7 @@ import { RefreshCw } from "lucide-react";
 
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import type { ResumenAml } from "@/lib/api/types";
-import { formatMexicoCity } from "@/lib/aml";
+import { formatMexicoCity } from "@/lib/time";
 import { t } from "@/lib/i18n";
 
 interface Counter {
@@ -61,7 +61,7 @@ export function SummaryBar({
         </Alert>
       ) : null}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-stretch">
-        <dl className="grid flex-1 grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4 xl:grid-cols-8">
+        <dl aria-busy={summary === null || undefined} className="grid flex-1 grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4 xl:grid-cols-8">
           {summary
             ? counters.map((c) => (
                 <div key={c.label} className="bg-surface px-3 py-2.5" title={c.hint}>
@@ -85,10 +85,8 @@ export function SummaryBar({
         </dl>
         <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3 py-2 lg:flex-col lg:items-end lg:justify-center">
           <span className="inline-flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
-            <span className="relative flex size-2">
-              {stale ? null : <span className="absolute inline-flex size-full animate-ping rounded-full bg-verified opacity-60" />}
-              <span className={cx("relative inline-flex size-2 rounded-full", stale ? "bg-warning" : "bg-verified")} />
-            </span>
+            {/* Still: the time beside it is what says the figures are fresh. */}
+            <span className={cx("inline-flex size-2 rounded-full", stale ? "bg-warning" : "bg-verified")} aria-hidden />
             {stale ? t("aml.reconnecting") : t("aml.live")}
             {lastUpdated !== null ? t("aml.updated", { lastUpdated: formatMexicoCity(lastUpdated, "time") }) : ""}
           </span>

@@ -136,7 +136,7 @@ export function Dialog({
   const drawer = variant === "drawer";
   return createPortal(
     <div
-      className={cx("fixed inset-0 z-50 flex bg-black/40 backdrop-blur-[2px] dark:bg-black/60", drawer ? "justify-end" : "items-center justify-center p-4")}
+      className={cx("fixed inset-0 z-50 flex bg-black/60", drawer ? "justify-end" : "items-center justify-center p-4")}
       onMouseDown={(event) => {
         // A click that starts on the backdrop itself (not one bubbling from a nested dialog) closes a drawer.
         if (drawer && event.target === event.currentTarget && !busyRef.current) closeRef.current();

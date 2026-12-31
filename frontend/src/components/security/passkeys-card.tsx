@@ -231,7 +231,7 @@ export function PasskeysCard({
         ) : null}
 
         {sent ? (
-          <div className="space-y-3 border border-border bg-black/40 p-4">
+          <div className="space-y-3 border border-border bg-surface-2 p-4">
             <EmailCodeForm
               sent={sent}
               busy={adding}
@@ -275,7 +275,7 @@ export function PasskeysCard({
                 disabled={adding || atLimit}
                 placeholder={t("security.iphone_macbook_yubikey")}
                 aria-invalid={name !== "" && problem !== null ? true : undefined}
-                className="h-11 min-w-0 flex-1 border border-border-strong bg-black px-3 text-sm text-ink placeholder:text-muted/50 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
+                className="h-11 min-w-0 flex-1 border border-border-strong bg-bg px-3 text-sm text-ink placeholder:text-muted/50 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                 data-testid="passkey-name"
               />
               <Button

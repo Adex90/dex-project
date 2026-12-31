@@ -185,7 +185,7 @@ export default function CalendarPage() {
             <section key={month.key} aria-labelledby={`month-${month.key}`}>
               <h3
                 id={`month-${month.key}`}
-                className="sticky top-16 z-10 border-b border-border bg-bg/95 px-4 py-2 text-[11px] font-semibold tracking-[0.2em] text-synthetic-yellow uppercase backdrop-blur-sm sm:px-5"
+                className="sticky top-16 z-10 border-b border-border bg-bg px-4 py-2 text-[11px] font-semibold tracking-[0.2em] text-synthetic-yellow uppercase sm:px-5"
               >
                 {month.title}
               </h3>

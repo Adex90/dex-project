@@ -16,7 +16,9 @@ import {
 } from "lucide-react";
 
 import { Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
-import { describeEvent, formatWhen, timeAgo, type EventTone } from "@/lib/security";
+import { Time } from "@/components/ui/time";
+import { describeEvent, timeAgo, type EventTone } from "@/lib/security";
+import { utcTitle } from "@/lib/time";
 import type { SecurityEvent } from "@/types/security";
 import { t } from "@/lib/i18n";
 
@@ -104,13 +106,13 @@ export function SecurityLog({ events }: { events: SecurityEvent[] | null }) {
                     <p className="text-sm font-medium text-ink" data-testid="security-event-title">
                       {words.title}
                     </p>
-                    <time dateTime={event.at} title={formatWhen(event.at)} className="text-xs text-muted tabular-nums">
+                    <time dateTime={event.at} title={utcTitle(event.at)} className="text-xs text-muted tabular-nums">
                       {timeAgo(event.at)}
                     </time>
                   </div>
                   {words.detail ? <p className="truncate text-xs text-ink-2">{words.detail}</p> : null}
                   <p className="text-[11px] text-muted tabular-nums">
-                    {formatWhen(event.at)}
+                    <Time at={event.at} format="short" />
                     {event.ip ? t("security.ip", { ip: event.ip }) : ""}
                     {event.fromThisSession ? (
                       <span className="font-semibold text-synthetic-yellow">{" "}{t("security.this_device")}</span>

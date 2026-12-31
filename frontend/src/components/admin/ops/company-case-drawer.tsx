@@ -120,7 +120,7 @@ export function CompanyCaseDrawer({
       <div className="space-y-5" data-testid="ops-company-case">
         {loadError ? <Alert tone="error">{loadError}</Alert> : null}
         {!caso || !e ? (
-          <Skeleton className="h-96" />
+          <div aria-busy="true"><Skeleton className="h-96" /></div>
         ) : (
           <>
             <Section title={t("ops.company")} icon={<Building2 className="size-4" aria-hidden />}>

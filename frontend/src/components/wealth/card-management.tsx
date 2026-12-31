@@ -125,7 +125,7 @@ function CardFace({ holder, locked }: { holder: string; locked: boolean }) {
   return (
     <div
       className={cx(
-        "@container relative aspect-[1.586] w-full overflow-hidden border border-border-strong/50 bg-black select-none",
+        "@container relative aspect-[1.586] w-full overflow-hidden border border-control bg-surface-2 select-none",
         "transition-[filter] duration-500",
         locked && "grayscale",
       )}
@@ -166,8 +166,8 @@ function CardFace({ holder, locked }: { holder: string; locked: boolean }) {
         </div>
       </div>
       {locked ? (
-        <div className="absolute inset-0 grid place-items-center bg-black/55 backdrop-blur-[2px]">
-          <span className="inline-flex items-center gap-2 border border-ink/40 bg-black/70 px-3 py-1.5 text-xs font-semibold tracking-[0.24em] text-ink uppercase">
+        <div className="absolute inset-0 grid place-items-center bg-black/55">
+          <span className="inline-flex items-center gap-2 border border-control bg-surface px-3 py-1.5 text-xs font-semibold tracking-[0.24em] text-ink uppercase">
             <Lock className="size-4" aria-hidden />
             Locked
           </span>
@@ -270,8 +270,8 @@ function PinPanel({ id, onDone }: { id: string; onDone: () => void }) {
       </div>
       <div className="mt-3 h-0.5 bg-surface-2">
         <div
-          className="h-full bg-synthetic-yellow transition-[width] duration-1000 ease-linear motion-reduce:transition-none"
-          style={{ width: `${(left / PIN_SECONDS) * 100}%` }}
+          className="h-full origin-left bg-action transition-transform duration-1000 ease-linear motion-reduce:transition-none"
+          style={{ transform: `scaleX(${left / PIN_SECONDS})` }}
         />
       </div>
       <p className="mt-3 text-xs text-muted">
@@ -333,7 +333,7 @@ function Switch({
         aria-hidden
         className={cx(
           "absolute top-1/2 left-0.5 size-4 -translate-y-1/2 transition-transform",
-          on ? "translate-x-5 bg-black" : "bg-ink-2",
+          on ? "translate-x-5 bg-action-ink" : "bg-ink-2",
         )}
       />
     </button>

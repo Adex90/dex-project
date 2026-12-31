@@ -380,7 +380,7 @@ function PlanRow({
                 onClick={() => onAct(plan, "cancel")}
                 className={cx(
                   ROW_BUTTON,
-                  "border-danger/60 bg-danger-soft text-danger hover:bg-danger hover:text-white focus-visible:ring-danger",
+                  "border-danger/60 bg-danger-soft text-danger hover:bg-danger-solid hover:text-danger-solid-ink focus-visible:ring-danger",
                 )}
                 data-testid="savings-plan-cancel-confirm"
               >

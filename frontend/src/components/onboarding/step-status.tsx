@@ -27,7 +27,7 @@ import { STATUS_TONES, canRetry, formatPercent, splitDetails, statusHeadline, ty
 import { CheckRow } from "./parts";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
-import { LOCALE } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 
 const BADGE_TONES: Record<StatusTone, string> = {
   verified: "border-verified/30 bg-verified-soft text-verified",
@@ -48,9 +48,6 @@ const RESULT_LABELS: Record<ResultadoKyc, { label: string; tone: "verified" | "i
   REVISION: { label: t("verify.sent_to_manual_review"), tone: "info" },
   RECHAZADO: { label: t("verify.not_approved"), tone: "danger" },
 };
-
-const dateTime = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
-const clock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "medium" });
 
 /**
  * The prominent KYC state badge (stable test hook: data-testid + data-status).
@@ -218,7 +215,7 @@ export function StepStatus({
               </span>
             ) : polling.lastChecked ? (
               <span>
-                {tx("verify.checked_at", { lastChecked: clock.format(polling.lastChecked), choice: polling.active ? t("verify.checking_again_every_10_seconds_while") : "." })}
+                {tx("verify.checked_at", { lastChecked: formatMexicoCity(polling.lastChecked, "time"), choice: polling.active ? t("verify.checking_again_every_10_seconds_while") : "." })}
               </span>
             ) : null}
             <button
@@ -315,7 +312,7 @@ export function StepStatus({
             ) : null}
             {last ? (
               <p className="pb-1 text-xs text-muted">
-                {tx("verify.provider", { value: dateTime.format(new Date(last.timestamp)), proveedor: last.proveedor })}
+                {tx("verify.provider", { value: formatMexicoCity(last.timestamp), proveedor: last.proveedor })}
               </p>
             ) : null}
           </div>

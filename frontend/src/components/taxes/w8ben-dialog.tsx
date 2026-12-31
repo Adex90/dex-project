@@ -205,7 +205,7 @@ export function W8benDialog({
                   type="checkbox"
                   checked={checked[s.key]}
                   onChange={(e) => setChecked((c) => ({ ...c, [s.key]: e.target.checked }))}
-                  className="mt-0.5 size-4 shrink-0 accent-[#eab308]"
+                  className="mt-0.5 size-4 shrink-0 accent-action"
                   data-testid={s.testId}
                 />
                 <span>{s.text}</span>

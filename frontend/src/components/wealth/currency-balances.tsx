@@ -50,7 +50,7 @@ export function CurrencyBalances({ onConvert, locked = false, className }: Curre
         </button>
       </header>
       {balance === null ? (
-        <div className="h-24 motion-safe:animate-pulse" aria-busy="true" />
+        <div className="h-24 skeleton" aria-busy="true" />
       ) : (
         <dl className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
           <div className="bg-surface px-5 py-4" data-testid="account-mxn">

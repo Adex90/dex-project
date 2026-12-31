@@ -296,7 +296,7 @@ function WithdrawalDialog({
         // Phone: a sheet along the bottom edge. Wider: a panel in the middle.
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
+        "backdrop:bg-black/75",
         "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
       )}
       data-testid="withdrawal-drawer"
@@ -713,9 +713,9 @@ function LinkingBlockNote({ linked }: { linked: LinkedAccounts }) {
 
 function AccountsSkeleton() {
   return (
-    <div role="status">
+    <div role="status" aria-busy="true">
       <span className="sr-only">{t("account.drawer.loading")}</span>
-      <div aria-hidden className="flex items-start gap-3.5 border border-border p-4 motion-safe:animate-pulse">
+      <div aria-hidden className="flex items-start gap-3.5 border border-border p-4 skeleton">
         <div className="size-10 bg-surface-2" />
         <div className="flex-1 space-y-2">
           <div className="h-4 w-40 bg-surface-2" />

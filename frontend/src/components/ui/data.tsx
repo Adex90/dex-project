@@ -1,6 +1,7 @@
 "use client";
 
-import { dateFormat } from "@/lib/i18n/format";
+import { LOCALE } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 
@@ -79,18 +80,11 @@ export function HashText({
   );
 }
 
-const dateTime = dateFormat({
-  year: "numeric",
-  month: "short",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
-const dateOnly = dateFormat({ year: "numeric", month: "short", day: "2-digit", timeZone: "UTC" });
+const dateOnly = new Intl.DateTimeFormat(LOCALE, { year: "numeric", month: "short", day: "2-digit", timeZone: "UTC" });
 
+/** An instant in Mexico City, to the second: "30 dic 2026, 19:19:04". With its label and UTC title: ui/time.tsx. */
 export function formatDateTime(iso: string): string {
-  return dateTime.format(new Date(iso));
+  return formatMexicoCity(iso, "exact");
 }
 
 /** "YYYY-MM-DD" (a calendar date, no time zone shift). */

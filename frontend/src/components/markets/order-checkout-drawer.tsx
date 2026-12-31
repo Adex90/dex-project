@@ -279,7 +279,7 @@ function CheckoutDialog({
         // Phone: a sheet along the bottom edge. Wider: a panel in the middle.
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
+        "backdrop:bg-black/75",
         "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
       )}
       data-testid="order-checkout"

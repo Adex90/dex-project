@@ -281,12 +281,12 @@ test("the totals of a filter, with the net and its sign", () => {
   assert.equal(signedNet(totalFor(a.totals, "WITHDRAWALS").net), "$0.00");
 });
 
-test("day groups: newest first, each with its net, by the local calendar day", () => {
-  // Local times, so the groups are the same in every time zone.
-  const at = (day: number, hour: number) => new Date(2026, 10, day, hour, 30).toISOString();
-  const now = new Date(2026, 11, 1, 12, 0).getTime();
+test("day groups: newest first, each with its net, by the calendar day in Mexico City", () => {
+  // Mexico City is UTC-6 all year: 11:30 p.m. there is already the next day in UTC.
+  const at = (day: number, hour: number) => new Date(Date.UTC(2026, 10, day, hour + 6, 30)).toISOString();
+  const now = Date.UTC(2026, 11, 1, 18, 0);
   const entries = [
-    parseActivityEntry(maturity(9, { occurred_at: new Date(2026, 11, 1, 9, 30).toISOString() }))!,
+    parseActivityEntry(maturity(9, { occurred_at: "2026-12-01T15:30:00.000Z" }))!,
     parseActivityEntry(buy(5, { occurred_at: at(30, 23) }))!,
     parseActivityEntry(deposit(2, { occurred_at: at(30, 0) }))!,
     parseActivityEntry(deposit(1, { occurred_at: at(20, 15), amount: "100.00" }))!,

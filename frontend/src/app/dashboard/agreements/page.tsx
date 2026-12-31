@@ -117,7 +117,7 @@ export default function AgreementsPage() {
             {loadError}
           </Alert>
         ) : (
-          <Skeleton className="h-96" />
+          <div aria-busy="true"><Skeleton className="h-96" /></div>
         )}
       </div>
     );

@@ -20,6 +20,7 @@
 import { addUnits, formatMoney, toUnits } from "./decimal.ts";
 import { formatPrice, monthlyEquivalent } from "./market.ts";
 import { isTicker, parseOrderExecution } from "./market-data.ts";
+import { mexicoCityFormat } from "./time.ts";
 import { formatShares, isNonNegative, isOneOf, isPositive, isRecord, isText } from "./vault.ts";
 import type {
   PlanAction,
@@ -42,7 +43,6 @@ const MAX_PLANS = 200;
 /** The backend sends the next purchase and two more. */
 const MAX_UPCOMING = 12;
 
-const MEXICO_CITY = "America/Mexico_City";
 
 export const FREQUENCY_LABELS: Readonly<Record<PlanFrequency, string>> = {
   weekly: "Weekly",
@@ -173,16 +173,18 @@ export function planCadence(plan: Pick<SavingsPlan, "amount" | "frequency">): st
   return `${formatMoney(plan.amount)} ${FREQUENCY_PHRASES[plan.frequency]}`;
 }
 
-const DATE_PARTS = new Intl.DateTimeFormat("en-US", {
-  timeZone: MEXICO_CITY,
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-});
+const DATE_PARTS = mexicoCityFormat(
+  {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  },
+  "en-US",
+);
 
 function partsOf(ms: number): Record<string, string> {
   const parts: Record<string, string> = {};

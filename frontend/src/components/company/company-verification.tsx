@@ -44,7 +44,7 @@ import {
 import { cleanIdInput, describeKycMessage, todayInMexicoCity } from "@/lib/kyc";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
-import { LOCALE } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 
 /*
  * A company's verification (persona moral, migration 0036), on
@@ -566,7 +566,7 @@ function StageSummary({
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" aria-live="polite">
             <span>
               {polling.lastChecked
-                ? t("verify.checked", { value: polling.lastChecked.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) })
+                ? t("verify.checked", { value: formatMexicoCity(polling.lastChecked, "time") })
                 : null}
             </span>
             <button
