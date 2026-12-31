@@ -287,10 +287,10 @@ function Summary({ transfer }: { transfer: TrackedTransfer }) {
 function TrackingKey({ transfer }: { transfer: TrackedTransfer }) {
   return (
     <Section title={t("transfers.clave_de_rastreo_tracking_key")} testId="inspector-key">
-      <div className="mt-2 flex items-center gap-3 bg-bg py-2 pr-2 pl-3">
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-2 bg-bg py-2 pr-2 pl-3 sm:flex-nowrap">
         {/* Never truncated: banks need every character. */}
         <p
-          className="min-w-0 flex-1 font-mono text-base tracking-[0.06em] break-all text-ink select-all"
+          className="min-w-0 flex-1 basis-full font-mono text-base tracking-[0.06em] break-all text-ink select-all sm:basis-0"
           data-testid="inspector-tracking-key"
         >
           {transfer.tracking_key}

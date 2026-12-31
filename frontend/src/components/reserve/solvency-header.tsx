@@ -239,7 +239,7 @@ function GoldRoot({ oro }: { oro: OroCorte }) {
         </div>
         <div className="min-w-0 bg-surface-2 px-4 py-3">
           <dt className="text-xs text-muted">{t("reserve.bar_inventory_hash")}</dt>
-          <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
+          <dd className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
             <HashText value={oro.hash_inventario} head={8} tail={4} label={t("reserve.bar_inventory_hash_2")} />
             <a
               href="#gold"

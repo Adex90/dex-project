@@ -586,7 +586,7 @@ export function CompanyRoles({
         <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("treasury.business_treasury")}</p>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("treasury.company_roles")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          {tx("treasury.companies_that_invited_you_to_take", { email: <span className="break-all text-ink-2">{client.email}</span> })}
+          {tx("treasury.companies_that_invited_you_to_take", { email: <span className="[overflow-wrap:anywhere] text-ink-2">{client.email}</span> })}
         </p>
       </div>
 

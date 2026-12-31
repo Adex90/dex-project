@@ -223,8 +223,15 @@ export default function TaxesPage() {
           printCopy={<ConstanciaBody center={center} variant="print" />}
           footer={
             <>
-              <Button variant="secondary" onClick={() => window.print()} data-testid="constancia-print">
-                <Printer className="size-4" aria-hidden />{" "}{t("taxes.print_save_as_pdf")}
+              <Button
+                variant="secondary"
+                onClick={() => window.print()}
+                aria-label={t("taxes.print_save_as_pdf")}
+                data-testid="constancia-print"
+              >
+                <Printer className="size-4" aria-hidden />{" "}
+                <span className="sm:hidden">{t("documents.print")}</span>
+                <span className="max-sm:hidden">{t("taxes.print_save_as_pdf")}</span>
               </Button>
               <PdfDownloadButton download={downloadConstancia} testId="constancia-pdf" />
             </>

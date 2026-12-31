@@ -146,7 +146,7 @@ export const DOCUMENTS = {
   "documents.gold_bought": { en: "Gold bought", es: "Compra de oro" },
   "documents.gold_sold": { en: "Gold sold", es: "Venta de oro" },
   "documents.still_open": { en: "This period is still open", es: "Este periodo sigue en curso" },
-  "documents.still_open_body": { en: "Its statement is rebuilt with every movement until the month closes, and this view could not show it just now. The PDF is available below, or open it again in a moment.", es: "Su estado de cuenta se actualiza con cada movimiento hasta que cierre el mes, y por ahora esta vista no pudo mostrarlo. Puedes descargar el PDF abajo o volver a abrirlo en un momento." },
+  "documents.still_open_body": { en: "Its statement is rebuilt with every movement until the month closes, and this view could not show it just now. The PDF is available below, or open it again in a moment.", es: "Tu estado de cuenta se actualiza con cada movimiento hasta que cierre el mes, y por ahora esta vista no pudo mostrarlo. Puedes descargar el PDF abajo o volver a abrirlo en un momento." },
   "documents.market_order": { en: "Market order", es: "Orden a mercado" },
   "documents.limit_order": { en: "Limit order", es: "Orden límite" },
   "documents.stop_order": { en: "Stop order", es: "Orden stop" },

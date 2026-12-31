@@ -17,7 +17,7 @@ export const DASHBOARD = {
   "dashboard.kyc.deposits": { en: "Deposits", es: "Depósitos" },
   "dashboard.kyc.transfers": { en: "Transfers", es: "Transferencias" },
   "dashboard.kyc.fixed_term": { en: "Fixed-term investments", es: "Inversiones a plazo fijo" },
-  "dashboard.kyc.balances": { en: "You can still see your balances and ledger, and collect matured contracts.", es: "Aún puedes ver tus saldos y movimientos, y cobrar contratos vencidos." },
+  "dashboard.kyc.balances": { en: "You can still see your balances and ledger, and collect matured contracts.", es: "Aún puedes ver tus saldos y movimientos, y cobrar contratos vencidos.", routeA: { en: "You can still see your balances and ledger.", es: "Aún puedes ver tus saldos y movimientos." } },
   "dashboard.kyc.saved": { en: "Your personal details are saved. Next: photos of your INE and a selfie.", es: "Tus datos personales están guardados. Sigue: fotos de tu INE y una selfie." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "dashboard.kyc.regulatory": { en: "Mexican anti-money-laundering rules require us to identify our clients before moving their money.", es: "Las reglas mexicanas para prevenir operaciones con recursos de procedencia ilícita nos obligan a identificar a nuestros clientes antes de mover su dinero." },

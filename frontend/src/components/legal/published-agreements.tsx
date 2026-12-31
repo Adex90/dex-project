@@ -55,9 +55,11 @@ export function PublishedAgreements({
   return (
     <section className="space-y-2" data-testid="published-agreements">
       <Heading className="text-xs font-semibold tracking-[0.12em] text-muted uppercase">{title}</Heading>
-      {shown.map((c) => (
-        <ContractText key={c.id} contract={c} />
-      ))}
+      <div className="[&>details+details]:border-t-0">
+        {shown.map((c) => (
+          <ContractText key={c.id} contract={c} />
+        ))}
+      </div>
       <p className="text-xs text-muted">
         {signedIn ? (
           <>

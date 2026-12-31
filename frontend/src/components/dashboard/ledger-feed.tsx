@@ -156,6 +156,26 @@ export function LedgerFeed({
         );
       },
     },
+    { key: "debit", header: t("account.ledger.debit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") },
+    { key: "credit", header: t("account.ledger.credit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "in") },
+    {
+      key: "balance",
+      header: t("account.ledger.balance"),
+      unit: "MXN",
+      width: "8.5rem",
+      numeric: true,
+      cell: (tx) => {
+        const balance = balances.get(tx.id);
+        return balance === undefined ? null : (
+          <span className="tabular-nums">
+            <span className="sm:hidden">{t("account.ledger.balance")} </span>
+            {balanceText(balance)}
+          </span>
+        );
+      },
+      live: true,
+    },
+    // Last: below the table's full width it is the column that scrolls out of view, never an amount.
     {
       key: "reference",
       header: t("account.ledger.reference"),
@@ -186,25 +206,6 @@ export function LedgerFeed({
         </span>
       ),
     },
-    { key: "debit", header: t("account.ledger.debit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") },
-    { key: "credit", header: t("account.ledger.credit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "in") },
-    {
-      key: "balance",
-      header: t("account.ledger.balance"),
-      unit: "MXN",
-      width: "8.5rem",
-      numeric: true,
-      cell: (tx) => {
-        const balance = balances.get(tx.id);
-        return balance === undefined ? null : (
-          <span className="tabular-nums">
-            <span className="sm:hidden">{t("account.ledger.balance")} </span>
-            {balanceText(balance)}
-          </span>
-        );
-      },
-      live: true,
-    },
   ];
 
   return (
@@ -226,7 +227,7 @@ export function LedgerFeed({
         onRowClick={toggle}
         detail={(tx) => (expanded === tx.id ? <MovementDetails tx={tx} /> : null)}
         fits="xl"
-        minWidth="60rem"
+        minWidth="56rem"
         placeholders={4}
         empty={<p className="p-8 text-center text-sm text-muted">{t("account.ledger.empty")}</p>}
       />
