@@ -4,9 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, type ReactN
 import { usePathname, useRouter } from "next/navigation";
 
 import { ActingForBanner } from "@/components/company/acting-for-banner";
+import { ContextSwitcher } from "@/components/company/context-switcher";
 import { TreasuryInvitations } from "@/components/company/treasury-invitations";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { KycBanner, isKycLocked } from "@/components/dashboard/kyc-status";
+import { IdleWarning } from "@/components/layout/idle-warning";
 import { AccountLinks, BackToAccount, Navigation, activeItem, navFor, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
 import { FollowingSync } from "@/components/markets/following-sync";
 import { PriceTargetNotices } from "@/components/markets/price-target-notices";
@@ -129,7 +131,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     router.replace(IDLE_LOGIN_PATH);
   }, [router]);
   const inactivityMinutes = useSecurityStore((s) => s.inactivityMinutes);
-  useIdleSignOut(inactivityMinutes, signOutIdle);
+  const idle = useIdleSignOut(inactivityMinutes, signOutIdle);
   // The timeout the client chose, once per session (the server enforces it too).
   useEffect(() => {
     if (!token) return;
@@ -211,6 +213,17 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     <DashboardContext value={context}>
       <StepUpProvider token={context.token} onSessionEnded={endStepUpSession}>
         <Navigation items={nav} />
+        {idle.endsAt === null ? null : (
+          <IdleWarning
+            endsAt={idle.endsAt}
+            onStay={() => {
+              idle.stay();
+              // A request of the person's: the server's own clock restarts too.
+              void api.securityPreferences(context.token).catch(() => undefined);
+            }}
+            onSignOut={signOut}
+          />
+        )}
         {/* The watchlist and price alerts are the person's: never loaded for a company. */}
         {acting || !MODULOS_PROTOTIPO ? null : <FollowingSync token={context.token} />}
         <div className="lg:pl-60 print:pl-0">
@@ -236,6 +249,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             ) : null}
             {error && summary ? (
               <Alert tone="warning">{t("shell.stale_data")} {describeError(error)}</Alert>
+            ) : null}
+            {/* While acting, the client on screen is the company's: the person is still the one signed in. */}
+            {personId && (acting || (client && !company)) ? (
+              <ContextSwitcher token={context.token} personId={personId} acting={acting} />
             ) : null}
             {acting ? <ActingForBanner token={context.token} acting={acting} /> : null}
             {client && kycLocked && !verifying && !acting ? <KycBanner client={client} token={context.token} /> : null}

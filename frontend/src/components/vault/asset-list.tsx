@@ -14,12 +14,14 @@ import {
   TickerChip,
   useRowNavigation,
 } from "@/components/markets/asset-table";
+import { useBalanceText } from "@/components/ui/discreet";
 import { cx } from "@/components/ui/primitives";
 import { addUnits, formatMoney } from "@/lib/decimal";
 import { assetPath } from "@/lib/market-data";
 import { formatShares } from "@/lib/vault";
 import type { Holding } from "@/types/vault";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 
 /*
  * Asset List: the vault's holdings as a terminal-style table on a charcoal
@@ -45,6 +47,7 @@ export interface AssetListProps {
 }
 
 export function AssetList({ holdings, footer, className }: AssetListProps) {
+  const { money } = useBalanceText();
   const titleId = useId();
   const total = holdings.length > 0 ? addUnits(...holdings.map((h) => h.total_value)) : null;
 
@@ -73,7 +76,7 @@ export function AssetList({ holdings, footer, className }: AssetListProps) {
           <div className="text-right">
             <p className="text-xs text-muted">{t("dashboard.assets.market")}</p>
             <p className="text-lg font-medium tracking-tight text-ink tabular-nums" data-testid="asset-total">
-              {formatMoney(total)}
+              {money(total)}
             </p>
           </div>
         ) : null}
@@ -115,6 +118,7 @@ export function AssetList({ holdings, footer, className }: AssetListProps) {
 /* ------------------------------------------------------------------------ */
 
 function AssetRow({ holding }: { holding: Holding }) {
+  const { money } = useBalanceText();
   const href = assetPath(holding.ticker);
   const open = useRowNavigation(href);
 
@@ -129,7 +133,7 @@ function AssetRow({ holding }: { holding: Holding }) {
             </RowLink>
             {/* Shares have their own column from md up. */}
             <span className="block text-xs text-muted tabular-nums md:hidden">
-              {t("dashboard.assets.shares_held", { shares: formatShares(holding.shares) })}
+              {t(isOne(holding.shares) ? "dashboard.assets.one_share" : "dashboard.assets.shares_held", { shares: formatShares(holding.shares) })}
               <span className="sm:hidden"> · {formatMoney(holding.current_price)}</span>
             </span>
           </span>
@@ -142,7 +146,7 @@ function AssetRow({ holding }: { holding: Holding }) {
         {formatMoney(holding.current_price)}
       </td>
       <td className="px-5 py-3.5 text-right sm:px-6">
-        <span className="block font-medium text-ink tabular-nums">{formatMoney(holding.total_value)}</span>
+        <span className="block font-medium text-ink tabular-nums">{money(holding.total_value)}</span>
         <DailyChange pct={holding.daily_change_pct} suffix="today" className="mt-0.5" />
       </td>
     </tr>

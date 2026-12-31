@@ -5,6 +5,7 @@ import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-rea
 
 import { RangePicker } from "@/components/charts/range-picker";
 import { TrendChart } from "@/components/charts/trend-chart";
+import { useBalanceText } from "@/components/ui/discreet";
 import { cx } from "@/components/ui/primitives";
 import { formatMoney, fromUnits, toUnits } from "@/lib/decimal";
 import { crossfade, snapshot } from "@/lib/motion";
@@ -78,6 +79,7 @@ export function PortfolioChart({
   defaultRange = "1M",
   className,
 }: PortfolioChartProps) {
+  const { hidden, money } = useBalanceText();
   const titleId = useId();
   const [range, setRange] = useState<ChartRangeId>(defaultRange);
   const [active, setActive] = useState<number | null>(null);
@@ -139,14 +141,14 @@ export function PortfolioChart({
         {readout ? (
           <>
             <p className="text-2xl font-medium tracking-tight text-ink tabular-nums sm:text-3xl">
-              {formatMoney(readout.value)}
+              {money(readout.value)}
               <span className="ml-2 text-xs font-medium tracking-[0.12em] text-muted">MXN</span>
             </p>
             {focus ? (
               <p className="mt-1 text-sm text-muted tabular-nums">{readoutDate(focus.at, LOCALE)}</p>
             ) : noMovements ? (
               <p className="mt-1 text-sm text-muted">{t("dashboard.chart.no_movements")}</p>
-            ) : change ? (
+            ) : change && !hidden ? (
               <ChangeLine amount={change.amount} percent={change.percent} rangeName={rangeInfo.name} />
             ) : null}
           </>
@@ -159,13 +161,19 @@ export function PortfolioChart({
           : t("dashboard.chart.summary", {
               title,
               range: rangeInfo.name,
-              first: formatMoney(shown[0].value),
+              first: money(shown[0].value),
               firstOn: readoutDate(shown[0].at, LOCALE),
-              last: formatMoney(latest.value),
+              last: money(latest.value),
               lastOn: readoutDate(latest.at, LOCALE),
             })}
       </p>
 
+      {/* The axis and the steps would give the balance away: no plot while discreet. */}
+      {hidden ? (
+        <p className="mt-4 border-y border-rule py-10 text-center text-sm text-muted" data-testid="chart-hidden">
+          {t("shell.discreet_hidden")}
+        </p>
+      ) : (
       <TrendChart
         className="mt-4"
         points={shown}
@@ -180,6 +188,7 @@ export function PortfolioChart({
         legend={t("dashboard.chart.legend")}
         movement={movementNote}
       />
+      )}
       </div>
     </section>
   );

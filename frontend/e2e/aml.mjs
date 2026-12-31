@@ -355,7 +355,7 @@ async function demoDeposit(page, amount) {
   await page.getByRole("button", { name: /Agregar fondos/ }).click();
   await page.fill("#demo-amount", amount);
   const r = await withResponse(page, (x) => x.url().includes("/ifpe/depositos/simulados") && x.request().method() === "POST", () =>
-    page.getByRole("button", { name: "Deposit", exact: true }).click(),
+    page.getByRole("button", { name: "Depositar", exact: true }).click(),
   );
   await page.locator("#demo-amount").waitFor({ state: "detached", timeout: 10_000 }).catch(() => undefined);
   return { status: r.status(), body: await r.json().catch(() => null) };

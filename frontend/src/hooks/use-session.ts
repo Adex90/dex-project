@@ -42,6 +42,16 @@ export function useSession({ redirect = false }: { redirect?: boolean } = {}) {
 
   const valid = hydrated && isSessionValid({ token, expiresAt });
 
+  // The browser may bring a whole page back from its cache on Back, balances and all, without running
+  // anything: reload it, so the session is checked again and the figures are read afresh.
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   useEffect(() => {
     if (!hydrated) return;
     if (token && !isSessionValid({ token, expiresAt })) {

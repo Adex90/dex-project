@@ -1,12 +1,11 @@
 import Link from "next/link";
 
 /**
- * What Synthetic Capital is, in English and in Spanish: a custody vault and
- * treasury. Never a "bank": in Mexico only a credit institution may call
- * itself one (Ley de Instituciones de Crédito, art. 105).
+ * What Synthetic Capital is: a custody vault and treasury. Never a "bank": in
+ * Mexico only a credit institution may call itself one (Ley de Instituciones
+ * de Crédito, art. 105).
  */
-export const BRAND_DESCRIPTOR = "Custody Vault & Treasury";
-export const BRAND_DESCRIPTOR_ES = "Bóveda de Custodia Patrimonial y Tesorería";
+export const BRAND_DESCRIPTOR = "Bóveda de Custodia Patrimonial y Tesorería";
 
 /** The mark and the name. With `tagline`, what it is underneath; `compact` is the mark alone. */
 export function Brand({

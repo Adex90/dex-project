@@ -34,7 +34,7 @@ const RELLENO: f32 = 4.0;
 /// custodia patrimonial y tesorería, nunca un "banco" (LIC art. 105).
 pub const MARCA: &str = "SYNTHETIC CAPITAL";
 // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-pub const DESCRIPTOR: &str = "BÓVEDA DE CUSTODIA Y TESORERÍA";
+pub const DESCRIPTOR: &str = "BÓVEDA DE CUSTODIA PATRIMONIAL Y TESORERÍA";
 
 /// Las cuatro fuentes que se usan, todas de la familia Geist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

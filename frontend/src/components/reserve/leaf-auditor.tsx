@@ -14,6 +14,7 @@ import { ISSUE_MESSAGES, type Verdict } from "@/lib/proof-verdict";
 import { formatUnits, includedBalances, positionRows } from "@/lib/solvency";
 import type { Holding } from "@/types/vault";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 import { LOCALE } from "@/lib/i18n/format";
 
@@ -184,7 +185,7 @@ function Leaf({
         </p>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           <span>
-            {tx("reserve.leaf_index_leaves", { indice: <span className="font-mono text-ink-2">{proof.indice}</span>, value: proof.corte.num_hojas.toLocaleString(LOCALE) })}
+            {tx(isOne(proof.corte.num_hojas) ? "reserve.leaf_index_one_leaf" : "reserve.leaf_index_leaves", { indice: <span className="font-mono text-ink-2">{proof.indice}</span>, value: proof.corte.num_hojas.toLocaleString(LOCALE) })}
           </span>
           <span>
             {tx("reserve.account", { mark: <span className="font-mono text-ink-2">{proof.hoja.cuenta_id.slice(0, 8)}…</span> })}

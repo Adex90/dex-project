@@ -42,13 +42,13 @@ export const GOLD = {
   "gold.pay_with_gold": { en: "Pay {amount} with gold", es: "Pagar {amount} con oro" },
   "gold.pay_with_gold_2": { en: "Pay with gold", es: "Pagar con oro" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "gold.one_operation_the_gold_is_sold": { en: "One operation: the gold is sold at the bid, the pesos are credited and the SPEI transfer leaves. If the receiving bank returns it, the pesos come back to your vault." },
+  "gold.one_operation_the_gold_is_sold": { en: "One operation: the gold is sold at the bid, the pesos are credited and the SPEI transfer leaves. If the receiving bank returns it, the pesos come back to your vault.", es: "Una sola operación: el oro se vende al precio de compra, los pesos se abonan y sale la transferencia SPEI. Si el banco receptor la devuelve, los pesos regresan a tu bóveda." },
   "gold.the_payment_s_figures_could_not": { en: "The payment's figures could not be confirmed. Wait for the next price or change the amount.", es: "No se pudieron confirmar las cifras del pago. Espera el siguiente precio o cambia el monto." },
   "gold.gold_sold": { en: "Gold sold", es: "Oro vendido" },
   "gold.price_bid": { en: "Price (bid)", es: "Precio (de venta)" },
   "gold.spread_cost_vs_mid": { en: "Spread cost vs. mid", es: "Costo del diferencial frente al precio medio" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "gold.stays_in_your_vault": { en: "Stays in your vault" },
+  "gold.stays_in_your_vault": { en: "Stays in your vault", es: "Se queda en tu bóveda" },
   "gold.gold_left": { en: "Gold left", es: "Oro restante" },
   "gold.tax_preview": { en: "Tax preview", es: "Vista previa de impuestos" },
   "gold.sat_preview_disposition_enajenacion": { en: "SAT preview · disposition (enajenación)", es: "Vista previa SAT · enajenación" },
@@ -59,7 +59,7 @@ export const GOLD = {
   "gold.your_average_cost": { en: "Your average cost", es: "Tu costo promedio" },
   "gold.nominal_before_any_inflation_adjustment_it": { en: "Nominal, before any inflation adjustment. It is recorded in your Tax Center when you pay.", es: "Valor nominal, antes de cualquier ajuste por inflación. Se registra en tu Centro Fiscal cuando pagas." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "gold.sold_credited_and_sent_by_spei": { en: "Sold, credited and sent by SPEI" },
+  "gold.sold_credited_and_sent_by_spei": { en: "Sold, credited and sent by SPEI", es: "Vendido, abonado y enviado por SPEI" },
   "gold.sent": { en: "Sent", es: "Enviado" },
   "gold.to": { en: "To", es: "Para" },
   "gold.status": { en: "Status", es: "Estado" },
@@ -93,12 +93,12 @@ export const GOLD = {
   "gold.price_ask": { en: "Price (ask)", es: "Precio (de compra)" },
   "gold.confirming": { en: "Confirming…", es: "Confirmando…" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "gold.bought_gold_is_allocated_metal_in": { en: "Bought gold is allocated metal in the custody trust's segregated bars; every bar is listed with the reserve proof." },
+  "gold.bought_gold_is_allocated_metal_in": { en: "Bought gold is allocated metal in the custody trust's segregated bars; every bar is listed with the reserve proof.", es: "El oro comprado es metal asignado en los lingotes segregados del fideicomiso de custodia; cada lingote aparece en la prueba de reserva." },
   "gold.a_sale_is_a_disposition_for": { en: "A sale is a disposition for the SAT: its gain or loss at the weighted-average cost shows in your Tax Center.", es: "Una venta es una enajenación para el SAT: su ganancia o pérdida al costo promedio ponderado aparece en tu Centro Fiscal." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "gold.allocated_to_your_vault": { en: "Allocated to your vault" },
+  "gold.allocated_to_your_vault": { en: "Allocated to your vault", es: "Asignado a tu bóveda" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "gold.paid_into_your_vault": { en: "Paid into your vault" },
+  "gold.paid_into_your_vault": { en: "Paid into your vault", es: "Abonado en tu bóveda" },
   "gold.gold": { en: "Gold", es: "Oro" },
   "gold.pesos": { en: "Pesos", es: "Pesos" },
   "gold.price": { en: "Price", es: "Precio" },

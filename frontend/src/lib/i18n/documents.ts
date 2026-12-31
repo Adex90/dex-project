@@ -17,9 +17,9 @@ export const DOCUMENTS = {
   "documents.amount": { en: "Amount", es: "Monto" },
   "documents.no_trade_confirmations_yet_each_executed": { en: "No trade confirmations yet. Each executed order issues one.", es: "Aún no hay confirmaciones de operación. Cada orden ejecutada emite una." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "documents.no_statements_yet_your_first_one": { en: "No statements yet. Your first one starts with your first deposit." },
+  "documents.no_statements_yet_your_first_one": { en: "No statements yet. Your first one starts with your first deposit.", es: "Aún no hay estados de cuenta. El primero empieza con tu primer depósito." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "documents.no_documents_yet_your_first_statement": { en: "No documents yet. Your first statement starts with your first deposit, and every executed order issues a trade confirmation." },
+  "documents.no_documents_yet_your_first_statement": { en: "No documents yet. Your first statement starts with your first deposit, and every executed order issues a trade confirmation.", es: "Aún no hay documentos. Tu primer estado de cuenta empieza con tu primer depósito, y cada orden ejecutada genera una confirmación de operación." },
   "documents.showing_your_latest_trade_confirmations_earlier": { en: "Showing your latest trade confirmations. Earlier trades appear in the monthly statements.", es: "Se muestran tus confirmaciones más recientes. Las operaciones anteriores aparecen en los estados de cuenta mensuales." },
   "documents.open": { en: "Open {title}, {folio}", es: "Abrir {title}, {folio}" },
   "documents.in_progress": { en: "In progress", es: "En curso" },
@@ -51,7 +51,7 @@ export const DOCUMENTS = {
   "documents.commission": { en: "Commission", es: "Comisión" },
   "documents.zero_commission": { en: "Zero commission", es: "Sin comisión" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "documents.net_credited_to_your_account": { en: "Net credited to your account" },
+  "documents.net_credited_to_your_account": { en: "Net credited to your account", es: "Neto abonado a tu cuenta" },
   "documents.net_debited_from_your_account": { en: "Net debited from your account", es: "Neto cargado a tu cuenta" },
   "documents.cost_basis_of_the_units_sold": { en: "Cost basis of the units sold", es: "Costo de las unidades vendidas" },
   "documents.realized_gain_or_loss": { en: "Realized gain or loss", es: "Ganancia o pérdida realizada" },
@@ -89,6 +89,7 @@ export const DOCUMENTS = {
   "documents.allocated_gold_in_custody": { en: "ORO · Allocated gold in custody", es: "ORO · Oro asignado en custodia" },
   "documents.no_positions": { en: "No positions.", es: "No hay posiciones." },
   "documents.units": { en: "{quantity} units", es: "{quantity} unidades" },
+  "documents.one_unit": { en: "1 unit", es: "1 unidad" },
   "documents.statement_hash": { en: "Statement hash", es: "Hash del estado de cuenta" },
   "documents.statement_hash_2": { en: "statement hash", es: "hash del estado de cuenta" },
   "documents.cash_ledger_entry_2": { en: "cash ledger entry #{covers_ledger_sequence}{choice}", es: "asiento #{covers_ledger_sequence} del libro de efectivo{choice}" },
@@ -125,6 +126,7 @@ export const DOCUMENTS = {
   "documents.sha_256_of_the_text": { en: "SHA-256 of the text {hash_contenido}", es: "SHA-256 del texto {hash_contenido}" },
   "documents.matches_the_text_shown_checked_in": { en: "· matches the text shown (checked in your browser)", es: "· coincide con el texto mostrado (verificado en tu navegador)" },
   "documents.does_not_match_the_text_shown": { en: "· does not match the text shown: reload the page", es: "· no coincide con el texto mostrado: recarga la página" },
+  "documents.read_full_text": { en: "Read the full text", es: "Leer el texto completo" },
   "documents.the_full_texts": { en: "The full texts", es: "Los textos completos" },
   "documents.the_full_texts_could_not_be": { en: "The full texts could not be loaded right now: {error}", es: "Los textos completos no se pudieron cargar en este momento: {error}" },
   "documents.accept_each_version_and_download_your": { en: "Accept each version and download your signed copy in {link}.", es: "Acepta cada versión y descarga tu copia firmada en {link}." },

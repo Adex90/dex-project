@@ -37,6 +37,7 @@ import {
 } from "@/lib/company";
 import { formatMoney } from "@/lib/decimal";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -280,7 +281,7 @@ export function TreasuryUsers({
           <SectionHeader
             title={t("treasury.people_and_roles")}
             id="treasury-roles-title"
-            aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.current", { length: current.length })}</span>}
+            aside={<span className="text-xs text-muted tabular-nums">{isOne(current.length) ? t("treasury.one_current") : tx("treasury.current", { length: current.length })}</span>}
           />
           {current.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.no_one_has_a_role_yet")}</p>
@@ -485,7 +486,7 @@ export function DelegatedActivity({ operations }: { operations: readonly Operaci
       <SectionHeader
         title={t("treasury.delegated_activity")}
         id="delegated-activity-title"
-        aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.recent", { length: operations.length })}</span>}
+        aside={<span className="text-xs text-muted tabular-nums">{isOne(operations.length) ? t("treasury.one_recent") : tx("treasury.recent", { length: operations.length })}</span>}
       />
       <DataTable
         caption={t("treasury.delegated_activity")}

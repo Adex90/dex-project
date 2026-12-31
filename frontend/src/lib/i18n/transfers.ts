@@ -3,19 +3,20 @@ export const TRANSFERS = {
   "transfers.transfers": { en: "Transfers", es: "Transferencias" },
   "transfers.clarifications": { en: "Clarifications", es: "Aclaraciones" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.every_spei_transfer_in_and_out": { en: "Every SPEI transfer in and out of your vault: where it is, its tracking key and its Banxico receipt (CEP). Something wrong? Open a clarification from the transfer." },
+  "transfers.every_spei_transfer_in_and_out": { en: "Every SPEI transfer in and out of your vault: where it is, its tracking key and its Banxico receipt (CEP). Something wrong? Open a clarification from the transfer.", es: "Cada transferencia SPEI que entra o sale de tu bóveda: dónde está, su clave de rastreo y su comprobante de Banxico (CEP). ¿Algo no cuadra? Abre una aclaración desde la transferencia." },
   "transfers.show": { en: "Show", es: "Ver" },
   "transfers.loading_your_clarifications": { en: "Loading your clarifications…", es: "Cargando tus aclaraciones…" },
   "transfers.could_not_load_your_clarifications": { en: "Could not load your clarifications. {error}", es: "No se pudieron cargar tus aclaraciones. {error}" },
   "transfers.retry": { en: "Retry", es: "Reintentar" },
   "transfers.none_open_right_now": { en: "None open right now", es: "No hay ninguna abierta" },
   "transfers.open_of_at_a_time": { en: "{active} open of {MAX_ACTIVE_CLARIFICATIONS} at a time", es: "{active} abiertas de {MAX_ACTIVE_CLARIFICATIONS} a la vez" },
+  "transfers.one_open_of_at_a_time": { en: "1 open of {MAX_ACTIVE_CLARIFICATIONS} at a time", es: "1 abierta de {MAX_ACTIVE_CLARIFICATIONS} a la vez" },
   "transfers.showing_the_last_clarifications_received": { en: "Showing the last clarifications received. {error}", es: "Se muestran las últimas aclaraciones recibidas. {error}" },
   "transfers.no_clarifications_if_a_transfer_is": { en: "No clarifications. If a transfer is delayed, doesn't arrive or comes back, open one from the transfer's details and follow it here.", es: "No hay aclaraciones. Si una transferencia se retrasa, no llega o se devuelve, abre una desde el detalle de la transferencia y síguela aquí." },
   "transfers.see_your_transfers": { en: "See your transfers", es: "Ver tus transferencias" },
   "transfers.clarification": { en: "Clarification {number}", es: "Aclaración {number}" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.deposit": { en: "Deposit" },
+  "transfers.deposit": { en: "Deposit", es: "Depósito" },
   "transfers.outgoing_transfer": { en: "Outgoing transfer", es: "Transferencia enviada" },
   "transfers.you_wrote": { en: "You wrote:", es: "Escribiste:" },
   "transfers.note_from_our_team": { en: "Note from our team", es: "Nota de nuestro equipo" },
@@ -88,7 +89,7 @@ export const TRANSFERS = {
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
   "transfers.deposits_withdrawals_and_payments_newest_first": { en: "Deposits, withdrawals and payments, newest first", es: "Depósitos, retiros y pagos, del más reciente al más antiguo" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.no_spei_transfers_yet_deposits_to": { en: "No SPEI transfers yet. Deposits to your CLABE and withdrawals to your bank account show here, with their tracking key and Banxico receipt." },
+  "transfers.no_spei_transfers_yet_deposits_to": { en: "No SPEI transfers yet. Deposits to your CLABE and withdrawals to your bank account show here, with their tracking key and Banxico receipt.", es: "Aún no hay transferencias SPEI. Los depósitos a tu CLABE y los retiros a tu cuenta bancaria aparecen aquí, con su clave de rastreo y su comprobante de Banxico." },
   "transfers.go_to_your_account": { en: "Go to your account", es: "Ir a tu cuenta" },
   "transfers.some_transfers_could_not_be_loaded": { en: "Some transfers could not be loaded. {error}", es: "No se pudieron cargar algunas transferencias. {error}" },
   "transfers.that_s_all_of_them": { en: "{length} {choice}: that's all of them", es: "{length} {choice}: son todas" },
@@ -113,7 +114,7 @@ export const TRANSFERS = {
   "transfers.your_linked_account": { en: "Your linked account", es: "Tu cuenta vinculada" },
   "transfers.another_account": { en: "Another account", es: "Otra cuenta" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.deposit_from": { en: "Deposit from {who}" },
+  "transfers.deposit_from": { en: "Deposit from {who}", es: "Depósito de {who}" },
   "transfers.to_2": { en: "{KIND_LABELS} to {who}", es: "{KIND_LABELS} a {who}" },
   "transfers.the_receiving_bank_says_the_account": { en: "The receiving bank says the account does not exist.", es: "El banco receptor dice que la cuenta no existe." },
   "transfers.the_receiving_bank_says_the_account_2": { en: "The receiving bank says the account cannot receive transfers right now.", es: "El banco receptor dice que la cuenta no puede recibir transferencias por ahora." },
@@ -123,16 +124,16 @@ export const TRANSFERS = {
   "transfers.the_full_amount_went_back_to": { en: "The full amount went back to your available cash.", es: "El monto completo regresó a tu efectivo disponible." },
   "transfers.initiated": { en: "Initiated", es: "Iniciada" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.a_simulated_deposit_no_bank_sent": { en: "A simulated deposit: no bank sent it." },
+  "transfers.a_simulated_deposit_no_bank_sent": { en: "A simulated deposit: no bank sent it.", es: "Depósito simulado: ningún banco lo envió." },
   "transfers.sent_it_by_spei": { en: "{value} sent it by SPEI.", es: "{value} la envió por SPEI." },
   "transfers.the_sending_bank": { en: "The sending bank", es: "El banco emisor" },
   "transfers.received_from_banxico_via_stp": { en: "Received from Banxico via STP", es: "Recibida de Banxico vía STP" },
   "transfers.it_reached_your_clabe_through_banxico": { en: "It reached your CLABE through Banxico's SPEI network.", es: "Llegó a tu CLABE por la red SPEI de Banxico." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.credited_to_your_available_cash": { en: "Credited to your available cash." },
+  "transfers.credited_to_your_available_cash": { en: "Credited to your available cash.", es: "Abonado a tu efectivo disponible." },
   "transfers.returned_to_the_sender": { en: "Returned to the sender", es: "Devuelta al emisor" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.your_account_could_not_receive_it": { en: "Your account could not receive it, so it went back to the sending bank. Nothing was credited." },
+  "transfers.your_account_could_not_receive_it": { en: "Your account could not receive it, so it went back to the sending bank. Nothing was credited.", es: "Tu cuenta no pudo recibirlo, así que regresó al banco emisor. No se abonó nada." },
   "transfers.the_receiving_bank": { en: "The receiving bank", es: "El banco receptor" },
   "transfers.you_asked_for_the_withdrawal_and": { en: "You asked for the withdrawal, and the amount left your available cash.", es: "Pediste el retiro y el monto salió de tu efectivo disponible." },
   "transfers.you_sent_the_payment_and_the": { en: "You sent the payment, and the amount left your available cash.", es: "Enviaste el pago y el monto salió de tu efectivo disponible." },
@@ -141,12 +142,12 @@ export const TRANSFERS = {
   "transfers.it_was_not_sent": { en: "It was not sent.", es: "No se envió." },
   "transfers.our_settlement_provider_stp_sent_it": { en: "Our settlement provider, STP, sent it through Banxico's SPEI network.", es: "Nuestro proveedor de liquidación, STP, la envió por la red SPEI de Banxico." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.credits_it_once_spei_settles_it": { en: "{receiver} credits it once SPEI settles it, usually within seconds." },
+  "transfers.credits_it_once_spei_settles_it": { en: "{receiver} credits it once SPEI settles it, usually within seconds.", es: "{receiver} lo abona cuando SPEI lo liquida, normalmente en segundos." },
   "transfers.it_could_not_be_completed_and": { en: "It could not be completed and never settled. {REFUNDED}", es: "No se pudo completar y nunca se liquidó. {REFUNDED}" },
   "transfers.received_it": { en: "{receiver} received it.", es: "{receiver} la recibió." },
   "transfers.banxico_issues_the_cep_once_the": { en: "Banxico issues the CEP once the transfer settles.", es: "Banxico emite el CEP cuando la transferencia se liquida." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "transfers.it_was_never_credited_to_your": { en: "It was never credited to your account, so there is no CEP for it." },
+  "transfers.it_was_never_credited_to_your": { en: "It was never credited to your account, so there is no CEP for it.", es: "Nunca se abonó en tu cuenta, así que no tiene CEP." },
   "transfers.it_never_settled_so_banxico_has": { en: "It never settled, so Banxico has no CEP for it.", es: "Nunca se liquidó, así que Banxico no tiene CEP." },
   "transfers.a_simulated_transfer_banxico_has_no": { en: "A simulated transfer: Banxico has no CEP for it. These are the details it would ask for.", es: "Transferencia simulada: Banxico no tiene CEP. Estos son los datos que pediría." },
   "transfers.banxico_has_not_assigned_its_operation": { en: "Banxico has not assigned its operation date yet. Try again in a few minutes.", es: "Banxico aún no le asigna fecha de operación. Inténtalo de nuevo en unos minutos." },

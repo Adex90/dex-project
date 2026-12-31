@@ -1,12 +1,15 @@
+"use client";
+
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
 
 import { placeholderRef } from "@/lib/motion";
 import { Changing, DataTable, type Column } from "@/components/ui/data";
+import { HIDDEN_MONEY, useBalanceText } from "@/components/ui/discreet";
 import { cx } from "@/components/ui/primitives";
 import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { allocation, formatShare } from "@/lib/allocation";
 import { formatMoney, isZero } from "@/lib/decimal";
-import { formatGoldPrice, formatGrams, type GoldPriceState } from "@/lib/gold";
+import { formatGoldPrice, type GoldPriceState } from "@/lib/gold";
 import { formatMexicoCity } from "@/lib/time";
 import { moneyParts, shortHash, signedMoney, signedPercent, unrealizedPnl, type Trend } from "@/lib/vault";
 import type { ReserveProof, ReserveProofStatus, VaultBalance } from "@/types/vault";
@@ -50,11 +53,11 @@ export interface SovereignBalanceProps {
 const CARD = "bg-surface p-5 sm:p-7";
 
 /** The gold's value in pesos, as far as the price allows saying it. */
-function goldHint(balance: VaultBalance, price: GoldPriceState): string | undefined {
+function goldHint(balance: VaultBalance, price: GoldPriceState, money: (value: string) => string): string | undefined {
   if (isZero(balance.gold_mg)) return t("dashboard.balance.no_gold");
   // The row's own value column already says what it is worth.
   if (price === "live") return undefined;
-  if (price === "last-known") return t("dashboard.balance.last_price", { amount: formatMoney(balance.gold_mxn) });
+  if (price === "last-known") return t("dashboard.balance.last_price", { amount: money(balance.gold_mxn) });
   return price === "loading" ? t("dashboard.balance.reading") : t("dashboard.balance.no_price");
 }
 
@@ -68,22 +71,23 @@ export function SovereignBalance({
   convertLocked = false,
   bars = null,
 }: SovereignBalanceProps) {
+  const { hidden, money, grams } = useBalanceText();
   const total = moneyParts(balance.total_mxn);
   const pnl = unrealizedPnl(balance, goldPrice === "live" || goldPrice === "last-known");
   const change = signedMoney(pnl?.amount ?? "0");
   const trend = TREND[change.trend];
   const gold = !isZero(balance.gold_mg);
   const rows: Holding[] = [
-    { key: "cash", testId: "vault-cash", label: t("dashboard.balance.cash"), value: formatMoney(balance.available_cash) },
+    { key: "cash", testId: "vault-cash", label: t("dashboard.balance.cash"), value: money(balance.available_cash) },
     {
       key: "gold",
       testId: "vault-gold",
       label: t("dashboard.gold.title"),
-      grams: formatGrams(balance.gold_mg).replace(/ g$/, ""),
+      grams: grams(balance.gold_mg).replace(/ g$/, ""),
       bars: gold && bars ? bars : null,
       // No gold is worth zero whatever the price; some gold needs one.
-      value: !gold || goldPrice === "live" || goldPrice === "last-known" ? formatMoney(balance.gold_mxn) : null,
-      note: goldHint(balance, goldPrice),
+      value: !gold || goldPrice === "live" || goldPrice === "last-known" ? money(balance.gold_mxn) : null,
+      note: goldHint(balance, goldPrice, money),
     },
     // A switched-off module is listed only if something is still in it.
     ...(MODULOS_PROTOTIPO || !isZero(balance.invested_assets)
@@ -93,7 +97,7 @@ export function SovereignBalance({
             testId: "vault-fixed-term",
             // With the markets on, what is invested is more than the fixed term.
             label: t(MODULOS_PROTOTIPO ? "dashboard.balance.invested" : "dashboard.balance.fixed_term"),
-            value: formatMoney(balance.invested_assets),
+            value: money(balance.invested_assets),
           },
         ]
       : []),
@@ -103,8 +107,8 @@ export function SovereignBalance({
             key: "usd",
             testId: "vault-usd",
             label: "USD",
-            value: formatMoney(balance.usd_cash_mxn),
-            note: isZero(balance.usd_cash) ? t("dashboard.balance.no_usd") : `${formatMoney(balance.usd_cash)} USD`,
+            value: money(balance.usd_cash_mxn),
+            note: isZero(balance.usd_cash) ? t("dashboard.balance.no_usd") : `${money(balance.usd_cash)} USD`,
           },
         ]
       : []),
@@ -181,15 +185,21 @@ export function SovereignBalance({
 
       <p className="mt-7 text-sm text-muted">{t("dashboard.balance.total")}</p>
       {/* Screen readers get one clean figure; the styled one below is visual only. */}
-      <p className="sr-only">{formatMoney(balance.total_mxn)} MXN</p>
+      <p className="sr-only">{hidden ? t("shell.discreet_hidden") : `${money(balance.total_mxn)} MXN`}</p>
       <p aria-hidden className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1" data-testid="vault-total">
         {/* Fluid size: large on desktop, never wider than a 360 px phone for 8-figure balances. */}
         <span className="text-[clamp(2rem,8.5vw,4.5rem)] leading-none font-light tracking-[-0.03em] text-ink tabular-nums lining-nums">
           <Changing inline>
-            {total.negative ? "−" : null}
-            <span className="mr-[0.06em] text-[0.5em] font-normal text-muted">$</span>
-            {total.integer}
-            <span>.{total.fraction}</span>
+            {hidden ? (
+              HIDDEN_MONEY
+            ) : (
+              <>
+                {total.negative ? "−" : null}
+                <span className="mr-[0.06em] text-[0.5em] font-normal text-muted">$</span>
+                {total.integer}
+                <span>.{total.fraction}</span>
+              </>
+            )}
           </Changing>
         </span>
         <span className="text-sm font-medium tracking-[0.12em] text-muted">MXN</span>
@@ -197,7 +207,8 @@ export function SovereignBalance({
       <BalanceBar balance={balance} />
 
       {/* The sign and the arrow carry the direction too, so color is never the only cue. */}
-      {pnl ? (
+      {/* The profit and its cost would give the balance away: left out while discreet. */}
+      {pnl && !hidden ? (
         <div className="mt-4 text-sm tabular-nums" data-testid="vault-pnl" data-trend={change.trend}>
           <p className={cx("flex flex-wrap items-center gap-x-1.5 font-medium", trend.className)}>
             <trend.Icon className="size-4" aria-hidden />
@@ -245,7 +256,7 @@ export function SovereignBalance({
       {/* Still the client's and in custody: counted in the total, not in Cash. The link jumps to the orders. */}
       {!isZero(balance.held_cash) ? (
         <p className="mt-3 text-xs text-muted tabular-nums" data-testid="vault-held-cash">
-          {t("dashboard.balance.held_for", { amount: formatMoney(balance.held_cash) })}{" "}
+          {t("dashboard.balance.held_for", { amount: money(balance.held_cash) })}{" "}
           <a
             href="#open-orders"
             className="font-medium text-ink underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"

@@ -15,6 +15,7 @@ import { ownerSummary } from "@/lib/beneficial-owners";
 import { COMPANY_STATE_LABELS, ROLE_LABELS, ROLE_STATE_LABELS, companyWarningInEnglish, limitsText } from "@/lib/company";
 import { checkClientText } from "@/lib/operations";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -195,7 +196,7 @@ export function CompanyCaseDrawer({
                 <CheckItem ok={false} label={t("ops.no_beneficial_owners_registered_the_company")} />
               )}
               {owners && owners.bajas.length > 0 ? (
-                <p className="mt-2 text-[11px] text-muted">{tx("ops.removed_kept_on_record", { length: owners.bajas.length })}</p>
+                <p className="mt-2 text-[11px] text-muted">{isOne(owners.bajas.length) ? t("ops.one_removed_kept_on_record") : tx("ops.removed_kept_on_record", { length: owners.bajas.length })}</p>
               ) : null}
             </Section>
 

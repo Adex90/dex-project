@@ -1,5 +1,6 @@
 "use client";
 
+import { dropDraft, keepDraft, readDraft } from "@/lib/drafts";
 import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type RefObject } from "react";
 import Link from "next/link";
@@ -47,6 +48,7 @@ import { closeWithMotion } from "@/lib/motion";
 import { PrintableReceipt } from "@/components/ui/printable-receipt";
 import { formatMexicoCity } from "@/lib/time";
 import { t } from "@/lib/i18n";
+import { useAuthStore } from "@/store/auth";
 
 /*
  * Withdrawal Drawer: the fiat off-ramp, a checkout like the trading one, in
@@ -163,7 +165,9 @@ function WithdrawalDialog({
   const amountHintId = useId();
   const [step, setStep] = useState<Step>("account");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
+  // Survives an idle sign-out (lib/drafts.ts); closing the drawer forgets it.
+  const draftKey = `withdraw:${useAuthStore((s) => s.clientId)}`;
+  const [amount, setAmount] = useState(() => readDraft<string>(draftKey) ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<Withdrawal | null>(null);
@@ -228,6 +232,7 @@ function WithdrawalDialog({
   function editAmount(next: string) {
     if (busy || next === amount) return;
     setAmount(next);
+    keepDraft(draftKey, next);
     setError(null);
   }
 
@@ -266,6 +271,7 @@ function WithdrawalDialog({
     setError(null);
     try {
       setReceipt(await onConfirm(withdrawalRequest(selected.id, amount, attempt.current.key), selected));
+      dropDraft(draftKey);
       setStep("done");
     } catch (cause) {
       setError(cause);
@@ -284,7 +290,10 @@ function WithdrawalDialog({
         event.preventDefault();
         requestClose();
       }}
-      onClose={onClose}
+      onClose={() => {
+        dropDraft(draftKey);
+        onClose();
+      }}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog element itself.
         if (event.target === dialogRef.current) requestClose();

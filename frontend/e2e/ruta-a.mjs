@@ -170,7 +170,7 @@ try {
   check((await count("cash-yield")) + (await count("card-management")) === 0, "nor a yield or a card");
   await page.getByRole("button", { name: /Agregar fondos/ }).click();
   await page.fill("#demo-amount", "1000");
-  await page.getByRole("button", { name: "Deposit", exact: true }).click();
+  await page.getByRole("button", { name: "Depositar", exact: true }).click();
   await page.getByTestId("vault-available").filter({ hasText: "1,000.00" }).waitFor();
   check(true, "the demo deposit still credits the account");
   await page.getByTestId("withdraw-open").click();

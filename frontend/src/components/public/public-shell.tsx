@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 
-import { BRAND_DESCRIPTOR_ES, Brand } from "@/components/brand";
+import { BRAND_DESCRIPTOR, Brand } from "@/components/brand";
 import { t } from "@/lib/i18n";
 
 /** The frame of the public pages: the name and the way in above, the public pages' links below. */
@@ -50,7 +50,7 @@ export function PublicFooter({ children }: { children?: ReactNode }) {
           </Link>
         ))}
       </nav>
-      <p className="font-medium text-ink-2">Synthetic Capital · {BRAND_DESCRIPTOR_ES}</p>
+      <p className="font-medium text-ink-2">Synthetic Capital · {BRAND_DESCRIPTOR}</p>
       {children}
     </footer>
   );

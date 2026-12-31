@@ -219,7 +219,7 @@ test("the ledger order, the cursor and the totals must agree", () => {
 
 test("the words: titles, details and signed amounts, exact", () => {
   const d = parseActivityEntry(deposit(1))!;
-  assert.equal(entryTitle(d), "Deposit");
+  assert.equal(entryTitle(d), "Depósito");
   assert.equal(entryDetail(d), "De ORDENANTE DE PRUEBA · BBVA México ···7899");
   assert.equal(signedAmount(d), "+$20,000.00");
   const b = parseActivityEntry(buy(2))!;

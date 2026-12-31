@@ -489,14 +489,14 @@ test("the timeline of a deposit: sent by the other bank, received via STP, credi
   // No cause, ever: the account "could not receive it".
   assert.equal(
     back[2]?.detail,
-    "Your account could not receive it, so it went back to the sending bank. Nothing was credited.",
+    "Tu cuenta no pudo recibirlo, así que regresó al banco emisor. No se abonó nada.",
   );
-  assert.equal(transferTimeline(parsed(demoDeposit()))[0]?.detail, "A simulated deposit: no bank sent it.");
+  assert.equal(transferTimeline(parsed(demoDeposit()))[0]?.detail, "Depósito simulado: ningún banco lo envió.");
 });
 
 test("the words for a transfer", () => {
   assert.equal(transferTitle(parsed(withdrawal())), "Retiro a BBVA México •••• 1234");
-  assert.equal(transferTitle(parsed(deposit())), "Deposit from Juan Pérez");
+  assert.equal(transferTitle(parsed(deposit())), "Depósito de Juan Pérez");
   assert.equal(transferTitle(parsed(demoDeposit())), "Depósito de demostración");
   assert.equal(
     transferTitle(
@@ -533,7 +533,7 @@ test("the CEP: what Banxico asks for, or why there is none to look up", () => {
   assert.equal(cepNotice(parsed(rejectedOrder())), "Nunca se liquidó, así que Banxico no tiene CEP.");
   assert.equal(
     cepNotice(parsed(returnedDeposit())),
-    "It was never credited to your account, so there is no CEP for it.",
+    "Nunca se abonó en tu cuenta, así que no tiene CEP.",
   );
   assert.match(cepNotice(parsed(demoDeposit())) ?? "", /^Transferencia simulada: Banxico no tiene CEP\./);
   assert.match(

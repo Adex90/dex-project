@@ -5,6 +5,7 @@ import { Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 
 import { KycLockNote, MovementErrorAlert, kycBlockCode } from "@/components/dashboard/kyc-status";
 import { WithdrawAction } from "@/components/wealth/withdraw-section";
+import { HIDDEN_MONEY, useBalanceText } from "@/components/ui/discreet";
 import { Changing, HashText, Money } from "@/components/ui/data";
 import { Alert, Badge, Button, Card, CardHeader, Input, Skeleton, Stat } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api/client";
@@ -36,6 +37,7 @@ export function VaultCard({
   /** Opens the withdrawal drawer; absent when another section offers it. */
   onWithdraw?: () => void;
 }) {
+  const { hidden, money } = useBalanceText();
   const backed = reserve?.reserva_100 ?? false;
   const held = account ? addUnits(account.saldo_disponible, account.saldo_bloqueado, account.saldo_comprometido ?? "0") : "0";
   // The demo's self-service deposit exists only on a demo server; anywhere else there is no button at all.
@@ -75,25 +77,25 @@ export function VaultCard({
               <p className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl" data-testid="vault-available">
                 <span data-testid="withdraw-available">
                   <Changing inline>
-                    <Money value={account.saldo_disponible} currencyClassName="text-base" />
+                    {hidden ? HIDDEN_MONEY : <Money value={account.saldo_disponible} currencyClassName="text-base" />}
                   </Changing>
                 </span>
               </p>
               {/* Everything of theirs in custody: said only when it is more than what is available. */}
               {compareAmounts(held, account.saldo_disponible) !== 0 ? (
                 <p className="mt-1 text-xs text-muted tabular-nums">
-                  {t("account.vault.held")}: {formatMoney(held)} MXN
+                  {t("account.vault.held")}: {money(held)} MXN
                 </p>
               ) : null}
               {account.saldo_comprometido && !isZero(account.saldo_comprometido) ? (
                 <p className="mt-1 text-xs text-muted" data-testid="vault-held-for-orders">
-                  {t("account.vault.held_orders", { amount: formatMoney(account.saldo_comprometido) })}
+                  {t("account.vault.held_orders", { amount: money(account.saldo_comprometido) })}
                 </p>
               ) : null}
               {/* Neutral wording: a hold must never disclose why it exists (no tipping off). */}
               {!isZero(account.saldo_bloqueado) ? (
                 <p className="mt-1 text-xs text-warning">
-                  {formatMoney(account.saldo_bloqueado)} MXN {HOLD_COPY}
+                  {money(account.saldo_bloqueado)} MXN {HOLD_COPY}
                 </p>
               ) : null}
             </div>

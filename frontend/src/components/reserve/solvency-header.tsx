@@ -12,6 +12,7 @@ import { writeToClipboard } from "@/lib/clipboard";
 import { formatGrams } from "@/lib/gold";
 import { barShare, formatUnits, reserveRatioPct } from "@/lib/solvency";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 import { LOCALE } from "@/lib/i18n/format";
 
@@ -150,7 +151,11 @@ export function Monument({ cut }: { cut: CorteReserva }) {
             {tx("reserve.snapshot", { creado_en: <Time at={cut.creado_en} className="text-ink-2" /> })}
           </span>
           <span>
-            {tx("reserve.accounts_in_the_tree", { value: <span className="text-ink-2 tabular-nums">{cut.num_hojas.toLocaleString(LOCALE)}</span> })}
+            {isOne(cut.num_hojas) ? (
+              t("reserve.one_account_in_the_tree")
+            ) : (
+              tx("reserve.accounts_in_the_tree", { value: <span className="text-ink-2 tabular-nums">{cut.num_hojas.toLocaleString(LOCALE)}</span> })
+            )}
           </span>
         </div>
         {/* A touch screen has no hover to reveal a time zone, so it is said outright. */}
@@ -229,7 +234,7 @@ function GoldRoot({ oro }: { oro: OroCorte }) {
           <dt className="text-xs text-muted">{t("reserve.gold_root")}</dt>
           <dd className="mt-1 flex min-w-0 items-center gap-2 text-xs text-ink-2">
             <HashText value={oro.merkle_root} head={8} tail={4} label={t("reserve.gold_root_2")} />
-            <span className="shrink-0 tabular-nums">{tx("reserve.leaves", { value: oro.num_hojas.toLocaleString(LOCALE) })}</span>
+            <span className="shrink-0 tabular-nums">{isOne(oro.num_hojas) ? t("reserve.one_leaf") : tx("reserve.leaves", { value: oro.num_hojas.toLocaleString(LOCALE) })}</span>
           </dd>
         </div>
         <div className="min-w-0 bg-surface-2 px-4 py-3">

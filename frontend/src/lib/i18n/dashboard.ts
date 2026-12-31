@@ -14,27 +14,28 @@ export const DASHBOARD = {
   "dashboard.kyc.locked_company": { en: "Locked until your company is verified", es: "Bloqueado hasta que se verifique tu empresa" },
   "dashboard.kyc.locked_identity": { en: "Locked until your identity is verified", es: "Bloqueado hasta que se verifique tu identidad" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.deposits": { en: "Deposits" },
+  "dashboard.kyc.deposits": { en: "Deposits", es: "Depósitos" },
   "dashboard.kyc.transfers": { en: "Transfers", es: "Transferencias" },
   "dashboard.kyc.fixed_term": { en: "Fixed-term investments", es: "Inversiones a plazo fijo" },
   "dashboard.kyc.balances": { en: "You can still see your balances and ledger, and collect matured contracts.", es: "Aún puedes ver tus saldos y movimientos, y cobrar contratos vencidos." },
   "dashboard.kyc.saved": { en: "Your personal details are saved. Next: photos of your INE and a selfie.", es: "Tus datos personales están guardados. Sigue: fotos de tu INE y una selfie." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.regulatory": { en: "Mexican anti-money-laundering rules require us to identify our clients before moving their money." },
+  "dashboard.kyc.regulatory": { en: "Mexican anti-money-laundering rules require us to identify our clients before moving their money.", es: "Las reglas mexicanas para prevenir operaciones con recursos de procedencia ilícita nos obligan a identificar a nuestros clientes antes de mover su dinero." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.company_body": { en: "Deposits, transfers and fixed-term investments are locked until our KYC desk verifies your company's record. {reason} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account.", routeA: { en: "Deposits and transfers are locked until our KYC desk verifies your company's record. {reason} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account." } },
+  "dashboard.kyc.company_body": { en: "Deposits, transfers and fixed-term investments are locked until our KYC desk verifies your company's record. {reason} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account.", es: "Los depósitos, las transferencias y las inversiones a plazo fijo están bloqueados hasta que nuestra mesa de KYC verifique el expediente de tu empresa. {reason} Preséntalo en línea: el acta constitutiva, el folio mercantil y tu representante legal, quien acepta desde su propia cuenta.", routeA: { en: "Deposits and transfers are locked until our KYC desk verifies your company's record. {reason} File it online: the acta constitutiva, the folio mercantil and your legal representative, who accepts from their own account.", es: "Los depósitos y las transferencias están bloqueados hasta que nuestra mesa de KYC verifique el expediente de tu empresa. {reason} Preséntalo en línea: el acta constitutiva, el folio mercantil y tu representante legal, quien acepta desde su propia cuenta." } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.person_body": { en: "Deposits, transfers and fixed-term investments are locked until your identity verification is complete. {reason} It takes a few minutes: your personal details, both sides of your INE voting credential and a short selfie.", routeA: { en: "Deposits and transfers are locked until your identity verification is complete. {reason} It takes a few minutes: your personal details, both sides of your INE voting credential and a short selfie." } },
+  "dashboard.kyc.person_body": { en: "Deposits, transfers and fixed-term investments are locked until your identity verification is complete. {reason} It takes a few minutes: your personal details, both sides of your INE voting credential and a short selfie.", es: "Los depósitos, las transferencias y las inversiones a plazo fijo están bloqueados hasta que termine la verificación de tu identidad. {reason} Toma unos minutos: tus datos personales, ambos lados de tu credencial para votar (INE) y una selfie breve.", routeA: { en: "Deposits and transfers are locked until your identity verification is complete. {reason} It takes a few minutes: your personal details, both sides of your INE voting credential and a short selfie.", es: "Los depósitos y las transferencias están bloqueados hasta que termine la verificación de tu identidad. {reason} Toma unos minutos: tus datos personales, ambos lados de tu credencial para votar (INE) y una selfie breve." } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.review_body": { en: "We received your documents and are checking them. Deposits, transfers and fixed-term investments unlock as soon as your identity is verified; this page updates on its own.", routeA: { en: "We received your documents and are checking them. Deposits and transfers unlock as soon as your identity is verified; this page updates on its own." } },
+  "dashboard.kyc.review_body": { en: "We received your documents and are checking them. Deposits, transfers and fixed-term investments unlock as soon as your identity is verified; this page updates on its own.", es: "Recibimos tus documentos y los estamos revisando. Los depósitos, las transferencias y las inversiones a plazo fijo se habilitan en cuanto se verifique tu identidad; esta página se actualiza sola.", routeA: { en: "We received your documents and are checking them. Deposits and transfers unlock as soon as your identity is verified; this page updates on its own.", es: "Recibimos tus documentos y los estamos revisando. Los depósitos y las transferencias se habilitan en cuanto se verifique tu identidad; esta página se actualiza sola." } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.rejected_body": { en: "Deposits, transfers and fixed-term investments remain locked on this account. If you believe this is a mistake, contact our compliance team:", routeA: { en: "Deposits and transfers remain locked on this account. If you believe this is a mistake, contact our compliance team:" } },
+  "dashboard.kyc.rejected_body": { en: "Deposits, transfers and fixed-term investments remain locked on this account. If you believe this is a mistake, contact our compliance team:", es: "Los depósitos, las transferencias y las inversiones a plazo fijo siguen bloqueados en esta cuenta. Si crees que es un error, escribe a nuestro equipo de cumplimiento:", routeA: { en: "Deposits and transfers remain locked on this account. If you believe this is a mistake, contact our compliance team:", es: "Los depósitos y las transferencias siguen bloqueados en esta cuenta. Si crees que es un error, escribe a nuestro equipo de cumplimiento:" } },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.kyc.suspended_body": { en: "Operations on this account are suspended for compliance reasons: deposits, transfers and fixed-term investments are locked. For details, contact our compliance team:", routeA: { en: "Operations on this account are suspended for compliance reasons: deposits and transfers are locked. For details, contact our compliance team:" } },
+  "dashboard.kyc.suspended_body": { en: "Operations on this account are suspended for compliance reasons: deposits, transfers and fixed-term investments are locked. For details, contact our compliance team:", es: "Las operaciones de esta cuenta están suspendidas por motivos de cumplimiento: los depósitos, las transferencias y las inversiones a plazo fijo están bloqueados. Para más información, escribe a nuestro equipo de cumplimiento:", routeA: { en: "Operations on this account are suspended for compliance reasons: deposits and transfers are locked. For details, contact our compliance team:", es: "Las operaciones de esta cuenta están suspendidas por motivos de cumplimiento: los depósitos y las transferencias están bloqueados. Para más información, escribe a nuestro equipo de cumplimiento:" } },
   "dashboard.kyc.badge_prefix": { en: "Identity verification", es: "Verificación de identidad" },
   "dashboard.kyc.open": { en: "Open verification", es: "Abrir verificación" },
   "dashboard.kyc.not_approved": { en: "Your last attempt was not approved", es: "Tu último intento no fue aprobado" },
   "dashboard.kyc.attempts_left": { en: "You have {left} of {max} verification attempts left.", es: "Te quedan {left} de {max} intentos de verificación." },
+  "dashboard.kyc.attempts_left_one": { en: "You have 1 of {max} verification attempts left.", es: "Te queda 1 de {max} intentos de verificación." },
   "dashboard.kyc.submitted": { en: "Submitted {when}.", es: "Enviado el {when}." },
   "dashboard.kyc.state_pending": { en: "Pending", es: "Pendiente" },
   "dashboard.kyc.state_review": { en: "In review", es: "En revisión" },
@@ -44,9 +45,9 @@ export const DASHBOARD = {
   "dashboard.balance.reading": { en: "Reading the price…", es: "Leyendo el precio…" },
   "dashboard.balance.no_price": { en: "No price right now", es: "Sin precio por ahora" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.balance.aria": { en: "Sovereign Vault balance" },
+  "dashboard.balance.aria": { en: "Sovereign Vault balance", es: "Saldo de la Bóveda Soberana" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.balance.name": { en: "Sovereign Vault" },
+  "dashboard.balance.name": { en: "Sovereign Vault", es: "Bóveda Soberana" },
   "dashboard.balance.total": { en: "Total balance", es: "Saldo total" },
   "dashboard.balance.pnl": { en: "unrealized P&L", es: "ganancia o pérdida no realizada" },
   "dashboard.balance.stale_gold": { en: "The total counts your gold at its last stored price. Gold isn't trading right now.", es: "El total valúa tu oro al último precio guardado. El oro no se está negociando." },
@@ -67,9 +68,9 @@ export const DASHBOARD = {
   "dashboard.balance.reserve_checking": { en: "Verifying reserve", es: "Verificando la reserva" },
   "dashboard.balance.reserve_bad": { en: "Reserve not verified", es: "Reserva no verificada" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.balance.loading": { en: "Loading your vault…" },
+  "dashboard.balance.loading": { en: "Loading your vault…", es: "Cargando tu bóveda…" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.spei.title": { en: "Deposit via SPEI" },
+  "dashboard.spei.title": { en: "Deposit via SPEI", es: "Depósito por SPEI" },
   "dashboard.spei.send": { en: "Send pesos from any bank in Mexico. Transfers usually arrive within seconds, 24/7.", es: "Envía pesos desde cualquier banco de México. Las transferencias suelen llegar en segundos, 24/7." },
   "dashboard.spei.beneficiary": { en: "Beneficiary", es: "Beneficiario" },
   "dashboard.spei.terms": { en: "SPEI 24/7 · No fee", es: "SPEI 24/7 · Sin comisión" },
@@ -81,7 +82,7 @@ export const DASHBOARD = {
   "dashboard.spei.copied": { en: "Copied!", es: "¡Copiada!" },
   "dashboard.spei.copy": { en: "Copy CLABE", es: "Copiar CLABE" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.spei.loading": { en: "Loading deposit details…" },
+  "dashboard.spei.loading": { en: "Loading deposit details…", es: "Cargando los datos de depósito…" },
   "dashboard.gold.title": { en: "Allocated gold", es: "Oro asignado" },
   "dashboard.chart.now": { en: "Now", es: "Ahora" },
   "dashboard.chart.times_cdmx": { en: "Times in Mexico City (CDMX)", es: "Horas en CDMX" },
@@ -140,7 +141,7 @@ export const DASHBOARD = {
   "dashboard.assets.none": { en: "No positions", es: "Sin posiciones" },
   "dashboard.assets.market": { en: "Market value", es: "Valor de mercado" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.assets.caption": { en: "Assets in your vault, with their price and daily change" },
+  "dashboard.assets.caption": { en: "Assets in your vault, with their price and daily change", es: "Activos de tu bóveda, con su precio y su variación del día" },
   "dashboard.assets.asset": { en: "Asset", es: "Activo" },
   "dashboard.assets.shares": { en: "Shares", es: "Títulos" },
   "dashboard.assets.price": { en: "Price", es: "Precio" },
@@ -150,24 +151,24 @@ export const DASHBOARD = {
   "dashboard.assets.discover": { en: "Discover assets", es: "Explorar activos" },
   "dashboard.assets.loading": { en: "Loading your assets…", es: "Cargando tus activos…" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.home.load_failed": { en: "Could not load your vault" },
+  "dashboard.home.load_failed": { en: "Could not load your vault", es: "No se pudo cargar tu bóveda" },
   "dashboard.home.retry": { en: "Retry", es: "Reintentar" },
   "dashboard.home.cash": { en: "Cash balance", es: "Saldo en efectivo" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.home.cash_caption": { en: "Your vault account over time, movement by movement." },
+  "dashboard.home.cash_caption": { en: "Your vault account over time, movement by movement.", es: "Tu cuenta de bóveda en el tiempo, movimiento por movimiento." },
   "dashboard.home.orders": { en: "Order history", es: "Historial de órdenes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.home.open_after": { en: "Deposits open once you're verified" },
+  "dashboard.home.open_after": { en: "Deposits open once you're verified", es: "Los depósitos se habilitan cuando se verifique tu identidad" },
   "dashboard.home.returned": { en: "Until your identity is verified, SPEI transfers to your CLABE are returned to the sender.", es: "Mientras no se verifique tu identidad, las transferencias SPEI a tu CLABE se devuelven al remitente." },
   "dashboard.home.continue": { en: "Continue verification", es: "Continuar la verificación" },
   "dashboard.home.loading": { en: "Loading your balance history…", es: "Cargando el historial de tu saldo…" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.home.stale": { en: "Showing the last vault data received." },
+  "dashboard.home.stale": { en: "Showing the last vault data received.", es: "Se muestran los últimos datos recibidos de la bóveda." },
   "dashboard.allocation.title": { en: "Allocation", es: "Distribución" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.allocation.subtitle": { en: "Your vault, part by part." },
+  "dashboard.allocation.subtitle": { en: "Your vault, part by part.", es: "Tu bóveda, parte por parte." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.allocation.first": { en: "Your allocation appears with your first deposit." },
+  "dashboard.allocation.first": { en: "Your allocation appears with your first deposit.", es: "Tu distribución aparece con tu primer depósito." },
   "dashboard.allocation.total": { en: "Total", es: "Total" },
   "dashboard.allocation.stale": { en: "{grams} at the last stored price", es: "{grams} al último precio guardado" },
   "dashboard.allocation.all_cash": { en: "Everything is in cash.", es: "Todo está en efectivo." },
@@ -180,14 +181,14 @@ export const DASHBOARD = {
   },
   "dashboard.allocation.nothing": { en: "Nothing to allocate yet", es: "Nada que distribuir todavía" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.allocation.appear": { en: "Cash and investments appear here as your vault fills." },
+  "dashboard.allocation.appear": { en: "Cash and investments appear here as your vault fills.", es: "El efectivo y las inversiones aparecen aquí conforme se llena tu bóveda." },
   "dashboard.allocation.cash": { en: "Cash", es: "Efectivo" },
   "dashboard.allocation.loading": { en: "Loading your allocation…", es: "Cargando tu distribución…" },
   "dashboard.chart.no_movements": { en: "No movements yet", es: "Sin movimientos todavía" },
   "dashboard.chart.no_history": { en: "No balance history yet.", es: "Sin historial de saldo todavía." },
   "dashboard.chart.no_history_title": { en: "No balance history yet", es: "Sin historial de saldo todavía" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.chart.first": { en: "Your first deposit starts the line." },
+  "dashboard.chart.first": { en: "Your first deposit starts the line.", es: "Tu primer depósito comienza la línea." },
   "dashboard.chart.aria": { en: "{title} chart. Use the arrow keys to read each point.", es: "Gráfica de {title}. Usa las flechas para leer cada punto." },
   "dashboard.balance.held_for": { en: "{amount} MXN held for", es: "{amount} MXN apartados para" },
   "dashboard.balance.last_price": { en: "≈ {amount} MXN at the last price", es: "≈ {amount} MXN al último precio" },
@@ -199,14 +200,15 @@ export const DASHBOARD = {
   "dashboard.activity.all": { en: "All activity", es: "Toda la actividad" },
   "dashboard.spei.copy_failed_select": { en: "Couldn't copy automatically. Select the number above and copy it.", es: "No se pudo copiar automáticamente. Selecciona el número de arriba y cópialo." },
   "dashboard.assets.shares_held": { en: "{shares} shares", es: "{shares} títulos" },
+  "dashboard.assets.one_share": { en: "1 share", es: "1 título" },
   "dashboard.allocation.invested": { en: "Invested", es: "Invertido" },
   "dashboard.allocation.summary": { en: "Allocation: {parts}", es: "Distribución: {parts}" },
   "dashboard.allocation.fixed_term": { en: "Fixed term / Mutuum", es: "A plazo / Mutuum" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.allocation.sofom_contracts": { en: "SOFOM mutuum contracts" },
+  "dashboard.allocation.sofom_contracts": { en: "SOFOM mutuum contracts", es: "Contratos de mutuo SOFOM" },
   "dashboard.allocation.other": { en: "Other", es: "Otros" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.allocation.in_vault_account": { en: "In your vault account" },
+  "dashboard.allocation.in_vault_account": { en: "In your vault account", es: "En tu cuenta de bóveda" },
   "dashboard.allocation.usd_detail": { en: "Dollars at the mid rate", es: "Dólares al tipo de cambio medio" },
   "dashboard.allocation.gold": { en: "Allocated gold", es: "Oro asignado" },
   "dashboard.allocation.gold_detail": { en: "{grams} at the mid price", es: "{grams} al precio medio" },
@@ -233,7 +235,7 @@ export const DASHBOARD = {
   "dashboard.load.transfer": { en: "The transfer could not be read.", es: "No se pudo leer la transferencia." },
   "dashboard.load.clarifications": { en: "Your clarifications could not be read.", es: "No se pudieron leer tus aclaraciones." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "dashboard.load.vault_format": { en: "The vault response does not match the expected format." },
+  "dashboard.load.vault_format": { en: "The vault response does not match the expected format.", es: "La respuesta de la bóveda no tiene el formato esperado." },
   "dashboard.amount.enter": { en: "Enter an amount.", es: "Escribe un monto." },
   "dashboard.amount.digits": { en: "Use digits and an optional decimal point.", es: "Usa dígitos y, si quieres, un punto decimal." },
   "dashboard.amount.decimals": { en: "At most {n} decimal places.", es: "Máximo {n} decimales." },

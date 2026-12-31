@@ -23,6 +23,7 @@ import { ComplianceContact } from "@/components/compliance-contact";
 import { MODULOS_PROTOTIPO } from "@/lib/config";
 import { describeKycMessage, lockMessage } from "@/lib/kyc";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 
 /**
  * KYC gating on the dashboard. Until the client's identity is VERIFICADO the
@@ -198,7 +199,7 @@ function fileDetails(status: EstatusKyc, file: VistaExpediente | null): ReactNod
       const left = file.intentos_restantes;
       lines.push(
         <span key="left">
-          {t("dashboard.kyc.attempts_left", { left, max: file.max_intentos })}
+          {t(isOne(left) ? "dashboard.kyc.attempts_left_one" : "dashboard.kyc.attempts_left", { left, max: file.max_intentos })}
         </span>,
       );
     } else if (file.curp) {

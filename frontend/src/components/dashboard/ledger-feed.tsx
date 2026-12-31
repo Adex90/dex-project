@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronRight, FileSearch, Link2 } from "lucide-react";
 
 import { ActivityLink } from "@/components/activity/activity-link";
+import { useBalanceText } from "@/components/ui/discreet";
 import { DataTable, Flow, HashText, type Column } from "@/components/ui/data";
 import { Badge, Button, CardHeader, cx } from "@/components/ui/primitives";
 import type { TipoTxIfpe, TransaccionIfpe } from "@/lib/api/types";
@@ -96,6 +97,7 @@ export function LedgerFeed({
   onLoadMore: () => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const { money: balanceText } = useBalanceText();
   const account = useDashboardStore((s) => s.summary?.boveda ?? null);
   // All the account's cash (available, on hold and held for orders), as of the refresh that brought the movements.
   const balances = useMemo(() => {
@@ -197,7 +199,7 @@ export function LedgerFeed({
         return balance === undefined ? null : (
           <span className="tabular-nums">
             <span className="sm:hidden">{t("account.ledger.balance")} </span>
-            {formatMoney(balance)}
+            {balanceText(balance)}
           </span>
         );
       },

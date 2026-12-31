@@ -23,6 +23,7 @@ import { formatPrice } from "@/lib/market";
 import { formatUnits } from "@/lib/solvency";
 import type { AccountStatement, FinancialDocument, ReserveSeal, TradeConfirmation } from "@/types/documents";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -369,7 +370,7 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
           <Rows>
             {doc.positions.map((p) => (
               <Row key={p.ticker} label={`${p.ticker} · ${p.asset_name}`}>
-                <span className="tabular-nums">{tx("documents.units", { quantity: formatUnits(p.quantity) })}</span>
+                <span className="tabular-nums">{tx(isOne(p.quantity) ? "documents.one_unit" : "documents.units", { quantity: formatUnits(p.quantity) })}</span>
               </Row>
             ))}
             {/* The gold is not a securities position, but it is still there at the period's end. */}

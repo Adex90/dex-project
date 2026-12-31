@@ -20,6 +20,7 @@ import {
 import { useTransfersStore } from "@/store/transfers";
 import type { SpeiClarification } from "@/types/transfers";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -89,7 +90,7 @@ export function ClarificationList({
             {t("transfers.clarifications")}
           </h3>
           <p className="text-xs text-muted" data-testid="clarifications-count">
-            {active === 0 ? t("transfers.none_open_right_now") : t("transfers.open_of_at_a_time", { active, MAX_ACTIVE_CLARIFICATIONS })}
+            {active === 0 ? t("transfers.none_open_right_now") : t(isOne(active) ? "transfers.one_open_of_at_a_time" : "transfers.open_of_at_a_time", { active, MAX_ACTIVE_CLARIFICATIONS })}
           </p>
         </div>
       </header>

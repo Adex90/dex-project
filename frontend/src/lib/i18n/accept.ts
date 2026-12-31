@@ -16,15 +16,15 @@ export const ACCEPT = {
   "accept.accept": { en: "Accept", es: "Aceptar" },
   "accept.accepted_notice": { en: "Accepted: {name}, version {version}. Your signed copy is ready.", es: "Aceptaste: {name}, versión {version}. Tu copia firmada está lista." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "accept.contract_ifpe": { en: "Electronic payment funds account" },
+  "accept.contract_ifpe": { en: "Electronic payment funds account", es: "Cuenta de fondos de pago electrónico" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "accept.contract_gold_trust": { en: "Gold custody trust" },
+  "accept.contract_gold_trust": { en: "Gold custody trust", es: "Fideicomiso de custodia de oro" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "accept.contract_brokerage": { en: "Securities brokerage" },
+  "accept.contract_brokerage": { en: "Securities brokerage", es: "Intermediación de valores" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "accept.contract_mutuum": { en: "Mutuum with the credit division" },
+  "accept.contract_mutuum": { en: "Mutuum with the credit division", es: "Mutuo con la división de crédito" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "accept.contract_privacy": { en: "Privacy notice" },
+  "accept.contract_privacy": { en: "Privacy notice", es: "Aviso de privacidad" },
   "accept.check_action": { en: "Accept: {name}", es: "Aceptar: {name}" },
   "accept.check_version": { en: "Version {version}", es: "Versión {version}" },
   "accept.check_cancelled": { en: "Not confirmed: the agreement was not accepted.", es: "Sin confirmar: no se aceptó el acuerdo." },

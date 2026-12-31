@@ -17,7 +17,16 @@ import { tx } from "@/lib/i18n/rich";
  * SHA-256, which the browser checks against the text it shows. A
  * demonstration text says it is one.
  */
-export function ContractText({ contract, defaultOpen = false }: { contract: ContratoLegal; defaultOpen?: boolean }) {
+export function ContractText({
+  contract,
+  defaultOpen = false,
+  named = true,
+}: {
+  contract: ContratoLegal;
+  defaultOpen?: boolean;
+  /** False where the name and version already head the agreement: the summary then only offers to read it. */
+  named?: boolean;
+}) {
   const [matches, setMatches] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -40,8 +49,14 @@ export function ContractText({ contract, defaultOpen = false }: { contract: Cont
     >
       <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium text-ink select-none">
         <FileText className="size-4 shrink-0 text-synthetic-yellow" aria-hidden />
-        <span className="min-w-0">{CONTRACT_NAMES[contract.codigo]}</span>
-        <span className="shrink-0 text-xs font-normal text-muted">{tx("documents.version", { version: contract.version })}</span>
+        {named ? (
+          <>
+            <span className="min-w-0">{CONTRACT_NAMES[contract.codigo]}</span>
+            <span className="shrink-0 text-xs font-normal text-muted">{tx("documents.version", { version: contract.version })}</span>
+          </>
+        ) : (
+          <span className="min-w-0">{t("documents.read_full_text")}</span>
+        )}
       </summary>
       <div className="space-y-3 border-t border-border px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">

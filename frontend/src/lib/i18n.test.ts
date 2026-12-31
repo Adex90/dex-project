@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
@@ -84,8 +85,15 @@ test("the Spanish keeps the placeholders of the English", () => {
   for (const [key, message] of messages) if (message.es !== undefined) assert.equal(holes(message.es), holes(message.en), key);
 });
 
-test("the agreements stay word for word in English", () => {
-  for (const [key, message] of messages) if (key.startsWith("agreements.")) assert.equal(message.es, undefined, key);
+// The Spanish is proposed beside it for Legal to sign off (docs/legal-copy-review-pr4.md); any change to
+// the English, the wording clients have accepted, fails here and needs Legal too.
+test("the agreements keep their English word for word", () => {
+  const english = messages
+    .filter(([key]) => key.startsWith("agreements."))
+    .map(([key, message]) => `${key}=${message.en}`)
+    .sort()
+    .join("\n");
+  assert.equal(createHash("sha256").update(english).digest("hex"), "74ad856dc9c63725362d24b5af424294ecce8dc4021470a1320141a7b7251a1c");
 });
 
 test("es-MX is the default, English the fallback", () => {

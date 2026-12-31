@@ -20,6 +20,7 @@ import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { CustodyBar, CustodyConsole, CustodyTrust, CustodyTrustDetail } from "@/types/gold-custody";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 type Loaded<T> = { data: T | null; error: unknown };
@@ -174,7 +175,7 @@ function Attestations({ rows }: { rows: ConstanciaFiduciaria[] }) {
           <Facts
             rows={[
               [t("ops.date"), formatDate(a.fecha_constancia)],
-              [t("ops.states"), t("ops.bars", { num_lingotes: a.num_lingotes, peso_fino_total_mg: formatGrams(a.peso_fino_total_mg) })],
+              [t("ops.states"), t(isOne(a.num_lingotes) ? "ops.one_bar" : "ops.bars", { num_lingotes: a.num_lingotes, peso_fino_total_mg: formatGrams(a.peso_fino_total_mg) })],
               [t("ops.inventory_hash"), a.hash_inventario ? <Hash key="i" value={a.hash_inventario} /> : t("ops.not_stated")],
               [t("ops.signed_document"), a.referencia_documento],
               [t("ops.document_sha_256"), <Hash key="d" value={a.documento_sha256} />],
@@ -261,7 +262,7 @@ function TrustDetail({
             [t("ops.folio"), data.folio_fideicomiso],
             [t("ops.contract"), data.irrevocable ? t("ops.administration_and_custody_irrevocable") : data.tipo_contrato],
             [t("ops.clients_gold"), formatGrams(data.clientes_mg)],
-            [t("ops.bars_in_custody"), t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
+            [t("ops.bars_in_custody"), isOne(data.num_lingotes) ? t("ops.one_bar", { peso_fino_total_mg: formatGrams(data.lingotes_mg) }) : t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
             [t("ops.not_backing_clients"), formatGrams(data.libre_mg)],
             [t("ops.hash_of_its_bars"), <TrustHash key="h" detail={data} />],
           ]}
@@ -337,7 +338,7 @@ function Summary({ data }: { data: CustodyConsole }) {
             t("ops.clients_gold"),
             `${formatGrams(data.clientes_mg)} ${data.reserva_100 ? t("ops.100_held_in_trust") : t("ops.does_not_match_the_reserve")}`,
           ],
-          [t("ops.bars_in_custody"), t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
+          [t("ops.bars_in_custody"), isOne(data.num_lingotes) ? t("ops.one_bar", { peso_fino_total_mg: formatGrams(data.lingotes_mg) }) : t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
           [
             t("ops.inventory_digest_sc_por_v1_lingotes"),
             <Hash key="h" value={data.hash_inventario} testId="ops-gold-inventory-hash" />,

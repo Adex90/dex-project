@@ -7,6 +7,7 @@ import { AlertTriangle, UserPlus } from "lucide-react";
 
 import { PublishedAgreements } from "@/components/legal/published-agreements";
 import { formatDate } from "@/components/ui/data";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Alert, Button, Field, Input, cx, fieldDescribedBy } from "@/components/ui/primitives";
 import { ONBOARDING_PATH, useClientHomeRedirect } from "@/hooks/use-client-home";
 import { describeError } from "@/lib/api/client";
@@ -302,9 +303,8 @@ export default function RegisterPage() {
 
       <div className="grid grid-cols-2 gap-3">
         <Field label={t("auth.register.password")} htmlFor="password" error={errors.password} hint={t("auth.register.password_hint", { min: MIN_PASSWORD })}>
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
             autoComplete="new-password"
             value={form.password}
             onChange={(e) => set("password", e.target.value)}
@@ -313,9 +313,8 @@ export default function RegisterPage() {
           />
         </Field>
         <Field label={t("auth.register.confirm")} htmlFor="confirm" error={errors.confirm}>
-          <Input
+          <PasswordInput
             id="confirm"
-            type="password"
             autoComplete="new-password"
             value={form.confirm}
             onChange={(e) => set("confirm", e.target.value)}

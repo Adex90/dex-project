@@ -266,7 +266,7 @@ test("the transfers, with their counterparty and no cause", () => {
     amount: "1000.00000000",
   });
   assert.equal(notificationTitle(devuelta), "El retiro se devolvió");
-  assert.equal(notificationDetail(devuelta), "$1,000.00 · the money is back in your vault");
+  assert.equal(notificationDetail(devuelta), "$1,000.00 · el dinero está de vuelta en tu bóveda");
 
   const deposito = say({
     ...base,
@@ -280,7 +280,7 @@ test("the transfers, with their counterparty and no cause", () => {
   assert.equal(notificationDetail(deposito), "$20,000.00 de Carlos Remitente");
 
   const regresado = say({ ...base, id: "tb-d2", kind: "DEPOSIT_RETURNED", detail: "deposit", amount: "3000.00000000" });
-  assert.equal(notificationTitle(regresado), "A deposit went back to the sender");
+  assert.equal(notificationTitle(regresado), "Un depósito regresó al emisor");
   assert.equal(notificationDetail(regresado), "$3,000.00 · tu cuenta no pudo recibirlo");
 
   const aclaracion = say({ ...base, id: "ev-9", kind: "CLARIFICATION_RESOLVED", count: 1 });

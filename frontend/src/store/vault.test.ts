@@ -105,7 +105,7 @@ test("load: a malformed body is an error, never a guessed state", async () => {
   await vault().load(async () => body);
   assert.equal(vault().status, "error");
   assert.equal(vault().balance, null);
-  assert.match(vault().error?.message ?? "", /expected format/);
+  assert.match(vault().error?.message ?? "", /formato esperado/);
 });
 
 test("load: a failed refresh reports the error and keeps the data on screen", async () => {

@@ -18,6 +18,7 @@ import {
 } from "@/lib/taxes";
 import type { GoldTaxSummary, TaxYearSummary } from "@/types/taxes";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { formatMexicoCity } from "@/lib/time";
 import { tx } from "@/lib/i18n/rich";
 
@@ -109,7 +110,9 @@ export function TaxSummary({
             </Tile>
             <Tile
               label={t("taxes.fixed_term_interest")}
-              hint={t("taxes.paid_open", { contracts_paid: fixedTerm.contracts_paid, contracts_open: fixedTerm.contracts_open })}
+              hint={`${isOne(fixedTerm.contracts_paid) ? t("taxes.one_paid") : t("taxes.many_paid", { n: fixedTerm.contracts_paid })} · ${
+                isOne(fixedTerm.contracts_open) ? t("taxes.one_open") : t("taxes.many_open", { n: fixedTerm.contracts_open })
+              }`}
               testId="tax-interest"
             >
               <Money value={fixedTerm.interest_paid} />

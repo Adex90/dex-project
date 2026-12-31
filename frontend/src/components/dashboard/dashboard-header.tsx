@@ -6,6 +6,7 @@ import { LockKeyhole, LogOut, RefreshCw } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { KycHeaderBadge } from "@/components/dashboard/kyc-status";
 import { NotificationBell } from "@/components/notifications/notification-center";
+import { DiscreetToggle } from "@/components/ui/discreet";
 import { Button, cx } from "@/components/ui/primitives";
 import { SECURITY_PATH } from "@/lib/security";
 import type { Cliente } from "@/lib/api/types";
@@ -54,6 +55,7 @@ export function DashboardHeader({
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <LiveStatus realtime={realtime} updatedAt={updatedAt} />
+          <DiscreetToggle />
           {/* The bell: on every screen, with its gold badge when something is unread. */}
           <NotificationBell />
           <Button variant="ghost" size="sm" onClick={onRefresh} aria-label={t("shell.header.refresh")} disabled={refreshing}>

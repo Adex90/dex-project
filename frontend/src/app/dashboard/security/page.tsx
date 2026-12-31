@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
+import { DataAndAccountCard } from "@/components/security/data-and-account-card";
 import { PasskeysCard } from "@/components/security/passkeys-card";
 import { PasswordCard } from "@/components/security/password-card";
 import { PreferencesCard } from "@/components/security/preferences-card";
@@ -396,6 +397,7 @@ export default function SecurityPage() {
           <PasskeysCard
             list={passkeys}
             hasRecoveryCodes={recovery !== null && recovery.remaining > 0}
+            twoStepEnabled={preferences?.twoStepEnabled ?? false}
             onSendCode={sendPasskeyCode}
             onCreate={createPasskey}
             onRemove={removePasskey}
@@ -410,6 +412,7 @@ export default function SecurityPage() {
             onGenerate={generateCodes}
           />
           <PreferencesCard preferences={preferences} onSaveTimeout={saveTimeout} />
+          <DataAndAccountCard />
         </div>
         <div className="min-w-0 xl:col-span-2">
           <SecurityLog events={events} />

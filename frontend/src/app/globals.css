@@ -243,6 +243,7 @@
 :root {
   --dur-instant: 100ms;
   --dur-micro: 150ms;
+  --dur-arrive: 180ms;
   --dur-panel: 250ms;
   --dur-drawer: 300ms;
   --dur-exit: 200ms;
@@ -285,7 +286,7 @@ body {
 }
 
 .animate-reveal {
-  animation: reveal var(--dur-panel) var(--ease-enter) both;
+  animation: reveal var(--dur-arrive) var(--ease-enter) both;
 }
 
 /*
@@ -573,7 +574,7 @@ dialog .fin-wrap[data-fits] {
 
 /* A new page: its content comes up 4 px. The header and the sidebar stay put. */
 .route-enter {
-  animation: reveal var(--dur-panel) var(--ease-enter) backwards;
+  animation: reveal var(--dur-arrive) var(--ease-enter) backwards;
 }
 
 /*

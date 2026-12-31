@@ -8,15 +8,14 @@ import { Changing } from "@/components/ui/data";
 import { BarStrip } from "@/components/vault/bar-strip";
 import { cx } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
-import { formatMoney, isZero } from "@/lib/decimal";
+import { useBalanceText } from "@/components/ui/discreet";
+import { isZero } from "@/lib/decimal";
 import { unrealizedPnl } from "@/lib/vault";
 import { POLL_INTERVAL_MS } from "@/lib/config";
 import { documentTime } from "@/lib/documents";
 import {
   custodyFeeLabel,
   formatGoldPrice,
-  formatGrams,
-  formatMg,
   goldPriceState,
   parseGoldAccount,
   sellValue,
@@ -102,6 +101,7 @@ export function AllocatedGoldCard({
   onPay: () => void;
   className?: string;
 }) {
+  const { money, grams, mg } = useBalanceText();
   const none = isZero(balance.gold_mg);
   const { account } = gold;
   const price = account?.price ?? null;
@@ -130,24 +130,24 @@ export function AllocatedGoldCard({
       <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
         <div className="min-w-0">
           <p className="text-2xl leading-none font-medium tracking-tight text-gold-data tabular-nums" data-testid="gold-grams">
-            <Changing inline>{formatGrams(balance.gold_mg)}</Changing>
+            <Changing inline>{grams(balance.gold_mg)}</Changing>
           </p>
           <p className="mt-1 font-mono text-xs text-muted tabular-nums" data-testid="gold-mg">
-            {formatMg(balance.gold_mg)}
+            {mg(balance.gold_mg)}
           </p>
         </div>
         <dl className="flex flex-wrap gap-x-6 gap-y-3 sm:justify-end sm:text-right">
           <div>
             <dt className="text-xs text-muted">{t("dashboard.gold.value")}</dt>
             <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid="gold-value-mxn">
-              {valued ? formatMoney(balance.gold_mxn) : "—"}
+              {valued ? money(balance.gold_mxn) : "—"}
             </dd>
           </div>
           {cost === null ? null : (
             <div>
               <dt className="text-xs text-muted">{t("dashboard.gold.cost")}</dt>
               <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid="gold-cost-mxn">
-                {formatMoney(cost)}
+                {money(cost)}
               </dd>
             </div>
           )}
@@ -185,7 +185,7 @@ export function AllocatedGoldCard({
       ) : null}
       {liquidation !== null && price ? (
         <p className="mt-2 text-xs text-ink-2 tabular-nums" data-testid="gold-liquidation">
-          {t("dashboard.gold.sell_now", { amount: formatMoney(liquidation), price: formatGoldPrice(price.bid) })}
+          {t("dashboard.gold.sell_now", { amount: money(liquidation), price: formatGoldPrice(price.bid) })}
         </p>
       ) : null}
       {!locked && (gold.price === "none" || gold.price === "last-known") ? (
@@ -229,7 +229,7 @@ export function AllocatedGoldCard({
       {monthFee && !none ? (
         <p className="mt-5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-rule pt-4 text-xs" data-testid="gold-month-fee">
           <span className="text-muted">{t("dashboard.gold.month_fee")}</span>
-          <span className="font-mono text-ink tabular-nums">{formatMg(monthFee.fee_mg)}</span>
+          <span className="font-mono text-ink tabular-nums">{mg(monthFee.fee_mg)}</span>
         </p>
       ) : null}
 

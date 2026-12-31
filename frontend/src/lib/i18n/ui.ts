@@ -15,6 +15,6 @@ export const UI = {
   "ui.acting_for": { en: "Acting for {value}", es: "Actuando por {value}" },
   "ui.up_to_mxn_per_operation_mxn": { en: "Up to MXN {limite_operacion} per operation · MXN {value} left today of MXN {limite_diario}", es: "Hasta MXN {limite_operacion} por operación · MXN {value} disponibles hoy de MXN {limite_diario}" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ui.back_to_my_own_vault": { en: "Back to my own vault" },
+  "ui.back_to_my_own_vault": { en: "Back to my own vault", es: "Volver a mi propia bóveda" },
   "ui.acting_limits": { en: "Up to MXN {operation} per operation and MXN {daily} per day", es: "Hasta MXN {operation} por operación y MXN {daily} por día" },
 } as const;

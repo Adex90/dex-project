@@ -1,8 +1,8 @@
 import { ImageResponse } from "next/og";
 
-import { BRAND_DESCRIPTOR_ES } from "@/components/brand";
+import { BRAND_DESCRIPTOR } from "@/components/brand";
 
-export const alt = `Synthetic Capital · ${BRAND_DESCRIPTOR_ES}`;
+export const alt = `Synthetic Capital · ${BRAND_DESCRIPTOR}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -17,7 +17,7 @@ export default function OpengraphImage() {
           <div style={{ position: "absolute", left: 30, top: 90, width: 100, height: 40, background: "#F6F3EC" }} />
         </div>
         <div style={{ display: "flex", marginTop: 56, fontSize: 76, letterSpacing: -2 }}>Synthetic Capital</div>
-        <div style={{ display: "flex", marginTop: 16, fontSize: 34, color: "#5A564D" }}>{BRAND_DESCRIPTOR_ES}</div>
+        <div style={{ display: "flex", marginTop: 16, fontSize: 34, color: "#5A564D" }}>{BRAND_DESCRIPTOR}</div>
       </div>
     ),
     size,

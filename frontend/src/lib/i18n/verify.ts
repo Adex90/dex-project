@@ -9,12 +9,12 @@ export const VERIFY = {
   "verify.company_verification": { en: "Company verification", es: "Verificación de empresa" },
   "verify.verify_your_company": { en: "Verify your company", es: "Verifica tu empresa" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.mexican_financial_regulation_requires_it_before": { en: "Mexican financial regulation requires it before your company can deposit, withdraw or invest. Keep the acta constitutiva and your legal representative's power of attorney at hand.", routeA: { en: "Mexican financial regulation requires it before your company can deposit or withdraw. Keep the acta constitutiva and your legal representative's power of attorney at hand." } },
+  "verify.mexican_financial_regulation_requires_it_before": { en: "Mexican financial regulation requires it before your company can deposit, withdraw or invest. Keep the acta constitutiva and your legal representative's power of attorney at hand.", es: "La regulación financiera mexicana lo exige antes de que tu empresa pueda depositar, retirar o invertir. Ten a la mano el acta constitutiva y el poder de tu representante legal.", routeA: { en: "Mexican financial regulation requires it before your company can deposit or withdraw. Keep the acta constitutiva and your legal representative's power of attorney at hand.", es: "La regulación financiera mexicana lo exige antes de que tu empresa pueda depositar o retirar. Ten a la mano el acta constitutiva y el poder de tu representante legal." } },
   "verify.identity_verification": { en: "Identity verification", es: "Verificación de identidad" },
   "verify.verify_your_identity": { en: "Verify your identity", es: "Verifica tu identidad" },
   "verify.about_4_minutes": { en: "About 4 minutes", es: "Unos 4 minutos" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.mexican_financial_regulation_requires_it_before_2": { en: "Mexican financial regulation requires it before you can deposit, withdraw or invest. Keep your INE at hand.", routeA: { en: "Mexican financial regulation requires it before you can deposit or withdraw. Keep your INE at hand." } },
+  "verify.mexican_financial_regulation_requires_it_before_2": { en: "Mexican financial regulation requires it before you can deposit, withdraw or invest. Keep your INE at hand.", es: "La regulación financiera mexicana lo exige antes de que puedas depositar, retirar o invertir. Ten a la mano tu INE.", routeA: { en: "Mexican financial regulation requires it before you can deposit or withdraw. Keep your INE at hand.", es: "La regulación financiera mexicana lo exige antes de que puedas depositar o retirar. Ten a la mano tu INE." } },
   "verify.could_not_load_your_verification_file": { en: "Could not load your verification file", es: "No se pudo cargar tu expediente de verificación" },
   "verify.retry": { en: "Retry", es: "Reintentar" },
   "verify.loading_your_verification_file": { en: "Loading your verification file…", es: "Cargando tu expediente de verificación…" },
@@ -46,10 +46,10 @@ export const VERIFY = {
   "verify.source_of_funds": { en: "Source of funds", es: "Origen de los fondos" },
   "verify.choose_one": { en: "Choose one", es: "Elige uno" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.where_the_money_you_will_deposit": { en: "Where the money you will deposit mainly comes from." },
+  "verify.where_the_money_you_will_deposit": { en: "Where the money you will deposit mainly comes from.", es: "De dónde proviene principalmente el dinero que vas a depositar." },
   "verify.politically_exposed_person_pep": { en: "Politically exposed person (PEP)", es: "Persona políticamente expuesta (PEP)" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.are_you_or_have_you_been": { en: "Are you, or have you been in the last year, a person with a prominent public function (for example a minister, legislator, judge, governor, mayor, senior official of a state-owned company or a political party leader), or are you the spouse, a relative or a close associate of one?" },
+  "verify.are_you_or_have_you_been": { en: "Are you, or have you been in the last year, a person with a prominent public function (for example a minister, legislator, judge, governor, mayor, senior official of a state-owned company or a political party leader), or are you the spouse, a relative or a close associate of one?", es: "¿Eres, o has sido en el último año, una persona con una función pública destacada (por ejemplo, titular de una secretaría, legislador, juez, gobernador, presidente municipal, alto funcionario de una empresa del Estado o dirigente de un partido político), o eres cónyuge, familiar o persona cercana de alguien así?" },
   "verify.no": { en: "No", es: "No" },
   "verify.yes": { en: "Yes", es: "Sí" },
   "verify.thank_you_for_telling_us_a": { en: "Thank you for telling us. A person on our team reviews and approves your file, instead of the automatic check: it takes a little longer.", es: "Gracias por decirnos. Una persona de nuestro equipo revisa y aprueba tu expediente, en lugar de la comprobación automática: tarda un poco más." },
@@ -110,33 +110,33 @@ export const VERIFY = {
   "verify.get_ready_center_your_face_in": { en: "Get ready. Center your face in the oval.", es: "Prepárate. Centra tu rostro en el óvalo." },
   "verify.liveness_check": { en: "Liveness check", es: "Prueba de vida" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.biometric_data_notice": { en: "Biometric data notice" },
+  "verify.biometric_data_notice": { en: "Biometric data notice", es: "Aviso sobre datos biométricos" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.to_open_your_account_remotely_we": { en: "To open your account remotely we must confirm that you are the person on the INE. Your camera takes a few frames of your face, which are compared with the photo on your credential. Under Mexico's personal data protection law (LFPDPPP), biometric data is {mark}, so we need your express consent." },
+  "verify.to_open_your_account_remotely_we": { en: "To open your account remotely we must confirm that you are the person on the INE. Your camera takes a few frames of your face, which are compared with the photo on your credential. Under Mexico's personal data protection law (LFPDPPP), biometric data is {mark}, so we need your express consent.", es: "Para abrir tu cuenta a distancia debemos confirmar que eres la persona de la INE. Tu cámara toma algunas imágenes de tu rostro, que se comparan con la foto de tu credencial. Según la Ley Federal de Protección de Datos Personales en Posesión de los Particulares (LFPDPPP), los datos biométricos son {mark}, así que necesitamos tu consentimiento expreso." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.sensitive_personal_data": { en: "sensitive personal data" },
+  "verify.sensitive_personal_data": { en: "sensitive personal data", es: "datos personales sensibles" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.identity_verification_liveness_check_and_1": { en: "{mark} identity verification (liveness check and 1:1 face match) required by anti-money-laundering rules. It is not used for anything else." },
+  "verify.identity_verification_liveness_check_and_1": { en: "{mark} identity verification (liveness check and 1:1 face match) required by anti-money-laundering rules. It is not used for anything else.", es: "{mark} verificación de identidad (prueba de vida y comparación facial 1:1) exigida por las reglas para prevenir operaciones con recursos de procedencia ilícita. No se usa para nada más." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.purpose": { en: "Purpose:" },
+  "verify.purpose": { en: "Purpose:", es: "Finalidad:" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.synthetic_capital_and_its_identity_verification": { en: "{mark} Synthetic Capital and its identity-verification provider." },
+  "verify.synthetic_capital_and_its_identity_verification": { en: "{mark} Synthetic Capital and its identity-verification provider.", es: "{mark} Synthetic Capital y su proveedor de verificación de identidad." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.who_processes_it": { en: "Who processes it:" },
+  "verify.who_processes_it": { en: "Who processes it:", es: "Quién los trata:" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.not_the_images_themselves_but_a": { en: "{mark} not the images themselves, but a permanent audit record of each attempt: the result and the provider's signed report, the face-match score (not shown to you), cryptographic fingerprints (SHA-256) of the images, the CURP and voter key read from your INE, the IP address and browser of the submission, and the time of your consent." },
+  "verify.not_the_images_themselves_but_a": { en: "{mark} not the images themselves, but a permanent audit record of each attempt: the result and the provider's signed report, the face-match score (not shown to you), cryptographic fingerprints (SHA-256) of the images, the CURP and voter key read from your INE, the IP address and browser of the submission, and the time of your consent.", es: "{mark} no las imágenes, sino un registro de auditoría permanente de cada intento: el resultado y el reporte firmado del proveedor, el puntaje de coincidencia facial (no se te muestra), las huellas criptográficas (SHA-256) de las imágenes, la CURP y la clave de elector leídas de tu INE, la dirección IP y el navegador del envío, y la hora de tu consentimiento." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.what_we_keep": { en: "What we keep:" },
+  "verify.what_we_keep": { en: "What we keep:", es: "Qué conservamos:" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.anti_money_laundering_rules_require_us": { en: "{mark} anti-money-laundering rules require us to keep identification records for at least 10 years after the relationship ends, so a cancellation request cannot erase this audit record before then." },
+  "verify.anti_money_laundering_rules_require_us": { en: "{mark} anti-money-laundering rules require us to keep identification records for at least 10 years after the relationship ends, so a cancellation request cannot erase this audit record before then.", es: "{mark} las reglas para prevenir operaciones con recursos de procedencia ilícita nos obligan a conservar los registros de identificación al menos 10 años después de que termine la relación, por lo que una solicitud de cancelación no puede borrar este registro de auditoría antes de ese plazo." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.how_long": { en: "How long:" },
+  "verify.how_long": { en: "How long:", es: "Por cuánto tiempo:" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.remote_verification_requires_this_consent_if": { en: "{mark} remote verification requires this consent; if you do not give it, contact us to ask about alternatives. To get our full privacy notice (aviso de privacidad integral), exercise your ARCO rights (access, rectification, cancellation, opposition) or withdraw this consent, write to {mark2}." },
+  "verify.remote_verification_requires_this_consent_if": { en: "{mark} remote verification requires this consent; if you do not give it, contact us to ask about alternatives. To get our full privacy notice (aviso de privacidad integral), exercise your ARCO rights (access, rectification, cancellation, opposition) or withdraw this consent, write to {mark2}.", es: "{mark} la verificación a distancia requiere este consentimiento; si no lo otorgas, escríbenos para preguntar por alternativas. Para obtener nuestro aviso de privacidad integral, ejercer tus derechos ARCO (acceso, rectificación, cancelación, oposición) o revocar este consentimiento, escribe a {mark2}." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.your_choice": { en: "Your choice:" },
+  "verify.your_choice": { en: "Your choice:", es: "Tu decisión:" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.i_consent_to_synthetic_capital_processing": { en: "I consent to Synthetic Capital processing my biometric data (images of my face and of my INE) to verify my identity, as described above." },
+  "verify.i_consent_to_synthetic_capital_processing": { en: "I consent to Synthetic Capital processing my biometric data (images of my face and of my INE) to verify my identity, as described above.", es: "Consiento que Synthetic Capital trate mis datos biométricos (imágenes de mi rostro y de mi INE) para verificar mi identidad, como se describe arriba." },
   "verify.liveness_check_complete": { en: "Liveness check complete", es: "Prueba de vida completa" },
   "verify.frames_captured_the_camera_is_off": { en: "{length} frames captured. The camera is off; they are sent only when you submit.", es: "{length} cuadros capturados. La cámara está apagada; solo se envían cuando tú envías." },
   "verify.retake": { en: "Retake", es: "Repetir" },
@@ -197,7 +197,7 @@ export const VERIFY = {
   "verify.close": { en: "Close", es: "Cerrar" },
   "verify.full_privacy_notice_and_arco_requests": { en: "Full privacy notice and ARCO requests: {mark}.", es: "Aviso de privacidad completo y solicitudes ARCO: {mark}." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.accepting_is_your_electronic_signature_we": { en: "Accepting is your electronic signature: we record the version, the time, and the device you submit from." },
+  "verify.accepting_is_your_electronic_signature_we": { en: "Accepting is your electronic signature: we record the version, the time, and the device you submit from.", es: "Aceptar es tu firma electrónica: registramos la versión, la hora y el dispositivo desde el que envías." },
   "verify.verification_not_submitted": { en: "Verification not submitted", es: "La verificación no se envió" },
   "verify.edit_id_details_and_photos": { en: "Edit ID details and photos", es: "Editar datos y fotos de la identificación" },
   "verify.edit_personal_data": { en: "Edit personal data", es: "Editar datos personales" },
@@ -300,7 +300,7 @@ export const VERIFY = {
   "verify.smile": { en: "Smile", es: "Sonríe" },
   "verify.nod_slowly": { en: "Nod slowly", es: "Asiente despacio" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.accept_the_account_agreement_the_privacy": { en: "Accept the account agreement, the privacy notice and the sworn statement to submit." },
+  "verify.accept_the_account_agreement_the_privacy": { en: "Accept the account agreement, the privacy notice and the sworn statement to submit.", es: "Acepta el contrato de cuenta, el aviso de privacidad y la declaración bajo protesta para enviar." },
   "verify.to_verify_your_identity_we_need": { en: "To verify your identity we need your explicit consent to process your biometric data.", es: "Para verificar tu identidad necesitamos tu consentimiento expreso para tratar tus datos biométricos." },
   "verify.first_save_your_personal_details_and": { en: "First save your personal details and address (step 1).", es: "Primero guarda tus datos personales y tu domicilio (paso 1)." },
   "verify.you_cannot_submit_another_verification_right": { en: "You cannot submit another verification right now. {CONTACT_COMPLIANCE}", es: "Por ahora no puedes enviar otra verificación. {CONTACT_COMPLIANCE}" },
@@ -311,7 +311,7 @@ export const VERIFY = {
   "verify.my_own_business": { en: "My own business", es: "Mi propio negocio" },
   "verify.professional_fees_self_employed": { en: "Professional fees (self-employed)", es: "Honorarios profesionales (trabajo independiente)" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.investment_returns": { en: "Investment returns" },
+  "verify.investment_returns": { en: "Investment returns", es: "Rendimientos de inversiones" },
   "verify.pension_or_retirement": { en: "Pension or retirement", es: "Pensión o jubilación" },
   "verify.inheritance_or_gift": { en: "Inheritance or gift", es: "Herencia o donación" },
   "verify.sale_of_property_or_other_assets": { en: "Sale of property or other assets", es: "Venta de una propiedad u otros activos" },
@@ -319,7 +319,7 @@ export const VERIFY = {
   "verify.tell_us_your_occupation_for_example": { en: "Tell us your occupation, for example “Civil engineer”.", es: "Dinos tu ocupación, por ejemplo “Ingeniera civil”." },
   "verify.use_at_most_120_characters": { en: "Use at most 120 characters.", es: "Usa máximo 120 caracteres." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.choose_where_the_money_you_will": { en: "Choose where the money you will deposit comes from." },
+  "verify.choose_where_the_money_you_will": { en: "Choose where the money you will deposit comes from.", es: "Elige de dónde proviene el dinero que vas a depositar." },
   "verify.answer_whether_you_are_a_politically": { en: "Answer whether you are a politically exposed person.", es: "Responde si eres una persona políticamente expuesta." },
   "verify.your_account_is_suspended": { en: "Your account is suspended", es: "Tu cuenta está suspendida" },
   "verify.operations_on_this_account_are_suspended": { en: "Operations on this account are suspended for compliance reasons. Only our compliance team can lift the suspension.", es: "Las operaciones de esta cuenta están suspendidas por razones de cumplimiento. Solo nuestro equipo de cumplimiento puede levantar la suspensión." },
@@ -327,7 +327,7 @@ export const VERIFY = {
   "verify.the_verification_provider_is_analyzing_your": { en: "The verification provider is analyzing your submission. This page updates by itself; you can also leave and come back later.", es: "El proveedor de verificación está analizando tu envío. Esta página se actualiza sola; también puedes salir y volver después." },
   "verify.your_identity_is_verified": { en: "Your identity is verified", es: "Tu identidad está verificada" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.deposits_withdrawals_trading_and_fixed_term": { en: "Deposits, withdrawals, trading and fixed-term investments are now enabled on your account.", routeA: { en: "Deposits and withdrawals are now enabled on your account." } },
+  "verify.deposits_withdrawals_trading_and_fixed_term": { en: "Deposits, withdrawals, trading and fixed-term investments are now enabled on your account.", es: "Los depósitos, retiros, operaciones e inversiones a plazo fijo ya están habilitados en tu cuenta.", routeA: { en: "Deposits and withdrawals are now enabled on your account.", es: "Los depósitos y retiros ya están habilitados en tu cuenta." } },
   "verify.a_compliance_analyst_is_reviewing_your": { en: "A compliance analyst is reviewing your file", es: "Un analista de cumplimiento está revisando tu expediente" },
   "verify.some_checks_need_a_person_to": { en: "Some checks need a person to confirm them. This page updates by itself; you can also leave and come back later.", es: "Algunas comprobaciones necesitan que una persona las confirme. Esta página se actualiza sola; también puedes salir y volver después." },
   "verify.we_could_not_verify_your_identity": { en: "We could not verify your identity", es: "No pudimos verificar tu identidad" },
@@ -374,10 +374,10 @@ export const VERIFY = {
   "verify.declined_the_representation_invite_them_again": { en: "{email} declined the representation. Invite them again with the same record, or name another representative.", es: "{email} rechazó la representación. Invítale de nuevo con el mismo expediente o nombra a otro representante." },
   "verify.our_kyc_desk_is_reviewing_your": { en: "Our KYC desk is reviewing your record", es: "Nuestra mesa de KYC está revisando tu expediente" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.accepted_the_representation_deposits_transfers_and": { en: "{value} accepted the representation. Deposits, transfers and investments unlock as soon as the record is verified; this page updates on its own.", routeA: { en: "{value} accepted the representation. Deposits and transfers unlock as soon as the record is verified; this page updates on its own." } },
+  "verify.accepted_the_representation_deposits_transfers_and": { en: "{value} accepted the representation. Deposits, transfers and investments unlock as soon as the record is verified; this page updates on its own.", es: "{value} aceptó la representación. Los depósitos, las transferencias y las inversiones se habilitan en cuanto se verifique el expediente; esta página se actualiza sola.", routeA: { en: "{value} accepted the representation. Deposits and transfers unlock as soon as the record is verified; this page updates on its own.", es: "{value} aceptó la representación. Los depósitos y las transferencias se habilitan en cuanto se verifique el expediente; esta página se actualiza sola." } },
   "verify.your_company_is_verified": { en: "Your company is verified", es: "Tu empresa está verificada" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "verify.your_vault_is_unlocked_to_change": { en: "Your vault is unlocked. To change the record or the legal representative from now on, contact our KYC desk." },
+  "verify.your_vault_is_unlocked_to_change": { en: "Your vault is unlocked. To change the record or the legal representative from now on, contact our KYC desk.", es: "Tu bóveda está habilitada. Para cambiar el expediente o el representante legal de ahora en adelante, comunícate con nuestra mesa de KYC." },
   "verify.your_record_was_not_approved": { en: "Your record was not approved", es: "Tu expediente no se aprobó" },
   "verify.correct_the_record_and_file_it": { en: "{mark} {motivo_rechazo} Correct the record and file it again.", es: "{mark} {motivo_rechazo} Corrige el expediente y preséntalo de nuevo." },
   "verify.reason_2": { en: "Reason:", es: "Motivo:" },

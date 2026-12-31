@@ -542,6 +542,22 @@ try {
       // The Vault home: 15,020.51 cash (the first pass's 15,000 and the 20.51 net interest of the contract it
       // collected, the ISR withheld) plus 10,000 invested, under the reserve seal of the first pass's cut.
       await page.getByTestId("vault-total").filter({ hasText: "25,020.51" }).waitFor();
+      // Discreet mode masks the balances; it is kept for this tab only (no reload here: the reconnection
+      // checks below count this page's sockets).
+      await page.getByTestId("discreet-toggle").click();
+      await page.getByTestId("vault-total").filter({ hasText: "••••" }).waitFor();
+      const hiddenText = `${await page.getByTestId("vault-total").innerText()} ${await page.getByTestId("vault-holdings").innerText()}`;
+      check(
+        !/\$\s?[0-9]|[0-9],[0-9]{3}/.test(hiddenText) &&
+          (await page.evaluate(
+            () =>
+              (sessionStorage.getItem("synthetic-capital.discreet") ?? "").includes('"discreet":true') &&
+              !Object.keys(localStorage).some((k) => k.includes("discreet")),
+          )),
+        "discreet mode masks the total and the holdings, is kept for the tab and never reaches localStorage",
+      );
+      await page.getByTestId("discreet-toggle").click();
+      await page.getByTestId("vault-total").filter({ hasText: "25,020.51" }).waitFor();
       await page.getByTestId("reserve-badge").and(page.locator("[data-status=verified]")).waitFor();
       check(
         // Case-blind: the seal is set in capitals by CSS, which innerText reports.
@@ -708,7 +724,7 @@ try {
       for (const [status, codigo, reason] of [
         [400, "VALIDACION", "Enter an amount in pesos, with at most two decimals."],
         [409, "CLAVE_IDEMPOTENCIA_REUTILIZADA", "Esta solicitud entra en conflicto con una operación anterior. Empieza de nuevo."],
-        [422, "SALDO_INSUFICIENTE", "Insufficient available balance in your vault."],
+        [422, "SALDO_INSUFICIENTE", "No tienes saldo disponible suficiente en tu bóveda."],
         [503, "MERCADO_NO_DISPONIBLE", "El mercado abre cuando se conecten los precios en vivo. No se colocó ninguna orden."],
       ]) {
         await page.route("**/api/v1/market/order", (route) =>
@@ -1187,7 +1203,7 @@ try {
       const cepLink = cep.getByTestId("cep-link");
       const cepFields = flat(await cep.getByTestId("cep-fields").innerText());
       check(
-        (await inspector.getByTestId("inspector-title").innerText()) === "Deposit from JUAN PEREZ LOPEZ" &&
+        (await inspector.getByTestId("inspector-title").innerText()) === "Depósito de JUAN PEREZ LOPEZ" &&
           (await steps()) === "initiated:done sent:done settled:done" &&
           (await cep.getAttribute("data-available")) === "true" &&
           (await cepLink.getAttribute("href")) === "https://www.banxico.org.mx/cep/" &&
@@ -2337,7 +2353,7 @@ try {
           (await trusts.first().getAttribute("data-folio")) === goldInventory.fideicomisos[0].folio_fideicomiso &&
           JSON.stringify(barSerials) ===
             JSON.stringify(goldInventory.lingotes.slice(0, 50).map((b) => b.numero_serie)) &&
-          (await goldCustody.getByText("Demo trust", { exact: true }).count()) ===
+          (await goldCustody.getByText("Fideicomiso de demostración", { exact: true }).count()) ===
             (goldInventory.lingotes.some((b) => b.es_demostracion) ? 1 : 0),
         `the browser checks the list of bars against the cut: ${goldInventory.fideicomisos.length} trust (folio ${goldInventory.fideicomisos[0]?.folio_fideicomiso}), ${barSerials.length} numbered bars listed, demo bars called so`,
       );
@@ -2695,7 +2711,7 @@ try {
       // Migration 0037: the legal representative (a treasury admin) acts for the company from their own
       // sign-in: "Operate as this company" opens the company's vault with a banner naming the company and
       // the role; on Agreements, they accept the account agreement for the company (behind the check) and
-      // download the signed copy; "Back to my own vault" ends it.
+      // download the signed copy; "Volver a mi propia bóveda" ends it.
       const actingPage = await devicePage("acting");
       // While the tab acts for the company, every signed-in API call carries X-Empresa-Id but the person's own
       // session (/yo, /auth/*): a call the backend does not make for a company is refused, never made as the
@@ -2736,6 +2752,12 @@ try {
       await actingPage.waitForURL("**/dashboard");
       const banner = actingPage.getByTestId("acting-for-banner");
       await banner.and(actingPage.locator("[data-role=ADMIN_TESORERIA]")).waitFor();
+      const switcher = actingPage.getByTestId("context-switcher");
+      check(
+        (await switcher.getByTestId("context-company").getAttribute("aria-pressed")) === "true" &&
+          (await switcher.getByTestId("context-person").getAttribute("aria-pressed")) === "false",
+        "the context switcher shows the company pressed while acting for it",
+      );
       check(
         flat(await banner.innerText()).includes(`Actuando por ${razonSocial}`) &&
           flat(await banner.innerText()).includes("Todo: pagos, conversiones, roles"),
@@ -2826,7 +2848,7 @@ try {
 
     // Landing page with live reserve.
     await page.goto(BASE);
-    await page.getByText("Reserve ratio").waitFor();
+    await page.getByText("Razón de reserva").waitFor();
     await shot(page, "landing");
     check(await page.getByText("100%").first().isVisible(), "landing shows the live 100% reserve ratio");
     // LIC art. 105: only a credit institution may call itself a bank. The
@@ -2835,9 +2857,9 @@ try {
     const description = (await page.locator('meta[name="description"]').getAttribute("content")) ?? "";
     check(
       !/\b(bank|banking|banco|banca)\b/i.test(`${landingText}\n${description}`) &&
-        landingText.includes("Custody Vault & Treasury".toUpperCase()) &&
+        landingText.includes("Bóveda de Custodia Patrimonial y Tesorería".toUpperCase()) &&
         landingText.includes("Bóveda de Custodia Patrimonial y Tesorería") &&
-        description.includes("Custody Vault & Treasury"),
+        description.includes("Bóveda de Custodia Patrimonial y Tesorería"),
       "the landing and its metadata present a custody vault and treasury, never a bank",
     );
 
@@ -3301,7 +3323,7 @@ try {
     // Demo SPEI deposit.
     await page.getByRole("button", { name: /Agregar fondos/ }).click();
     await page.fill("#demo-amount", "25,000");
-    await page.getByRole("button", { name: "Deposit", exact: true }).click();
+    await page.getByRole("button", { name: "Depositar", exact: true }).click();
     await page.getByTestId("vault-available").filter({ hasText: "25,000.00" }).waitFor();
     check(true, "simulated deposit credits the vault");
 
@@ -6417,6 +6439,12 @@ try {
       "the passkey shows its two uses (the sign-in and the check), and the codes 7 of 8 left",
     );
     await passkeyRow.getByTestId("passkey-remove").click();
+    // The only second factor: removing it has to be accepted first.
+    check(
+      await passkeyRow.getByTestId("passkey-remove-confirm").isDisabled(),
+      "removing the only second factor asks to accept that the password alone will protect the account",
+    );
+    await passkeyRow.getByTestId("passkey-last-factor-accept").check();
     await passkeyRow.getByTestId("passkey-remove-confirm").click();
     await page.getByTestId("passkeys-empty").waitFor();
     const afterRemoval = await (await fetch(`${API}/api/v1/auth/step-up`, { headers: asPasskeySession })).json();
