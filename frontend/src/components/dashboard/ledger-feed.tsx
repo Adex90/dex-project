@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, FileSearch, Link2 } from "lucide-react";
 
@@ -72,6 +72,9 @@ function describe(tx: TransaccionIfpe, accountId: string | null): Kind {
 /** A description that only repeats the movement's name is not shown twice. */
 const says = (text: string) => text.trim().toLocaleLowerCase("es-MX");
 
+/** The width at which every column of the history fits. */
+const FULL_WIDTH_PX = 896;
+
 const TRACK_LINK =
   "inline-flex h-6 items-center gap-1 border border-control px-1.5 text-xs font-semibold text-ink transition-colors hover:bg-action hover:text-action-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none";
 
@@ -97,6 +100,16 @@ export function LedgerFeed({
   onLoadMore: () => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Narrower than the whole table, money in and money out share one signed column: no amount scrolls out of sight.
+  const section = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const element = section.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setNarrow(element.clientWidth < FULL_WIDTH_PX));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const { money: balanceText } = useBalanceText();
   const account = useDashboardStore((s) => s.summary?.boveda ?? null);
   // All the account's cash (available, on hold and held for orders), as of the refresh that brought the movements.
@@ -156,8 +169,12 @@ export function LedgerFeed({
         );
       },
     },
-    { key: "debit", header: t("account.ledger.debit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") },
-    { key: "credit", header: t("account.ledger.credit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "in") },
+    ...(narrow
+      ? [{ key: "amount", header: t("account.ledger.amount"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") ?? money(tx, "in") } satisfies Column<TransaccionIfpe>]
+      : [
+          { key: "debit", header: t("account.ledger.debit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") } satisfies Column<TransaccionIfpe>,
+          { key: "credit", header: t("account.ledger.credit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "in") } satisfies Column<TransaccionIfpe>,
+        ]),
     {
       key: "balance",
       header: t("account.ledger.balance"),
@@ -209,7 +226,7 @@ export function LedgerFeed({
   ];
 
   return (
-    <section aria-labelledby="ledger-title" className="bg-surface">
+    <section ref={section} aria-labelledby="ledger-title" className="bg-surface">
       <CardHeader
         title={<span id="ledger-title">{t("account.ledger.title")}</span>}
       />
@@ -227,7 +244,7 @@ export function LedgerFeed({
         onRowClick={toggle}
         detail={(tx) => (expanded === tx.id ? <MovementDetails tx={tx} /> : null)}
         fits="xl"
-        minWidth="56rem"
+        minWidth={narrow ? "46rem" : `${FULL_WIDTH_PX / 16}rem`}
         placeholders={4}
         empty={<p className="p-8 text-center text-sm text-muted">{t("account.ledger.empty")}</p>}
       />
