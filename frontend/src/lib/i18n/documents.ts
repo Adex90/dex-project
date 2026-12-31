@@ -157,5 +157,6 @@ export const DOCUMENTS = {
   "documents.mexico_city": { en: "{value} Mexico City", es: "{value} CDMX" },
   "documents.filter_all": { en: "All · {n}", es: "Todos · {n}" },
   "documents.filter_statements": { en: "Statements · {n}", es: "Estados de cuenta · {n}" },
+  "documents.filter_statements_short": { en: "Statements · {n}", es: "Estados · {n}" },
   "documents.filter_confirmations": { en: "Confirmations · {n}", es: "Confirmaciones · {n}" },
 } as const;

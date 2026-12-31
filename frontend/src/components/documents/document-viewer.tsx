@@ -99,6 +99,7 @@ export function DocumentViewer({
             disabled={!doc}
             aria-label={t("documents.print_save_as_pdf")}
             data-testid="document-print"
+            className="sm:mr-auto"
           >
             <Printer className="size-4" aria-hidden />{" "}
             <span className="sm:hidden">{t("documents.print")}</span>

@@ -160,7 +160,11 @@ export default function DocumentsPage() {
   }, [list]);
   const options: SegmentOption<InboxFilter>[] = [
     { value: "all", label: t("documents.filter_all", { n: counts.all }) },
-    { value: "account_statement", label: t("documents.filter_statements", { n: counts.account_statement }) },
+    {
+      value: "account_statement",
+      label: t("documents.filter_statements", { n: counts.account_statement }),
+      shortLabel: t("documents.filter_statements_short", { n: counts.account_statement }),
+    },
     { value: "trade_confirmation", label: t("documents.filter_confirmations", { n: counts.trade_confirmation }) },
   ];
   const shown = list ? filterDocuments(list.documents, filter) : null;
@@ -185,9 +189,9 @@ export default function DocumentsPage() {
       ) : null}
 
       <section className="bg-surface" aria-labelledby="inbox-title">
-        {/* On a phone the filter has a line of its own, the whole width; refresh stays by the title. */}
-        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-rule px-4 py-3 sm:flex sm:px-5">
-          <h3 id="inbox-title" className="text-sm font-semibold text-ink sm:mr-auto">
+        {/* Below a desktop the filter has a line of its own, the whole width; refresh stays by the title. */}
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-rule px-4 py-3 sm:px-5 lg:flex">
+          <h3 id="inbox-title" className="text-sm font-semibold text-ink lg:mr-auto">
             {t("documents.inbox")}
           </h3>
           <SegmentedControl
@@ -195,7 +199,7 @@ export default function DocumentsPage() {
             options={options}
             value={filter}
             onChange={setFilter}
-            className="min-w-0 max-sm:order-3 max-sm:col-span-2 sm:w-[30rem]"
+            className="min-w-0 max-lg:order-3 max-lg:col-span-2 lg:w-[30rem]"
             testId="documents-filter"
           />
           <Button
