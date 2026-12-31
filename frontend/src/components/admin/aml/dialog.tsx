@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
+import { StaleNotice } from "@/components/admin/stale";
 import { cx } from "@/components/ui/primitives";
 import { t } from "@/lib/i18n";
 
@@ -152,7 +153,7 @@ export function Dialog({
         onKeyDown={onKeyDown}
         className={cx(
           "flex max-h-full flex-col border-border bg-surface shadow-xl outline-none",
-          drawer ? "h-full w-full max-w-4xl border-l" : "max-h-[calc(100dvh-2rem)] w-full max-w-lg rounded-xl border",
+          drawer ? "h-full w-full max-w-4xl border-l max-sm:max-w-none max-sm:border-l-0" : "max-h-[calc(100dvh-2rem)] w-full max-w-lg rounded-xl border",
           className,
         )}
       >
@@ -176,7 +177,9 @@ export function Dialog({
             <X className="size-4" aria-hidden />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">{children}</div>
+        {/* Below what is being read: when a poll fails, nothing above it moves. */}
+        <StaleNotice className="border-t border-rule px-4 py-2 sm:px-5" />
         {footer ? (
           <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3">{footer}</footer>
         ) : null}

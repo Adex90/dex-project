@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import type { TransaccionIfpe } from "./api/types.ts";
 import {
+  balancesAfter,
   cashBalanceHistory,
   drawable,
   cashDelta,
@@ -237,4 +238,14 @@ test("drawable: a lone point gets a twin a millisecond earlier; anything else is
   ]);
   assert.deepEqual(drawable(series), series);
   assert.deepEqual(drawable([]), []);
+});
+
+test("the ledger's balance column: the cash after each movement, holds changing nothing", () => {
+  const movements = [
+    { ...tx("DEPOSITO", "1000", 0), id: "a" },
+    { ...tx("COMPRA_ORO", "300", 1, ACCOUNT), id: "b" },
+    { ...tx("RETENCION", "100", 2, ACCOUNT), id: "c" },
+  ];
+  const after = balancesAfter(movements, ACCOUNT, "700");
+  assert.deepEqual([after.get("a"), after.get("b"), after.get("c")], ["1000.00000000", "700.00000000", "700.00000000"]);
 });

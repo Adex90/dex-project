@@ -1267,6 +1267,11 @@ try {
     }
     check((detail?.resBody?.movimientos ?? []).length > 0, `case file lists ${(detail?.resBody?.movimientos ?? []).length} pattern movement(s)`);
     check(/Cliente restringido|Restricción preventiva|restricci[oó]n/i.test(dText), "case file shows the client is restricted");
+    // The breakdown and the context describe the same operation, and the 24 h window shows it.
+    const shownAmount = async (testId) => (await drawer.getByTestId(testId).first().innerText()).replace(/\s+/g, " ").match(/\$[\d,]+\.\d{2}/)?.[0];
+    const ofAmount = await shownAmount("aml-breakdown-of");
+    const contextAmount = (await drawer.getByTestId("aml-context").innerText()).replace(/\s+/g, " ").match(/Monto\s*(\$[\d,]+\.\d{2})/i)?.[1];
+    check(Boolean(ofAmount) && ofAmount === contextAmount, `score breakdown and operation context show one amount (${ofAmount} / ${contextAmount})`);
     await shot(o1, "officer1-casefile");
 
     // Take.
@@ -1469,9 +1474,9 @@ try {
   const promoted = await promotedCtx.newPage();
   await uiLogin(promoted, PROMOTED_OPERATOR);
   await promoted.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
-  await promoted.getByTestId("ops-refresh").waitFor({ timeout: 15_000 }).catch(() => undefined);
+  await promoted.getByTestId("ops-poll-refresh").waitFor({ timeout: 15_000 }).catch(() => undefined);
   check(
-    new URL(promoted.url()).pathname === "/admin/operaciones" && (await promoted.getByTestId("ops-refresh").count()) === 1,
+    new URL(promoted.url()).pathname === "/admin/operaciones" && (await promoted.getByTestId("ops-poll-refresh").count()) === 1,
     "an operator who chose their own password goes straight to the console",
   );
   await promotedCtx.close();
@@ -1692,7 +1697,7 @@ try {
   await withResponse(
     op,
     (r) => r.request().method() === "GET" && r.url().includes("/api/v1/operaciones/kyc/empresas/pendientes"),
-    () => op.getByTestId("ops-refresh").click(),
+    () => op.getByTestId("ops-poll-refresh").click(),
   );
   const companyRow = companyQueue.getByTestId("ops-company-row").and(op.locator(`[data-id="${companyId}"]`));
   await companyRow.waitFor({ timeout: 15_000 });
@@ -2011,7 +2016,8 @@ try {
   check(bAlerts.length > 0, `client B has an open alert (${state.bAlerts.join("; ")})`);
   const bAlert = bAlerts[0];
   const pill = o2.getByRole("button", { name: /alertas? nuevas?/ });
-  await pill.waitFor({ timeout: 30_000 }).catch(() => undefined);
+  // The console polls every 30 s.
+  await pill.waitFor({ timeout: 45_000 }).catch(() => undefined);
   check((await pill.count()) > 0, `the open console shows the "${await pill.innerText().catch(() => "N alertas nuevas")}" pill after a poll`);
   if (await pill.count()) {
     await pill.click();

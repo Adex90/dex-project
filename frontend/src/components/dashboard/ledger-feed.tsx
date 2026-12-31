@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDownLeft,
@@ -20,12 +20,15 @@ import {
 } from "lucide-react";
 
 import { ActivityLink } from "@/components/activity/activity-link";
-import { HashText, Money } from "@/components/ui/data";
-import { Time } from "@/components/ui/time";
-import { Badge, Button, Card, CardHeader, Skeleton, cx, type Tone } from "@/components/ui/primitives";
+import { DataTable, Flow, HashText, type Column } from "@/components/ui/data";
+import { Badge, Button, CardHeader, cx, type Tone } from "@/components/ui/primitives";
 import type { TipoTxIfpe, TransaccionIfpe } from "@/lib/api/types";
 import { CLIENT_HOLD_LABELS } from "@/lib/aml";
+import { addUnits, formatMoney } from "@/lib/decimal";
+import { balancesAfter } from "@/lib/portfolio";
+import { formatMexicoCity, MEXICO_CITY_LABEL, utcTitle } from "@/lib/time";
 import { isSpeiMovement, transfersPath } from "@/lib/transfers";
+import { useDashboardStore } from "@/store/dashboard";
 import { t } from "@/lib/i18n";
 
 type Direction = "in" | "out" | "internal";
@@ -99,135 +102,147 @@ export function LedgerFeed({
   onLoadMore: () => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const account = useDashboardStore((s) => s.summary?.boveda ?? null);
+  // All the account's cash (available, on hold and held for orders), as of the refresh that brought the movements.
+  const balances = useMemo(() => {
+    if (!account || account.id !== accountId) return new Map<string, string>();
+    const cash = addUnits(account.saldo_disponible, account.saldo_bloqueado, account.saldo_comprometido ?? "0");
+    return balancesAfter(movements, account.id, cash);
+  }, [account, accountId, movements]);
+  const toggle = (tx: TransaccionIfpe) => setExpanded((open) => (open === tx.id ? null : tx.id));
+  const money = (tx: TransaccionIfpe, direction: "in" | "out") =>
+    describe(tx, accountId).direction === direction ? <Flow value={tx.monto} direction={direction} /> : null;
+
+  const columns: Column<TransaccionIfpe>[] = [
+    {
+      key: "date",
+      header: t("account.ledger.date"),
+      width: "8.5rem",
+      cell: (tx) => (
+        <span className="flex items-center gap-1">
+          <button
+            type="button"
+            className="shrink-0 p-0.5 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none max-sm:hidden"
+            aria-expanded={expanded === tx.id}
+            aria-label={t(expanded === tx.id ? "account.ledger.hide" : "account.ledger.show", { seq: tx.secuencia })}
+            onClick={() => toggle(tx)}
+          >
+            <ChevronRight className={cx("size-3.5", expanded === tx.id && "rotate-90")} aria-hidden />
+          </button>
+          <time dateTime={tx.creado_en} title={utcTitle(tx.creado_en)} className="tabular-nums">
+            <span className="block max-sm:inline">{formatMexicoCity(tx.creado_en, "date")}</span>
+            <span className="block text-xs text-muted max-sm:ml-1 max-sm:inline">
+              {formatMexicoCity(tx.creado_en, "clock")} {MEXICO_CITY_LABEL}
+            </span>
+          </time>
+        </span>
+      ),
+    },
+    {
+      key: "concept",
+      header: t("account.ledger.concept"),
+      stack: "primary",
+      cell: (tx) => {
+        const kind = describe(tx, accountId);
+        const Icon = kind.icon;
+        return (
+          <span className="block min-w-0">
+            <Badge tone={kind.tone} icon={<Icon className="size-3" aria-hidden />}>
+              {kind.label}
+            </Badge>
+            {/* In full: the description is the record, never cut. */}
+            {tx.concepto ? <span className="mt-0.5 block text-xs break-words whitespace-normal text-ink-2">{tx.concepto}</span> : null}
+            {kind.direction === "internal" ? (
+              <span className="mt-0.5 block text-xs whitespace-normal text-muted tabular-nums">
+                {t("account.ledger.internal_amount", { amount: formatMoney(tx.monto) })}
+              </span>
+            ) : null}
+          </span>
+        );
+      },
+    },
+    {
+      key: "reference",
+      header: t("account.ledger.reference"),
+      width: "11.5rem",
+      cell: (tx) => (
+        <span className="block font-mono text-xs">
+          <span className="text-muted">#{tx.secuencia}</span>
+          <span className="max-sm:hidden">
+            {" "}
+            <HashText value={tx.tx_hash} head={8} tail={4} label={t("account.ledger.transaction_hash")} />
+            {isSpeiMovement(tx) ? (
+              <span className="mt-0.5 block">
+                <Link
+                  href={transfersPath({ transfer: tx.id })}
+                  className={TRACK_LINK}
+                  aria-label={t("account.ledger.track_aria", { seq: tx.secuencia })}
+                  data-testid="ledger-track"
+                >
+                  <FileSearch className="size-3" aria-hidden />
+                  {t("account.ledger.track")}
+                </Link>
+              </span>
+            ) : null}
+          </span>
+        </span>
+      ),
+    },
+    { key: "debit", header: t("account.ledger.debit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") },
+    { key: "credit", header: t("account.ledger.credit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "in") },
+    {
+      key: "balance",
+      header: t("account.ledger.balance"),
+      unit: "MXN",
+      width: "8.5rem",
+      numeric: true,
+      cell: (tx) => {
+        const balance = balances.get(tx.id);
+        return balance === undefined ? null : (
+          <span className="tabular-nums">
+            <span className="sm:hidden">{t("account.ledger.balance")} </span>
+            {formatMoney(balance)}
+          </span>
+        );
+      },
+      text: (tx) => balances.get(tx.id),
+    },
+  ];
 
   return (
-    <Card aria-labelledby="ledger-title">
+    <section aria-labelledby="ledger-title" className="bg-surface">
       <CardHeader
         icon={<ScrollText className="size-4.5" aria-hidden />}
         eyebrow={t("account.ledger.eyebrow")}
         title={<span id="ledger-title">{t("account.ledger.title")}</span>}
-        action={
-          <Badge tone="neutral" icon={<Link2 className="size-3" aria-hidden />}>
-            {t("account.ledger.chained_append_only")}
-          </Badge>
-        }
       />
-      {loading && movements.length === 0 ? (
-        <div className="space-y-2 p-5" aria-busy="true">
-          {Array.from({ length: 4 }, (_, i) => (
-            <Skeleton key={i} className="h-8 w-full" />
-          ))}
-        </div>
-      ) : movements.length === 0 ? (
-        <p className="p-8 text-center text-sm text-muted">{t("account.ledger.empty")}</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-border bg-surface-2/60 text-[11px] tracking-wide text-muted uppercase">
-                <th scope="col" className="w-8 py-2 pl-5" aria-label={t("account.ledger.details")} />
-                <th scope="col" className="py-2 pr-3 font-medium">{t("account.ledger.seq")}</th>
-                <th scope="col" className="py-2 pr-3 font-medium">{t("account.ledger.time")}</th>
-                <th scope="col" className="py-2 pr-3 font-medium">{t("account.ledger.type")}</th>
-                <th scope="col" className="py-2 pr-3 font-medium">{t("account.ledger.description")}</th>
-                <th scope="col" className="py-2 pr-3 text-right font-medium">{t("account.ledger.amount")}</th>
-                <th scope="col" className="py-2 pr-5 font-medium">tx_hash</th>
-              </tr>
-            </thead>
-            <tbody>
-              {movements.map((tx) => {
-                const kind = describe(tx, accountId);
-                const Icon = kind.icon;
-                const open = expanded === tx.id;
-                return (
-                  <Fragment key={tx.id}>
-                    <tr
-                      className={cx(
-                        "cursor-pointer border-b border-border/70 transition hover:bg-surface-2/60",
-                        open && "bg-surface-2/60",
-                      )}
-                      onClick={() => setExpanded(open ? null : tx.id)}
-                    >
-                      <td className="py-2 pl-5">
-                        <button
-                          type="button"
-                          className="rounded p-0.5 text-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-                          aria-expanded={open}
-                          aria-label={t(open ? "account.ledger.hide" : "account.ledger.show", { seq: tx.secuencia })}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setExpanded(open ? null : tx.id);
-                          }}
-                        >
-                          <ChevronRight className={cx("size-3.5 transition", open && "rotate-90")} aria-hidden />
-                        </button>
-                      </td>
-                      <td className="py-2 pr-3 font-mono text-xs text-muted">#{tx.secuencia}</td>
-                      <td className="py-2 pr-3 whitespace-nowrap text-ink-2">
-                        <Time at={tx.creado_en} />
-                      </td>
-                      <td className="py-2 pr-3">
-                        <span className="inline-flex items-center gap-2">
-                          <Badge tone={kind.tone} icon={<Icon className="size-3" aria-hidden />}>
-                            {kind.label}
-                          </Badge>
-                          {isSpeiMovement(tx) ? (
-                            <Link
-                              href={transfersPath({ transfer: tx.id })}
-                              onClick={(e) => e.stopPropagation()}
-                              className={TRACK_LINK}
-                              aria-label={t("account.ledger.track_aria", { seq: tx.secuencia })}
-                              data-testid="ledger-track"
-                            >
-                              <FileSearch className="size-3" aria-hidden />
-                              {t("account.ledger.track")}
-                            </Link>
-                          ) : null}
-                        </span>
-                      </td>
-                      <td className="max-w-[260px] truncate py-2 pr-3 text-ink-2" title={tx.concepto ?? undefined}>
-                        {tx.concepto ?? <span className="text-muted">—</span>}
-                      </td>
-                      <td
-                        className={cx(
-                          "py-2 pr-3 text-right font-semibold whitespace-nowrap",
-                          kind.direction === "in" && "text-verified",
-                          kind.direction === "internal" && "text-muted",
-                        )}
-                      >
-                        <Money
-                          value={tx.monto}
-                          sign={kind.direction === "in" ? "+" : kind.direction === "out" ? "-" : undefined}
-                        />
-                      </td>
-                      <td className="py-2 pr-5" onClick={(e) => e.stopPropagation()}>
-                        <HashText value={tx.tx_hash} head={10} tail={6} label={t("account.ledger.transaction_hash")} />
-                      </td>
-                    </tr>
-                    {open ? (
-                      <tr className="border-b border-border bg-surface-2/40">
-                        <td />
-                        <td colSpan={6} className="py-3 pr-5">
-                          <MovementDetails tx={tx} />
-                        </td>
-                      </tr>
-                    ) : null}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-xs text-muted">
+        <Badge tone="neutral" icon={<Link2 className="size-3" aria-hidden />}>
+          {t("account.ledger.chained_append_only")}
+        </Badge>
+        <p data-testid="ledger-immutable">{t("account.ledger.immutable")}</p>
+      </div>
+      <DataTable
+        caption={t("account.ledger.title")}
+        columns={columns}
+        rows={loading && movements.length === 0 ? null : movements}
+        rowKey={(tx) => tx.id}
+        onRowClick={toggle}
+        detail={(tx) => (expanded === tx.id ? <MovementDetails tx={tx} /> : null)}
+        fits="xl"
+        minWidth="60rem"
+        placeholders={4}
+        empty={<p className="p-8 text-center text-sm text-muted">{t("account.ledger.empty")}</p>}
+      />
       {hasMore ? (
-        <div className="border-t border-border p-3 text-center">
+        <div className="border-t border-rule p-3 text-center">
           <Button variant="ghost" size="sm" onClick={onLoadMore} loading={loadingMore}>
             {t("account.ledger.older")}
           </Button>
         </div>
       ) : null}
       <ActivityLink testId="ledger-activity" />
-    </Card>
+    </section>
   );
 }
 

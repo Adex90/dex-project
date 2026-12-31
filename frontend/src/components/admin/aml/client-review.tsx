@@ -9,7 +9,7 @@ import { Dialog } from "@/components/admin/aml/dialog";
 import { FreezePanel } from "@/components/admin/aml/freeze-panel";
 import { AlertStateBadge, LevelBadge, MxTime, Section } from "@/components/admin/aml/parts";
 import { MovementsTable } from "@/components/admin/aml/transaction-context";
-import { Money, formatDate } from "@/components/ui/data";
+import { DataTable, Flow, Money, formatDate, type Column } from "@/components/ui/data";
 import { Alert, Badge, Button, Skeleton } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
@@ -34,35 +34,18 @@ function Aggregates({ agregados }: { agregados: RevisionClienteAml["agregados"] 
     [t("aml.last_7_days"), agregados.d7],
     [t("aml.last_30_days"), agregados.d30],
   ];
-  return (
-    <div className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full min-w-[480px] text-left text-xs">
-        <caption className="sr-only">{t("aml.incoming_and_outgoing_movements_by_window")}</caption>
-        <thead>
-          <tr className="border-b border-border bg-surface-2/60 text-[11px] text-muted">
-            <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">{t("aml.window")}</th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">{t("aml.incoming")}</th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">{t("aml.outgoing")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([label, a]) => (
-            <tr key={label} className="border-b border-border/60 last:border-b-0">
-              <th scope="row" className="py-1.5 pr-3 pl-3 font-medium text-ink-2">
-                {label}
-              </th>
-              <td className="py-1.5 pr-3 text-right">
-                <span className="text-muted">{a.entradas_n} ·</span> <Money value={a.entradas_monto} />
-              </td>
-              <td className="py-1.5 pr-3 text-right">
-                <span className="text-muted">{a.salidas_n} ·</span> <Money value={a.salidas_monto} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+  const flow = (n: number, amount: string, direction: "in" | "out") => (
+    <span>
+      <span className="text-muted">{n} · </span>
+      <Flow value={amount} direction={direction} />
+    </span>
   );
+  const columns: Column<[string, AgregadoAml]>[] = [
+    { key: "window", header: t("aml.window"), stack: "primary", cell: ([label]) => <span className="font-medium text-ink-2">{label}</span> },
+    { key: "in", header: t("aml.incoming"), unit: "MXN", width: "13rem", numeric: true, stack: "meta", cell: ([, a]) => flow(a.entradas_n, a.entradas_monto, "in") },
+    { key: "out", header: t("aml.outgoing"), unit: "MXN", width: "13rem", numeric: true, stack: "meta", cell: ([, a]) => flow(a.salidas_n, a.salidas_monto, "out") },
+  ];
+  return <DataTable caption={t("aml.incoming_and_outgoing_movements_by_window")} columns={columns} rows={rows} rowKey={([label]) => label} />;
 }
 
 /**
@@ -170,7 +153,7 @@ export function ClientReviewDrawer({
             {review.ordenes_spei_pendientes.length === 0 ? (
               <p className="text-xs text-muted">{t("aml.no_pending_orders")}</p>
             ) : (
-              <ul className="divide-y divide-border rounded-lg border border-border text-xs">
+              <ul className="divide-y divide-rule border-y border-rule text-xs">
                 {review.ordenes_spei_pendientes.map((o) => (
                   <li key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     <Money value={o.monto} className="font-semibold" />
@@ -190,7 +173,7 @@ export function ClientReviewDrawer({
             {review.mutuos_vigentes.length === 0 && review.creditos.length === 0 ? (
               <p className="text-xs text-muted">{t("aml.no_fixed_term_contracts_or_credits")}</p>
             ) : (
-              <ul className="divide-y divide-border rounded-lg border border-border text-xs">
+              <ul className="divide-y divide-rule border-y border-rule text-xs">
                 {review.mutuos_vigentes.map((m) => (
                   <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     <span className="font-medium text-ink">{tx("aml.fixed_term_contract", { folio: m.folio })}</span>
@@ -216,7 +199,7 @@ export function ClientReviewDrawer({
             {review.alertas.length === 0 ? (
               <p className="text-xs text-muted">{t("aml.no_alerts")}</p>
             ) : (
-              <ul className="divide-y divide-border rounded-lg border border-border">
+              <ul className="divide-y divide-rule border-y border-rule">
                 {review.alertas.map((a) => (
                   <li key={a.id}>
                     <button
@@ -260,7 +243,7 @@ export function ClientReviewDrawer({
                 {withPanel.length > 0 ? t("aml.no_earlier_restrictions") : t("aml.this_client_has_never_been_restricted")}
               </p>
             ) : (
-              <ul className="divide-y divide-border rounded-lg border border-border text-xs">
+              <ul className="divide-y divide-rule border-y border-rule text-xs">
                 {past.map((c) => (
                   <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     <span className="font-mono font-semibold text-ink">#{c.folio}</span>

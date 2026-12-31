@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, CheckCircle2, ExternalLink, History, MessageSquareText, PlayCircle } from "lucide-react";
@@ -258,7 +259,7 @@ function ActionSection({
           <p className="max-w-md text-xs text-ink-2">
             {t("ops.start_the_review_to_put_your")}
           </p>
-          <Button
+          <ActionButton
             variant="secondary"
             size="sm"
             onClick={() => void startReview()}
@@ -267,7 +268,7 @@ function ActionSection({
           >
             <PlayCircle className="size-3.5" aria-hidden />
             {t("ops.start_review")}
-          </Button>
+          </ActionButton>
         </div>
       ) : caso.revisada_por_email ? (
         <p className="text-xs text-muted">{tx("ops.in_review_by", { revisada_por_email: caso.revisada_por_email })}</p>
@@ -303,14 +304,14 @@ function ActionSection({
       ) : null}
 
       <div className="flex justify-end">
-        <Button
+        <ActionButton
           onClick={() => setConfirming(true)}
           disabled={!outcome || !noteCheck.ok}
           variant={outcome === "RECHAZADA" ? "secondary" : "primary"}
           data-testid="ops-clarification-close"
         >
           {outcome === "RECHAZADA" ? t("ops.decline_clarification") : t("ops.resolve_clarification")}
-        </Button>
+        </ActionButton>
       </div>
 
       {submit.error && !confirming ? <Alert tone="error">{submit.error}</Alert> : null}

@@ -47,17 +47,17 @@ import type {
   TipoSolicitudAml,
   Uuid,
 } from "./api/types.ts";
-import { compareAmounts } from "./decimal.ts";
+import { addUnits, compareAmounts } from "./decimal.ts";
 import { t } from "./i18n/index.ts";
 
 // -----------------------------------------------------------------------------
 // Constants
 // -----------------------------------------------------------------------------
 
-export const POLL_INTERVAL_MS = 10_000;
+export const POLL_INTERVAL_MS = 30_000;
 /** Overlap of each poll with the previous one: covers rows updated before `servidor_en` but committed after it. */
 export const POLL_OVERLAP_MS = 60_000;
-export const MAX_BACKOFF_MS = 60_000;
+export const MAX_BACKOFF_MS = 120_000;
 export const DICTAMEN_MIN = 30, DICTAMEN_MAX = 2000, COMENTARIO_MIN = 10, COMENTARIO_MAX = 2000;
 /** Rows per feed request (the API maximum). A full poll page triggers an immediate follow-up. */
 export const FEED_PAGE_SIZE = 200;
@@ -390,7 +390,7 @@ export function isStaleStateError(status: number, code: string): boolean {
   return (status === 409 && code !== "CLAVE_IDEMPOTENCIA_REUTILIZADA") || code === "AML_TRANSICION_INVALIDA";
 }
 
-/** min(POLL_INTERVAL_MS × 2^failures, MAX_BACKOFF_MS): 10 s, 20 s, 40 s, 60 s… */
+/** min(POLL_INTERVAL_MS × 2^failures, MAX_BACKOFF_MS): 30 s, 60 s, 120 s, as the operations console. */
 export function nextPollDelay(failures: number): number {
   return Math.min(POLL_INTERVAL_MS * 2 ** Math.max(0, failures), MAX_BACKOFF_MS);
 }
@@ -539,6 +539,67 @@ export function strongestEvaluation(evaluaciones: EvaluacionAml[]): (EvaluacionA
     if (!best || compareAmounts(candidate.factores.puntaje, best.factores.puntaje) > 0) best = candidate;
   }
   return best;
+}
+
+export interface Occurrence {
+  evaluation: EvaluacionAml;
+  /** 1 for the oldest. */
+  position: number;
+  /** The movement the alert was opened for (`alerta.transaccion_id`); the oldest evaluation when it moved nothing. */
+  trigger: boolean;
+  /** The evaluation whose score the alert carries (the first of those tied). */
+  strongest: boolean;
+  /** The newest: what `alerta.detalles.operacion` describes, as grouping keeps the latest occurrence's details. */
+  latest: boolean;
+}
+
+/**
+ * The evaluations grouped into an alert, oldest first, each said for what it
+ * is. The case file shows one at a time, the same in every section: the
+ * alert's own `detalles` describe the newest occurrence, which is not the one
+ * that set the score or opened the alert.
+ */
+export function alertOccurrences(alerta: Pick<AlertaAml, "transaccion_id" | "sentido">, evaluaciones: EvaluacionAml[]): Occurrence[] {
+  const sorted = [...evaluaciones].sort((a, b) => compareInstants(a.creado_en, b.creado_en));
+  const trigger =
+    sorted.find(
+      (e) =>
+        e.transaccion_id !== null &&
+        e.transaccion_id === alerta.transaccion_id &&
+        (alerta.sentido === "NINGUNO" || e.sentido === alerta.sentido),
+    ) ?? sorted[0];
+  const strongest = strongestEvaluation(sorted);
+  return sorted.map((evaluation, i) => ({
+    evaluation,
+    position: i + 1,
+    trigger: evaluation.id === trigger?.id,
+    strongest: evaluation.id === strongest?.id,
+    latest: i === sorted.length - 1,
+  }));
+}
+
+/** The occurrence a case file opens on: the one that set the score, else the one that opened the alert. */
+export function defaultOccurrence(occurrences: readonly Occurrence[]): Occurrence | null {
+  return occurrences.find((o) => o.strongest) ?? occurrences.find((o) => o.trigger) ?? null;
+}
+
+/**
+ * The 24 h totals including the evaluated operation. The engine reads the
+ * window before the ledger posts the movement (aml.calcular), so `ventana`
+ * holds only the earlier ones: a first deposit reads "0 incoming" there while
+ * its amount is what fired the rule.
+ */
+export function windowWithOperation(
+  ventana: CalculoAml["ventana"],
+  operation: Pick<EvaluacionAml, "sentido" | "monto">,
+): Pick<CalculoAml["ventana"], "entradas_n" | "entradas_monto" | "salidas_n" | "salidas_monto"> {
+  const incoming = operation.sentido === "ENTRADA";
+  return {
+    entradas_n: ventana.entradas_n + (incoming ? 1 : 0),
+    entradas_monto: incoming ? addUnits(ventana.entradas_monto, operation.monto) : ventana.entradas_monto,
+    salidas_n: ventana.salidas_n + (incoming ? 0 : 1),
+    salidas_monto: incoming ? ventana.salidas_monto : addUnits(ventana.salidas_monto, operation.monto),
+  };
 }
 
 /** One bar per factor, primaries first; width = puntos / max(100, puntaje_bruto), within [0, 1]. */

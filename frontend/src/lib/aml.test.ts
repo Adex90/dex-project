@@ -38,6 +38,8 @@ import {
   levelFromScore,
   levelTone,
   matchesFilters,
+  alertOccurrences,
+  defaultOccurrence,
   matchesSearch,
   mergeFeed,
   nextPollCursor,
@@ -49,6 +51,7 @@ import {
   validateNarrative,
   validateResolution,
   validateUifFolio,
+  windowWithOperation,
   type AlertFilters,
 } from "./aml.ts";
 
@@ -279,12 +282,12 @@ test("isStaleStateError: a 409 or an invalid transition means the record changed
   assert.equal(isStaleStateError(500, "INTEGRIDAD"), false);
 });
 
-test("nextPollCursor overlaps the previous poll by 60 s; nextPollDelay backs off to 60 s", () => {
+test("nextPollCursor overlaps the previous poll by 60 s; nextPollDelay starts at 30 s and backs off to 120 s", () => {
   assert.equal(nextPollCursor("2026-10-21T15:04:05.123456+00:00"), "2026-10-21T15:03:05.123Z");
   assert.equal(nextPollCursor("2026-10-21T00:00:30Z"), "2026-10-20T23:59:30.000Z");
   assert.deepEqual(
     [0, 1, 2, 3, 4].map((n) => nextPollDelay(n)),
-    [10_000, 20_000, 40_000, 60_000, 60_000],
+    [30_000, 60_000, 120_000, 120_000, 120_000],
   );
 });
 
@@ -607,4 +610,59 @@ test("client-facing copy never tips the client off", () => {
     assert.equal(containsTippingOffTerms(text), true, text);
   }
   assert.equal(containsTippingOffTerms("Hamlet"), false, "whole words only for the acronyms");
+});
+
+/*
+ * Alerta #1 of the PR 1 review: three deposits grouped by R07, all scoring 40.
+ * The figures are the database's: each window holds only the earlier deposits.
+ */
+function grouped(n: number, monto: string, ventana: [number, string]) {
+  return {
+    id: `e${n}`,
+    creado_en: `2026-12-31T02:2${n}:00Z`,
+    sentido: "ENTRADA",
+    monto,
+    transaccion_id: `t${n}`,
+    factores: {
+      puntaje: "40.00",
+      factores: [],
+      ventana: { entradas_n: ventana[0], entradas_monto: ventana[1], salidas_n: 0, salidas_monto: "0" },
+      monto_patron: monto,
+    },
+  } as unknown as Parameters<typeof alertOccurrences>[1][number];
+}
+const GROUPED = [
+  grouped(1, "4800000.00000000", [0, "0"]),
+  grouped(2, "125430.55000000", [1, "4800000.00000000"]),
+  grouped(3, "990.10000000", [2, "4925430.55000000"]),
+];
+
+test("a grouped alert says which occurrence opened it, scored it and is the newest", () => {
+  const occurrences = alertOccurrences({ transaccion_id: "t1", sentido: "ENTRADA" }, [...GROUPED].reverse());
+  assert.deepEqual(
+    occurrences.map((o) => [o.position, o.evaluation.monto, o.trigger, o.strongest, o.latest]),
+    [
+      [1, "4800000.00000000", true, true, false],
+      [2, "125430.55000000", false, false, false],
+      [3, "990.10000000", false, false, true],
+    ],
+  );
+  // The case file opens on the $4,800,000 one everywhere, not on the newest ($990.10).
+  assert.equal(defaultOccurrence(occurrences)?.evaluation.monto, "4800000.00000000");
+  assert.equal(defaultOccurrence([]), null);
+});
+
+test("the 24 h window excludes the evaluated operation, and the case file adds it back", () => {
+  const first = GROUPED[0]!;
+  const v = (first.factores as { ventana: Parameters<typeof windowWithOperation>[0] }).ventana;
+  assert.equal(v.entradas_n, 0);
+  assert.deepEqual(windowWithOperation(v, first), {
+    entradas_n: 1,
+    entradas_monto: "4800000.00000000",
+    salidas_n: 0,
+    salidas_monto: "0",
+  });
+  const third = GROUPED[2]!;
+  const w = (third.factores as { ventana: Parameters<typeof windowWithOperation>[0] }).ventana;
+  assert.equal(windowWithOperation(w, third).entradas_monto, "4926420.65000000");
 });
