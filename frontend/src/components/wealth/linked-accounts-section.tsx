@@ -2,7 +2,7 @@
 
 import { placeholderRef } from "@/lib/motion";
 import { useId, useState } from "react";
-import { Info, Loader2, Plus, Unlink } from "lucide-react";
+import { Info, Loader2, Plus, Trash2 } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { LinkAccountForm } from "@/components/wealth/link-account-form";
@@ -292,7 +292,7 @@ function AccountRow({
                 className="inline-flex min-h-9 items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-muted uppercase transition-colors hover:text-danger focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                 data-testid="linked-unlink"
               >
-                <Unlink className="size-3.5" aria-hidden />
+                <Trash2 className="size-4" aria-hidden />
                 {t("account.linked.unlink")}
               </button>
             )}

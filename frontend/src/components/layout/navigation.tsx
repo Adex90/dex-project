@@ -325,39 +325,31 @@ export function BackToAccount() {
  * Phones only (the sidebar lists them from `lg` up): the account pages as a
  * strip of links on the Account tab.
  */
-/** From `sm`, four columns: the last page spans what its row has left, never leaving a hole. */
-const LAST_SPAN: Readonly<Record<number, string>> = {
-  1: "",
-  2: "sm:last:col-span-2",
-  3: "sm:last:col-span-3",
-  4: "sm:last:col-span-4",
-};
-
 export function AccountLinks({ className, items = DASHBOARD_NAV }: { className?: string; items?: readonly NavItem[] }) {
   const pathname = usePathname();
   const pages = items === DASHBOARD_NAV ? ACCOUNT_PAGES : items.filter((item) => item.settings);
-  const lastSpan = LAST_SPAN[4 - ((pages.length - 1) % 4)] ?? "";
+  // Rows of three or four, whichever leaves no page alone; the last row stretches to fill.
+  const basis = pages.length % 3 === 0 ? "basis-[30%]" : "basis-[22%]";
   return (
     <nav data-print="hide" aria-label={t("shell.account_pages")} className={cx("lg:hidden", className)}>
       {/* Hairlines between the cells whatever the columns: the gaps show the border color. */}
-      <ul className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4">
+      <ul className="flex flex-wrap gap-px border border-border bg-border">
         {pages.map((item) => {
           const active = isActive(item, pathname);
           const Icon = item.icon;
           return (
-            // Two columns on phones: an odd last page takes the whole row, never leaving a hole.
-            <li key={item.href} className={cx("min-w-0 bg-surface max-sm:last:odd:col-span-2", lastSpan)}>
+            <li key={item.href} className={cx("min-w-0 grow bg-surface", basis)}>
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cx(
-                  "flex min-h-11 items-center justify-center gap-1.5 px-2 text-xs font-semibold transition-colors",
+                  "flex min-h-12 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-semibold transition-colors sm:min-h-11 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs",
                   "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none focus-visible:ring-inset",
                   active ? "bg-synthetic-yellow text-black" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
                 <Icon className="size-4 shrink-0" strokeWidth={active ? 2.25 : 1.75} aria-hidden />
-                <span className="truncate">{item.label}</span>
+                <span className="max-w-full truncate">{item.label}</span>
               </Link>
             </li>
           );

@@ -145,13 +145,15 @@ export function SovereignBalance({
       header: t("dashboard.holdings.bars"),
       width: "9rem",
       numeric: true,
+      // On a phone: one sentence on a line of its own, under the weight.
+      stack: "tail",
       cell: (row) =>
         row.bars ? (
           <span title={t("dashboard.holdings.bars_note")}>
             {t("dashboard.holdings.bars_of", { n: row.bars.count })}
             {/* A stacked row has no column header to name what is counted. */}
             {row.bars.demo ? null : <span className="sm:hidden"> {t("dashboard.holdings.bars_word")}</span>}
-            {row.bars.demo ? <span className="block text-[11px] text-muted">{t("dashboard.holdings.demo_bars")}</span> : null}
+            {row.bars.demo ? <span className="block text-[11px] text-muted max-sm:inline max-sm:text-xs"> {t("dashboard.holdings.demo_bars")}</span> : null}
           </span>
         ) : null,
     },

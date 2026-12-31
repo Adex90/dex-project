@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, Copy, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 
 import { KycLockNote, MovementErrorAlert, kycBlockCode } from "@/components/dashboard/kyc-status";
 import { WithdrawAction } from "@/components/wealth/withdraw-section";
@@ -12,11 +12,37 @@ import { ApiError } from "@/lib/api/client";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import type { CuentaIfpe, EstadoReservaVista } from "@/lib/api/types";
 import { HOLD_COPY } from "@/lib/aml";
+import { writeToClipboard } from "@/lib/clipboard";
 import { addUnits, compareAmounts, formatMoney, isZero, parseAmountInput } from "@/lib/decimal";
 import { t } from "@/lib/i18n";
 
 function formatClabe(clabe: string): string {
   return `${clabe.slice(0, 3)} ${clabe.slice(3, 6)} ${clabe.slice(6, 17)} ${clabe.slice(17)}`;
+}
+
+function CopyClabe({ clabe }: { clabe: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => void writeToClipboard(clabe).then(setCopied)}
+        aria-label={t("dashboard.spei.copy")}
+        data-testid="vault-clabe-copy"
+        className="grid size-9 shrink-0 place-items-center border border-control text-ink-2 hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"
+      >
+        {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+      </button>
+      <span className="sr-only" role="status">
+        {copied ? t("dashboard.spei.copied_sr") : ""}
+      </span>
+    </>
+  );
 }
 
 /** IFPE sight vault: 100% liquid, 100% backed, never lent. */
@@ -106,7 +132,12 @@ export function VaultCard({
             <div className="border-t border-rule pt-4">
               <Stat
                 label={t("account.vault.clabe")}
-                value={<span className="font-mono text-[13px]">{formatClabe(account.clabe)}</span>}
+                value={
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[13px]">{formatClabe(account.clabe)}</span>
+                    <CopyClabe clabe={account.clabe} />
+                  </span>
+                }
                 hint={kycLocked ? t("account.vault.returned") : undefined}
               />
             </div>
