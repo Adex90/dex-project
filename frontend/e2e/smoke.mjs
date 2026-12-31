@@ -3259,6 +3259,8 @@ try {
     );
 
     await openTab(page, "Cuenta");
+    // The address changes while the page's loading screen can still be up: counting then would see neither button.
+    await page.getByTestId("vault-available").waitFor();
     check((await page.getByTestId("deposit-locked").count()) === 0, "deposit control is unlocked");
     check(
       (await page.getByTestId("withdraw-locked").count()) === 0 &&

@@ -27,8 +27,10 @@ export function ExplorerExcerpt({ title, body }: { title: string; body: string }
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([api.latestCut(controller.signal), api.reserveStatus(controller.signal)]).then(
-      ([cut, status]) => {
+    // The list, not the latest cut: before the first one it is empty rather than a 404.
+    Promise.all([api.cuts(1, controller.signal), api.reserveStatus(controller.signal)]).then(
+      ([[cut], status]) => {
+        if (!cut) return setExcerpt(EXAMPLE);
         const demo = status.modo_demo !== false || (status.oro?.fideicomisos.some((f) => f.es_demostracion) ?? false);
         setExcerpt({
           root: `${cut.merkle_root.slice(0, 8)}…${cut.merkle_root.slice(-8)}`,
