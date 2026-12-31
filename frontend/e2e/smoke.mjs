@@ -1323,7 +1323,7 @@ try {
       );
 
       // On a phone: the list fits and Transfers offers the way back to the Account tab, whose list of pages
-      // is eight links two by two; the inspector is a sheet along the bottom.
+      // is eight links in two rows of four; the inspector is a sheet along the bottom.
       await mainNav(page).getByRole("link", { name: "Transferencias", exact: true }).click();
       await page.waitForURL("**/dashboard/transfers");
       await page.getByTestId("transfer-row").first().waitFor();
@@ -1336,9 +1336,16 @@ try {
       const transfersLink = strip.getByRole("link", { name: "Transferencias" });
       await transfersLink.waitFor();
       const stripBox = await strip.boundingBox();
-      const profileBox = await strip.getByRole("link", { name: "Perfil de inversión" }).boundingBox();
-      const securityBox = await strip.getByRole("link", { name: "Seguridad" }).boundingBox();
-      const lastBox = await strip.getByRole("link", { name: "Notificaciones" }).boundingBox();
+      const boxes = await Promise.all((await strip.getByRole("link").all()).map((link) => link.boundingBox()));
+      const rows = [boxes.slice(0, 4), boxes.slice(4)];
+      // A row's links fill the strip but for the two borders and the gaps between them.
+      const full = (row) =>
+        row.length === 4 &&
+        row.every((box) => Math.abs(box.y - row[0].y) <= 2) &&
+        Math.abs(row.reduce((sum, box) => sum + box.width, 0) - (stripBox.width - 5)) <= 2;
+      const cut = await strip
+        .getByRole("link")
+        .evaluateAll((links) => links.filter((a) => [...a.querySelectorAll("span")].some((l) => l.scrollWidth > l.clientWidth)).length);
       check(
         JSON.stringify(await strip.getByRole("link").allInnerTexts()) ===
           JSON.stringify([
@@ -1352,14 +1359,11 @@ try {
             "Notificaciones",
           ]) &&
           stripBox !== null &&
-          lastBox !== null &&
-          securityBox !== null &&
-          profileBox !== null &&
-          securityBox.y > profileBox.y + 2 &&
-          Math.abs(lastBox.y - securityBox.y) <= 2 &&
-          Math.abs(securityBox.width + lastBox.width - (stripBox.width - 1)) <= 2 &&
+          rows.every(full) &&
+          rows[1][0].y > rows[0][0].y + 2 &&
+          cut === 0 &&
           (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-        "on a phone the Account tab's list of pages has four full rows, Security beside Notifications on the last",
+        "on a phone the Account tab's list of pages is two full rows of four, with no label cut",
       );
       await transfersLink.click();
       await page.waitForURL("**/dashboard/transfers");

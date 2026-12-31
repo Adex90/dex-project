@@ -343,13 +343,14 @@ export function AccountLinks({ className, items = DASHBOARD_NAV }: { className?:
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cx(
-                  "flex min-h-12 flex-col items-center justify-center gap-1 px-0.5 py-1.5 text-[11px] font-semibold tracking-tight transition-colors max-[379px]:text-[10px] sm:min-h-11 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs sm:tracking-normal",
+                  "flex h-full min-h-12 flex-col items-center justify-start gap-1 px-0.5 py-1.5 text-[11px] font-semibold tracking-tight transition-colors max-[379px]:text-[10px] sm:min-h-11 sm:flex-row sm:justify-center sm:gap-1.5 sm:px-2 sm:text-xs sm:tracking-normal",
                   "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none focus-visible:ring-inset",
                   active ? "bg-synthetic-yellow text-black" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
                 <Icon className="size-4 shrink-0" strokeWidth={active ? 2.25 : 1.75} aria-hidden />
-                <span className="max-w-full truncate">{item.label}</span>
+                {/* Two lines rather than a cut name ("Perfil de inversión" in a quarter of a phone). */}
+                <span className="max-w-full text-center leading-tight">{item.label}</span>
               </Link>
             </li>
           );
