@@ -45,7 +45,7 @@ export function DashboardHeader({
 
   return (
     <header data-print="hide" className="sticky top-0 z-20 border-b border-border bg-bg">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-1 pr-2 pl-4 sm:gap-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {/* From lg up the sidebar carries the brand: the header names the section. */}
           {/* A narrow phone gives the section's name the mark's room: the tab bar leads home. */}
@@ -54,7 +54,7 @@ export function DashboardHeader({
           </span>
           <h1 className="text-[15px] leading-tight font-semibold tracking-tight text-ink max-sm:line-clamp-2 sm:truncate sm:text-lg">{title}</h1>
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-3">
           <LiveStatus realtime={realtime} updatedAt={updatedAt} />
           <DiscreetToggle />
           {/* The bell: on every screen, with its gold badge when something is unread. */}

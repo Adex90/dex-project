@@ -295,7 +295,8 @@ function TrackingKey({ transfer }: { transfer: TrackedTransfer }) {
         >
           {transfer.tracking_key}
         </p>
-        <CopyButton value={transfer.tracking_key} label={t("transfers.copy")} variant="primary" testId="copy-tracking-key" />
+        {/* On a phone the button has the whole width under the key. */}
+        <CopyButton value={transfer.tracking_key} label={t("transfers.copy")} variant="primary" className="max-sm:w-full max-sm:justify-center" testId="copy-tracking-key" />
       </div>
       <p className="mt-2 text-xs leading-relaxed text-muted">
         {t("transfers.banks_find_a_spei_transfer_by")}

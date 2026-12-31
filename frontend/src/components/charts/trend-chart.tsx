@@ -197,31 +197,18 @@ export function TrendChart({
                 vectorEffect="non-scaling-stroke"
               />
             ))}
-            {empty ? (
-              <line
-                x1={0}
-                x2={W}
-                y1={H - BOTTOM}
-                y2={H - BOTTOM}
+            {/* With no points there is no line at all: the words say what is missing. */}
+            {empty ? null : (
+              <path
+                d={chart.line}
+                fill="none"
                 stroke="var(--action)"
-                strokeOpacity="0.5"
-                strokeDasharray="6 6"
                 strokeWidth={2}
+                strokeLinejoin="round"
+                strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"
+                data-testid={lineTestId}
               />
-            ) : (
-              <>
-                <path
-                  d={chart.line}
-                  fill="none"
-                  stroke="var(--action)"
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                  vectorEffect="non-scaling-stroke"
-                  data-testid={lineTestId}
-                />
-              </>
             )}
           </svg>
 
