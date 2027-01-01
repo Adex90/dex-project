@@ -23,7 +23,7 @@ export const FX = {
   "fx.you_receive": { en: "You receive", es: "Recibes" },
   "fx.rate": { en: "Rate", es: "Tipo de cambio" },
   "fx.mxn_per_usd": { en: "{rate} MXN per USD", es: "{rate} MXN por USD" },
-  "fx.spread_cost": { en: "Spread cost vs mid", es: "Costo del diferencial vs. tipo medio" },
+  "fx.spread_cost": { en: "Spread and rounding vs mid", es: "Diferencial y redondeo vs. tipo medio" },
   "fx.how_it_is_charged": {
     en: "You receive what you buy to the whole cent below. The spread is the difference between the mid rate and the rate you get; it is the only charge.",
     es: "Lo que compras se redondea hacia abajo al centavo. El diferencial es la distancia entre el tipo medio y el que obtienes; es el único cargo.",

@@ -1880,7 +1880,7 @@ try {
         (await fxDrawer.getByTestId("fx-debit").innerText()) === "$1,000.00 MXN" &&
           (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents(usdBought)} USD` &&
           (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(ask)} MXN por USD` &&
-          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `${formatAmount(buyCost * 100n, 4)} MXN`,
+          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `$${formatAmount(buyCost * 100n, 4)} MXN`,
         `1,000.00 MXN buys ${showCents(usdBought)} USD at ${showRate(ask)}, rounded down to the cent; the spread costs ${formatAmount(buyCost * 100n, 4)} MXN against the mid`,
       );
       await shot(page, "fx-drawer", { fullPage: false });
@@ -1892,7 +1892,7 @@ try {
         (await fxReceipt.getByTestId("fx-receipt-debit").innerText()) === "$1,000.00 MXN" &&
           (await fxReceipt.getByTestId("fx-receipt-credit").innerText()) === `$${showCents(usdBought)} USD` &&
           (await fxReceipt.getByTestId("fx-receipt-rate").innerText()) === `${showRate(ask)} MXN por USD` &&
-          (await fxReceipt.getByTestId("fx-receipt-spread").innerText()) === `${formatAmount(buyCost * 100n, 4)} MXN` &&
+          (await fxReceipt.getByTestId("fx-receipt-spread").innerText()) === `$${formatAmount(buyCost * 100n, 4)} MXN` &&
           (await fxReceipt.getByTestId("fx-receipt-usd").innerText()) === `$${showCents(usdBought)} USD` &&
           (await fxReceipt.getByTestId("fx-receipt-mxn").innerText()) === `$${formatAmount(pesosAfterBuy, 2)} MXN`,
         "the receipt at once: what left and arrived, the rate, the spread's cost and both balances now",
@@ -1932,7 +1932,7 @@ try {
         (await fxDrawer.getByTestId("fx-debit").innerText()) === "$20.00 USD" &&
           (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents(pesosBack)} MXN` &&
           (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(bid)} MXN por USD` &&
-          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `${formatAmount(sellCost * 100n, 4)} MXN`,
+          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `$${formatAmount(sellCost * 100n, 4)} MXN`,
         `20.00 USD bring ${showCents(pesosBack)} MXN at ${showRate(bid)}; the spread costs ${formatAmount(sellCost * 100n, 4)} MXN`,
       );
       await fxConfirm.click();

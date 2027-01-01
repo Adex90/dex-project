@@ -359,7 +359,7 @@ function FxDialog({
             />
             <Row
               label={t("fx.spread_cost")}
-              value={preview?.ok ? `${formatAmount(preview.preview.spread_cost_mxn, 4)} MXN` : "—"}
+              value={preview?.ok ? money(preview.preview.spread_cost_mxn, "MXN", 4) : "—"}
               testId="fx-spread-cost"
             />
           </dl>
@@ -403,8 +403,8 @@ function FxDialog({
   );
 }
 
-function money(amount: string, currency: string): string {
-  return `$${formatAmount(amount, 2)} ${currency}`;
+function money(amount: string, currency: string, places = 2): string {
+  return `$${formatAmount(amount, places)} ${currency}`;
 }
 
 function Row({
@@ -419,11 +419,11 @@ function Row({
   testId?: string;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 px-3.5 py-2.5">
-      <dt className="text-xs text-muted">{label}</dt>
+    <div className="flex items-baseline justify-between gap-3 px-3.5 py-2.5 max-[379px]:px-2.5">
+      <dt className="text-xs text-muted max-[379px]:text-[11px]">{label}</dt>
       <dd
         className={cx(
-          "text-right font-mono text-sm tabular-nums",
+          "text-right font-mono text-sm whitespace-nowrap tabular-nums",
           strong ? "font-semibold text-synthetic-yellow" : "text-ink",
         )}
         data-testid={testId}
@@ -484,19 +484,19 @@ function QuotePanel({
       <dl className="mt-1 grid grid-cols-3 gap-px bg-border text-center">
         <div className="bg-bg px-2 py-2">
           <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">{t("fx.you_buy_usd")}</dt>
-          <dd className="font-mono text-sm text-ink tabular-nums" data-testid="fx-ask">
+          <dd className="font-mono text-sm whitespace-nowrap text-ink tabular-nums max-[379px]:text-xs" data-testid="fx-ask">
             {formatFxRate(quote.ask)}
           </dd>
         </div>
         <div className="bg-bg px-2 py-2">
           <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">{t("fx.you_sell_usd")}</dt>
-          <dd className="font-mono text-sm text-ink tabular-nums" data-testid="fx-bid">
+          <dd className="font-mono text-sm whitespace-nowrap text-ink tabular-nums max-[379px]:text-xs" data-testid="fx-bid">
             {formatFxRate(quote.bid)}
           </dd>
         </div>
         <div className="bg-bg px-2 py-2">
           <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">{t("fx.spread")}</dt>
-          <dd className="font-mono text-sm text-ink tabular-nums" data-testid="fx-spread">
+          <dd className="font-mono text-sm whitespace-nowrap text-ink tabular-nums max-[379px]:text-xs" data-testid="fx-spread">
             {t("fx.per_side", { spread: formatSpread(quote.spread_bps) })}
           </dd>
         </div>
@@ -543,7 +543,7 @@ function Receipt({
         <Row label={t("fx.mid_rate")} value={formatFxRate(receipt.mid)} />
         <Row
           label={t("fx.spread_cost")}
-          value={`${formatAmount(receipt.spread_cost_mxn, 4)} MXN`}
+          value={money(receipt.spread_cost_mxn, "MXN", 4)}
           testId="fx-receipt-spread"
         />
         <Row label={t("fx.executed")} value={formatMexicoCity(receipt.executed_at, "exact")} />
