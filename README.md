@@ -2055,7 +2055,7 @@ every read, in one snapshot, from the hash-chained ledgers:
   10⁻⁸. *Estimated* uses the year's rates in `kyc.parametros_fiscales` (one
   immutable row per year; none, no estimate): for the fixed term, only the
   contracts paid before `0033` (gross), at the LIF's annual rate on the
-  capital (0.50% in 2025, 0.90% in 2026), divided by 365 and multiplied by
+  capital (0.50% in 2025, 0.90% in 2026, 0.68% in 2027), divided by 365 and multiplied by
   the days of the term in each year (LISR art. 54); 10% of the year's net
   gain on equities and funds (LISR art. 129); commodities and fixed income
   are reported, not estimated, because they are added to the annual return.
@@ -2715,7 +2715,7 @@ rule for the texts a client reads caught up with the operations console
 **ISR withheld at payment** (LISR art. 54). The SOFOM is a member of the
 financial system: when it pays a mutuum's interest, it withholds ISR on the
 capital that earned it, at the annual rate the LIF sets for each year
-(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026):
+(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026, 0.68% in 2027):
 
 ```text
 ISR = Σ capital × rate(year) / 100 × days of the term in that year / 365
