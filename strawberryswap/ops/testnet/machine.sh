@@ -229,6 +229,8 @@ feed() {
   python3 -c 'import sys; a,n=sys.argv[1][2:],int(sys.argv[2],16); p,t=int(a[:64],16),int(a[64:128],16); print("none" if not p else f"{p/1e18:.2f} {max(0,n-t)}")' "$answer" "$now"
 }
 ether() { python3 -c 'import sys; print(f"{int(sys.argv[1],16)/1e18:.4f}")' "$(rpc eth_getBalance "[\"$1\",\"latest\"]")"; }
+# For how many hours that much test ETH pays the prices: one every 30 seconds, of 290,000 gas, at the fee of now
+hours() { python3 -c 'import sys; print(int(float(sys.argv[1]) * 1e18 / (290_000 * 120 * int(sys.argv[2], 16))))' "$1" "$(rpc eth_gasPrice '[]')"; }
 probe() { curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: message/ohttp-req' -d x http://127.0.0.1:8088/v1/ohttp || true; }
 pubkey() { (set -a; . "$ETC/relay.env"; "$OPT/current/bin/automator" pubkey); }
 trouble() { # the last words of each service that is not running as it should
@@ -240,7 +242,7 @@ trouble() { # the last words of each service that is not running as it should
 }
 
 status() {
-  local unit seen balance
+  local unit seen who what least at have
   echo "programs: $(basename "$(readlink "$OPT/current" 2>/dev/null || echo none)")"
   for unit in "${FIRST[@]}" "${PRICES[@]}" "${RELAY[@]}"; do
     printf '%-34s %s\n' "${unit#strawberryswap-}" "$(systemctl is-active "$unit" || true), restarted $(systemctl show -p NRestarts --value "$unit") times"
@@ -250,10 +252,13 @@ status() {
     seen=$(feed || echo "no answer")
     echo "on the chain: ${seen/ / dollars, } seconds old"
     [[ ${seen#* } =~ ^[0-9]+$ && ${seen#* } -le 60 ]] || echo "NO SWAP SETTLES until there is a price less than 60 seconds old"
-    for unit in RELAYER:prices OPERATOR:rebalancer AUTOMATOR:relay; do
-      balance=$(ether "$(of deployment "${unit%:*}")" || echo "?")
-      echo "gas of the ${unit#*:}: $balance test ETH at $(of deployment "${unit%:*}")"
-    done
+    # The last number is when to send more: three hours of prices, and for the others what one transaction may cost, twice
+    while read -r who what least; do
+      at=$(of deployment "$who")
+      have=$(ether "$at" 2>/dev/null || echo "?")
+      echo "gas of the $what: $have test ETH at $at$([ "$what" != prices ] || echo ", for about $(hours "$have" 2>/dev/null || echo "?") hours")"
+      [ "$have" = "?" ] || awk "BEGIN{exit !($have >= $least)}" || echo "SEND TEST ETH to $at: the gas of the $what runs out"
+    done <<<$'RELAYER prices 0.002\nOPERATOR rebalancer 0.001\nAUTOMATOR relay 0.005'
   fi
   echo "relay: $([ "$(probe)" = 400 ] && echo answers || echo "does not answer")"
   free -m | awk '/^(Mem|Swap)/{print $1, $3 " of " $2 " MB used"}'
