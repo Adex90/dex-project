@@ -494,6 +494,31 @@ async fn a_push_that_fails_does_not_stop_the_next_ones() {
     assert!(status.code() == Some(1) && errors.contains("error: 1 s of trying, and no price"));
 }
 
+/// Out of gas it goes on trying and asks its vault for nothing, which has only so many signatures an hour. They are all there
+/// when somebody sends it some: the next price is a few seconds away, without starting anything again.
+#[tokio::test]
+#[ignore = "needs anvil and the contracts' forge build: CI runs it with --ignored"]
+async fn without_gas_no_signature_is_asked_for() {
+    let s = Stack::start("ETHUSD", &["notary-key"], 1).await;
+    let holds = async |wei: U256| {
+        let _: Value = s.provider.raw_request("anvil_setBalance".into(), (s.relayer, wei)).await.unwrap();
+    };
+    holds(U256::from(1)).await;
+    let salt = salt_file(&s.dir, "salt", salt());
+    let mut child = s.relayer(&[&s.notaries[0].url], &salt, 5).spawn().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let _relayer = Process(child);
+    for _ in 0..3 {
+        let line = next_line(&mut lines).await.unwrap();
+        assert!(line.starts_with("FAILED no gas: the relayer holds 1 wei, and a push may cost "), "{line}");
+    }
+    assert!(s.kms.signed().iter().all(|(key, _)| key != "relayer-key"));
+    holds(U256::from(10u64).pow(U256::from(18))).await;
+    let line = next_line(&mut lines).await.unwrap();
+    assert!(pushed(&line).is_some(), "{line}");
+    assert_eq!(s.kms.signed().iter().filter(|(key, _)| key == "relayer-key").count(), 1);
+}
+
 /// Mainnet's oracle, for a pool quoted in DAI. With one of the three notaries killed the prices go on, signed by the other two. With another one
 /// gone they stop: the feed keeps its last price until it is too old, whatever the market does.
 #[tokio::test]
