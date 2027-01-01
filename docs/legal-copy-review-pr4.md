@@ -20,8 +20,22 @@ Of the 245 locked messages that were English only on `main`, 241 now have a prop
 | Restricted-account wording | `error.CUENTA_CONGELADA` reads “no está disponible para esta operación”, not “congelada”: a client message must not reveal a compliance hold. |
 | Anti-money-laundering wording | “las reglas para prevenir operaciones con recursos de procedencia ilícita” replaces “contra el lavado de dinero” in client messages, for the same reason. |
 | Changed after review of the screens | `dashboard.kyc.balances` gains a variant without “contratos vencidos” for when that module is off; `documents.still_open_body` now says “Tu estado de cuenta”; `taxes.computed_at` no longer repeats “CDMX”. |
-| Currency card and converter | Spanish added for the `fx.*` keys (`frontend/src/lib/i18n/fx.ts`). The module is off unless an operator builds it in. `fx.how_it_is_charged` says the spread is the only charge: please confirm. |
+| Currency card and converter | Spanish added for the `fx.*` keys (`frontend/src/lib/i18n/fx.ts`). The module is off unless an operator builds it in. `fx.spread_cost` now reads “Diferencial y redondeo vs. tipo medio” (it read “Costo del diferencial vs. tipo medio”). Please review that label together with `fx.how_it_is_charged`, which says “es el único cargo”: see the next section. |
 | New wording without an English original | `security.data.*` (ARCO rights and closing the account by mail), `security.only_second_factor`, `shell.idle.*`, `shell.context.*`. |
+
+## Converter: what the spread and rounding figure contains
+
+Review the label “Diferencial y redondeo vs. tipo medio” (preview and receipt) together with the sentence under the preview: “Lo que compras se redondea hacia abajo al centavo. El diferencial es la distancia entre el tipo medio y el que obtienes; es el único cargo.”
+
+Example: $1,000.00 MXN to dollars, mid 18.4500, rate applied 18.5054 (the 0.30% spread, rounded up to four decimals).
+
+| Part | MXN |
+| --- | --- |
+| Spread at the rate applied | ~2.9937 (~2.9910 at the unrounded rate, 18.50535) |
+| Rounding down to the cent: 54.0383 USD becomes $54.03 USD, and the difference is valued at the mid | ~0.1528 |
+| Shown to the client | $3.1465 MXN, 0.3147% of the pesos paid |
+
+The client pays the full $1,000.00 MXN. $54.03 USD at 18.5054 is $999.8468 MXN, so about $0.1532 MXN buys nothing and is not returned. The remainder is always less than one cent of the currency received.
 
 ## Kept in English on purpose
 
