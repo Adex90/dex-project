@@ -28,7 +28,7 @@ cargo run --release -- --rpc-url <RPC> --chain-id 421614 --executor 0x<SearcherE
 # or on the mock chain
 cargo run --release -- --ticks 300 --log-txs
 
-cargo test                    # 60 unit tests and 4 end-to-end tests with the vault binary
+cargo test                    # 62 unit tests and 4 end-to-end tests with the vault binary
 cargo test --test live_e2e -- --ignored   # the live end to end: anvil, contracts, oracle pipeline, two vaults (CI runs it)
 ```
 
@@ -46,6 +46,7 @@ cargo test --test live_e2e -- --ignored   # the live end to end: anvil, contract
 | `--gas-limit GAS` | a rebalance's gas limit. Default 300000 |
 | `--max-fee-wei WEI`, `--priority-fee-wei WEI` | the fee caps. Defaults 30 gwei and 1 gwei. With the gas limit, they must be within the vault's policy |
 | `--gas-cost TOKENS1`, `--min-net TOKENS1` | the planner's cost of a rebalance's gas, and the least net profit worth one. Defaults 0.01 |
+| `--no-markup` | quote without the model's markup, (2/γ)·ln(1 + γ/κ), which a market maker earns on the orders that come to it. The pool keeps 80 % of what a rebalance earns, so with the markup the planner stops five half spreads away from the oracle, and only starts from further than that. Without it, it goes to the oracle as soon as that pays the two costs above. For a bot whose work is to keep the pool on the market's price, as on the testnet (`ops/testnet`): orders that nearly cancel each other settle only there |
 | `--ticks N` | stop after N ticks. Default: run until Ctrl-C or SIGTERM |
 | `--json` | events, alerts and metrics as JSON lines |
 | `--metrics-every TICKS` | a metrics snapshot every TICKS ticks. Default 100 (10 s); 0 for none |
@@ -79,12 +80,14 @@ broadcast ◄── checked: same tx, signed by the vault ◄── vault (Unix 
 
    The next nonce never goes below what the engine knows it spent, even when the node lags. A pending transaction from
    the operator that the engine did not send holds the engine.
-3. **Fees:** a base fee above `--max-fee-wei` holds the engine; its transaction would wait unmined.
+3. **Fees and gas:** a base fee above `--max-fee-wei` holds the engine; its transaction would wait unmined. So does an
+   operator that cannot pay the whole gas limit at that fee: no node would take its transaction, the simulation does not
+   say so, and each signature asked for in vain is one less of the vault's hour.
 4. **Freshness:** reject an oracle reading older than 45 s or stamped more than 5 s ahead. `DarkPool.MAX_ORACLE_AGE`
    is 60 s.
 5. **Quote:** r = s − q·γ·σ²·τ and δ = γ·σ²·τ + (2/γ)·ln(1 + γ/κ). The planner gets bid = r − δ/2 and ask = r + δ/2,
    as bots/inventory-cpp hands them to its own: no tick grid and no clamp to the mid. They are prices for trading
-   against the pool, not resting orders.
+   against the pool, not resting orders. With `--no-markup`, δ is γ·σ²·τ alone.
 6. **Plan** (`planner.rs`): the closed-form flash rebalance that moves the pool toward the oracle, if one pays its gas
    and the minimum net. Its feasibility bounds use the executor's balances, shrunk by a few parts per billion
    (`tx::spendable`) so that the rounded transaction still fits.

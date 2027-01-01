@@ -78,6 +78,13 @@ pub(crate) struct TxConfig {
     pub max_priority_fee_per_gas: u128,
 }
 
+impl TxConfig {
+    /// What a node asks the sender to have before it takes a rebalance: its whole gas limit at the max fee, wei.
+    pub fn most(&self) -> U256 {
+        U256::from(self.gas_limit) * U256::from(self.max_fee_per_gas)
+    }
+}
+
 /// The unsigned EIP-1559 rebalance for a nonce.
 pub(crate) fn unsigned_tx(cfg: &TxConfig, nonce: u64, rebalance: &Rebalance) -> TxEip1559 {
     TxEip1559 {

@@ -487,12 +487,23 @@ async fn tick<C: Chain, S: TxSigner>(
         return report.with(Outcome::Waiting(waiting));
     }
 
-    // 3. Fees: a base fee above the max fee means a transaction that would wait unmined.
-    if reads.block.base_fee > state.tx.max_fee_per_gas {
-        let error = EngineError::FeesAboveCap {
+    // 3. Fees and gas: a base fee above the max fee means a transaction that would wait unmined, and no node takes one
+    // that its sender cannot pay. The simulation passes without gas, and every signature asked for in vain is one less of
+    // the vault's hour.
+    let unpayable = if reads.block.base_fee > state.tx.max_fee_per_gas {
+        Some(EngineError::FeesAboveCap {
             base_fee: reads.block.base_fee,
             cap: state.tx.max_fee_per_gas,
-        };
+        })
+    } else if reads.gas_balance < state.tx.most() {
+        Some(EngineError::NoGas {
+            balance: reads.gas_balance,
+            needed: state.tx.most(),
+        })
+    } else {
+        None
+    };
+    if let Some(error) = unpayable {
         report.reads = Some(reads);
         return report.with(Outcome::Skipped(error));
     }
@@ -810,9 +821,7 @@ impl HFTState {
                     )
                 });
                 observe(alerts, Alert::FeesAboveCap, fees);
-                let reserve = U256::from(self.tx.gas_limit)
-                    * U256::from(self.tx.max_fee_per_gas)
-                    * U256::from(GAS_RESERVE_TXS);
+                let reserve = self.tx.most() * U256::from(GAS_RESERVE_TXS);
                 let low = (reads.gas_balance < reserve).then(|| {
                     format!(
                         "the operator holds {} wei, less than {GAS_RESERVE_TXS} rebalances at the max fee ({reserve} wei)",
@@ -991,8 +1000,8 @@ fn summary_fields(state: &HFTState) -> String {
 const USAGE: &str = "usage: hft-engine [--rpc-url URL] [--feed ADDRESS] [--vault-socket PATH] [--vault-timeout-ms MS]
                   [--chain-id ID] [--executor ADDRESS] [--target-token0 TOKENS] [--calibration PATH]
                   [--gas-limit GAS] [--max-fee-wei WEI] [--priority-fee-wei WEI] [--gas-cost TOKENS1]
-                  [--min-net TOKENS1] [--ticks N] [--json] [--metrics-every TICKS] [--log-txs]
-                  [--tick-ms MS] [--mid PRICE] [--seed N]
+                  [--min-net TOKENS1] [--no-markup] [--ticks N] [--json] [--metrics-every TICKS]
+                  [--log-txs] [--tick-ms MS] [--mid PRICE] [--seed N]
 
 Runs the Avellaneda–Stoikov engine (100 ms ticks, or slower ones). Every rebalance is simulated, then signed by the
 threshold vault over its Unix socket; the engine holds no key. A rebalance that would revert is never
@@ -1020,6 +1029,8 @@ a time.
   --priority-fee-wei WEI  priority fee per gas (default: 1 gwei)
   --gas-cost TOKENS1      a rebalance's gas, in token1, for the planner (default: 0.01)
   --min-net TOKENS1       the least net profit worth a rebalance, token1 (default: 0.01)
+  --no-markup             quote without the model's markup: rebalance from closer to the oracle, and all
+                          the way to it. For a bot that is there to keep the pool on the market's price
   --ticks N               stop after N ticks (default: run until Ctrl-C or SIGTERM)
   --json                  events, alerts and metrics as JSON lines
   --metrics-every TICKS   a metrics snapshot every TICKS ticks (default: 100, 10 s; 0: none)
@@ -1054,6 +1065,7 @@ struct Args {
     priority_fee_per_gas: u128,
     gas_cost: f64,
     min_net: f64,
+    no_markup: bool,
     ticks: Option<u64>,
     json: bool,
     metrics_every: u64,
@@ -1101,6 +1113,7 @@ impl Args {
             priority_fee_per_gas: DEFAULT_PRIORITY_FEE_PER_GAS,
             gas_cost: DEFAULT_GAS_COST,
             min_net: DEFAULT_MIN_NET,
+            no_markup: false,
             ticks: None,
             json: false,
             metrics_every: 100,
@@ -1118,6 +1131,10 @@ impl Args {
                 }
                 "--json" => {
                     args.json = true;
+                    continue;
+                }
+                "--no-markup" => {
+                    args.no_markup = true;
                     continue;
                 }
                 _ => {}
@@ -1272,6 +1289,11 @@ async fn main() -> ExitCode {
         },
         None => (AsParams::MOCK, "mock parameters".into()),
     };
+    let (params, source) = if args.no_markup {
+        (params.without_markup(), format!("{source}, no markup"))
+    } else {
+        (params, source)
+    };
     let tx = args.tx_config();
     let planner = PlannerParams {
         gas_cost_quote: args.gas_cost,
@@ -1412,8 +1434,9 @@ async fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chain::PoolWei;
     use crate::fixtures;
-    use crate::model::{OracleReading, wad};
+    use crate::model::{OracleReading, Round, to_wei, wad};
     use alloy::consensus::SignableTransaction;
     use alloy::eips::eip2718::Encodable2718;
     use alloy::primitives::Signature;
@@ -1590,12 +1613,16 @@ mod tests {
     use alloy::eips::eip2718::Decodable2718;
 
     fn mock_state() -> HFTState {
+        state_of(AsParams::MOCK)
+    }
+
+    fn state_of(params: AsParams) -> HFTState {
         let planner = PlannerParams {
             gas_cost_quote: DEFAULT_GAS_COST,
             min_net: DEFAULT_MIN_NET,
             ..PlannerParams::default()
         };
-        HFTState::new(AsParams::MOCK, planner, fixtures::CONFIG, 20_000.0).unwrap()
+        HFTState::new(params, planner, fixtures::CONFIG, 20_000.0).unwrap()
     }
 
     fn mock_chain(seed: u64) -> MockChain {
@@ -1642,11 +1669,21 @@ mod tests {
 
     /// The whole path on the mock chain: thousands of ticks, every rebalance simulated, signed, included from the
     /// operator and accepted by the contract's rules, one at a time; the pool tracks the oracle, the inventory stays
-    /// near its target, and the Treasury is paid.
+    /// near its target, and the Treasury is paid. The same without the model's markup, which brings the pool closer: here
+    /// only a little, because what keeps it away is mostly the inventory, which this market fills much faster.
     #[tokio::test(start_paused = true)]
     async fn rebalances_are_signed_included_and_keep_the_pool_on_the_oracle() {
+        let marked_up = mean_deviation(AsParams::MOCK).await;
+        let plain = mean_deviation(AsParams::MOCK.without_markup()).await;
+        assert!(
+            plain < marked_up,
+            "mean |pool/oracle − 1|: {marked_up}, and {plain} without the markup"
+        );
+    }
+
+    async fn mean_deviation(params: AsParams) -> f64 {
         let (mut state, mut chain, mut signer) =
-            (mock_state(), mock_chain(7), InProcessSigner::new());
+            (state_of(params), mock_chain(7), InProcessSigner::new());
         let (mut deviation, mut worst) = (0.0, 0.0f64);
         for chunk in 1..=50 {
             run(
@@ -1697,6 +1734,53 @@ mod tests {
         assert_eq!(state.latencies.read.count(), 5_000);
         assert_eq!(state.latencies.simulate.count(), s.sent);
         assert_eq!(state.latencies.confirm.count(), s.mined);
+        deviation
+    }
+
+    /// The testnet's pool and calibration. With the markup the engine moved only from 0.39 % away and left the pool at
+    /// 0.28 %, as 70 live rebalances showed, and orders that nearly cancel each other waited: the pool's fee covers a
+    /// difference of 0.05 %.
+    #[test]
+    fn without_the_markup_it_moves_sooner_and_all_the_way_to_the_oracle() {
+        let testnet = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../ops/testnet/calibration.json"
+        );
+        let markup = AsParams::from_calibration(testnet.as_ref()).unwrap();
+        let now = unix_now();
+        // How far from the oracle the pool is left, if a rebalance is worth it: both as parts of the price.
+        let left = |params: AsParams, away: f64| {
+            let side = to_wei(100.0 * 1590.0 * (1.0 + away), Round::Down).unwrap();
+            let reads = ChainState {
+                oracle: OracleReading {
+                    price: wad("1590"),
+                    updated_at: now,
+                },
+                token0: wad("20"),
+                pool: PoolWei {
+                    r0: wad("100"),
+                    r1: side,
+                    v0: wad("100"),
+                    v1: side,
+                },
+                ..fixtures::scenario_reads(now)
+            };
+            let mut state = state_of(params);
+            state.target_token0 = 20.0;
+            let order = state.decide(&reads, 0, now).unwrap();
+            order.map(|order| order.plan.target_price / 1590.0 - 1.0)
+        };
+        for side in [1.0, -1.0] {
+            assert_eq!(left(markup, side * 0.0038), None);
+            let stays = left(markup, side * 0.0040).unwrap() * side;
+            assert!((stays - 0.0028).abs() < 0.0001, "{stays}");
+            let plain = markup.without_markup();
+            assert_eq!(left(plain, side * 0.0011), None);
+            for away in [0.0012, 0.0040, 0.02] {
+                let stays = left(plain, side * away).unwrap() * side;
+                assert!((0.0..0.00001).contains(&stays), "{stays}");
+            }
+        }
     }
 
     /// The vault is the only way to sign: if it is late, refuses or never answers, the rebalance is withdrawn within
@@ -1994,6 +2078,37 @@ mod tests {
         assert!(!state.alerts.active().contains(&"fees_above_cap"));
     }
 
+    /// The simulation passes without gas and no node takes the transaction, so the vault is not asked to sign it: it
+    /// would run out of signatures for when there is gas again. That is noticed at the next tick.
+    #[tokio::test(start_paused = true)]
+    async fn without_gas_no_signature_is_asked_for() {
+        let (mut state, mut chain, mut signer) =
+            (mock_state(), mock_chain(7), InProcessSigner::new());
+        let (gas, needed) = (chain.gas_balance, fixtures::CONFIG.most());
+        chain.gas_balance = needed - U256::ONE;
+        run(
+            &mut state,
+            &mut chain,
+            &mut signer,
+            quiet(50),
+            std::future::pending(),
+        )
+        .await;
+        assert_eq!((state.stats.skipped, signer.calls), (50, 0));
+        assert!(state.alerts.active().contains(&"low_gas_balance"));
+        chain.gas_balance = gas;
+        run(
+            &mut state,
+            &mut chain,
+            &mut signer,
+            quiet(150),
+            std::future::pending(),
+        )
+        .await;
+        assert!(state.stats.mined > 0 && state.stats.skipped == 50);
+        assert!(!state.alerts.active().contains(&"low_gas_balance"));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn late_reads_skip_the_tick_and_raise_rpc_down() {
         let (mut state, mut chain, mut signer) =
@@ -2256,6 +2371,7 @@ mod tests {
             (VAULT_TIMEOUT, 31_337, MOCK_EXECUTOR)
         );
         assert!(!defaults.log_txs && !defaults.json && defaults.vault_socket.is_none());
+        assert!(!defaults.no_markup);
         assert_eq!(defaults.rpc_url, None);
         assert_eq!(defaults.tick, TICK);
         assert_eq!(defaults.tx_config(), fixtures::CONFIG);
@@ -2309,13 +2425,14 @@ mod tests {
             "0.5",
             "--min-net",
             "1",
+            "--no-markup",
             "--json",
             "--metrics-every",
             "50",
         ])
         .unwrap();
         assert_eq!(live.rpc_url.as_deref(), Some("http://127.0.0.1:8545"));
-        assert!(live.json && live.feed.is_some());
+        assert!(live.json && live.no_markup && live.feed.is_some());
         assert_eq!(
             live.tx_config(),
             TxConfig {
