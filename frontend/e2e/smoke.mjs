@@ -153,6 +153,15 @@ const OUT = process.argv[2] ?? ".";
 mkdirSync(OUT, { recursive: true });
 
 const runId = Date.now();
+// The ISR's published annual rates on capital, in per cent (migrations 0021 and 0042).
+const PUBLISHED_ISR = { 2025: "0.5000", 2026: "0.9000", 2027: "0.6800" };
+// What the first pass's ISR contract leaves in the cash: its interest less the ISR, which depends on how
+// many days of its term fall in each year. Set when it is collected; the second pass builds on it.
+let isrNet = null;
+/** A second-pass amount of cash written without that net, as the app shows it. */
+const cashWith = (base) => formatAmount(toUnits(base) + isrNet);
+// While the two AUG1 buys are held the total is 0.00496 above that: 1.5504 at 1,612.40 is worth 2,499.86496
+// and cost 2,499.86, and with a fraction of a cent in the net that decides the rounding.
 const email = `e2e-${runId}@example.mx`;
 // Changed on the Security page at the end of the first pass: later sign-ins use the new one.
 let password = "austrian-school-1926";
@@ -539,9 +548,9 @@ try {
       await page.click("button[type=submit]");
       await page.waitForURL("**/dashboard");
       check(true, "a verified client signs in straight to the dashboard (no onboarding detour)");
-      // The Vault home: 15,020.51 cash (the first pass's 15,000 and the 20.51 net interest of the contract it
-      // collected, the ISR withheld) plus 10,000 invested, under the reserve seal of the first pass's cut.
-      await page.getByTestId("vault-total").filter({ hasText: "25,020.51" }).waitFor();
+      // The Vault home: the cash (the first pass's 15,000 and the net interest of the contract it collected,
+      // the ISR withheld) plus 10,000 invested, under the reserve seal of the first pass's cut.
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("25000.00") }).waitFor();
       // Discreet mode masks the balances; it is kept for this tab only (no reload here: the reconnection
       // checks below count this page's sockets).
       await page.getByTestId("discreet-toggle").click();
@@ -561,7 +570,7 @@ try {
         "no amount from before stays in the page while discreet",
       );
       await page.getByTestId("discreet-toggle").click();
-      await page.getByTestId("vault-total").filter({ hasText: "25,020.51" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("25000.00") }).waitFor();
       await page.getByTestId("reserve-badge").and(page.locator("[data-status=verified]")).waitFor();
       check(
         // Case-blind: the seal is set in capitals by CSS, which innerText reports.
@@ -598,7 +607,7 @@ try {
       await page.route("**/api/v1/vault", (route) => route.abort());
       const otherDevice = await apiLogin(email, password);
       check((await apiDeposit(otherDevice, "1234.56")) === 201, "a deposit of 1,234.56 is made outside this browser");
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor({ timeout: 5_000 });
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56") }).waitFor({ timeout: 5_000 });
       check(true, "the total updates live, without a reload or a REST call");
       const spei = frames.find((m) => m.type === "spei.transfer");
       check(
@@ -606,7 +615,7 @@ try {
         `the deposit arrived as spei.transfer at a newer version (seq ${frames[0]?.seq} -> ${spei?.seq})`,
       );
       // The rest of the dashboard follows: the chart's cash reads the new balance.
-      await page.getByTestId("portfolio-chart").filter({ hasText: "16,255.07" }).waitFor({ timeout: 5_000 });
+      await page.getByTestId("portfolio-chart").filter({ hasText: cashWith("16234.56") }).waitFor({ timeout: 5_000 });
       check(true, "the cash chart follows the deposit");
       split = await expectedAllocation(otherDevice);
       await allocationShows(page, split);
@@ -618,10 +627,10 @@ try {
       await streamStatus(page, "reconnecting", 5_000);
       await streamStatus(page, "live");
       check(vaultSockets.length === 2, "after the server goes away (1001) the dashboard reconnects on its own");
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56") }).waitFor();
 
       await openTab(page, "Cuenta");
-      await page.getByTestId("vault-available").filter({ hasText: "16,255.07" }).waitFor();
+      await page.getByTestId("vault-available").filter({ hasText: cashWith("16234.56") }).waitFor();
       check(true, "the Account tab shows the cash balance, deposit included");
       check(vaultSockets.length === 2, "switching tabs keeps the same socket");
 
@@ -714,16 +723,16 @@ try {
       const latest = frames.findLast((m) => m.type === "vault.snapshot");
       check(
         latest?.vault.holdings.some((h) => h.ticker === "AUG1" && h.shares === "1.55040000") === true &&
-          latest.vault.balance.available_cash === "13755.21000000",
-        "the WebSocket brings the position (1.5504: filled once) and the cash (13,755.21)",
+          toUnits(latest.vault.balance.available_cash) === toUnits("13734.70") + isrNet,
+        `the WebSocket brings the position (1.5504: filled once) and the cash (${cashWith("13734.70")})`,
       );
       await page.mouse.move(0, 0);
       await shot(page, "asset-desktop-position");
 
       // Refusals, as the API would answer them, show their reason in the drawer.
       await page.getByTestId("asset-buy").click();
-      await checkout.getByText("Available: $13,755.21").waitFor();
-      check(true, "the drawer offers the cash left after both buys ($13,755.21)");
+      await checkout.getByText(`Available: $${cashWith("13734.70")}`).waitFor();
+      check(true, `the drawer offers the cash left after both buys ($${cashWith("13734.70")})`);
       for (const key of ["5", "0", "0"]) await checkout.getByRole("button", { name: key, exact: true }).click();
       for (const [status, codigo, reason] of [
         [400, "VALIDACION", "Enter an amount in pesos, with at most two decimals."],
@@ -747,7 +756,7 @@ try {
       await page.getByTestId("asset-back").click();
       await page.waitForURL("**/dashboard");
       await goldRow.filter({ hasText: "1.5504" }).waitFor();
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56496") }).waitFor();
       check(vaultSockets.length === 2, "back on the Vault, the row reads 1.5504 and the total is unchanged");
       await page.mouse.move(0, 0);
       await shot(page, "vault-desktop-holding");
@@ -776,7 +785,7 @@ try {
         "on a phone the top movers and the collections are rows that swipe sideways, inside the page",
       );
       await openTab(page, "Bóveda");
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56496") }).waitFor();
       await page.getByTestId("portfolio-line").waitFor();
       await shot(page, "vault-mobile");
       await openTab(page, "Cuenta");
@@ -883,7 +892,7 @@ try {
       await page.getByTestId("asset-back").click();
       await page.waitForURL("**/dashboard");
       await page.getByTestId("asset-list-empty").waitFor();
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56") }).waitFor();
       await page.unroute("**/api/v1/vault");
       check(vaultSockets.length === 2, "the sale empties the asset list live; the whole loop ran on one socket");
 
@@ -951,16 +960,20 @@ try {
       await withdrawContinue.click();
       const withdrawAmount = withdrawDrawer.getByTestId("withdraw-amount");
       await withdrawAmount.waitFor();
+      // "Max" is the cash rounded down to the cent (SPEI settles in cents); balances round to the nearest.
+      const spendable = toUnits("16134.56") + isrNet;
+      const withdrawMax = spendable - (spendable % 1_000_000n);
       check(
-        (await withdrawDrawer.getByTestId("withdraw-available").innerText()) === "$16,155.07" &&
+        (await withdrawDrawer.getByTestId("withdraw-available").innerText()) === `$${cashWith("16134.56")}` &&
           (await withdrawDrawer.getByTestId("withdraw-held").innerText()).startsWith("$100.00 apartados por tus órdenes abiertas") &&
           !(await withdrawContinue.isEnabled()) &&
           (await withdrawAmount.evaluate((el) => el === document.activeElement)),
-        "the amount step offers only the available 16,155.07 (the 100.00 the limit buy holds stays), takes the keyboard's focus, and needs an amount",
+        `the amount step offers only the available ${cashWith("16134.56")} (the 100.00 the limit buy holds stays), takes the keyboard's focus, and needs an amount`,
       );
       await withdrawDrawer.getByTestId("withdraw-max").click();
-      check((await withdrawAmount.inputValue()) === "16,155.07", "Max enters all the available cash, and nothing held");
-      await withdrawAmount.fill("16155.08");
+      // The entry field drops trailing zeros: 16,156.30 reads "16,156.3".
+      check((await withdrawAmount.inputValue()) === formatAmount(withdrawMax).replace(/\.?0+$/, ""), "Max enters all the available cash, and nothing held");
+      await withdrawAmount.fill(formatAmount(withdrawMax + 1_000_000n).replaceAll(",", ""));
       check(
         (await withdrawDrawer.getByTestId("withdraw-amount-hint").innerText()).includes("Es más que tu efectivo disponible") &&
           !(await withdrawContinue.isEnabled()),
@@ -980,8 +993,8 @@ try {
           withdrawSummary.includes("BBVA México •••• 1234") &&
           withdrawSummary.includes(holder) &&
           withdrawSummary.includes("$0.00") &&
-          (await withdrawDrawer.getByTestId("withdraw-after").innerText()).includes("$14,904.57"),
-        "Review: 1,250.50 to BBVA México •••• 1234 in the client's name, no fee, 14,904.57 left",
+          (await withdrawDrawer.getByTestId("withdraw-after").innerText()).includes(`$${cashWith("14884.06")}`),
+        `Review: 1,250.50 to BBVA México •••• 1234 in the client's name, no fee, ${cashWith("14884.06")} left`,
       );
       const confirmWithdrawal = withdrawDrawer.getByTestId("withdraw-confirm");
       await page.mouse.move(0, 0);
@@ -1055,8 +1068,8 @@ try {
         `the receipt says processing, with the SPEI tracking key (${trackingKey})`,
       );
       // The vault's socket brings the new balance: the amount left the available cash at once.
-      await page.getByTestId("vault-available").filter({ hasText: "14,904.57" }).waitFor();
-      check(true, "the withdrawal leaves the available cash at once (14,904.57), pushed by the vault's socket");
+      await page.getByTestId("vault-available").filter({ hasText: cashWith("14884.06") }).waitFor();
+      check(true, `the withdrawal leaves the available cash at once (${cashWith("14884.06")}), pushed by the vault's socket`);
       await shot(page, "withdraw-receipt-desktop", { fullPage: false });
       await withdrawDrawer.getByTestId("withdraw-done").click();
       await withdrawDrawer.waitFor({ state: "detached" });
@@ -4613,9 +4626,10 @@ try {
     // ISR on fixed-term interest (LISR art. 54, migration 0033): a second, 28-day contract, aged in the
     // database past its maturity and collected to the vault from its card. The SOFOM withholds the ISR
     // from the interest when it pays it; the Tax Center, the CSV and the Constancia show what it withheld.
-    // $7,300.00 at 4.5 % for 28 days earns 25.55 (ACT/360), and 0.90 % a year on it for 28 days of 365 is
-    // 5.04: every figure is whole cents, so the second pass's vault reads 20.51 more cash, exactly. A year
-    // loaded with another rate changes the 20.51 and those figures (DEPLOYMENT.md §10.8).
+    // $7,300.00 at 4.5 % for 28 days earns 25.55 (ACT/360). The ISR is each year's annual rate on it for the
+    // days of the term in that year, of 365: 5.04 with all 28 in 2026 (0.90 %), 3.808 in 2027 (0.68 %), and
+    // 0.044 less than 5.04 for each day in 2027 of a term that spans both. The net, 25.55 less that, stays in
+    // the cash: the second pass's figures are worked out from it (DEPLOYMENT.md §10.8).
     const isrInvest = await asClient("/api/v1/sofom/mutuos", {
       method: "POST",
       body: JSON.stringify({ monto: "7300.00", plazo_dias: 28, clave_idempotencia: `e2e-isr-${runId}` }),
@@ -4714,10 +4728,14 @@ try {
         toUnits(isrSettled.interes_neto) === isrInterest - toUnits(isrWithheld) &&
         toUnits(isrBooked) === toUnits(isrWithheld) &&
         toUnits(isrReturn?.monto ?? "0") === toUnits(isrContract.principal) + isrInterest - toUnits(isrWithheld) &&
-        // What the second pass's vault figures add to the first pass's cash.
-        isrInterest - toUnits(isrWithheld) === toUnits("20.51"),
-      `collected at maturity, #${isrContract.folio} paid ${formatMoneyExact(fromUnits(isrInterest))} of interest and the SOFOM withheld ${formatMoneyExact(isrWithheld)} of ISR (${isrSlices.map(([y, d, r]) => `${d} days of ${y} at ${r}%`).join(", ")}): booked in its ledger, the vault credited principal + interest − ISR (20.51 net)`,
+        isrInterest === toUnits("25.55") &&
+        // The term's rates are the published ones, whichever years it fell in (a year not yet published
+        // borrows one, above).
+        isrSlices.every(([year, , rate]) => !(year in PUBLISHED_ISR) || toUnits(rate) === toUnits(PUBLISHED_ISR[year])),
+      `collected at maturity, #${isrContract.folio} paid ${formatMoneyExact(fromUnits(isrInterest))} of interest and the SOFOM withheld ${formatMoneyExact(isrWithheld)} of ISR (${isrSlices.map(([y, d, r]) => `${d} days of ${y} at ${r}%`).join(", ")}): booked in its ledger, the vault credited principal + interest − ISR (${formatMoneyExact(fromUnits(isrInterest - toUnits(isrWithheld)))} net)`,
     );
+    // What the second pass's cash adds to the first pass's.
+    isrNet = isrInterest - toUnits(isrWithheld);
     const isrRowText = await isrRow.getByTestId("sofom-settled-interest").innerText();
     check(
       isrRowText.includes(formatMoneyExact(isrWithheld)) &&

@@ -1079,7 +1079,7 @@ It closes risks 31 and 56 (§12). What it changes:
 single host, the DBA tunnel on AWS, §4.1):
 
 1. **The rates.** Every year that an active contract's term reaches needs its row in
-   `kyc.parametros_fiscales` (2025 and 2026 are loaded). A contract that reaches a
+   `kyc.parametros_fiscales` (2025, 2026 and 2027 are loaded). A contract that reaches a
    year without one is not settled until the rate is loaded (§10.8). This lists the
    missing years (since December 2026 a 28-day contract already reaches 2027); load
    each with a migration first:
@@ -2155,7 +2155,7 @@ following to operations.
     ledger history; watch the latency of `GET /api/v1/wealth/documentos`
     for the oldest, busiest accounts (§12).
 - **Migration `0021`** (the Tax Center) adds `kyc.parametros_fiscales`
-  with the 2025 and 2026 rates, `kyc.formularios_w8ben` with its triggers
+  with the 2025 and 2026 rates (`0042` adds 2027's), `kyc.formularios_w8ben` with its triggers
   and row-level security, three immutable SQL functions for Part I (the
   legal name with the ICU collation `und-x-icu`, which PostgreSQL builds
   with ICU provide: the official images and RDS do), one more event in the
@@ -2559,7 +2559,7 @@ Since migration `0033` the SOFOM withholds ISR from mutuum interest when it pays
 (§6.1). Two duties come with it, and the client's certificate.
 
 - **Next year's withholding rate.** The LIF of each year sets the annual rate on
-  capital (LISR art. 54): 0.50 % for 2025, 0.90 % for 2026. The rate is never
+  capital (LISR art. 54): 0.50 % for 2025, 0.90 % for 2026, 0.68 % for 2027 (`0042`). The rate is never
   assumed.
   - **Without it, nothing is paid.** A contract whose term reaches a year without
     its row in `kyc.parametros_fiscales` is not settled: the client who collects it
@@ -2582,10 +2582,9 @@ Since migration `0033` the SOFOM withholds ISR from mutuum interest when it pays
          10.0000, 30.0000, 'Tratado México–EUA, art. 10(2); IRC §871(a) y §1441');
     ```
   - **The smoke test follows it.** Its ISR contract (`frontend/e2e/smoke.mjs`,
-    Tax Center) expects 0.90 % on every day of its term: it nets 20.51, and the
-    second pass's vault figures include them. Once a year with another rate is
-    loaded, that check fails when the term falls in that year; update the 20.51
-    and the second pass's cash with the new net in the same change.
+    Tax Center) is matured by hand, so its days fall in one year or two, and its
+    net depends on that: the second pass's cash is worked out from it. The test
+    pins each published rate; add a new year's to `PUBLISHED_ISR` with its row.
   - **Until then,** the projections (`GET /api/v1/sofom/posicion`, the receipt of a
     new contract) use the latest published rate for that year and mark it
     (`tasa_publicada: false`; the receipt says so); the figure is fixed when the

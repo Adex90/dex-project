@@ -161,7 +161,7 @@ Each service runs under systemd as its own user. The table names the manifest ad
 | `threshold-signer --role automator` | automator KMS key | `--pool <pool>` |
 | `notary` | notary KMS key | `--provider-id <PROVIDER_ID>` |
 | `relayer` | none: its vault signs | `--feed <feed> --salt-file /etc/strawberryswap/relayer.salt --vault-socket …` |
-| `hft-engine` | none: its vault signs | `--rpc-url http://127.0.0.1:8547` (the failover proxy), `--feed <feed> --executor <executor> --chain-id 421614 --target-token0 20 --calibration /etc/strawberryswap/calibration.json --json --metrics-every 10 --log-txs` |
+| `hft-engine` | none: its vault signs | `--rpc-url http://127.0.0.1:8547` (the failover proxy), `--feed <feed> --executor <executor> --chain-id 421614 --target-token0 20 --calibration /etc/strawberryswap/calibration.json --no-markup --json --metrics-every 10 --log-txs` |
 | `automator` | none: its vault signs. `AUTOMATOR_OHTTP_KEY` is what wallets seal their requests to (`bots/automator/deploy/README.md`) | `pool`, `vaultSocket`; proving keys from `bots/automator/zk/` |
 | `rpc_failover.py` | none (the provider URLs, mode 0600) | `--upstreams /etc/strawberryswap/rpc-upstreams --drills` |
 
