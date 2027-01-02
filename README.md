@@ -3243,6 +3243,45 @@ through the `PGHOST`/`PGUSER`/`PGPASSWORD` variables), starts the backend with
 `MODO_DEMO` and two compliance officers, an operator and an auditor, and serves
 the frontend with `next start`; `stop` kills both by PID and drops the database.
 
+### Two operators on your own (demo only)
+
+A payment entered by hand is credited only when a second operator approves it (`0041`).
+On a local demo one person can play both. Simulated demo deposits need none of this.
+
+Set `MODO_DEMO=true`, `BOOTSTRAP_OPERADOR_EMAIL` (say `operador1@example.mx`) and
+`BOOTSTRAP_OPERADOR_PASSWORD` in `.env`, then start the backend and the frontend
+(`cd frontend && npm install && npm run dev`).
+
+1. **Second operator.** Register an account in the app with another email, sign out, and
+   promote it as `DEPLOYMENT.md` §10.3 describes. On the local database (it must answer
+   `UPDATE 1`):
+
+   ```bash
+   psql postgres://synthetic:synthetic@localhost:5432/synthetic_capital -c \
+     "UPDATE kyc.credenciales SET rol = 'OPERADOR'
+       WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'operador2@example.mx')"
+   ```
+
+2. **Sign-in.** Each operator sets up two-step verification the first time. With
+   `MODO_DEMO=true` no email is sent: the emailed code is shown on screen. Add both
+   accounts to your authenticator app; one phone holds both entries. The first operator is
+   also asked to change the bootstrap password.
+3. **A client to pay.** Register a third account and verify its identity in the app (an
+   unverified client is refused with `KYC_NO_VERIFICADO`). The check is simulated: any
+   two images will do for the ID, but the selfie needs a camera. This prints a made-up
+   identity that passes the format rules; register with its name:
+
+   ```bash
+   cd frontend && node -e "import('./src/lib/kyc.ts').then(({ sampleIdentity, todayInMexicoCity }) => console.log(sampleIdentity(42, todayInMexicoCity())))"
+   ```
+
+4. **Enter and approve.** As the first operator, in `/admin/operaciones`: *Pagos
+   capturados* → *Capturar un pago*, with the client's CLABE. Then, signed in as the second
+   (a private window works), *Revisar* → *Aprobar*.
+
+Outside a demo, give the two accounts to two different people: the database checks the
+accounts, not who holds them.
+
 ### Dependency audits
 
 Both image builds fail when a locked dependency has a known vulnerability. The
