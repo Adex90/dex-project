@@ -331,7 +331,7 @@ export function CapturedPaymentsDesk({
         </span>
       ),
     },
-    { key: "entered", header: t("ops.cap_entered"), width: "10rem", cell: (row) => <MxTime at={row.solicitada_en} /> },
+    { key: "entered", header: t("ops.cap_entered"), width: "12rem", cell: (row) => <MxTime at={row.solicitada_en} /> },
     { key: "status", header: t("ops.status"), width: "8rem", cell: (row) => <StateBadge estado={row.estado} />, live: true },
     {
       key: "open",
@@ -366,7 +366,7 @@ export function CapturedPaymentsDesk({
         onRowClick={(row) => setOpenId(row.id)}
         rowProps={(row) => ({ "data-testid": "ops-capture", "data-estado": row.estado, "data-key": row.clave_rastreo })}
         fits="xl"
-        minWidth="73rem"
+        minWidth="75rem"
         placeholders={3}
         empty={
           <div className="flex flex-col items-center gap-2 px-4 py-14 text-center" data-testid="ops-captures-empty">
