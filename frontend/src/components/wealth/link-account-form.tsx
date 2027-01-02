@@ -138,7 +138,7 @@ export function LinkAccountForm({
           tabIndex={-1}
           role="status"
           aria-live="polite"
-          className="border border-border bg-surface-2 p-4 outline-none"
+          className="border-y border-rule py-4 outline-none"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-semibold">{accountLabel(live)}</p>
@@ -211,8 +211,8 @@ export function LinkAccountForm({
           aria-invalid={showProblem || undefined}
           readOnly={busy}
           className={cx(
-            "mt-2 h-14 w-full border bg-black px-4 font-mono text-lg tracking-[0.12em] text-ink tabular-nums caret-synthetic-yellow",
-            "placeholder:text-muted/40 focus-visible:outline-none",
+            "mt-2 h-14 w-full border bg-bg px-4 font-mono text-lg tracking-[0.12em] text-ink tabular-nums caret-synthetic-yellow",
+            "placeholder:text-muted focus-visible:outline-none",
             showProblem ? "border-danger" : "border-border-strong focus:border-synthetic-yellow",
           )}
           data-testid="link-clabe"
@@ -239,7 +239,7 @@ export function LinkAccountForm({
         ) : null}
       </div>
 
-      <div className="flex items-start gap-2.5 border border-border bg-surface-2 px-3.5 py-3 text-xs leading-relaxed text-ink-2">
+      <div className="flex items-start gap-2.5 border-l-2 border-rule pl-3 text-xs leading-relaxed text-ink-2">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
         <p>
           {t("account.link.how")}
@@ -261,7 +261,7 @@ export function LinkAccountForm({
       {error !== null ? (
         <p
           role="alert"
-          className="border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger"
+          className="border border-danger bg-danger-soft px-3 py-2.5 text-sm text-danger"
           data-testid="link-error"
         >
           {describeError(error)}
@@ -305,18 +305,18 @@ function ClabeGroups({
             className={cx(
               "min-w-0 border px-1.5 py-1.5",
               check && problem === null
-                ? "border-verified/50"
+                ? "border-verified"
                 : check
-                  ? "border-danger/60"
+                  ? "border-danger"
                   : group.label === t("account.link.bank") && full && recognized
-                    ? "border-synthetic-yellow/60"
+                    ? "border-control"
                     : full
                       ? "border-border-strong"
                       : "border-border",
             )}
           >
             <span className="flex items-center gap-1 truncate font-mono text-xs text-ink-2 tabular-nums">
-              {part || <span className="text-muted/40">{"·".repeat(Math.min(group.to - group.from, 3))}</span>}
+              {part || <span className="text-muted">{"·".repeat(Math.min(group.to - group.from, 3))}</span>}
               {check ? (
                 problem === null ? (
                   <Check className="size-3 shrink-0 text-verified" />

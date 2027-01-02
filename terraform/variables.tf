@@ -108,6 +108,29 @@ variable "domain_name" {
   }
 }
 
+variable "api_domain_name" {
+  description = "Optional name of its own for the API, on the same site as domain_name (app.example.mx and api.example.mx). Null: the API is under https://<domain_name>/api, the simplest setup. The session cookie (__Host-sc_sesion_<id>, SameSite=Strict, no Domain) belongs to the API's host, and the browser only sends it from a page of the same site: hence the shared parent domain. Build the frontend with NEXT_PUBLIC_API_URL=https://<api_domain_name>, and give the providers their webhook URLs on this name."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.api_domain_name == null || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.api_domain_name))
+    error_message = "api_domain_name must be a lowercase DNS name such as api.example.mx."
+  }
+
+  validation {
+    # Siblings under one parent of the institution's (not under a public suffix such as com.mx).
+    condition = var.api_domain_name == null || try(
+      var.api_domain_name != var.domain_name
+      && split(".", var.api_domain_name)[0] != split(".", var.domain_name)[0]
+      && join(".", slice(split(".", var.api_domain_name), 1, length(split(".", var.api_domain_name)))) == join(".", slice(split(".", var.domain_name), 1, length(split(".", var.domain_name))))
+      && !contains(["mx", "com.mx", "org.mx", "gob.mx", "net.mx", "edu.mx", "com", "net", "org"], join(".", slice(split(".", var.domain_name), 1, length(split(".", var.domain_name))))),
+      false,
+    )
+    error_message = "api_domain_name and domain_name must be siblings under the institution's own domain (app.example.mx and api.example.mx): on another site the browser would never send the session cookie."
+  }
+}
+
 variable "subject_alternative_names" {
   description = "Extra names for the ACM certificate that this configuration requests (ignored when acm_certificate_arn is set)."
   type        = list(string)
@@ -583,8 +606,8 @@ variable "app_environment" {
     # Secrets go to Secrets Manager, never into tfvars or task definition environments
     # (the STP key, its passphrase and certificate, CORREO_API_KEY and
     # ORACULO_PRECIOS_API_KEY: enable_stp, enable_email_provider and enable_price_oracle).
-    condition     = alltrue([for k in keys(var.app_environment) : !can(regex("(SECRET|PASSWORD|TOKEN|DATABASE_URL|_FILE$|^PG|^STP_(LLAVE|CLAVE|CERTIFICADO)_|^CORREO_API_KEY$|^ORACULO_PRECIOS_API_KEY$)", k))])
-    error_message = "app_environment must not contain secrets (STP_LLAVE_PRIVADA_PEM, STP_CLAVE_PRIVADA_PASS, STP_CERTIFICADO_PEM, CORREO_API_KEY and ORACULO_PRECIOS_API_KEY included), database URLs, *_FILE indirections or libpq PG* variables."
+    condition     = alltrue([for k in keys(var.app_environment) : !can(regex("(SECRET|PASSWORD|TOKEN|DATABASE_URL|_FILE$|^PG|^STP_(LLAVE|CLAVE|CERTIFICADO)_|^CORREO_API_KEY$|^ORACULO_PRECIOS_API_KEY$|^HTTP_LIMITE_REDIS_URL$)", k))])
+    error_message = "app_environment must not contain secrets (STP_LLAVE_PRIVADA_PEM, STP_CLAVE_PRIVADA_PASS, STP_CERTIFICADO_PEM, CORREO_API_KEY, ORACULO_PRECIOS_API_KEY and HTTP_LIMITE_REDIS_URL included), database URLs, *_FILE indirections or libpq PG* variables."
   }
 
   validation {
@@ -650,6 +673,23 @@ variable "enable_email_provider" {
   validation {
     condition     = var.enable_email_provider || !anytrue([for k in keys(var.app_environment) : startswith(k, "CORREO_")])
     error_message = "CORREO_* settings in app_environment need enable_email_provider = true: the backend refuses to start with part of CORREO_*."
+  }
+}
+
+variable "enable_shared_rate_limiter" {
+  description = "Count the backend's per-IP rate limits (HTTP_LIMITE_*) in one Valkey replication group shared by every task (shared_limits.tf), instead of in each task's memory. Off: with N tasks an address can make up to N times the quota, and the WAF's limits are the global ones."
+  type        = bool
+  default     = false
+}
+
+variable "shared_rate_limiter_node_type" {
+  description = "ElastiCache node type of the shared rate limiter (two nodes, in two zones). Check that the region offers it."
+  type        = string
+  default     = "cache.t4g.micro"
+
+  validation {
+    condition     = startswith(var.shared_rate_limiter_node_type, "cache.")
+    error_message = "shared_rate_limiter_node_type must be an ElastiCache node type (cache.*)."
   }
 }
 
@@ -1036,4 +1076,36 @@ variable "db_pgaudit_log" {
     ])
     error_message = "db_pgaudit_log must be a comma-separated list of pgaudit classes, without spaces, that includes role and ddl."
   }
+}
+
+# -----------------------------------------------------------------------------------------
+# Alarms and documents
+# -----------------------------------------------------------------------------------------
+
+variable "alarm_emails" {
+  description = "Addresses that receive every alarm (alarms.tf). Each one must confirm the subscription. Empty: the alarms exist but reach nobody unless something subscribes to the alarm_topic_arn output."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for e in var.alarm_emails : can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", e))])
+    error_message = "alarm_emails must be email addresses."
+  }
+}
+
+variable "alarm_5xx_per_5_minutes" {
+  description = "5xx answers in 5 minutes that raise the alarm, for the load balancer and for the backend. The backend answers 503 on purpose when a provider is missing or a price is stale."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.alarm_5xx_per_5_minutes >= 1
+    error_message = "alarm_5xx_per_5_minutes must be at least 1."
+  }
+}
+
+variable "enable_kyb_documents" {
+  description = "Create the private bucket for companies' documents (documents.tf), its key, and a task role that lets the backend write and read its prefix. The application does not use it yet (DEPLOYMENT.md §12.1, risk 68)."
+  type        = bool
+  default     = false
 }

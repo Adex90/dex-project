@@ -35,9 +35,10 @@ use crate::{
         isr::{self, CuentaIsr, ResultadoEntero, SolicitudEntero},
     },
     spei::{
+        depositos::{self, Decision, DepositoEnCola, ResultadoCaptura},
         inbound::{
-            self, Origen, PagoDistinto, ResultadoAbono, ResultadoAnulacion, ResultadoCorreccion, ResultadoDescarte,
-            SiNoAcreditable, SolicitudAnulacion, SolicitudCorreccion, SolicitudDescarte,
+            self, PagoDistinto, ResultadoAnulacion, ResultadoCorreccion, ResultadoDescarte, SolicitudAnulacion,
+            SolicitudCorreccion, SolicitudDescarte,
         },
         outbound::{self, ResultadoResolucion, SolicitudResolucion},
         IdentidadSpei,
@@ -55,7 +56,8 @@ pub fn rutas(prototipo: bool) -> Router<AppState> {
         .route("/operaciones/spei/en-revision/{id}/descarte", post(descartar_spei_retenido))
         .route("/operaciones/spei/aclaraciones", get(aclaraciones_activas))
         .route("/operaciones/spei/aclaraciones/{id}", get(caso_aclaracion).post(cambiar_aclaracion))
-        .route("/operaciones/depositos", post(deposito))
+        .route("/operaciones/depositos", get(depositos_capturados).post(deposito))
+        .route("/operaciones/depositos/{id}", post(decidir_deposito))
         .route("/operaciones/retenciones", post(retencion))
         .route("/operaciones/kyc/pendientes", get(kyc_pendientes))
         .route("/operaciones/kyc/declaraciones-faltantes", get(declaraciones_faltantes))
@@ -109,21 +111,22 @@ struct SolicitudDeposito {
     motivo: Option<String>,
 }
 
-/// SPEI entrante capturado por el operador (conciliación manual). Pasa por el
-/// mismo proceso que el webhook del proveedor: misma identidad de pago, así
-/// que un pago capturado a mano y notificado por el proveedor se abona una
-/// sola vez. Si la cuenta no puede recibir, se rechaza la captura (el operador
-/// decide la devolución). Con `clave_rastreo_devolucion`, el pago se registra
-/// como devolución de esa orden: solo una orden liquidada, que regresa a su
-/// CLABE ordenante, que no es del operador y que el proveedor informa
-/// devuelta en ese momento. Con `distinto_de` y `motivo`, el operador
-/// confirma que el pago es distinto del abono previo que señaló la búsqueda
-/// de posibles duplicados (auditado).
+/// Captura de un SPEI recibido (conciliación manual). No abona nada: queda
+/// pendiente hasta que otro operador la aprueba (0041). Se revisa lo mismo que
+/// al abonar: si la cuenta no puede recibir, se rechaza la captura (el operador
+/// decide la devolución). La misma identidad de pago que el webhook del
+/// proveedor, así que un pago capturado a mano y notificado por el proveedor se
+/// abona una sola vez. Con `clave_rastreo_devolucion`, el pago se registra en
+/// ese momento como devolución de esa orden: solo una orden liquidada, que
+/// regresa a su CLABE ordenante, que no es del operador y que el proveedor
+/// informa devuelta. Con `distinto_de` y `motivo`, el operador confirma que el
+/// pago es distinto del abono previo que señaló la búsqueda de posibles
+/// duplicados (auditado).
 async fn deposito(
     State(e): State<AppState>,
     u: Usuario,
     Json(s): Json<SolicitudDeposito>,
-) -> AppResult<(StatusCode, Json<ResultadoAbono>)> {
+) -> AppResult<(StatusCode, Json<ResultadoCaptura>)> {
     u.exigir_operador()?;
     // Mismo filtro que la notificación del proveedor.
     let rastreo_devuelto = match s.clave_rastreo_devolucion.as_deref().map(str::trim) {
@@ -178,27 +181,47 @@ async fn deposito(
         id_proveedor: None,
         raw_payload,
     };
-    let r = match &distinto {
-        None if abono.rastreo_devuelto.is_some() => {
-            inbound::capturar_devolucion(&e.pool, &*e.pasarela, &e.config.pld, &e.config.spei, &abono, u.cliente_id)
-                .await?
-        }
-        Some(d) => {
-            inbound::abonar_pago_distinto(&e.pool, &e.config.pld, &e.config.spei, &abono, u.cliente_id, d).await?
-        }
-        None => {
-            inbound::abonar(
-                &e.pool,
-                &e.config.pld,
-                &e.config.spei,
-                &abono,
-                Origen::Operador(u.cliente_id),
-                SiNoAcreditable::Rechazar,
-            )
+    let r: ResultadoCaptura = if abono.es_devolucion() {
+        inbound::capturar_devolucion(&e.pool, &*e.pasarela, &e.config.pld, &e.config.spei, &abono, u.cliente_id)
             .await?
-        }
+            .into()
+    } else {
+        depositos::solicitar(&e.pool, &abono, distinto.as_ref(), u.cliente_id).await?
     };
     Ok((status_de(r.idempotente), Json(r)))
+}
+
+/// Los depósitos capturados a mano: primero los que esperan a otro operador, el
+/// más antiguo primero, y después los últimos decididos.
+async fn depositos_capturados(
+    State(e): State<AppState>,
+    u: Usuario,
+    Query(f): Query<Limite>,
+) -> AppResult<Json<Vec<DepositoEnCola>>> {
+    u.exigir_operador_o_auditor()?;
+    Ok(Json(depositos::cola(&e.pool, u.cliente_id, f.limite.unwrap_or(100)).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecisionDeposito {
+    decision: Decision,
+    /// Obligatorio al rechazar (5 a 200 caracteres).
+    #[serde(default)]
+    motivo: Option<String>,
+}
+
+/// Decide un depósito capturado: otro operador lo aprueba (se abona en ese
+/// momento) o lo rechaza con un motivo; quien lo capturó solo lo cancela.
+async fn decidir_deposito(
+    State(e): State<AppState>,
+    u: Usuario,
+    Path(id): Path<Uuid>,
+    Json(s): Json<DecisionDeposito>,
+) -> AppResult<Json<ResultadoCaptura>> {
+    u.exigir_operador()?;
+    let r = depositos::decidir(&e.pool, &e.config.spei, u.cliente_id, id, s.decision, s.motivo.as_deref()).await?;
+    Ok(Json(r))
 }
 
 #[derive(Deserialize)]

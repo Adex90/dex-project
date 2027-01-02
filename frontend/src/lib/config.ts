@@ -22,7 +22,7 @@ export const SHOW_MOCK_PRODUCTS: boolean = false;
 /**
  * The one channel customers are pointed to for compliance matters (rejected,
  * suspended or locked files, identity conflicts, privacy notice, ARCO rights
- * and withdrawing biometric consent). Configure with NEXT_PUBLIC_COMPLIANCE_EMAIL;
- * the default is a reserved placeholder domain, not a real mailbox.
+ * and withdrawing biometric consent). Configure with NEXT_PUBLIC_COMPLIANCE_EMAIL.
+ * Unset, the screens name the team and show no address: there is no default.
  */
-export const COMPLIANCE_EMAIL = process.env.NEXT_PUBLIC_COMPLIANCE_EMAIL ?? "compliance@synthetic-capital.example";
+export const COMPLIANCE_EMAIL: string | null = process.env.NEXT_PUBLIC_COMPLIANCE_EMAIL || null;

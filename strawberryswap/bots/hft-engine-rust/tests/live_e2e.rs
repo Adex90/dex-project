@@ -16,8 +16,10 @@
 //! the pool is now 1.25 % below it, and the engine rebalances it through the operator vault. The test checks the
 //! rebalance on chain (the operator key signed it, the pool moved toward the oracle, the Treasury was paid), that
 //! nothing reverted, the vaults' windows and audit logs, and scans memory for the operator key while the engine trades:
-//! it is in the KMS stand-in (the positive control), and in neither the vault nor the engine. Then DAI leaves the dollar,
-//! twice: by Chainlink's feed on the chain alone, so that ZkPriceFeed has to stop the pool by itself, and everywhere.
+//! it is in the KMS stand-in (the positive control), and in neither the vault nor the engine. The engine runs with the
+//! testnet's calibration and, as there, without its markup: after a move of 0.1 % it brings the pool next to the oracle
+//! too. Then DAI leaves the dollar, twice: by Chainlink's feed on the chain alone, so that ZkPriceFeed has to stop the
+//! pool by itself, and everywhere.
 //!
 //! CI only (`--ignored`): it needs anvil (ANVIL, default `anvil`), the contracts' forge build (contracts/out), node with
 //! circuits/node_modules (the relayer's prover), the oracle crate's binaries and its `stand_ins` example
@@ -826,6 +828,8 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         Command::new(env!("CARGO_BIN_EXE_hft-engine"))
             .arg("--vault-socket")
             .arg(&operator_socket)
+            .arg("--calibration")
+            .arg(repo().join("ops/testnet/calibration.json"))
             .args([
                 "--vault-timeout-ms",
                 VAULT_TIMEOUT_MS,
@@ -841,6 +845,7 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
                 "20",
                 "--gas-limit",
                 "500000",
+                "--no-markup",
                 "--json",
                 "--metrics-every",
                 "20",
@@ -952,6 +957,25 @@ async fn the_engine_rebalances_the_live_pool_through_the_vault() {
         .await
         .unwrap();
     assert!(paid > U256::ZERO, "the Treasury was paid its cut");
+
+    // ---- a move of 0.1 %. With the model's markup the engine would leave the pool there, and the orders that nearly cancel
+    // each other waiting: the pool's fee covers a difference of 0.05 %
+    tell(&admin, "price", "3503.50");
+    let oracle = wad(7_007) / U256::from(2u64);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let spot = darkpool.spotPrice().call().await.unwrap();
+        if spot.abs_diff(oracle) < oracle / U256::from(5_000u64) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pool stayed at {spot}\n{}",
+            engine.transcript()
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    tell(&admin, "price", "3500.00");
 
     // ---- the engine stops cleanly and accounts for everything
     assert!(

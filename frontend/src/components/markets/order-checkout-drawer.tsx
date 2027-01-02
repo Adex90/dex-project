@@ -5,6 +5,7 @@ import { Check, CircleSlash, Clock, Delete, Loader2, Repeat, X } from "lucide-re
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cx } from "@/components/ui/primitives";
+import { UnresolvedOperation, useUnresolved } from "@/components/ui/unresolved-operation";
 import { describeError, messageForCode } from "@/lib/api/client";
 import { newIdempotencyKey } from "@/lib/api/endpoints";
 import { formatMoney, toUnits } from "@/lib/decimal";
@@ -51,6 +52,7 @@ import type {
   SavingsPlan,
 } from "@/types/market";
 import type { DecimalString } from "@/types/vault";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * Order Checkout Drawer: the order's type, its amount (and price, or
@@ -133,11 +135,11 @@ const TYPE_PLURALS: Record<OrderType, string> = {
   savings_plan: "Savings plans",
 };
 
-/** When a plan's purchases after the first one run (9:00 a.m. in Mexico City). */
+/** When a plan's purchases after the first one run (09:00 in Mexico City). */
 const THEN_LABELS: Record<PlanFrequency, string> = {
-  weekly: "Every week · 9:00 AM",
-  biweekly: "Every 2 weeks · 9:00 AM",
-  monthly: "Every month · 9:00 AM",
+  weekly: "Every week · 09:00 CDMX",
+  biweekly: "Every 2 weeks · 09:00 CDMX",
+  monthly: "Every month · 09:00 CDMX",
 };
 
 const QUIET_ACTION =
@@ -156,6 +158,7 @@ function CheckoutDialog({
   const amountRef = useRef<HTMLInputElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
   const attempt = useRef<{ signature: string; key: string } | null>(null);
+  const unsettled = useUnresolved<OrderRequest>("order", "/api/v1/market/order");
   const titleId = useId();
   const amountId = useId();
   const amountHintId = useId();
@@ -202,8 +205,9 @@ function CheckoutDialog({
   }, [phase]);
 
   /** Closing goes through the dialog, which hands focus back; its "close" event unmounts us. */
+  /** Plays the exit, then closes (not while a request is in flight). */
   function requestClose() {
-    if (!busy) dialogRef.current?.close();
+    if (!busy && dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
   }
 
   function editAmount(next: string) {
@@ -247,12 +251,20 @@ function CheckoutDialog({
     // The same order retried keeps its key; anything changed is a new order.
     const signature = draftSignature(draft);
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    const request = buildOrder(draft, asset.ticker, attempt.current.key);
+    await send(request, `${verb} ${asset.ticker} · ${formatMoney(request.amount)} MXN`);
+  }
+
+  async function send(request: OrderRequest, summary: string) {
     setPhase("submitting");
     setError(null);
     try {
-      setReceipt(await onConfirm(buildOrder(draft, asset.ticker, attempt.current.key)));
+      const done = await onConfirm(request);
+      unsettled.release();
+      setReceipt(done);
       setPhase("done");
     } catch (cause) {
+      unsettled.failed(cause, { request, summary });
       setError(cause);
       setPhase("entry");
     }
@@ -267,8 +279,8 @@ function CheckoutDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={(event) => {
-        // Escape: not while an order is in flight.
-        if (busy) event.preventDefault();
+        event.preventDefault();
+        requestClose();
       }}
       onClose={onClose}
       onClick={(event) => {
@@ -279,9 +291,9 @@ function CheckoutDialog({
         // Phone: a sheet along the bottom edge. Wider: a panel in the middle.
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
+        "backdrop:bg-black/75",
       )}
+      data-motion="sheet"
       data-testid="order-checkout"
     >
       <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
@@ -304,7 +316,20 @@ function CheckoutDialog({
         </button>
       </header>
 
-      {phase === "done" && receipt ? (
+      {phase !== "done" && unsettled.pending ? (
+        <UnresolvedOperation
+          summary={unsettled.pending.summary}
+          busy={phase === "submitting"}
+          message={error !== null ? describeError(error) : null}
+          onRetry={() => unsettled.pending && void send(unsettled.pending.request, unsettled.pending.summary)}
+          onStartOver={() => {
+            attempt.current = null;
+            unsettled.release();
+            setAmount("");
+            setError(null);
+          }}
+        />
+      ) : phase === "done" && receipt ? (
         <Receipt
           placed={receipt}
           ticker={asset.ticker}
@@ -366,7 +391,7 @@ function CheckoutDialog({
                   readOnly={busy}
                   className={cx(
                     AMOUNT_TYPE,
-                    "col-start-1 row-start-1 w-0 min-w-full bg-transparent p-0 text-ink caret-synthetic-yellow outline-none placeholder:text-muted/60",
+                    "col-start-1 row-start-1 w-0 min-w-full bg-transparent p-0 text-ink caret-synthetic-yellow outline-none placeholder:text-muted",
                   )}
                   data-testid="order-amount"
                 />
@@ -433,7 +458,7 @@ function CheckoutDialog({
                   aria-describedby={priceHintId}
                   aria-invalid={order.priceProblem === "wrong_side" || undefined}
                   readOnly={busy}
-                  className="min-w-0 flex-1 bg-transparent p-0 font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums caret-synthetic-yellow outline-none placeholder:text-muted/50"
+                  className="min-w-0 flex-1 bg-transparent p-0 font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums caret-synthetic-yellow outline-none placeholder:text-muted"
                   data-testid="order-price"
                 />
                 <span className="text-xs font-semibold tracking-[0.16em] text-muted">MXN</span>
@@ -544,7 +569,7 @@ function CheckoutDialog({
           </dl>
 
           {error ? (
-            <p role="alert" className="mx-5 mb-4 border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger">
+            <p role="alert" className="mx-5 mb-4 border border-danger bg-danger-soft px-3 py-2.5 text-sm text-danger">
               {describeError(error)}
             </p>
           ) : null}
@@ -660,7 +685,7 @@ function footnote(
         : `Stop-loss: when the price falls to ${at ?? "your stop"}, it becomes a market order and fills at the next available price, which may be lower. ${holdSentence(buying)}`;
     case "savings_plan": {
       const each = order.amountProblem === "empty" ? "your amount" : formatMoney(amountForApi(draft.amount));
-      return `Savings plan: buys ${each} of ${asset.ticker} now, then ${FREQUENCY_PHRASES[draft.frequency]} at 9:00 a.m. Mexico City time, at the price of the day, from your vault's cash, with no commission. A purchase your cash cannot cover is skipped; pause or cancel the plan anytime from your Vault.`;
+      return `Savings plan: buys ${each} of ${asset.ticker} now, then ${FREQUENCY_PHRASES[draft.frequency]} at 09:00 CDMX, at the price of the day, from your vault's cash, with no commission. A purchase your cash cannot cover is skipped; pause or cancel the plan anytime from your Vault.`;
     }
   }
 }
@@ -732,7 +757,7 @@ function OrderReceiptView({
           fill
             ? "bg-synthetic-yellow text-black"
             : waiting
-              ? "border border-synthetic-yellow/60 text-synthetic-yellow"
+              ? "border border-control text-synthetic-yellow"
               : "border border-border-strong text-muted",
         )}
       >
@@ -847,7 +872,7 @@ function PlanReceipt({
         <SummaryRow label="Plan" value={plan.plan_id} />
       </dl>
       <p className="mt-4 text-xs leading-relaxed text-muted">
-        Purchases run at 9:00 a.m. Mexico City time, from your vault&apos;s cash at the price of the day. Pause or
+        Purchases run at 09:00 CDMX, from your vault&apos;s cash at the price of the day. Pause or
         cancel the plan anytime in Savings plans on your Vault.
       </p>
       <DoneButton doneRef={doneRef} onDone={onDone} />

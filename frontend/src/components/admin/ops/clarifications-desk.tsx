@@ -1,16 +1,17 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, ChevronRight, Inbox, Search } from "lucide-react";
+import { ChevronRight, Inbox, Search } from "lucide-react";
 
 import { MxTime } from "@/components/admin/aml/parts";
 import { ClarificationStateBadge, DueText } from "@/components/admin/ops/parts";
-import { Button, Input, Skeleton, cx } from "@/components/ui/primitives";
+import { DataTable, Flow, type Column } from "@/components/ui/data";
+import { Button, Input, cx } from "@/components/ui/primitives";
 import type { Uuid } from "@/lib/api/types";
-import { formatMoney } from "@/lib/decimal";
 import { MOTIVO_LABELS, dueStatus } from "@/lib/operations";
 import type { AclaracionEnCola } from "@/types/operations";
 import { t } from "@/lib/i18n";
+import { fold } from "@/lib/search";
 import { tx } from "@/lib/i18n/rich";
 
 type DeskFilter = "TODAS" | "ABIERTA" | "EN_REVISION" | "VENCE";
@@ -23,10 +24,10 @@ const FILTERS: { id: DeskFilter; label: string }[] = [
 ];
 
 function matches(row: AclaracionEnCola, query: string): boolean {
-  const q = query.trim().toLowerCase().replace(/^#/, "");
+  const q = fold(query.trim()).replace(/^#/, "");
   if (!q) return true;
   return [String(row.numero), row.clave_rastreo, row.cliente_nombre, row.cliente_email].some((v) =>
-    v.toLowerCase().includes(q),
+    fold(v).includes(q),
   );
 }
 
@@ -63,6 +64,61 @@ export function ClarificationsDesk({
       }),
     [rows, query, filter, now],
   );
+  const columns: Column<AclaracionEnCola>[] = [
+    { key: "case", header: t("ops.case"), width: "4.5rem", mono: true, cell: (row) => <span className="font-semibold text-ink">#{row.numero}</span> },
+    { key: "key", header: t("ops.clave_de_rastreo"), width: "12rem", mono: true, stack: "hidden", cell: (row) => <span className="block text-xs break-all text-ink-2">{row.clave_rastreo}</span> },
+    {
+      key: "amount",
+      header: t("ops.amount"),
+      unit: "MXN",
+      width: "9rem",
+      numeric: true,
+      stack: "amount",
+      // The sign says which way the transfer went: out of the client's account, or into it.
+      cell: (row) => <Flow value={row.monto} direction={row.direccion === "SALIENTE" ? "out" : "in"} />,
+      live: true,
+    },
+    {
+      key: "client",
+      header: t("ops.client"),
+      stack: "primary",
+      cell: (row) => (
+        <span className="block min-w-0">
+          <span className="block truncate font-medium text-ink">{row.cliente_nombre}</span>
+          <span className="block truncate text-xs text-muted max-sm:hidden">{row.cliente_email}</span>
+        </span>
+      ),
+    },
+    { key: "reason", header: t("ops.reason"), width: "11rem", stack: "hidden", cell: (row) => <span className="block text-ink-2">{MOTIVO_LABELS[row.motivo]}</span> },
+    { key: "opened", header: t("ops.opened"), width: "6rem", stack: "hidden", cell: (row) => <MxTime at={row.creada_en} relative now={now} /> },
+    { key: "due", header: t("ops.answer_due"), width: "8rem", cell: (row) => <DueText venceEn={row.vence_en} now={now} /> },
+    {
+      key: "status",
+      header: t("ops.status"),
+      width: "9rem",
+      cell: (row) => (
+        <span className="block min-w-0">
+          <ClarificationStateBadge estado={row.estado} />
+          {row.revisada_por_email ? <span className="block truncate text-[11px] text-muted max-sm:hidden">{tx("ops.by", { revisada_por_email: row.revisada_por_email })}</span> : null}
+        </span>
+      ),
+      live: true,
+    },
+    {
+      key: "open",
+      header: t("ops.open_action"),
+      quiet: true,
+      width: "7rem",
+      numeric: true,
+      stack: "hidden",
+      cell: (row) => (
+        <Button variant="secondary" size="sm" onClick={() => onOpen(row.id)} aria-label={t("ops.open_clarification_of", { numero: row.numero, cliente_nombre: row.cliente_nombre })} data-testid="ops-clarification-open">
+          {t("ops.open_action")}
+          <ChevronRight className="size-3.5" aria-hidden />
+        </Button>
+      ),
+    },
+  ];
 
   return (
     <div data-testid="ops-clarifications-desk">
@@ -81,7 +137,7 @@ export function ClarificationsDesk({
             className="h-9 pl-9"
           />
         </label>
-        <div className="flex flex-wrap gap-1" role="group" aria-label={t("ops.show")}>
+        <div className="flex flex-wrap gap-1 max-sm:grid max-sm:w-full max-sm:grid-cols-2" role="group" aria-label={t("ops.show")}>
           {FILTERS.map((f) => (
             <button
               key={f.id}
@@ -89,7 +145,7 @@ export function ClarificationsDesk({
               aria-pressed={filter === f.id}
               onClick={() => setFilter(f.id)}
               className={cx(
-                "h-8 border px-2.5 text-[11px] font-semibold tracking-[0.08em] uppercase transition",
+                "h-8 border px-2.5 text-[11px] font-semibold tracking-[0.08em] uppercase transition max-sm:px-1 max-sm:tracking-normal",
                 "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
                 filter === f.id
                   ? "border-accent bg-accent text-accent-ink"
@@ -100,18 +156,30 @@ export function ClarificationsDesk({
             </button>
           ))}
         </div>
-        <span className="ml-auto text-xs text-muted tabular-nums" aria-live="polite">
+        <span className="ml-auto text-xs text-muted tabular-nums max-sm:ml-0 max-sm:w-full" aria-live="polite">
           {rows === null ? t("ops.loading") : t("ops.of", { length: visible.length, length2: rows.length })}
         </span>
       </div>
 
-      {rows === null ? (
-        <div className="space-y-2 p-4" aria-busy="true">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-14 w-full" />
-          ))}
-        </div>
-      ) : rows.length === 0 ? (
+      <DataTable
+        caption={t("ops.open_and_in_review_spei_clarifications")}
+        columns={columns}
+        rows={rows === null ? null : visible}
+        rowKey={(row) => row.id}
+        onRowClick={(row) => onOpen(row.id)}
+        rowProps={(row) => ({
+          "data-testid": "ops-clarification-row",
+          "data-id": row.id,
+          "data-clave": row.clave_rastreo,
+          "data-estado": row.estado,
+          "data-selected": row.id === selectedId ? "true" : undefined,
+        })}
+        fits="xl"
+        minWidth="76rem"
+        placeholders={3}
+        empty={
+          rows?.length === 0 ? (
+            
         <div className="flex flex-col items-center gap-2 px-4 py-14 text-center" data-testid="ops-clarifications-empty">
           <Inbox className="size-6 text-accent" aria-hidden />
           <p className="text-sm font-medium text-ink">{t("ops.no_open_clarifications")}</p>
@@ -119,148 +187,24 @@ export function ClarificationsDesk({
             {t("ops.when_a_client_opens_a_clarification")}
           </p>
         </div>
-      ) : visible.length === 0 ? (
-        <p className="px-4 py-10 text-center text-sm text-muted">{t("ops.no_clarification_matches")}</p>
-      ) : (
-        <>
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[60rem] text-left text-[13px]">
-              <caption className="sr-only">{t("ops.open_and_in_review_spei_clarifications")}</caption>
-              <thead className="border-b border-border text-[11px] tracking-[0.12em] text-muted uppercase">
-                <tr>
-                  <th scope="col" className="px-4 py-2.5 font-semibold">
-                    {t("ops.case")}
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">
-                    {t("ops.clave_de_rastreo")}
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">
-                    {t("ops.amount")}
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">
-                    {t("ops.client")}
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">
-                    {t("ops.reason")}
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">
-                    {t("ops.opened")}
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">
-                    {t("ops.answer_due")}
-                  </th>
-                  <th scope="col" className="px-3 py-2.5 font-semibold">
-                    {t("ops.status")}
-                  </th>
-                  <th scope="col" className="px-4 py-2.5">
-                    <span className="sr-only">{t("ops.open_action")}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {visible.map((row) => {
-                  const outgoing = row.direccion === "SALIENTE";
-                  const Arrow = outgoing ? ArrowUpRight : ArrowDownLeft;
-                  return (
-                    <tr
-                      key={row.id}
-                      onClick={() => onOpen(row.id)}
-                      className={cx(
-                        "cursor-pointer transition-colors hover:bg-surface-2",
-                        row.id === selectedId && "bg-accent-soft/60",
-                      )}
-                      data-testid="ops-clarification-row"
-                      data-id={row.id}
-                      data-clave={row.clave_rastreo}
-                      data-estado={row.estado}
-                    >
-                      <td className="px-4 py-3 font-mono font-semibold text-ink tabular-nums">#{row.numero}</td>
-                      <td className="max-w-56 px-3 py-3 font-mono text-xs break-all text-ink-2">{row.clave_rastreo}</td>
-                      <td className="px-3 py-3 text-right whitespace-nowrap">
-                        <span className="font-semibold text-ink tabular-nums">{formatMoney(row.monto)}</span>
-                        <span className="ml-1 text-[11px] text-muted">{t("ops.mxn")}</span>
-                        <span className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-muted">
-                          <Arrow className="size-3" aria-hidden />
-                          {outgoing ? t("ops.sent_by_the_client_2") : t("ops.received_by_the_client_2")}
-                        </span>
-                      </td>
-                      <td className="max-w-60 px-3 py-3">
-                        <p className="truncate font-medium text-ink">{row.cliente_nombre}</p>
-                        <p className="truncate text-xs text-muted">{row.cliente_email}</p>
-                      </td>
-                      <td className="max-w-60 px-3 py-3">
-                        <p className="text-ink-2">{MOTIVO_LABELS[row.motivo]}</p>
-                        {row.descripcion ? <p className="truncate text-xs text-muted">{row.descripcion}</p> : null}
-                      </td>
-                      <td className="px-3 py-3 text-ink-2">
-                        <MxTime at={row.creada_en} relative now={now} />
-                      </td>
-                      <td className="px-3 py-3">
-                        <DueText venceEn={row.vence_en} now={now} />
-                      </td>
-                      <td className="px-3 py-3">
-                        <ClarificationStateBadge estado={row.estado} />
-                        {row.revisada_por_email ? (
-                          <p className="mt-1 max-w-44 truncate text-[11px] text-muted">{tx("ops.by", { revisada_por_email: row.revisada_por_email })}</p>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpen(row.id);
-                          }}
-                          aria-label={t("ops.open_clarification_of", { numero: row.numero, cliente_nombre: row.cliente_nombre })}
-                          data-testid="ops-clarification-open"
-                        >
-                          {t("ops.open_action")}
-                          <ChevronRight className="size-3.5" aria-hidden />
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {/* Phones: one card per clarification. */}
-          <ul
-            className="divide-y divide-border md:hidden"
-            aria-label={t("ops.open_and_in_review_spei_clarifications")}
-          >
-            {visible.map((row) => (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpen(row.id)}
-                  className={cx(
-                    "flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2",
-                    "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
-                    row.id === selectedId && "bg-accent-soft/60",
-                  )}
-                  data-testid="ops-clarification-card"
-                >
-                  <span className="min-w-0 space-y-1">
-                    <span className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-semibold text-ink tabular-nums">#{row.numero}</span>
-                      <ClarificationStateBadge estado={row.estado} />
-                    </span>
-                    <span className="block truncate text-xs text-ink-2">{row.cliente_nombre}</span>
-                    <span className="block font-mono text-[11px] break-all text-muted">{row.clave_rastreo}</span>
-                    <span className="block text-xs text-muted">{MOTIVO_LABELS[row.motivo]}</span>
-                  </span>
-                  <span className="flex shrink-0 flex-col items-end gap-1 text-xs">
-                    <span className="text-sm font-semibold text-ink tabular-nums">{formatMoney(row.monto)}</span>
-                    <DueText venceEn={row.vence_en} now={now} />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+          ) : (
+            <div className="px-4 py-10 text-center text-sm text-muted">
+              <p>{t("ops.no_clarification_matches")}</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-3"
+                onClick={() => {
+                  setQuery("");
+                  setFilter("TODAS");
+                }}
+              >
+                {t("ops.clear_filters")}
+              </Button>
+            </div>
+          )
+        }
+      />
     </div>
   );
 }

@@ -75,6 +75,12 @@ IFPE vault and its custody reserve; the SOFOM never sees it.
   provider, queried at that moment, reports as returned, and never for their
   own order. A later notification with the same identity that names another
   order is held for review, not confirmed as a repeat.
+- **A second operator for manual deposits** (migration `0041`): any other payment
+  an operator enters by hand waits in `ifpe.solicitudes_deposito` and changes no
+  balance. Another operator approves it (credited in that transaction) or rejects
+  it; whoever entered it can only cancel it. The database refuses, at `COMMIT`, an
+  operator's credit without that approval. If the provider reports the payment
+  meanwhile, it is credited once, by the provider's notice.
 - **No double credit:** a payment's identity is issuing participant + tracking
   key + operation date (Banxico makes the tracking key unique per participant
   per day). A unique index plus a per-identity advisory lock mean concurrent
@@ -175,7 +181,8 @@ implementations that `AppState::nuevo` chooses at startup:
 - **The simulated gateway**, only with `MODO_DEMO`. It reproduces STP's
   behaviour, including duplicate rejections on resend and delayed status
   queries, and moves no money.
-- **None** (`PasarelaNoConfigurada`) outside `MODO_DEMO` without `STP_*`:
+- **None** (`PasarelaNoConfigurada`) without `STP_*` and `MODO_DEMO` (the server
+  itself does not start that way; tests build it):
   nothing can be sent. The dispatchers do not run, and withdrawals,
   `POST /spei/transfer` and linking answer 503 (`SPEI_NO_DISPONIBLE`,
   `VINCULACION_NO_DISPONIBLE`) before anything is written.
@@ -686,13 +693,15 @@ into `aml.alertas` and `GET /api/v1/operaciones/alertas` was removed.
     (`HTTP_PROXY_REDES`; private and loopback ranges by default): whoever reaches
     the service without the proxy is counted by their own address.
   - IPv6 counts per /64. `/salud` and `/vivo` are never limited.
-  - Each process counts in memory (`EnMemoria`). With N tasks behind the load
-    balancer an address can reach N times the quota, and a restart forgets; the
-    global per-IP limit is the WAF's. An exact limit across tasks needs a shared
-    store (Redis or ElastiCache) behind the `AlmacenLimites` trait, whose doc says
-    what it must guarantee: count atomically, answer within milliseconds and never
-    let a request through uncounted when it is down. The account lockout does not
-    depend on this: it is in the database.
+  - By default each process counts in memory (`EnMemoria`). With N tasks behind the
+    load balancer an address can reach N times the quota, and a restart forgets;
+    the global per-IP limit is the WAF's.
+  - With `HTTP_LIMITE_REDIS_URL` all tasks count together in one Redis or Valkey
+    (`EnRedis`): a script counts and decides in one step, with the store's clock,
+    and each count expires once the address recovers its burst. A request waits at
+    most 100 ms for it. If it fails, each task counts by itself for 5 s before
+    asking again: nothing passes uncounted.
+  - The account lockout does not depend on this: it is in the database.
   - `HTTP_LIMITE_IP=false` turns them off, for tests and load runs from one
     address only.
 - **Row-level security per client.** The reads made on a client's behalf (profile,
@@ -734,10 +743,15 @@ it, with a cash-balance chart rebuilt from the IFPE ledger.
       in force or matured and not yet settled, plus the market value of their
       positions in the market (migration `0013`);
     - `total_mxn`: available plus held plus invested;
-    - `unrealized_pnl_percentage`: (market value − cost of the positions) /
-      (mutuums + cost of the positions), in percent. Mutuums are carried at
-      cost and their interest is realized at settlement, so only market
-      positions move it; `"0.00"` with nothing invested.
+    - `unrealized_pnl_mxn`: (value − cost of the market positions) + (value −
+      cost of the allocated gold), in pesos and signed. Gold is valued at the
+      mid price and costs what its last tax lot says (`kyc.lotes_fiscales_oro`,
+      weighted average); without a price it is left out. Mutuums are carried
+      at cost and their interest is realized at settlement;
+    - `cost_basis_mxn`: what that is measured against: mutuums, plus the cost
+      of the positions and of the gold;
+    - `unrealized_pnl_percentage`: the first as a percentage of the second;
+      `"0.00"` with nothing invested.
   - `reserve_proof`: the Merkle root of the last published reserve cut
     (`zk_root_hash`) and its status:
     - `verified` when that cut covers the deposits and the live reserve is at 100 %;
@@ -1367,8 +1381,8 @@ order that is no longer open. The backend is
   History (`frontend/src/components/markets/order-history-list.tsx`):
   status badges (Filled in gold, Cancelled in zinc, Rejected in red), when it
   closed and, for one that waited, when it was placed, the fill's price and
-  units or the price it waited for, a rejection's reason in plain English
-  (the reasons a client can act on; anything else, one neutral sentence), and
+  units or the price it waited for, a rejection's reason in plain words, in
+  Spanish (the reasons a client can act on; anything else, one neutral sentence), and
   Load more, 25 at a time. The tab is in the address (`?tab=history`).
 - Tests:
   - `tests/db/0024_seguimiento_alertas.sql`: follows (unique, capped,
@@ -1398,14 +1412,14 @@ order that is no longer open. The backend is
 
 ## Pro chart and portfolio allocation (frontend)
 
-Two analytics views in the Sovereign Gold identity, in native SVG and HTML (no
+Two analytics views in the app's own tokens, in native SVG and HTML (no
 charting library, nothing new for the CSP). Money stays exact: decimal strings
 and BigInt (`frontend/src/lib/decimal.ts`); only pixel positions and axis
 labels use floating point.
 
 - **Pro chart** (`frontend/src/components/charts/pro-candlestick-chart.tsx`,
   on the asset page):
-  - A gold line or candlesticks. A rising candle (close at or above its open)
+  - An ink line or candlesticks. A rising candle (close at or above its open)
     is hollow green, a falling one solid red, so direction never rests on
     color alone. The toggle sits beside the ranges, and the device remembers
     the choice (`localStorage`, a convenience only).
@@ -2047,7 +2061,7 @@ every read, in one snapshot, from the hash-chained ledgers:
   10⁻⁸. *Estimated* uses the year's rates in `kyc.parametros_fiscales` (one
   immutable row per year; none, no estimate): for the fixed term, only the
   contracts paid before `0033` (gross), at the LIF's annual rate on the
-  capital (0.50% in 2025, 0.90% in 2026), divided by 365 and multiplied by
+  capital (0.50% in 2025, 0.90% in 2026, 0.68% in 2027), divided by 365 and multiplied by
   the days of the term in each year (LISR art. 54); 10% of the year's net
   gain on equities and funds (LISR art. 129); commodities and fixed income
   are reported, not estimated, because they are added to the annual return.
@@ -2649,6 +2663,12 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
     `RESUELTA` or `RECHAZADA` with the note (an open one can close at once);
     422 `ACLARACION_NOTA`, 409 `ACLARACION_TRANSICION` or
     `ACLARACION_CERRADA`.
+- **Payments entered by hand** (`?tab=pagos`, since `0041`): the incoming SPEI an
+  operator copies from the bank statement when the provider did not report it. The
+  form sends it for approval; another operator compares it and approves or rejects
+  it. A possible duplicate asks why it is a different payment. The list shows who
+  entered and who decided each one. A return of one of our orders is still entered
+  through the API only.
 - **The staff trail** (`ifpe.aclaraciones_pasos`): immutable, one row per
   step (the opening and each change of state) with both states, the note
   after the step, the operator and the database role. Only a trigger writes
@@ -2667,9 +2687,9 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
   text. Neutral templates per
   outcome start a text. A frozen client's clarification reads like anyone's.
 - **The UI** (`frontend/src/app/admin/operaciones`,
-  `frontend/src/components/admin/ops/`), Sovereign Gold: seven tiles (files in
+  `frontend/src/components/admin/ops/`), in the "grafito" theme: seven tiles (files in
   review, declared PEP, company records, clarifications open, in review, due
-  within 7 days, overdue); the three queues polled every 30 s (paused while the
+  within 7 days, overdue); the queues polled every 30 s (paused while the
   tab is hidden, backing off after an error) with search and filters; a drawer
   per case, linkable (`?expediente=`, `?empresa=`, `?aclaracion=`). The KYC drawer opens with the
   PEP declaration, then the provider's similarity against both thresholds,
@@ -2707,7 +2727,7 @@ rule for the texts a client reads caught up with the operations console
 **ISR withheld at payment** (LISR art. 54). The SOFOM is a member of the
 financial system: when it pays a mutuum's interest, it withholds ISR on the
 capital that earned it, at the annual rate the LIF sets for each year
-(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026):
+(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026, 0.68% in 2027):
 
 ```text
 ISR = Σ capital × rate(year) / 100 × days of the term in that year / 365
@@ -3159,7 +3179,7 @@ backend/      Rust: axum + sqlx + tokio
   src/routes/            HTTP API (/api/v1)
 frontend/     Next.js app: the client dashboard (tabs Vault, Discover, Account, Invest, Reserve) with identity verification
               and, for a company, Business Treasury; the compliance console (/admin/aml) and the operations console
-              (/admin/operaciones); "Sovereign Gold" theme tokens in src/app/globals.css
+              (/admin/operaciones); theme tokens in src/app/globals.css ("hueso" for clients, "grafito" for /admin)
 tests/db/     SQL invariant tests for the schema
 terraform/    AWS reference architecture (VPC, RDS, ECS Fargate, ALB + WAF)
 nginx/        TLS edge for the single-host deployment
@@ -3202,10 +3222,11 @@ psql "$EMPTY_DATABASE_URL" -f tests/db/0015_ordenes_avanzadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0016_cuentas_vinculadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0017_kyc_declaraciones.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0018_reserva_posiciones.sql
-# ... one suite per migration that has one, through 0037 (32 in all, each on its own empty
+# ... one suite per migration that has one, through 0041 (33 in all, each on its own empty
 # database; the CI matrix `sql-suites` in .github/workflows/ci.yml lists them):
 psql "$EMPTY_DATABASE_URL" -f tests/db/0036_fideicomiso_oro_y_b2b.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0037_b2b_rbac_oraculo_y_contratos.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0041_segundo_operador_en_depositos.sql
 cd frontend && npm test && npm run build
 FRONTEND_URL=http://localhost:3000 node e2e/smoke.mjs   # needs backend (MODO_DEMO=true) + next start
 # (the smoke also trades, pays with and verifies the demo trust's gold, onboards a persona moral with its
@@ -3221,6 +3242,45 @@ global `playwright` install, `PLAYWRIGHT_BROWSERS_PATH` at its browsers).
 through the `PGHOST`/`PGUSER`/`PGPASSWORD` variables), starts the backend with
 `MODO_DEMO` and two compliance officers, an operator and an auditor, and serves
 the frontend with `next start`; `stop` kills both by PID and drops the database.
+
+### Two operators on your own (demo only)
+
+A payment entered by hand is credited only when a second operator approves it (`0041`).
+On a local demo one person can play both. Simulated demo deposits need none of this.
+
+Set `MODO_DEMO=true`, `BOOTSTRAP_OPERADOR_EMAIL` (say `operador1@example.mx`) and
+`BOOTSTRAP_OPERADOR_PASSWORD` in `.env`, then start the backend and the frontend
+(`cd frontend && npm install && npm run dev`).
+
+1. **Second operator.** Register an account in the app with another email, sign out, and
+   promote it as `DEPLOYMENT.md` §10.3 describes. On the local database (it must answer
+   `UPDATE 1`):
+
+   ```bash
+   psql postgres://synthetic:synthetic@localhost:5432/synthetic_capital -c \
+     "UPDATE kyc.credenciales SET rol = 'OPERADOR'
+       WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'operador2@example.mx')"
+   ```
+
+2. **Sign-in.** Each operator sets up two-step verification the first time. With
+   `MODO_DEMO=true` no email is sent: the emailed code is shown on screen. Add both
+   accounts to your authenticator app; one phone holds both entries. The first operator is
+   also asked to change the bootstrap password.
+3. **A client to pay.** Register a third account and verify its identity in the app (an
+   unverified client is refused with `KYC_NO_VERIFICADO`). The check is simulated: any
+   two images will do for the ID, but the selfie needs a camera. This prints a made-up
+   identity that passes the format rules; register with its name:
+
+   ```bash
+   cd frontend && node -e "import('./src/lib/kyc.ts').then(({ sampleIdentity, todayInMexicoCity }) => console.log(sampleIdentity(42, todayInMexicoCity())))"
+   ```
+
+4. **Enter and approve.** As the first operator, in `/admin/operaciones`: *Pagos
+   capturados* → *Capturar un pago*, with the client's CLABE. Then, signed in as the second
+   (a private window works), *Revisar* → *Aprobar*.
+
+Outside a demo, give the two accounts to two different people: the database checks the
+accounts, not who holds them.
 
 ### Dependency audits
 
@@ -3367,7 +3427,29 @@ in front for production.
 Request bodies are limited to 64 KB. Per-IP rate limits (`HTTP_LIMITE_*`) are
 described under "Request hardening, rate limits and row-level security".
 
+## Interface language (es-MX)
+
+The app is in Mexican Spanish. Its texts are entries of a dictionary, `{ en, es? }`, one
+file per area in `frontend/src/lib/i18n/`; `t(key, params)` gives the Spanish, or the
+English when an entry has none. What the server writes to people (PDFs and emails) is in
+`backend/src/plantillas.rs`.
+
+- **An entry without `es` is on purpose.** Words that art. 105 LIC and similar rules
+  reserve (*bóveda*, *custodia*, *depósito*, *ahorro*, *crédito*, *rendimiento* and
+  others), the agreements and the W-8BEN's sworn statements stay in English, under a
+  `[LEGAL_REVIEW]` comment, until Legal approves their Spanish (risk 70).
+- `src/lib/i18n.test.ts` fails if a reserved word is translated or loses its mark, and
+  `src/lib/i18n-layout.test.ts` if a text would run into the value beside it.
+- `docs/i18n-review-es-mx.csv` is the list for Legal and the editor
+  (`docs/i18n-review-README.md`). It is a snapshot: do not edit the CSV to change the app.
+- The screens of the prototype modules are still partly in English.
+
 ## API (summary)
+
+Every endpoint of Route A, with its fields, answers and roles, is in
+[`docs/openapi.json`](docs/openapi.json), generated from the source by
+`python3 scripts/openapi.py`. CI fails when the two differ.
+
 
 Amounts travel as decimal **strings** (`"1500.00"`), never floats; a JSON
 number is rejected with 400. Every operation that moves money requires a
@@ -3474,7 +3556,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/ifpe/depositos/simulados` | client with verified KYC, `MODO_DEMO` only |
 | GET | `/api/v1/ifpe/oro/cuenta`, `/api/v1/ifpe/oro/movimientos?limit=&before=` | client: its allocated gold (milligrams, value at the mid, fineness, price, custody fee) and its gold ledger entries |
 | GET | `/api/v1/ifpe/oro/cotizacion` | client: a gold quote of its own (`GoldQuote`: mid, bid, ask per gram, spread, expiry); moves nothing; 503 `ORO_NO_DISPONIBLE` for a simulated price outside `MODO_DEMO` |
-| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw (201 `GoldReceipt`; 200 for a repeated key) |
+| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw; selling gold needs step-up (201 `GoldReceipt`; 200 for a repeated key) |
 | POST | `/api/v1/ifpe/oro/transferencias` | client with a step-up window: gold milligrams to another client's vault (by its CLABE), with no fee |
 | GET | `/api/v1/sofom/tasas` | public: terms and rates |
 | GET | `/api/v1/sofom/posicion` | client |
@@ -3486,7 +3568,9 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/reserva/prueba` | client: inclusion proofs for their account: the cash leaf with its breakdown, each open position in its asset's tree, its dollars in the USD tree and its gold in the gold tree |
 | POST | `/api/v1/reserva/verificar` | public: verify a proof, positions, dollar and gold balances included, against the published roots |
 | GET | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas,oro}` | operator / auditor |
-| POST | `/api/v1/operaciones/depositos` | operator: manual entry of an incoming SPEI (5-digit `banco_emisor`, `fecha_operacion`, `clave_rastreo`); same path and same identity as the webhook, so a payment entered by hand and notified by the provider is credited once |
+| POST | `/api/v1/operaciones/depositos` | operator: enters an incoming SPEI by hand (5-digit `banco_emisor`, `fecha_operacion`, `clave_rastreo`). It waits for another operator and credits nothing yet (`0041`); same identity as the webhook, so a payment entered by hand and notified by the provider is credited once |
+| GET | `/api/v1/operaciones/depositos` | operator / auditor: the payments entered by hand, the ones waiting first |
+| POST | `/api/v1/operaciones/depositos/{id}` | operator: `APROBAR` (credits it) or `RECHAZAR` with a reason, by another operator; `CANCELAR` by whoever entered it |
 | POST | `/api/v1/operaciones/creditos`, `.../{id}/pagos`, `.../{id}/castigo` | operator: loans, collections, write-offs (losses absorbed by SOFOM capital) |
 | GET | `/api/v1/operaciones/isr` | operator: the ISR withheld from mutuum interest, paid to the SAT and still owed, by month |
 | POST | `/api/v1/operaciones/isr/enteros` | operator: records a payment of withheld ISR to the SAT (`periodo` `YYYY-MM`, `monto`, `referencia_sat`); never more than the month still owes (422 `ISR_ENTERO_EXCEDE`) |

@@ -145,13 +145,13 @@ test("the list: every plan valid, none twice", () => {
 });
 
 test("the dates, in Mexico City where the calendar lives", () => {
-  // 15:00 UTC is 9:00 a.m. in Mexico City (UTC−6 all year).
-  assert.equal(formatPlanDate("2026-12-01T15:00:00Z", NOW), "Tue, Dec 1 · 9:00 AM");
-  assert.equal(formatPlanDate("2027-01-05T15:00:00Z", NOW), "Tue, Jan 5, 2027 · 9:00 AM");
-  assert.equal(formatPlanDate("2026-11-24T18:03:00Z", NOW), "Tue, Nov 24 · 12:03 PM");
+  // 15:00 UTC is 09:00 in Mexico City (UTC−6 all year).
+  assert.equal(formatPlanDate("2026-12-01T15:00:00Z", NOW), "Tue, Dec 1 · 09:00\u00a0CDMX");
+  assert.equal(formatPlanDate("2027-01-05T15:00:00Z", NOW), "Tue, Jan 5, 2027 · 09:00\u00a0CDMX");
+  assert.equal(formatPlanDate("2026-11-24T18:03:00Z", NOW), "Tue, Nov 24 · 12:03\u00a0CDMX");
   // Late at night in UTC is still the evening before in Mexico City.
   assert.equal(formatPlanDay("2026-12-02T03:30:00Z"), "Dec 1");
-  assert.equal(nextPurchaseLabel(parsed(), NOW), "Tue, Dec 1 · 9:00 AM");
+  assert.equal(nextPurchaseLabel(parsed(), NOW), "Tue, Dec 1 · 09:00\u00a0CDMX");
   assert.equal(nextPurchaseLabel({ next_execution_at: "2026-11-24T18:02:59Z" }, NOW), "In a moment");
   assert.equal(nextPurchaseLabel({ next_execution_at: null }, NOW), null);
 });
@@ -237,7 +237,7 @@ test("an action shows at once, before the server answers", () => {
 test("the sentence that confirms an action", () => {
   const p = parsed();
   assert.equal(actionSentence(p, "pause", NOW), "Savings plan for AUG1 paused: no purchases until you resume it.");
-  assert.equal(actionSentence(p, "resume", NOW), "Savings plan for AUG1 resumed. Next purchase: Tue, Dec 1 · 9:00 AM.");
+  assert.equal(actionSentence(p, "resume", NOW), "Savings plan for AUG1 resumed. Next purchase: Tue, Dec 1 · 09:00\u00a0CDMX.");
   assert.equal(
     actionSentence(p, "cancel", NOW),
     "Savings plan for AUG1 cancelled. What it bought stays in your vault.",

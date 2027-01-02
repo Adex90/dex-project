@@ -15,6 +15,7 @@
 import { toUnits } from "./decimal.ts";
 import { formatPrice } from "./market.ts";
 import { isTicker } from "./market-data.ts";
+import { MEXICO_CITY_LABEL, mexicoCityFormat } from "./time.ts";
 import { isNonNegative, isOneOf, isPositive, isRecord, isText } from "./vault.ts";
 import type { HistoryStatus, OrderHistory, OrderHistoryEntry, OrderSide, OrderType } from "../types/market.ts";
 
@@ -202,15 +203,17 @@ export function placedTime(entry: Pick<OrderHistoryEntry, "placed_at" | "closed_
   return placed === formatOrderTime(entry.closed_at, now) ? null : placed;
 }
 
-const DATE_PARTS = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/Mexico_City",
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-});
+const DATE_PARTS = mexicoCityFormat(
+  {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hourCycle: "h23",
+  },
+  "en-US",
+);
 
 /** "Nov 24 · 12:03 PM" in Mexico City; with the year when it is not `now`'s ("Dec 30, 2025 · 9:15 AM"). */
 export function formatOrderTime(iso: string, now = Date.now()): string {
@@ -221,7 +224,7 @@ export function formatOrderTime(iso: string, now = Date.now()): string {
   };
   const p = parts(Date.parse(iso));
   const year = p.year !== parts(now).year ? `, ${p.year}` : "";
-  return `${p.month} ${p.day}${year} · ${p.hour}:${p.minute} ${p.dayPeriod}`;
+  return `${p.month} ${p.day}${year} · ${p.hour}:${p.minute}\u00a0${MEXICO_CITY_LABEL}`;
 }
 
 /** Whether the units of a fill are worth showing (a whole-unit asset's "10" or gold's "0.31"). */

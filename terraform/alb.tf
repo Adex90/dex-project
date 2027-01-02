@@ -1,6 +1,8 @@
 # Internet-facing ALB, same routing contract as the nginx edge:
 #   /api/* and /salud -> backend (8080); everything else -> frontend (3000)
 # so the frontend is built with NEXT_PUBLIC_API_URL=https://<domain_name> (no path).
+# With api_domain_name the API has its own name on the same site (app.* and api.*), and the
+# frontend is built with NEXT_PUBLIC_API_URL=https://<api_domain_name>.
 #
 # TLS 1.3 only by default, HTTP -> HTTPS redirect, invalid header fields dropped,
 # strictest desync mitigation, WAF in front (waf.tf), access and connection logs to S3.
@@ -166,6 +168,27 @@ resource "aws_lb_listener_rule" "backend" {
   tags = { Name = "${local.name}-api-to-backend", Component = "edge" }
 }
 
+# The API's own name serves the API and nothing else: no page under api.*.
+resource "aws_lb_listener_rule" "api_domain" {
+  count = var.api_domain_name == null ? 0 : 1
+
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 5
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.backend.arn
+  }
+
+  condition {
+    host_header {
+      values = [var.api_domain_name]
+    }
+  }
+
+  tags = { Name = "${local.name}-api-domain", Component = "edge" }
+}
+
 # -----------------------------------------------------------------------------------------
 # Certificate and DNS
 #   acm_certificate_arn set:  that certificate is used as is.
@@ -179,7 +202,7 @@ resource "aws_acm_certificate" "this" {
   count = var.acm_certificate_arn == null ? 1 : 0
 
   domain_name               = var.domain_name
-  subject_alternative_names = var.subject_alternative_names
+  subject_alternative_names = distinct(concat(var.api_domain_name[*], var.subject_alternative_names))
   validation_method         = "DNS"
   key_algorithm             = "RSA_2048" # widest client support (provider webhook clients)
 
@@ -236,6 +259,20 @@ resource "aws_route53_record" "app" {
 
   zone_id = var.route53_zone_id
   name    = var.domain_name
+  type    = "A"
+
+  alias {
+    name                   = aws_lb.this.dns_name
+    zone_id                = aws_lb.this.zone_id
+    evaluate_target_health = true
+  }
+}
+
+resource "aws_route53_record" "api" {
+  count = var.route53_zone_id == null || var.api_domain_name == null ? 0 : 1
+
+  zone_id = var.route53_zone_id
+  name    = var.api_domain_name
   type    = "A"
 
   alias {

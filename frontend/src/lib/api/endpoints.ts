@@ -26,15 +26,20 @@ import type { MarkReadRequest, NotificationCategory } from "@/types/notification
 import type {
   AclaracionEnCola,
   CambioAclaracionInput,
+  CapturaInput,
   CasoAclaracion,
   CasoKyc,
+  DecisionCapturaInput,
   DictamenKycInput,
   ExpedienteEnRevision,
+  PagoCapturado,
+  ResultadoCaptura,
 } from "@/types/operations";
 import type { SpeiClarificationRequest } from "@/types/transfers";
 import type { LinkAccountRequest, WithdrawalRequest } from "@/types/wealth";
 
-import { request, requestFile, requestText } from "./client";
+import { API_URL } from "../config.ts";
+import { request, requestFile, requestFileInfo, requestText } from "./client";
 import type {
   AmlAlertsQuery,
   Cliente,
@@ -589,6 +594,10 @@ export const api = {
       accept: "application/pdf",
     }),
 
+  /** The size and pages of a document's PDF, from a `HEAD`: nothing is downloaded. */
+  documentPdfInfo: (token: string, id: string, signal?: AbortSignal) =>
+    requestFileInfo(`/api/v1/wealth/documentos/${encodeURIComponent(id)}/pdf`, { token, signal }),
+
   /**
    * The Tax Center for a fiscal year (the current one by default): the fiscal
    * profile, the W-8BEN and the year's summary. Validate with `parseTaxCenter`.
@@ -656,6 +665,12 @@ export const api = {
 
   /** The latest published cut (public): its roots, totals and anchors. */
   latestCut: (signal?: AbortSignal) => request<CorteReserva>("/api/v1/reserva/cortes/ultimo", { signal }),
+
+  /** Whether the API and its database answer (GET /salud, public). */
+  health: (signal?: AbortSignal) => fetch(`${API_URL}/salud`, { signal, cache: "no-store" }).then((response) => response.ok),
+
+  /** The published cuts, newest first (public): an empty list before the first one, never a 404. */
+  cuts: (limit: number, signal?: AbortSignal) => request<CorteReserva[]>(`/api/v1/reserva/cortes?limite=${limit}`, { signal }),
 
   verifyProof: (proof: PruebaReserva) =>
     request<ResultadoVerificacionPrueba>("/api/v1/reserva/verificar", {
@@ -949,6 +964,17 @@ export const api = {
   /** One clarification, open or closed, with its transfer and the staff trail. */
   opsClarification: (token: string, id: Uuid, signal?: AbortSignal) =>
     request<CasoAclaracion>(`${OPS}/spei/aclaraciones/${encodeURIComponent(id)}`, { token, signal }),
+
+  /** The SPEI payments entered by hand, the ones waiting for another operator first. */
+  opsCaptures: (token: string, signal?: AbortSignal) => request<PagoCapturado[]>(`${OPS}/depositos`, { token, signal }),
+
+  /** Enters a SPEI payment. No balance changes until another operator approves it. */
+  opsCapture: (token: string, body: CapturaInput) =>
+    request<ResultadoCaptura>(`${OPS}/depositos`, { method: "POST", token, body }),
+
+  /** Another operator approves or rejects it; whoever entered it can only cancel it. */
+  opsDecideCapture: (token: string, id: Uuid, body: DecisionCapturaInput) =>
+    request<ResultadoCaptura>(`${OPS}/depositos/${encodeURIComponent(id)}`, { method: "POST", token, body }),
 
   /** Moves a clarification to EN_REVISION, RESUELTA or RECHAZADA (closing takes a note for the client). */
   opsChangeClarification: (token: string, id: Uuid, body: CambioAclaracionInput) =>

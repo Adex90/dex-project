@@ -49,7 +49,7 @@ export function MarketList({ assets, title, summary, icon: Icon, className }: Ma
       <header className="flex min-w-0 items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
         <span
           aria-hidden
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
+          className="grid shrink-0 place-items-center text-ink"
         >
           <Icon className="size-[18px]" />
         </span>

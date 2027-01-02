@@ -62,7 +62,7 @@ test("each agreement in force shows whether this version was accepted", () => {
 
 test("the check and the file name say which agreement", () => {
   assert.deepEqual(acceptCheck(contract()), {
-    action: "Aceptar: Electronic payment funds account",
+    action: "Aceptar: Cuenta de fondos de pago electrónico",
     detail: "Versión 2026-12",
     cancelled: "Sin confirmar: no se aceptó el acuerdo.",
   });

@@ -24,12 +24,14 @@ use sqlx::PgPool;
 use synthetic_capital::{
     config::Config,
     db::{self, Rol},
-    kyc::Registro,
+    kyc::{self, Registro},
     models::kyc::RolUsuario,
     routes,
     sofom::puente,
     spei::{
-        clabe, firma, hoy_cdmx,
+        clabe,
+        depositos::{self, Decision},
+        firma, hoy_cdmx,
         inbound::{self, Origen, SiNoAcreditable},
         outbound::{self, Evento, SolicitudResolucion, SolicitudSpei, SpeiOutbound},
         pasarela::{
@@ -136,6 +138,16 @@ impl Banco {
         let status = resp.status();
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// Captura un pago con `token` y lo aprueba el segundo operador: el abono.
+    async fn capturar(&self, token: &str, cuerpo: Value) -> (StatusCode, Value) {
+        let (s, r) = self.llamar(token, "/api/v1/operaciones/depositos", cuerpo).await;
+        assert_eq!((s, &r["solicitud"]["estado"]), (StatusCode::CREATED, &json!("PENDIENTE")), "{r}");
+        assert_eq!((&r["spei"], &r["transaccion"]), (&Value::Null, &Value::Null), "sin abono todavía: {r}");
+        let segundo = self.token(segundo_operador(&self.pool).await, RolUsuario::Operador).await;
+        let ruta = format!("/api/v1/operaciones/depositos/{}", r["solicitud"]["id"].as_str().unwrap());
+        self.llamar(&segundo, &ruta, json!({ "decision": "APROBAR" })).await
     }
 
     /// GET autenticado a la API.
@@ -391,9 +403,7 @@ async fn captura_manual_con_otra_identidad_no_duplica(pool: PgPool) {
     let mut manual = abono(&ana.cuenta_ifpe.clabe, "5000", "MBAN0100MANUAL");
     manual.identidad =
         synthetic_capital::spei::IdentidadSpei::nueva("90012", hoy_cdmx() - Days::new(2), "MBAN0100MANUAL").unwrap();
-    inbound::abonar(&pool, &b.cfg.pld, &b.cfg.spei, &manual, Origen::Operador(op), SiNoAcreditable::Rechazar)
-        .await
-        .unwrap();
+    capturar(&pool, &b.cfg, &manual, op).await.unwrap();
     let cuerpo = cuerpo_abono(&ana.cuenta_ifpe.clabe, "5000", "40012", "MBAN0100MANUAL", hoy_cdmx());
     for _ in 0..2 {
         let (s, r) = b.webhook("/api/v1/spei/webhook/inbound", cuerpo.clone()).await;
@@ -824,25 +834,17 @@ async fn no_se_adopta_un_retiro_anterior(pool: PgPool) {
 async fn correccion_de_un_abono_erroneo(pool: PgPool) {
     let b = banco(&pool).await;
     let ana = cliente(&pool, &b.cfg, "Ana").await;
-    let operador = cliente(&pool, &b.cfg, "Operador").await;
-    let r = inbound::abonar(
-        &pool,
-        &b.cfg.pld,
-        &b.cfg.spei,
-        &abono(&ana.cuenta_ifpe.clabe, "10000", "CAPTURAERRONEA"),
-        Origen::Operador(operador.cliente.id),
-        SiNoAcreditable::Rechazar,
-    )
-    .await
-    .unwrap();
+    let op = operador(&pool).await;
+    let r = capturar(&pool, &b.cfg, &abono(&ana.cuenta_ifpe.clabe, "10000", "CAPTURAERRONEA"), op).await.unwrap();
+    let spei_id = r.spei.unwrap().id;
     let reserva_antes = reserva_total(&pool).await;
     let corregir = |monto: &str, clave_c: &str| {
         let pool = pool.clone();
         let s = inbound::SolicitudCorreccion {
-            spei_inbound_id: r.spei.id,
+            spei_inbound_id: spei_id,
             monto: d(monto),
             motivo: "El pago real fue de 1,000; se capturó 10,000".into(),
-            operador_id: operador.cliente.id,
+            operador_id: op,
             clave_idempotencia: clave_c.into(),
         };
         async move { inbound::corregir(&pool, &s).await }
@@ -1626,8 +1628,8 @@ async fn operador_confirma_pago_distinto(pool: PgPool) {
         c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         c
     };
-    let (s, r) = b.llamar(&token, "/api/v1/operaciones/depositos", semana(hoy_cdmx() - Days::new(7), json!({}))).await;
-    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (s, r) = b.capturar(&token, semana(hoy_cdmx() - Days::new(7), json!({}))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
     let semana1 = r["transaccion"]["id"].as_str().unwrap().to_owned();
 
     let real = cuerpo_abono(&clabe, "500", "90646", "NOMINA01", hoy_cdmx());
@@ -1654,8 +1656,8 @@ async fn operador_confirma_pago_distinto(pool: PgPool) {
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "motivo demasiado corto: {r}");
     let distinto = json!({ "distinto_de": semana1, "motivo": "nomina semanal, rastreo reutilizado" });
-    let (s, r) = b.llamar(&token, "/api/v1/operaciones/depositos", semana(hoy_cdmx(), distinto)).await;
-    assert_eq!((s, &r["spei"]["estado"]), (StatusCode::CREATED, &json!("ABONADO")), "{r}");
+    let (s, r) = b.capturar(&token, semana(hoy_cdmx(), distinto)).await;
+    assert_eq!((s, &r["spei"]["estado"]), (StatusCode::OK, &json!("ABONADO")), "{r}");
     assert_eq!(r["spei"]["distinto_de_tx"], json!(semana1));
     assert_eq!(r["spei"]["registrado_por"], json!(op));
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("1000"));
@@ -1759,9 +1761,7 @@ async fn abonos_anteriores_a_0005_no_se_abonan_dos_veces(pool: PgPool) {
     let op = operador(&pool).await;
     let mut captura = abono(&clabe, "900", "LEGADOB");
     captura.identidad = synthetic_capital::spei::IdentidadSpei::nueva("40012", ayer, "LEGADOB").unwrap();
-    let e = inbound::abonar(&pool, &b.cfg.pld, &b.cfg.spei, &captura, Origen::Operador(op), SiNoAcreditable::Rechazar)
-        .await
-        .unwrap_err();
+    let e = depositos::solicitar(&pool, &captura, None, op).await.unwrap_err();
     assert_eq!(e.codigo(), "SPEI_POSIBLE_DUPLICADO");
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, saldo, "ningún abono legado se acreditó dos veces");
     // Nadie más registra abonos LEGADO.
@@ -1797,8 +1797,8 @@ async fn captura_equivocada_se_anula_y_libera_la_identidad(pool: PgPool) {
             "clave_rastreo": "MBAN01REAL",
         })
     };
-    let (s, r) = b.llamar(&token, "/api/v1/operaciones/depositos", captura(&beto.cuenta_ifpe.clabe)).await;
-    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (s, r) = b.capturar(&token, captura(&beto.cuenta_ifpe.clabe)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
     let erronea = r["spei"]["id"].as_str().unwrap().to_owned();
     let real = cuerpo_abono(&ana.cuenta_ifpe.clabe, "500", "40012", "MBAN01REAL", hoy_cdmx());
     let (s, r) = b.webhook("/api/v1/spei/webhook/inbound", real.clone()).await;
@@ -1820,8 +1820,8 @@ async fn captura_equivocada_se_anula_y_libera_la_identidad(pool: PgPool) {
     assert_eq!(saldo_ifpe(&pool, beto.cuenta_ifpe.id).await.0, d("0"));
 
     // El operador captura el pago real (la notificación retenida ya se confirmó).
-    let (s, r) = b.llamar(&token, "/api/v1/operaciones/depositos", captura(&ana.cuenta_ifpe.clabe)).await;
-    assert_eq!((s, &r["spei"]["estado"]), (StatusCode::CREATED, &json!("ABONADO")), "{r}");
+    let (s, r) = b.capturar(&token, captura(&ana.cuenta_ifpe.clabe)).await;
+    assert_eq!((s, &r["spei"]["estado"]), (StatusCode::OK, &json!("ABONADO")), "{r}");
     assert_eq!(r["spei"]["reemplaza_a"], json!(erronea));
     let reemplazo = r["spei"]["id"].as_str().unwrap().to_owned();
     assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("500"));
@@ -1837,8 +1837,8 @@ async fn captura_equivocada_se_anula_y_libera_la_identidad(pool: PgPool) {
         "clabe": beto.cuenta_ifpe.clabe, "monto": "70", "banco_emisor": "40012", "fecha_operacion": hoy_cdmx(),
         "clave_rastreo": "MBAN02REAL",
     });
-    let (s, r) = b.llamar(&token, "/api/v1/operaciones/depositos", otra_captura).await;
-    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (s, r) = b.capturar(&token, otra_captura).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
     let erronea2 = r["spei"]["id"].as_str().unwrap().to_owned();
     let cuerpo2 = json!({ "motivo": "abonado a la CLABE equivocada", "clave_idempotencia": "anulacion-0003" });
     let (s, r) = b.llamar(&token, &anular(&erronea2), cuerpo2).await;
@@ -1865,6 +1865,179 @@ async fn captura_equivocada_se_anula_y_libera_la_identidad(pool: PgPool) {
     let otra = json!({ "motivo": "no es anulable por el operador", "clave_idempotencia": "anulacion-0002" });
     let (s, r) = b.llamar(&token, &anular(&del_proveedor), otra).await;
     assert_eq!((s, &r["error"]["codigo"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("SPEI_NO_ANULABLE")), "{r}");
+    verificar_invariantes(&pool).await;
+}
+
+// -----------------------------------------------------------------------------
+// Un depósito capturado a mano lo aprueba otro operador (0041, riesgo 74)
+// -----------------------------------------------------------------------------
+
+#[sqlx::test(migrations = "../migrations")]
+async fn un_operador_solo_no_crea_saldo(pool: PgPool) {
+    let b = banco(&pool).await;
+    let ana = cliente(&pool, &b.cfg, "Ana").await;
+    let (op, segundo) = (operador(&pool).await, segundo_operador(&pool).await);
+    let token = b.token(op, RolUsuario::Operador).await;
+    let token2 = b.token(segundo, RolUsuario::Operador).await;
+    let ruta = "/api/v1/operaciones/depositos";
+    let captura = |monto: &str| {
+        json!({
+            "clabe": ana.cuenta_ifpe.clabe, "monto": monto, "banco_emisor": "40012", "fecha_operacion": hoy_cdmx(),
+            "clave_rastreo": "CAPTURA01", "concepto": "del estado de cuenta",
+        })
+    };
+    let saldo = || async { saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0 };
+
+    // Capturar no abona; repetirla devuelve la misma; con otro monto, 409.
+    let (s, r) = b.llamar(&token, ruta, captura("5000")).await;
+    assert_eq!((s, &r["solicitud"]["estado"]), (StatusCode::CREATED, &json!("PENDIENTE")), "{r}");
+    let id = r["solicitud"]["id"].as_str().unwrap().to_owned();
+    let decidir = format!("{ruta}/{id}");
+    let (s, r) = b.llamar(&token2, ruta, captura("5000")).await;
+    assert_eq!((s, &r["solicitud"]["id"], &r["idempotente"]), (StatusCode::OK, &json!(id), &json!(true)), "{r}");
+    let (s, r) = b.llamar(&token2, ruta, captura("9000")).await;
+    assert_eq!((s, &r["error"]["codigo"]), (StatusCode::CONFLICT, &json!("DEPOSITO_YA_SOLICITADO")), "{r}");
+    assert_eq!(saldo().await, d("0"));
+
+    // Quien la pidió no la aprueba ni la rechaza; nadie más que un operador decide.
+    for cuerpo in [json!({ "decision": "APROBAR" }), json!({ "decision": "RECHAZAR", "motivo": "no procede" })] {
+        let (s, r) = b.llamar(&token, &decidir, cuerpo).await;
+        assert_eq!(
+            (s, &r["error"]["codigo"]),
+            (StatusCode::UNPROCESSABLE_ENTITY, &json!("DEPOSITO_CUATRO_OJOS")),
+            "{r}"
+        );
+    }
+    let (s, r) = b.llamar(&token2, &decidir, json!({ "decision": "CANCELAR" })).await;
+    assert_eq!((s, &r["error"]["codigo"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("DEPOSITO_CUATRO_OJOS")), "{r}");
+    for (persona, rol) in [(ana.cliente.id, RolUsuario::Cliente)] {
+        let (s, _) = b.llamar(&b.token(persona, rol).await, &decidir, json!({ "decision": "APROBAR" })).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _) = b.obtener(&b.token(persona, rol).await, ruta).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+    let (s, r) = b.llamar(&token2, &decidir, json!({ "decision": "APROBAR", "motivo": "sobra" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{r}");
+    assert_eq!(saldo().await, d("0"));
+
+    // La consola: propia o no, según quien consulta.
+    for (t, propia) in [(&token, true), (&token2, false)] {
+        let (s, cola) = b.obtener(t, ruta).await;
+        assert_eq!((s, cola.as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "{cola}");
+        assert_eq!((&cola[0]["propia"], &cola[0]["ya_registrado"]), (&json!(propia), &json!(false)), "{cola}");
+        assert_eq!(cola[0]["solicitada_por_email"], "cumplimiento@synthetic.mx");
+        assert_eq!(cola[0]["monto"], "5000.00000000");
+    }
+
+    // El segundo la aprueba: se abona una vez, aunque se repita.
+    let (s, r) = b.llamar(&token2, &decidir, json!({ "decision": "APROBAR" })).await;
+    assert_eq!((s, &r["spei"]["estado"], &r["idempotente"]), (StatusCode::OK, &json!("ABONADO"), &json!(false)), "{r}");
+    assert_eq!((&r["spei"]["registrado_por"], &r["solicitud"]["decidida_por"]), (&json!(op), &json!(segundo)), "{r}");
+    assert_eq!(saldo().await, d("5000"));
+    let (s, r) = b.llamar(&token2, &decidir, json!({ "decision": "APROBAR" })).await;
+    assert_eq!((s, &r["idempotente"]), (StatusCode::OK, &json!(true)), "{r}");
+    let (s, r) = b.llamar(&token2, &decidir, json!({ "decision": "RECHAZAR", "motivo": "ya no" })).await;
+    assert_eq!((s, &r["error"]["codigo"]), (StatusCode::CONFLICT, &json!("DEPOSITO_NO_PENDIENTE")), "{r}");
+    // Capturar otra vez el mismo pago devuelve su registro.
+    let (s, r) = b.llamar(&token, ruta, captura("5000")).await;
+    assert_eq!((s, &r["spei"]["estado"], &r["idempotente"]), (StatusCode::OK, &json!("ABONADO"), &json!(true)), "{r}");
+    assert_eq!(saldo().await, d("5000"));
+
+    // Aunque el código lo intentara, la base de datos rechaza el abono sin aprobación.
+    let e = inbound::abonar(
+        &pool,
+        &b.cfg.pld,
+        &b.cfg.spei,
+        &abono(&ana.cuenta_ifpe.clabe, "7000", "SINAPROBAR"),
+        Origen::Operador(op),
+        SiNoAcreditable::Rechazar,
+    )
+    .await
+    .unwrap_err();
+    assert!(e.detalle().contains("SC_DEPOSITO_SIN_APROBACION"), "{}", e.detalle());
+    assert_eq!(saldo().await, d("5000"));
+    verificar_invariantes(&pool).await;
+}
+
+/// El proveedor informa el pago mientras espera: entra una vez, por el
+/// proveedor, y la solicitud solo se puede rechazar o cancelar.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_pago_que_llega_mientras_espera_se_abona_una_vez(pool: PgPool) {
+    let b = banco(&pool).await;
+    let ana = cliente(&pool, &b.cfg, "Ana").await;
+    let (op, segundo) = (operador(&pool).await, segundo_operador(&pool).await);
+    let pedir = |rastreo: &'static str| {
+        let pago = abono(&ana.cuenta_ifpe.clabe, "800", rastreo);
+        let pool = pool.clone();
+        async move { depositos::solicitar(&pool, &pago, None, op).await.unwrap().solicitud.unwrap() }
+    };
+    let decidir = |persona: Uuid, id: Uuid, decision: Decision, motivo: Option<&'static str>| {
+        let (pool, cfg) = (pool.clone(), b.cfg.spei.clone());
+        async move { depositos::decidir(&pool, &cfg, persona, id, decision, motivo).await }
+    };
+    let s1 = pedir("LLEGA01").await;
+    let pago = abono(&ana.cuenta_ifpe.clabe, "800", "LLEGA01");
+    inbound::abonar(&pool, &b.cfg.pld, &b.cfg.spei, &pago, Origen::Webhook, SiNoAcreditable::Devolver).await.unwrap();
+    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("800"));
+    assert!(depositos::cola(&pool, segundo, 10).await.unwrap()[0].ya_registrado);
+    let e = decidir(segundo, s1.id, Decision::Aprobar, None).await.unwrap_err();
+    assert_eq!(e.codigo(), "SPEI_YA_REGISTRADO");
+    let r = decidir(segundo, s1.id, Decision::Rechazar, Some("lo informó el proveedor")).await.unwrap();
+    assert_eq!(r.solicitud.unwrap().estado, "RECHAZADA");
+    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("800"));
+
+    // Rechazar pide un motivo; quien la pidió la cancela, y puede pedirla otra vez.
+    let s2 = pedir("LLEGA02").await;
+    assert_eq!(decidir(segundo, s2.id, Decision::Rechazar, None).await.unwrap_err().codigo(), "VALIDACION");
+    assert_eq!(decidir(op, s2.id, Decision::Cancelar, None).await.unwrap().solicitud.unwrap().estado, "CANCELADA");
+    let s3 = pedir("LLEGA02").await;
+    assert_ne!(s3.id, s2.id);
+
+    // La cuenta deja de poder recibir mientras espera: no se abona y sigue pendiente.
+    let dictamen: kyc::dictamen::DictamenKyc =
+        serde_json::from_value(json!({ "estatus_kyc": "RECHAZADO", "motivo": "credencial reportada como robada" }))
+            .unwrap();
+    kyc::dictaminar(&pool, op, ana.cliente.id, &dictamen).await.unwrap();
+    assert_eq!(decidir(segundo, s3.id, Decision::Aprobar, None).await.unwrap_err().codigo(), "KYC_NO_VERIFICADO");
+    assert_eq!(contar(&pool, "SELECT count(*) FROM ifpe.solicitudes_deposito WHERE estado = 'PENDIENTE'").await, 1);
+    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("800"));
+    verificar_invariantes(&pool).await;
+}
+
+/// Varias aprobaciones a la vez, y a la vez que el aviso del proveedor: un solo abono.
+#[sqlx::test(migrations = "../migrations")]
+async fn aprobaciones_concurrentes_abonan_una_vez(pool: PgPool) {
+    let b = banco(&pool).await;
+    let ana = cliente(&pool, &b.cfg, "Ana").await;
+    let (op, segundo) = (operador(&pool).await, segundo_operador(&pool).await);
+    for (i, con_aviso) in [false, true].into_iter().enumerate() {
+        let pago = abono(&ana.cuenta_ifpe.clabe, "300", &format!("ALAVEZ{i}"));
+        let id = depositos::solicitar(&pool, &pago, None, op).await.unwrap().solicitud.unwrap().id;
+        let mut tareas = tokio::task::JoinSet::new();
+        for n in 0..6 {
+            let (pool, cfg, pago) = (pool.clone(), b.cfg.clone(), pago.clone());
+            tareas.spawn(async move {
+                if con_aviso && n % 2 == 0 {
+                    inbound::abonar(&pool, &cfg.pld, &cfg.spei, &pago, Origen::Webhook, SiNoAcreditable::Devolver)
+                        .await
+                        .map(|r| r.idempotente)
+                } else {
+                    depositos::decidir(&pool, &cfg.spei, segundo, id, Decision::Aprobar, None)
+                        .await
+                        .map(|r| r.idempotente)
+                }
+            });
+        }
+        let mut nuevos = 0;
+        while let Some(r) = tareas.join_next().await {
+            match r.unwrap() {
+                Ok(idempotente) => nuevos += u32::from(!idempotente),
+                Err(e) => assert_eq!(e.codigo(), "SPEI_YA_REGISTRADO"),
+            }
+        }
+        assert_eq!(nuevos, 1, "un solo abono");
+    }
+    assert_eq!(saldo_ifpe(&pool, ana.cuenta_ifpe.id).await.0, d("600"));
     verificar_invariantes(&pool).await;
 }
 

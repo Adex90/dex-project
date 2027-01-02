@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2, Lock, RotateCcw, ScanFace, VideoOff } from "lucide-react";
 
 import { Alert, Button, cx } from "@/components/ui/primitives";
-import { COMPLIANCE_EMAIL } from "@/lib/config";
+import { ComplianceContact } from "@/components/compliance-contact";
 import { checkVerificationImages, imageLabel } from "@/lib/kyc";
 
 import {
@@ -197,7 +197,7 @@ export function StepLiveness({
       </h3>
       <div
         aria-labelledby="biometric-notice-title"
-        className="space-y-2 border border-border bg-surface-2/60 p-4 text-sm"
+        className="space-y-2 border-y border-rule py-4 text-sm"
       >
         <h4 id="biometric-notice-title" className="flex items-center gap-1.5 font-semibold text-ink">
           <Lock className="size-4 text-synthetic-yellow" aria-hidden />
@@ -220,12 +220,7 @@ export function StepLiveness({
             {tx("verify.anti_money_laundering_rules_require_us", { mark: <span className="font-medium text-ink-2">{t("verify.how_long")}</span> })}
           </li>
           <li>
-            {tx("verify.remote_verification_requires_this_consent_if", { mark: <span className="font-medium text-ink-2">{t("verify.your_choice")}</span>, mark2: <a
-              href={`mailto:${COMPLIANCE_EMAIL}`}
-              className="font-medium text-synthetic-yellow underline underline-offset-2"
-            >
-              {COMPLIANCE_EMAIL}
-            </a> })}
+            {tx("verify.remote_verification_requires_this_consent_if", { mark: <span className="font-medium text-ink-2">{t("verify.your_choice")}</span>, mark2: <ComplianceContact className="font-medium text-ink underline underline-offset-2" /> })}
           </li>
         </ul>
         <label htmlFor="consentimiento" className="flex cursor-pointer items-start gap-2.5 pt-1 text-sm text-ink">
@@ -246,7 +241,7 @@ export function StepLiveness({
         <div
           ref={doneRef}
           tabIndex={-1}
-          className="flex flex-wrap items-center justify-between gap-3 border-2 border-synthetic-yellow bg-synthetic-yellow/[0.05] px-4 py-4 focus:outline-none"
+          className="flex flex-wrap items-center justify-between gap-3 border-y-2 border-action py-4 focus:outline-none"
           data-testid="liveness-captured"
         >
           <p className="flex items-start gap-2.5 text-sm text-ink">
@@ -279,15 +274,12 @@ export function StepLiveness({
               autoPlay
               aria-label={t("verify.camera_preview_mirrored")}
             />
+            {/* The face's framing guide: a drawing over the picture, not a corner radius. */}
             {camera.status === "live" ? (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
-                <div
-                  className={cx(
-                    "aspect-[3/4] w-[62%] rounded-[50%] border-2 shadow-[0_0_0_9999px_rgba(0,0,0,0.5)] transition-colors",
-                    phase === "challenge" ? "border-synthetic-yellow" : "border-white/90",
-                  )}
-                />
-              </div>
+              <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 300 400" aria-hidden>
+                <path fill="rgba(0,0,0,0.5)" fillRule="evenodd" d="M0 0H300V400H0ZM57 200a93 124 0 1 0 186 0a93 124 0 1 0-186 0Z" />
+                <ellipse cx="150" cy="200" rx="93" ry="124" fill="none" stroke="#fff" strokeWidth={phase === "challenge" ? 5 : 2} />
+              </svg>
             ) : null}
             {!previewOn ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted">
@@ -305,7 +297,7 @@ export function StepLiveness({
             ) : null}
             {phase === "countdown" && camera.status === "live" ? (
               <div
-                className="absolute inset-x-0 top-0 flex flex-col items-center gap-0.5 bg-gradient-to-b from-black/70 to-transparent px-3 pt-3 pb-6 text-white"
+                className="absolute inset-x-0 top-0 flex flex-col items-center gap-0.5 bg-black/70 px-3 py-3 text-white"
                 aria-hidden
               >
                 <span className="text-3xl font-semibold tabular-nums">{count}</span>

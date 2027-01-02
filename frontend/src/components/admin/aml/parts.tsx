@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Fragment, useEffect, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
 
 import { Badge, cx, type Tone } from "@/components/ui/primitives";
@@ -8,7 +9,6 @@ import {
   LEVEL_LABEL,
   STATE_LABEL,
   daysToDeadline,
-  formatMexicoCity,
   formatScore,
   levelTone,
   relativeTime,
@@ -16,6 +16,7 @@ import {
   slaRemaining,
   type Thresholds,
 } from "@/lib/aml";
+import { formatMexicoCity, utcTitle } from "@/lib/time";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
 
@@ -29,9 +30,12 @@ export function useNow(intervalMs = 30_000): Date {
   return now;
 }
 
+const LEVEL_SHAPE: Record<NivelRiesgoAml, string> = { BAJO: "○", MEDIO: "◐", ALTO: "▲", CRITICO: "■" };
+
 export function LevelBadge({ level, className }: { level: NivelRiesgoAml; className?: string }) {
   return (
-    <Badge tone={levelTone(level)} className={className}>
+    // A shape as well as a word and a color: the four levels differ in black and white.
+    <Badge tone={levelTone(level)} className={className} icon={<span aria-hidden className="font-mono leading-none">{LEVEL_SHAPE[level]}</span>}>
       {LEVEL_LABEL[level]}
     </Badge>
   );
@@ -48,7 +52,7 @@ export function AlertStateBadge({ estado }: { estado: EstadoAlertaAml }) {
   return <Badge tone={STATE_TONES[estado]}>{STATE_LABEL[estado]}</Badge>;
 }
 
-const METER_FILL: Record<NivelRiesgoAml, string> = {
+export const METER_FILL: Record<NivelRiesgoAml, string> = {
   BAJO: "bg-muted",
   MEDIO: "bg-info",
   ALTO: "bg-warning",
@@ -77,9 +81,9 @@ export function ScoreMeter({
         aria-valuemax={100}
         aria-valuenow={scorePercent(score)}
         aria-valuetext={t("aml.score_of_100", { score: formatScore(score), level: LEVEL_LABEL[level] })}
-        className="relative h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-surface-2 ring-1 ring-border"
+        className="relative h-1.5 w-16 shrink-0 overflow-hidden bg-surface-2 ring-1 ring-border"
       >
-        <span className={cx("absolute inset-y-0 left-0 rounded-full", METER_FILL[level])} style={{ width: `${scorePercent(score)}%` }} />
+        <span className={cx("absolute inset-y-0 left-0", METER_FILL[level])} style={{ width: `${scorePercent(score)}%` }} />
         {ticks.map((t) => (
           <span key={t} className="absolute inset-y-0 w-px bg-ink/50" style={{ left: `${scorePercent(t)}%` }} aria-hidden />
         ))}
@@ -109,7 +113,7 @@ export function MxTime({
 }) {
   const absolute = formatMexicoCity(at, style);
   return (
-    <time dateTime={at} title={t("aml.mexico_city", { at: formatMexicoCity(at, "datetime") })} className="whitespace-nowrap">
+    <time dateTime={at} title={`${t("aml.mexico_city", { at: formatMexicoCity(at, "exact", { label: false }) })} · ${utcTitle(at)}`} className="whitespace-nowrap">
       {relative ? relativeTime(at, now) : absolute}
     </time>
   );
@@ -122,7 +126,7 @@ export function DeadlineText({ fechaLimite, now }: { fechaLimite: IsoDateTime; n
   return (
     <span
       className={cx("whitespace-nowrap tabular-nums", days < 7 ? "font-semibold text-danger" : "text-ink-2")}
-      title={t("aml.report_due_mexico_city", { fechaLimite: formatMexicoCity(fechaLimite, "datetime") })}
+      title={t("aml.report_due_mexico_city", { fechaLimite: formatMexicoCity(fechaLimite, "datetime", { label: false }) })}
     >
       {text}
     </span>
@@ -136,7 +140,7 @@ export function SlaText({ slaVenceEn, now }: { slaVenceEn: IsoDateTime; now: Dat
   return (
     <span
       className={cx("whitespace-nowrap tabular-nums", overdue ? "font-semibold text-danger" : hours < 12 ? "text-warning" : "text-ink-2")}
-      title={t("aml.review_due_mexico_city", { slaVenceEn: formatMexicoCity(slaVenceEn, "datetime") })}
+      title={t("aml.review_due_mexico_city", { slaVenceEn: formatMexicoCity(slaVenceEn, "datetime", { label: false }) })}
     >
       {text}
     </span>
@@ -147,8 +151,8 @@ export function Textarea({ className, invalid, ...rest }: TextareaHTMLAttributes
   return (
     <textarea
       className={cx(
-        "min-h-28 w-full rounded-lg border bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-muted/70 transition",
-        "focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none",
+        "min-h-28 w-full border bg-surface px-3 py-2 text-sm leading-relaxed text-ink placeholder:text-muted transition",
+        "focus:border-accent focus:ring-1 focus:ring-action focus:outline-none",
         invalid ? "border-danger" : "border-border-strong",
         className,
       )}
@@ -184,6 +188,7 @@ export function NarrativeField({
 }) {
   const count = [...value.trim()].length;
   const short = count < min;
+  useUnsavedGuard(count > 0 && !disabled);
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3">
@@ -284,8 +289,8 @@ export function Choice({
   return (
     <label
       className={cx(
-        "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition",
-        checked ? "border-accent bg-accent-soft/60" : "border-border hover:bg-surface-2",
+        "flex cursor-pointer items-start gap-2.5 border px-3 py-2 text-sm transition",
+        checked ? "border-accent bg-accent-soft" : "border-border hover:bg-surface-2",
         disabled && "cursor-not-allowed opacity-60",
       )}
     >

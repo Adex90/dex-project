@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Layers } from "lucide-react";
 
 import { Facts, MxTime, Section } from "@/components/admin/aml/parts";
-import { Money } from "@/components/ui/data";
+import { DataTable, Flow, Money, type Column } from "@/components/ui/data";
 import { Badge, cx } from "@/components/ui/primitives";
 import type { DetalleAlertaAml, MovimientoAml } from "@/lib/api/types";
 import {
@@ -12,7 +12,9 @@ import {
   ENTITY_LABEL,
   describeCounterpartyKey,
   describeDetails,
+  formatScore,
   type AlertDetails,
+  type Occurrence,
 } from "@/lib/aml";
 import { t } from "@/lib/i18n";
 
@@ -89,67 +91,149 @@ function DirectionIcon({ m }: { m: MovimientoAml }) {
 
 /** Ledger movements of a client (staff view): time, channel, direction, amount, counterparty key and the "Held" marker. */
 export function MovementsTable({ movimientos, caption }: { movimientos: MovimientoAml[]; caption: string }) {
+  const columns: Column<MovimientoAml>[] = [
+    { key: "time", header: t("aml.time"), width: "12rem", cell: (m) => <MxTime at={m.creado_en} /> },
+    {
+      key: "channel",
+      header: t("aml.channel"),
+      stack: "primary",
+      cell: (m) => <span className="block truncate">{CHANNEL_LABEL[m.canal]}</span>,
+    },
+    {
+      key: "direction",
+      header: t("aml.direction"),
+      width: "7rem",
+      stack: "hidden",
+      cell: (m) => (
+        <span className="inline-flex items-center gap-1">
+          <DirectionIcon m={m} />
+          {DIRECTION_LABEL[m.sentido]}
+        </span>
+      ),
+    },
+    {
+      key: "amount",
+      header: t("aml.amount"),
+      unit: "MXN",
+      width: "9rem",
+      numeric: true,
+      stack: "amount",
+      cell: (m) => <Flow value={m.monto} direction={m.sentido === "ENTRADA" ? "in" : "out"} />,
+    },
+    {
+      key: "counterparty",
+      header: t("aml.counterparty"),
+      width: "11rem",
+      mono: true,
+      cell: (m) => {
+        const counterparty = describeCounterpartyKey(m.contraparte);
+        return counterparty ? (
+          <span className="block text-[11px] break-words whitespace-normal">
+            <span className="font-sans text-muted">{counterparty.label}</span> {counterparty.value}
+          </span>
+        ) : null;
+      },
+    },
+    { key: "held", header: t("aml.held_3"), width: "6rem", cell: (m) => (m.retenido ? <Badge tone="warning">{t("aml.held_3")}</Badge> : null) },
+  ];
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full min-w-[640px] text-left text-xs">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="border-b border-border bg-surface-2/60 text-[11px] text-muted">
-            <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">{t("aml.time")}</th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.channel")}</th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.direction")}</th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">{t("aml.amount")}</th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.counterparty")}</th>
-            <th scope="col" className="py-1.5 pr-3 font-medium">
-              <span className="sr-only">{t("aml.held_3")}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {movimientos.map((m) => {
-            const counterparty = describeCounterpartyKey(m.contraparte);
-            return (
-              <tr key={`${m.entidad}:${m.transaccion_id}:${m.sentido}`} className="border-b border-border/60 last:border-b-0">
-                <td className="py-1.5 pr-3 pl-3 text-ink-2">
-                  <MxTime at={m.creado_en} />
-                </td>
-                <td className="py-1.5 pr-3">{CHANNEL_LABEL[m.canal]}</td>
-                <td className="py-1.5 pr-3">
-                  <span className="inline-flex items-center gap-1">
-                    <DirectionIcon m={m} />
-                    {DIRECTION_LABEL[m.sentido]}
-                  </span>
-                </td>
-                <td className={cx("py-1.5 pr-3 text-right font-semibold", m.sentido === "ENTRADA" && "text-verified")}>
-                  <Money value={m.monto} sign={m.sentido === "ENTRADA" ? "+" : "-"} />
-                </td>
-                <td className="max-w-[220px] truncate py-1.5 pr-3 font-mono text-[11px]" title={m.contraparte ?? undefined}>
-                  {counterparty ? (
-                    <>
-                      <span className="font-sans text-muted">{counterparty.label}</span> {counterparty.value}
-                    </>
-                  ) : (
-                    <span className="text-muted">—</span>
-                  )}
-                </td>
-                <td className="py-1.5 pr-3">{m.retenido ? <Badge tone="warning">{t("aml.held_3")}</Badge> : null}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      caption={caption}
+      columns={columns}
+      rows={movimientos}
+      rowKey={(m) => `${m.entidad}:${m.transaccion_id}:${m.sentido}`}
+      // Fixed columns take 45rem: the channel needs the rest.
+      minWidth="54rem"
+    />
   );
 }
 
-/** The operation that raised the alert and the client's movements in its pattern. */
-export function TransactionContext({ detalle }: { detalle: DetalleAlertaAml }) {
-  const details = describeDetails(detalle.alerta.detalles);
+/** Which of the operations grouped in an alert is on screen, in this section and in the score breakdown. */
+export function OccurrencePicker({
+  occurrences,
+  total,
+  selected,
+  onSelect,
+}: {
+  occurrences: readonly Occurrence[];
+  /** How many times the alert has been hit (the file carries at most 50 evaluations). */
+  total: number;
+  selected: Occurrence | null;
+  onSelect: (evaluationId: string) => void;
+}) {
+  if (occurrences.length < 2) return null;
+  return (
+    <Section title={t("aml.occurrences_in_this_alert")} icon={<Layers className="size-3.5" aria-hidden />}>
+      <div role="radiogroup" aria-label={t("aml.occurrences_in_this_alert")} className="divide-y divide-rule border-y border-rule">
+        {occurrences.map((o) => {
+          const e = o.evaluation;
+          const on = o === selected || e.id === selected?.evaluation.id;
+          return (
+            <button
+              key={e.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onSelect(e.id)}
+              className={cx(
+                "flex w-full min-w-0 items-start gap-3 px-2 py-2 text-left text-xs hover:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action",
+                on && "bg-surface-2",
+              )}
+              data-testid="aml-occurrence"
+            >
+              <span aria-hidden className={cx("mt-0.5 size-3 shrink-0 rounded-full border border-control", on && "border-4 border-action")} />
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <MxTime at={e.creado_en} />
+                  {o.trigger ? <Badge tone="accent">{t("aml.occurrence_trigger")}</Badge> : null}
+                  {o.strongest ? <Badge tone="info">{t("aml.occurrence_strongest")}</Badge> : null}
+                  {o.latest ? <Badge>{t("aml.occurrence_latest")}</Badge> : null}
+                </span>
+                <span className="mt-0.5 block text-muted">
+                  {t("aml.occurrence_of", { n: o.position, total: occurrences.length })}
+                  {e.puntaje ? ` · ${t("aml.occurrence_score", { score: formatScore(e.puntaje) })}` : ""}
+                </span>
+              </span>
+              <Flow value={e.monto} direction={e.sentido === "ENTRADA" ? "in" : "out"} />
+            </button>
+          );
+        })}
+      </div>
+      {total > occurrences.length ? (
+        <p className="text-xs text-muted">{t("aml.occurrences_shown", { n: occurrences.length, total })}</p>
+      ) : null}
+    </Section>
+  );
+}
+
+/**
+ * The operation on screen and the client's movements in the alert's pattern.
+ * An alert's `detalles.operacion` describes only its newest occurrence, so the
+ * facts come from the chosen evaluation; alerts without evaluations (manual,
+ * legacy, network) keep what their details say.
+ */
+export function TransactionContext({ detalle, selected }: { detalle: DetalleAlertaAml; selected: Occurrence | null }) {
+  const recorded = describeDetails(detalle.alerta.detalles);
+  const e = selected?.evaluation;
+  const details: AlertDetails =
+    e && (recorded.kind === "operacion" || recorded.kind === "ninguno")
+      ? {
+          kind: "operacion",
+          entidad: e.entidad === "IFPE" || e.entidad === "SOFOM" ? e.entidad : null,
+          sentido: e.sentido,
+          canal: e.canal,
+          monto: e.monto,
+          transaccion_id: e.transaccion_id,
+          contraparte: e.contraparte,
+        }
+      : recorded;
   const { movimientos } = detalle;
 
   return (
     <Section title={t("aml.transaction_context")} icon={<ArrowLeftRight className="size-3.5" aria-hidden />}>
-      <OperationFacts details={details} />
+      <div data-testid="aml-context">
+        <OperationFacts details={details} />
+      </div>
       <div className="space-y-2">
         <p className="text-xs font-medium text-ink-2">{t("aml.movements_in_the_pattern")}</p>
         {movimientos.length === 0 ? (

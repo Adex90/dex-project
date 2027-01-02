@@ -266,7 +266,7 @@ test("the transfers, with their counterparty and no cause", () => {
     amount: "1000.00000000",
   });
   assert.equal(notificationTitle(devuelta), "El retiro se devolvió");
-  assert.equal(notificationDetail(devuelta), "$1,000.00 · the money is back in your vault");
+  assert.equal(notificationDetail(devuelta), "$1,000.00 · el dinero está de vuelta en tu bóveda");
 
   const deposito = say({
     ...base,
@@ -276,11 +276,11 @@ test("the transfers, with their counterparty and no cause", () => {
     amount: "20000.00000000",
     name: "Carlos Remitente",
   });
-  assert.equal(notificationTitle(deposito), "Deposit received");
+  assert.equal(notificationTitle(deposito), "Depósito recibido");
   assert.equal(notificationDetail(deposito), "$20,000.00 de Carlos Remitente");
 
   const regresado = say({ ...base, id: "tb-d2", kind: "DEPOSIT_RETURNED", detail: "deposit", amount: "3000.00000000" });
-  assert.equal(notificationTitle(regresado), "A deposit went back to the sender");
+  assert.equal(notificationTitle(regresado), "Un depósito regresó al emisor");
   assert.equal(notificationDetail(regresado), "$3,000.00 · tu cuenta no pudo recibirlo");
 
   const aclaracion = say({ ...base, id: "ev-9", kind: "CLARIFICATION_RESOLVED", count: 1 });
@@ -436,7 +436,7 @@ test("when it happened, in words that age", () => {
   assert.equal(notificationWhen("2026-11-30T17:57:00Z", now), "hace 3 min");
   assert.equal(notificationWhen("2026-11-30T14:00:00Z", now), "4 h ago");
   // Older than a day: a date, not a count.
-  assert.match(notificationWhen("2026-11-20T14:00:00Z", now), /20 nov, 02:00 p\.m\./);
+  assert.match(notificationWhen("2026-11-20T14:00:00Z", now), /^20 nov, 08:00\u00a0CDMX$/);
 });
 
 test("the page groups by day, newest first", () => {
@@ -444,7 +444,8 @@ test("the page groups by day, newest first", () => {
   const notificaciones = [
     say({ id: "pt-1", occurred_at: "2026-11-30T17:00:00Z" }),
     say({ id: "pt-2", occurred_at: "2026-11-30T09:00:00Z" }),
-    say({ id: "pt-3", occurred_at: "2026-11-29T22:00:00Z" }),
+    // 10 p.m. on the 29th in Mexico City, already the 30th in UTC.
+    say({ id: "pt-3", occurred_at: "2026-11-30T04:00:00Z" }),
     say({ id: "pt-4", occurred_at: "2026-11-02T10:00:00Z" }),
   ];
   const groups = groupByDay(notificaciones, now);

@@ -20,6 +20,7 @@ import {
   parseVerification,
   verificationMessage,
   verificationTone,
+  groupedClabe,
 } from "./linked-accounts.ts";
 import type {
   ClabeVerification,
@@ -300,4 +301,8 @@ test("linkingBlockMessage: what to do about each block, in neutral words", () =>
   );
   assert.match(messages[3] ?? "", /Usaste las 5 verificaciones de cuenta permitidas en 24 horas\. Inténtal/);
   for (const message of messages) assert.doesNotMatch(message, TIP_OFF);
+});
+
+test("a CLABE shows grouped as bank, city, account and check digit, with only what is known", () => {
+  assert.equal(groupedClabe({ bank_code: "012", clabe_last4: "1234" }), "012 ••• •••••••• 1234");
 });

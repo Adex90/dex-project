@@ -64,6 +64,8 @@ export interface GoldAccount {
   fineness: "999.9";
   price: GoldPrice | null;
   custody_fee: CustodyFee | null;
+  /** This month's fee if the balance does not change; null without gold, absent from an older server. */
+  month_fee?: { period: string; fee_mg: DecimalString } | null;
 }
 
 /** What a trade does at a quote, computed exactly before it is confirmed. */

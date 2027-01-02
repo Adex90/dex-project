@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarClock, CheckCircle2, Coins, Lock } from "lucide-react";
+import { CalendarClock, CheckCircle2, Coins } from "lucide-react";
 
 import { HashText, Money, formatDate } from "@/components/ui/data";
 import { Alert, Badge, Button, Card, CardHeader, Skeleton, Stat, type Tone } from "@/components/ui/primitives";
@@ -47,8 +47,6 @@ export function SofomCard({
   return (
     <Card className="flex flex-col" aria-labelledby="sofom-title">
       <CardHeader
-        icon={<Lock className="size-4.5" aria-hidden />}
-        eyebrow="SOFOM · Fixed-term investments"
         title={<span id="sofom-title">Mutuum contracts</span>}
         action={
           <Badge tone="accent" icon={<CalendarClock className="size-3" aria-hidden />}>
@@ -83,7 +81,7 @@ export function SofomCard({
           </dl>
 
           {position.contratos.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border-strong p-6 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center border border-dashed border-border-strong p-6 text-center">
               <Coins className="size-6 text-muted" aria-hidden />
               <p className="mt-2 text-sm font-medium">No contracts yet</p>
               <p className="mt-1 max-w-sm text-xs text-muted">
@@ -92,7 +90,7 @@ export function SofomCard({
               </p>
             </div>
           ) : (
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="divide-y divide-border border border-border">
               {position.contratos.map((c) => (
                 <ContractRow
                   key={c.id}
@@ -107,7 +105,7 @@ export function SofomCard({
           )}
         </div>
       ) : (
-        <div className="space-y-3 p-5">
+        <div className="space-y-3 p-5" aria-busy="true">
           <Skeleton className="h-10 w-1/2" />
           <Skeleton className="h-24 w-full" />
         </div>
@@ -174,14 +172,14 @@ function ContractRow({
       {c.estado === "VIGENTE" ? (
         <div>
           <div
-            className="h-1.5 overflow-hidden rounded-sm bg-surface-2"
+            className="h-1.5 overflow-hidden bg-surface-2"
             role="progressbar"
             aria-valuenow={progress}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-label={`Contract ${c.folio} term elapsed`}
           >
-            <div className="h-full rounded-sm bg-accent transition-all" style={{ width: `${progress}%` }} />
+            <div className="h-full origin-left bg-action" style={{ transform: `scaleX(${progress / 100})` }} />
           </div>
           <div className="mt-1.5 flex justify-between text-[11px] text-muted">
             <span>{formatDate(c.fecha_inicio)}</span>

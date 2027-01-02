@@ -34,8 +34,9 @@ nothing.
 
 **And whenever it is needed:**
 
-* `bash ~/testnet status`: every service, the price and its age, the gas that is left, memory and disk. A service that ends is
-  started again 5 seconds later, and here it says how many times. `prices` ends by itself after 3 minutes of trying in vain.
+* `bash ~/testnet status`: every service, the price and its age, the gas that is left and for how many hours of prices, memory
+  and disk. Before any of the three runs out of gas it says **SEND TEST ETH**, and where to. A service that ends is started
+  again 5 seconds later, and here it says how many times. `prices` ends by itself after 3 minutes of trying in vain.
 * `bash ~/testnet stop relay`, `start relay`, and the same with `prices`. Without prices no swap settles, and withdrawals and
   refunds go on. Without the relay the site takes no orders, and withdrawals go on.
 
@@ -73,16 +74,17 @@ Bitstamp ──► endpoint ─┴──► notary ──► prices ──► va
 ## Gas, in test ETH
 
 The deployer needs 0.065: 0.02 for each of the three that send transactions, and the deployment itself, about 0.001. At the
-testnet's 0.02 gwei:
+testnet's 0.02 gwei, as measured on the chain from 29 December 2026 to 1 January 2027:
 
 | | Each | A day |
 |---|---|---|
-| A price, every 30 seconds | 268,000 gas | **0.015** |
-| A rebalance | about 200,000 gas | Up to 0.003 |
-| A batch | 3.2M gas | 0.00006 each |
+| A price, every 30 seconds | 286,000 gas | **0.017** |
+| A rebalance | 176,000 gas | 0.001, for some 300 of them |
+| A batch | 2.0M gas | 0.00004 each |
 
-So **the prices run dry in a day and a half** unless somebody tops them up: `status` says how much is left, and where to send
-more. When nobody is trying anything, `bash ~/testnet stop prices` costs nothing.
+So **0.02 pays for 29 hours of prices**, and `status` says how many are left and where to send more. When nobody is trying
+anything, `bash ~/testnet stop prices` costs nothing. Without gas neither the prices nor the bot ask their vaults for
+signatures, which are so many an hour: once there is test ETH they go on by themselves, within seconds.
 
 ## Why some numbers are what they are
 
@@ -90,16 +92,23 @@ more. When nobody is trying anything, `bash ~/testnet stop prices` costs nothing
 * **The bot reads the chain every 3 seconds** and not ten times a second: Arbitrum's public node answered 2 of 50 such reads
   with something else than *too many requests*, and every one at one a second.
 * **Its gas limit is 900,000:** Arbitrum adds a part for Ethereum, which has reached 409,000 on this testnet.
-* **`calibration.json`** is the lab's (`hft-engine/python-sim`), from ETH's prices of 8 to 28 December 2026: the pool stays
-  within some $0.90 of the market. Make another when ETH moves a lot:
+* **The bot runs without its model's markup** (`--no-markup`). With it, some $0.90, 70 rebalances on this testnet started only
+  from 0.39 % away from the market, and left the pool at 0.28 %: the pool keeps 80 % of what a rebalance earns, so the markup
+  counts five times. The fee covers a difference of 0.05 %, and a batch that takes more than that out of the pool waits. On the
+  31 hours of prices of those rebalances, one pair of opposite orders in four would have waited more than five minutes, and one
+  in twenty more than thirty, which is when an order expires. Replayed without the markup, the bot starts from 0.11 % and goes
+  all the way: one pair in 300 waits more than five minutes, and none thirty. It makes some 290 moves a day instead of 55, and
+  the pool and the bot earn about the same.
+* **`calibration.json`** is the lab's (`hft-engine/python-sim`), from ETH's prices of 8 to 28 December 2026. Without the markup
+  it only says how much the bot's own inventory weighs in its price. Make another when ETH moves a lot:
   `python run_sim.py --symbol ETH --days 20 --gamma 0.0041 --horizon 1 --label eth-testnet`.
 * **2 GB of memory:** compiling peaked at 1.4 GB. The machine adds 3 GB of disk as extra memory.
 
 ## How it was tried
 
 **On every change, by CI** (`ops/soak/tests/test_testnet.py`): the template's firewall, keys and metadata; that every service
-is started with options that its program has; and what `cloudshell.sh` does with a stand-in for the `aws` command: nothing in
-the wrong account, nothing without a *yes*, one origin changed and put back.
+is started with options that its program has; what `status` says about gas; and what `cloudshell.sh` does with a stand-in for
+the `aws` command: nothing in the wrong account, nothing without a *yes*, one origin changed and put back.
 
 **By hand, on 28 December 2026,** from the first line to `delete`: a machine with Amazon Linux 2023, 2 processors and 2 GB,
 stand-ins for AWS ([moto](https://github.com/getmoto/moto), and one of our own for STS and KMS, where each role can use only

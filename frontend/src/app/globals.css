@@ -1,45 +1,191 @@
 @import "tailwindcss";
 
 /*
- * "Sovereign Gold": the Synthetic Capital identity, an Austrian-school custody
- * vault and treasury (Bóveda de Custodia Patrimonial y Tesorería).
+ * Two themes, one per part of the product, with no switch for the reader:
  *
- * One dark theme: a deep black ground, charcoal surfaces, and one brand color,
- * Synthetic Capital Yellow, for everything the brand owns: primary actions,
- * active states and icons, focus rings, selection and highlights. Color is
- * otherwise reserved for meaning: green and red for money gained and lost
- * (and for verified and failed states), orange for warnings, so nothing
- * competes with the yellow.
+ * - "hueso" (bone paper, ink text): the public pages, the access pages and the
+ *   client's vault. Set on <html> by app/layout.tsx.
+ * - "grafito" (graphite, light ink): the staff consoles, /admin/* only. Set by
+ *   app/admin/layout.tsx. The rule below reads it from anywhere in the page,
+ *   so what is drawn outside that layout (a dialog in <body>, the scrollbars,
+ *   the ground behind an overscroll) wears it too.
  *
- * Contrast (WCAG 2.2): the yellow is 10.9:1 on black and 9.2:1 on charcoal
- * (#18181b), and black text on the yellow is 10.9:1; muted text is 7.0:1 on
- * charcoal; the strong border (inputs, outlined buttons) is 3.7:1 on charcoal
- * and 3.1:1 on the hover step.
+ * Color is reserved for meaning. The primary action is ink, not a brand color;
+ * gold is only for figures of physical gold; banknote pine and carmine wax are
+ * money gained and lost, and what verified or failed. The bone theme has three
+ * weights of paper (recessed, ground, slip) and one dark anchor, the ink slab
+ * ("slab" below), at most once per view.
+ *
+ * Contrast (WCAG 2.2), on the ground of each theme:
+ *
+ *                      hueso          grafito
+ *   ink                15.70:1        15.20:1
+ *   muted               6.60:1         7.42:1
+ *   gold-data           5.74:1         7.62:1
+ *   danger (text)       8.16:1         8.05:1
+ *   border-control      3.63:1         3.69:1   (a control's edge needs 3:1)
+ *   rule                1.40:1         1.51:1   (hairlines only, never a control's edge)
+ *   danger-solid text   9.04:1         8.05:1   (graphite on #F0938B; white on it would be 2.27:1)
+ *
+ * Every text token also keeps 4.5:1 on surface, surface-2 and surface-hover,
+ * and each state on its own soft ground. lib/theme.test.ts computes them from
+ * this file.
  */
+:root,
+[data-theme="hueso"] {
+  color-scheme: light;
 
-/* The app is always dark: `dark:` utilities always apply. */
-@custom-variant dark (&:where(.dark, .dark *));
+  /* Three weights of paper: the ground, the slip a card is, the recessed step under it. */
+  --bg: #f6f3ec;
+  --surface: #fdfbf7;
+  --surface-2: #ece7dc;
+  --surface-hover: #eee9df;
 
-/*
- * Brand primitives. `static`: always emitted as CSS variables, so SVG and
- * inline styles can use them too (the portfolio chart strokes its line with
- * var(--color-synthetic-yellow)). Utilities: bg-synthetic-yellow,
- * text-synthetic-yellow, ring-synthetic-yellow, bg-synthetic-yellow/10, ...
- */
-@theme static {
-  --color-synthetic-yellow: #eab308;
-  --color-synthetic-yellow-hover: #facc15;
-  --color-synthetic-yellow-pressed: #ca8a04;
-  --color-charcoal: #18181b;
-  --color-charcoal-raised: #1f1f23;
-  --color-charcoal-hover: #27272a;
+  /* Lines: hairlines, and the edge of what can be operated. */
+  --rule: #d5cfc2;
+  --border-control: #857e70;
+
+  /* Text. */
+  --ink: #1b1a17;
+  --ink-2: #3b3832;
+  --muted: #5a564d;
+
+  /* The primary action. */
+  --action: #1b1a17;
+  --action-ink: #f6f3ec;
+  --action-hover: #3b3832;
+
+  /* Figures of physical gold: grams, bars, their value. Never a button. */
+  --gold-data: #7a5a12;
+
+  /* States, each with its soft ground: banknote pine and carmine wax. */
+  --verified: #1f513f;
+  --verified-soft: #e2ece6;
+  --danger: #8e1b1b;
+  --danger-soft: #f6e3df;
+  --danger-solid: #8e1b1b;
+  --danger-solid-ink: #ffffff;
+  --warning: #8c4308;
+  --warning-soft: #f6e7d6;
+  /* A notice on paper is bone and ink: blue is off this palette. */
+  --info: #3b3832;
+  --info-soft: #ece7dc;
+
+  /* An action that cannot be taken: flat stone and faded words, plainly not a button. */
+  --disabled-fill: #e2dcd0;
+  --disabled-ink: #8a8477;
+}
+
+:root:has([data-theme="grafito"]),
+[data-theme="grafito"] {
+  color-scheme: dark;
+
+  --bg: #141516;
+  --surface: #1a1c1e;
+  --surface-2: #212326;
+  --surface-hover: #24272a;
+
+  --rule: #33363a;
+  --border-control: #6e7074;
+
+  --ink: #eceae4;
+  --ink-2: #cfccc4;
+  --muted: #a8a59c;
+
+  --action: #eceae4;
+  --action-ink: #141516;
+  --action-hover: #cfccc4;
+
+  --gold-data: #c9a24a;
+
+  --verified: #9abcac;
+  --verified-soft: #16261d;
+  --danger: #f0938b;
+  --danger-soft: #2f1b1a;
+  /* Graphite on the light red: white on it is 2.27:1. */
+  --danger-solid: #f0938b;
+  --danger-solid-ink: #141516;
+  --warning: #efa66e;
+  --warning-soft: #2d2016;
+  --info: #9cbce6;
+  --info-soft: #18222f;
 }
 
 /*
- * Square, app-wide: Sovereign Gold is brutalist, with no soft corners. Every
- * rounded-* utility reads this scale, so a future softening (2px, say) is one
- * edit here. rounded-full is untouched: it stays for true circles (status
- * dots, the chart's marker), never for chrome like badges or buttons.
+ * The ink slab: the one dark anchor of a bone view (the reserve monument, the
+ * live audit slip). What sits inside reads these, so the same components work.
+ */
+[data-theme="slab"] {
+  color-scheme: dark;
+
+  --bg: #141516;
+  --surface: #141516;
+  --surface-2: #1f2123;
+  --surface-hover: #24272a;
+
+  --rule: #33363a;
+  --border-control: #6e7074;
+
+  --ink: #f6f3ec;
+  --ink-2: #dcd9d1;
+  --muted: #a8a59c;
+
+  --action: #f6f3ec;
+  --action-ink: #141516;
+  --action-hover: #dcd9d1;
+
+  --gold-data: #c9a24a;
+
+  --verified: #9abcac;
+  --verified-soft: #16261d;
+  --danger: #f0938b;
+  --danger-soft: #2f1b1a;
+  --danger-solid: #f0938b;
+  --danger-solid-ink: #141516;
+  --warning: #efa66e;
+  --warning-soft: #2d2016;
+  --info: #9cbce6;
+  --info-soft: #18222f;
+}
+
+/*
+ * Older names, for the screens not moved to the tokens above yet (they go
+ * with the last of them). "Synthetic yellow" was the action color, so it now
+ * reads as the theme's ink; `text-black` was the text on it, so it reads as
+ * the action's text. `bg-black` keeps its color: it is the scrim behind a
+ * dialog and the ground of the camera.
+ */
+:root,
+[data-theme] {
+  --surface-recessed: var(--surface-2);
+  --surface-slip: var(--surface);
+  --ink-slab: #141516;
+  --ink-secondary: var(--muted);
+  --hairline: var(--rule);
+  --border: var(--rule);
+  --border-strong: var(--border-control);
+  --accent: var(--action);
+  --accent-ink: var(--action-ink);
+  --accent-soft: var(--surface-2);
+  --gain: var(--verified);
+  --loss: var(--danger);
+  --color-synthetic-yellow: var(--action);
+  --color-synthetic-yellow-hover: var(--action-hover);
+  --color-synthetic-yellow-pressed: var(--action-hover);
+}
+
+@theme {
+  --color-synthetic-yellow: var(--action);
+  --color-synthetic-yellow-hover: var(--action-hover);
+  --color-synthetic-yellow-pressed: var(--action-hover);
+  --text-color-black: var(--action-ink);
+}
+
+/*
+ * Square, app-wide: no soft corners. Every rounded-* utility reads this
+ * scale, so a future softening (2px, say) is one edit here. rounded-full is
+ * untouched: it stays for true circles (status dots, the chart's marker),
+ * never for chrome like badges or buttons.
  */
 @theme {
   --radius: 0;
@@ -53,71 +199,74 @@
   --radius-4xl: 0;
 }
 
-/* Semantic tokens: what components use. */
-:root {
-  /* Ground and surfaces: black, then charcoal steps for cards and what sits on them. */
-  --bg: #000000;
-  --surface: var(--color-charcoal);
-  --surface-2: var(--color-charcoal-raised);
-  /* A raised surface under the pointer, as the yellow has its hover step. */
-  --surface-hover: var(--color-charcoal-hover);
-  --border: #2c2c30;
-  --border-strong: #737373;
-
-  /* Text. */
-  --ink: #fafafa;
-  --ink-2: #d4d4d4;
-  --muted: #a3a3a3;
-
-  /* Brand: the yellow, black text on it, and a tint for quiet backgrounds. */
-  --accent: var(--color-synthetic-yellow);
-  --accent-ink: #000000;
-  --accent-soft: #2b2306;
-
-  /* Money gained and lost (profit and loss). */
-  --gain: #34d399;
-  --loss: #f87171;
-
-  /* States. */
-  --verified: #34d399;
-  --verified-soft: #0c2a1f;
-  --danger: #f87171;
-  --danger-soft: #2f1414;
-  --warning: #fb923c;
-  --warning-soft: #301b0c;
-  --info: #7fb0f0;
-  --info-soft: #132034;
-}
-
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-hover: var(--surface-hover);
-  --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
+  --color-slip: var(--surface-slip);
+  --color-recessed: var(--surface-recessed);
+  --color-slab: var(--ink-slab);
+  --color-hairline: var(--hairline);
+  --color-rule: var(--rule);
+  --color-control: var(--border-control);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-muted: var(--muted);
+  --color-action: var(--action);
+  --color-action-ink: var(--action-ink);
+  --color-action-hover: var(--action-hover);
+  --color-gold-data: var(--gold-data);
+  --color-verified: var(--verified);
+  --color-verified-soft: var(--verified-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-ink: var(--danger-solid-ink);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-disabled-fill: var(--disabled-fill);
+  --color-disabled-ink: var(--disabled-ink);
+  /* Older names (see above). */
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
   --color-gain: var(--gain);
   --color-loss: var(--loss);
-  --color-verified: var(--verified);
-  --color-verified-soft: var(--verified-soft);
-  --color-danger: var(--danger);
-  --color-danger-soft: var(--danger-soft);
-  --color-warning: var(--warning);
-  --color-warning-soft: var(--warning-soft);
-  --color-info: var(--info);
-  --color-info-soft: var(--info-soft);
+  /* The fonts are self-hosted (app/layout.tsx has how to change them). */
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
 }
 
-html {
-  color-scheme: dark;
+/*
+ * Motion says what changed, and nothing else: it enters decelerating, leaves
+ * faster than it came, and never bounces or overshoots. Only `transform` and
+ * `opacity` move; a height or a background position is never animated.
+ */
+:root {
+  --dur-instant: 100ms;
+  --dur-micro: 150ms;
+  --dur-arrive: 180ms;
+  --dur-panel: 250ms;
+  --dur-drawer: 300ms;
+  --dur-exit: 200ms;
+}
+
+@theme static {
+  --ease-enter: cubic-bezier(0, 0, 0.15, 1);
+  --ease-exit: cubic-bezier(0.6, 0, 1, 1);
+  /* What `transition` uses when a class names no duration or curve. */
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0, 0, 0.15, 1);
+}
+
+/* Figures are lining and tabular everywhere, so amounts line up and never shift as they change. */
+body {
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 body {
@@ -144,15 +293,444 @@ body {
 }
 
 .animate-reveal {
-  animation: reveal 240ms ease-out both;
+  animation: reveal var(--dur-arrive) var(--ease-enter) both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-reveal,
-  .animate-pulse,
-  .animate-spin {
-    animation: none;
+/*
+ * The place of something still loading: a still block, and only when the wait
+ * is long enough to notice. Under 150 ms nothing shows, so a fast answer never
+ * flickers. No pulse and no shimmer: the region says `aria-busy`.
+ */
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
   }
+  to {
+    opacity: 1;
+  }
+}
+
+.skeleton {
+  animation: skeleton-in 1ms linear 150ms both;
+}
+
+/* Its blocks: the hairline tone, which shows on every surface. */
+.skeleton.bg-surface-2,
+.skeleton .bg-surface-2 {
+  background-color: var(--rule);
+}
+
+/*
+ * Financial tables (DataTable, components/ui/data.tsx). Rows are divided by
+ * hairlines and keep one height, so data arriving or changing moves nothing.
+ */
+.fin-wrap {
+  overflow-x: auto;
+  /* The layout follows the room the table has, not the screen: a console's list column is narrow on a wide one. */
+  container: fin / inline-size;
+}
+
+.fin-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.8125rem;
+}
+
+@container fin (min-width: 640px) {
+  .fin-table {
+    min-width: var(--fin-min, 0);
+  }
+}
+
+.fin-table th,
+.fin-table td {
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fin-table tr > :first-child {
+  padding-left: 1rem;
+}
+
+.fin-table tr > :last-child {
+  padding-right: 1rem;
+}
+
+.fin-table th {
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.fin-table [data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-row {
+  height: 3.5rem;
+}
+
+.fin-clickable {
+  cursor: pointer;
+}
+
+.fin-clickable:hover,
+.fin-clickable:focus-visible,
+.fin-table tr[aria-current="true"],
+.fin-table tr[data-selected] {
+  background: var(--surface-2);
+}
+
+.fin-clickable:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: -2px;
+}
+
+.fin-table tr[data-fresh] {
+  background: var(--surface-hover);
+}
+
+.fin-detail > td {
+  background: var(--surface-2);
+  padding: 0.75rem 1rem;
+}
+
+.contents-block {
+  display: contents;
+}
+
+/* Data landing in the placeholders: the "--" leaves as the value arrives, in the same cell. */
+.fin-table[data-arrived] tbody tr.fin-row > td {
+  position: relative;
+}
+
+.fin-table[data-arrived] tbody tr.fin-row > td > * {
+  animation: fade-in var(--dur-micro) var(--ease-enter) backwards;
+}
+
+@container fin (min-width: 640px) {
+  .fin-table[data-arrived] tbody tr.fin-row > td::before {
+    content: "--" / "";
+    position: absolute;
+    inset: 0 0.5rem;
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+    pointer-events: none;
+    animation: fade-out var(--dur-micro) var(--ease-enter) forwards;
+  }
+
+  .fin-table[data-arrived] tbody tr.fin-row > td[data-numeric]::before {
+    justify-content: flex-end;
+  }
+}
+
+/* Wide enough for the whole table: it scrolls with the page, and its header stays under the app's. */
+@media (min-width: 1024px) {
+  .fin-wrap[data-fits="lg"] {
+    overflow: visible;
+  }
+
+  .fin-wrap[data-fits="lg"] .fin-table thead th {
+    position: sticky;
+    top: var(--sticky-under, 4rem);
+    z-index: 1;
+  }
+}
+
+@media (min-width: 1280px) {
+  .fin-wrap[data-fits="xl"] {
+    overflow: visible;
+  }
+
+  .fin-wrap[data-fits="xl"] .fin-table thead th {
+    position: sticky;
+    top: var(--sticky-under, 4rem);
+    z-index: 1;
+  }
+}
+
+/* The consoles' header is shorter, and a dialog has none above its own scroll. */
+[data-theme="grafito"] .fin-wrap {
+  --sticky-under: 3.5rem;
+}
+
+[role="dialog"] .fin-wrap,
+dialog .fin-wrap {
+  --sticky-under: 0px;
+}
+
+/* A dialog is narrower than the screen: its wide tables always scroll in their own box. */
+dialog .fin-wrap[data-fits] {
+  overflow-x: auto;
+}
+
+/* Narrow (a phone, a list column): a row is two lines, what and how much, then the rest. Nothing scrolls sideways. */
+@container fin (max-width: 639.98px) {
+  .fin-table,
+  .fin-table tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .fin-table colgroup {
+    display: none;
+  }
+
+  /* The headers stay for screen readers. */
+  .fin-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .fin-table tbody tr.fin-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: baseline;
+    column-gap: 0.5rem;
+    height: auto;
+    min-height: 4.25rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .fin-table tbody tr.fin-row > td {
+    display: block;
+    border: 0;
+    padding: 0;
+    text-align: left;
+  }
+
+  /* The break between the two lines. */
+  .fin-table tbody tr.fin-row::after {
+    content: "";
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .fin-table tbody tr.fin-row > td[data-stack="primary"] {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .fin-table tbody tr.fin-row > td[data-stack="amount"] {
+    order: 2;
+    flex: 0 0 auto;
+    text-align: right;
+  }
+
+  .fin-table tbody tr.fin-row > td[data-stack="meta"] {
+    order: 4;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .fin-table tbody tr.fin-row > td[data-stack="tail"] {
+    order: 5;
+    flex: 1 0 100%;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .fin-table tbody tr.fin-row > td[data-stack="hidden"],
+  .fin-table tbody tr.fin-row > td[data-empty] {
+    display: none;
+  }
+
+  .fin-table tbody tr.fin-detail,
+  .fin-table tbody tr.fin-detail > td {
+    display: block;
+  }
+}
+
+/*
+ * The motion system. Each move says one thing, and only `transform` and
+ * `opacity` move. Reduced motion (below) leaves every one at its final state.
+ */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* A new page: its content comes up 4 px. The header and the sidebar stay put. */
+.route-enter {
+  animation: reveal var(--dur-arrive) var(--ease-enter) backwards;
+}
+
+/*
+ * A figure whose written value changed (components/ui/data.tsx): the old one
+ * fades out over the new one fading in. Never a count up from zero.
+ */
+.changing {
+  display: block;
+  position: relative;
+  min-width: 0;
+}
+
+.changing[data-inline] {
+  display: inline-block;
+}
+
+.changing.cell-changed > span {
+  animation: fade-in var(--dur-micro) var(--ease-enter) backwards;
+}
+
+.changing.cell-changed::after {
+  content: attr(data-previous) / "";
+  position: absolute;
+  inset: 0 0 auto;
+  white-space: pre;
+  pointer-events: none;
+  animation: fade-out var(--dur-micro) var(--ease-enter) forwards;
+}
+
+/* The indicator of tabs and segmented controls slides to the choice. */
+.slider {
+  transform-origin: left center;
+  transition: transform var(--dur-panel) var(--ease-enter);
+}
+
+.slider[data-still] {
+  transition: none;
+}
+
+/*
+ * Dialogs (lib/motion.ts closes them after their exit). A drawer comes from the
+ * right, and from the bottom on a phone; a modal fades and grows from 98 %.
+ */
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes drawer-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+@keyframes modal-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+[data-motion="drawer"] {
+  animation: drawer-in var(--dur-drawer) var(--ease-enter) backwards;
+}
+
+[data-closing] [data-motion="drawer"],
+[data-motion="drawer"][data-closing] {
+  animation: drawer-out var(--dur-exit) var(--ease-exit) forwards;
+}
+
+[data-motion="modal"],
+[data-motion="sheet"] {
+  animation: modal-in var(--dur-panel) var(--ease-enter) backwards;
+}
+
+[data-closing] [data-motion="modal"],
+[data-motion="modal"][data-closing],
+[data-closing] [data-motion="sheet"],
+[data-motion="sheet"][data-closing] {
+  animation: modal-out var(--dur-exit) var(--ease-exit) forwards;
+}
+
+@media (max-width: 639.98px) {
+  [data-motion="drawer"],
+  [data-motion="sheet"] {
+    animation: sheet-in var(--dur-drawer) var(--ease-enter) backwards;
+  }
+
+  [data-closing] [data-motion="drawer"],
+  [data-motion="drawer"][data-closing],
+  [data-closing] [data-motion="sheet"],
+  [data-motion="sheet"][data-closing] {
+    animation: sheet-out var(--dur-exit) var(--ease-exit) forwards;
+  }
+}
+
+dialog[open]::backdrop,
+[data-scrim] {
+  animation: fade-in var(--dur-panel) var(--ease-enter) backwards;
+}
+
+dialog[data-closing]::backdrop,
+[data-scrim][data-closing] {
+  animation: fade-out var(--dur-exit) var(--ease-exit) forwards;
+}
+
+/* Reduced motion: everything is at its final state at once, with no travel on the way. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation-delay: 0ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Still only for a wait worth showing. */
+  .skeleton {
+    animation-delay: 150ms !important;
+  }
+}
+
+/* A document on screen keeps a page's proportions; a long one grows past them. */
+.document-sheet {
+  aspect-ratio: 8.5 / 11;
 }
 
 /*
@@ -191,9 +769,12 @@ body {
     --ink: #000000;
     --ink-2: #27272a;
     --muted: #52525b;
+    --gold-data: #6b4e0e;
+    --verified: #15803d;
+    --danger: #b91c1c;
     --gain: #15803d;
     --loss: #b91c1c;
-    --color-synthetic-yellow: #a16207;
+    --color-synthetic-yellow: #000000;
     background: #ffffff;
     color: #000000;
     /* Paper is denser than a screen: a confirmation fits on one A4 or Letter page. */
@@ -213,5 +794,127 @@ body {
 
   @page {
     margin: 16mm 14mm;
+  }
+}
+
+/*
+ * Printing a page as it is (a receipt, a proof): the app's frame stays out,
+ * rows and boxed receipts are not cut across pages, and paper gets margins.
+ */
+@media print {
+  [data-print="hide"] {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+  }
+
+  tr,
+  dl,
+  figure,
+  [data-print="keep"] {
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 16mm 14mm;
+  }
+}
+
+/*
+ * Safari rounds selects on its own: draw them as the other fields, square, with
+ * one chevron. Unlayered, so the room for the chevron holds over padding classes.
+ */
+select {
+  appearance: none;
+  border-radius: 0;
+  padding-right: 2rem;
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235A564D' stroke-width='1.5'/%3E%3C/svg%3E");
+}
+
+[data-theme="grafito"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23A8A59C' stroke-width='1.5'/%3E%3C/svg%3E");
+}
+
+/* An arrow leans 2 px towards where it leads. */
+.arrow-nudge {
+  transition: transform 120ms var(--ease-enter);
+}
+
+:is(a, button):hover .arrow-nudge,
+:is(a, button):focus-visible .arrow-nudge {
+  transform: translateX(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow-nudge {
+    transition: none;
+  }
+}
+
+/* A button's words changing place: a short fade, none under reduced motion (the global rule). */
+.copy-swap {
+  animation: fade-in var(--dur-micro) var(--ease-enter) backwards;
+}
+
+/*
+ * The alert's severity on a 2 px rail at the row's left edge. Never the only
+ * cue: the level and the state are written in the row too.
+ */
+.fin-table tr.fin-row[data-rail] {
+  --rail: var(--muted);
+}
+
+.fin-table tr.fin-row[data-rail="MEDIO"] {
+  --rail: var(--gold-data);
+}
+
+.fin-table tr.fin-row[data-rail="ALTO"] {
+  --rail: var(--warning);
+}
+
+.fin-table tr.fin-row[data-rail="CRITICO"] {
+  --rail: var(--danger);
+}
+
+.fin-table tr.fin-row[data-rail="RESUELTA"] {
+  --rail: var(--verified);
+}
+
+.fin-table tr.fin-row[data-rail] > td:first-child {
+  border-left: 2px solid var(--rail);
+}
+
+@container fin (max-width: 639.98px) {
+  .fin-table tbody tr.fin-row[data-rail] {
+    border-left: 2px solid var(--rail);
+  }
+
+  .fin-table tbody tr.fin-row[data-rail] > td:first-child {
+    border-left: 0;
+  }
+}
+
+/*
+ * iOS Safari zooms into a field set under 16 px and stays zoomed. On phones and touch screens every field reads at
+ * 16 px at least; one deliberately set larger keeps its size. Unlayered, so it wins over the text utilities.
+ */
+@media (max-width: 639px), (pointer: coarse) {
+  :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], .text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl) {
+    font-size: 16px;
+  }
+}
+
+/*
+ * The keyboard's place, in both themes: a 2 px outline in the action colour. In the base layer, so a control that
+ * draws its own ring still does.
+ */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
   }
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Download, FileText } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 
 import { Alert, Button } from "@/components/ui/primitives";
-import { exportFileName, type ExportCheck } from "@/lib/taxes";
+import type { ExportCheck } from "@/lib/taxes";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
 
@@ -50,16 +50,15 @@ export function TaxExportPanel({
   }
 
   return (
-    <section className="border border-border bg-surface" aria-labelledby="tax-export-title" data-testid="tax-export">
-      <header className="border-b border-border px-4 py-3 sm:px-5">
+    <section className="min-w-0 bg-surface" aria-labelledby="tax-export-title" data-testid="tax-export">
+      <header className="border-b border-rule px-4 py-3 sm:px-5">
         <h3 id="tax-export-title" className="text-sm font-semibold text-ink">
           {t("taxes.certificates_export")}
         </h3>
       </header>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-rule">
         <div className="space-y-3 px-4 py-4 sm:px-5">
-          <div className="flex items-start gap-3">
-            <Download className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
+          <div>
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-semibold text-ink">{tx("taxes.accounting_csv", { year })}</p>
               <p className="text-xs text-ink-2">
@@ -74,10 +73,10 @@ export function TaxExportPanel({
             className="w-full"
             data-testid="tax-csv"
           >
-            {tx("taxes.download", { year: exportFileName(year) })}
+            {t("taxes.download_csv", { year })}
           </Button>
           {check?.ok ? (
-            <p className="flex items-center gap-1.5 text-xs text-synthetic-yellow" data-testid="tax-csv-verified">
+            <p className="flex items-center gap-1.5 text-xs text-verified" data-testid="tax-csv-verified">
               <CheckCircle2 className="size-3.5" aria-hidden />{" "}{tx("taxes.verified_movement_totals_match_the_summary", { rows: check.rows, choice: check.rows === 1 ? "" : "s", choice2: check.goldRows > 0 ? t("taxes.in_gold", { goldRows: check.goldRows }) : "" })}
             </p>
           ) : null}
@@ -94,8 +93,7 @@ export function TaxExportPanel({
         </div>
 
         <div className="space-y-3 px-4 py-4 sm:px-5">
-          <div className="flex items-start gap-3">
-            <FileText className="mt-0.5 size-4 shrink-0 text-synthetic-yellow" aria-hidden />
+          <div>
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-semibold text-ink">{tx("taxes.constancia_de_retenciones_2", { year })}</p>
               <p className="text-xs text-ink-2">

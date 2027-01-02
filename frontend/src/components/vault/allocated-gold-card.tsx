@@ -2,21 +2,23 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, ArrowUpFromLine, Gem, Send } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Send } from "lucide-react";
 
+import { Changing } from "@/components/ui/data";
+import { BarStrip } from "@/components/vault/bar-strip";
 import { cx } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
-import { formatMoney, isZero } from "@/lib/decimal";
+import { useBalanceText } from "@/components/ui/discreet";
+import { isZero } from "@/lib/decimal";
+import { unrealizedPnl } from "@/lib/vault";
 import { POLL_INTERVAL_MS } from "@/lib/config";
 import { documentTime } from "@/lib/documents";
 import {
   custodyFeeLabel,
   formatGoldPrice,
-  formatGrams,
-  formatMg,
   goldPriceState,
   parseGoldAccount,
-  usdEquivalent,
+  sellValue,
   withoutTrading,
   type GoldPriceState,
 } from "@/lib/gold";
@@ -26,8 +28,8 @@ import { t } from "@/lib/i18n";
 
 /*
  * Allocated Gold: the client's fine gold on the vault dashboard (migration
- * 0036), in grams and milligrams, with its value in pesos at the mid price
- * and in dollars at the mid rate.
+ * 0036), in grams and milligrams, with its value in pesos at the mid price,
+ * what selling it now would pay at the bid, and the month's custody fee.
  *
  * The amounts come from the vault snapshot (`useVaultStore`, live over the
  * socket); the terms of custody (the fee in force, whether gold trades
@@ -78,8 +80,9 @@ export function useGoldAccount(token: string, goldMg: string | null, pricePerGra
   return { account, price: account ? goldPriceState(account.price) : failed ? "none" : "loading" };
 }
 
+// Colours fade on hover only: an action that becomes available is readable at once, never halfway out of its disabled look.
 const ACTION =
-  "inline-flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold tracking-[0.12em] uppercase transition-colors focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted";
+  "inline-flex h-10 items-center justify-center gap-2 border px-3 text-xs font-semibold tracking-[0.12em] uppercase enabled:hover:transition-colors focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-fill disabled:bg-disabled-fill disabled:text-disabled-ink";
 
 export function AllocatedGoldCard({
   balance,
@@ -99,6 +102,7 @@ export function AllocatedGoldCard({
   onPay: () => void;
   className?: string;
 }) {
+  const { money, grams, mg } = useBalanceText();
   const none = isZero(balance.gold_mg);
   const { account } = gold;
   const price = account?.price ?? null;
@@ -107,46 +111,47 @@ export function AllocatedGoldCard({
   const disabled = locked || !tradable;
   // No gold is worth zero whatever the price; some gold needs one to have a value.
   const valued = none || gold.price === "live" || gold.price === "last-known";
-  const usd = valued && gold.price !== "last-known" ? usdEquivalent(balance.gold_mxn, balance.usd_mxn_rate) : null;
+  // Selling is paid at the bid, not at the mid price the value uses.
+  const liquidation = !none && tradable && price ? sellValue(balance.gold_mg, price.bid) : null;
+  const pnl = unrealizedPnl(balance, gold.price === "live" || gold.price === "last-known");
+  const cost = !none && pnl?.goldOnly ? pnl.cost : null;
+  const monthFee = account?.month_fee ?? null;
 
   return (
     <section
       aria-label={t("dashboard.gold.title")}
-      className={cx("border border-border bg-surface p-5 sm:p-6", className)}
+      className={cx("bg-surface p-5 sm:p-6", className)}
       data-testid="gold-card"
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-          <Gem className="size-3.5" aria-hidden /> {t("dashboard.gold.title")}
-        </p>
-        <p className="text-[11px] tracking-[0.14em] text-muted uppercase">{t("dashboard.gold.fine")}</p>
+        <p className="text-sm font-semibold text-ink">{t("dashboard.gold.title")}</p>
+        <p className="text-xs text-muted">{t("dashboard.gold.fine")}</p>
       </header>
 
-      <div className="mt-5 grid gap-5 sm:grid-cols-[1fr_auto] sm:items-end">
+      <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
         <div className="min-w-0">
-          <p
-            className="text-[clamp(1.75rem,6vw,2.75rem)] leading-none font-light tracking-tight text-ink tabular-nums"
-            data-testid="gold-grams"
-          >
-            {formatGrams(balance.gold_mg)}
+          <p className="text-2xl leading-none font-medium tracking-tight text-gold-data tabular-nums" data-testid="gold-grams">
+            <Changing inline>{grams(balance.gold_mg)}</Changing>
           </p>
-          <p className="mt-2 font-mono text-sm text-muted tabular-nums" data-testid="gold-mg">
-            {formatMg(balance.gold_mg)}
+          <p className="mt-1 font-mono text-xs text-muted tabular-nums" data-testid="gold-mg">
+            {mg(balance.gold_mg)}
           </p>
         </div>
-        <dl className="grid grid-cols-2 gap-px border border-border bg-border text-right sm:min-w-64">
-          <div className="bg-surface-2 px-3.5 py-2.5">
-            <dt className="text-[10px] tracking-[0.16em] text-muted uppercase">{t("dashboard.gold.value")}</dt>
+        <dl className="flex flex-wrap gap-x-6 gap-y-3 sm:justify-end sm:text-right">
+          <div>
+            <dt className="text-xs text-muted">{t("dashboard.gold.value")}</dt>
             <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid="gold-value-mxn">
-              {valued ? formatMoney(balance.gold_mxn) : "—"}
+              {valued ? money(balance.gold_mxn) : "—"}
             </dd>
           </div>
-          <div className="bg-surface-2 px-3.5 py-2.5">
-            <dt className="text-[10px] tracking-[0.16em] text-muted uppercase">≈ USD</dt>
-            <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid="gold-value-usd">
-              {usd === null ? "—" : formatMoney(usd)}
-            </dd>
-          </div>
+          {cost === null ? null : (
+            <div>
+              <dt className="text-xs text-muted">{t("dashboard.gold.cost")}</dt>
+              <dd className="mt-1 font-mono text-sm text-ink tabular-nums" data-testid="gold-cost-mxn">
+                {money(cost)}
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
 
@@ -170,12 +175,32 @@ export function AllocatedGoldCard({
         )}
       </p>
 
+      {price && gold.price !== "none" ? (
+        <p className="mt-1 text-xs text-muted tabular-nums" data-testid="gold-quote-meta">
+          {t("dashboard.gold.spread", { rate: (price.spread_bps / 100).toFixed(2) })}
+          {" · "}
+          {t(price.source === "oracle" ? "dashboard.gold.source_oracle" : "dashboard.gold.source_simulated")}
+          {" · "}
+          {documentTime(price.price_as_of)}
+        </p>
+      ) : null}
+      {liquidation !== null && price ? (
+        <p className="mt-2 text-xs text-ink-2 tabular-nums" data-testid="gold-liquidation">
+          {t("dashboard.gold.sell_now", { amount: money(liquidation), price: formatGoldPrice(price.bid) })}
+        </p>
+      ) : null}
+      {!locked && (gold.price === "none" || gold.price === "last-known") ? (
+        <p role="status" className="mt-4 border-l-4 border-warning bg-warning-soft px-3 py-2 text-sm text-ink" data-testid="gold-not-trading">
+          {t("dashboard.gold.not_trading")}
+        </p>
+      ) : null}
+
       <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
         <button
           type="button"
           onClick={onBuy}
           disabled={disabled}
-          className={cx(ACTION, "border-synthetic-yellow bg-synthetic-yellow text-black hover:bg-synthetic-yellow/90")}
+          className={cx(ACTION, "border-action bg-action text-action-ink hover:bg-action-hover")}
           data-testid="gold-buy"
         >
           <ArrowDownToLine className="size-3.5" aria-hidden /> {t("dashboard.gold.buy")}
@@ -184,10 +209,7 @@ export function AllocatedGoldCard({
           type="button"
           onClick={onSell}
           disabled={disabled || none}
-          className={cx(
-            ACTION,
-            "border-synthetic-yellow/60 text-synthetic-yellow hover:bg-synthetic-yellow hover:text-black",
-          )}
+          className={cx(ACTION, "border-control text-ink hover:bg-surface-2")}
           data-testid="gold-sell"
         >
           <ArrowUpFromLine className="size-3.5" aria-hidden /> {t("dashboard.gold.sell")}
@@ -196,22 +218,23 @@ export function AllocatedGoldCard({
           type="button"
           onClick={onPay}
           disabled={disabled || none}
-          className={cx(
-            ACTION,
-            "border-synthetic-yellow/60 text-synthetic-yellow hover:bg-synthetic-yellow hover:text-black",
-          )}
+          className={cx(ACTION, "border-control text-ink hover:bg-surface-2")}
           data-testid="gold-pay"
         >
           <Send className="size-3.5" aria-hidden /> {t("dashboard.gold.pay")}
         </button>
       </div>
-      {!locked && (gold.price === "none" || gold.price === "last-known") ? (
-        <p className="mt-2 text-xs text-muted" data-testid="gold-not-trading">
-          {t("dashboard.gold.not_trading")}
+
+      {none ? null : <BarStrip className="mt-5 border-t border-rule pt-4" />}
+
+      {monthFee && !none ? (
+        <p className="mt-5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-rule pt-4 text-xs" data-testid="gold-month-fee">
+          <span className="text-muted">{t("dashboard.gold.month_fee")}</span>
+          <span className="font-mono text-ink tabular-nums">{mg(monthFee.fee_mg)}</span>
         </p>
       ) : null}
 
-      <p className="mt-5 border-t border-border pt-4 text-xs leading-relaxed text-muted">
+      <p className={cx("border-rule text-xs leading-relaxed text-muted", monthFee && !none ? "mt-2" : "mt-5 border-t pt-4")}>
         {t("dashboard.gold.held")}
         {account?.custody_fee ? (
           <>
@@ -225,7 +248,7 @@ export function AllocatedGoldCard({
         ) : null}{" "}
         <Link
           href="/dashboard/reserve#gold"
-          className="font-medium text-synthetic-yellow underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+          className="font-medium text-ink underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"
         >
           {t("dashboard.gold.verify")}
         </Link>

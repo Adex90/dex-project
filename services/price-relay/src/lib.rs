@@ -13,13 +13,21 @@
 //!
 //! Sin un precio fresco y coherente contesta 503: nunca repite uno viejo ni le
 //! pone otra hora.
+//!
+//! `GET /healthz` (sin llave) dice que el proceso atiende; `GET /readyz` (con
+//! llave), que en este momento puede dar un precio.
 
 mod config;
+mod cross;
+mod health;
+mod limit;
 mod quote;
 mod server;
 mod upstream;
 
 pub use config::{ApiKey, Config, MockPrices};
+pub use cross::CrossChecked;
+pub use health::probe;
 pub use quote::{validate, Published, Rejection, JUMP_WINDOW_SECONDS};
 pub use server::{serve, tls_acceptor, Relay, MAX_BODY};
 #[cfg(any(test, feature = "dev-mock"))]

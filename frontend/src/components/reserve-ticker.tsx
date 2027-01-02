@@ -37,26 +37,26 @@ export function ReserveTicker() {
   if (failed) {
     return <p className="text-sm text-muted">{t("shell.landing.ticker_unavailable")}</p>;
   }
-  if (!status) return <Skeleton className="h-16 w-full max-w-xl" />;
+  if (!status) return <div aria-busy="true"><Skeleton className="h-16 w-full" /></div>;
 
   const ok = status.reserva_100;
   return (
-    <div className="grid w-full max-w-xl grid-cols-3 divide-x divide-border rounded-xl border border-border bg-surface text-left shadow-sm">
-      <div className="p-4">
-        <p className="text-[11px] tracking-wide text-muted uppercase">{t("shell.landing.client_deposits")}</p>
-        <p className="mt-1 text-sm font-semibold tabular-nums">{formatMoney(status.pasivo_clientes)}</p>
+    <dl className="grid grid-cols-3 gap-4 border-t border-rule pt-4">
+      <div>
+        <dt className="text-[11px] tracking-wide text-muted uppercase">{t("shell.landing.client_deposits")}</dt>
+        <dd className="mt-1 text-sm font-semibold tabular-nums">{formatMoney(status.pasivo_clientes)}</dd>
       </div>
-      <div className="p-4">
-        <p className="text-[11px] tracking-wide text-muted uppercase">{t("shell.landing.cash_in_custody")}</p>
-        <p className="mt-1 text-sm font-semibold tabular-nums">{formatMoney(status.activo_reserva)}</p>
+      <div>
+        <dt className="text-[11px] tracking-wide text-muted uppercase">{t("shell.landing.cash_in_custody")}</dt>
+        <dd className="mt-1 text-sm font-semibold tabular-nums">{formatMoney(status.activo_reserva)}</dd>
       </div>
-      <div className="p-4">
-        <p className="text-[11px] tracking-wide text-muted uppercase">{t("shell.landing.reserve_ratio")}</p>
-        <p className={`mt-1 inline-flex items-center gap-1 text-sm font-semibold ${ok ? "text-verified" : "text-danger"}`}>
+      <div>
+        <dt className="text-[11px] tracking-wide text-muted uppercase">{t("shell.landing.reserve_ratio")}</dt>
+        <dd className={`mt-1 inline-flex items-center gap-1 text-sm font-semibold ${ok ? "text-verified" : "text-danger"}`}>
           {ok ? <ShieldCheck className="size-4" aria-hidden /> : <ShieldAlert className="size-4" aria-hidden />}
           {ok ? "100%" : t("shell.landing.reserve_mismatch")}
-        </p>
+        </dd>
       </div>
-    </div>
+    </dl>
   );
 }

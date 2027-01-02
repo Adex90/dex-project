@@ -473,7 +473,6 @@ fn toda_ruta_de_escritura_exige_step_up_o_dice_por_que_no() {
         ("/kyc/investor-profile", "cuestionario; no mueve dinero"),
         ("/empresa/usuarios/{id}/aceptar", "la persona acepta un rol que un administrador le dio con step-up"),
         ("/empresa/usuarios/{id}/rechazar", "renuncia a un rol"),
-        ("/ifpe/oro/convertir", "el valor no sale de la bóveda"),
         ("/wealth/spei/disputes", "abre una aclaración"),
         ("/wealth/spei/missing-deposits", "busca un depósito; no escribe nada"),
         ("/wealth/notifications/read", "marca avisos como leídos"),
@@ -516,5 +515,6 @@ fn toda_ruta_de_escritura_exige_step_up_o_dice_por_que_no() {
         }
     }
     assert!(faltan.is_empty(), "{faltan:#?}");
-    assert_eq!(exigen, 14, "las rutas de docs/SYSTEM_SPEC.md §5.1");
+    // `/ifpe/oro/convertir` la exige solo al vender oro (`tests/oro.rs`); comprar no la pide.
+    assert_eq!(exigen, 15, "las rutas de docs/SYSTEM_SPEC.md §5.1");
 }

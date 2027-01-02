@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
 
@@ -10,6 +11,7 @@ import { formatGoldPrice, quoteSecondsLeft } from "@/lib/gold";
 import type { GoldQuote } from "@/types/gold";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * What the gold drawers share (components/wealth/gold-trade-drawer.tsx and
@@ -19,7 +21,7 @@ import { tx } from "@/lib/i18n/rich";
  */
 
 export const PRIMARY =
-  "inline-flex h-12 w-full items-center justify-center gap-2 border border-synthetic-yellow bg-synthetic-yellow px-4 text-sm font-semibold text-black transition-colors hover:bg-synthetic-yellow/90 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-2 disabled:text-muted";
+  "inline-flex h-12 w-full items-center justify-center gap-2 border border-synthetic-yellow bg-synthetic-yellow px-4 text-sm font-semibold text-black transition-colors hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-2 disabled:text-muted";
 
 export const SECONDARY =
   "inline-flex h-12 w-full items-center justify-center gap-2 border border-border-strong px-4 text-sm font-semibold text-ink transition-colors hover:border-synthetic-yellow hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50";
@@ -126,8 +128,9 @@ export function GoldDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Plays the exit, then closes (not while a request is in flight). */
   function close() {
-    if (!busy) dialogRef.current?.close();
+    if (!busy && dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
   }
 
   return (
@@ -135,7 +138,8 @@ export function GoldDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={(event) => {
-        if (busy) event.preventDefault();
+        event.preventDefault();
+        close();
       }}
       onClose={onClose}
       onClick={(event) => {
@@ -144,9 +148,9 @@ export function GoldDialog({
       className={cx(
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
+        "backdrop:bg-black/75",
       )}
+      data-motion="sheet"
       data-testid={testId}
       data-step={step}
     >
@@ -195,7 +199,7 @@ export function GoldQuotePanel({
     return (
       <div
         role="alert"
-        className="border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger"
+        className="border border-danger bg-danger-soft px-3 py-3 text-sm text-danger"
         data-testid="gold-quote-error"
       >
         <p>{describeError(error)}</p>
@@ -210,7 +214,7 @@ export function GoldQuotePanel({
     );
   }
   if (!quote) {
-    return <div className="h-[104px] border border-border bg-surface-2 motion-safe:animate-pulse" aria-busy="true" />;
+    return <div ref={placeholderRef} className="h-[104px] bg-surface-2 skeleton" aria-busy="true" />;
   }
   const share = Math.min(1, left / quote.valid_for_seconds);
   return (
@@ -233,8 +237,8 @@ export function GoldQuotePanel({
       </p>
       <div className="h-0.5 bg-border" aria-hidden>
         <div
-          className="h-full bg-synthetic-yellow transition-[width] duration-500 ease-linear motion-reduce:transition-none"
-          style={{ width: `${share * 100}%` }}
+          className="h-full origin-left bg-action transition-transform duration-500 ease-linear motion-reduce:transition-none"
+          style={{ transform: `scaleX(${share})` }}
         />
       </div>
     </section>
@@ -306,7 +310,7 @@ export function FormMessage({ notice, error }: { notice: string | null; error: u
     return (
       <p
         role="alert"
-        className="border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger"
+        className="border border-danger bg-danger-soft px-3 py-2.5 text-sm text-danger"
         data-testid="gold-error"
       >
         {describeError(error)}
@@ -317,7 +321,7 @@ export function FormMessage({ notice, error }: { notice: string | null; error: u
     return (
       <p
         role="status"
-        className="border border-warning/40 bg-warning-soft px-3 py-2.5 text-sm text-warning"
+        className="border border-warning bg-warning-soft px-3 py-2.5 text-sm text-warning"
         data-testid="gold-notice"
       >
         {notice}

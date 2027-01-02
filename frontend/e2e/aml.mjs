@@ -47,6 +47,8 @@ import { curpCheckDigit, rfcCheckDigit, sampleIdentity, SAMPLE_IDENTITY_SPACE, t
 import { toUnits } from "../src/lib/decimal.ts";
 import { pdfText } from "./pdf-text.mjs";
 
+import { sweep } from "./surface.mjs";
+
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -342,7 +344,7 @@ async function withResponse(page, pred, action, timeout = 20_000) {
 /** Opens a client dashboard tab from its main navigation (the sidebar at this viewport). */
 async function openTab(page, name) {
   await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name, exact: true }).click();
-  const path = { Vault: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
+  const path = { Bóveda: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
   await page.waitForURL(`**/dashboard${path}`);
 }
 /** The tipping-off words in the text of the client page on screen. */
@@ -355,7 +357,7 @@ async function demoDeposit(page, amount) {
   await page.getByRole("button", { name: /Agregar fondos/ }).click();
   await page.fill("#demo-amount", amount);
   const r = await withResponse(page, (x) => x.url().includes("/ifpe/depositos/simulados") && x.request().method() === "POST", () =>
-    page.getByRole("button", { name: "Deposit", exact: true }).click(),
+    page.getByRole("button", { name: "Depositar", exact: true }).click(),
   );
   await page.locator("#demo-amount").waitFor({ state: "detached", timeout: 10_000 }).catch(() => undefined);
   return { status: r.status(), body: await r.json().catch(() => null) };
@@ -612,7 +614,7 @@ try {
   check(hits.length === 0, `dashboard text has no tipping-off words (${hits.join(", ") || "none"})`, hits);
   await shot(cp, "client-dashboard-frozen");
   // The Vault's Savings plans (migration 0023): the plan, active, its skipped purchase in neutral words.
-  await openTab(cp, "Vault");
+  await openTab(cp, "Bóveda");
   const planRow = cp.getByTestId("savings-plan").and(cp.locator(`[data-plan-id="${state.plan?.plan_id}"]`));
   await planRow.waitFor({ timeout: 10_000 }).catch(() => undefined);
   const plans = await pageFetch(cp, "GET", "/api/v1/market/savings-plans");
@@ -1058,7 +1060,7 @@ try {
   );
   await shot(cp, "client-calendar-frozen");
   // The Vault home (balance, reserve seal, deposit card, chart) must not tip off either.
-  await openTab(cp, "Vault");
+  await openTab(cp, "Bóveda");
   await cp.getByTestId("vault-total").waitFor();
   await cp.getByTestId("spei-copy").waitFor();
   const homeHits = await tipOffWords(cp);
@@ -1242,6 +1244,22 @@ try {
   check(clientAlerts.length > 0, `the client's alerts are in the feed page (${clientAlerts.map((a) => `#${a.folio} ${a.regla.codigo} ${a.nivel_riesgo} ${a.puntaje}`).join("; ")})`);
   const critical = clientAlerts.find((a) => a.congelamiento) ?? clientAlerts[0];
   state.criticalAlert = critical;
+  // On a phone the case file covers the screen from its top: nothing behind it may scroll the dialog away.
+  if (critical) {
+    await o1.setViewportSize({ width: 390, height: 844 });
+    await alertRow(o1, critical.folio).first().click();
+    await o1.locator("dialog[open]").first().waitFor({ timeout: 15_000 });
+    await o1.waitForTimeout(1500);
+    const panel = await o1.evaluate(() => {
+      const dialog = document.querySelector("dialog[open]");
+      const box = dialog.firstElementChild.getBoundingClientRect();
+      return { top: Math.round(box.top), height: Math.round(box.height), scrolled: dialog.scrollTop };
+    });
+    check(panel.top === 0 && panel.height === 844 && panel.scrolled === 0, `the case file fills a phone from the top: ${JSON.stringify(panel)}`);
+    await o1.keyboard.press("Escape");
+    await o1.locator("dialog[open]").first().waitFor({ state: "detached", timeout: 15_000 });
+    await o1.setViewportSize({ width: 1440, height: 1000 });
+  }
   if (critical) {
     const row = alertRow(o1, critical.folio).first();
     const rowText = (await row.innerText().catch(() => "")).replace(/\s+/g, " ");
@@ -1267,6 +1285,11 @@ try {
     }
     check((detail?.resBody?.movimientos ?? []).length > 0, `case file lists ${(detail?.resBody?.movimientos ?? []).length} pattern movement(s)`);
     check(/Cliente restringido|Restricción preventiva|restricci[oó]n/i.test(dText), "case file shows the client is restricted");
+    // The breakdown and the context describe the same operation, and the 24 h window shows it.
+    const shownAmount = async (testId) => (await drawer.getByTestId(testId).first().innerText()).replace(/\s+/g, " ").match(/\$[\d,]+\.\d{2}/)?.[0];
+    const ofAmount = await shownAmount("aml-breakdown-of");
+    const contextAmount = (await drawer.getByTestId("aml-context").innerText()).replace(/\s+/g, " ").match(/Monto\s*(\$[\d,]+\.\d{2})/i)?.[1];
+    check(Boolean(ofAmount) && ofAmount === contextAmount, `score breakdown and operation context show one amount (${ofAmount} / ${contextAmount})`);
     await shot(o1, "officer1-casefile");
 
     // Take.
@@ -1318,8 +1341,9 @@ try {
     await o1.goto(`${BASE}/admin/aml?tab=aprobaciones`);
     await o1.getByTestId("aml-request").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
     const reqRow = o1.getByTestId("aml-request").filter({ hasText: new RegExp(`#${state.fp?.resBody?.solicitud?.folio}(?!\\d)`) }).first();
-    const approveDisabled = await reqRow.getByRole("button", { name: "Aprobar" }).isDisabled().catch(() => null);
-    check(approveDisabled === true, `officer 1 sees the request with Approve disabled (${approveDisabled})`);
+    const approveButtons = await reqRow.getByRole("button", { name: "Aprobar" }).count();
+    const why = await reqRow.getByTestId("aml-request-blocked").innerText().catch(() => "");
+    check(approveButtons === 0 && why.startsWith("No puedes decidir esta solicitud"), `officer 1 sees why they cannot approve their own request (${why})`);
     await shot(o1, "officer1-approvals");
     // Let a poll cycle run with the console open.
     await o1.goto(`${BASE}/admin/aml`);
@@ -1469,9 +1493,9 @@ try {
   const promoted = await promotedCtx.newPage();
   await uiLogin(promoted, PROMOTED_OPERATOR);
   await promoted.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
-  await promoted.getByTestId("ops-refresh").waitFor({ timeout: 15_000 }).catch(() => undefined);
+  await promoted.getByTestId("ops-poll-refresh").waitFor({ timeout: 15_000 }).catch(() => undefined);
   check(
-    new URL(promoted.url()).pathname === "/admin/operaciones" && (await promoted.getByTestId("ops-refresh").count()) === 1,
+    new URL(promoted.url()).pathname === "/admin/operaciones" && (await promoted.getByTestId("ops-poll-refresh").count()) === 1,
     "an operator who chose their own password goes straight to the console",
   );
   await promotedCtx.close();
@@ -1692,7 +1716,7 @@ try {
   await withResponse(
     op,
     (r) => r.request().method() === "GET" && r.url().includes("/api/v1/operaciones/kyc/empresas/pendientes"),
-    () => op.getByTestId("ops-refresh").click(),
+    () => op.getByTestId("ops-poll-refresh").click(),
   );
   const companyRow = companyQueue.getByTestId("ops-company-row").and(op.locator(`[data-id="${companyId}"]`));
   await companyRow.waitFor({ timeout: 15_000 });
@@ -1884,7 +1908,7 @@ try {
     "the browser recomputes the trust's SC-POR-v1:lingotes hash and it matches",
   );
   check(
-    /40 puntos base al año desde 2026-01-01 \(vigente\)/.test((await op.getByTestId("ops-gold-fees").textContent()) ?? ""),
+    /40 puntos base al año desde 01 ene 2026 \(vigente\)/.test((await op.getByTestId("ops-gold-fees").textContent()) ?? ""),
     "the custody fee is shown, read-only",
   );
   await shot(op, "ops-gold-custody");
@@ -1923,6 +1947,79 @@ try {
   await op.goto(`${BASE}/admin/operaciones?tab=oro`);
   await goldBars.first().waitFor({ timeout: 15_000 }).catch(() => undefined);
   check((await goldBars.count()) === barsBefore, "checking a batch registers nothing");
+
+  // A payment entered by hand (0041, risk 74): whoever enters it cannot approve it, and
+  // the client's balance changes only when another operator does.
+  const payee = await apiOnboard(op, runId + 9, `e2e-captura-${runId}@example.mx`);
+  const payeeBalance = async () => {
+    const vault = await apiCall("GET", "/api/v1/tablero", { token: payee.token });
+    return Number(vault.body?.boveda?.saldo_disponible);
+  };
+  const captureKey = `E2ECAPTURA${runId}`;
+  const rowOf = (page) => page.locator(`[data-testid=ops-capture][data-key="${captureKey}"]`);
+  const answerOf = (page) =>
+    page.waitForResponse((x) => x.request().method() === "POST" && x.url().includes("/operaciones/depositos"), { timeout: 15_000 });
+  await op.getByTestId("ops-tab-pagos").click();
+  await op.getByTestId("ops-capture-open").click();
+  const entry = op.getByRole("dialog");
+  await entry.getByLabel("CLABE del cliente").fill(payee.clabe);
+  await entry.getByLabel("Monto (MXN)").fill("1,321.09");
+  await entry.getByLabel("Fecha de operación SPEI").fill(todayInMexicoCity());
+  await entry.getByLabel("Banco emisor (clave SPEI)").fill("40012");
+  await entry.getByLabel("Clave de rastreo").fill(captureKey.toLowerCase());
+  await shot(op, "ops-capture-form");
+  const sent = answerOf(op);
+  await op.getByTestId("ops-capture-send").click();
+  const sentStatus = (await sent).status();
+  await rowOf(op).waitFor({ timeout: 10_000 }).catch(() => undefined);
+  check(
+    sentStatus === 201 && (await rowOf(op).getAttribute("data-estado").catch(() => null)) === "PENDIENTE",
+    `a payment entered by hand waits for another operator (${sentStatus})`,
+  );
+  check((await payeeBalance()) === 0, `entering it changes no balance (${await payeeBalance()})`);
+  await rowOf(op).getByTestId("ops-capture-review-open").click();
+  await op.getByTestId("ops-capture-review").waitFor({ timeout: 5_000 }).catch(() => undefined);
+  check(
+    (await op.getByTestId("ops-capture-approve").count()) === 0 && (await op.getByTestId("ops-capture-cancel").count()) === 1,
+    "whoever entered it is offered to cancel it, never to approve it",
+  );
+  await op.keyboard.press("Escape");
+  const enteredList = await apiCall("GET", "/api/v1/operaciones/depositos", { token: opSession.token });
+  const captureId = enteredList.body?.find?.((d) => d.clave_rastreo === captureKey)?.id;
+  const ownApproval = await apiCall("POST", `/api/v1/operaciones/depositos/${captureId}`, {
+    token: opSession.token,
+    body: { decision: "APROBAR" },
+  });
+  check(
+    ownApproval.status === 422 && ownApproval.body?.error?.codigo === "DEPOSITO_CUATRO_OJOS",
+    `the API refuses their own approval too (${ownApproval.status} ${ownApproval.body?.error?.codigo})`,
+  );
+
+  const secondCtx = await newContext("operator-second");
+  const second = await secondCtx.newPage();
+  await uiLogin(second, PROMOTED_OPERATOR);
+  await second.waitForURL("**/admin/operaciones", { timeout: 15_000 }).catch(() => undefined);
+  await second.getByTestId("ops-tab-pagos").click();
+  await rowOf(second).getByTestId("ops-capture-review-open").click();
+  await second.getByTestId("ops-capture-review").waitFor({ timeout: 5_000 }).catch(() => undefined);
+  const reviewText = (await second.getByTestId("ops-capture-review").textContent().catch(() => null)) ?? "";
+  check(
+    reviewText.includes(captureKey) && (await second.getByTestId("ops-capture-approve").isDisabled()),
+    "the second operator sees the payment, and approves only after confirming they compared it",
+  );
+  await second.getByLabel(/Encontré este pago en el estado de cuenta/).check();
+  await shot(second, "ops-capture-review");
+  const secondAnswer = answerOf(second);
+  await second.getByTestId("ops-capture-approve").click();
+  const approvedStatus = (await secondAnswer).status();
+  await second.locator(`[data-testid=ops-capture][data-key="${captureKey}"][data-estado=APROBADA]`).waitFor({ timeout: 10_000 }).catch(() => undefined);
+  check(
+    approvedStatus === 200 && (await rowOf(second).getAttribute("data-estado").catch(() => null)) === "APROBADA",
+    `another operator approves it (${approvedStatus})`,
+  );
+  check((await payeeBalance()) === 1321.09, `and only then is it in the client's balance (${await payeeBalance()})`);
+  await shot(second, "ops-captures");
+  await secondCtx.close();
 
   // =========================================================================
   phase("8-officer2-approves");
@@ -1989,7 +2086,7 @@ try {
   const hits2 = await tipOffWords(cp);
   check(hits2.length === 0, `dashboard after release has no tipping-off words (${hits2.join(", ") || "none"})`);
   await shot(cp, "client-dashboard-released");
-  await openTab(cp, "Vault");
+  await openTab(cp, "Bóveda");
   await cp.getByTestId("vault-total").waitFor();
   const homeHits2 = await tipOffWords(cp);
   check(homeHits2.length === 0, `vault home after release has no tipping-off words (${homeHits2.join(", ") || "none"})`, homeHits2);
@@ -2011,7 +2108,8 @@ try {
   check(bAlerts.length > 0, `client B has an open alert (${state.bAlerts.join("; ")})`);
   const bAlert = bAlerts[0];
   const pill = o2.getByRole("button", { name: /alertas? nuevas?/ });
-  await pill.waitFor({ timeout: 30_000 }).catch(() => undefined);
+  // The console polls every 30 s.
+  await pill.waitFor({ timeout: 45_000 }).catch(() => undefined);
   check((await pill.count()) > 0, `the open console shows the "${await pill.innerText().catch(() => "N alertas nuevas")}" pill after a poll`);
   if (await pill.count()) {
     await pill.click();
@@ -2192,6 +2290,14 @@ try {
       comentario: "Rechazada: solo es una prueba e2e del contrato.",
       clave_idempotencia: crypto.randomUUID(),
     });
+  }
+  // Every console screen holds at phone and tablet widths (surface.mjs).
+  for (const [who, tab, paths] of [
+    ["officer", o2, ["/admin/aml", "/admin/aml?tab=aprobaciones"]],
+    ["operator", op, ["/admin/operaciones", "/admin/operaciones?tab=empresas", "/admin/operaciones?tab=aclaraciones", "/admin/operaciones?tab=oro"]],
+  ]) {
+    const flaws = await sweep(tab, BASE, paths);
+    check(flaws.length === 0, `the ${who}'s console holds at 390 and 768 px: ${flaws.slice(0, 8).join(" | ")}`);
   }
   for (const [k, v] of Object.entries(probes)) check(v.status < 300, `probe ${k} answered ${v.status}`, v.status < 300 ? undefined : v.body);
   check(probes.bitacora.body?.valido === true, `audit log verification: ${JSON.stringify(probes.bitacora.body)}`);

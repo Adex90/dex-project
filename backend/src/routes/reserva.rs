@@ -38,7 +38,7 @@ pub fn rutas() -> Router<AppState> {
 }
 
 async fn estado(State(e): State<AppState>) -> AppResult<Json<EstadoReservaVista>> {
-    Ok(Json(reserva::estado_actual(&e.pool, e.config.modulos_prototipo).await?))
+    Ok(Json(reserva::estado_actual(&e.pool, e.config.modulos_prototipo, e.config.modo_demo).await?))
 }
 
 async fn ultimo_corte(State(e): State<AppState>) -> AppResult<Json<CorteReserva>> {

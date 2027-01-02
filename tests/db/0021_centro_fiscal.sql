@@ -116,24 +116,25 @@ INSERT INTO kyc.clientes (id, tipo_persona, nombre, apellido_paterno, apellido_m
 -- -----------------------------------------------------------------------------
 -- 1. Parámetros fiscales de cada ejercicio
 -- -----------------------------------------------------------------------------
-SELECT pg_temp.exigir('2025: 0.50% anual sobre el capital; 2026: 0.90% (LIF); ganancia en acciones 10%; EUA 10% con W-8BEN, 30% sin', (
+SELECT pg_temp.exigir('2025: 0.50% anual sobre el capital; 2026: 0.90%; 2027: 0.68% (LIF); ganancia en acciones 10%; EUA 10% con W-8BEN, 30% sin', (
   SELECT array_agg(format('%s:%s:%s:%s:%s', ejercicio, tasa_retencion_intereses, tasa_ganancia_acciones,
                           tasa_dividendos_eua_tratado, tasa_dividendos_eua_sin_w8ben) ORDER BY ejercicio)
-         = ARRAY['2025:0.5000:10.0000:10.0000:30.0000', '2026:0.9000:10.0000:10.0000:30.0000']
+         = ARRAY['2025:0.5000:10.0000:10.0000:30.0000', '2026:0.9000:10.0000:10.0000:30.0000',
+                 '2027:0.6800:10.0000:10.0000:30.0000']
     FROM kyc.parametros_fiscales));
 SELECT pg_temp.debe_fallar('un ejercicio publicado no cambia (ni para el dueño del esquema)',
   ARRAY['UPDATE kyc.parametros_fiscales SET tasa_retencion_intereses = 0.15 WHERE ejercicio = 2026'], 'SC_LEDGER_INMUTABLE');
 SELECT pg_temp.debe_fallar('ni se borra',
   ARRAY['DELETE FROM kyc.parametros_fiscales WHERE ejercicio = 2025'], 'SC_LEDGER_INMUTABLE');
 SELECT pg_temp.debe_fallar('el tratado nunca retiene más que la tasa legal',
-  ARRAY[$q$INSERT INTO kyc.parametros_fiscales VALUES (2027, 0.9, 'LIF 2027', 10, 'LISR art. 129', 35, 30, 'Tratado')$q$],
+  ARRAY[$q$INSERT INTO kyc.parametros_fiscales VALUES (2028, 0.9, 'LIF 2028', 10, 'LISR art. 129', 35, 30, 'Tratado')$q$],
   'ck_parametros_fiscales_beneficio');
 SELECT pg_temp.debe_fallar('sc_kyc no publica tasas',
   ARRAY['SET LOCAL ROLE sc_kyc',
-        $q$INSERT INTO kyc.parametros_fiscales VALUES (2027, 0.9, 'LIF 2027', 10, 'LISR art. 129', 10, 30, 'Tratado')$q$],
+        $q$INSERT INTO kyc.parametros_fiscales VALUES (2028, 0.9, 'LIF 2028', 10, 'LISR art. 129', 10, 30, 'Tratado')$q$],
   'permission denied');
 SELECT pg_temp.exigir('el cliente lee las tasas de cada ejercicio', (
-  pg_temp.visibles('a0000000-0000-0000-0000-00000000000a', 'SELECT count(*) FROM kyc.parametros_fiscales') = 2));
+  pg_temp.visibles('a0000000-0000-0000-0000-00000000000a', 'SELECT count(*) FROM kyc.parametros_fiscales') = 3));
 
 -- -----------------------------------------------------------------------------
 -- 2. La Parte I sale del expediente

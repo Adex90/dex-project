@@ -2,14 +2,14 @@ export const RESERVE = {
   "reserve.the_list_of_bars_cannot_be": { en: "The list of bars cannot be verified: {choice}.", es: "No se puede verificar la lista de lingotes: {choice}." },
   "reserve.it_is_malformed": { en: "it is malformed", es: "está mal formada" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.allocated_gold_custody_trust": { en: "Allocated gold · custody trust" },
+  "reserve.allocated_gold_custody_trust": { en: "Allocated gold · custody trust", es: "Oro asignado · fideicomiso de custodia" },
   "reserve.the_bars_behind_the_gold": { en: "The bars behind the gold", es: "Los lingotes que respaldan el oro" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.the_gold_clients_hold_is_fine": { en: "The gold clients hold is fine gold (999.9) in numbered bars, held by an irrevocable administration and custody trust (fideicomiso de administración y custodia) outside our balance sheet. Each snapshot publishes the list of the bars in custody, never where they sit in the vault. Your browser rehashes the list and checks it against the snapshot." },
+  "reserve.the_gold_clients_hold_is_fine": { en: "The gold clients hold is fine gold (999.9) in numbered bars, held by an irrevocable administration and custody trust (fideicomiso de administración y custodia) outside our balance sheet. Each snapshot publishes the list of the bars in custody, never where they sit in the vault. Your browser rehashes the list and checks it against the snapshot.", es: "El oro de los clientes es oro fino (999.9) en lingotes numerados, resguardado por un fideicomiso irrevocable de administración y custodia fuera de nuestro balance. Cada corte publica la lista de los lingotes en custodia, nunca dónde están dentro de la bóveda. Tu navegador vuelve a calcular el hash de la lista y lo compara con el corte." },
   "reserve.loading_the_list_of_bars": { en: "Loading the list of bars…", es: "Cargando la lista de lingotes…" },
   "reserve.no_gold_in_this_snapshot": { en: "No gold in this snapshot", es: "No hay oro en este corte" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.this_snapshot_was_published_before_gold": { en: "This snapshot was published before gold custody began. The next one includes the gold and its bars." },
+  "reserve.this_snapshot_was_published_before_gold": { en: "This snapshot was published before gold custody began. The next one includes the gold and its bars.", es: "Este corte se publicó antes de que comenzara la custodia de oro. El siguiente incluye el oro y sus lingotes." },
   "reserve.could_not_verify_the_list_of": { en: "Could not verify the list of bars", es: "No se pudo verificar la lista de lingotes" },
   "reserve.retry": { en: "Retry", es: "Reintentar" },
   "reserve.the_list_of_bars_checks_out": { en: "The list of bars checks out in your browser", es: "La lista de lingotes cuadra en tu navegador" },
@@ -18,38 +18,38 @@ export const RESERVE = {
   "reserve.inventory_hash_recomputed": { en: "Inventory hash, recomputed:", es: "Hash del inventario, recalculado:" },
   "reserve.recomputed_inventory_hash": { en: "recomputed inventory hash", es: "hash del inventario recalculado" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.demo_trust": { en: "Demo trust" },
+  "reserve.demo_trust": { en: "Demo trust", es: "Fideicomiso de demostración" },
   "reserve.these_bars_are_simulated_for_the": { en: "These bars are simulated for the demo: they do not exist, and no fiduciary holds them.", es: "Estos lingotes son simulados para la demostración: no existen y ningún fiduciario los tiene." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.administration_and_custody_trust": { en: "Administration and custody trust" },
+  "reserve.administration_and_custody_trust": { en: "Administration and custody trust", es: "Fideicomiso de administración y custodia" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.the_trust": { en: "The trust" },
+  "reserve.the_trust": { en: "The trust", es: "El fideicomiso" },
   "reserve.the_trusts": { en: "The {length} trusts", es: "Los {length} fideicomisos" },
   "reserve.folio": { en: "Folio {folio}", es: "Folio {folio}" },
   "reserve.bars": { en: "Bars", es: "Lingotes" },
   "reserve.fine_gold": { en: "Fine gold", es: "Oro fino" },
   "reserve.its_bars_hash": { en: "Its bars' hash", es: "Hash de sus lingotes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.trust_hash": { en: "trust {folio} hash" },
+  "reserve.trust_hash": { en: "trust {folio} hash", es: "hash del fideicomiso {folio}" },
   "reserve.no_attestation_from_the_fiduciary_yet": { en: "No attestation from the fiduciary yet.", es: "Aún no hay constancia del fiduciario." },
   "reserve.fiduciary_s_attestation_of": { en: "Fiduciary's attestation of {fecha_constancia}: {value} {choice}, {peso_fino_total_mg} · {mark}", es: "Constancia del fiduciario del {fecha_constancia}: {value} {choice}, {peso_fino_total_mg} · {mark}" },
   "reserve.the_same_as_these_bars": { en: "the same as these bars", es: "los mismos que estos lingotes" },
   "reserve.not_the_same_as_these_bars": { en: "not the same as these bars", es: "distintos de estos lingotes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.an_attestation_is_dated_before_the": { en: "An attestation is dated before the snapshot: bars deposited or withdrawn since then make the two differ." },
+  "reserve.an_attestation_is_dated_before_the": { en: "An attestation is dated before the snapshot: bars deposited or withdrawn since then make the two differ.", es: "Una constancia tiene fecha anterior al corte: los lingotes depositados o retirados desde entonces hacen que difieran." },
   "reserve.signed_document_sha_256": { en: "Signed document (SHA-256):", es: "Documento firmado (SHA-256):" },
   "reserve.attestation_document_hash": { en: "attestation document hash", es: "hash del documento de la constancia" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.bars_in_custody": { en: "Bars in custody" },
+  "reserve.bars_in_custody": { en: "Bars in custody", es: "Lingotes en custodia" },
   "reserve.download_the_list_of_bars_as": { en: "Download the list of bars as JSON", es: "Descargar la lista de lingotes en JSON" },
   "reserve.serial_number": { en: "Serial number", es: "Número de serie" },
   "reserve.refiner": { en: "Refiner", es: "Refinador" },
   "reserve.fineness": { en: "Fineness", es: "Ley" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.trust_folio": { en: "Trust folio" },
+  "reserve.trust_folio": { en: "Trust folio", es: "Folio del fideicomiso" },
   "reserve.show_all_bars": { en: "Show all {value} bars", es: "Ver los {value} lingotes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.to_check_it_yourself_write_sc": { en: "To check it yourself: write “SC-POR-v1:lingotes”, the number of bars and, for each bar in the order listed, its fiduciary, folio, refiner, serial number, fineness (one decimal), fine gold in milligrams (eight decimals) and CUSTODIA (DEMOSTRACION for a demo bar). Each field is its length in UTF-8 bytes, a colon and the value; join them with “|”. The SHA-256 of that text is the inventory hash." },
+  "reserve.to_check_it_yourself_write_sc": { en: "To check it yourself: write “SC-POR-v1:lingotes”, the number of bars and, for each bar in the order listed, its fiduciary, folio, refiner, serial number, fineness (one decimal), fine gold in milligrams written with eight decimals (a 999.900 g bar is 999900.00000000) and CUSTODIA (DEMOSTRACION for a demo bar). Each field is its length in UTF-8 bytes, a colon and the value; join them with “|”. The SHA-256 of that text is the inventory hash.", es: "Para comprobarlo tú mismo: escribe “SC-POR-v1:lingotes”, el número de lingotes y, para cada lingote en el orden listado, su fiduciario, folio, refinador, número de serie, ley (un decimal), oro fino en miligramos con ocho decimales (un lingote de 999.900 g es 999900.00000000) y CUSTODIA (DEMOSTRACION si es de demostración). Cada campo se escribe como su longitud en bytes UTF-8, dos puntos y el valor; únelos con “|”. El SHA-256 de ese texto es el hash del inventario." },
   "reserve.your_leaf": { en: "Your leaf", es: "Tu hoja" },
   "reserve.leaf_node_auditor": { en: "Leaf node auditor", es: "Auditor de tu hoja" },
   "reserve.what_the_snapshot_committed_for_your": { en: "What the snapshot committed for your account. Verify it against the public root.", es: "Lo que el corte comprometió para tu cuenta. Verifícalo contra la raíz pública." },
@@ -64,6 +64,7 @@ export const RESERVE = {
   "reserve.recomputed_in_your_browser": { en: "Recomputed in your browser", es: "Recalculado en tu navegador" },
   "reserve.does_not_match": { en: "Does not match", es: "No coincide" },
   "reserve.leaf_index_leaves": { en: "Leaf index {indice} · {value} leaves", es: "Hoja {indice} · {value} hojas" },
+  "reserve.leaf_index_one_leaf": { en: "Leaf index {indice} · 1 leaf", es: "Hoja {indice} · 1 hoja" },
   "reserve.account": { en: "Account {mark}", es: "Cuenta {mark}" },
   "reserve.yours": { en: "(yours)", es: "(tuya)" },
   "reserve.not_your_account": { en: "(not your account)", es: "(no es tu cuenta)" },
@@ -86,11 +87,11 @@ export const RESERVE = {
   "reserve.usd_at_the_snapshot": { en: "USD at the snapshot", es: "USD en el corte" },
   "reserve.usd_now": { en: "USD now", es: "USD ahora" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.a_leaf_in_the_usd_tree": { en: ". A leaf in the USD tree, under the same account, backed by the dollars in custody." },
+  "reserve.a_leaf_in_the_usd_tree": { en: ". A leaf in the USD tree, under the same account, backed by the dollars in custody.", es: ". Una hoja del árbol en USD, de la misma cuenta, respaldada por los dólares en custodia." },
   "reserve.gold_at_the_snapshot": { en: "Gold: {saldo_mg} at the snapshot", es: "Oro: {saldo_mg} en el corte" },
   "reserve.now_2": { en: "· {saldo_actual_oro_mg} now", es: "· {saldo_actual_oro_mg} ahora" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.a_leaf_in_the_gold_tree": { en: ". A leaf in the gold tree, under the same account, backed by bars held in trust. {mark}" },
+  "reserve.a_leaf_in_the_gold_tree": { en: ". A leaf in the gold tree, under the same account, backed by bars held in trust. {mark}", es: ". Una hoja del árbol de oro, de la misma cuenta, respaldada por lingotes en fideicomiso. {mark}" },
   "reserve.next_snapshot": { en: "Next snapshot", es: "Siguiente corte" },
   "reserve.verified": { en: "Verified", es: "Verificado" },
   "reserve.failed": { en: "Failed", es: "Falló" },
@@ -103,7 +104,7 @@ export const RESERVE = {
   "reserve.usd": { en: "USD", es: "USD" },
   "reserve.your_of_gold": { en: ", your {saldo_mg} of gold", es: ", tus {saldo_mg} de oro" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.synthetic_capital_published_identical_to_its": { en: "{choice} Synthetic Capital published, identical to its public copy, and all balances together equal the cash held in custody{choice2}." },
+  "reserve.synthetic_capital_published_identical_to_its": { en: "{choice} Synthetic Capital published, identical to its public copy, and all balances together equal the cash held in custody{choice2}.", es: "{choice} que publicó Synthetic Capital, idénticas a su copia pública, y la suma de todos los saldos es igual al efectivo en custodia{choice2}." },
   "reserve.gold": { en: "Gold: {ISSUE_MESSAGES}", es: "Oro: {ISSUE_MESSAGES}" },
   "reserve.download_the_proof_and_contact_synthetic": { en: "Download the proof and contact Synthetic Capital.", es: "Descarga la prueba y contacta a Synthetic Capital." },
   "reserve.how_the_check_ran": { en: "How the check ran", es: "Cómo se hizo la comprobación" },
@@ -150,16 +151,36 @@ export const RESERVE = {
   "reserve.the_first_proof_of_reserve_snapshot": { en: "The first Proof of Reserve snapshot has not been published. It covers every account as soon as it is.", es: "El primer corte de Prueba de Reserva no se ha publicado. Cubrirá todas las cuentas en cuanto se publique." },
   "reserve.could_not_load_the_published_snapshot": { en: "Could not load the published snapshot", es: "No se pudo cargar el corte publicado" },
   "reserve.loading_the_published_snapshot": { en: "Loading the published snapshot…", es: "Cargando el corte publicado…" },
+  "reserve.what_it_shows_title": { en: "What this proof shows, and what it does not", es: "Qué demuestra y qué no demuestra" },
+  "reserve.it_shows": { en: "It shows", es: "Demuestra" },
+  "reserve.it_does_not_show": { en: "It does not show", es: "No demuestra" },
+  "reserve.shows_inclusion": { en: "Your balance is inside the published root, and every step up to it adds up.", es: "Que tu saldo está dentro de la raíz publicada y que cada paso hasta ella cuadra." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "reserve.shows_coverage": { en: "The published cash in custody covers the published total owed, and no negative balance can reduce that total.", es: "Que el efectivo en custodia publicado cubre el total adeudado publicado, y que ningún saldo negativo puede reducir ese total." },
+  "reserve.shows_inventory": { en: "The list of bars is the one this snapshot committed to.", es: "Que la lista de lingotes es la que este corte comprometió." },
+  "reserve.not_independent": { en: "That the root is independent of us. Unless someone outside keeps the published roots, we could publish a different one later.", es: "Que la raíz sea independiente de nosotros. Si nadie externo conserva las raíces publicadas, podríamos publicar otra después." },
+  "reserve.not_omissions": { en: "That nobody was left out. Only each client checking their own inclusion catches an omitted account.", es: "Que nadie haya quedado fuera. Solo si cada cliente comprueba su inclusión se detecta una cuenta omitida." },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "reserve.not_existence": { en: "That the money or the metal physically exists. The cash figure is our record, and the inventory hash shows the list has not changed, not that the bars are in a vault. That needs the trustee's attestation and an outside audit.", es: "Que el dinero o el metal existan físicamente. La cifra de efectivo es nuestro registro, y el hash del inventario muestra que la lista no cambió, no que los lingotes estén en una bóveda. Eso requiere la constancia del fiduciario y una auditoría externa." },
+  "reserve.see_result": { en: "Show the result", es: "Ver resultado" },
+  "reserve.bar_inventory_separately": { en: "Bar inventory, checked separately:", es: "Inventario de lingotes, comprobado aparte:" },
+  "reserve.inventory_matches": { en: "the published list is the one the snapshot committed to.", es: "la lista publicada es la que comprometió el corte." },
+  "reserve.inventory_does_not_match": { en: "the published list does NOT match the snapshot.", es: "la lista publicada NO coincide con el corte." },
+  "reserve.inventory_none": { en: "this snapshot holds no gold.", es: "este corte no incluye oro." },
+  "reserve.inventory_unread": { en: "the list of bars could not be read.", es: "no se pudo leer la lista de lingotes." },
+  "reserve.times_cdmx": { en: "Times are in Mexico City (CDMX).", es: "Horas en CDMX (Ciudad de México)." },
+  "reserve.no_movements_genesis": { en: "No movements (#0)", es: "Sin movimientos (#0)" },
   "reserve.reserve_root": { en: "Reserve root", es: "Raíz de la reserva" },
   "reserve.snapshot": { en: "Snapshot {creado_en}", es: "Corte {creado_en}" },
   "reserve.accounts_in_the_tree": { en: "{value} accounts in the tree", es: "{value} cuentas en el árbol" },
+  "reserve.one_account_in_the_tree": { en: "1 account in the tree", es: "1 cuenta en el árbol" },
   "reserve.reserve_ratio": { en: "Reserve ratio", es: "Razón de reserva" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.cash_in_custody_what_we_owe": { en: "Cash in custody ÷ what we owe clients" },
+  "reserve.cash_in_custody_what_we_owe": { en: "Cash in custody ÷ what we owe clients", es: "Efectivo en custodia ÷ lo que debemos a los clientes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.custody_against_liabilities": { en: "Custody against liabilities" },
+  "reserve.custody_against_liabilities": { en: "Custody against liabilities", es: "Custodia frente a pasivos" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.total_custody_assets": { en: "Total custody assets" },
+  "reserve.total_custody_assets": { en: "Total custody assets", es: "Activos totales en custodia" },
   "reserve.total_client_liabilities": { en: "Total client liabilities", es: "Pasivos totales con clientes" },
   "reserve.cash_ledger_anchor": { en: "Cash ledger anchor", es: "Ancla del libro de efectivo" },
   "reserve.market_ledger_anchor": { en: "Market ledger anchor", es: "Ancla del libro de mercado" },
@@ -167,20 +188,21 @@ export const RESERVE = {
   "reserve.not_anchored_older_snapshot": { en: "Not anchored (older snapshot)", es: "Sin ancla (corte anterior)" },
   "reserve.allocated_gold": { en: "Allocated gold", es: "Oro asignado" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.the_gold_clients_hold_has_its": { en: "The gold clients hold has its own tree, in milligrams of fine gold, committed in the same snapshot together with the list of the numbered bars that back it. The bars belong to an irrevocable custody trust (fideicomiso), outside our balance sheet, and must weigh at least the gold held for clients." },
+  "reserve.the_gold_clients_hold_has_its": { en: "The gold clients hold has its own tree, in milligrams of fine gold, committed in the same snapshot together with the list of the numbered bars that back it. The bars belong to an irrevocable custody trust (fideicomiso), outside our balance sheet, and must weigh at least the gold held for clients.", es: "El oro de los clientes tiene su propio árbol, en miligramos de oro fino, comprometido en el mismo corte junto con la lista de los lingotes numerados que lo respaldan. Los lingotes pertenecen a un fideicomiso irrevocable de custodia, fuera de nuestro balance, y deben pesar al menos lo que se resguarda para los clientes." },
   "reserve.owed_to_clients": { en: "Owed to clients", es: "Se debe a los clientes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.held_in_trust_for_clients": { en: "Held in trust for clients" },
+  "reserve.held_in_trust_for_clients": { en: "Held in trust for clients", es: "Resguardado en fideicomiso para clientes" },
   "reserve.gold_root": { en: "Gold root", es: "Raíz del oro" },
   "reserve.gold_root_2": { en: "gold root", es: "raíz del oro" },
   "reserve.leaves": { en: "· {value} leaves", es: "· {value} hojas" },
+  "reserve.one_leaf": { en: "· 1 leaf", es: "· 1 hoja" },
   "reserve.bar_inventory_hash": { en: "Bar inventory hash", es: "Hash del inventario de lingotes" },
   "reserve.bar_inventory_hash_2": { en: "bar inventory hash", es: "hash del inventario de lingotes" },
   "reserve.inspect_the_bars": { en: "Inspect the bars", es: "Revisar los lingotes" },
   "reserve.gold_ledger_anchor": { en: "Gold ledger anchor", es: "Ancla del libro de oro" },
   "reserve.asset_roots": { en: "Asset roots", es: "Raíces por activo" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.each_asset_clients_hold_has_its": { en: "Each asset clients hold has its own tree, committed in the same snapshot. Its root totals the units owed to clients. Custody of the underlying assets is not attested yet, so these roots prove that your positions are included and counted, not that they are backed." },
+  "reserve.each_asset_clients_hold_has_its": { en: "Each asset clients hold has its own tree, committed in the same snapshot. Its root totals the units owed to clients. Custody of the underlying assets is not attested yet, so these roots prove that your positions are included and counted, not that they are backed.", es: "Cada activo de los clientes tiene su propio árbol, comprometido en el mismo corte. Su raíz suma las unidades adeudadas a los clientes. La custodia de los activos subyacentes todavía no cuenta con constancia, así que estas raíces prueban que tus posiciones están incluidas y contadas, no que estén respaldadas." },
   "reserve.leaves_2": { en: "Leaves", es: "Hojas" },
   "reserve.root": { en: "Root", es: "Raíz" },
   "reserve.owed": { en: "Owed", es: "Se debe" },
@@ -193,11 +215,11 @@ export const RESERVE = {
   "reserve.the_bars_are_not_in_the": { en: "The bars are not in the published order, or one appears twice.", es: "Los lingotes no están en el orden publicado, o alguno aparece dos veces." },
   "reserve.the_list_s_totals_are_not": { en: "The list's totals are not those of the published snapshot.", es: "Los totales de la lista no son los del corte publicado." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.a_trust_s_bars_do_not": { en: "A trust's bars do not add up to what the list says of it." },
+  "reserve.a_trust_s_bars_do_not": { en: "A trust's bars do not add up to what the list says of it.", es: "Los lingotes de un fideicomiso no suman lo que la lista dice de él." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.the_bars_weigh_less_than_the": { en: "The bars weigh less than the gold held in trust." },
+  "reserve.the_bars_weigh_less_than_the": { en: "The bars weigh less than the gold held in trust.", es: "Los lingotes pesan menos que el oro resguardado en fideicomiso." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.the_gold_held_in_trust_is": { en: "The gold held in trust is less than the gold owed to clients." },
+  "reserve.the_gold_held_in_trust_is": { en: "The gold held in trust is less than the gold owed to clients.", es: "El oro en fideicomiso es menor que el oro que se debe a los clientes." },
   "reserve.available_cash": { en: "Available cash", es: "Efectivo disponible" },
   "reserve.held_for_open_orders": { en: "Held for open orders", es: "Apartado para órdenes abiertas" },
   "reserve.the_computed_root_does_not_match": { en: "The computed root does not match the published root.", es: "La raíz calculada no coincide con la publicada." },
@@ -206,12 +228,12 @@ export const RESERVE = {
   "reserve.the_path_s_left_and_right": { en: "The path's left and right turns do not match your leaf's position in the tree.", es: "Los giros a izquierda y derecha del camino no corresponden a la posición de tu hoja en el árbol." },
   "reserve.the_proof_is_for_a_different": { en: "The proof is for a different account than yours.", es: "La prueba es de una cuenta distinta de la tuya." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.the_published_cash_in_custody_pesos": { en: "The published cash in custody (pesos or dollars) is less than what is owed in it." },
+  "reserve.the_published_cash_in_custody_pesos": { en: "The published cash in custody (pesos or dollars) is less than what is owed in it.", es: "El efectivo en custodia publicado (pesos o dólares) es menor que lo que se debe en esa moneda." },
   "reserve.the_snapshot_publishes_no_root_for": { en: "The snapshot publishes no root for this asset.", es: "El corte no publica ninguna raíz para este activo." },
   "reserve.the_snapshot_publishes_no_root_for_2": { en: "The snapshot publishes no root for this currency.", es: "El corte no publica ninguna raíz para esta moneda." },
   "reserve.the_snapshot_publishes_no_root_for_3": { en: "The snapshot publishes no root for gold.", es: "El corte no publica ninguna raíz para el oro." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.the_gold_published_as_held_in": { en: "The gold published as held in trust, or the bars backing it, weigh less than the gold owed to clients." },
+  "reserve.the_gold_published_as_held_in": { en: "The gold published as held in trust, or the bars backing it, weigh less than the gold owed to clients.", es: "El oro publicado como resguardado en fideicomiso, o los lingotes que lo respaldan, pesan menos que el oro que se debe a los clientes." },
   "reserve.the_snapshot_in_your_proof_differs": { en: "The snapshot in your proof differs from the public copy of it.", es: "El corte de tu prueba difiere de su copia pública." },
   "reserve.the_public_copy_of_this_snapshot": { en: "The public copy of this snapshot could not be fetched, so the root cannot be confirmed.", es: "No se pudo obtener la copia pública de este corte, así que no se puede confirmar la raíz." },
   "reserve.bar": { en: "bar", es: "lingote" },
@@ -227,15 +249,15 @@ export const RESERVE = {
   "reserve.funds_on_hold": { en: "Funds on hold", es: "Fondos en espera" },
   "reserve.bars_word": { en: "bars", es: "lingotes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.fragment_see_the_bars": { en: "See the bars" },
+  "reserve.fragment_see_the_bars": { en: "See the bars", es: "Ver los lingotes" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.fragment_one_position": { en: " and your position hash up to the roots" },
+  "reserve.fragment_one_position": { en: " and your position hash up to the roots", es: " y tu posición llegan con sus hashes a las raíces" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.fragment_positions": { en: " and your {count} positions hash up to the roots" },
+  "reserve.fragment_positions": { en: " and your {count} positions hash up to the roots", es: " y tus {count} posiciones llegan con sus hashes a las raíces" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.fragment_roots": { en: " hash up to the roots" },
+  "reserve.fragment_roots": { en: " hash up to the roots", es: " llegan con sus hashes a las raíces" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.fragment_root": { en: " hashes up to the root" },
+  "reserve.fragment_root": { en: " hashes up to the root", es: " llega con su hash a la raíz" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "reserve.fragment_gold_in_trust": { en: " and the gold held in trust" },
+  "reserve.fragment_gold_in_trust": { en: " and the gold held in trust", es: " y el oro resguardado en fideicomiso" },
 } as const;

@@ -223,7 +223,15 @@ export function parseGoldAccount(value: unknown): GoldAccount | null {
     fineness: "999.9",
     price,
     custody_fee: fee,
+    ...parseMonthFee(v.month_fee),
   };
+}
+
+/** This month's estimated fee; left out when the server does not send it. */
+function parseMonthFee(value: unknown): Pick<GoldAccount, "month_fee"> {
+  if (value === null) return { month_fee: null };
+  if (!isRecord(value) || typeof value.period !== "string" || !/^\d{4}-\d{2}$/.test(value.period) || scaled(value.fee_mg, 3) === null) return {};
+  return { month_fee: { period: value.period, fee_mg: value.fee_mg as string } };
 }
 
 /** What `direction` gives (pesos or gold) and what it receives. */
@@ -317,6 +325,16 @@ export function previewGoldTrade(
       spread_cost_mxn: costString(given * mid - cents * 100_000_000n),
     },
   };
+}
+
+/**
+ * What selling all of `mg` at the bid would pay now, to the cent and rounded
+ * down as the trade rounds it. Null if either figure cannot be read.
+ */
+export function sellValue(mg: string, bid: string): string | null {
+  const ug = scaled(mg, 3);
+  const steps = priceSteps(bid);
+  return ug === null || steps === null ? null : unscaled((ug * steps) / 100_000_000n, 2);
 }
 
 /** The trade as the request sends it: what was typed, and the credit that was shown. */

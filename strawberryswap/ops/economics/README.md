@@ -36,7 +36,11 @@ of 5 bps). Orders matched inside the batch pay nothing, so they do not count.
 **2. The rebalance after the batch halves that.** A net flow moves the pool's price, a searcher moves it back through
 `flashRebalance`, and the Treasury takes 10 % of what that is worth. On a depth of $1M, a $0.10 batch then breaks even at
 $500 of net flow ($391 with 20 %, $221 with the 80 % it had before). It is not free money: it is the price impact that the
-batch's own users paid. It also needs somebody running a searcher from the first day.
+batch's own users paid. It also needs somebody running a searcher from the first day, and one that goes all the way to the
+oracle. The pool keeps 80 % of the gain, so a searcher that wants something for its risk stops five times that much away, while
+the 5 bps of the fee are all that covers the net flow of a batch in the wrong direction. On the testnet, $0.90 for each ETH left
+the pool between 0.28 % and 0.39 % from the market, and one pair of opposite orders in four would have waited more than five
+minutes. `bots/hft-engine-rust` has `--no-markup` for that (`ops/testnet/README.md` has the numbers).
 
 **3. What the rebalances cost the LPs is the split's decision.** `flashRebalance` measures the *harvest* as the value that
 the pool loses at the oracle price. All of it comes from the LPs. For a constant-product pool that is σ²/8 of its depth a

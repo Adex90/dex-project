@@ -270,7 +270,9 @@ async fn operador_deposita_por_spei_y_origina_credito(pool: PgPool) {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{r}");
 
-    // Un segundo operador registra el mismo SPEI: no se acredita otra vez.
+    assert_eq!(r["transaccion"], Value::Null, "capturar no abona");
+
+    // Un segundo operador captura el mismo SPEI (la misma solicitud) y la aprueba.
     operador_en_servicio(&pool, "operador2@synthetic.mx", "operador-de-pruebas-456").await;
     let sesion2 = iniciar_sesion(&api.app, &totp, "operador2@synthetic.mx", "operador-de-pruebas-456").await;
     let (s, r2) = api
@@ -288,7 +290,12 @@ async fn operador_deposita_por_spei_y_origina_credito(pool: PgPool) {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{r2}");
-    assert_eq!(r2["transaccion"]["id"], r["transaccion"]["id"]);
+    assert_eq!(r2["solicitud"]["id"], r["solicitud"]["id"]);
+    let ruta = format!("/api/v1/operaciones/depositos/{}", r["solicitud"]["id"].as_str().unwrap());
+    let (s, r) = api
+        .llamar("POST", &ruta, Some(sesion2["token"].as_str().unwrap()), Some(json!({ "decision": "APROBAR" })))
+        .await;
+    assert_eq!((s, &r["spei"]["estado"]), (StatusCode::OK, &json!("ABONADO")), "{r}");
 
     let (s, _) = api
         .llamar(

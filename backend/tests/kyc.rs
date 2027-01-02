@@ -35,6 +35,7 @@ use synthetic_capital::{
     routes,
     sofom::{credito, puente},
     spei::{
+        depositos,
         inbound::{self, Origen, SiNoAcreditable},
         outbound,
         pasarela::{Comportamiento, PasarelaSimulada},
@@ -212,16 +213,10 @@ async fn sin_kyc_no_entra_ni_sale_dinero(pool: PgPool) {
     assert!(r.transaccion.is_none());
 
     // Captura del operador: rechazada.
-    let e = inbound::abonar(
-        &pool,
-        &cfg.pld,
-        &cfg.spei,
-        &spei_entrante(&beto.cuenta_ifpe.clabe, "500", "SINKYC0002"),
-        Origen::Operador(Uuid::new_v4()),
-        SiNoAcreditable::Rechazar,
-    )
-    .await
-    .unwrap_err();
+    let e =
+        depositos::solicitar(&pool, &spei_entrante(&beto.cuenta_ifpe.clabe, "500", "SINKYC0002"), None, Uuid::new_v4())
+            .await
+            .unwrap_err();
     assert_eq!(e.codigo(), "KYC_NO_VERIFICADO");
 
     // Transferencia interna hacia un cliente sin KYC.
@@ -280,16 +275,9 @@ async fn revocar_el_kyc_bloquea_al_instante(pool: PgPool) {
     .unwrap();
     assert_eq!(estado(&pool, ana.cliente.id).await, ("RECHAZADO".into(), "RECHAZADO".into(), 1));
 
-    let e = inbound::abonar(
-        &pool,
-        &cfg.pld,
-        &cfg.spei,
-        &spei_entrante(&ana.cuenta_ifpe.clabe, "10", "REVOCADO01"),
-        Origen::Operador(op),
-        SiNoAcreditable::Rechazar,
-    )
-    .await
-    .unwrap_err();
+    let e = depositos::solicitar(&pool, &spei_entrante(&ana.cuenta_ifpe.clabe, "10", "REVOCADO01"), None, op)
+        .await
+        .unwrap_err();
     assert_eq!(e.codigo(), "KYC_NO_VERIFICADO");
     let e = ledger::transferir(
         &pool,

@@ -32,14 +32,14 @@ test("reads a pasted list, with semicolons or tabs", () => {
 test("names the line that is wrong", () => {
   const cases: [string, RegExp][] = [
     ["", /Pega al menos un lingote\./],
-    ["AB1001; Uno; 999.9; 10", /Línea 1: se esperaban 5 campos \(serial; refiner; fineness; fine weight/],
+    ["AB1001; Uno; 999.9; 10", /Línea 1: se esperaban 5 campos \(serie; refinador; ley; peso fino/],
     [LINE.replace("AB1001", "ab1001"), /Línea 1: un número de serie tiene de 2 a 40 mayúsculas, dígitos o guio/],
     [LINE.replace("Refinadora Uno", "Uno|Dos"), /Línea 1: el refinador tiene de 1 a 120 caracteres, sin \| ni \\\./],
     [LINE.replace("999.9", "995.0"), /999\.9/],
     [LINE.replace("1000.125", "1,000.125"), /Línea 1: el peso fino va en miligramos, con hasta 3 decimales y sin se/],
     [LINE.replace("1000.125", "0"), /Línea 1: el peso fino va en miligramos, con hasta 3 decimales y sin se/],
     [LINE.replace("1000.125", "1.0001"), /Línea 1: el peso fino va en miligramos, con hasta 3 decimales y sin se/],
-    [LINE.replace("Vault 1, shelf 2", ""), /vault location/],
+    [LINE.replace("Vault 1, shelf 2", ""), /Línea 1: la ubicación en bóveda tiene de 1 a 200 caracteres/],
     [`${LINE}\n${LINE.replace("Refinadora Uno", "REFINADORA  uno")}`, /Línea 2: AB1001 está repetido en la lista\./],
     [Array.from({ length: 201 }, (_, i) => LINE.replace("AB1001", `AB${i + 10}`)).join("\n"), /Un lote admite máximo 200 lingotes\./],
   ];

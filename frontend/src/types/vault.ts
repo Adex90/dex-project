@@ -40,8 +40,18 @@ export interface VaultBalance {
   held_cash: DecimalString;
   /** Market value of every holding at its current price. */
   invested_assets: DecimalString;
-  /** Unrealized profit or loss on the invested assets, in percent: "4.25" is +4.25 %. */
+  /**
+   * Unrealized profit or loss on the market positions and the gold, in
+   * percent of `cost_basis_mxn`: "4.25" is +4.25 %.
+   */
   unrealized_pnl_percentage: DecimalString;
+  /** The same in pesos, signed: the value at the mid price minus the cost. Null from a backend that predates it. */
+  unrealized_pnl_mxn: DecimalString | null;
+  /**
+   * What it is measured against: the mutuums' principal, the positions' cost
+   * and the gold's weighted-average cost in its tax lots. Null with it.
+   */
+  cost_basis_mxn: DecimalString | null;
   /** The client's dollars (migration 0030), in USD. "0" from a backend that predates it. */
   usd_cash: DecimalString;
   /** Those dollars in pesos at the mid rate: part of `total_mxn`. */

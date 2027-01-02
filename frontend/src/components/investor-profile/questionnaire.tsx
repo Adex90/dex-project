@@ -51,7 +51,7 @@ export function Questionnaire({
                         "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-synthetic-yellow",
                         "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60",
                         selected
-                          ? "border-synthetic-yellow bg-synthetic-yellow/10 text-ink"
+                          ? "border-synthetic-yellow bg-surface-2 text-ink"
                           : "border-border bg-bg text-ink-2 hover:border-border-strong hover:text-ink",
                       )}
                     >
@@ -72,7 +72,7 @@ export function Questionnaire({
                           selected ? "border-synthetic-yellow bg-synthetic-yellow" : "border-border-strong",
                         )}
                       >
-                        {selected ? <span className="size-1.5 bg-black" /> : null}
+                        {selected ? <span className="size-1.5 bg-action-ink" /> : null}
                       </span>
                       <span className={cx("min-w-0", selected ? "font-semibold" : "font-medium")}>{o.label}</span>
                     </label>

@@ -18,6 +18,8 @@ function balance(total: string, cash = "0.00"): VaultBalance {
     held_cash: "0",
     invested_assets: "110000.00",
     unrealized_pnl_percentage: "4.25",
+    unrealized_pnl_mxn: "4484.41",
+    cost_basis_mxn: "105515.59",
     usd_cash: "0",
     usd_cash_mxn: "0",
     usd_mxn_rate: "18.4500",
@@ -103,7 +105,7 @@ test("load: a malformed body is an error, never a guessed state", async () => {
   await vault().load(async () => body);
   assert.equal(vault().status, "error");
   assert.equal(vault().balance, null);
-  assert.match(vault().error?.message ?? "", /expected format/);
+  assert.match(vault().error?.message ?? "", /formato esperado/);
 });
 
 test("load: a failed refresh reports the error and keeps the data on screen", async () => {

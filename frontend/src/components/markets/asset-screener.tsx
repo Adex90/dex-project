@@ -181,7 +181,7 @@ function Toggle({
       {label}
       <span
         aria-hidden
-        className={cx("font-mono text-[11px] tabular-nums", on ? "text-black/70" : "text-muted")}
+        className={cx("font-mono text-[11px] tabular-nums", on ? "text-action-ink" : "text-muted")}
         data-testid="screener-option-count"
       >
         {count}
