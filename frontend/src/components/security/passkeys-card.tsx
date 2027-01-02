@@ -31,6 +31,7 @@ import { tx } from "@/lib/i18n/rich";
 export function PasskeysCard({
   list,
   hasRecoveryCodes,
+  twoStepEnabled,
   onSendCode,
   onCreate,
   onRemove,
@@ -39,6 +40,8 @@ export function PasskeysCard({
   list: PasskeyList | null;
   /** The client saved recovery codes: no need to suggest them after the first passkey. */
   hasRecoveryCodes: boolean;
+  /** Without it, the only passkey is the only second factor. */
+  twoStepEnabled: boolean;
   /** Emails the code the first passkey needs; null when none is. Rejects with a message in English. */
   onSendCode: (name: string) => Promise<EmailCodeSent | null>;
   /**
@@ -148,8 +151,6 @@ export function PasskeysCard({
   return (
     <Card data-testid="passkeys-card">
       <CardHeader
-        icon={<Fingerprint className="size-[18px]" aria-hidden />}
-        eyebrow={t("security.passkeys")}
         title={t("security.sign_in_with_a_touch")}
         action={
           list === null ? null : (
@@ -193,6 +194,7 @@ export function PasskeysCard({
             <PasskeyRow
               key={passkey.id}
               passkey={passkey}
+              lastFactor={count === 1 && !twoStepEnabled}
               confirming={confirming === passkey.id}
               removing={removing === passkey.id}
               disabled={(removing !== null && removing !== passkey.id) || adding}
@@ -215,7 +217,7 @@ export function PasskeysCard({
         ) : null}
         {suggestCodes ? (
           <div
-            className="flex flex-col gap-2 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-3 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-2 border-y border-rule py-3 sm:flex-row sm:items-center sm:justify-between"
             data-testid="passkeys-suggest-codes"
           >
             <p className="text-xs leading-relaxed text-ink-2">
@@ -231,7 +233,7 @@ export function PasskeysCard({
         ) : null}
 
         {sent ? (
-          <div className="space-y-3 border border-border bg-black/40 p-4">
+          <div className="space-y-3 border-y border-rule py-4">
             <EmailCodeForm
               sent={sent}
               busy={adding}
@@ -244,7 +246,7 @@ export function PasskeysCard({
             </Button>
           </div>
         ) : tapNeeded ? (
-          <div className="space-y-3 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-4">
+          <div className="space-y-3 border-y border-action py-4">
             <p className="text-sm text-ink">{t("security.you_re_confirmed_one_more_tap")}</p>
             <Button
               size="lg"
@@ -275,7 +277,7 @@ export function PasskeysCard({
                 disabled={adding || atLimit}
                 placeholder={t("security.iphone_macbook_yubikey")}
                 aria-invalid={name !== "" && problem !== null ? true : undefined}
-                className="h-11 min-w-0 flex-1 border border-border-strong bg-black px-3 text-sm text-ink placeholder:text-muted/50 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
+                className="h-11 min-w-0 flex-1 border border-border-strong bg-bg px-3 text-sm text-ink placeholder:text-muted focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                 data-testid="passkey-name"
               />
               <Button
@@ -304,6 +306,7 @@ export function PasskeysCard({
 
 function PasskeyRow({
   passkey,
+  lastFactor,
   confirming,
   removing,
   disabled,
@@ -312,6 +315,8 @@ function PasskeyRow({
   onRemove,
 }: {
   passkey: Passkey;
+  /** Removing it leaves the account with its password alone. */
+  lastFactor: boolean;
   confirming: boolean;
   removing: boolean;
   disabled: boolean;
@@ -320,13 +325,12 @@ function PasskeyRow({
   onRemove: () => void;
 }) {
   const kind = passkeyKind(passkey);
+  const [accepted, setAccepted] = useState(false);
   const Icon = kind === "Security key" ? Usb : passkey.synced ? Fingerprint : KeyRound;
   return (
     <li className="space-y-3 px-5 py-4" data-testid="passkey-row" data-passkey-id={passkey.id}>
       <div className="flex items-start gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center border border-synthetic-yellow/40 bg-synthetic-yellow/10 text-synthetic-yellow">
-          <Icon className="size-5" aria-hidden />
-        </div>
+        <Icon className="mt-0.5 size-5 shrink-0 text-ink" aria-hidden />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="min-w-0 truncate text-sm font-semibold text-ink" data-testid="passkey-row-name">
@@ -366,18 +370,40 @@ function PasskeyRow({
       </div>
       {confirming ? (
         <div
-          className="space-y-3 border border-danger/40 bg-danger-soft/40 p-3"
+          className="space-y-3 border border-danger bg-danger-soft p-3"
           role="group"
           aria-label={t("security.confirm_removing", { name: passkey.name })}
         >
           <p className="text-sm text-ink">
             {tx("security.remove_it_stops_signing_in_and", { name: passkey.name })}
           </p>
+          {lastFactor ? (
+            <div className="space-y-2 border-t border-danger pt-3" data-testid="passkey-last-factor">
+              <p className="text-sm font-medium text-ink">{t("security.only_second_factor")}</p>
+              <label className="flex items-start gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-action"
+                  checked={accepted}
+                  onChange={(e) => setAccepted(e.target.checked)}
+                  data-testid="passkey-last-factor-accept"
+                />
+                <span>{t("security.only_password_accepted")}</span>
+              </label>
+            </div>
+          ) : null}
           <div className="grid gap-2 sm:grid-cols-2">
-            <Button variant="danger" onClick={onRemove} loading={removing} data-testid="passkey-remove-confirm">
+            <Button variant="danger" onClick={onRemove} loading={removing} disabled={lastFactor && !accepted} data-testid="passkey-remove-confirm">
               {t("security.remove_passkey")}
             </Button>
-            <Button variant="secondary" onClick={onKeep} disabled={removing}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setAccepted(false);
+                onKeep();
+              }}
+              disabled={removing}
+            >
               {t("security.keep_it")}
             </Button>
           </div>

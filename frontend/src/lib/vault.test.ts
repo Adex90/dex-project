@@ -8,9 +8,12 @@ import {
   isDecimalString,
   moneyParts,
   parseRealtimeMessage,
+  parseVaultBalance,
   parseVaultSnapshot,
   shortHash,
+  signedMoney,
   signedPercent,
+  unrealizedPnl,
 } from "./vault.ts";
 
 const ROOT = "0x9f4c2a7be81d03c5a6f0e2b4d7c91a3e5f60b8d2c4e6a8b0c1d3e5f7a9b2c4d6";
@@ -26,6 +29,8 @@ function snapshot(): VaultSnapshot {
       held_cash: "0",
       invested_assets: "110000.00",
       unrealized_pnl_percentage: "4.25",
+      unrealized_pnl_mxn: "4484.41",
+      cost_basis_mxn: "105515.59",
       usd_cash: "0",
       usd_cash_mxn: "0",
       usd_mxn_rate: "18.4500",
@@ -292,4 +297,44 @@ test("a transfer needs a positive amount, a known direction and a real date", ()
 
 test("a delta without its authoritative balance is refused", () => {
   assert.equal(parseRealtimeMessage({ type: "spei.transfer", seq: 4, transfer }), null);
+});
+
+test("unrealized P&L: the ledger's cost against the mid price, signed, with what it is measured on (SC-03)", () => {
+  // 116.439081 g bought for 275,000.00 at 2,361.7500, worth 273,631.84 at the mid of 2,350.0000.
+  const balance = {
+    ...snapshot().balance,
+    total_mxn: "4925052.49000000",
+    available_cash: "4651420.65000000",
+    invested_assets: "0.00000000",
+    unrealized_pnl_percentage: "-0.50",
+    unrealized_pnl_mxn: "-1368.16000000",
+    cost_basis_mxn: "275000.00000000",
+    gold_mg: "116439.081",
+    gold_mxn: "273631.84000000",
+  };
+  const pnl = unrealizedPnl(balance, true)!;
+  assert.deepEqual(signedMoney(pnl.amount), { text: "−$1,368.16", trend: "down" });
+  assert.equal(signedPercent(pnl.onCost).text, "−0.50%");
+  assert.equal(signedPercent(pnl.onTotal!).text, "−0.03%");
+  assert.equal(pnl.cost, "275000.00000000");
+  assert.equal(pnl.goldOnly, true);
+  // Without a price the gold has no value to compare; without a cost there is nothing to say.
+  assert.equal(unrealizedPnl(balance, false), null);
+  assert.equal(unrealizedPnl({ ...balance, cost_basis_mxn: "0.00000000" }, true), null);
+  assert.equal(unrealizedPnl({ ...balance, unrealized_pnl_mxn: null, cost_basis_mxn: null }, true), null);
+});
+
+test("signedMoney: the sign follows the cents shown", () => {
+  assert.deepEqual(signedMoney("4651420.65"), { text: "+$4,651,420.65", trend: "up" });
+  assert.deepEqual(signedMoney("0"), { text: "$0.00", trend: "flat" });
+  assert.deepEqual(signedMoney("-0.001"), { text: "$0.00", trend: "flat" });
+});
+
+test("the profit or loss in pesos: absent from an older backend, refused when malformed", () => {
+  const older: Record<string, unknown> = { ...snapshot().balance };
+  delete older.unrealized_pnl_mxn;
+  delete older.cost_basis_mxn;
+  assert.equal(parseVaultBalance(older)?.unrealized_pnl_mxn, null);
+  assert.equal(parseVaultBalance({ ...snapshot().balance, unrealized_pnl_mxn: "x" }), null);
+  assert.equal(parseVaultBalance({ ...snapshot().balance, cost_basis_mxn: "-1" }), null);
 });

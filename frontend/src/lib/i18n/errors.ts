@@ -39,18 +39,18 @@ export const ERRORS = {
   "error.EMAIL_REGISTRADO": { en: "That email is already registered.", es: "Ese correo ya está registrado." },
   "error.IDENTIDAD_REGISTRADA": { en: "That CURP/RFC is already registered.", es: "Esa CURP o RFC ya está registrada." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.SALDO_INSUFICIENTE": { en: "Insufficient available balance in your vault." },
+  "error.SALDO_INSUFICIENTE": { en: "Insufficient available balance in your vault.", es: "No tienes saldo disponible suficiente en tu bóveda." },
   "error.KYC_NO_VERIFICADO": { en: "Your identity (KYC) has not been verified yet, so money movements are disabled.", es: "Tu identidad (KYC) todavía no está verificada, por lo que los movimientos de dinero están desactivados." },
   "error.DESTINO_NO_ACREDITABLE": { en: "The destination account cannot receive this transfer.", es: "La cuenta de destino no puede recibir esta transferencia." },
   "error.KYC_PROVEEDOR_NO_DISPONIBLE": { en: "Identity verification is not available right now. Your file was not changed; please try again later.", es: "La verificación de identidad no está disponible por ahora. Tu expediente no cambió; inténtalo más tarde." },
   "error.CLIENTE_EN_LISTA_BLOQUEADAS": { en: "Operations are blocked on this account for compliance reasons.", es: "Las operaciones de esta cuenta están bloqueadas por razones de cumplimiento." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.CUENTA_CONGELADA": { en: "Your vault account is frozen." },
+  "error.CUENTA_CONGELADA": { en: "Your vault account is frozen.", es: "Tu cuenta de bóveda no está disponible para esta operación." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.CUENTA_CERRADA": { en: "Your vault account is closed." },
+  "error.CUENTA_CERRADA": { en: "Your vault account is closed.", es: "Tu cuenta de bóveda está cerrada." },
   "error.MUTUO_NO_VENCIDO": { en: "This contract has not matured yet. Mutuum contracts cannot be withdrawn early.", es: "Este contrato todavía no vence. Los contratos de mutuo no se pueden retirar antes." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.LIQUIDEZ_SOFOM_INSUFICIENTE": { en: "The credit division cannot settle this contract right now. Please try again later." },
+  "error.LIQUIDEZ_SOFOM_INSUFICIENTE": { en: "The credit division cannot settle this contract right now. Please try again later.", es: "La división de crédito no puede liquidar este contrato en este momento. Intenta más tarde." },
   "error.OPERACION_DUPLICADA": { en: "This operation was already submitted.", es: "Esta operación ya se había enviado." },
   "error.CLAVE_IDEMPOTENCIA_REUTILIZADA": { en: "This request conflicts with a previous operation. Please start again.", es: "Esta solicitud entra en conflicto con una operación anterior. Empieza de nuevo." },
   "error.REINTENTAR": { en: "The system is busy. Please try again.", es: "El sistema está ocupado. Inténtalo de nuevo." },
@@ -72,9 +72,9 @@ export const ERRORS = {
   "error.CONTRATO_DESACTUALIZADO": { en: "This agreement's text changed since you opened it. Reload it and read it again.", es: "El texto de este contrato cambió desde que lo abriste. Vuelve a cargarlo y léelo de nuevo." },
   "error.CORTE_EN_CURSO": { en: "A reserve snapshot is being generated right now. Please try again in a moment.", es: "Se está generando un corte de reserva. Inténtalo de nuevo en un momento." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.SPEI_DUPLICADO": { en: "That SPEI transfer was already credited." },
+  "error.SPEI_DUPLICADO": { en: "That SPEI transfer was already credited.", es: "Esa transferencia SPEI ya se había abonado." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.LIQUIDEZ_MUTUOS": { en: "The credit division cannot complete this right now without additional capital." },
+  "error.LIQUIDEZ_MUTUOS": { en: "The credit division cannot complete this right now without additional capital.", es: "La división de crédito no puede completar esta operación ahora sin capital adicional." },
   "error.FECHA_VALOR": { en: "This operation must be dated today.", es: "Esta operación debe tener fecha de hoy." },
   "error.MERCADO_NO_DISPONIBLE": { en: "The market opens once live prices are connected. No order was placed.", es: "El mercado abre cuando se conecten los precios en vivo. No se colocó ninguna orden." },
   "error.MERCADO_CERRADO": { en: "This asset is not trading right now. No order was placed.", es: "Este activo no se está negociando. No se colocó ninguna orden." },
@@ -85,9 +85,9 @@ export const ERRORS = {
   "error.ORDEN_NO_PENDIENTE": { en: "This order is no longer open: it has already filled or was rejected.", es: "Esta orden ya no está abierta: ya se ejecutó o se rechazó." },
   "error.TIPO_ORDEN_NO_DISPONIBLE": { en: "This order type is not available yet. Nothing was placed.", es: "Este tipo de orden todavía no está disponible. No se colocó nada." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.LIMITE_PLANES": { en: "You have the maximum of 20 savings plans. Cancel one to create another." },
+  "error.LIMITE_PLANES": { en: "You have the maximum of 20 savings plans. Cancel one to create another.", es: "Tienes el máximo de 20 planes de ahorro. Cancela uno para crear otro." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.PLAN_CANCELADO": { en: "This savings plan was already cancelled: it cannot be paused or resumed." },
+  "error.PLAN_CANCELADO": { en: "This savings plan was already cancelled: it cannot be paused or resumed.", es: "Este plan de ahorro ya estaba cancelado: no se puede pausar ni reanudar." },
   "error.LIMITE_SEGUIMIENTO": { en: "You already watch 50 assets. Remove one from your watchlist to add another.", es: "Ya sigues 50 activos. Quita uno de tu lista para agregar otro." },
   "error.AVISO_YA_ALCANZADO": { en: "The price is already there. Choose a target above or below the current price.", es: "El precio ya está ahí. Elige un objetivo por encima o por debajo del precio actual." },
   "error.LIMITE_AVISOS_PRECIO": { en: "You have the maximum of 50 active price targets. Cancel one to set another.", es: "Tienes el máximo de 50 objetivos de precio activos. Cancela uno para fijar otro." },
@@ -95,14 +95,14 @@ export const ERRORS = {
   "error.CUENTA_NO_VINCULADA": { en: "Withdrawals go only to a bank account linked in your name. Nothing was sent.", es: "Los retiros solo van a una cuenta bancaria vinculada a tu nombre. No se envió nada." },
   "error.TRANSFERENCIAS_TERCEROS_NO_DISPONIBLES": { en: "Payments to other people's accounts are not available. Withdrawals go to a bank account in your name.", es: "Los pagos a cuentas de otras personas no están disponibles. Los retiros van a una cuenta bancaria a tu nombre." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.SPEI_NO_DISPONIBLE": { en: "SPEI transfers out aren't available right now. Nothing was sent; your money stays in your vault." },
+  "error.SPEI_NO_DISPONIBLE": { en: "SPEI transfers out aren't available right now. Nothing was sent; your money stays in your vault.", es: "Las transferencias SPEI salientes no están disponibles en este momento. No se envió nada; tu dinero sigue en tu bóveda." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.ORO_NO_DISPONIBLE": { en: "Gold isn't trading right now. Nothing changed; your gold stays in custody." },
+  "error.ORO_NO_DISPONIBLE": { en: "Gold isn't trading right now. Nothing changed; your gold stays in custody.", es: "El oro no se está operando en este momento. Nada cambió; tu oro sigue en custodia." },
   "error.ORO_COTIZACION_VENCIDA": { en: "That gold price expired. Get a new price and confirm again; nothing changed.", es: "Ese precio del oro expiró. Obtén uno nuevo y confirma otra vez; no cambió nada." },
   "error.ORO_COTIZACION_USADA": { en: "That gold price was already used. Get a new price and confirm again; nothing changed.", es: "Ese precio del oro ya se usó. Obtén uno nuevo y confirma otra vez; no cambió nada." },
   "error.ORO_IMPORTE_DISTINTO": { en: "The figures changed with the price. Review the new ones and confirm again; nothing changed.", es: "Las cifras cambiaron con el precio. Revisa las nuevas y confirma otra vez; no cambió nada." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "error.ORO_SIN_EXISTENCIAS": { en: "There isn't enough unallocated gold in custody for this purchase. Try a smaller amount." },
+  "error.ORO_SIN_EXISTENCIAS": { en: "There isn't enough unallocated gold in custody for this purchase. Try a smaller amount.", es: "No hay suficiente oro sin asignar en custodia para esta compra. Intenta con un monto menor." },
   "error.CLABE_PROPIA": { en: "That CLABE belongs to a Synthetic Capital account. Link an account you hold at a bank.", es: "Esa CLABE es de una cuenta de Synthetic Capital. Vincula una cuenta tuya en un banco." },
   "error.CUENTA_YA_VINCULADA": { en: "That bank account is already linked.", es: "Esa cuenta bancaria ya está vinculada." },
   "error.CUENTA_NO_DISPONIBLE": { en: "That bank account can't be linked. Check the CLABE, or link another account in your name.", es: "No se puede vincular esa cuenta bancaria. Revisa la CLABE o vincula otra cuenta a tu nombre." },

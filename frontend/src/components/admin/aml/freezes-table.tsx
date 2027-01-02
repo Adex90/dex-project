@@ -1,17 +1,16 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
 import { Snowflake } from "lucide-react";
 
 import { Dialog } from "@/components/admin/aml/dialog";
 import { FreezePanel } from "@/components/admin/aml/freeze-panel";
 import { MxTime, SlaText, useNow } from "@/components/admin/aml/parts";
-import { Money } from "@/components/ui/data";
-import { Alert, Badge, Skeleton, cx } from "@/components/ui/primitives";
+import { DataTable, type Column } from "@/components/ui/data";
+import { Alert, Badge, cx } from "@/components/ui/primitives";
 import type { CongelamientoAml, Rol, Uuid } from "@/lib/api/types";
 import type { FreezeListState } from "@/hooks/use-aml-feed";
 import { FREEZE_ORIGIN_LABEL, FREEZE_STATE_LABEL, REQUEST_TYPE_LABEL, compareInstants } from "@/lib/aml";
-import { isZero } from "@/lib/decimal";
+import { formatMoney, isZero } from "@/lib/decimal";
 import { t } from "@/lib/i18n";
 
 const STATES: [FreezeListState, string][] = [
@@ -19,8 +18,6 @@ const STATES: [FreezeListState, string][] = [
   ["LEVANTADO", t("aml.lifted_filter")],
   ["TODOS", t("aml.all")],
 ];
-
-const head = "py-2 pr-3 font-medium whitespace-nowrap";
 
 /**
  * The frozen-clients tab: restrictions of the selected state (active by
@@ -39,17 +36,57 @@ export function FreezesTable({
 }) {
   const now = useNow();
   const rows = freezes ? [...freezes].sort((a, b) => compareInstants(b.congelado_en, a.congelado_en) || b.folio - a.folio) : null;
-  const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>, id: Uuid) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onOpen(id);
-    }
-  };
+  const columns: Column<CongelamientoAml>[] = [
+    { key: "folio", header: t("aml.folio"), width: "4rem", mono: true, cell: (c) => <span className="text-xs font-semibold text-ink">#{c.folio}</span> },
+    {
+      key: "client",
+      header: t("aml.client"),
+      stack: "primary",
+      cell: (c) => (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate font-medium text-ink" title={c.cliente.nombre_completo}>
+            {c.cliente.nombre_completo}
+          </span>
+          {c.confirmado ? <Badge tone="danger">{t("aml.confirmed")}</Badge> : null}
+        </span>
+      ),
+    },
+    { key: "origin", header: t("aml.origin"), width: "9rem", stack: "hidden", cell: (c) => FREEZE_ORIGIN_LABEL[c.origen] },
+    { key: "since", header: t("aml.since_2"), width: "7rem", cell: (c) => <MxTime at={c.congelado_en} relative now={now} /> },
+    {
+      key: "review",
+      header: t("aml.review_2"),
+      width: "9rem",
+      cell: (c) => (c.estado === "ACTIVO" ? <SlaText slaVenceEn={c.sla_vence_en} now={now} /> : <Badge>{FREEZE_STATE_LABEL[c.estado]}</Badge>),
+    },
+    {
+      key: "held",
+      header: t("aml.held_3"),
+      unit: "MXN",
+      width: "9rem",
+      numeric: true,
+      stack: "amount",
+      cell: (c) => (isZero(c.retenido_vigente) ? null : <span className="font-semibold">{formatMoney(c.retenido_vigente)}</span>),
+      live: true,
+    },
+    { key: "attempts", header: t("aml.blocked_attempts"), width: "6rem", numeric: true, stack: "hidden", cell: (c) => c.intentos_bloqueados, live: true },
+    {
+      key: "request",
+      header: t("aml.pending_request_2"),
+      width: "12rem",
+      cell: (c) =>
+        c.solicitud_pendiente ? (
+          <Badge tone="info">
+            #{c.solicitud_pendiente.folio} · {REQUEST_TYPE_LABEL[c.solicitud_pendiente.tipo]}
+          </Badge>
+        ) : null,
+    },
+  ];
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-        <div role="group" aria-label={t("aml.restriction_state")} className="inline-flex overflow-hidden rounded-lg border border-border-strong">
+        <div role="group" aria-label={t("aml.restriction_state")} className="inline-flex overflow-hidden border border-border-strong">
           {STATES.map(([value, label]) => (
             <button
               key={value}
@@ -69,81 +106,23 @@ export function FreezesTable({
         <p className="text-xs text-muted">{t("aml.restricted_clients_cannot_send_money_incoming")}</p>
       </div>
 
-      {rows === null ? (
-        <div className="space-y-2 p-5" aria-busy="true">
-          {Array.from({ length: 4 }, (_, i) => (
-            <Skeleton key={i} className="h-9 w-full" />
-          ))}
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 p-10 text-center text-sm text-muted">
-          <Snowflake className="size-5" aria-hidden />
-          {state === "ACTIVO" ? t("aml.no_client_is_restricted_right_now") : t("aml.no_restrictions_to_show")}
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
-            <caption className="sr-only">{t("aml.restricted_clients_press_enter_on_a")}</caption>
-            <thead>
-              <tr className="border-b border-border bg-surface-2/60 text-[11px] tracking-wide text-muted uppercase">
-                <th scope="col" className={cx(head, "pl-5")}>{t("aml.folio")}</th>
-                <th scope="col" className={head}>{t("aml.client")}</th>
-                <th scope="col" className={head}>{t("aml.origin")}</th>
-                <th scope="col" className={head}>{t("aml.since_2")}</th>
-                <th scope="col" className={head}>{t("aml.review_2")}</th>
-                <th scope="col" className={cx(head, "text-right")}>{t("aml.held_3")}</th>
-                <th scope="col" className={cx(head, "text-right")}>{t("aml.blocked_attempts")}</th>
-                <th scope="col" className={cx(head, "pr-5")}>{t("aml.pending_request_2")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr
-                  key={c.id}
-                  tabIndex={0}
-                  onClick={() => onOpen(c.id)}
-                  onKeyDown={(e) => onKeyDown(e, c.id)}
-                  data-testid="aml-freeze-row"
-                  className={cx(
-                    "cursor-pointer border-b border-border/70 hover:bg-surface-2/60",
-                    "focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-                  )}
-                >
-                  <td className="py-2 pr-3 pl-5 font-mono text-xs font-semibold text-ink">#{c.folio}</td>
-                  <td className="max-w-[240px] py-2 pr-3">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate font-medium text-ink" title={c.cliente.nombre_completo}>
-                        {c.cliente.nombre_completo}
-                      </span>
-                      {c.confirmado ? <Badge tone="danger">{t("aml.confirmed")}</Badge> : null}
-                    </span>
-                  </td>
-                  <td className="py-2 pr-3 text-ink-2">{FREEZE_ORIGIN_LABEL[c.origen]}</td>
-                  <td className="py-2 pr-3 text-ink-2">
-                    <MxTime at={c.congelado_en} relative now={now} />
-                  </td>
-                  <td className="py-2 pr-3">
-                    {c.estado === "ACTIVO" ? <SlaText slaVenceEn={c.sla_vence_en} now={now} /> : <Badge>{FREEZE_STATE_LABEL[c.estado]}</Badge>}
-                  </td>
-                  <td className="py-2 pr-3 text-right whitespace-nowrap">
-                    {isZero(c.retenido_vigente) ? <span className="text-muted">—</span> : <Money value={c.retenido_vigente} />}
-                  </td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{c.intentos_bloqueados}</td>
-                  <td className="py-2 pr-5">
-                    {c.solicitud_pendiente ? (
-                      <Badge tone="info">
-                        #{c.solicitud_pendiente.folio} · {REQUEST_TYPE_LABEL[c.solicitud_pendiente.tipo]}
-                      </Badge>
-                    ) : (
-                      <span className="text-muted">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        caption={t("aml.restricted_clients_press_enter_on_a")}
+        columns={columns}
+        rows={rows}
+        rowKey={(c) => c.id}
+        onRowClick={(c) => onOpen(c.id)}
+        rowProps={() => ({ "data-testid": "aml-freeze-row" })}
+        fits="xl"
+        minWidth="60rem"
+        placeholders={4}
+        empty={
+          <div className="flex flex-col items-center gap-2 p-10 text-center text-sm text-muted">
+            <Snowflake className="size-5" aria-hidden />
+            {state === "ACTIVO" ? t("aml.no_client_is_restricted_right_now") : t("aml.no_restrictions_to_show")}
+          </div>
+        }
+      />
     </div>
   );
 }

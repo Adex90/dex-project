@@ -57,6 +57,8 @@ export const KYC = {
   "kyc.ine_front": { en: "INE front", es: "Frente del INE" },
   "kyc.ine_back": { en: "INE back", es: "Reverso del INE" },
   "kyc.selfie_frame": { en: "Selfie frame {value}", es: "Cuadro {value} de la selfie" },
+  "kyc.contact_our_compliance_team": { en: "Contact our compliance team.", es: "Contacta a nuestro equipo de cumplimiento." },
+  "kyc.our_compliance_team": { en: "our compliance team", es: "nuestro equipo de cumplimiento" },
   "kyc.contact_our_compliance_team_at": { en: "Contact our compliance team at {COMPLIANCE_EMAIL}.", es: "Contacta a nuestro equipo de cumplimiento en {COMPLIANCE_EMAIL}." },
   "kyc.your_face_did_not_match_the": { en: "Your face did not match the photo on your INE closely enough.", es: "Tu rostro no coincidió lo suficiente con la foto de tu INE." },
   "kyc.the_face_match_needs_a_person": { en: "The face match needs a person to confirm it.", es: "La comparación de rostro requiere que una persona la confirme." },

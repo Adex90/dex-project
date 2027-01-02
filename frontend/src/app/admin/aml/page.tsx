@@ -10,8 +10,13 @@ import { ApprovalsQueue } from "@/components/admin/aml/approvals-queue";
 import { FreezeDrawer, FreezesTable } from "@/components/admin/aml/freezes-table";
 import { useNow } from "@/components/admin/aml/parts";
 import { SummaryBar } from "@/components/admin/aml/summary-bar";
-import { Alert, Badge, Button, Card, Skeleton, cx } from "@/components/ui/primitives";
+import { PollBar } from "@/components/admin/poll-bar";
+import { StaleProvider } from "@/components/admin/stale";
+import { Alert, Badge, Button, Skeleton, cx } from "@/components/ui/primitives";
 import { useAmlFeed, type ConsoleTab, type FreezeListState } from "@/hooks/use-aml-feed";
+import { SlidingIndicator } from "@/components/ui/motion";
+import { SplitLayout, SplitProvider } from "@/components/admin/split";
+import { useHeldRows } from "@/hooks/use-held-rows";
 import { useSession } from "@/hooks/use-session";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
@@ -28,7 +33,6 @@ import {
 } from "@/lib/aml";
 import { useAuthStore } from "@/store/auth";
 import { t } from "@/lib/i18n";
-import { tx } from "@/lib/i18n/rich";
 
 const TABS: { id: ConsoleTab; label: string }[] = [
   { id: "alertas", label: t("aml.alerts") },
@@ -39,6 +43,8 @@ const TABS: { id: ConsoleTab; label: string }[] = [
 function parseTab(value: string | null): ConsoleTab {
   return TABS.some((entry) => entry.id === value) ? (value as ConsoleTab) : "alertas";
 }
+
+const rowId = (row: { id: string }) => row.id;
 
 /** How long a page-level confirmation stays on screen. */
 const NOTICE_MS = 8000;
@@ -55,7 +61,7 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
     refs.current[next.id]?.focus();
   };
   return (
-    <div role="tablist" aria-label={t("aml.console_sections")} className="flex gap-1 overflow-x-auto border-b border-border px-3 sm:px-4">
+    <div role="tablist" aria-label={t("aml.console_sections")} className="relative flex gap-1 overflow-x-auto border-b border-rule px-3 sm:px-4">
       {TABS.map((entry, i) => {
         const selected = entry.id === tab;
         const badge = badges[entry.id];
@@ -74,14 +80,14 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
             onClick={() => onSelect(entry.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
-              "-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition",
+              "inline-flex h-11 items-center gap-2 px-3 text-sm font-medium whitespace-nowrap transition max-sm:px-1.5",
               "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
-              selected ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink",
+              selected ? "text-ink" : "text-ink-2 hover:text-ink",
             )}
           >
             {entry.label}
             {badge ? (
-              <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] leading-none font-semibold text-accent-ink tabular-nums">
+              <span className="bg-accent px-1.5 py-0.5 text-[10px] leading-none font-semibold text-accent-ink tabular-nums">
                 {badge}
                 <span className="sr-only">{" "}{t("aml.pending")}</span>
               </span>
@@ -89,6 +95,7 @@ function TabList({ tab, onSelect, badges }: { tab: ConsoleTab; onSelect: (tab: C
           </button>
         );
       })}
+      <SlidingIndicator active='[aria-selected="true"]' className="bottom-0 h-0.5 bg-action" />
     </div>
   );
 }
@@ -140,6 +147,13 @@ function AmlConsole() {
 
   const feed = useAmlFeed({ token, filters, tab, freezeState });
   const { refresh, upsert } = feed;
+  // Only a refresh the officer asked for shows as under way; a scheduled poll shows nothing.
+  const [asked, setAsked] = useState<number | null | false>(false);
+  const refreshing = asked !== false && asked === feed.lastUpdated && !feed.error;
+  const manualRefresh = () => {
+    setAsked(feed.lastUpdated);
+    refresh();
+  };
 
   // Thresholds for the score meters and the UIF notice window. GET /aml/reglas
   // may be unavailable (it is optional); the seeded defaults are used then.
@@ -205,11 +219,23 @@ function AmlConsole() {
   // The open restriction follows the polled list; the last copy stays while it is out of the list.
   const shownFreeze = freezeOpen ? (feed.freezes?.find((f) => f.id === freezeOpen.id) ?? freezeOpen) : null;
 
+  // New requests and restrictions wait for "Show", as new alerts do.
+  const requests = useHeldRows(feed.requests, rowId);
+  const freezes = useHeldRows(feed.freezes, rowId, freezeState);
+  const held = tab === "aprobaciones" ? requests.held : tab === "congelamientos" ? freezes.held : 0;
+
+  // The last poll failed and there is something on screen: keep it, say since when, and stop decisions.
+  const failed = Boolean(feed.error) && feed.lastUpdated !== null;
+
+  useAlertKeys(tab === "alertas");
+
   if (!token) return null;
   const auditor = role === "AUDITOR";
 
   return (
-    <main className="mx-auto max-w-[96rem] space-y-5 px-4 py-6 sm:px-6">
+    <StaleProvider since={failed ? feed.lastUpdated : null} onRetry={refresh}>
+    <SplitProvider>
+    <main id="contenido" tabIndex={-1} className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-ink">{t("aml.aml_pld_monitoring")}</h1>
@@ -218,13 +244,20 @@ function AmlConsole() {
         {auditor ? <Badge tone="info">{t("aml.read_only_auditor")}</Badge> : null}
       </div>
 
-      <SummaryBar
-        summary={feed.summary}
+      <SummaryBar summary={feed.summary} daysNotice={parametros?.dias_aviso_plazo ?? 7} />
+
+      <PollBar
         lastUpdated={feed.lastUpdated}
-        refreshing={feed.loading}
-        stale={Boolean(feed.error)}
-        daysNotice={parametros?.dias_aviso_plazo ?? 7}
-        onRefresh={refresh}
+        failed={failed}
+        refreshing={refreshing}
+        onRefresh={manualRefresh}
+        newLabel={
+          tab === "alertas"
+            ? pendingCount === 0 ? null : pendingCount === 1 ? t("aml.new_alerts_one") : t("aml.new_alerts_many", { n: pendingCount })
+            : held === 0 ? null : held === 1 ? t("ui.new_cases_one") : t("ui.new_cases_many", { n: held })
+        }
+        onShowNew={tab === "alertas" ? feed.mergePending : tab === "aprobaciones" ? requests.show : freezes.show}
+        testId="aml-poll"
       />
 
       {notice ? <Alert tone="success">{notice}</Alert> : null}
@@ -246,21 +279,15 @@ function AmlConsole() {
           </Alert>
         )
       ) : null}
-      {feed.error && feed.rows.length > 0 ? (
-        <Alert tone="warning">{tx("aml.showing_the_last_data_received", { error: describeError(feed.error) })}</Alert>
-      ) : null}
-
-      <Card className="overflow-hidden">
+      <SplitLayout open={Boolean(alertId || shownFreeze)}>
+      <section className="min-w-0 bg-surface">
         <TabList tab={tab} onSelect={selectTab} badges={{ aprobaciones: feed.summary?.solicitudes_pendientes }} />
 
         <TabPanel id="alertas" tab={tab}>
           <AlertFilterBar filters={filters} onChange={setFilters} rules={rules} search={search} onSearch={setSearch} />
           <AlertFeed
             rows={visible}
-            pendingCount={pendingCount}
-            onMergePending={feed.mergePending}
             highlighted={feed.highlighted}
-            thresholds={thresholds}
             me={me}
             now={now}
             selectedId={alertId}
@@ -270,12 +297,16 @@ function AmlConsole() {
             loadingMore={feed.loadingMore}
             onLoadMore={feed.loadMore}
             filtered={narrowed}
+            onClearFilters={() => {
+              setFilters(defaultFilters());
+              setSearch("");
+            }}
           />
         </TabPanel>
 
         <TabPanel id="aprobaciones" tab={tab}>
           <ApprovalsQueue
-            requests={feed.requests}
+            requests={requests.visible}
             freezes={feed.freezes}
             alerts={knownAlerts}
             role={role}
@@ -292,7 +323,7 @@ function AmlConsole() {
 
         <TabPanel id="congelamientos" tab={tab}>
           <FreezesTable
-            freezes={feed.freezes}
+            freezes={freezes.visible}
             state={freezeState}
             onStateChange={setFreezeState}
             onOpen={(id) => {
@@ -301,7 +332,8 @@ function AmlConsole() {
             }}
           />
         </TabPanel>
-      </Card>
+      </section>
+      </SplitLayout>
 
       {shownFreeze ? (
         <FreezeDrawer
@@ -336,7 +368,44 @@ function AmlConsole() {
         />
       ) : null}
     </main>
+    </SplitProvider>
+    </StaleProvider>
   );
+}
+
+/**
+ * The list's keys: J and K step through the alerts (Enter, on the row, opens
+ * it), "/" goes to the search. Not while typing, nor under a modal; Esc is the
+ * dialog's own.
+ */
+function useAlertKeys(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      if (document.querySelector("dialog:modal")) return;
+      if (event.key === "/") {
+        event.preventDefault();
+        document.getElementById("aml-search")?.focus();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      const step = key === "j" ? 1 : key === "k" ? -1 : 0;
+      if (step === 0) return;
+      const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="aml-alert-row"]')];
+      if (rows.length === 0) return;
+      // From the row in focus, or else the one whose case file is open.
+      let at = rows.indexOf(document.activeElement as HTMLElement);
+      if (at < 0) at = rows.findIndex((row) => row.dataset.selected === "true");
+      const next = at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + step));
+      event.preventDefault();
+      rows[next]!.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [active]);
 }
 
 export default function AmlConsolePage() {

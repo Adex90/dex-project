@@ -175,7 +175,8 @@ implementations that `AppState::nuevo` chooses at startup:
 - **The simulated gateway**, only with `MODO_DEMO`. It reproduces STP's
   behaviour, including duplicate rejections on resend and delayed status
   queries, and moves no money.
-- **None** (`PasarelaNoConfigurada`) outside `MODO_DEMO` without `STP_*`:
+- **None** (`PasarelaNoConfigurada`) without `STP_*` and `MODO_DEMO` (the server
+  itself does not start that way; tests build it):
   nothing can be sent. The dispatchers do not run, and withdrawals,
   `POST /spei/transfer` and linking answer 503 (`SPEI_NO_DISPONIBLE`,
   `VINCULACION_NO_DISPONIBLE`) before anything is written.
@@ -736,10 +737,15 @@ it, with a cash-balance chart rebuilt from the IFPE ledger.
       in force or matured and not yet settled, plus the market value of their
       positions in the market (migration `0013`);
     - `total_mxn`: available plus held plus invested;
-    - `unrealized_pnl_percentage`: (market value − cost of the positions) /
-      (mutuums + cost of the positions), in percent. Mutuums are carried at
-      cost and their interest is realized at settlement, so only market
-      positions move it; `"0.00"` with nothing invested.
+    - `unrealized_pnl_mxn`: (value − cost of the market positions) + (value −
+      cost of the allocated gold), in pesos and signed. Gold is valued at the
+      mid price and costs what its last tax lot says (`kyc.lotes_fiscales_oro`,
+      weighted average); without a price it is left out. Mutuums are carried
+      at cost and their interest is realized at settlement;
+    - `cost_basis_mxn`: what that is measured against: mutuums, plus the cost
+      of the positions and of the gold;
+    - `unrealized_pnl_percentage`: the first as a percentage of the second;
+      `"0.00"` with nothing invested.
   - `reserve_proof`: the Merkle root of the last published reserve cut
     (`zk_root_hash`) and its status:
     - `verified` when that cut covers the deposits and the live reserve is at 100 %;
@@ -1369,8 +1375,8 @@ order that is no longer open. The backend is
   History (`frontend/src/components/markets/order-history-list.tsx`):
   status badges (Filled in gold, Cancelled in zinc, Rejected in red), when it
   closed and, for one that waited, when it was placed, the fill's price and
-  units or the price it waited for, a rejection's reason in plain English
-  (the reasons a client can act on; anything else, one neutral sentence), and
+  units or the price it waited for, a rejection's reason in plain words, in
+  Spanish (the reasons a client can act on; anything else, one neutral sentence), and
   Load more, 25 at a time. The tab is in the address (`?tab=history`).
 - Tests:
   - `tests/db/0024_seguimiento_alertas.sql`: follows (unique, capped,
@@ -1400,14 +1406,14 @@ order that is no longer open. The backend is
 
 ## Pro chart and portfolio allocation (frontend)
 
-Two analytics views in the Sovereign Gold identity, in native SVG and HTML (no
+Two analytics views in the app's own tokens, in native SVG and HTML (no
 charting library, nothing new for the CSP). Money stays exact: decimal strings
 and BigInt (`frontend/src/lib/decimal.ts`); only pixel positions and axis
 labels use floating point.
 
 - **Pro chart** (`frontend/src/components/charts/pro-candlestick-chart.tsx`,
   on the asset page):
-  - A gold line or candlesticks. A rising candle (close at or above its open)
+  - An ink line or candlesticks. A rising candle (close at or above its open)
     is hollow green, a falling one solid red, so direction never rests on
     color alone. The toggle sits beside the ranges, and the device remembers
     the choice (`localStorage`, a convenience only).
@@ -2049,7 +2055,7 @@ every read, in one snapshot, from the hash-chained ledgers:
   10⁻⁸. *Estimated* uses the year's rates in `kyc.parametros_fiscales` (one
   immutable row per year; none, no estimate): for the fixed term, only the
   contracts paid before `0033` (gross), at the LIF's annual rate on the
-  capital (0.50% in 2025, 0.90% in 2026), divided by 365 and multiplied by
+  capital (0.50% in 2025, 0.90% in 2026, 0.68% in 2027), divided by 365 and multiplied by
   the days of the term in each year (LISR art. 54); 10% of the year's net
   gain on equities and funds (LISR art. 129); commodities and fixed income
   are reported, not estimated, because they are added to the annual return.
@@ -2669,7 +2675,7 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
   text. Neutral templates per
   outcome start a text. A frozen client's clarification reads like anyone's.
 - **The UI** (`frontend/src/app/admin/operaciones`,
-  `frontend/src/components/admin/ops/`), Sovereign Gold: seven tiles (files in
+  `frontend/src/components/admin/ops/`), in the "grafito" theme: seven tiles (files in
   review, declared PEP, company records, clarifications open, in review, due
   within 7 days, overdue); the three queues polled every 30 s (paused while the
   tab is hidden, backing off after an error) with search and filters; a drawer
@@ -2709,7 +2715,7 @@ rule for the texts a client reads caught up with the operations console
 **ISR withheld at payment** (LISR art. 54). The SOFOM is a member of the
 financial system: when it pays a mutuum's interest, it withholds ISR on the
 capital that earned it, at the annual rate the LIF sets for each year
-(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026):
+(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026, 0.68% in 2027):
 
 ```text
 ISR = Σ capital × rate(year) / 100 × days of the term in that year / 365
@@ -3161,7 +3167,7 @@ backend/      Rust: axum + sqlx + tokio
   src/routes/            HTTP API (/api/v1)
 frontend/     Next.js app: the client dashboard (tabs Vault, Discover, Account, Invest, Reserve) with identity verification
               and, for a company, Business Treasury; the compliance console (/admin/aml) and the operations console
-              (/admin/operaciones); "Sovereign Gold" theme tokens in src/app/globals.css
+              (/admin/operaciones); theme tokens in src/app/globals.css ("hueso" for clients, "grafito" for /admin)
 tests/db/     SQL invariant tests for the schema
 terraform/    AWS reference architecture (VPC, RDS, ECS Fargate, ALB + WAF)
 nginx/        TLS edge for the single-host deployment
@@ -3369,7 +3375,29 @@ in front for production.
 Request bodies are limited to 64 KB. Per-IP rate limits (`HTTP_LIMITE_*`) are
 described under "Request hardening, rate limits and row-level security".
 
+## Interface language (es-MX)
+
+The app is in Mexican Spanish. Its texts are entries of a dictionary, `{ en, es? }`, one
+file per area in `frontend/src/lib/i18n/`; `t(key, params)` gives the Spanish, or the
+English when an entry has none. What the server writes to people (PDFs and emails) is in
+`backend/src/plantillas.rs`.
+
+- **An entry without `es` is on purpose.** Words that art. 105 LIC and similar rules
+  reserve (*bóveda*, *custodia*, *depósito*, *ahorro*, *crédito*, *rendimiento* and
+  others), the agreements and the W-8BEN's sworn statements stay in English, under a
+  `[LEGAL_REVIEW]` comment, until Legal approves their Spanish (risk 70).
+- `src/lib/i18n.test.ts` fails if a reserved word is translated or loses its mark, and
+  `src/lib/i18n-layout.test.ts` if a text would run into the value beside it.
+- `docs/i18n-review-es-mx.csv` is the list for Legal and the editor
+  (`docs/i18n-review-README.md`). It is a snapshot: do not edit the CSV to change the app.
+- The screens of the prototype modules are still partly in English.
+
 ## API (summary)
+
+Every endpoint of Route A, with its fields, answers and roles, is in
+[`docs/openapi.json`](docs/openapi.json), generated from the source by
+`python3 scripts/openapi.py`. CI fails when the two differ.
+
 
 Amounts travel as decimal **strings** (`"1500.00"`), never floats; a JSON
 number is rejected with 400. Every operation that moves money requires a
@@ -3476,7 +3504,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/ifpe/depositos/simulados` | client with verified KYC, `MODO_DEMO` only |
 | GET | `/api/v1/ifpe/oro/cuenta`, `/api/v1/ifpe/oro/movimientos?limit=&before=` | client: its allocated gold (milligrams, value at the mid, fineness, price, custody fee) and its gold ledger entries |
 | GET | `/api/v1/ifpe/oro/cotizacion` | client: a gold quote of its own (`GoldQuote`: mid, bid, ask per gram, spread, expiry); moves nothing; 503 `ORO_NO_DISPONIBLE` for a simulated price outside `MODO_DEMO` |
-| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw (201 `GoldReceipt`; 200 for a repeated key) |
+| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw; selling gold needs step-up (201 `GoldReceipt`; 200 for a repeated key) |
 | POST | `/api/v1/ifpe/oro/transferencias` | client with a step-up window: gold milligrams to another client's vault (by its CLABE), with no fee |
 | GET | `/api/v1/sofom/tasas` | public: terms and rates |
 | GET | `/api/v1/sofom/posicion` | client |

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Fingerprint, KeyRound, LogIn, ShieldCheck } from "lucide-react";
 
+import { PasswordInput } from "@/components/ui/password-input";
 import { Alert, Button, Field, Input } from "@/components/ui/primitives";
 import { MFA_SETUP_PATH, NO_CONSOLE_MESSAGE, homeAfterSignIn, useClientHomeRedirect } from "@/hooks/use-client-home";
 import { ApiError, describeError } from "@/lib/api/client";
@@ -46,8 +47,8 @@ function LoginForm() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
-  // Known after mounting only: the server renders without `window`.
-  const [passkeys, setPasskeys] = useState(false);
+  // Known after mounting only (null until then): the server renders without `window`.
+  const [passkeys, setPasskeys] = useState<boolean | null>(null);
   const codeInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -196,6 +197,7 @@ function LoginForm() {
               name="totp-code"
               inputMode="numeric"
               autoComplete="one-time-code"
+              enterKeyHint="go"
               pattern="[0-9]*"
               required
               value={code}
@@ -270,6 +272,7 @@ function LoginForm() {
             id="email"
             type="email"
             autoComplete="email"
+            enterKeyHint="next"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -277,10 +280,10 @@ function LoginForm() {
           />
         </Field>
         <Field label={t("auth.login.password")} htmlFor="password">
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
             autoComplete="current-password"
+            enterKeyHint="go"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -305,6 +308,11 @@ function LoginForm() {
         </Button>
       </form>
 
+      {passkeys === false ? (
+        <p className="text-center text-xs leading-relaxed text-muted" data-testid="passkey-unsupported">
+          {t("auth.login.no_passkeys")}
+        </p>
+      ) : null}
       {passkeys ? (
         <div className="space-y-4" data-testid="passkey-sign-in">
           <div className="flex items-center gap-3 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
@@ -316,7 +324,7 @@ function LoginForm() {
             type="button"
             variant="secondary"
             size="lg"
-            className="w-full border-synthetic-yellow/60 bg-black hover:border-synthetic-yellow hover:bg-synthetic-yellow/10"
+            className="w-full border-control bg-surface hover:border-action hover:bg-surface-2"
             // Ready by the time of the tap: Safari opens the prompt only straight from it.
             onPointerEnter={() => passkeySignIn.warm()}
             onPointerDown={() => passkeySignIn.warm()}

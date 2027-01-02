@@ -4,9 +4,10 @@ import { useState } from "react";
 import { LockKeyhole, LockOpen, Snowflake } from "lucide-react";
 
 import { Dialog } from "@/components/admin/aml/dialog";
+import { ActionButton } from "@/components/admin/stale";
 import { Choice, Facts, MxTime, NarrativeField, Section, SlaText, personLabel, useNow } from "@/components/admin/aml/parts";
 import { useSubmit } from "@/components/admin/aml/use-submit";
-import { Money } from "@/components/ui/data";
+import { DataTable, Money } from "@/components/ui/data";
 import { Alert, Badge, Button } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
 import type { AlertaAml, CongelamientoAml, Rol, TipoSolicitudAml, Uuid } from "@/lib/api/types";
@@ -20,6 +21,7 @@ import {
   canAct,
   validateNarrative,
 } from "@/lib/aml";
+import { formatMoney } from "@/lib/decimal";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
 
@@ -73,9 +75,9 @@ export function UnfreezeRequestDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t("aml.cancel")}
           </Button>
-          <Button onClick={() => void submit()} loading={busy}>
+          <ActionButton onClick={() => void submit()} loading={busy}>
             {t("aml.send_for_approval")}
-          </Button>
+          </ActionButton>
         </>
       }
     >
@@ -124,7 +126,7 @@ export function UnfreezeRequestDialog({
           hint={t("aml.why_the_restriction_is_no_longer")}
           disabled={busy}
         />
-        <Alert tone="info">{FOUR_EYES_NOTE}</Alert>
+        <Alert band tone="info">{FOUR_EYES_NOTE}</Alert>
         {error ? <Alert tone="error">{error}</Alert> : null}
       </form>
     </Dialog>
@@ -181,10 +183,10 @@ export function ManualFreezeDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {t("aml.cancel")}
           </Button>
-          <Button variant="danger" onClick={() => void submit()} loading={busy}>
+          <ActionButton variant="danger" onClick={() => void submit()} loading={busy}>
             <LockKeyhole className="size-3.5" aria-hidden />
             {t("aml.restrict_client")}
-          </Button>
+          </ActionButton>
         </>
       }
     >
@@ -258,15 +260,15 @@ export function FreezePanel({
       icon={<Snowflake className="size-3.5" aria-hidden />}
       action={
         canRequestUnfreeze ? (
-          <Button variant="secondary" size="sm" onClick={() => setDialog(true)}>
+          <ActionButton variant="secondary" size="sm" onClick={() => setDialog(true)}>
             <LockOpen className="size-3.5" aria-hidden />
             {t("aml.request_unfreeze")}
-          </Button>
+          </ActionButton>
         ) : canReleaseKept ? (
-          <Button variant="secondary" size="sm" onClick={() => setDialog(true)}>
+          <ActionButton variant="secondary" size="sm" onClick={() => setDialog(true)}>
             <LockOpen className="size-3.5" aria-hidden />
             {t("aml.release_kept_funds")}
-          </Button>
+          </ActionButton>
         ) : null
       }
     >
@@ -322,41 +324,23 @@ export function FreezePanel({
       />
 
       {c.retenciones.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[480px] text-left text-xs">
-            <caption className="sr-only">{t("aml.held_funds_of_this_restriction")}</caption>
-            <thead>
-              <tr className="border-b border-border bg-surface-2/60 text-[11px] text-muted">
-                <th scope="col" className="py-1.5 pr-3 pl-3 font-medium">{t("aml.held_3")}</th>
-                <th scope="col" className="py-1.5 pr-3 text-right font-medium">{t("aml.amount")}</th>
-                <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.state")}</th>
-                <th scope="col" className="py-1.5 pr-3 font-medium">{t("aml.released")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {c.retenciones.map((r) => (
-                <tr key={r.id} className="border-b border-border/60 last:border-b-0">
-                  <td className="py-1.5 pr-3 pl-3 text-ink-2">
-                    <MxTime at={r.creado_en} />
-                  </td>
-                  <td className="py-1.5 pr-3 text-right font-semibold">
-                    <Money value={r.monto} />
-                  </td>
-                  <td className="py-1.5 pr-3">
-                    <Badge tone={r.estado === "VIGENTE" ? "warning" : "verified"}>{HOLD_STATE_LABEL[r.estado]}</Badge>
-                  </td>
-                  <td className="py-1.5 pr-3 text-ink-2">{r.liberada_en ? <MxTime at={r.liberada_en} /> : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          caption={t("aml.held_funds_of_this_restriction")}
+          rows={c.retenciones}
+          rowKey={(r) => r.id}
+          columns={[
+            { key: "held", header: t("aml.held_3"), stack: "primary", cell: (r) => <MxTime at={r.creado_en} /> },
+            { key: "amount", header: t("aml.amount"), unit: "MXN", width: "9rem", numeric: true, stack: "amount", cell: (r) => <span className="font-semibold">{formatMoney(r.monto)}</span> },
+            { key: "state", header: t("aml.state"), width: "8rem", cell: (r) => <Badge tone={r.estado === "VIGENTE" ? "warning" : "verified"}>{HOLD_STATE_LABEL[r.estado]}</Badge> },
+            { key: "released", header: t("aml.released"), width: "12rem", cell: (r) => (r.liberada_en ? <MxTime at={r.liberada_en} /> : null) },
+          ]}
+        />
       ) : (
         <p className="text-xs text-muted">{t("aml.no_funds_have_been_held_under")}</p>
       )}
 
       {pending ? (
-        <div className="space-y-1.5 rounded-lg border border-info/30 bg-info-soft p-3 text-sm">
+        <div className="space-y-1.5 border border-info bg-info-soft p-3 text-sm">
           <p className="font-semibold text-info">
             {tx("aml.pending_request", { folio: pending.folio, REQUEST_TYPE_LABEL: REQUEST_TYPE_LABEL[pending.tipo] })}
           </p>

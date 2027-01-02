@@ -39,7 +39,7 @@ import {
 } from "../types/activity.ts";
 import { formatGoldPrice, formatGrams } from "./gold.ts";
 import { t } from "./i18n/index.ts";
-import { LOCALE } from "./i18n/format.ts";
+import { dayBefore, formatMexicoCity, mexicoCityDay } from "./time.ts";
 
 /** The activity ledger: opens from the Vault and from the Account page. */
 export const ACTIVITY_PATH = "/dashboard/activity";
@@ -411,11 +411,9 @@ export function signedNet(net: string): string {
   return units > 0n ? `+$${formatAmount(net, 2)}` : `−$${formatAmount(net.replace(/^-/, ""), 2)}`;
 }
 
-/** "14:05": the time of a movement in its day group. */
+/** "14:05": the time of a movement in its day group, in Mexico City. */
 export function entryTime(iso: string): string {
-  return new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
-    new Date(iso),
-  );
+  return formatMexicoCity(iso, "clock");
 }
 
 // ---------------------------------------------------------------------------
@@ -462,26 +460,20 @@ export function entryLinks(e: ActivityEntry): EntryLink[] {
 export interface DayGroup {
   /** "Today", "Yesterday" or "November 30, 2026". */
   title: string;
-  /** The calendar day, local time: "2026-11-30". */
+  /** The calendar day in Mexico City: "2026-11-30". */
   day: string;
   entries: ActivityEntry[];
   /** In minus out for the day, as a decimal string. */
   net: string;
 }
 
-function localDay(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 /** Newest first, as the API answers, with a heading and the day's net per calendar day. */
 export function groupByDay(entries: readonly ActivityEntry[], now = Date.now()): DayGroup[] {
-  const today = localDay(new Date(now).toISOString());
-  const yesterday = localDay(new Date(now - 86_400_000).toISOString());
+  const today = mexicoCityDay(now);
+  const yesterday = dayBefore(today);
   const groups: DayGroup[] = [];
   for (const e of entries) {
-    const day = localDay(e.occurred_at);
+    const day = mexicoCityDay(e.occurred_at);
     let group = groups.find((g) => g.day === day);
     if (group === undefined) {
       const title =
@@ -489,9 +481,7 @@ export function groupByDay(entries: readonly ActivityEntry[], now = Date.now()):
           ? t("inbox.today")
           : day === yesterday
             ? t("inbox.yesterday")
-            : new Intl.DateTimeFormat(LOCALE, { month: "long", day: "numeric", year: "numeric" }).format(
-                new Date(e.occurred_at),
-              );
+            : formatMexicoCity(e.occurred_at, "longDate");
       group = { title, day, entries: [], net: "0" };
       groups.push(group);
     }

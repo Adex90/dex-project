@@ -1,12 +1,15 @@
 "use client";
 
+import { formatDate } from "@/components/ui/data";
+import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Facts, MxTime, Section } from "@/components/admin/aml/parts";
 import { CustodyCheckDialog, type CustodyCheck } from "@/components/admin/ops/gold-custody-dialog";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
-import { Alert, Badge, Button, Skeleton, cx } from "@/components/ui/primitives";
+import { DataTable, type Column } from "@/components/ui/data";
+import { Alert, Badge, Skeleton, cx } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { ConstanciaFiduciaria, Uuid } from "@/lib/api/types";
@@ -17,6 +20,7 @@ import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { CustodyBar, CustodyConsole, CustodyTrust, CustodyTrustDetail } from "@/types/gold-custody";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 type Loaded<T> = { data: T | null; error: unknown };
@@ -75,8 +79,6 @@ function AttestationMatch({ trust }: { trust: CustodyTrust }) {
   );
 }
 
-const TH = "px-3 py-2 text-left text-[11px] font-semibold tracking-[0.08em] text-muted uppercase";
-const TD = "px-3 py-2 align-top text-[13px] text-ink-2";
 
 function BarsTable({
   bars,
@@ -87,62 +89,78 @@ function BarsTable({
   selected: ReadonlySet<Uuid>;
   onToggle: (id: Uuid) => void;
 }) {
+  const held = (b: CustodyBar) => b.estado === "EN_CUSTODIA";
+  const columns: Column<CustodyBar>[] = [
+    {
+      key: "select",
+      header: t("ops.select_to_take_out"),
+      quiet: true,
+      width: "3rem",
+      stack: "hidden",
+      cell: (b) =>
+        held(b) ? (
+          <input
+            type="checkbox"
+            checked={selected.has(b.id)}
+            onChange={() => onToggle(b.id)}
+            aria-label={t("ops.select_of", { numero_serie: b.numero_serie, refinador: b.refinador })}
+            className="size-4 accent-accent"
+          />
+        ) : null,
+    },
+    { key: "serial", header: t("ops.serial_number"), width: "10rem", mono: true, stack: "primary", cell: (b) => <span className="text-ink">{b.numero_serie}</span> },
+    { key: "refiner", header: t("ops.refiner"), cell: (b) => <span className="block break-words whitespace-normal">{b.refinador}</span> },
+    { key: "fineness", header: t("ops.fineness"), width: "4.5rem", numeric: true, stack: "hidden", cell: (b) => b.ley },
+    {
+      key: "weight",
+      header: t("ops.fine_weight"),
+      unit: "g",
+      width: "8rem",
+      numeric: true,
+      stack: "amount",
+      cell: (b) => <span className="text-gold-data">{formatGrams(b.peso_fino_mg).replace(/ g$/, "")}</span>,
+      live: true,
+    },
+    { key: "location", header: t("ops.vault_location"), width: "14.5rem", stack: "hidden", cell: (b) => <span className="block break-words whitespace-normal">{b.ubicacion_boveda}</span> },
+    {
+      key: "status",
+      header: t("ops.status"),
+      width: "11rem",
+      cell: (b) => (
+        <span className="block">
+          <Badge tone={held(b) ? "verified" : "neutral"}>{held(b) ? t("ops.in_custody") : t("ops.taken_out")}</Badge>
+          <span className="mt-0.5 block text-xs text-muted max-sm:hidden">
+            <MxTime at={held(b) || b.retirado_en === null ? b.ingresado_en : b.retirado_en} />
+          </span>
+        </span>
+      ),
+      live: true,
+    },
+    {
+      key: "hash",
+      header: t("ops.in_the_inventory_hash"),
+      width: "11.5rem",
+      cell: (b) => (
+        <span className="block">
+          {held(b) ? t("ops.yes") : t("ops.no_2")}
+          <span className="block text-xs whitespace-normal text-muted max-sm:hidden">
+            {b.en_ultimo_corte ? t("ops.published_in_the_latest_cut") : t("ops.not_in_the_latest_cut")}
+          </span>
+        </span>
+      ),
+    },
+  ];
   return (
-    <div className="overflow-x-auto border border-border">
-      <table className="w-full min-w-[52rem]" data-testid="ops-gold-bars">
-        <thead className="border-b border-border bg-surface-2">
-          <tr>
-            <th className={TH}>
-              <span className="sr-only">{t("ops.select_to_take_out")}</span>
-            </th>
-            <th className={TH}>{t("ops.serial_number")}</th>
-            <th className={TH}>{t("ops.refiner")}</th>
-            <th className={TH}>{t("ops.fineness")}</th>
-            <th className={cx(TH, "text-right")}>{t("ops.fine_weight")}</th>
-            <th className={TH}>{t("ops.vault_location")}</th>
-            <th className={TH}>{t("ops.status")}</th>
-            <th className={TH}>{t("ops.in_the_inventory_hash")}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {bars.map((b) => {
-            const held = b.estado === "EN_CUSTODIA";
-            return (
-              <tr key={b.id} data-testid="ops-gold-bar" data-estado={b.estado}>
-                <td className={TD}>
-                  {held ? (
-                    <input
-                      type="checkbox"
-                      checked={selected.has(b.id)}
-                      onChange={() => onToggle(b.id)}
-                      aria-label={t("ops.select_of", { numero_serie: b.numero_serie, refinador: b.refinador })}
-                      className="size-4 accent-accent"
-                    />
-                  ) : null}
-                </td>
-                <td className={cx(TD, "font-mono text-ink")}>{b.numero_serie}</td>
-                <td className={TD}>{b.refinador}</td>
-                <td className={cx(TD, "tabular-nums")}>{b.ley}</td>
-                <td className={cx(TD, "text-right text-ink tabular-nums")}>{formatGrams(b.peso_fino_mg)}</td>
-                <td className={TD}>{b.ubicacion_boveda}</td>
-                <td className={TD}>
-                  <Badge tone={held ? "verified" : "neutral"}>{held ? t("ops.in_custody") : t("ops.taken_out")}</Badge>
-                  <span className="mt-1 block text-xs text-muted">
-                    <MxTime at={held || b.retirado_en === null ? b.ingresado_en : b.retirado_en} />
-                  </span>
-                </td>
-                <td className={TD}>
-                  {held ? t("ops.yes") : t("ops.no_2")}
-                  <span className="block text-xs text-muted">
-                    {b.en_ultimo_corte ? t("ops.published_in_the_latest_cut") : t("ops.not_in_the_latest_cut")}
-                  </span>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      caption={t("ops.serial_number")}
+      columns={columns}
+      rows={bars}
+      rowKey={(b) => b.id}
+      rowProps={(b) => ({ "data-testid": "ops-gold-bar", "data-estado": b.estado })}
+      fits="xl"
+      minWidth="74rem"
+      testId="ops-gold-bars"
+    />
   );
 }
 
@@ -151,13 +169,13 @@ function Attestations({ rows }: { rows: ConstanciaFiduciaria[] }) {
     return <p className="text-[13px] text-muted">{t("ops.the_fiduciary_has_not_attested_to")}</p>;
   }
   return (
-    <ul className="divide-y divide-border border border-border" data-testid="ops-gold-attestations">
+    <ul className="divide-y divide-rule border-y border-rule" data-testid="ops-gold-attestations">
       {rows.map((a) => (
         <li key={a.fecha_constancia} className="px-4 py-3">
           <Facts
             rows={[
-              [t("ops.date"), a.fecha_constancia],
-              [t("ops.states"), t("ops.bars", { num_lingotes: a.num_lingotes, peso_fino_total_mg: formatGrams(a.peso_fino_total_mg) })],
+              [t("ops.date"), formatDate(a.fecha_constancia)],
+              [t("ops.states"), t(isOne(a.num_lingotes) ? "ops.one_bar" : "ops.bars", { num_lingotes: a.num_lingotes, peso_fino_total_mg: formatGrams(a.peso_fino_total_mg) })],
               [t("ops.inventory_hash"), a.hash_inventario ? <Hash key="i" value={a.hash_inventario} /> : t("ops.not_stated")],
               [t("ops.signed_document"), a.referencia_documento],
               [t("ops.document_sha_256"), <Hash key="d" value={a.documento_sha256} />],
@@ -232,7 +250,7 @@ function TrustDetail({
     <div data-testid="ops-gold-detail" data-id={data.id}>
       {data.es_demostracion ? (
         <div className="px-5 pt-4">
-          <Alert tone="warning" title={t("ops.demo_trust")}>
+          <Alert band tone="warning" title={t("ops.demo_trust")}>
             {t("ops.neither_this_trust_nor_its_bars")}
           </Alert>
         </div>
@@ -244,7 +262,7 @@ function TrustDetail({
             [t("ops.folio"), data.folio_fideicomiso],
             [t("ops.contract"), data.irrevocable ? t("ops.administration_and_custody_irrevocable") : data.tipo_contrato],
             [t("ops.clients_gold"), formatGrams(data.clientes_mg)],
-            [t("ops.bars_in_custody"), t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
+            [t("ops.bars_in_custody"), isOne(data.num_lingotes) ? t("ops.one_bar", { peso_fino_total_mg: formatGrams(data.lingotes_mg) }) : t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
             [t("ops.not_backing_clients"), formatGrams(data.libre_mg)],
             [t("ops.hash_of_its_bars"), <TrustHash key="h" detail={data} />],
           ]}
@@ -254,7 +272,7 @@ function TrustDetail({
         title={t("ops.bars_3")}
         action={
           <span className="flex flex-wrap justify-end gap-2">
-            <Button
+            <ActionButton
               variant="secondary"
               size="sm"
               disabled={chosen.length === 0}
@@ -262,15 +280,15 @@ function TrustDetail({
               data-testid="ops-gold-check-withdrawal"
             >
               {tx("ops.check_taking_out", { choice: chosen.length > 0 ? ` (${chosen.length})` : "" })}
-            </Button>
-            <Button
+            </ActionButton>
+            <ActionButton
               size="sm"
               disabled={!accepts}
               onClick={() => setCheck({ kind: "batch" })}
               data-testid="ops-gold-check-batch"
             >
               {t("ops.check_new_bars")}
-            </Button>
+            </ActionButton>
           </span>
         }
       >
@@ -293,14 +311,14 @@ function TrustDetail({
       <Section
         title={t("ops.fiduciary_attestations")}
         action={
-          <Button
+          <ActionButton
             size="sm"
             disabled={!accepts}
             onClick={() => setCheck({ kind: "attestation" })}
             data-testid="ops-gold-check-attestation"
           >
             {t("ops.check_an_attestation")}
-          </Button>
+          </ActionButton>
         }
       >
         <Attestations rows={data.constancias} />
@@ -320,7 +338,7 @@ function Summary({ data }: { data: CustodyConsole }) {
             t("ops.clients_gold"),
             `${formatGrams(data.clientes_mg)} ${data.reserva_100 ? t("ops.100_held_in_trust") : t("ops.does_not_match_the_reserve")}`,
           ],
-          [t("ops.bars_in_custody"), t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
+          [t("ops.bars_in_custody"), isOne(data.num_lingotes) ? t("ops.one_bar", { peso_fino_total_mg: formatGrams(data.lingotes_mg) }) : t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
           [
             t("ops.inventory_digest_sc_por_v1_lingotes"),
             <Hash key="h" value={data.hash_inventario} testId="ops-gold-inventory-hash" />,
@@ -341,7 +359,7 @@ function Summary({ data }: { data: CustodyConsole }) {
             <ul key="f" data-testid="ops-gold-fees">
               {data.tarifas.map((entry) => (
                 <li key={entry.vigente_desde}>
-                  {tx("ops.basis_points_a_year_from", { tasa_anual_pb: entry.tasa_anual_pb, vigente_desde: entry.vigente_desde, choice: entry.vigente ? t("ops.in_force") : "" })}
+                  {tx("ops.basis_points_a_year_from", { tasa_anual_pb: entry.tasa_anual_pb, vigente_desde: formatDate(entry.vigente_desde), choice: entry.vigente ? t("ops.in_force") : "" })}
                 </li>
               ))}
             </ul>,
@@ -391,9 +409,11 @@ export function GoldCustodyDesk({
   const current = data.fideicomisos.find((entry) => entry.id === selectedId) ?? data.fideicomisos[0] ?? null;
   return (
     <div data-testid="ops-gold-custody">
+      {/* The tab's name, for the heading order: the sections below are one level further in. */}
+      <h2 className="sr-only">{t("ops.gold_custody")}</h2>
       <div className="space-y-2 px-5 pt-4">
-        {error ? <Alert tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(error) })}</Alert> : null}
-        <Alert tone="info" title={t("ops.this_console_checks_changes_it_does")}>
+        {error ? <Alert band tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(error) })}</Alert> : null}
+        <Alert band tone="info" title={t("ops.this_console_checks_changes_it_does")}>
           {t("ops.bars_and_attestations_are_registered_by")}
         </Alert>
       </div>
@@ -417,8 +437,9 @@ export function GoldCustodyDesk({
                   data-testid="ops-gold-trust"
                   data-id={entry.id}
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink">{entry.institucion_fiduciaria}</span>
+                  {/* On a phone the trust's name and folio take the first line whole. */}
+                  <span className="min-w-0 basis-full sm:basis-0 sm:grow">
+                    <span className="block text-sm font-semibold break-words text-ink">{entry.institucion_fiduciaria}</span>
                     <span className="block font-mono text-xs text-muted">{entry.folio_fideicomiso}</span>
                   </span>
                   <span className="text-xs text-ink-2 tabular-nums">

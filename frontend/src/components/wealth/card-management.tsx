@@ -64,7 +64,7 @@ export function CardManagement({ className }: { className?: string }) {
           <span aria-hidden className="size-1.5 bg-synthetic-yellow" />
           Debit card
         </h2>
-        <span className="border border-border-strong/60 px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] text-ink-2 uppercase">
+        <span className="border border-control px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] text-ink-2 uppercase">
           Preview · not issued yet
         </span>
       </header>
@@ -125,18 +125,13 @@ function CardFace({ holder, locked }: { holder: string; locked: boolean }) {
   return (
     <div
       className={cx(
-        "@container relative aspect-[1.586] w-full overflow-hidden border border-border-strong/50 bg-black select-none",
+        "@container relative aspect-[1.586] w-full overflow-hidden border border-control bg-surface-2 select-none",
         "transition-[filter] duration-500",
         locked && "grayscale",
       )}
       data-testid="card-face"
       data-locked={locked}
     >
-      {/* A gold hairline along the top edge, as on the vault's balance. */}
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-synthetic-yellow/80 to-transparent"
-      />
       <div className="flex h-full flex-col justify-between p-[6.5cqw]">
         <div className="flex items-start justify-between gap-3">
           <span className="inline-flex items-center gap-[2.5cqw]">
@@ -166,8 +161,8 @@ function CardFace({ holder, locked }: { holder: string; locked: boolean }) {
         </div>
       </div>
       {locked ? (
-        <div className="absolute inset-0 grid place-items-center bg-black/55 backdrop-blur-[2px]">
-          <span className="inline-flex items-center gap-2 border border-ink/40 bg-black/70 px-3 py-1.5 text-xs font-semibold tracking-[0.24em] text-ink uppercase">
+        <div className="absolute inset-0 grid place-items-center bg-black/55">
+          <span className="inline-flex items-center gap-2 border border-control bg-surface px-3 py-1.5 text-xs font-semibold tracking-[0.24em] text-ink uppercase">
             <Lock className="size-4" aria-hidden />
             Locked
           </span>
@@ -180,7 +175,7 @@ function CardFace({ holder, locked }: { holder: string; locked: boolean }) {
 /** A minimal chip: a gold outline and its contact lines. */
 function Chip() {
   return (
-    <svg viewBox="0 0 44 34" className="w-[13cqw] text-synthetic-yellow/80" aria-hidden>
+    <svg viewBox="0 0 44 34" className="w-[13cqw] text-ink-2"aria-hidden>
       <rect
         x="0.75"
         y="0.75"
@@ -262,7 +257,7 @@ function PinPanel({ id, onDone }: { id: string; onDone: () => void }) {
         {[0, 1, 2, 3].map((cell) => (
           <span
             key={cell}
-            className="grid h-12 place-items-center border border-border-strong/60 bg-surface font-mono text-xl text-muted"
+            className="grid h-12 place-items-center border border-control bg-surface font-mono text-xl text-muted"
           >
             –
           </span>
@@ -270,8 +265,8 @@ function PinPanel({ id, onDone }: { id: string; onDone: () => void }) {
       </div>
       <div className="mt-3 h-0.5 bg-surface-2">
         <div
-          className="h-full bg-synthetic-yellow transition-[width] duration-1000 ease-linear motion-reduce:transition-none"
-          style={{ width: `${(left / PIN_SECONDS) * 100}%` }}
+          className="h-full origin-left bg-action transition-transform duration-1000 ease-linear motion-reduce:transition-none"
+          style={{ transform: `scaleX(${left / PIN_SECONDS})` }}
         />
       </div>
       <p className="mt-3 text-xs text-muted">
@@ -333,7 +328,7 @@ function Switch({
         aria-hidden
         className={cx(
           "absolute top-1/2 left-0.5 size-4 -translate-y-1/2 transition-transform",
-          on ? "translate-x-5 bg-black" : "bg-ink-2",
+          on ? "translate-x-5 bg-action-ink" : "bg-ink-2",
         )}
       />
     </button>

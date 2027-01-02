@@ -27,7 +27,7 @@ import type {
 } from "../types/security.ts";
 import { t } from "./i18n/index.ts";
 import { windowLabel } from "./step-up.ts";
-import { LOCALE } from "./i18n/format.ts";
+import { formatMexicoCity } from "./time.ts";
 
 /** The Security Center (roadmap items 20 and 21). */
 export const SECURITY_PATH = "/dashboard/security";
@@ -346,16 +346,9 @@ export function timeAgo(iso: string, now = Date.now()): string {
   return days === 1 ? t("security.days_ago_one") : t("security.days_ago_many", { n: days });
 }
 
-/** "Nov 18, 14:05": a date and time in the reader's time zone. */
-export function formatWhen(iso: string, timeZone?: string): string {
-  return new Intl.DateTimeFormat(LOCALE, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone,
-  }).format(new Date(iso));
+/** "18 nov, 08:05": a date and time in Mexico City. */
+export function formatWhen(iso: string): string {
+  return formatMexicoCity(iso, "short");
 }
 
 // ---------------------------------------------------------------------------

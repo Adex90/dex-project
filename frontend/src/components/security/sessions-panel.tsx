@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { HelpCircle, Laptop, LogOut, MonitorSmartphone, RefreshCw, Smartphone, Tablet } from "lucide-react";
+import { HelpCircle, Laptop, LogOut, RefreshCw, Smartphone, Tablet } from "lucide-react";
 
 import { Alert, Button, Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
 import { deviceKind, formatWhen, inactivityLabel, timeAgo } from "@/lib/security";
@@ -86,8 +86,6 @@ export function SessionsPanel({
   return (
     <Card data-testid="sessions-panel">
       <CardHeader
-        icon={<MonitorSmartphone className="size-[18px]" aria-hidden />}
-        eyebrow={t("security.active_devices")}
         title={t("security.where_you_re_signed_in")}
         action={
           <Button variant="ghost" size="sm" onClick={onRefresh} disabled={refreshing} aria-label={t("security.refresh_devices")}>
@@ -123,7 +121,7 @@ export function SessionsPanel({
         ) : null}
 
         {/* The panic button: high contrast, one confirmation, then every other device is out. */}
-        <div className="space-y-3 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-4" data-testid="panic-zone">
+        <div className="space-y-3 border-y border-danger py-4" data-testid="panic-zone">
           <div className="space-y-1">
             <p className="text-sm font-semibold text-ink">{t("security.lost_a_device_or_see_one")}</p>
             <p className="text-xs leading-relaxed text-muted">
@@ -194,21 +192,12 @@ function SessionRow({
   const Icon = ICONS[deviceKind(session.device)];
   return (
     <li
-      className={cx("flex items-start gap-3 px-5 py-4", session.current && "bg-synthetic-yellow/[0.04]")}
+      className={cx("flex items-start gap-3 px-5 py-4", session.current && "bg-surface-2")}
       data-testid="session-row"
       data-current={session.current ? "true" : "false"}
       data-session-id={session.id}
     >
-      <div
-        className={cx(
-          "flex size-10 shrink-0 items-center justify-center border",
-          session.current
-            ? "border-synthetic-yellow/50 bg-synthetic-yellow/10 text-synthetic-yellow"
-            : "border-border bg-surface-2 text-ink-2",
-        )}
-      >
-        <Icon className="size-5" aria-hidden />
-      </div>
+      <Icon className={cx("mt-0.5 size-5 shrink-0", session.current ? "text-ink" : "text-muted")} aria-hidden />
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate text-sm font-semibold text-ink" data-testid="session-device">

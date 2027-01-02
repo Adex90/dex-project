@@ -58,7 +58,7 @@ export function CameraCapture({
 
   return (
     <div className="space-y-3">
-      <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-black">
+      <div className="relative aspect-[4/3] overflow-hidden bg-black">
         <video
           ref={videoRef}
           className="size-full object-cover"
@@ -69,7 +69,7 @@ export function CameraCapture({
         />
         {state.status === "live" ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
-            <div className="aspect-[1.586] w-[86%] rounded-xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
+            <div className="aspect-[1.586] w-[86%] border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
           </div>
         ) : null}
         {state.status === "starting" || state.status === "idle" ? (

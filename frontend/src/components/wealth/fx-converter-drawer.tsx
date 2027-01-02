@@ -1,14 +1,19 @@
 "use client";
 
+import { formatMexicoCity } from "@/lib/time";
+import { placeholderRef } from "@/lib/motion";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownUp, CheckCircle2, RefreshCw, X } from "lucide-react";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { cx } from "@/components/ui/primitives";
+import { UnresolvedOperation, useUnresolved } from "@/components/ui/unresolved-operation";
 import { ApiError, describeError } from "@/lib/api/client";
+import { UnreadableAnswer } from "@/lib/unresolved";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import { formatAmount } from "@/lib/decimal";
+import { t } from "@/lib/i18n";
 import {
   buys,
   formatFxRate,
@@ -25,6 +30,7 @@ import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import { useVaultStore } from "@/store/vault";
 import type { FxConvertRequest, FxDirection, FxQuote, FxReceipt } from "@/types/fx";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * FX Converter Drawer: pesos to dollars and back (roadmap item 6, migration
@@ -72,7 +78,7 @@ const REFRESH_AHEAD_S = 3;
 const DIRECTION_LABEL: Record<FxDirection, string> = { MXN_TO_USD: "MXN → USD", USD_TO_MXN: "USD → MXN" };
 
 const PRIMARY =
-  "inline-flex h-12 w-full items-center justify-center gap-2 border border-synthetic-yellow bg-synthetic-yellow px-4 text-sm font-semibold text-black transition-colors hover:bg-synthetic-yellow/90 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-2 disabled:text-muted";
+  "inline-flex h-12 w-full items-center justify-center gap-2 border border-synthetic-yellow bg-synthetic-yellow px-4 text-sm font-semibold text-black transition-colors hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-2 disabled:text-muted";
 
 /** Codes after which the quote must be read again before converting. */
 const NEEDS_NEW_QUOTE = new Set(["FX_COTIZACION_VENCIDA", "FX_COTIZACION_USADA", "FX_IMPORTE_DISTINTO"]);
@@ -101,6 +107,7 @@ function FxDialog({
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<FxReceipt | null>(null);
+  const held = useUnresolved<FxConvertRequest>("fx", "/api/v1/wealth/fx/convert");
 
   // A modal from the first frame; the page behind does not scroll meanwhile.
   useEffect(() => {
@@ -154,8 +161,9 @@ function FxDialog({
   const preview = quote && amount.trim() !== "" ? previewConversion(direction, amount, quote, available) : null;
   const ready = Boolean(quote && preview?.ok && left > 0 && !busy);
 
+  /** Plays the exit, then closes (not while a request is in flight). */
   function requestClose() {
-    if (!busy) dialogRef.current?.close();
+    if (!busy && dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
   }
 
   function flip() {
@@ -186,14 +194,23 @@ function FxDialog({
     // The same conversion retried keeps its key; another quote, direction or amount is a new one.
     const signature = JSON.stringify(body);
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    const summary = `${money(preview.preview.debit.amount, preview.preview.debit.currency)} → ${buys(direction)}`;
+    await send({ ...body, idempotency_key: attempt.current.key }, summary);
+  }
+
+  async function send(request: FxConvertRequest, summary: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      setReceipt(await onConvert({ ...body, idempotency_key: attempt.current.key }));
+      const done = await onConvert(request);
+      held.release();
+      setReceipt(done);
     } catch (cause) {
-      if (cause instanceof ApiError && NEEDS_NEW_QUOTE.has(cause.code)) {
-        setNotice("The rate moved. Review the new amounts and convert again.");
+      if (held.failed(cause, { request, summary })) {
+        setError(cause);
+      } else if (cause instanceof ApiError && NEEDS_NEW_QUOTE.has(cause.code)) {
+        setNotice(t("fx.rate_moved"));
         setRound((n) => n + 1);
       } else {
         setError(cause);
@@ -208,7 +225,8 @@ function FxDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={(event) => {
-        if (busy) event.preventDefault();
+        event.preventDefault();
+        requestClose();
       }}
       onClose={onClose}
       onClick={(event) => {
@@ -217,9 +235,9 @@ function FxDialog({
       className={cx(
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
+        "backdrop:bg-black/75",
       )}
+      data-motion="sheet"
       data-testid="fx-drawer"
       data-step={receipt ? "done" : "convert"}
     >
@@ -227,17 +245,17 @@ function FxDialog({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
-              Convert · MXN / USD
+              {t("fx.eyebrow")}
             </p>
             <h2 id={titleId} className="mt-1 truncate text-base font-semibold tracking-tight">
-              {receipt ? "Converted" : "Convert currency"}
+              {t(receipt ? "fx.converted" : "fx.title")}
             </h2>
           </div>
           <button
             type="button"
             onClick={requestClose}
             disabled={busy}
-            aria-label="Close"
+            aria-label={t("fx.close")}
             className="grid size-10 shrink-0 place-items-center border border-border text-muted transition-colors hover:border-border-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40"
           >
             <X className="size-4" aria-hidden />
@@ -247,10 +265,26 @@ function FxDialog({
 
       {receipt ? (
         <Receipt receipt={receipt} doneRef={doneRef} onDone={requestClose} />
+      ) : held.pending ? (
+        <UnresolvedOperation
+          summary={held.pending.summary}
+          busy={busy}
+          message={error !== null ? describeError(error) : null}
+          onRetry={() => held.pending && void send(held.pending.request, held.pending.summary)}
+          onStartOver={() => {
+            attempt.current = null;
+            held.release();
+            setAmount("");
+            setError(null);
+            setNotice(null);
+            // The quote on screen may be the one the held request used.
+            setRound((n) => n + 1);
+          }}
+        />
       ) : (
         <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 py-5">
           <div className="grid grid-cols-[1fr_auto] items-center gap-2">
-            <div className="grid grid-cols-2 gap-px border border-border bg-border" role="group" aria-label="Direction">
+            <div className="grid grid-cols-2 gap-px border border-border bg-border" role="group" aria-label={t("fx.direction")}>
               {(["MXN_TO_USD", "USD_TO_MXN"] as const).map((d) => (
                 <button
                   key={d}
@@ -273,7 +307,7 @@ function FxDialog({
               type="button"
               onClick={flip}
               disabled={busy}
-              aria-label="Swap the direction"
+              aria-label={t("fx.swap")}
               className="grid size-10 place-items-center border border-border text-ink-2 transition-colors hover:border-synthetic-yellow hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
             >
               <ArrowDownUp className="size-4" aria-hidden />
@@ -285,7 +319,7 @@ function FxDialog({
           <div>
             <div className="flex items-baseline justify-between gap-3">
               <label htmlFor={amountId} className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
-                You sell ({sells(direction)})
+                {t("fx.you_sell", { currency: sells(direction) })}
               </label>
               <button
                 type="button"
@@ -294,7 +328,7 @@ function FxDialog({
                 className="text-[11px] font-semibold tracking-wide text-synthetic-yellow uppercase underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                 data-testid="fx-max"
               >
-                Max
+                {t("fx.max")}
               </button>
             </div>
             <div className="mt-2 flex items-center border border-border-strong bg-bg focus-within:border-synthetic-yellow">
@@ -328,7 +362,7 @@ function FxDialog({
                 </span>
               ) : (
                 <>
-                  Available: {formatAmount(available, 2)} {sells(direction)}
+                  {t("fx.available", { amount: formatAmount(available, 2), currency: sells(direction) })}
                 </>
               )}
             </p>
@@ -336,36 +370,35 @@ function FxDialog({
 
           <dl className="divide-y divide-border border border-border bg-surface-2" data-testid="fx-preview">
             <Row
-              label="You pay"
+              label={t("fx.you_pay")}
               value={preview?.ok ? money(preview.preview.debit.amount, preview.preview.debit.currency) : "—"}
               testId="fx-debit"
             />
             <Row
-              label="You receive"
+              label={t("fx.you_receive")}
               value={preview?.ok ? money(preview.preview.credit.amount, preview.preview.credit.currency) : "—"}
               strong
               testId="fx-credit"
             />
             <Row
-              label="Rate"
-              value={quote ? `${formatFxRate(direction === "MXN_TO_USD" ? quote.ask : quote.bid)} MXN per USD` : "—"}
+              label={t("fx.rate")}
+              value={quote ? t("fx.mxn_per_usd", { rate: formatFxRate(direction === "MXN_TO_USD" ? quote.ask : quote.bid) }) : "—"}
               testId="fx-rate"
             />
             <Row
-              label="Spread cost vs mid"
-              value={preview?.ok ? `${formatAmount(preview.preview.spread_cost_mxn, 4)} MXN` : "—"}
+              label={t("fx.spread_cost")}
+              value={preview?.ok ? money(preview.preview.spread_cost_mxn, "MXN", 4) : "—"}
               testId="fx-spread-cost"
             />
           </dl>
           <p className="text-[11px] leading-relaxed text-muted">
-            You receive what you buy rounded down to the cent. The spread is the difference between the mid rate and the
-            rate you get; it is the only charge.
+            {t("fx.how_it_is_charged")}
           </p>
 
           {notice ? (
             <p
               role="status"
-              className="border border-synthetic-yellow/50 bg-synthetic-yellow/10 px-3 py-2 text-xs text-ink"
+              className="border border-control bg-surface-2 px-3 py-2 text-xs text-ink"
               data-testid="fx-notice"
             >
               {notice}
@@ -374,7 +407,7 @@ function FxDialog({
           {error !== null ? (
             <p
               role="alert"
-              className="border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger"
+              className="border border-danger bg-danger-soft px-3 py-2 text-sm text-danger"
               data-testid="fx-error"
             >
               {describeError(error)}
@@ -384,12 +417,12 @@ function FxDialog({
           <button type="submit" disabled={!ready} className={PRIMARY} data-testid="fx-confirm">
             {busy ? (
               <>
-                <RefreshCw className="size-4 motion-safe:animate-spin" aria-hidden /> Converting…
+                <RefreshCw className="size-4 motion-safe:animate-spin" aria-hidden /> {t("fx.converting")}
               </>
             ) : preview?.ok ? (
-              `Convert ${money(preview.preview.debit.amount, preview.preview.debit.currency)} → ${buys(direction)}`
+              t("fx.convert_amount", { amount: money(preview.preview.debit.amount, preview.preview.debit.currency), currency: buys(direction) })
             ) : (
-              "Convert"
+              t("fx.convert")
             )}
           </button>
         </form>
@@ -398,8 +431,8 @@ function FxDialog({
   );
 }
 
-function money(amount: string, currency: string): string {
-  return `$${formatAmount(amount, 2)} ${currency}`;
+function money(amount: string, currency: string, places = 2): string {
+  return `$${formatAmount(amount, places)} ${currency}`;
 }
 
 function Row({
@@ -414,11 +447,11 @@ function Row({
   testId?: string;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 px-3.5 py-2.5">
-      <dt className="text-xs text-muted">{label}</dt>
+    <div className="flex items-baseline justify-between gap-3 px-3.5 py-2.5 max-[379px]:px-2.5">
+      <dt className="text-xs text-muted max-[379px]:text-[11px]">{label}</dt>
       <dd
         className={cx(
-          "text-right font-mono text-sm tabular-nums",
+          "text-right font-mono text-sm whitespace-nowrap tabular-nums",
           strong ? "font-semibold text-synthetic-yellow" : "text-ink",
         )}
         data-testid={testId}
@@ -445,7 +478,7 @@ function QuotePanel({
     return (
       <div
         role="alert"
-        className="border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger"
+        className="border border-danger bg-danger-soft px-3 py-3 text-sm text-danger"
         data-testid="fx-quote-error"
       >
         <p>{describeError(error)}</p>
@@ -454,58 +487,58 @@ function QuotePanel({
           onClick={onRetry}
           className="mt-2 text-xs font-semibold text-synthetic-yellow uppercase underline-offset-4 hover:underline"
         >
-          Try again
+          {t("fx.try_again")}
         </button>
       </div>
     );
   }
   if (!quote) {
-    return <div className="h-[92px] border border-border bg-surface-2 motion-safe:animate-pulse" aria-busy="true" />;
+    return <div ref={placeholderRef} className="h-[92px] border border-border bg-surface-2 skeleton" aria-busy="true" />;
   }
   const share = Math.min(1, left / quote.valid_for_seconds);
   return (
     <section
-      aria-label="Live rate"
+      aria-label={t("fx.live_rate")}
       className="border border-border bg-bg"
       data-testid="fx-quote"
       data-quote={quote.quote_id}
     >
       <div className="flex items-baseline justify-between gap-3 px-3.5 pt-3">
-        <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">USD/MXN mid</p>
+        <p className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">{t("fx.usd_mxn_mid")}</p>
         <p className="font-mono text-lg font-semibold text-ink tabular-nums" data-testid="fx-mid">
           {formatFxRate(quote.mid)}
         </p>
       </div>
       <dl className="mt-1 grid grid-cols-3 gap-px bg-border text-center">
         <div className="bg-bg px-2 py-2">
-          <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">You buy USD</dt>
-          <dd className="font-mono text-sm text-ink tabular-nums" data-testid="fx-ask">
+          <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">{t("fx.you_buy_usd")}</dt>
+          <dd className="font-mono text-sm whitespace-nowrap text-ink tabular-nums max-[379px]:text-xs" data-testid="fx-ask">
             {formatFxRate(quote.ask)}
           </dd>
         </div>
         <div className="bg-bg px-2 py-2">
-          <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">You sell USD</dt>
-          <dd className="font-mono text-sm text-ink tabular-nums" data-testid="fx-bid">
+          <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">{t("fx.you_sell_usd")}</dt>
+          <dd className="font-mono text-sm whitespace-nowrap text-ink tabular-nums max-[379px]:text-xs" data-testid="fx-bid">
             {formatFxRate(quote.bid)}
           </dd>
         </div>
         <div className="bg-bg px-2 py-2">
-          <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">Spread</dt>
-          <dd className="font-mono text-sm text-ink tabular-nums" data-testid="fx-spread">
-            {formatSpread(quote.spread_bps)} / side
+          <dt className="text-[10px] tracking-[0.14em] text-muted uppercase">{t("fx.spread")}</dt>
+          <dd className="font-mono text-sm whitespace-nowrap text-ink tabular-nums max-[379px]:text-xs" data-testid="fx-spread">
+            {t("fx.per_side", { spread: formatSpread(quote.spread_bps) })}
           </dd>
         </div>
       </dl>
       <div className="flex items-center justify-between gap-3 px-3.5 py-2 text-[11px] text-muted">
         <span data-testid="fx-countdown" aria-live="off">
-          {left > 0 ? `Quote holds ${left}s` : "Getting a new quote…"}
+          {left > 0 ? t("fx.quote_holds", { left }) : t("fx.new_quote")}
         </span>
-        <span>{quote.source === "simulated" ? "Simulated rate" : "Live rate"}</span>
+        <span>{t(quote.source === "simulated" ? "fx.simulated_rate" : "fx.live_rate")}</span>
       </div>
       <div className="h-0.5 bg-border" aria-hidden>
         <div
-          className="h-full bg-synthetic-yellow transition-[width] duration-500"
-          style={{ width: `${share * 100}%` }}
+          className="h-full origin-left bg-action transition-transform duration-500 ease-linear"
+          style={{ transform: `scaleX(${share})` }}
         />
       </div>
     </section>
@@ -524,31 +557,31 @@ function Receipt({
   return (
     <div className="space-y-4 px-5 py-5" data-testid="fx-receipt" data-conversion={receipt.conversion_id}>
       <p className="flex items-center gap-2 text-sm font-semibold text-synthetic-yellow">
-        <CheckCircle2 className="size-4" aria-hidden /> Done. Your balances are already updated.
+        <CheckCircle2 className="size-4" aria-hidden /> {t("fx.done_updated")}
       </p>
       <dl className="divide-y divide-border border border-border bg-surface-2">
-        <Row label="You paid" value={money(receipt.debit.amount, receipt.debit.currency)} testId="fx-receipt-debit" />
+        <Row label={t("fx.you_paid")} value={money(receipt.debit.amount, receipt.debit.currency)} testId="fx-receipt-debit" />
         <Row
-          label="You received"
+          label={t("fx.you_received")}
           value={money(receipt.credit.amount, receipt.credit.currency)}
           strong
           testId="fx-receipt-credit"
         />
-        <Row label="Rate" value={`${formatFxRate(receipt.rate)} MXN per USD`} testId="fx-receipt-rate" />
-        <Row label="Mid rate" value={formatFxRate(receipt.mid)} />
+        <Row label={t("fx.rate")} value={t("fx.mxn_per_usd", { rate: formatFxRate(receipt.rate) })} testId="fx-receipt-rate" />
+        <Row label={t("fx.mid_rate")} value={formatFxRate(receipt.mid)} />
         <Row
-          label="Spread cost vs mid"
-          value={`${formatAmount(receipt.spread_cost_mxn, 4)} MXN`}
+          label={t("fx.spread_cost")}
+          value={money(receipt.spread_cost_mxn, "MXN", 4)}
           testId="fx-receipt-spread"
         />
-        <Row label="Executed" value={new Date(receipt.executed_at).toLocaleString("en-US")} />
-        <Row label="MXN ledger" value={`#${receipt.ledger.mxn.sequence} · ${receipt.ledger.mxn.hash.slice(0, 10)}…`} />
-        <Row label="USD ledger" value={`#${receipt.ledger.usd.sequence} · ${receipt.ledger.usd.hash.slice(0, 10)}…`} />
-        <Row label="MXN available" value={money(receipt.balances.mxn_available, "MXN")} testId="fx-receipt-mxn" />
-        <Row label="USD available" value={money(receipt.balances.usd_available, "USD")} testId="fx-receipt-usd" />
+        <Row label={t("fx.executed")} value={formatMexicoCity(receipt.executed_at, "exact")} />
+        <Row label={t("fx.mxn_ledger")} value={`#${receipt.ledger.mxn.sequence} · ${receipt.ledger.mxn.hash.slice(0, 10)}…`} />
+        <Row label={t("fx.usd_ledger")} value={`#${receipt.ledger.usd.sequence} · ${receipt.ledger.usd.hash.slice(0, 10)}…`} />
+        <Row label={t("fx.mxn_available")} value={money(receipt.balances.mxn_available, "MXN")} testId="fx-receipt-mxn" />
+        <Row label={t("fx.usd_available")} value={money(receipt.balances.usd_available, "USD")} testId="fx-receipt-usd" />
       </dl>
       <button ref={doneRef} type="button" onClick={onDone} className={PRIMARY} data-testid="fx-done">
-        Done
+        {t("fx.done")}
       </button>
     </div>
   );
@@ -556,9 +589,8 @@ function Receipt({
 
 /* ------------------------------------------------------------------------ */
 
-const UNREADABLE_QUOTE = "The rate could not be read. Please try again.";
-const UNREADABLE_RECEIPT =
-  "The conversion went through, but its receipt could not be read. Check your balances before trying again: retrying this same conversion cannot run it twice.";
+const UNREADABLE_QUOTE = t("fx.unreadable_quote");
+const UNREADABLE_RECEIPT = t("fx.unreadable_receipt");
 
 /**
  * The drawer wired to the API for a dashboard page: the session's token, the
@@ -605,7 +637,7 @@ export function useFxConverter(): { open: (direction?: FxDirection) => void; dra
       // A 2xx means it converted: never claim a failure that may be false.
       const receipt = parseFxReceipt(body);
       if (!receipt || receipt.quote_id !== request.quote_id || receipt.direction !== request.direction) {
-        throw new Error(UNREADABLE_RECEIPT);
+        throw new UnreadableAnswer(UNREADABLE_RECEIPT);
       }
       // The vault's socket brings the new balance; the ledger and the summary follow.
       void refresh();

@@ -44,6 +44,7 @@ export default function ChangePasswordPage() {
 
   return (
     <div className="space-y-4" data-testid="initial-password">
+      <h1 className="sr-only">{t("auth.change.page_title")}</h1>
       <Alert tone="info" title={t("auth.change.choose")}>
         {t("auth.change.set_by_other")}
       </Alert>

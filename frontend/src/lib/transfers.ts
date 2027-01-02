@@ -37,7 +37,8 @@ import type {
   TransferStatus,
 } from "../types/transfers.ts";
 import { t } from "./i18n/index.ts";
-import { LOCALE, dateFormat } from "./i18n/format.ts";
+import { LOCALE } from "./i18n/format.ts";
+import { MEXICO_CITY_LABEL, mexicoCityFormat } from "./time.ts";
 
 /** The Transfers page, in the Account group. */
 export const TRANSFERS_PATH = "/dashboard/transfers";
@@ -508,7 +509,7 @@ export function counterpartyLabel(transfer: Pick<TrackedTransfer, "kind" | "coun
 /** "Deposit from María López", "Withdrawal to BBVA México •••• 1234", "Payment to Juan Pérez". */
 export function transferTitle(transfer: Pick<TrackedTransfer, "kind" | "counterparty" | "simulated">): string {
   const who = counterpartyLabel(transfer);
-  if (transfer.kind === "deposit") return who === "Demo deposit" ? who : t("transfers.deposit_from", { who });
+  if (transfer.kind === "deposit") return who === t("transfers.demo_deposit") ? who : t("transfers.deposit_from", { who });
   return t("transfers.to_2", { KIND_LABELS: KIND_LABELS[transfer.kind], who });
 }
 
@@ -540,17 +541,16 @@ export function formatOperationDate(isoDate: string): string {
   return OPERATION_DATE.format(Date.parse(`${isoDate}T00:00:00Z`));
 }
 
-const TIME_PARTS = dateFormat({
-  timeZone: "America/Mexico_City",
+const TIME_PARTS = mexicoCityFormat({
   month: "short",
   day: "numeric",
   year: "numeric",
-  hour: "numeric",
+  hour: "2-digit",
   minute: "2-digit",
-  hour12: true,
+  hourCycle: "h23",
 });
 
-/** "24 nov · 12:03 p.m." in Mexico City; with the year when it is not `now`'s. */
+/** "24 nov · 12:03 CDMX"; with the year when it is not `now`'s. */
 export function formatTransferTime(iso: string, now = Date.now()): string {
   const parts = (ms: number) => {
     const out: Record<string, string> = {};
@@ -559,7 +559,7 @@ export function formatTransferTime(iso: string, now = Date.now()): string {
   };
   const p = parts(Date.parse(iso));
   const year = p.year !== parts(now).year ? ` ${p.year}` : "";
-  return `${p.day} ${p.month}${year} · ${p.hour}:${p.minute} ${p.dayPeriod}`;
+  return `${p.day} ${p.month}${year} · ${p.hour}:${p.minute}\u00a0${MEXICO_CITY_LABEL}`;
 }
 
 // ---------------------------------------------------------------------------

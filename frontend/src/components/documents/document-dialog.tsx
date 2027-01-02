@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { t } from "@/lib/i18n";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * The frame every printable document opens in: the Document Inbox's viewer
@@ -55,23 +56,31 @@ export function DocumentDialog({
     };
   }, []);
 
+  const requestClose = () => {
+    if (dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
+  };
+
   return (
     <>
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
+        onCancel={(event) => {
+          event.preventDefault();
+          requestClose();
+        }}
         onClose={onClose}
         onClick={(event) => {
           // A click on the backdrop lands on the dialog element itself.
-          if (event.target === dialogRef.current) dialogRef.current?.close();
+          if (event.target === dialogRef.current) requestClose();
         }}
         className={cx(
           // Phone: the whole screen. Wider: a sheet in the middle.
           "inset-0 m-0 h-dvh max-h-dvh w-full max-w-full overflow-hidden p-0",
           "bg-surface text-ink sm:m-auto sm:h-[min(92dvh,1100px)] sm:max-w-3xl sm:border sm:border-border",
-          "backdrop:bg-black/80 backdrop:backdrop-blur-[2px]",
-          "transition duration-200 starting:translate-y-4 starting:opacity-0 motion-reduce:transition-none",
+          "backdrop:bg-black/80",
         )}
+        data-motion="sheet"
         data-testid={testId}
       >
         <div className="flex h-full flex-col">
@@ -84,7 +93,7 @@ export function DocumentDialog({
             </div>
             <button
               type="button"
-              onClick={() => dialogRef.current?.close()}
+              onClick={requestClose}
               className="grid size-9 shrink-0 place-items-center text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
               aria-label={t("documents.close")}
             >
@@ -92,10 +101,13 @@ export function DocumentDialog({
             </button>
           </header>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto bg-bg sm:p-4">
+            {/* Paper proportions (Letter, 8.5 x 11): the page as it prints. */}
+            <div className="document-sheet mx-auto w-full max-w-3xl bg-surface px-4 py-5 sm:px-8 sm:py-8">{children}</div>
+          </div>
 
           {footer ? (
-            <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:pb-3">
+            <footer className="grid shrink-0 grid-cols-2 items-center gap-2 border-t border-rule px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:flex sm:flex-wrap sm:justify-end sm:px-5 sm:pb-3">
               {footer}
             </footer>
           ) : null}

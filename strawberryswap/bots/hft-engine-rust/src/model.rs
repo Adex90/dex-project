@@ -62,7 +62,7 @@ pub(crate) struct AsParams {
     pub horizon_sec: f64,
     /// σ², price² per second.
     pub sigma2_per_sec: f64,
-    /// κ, 1/price.
+    /// κ, 1/price. Infinite without the markup ([`AsParams::without_markup`]); a calibration always has a finite one.
     pub kappa: f64,
 }
 
@@ -82,8 +82,8 @@ impl AsParams {
         if !positive(self.gamma) {
             return Err(EngineError::Params("gamma must be positive and finite"));
         }
-        if !positive(self.kappa) {
-            return Err(EngineError::Params("kappa must be positive and finite"));
+        if self.kappa.is_nan() || self.kappa <= 0.0 {
+            return Err(EngineError::Params("kappa must be positive"));
         }
         if !non_negative(self.sigma2_per_sec) {
             return Err(EngineError::Params(
@@ -109,6 +109,18 @@ impl AsParams {
         let calibration: Calibration = serde_json::from_str(&text).map_err(|e| at(&e))?;
         calibration.engine.validate().map_err(|e| at(&e))?;
         Ok(calibration.engine)
+    }
+
+    /// κ → ∞: the half spread keeps the inventory's risk, γσ²τ/2, and loses the markup, ln(1 + γ/κ)/γ, which is what a
+    /// market maker earns on the orders that come to it. A rebalance goes to the pool instead, and the pool keeps
+    /// φ = 80 % of the gain: with the markup the planner stops 1/(1 − φ) = 5 half spreads away from the oracle, and
+    /// does not start until the pool is further than that. This is for a bot whose work is to keep the pool next to the
+    /// oracle, where the orders that nearly cancel each other can settle.
+    pub fn without_markup(self) -> Self {
+        Self {
+            kappa: f64::INFINITY,
+            ..self
+        }
     }
 
     /// The A-S reservation price and half spread for a mid and an inventory (token0), as bots/inventory-cpp hands
@@ -160,6 +172,8 @@ pub(crate) enum EngineError {
     Simulation(String),
     /// The base fee is above the engine's max fee: a transaction would wait unmined.
     FeesAboveCap { base_fee: u128, cap: u128 },
+    /// The operator cannot pay for a rebalance's whole gas limit at the max fee: no node would take it.
+    NoGas { balance: U256, needed: U256 },
 }
 
 impl fmt::Display for EngineError {
@@ -181,6 +195,10 @@ impl fmt::Display for EngineError {
             Self::FeesAboveCap { base_fee, cap } => {
                 write!(f, "base fee {base_fee} wei above the max fee {cap}")
             }
+            Self::NoGas { balance, needed } => write!(
+                f,
+                "the operator holds {balance} wei, and a rebalance may cost {needed}"
+            ),
         }
     }
 }
@@ -380,6 +398,12 @@ pub(crate) mod tests {
             kappa: 1.0,
         };
         assert_eq!(huge.quote(2.0, 1.0), Err(EngineError::NonFinite));
+        // Without the markup the inventory weighs the same, and the half spread is the risk alone.
+        let plain = p.without_markup();
+        assert_eq!(plain.validate(), Ok(()));
+        let risk = 0.5 * p.gamma * p.sigma2_per_sec * p.horizon_sec;
+        assert_eq!(plain.quote(2.0, 100.0), Ok((r, risk)));
+        assert!(risk < half / 1000.0);
     }
 
     #[test]

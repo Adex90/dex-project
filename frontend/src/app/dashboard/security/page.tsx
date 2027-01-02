@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
+import { DataAndAccountCard } from "@/components/security/data-and-account-card";
 import { PasskeysCard } from "@/components/security/passkeys-card";
 import { PasswordCard } from "@/components/security/password-card";
 import { PreferencesCard } from "@/components/security/preferences-card";
@@ -355,9 +356,9 @@ export default function SecurityPage() {
   );
 
   return (
-    <div className="space-y-6" data-testid="security-page">
+    <div className="space-y-10 sm:space-y-14" data-testid="security-page">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("security.security_center")}</p>
+        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("security.security_center")}</p>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("security.your_devices_and_credentials")}</h2>
         <p className="max-w-2xl text-sm text-muted">
           {t("security.see_every_device_signed_in_to")}
@@ -396,6 +397,7 @@ export default function SecurityPage() {
           <PasskeysCard
             list={passkeys}
             hasRecoveryCodes={recovery !== null && recovery.remaining > 0}
+            twoStepEnabled={preferences?.twoStepEnabled ?? false}
             onSendCode={sendPasskeyCode}
             onCreate={createPasskey}
             onRemove={removePasskey}
@@ -410,6 +412,7 @@ export default function SecurityPage() {
             onGenerate={generateCodes}
           />
           <PreferencesCard preferences={preferences} onSaveTimeout={saveTimeout} />
+          <DataAndAccountCard />
         </div>
         <div className="min-w-0 xl:col-span-2">
           <SecurityLog events={events} />

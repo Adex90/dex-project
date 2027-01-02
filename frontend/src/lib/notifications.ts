@@ -39,7 +39,7 @@ import {
 } from "../types/notifications.ts";
 import { MODULOS_PROTOTIPO } from "./config.ts";
 import { t } from "./i18n/index.ts";
-import { LOCALE } from "./i18n/format.ts";
+import { dayBefore, formatMexicoCity, mexicoCityDay } from "./time.ts";
 
 /** The full Notification Center, in the Account group of the navigation. */
 export const NOTIFICATIONS_PATH = "/dashboard/notifications";
@@ -428,29 +428,22 @@ export function notificationWhen(iso: string, now = Date.now()): string {
   if (seconds < 60) return t("inbox.just_now");
   if (seconds < 3600) return t("inbox.min_ago", { value: Math.floor(seconds / 60) });
   if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ago`;
-  return new Intl.DateTimeFormat(LOCALE, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return formatMexicoCity(iso, "short");
 }
 
 /** The unread ones first? No: newest first, as the API answers. This only groups for the page's headings. */
 export function groupByDay(notifications: readonly Notification[], now = Date.now()): [string, Notification[]][] {
-  const hoy = new Date(now).toDateString();
-  const ayer = new Date(now - 86_400_000).toDateString();
+  const hoy = mexicoCityDay(now);
+  const ayer = dayBefore(hoy);
   const grupos = new Map<string, Notification[]>();
   for (const n of notifications) {
-    const dia = new Date(n.occurred_at).toDateString();
+    const dia = mexicoCityDay(n.occurred_at);
     const titulo =
       dia === hoy
         ? t("inbox.today")
         : dia === ayer
           ? t("inbox.yesterday")
-          : new Intl.DateTimeFormat(LOCALE, { month: "long", day: "numeric", year: "numeric" }).format(
-              new Date(n.occurred_at),
-            );
+          : formatMexicoCity(n.occurred_at, "longDate");
     const grupo = grupos.get(titulo);
     if (grupo === undefined) grupos.set(titulo, [n]);
     else grupo.push(n);

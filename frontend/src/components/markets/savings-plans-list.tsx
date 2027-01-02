@@ -158,7 +158,7 @@ export function SavingsPlansList({ token, className }: { token: string; classNam
         <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
+            className="grid shrink-0 place-items-center text-ink"
           >
             <Repeat className="size-[18px]" />
           </span>
@@ -380,7 +380,7 @@ function PlanRow({
                 onClick={() => onAct(plan, "cancel")}
                 className={cx(
                   ROW_BUTTON,
-                  "border-danger/60 bg-danger-soft text-danger hover:bg-danger hover:text-white focus-visible:ring-danger",
+                  "border-danger bg-danger-soft text-danger hover:bg-danger-solid hover:text-danger-solid-ink focus-visible:ring-danger",
                 )}
                 data-testid="savings-plan-cancel-confirm"
               >
@@ -399,7 +399,7 @@ function PlanRow({
                 aria-label={`Resume ${what}`}
                 className={cx(
                   ROW_BUTTON,
-                  "hover:border-synthetic-yellow/60 hover:text-synthetic-yellow focus-visible:ring-synthetic-yellow",
+                  "hover:border-control hover:text-synthetic-yellow focus-visible:ring-synthetic-yellow",
                 )}
                 data-testid="savings-plan-resume"
               >
@@ -429,7 +429,7 @@ function PlanRow({
               aria-label={`Cancel ${what}`}
               className={cx(
                 ROW_BUTTON,
-                "hover:border-danger/60 hover:bg-danger-soft hover:text-danger focus-visible:ring-danger",
+                "hover:border-danger hover:bg-danger-soft hover:text-danger focus-visible:ring-danger",
               )}
               data-testid="savings-plan-cancel"
             >
@@ -457,7 +457,7 @@ function Notice({ notice, now }: { notice: PlansNotice; now: number }) {
     <div
       className={cx(
         "flex items-start gap-2.5 border-b px-5 py-3 text-sm sm:px-6",
-        failed ? "border-danger/40 bg-danger-soft text-danger" : "border-border bg-bg text-ink-2",
+        failed ? "border-danger bg-danger-soft text-danger" : "border-border bg-bg text-ink-2",
       )}
       data-testid="savings-plans-notice"
       data-kind={notice.kind}

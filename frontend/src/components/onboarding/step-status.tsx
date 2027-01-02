@@ -20,20 +20,20 @@ import {
 
 import { Alert, Badge, Button, Stat, cx } from "@/components/ui/primitives";
 import type { EstadoKyc, ResultadoKyc, ResultadoVerificacion, VistaExpediente } from "@/lib/api/types";
-import { COMPLIANCE_EMAIL } from "@/lib/config";
+import { ComplianceContact } from "@/components/compliance-contact";
 import { ESTADO_KYC_LABELS, describeKycMessage } from "@/lib/kyc";
 
 import { STATUS_TONES, canRetry, formatPercent, splitDetails, statusHeadline, type StatusTone } from "./logic";
 import { CheckRow } from "./parts";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
-import { LOCALE } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 
 const BADGE_TONES: Record<StatusTone, string> = {
-  verified: "border-verified/30 bg-verified-soft text-verified",
-  info: "border-info/30 bg-info-soft text-info",
-  warning: "border-warning/30 bg-warning-soft text-warning",
-  danger: "border-danger/30 bg-danger-soft text-danger",
+  verified: "border-verified bg-verified-soft text-verified",
+  info: "border-info bg-info-soft text-info",
+  warning: "border-warning bg-warning-soft text-warning",
+  danger: "border-danger bg-danger-soft text-danger",
 };
 
 const BADGE_ICONS: Record<EstadoKyc, typeof ShieldCheck> = {
@@ -49,9 +49,6 @@ const RESULT_LABELS: Record<ResultadoKyc, { label: string; tone: "verified" | "i
   RECHAZADO: { label: t("verify.not_approved"), tone: "danger" },
 };
 
-const dateTime = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
-const clock = new Intl.DateTimeFormat(LOCALE, { timeStyle: "medium" });
-
 /**
  * The prominent KYC state badge (stable test hook: data-testid + data-status).
  * `suspended`: the client is SUSPENDIDO (its file reads RECHAZADO).
@@ -63,7 +60,7 @@ export function KycStatusBadge({ estado, suspended = false }: { estado: EstadoKy
       data-testid="kyc-status-badge"
       data-status={suspended ? "SUSPENDIDO" : estado}
       className={cx(
-        "inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-semibold",
+        "inline-flex items-center gap-2 border px-4 py-1.5 text-sm font-semibold",
         BADGE_TONES[suspended ? "danger" : STATUS_TONES[estado]],
       )}
     >
@@ -75,11 +72,7 @@ export function KycStatusBadge({ estado, suspended = false }: { estado: EstadoKy
 
 /** Mailto link to the compliance team (the single contact channel). */
 export function ComplianceLink() {
-  return (
-    <a href={`mailto:${COMPLIANCE_EMAIL}`} className="font-semibold break-all underline underline-offset-2">
-      {COMPLIANCE_EMAIL}
-    </a>
-  );
+  return <ComplianceContact className="font-semibold break-all underline underline-offset-2" />;
 }
 
 /** The full client reference (never truncated: it is quoted to compliance) with a copy button. */
@@ -102,7 +95,7 @@ function Reference({ value }: { value: string }) {
       <button
         type="button"
         onClick={() => void copy()}
-        className="shrink-0 rounded p-0.5 transition hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+        className="shrink-0 p-0.5 transition hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         aria-label={copied ? t("verify.reference_copied") : t("verify.copy_reference")}
         title={copied ? t("verify.copied") : t("verify.copy_reference")}
       >
@@ -178,7 +171,7 @@ export function StepStatus({
           only appears when one is actually disclosed instead of a permanent "—". */}
       <dl
         className={cx(
-          "grid gap-3 rounded-lg border border-border bg-surface-2/60 px-4 py-3",
+          "grid gap-3 border-y border-rule py-3",
           score !== null ? "grid-cols-3" : "grid-cols-2",
         )}
       >
@@ -218,7 +211,7 @@ export function StepStatus({
               </span>
             ) : polling.lastChecked ? (
               <span>
-                {tx("verify.checked_at", { lastChecked: clock.format(polling.lastChecked), choice: polling.active ? t("verify.checking_again_every_10_seconds_while") : "." })}
+                {tx("verify.checked_at", { lastChecked: formatMexicoCity(polling.lastChecked, "time"), choice: polling.active ? t("verify.checking_again_every_10_seconds_while") : "." })}
               </span>
             ) : null}
             <button
@@ -253,7 +246,7 @@ export function StepStatus({
       ) : null}
 
       {last || fallback ? (
-        <section aria-labelledby="last-result-title" className="rounded-lg border border-border">
+        <section aria-labelledby="last-result-title" className="border border-border">
           <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
             <h3 id="last-result-title" className="text-sm font-semibold text-ink">
               {t("verify.last_verification")}
@@ -315,7 +308,7 @@ export function StepStatus({
             ) : null}
             {last ? (
               <p className="pb-1 text-xs text-muted">
-                {tx("verify.provider", { value: dateTime.format(new Date(last.timestamp)), proveedor: last.proveedor })}
+                {tx("verify.provider", { value: formatMexicoCity(last.timestamp), proveedor: last.proveedor })}
               </p>
             ) : null}
           </div>
@@ -354,7 +347,7 @@ export function StepStatus({
         {file.estado_kyc !== "VERIFICADO" ? (
           <Link
             href="/dashboard"
-            className="flex h-10 items-center justify-center gap-2 rounded-lg text-sm font-medium text-ink-2 transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+            className="flex h-10 items-center justify-center gap-2 text-sm font-medium text-ink-2 transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
           >
             <LayoutDashboard className="size-4" aria-hidden />
             {t("verify.view_my_account")}

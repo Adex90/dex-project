@@ -240,6 +240,11 @@ docker build --build-arg REVISION="$REV" \
   -t <registry>/synthetic-capital-frontend:"$REV" frontend/
 ```
 
+Set `NEXT_PUBLIC_COMPLIANCE_EMAIL` in production: clients are sent to it for locks,
+rejections, personal-data (ARCO) requests and closing an account. Optional:
+`--build-arg NEXT_PUBLIC_SITE_URL=https://bank.example.mx`, for absolute addresses in the
+sitemap and link previews (Compose sets it from `PUBLIC_HOST`).
+
 Behind a TLS-intercepting proxy, add `--secret id=extra_ca,src=<ca.pem>`. The CA is used
 only while dependencies download and never reaches a layer. Behind a pull-through
 registry mirror, configure `registry-mirrors` in `/etc/docker/daemon.json`. The digests
@@ -671,7 +676,9 @@ cp deploy/compose.env.example deploy/compose.env   # PUBLIC_HOST, CLABE_PREFIJO,
   `CLABE_PREFIJO`, the custody accounts) make compose fail fast when the file is
   missing.
 - **Production values:**
-  - `MODO_DEMO=false` (the default);
+  - `MODO_DEMO=false` (the default). The backend then starts only with every provider
+    configured: `STP_*` (§10.9), `SPEI_VERIFICACION_*`, `CORREO_*` (§10.10) and
+    `ORACULO_*` (§10.13). Missing ones stop it at startup, all named in the log;
   - `PUBLIC_HOST`: one host name;
   - `DB_OWNER` and `POSTGRES_DB`: fixed once the volume is initialised.
 - **Upload buffer.** nginx receives each request body whole before passing it on, KYC
@@ -1072,7 +1079,7 @@ It closes risks 31 and 56 (§12). What it changes:
 single host, the DBA tunnel on AWS, §4.1):
 
 1. **The rates.** Every year that an active contract's term reaches needs its row in
-   `kyc.parametros_fiscales` (2025 and 2026 are loaded). A contract that reaches a
+   `kyc.parametros_fiscales` (2025, 2026 and 2027 are loaded). A contract that reaches a
    year without one is not settled until the rate is loaded (§10.8). This lists the
    missing years (since December 2026 a 28-day contract already reaches 2027); load
    each with a migration first:
@@ -1200,8 +1207,7 @@ participant, never a client's:
   Without it, every verification fails after `SPEI_VERIFICACION_ESPERA_HORAS`.
 - **When linking turns on.** `linking_available` needs the operating account **and**
   a gateway that sends money: STP (§10.9), or the simulated one with `MODO_DEMO`.
-  - Outside `MODO_DEMO` without `STP_*` there is no gateway: linking answers 503, and
-    so do withdrawals (`SPEI_NO_DISPONIBLE`).
+  - Outside `MODO_DEMO` the server does not start without `STP_*`.
   - The database also refuses the simulated gateway's verifications outside
     `MODO_DEMO` (`SC_VERIFICACION_CLABE_SIMULADA`).
 
@@ -1541,8 +1547,8 @@ code, and closes part of risks 67 and 68 (§12). What it changes:
 - **The agreements stay empty in production** until legal's texts are published
   (§10.14). Outside `MODO_DEMO` the backend seeds none, and `/dashboard/agreements`
   says no text is published yet.
-- **The price oracle can come later** (§10.13). Without `ORACULO_*`, outside
-  `MODO_DEMO`, gold and the dollar do not quote (503), as before.
+- **The price oracle** (§10.13): outside `MODO_DEMO` the server no longer starts
+  without `ORACULO_*`.
 - **Single host:** run `scripts/generate-secrets.sh` again before `up`. It creates
   the new `price_oracle_api_key` empty, and compose refuses to start without the file.
 
@@ -1698,8 +1704,8 @@ link).
       the nginx `allowlist/`; both refuse every webhook until they are listed). A test
       delivery from each provider is accepted.
 - [ ] Every secret generated fresh for production. Nothing reused from staging.
-- [ ] External penetration test of the deployed environment, with findings closed or
-      accepted.
+- [ ] External penetration test of the deployed environment (scope and claims:
+      `docs/PENTEST_GUIDE.md`), with findings closed or accepted.
 - [ ] **Launch blockers in §12 resolved or formally accepted.** Before the market
       trades for real, the custody attestations (item 25); before allocated gold is
       offered, the trust (item 62). Items 1 (email), 23 (the agreements), 57 (STP)
@@ -1913,6 +1919,9 @@ already enrolled are not affected.
   "Rotate secret immediately"). ECS Exec stays disabled.
 
 ### 10.5 Incidents worth a runbook
+
+Step by step, in Spanish: [`docs/RUNBOOK_INCIDENTES.md`](docs/RUNBOOK_INCIDENTES.md). This
+table is the quick reference.
 
 On AWS, `terraform/alarms.tf` sends these to one SNS topic. The log ones count phrases of
 the backend's messages; `backend/tests/alarmas.rs` fails if a phrase leaves the code.
@@ -2146,7 +2155,7 @@ following to operations.
     ledger history; watch the latency of `GET /api/v1/wealth/documentos`
     for the oldest, busiest accounts (§12).
 - **Migration `0021`** (the Tax Center) adds `kyc.parametros_fiscales`
-  with the 2025 and 2026 rates, `kyc.formularios_w8ben` with its triggers
+  with the 2025 and 2026 rates (`0042` adds 2027's), `kyc.formularios_w8ben` with its triggers
   and row-level security, three immutable SQL functions for Part I (the
   legal name with the ICU collation `und-x-icu`, which PostgreSQL builds
   with ICU provide: the official images and RDS do), one more event in the
@@ -2550,7 +2559,7 @@ Since migration `0033` the SOFOM withholds ISR from mutuum interest when it pays
 (§6.1). Two duties come with it, and the client's certificate.
 
 - **Next year's withholding rate.** The LIF of each year sets the annual rate on
-  capital (LISR art. 54): 0.50 % for 2025, 0.90 % for 2026. The rate is never
+  capital (LISR art. 54): 0.50 % for 2025, 0.90 % for 2026, 0.68 % for 2027 (`0042`). The rate is never
   assumed.
   - **Without it, nothing is paid.** A contract whose term reaches a year without
     its row in `kyc.parametros_fiscales` is not settled: the client who collects it
@@ -2573,10 +2582,9 @@ Since migration `0033` the SOFOM withholds ISR from mutuum interest when it pays
          10.0000, 30.0000, 'Tratado México–EUA, art. 10(2); IRC §871(a) y §1441');
     ```
   - **The smoke test follows it.** Its ISR contract (`frontend/e2e/smoke.mjs`,
-    Tax Center) expects 0.90 % on every day of its term: it nets 20.51, and the
-    second pass's vault figures include them. Once a year with another rate is
-    loaded, that check fails when the term falls in that year; update the 20.51
-    and the second pass's cash with the new net in the same change.
+    Tax Center) is matured by hand, so its days fall in one year or two, and its
+    net depends on that: the second pass's cash is worked out from it. The test
+    pins each published rate; add a new year's to `PUBLISHED_ISR` with its row.
   - **Until then,** the projections (`GET /api/v1/sofom/posicion`, the receipt of a
     new contract) use the latest published rate for that year and mark it
     (`tasa_publicada: false`; the receipt says so); the figure is fixed when the
@@ -3245,6 +3253,7 @@ to the specific provisions.
 | 71 | The price relay is in the repository (`services/price-relay/`, §10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider and a second one to compare against (the relay already compares them: `CrossChecked`), deploy the relay and monitor it (operations, treasury, backend) |
 | 72 | Accepting the agreements in force is recorded, but operating does not require it: a client who has not accepted a new version keeps operating | a client could operate under a version they did not accept | the KYC submission still records the onboarding acceptance; each new acceptance is immutable, with its digest, session, IP and browser; the Agreements page shows each version to accept | legal decides which agreements gate which operations, and the backend enforces it (legal, backend) |
 | 73 | No post-quantum key exchange on the connections that use `ring`: the backend's outbound HTTPS (STP, email, the price relay) and its database connections, and the price relay's TLS. `ring` is intentionally retained for now; `rustls` marks `crypto::ring::default_provider` deprecated for this reason, and the warning is silenced only on the statements that choose it (`backend/src/https.rs`, `backend/src/spei/stp.rs`, `backend/tests/https.rs`, `services/price-relay/src/server.rs`) | traffic recorded today could be decrypted later by an attacker with a capable quantum computer | TLS with classical key exchange; inbound, the single host's nginx offers the hybrid `X25519MLKEM768`, and on AWS `alb_ssl_policy` can select a `-PQ-` policy (the default does not) | move to a `rustls` provider with hybrid key exchange (for example `aws-lc-rs`), first checking the build, the distroless image and each provider's compatibility, then remove the `allow(deprecated)` attributes (backend, infrastructure) |
+| 74 | One operator alone can register a manual deposit (`POST /operaciones/depositos`), and its pesos can be spent at once | a mistaken or dishonest entry becomes a balance the bank does not hold until the reconciliation finds it | staff two-step verification; each entry keeps its operator, and the same payment is credited once; the daily reconciliation against the custodian (`docs/RUNBOOK_INCIDENTES.md` §5); a wrong entry is reversed with its own movement | a second person who approves each manual deposit before it is credited: it needs a migration (treasury, compliance, backend) |
 
 ### 12.1 Path B: what stays open to reactivate the `depositum` Warehouse
 
@@ -3347,6 +3356,11 @@ These belong to a separate product in a separate repository. They are not residu
   brokerage and mutuum agreements are neither offered nor accepted. The investor profile is part of them: its route and
   page exist only with them. `docker-compose.yml` passes both, `false` unless the
   env file says otherwise; the frontend's half needs the image rebuilt.
+  **Warning: do not turn these flags on in a demo or in production yet.** Of these
+  modules' screens, only the currency card and converter are in Spanish. Invest,
+  discover, asset, orders, calendar, investor profile, the fixed-term and card
+  sections, price alerts and savings plans are still in English and must be
+  translated first.
 
 ## Appendix B. Version pins outside Dependabot
 

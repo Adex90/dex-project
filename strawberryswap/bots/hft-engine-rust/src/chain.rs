@@ -165,6 +165,8 @@ pub(crate) struct MockChain {
     pub receipts: HashMap<B256, Receipt>,
     /// The base fee every block reports, wei per gas.
     pub base_fee: u128,
+    /// The operator's ether, wei.
+    pub gas_balance: U256,
     /// Blocks so far: one per read.
     pub block: u64,
     pub latency: Duration,
@@ -210,6 +212,7 @@ impl MockChain {
             reverted: 0,
             receipts: HashMap::new(),
             base_fee: MOCK_BASE_FEE,
+            gas_balance: U256::from(10u64).pow(U256::from(20u64)),
             block: 0,
             latency: MOCK_LATENCY,
             step_sd: (sigma2_per_sec * crate::TICK.as_secs_f64()).sqrt(),
@@ -352,7 +355,7 @@ impl Chain for MockChain {
             },
             nonce: self.nonce,
             pending_nonce: self.nonce,
-            gas_balance: U256::from(10u64).pow(U256::from(20u64)),
+            gas_balance: self.gas_balance,
             watched,
         })
     }

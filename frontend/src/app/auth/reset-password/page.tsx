@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KeyRound } from "lucide-react";
 
-import { Alert, Button, Field, Input, fieldDescribedBy } from "@/components/ui/primitives";
+import { PasswordInput } from "@/components/ui/password-input";
+import { Alert, Button, Field, fieldDescribedBy } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { PASSWORD_MIN_LENGTH, newPasswordProblem, resetTokenFromHash } from "@/lib/mfa";
@@ -64,11 +65,13 @@ export default function ResetPasswordPage() {
         <Alert tone="error">
           {error ?? t("auth.reset.invalid")}
         </Alert>
-        <p className="text-center text-sm text-muted">
-          <Link href="/auth/forgot-password" className="font-medium text-accent hover:underline">
-            {t("auth.reset.request")}
-          </Link>
-        </p>
+        <Link
+          href="/auth/forgot-password"
+          className="flex h-11 w-full items-center justify-center bg-action text-sm font-semibold text-action-ink hover:bg-action-hover focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
+          data-testid="reset-request-new"
+        >
+          {t("auth.reset.request")}
+        </Link>
       </div>
     );
   }
@@ -85,9 +88,8 @@ export default function ResetPasswordPage() {
       {error ? <Alert tone="error">{error}</Alert> : null}
 
       <Field label={t("auth.reset.new")} htmlFor="password" hint={hint}>
-        <Input
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="new-password"
           required
           value={password}
@@ -96,9 +98,8 @@ export default function ResetPasswordPage() {
         />
       </Field>
       <Field label={t("auth.reset.repeat")} htmlFor="confirmation" error={touched ? problem : null}>
-        <Input
+        <PasswordInput
           id="confirmation"
-          type="password"
           autoComplete="new-password"
           required
           value={confirmation}

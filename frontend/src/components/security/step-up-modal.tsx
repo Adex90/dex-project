@@ -31,6 +31,7 @@ import {
 import type { StepUpCredential, StepUpMethod, StepUpRequest, StepUpStatus } from "@/types/step-up";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * Step-up: "Confirm it's you", right before a withdrawal, a change of
@@ -75,7 +76,7 @@ const SECONDARY =
   "inline-flex h-12 items-center justify-center border border-border-strong px-5 text-sm font-semibold text-ink-2 transition-colors hover:border-ink-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40";
 
 const ALTERNATIVE =
-  "inline-flex h-10 w-full items-center gap-2.5 border border-border bg-black/40 px-3 text-left text-sm text-ink-2 transition-colors hover:border-synthetic-yellow/60 hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40";
+  "inline-flex h-10 w-full items-center gap-2.5 border border-border bg-surface-2 px-3 text-left text-sm text-ink-2 transition-colors hover:border-control hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:opacity-40";
 
 const ICONS: Readonly<Record<StepUpMethod, typeof Fingerprint>> = {
   passkey: Fingerprint,
@@ -186,9 +187,9 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
   const alternatives = status?.methods.filter((m) => m !== method) ?? [];
 
   function close() {
-    if (busy) return;
-    if (feedback?.sessionEnded) onSessionEnded("locked");
-    else onCancel();
+    const dialog = dialogRef.current;
+    if (busy || !dialog) return;
+    closeWithMotion(dialog, () => (feedback?.sessionEnded ? onSessionEnded("locked") : onCancel()));
   }
 
   function choose(next: StepUpMethod) {
@@ -273,9 +274,9 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
         // Phone: a sheet along the bottom edge. Wider: a panel in the middle.
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t-2 border-synthetic-yellow bg-surface text-ink sm:m-auto sm:max-w-md sm:border sm:border-t-2 sm:border-x-border sm:border-b-border",
-        "backdrop:bg-black/80 backdrop:backdrop-blur-[2px]",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
+        "backdrop:bg-black/80",
       )}
+      data-motion="sheet"
       data-testid="step-up-modal"
       data-method={method ?? "loading"}
       data-state={feedback?.locked ? "locked" : busy ? "checking" : "ready"}
@@ -291,7 +292,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
 
       <form onSubmit={onSubmit} noValidate>
         <div className="space-y-4 px-5 py-5">
-          <div className="border border-border bg-black/40 px-4 py-3" data-testid="step-up-action">
+          <div className="border-y border-rule py-3" data-testid="step-up-action">
             <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">{t("stepup.waiting_for_you")}</p>
             <p className="mt-1 text-sm font-semibold break-words text-ink">{request.action}</p>
             {request.detail ? <p className="mt-0.5 text-xs break-words text-ink-2">{request.detail}</p> : null}
@@ -302,7 +303,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
           </p>
 
           {loadError ? (
-            <div role="alert" className="border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger">
+            <div role="alert" className="border border-danger bg-danger-soft px-3 py-3 text-sm text-danger">
               <p>{loadError}</p>
               <button
                 type="button"
@@ -324,16 +325,14 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
               type="button"
               onClick={() => void confirmWithPasskey()}
               disabled={busy}
-              className="flex w-full items-center gap-4 border border-synthetic-yellow/50 bg-synthetic-yellow/[0.06] px-4 py-4 text-left transition-colors hover:border-synthetic-yellow hover:bg-synthetic-yellow/10 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-wait disabled:opacity-70"
+              className="flex w-full items-center gap-4 border border-control bg-surface-2 px-4 py-4 text-left transition-colors hover:border-synthetic-yellow hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-wait disabled:opacity-70"
               data-testid="step-up-passkey"
             >
-              <span className="flex size-11 shrink-0 items-center justify-center bg-synthetic-yellow text-black">
-                {busy ? (
-                  <Loader2 className="size-5 animate-spin" aria-hidden />
-                ) : (
-                  <Fingerprint className="size-5" aria-hidden />
-                )}
-              </span>
+              {busy ? (
+                <Loader2 className="size-6 shrink-0 animate-spin" aria-hidden />
+              ) : (
+                <Fingerprint className="size-6 shrink-0" aria-hidden />
+              )}
               <span className="min-w-0">
                 <span className="block text-sm font-semibold text-ink">
                   {busy ? t("stepup.waiting_for_your_passkey") : t("stepup.use_your_passkey")}
@@ -364,7 +363,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   disabled={busy}
                   aria-invalid={feedback ? true : undefined}
                   aria-describedby={feedback ? feedbackId : undefined}
-                  className="h-16 w-full border border-border-strong bg-black px-4 text-center font-mono text-3xl font-semibold tracking-[0.5em] text-ink tabular-nums placeholder:text-muted/40 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
+                  className="h-16 w-full border border-border-strong bg-bg px-4 text-center font-mono text-3xl font-semibold tracking-[0.5em] text-ink tabular-nums placeholder:text-muted focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                   data-testid="step-up-code"
                 />
               ) : method === "recovery" ? (
@@ -384,7 +383,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   disabled={busy}
                   aria-invalid={feedback ? true : undefined}
                   aria-describedby={feedback ? feedbackId : undefined}
-                  className="h-14 w-full border border-border-strong bg-black px-3 text-center font-mono text-lg font-semibold tracking-[0.14em] text-ink uppercase placeholder:text-muted/40 focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60 sm:text-xl"
+                  className="h-14 w-full border border-border-strong bg-bg px-3 text-center font-mono text-lg font-semibold tracking-[0.14em] text-ink uppercase placeholder:text-muted focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60 sm:text-xl"
                   data-testid="step-up-recovery"
                 />
               ) : (
@@ -402,7 +401,7 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
                   disabled={busy}
                   aria-invalid={feedback ? true : undefined}
                   aria-describedby={feedback ? feedbackId : undefined}
-                  className="h-12 w-full border border-border-strong bg-black px-4 text-base text-ink focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
+                  className="h-12 w-full border border-border-strong bg-bg px-4 text-base text-ink focus:border-synthetic-yellow focus:ring-1 focus:ring-synthetic-yellow focus:outline-none disabled:opacity-60"
                   data-testid="step-up-password"
                 />
               )}
@@ -416,8 +415,8 @@ export function StepUpModal({ token, request, onVerified, onCancel, onSessionEnd
               className={cx(
                 "flex gap-2.5 border px-3 py-3 text-sm",
                 feedback.locked
-                  ? "border-danger/50 bg-danger-soft text-danger"
-                  : "border-warning/40 bg-warning-soft text-warning",
+                  ? "border-danger bg-danger-soft text-danger"
+                  : "border-warning bg-warning-soft text-warning",
               )}
               data-testid="step-up-error"
             >

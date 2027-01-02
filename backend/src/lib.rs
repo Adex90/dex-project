@@ -47,6 +47,7 @@ pub mod oraculo;
 pub mod oro;
 pub mod patrimonio;
 pub mod pdf;
+mod pdf_fonts;
 pub mod plantillas;
 pub mod pld;
 pub mod reserva;

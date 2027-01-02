@@ -29,12 +29,14 @@ import type {
 } from "../types/documents.ts";
 import { t } from "./i18n/index.ts";
 import { LOCALE } from "./i18n/format.ts";
+import { formatMexicoCity, mexicoCityFormat } from "./time.ts";
 
 /** The Document Inbox page. */
 export const DOCUMENTS_PATH = "/dashboard/documents";
 
 const KINDS: readonly DocumentKind[] = ["trade_confirmation", "account_statement"];
-const ENTRY_KINDS: readonly StatementEntryKind[] = [
+/** Every kind the server writes (`TipoAsiento`): a statement with one missing here cannot be read at all. */
+export const ENTRY_KINDS: readonly StatementEntryKind[] = [
   "deposit",
   "withdrawal",
   "transfer_in",
@@ -45,6 +47,8 @@ const ENTRY_KINDS: readonly StatementEntryKind[] = [
   "market_sell",
   "fx_to_usd",
   "fx_to_mxn",
+  "gold_buy",
+  "gold_sell",
 ];
 const MAX_DOCUMENTS = 1_000;
 const MAX_ENTRIES = 10_000;
@@ -313,9 +317,20 @@ function parseStatement(v: Record<string, unknown>): AccountStatement | null {
     entries,
     trades: { buys: t.buys, bought: t.bought, sells: t.sells, sold: t.sold, commission: t.commission },
     positions,
+    ...(isNonNegative(v.gold_mg_at_close) ? { gold_mg_at_close: v.gold_mg_at_close } : {}),
     reference: v.reference,
+    ...parseReferenceInputs(v.reference_inputs),
     reserve_seal: seal,
   };
+}
+
+/** The block that makes the reference recomputable, kept as served so the download carries it. */
+function parseReferenceInputs(value: unknown): Pick<AccountStatement, "reference_inputs"> {
+  if (!isRecord(value) || value.version !== "SC-EDC-v1") return {};
+  const { client_id, account_id, movement_entries, order_entries } = value;
+  const lines = (list: unknown): list is string[] => Array.isArray(list) && list.every((x) => typeof x === "string" && /^\d+:[0-9a-f]{64}$/.test(x));
+  if (typeof client_id !== "string" || typeof account_id !== "string" || !lines(movement_entries) || !lines(order_entries)) return {};
+  return { reference_inputs: { version: "SC-EDC-v1", client_id, account_id, movement_entries, order_entries } };
 }
 
 /** `GET /api/v1/wealth/documentos/{id}`; null when malformed. */
@@ -341,6 +356,8 @@ export const ENTRY_LABELS: Record<StatementEntryKind, string> = {
   market_sell: t("documents.market_sell"),
   fx_to_usd: t("documents.converted_to_usd"),
   fx_to_mxn: t("documents.converted_from_usd"),
+  gold_buy: t("documents.gold_bought"),
+  gold_sell: t("documents.gold_sold"),
 };
 
 export const ORDER_TYPE_LABELS: Record<TradeConfirmation["order_type"], string> = {
@@ -366,6 +383,37 @@ export function filterDocuments(documents: readonly DocumentSummary[], filter: I
   return filter === "all" ? [...documents] : documents.filter((d) => d.kind === filter);
 }
 
+/** A month of the inbox: its documents, newest first, under its fiscal year. */
+export interface DocumentMonth {
+  /** "2026-12": the statement's period, or the month of an execution in Mexico City. */
+  period: string;
+  documents: DocumentSummary[];
+}
+
+const MONTH_PARTS = mexicoCityFormat({ year: "numeric", month: "2-digit" }, "en-CA");
+
+function periodOf(d: DocumentSummary): string {
+  const statement = /^ec_(\d{4}-\d{2})$/.exec(d.id);
+  if (statement) return statement[1]!;
+  const parts = Object.fromEntries(MONTH_PARTS.formatToParts(new Date(d.date)).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}`;
+}
+
+/** The inbox grouped by fiscal year and month, newest first; the order within a month is the list's. */
+export function byFiscalPeriod(documents: readonly DocumentSummary[]): { year: string; months: DocumentMonth[] }[] {
+  const months = new Map<string, DocumentSummary[]>();
+  for (const d of documents) {
+    const period = periodOf(d);
+    months.set(period, [...(months.get(period) ?? []), d]);
+  }
+  const years = new Map<string, DocumentMonth[]>();
+  for (const period of [...months.keys()].sort().reverse()) {
+    const year = period.slice(0, 4);
+    years.set(year, [...(years.get(year) ?? []), { period, documents: months.get(period)! }]);
+  }
+  return [...years.entries()].map(([year, list]) => ({ year, months: list }));
+}
+
 /** The file name of a downloaded document: "synthetic-capital-CO-00000042.json". */
 export function downloadName(document: FinancialDocument): string {
   return `synthetic-capital-${document.folio}.json`;
@@ -383,32 +431,15 @@ export const PRICE_SOURCE_LABELS: Record<TradeConfirmation["price_source"], stri
   oracle: t("documents.price_oracle"),
 };
 
-const MEXICO_CITY_TIME = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: "America/Mexico_City",
-  year: "numeric",
-  month: "short",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-const MEXICO_CITY_DATE = new Intl.DateTimeFormat(LOCALE, {
-  timeZone: "America/Mexico_City",
-  year: "numeric",
-  month: "short",
-  day: "2-digit",
-});
-
 /**
  * A document's time, in Mexico City as the ledgers' days and months are:
  * "Nov 23, 2026, 06:00:00 Mexico City".
  */
 export function documentTime(iso: string): string {
-  return t("documents.mexico_city", { value: MEXICO_CITY_TIME.format(new Date(iso)) });
+  return t("documents.mexico_city", { value: formatMexicoCity(iso, "exact", { label: false }) });
 }
 
 /** A document's day in Mexico City: "Nov 23, 2026". */
 export function documentDate(iso: string): string {
-  return MEXICO_CITY_DATE.format(new Date(iso));
+  return formatMexicoCity(iso, "date");
 }

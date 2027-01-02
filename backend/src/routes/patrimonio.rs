@@ -314,15 +314,18 @@ async fn descargar_constancia(
     Ok(respuesta_pdf(pdf::constancia(&e.pool, u.cliente_id, q.year, Utc::now()).await?))
 }
 
-/// Un PDF para descargar: sin caché (es del cliente y lleva sus datos) y con
-/// el resumen SHA-256 del JSON que dibuja en `X-Document-Digest`.
+/// Un PDF para descargar: sin caché (es del cliente y lleva sus datos), con
+/// el resumen SHA-256 del JSON que dibuja en `X-Document-Digest` y cuántas
+/// páginas tiene en `X-Page-Count`: con un `HEAD` se sabe su tamaño antes de bajarlo.
 fn respuesta_pdf(a: ArchivoPdf) -> Response {
+    let paginas = crate::pdf::paginas(&a.bytes).to_string();
     (
         [
             (header::CONTENT_TYPE, "application/pdf".to_owned()),
             (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", a.nombre)),
             (header::CACHE_CONTROL, "no-store".to_owned()),
             (header::HeaderName::from_static(pdf::CABECERA_RESUMEN), a.resumen),
+            (header::HeaderName::from_static(pdf::CABECERA_PAGINAS), paginas),
         ],
         a.bytes,
     )
