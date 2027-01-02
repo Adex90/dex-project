@@ -2,7 +2,7 @@
 
 import { placeholderRef } from "@/lib/motion";
 import { useId, useState } from "react";
-import { Info, Loader2, Plus, Unlink } from "lucide-react";
+import { Info, Loader2, Plus, Trash2 } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { LinkAccountForm } from "@/components/wealth/link-account-form";
@@ -110,7 +110,7 @@ export function LinkedAccountsSection({
     >
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("account.linked.eyebrow")}</p>
+          <p className="text-xs text-muted">{t("account.linked.eyebrow")}</p>
           <h2 id={titleId} className="mt-1 text-base font-semibold tracking-tight">
             {t("account.linked.title")}
           </h2>
@@ -214,7 +214,7 @@ export function LinkedAccountsSection({
 
           {open.length > 0 ? (
             <div className="border-t border-border" data-testid="linked-verifications">
-              <p className="px-5 pt-4 text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">
+              <p className="px-5 pt-4 text-xs font-semibold text-muted">
                 {t("account.linked.verifications")}
               </p>
               <ul className="divide-y divide-border" aria-label={t("account.linked.verifications_aria")}>
@@ -292,7 +292,7 @@ function AccountRow({
                 className="inline-flex min-h-9 items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-muted uppercase transition-colors hover:text-danger focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                 data-testid="linked-unlink"
               >
-                <Unlink className="size-3.5" aria-hidden />
+                <Trash2 className="size-4" aria-hidden />
                 {t("account.linked.unlink")}
               </button>
             )}

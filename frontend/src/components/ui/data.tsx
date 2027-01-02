@@ -1,5 +1,6 @@
 "use client";
 
+import { Grouped } from "@/components/ui/grouped";
 import { LOCALE } from "@/lib/i18n/format";
 import { formatMexicoCity } from "@/lib/time";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
@@ -26,7 +27,7 @@ export function Money({
   currencyClassName?: string;
 }) {
   return (
-    <span className={cx("tabular-nums", className)}>
+    <span className={cx("tabular-nums lining-nums", className)}>
       {sign === "-" ? "−" : sign === "+" ? "+" : ""}
       {decimals === "exact" ? formatMoneyExact(value) : formatMoney(value, decimals)}
       <span className={cx("ml-1 text-[0.7em] font-medium text-muted", currencyClassName)}>MXN</span>
@@ -64,8 +65,14 @@ export function HashText({
   };
   return (
     <span className={cx("inline-flex max-w-full items-center gap-1 font-mono text-xs", className)}>
-      <span className="truncate" title={value}>
-        {truncateHash(value, head, tail)}
+      <span className="truncate" title={value} aria-label={value} role="group">
+        {value.length <= head + tail + 1 ? (
+          <Grouped value={value} />
+        ) : (
+          <>
+            <Grouped value={value.slice(0, head)} />…<Grouped value={value.slice(-tail)} fromEnd />
+          </>
+        )}
       </span>
       <button
         type="button"
@@ -118,7 +125,8 @@ export interface Column<R> {
   numeric?: boolean;
   mono?: boolean;
   /** Its place in the stacked row: line one holds `primary` and `amount`, line two `meta`. */
-  stack?: "primary" | "amount" | "meta" | "hidden";
+  /** "tail" takes a line of its own, under the others. */
+  stack?: "primary" | "amount" | "meta" | "tail" | "hidden";
   /** Null reads as a dash, and takes no room in a stacked row. */
   cell: (row: R) => ReactNode;
   /** A later read may change it: what is written crossfades when it does. */
@@ -286,6 +294,12 @@ export function Changing({ children, inline = false }: { children: ReactNode; in
     const previous = written.current;
     written.current = text;
     if (previous === null || previous === text) return;
+    // Hiding or showing balances (discreet mode) is not a change to fade: the old figure must not stay in the page.
+    if (text.includes("••") || previous.includes("••")) {
+      delete node.dataset.previous;
+      node.classList.remove("cell-changed");
+      return;
+    }
     node.dataset.previous = previous;
     node.classList.remove("cell-changed");
     void node.offsetWidth; // restart the fade

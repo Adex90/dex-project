@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Check, Circle } from "lucide-react";
 
+import { PasswordInput } from "@/components/ui/password-input";
 import { Alert, Button, Card, CardHeader, Field, Input, cx } from "@/components/ui/primitives";
 import { normalizeTotpInput } from "@/lib/mfa";
 import { passwordChangeRequest, passwordRules } from "@/lib/security";
@@ -72,7 +73,6 @@ export function PasswordCard({
   return (
     <Card data-testid="password-card">
       <CardHeader
-        eyebrow={t("security.credentials")}
         title={t("security.change_password")}
       />
       <form onSubmit={submit} className="space-y-4 p-5" noValidate>
@@ -88,9 +88,8 @@ export function PasswordCard({
         ) : null}
 
         <Field label={t("security.current_password")} htmlFor="current-password">
-          <Input
+          <PasswordInput
             id="current-password"
-            type="password"
             autoComplete="current-password"
             value={form.current}
             onChange={(e) => set("current")(e.target.value)}
@@ -99,9 +98,8 @@ export function PasswordCard({
           />
         </Field>
         <Field label={t("security.new_password")} htmlFor="new-password">
-          <Input
+          <PasswordInput
             id="new-password"
-            type="password"
             autoComplete="new-password"
             value={form.next}
             onChange={(e) => set("next")(e.target.value)}
@@ -111,9 +109,8 @@ export function PasswordCard({
           />
         </Field>
         <Field label={t("security.confirm_new_password")} htmlFor="confirm-password">
-          <Input
+          <PasswordInput
             id="confirm-password"
-            type="password"
             autoComplete="new-password"
             value={form.confirmation}
             onChange={(e) => set("confirmation")(e.target.value)}

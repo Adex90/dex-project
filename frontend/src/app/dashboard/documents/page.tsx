@@ -119,6 +119,8 @@ export default function DocumentsPage() {
   );
 
   /** The server's PDF of a document: checked, then saved under the server's name. */
+  const pdfInfo = useCallback((id: string, signal: AbortSignal) => api.documentPdfInfo(token, id, signal), [token]);
+
   const downloadPdf = useCallback(
     async (summary: DocumentSummary): Promise<SavedPdf> => {
       try {
@@ -158,7 +160,11 @@ export default function DocumentsPage() {
   }, [list]);
   const options: SegmentOption<InboxFilter>[] = [
     { value: "all", label: t("documents.filter_all", { n: counts.all }) },
-    { value: "account_statement", label: t("documents.filter_statements", { n: counts.account_statement }) },
+    {
+      value: "account_statement",
+      label: t("documents.filter_statements", { n: counts.account_statement }),
+      shortLabel: t("documents.filter_statements_short", { n: counts.account_statement }),
+    },
     { value: "trade_confirmation", label: t("documents.filter_confirmations", { n: counts.trade_confirmation }) },
   ];
   const shown = list ? filterDocuments(list.documents, filter) : null;
@@ -183,30 +189,29 @@ export default function DocumentsPage() {
       ) : null}
 
       <section className="bg-surface" aria-labelledby="inbox-title">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-3 sm:px-5">
-          <h3 id="inbox-title" className="text-sm font-semibold text-ink">
+        {/* Below a desktop the filter has a line of its own, the whole width; refresh stays by the title. */}
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-rule px-4 py-3 sm:px-5 lg:flex">
+          <h3 id="inbox-title" className="text-sm font-semibold text-ink lg:mr-auto">
             {t("documents.inbox")}
           </h3>
-          <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
-            <SegmentedControl
-              legend={t("documents.show")}
-              options={options}
-              value={filter}
-              onChange={setFilter}
-              className="min-w-0 flex-1 sm:w-[30rem] sm:flex-none"
-              testId="documents-filter"
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void load()}
-              disabled={loading}
-              aria-label={t("documents.refresh_documents")}
-              className="h-10 shrink-0"
-            >
-              <RefreshCw className={cx("size-4", loading && "animate-spin")} aria-hidden />
-            </Button>
-          </div>
+          <SegmentedControl
+            legend={t("documents.show")}
+            options={options}
+            value={filter}
+            onChange={setFilter}
+            className="min-w-0 max-lg:order-3 max-lg:col-span-2 lg:w-[30rem]"
+            testId="documents-filter"
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void load()}
+            disabled={loading}
+            aria-label={t("documents.refresh_documents")}
+            className="h-10 shrink-0"
+          >
+            <RefreshCw className={cx("size-4", loading && "animate-spin")} aria-hidden />
+          </Button>
         </header>
 
         {shown === null ? (
@@ -265,6 +270,7 @@ export default function DocumentsPage() {
           summary={open}
           load={loadDocument}
           downloadPdf={downloadPdf}
+          pdfInfo={pdfInfo}
           onClose={closeDocument}
         />
       ) : null}
@@ -278,7 +284,7 @@ function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: ()
     <button
       type="button"
       onClick={onOpen}
-      className="group grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none focus-visible:ring-inset"
+      className="group grid w-full items-baseline gap-x-4 gap-y-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none focus-visible:ring-inset"
       data-testid="document-row"
       data-kind={summary.kind}
       data-id={summary.id}
@@ -295,12 +301,12 @@ function DocumentRow({ summary, onOpen }: { summary: DocumentSummary; onOpen: ()
           {statement ? t("documents.account_statement") : t("documents.trade_confirmation")} ·{" "}
           {t("documents.issued", { date: documentDate(summary.date) })}
         </span>
-        <span className="block truncate font-mono text-[11px] text-muted" title={summary.reference}>
+        <span className="block font-mono text-[11px] break-words text-muted sm:truncate" title={summary.reference}>
           {summary.folio} · SHA-256 {truncateHash(summary.reference, 8, 6)}
         </span>
       </span>
 
-      <span className="text-right">
+      <span className="sm:text-right">
         <Money value={summary.amount} className="text-sm font-semibold text-ink" />
         <span className="block text-[10px] text-muted">{statement ? t("documents.closing_balance") : t("documents.order_amount")}</span>
       </span>

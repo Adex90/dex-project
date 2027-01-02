@@ -31,6 +31,7 @@ import { tx } from "@/lib/i18n/rich";
 export function PasskeysCard({
   list,
   hasRecoveryCodes,
+  twoStepEnabled,
   onSendCode,
   onCreate,
   onRemove,
@@ -39,6 +40,8 @@ export function PasskeysCard({
   list: PasskeyList | null;
   /** The client saved recovery codes: no need to suggest them after the first passkey. */
   hasRecoveryCodes: boolean;
+  /** Without it, the only passkey is the only second factor. */
+  twoStepEnabled: boolean;
   /** Emails the code the first passkey needs; null when none is. Rejects with a message in English. */
   onSendCode: (name: string) => Promise<EmailCodeSent | null>;
   /**
@@ -148,7 +151,6 @@ export function PasskeysCard({
   return (
     <Card data-testid="passkeys-card">
       <CardHeader
-        eyebrow={t("security.passkeys")}
         title={t("security.sign_in_with_a_touch")}
         action={
           list === null ? null : (
@@ -192,6 +194,7 @@ export function PasskeysCard({
             <PasskeyRow
               key={passkey.id}
               passkey={passkey}
+              lastFactor={count === 1 && !twoStepEnabled}
               confirming={confirming === passkey.id}
               removing={removing === passkey.id}
               disabled={(removing !== null && removing !== passkey.id) || adding}
@@ -303,6 +306,7 @@ export function PasskeysCard({
 
 function PasskeyRow({
   passkey,
+  lastFactor,
   confirming,
   removing,
   disabled,
@@ -311,6 +315,8 @@ function PasskeyRow({
   onRemove,
 }: {
   passkey: Passkey;
+  /** Removing it leaves the account with its password alone. */
+  lastFactor: boolean;
   confirming: boolean;
   removing: boolean;
   disabled: boolean;
@@ -319,6 +325,7 @@ function PasskeyRow({
   onRemove: () => void;
 }) {
   const kind = passkeyKind(passkey);
+  const [accepted, setAccepted] = useState(false);
   const Icon = kind === "Security key" ? Usb : passkey.synced ? Fingerprint : KeyRound;
   return (
     <li className="space-y-3 px-5 py-4" data-testid="passkey-row" data-passkey-id={passkey.id}>
@@ -370,11 +377,33 @@ function PasskeyRow({
           <p className="text-sm text-ink">
             {tx("security.remove_it_stops_signing_in_and", { name: passkey.name })}
           </p>
+          {lastFactor ? (
+            <div className="space-y-2 border-t border-danger pt-3" data-testid="passkey-last-factor">
+              <p className="text-sm font-medium text-ink">{t("security.only_second_factor")}</p>
+              <label className="flex items-start gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-action"
+                  checked={accepted}
+                  onChange={(e) => setAccepted(e.target.checked)}
+                  data-testid="passkey-last-factor-accept"
+                />
+                <span>{t("security.only_password_accepted")}</span>
+              </label>
+            </div>
+          ) : null}
           <div className="grid gap-2 sm:grid-cols-2">
-            <Button variant="danger" onClick={onRemove} loading={removing} data-testid="passkey-remove-confirm">
+            <Button variant="danger" onClick={onRemove} loading={removing} disabled={lastFactor && !accepted} data-testid="passkey-remove-confirm">
               {t("security.remove_passkey")}
             </Button>
-            <Button variant="secondary" onClick={onKeep} disabled={removing}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setAccepted(false);
+                onKeep();
+              }}
+              disabled={removing}
+            >
               {t("security.keep_it")}
             </Button>
           </div>

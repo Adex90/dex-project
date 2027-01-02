@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KeyRound } from "lucide-react";
 
-import { Alert, Button, Field, Input, fieldDescribedBy } from "@/components/ui/primitives";
+import { PasswordInput } from "@/components/ui/password-input";
+import { Alert, Button, Field, fieldDescribedBy } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { PASSWORD_MIN_LENGTH, newPasswordProblem, resetTokenFromHash } from "@/lib/mfa";
@@ -87,9 +88,8 @@ export default function ResetPasswordPage() {
       {error ? <Alert tone="error">{error}</Alert> : null}
 
       <Field label={t("auth.reset.new")} htmlFor="password" hint={hint}>
-        <Input
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="new-password"
           required
           value={password}
@@ -98,9 +98,8 @@ export default function ResetPasswordPage() {
         />
       </Field>
       <Field label={t("auth.reset.repeat")} htmlFor="confirmation" error={touched ? problem : null}>
-        <Input
+        <PasswordInput
           id="confirmation"
-          type="password"
           autoComplete="new-password"
           required
           value={confirmation}

@@ -1,5 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
+import { cloneElement, isValidElement, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
 
 export function cx(...classes: (string | false | null | undefined)[]): string {
@@ -24,12 +24,10 @@ export function Card({ className, children, ...rest }: HTMLAttributes<HTMLElemen
 }
 
 export function CardHeader({
-  eyebrow,
   title,
   action,
   className,
 }: {
-  eyebrow?: string;
   title: ReactNode;
   action?: ReactNode;
   className?: string;
@@ -37,7 +35,6 @@ export function CardHeader({
   return (
     <header className={cx("flex items-start justify-between gap-4 border-b border-rule px-5 py-4", className)}>
       <div className="min-w-0">
-        {eyebrow ? <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{eyebrow}</p> : null}
         <h2 className="text-base leading-snug font-semibold text-ink sm:truncate">{title}</h2>
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
@@ -144,6 +141,16 @@ export function fieldDescribedBy(htmlFor: string, error?: string | null, hint?: 
   return hint ? `${htmlFor}-hint` : undefined;
 }
 
+/**
+ * The field's control, naming its error or hint for a screen reader: added when
+ * the caller did not say so itself. Only a lone element takes it.
+ */
+function describedControl(control: ReactNode, id: string, hasError: boolean, hasHint: boolean): ReactNode {
+  const describedBy = hasError ? `${id}-error` : hasHint ? `${id}-hint` : null;
+  if (!describedBy || !isValidElement<Record<string, unknown>>(control) || control.props["aria-describedby"]) return control;
+  return cloneElement(control, { "aria-describedby": describedBy, ...(hasError ? { "aria-invalid": true } : null) });
+}
+
 export function Field({
   label,
   htmlFor,
@@ -162,7 +169,7 @@ export function Field({
       <label htmlFor={htmlFor} className="block text-xs font-medium text-ink-2">
         {label}
       </label>
-      {children}
+      {describedControl(children, htmlFor, Boolean(error), Boolean(hint))}
       {error ? (
         <p id={`${htmlFor}-error`} className="text-xs text-danger">
           {error}

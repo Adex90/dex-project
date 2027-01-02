@@ -332,7 +332,7 @@ export function FreezePanel({
             { key: "held", header: t("aml.held_3"), stack: "primary", cell: (r) => <MxTime at={r.creado_en} /> },
             { key: "amount", header: t("aml.amount"), unit: "MXN", width: "9rem", numeric: true, stack: "amount", cell: (r) => <span className="font-semibold">{formatMoney(r.monto)}</span> },
             { key: "state", header: t("aml.state"), width: "8rem", cell: (r) => <Badge tone={r.estado === "VIGENTE" ? "warning" : "verified"}>{HOLD_STATE_LABEL[r.estado]}</Badge> },
-            { key: "released", header: t("aml.released"), width: "10rem", cell: (r) => (r.liberada_en ? <MxTime at={r.liberada_en} /> : null) },
+            { key: "released", header: t("aml.released"), width: "12rem", cell: (r) => (r.liberada_en ? <MxTime at={r.liberada_en} /> : null) },
           ]}
         />
       ) : (

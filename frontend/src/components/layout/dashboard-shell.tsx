@@ -4,10 +4,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, type ReactN
 import { usePathname, useRouter } from "next/navigation";
 
 import { ActingForBanner } from "@/components/company/acting-for-banner";
+import { ContextSwitcher } from "@/components/company/context-switcher";
 import { TreasuryInvitations } from "@/components/company/treasury-invitations";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { KycBanner, isKycLocked } from "@/components/dashboard/kyc-status";
-import { AccountLinks, Navigation, activeItem, navFor, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
+import { IdleWarning } from "@/components/layout/idle-warning";
+import { SkipLink } from "@/components/skip-link";
+import { AccountLinks, BackToAccount, Navigation, activeItem, navFor, resetNavOrigin, useNavOrigin } from "@/components/layout/navigation";
 import { FollowingSync } from "@/components/markets/following-sync";
 import { PriceTargetNotices } from "@/components/markets/price-target-notices";
 import { StepUpProvider } from "@/components/security/step-up-provider";
@@ -129,7 +132,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     router.replace(IDLE_LOGIN_PATH);
   }, [router]);
   const inactivityMinutes = useSecurityStore((s) => s.inactivityMinutes);
-  useIdleSignOut(inactivityMinutes, signOutIdle);
+  const idle = useIdleSignOut(inactivityMinutes, signOutIdle);
   // The timeout the client chose, once per session (the server enforces it too).
   useEffect(() => {
     if (!token) return;
@@ -203,16 +206,29 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       ? t("shell.verify_company")
       : t("shell.verify_identity")
     : (section?.label ?? (pathname === TREASURY_PATH ? t("shell.company_roles") : t("shell.title")));
-  // Phones reach the account pages from the Account tab and from one another.
-  const accountLinks = section?.settings === true || pathname === ACCOUNT_TAB_PATH;
+  // Phones reach the account pages from the Account tab, and go back to it from each.
+  const accountHub = pathname === ACCOUNT_TAB_PATH;
+  const accountPage = section?.settings === true;
 
   return (
     <DashboardContext value={context}>
       <StepUpProvider token={context.token} onSessionEnded={endStepUpSession}>
+        <SkipLink />
         <Navigation items={nav} />
+        {idle.endsAt === null ? null : (
+          <IdleWarning
+            endsAt={idle.endsAt}
+            onStay={() => {
+              idle.stay();
+              // A request of the person's: the server's own clock restarts too.
+              void api.securityPreferences(context.token).catch(() => undefined);
+            }}
+            onSignOut={signOut}
+          />
+        )}
         {/* The watchlist and price alerts are the person's: never loaded for a company. */}
         {acting || !MODULOS_PROTOTIPO ? null : <FollowingSync token={context.token} />}
-        <div className="lg:pl-60">
+        <div className="lg:pl-60 print:pl-0">
           <DashboardHeader
             title={title}
             client={client}
@@ -224,7 +240,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             securityActive={pathname === SECURITY_PATH}
           />
           {/* Bottom padding below lg: the tab bar (and the phone's home indicator) never covers content. */}
-          <main className="mx-auto max-w-7xl space-y-6 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-10">
+          <main id="contenido" tabIndex={-1} className="mx-auto max-w-7xl space-y-6 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-10">
             {error && !summary ? (
               <Alert tone="error" title={t("shell.load_failed")}>
                 {describeError(error)}{" "}
@@ -236,6 +252,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             {error && summary ? (
               <Alert tone="warning">{t("shell.stale_data")} {describeError(error)}</Alert>
             ) : null}
+            {/* While acting, the client on screen is the company's: the person is still the one signed in. */}
+            {personId && (acting || (client && !company)) ? (
+              <ContextSwitcher token={context.token} personId={personId} acting={acting} />
+            ) : null}
             {acting ? <ActingForBanner token={context.token} acting={acting} /> : null}
             {client && kycLocked && !verifying && !acting ? <KycBanner client={client} token={context.token} /> : null}
             {client && !acting && MODULOS_PROTOTIPO ? <PriceTargetNotices key={client.id} clientId={client.id} /> : null}
@@ -243,7 +263,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             {client && !company && !acting ? (
               <TreasuryInvitations key={`invitations:${client.id}`} token={context.token} />
             ) : null}
-            {accountLinks ? <AccountLinks items={nav} /> : null}
+            {accountHub ? <AccountLinks items={nav} /> : null}
+            {accountPage ? <BackToAccount /> : null}
             {children}
           </main>
         </div>

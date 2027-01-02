@@ -493,7 +493,7 @@ function StageSummary({
       title: t("verify.waiting_for_your_legal_representative"),
       body: (
         <>
-          {tx("verify.we_asked_to_accept_the_representation", { email: <span className="font-medium break-all text-ink">{rep.email}</span> })}
+          {tx("verify.we_asked_to_accept_the_representation", { email: <span className="inline-block max-w-full font-medium [overflow-wrap:anywhere] text-ink">{rep.email}</span> })}
         </>
       ),
     },
@@ -502,7 +502,7 @@ function StageSummary({
       title: t("verify.your_legal_representative_declined"),
       body: (
         <>
-          {tx("verify.declined_the_representation_invite_them_again", { email: <span className="font-medium break-all text-ink">{rep.email}</span> })}
+          {tx("verify.declined_the_representation_invite_them_again", { email: <span className="inline-block max-w-full font-medium [overflow-wrap:anywhere] text-ink">{rep.email}</span> })}
         </>
       ),
     },
@@ -612,7 +612,7 @@ function RecordDetails({ record }: { record: ExpedienteEmpresa }) {
       t("verify.legal_representative"),
       <>
         {rep.nombre ? `${rep.nombre} · ` : null}
-        <span className="break-all">{rep.email}</span>
+        <span className="inline-block max-w-full [overflow-wrap:anywhere]">{rep.email}</span>
         {rep.aceptacion === "ACTIVO" ? (
           <span className="ml-1.5 inline-flex items-center gap-0.5 text-xs font-semibold text-verified">
             <Check className="size-3" aria-hidden />

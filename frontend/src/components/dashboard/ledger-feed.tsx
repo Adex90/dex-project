@@ -1,17 +1,18 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Banknote, ChevronRight, Coins, DollarSign, FileSearch, Link2, Hourglass, Lock, Unlock, type LucideIcon } from "lucide-react";
+import { ChevronRight, FileSearch, Link2 } from "lucide-react";
 
 import { ActivityLink } from "@/components/activity/activity-link";
+import { useBalanceText } from "@/components/ui/discreet";
 import { DataTable, Flow, HashText, type Column } from "@/components/ui/data";
-import { Badge, Button, CardHeader, cx, type Tone } from "@/components/ui/primitives";
+import { Badge, Button, CardHeader, cx } from "@/components/ui/primitives";
 import type { TipoTxIfpe, TransaccionIfpe } from "@/lib/api/types";
 import { CLIENT_HOLD_LABELS } from "@/lib/aml";
 import { addUnits, formatMoney } from "@/lib/decimal";
 import { balancesAfter } from "@/lib/portfolio";
-import { formatMexicoCity, MEXICO_CITY_LABEL, utcTitle } from "@/lib/time";
+import { formatMexicoCity, utcTitle } from "@/lib/time";
 import { isSpeiMovement, transfersPath } from "@/lib/transfers";
 import { useDashboardStore } from "@/store/dashboard";
 import { t } from "@/lib/i18n";
@@ -20,50 +21,62 @@ type Direction = "in" | "out" | "internal";
 
 interface Kind {
   label: string;
-  icon: LucideIcon;
-  tone: Tone;
+  /** The movement's meaning, as the bar beside its label. */
+  bar: string;
   direction: Direction;
 }
 
+/** Money in, money out, gold, and money set aside: four bars, never a box. */
+const IN = "border-verified";
+const OUT = "border-ink";
+const GOLD = "border-gold-data";
+const HELD = "border-warning";
+const INTERNAL = "border-control";
+
 function describe(tx: TransaccionIfpe, accountId: string | null): Kind {
   const map: Record<TipoTxIfpe, Kind> = {
-    DEPOSITO: { label: t("account.ledger.deposit"), icon: ArrowDownLeft, tone: "verified", direction: "in" },
-    RETIRO: { label: t("account.ledger.withdrawal"), icon: ArrowUpRight, tone: "neutral", direction: "out" },
+    DEPOSITO: { label: t("account.ledger.deposit"), bar: IN, direction: "in" },
+    RETIRO: { label: t("account.ledger.withdrawal"), bar: OUT, direction: "out" },
     TRANSFERENCIA:
       tx.cuenta_origen_id === accountId
-        ? { label: t("account.ledger.out"), icon: ArrowLeftRight, tone: "neutral", direction: "out" }
-        : { label: t("account.ledger.in"), icon: ArrowLeftRight, tone: "verified", direction: "in" },
-    TRASPASO_A_SOFOM: { label: t("account.ledger.to_fixed"), icon: Lock, tone: "accent", direction: "out" },
-    RETORNO_DE_SOFOM: { label: t("account.ledger.matured"), icon: Unlock, tone: "verified", direction: "in" },
+        ? { label: t("account.ledger.out"), bar: OUT, direction: "out" }
+        : { label: t("account.ledger.in"), bar: IN, direction: "in" },
+    TRASPASO_A_SOFOM: { label: t("account.ledger.to_fixed"), bar: OUT, direction: "out" },
+    RETORNO_DE_SOFOM: { label: t("account.ledger.matured"), bar: IN, direction: "in" },
     // Neutral labels: a hold must never disclose why it exists (no tipping off).
-    RETENCION: { label: CLIENT_HOLD_LABELS.RETENCION, icon: Hourglass, tone: "warning", direction: "internal" },
-    LIBERACION_RETENCION: { label: CLIENT_HOLD_LABELS.LIBERACION_RETENCION, icon: Unlock, tone: "info", direction: "internal" },
+    RETENCION: { label: CLIENT_HOLD_LABELS.RETENCION, bar: HELD, direction: "internal" },
+    LIBERACION_RETENCION: { label: CLIENT_HOLD_LABELS.LIBERACION_RETENCION, bar: INTERNAL, direction: "internal" },
     // The cash side of a market order; the asset itself is in the vault's holdings.
-    COMPRA_MERCADO: { label: t("account.ledger.buy"), icon: Coins, tone: "accent", direction: "out" },
-    VENTA_MERCADO: { label: t("account.ledger.sale"), icon: Banknote, tone: "verified", direction: "in" },
+    COMPRA_MERCADO: { label: t("account.ledger.buy"), bar: OUT, direction: "out" },
+    VENTA_MERCADO: { label: t("account.ledger.sale"), bar: IN, direction: "in" },
     // A limit or stop buy holds its cash inside the account until it fills or is cancelled.
-    COMPROMISO_ORDEN: { label: t("account.ledger.held_order"), icon: Lock, tone: "info", direction: "internal" },
-    LIBERACION_ORDEN: { label: t("account.ledger.released"), icon: Unlock, tone: "info", direction: "internal" },
+    COMPROMISO_ORDEN: { label: t("account.ledger.held_order"), bar: INTERNAL, direction: "internal" },
+    LIBERACION_ORDEN: { label: t("account.ledger.released"), bar: INTERNAL, direction: "internal" },
     // The peso side of a currency conversion; the dollars are in the vault's USD balance.
-    COMPRA_DIVISAS: { label: t("account.ledger.to_usd"), icon: DollarSign, tone: "accent", direction: "out" },
-    VENTA_DIVISAS: { label: t("account.ledger.from_usd"), icon: DollarSign, tone: "verified", direction: "in" },
+    COMPRA_DIVISAS: { label: t("account.ledger.to_usd"), bar: OUT, direction: "out" },
+    VENTA_DIVISAS: { label: t("account.ledger.from_usd"), bar: IN, direction: "in" },
     // The peso side of a gold purchase or sale; the gold is in the vault's allocated gold.
-    COMPRA_ORO: { label: t("account.ledger.gold_buy"), icon: Coins, tone: "accent", direction: "out" },
-    VENTA_ORO: { label: t("account.ledger.gold_sale"), icon: Coins, tone: "verified", direction: "in" },
+    COMPRA_ORO: { label: t("account.ledger.gold_buy"), bar: GOLD, direction: "out" },
+    VENTA_ORO: { label: t("account.ledger.gold_sale"), bar: GOLD, direction: "in" },
   };
   // A kind this build does not know yet: a plain movement, never a broken feed.
   return (
     map[tx.tipo] ?? {
       label: t("account.ledger.movement"),
-      icon: ArrowLeftRight,
-      tone: "neutral",
+      bar: INTERNAL,
       direction: tx.cuenta_destino_id !== null && tx.cuenta_destino_id === accountId ? "in" : "out",
     }
   );
 }
 
+/** A description that only repeats the movement's name is not shown twice. */
+const says = (text: string) => text.trim().toLocaleLowerCase("es-MX");
+
+/** The width at which every column of the history fits. */
+const FULL_WIDTH_PX = 896;
+
 const TRACK_LINK =
-  "inline-flex h-6 items-center gap-1 border border-control px-1.5 text-[10px] font-semibold tracking-[0.14em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow hover:text-black focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none";
+  "inline-flex h-6 items-center gap-1 border border-control px-1.5 text-xs font-semibold text-ink transition-colors hover:bg-action hover:text-action-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none";
 
 /**
  * Your entries in the vault's append-only, SHA-256-chained IFPE ledger. A SPEI
@@ -87,6 +100,17 @@ export function LedgerFeed({
   onLoadMore: () => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Narrower than the whole table, money in and money out share one signed column: no amount scrolls out of sight.
+  const section = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const element = section.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setNarrow(element.clientWidth < FULL_WIDTH_PX));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const { money: balanceText } = useBalanceText();
   const account = useDashboardStore((s) => s.summary?.boveda ?? null);
   // All the account's cash (available, on hold and held for orders), as of the refresh that brought the movements.
   const balances = useMemo(() => {
@@ -117,7 +141,7 @@ export function LedgerFeed({
           <time dateTime={tx.creado_en} title={utcTitle(tx.creado_en)} className="tabular-nums">
             <span className="block max-sm:inline">{formatMexicoCity(tx.creado_en, "date")}</span>
             <span className="block text-xs text-muted max-sm:ml-1 max-sm:inline">
-              {formatMexicoCity(tx.creado_en, "clock")} {MEXICO_CITY_LABEL}
+              {formatMexicoCity(tx.creado_en, "clock")}
             </span>
           </time>
         </span>
@@ -129,14 +153,13 @@ export function LedgerFeed({
       stack: "primary",
       cell: (tx) => {
         const kind = describe(tx, accountId);
-        const Icon = kind.icon;
         return (
-          <span className="block min-w-0">
-            <Badge tone={kind.tone} icon={<Icon className="size-3" aria-hidden />}>
-              {kind.label}
-            </Badge>
+          <span className={cx("block min-w-0 border-l-2 pl-2", kind.bar)} data-testid="ledger-concept">
+            <span className="block text-sm font-medium whitespace-normal text-ink">{kind.label}</span>
             {/* In full: the description is the record, never cut. */}
-            {tx.concepto ? <span className="mt-0.5 block text-xs break-words whitespace-normal text-ink-2">{tx.concepto}</span> : null}
+            {tx.concepto && says(tx.concepto) !== says(kind.label) ? (
+              <span className="mt-0.5 block text-xs break-words whitespace-normal text-ink-2">{tx.concepto}</span>
+            ) : null}
             {kind.direction === "internal" ? (
               <span className="mt-0.5 block text-xs whitespace-normal text-muted tabular-nums">
                 {t("account.ledger.internal_amount", { amount: formatMoney(tx.monto) })}
@@ -146,35 +169,12 @@ export function LedgerFeed({
         );
       },
     },
-    {
-      key: "reference",
-      header: t("account.ledger.reference"),
-      width: "11.5rem",
-      cell: (tx) => (
-        <span className="block font-mono text-xs">
-          <span className="text-muted">#{tx.secuencia}</span>
-          <span className="max-sm:hidden">
-            {" "}
-            <HashText value={tx.tx_hash} head={8} tail={4} label={t("account.ledger.transaction_hash")} />
-            {isSpeiMovement(tx) ? (
-              <span className="mt-0.5 block">
-                <Link
-                  href={transfersPath({ transfer: tx.id })}
-                  className={TRACK_LINK}
-                  aria-label={t("account.ledger.track_aria", { seq: tx.secuencia })}
-                  data-testid="ledger-track"
-                >
-                  <FileSearch className="size-3" aria-hidden />
-                  {t("account.ledger.track")}
-                </Link>
-              </span>
-            ) : null}
-          </span>
-        </span>
-      ),
-    },
-    { key: "debit", header: t("account.ledger.debit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") },
-    { key: "credit", header: t("account.ledger.credit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "in") },
+    ...(narrow
+      ? [{ key: "amount", header: t("account.ledger.amount"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") ?? money(tx, "in") } satisfies Column<TransaccionIfpe>]
+      : [
+          { key: "debit", header: t("account.ledger.debit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "out") } satisfies Column<TransaccionIfpe>,
+          { key: "credit", header: t("account.ledger.credit"), unit: "MXN", width: "8.5rem", numeric: true, stack: "amount", cell: (tx) => money(tx, "in") } satisfies Column<TransaccionIfpe>,
+        ]),
     {
       key: "balance",
       header: t("account.ledger.balance"),
@@ -186,18 +186,48 @@ export function LedgerFeed({
         return balance === undefined ? null : (
           <span className="tabular-nums">
             <span className="sm:hidden">{t("account.ledger.balance")} </span>
-            {formatMoney(balance)}
+            {balanceText(balance)}
           </span>
         );
       },
       live: true,
     },
+    // Last: below the table's full width it is the column that scrolls out of view, never an amount.
+    {
+      key: "reference",
+      header: t("account.ledger.reference"),
+      width: "11.5rem",
+      // On a phone the date and the balance share a line; the reference and its link follow.
+      stack: "tail",
+      cell: (tx) => (
+        <span className="block font-mono text-xs">
+          <span className="text-muted">#{tx.secuencia}</span>
+          <span className="max-sm:hidden">
+            {" "}
+            <HashText value={tx.tx_hash} head={8} tail={4} label={t("account.ledger.transaction_hash")} />
+          </span>
+          {/* The transfer, with its receipt (Banxico's CEP), on a phone too. */}
+          {isSpeiMovement(tx) ? (
+            <span className="mt-0.5 block max-sm:ml-2 max-sm:inline">
+              <Link
+                href={transfersPath({ transfer: tx.id })}
+                className={TRACK_LINK}
+                aria-label={t("account.ledger.track_aria", { seq: tx.secuencia })}
+                data-testid="ledger-track"
+              >
+                <FileSearch className="size-3" aria-hidden />
+                {t("account.ledger.track")}
+              </Link>
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
   ];
 
   return (
-    <section aria-labelledby="ledger-title" className="bg-surface">
+    <section ref={section} aria-labelledby="ledger-title" className="bg-surface">
       <CardHeader
-        eyebrow={t("account.ledger.eyebrow")}
         title={<span id="ledger-title">{t("account.ledger.title")}</span>}
       />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-xs text-muted">
@@ -214,7 +244,7 @@ export function LedgerFeed({
         onRowClick={toggle}
         detail={(tx) => (expanded === tx.id ? <MovementDetails tx={tx} /> : null)}
         fits="xl"
-        minWidth="60rem"
+        minWidth={narrow ? "46rem" : `${FULL_WIDTH_PX / 16}rem`}
         placeholders={4}
         empty={<p className="p-8 text-center text-sm text-muted">{t("account.ledger.empty")}</p>}
       />

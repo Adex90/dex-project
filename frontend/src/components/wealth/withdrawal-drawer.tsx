@@ -1,5 +1,6 @@
 "use client";
 
+import { dropDraft, keepDraft, readDraft } from "@/lib/drafts";
 import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type RefObject } from "react";
 import Link from "next/link";
@@ -45,8 +46,10 @@ import type { LinkedAccountsStatus } from "@/store/linked-accounts";
 import type { DecimalString } from "@/types/vault";
 import type { ClabeVerification, LinkedAccount, LinkedAccounts, Withdrawal, WithdrawalRequest } from "@/types/wealth";
 import { closeWithMotion } from "@/lib/motion";
+import { PrintableReceipt } from "@/components/ui/printable-receipt";
 import { formatMexicoCity } from "@/lib/time";
 import { t } from "@/lib/i18n";
+import { useAuthStore } from "@/store/auth";
 
 /*
  * Withdrawal Drawer: the fiat off-ramp, a checkout like the trading one, in
@@ -163,7 +166,9 @@ function WithdrawalDialog({
   const amountHintId = useId();
   const [step, setStep] = useState<Step>("account");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
+  // Survives an idle sign-out (lib/drafts.ts); closing the drawer forgets it.
+  const draftKey = `withdraw:${useAuthStore((s) => s.clientId)}`;
+  const [amount, setAmount] = useState(() => readDraft<string>(draftKey) ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<Withdrawal | null>(null);
@@ -229,6 +234,7 @@ function WithdrawalDialog({
   function editAmount(next: string) {
     if (busy || next === amount) return;
     setAmount(next);
+    keepDraft(draftKey, next);
     setError(null);
   }
 
@@ -275,6 +281,7 @@ function WithdrawalDialog({
       const done = await onConfirm(request.body, request.account);
       unsettled.release();
       setReceipt(done);
+      dropDraft(draftKey);
       setStep("done");
     } catch (cause) {
       unsettled.failed(cause, { request, summary });
@@ -294,7 +301,10 @@ function WithdrawalDialog({
         event.preventDefault();
         requestClose();
       }}
-      onClose={onClose}
+      onClose={() => {
+        dropDraft(draftKey);
+        onClose();
+      }}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog element itself.
         if (event.target === dialogRef.current) requestClose();
@@ -349,6 +359,7 @@ function WithdrawalDialog({
             attempt.current = null;
             unsettled.release();
             setAmount("");
+            dropDraft(draftKey);
             setStep("account");
             setError(null);
           }}
@@ -589,6 +600,7 @@ function WithdrawalDialog({
                 <SummaryRow label={t("account.drawer.fee")} value="$0.00" />
                 <SummaryRow label={t("account.drawer.total")} value={formatMoney(assessment.amount)} strong />
                 <SummaryRow label={t("account.drawer.after")} value={formatMoney(assessment.remaining)} testId="withdraw-after" />
+                <SummaryRow label={t("account.drawer.hours")} value={t("account.drawer.spei_hours")} testId="withdraw-hours" />
               </dl>
               <p className="mt-4 text-center text-xs leading-relaxed text-muted">
                 {t("account.drawer.leaves")}
@@ -827,6 +839,22 @@ function Receipt({
         <SummaryRow label={t("account.drawer.status")} value={STATUS_LABELS[status]} testId="withdraw-status" />
         <SummaryRow label={t("account.drawer.key")} value={withdrawal.tracking_key} mono testId="withdraw-tracking-key" />
       </dl>
+      <div className="mt-4">
+        <PrintableReceipt
+          title={t("account.drawer.receipt_title")}
+          rows={[
+            [t("account.drawer.amount"), formatMoney(amount)],
+            [t("account.drawer.fee"), "$0.00"],
+            [t("account.drawer.total"), formatMoney(amount)],
+            [t("account.drawer.beneficiary"), linked_account.holder_name],
+            [t("account.drawer.to"), to],
+            ["CLABE", groupedClabe(linked_account)],
+            [t("account.drawer.requested"), formatMexicoCity(Date.parse(withdrawal.requested_at), "datetime")],
+            [t("account.drawer.status"), STATUS_LABELS[status]],
+            [t("account.drawer.key"), withdrawal.tracking_key],
+          ]}
+        />
+      </div>
       <p className="mt-4 text-xs leading-relaxed text-muted">
         {status === "processing"
           ? t("account.drawer.find")

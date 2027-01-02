@@ -16,6 +16,8 @@ import { cx } from "@/components/ui/primitives";
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
+  /** A shorter wording for phones, where the full one would take three lines. */
+  shortLabel?: string;
 }
 
 export function SegmentedControl<T extends string>({
@@ -73,12 +75,38 @@ export function SegmentedControl<T extends string>({
                   selected ? "text-action-ink" : "text-muted hover:bg-surface-2 hover:text-ink",
                 )}
               >
-                {option.label}
+                {option.shortLabel ? (
+                  <>
+                    <span className="max-sm:hidden">
+                      <SegmentLabel label={option.label} />
+                    </span>
+                    <span className="sm:hidden">
+                      <SegmentLabel label={option.shortLabel} />
+                    </span>
+                  </>
+                ) : (
+                  <SegmentLabel label={option.label} />
+                )}
               </span>
             </label>
           );
         })}
       </div>
     </fieldset>
+  );
+}
+
+/** "Confirmations · 3": on a phone the count takes a second line, so that no word is broken. */
+function SegmentLabel({ label }: { label: string }) {
+  const at = label.lastIndexOf(" · ");
+  if (at < 0) return label;
+  return (
+    <span>
+      <span className="max-sm:block">{label.slice(0, at)}</span>
+      <span className="max-sm:block">
+        <span className="max-sm:hidden"> · </span>
+        {label.slice(at + 3)}
+      </span>
+    </span>
   );
 }

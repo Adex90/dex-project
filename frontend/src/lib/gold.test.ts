@@ -26,6 +26,7 @@ import {
   usdEquivalent,
   goldPriceState,
   withoutTrading,
+  sellValue,
 } from "./gold.ts";
 
 const QUOTE_ID = "6f1c1f9e-6a0e-4d3b-9a43-2d1b2f0d9b11";
@@ -361,4 +362,11 @@ test("withoutTrading: a failed read keeps the terms and turns trading off", () =
     price: { source: "oracle", tradable: true },
   } as unknown as Parameters<typeof withoutTrading>[0];
   assert.equal(withoutTrading(account)?.price?.tradable, false);
+});
+
+test("selling everything pays the bid, rounded down to the cent", () => {
+  assert.equal(sellValue("116439.081", "2338.2500"), "272263.68");
+  assert.equal(sellValue("116439.08100000", "2338.2500"), "272263.68");
+  assert.equal(sellValue("0.000", "2338.2500"), "0.00");
+  assert.equal(sellValue("x", "2338.2500"), null);
 });

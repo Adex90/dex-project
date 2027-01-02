@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { HexCode } from "@/components/ui/grouped";
+import { formatClabe } from "@/lib/clabe";
 import Link from "next/link";
 import { Clock, ShieldCheck } from "lucide-react";
 
@@ -6,6 +8,7 @@ import { BRAND_DESCRIPTOR } from "@/components/brand";
 import { HashText, Money, truncateHash } from "@/components/ui/data";
 import { cx } from "@/components/ui/primitives";
 import { addUnits, compareAmounts, formatMoney, isZero } from "@/lib/decimal";
+import { formatGrams } from "@/lib/gold";
 import {
   ENTRY_LABELS,
   ORDER_TYPE_LABELS,
@@ -20,6 +23,7 @@ import { formatPrice } from "@/lib/market";
 import { formatUnits } from "@/lib/solvency";
 import type { AccountStatement, FinancialDocument, ReserveSeal, TradeConfirmation } from "@/types/documents";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -80,7 +84,7 @@ function Letterhead({ doc }: { doc: FinancialDocument }) {
         <dt className="text-muted">{t("documents.account")}</dt>
         <dd className="text-right font-mono text-ink">
           {doc.kind === "account_statement"
-            ? doc.account_clabe
+            ? formatClabe(doc.account_clabe)
             : doc.account_clabe_last4
               ? `CLABE ···${doc.account_clabe_last4}`
               : "—"}
@@ -206,6 +210,7 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
   const { available, on_hold: onHold, held_for_orders: heldForOrders } = doc.closing_breakdown;
   const goldBuys = goldTotal(doc, "gold_buy");
   const goldSells = goldTotal(doc, "gold_sell");
+  const goldAtClose = doc.gold_mg_at_close && !isZero(doc.gold_mg_at_close) ? doc.gold_mg_at_close : null;
   return (
     <>
       <section className="space-y-1">
@@ -333,7 +338,8 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
                         {entry.ticker ? ` · ${entry.ticker}` : ""}
                         <span className="block font-mono text-[10px] text-muted">
                           #{entry.sequence} · {variant === "print" ? entry.hash : truncateHash(entry.hash, 8, 4)}
-                          {entry.tracking_key ? ` · ${entry.tracking_key}` : ""}
+                          {/* The key alone, as on the PDF: the ledger keeps it behind the bank and the date. */}
+                          {entry.tracking_key ? ` · ${entry.tracking_key.split(":").at(-1)}` : ""}
                         </span>
                       </td>
                       <td
@@ -358,15 +364,23 @@ function StatementBody({ doc, variant }: { doc: AccountStatement; variant: Varia
       </Section>
 
       <Section title={t("documents.positions_at_the_end_of_the")}>
-        {doc.positions.length === 0 ? (
+        {doc.positions.length === 0 && !goldAtClose ? (
           <p className="text-sm text-muted">{t("documents.no_positions")}</p>
         ) : (
           <Rows>
             {doc.positions.map((p) => (
               <Row key={p.ticker} label={`${p.ticker} · ${p.asset_name}`}>
-                <span className="tabular-nums">{tx("documents.units", { quantity: formatUnits(p.quantity) })}</span>
+                <span className="tabular-nums">{tx(isOne(p.quantity) ? "documents.one_unit" : "documents.units", { quantity: formatUnits(p.quantity) })}</span>
               </Row>
             ))}
+            {/* The gold is not a securities position, but it is still there at the period's end. */}
+            {goldAtClose ? (
+              <Row label={t("documents.allocated_gold_in_custody")}>
+                <span className="tabular-nums" data-testid="statement-gold-held">
+                  {formatGrams(goldAtClose)}
+                </span>
+              </Row>
+            ) : null}
           </Rows>
         )}
       </Section>
@@ -484,15 +498,24 @@ export function Row({
   badge,
   strong = false,
   sub = false,
+  wordy = false,
 }: {
   label: string;
   children: ReactNode;
   badge?: ReactNode;
   strong?: boolean;
   sub?: boolean;
+  /** A sentence on either side: on a phone the value goes under its label. */
+  wordy?: boolean;
 }) {
   return (
-    <div className={cx("flex items-baseline justify-between gap-4 py-1.5 text-sm", sub && "pl-4 text-xs")}>
+    <div
+      className={cx(
+        "flex items-baseline justify-between gap-4 py-1.5 text-sm",
+        sub && "pl-4 text-xs",
+        wordy && "max-sm:flex-col max-sm:items-start max-sm:gap-0.5 max-sm:[&>dd]:text-left",
+      )}
+    >
       <dt className={cx("flex min-w-0 items-center gap-2", strong ? "font-semibold text-ink" : "text-ink-2")}>
         <span className="min-w-0">{label}</span>
         {badge}
@@ -515,8 +538,8 @@ export function Hash({
 }) {
   if (variant === "print") {
     return (
-      <span className="font-mono text-[10px] break-all" data-testid={testId}>
-        {value}
+      <span className="text-[10px]" data-testid={testId}>
+        <HexCode value={value} />
       </span>
     );
   }

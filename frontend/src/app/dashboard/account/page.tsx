@@ -110,7 +110,7 @@ export default function AccountPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-10 sm:space-y-14">
       <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-3">
         {SHOW_MOCK_PRODUCTS ? (
           <>

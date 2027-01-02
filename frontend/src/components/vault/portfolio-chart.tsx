@@ -5,8 +5,9 @@ import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-rea
 
 import { RangePicker } from "@/components/charts/range-picker";
 import { TrendChart } from "@/components/charts/trend-chart";
+import { useBalanceText } from "@/components/ui/discreet";
 import { cx } from "@/components/ui/primitives";
-import { formatMoney } from "@/lib/decimal";
+import { formatMoney, fromUnits, isZero, toUnits } from "@/lib/decimal";
 import { crossfade, snapshot } from "@/lib/motion";
 import {
   drawable,
@@ -50,6 +51,16 @@ export interface PortfolioChartProps {
 }
 
 
+/** "31 dic 2026, 00:17 · +$1,000.00 · saldo $5,000.00": when, what moved and what was left. */
+function movementNote(point: BalancePoint, previous: BalancePoint | null): string {
+  const moved = previous ? fromUnits(toUnits(point.value) - toUnits(previous.value)) : null;
+  return [
+    readoutDate(point.at, LOCALE),
+    moved === null || toUnits(moved) === 0n ? t("dashboard.chart.no_change") : signedMoney(moved).text,
+    t("dashboard.chart.left", { amount: formatMoney(point.value) }),
+  ].join(" · ");
+}
+
 /* The ranges' words here; the market pages keep the English of CHART_RANGES. */
 const RANGE_WORDS: Record<ChartRangeId, { label: string; name: string }> = {
   "1D": { label: t("dashboard.chart.range_day_short"), name: t("dashboard.chart.range_day") },
@@ -68,6 +79,7 @@ export function PortfolioChart({
   defaultRange = "1M",
   className,
 }: PortfolioChartProps) {
+  const { hidden, money } = useBalanceText();
   const titleId = useId();
   const [range, setRange] = useState<ChartRangeId>(defaultRange);
   const [active, setActive] = useState<number | null>(null);
@@ -87,6 +99,8 @@ export function PortfolioChart({
   const empty = points.length === 0;
   // The balance is known but nothing has moved it yet: a flat line, no change to report.
   const noMovements = points.length === 1;
+  // Nothing ever held and nothing moved: a flat line at zero would be a picture of nothing.
+  const nothingYet = noMovements && isZero(points[0]!.value);
 
   return (
     <section
@@ -129,14 +143,14 @@ export function PortfolioChart({
         {readout ? (
           <>
             <p className="text-2xl font-medium tracking-tight text-ink tabular-nums sm:text-3xl">
-              {formatMoney(readout.value)}
+              {money(readout.value)}
               <span className="ml-2 text-xs font-medium tracking-[0.12em] text-muted">MXN</span>
             </p>
             {focus ? (
               <p className="mt-1 text-sm text-muted tabular-nums">{readoutDate(focus.at, LOCALE)}</p>
             ) : noMovements ? (
               <p className="mt-1 text-sm text-muted">{t("dashboard.chart.no_movements")}</p>
-            ) : change ? (
+            ) : change && !hidden ? (
               <ChangeLine amount={change.amount} percent={change.percent} rangeName={rangeInfo.name} />
             ) : null}
           </>
@@ -149,16 +163,22 @@ export function PortfolioChart({
           : t("dashboard.chart.summary", {
               title,
               range: rangeInfo.name,
-              first: formatMoney(shown[0].value),
+              first: money(shown[0].value),
               firstOn: readoutDate(shown[0].at, LOCALE),
-              last: formatMoney(latest.value),
+              last: money(latest.value),
               lastOn: readoutDate(latest.at, LOCALE),
             })}
       </p>
 
+      {/* The axis and the steps would give the balance away: no plot while discreet. */}
+      {hidden ? (
+        <p className="mt-4 border-y border-rule py-10 text-center text-sm text-muted" data-testid="chart-hidden">
+          {t("shell.discreet_hidden")}
+        </p>
+      ) : (
       <TrendChart
         className="mt-4"
-        points={shown}
+        points={nothingYet ? [] : shown}
         curve={curve}
         label={t("dashboard.chart.aria", { title })}
         active={active}
@@ -168,7 +188,9 @@ export function PortfolioChart({
         lineTestId="portfolio-line"
         unit="MXN"
         legend={t("dashboard.chart.legend")}
+        movement={movementNote}
       />
+      )}
       </div>
     </section>
   );

@@ -317,9 +317,20 @@ function parseStatement(v: Record<string, unknown>): AccountStatement | null {
     entries,
     trades: { buys: t.buys, bought: t.bought, sells: t.sells, sold: t.sold, commission: t.commission },
     positions,
+    ...(isNonNegative(v.gold_mg_at_close) ? { gold_mg_at_close: v.gold_mg_at_close } : {}),
     reference: v.reference,
+    ...parseReferenceInputs(v.reference_inputs),
     reserve_seal: seal,
   };
+}
+
+/** The block that makes the reference recomputable, kept as served so the download carries it. */
+function parseReferenceInputs(value: unknown): Pick<AccountStatement, "reference_inputs"> {
+  if (!isRecord(value) || value.version !== "SC-EDC-v1") return {};
+  const { client_id, account_id, movement_entries, order_entries } = value;
+  const lines = (list: unknown): list is string[] => Array.isArray(list) && list.every((x) => typeof x === "string" && /^\d+:[0-9a-f]{64}$/.test(x));
+  if (typeof client_id !== "string" || typeof account_id !== "string" || !lines(movement_entries) || !lines(order_entries)) return {};
+  return { reference_inputs: { version: "SC-EDC-v1", client_id, account_id, movement_entries, order_entries } };
 }
 
 /** `GET /api/v1/wealth/documentos/{id}`; null when malformed. */
@@ -425,7 +436,7 @@ export const PRICE_SOURCE_LABELS: Record<TradeConfirmation["price_source"], stri
  * "Nov 23, 2026, 06:00:00 Mexico City".
  */
 export function documentTime(iso: string): string {
-  return t("documents.mexico_city", { value: formatMexicoCity(iso, "exact") });
+  return t("documents.mexico_city", { value: formatMexicoCity(iso, "exact", { label: false }) });
 }
 
 /** A document's day in Mexico City: "Nov 23, 2026". */

@@ -2,7 +2,7 @@
 
 import { Gauge } from "lucide-react";
 
-import { LevelBadge, MxTime, Section } from "@/components/admin/aml/parts";
+import { LevelBadge, METER_FILL, MxTime, Section } from "@/components/admin/aml/parts";
 import { DataTable, Flow, Money, type Column } from "@/components/ui/data";
 import { Alert, Badge, cx } from "@/components/ui/primitives";
 import type { AlertaAml, CalculoAml, EvaluacionAml, FactorAml } from "@/lib/api/types";
@@ -125,7 +125,7 @@ function Breakdown({ calculo, operation, thresholds }: { calculo: CalculoAml; op
 
       <div className="space-y-1.5 border-t border-rule pt-3">
         <div className="relative h-3 bg-surface-2" aria-hidden>
-          <div className="absolute inset-y-0 left-0 bg-danger/80" style={{ width: `${totalWidth}%` }} />
+          <div className={cx("absolute inset-y-0 left-0", METER_FILL[calculo.nivel])} style={{ width: `${totalWidth}%` }} data-testid="aml-total-bar" data-level={calculo.nivel} />
           <div className="absolute -inset-y-1 w-0 border-l-2 border-dashed border-ink" style={{ left: `${criticalAt}%` }} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -194,7 +194,7 @@ export function ScoreBreakdown({
   const e = selected?.evaluation ?? null;
   const calculo = e && strongestEvaluation([e])?.factores;
   const columns: Column<EvaluacionAml>[] = [
-    { key: "time", header: t("aml.time"), width: "9rem", cell: (x) => <MxTime at={x.creado_en} /> },
+    { key: "time", header: t("aml.time"), width: "12rem", cell: (x) => <MxTime at={x.creado_en} /> },
     { key: "channel", header: t("aml.channel"), stack: "primary", cell: (x) => CHANNEL_LABEL[x.canal] },
     {
       key: "amount",
@@ -257,7 +257,7 @@ export function ScoreBreakdown({
               columns={columns}
               rows={evaluaciones}
               rowKey={(x) => x.id}
-              minWidth="40rem"
+              minWidth="52rem"
             />
           </div>
         </details>

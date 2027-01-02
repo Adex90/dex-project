@@ -7,6 +7,7 @@ import { stopActingFor } from "@/lib/acting-for";
 import { api } from "@/lib/api/endpoints";
 import type { ConfiguracionMfa, RegistroInput, RegistroRespuesta, ResultadoLogin, Rol, Sesion } from "@/lib/api/types";
 import type { EmailProof } from "@/lib/first-factor";
+import { dropAllDrafts } from "@/lib/drafts";
 import { CeremonyStore, promptPasskey } from "@/lib/passkey-prompt";
 import { isSessionUsable } from "@/lib/session";
 import { assertionToJSON, parseCeremony, parseRequestOptions, type CredentialLike } from "@/lib/webauthn";
@@ -80,6 +81,14 @@ interface AuthState {
   /** A security check locked the account and the server already closed this session: the notice says so. */
   expireLocked: () => void;
 }
+
+/**
+ * Signing out in one tab signs out the same person's other tabs (a duplicated
+ * tab shares the session; another may hold its own). Only in a browser: the
+ * unit tests would otherwise hang on an open channel.
+ */
+const tabs =
+  typeof window !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("synthetic-capital.auth") : null;
 
 /** Ends a session on the server; best effort: a session the server already ended needs nothing more. */
 function endOnServer(token: string | null): void {
@@ -200,7 +209,9 @@ export const useAuthStore = create<AuthState>()(
         },
 
         logout: () => {
-          const token = get().token;
+          const { token, clientId } = get();
+          if (clientId) tabs?.postMessage({ signedOut: clientId });
+          dropAllDrafts();
           stopActingFor();
           set({ ...EMPTY, expired: false, idle: false, locked: false, pending: null });
           endOnServer(token);
@@ -227,10 +238,31 @@ export const useAuthStore = create<AuthState>()(
       // Version 0 kept the JWT itself: forget it and sign in again.
       version: 1,
       migrate: () => EMPTY,
-      partialize: ({ token, expiresAt, clientId, role, email }) => ({ token, expiresAt, clientId, role, email }),
+      // No personal data in storage: the email stays in memory, asked again of the server after a reload
+      // (the staff consoles show it).
+      partialize: ({ token, expiresAt, clientId, role }) => ({ token, expiresAt, clientId, role }),
+      onRehydrateStorage: () => (state) => {
+        const token = state?.token;
+        if (!token || !isSessionUsable(state)) return;
+        api.me(token).then(
+          (me) => {
+            if (useAuthStore.getState().token === token) useAuthStore.setState({ email: me.email.trim().toLowerCase() });
+          },
+          () => undefined,
+        );
+      },
     },
   ),
 );
+
+tabs?.addEventListener("message", (event: MessageEvent<{ signedOut?: unknown }>) => {
+  const { token, clientId } = useAuthStore.getState();
+  if (!token || event.data?.signedOut !== clientId) return;
+  dropAllDrafts();
+  stopActingFor();
+  useAuthStore.setState({ ...EMPTY, expired: false, idle: false, locked: false, pending: null });
+  endOnServer(token);
+});
 
 export function isSessionValid(state: Pick<AuthState, "token" | "expiresAt">, now = Date.now()): boolean {
   return isSessionUsable(state, now);

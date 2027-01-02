@@ -3814,11 +3814,12 @@
       "bearer": []
      }
     ],
+    "x-step-up": "to sell gold (`GOLD_TO_*`)",
     "x-access": [
      "client"
     ],
     "summary": "Convierte al instante: 201 con el recibo; 200 si repite una clave ya usada para la misma conversión",
-    "description": "**Access:** client.\n\nConvierte al instante: 201 con el recibo (`GoldReceipt`); 200 si repite una clave ya usada para la misma conversión.",
+    "description": "**Access:** client, to sell gold (`GOLD_TO_*`), with a step-up check in the last 5 minutes (else 403 `STEP_UP_REQUERIDO`).\n\nConvierte al instante: 201 con el recibo (`GoldReceipt`); 200 si repite una clave ya usada para la misma conversión.",
     "responses": {
      "201": {
       "description": "Done now.",
@@ -12917,9 +12918,20 @@
        "$ref": "#/components/schemas/DocumentosPosicion"
       }
      },
+     "gold_mg_at_close": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "description": "Oro fino asignado al cierre, en miligramos; `null` sin cuenta en oro. No entra en `reference`, que cubre saldos, movimientos y órdenes."
+     },
      "reference": {
       "type": "string",
-      "description": "SHA-256 del contenido (SC-EDC-v1)."
+      "description": "SHA-256 del contenido (SC-EDC-v1); ver `referencia_estado`."
+     },
+     "reference_inputs": {
+      "$ref": "#/components/schemas/EntradasReferencia"
      },
      "reserve_seal": {
       "anyOf": [
@@ -12950,9 +12962,9 @@
      "entries",
      "trades",
      "positions",
-     "reference"
-    ],
-    "description": "`AccountStatement`."
+     "reference",
+     "reference_inputs"
+    ]
    },
    "DocumentosPosicion": {
     "type": "object",
@@ -13189,6 +13201,45 @@
      "gold_ledger_sequence"
     ],
     "description": "`TaxCertificateGoldDisposition`: una enajenación de oro del ejercicio."
+   },
+   "EntradasReferencia": {
+    "type": "object",
+    "properties": {
+     "version": {
+      "type": "string",
+      "description": "\"SC-EDC-v1\"."
+     },
+     "client_id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "account_id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "movement_entries": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Cada movimiento del mes en el ledger IFPE, \"secuencia:tx_hash\", en orden (incluye las reclasificaciones que `entries` no muestra)."
+     },
+     "order_entries": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Cada orden del mes, \"secuencia:tx_hash\", en orden."
+     }
+    },
+    "required": [
+     "version",
+     "client_id",
+     "account_id",
+     "movement_entries",
+     "order_entries"
+    ],
+    "description": "`AccountStatement`. Lo que entra en la referencia de un estado de cuenta y no está en sus cifras: con ello y con ellas, cualquiera la recalcula."
    },
    "EnvioVerificacion": {
     "type": "object",
@@ -21052,6 +21103,25 @@
     ],
     "description": "`GET /kyc/beneficiarios`."
    },
+   "VistaComisionMes": {
+    "type": "object",
+    "properties": {
+     "period": {
+      "type": "string",
+      "description": "\"AAAA-MM\", en la Ciudad de México."
+     },
+     "fee_mg": {
+      "type": "string",
+      "pattern": "^-?\\d+(\\.\\d+)?$",
+      "description": "Exact decimal, as a string."
+     }
+    },
+    "required": [
+     "period",
+     "fee_mg"
+    ],
+    "description": "La comisión de custodia del mes en curso, como la cobraría su cierre si el saldo no cambiara (`ifpe.comision_custodia_oro`, la misma función del cobro)."
+   },
    "VistaCotizacionOro": {
     "type": "object",
     "properties": {
@@ -21164,6 +21234,17 @@
         "type": "null"
        }
       ]
+     },
+     "month_fee": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VistaComisionMes"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Estimada para el mes en curso; `null` sin cuenta en oro."
      }
     },
     "required": [

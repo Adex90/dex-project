@@ -164,7 +164,7 @@ export default function AgreementsPage() {
                 </div>
                 <Badge tone={firmado ? "verified" : "warning"}>{firmado ? t("accept.accepted_2") : t("accept.to_accept")}</Badge>
               </div>
-              <ContractText contract={contract} />
+              <ContractText contract={contract} named={false} />
               {firmado ? (
                 <PdfDownloadButton download={() => download(firmado)} testId={`agreement-pdf-${contract.codigo}`} />
               ) : (

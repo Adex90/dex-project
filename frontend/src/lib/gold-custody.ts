@@ -9,6 +9,7 @@ import { scaled, unscaled } from "./gold.ts";
 import type { BarFields } from "./gold-reserve.ts";
 import type { AttestationInput, BarBatchInput, CustodyBar, CustodyTrust, NewBar } from "../types/gold-custody.ts";
 import { t } from "./i18n/index.ts";
+import { isOne } from "./i18n/format.ts";
 
 /** Bars per batch, as the API (`MAX_LOTE`). */
 export const MAX_BATCH = 200;
@@ -91,7 +92,7 @@ export function parseBatch(form: Totals & { text: string }): Parsed<BarBatchInpu
   const totals = parseTotals(form);
   if (!totals.ok) return totals;
   const { count, weightMg, hash } = totals.value;
-  if (bars.value.length !== count) return fail(t("ops.the_list_has_bars_the_document", { length: bars.value.length, count }));
+  if (bars.value.length !== count) return fail(t(isOne(bars.value.length) ? "ops.the_list_has_one_bar_the_document" : "ops.the_list_has_bars_the_document", { length: bars.value.length, count }));
   const sum = sumMg(bars.value.map((b) => b.peso_fino_mg));
   if (scaled(sum, 3) !== scaled(weightMg, 3)) {
     return fail(t("ops.the_list_adds_up_to_mg", { sum, weightMg }));

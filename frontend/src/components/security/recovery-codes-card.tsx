@@ -79,7 +79,6 @@ export function RecoveryCodesCard({
   return (
     <Card id="recovery-codes" data-testid="recovery-codes-card" className="scroll-mt-24">
       <CardHeader
-        eyebrow={t("security.backup")}
         title={t("security.recovery_codes")}
         action={
           status === null ? null : (
@@ -172,7 +171,7 @@ export function RecoveryCodesCard({
               </p>
             ) : null}
             {strongFactor ? null : (
-              <p className="text-xs leading-relaxed text-muted" data-testid="recovery-needs-factor">
+              <p id="recovery-needs-factor" className="border-l-2 border-warning pl-3 text-xs leading-relaxed text-ink-2" data-testid="recovery-needs-factor">
                 {t("security.codes_stand_in_for_a_passkey")}
               </p>
             )}
@@ -205,6 +204,7 @@ export function RecoveryCodesCard({
                 className="w-full bg-synthetic-yellow font-semibold tracking-wide text-black uppercase hover:bg-synthetic-yellow-hover"
                 loading={generating}
                 disabled={!strongFactor}
+                aria-describedby={strongFactor ? undefined : "recovery-needs-factor"}
                 onClick={() => {
                   setNotice(null);
                   if (status.generatedAt !== null && status.remaining > 0) setConfirming(true);

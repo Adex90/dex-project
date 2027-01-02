@@ -5,7 +5,6 @@ export default function ReserveLoading() {
   return (
     <PageLoading label={t("reserve.loading_the_published_snapshot")}>
       <PageHeading
-        eyebrow={t("reserve.proof_of_reserve_public_snapshot")}
         title={t("reserve.solvency_explorer")}
         body={t("reserve.every_peso_we_owe_a_client")}
       />

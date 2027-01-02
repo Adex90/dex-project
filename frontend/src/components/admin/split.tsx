@@ -42,7 +42,8 @@ export function useWideScreen(): boolean {
 export function SplitLayout({ open, children }: { open: boolean; children: ReactNode }) {
   const split = useContext(SplitContext);
   return (
-    <div className={cx("grid min-w-0 grid-cols-1 items-start", open && "xl:grid-cols-[28rem_minmax(0,1fr)]")}>
+    // With a case open the layout takes back the page's bottom padding, so the sticky column has no gap under it.
+    <div className={cx("grid min-w-0 grid-cols-1 items-start", open && "xl:-mb-6 xl:grid-cols-[28rem_minmax(0,1fr)]")}>
       <div className="min-w-0">{children}</div>
       {/* Always here, so a case opened by the URL finds its place on the first render. */}
       <div

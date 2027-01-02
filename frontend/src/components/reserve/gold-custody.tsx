@@ -33,7 +33,10 @@ type Load =
   | { status: "ready"; inventory: InventarioCorte; audit: InventoryAudit }
   | { status: "error"; message: string };
 
-export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
+/** Whether the published list of bars matches what the snapshot committed to. */
+export type InventoryStatus = "loading" | "none" | "error" | "verified" | "failed";
+
+export function GoldCustody({ cut, onStatus }: { cut: CorteReserva | null; onStatus?: (status: InventoryStatus) => void }) {
   const sectionRef = useRef<HTMLElement>(null);
   const scrolled = useRef(false);
   const [load, setLoad] = useState<Load>({ status: "loading" });
@@ -75,8 +78,9 @@ export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
     if (window.location.hash === "#gold") sectionRef.current?.scrollIntoView({ block: "start" });
   }, [load.status]);
 
-  const status =
+  const status: InventoryStatus =
     load.status === "ready" ? (load.audit.ok ? "verified" : "failed") : cut === null ? "loading" : load.status;
+  useEffect(() => onStatus?.(status), [onStatus, status]);
   return (
     <section
       id="gold"
@@ -88,7 +92,7 @@ export function GoldCustody({ cut }: { cut: CorteReserva | null }) {
     >
       <div className="space-y-6 p-5 sm:p-7">
         <header className="space-y-2">
-          <p className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
+          <p className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
             <Gem className="size-3.5" aria-hidden />{" "}{t("reserve.allocated_gold_custody_trust")}
           </p>
           <h2 id="gold-custody-title" className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">
@@ -224,7 +228,7 @@ function Trusts({ trusts, inventory }: { trusts: TrustAudit[]; inventory: Invent
               {trust.irrevocable ? " · irrevocable" : ""}
               {trust.demo ? t("reserve.demo_mark") : ""}
             </p>
-            <dl className="grid gap-px bg-border ring-1 ring-border sm:grid-cols-3">
+            <dl className="grid gap-px border-y border-rule bg-border sm:grid-cols-3">
               <Figure label={t("reserve.bars")} value={trust.bars.toLocaleString(LOCALE)} />
               <Figure label={t("reserve.fine_gold")} value={formatGrams(trust.weightMg)} />
               <div className="min-w-0 bg-surface-2 px-3.5 py-2.5">

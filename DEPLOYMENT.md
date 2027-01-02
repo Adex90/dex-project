@@ -240,6 +240,11 @@ docker build --build-arg REVISION="$REV" \
   -t <registry>/synthetic-capital-frontend:"$REV" frontend/
 ```
 
+Set `NEXT_PUBLIC_COMPLIANCE_EMAIL` in production: clients are sent to it for locks,
+rejections, personal-data (ARCO) requests and closing an account. Optional:
+`--build-arg NEXT_PUBLIC_SITE_URL=https://bank.example.mx`, for absolute addresses in the
+sitemap and link previews (Compose sets it from `PUBLIC_HOST`).
+
 Behind a TLS-intercepting proxy, add `--secret id=extra_ca,src=<ca.pem>`. The CA is used
 only while dependencies download and never reaches a layer. Behind a pull-through
 registry mirror, configure `registry-mirrors` in `/etc/docker/daemon.json`. The digests
@@ -3351,6 +3356,11 @@ These belong to a separate product in a separate repository. They are not residu
   brokerage and mutuum agreements are neither offered nor accepted. The investor profile is part of them: its route and
   page exist only with them. `docker-compose.yml` passes both, `false` unless the
   env file says otherwise; the frontend's half needs the image rebuilt.
+  **Warning: do not turn these flags on in a demo or in production yet.** Of these
+  modules' screens, only the currency card and converter are in Spanish. Invest,
+  discover, asset, orders, calendar, investor profile, the fixed-term and card
+  sections, price alerts and savings plans are still in English and must be
+  translated first.
 
 ## Appendix B. Version pins outside Dependabot
 

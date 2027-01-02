@@ -135,7 +135,8 @@ export default function TaxesPage() {
       throw new Error(describeError(error));
     }
     const check = verifyExport(text, fresh.summary);
-    if (check.ok) saveFile(exportFileName(wanted), text, "text/csv;charset=utf-8");
+    // With a byte-order mark, so that Excel on Windows reads the accents and the ñ.
+    if (check.ok) saveFile(exportFileName(wanted), `\uFEFF${text}`, "text/csv;charset=utf-8");
     return check;
   }, [center, fetchCenter, token, endSession]);
 
@@ -155,9 +156,9 @@ export default function TaxesPage() {
   }, [center, token, endSession]);
 
   return (
-    <div className="space-y-6" data-testid="taxes-page">
+    <div className="space-y-10 sm:space-y-14" data-testid="taxes-page">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("taxes.tax_center")}</p>
+        <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("taxes.tax_center")}</p>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("taxes.your_taxes_from_the_ledgers")}</h2>
         <p className="max-w-2xl text-sm text-muted">
           {tx("taxes.your_fiscal_status_what_you_realized", { choice: MODULOS_PROTOTIPO ? t("taxes.and_w_8ben") : "" })}
@@ -222,8 +223,16 @@ export default function TaxesPage() {
           printCopy={<ConstanciaBody center={center} variant="print" />}
           footer={
             <>
-              <Button variant="secondary" onClick={() => window.print()} data-testid="constancia-print">
-                <Printer className="size-4" aria-hidden />{" "}{t("taxes.print_save_as_pdf")}
+              <Button
+                variant="secondary"
+                onClick={() => window.print()}
+                aria-label={t("taxes.print_save_as_pdf")}
+                data-testid="constancia-print"
+                className="sm:mr-auto"
+              >
+                <Printer className="size-4" aria-hidden />{" "}
+                <span className="sm:hidden">{t("documents.print")}</span>
+                <span className="max-sm:hidden">{t("taxes.print_save_as_pdf")}</span>
               </Button>
               <PdfDownloadButton download={downloadConstancia} testId="constancia-pdf" />
             </>

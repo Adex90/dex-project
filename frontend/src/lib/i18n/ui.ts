@@ -1,4 +1,5 @@
 export const UI = {
+  "ui.print_receipt": { en: "Print / save receipt", es: "Imprimir / guardar comprobante" },
   "ui.retry": { en: "Retry", es: "Reintentar" },
   "ui.unresolved_title": { en: "We do not know whether it went through", es: "No sabemos si se realizó" },
   "ui.unresolved_body": { en: "No answer came back, or it could not be read. Retry this same operation: if it already happened you will see its receipt, and it will not run again. If it had not, it is sent now; if its quote has expired it is refused and nothing happens.", es: "No llegó la respuesta o no se pudo leer. Reintenta esta misma operación: si ya se hizo, verás su comprobante y no se repetirá. Si no se había hecho, se envía ahora; si su cotización venció, se rechaza y no pasa nada." },
@@ -10,7 +11,12 @@ export const UI = {
   "ui.unresolved_other_back": { en: "Back", es: "Volver" },
   "ui.show": { en: "Show", es: "Mostrar" },
   "ui.not_updated_since": { en: "Not updated since {time}", es: "Sin actualizar desde {time}" },
-  "ui.stale_actions": { en: "Not updated since {time}: approving and resolving are off until the console reads again. You can keep reading.", es: "Sin actualizar desde {time}: aprobar y resolver quedan deshabilitados hasta que la consola vuelva a leer. Puedes seguir consultando." },
+  "ui.skip_to_content": { en: "Skip to the main content", es: "Saltar al contenido principal" },
+  "ui.retry_now": { en: "Retry now", es: "Reintentar ahora" },
+  "ui.connection.offline": { en: "No internet connection. What you see may be out of date.", es: "Sin conexión a internet. Lo que ves puede estar desactualizado." },
+  "ui.connection.limited": { en: "Too many requests. Wait a moment before trying again.", es: "Demasiadas solicitudes. Espera un momento antes de intentar de nuevo." },
+  "ui.connection.unavailable": { en: "The service is not responding; it may be under maintenance. What you see may be out of date.", es: "El servicio no responde; puede estar en mantenimiento. Lo que ves puede estar desactualizado." },
+  "ui.stale_actions": { en: "Not updated since {time}: approving and resolving are paused.", es: "Sin actualizar desde {time}: aprobar y resolver en pausa." },
   "ui.new_cases_one": { en: "1 new case", es: "1 caso nuevo" },
   "ui.new_cases_many": { en: "{n} new cases", es: "{n} casos nuevos" },
   "ui.loading_page": { en: "Loading the page…", es: "Cargando la página…" },
@@ -21,6 +27,6 @@ export const UI = {
   "ui.acting_for": { en: "Acting for {value}", es: "Actuando por {value}" },
   "ui.up_to_mxn_per_operation_mxn": { en: "Up to MXN {limite_operacion} per operation · MXN {value} left today of MXN {limite_diario}", es: "Hasta MXN {limite_operacion} por operación · MXN {value} disponibles hoy de MXN {limite_diario}" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "ui.back_to_my_own_vault": { en: "Back to my own vault" },
+  "ui.back_to_my_own_vault": { en: "Back to my own vault", es: "Volver a mi propia bóveda" },
   "ui.acting_limits": { en: "Up to MXN {operation} per operation and MXN {daily} per day", es: "Hasta MXN {operation} por operación y MXN {daily} por día" },
 } as const;

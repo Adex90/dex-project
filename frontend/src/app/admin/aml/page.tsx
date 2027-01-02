@@ -227,13 +227,15 @@ function AmlConsole() {
   // The last poll failed and there is something on screen: keep it, say since when, and stop decisions.
   const failed = Boolean(feed.error) && feed.lastUpdated !== null;
 
+  useAlertKeys(tab === "alertas");
+
   if (!token) return null;
   const auditor = role === "AUDITOR";
 
   return (
-    <StaleProvider since={failed ? feed.lastUpdated : null}>
+    <StaleProvider since={failed ? feed.lastUpdated : null} onRetry={refresh}>
     <SplitProvider>
-    <main className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
+    <main id="contenido" tabIndex={-1} className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-ink">{t("aml.aml_pld_monitoring")}</h1>
@@ -295,6 +297,10 @@ function AmlConsole() {
             loadingMore={feed.loadingMore}
             onLoadMore={feed.loadMore}
             filtered={narrowed}
+            onClearFilters={() => {
+              setFilters(defaultFilters());
+              setSearch("");
+            }}
           />
         </TabPanel>
 
@@ -365,6 +371,41 @@ function AmlConsole() {
     </SplitProvider>
     </StaleProvider>
   );
+}
+
+/**
+ * The list's keys: J and K step through the alerts (Enter, on the row, opens
+ * it), "/" goes to the search. Not while typing, nor under a modal; Esc is the
+ * dialog's own.
+ */
+function useAlertKeys(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      if (document.querySelector("dialog:modal")) return;
+      if (event.key === "/") {
+        event.preventDefault();
+        document.getElementById("aml-search")?.focus();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      const step = key === "j" ? 1 : key === "k" ? -1 : 0;
+      if (step === 0) return;
+      const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="aml-alert-row"]')];
+      if (rows.length === 0) return;
+      // From the row in focus, or else the one whose case file is open.
+      let at = rows.indexOf(document.activeElement as HTMLElement);
+      if (at < 0) at = rows.findIndex((row) => row.dataset.selected === "true");
+      const next = at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + step));
+      event.preventDefault();
+      rows[next]!.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [active]);
 }
 
 export default function AmlConsolePage() {

@@ -1,21 +1,48 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, Copy, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 
 import { KycLockNote, MovementErrorAlert, kycBlockCode } from "@/components/dashboard/kyc-status";
 import { WithdrawAction } from "@/components/wealth/withdraw-section";
+import { HIDDEN_MONEY, useBalanceText } from "@/components/ui/discreet";
 import { Changing, HashText, Money } from "@/components/ui/data";
 import { Alert, Badge, Button, Card, CardHeader, Input, Skeleton, Stat } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api/client";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import type { CuentaIfpe, EstadoReservaVista } from "@/lib/api/types";
 import { HOLD_COPY } from "@/lib/aml";
+import { writeToClipboard } from "@/lib/clipboard";
 import { addUnits, compareAmounts, formatMoney, isZero, parseAmountInput } from "@/lib/decimal";
 import { t } from "@/lib/i18n";
 
 function formatClabe(clabe: string): string {
   return `${clabe.slice(0, 3)} ${clabe.slice(3, 6)} ${clabe.slice(6, 17)} ${clabe.slice(17)}`;
+}
+
+function CopyClabe({ clabe }: { clabe: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => void writeToClipboard(clabe).then(setCopied)}
+        aria-label={t("dashboard.spei.copy")}
+        data-testid="vault-clabe-copy"
+        className="grid size-9 shrink-0 place-items-center border border-control text-ink-2 hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"
+      >
+        {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+      </button>
+      <span className="sr-only" role="status">
+        {copied ? t("dashboard.spei.copied_sr") : ""}
+      </span>
+    </>
+  );
 }
 
 /** IFPE sight vault: 100% liquid, 100% backed, never lent. */
@@ -36,6 +63,7 @@ export function VaultCard({
   /** Opens the withdrawal drawer; absent when another section offers it. */
   onWithdraw?: () => void;
 }) {
+  const { hidden, money } = useBalanceText();
   const backed = reserve?.reserva_100 ?? false;
   const held = account ? addUnits(account.saldo_disponible, account.saldo_bloqueado, account.saldo_comprometido ?? "0") : "0";
   // The demo's self-service deposit exists only on a demo server; anywhere else there is no button at all.
@@ -44,8 +72,12 @@ export function VaultCard({
   return (
     <Card className="flex flex-col" aria-labelledby="vault-title">
       <CardHeader
-        eyebrow={t("account.vault.eyebrow")}
-        title={<span id="vault-title">{t("account.vault.title")}</span>}
+        title={
+          <span id="vault-title">
+            <span className="block text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{t("account.vault.eyebrow")}</span>{" "}
+            {t("account.vault.title")}
+          </span>
+        }
         action={
           reserve ? (
             backed ? (
@@ -71,25 +103,25 @@ export function VaultCard({
               <p className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl" data-testid="vault-available">
                 <span data-testid="withdraw-available">
                   <Changing inline>
-                    <Money value={account.saldo_disponible} currencyClassName="text-base" />
+                    {hidden ? HIDDEN_MONEY : <Money value={account.saldo_disponible} currencyClassName="text-base" />}
                   </Changing>
                 </span>
               </p>
               {/* Everything of theirs in custody: said only when it is more than what is available. */}
               {compareAmounts(held, account.saldo_disponible) !== 0 ? (
                 <p className="mt-1 text-xs text-muted tabular-nums">
-                  {t("account.vault.held")}: {formatMoney(held)} MXN
+                  {t("account.vault.held")}: {money(held)} MXN
                 </p>
               ) : null}
               {account.saldo_comprometido && !isZero(account.saldo_comprometido) ? (
                 <p className="mt-1 text-xs text-muted" data-testid="vault-held-for-orders">
-                  {t("account.vault.held_orders", { amount: formatMoney(account.saldo_comprometido) })}
+                  {t("account.vault.held_orders", { amount: money(account.saldo_comprometido) })}
                 </p>
               ) : null}
               {/* Neutral wording: a hold must never disclose why it exists (no tipping off). */}
               {!isZero(account.saldo_bloqueado) ? (
                 <p className="mt-1 text-xs text-warning">
-                  {formatMoney(account.saldo_bloqueado)} MXN {HOLD_COPY}
+                  {money(account.saldo_bloqueado)} MXN {HOLD_COPY}
                 </p>
               ) : null}
             </div>
@@ -100,7 +132,12 @@ export function VaultCard({
             <div className="border-t border-rule pt-4">
               <Stat
                 label={t("account.vault.clabe")}
-                value={<span className="font-mono text-[13px]">{formatClabe(account.clabe)}</span>}
+                value={
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[13px]">{formatClabe(account.clabe)}</span>
+                    <CopyClabe clabe={account.clabe} />
+                  </span>
+                }
                 hint={kycLocked ? t("account.vault.returned") : undefined}
               />
             </div>

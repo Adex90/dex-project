@@ -1,5 +1,6 @@
 "use client";
 
+import { PrintableReceipt } from "@/components/ui/printable-receipt";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -313,7 +314,13 @@ export default function BeneficiariesPage() {
             <footer className="space-y-3 border-t border-border px-4 py-4 sm:px-5">
               {savedVersion !== null ? (
                 <Alert tone="success" title={t("beneficiaries.saved_as_version", { savedVersion })}>
-                  {t("beneficiaries.your_beneficiaries_are_on_record_signed")}
+                  {t("beneficiaries.your_beneficiaries_are_on_record_signed")}{" "}
+                  <span className="mt-3 block max-w-xs">
+                    <PrintableReceipt
+                      title={t("beneficiaries.designation_receipt", { savedVersion })}
+                      rows={drafts.map((draft, i) => [`${i + 1}. ${draft.fullName}`, `${draft.percent}%`] as const)}
+                    />
+                  </span>
                 </Alert>
               ) : null}
               {saveError ? (

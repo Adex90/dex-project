@@ -1,8 +1,11 @@
 import Link from "next/link";
 
+import { CustodyFlow } from "@/components/landing/custody-flow";
 import { ExplorerExcerpt } from "@/components/landing/explorer-excerpt";
-import { BRAND_DESCRIPTOR_ES, Brand } from "@/components/brand";
+import { Brand } from "@/components/brand";
+import { PublicFooter } from "@/components/public/public-shell";
 import { ReserveTicker } from "@/components/reserve-ticker";
+import { SkipLink } from "@/components/skip-link";
 import { t } from "@/lib/i18n";
 
 /*
@@ -20,6 +23,7 @@ const PARTS = [
 export default function Home() {
   return (
     <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 sm:px-8">
+      <SkipLink />
       <header className="flex items-center justify-between gap-3 border-b border-rule py-5">
         <Brand tagline />
         <nav className="flex items-center gap-1 text-sm">
@@ -32,7 +36,7 @@ export default function Home() {
         </nav>
       </header>
 
-      <main className="flex-1">
+      <main id="contenido" tabIndex={-1} className="flex-1">
         <div className="grid gap-10 py-12 md:grid-cols-[minmax(0,1fr)_22rem] md:gap-14 md:py-16">
           <section className="max-w-2xl space-y-6">
             <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">{t("shell.landing.eyebrow")}</p>
@@ -59,28 +63,29 @@ export default function Home() {
           <ExplorerExcerpt title={t("shell.landing.proof_title")} body={t("shell.landing.proof_body")} />
         </div>
 
-        {PARTS.map((part) => (
-          <section
-            key={part.id}
-            aria-labelledby={`landing-${part.id}`}
-            className="grid gap-3 border-t border-rule py-10 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-10"
-          >
-            <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">{part.eyebrow}</p>
-            <div className="max-w-2xl space-y-3">
-              <h2 id={`landing-${part.id}`} className="text-2xl font-semibold tracking-tight text-ink">
-                {part.title}
-              </h2>
-              <p className="leading-relaxed text-ink-2">{part.body}</p>
-              {part.id === "cash" ? <ReserveTicker /> : null}
-            </div>
-          </section>
-        ))}
+        <ol>
+          {PARTS.map((part, i) => (
+            <li key={part.id} aria-labelledby={`landing-${part.id}`} className="grid gap-3 border-t border-rule py-10 sm:grid-cols-[5rem_minmax(0,1fr)] md:grid-cols-[7rem_14rem_minmax(0,1fr)] md:gap-10">
+              <p aria-hidden className="text-4xl font-light tracking-[-0.03em] text-muted tabular-nums">
+                {String(i + 1).padStart(2, "0")}
+              </p>
+              <p className="text-sm font-semibold text-muted sm:col-start-2 md:pt-2">{part.eyebrow}</p>
+              <div className="max-w-2xl space-y-3 sm:col-start-2 md:col-start-3">
+                <h2 id={`landing-${part.id}`} className="text-2xl font-semibold tracking-tight text-ink">
+                  {part.title}
+                </h2>
+                <p className="leading-relaxed text-ink-2">{part.body}</p>
+                {part.id === "cash" ? <ReserveTicker /> : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+        <CustodyFlow />
       </main>
 
-      <footer className="space-y-1.5 border-t border-rule py-6 text-xs text-muted">
-        <p className="font-medium text-ink-2">Synthetic Capital · {BRAND_DESCRIPTOR_ES}</p>
+      <PublicFooter>
         <p>{t("shell.landing.footer")}</p>
-      </footer>
+      </PublicFooter>
     </div>
   );
 }

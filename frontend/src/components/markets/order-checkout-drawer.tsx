@@ -135,11 +135,11 @@ const TYPE_PLURALS: Record<OrderType, string> = {
   savings_plan: "Savings plans",
 };
 
-/** When a plan's purchases after the first one run (9:00 a.m. in Mexico City). */
+/** When a plan's purchases after the first one run (09:00 in Mexico City). */
 const THEN_LABELS: Record<PlanFrequency, string> = {
-  weekly: "Every week · 9:00 AM",
-  biweekly: "Every 2 weeks · 9:00 AM",
-  monthly: "Every month · 9:00 AM",
+  weekly: "Every week · 09:00 CDMX",
+  biweekly: "Every 2 weeks · 09:00 CDMX",
+  monthly: "Every month · 09:00 CDMX",
 };
 
 const QUIET_ACTION =
@@ -685,7 +685,7 @@ function footnote(
         : `Stop-loss: when the price falls to ${at ?? "your stop"}, it becomes a market order and fills at the next available price, which may be lower. ${holdSentence(buying)}`;
     case "savings_plan": {
       const each = order.amountProblem === "empty" ? "your amount" : formatMoney(amountForApi(draft.amount));
-      return `Savings plan: buys ${each} of ${asset.ticker} now, then ${FREQUENCY_PHRASES[draft.frequency]} at 9:00 a.m. Mexico City time, at the price of the day, from your vault's cash, with no commission. A purchase your cash cannot cover is skipped; pause or cancel the plan anytime from your Vault.`;
+      return `Savings plan: buys ${each} of ${asset.ticker} now, then ${FREQUENCY_PHRASES[draft.frequency]} at 09:00 CDMX, at the price of the day, from your vault's cash, with no commission. A purchase your cash cannot cover is skipped; pause or cancel the plan anytime from your Vault.`;
     }
   }
 }
@@ -872,7 +872,7 @@ function PlanReceipt({
         <SummaryRow label="Plan" value={plan.plan_id} />
       </dl>
       <p className="mt-4 text-xs leading-relaxed text-muted">
-        Purchases run at 9:00 a.m. Mexico City time, from your vault&apos;s cash at the price of the day. Pause or
+        Purchases run at 09:00 CDMX, from your vault&apos;s cash at the price of the day. Pause or
         cancel the plan anytime in Savings plans on your Vault.
       </p>
       <DoneButton doneRef={doneRef} onDone={onDone} />

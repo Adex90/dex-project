@@ -7,7 +7,6 @@ export default function TaxesLoading() {
   return (
     <PageLoading label={t("ui.loading_page")}>
       <PageHeading
-        eyebrow={t("taxes.tax_center")}
         title={t("taxes.your_taxes_from_the_ledgers")}
         body={tx("taxes.your_fiscal_status_what_you_realized", { choice: MODULOS_PROTOTIPO ? t("taxes.and_w_8ben") : "" })}
       />

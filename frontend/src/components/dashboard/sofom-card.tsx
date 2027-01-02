@@ -47,7 +47,6 @@ export function SofomCard({
   return (
     <Card className="flex flex-col" aria-labelledby="sofom-title">
       <CardHeader
-        eyebrow="SOFOM · Fixed-term investments"
         title={<span id="sofom-title">Mutuum contracts</span>}
         action={
           <Badge tone="accent" icon={<CalendarClock className="size-3" aria-hidden />}>

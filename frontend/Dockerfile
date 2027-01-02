@@ -85,6 +85,8 @@ ARG BUILDKIT_SBOM_SCAN_STAGE=true
 WORKDIR /app
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_COMPLIANCE_EMAIL
+# The public URL of this app (sitemap, link previews); empty: taken from each request's host.
+ARG NEXT_PUBLIC_SITE_URL
 # "true" builds the modules outside Route A in; anything else leaves them out (lib/prototype.ts).
 ARG NEXT_PUBLIC_MODULOS_PROTOTIPO=false
 ENV NEXT_TELEMETRY_DISABLED=1 \

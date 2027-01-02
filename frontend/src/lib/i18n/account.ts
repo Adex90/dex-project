@@ -2,37 +2,37 @@ export const ACCOUNT = {
   "account.page.unreadable": { en: "The withdrawal was sent, but its receipt could not be read. Check your account before trying again: retrying this same withdrawal cannot send it twice.", es: "El retiro se envió, pero no se pudo leer su comprobante. Revisa tu cuenta antes de reintentar: repetir este mismo retiro no lo envía dos veces." },
   "account.page.invalid_amount": { en: "Enter an amount in pesos, with at most two decimals.", es: "Escribe un monto en pesos, con máximo dos decimales." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.eyebrow": { en: "IFPE · Sight vault" },
+  "account.vault.eyebrow": { en: "IFPE · Sight vault", es: "IFPE · Bóveda a la vista" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.title": { en: "Vault balance" },
+  "account.vault.title": { en: "Vault balance", es: "Saldo de la bóveda" },
   "account.vault.backed_short": { en: "100% backed", es: "100% respaldado" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.backed": { en: "100% Fully Backed in Custody" },
+  "account.vault.backed": { en: "100% Fully Backed in Custody", es: "100% respaldado en custodia" },
   "account.vault.mismatch": { en: "Reserve mismatch", es: "La reserva no cuadra" },
   "account.vault.available": { en: "Available now, 100% liquid", es: "Disponible ahora, 100% líquido" },
   "account.vault.clabe": { en: "Your CLABE", es: "Tu CLABE" },
   "account.vault.returned": { en: "SPEI transfers are returned to the sender until you are verified", es: "Las transferencias SPEI se devuelven al remitente hasta que verifiques tu identidad" },
   "account.vault.held": { en: "Held for you", es: "Resguardado para ti" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.matched": { en: "Matched 1:1 by cash in custody" },
+  "account.vault.matched": { en: "Matched 1:1 by cash in custody", es: "Respaldado 1:1 con efectivo en custodia" },
   "account.vault.outgoing": { en: "Outgoing movements are disabled.", es: "Los movimientos de salida están desactivados." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.clients": { en: "All clients' deposits" },
+  "account.vault.clients": { en: "All clients' deposits", es: "Depósitos de todos los clientes" },
   "account.vault.head_hash": { en: "ledger head hash", es: "hash del último movimiento del libro" },
   "account.vault.add": { en: "Add funds (demo SPEI)", es: "Agregar fondos (SPEI de demostración)" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.unlock": { en: "Deposits unlock once your identity is verified." },
+  "account.vault.unlock": { en: "Deposits unlock once your identity is verified.", es: "Los depósitos se habilitan cuando se verifique tu identidad." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.disabled": { en: "Simulated deposits are disabled on this server (MODO_DEMO=false). Fund your account by SPEI to your CLABE." },
+  "account.vault.disabled": { en: "Simulated deposits are disabled on this server (MODO_DEMO=false). Fund your account by SPEI to your CLABE.", es: "Los depósitos simulados están desactivados en este servidor (MODO_DEMO=false). Fondea tu cuenta por SPEI a tu CLABE." },
   "account.vault.simulated": { en: "Simulated incoming SPEI transfer", es: "Transferencia SPEI entrante simulada" },
   "account.vault.close": { en: "Close", es: "Cerrar" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.deposit": { en: "Deposit" },
+  "account.vault.deposit": { en: "Deposit", es: "Depositar" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.rises": { en: "The cash in custody rises by the same amount, in the same transaction." },
+  "account.vault.rises": { en: "The cash in custody rises by the same amount, in the same transaction.", es: "El efectivo en custodia sube en la misma cantidad, en la misma operación." },
   "account.vault.state": { en: "Account {state}", es: "Cuenta {state}" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.ledger.deposit": { en: "Deposit" },
+  "account.ledger.deposit": { en: "Deposit", es: "Depósito" },
   "account.ledger.withdrawal": { en: "Withdrawal", es: "Retiro" },
   "account.ledger.out": { en: "Transfer out", es: "Transferencia enviada" },
   "account.ledger.in": { en: "Transfer in", es: "Transferencia recibida" },
@@ -59,7 +59,7 @@ export const ACCOUNT = {
   "account.ledger.eyebrow": { en: "Immutable ledger", es: "Libro inmutable" },
   "account.ledger.title": { en: "Transaction history", es: "Historial de movimientos" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.ledger.empty": { en: "No movements yet. Fund your vault to get started." },
+  "account.ledger.empty": { en: "No movements yet. Fund your vault to get started.", es: "Aún no hay movimientos. Deposita en tu bóveda para empezar." },
   "account.ledger.details": { en: "Details", es: "Detalles" },
   "account.ledger.seq": { en: "Seq", es: "Sec." },
   "account.ledger.time": { en: "Time", es: "Hora" },
@@ -74,9 +74,9 @@ export const ACCOUNT = {
   "account.ledger.previous_label": { en: "Previous hash (chain link)", es: "Hash anterior (eslabón de la cadena)" },
   "account.ledger.external": { en: "External reference", es: "Referencia externa" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.ledger.mirror": { en: "Mirror entry (SOFOM ledger)" },
+  "account.ledger.mirror": { en: "Mirror entry (SOFOM ledger)", es: "Asiento espejo (libro de la SOFOM)" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.ledger.custody_moved": { en: "Custody account moved" },
+  "account.ledger.custody_moved": { en: "Custody account moved", es: "Cuenta de custodia que se movió" },
   "account.ledger.integrity": { en: "Integrity", es: "Integridad" },
   "account.ledger.integrity_text": { en: "tx_hash = SHA-256 of this entry's canonical fields plus the previous hash. The database computes it, the backend recomputes it before commit, and edits or deletions are rejected.", es: "tx_hash = SHA-256 de los campos canónicos de este movimiento más el hash anterior. La base de datos lo calcula, el servidor lo recalcula antes de confirmar y se rechazan las ediciones y los borrados." },
   "account.ledger.hide": { en: "Hide details for movement {seq}", es: "Ocultar detalles del movimiento {seq}" },
@@ -184,7 +184,7 @@ export const ACCOUNT = {
   "account.drawer.fee": { en: "Fee", es: "Comisión" },
   "account.drawer.after": { en: "Available after", es: "Disponible después" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.drawer.leaves": { en: "It leaves your available cash now and shows as processing until the SPEI network settles it. If the bank returns it, it comes back to your vault." },
+  "account.drawer.leaves": { en: "It leaves your available cash now and shows as processing until the SPEI network settles it. If the bank returns it, it comes back to your vault.", es: "Sale ahora de tu efectivo disponible y aparece como en proceso hasta que la red SPEI la liquide. Si el banco la devuelve, regresa a tu bóveda." },
   "account.drawer.back": { en: "Back", es: "Atrás" },
   "account.drawer.sending": { en: "Sending…", es: "Enviando…" },
   "account.drawer.confirm_w": { en: "Confirm withdrawal", es: "Confirmar retiro" },
@@ -192,22 +192,25 @@ export const ACCOUNT = {
   "account.drawer.steps": { en: "Withdrawal steps", es: "Pasos del retiro" },
   "account.drawer.loading": { en: "Loading your linked accounts…", es: "Cargando tus cuentas vinculadas…" },
   "account.drawer.status": { en: "Status", es: "Estado" },
+  "account.drawer.hours": { en: "SPEI hours", es: "Horario SPEI" },
+  "account.drawer.spei_hours": { en: "24 hours, every day; usually seconds", es: "24 horas, todos los días; normalmente en segundos" },
+  "account.drawer.receipt_title": { en: "Withdrawal receipt", es: "Comprobante de retiro" },
   "account.drawer.key": { en: "SPEI tracking key", es: "Clave de rastreo SPEI" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.drawer.find": { en: "Your bank can find it with the tracking key. If it is returned, the money comes back to your vault." },
+  "account.drawer.find": { en: "Your bank can find it with the tracking key. If it is returned, the money comes back to your vault.", es: "Tu banco puede localizarla con la clave de rastreo. Si se devuelve, el dinero regresa a tu bóveda." },
   "account.drawer.identifies": { en: "The tracking key identifies the transfer at both banks.", es: "La clave de rastreo identifica la transferencia en ambos bancos." },
   "account.drawer.track": { en: "Track this transfer", es: "Rastrear esta transferencia" },
   "account.drawer.done": { en: "Done", es: "Listo" },
   "account.drawer.on_way": { en: "{amount} is on its way to {to}.", es: "{amount} va en camino a {to}." },
   "account.drawer.reached": { en: "{amount} reached {to}.", es: "{amount} llegó a {to}." },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.drawer.came_back": { en: "{amount} came back to your vault." },
+  "account.drawer.came_back": { en: "{amount} came back to your vault.", es: "{amount} regresaron a tu bóveda." },
   "account.withdrawal.title_processing": { en: "Withdrawal processing", es: "Retiro en proceso" },
   "account.withdrawal.title_settled": { en: "Withdrawal settled", es: "Retiro liquidado" },
   "account.withdrawal.title_returned": { en: "Withdrawal returned", es: "Retiro devuelto" },
   "account.vault.held_orders": { en: "{amount} MXN held for open orders", es: "{amount} MXN apartados para órdenes abiertas" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "account.vault.custody_cash": { en: "Cash in custody" },
+  "account.vault.custody_cash": { en: "Cash in custody", es: "Efectivo en custodia" },
   "account.vault.height": { en: "Ledger height #{n}", es: "Altura del libro #{n}" },
   "account.drawer.held": { en: "{amount} held by your open orders stays with them until they fill or you cancel them.", es: "{amount} apartados por tus órdenes abiertas se quedan con ellas hasta que se ejecuten o las canceles." },
   "account.ledger.chained_append_only": { en: "SHA-256 chained · append-only", es: "Encadenado con SHA-256 · solo adición" },

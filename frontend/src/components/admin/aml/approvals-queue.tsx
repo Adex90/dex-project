@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Check, Users, X } from "lucide-react";
 
 import { Dialog } from "@/components/admin/aml/dialog";
+import { DualKey } from "@/components/admin/aml/dual-key";
 import { MxTime, NarrativeField, SlaText, personLabel, useNow } from "@/components/admin/aml/parts";
 import { useSubmit } from "@/components/admin/aml/use-submit";
 import { Money } from "@/components/ui/data";
@@ -239,6 +240,7 @@ export function ApprovalsQueue({
                   {t("aml.you_cannot_decide")} {check.reason}
                 </p>
               ) : null}
+              <DualKey first={personLabel(s.solicitada_por, me)} yours={officer && check.allowed} />
               <p className="bg-surface-2 px-3 py-2 text-[13px] whitespace-pre-wrap text-ink">{s.justificacion}</p>
               {proposals.length > 0 ? (
                 <p className="text-xs text-ink-2">

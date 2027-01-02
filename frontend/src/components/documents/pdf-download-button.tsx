@@ -30,9 +30,12 @@ function fileSize(bytes: number): string {
  */
 export function PdfDownloadButton({
   download,
+  info = null,
   disabled = false,
   testId,
 }: {
+  /** The PDF's size and pages, shown before downloading. */
+  info?: { bytes: number; pages: number | null } | null;
   /** Fetches, checks and saves the PDF; rejects with the message to show. */
   download: () => Promise<SavedPdf>;
   disabled?: boolean;
@@ -58,13 +61,13 @@ export function PdfDownloadButton({
   return (
     <>
       {error ? (
-        <p role="alert" className="mr-auto min-w-0 text-xs text-danger" data-testid={`${testId}-error`}>
+        <p role="alert" className="min-w-0 text-xs text-danger max-sm:col-span-2 [footer_&]:sm:order-first [footer_&]:sm:basis-full [footer_&]:sm:text-right" data-testid={`${testId}-error`}>
           {error}
         </p>
       ) : saved ? (
         <p
           role="status"
-          className="mr-auto min-w-0 truncate text-xs text-muted"
+          className="min-w-0 truncate text-xs text-muted max-sm:col-span-2 [footer_&]:sm:order-first [footer_&]:sm:basis-full [footer_&]:sm:text-right"
           data-testid={`${testId}-saved`}
           data-digest={saved.digest ?? ""}
           title={saved.digest ? t("documents.sha_256_of_the_document", { digest: saved.digest }) : undefined}
@@ -74,8 +77,15 @@ export function PdfDownloadButton({
           {fileSize(saved.bytes)}
           {saved.digest ? <span className="font-mono">{" "}{tx("documents.sha_256", { digest: shortDigest(saved.digest) })}</span> : null}
         </p>
+      ) : info ? (
+        <p className="text-xs text-muted tabular-nums max-sm:col-span-2 [footer_&]:sm:order-first [footer_&]:sm:basis-full [footer_&]:sm:text-right" data-testid={`${testId}-info`}>
+          {info.pages === null
+            ? t("documents.pdf_size", { size: fileSize(info.bytes) })
+            : t(info.pages === 1 ? "documents.pdf_one_page" : "documents.pdf_pages", { pages: info.pages, size: fileSize(info.bytes) })}
+        </p>
       ) : null}
-      <Button onClick={() => void run()} loading={busy} disabled={disabled} data-testid={testId}>
+      {/* In a phone's footer grid, the PDF is the whole first row. */}
+      <Button onClick={() => void run()} loading={busy} disabled={disabled} className="max-sm:order-first max-sm:col-span-2" data-testid={testId}>
         <FileDown className="size-4" aria-hidden />{" "}{t("documents.download_pdf")}
       </Button>
     </>

@@ -68,6 +68,9 @@ export default function VaultPage() {
   const vaultUpdated = useVaultStore((s) => s.updatedAt);
   const cashAccount = useDashboardStore((s) => s.summary?.boveda ?? null);
   const reserveGold = useDashboardStore((s) => s.summary?.reserva.oro ?? null);
+  // Whoever the account on screen belongs to: the company while acting for one.
+  const holder = useDashboardStore((s) => s.summary?.cliente ?? null);
+  const holderName = holder ? [holder.nombre, holder.apellido_paterno, holder.apellido_materno].filter(Boolean).join(" ") : null;
   const movements = useDashboardStore((s) => s.movements);
   const lastUpdated = useDashboardStore((s) => s.lastUpdated);
   // Pesos <-> dollars (roadmap item 6): the drawer lives here, the action in the balance card.
@@ -89,7 +92,7 @@ export default function VaultPage() {
   const loaded = balance !== null && reserveProof !== null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-10 sm:space-y-14">
       {status === "error" && !loaded ? (
         <Alert tone="error" title={t("dashboard.home.load_failed")}>
           {describeError(error)}{" "}
@@ -114,6 +117,7 @@ export default function VaultPage() {
               className="h-full"
               onConvert={MODULOS_PROTOTIPO ? () => fx.open() : undefined}
               convertLocked={kycLocked}
+              quietReserve={kycLocked}
             />
           ) : (
             <SovereignBalanceSkeleton className="h-full" />
@@ -163,7 +167,7 @@ export default function VaultPage() {
           ) : kycLocked ? (
             <DepositLocked />
           ) : (
-            <SpeiDepositCard clabe={account.clabe} bankName={account.bank_name} className="h-full" />
+            <SpeiDepositCard clabe={account.clabe} beneficiary={holderName} bankName={account.bank_name} className="h-full" />
           )}
         </div>
 

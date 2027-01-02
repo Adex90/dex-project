@@ -13,7 +13,9 @@ import { t } from "@/lib/i18n";
  * SPEI Deposit Card: where the client sees, and copies in one tap, the CLABE
  * that receives transfers into the vault.
  *
- * The CLABE in full over a hairline, and the one primary action, Copy CLABE.
+ * A deposit slip on the lightest paper, under an ink bar: the CLABE in full,
+ * who receives it, at which institution, and the one primary action, Copy
+ * CLABE, over a perforated edge.
  *
  * The CLABE is grouped for reading (bank · plaza · account · check digit)
  * but copied as the 18 bare digits banks expect. It is checked against its
@@ -29,12 +31,14 @@ type CopyState = "idle" | "copied" | "failed";
 export interface SpeiDepositCardProps {
   /** The client's 18-digit CLABE, unformatted. */
   clabe: string;
+  /** The account holder's name, as the sender has to write it. */
+  beneficiary: string | null;
   /** The institution that holds the CLABE, as the sender's bank shows it. */
   bankName: string;
   className?: string;
 }
 
-export function SpeiDepositCard({ clabe, bankName, className }: SpeiDepositCardProps) {
+export function SpeiDepositCard({ clabe, beneficiary, bankName, className }: SpeiDepositCardProps) {
   const titleId = useId();
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const resetTimer = useRef<number | null>(null);
@@ -58,7 +62,7 @@ export function SpeiDepositCard({ clabe, bankName, className }: SpeiDepositCardP
   return (
     <section
       aria-labelledby={titleId}
-      className={cx("bg-surface p-5 text-ink sm:p-6", className)}
+      className={cx("border-t-2 border-ink bg-slip p-5 text-ink sm:p-6", className)}
     >
       <h2 id={titleId} className="text-base font-semibold tracking-tight">
         {t("dashboard.spei.title")}
@@ -89,15 +93,26 @@ export function SpeiDepositCard({ clabe, bankName, className }: SpeiDepositCardP
         ) : null}
       </div>
 
-      <dl className="mt-5 flex items-baseline justify-between gap-4 text-sm">
-        <dt className="text-muted">{t("dashboard.spei.institution")}</dt>
-        <dd className="text-right font-medium text-ink" data-testid="spei-bank">
-          {bankName}
-        </dd>
+      <dl className="mt-5 space-y-2 text-sm">
+        {beneficiary ? (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+            <dt className="text-muted">{t("dashboard.spei.beneficiary")}</dt>
+            <dd className="text-right font-medium break-words text-ink" data-testid="spei-beneficiary">
+              {beneficiary}
+            </dd>
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <dt className="text-muted">{t("dashboard.spei.institution")}</dt>
+          <dd className="text-right font-medium text-ink" data-testid="spei-bank">
+            {bankName === "STP" ? "Sistema de Transferencias y Pagos (STP)" : bankName}
+          </dd>
+        </div>
       </dl>
 
-      <p className="mt-4 border-t border-border pt-4 text-xs leading-relaxed text-muted">
-        {t("dashboard.spei.enter")}
+      <p className="mt-4 text-xs leading-relaxed text-muted">{t("dashboard.spei.enter")}</p>
+      <p className="mt-4 border-t border-dashed border-control pt-3 text-xs font-medium text-ink-2" data-testid="spei-terms">
+        {t("dashboard.spei.terms")}
       </p>
 
       {/* Announced to screen readers: the visible t("dashboard.spei.copied") alone may not be. */}
@@ -130,8 +145,11 @@ function CopyButton({ copied, onCopy }: { copied: boolean; onCopy: () => void })
         "active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100",
       )}
     >
-      {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      {copied ? t("dashboard.spei.copied") : t("dashboard.spei.copy")}
+      {/* Keyed so that the new words fade in over the old ones' place. */}
+      <span key={String(copied)} className="copy-swap inline-flex items-center gap-2">
+        {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+        {copied ? t("dashboard.spei.copied") : t("dashboard.spei.copy")}
+      </span>
     </button>
   );
 }

@@ -274,15 +274,12 @@ export function StepLiveness({
               autoPlay
               aria-label={t("verify.camera_preview_mirrored")}
             />
+            {/* The face's framing guide: a drawing over the picture, not a corner radius. */}
             {camera.status === "live" ? (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
-                <div
-                  className={cx(
-                    "aspect-[3/4] w-[62%] rounded-[50%] border-2 shadow-[0_0_0_9999px_rgba(0,0,0,0.5)] transition-colors",
-                    phase === "challenge" ? "border-synthetic-yellow" : "border-white",
-                  )}
-                />
-              </div>
+              <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 300 400" aria-hidden>
+                <path fill="rgba(0,0,0,0.5)" fillRule="evenodd" d="M0 0H300V400H0ZM57 200a93 124 0 1 0 186 0a93 124 0 1 0-186 0Z" />
+                <ellipse cx="150" cy="200" rx="93" ry="124" fill="none" stroke="#fff" strokeWidth={phase === "challenge" ? 5 : 2} />
+              </svg>
             ) : null}
             {!previewOn ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted">

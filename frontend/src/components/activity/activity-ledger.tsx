@@ -284,7 +284,7 @@ function Row({ entry: e }: { entry: ActivityEntry }) {
   const detail = entryDetail(e);
   return (
     <li
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-3 sm:grid-cols-[3.5rem_auto_minmax(0,1fr)_auto] sm:px-5"
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-3 sm:grid-cols-[4.75rem_auto_minmax(0,1fr)_auto] sm:px-5"
       data-testid="activity-row"
       data-kind={e.kind}
       data-direction={e.direction}

@@ -60,13 +60,25 @@ const FORMATS = {
 
 export type MexicoCityStyle = keyof typeof FORMATS;
 
+/** The styles that show a clock time, which says it is Mexico City's. */
+const TIMED: ReadonlySet<MexicoCityStyle> = new Set(["datetime", "exact", "short", "time", "clock"]);
+
 /**
- * An instant in Mexico City: "21 oct 2026, 09:04" (`datetime`), "21 oct 2026"
- * (`date`), "09:04:31" (`time`), "09:04" (`clock`). A dash for what is not a time.
+ * An instant in Mexico City, on a 24-hour clock: "21 oct 2026, 09:04 CDMX"
+ * (`datetime`), "21 oct 2026" (`date`), "09:04:31 CDMX" (`time`). A dash for
+ * what is not a time. `label: false` where the sentence or column already says
+ * whose time it is.
  */
-export function formatMexicoCity(at: string | Date | number, style: MexicoCityStyle = "datetime"): string {
+export function formatMexicoCity(
+  at: string | Date | number,
+  style: MexicoCityStyle = "datetime",
+  { label = true }: { label?: boolean } = {},
+): string {
   const date = at instanceof Date ? at : new Date(at);
-  return Number.isNaN(date.getTime()) ? "—" : FORMATS[style].format(date);
+  if (Number.isNaN(date.getTime())) return "—";
+  const text = FORMATS[style].format(date);
+  // A no-break space: the label never wraps away from its time.
+  return label && TIMED.has(style) ? `${text}\u00a0${MEXICO_CITY_LABEL}` : text;
 }
 
 /** The same instant in UTC, for the `title` of an audit view: "2026-10-21 15:04:31 UTC". */

@@ -60,7 +60,6 @@ export function PreferencesCard({
   return (
     <Card data-testid="preferences-card">
       <CardHeader
-        eyebrow={t("security.preferences")}
         title={t("security.session_security")}
       />
       <div className="divide-y divide-border">

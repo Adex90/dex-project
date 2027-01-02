@@ -9,6 +9,10 @@ import type { AlertaAml, Uuid } from "@/lib/api/types";
 import { DECISION_LABEL, formatScore, isOpen } from "@/lib/aml";
 import { t } from "@/lib/i18n";
 
+function Key({ children }: { children: string }) {
+  return <kbd className="border border-control px-1.5 font-mono text-[10px] text-ink">{children}</kbd>;
+}
+
 /** UIF deadline cell: only meaningful while a report may still be due. */
 function DeadlineCell({ a, now }: { a: AlertaAml; now: Date }) {
   if (a.estado === "FALSO_POSITIVO") return <span className="text-muted">—</span>;
@@ -34,6 +38,7 @@ export function AlertFeed({
   loadingMore,
   onLoadMore,
   filtered,
+  onClearFilters,
 }: {
   rows: AlertaAml[];
   highlighted: ReadonlySet<string>;
@@ -47,6 +52,7 @@ export function AlertFeed({
   onLoadMore: () => void;
   /** Filters or a search are narrowing the view (changes the empty-state copy). */
   filtered: boolean;
+  onClearFilters: () => void;
 }) {
   const amountOf = (a: AlertaAml) => a.monto_acumulado ?? a.monto;
   const columns: Column<AlertaAml>[] = [
@@ -64,15 +70,18 @@ export function AlertFeed({
       cell: (a) => (
         <span className="flex min-w-0 items-center gap-1.5">
           <LevelBadge level={a.nivel_riesgo} className="sm:hidden" />
-          <span className="min-w-0 truncate font-medium text-ink" title={a.cliente.nombre_completo}>
+          {/* A name is never cut: it takes a second line when it needs one. */}
+          <span className="min-w-0 font-medium break-words whitespace-normal text-ink">
             {a.cliente.nombre_completo}
           </span>
           {a.cliente.es_interno ? <Badge tone="accent">{t("aml.staff")}</Badge> : null}
           {a.cliente.es_pep ? <Badge tone="warning">{t("aml.pep")}</Badge> : null}
           {a.congelamiento?.estado === "ACTIVO" ? (
-            <span title={t("aml.client_restricted")} className="inline-flex shrink-0 text-danger">
-              <LockKeyhole className="size-3.5" aria-hidden />
-              <span className="sr-only">{t("aml.client_restricted")}</span>
+            <span title={t("aml.client_restricted")} className="inline-flex shrink-0">
+              <Badge tone="danger" icon={<LockKeyhole className="size-3" aria-hidden />}>
+                <span aria-hidden>{t("aml.restricted_badge")}</span>
+                <span className="sr-only">{t("aml.client_restricted")}</span>
+              </Badge>
             </span>
           ) : null}
         </span>
@@ -155,6 +164,13 @@ export function AlertFeed({
 
   return (
     <div>
+      {/* For a keyboard and a mouse only: a touch screen has no keys to press. */}
+      <p className="hidden flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule px-4 py-1.5 text-[11px] text-ink-2 lg:pointer-fine:flex" data-testid="aml-keys">
+        <span><Key>J</Key> <Key>K</Key> {t("aml.keys_move")}</span>
+        <span><Key>Enter</Key> {t("aml.keys_open")}</span>
+        <span><Key>/</Key> {t("aml.keys_search")}</span>
+        <span><Key>Esc</Key> {t("aml.keys_close")}</span>
+      </p>
       <DataTable
         caption={t("aml.alerts_most_severe_first_press_enter")}
         columns={columns}
@@ -166,15 +182,22 @@ export function AlertFeed({
           "data-level": a.nivel_riesgo,
           "data-fresh": highlighted.has(a.id) ? "true" : undefined,
           "data-selected": selectedId === a.id ? "true" : undefined,
+          // The edge rail: the level while open, "resolved" once closed.
+          "data-rail": isOpen(a) ? a.nivel_riesgo : "RESUELTA",
           className: isOpen(a) ? undefined : "text-ink-2",
         })}
         fits="xl"
         minWidth="73.5rem"
         placeholders={6}
         empty={
-          <p className="p-10 text-center text-sm text-muted">
-            {filtered ? t("aml.no_alerts_match_these_filters") : t("aml.no_open_alerts_new_alerts_appear")}
-          </p>
+          <div className="p-10 text-center text-sm text-muted">
+            <p>{filtered ? t("aml.no_alerts_match_these_filters") : t("aml.no_open_alerts_new_alerts_appear")}</p>
+            {filtered ? (
+              <Button variant="secondary" size="sm" className="mt-3" onClick={onClearFilters} data-testid="aml-clear-filters">
+                {t("aml.clear_filters")}
+              </Button>
+            ) : null}
+          </div>
         }
       />
       {hasMore ? (

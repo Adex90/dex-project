@@ -166,7 +166,6 @@ export function BeneficialOwners({
   return (
     <Card data-testid="beneficial-owners">
       <CardHeader
-        eyebrow={t("owners.beneficiarios_controladores")}
         title={t("owners.beneficial_owners")}
         action={
           // Badge renders no extra props: the test id goes on a wrapper.

@@ -6,7 +6,7 @@
  * a month. The checkout's receipt and the Vault's Savings plans panel say the
  * same things in the same words.
  *
- * - A plan buys `amount` of its asset at once, then at 9:00 a.m. Mexico City
+ * - A plan buys `amount` of its asset at once, then at 09:00 Mexico City
  *   time every 7 or 14 days, or on the same day of each month; the backend
  *   owns the calendar and sends the next dates (`upcoming`).
  * - A purchase a rule stops is skipped and the plan carries on. Why, in
@@ -20,7 +20,7 @@
 import { addUnits, formatMoney, toUnits } from "./decimal.ts";
 import { formatPrice, monthlyEquivalent } from "./market.ts";
 import { isTicker, parseOrderExecution } from "./market-data.ts";
-import { mexicoCityFormat } from "./time.ts";
+import { MEXICO_CITY_LABEL, mexicoCityFormat } from "./time.ts";
 import { formatShares, isNonNegative, isOneOf, isPositive, isRecord, isText } from "./vault.ts";
 import type {
   PlanAction,
@@ -181,7 +181,7 @@ const DATE_PARTS = mexicoCityFormat(
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-    hour12: true,
+    hourCycle: "h23",
   },
   "en-US",
 );
@@ -194,13 +194,13 @@ function partsOf(ms: number): Record<string, string> {
 
 /**
  * A purchase's date and time in Mexico City, where the plan's calendar lives:
- * "Tue, Dec 1 · 9:00 AM", with the year when it is not `now`'s ("Tue, Jan 5,
- * 2027 · 9:00 AM"). Built from parts, so every browser spaces it alike.
+ * "Tue, Dec 1 · 09:00 CDMX", with the year when it is not `now`'s ("Tue, Jan 5,
+ * 2027 · 09:00 CDMX"). Built from parts, so every browser spaces it alike.
  */
 export function formatPlanDate(iso: string, now = Date.now()): string {
   const p = partsOf(Date.parse(iso));
   const year = p.year !== partsOf(now).year ? `, ${p.year}` : "";
-  return `${p.weekday}, ${p.month} ${p.day}${year} · ${p.hour}:${p.minute} ${p.dayPeriod}`;
+  return `${p.weekday}, ${p.month} ${p.day}${year} · ${p.hour}:${p.minute}\u00a0${MEXICO_CITY_LABEL}`;
 }
 
 /** Just the day, in Mexico City: "Dec 1". */

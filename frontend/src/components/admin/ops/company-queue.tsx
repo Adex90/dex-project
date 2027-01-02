@@ -6,14 +6,15 @@ import { Search } from "lucide-react";
 import { MxTime } from "@/components/admin/aml/parts";
 import { CheckStrip } from "@/components/admin/ops/parts";
 import { DataTable, type Column } from "@/components/ui/data";
-import { Input } from "@/components/ui/primitives";
+import { Button, Input } from "@/components/ui/primitives";
 import type { EmpresaEnRevision, Uuid } from "@/lib/api/types";
 import { t } from "@/lib/i18n";
+import { fold } from "@/lib/search";
 
 function matches(row: EmpresaEnRevision, query: string): boolean {
-  const q = query.trim().toLowerCase();
+  const q = fold(query.trim());
   if (!q) return true;
-  return [row.razon_social, row.rfc].some((v) => v.toLowerCase().includes(q));
+  return [row.razon_social, row.rfc].some((v) => fold(v).includes(q));
 }
 
 /**
@@ -95,9 +96,14 @@ export function CompanyQueue({
         minWidth="46rem"
         placeholders={2}
         empty={
-          <p className="px-4 py-10 text-center text-sm text-muted" data-testid="ops-company-empty">
-            {rows?.length === 0 ? t("ops.no_company_records_are_waiting_for") : t("ops.no_company_record_matches_the_search")}
-          </p>
+          <div className="px-4 py-10 text-center text-sm text-muted" data-testid="ops-company-empty">
+            <p>{rows?.length === 0 ? t("ops.no_company_records_are_waiting_for") : t("ops.no_company_record_matches_the_search")}</p>
+            {rows?.length ? (
+              <Button variant="secondary" size="sm" className="mt-3" onClick={() => setQuery("")}>
+                {t("ops.clear_filters")}
+              </Button>
+            ) : null}
+          </div>
         }
       />
     </div>

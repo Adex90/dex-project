@@ -1631,11 +1631,19 @@ fn decimal_csv(d: Decimal) -> String {
 }
 
 /// Un campo RFC 4180: entre comillas si lleva coma, comillas o salto de línea.
+/// Un texto que una hoja de cálculo leería como fórmula (una referencia que
+/// llegó de fuera) lleva un apóstrofo delante; una cifra negativa, no.
 fn campo_csv(v: &str) -> String {
+    let formula = match v.chars().next() {
+        Some('=' | '+' | '@' | '\t' | '\r') => true,
+        Some('-') => v.parse::<Decimal>().is_err(),
+        _ => false,
+    };
+    let v = if formula { format!("'{v}") } else { v.to_owned() };
     if v.contains([',', '"', '\r', '\n']) {
         format!("\"{}\"", v.replace('"', "\"\""))
     } else {
-        v.to_owned()
+        v
     }
 }
 
@@ -1779,7 +1787,7 @@ fn csv(datos: &Datos, anio: i32) -> String {
         let referencia = match (orden, mutuo) {
             (Some(o), _) => format!("CO-{:08}", o.secuencia),
             (None, Some(c)) => format!("MUTUO-{}", c.folio),
-            _ => m.referencia_externa.clone().unwrap_or_default(),
+            _ => m.referencia_externa.as_deref().and_then(documentos::referencia_visible).unwrap_or_default(),
         };
         let venta = orden.filter(|o| o.lado == "VENTA");
         let fila = [
@@ -1826,6 +1834,23 @@ mod pruebas {
 
     fn fecha(s: &str) -> NaiveDate {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn el_csv_no_lleva_formulas() {
+        for (dado, escrito) in [
+            ("=1+1", "'=1+1"),
+            ("+52 55", "'+52 55"),
+            ("@SUM(A1)", "'@SUM(A1)"),
+            ("-cmd|' /C calc'!A0", "'-cmd|' /C calc'!A0"),
+            ("=HYPERLINK(\"x\",\"y\")", "\"'=HYPERLINK(\"\"x\"\",\"\"y\"\")\""),
+            ("-275000.00", "-275000.00"),
+            ("99999:20261231:DEMO1", "99999:20261231:DEMO1"),
+            ("Señor & Güemes, S.A.P.I. de C.V.", "\"Señor & Güemes, S.A.P.I. de C.V.\""),
+            ("", ""),
+        ] {
+            assert_eq!(campo_csv(dado), escrito, "{dado}");
+        }
     }
 
     #[test]

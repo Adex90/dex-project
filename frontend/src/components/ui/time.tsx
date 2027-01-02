@@ -20,7 +20,7 @@ export function Time({
 }) {
   return (
     <time dateTime={at} title={utcTitle(at)} className={cx("whitespace-nowrap tabular-nums", className)}>
-      {formatMexicoCity(at, format)}
+      {formatMexicoCity(at, format, { label: false })}
       {label ? <span className="ml-1 text-[0.8em] tracking-wide text-muted">{MEXICO_CITY_LABEL}</span> : null}
     </time>
   );

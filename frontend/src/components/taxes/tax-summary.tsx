@@ -18,6 +18,7 @@ import {
 } from "@/lib/taxes";
 import type { GoldTaxSummary, TaxYearSummary } from "@/types/taxes";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { formatMexicoCity } from "@/lib/time";
 import { tx } from "@/lib/i18n/rich";
 
@@ -109,7 +110,9 @@ export function TaxSummary({
             </Tile>
             <Tile
               label={t("taxes.fixed_term_interest")}
-              hint={t("taxes.paid_open", { contracts_paid: fixedTerm.contracts_paid, contracts_open: fixedTerm.contracts_open })}
+              hint={`${isOne(fixedTerm.contracts_paid) ? t("taxes.one_paid") : t("taxes.many_paid", { n: fixedTerm.contracts_paid })} · ${
+                isOne(fixedTerm.contracts_open) ? t("taxes.one_open") : t("taxes.many_open", { n: fixedTerm.contracts_open })
+              }`}
               testId="tax-interest"
             >
               <Money value={fixedTerm.interest_paid} />
@@ -131,7 +134,7 @@ export function TaxSummary({
           </dl>
 
           <div className="space-y-2 border-t border-border px-4 py-4 sm:px-5" data-testid="isr-preview">
-            <p className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">{t("taxes.isr_preview")}</p>
+            <p className="text-sm font-semibold text-ink">{t("taxes.isr_preview")}</p>
             {isr.estimated && rates ? (
               <dl className="divide-y divide-rule text-sm">
                 {isZero(isr.estimated.interest_withholding) ? null : (
@@ -142,12 +145,15 @@ export function TaxSummary({
                     <Money value={isr.estimated.interest_withholding} />
                   </PreviewRow>
                 )}
-                <PreviewRow
-                  label={t("taxes.listed_shares_of_the_year_s", { listed_shares: formatRate(rates.listed_shares) })}
-                  basis={rates.listed_shares_basis}
-                >
-                  <Money value={isr.estimated.listed_shares_tax} />
-                </PreviewRow>
+                {/* Listed shares belong to the markets, which are off unless enabled. */}
+                {!MODULOS_PROTOTIPO && isZero(isr.estimated.listed_shares_tax) ? null : (
+                  <PreviewRow
+                    label={t("taxes.listed_shares_of_the_year_s", { listed_shares: formatRate(rates.listed_shares) })}
+                    basis={rates.listed_shares_basis}
+                  >
+                    <Money value={isr.estimated.listed_shares_tax} />
+                  </PreviewRow>
+                )}
               </dl>
             ) : (
               <p className="text-sm text-ink-2">
@@ -221,7 +227,7 @@ function GoldTaxSection({ gold, year, loading }: { gold: GoldTaxSummary; year: n
   return (
     <div className="border-t border-border" data-testid="tax-gold" aria-labelledby="tax-gold-title">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pt-4 sm:px-5">
-        <p id="tax-gold-title" className="text-[11px] font-semibold tracking-[0.18em] text-muted uppercase">
+        <p id="tax-gold-title" className="text-sm font-semibold text-ink">
           {t("taxes.allocated_gold")}
         </p>
         <p className="text-[11px] text-muted">{t("taxes.weighted_average_cost_nominal_pesos")}</p>
